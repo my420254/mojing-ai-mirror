@@ -1,0 +1,269 @@
+<scroll-view id="reportScroll" class="report-scroll" scroll-y enhanced style="background: {{pageBgStyle}}">
+
+  <!-- 页面顶部导航 - 直接在 scroll-view 下，可正确吸顶 -->
+  <view class="report-page-header" style="padding-top: {{statusBarHeight}}px; background: {{pageHeaderBgStyle}}; border-bottom-color: {{pageHeaderBorderColor}}">
+    <!-- 标题行 -->
+    <view class="header-title-row">
+      <!-- 返回按钮 -->
+      <view class="header-back-btn" bindtap="handleBack">
+        <text class="header-back-icon">‹</text>
+      </view>
+      <view class="header-stars header-stars--left">
+        <text class="hstar hstar--xs">✦</text>
+        <text class="hstar hstar--sm">✦</text>
+        <text class="hstar hstar--md">✦</text>
+        <text class="hstar hstar--lg">✦</text>
+      </view>
+      <text class="header-title-text">魔镜肌肤秘典</text>
+      <view class="header-stars header-stars--right">
+        <text class="hstar hstar--lg">✦</text>
+        <text class="hstar hstar--md">✦</text>
+        <text class="hstar hstar--sm">✦</text>
+        <text class="hstar hstar--xs">✦</text>
+      </view>
+    </view>
+
+    <!-- 标题底部分隔线 -->
+    <view class="header-title-divider"></view>
+
+    <!-- 标签导航栏 -->
+    <view class="header-tab-bar">
+      <view class="header-tab {{activeTab === 'overview' ? 'header-tab--active' : ''}}" bindtap="handleTabTap" data-tab="overview">
+        <view class="tab-active-bg" wx:if="{{activeTab === 'overview'}}"></view>
+        <view class="tab-active-glow" wx:if="{{activeTab === 'overview'}}"></view>
+        <image class="tab-icon {{activeTab === 'overview' ? 'tab-icon--lg' : ''}}" src="{{tabIcons[0]}}" mode="aspectFit" />
+        <text class="tab-label {{activeTab === 'overview' ? 'tab-label--active' : ''}}">肌肤全貌</text>
+      </view>
+      <view class="header-tab {{activeTab === 'decode' ? 'header-tab--active' : ''}}" bindtap="handleTabTap" data-tab="decode">
+        <view class="tab-active-bg" wx:if="{{activeTab === 'decode'}}"></view>
+        <view class="tab-active-glow" wx:if="{{activeTab === 'decode'}}"></view>
+        <image class="tab-icon {{activeTab === 'decode' ? 'tab-icon--lg' : ''}}" src="{{tabIcons[1]}}" mode="aspectFit" />
+        <text class="tab-label {{activeTab === 'decode' ? 'tab-label--active' : ''}}">深层破译</text>
+      </view>
+      <view class="header-tab {{activeTab === 'secret' ? 'header-tab--active' : ''}}" bindtap="handleTabTap" data-tab="secret">
+        <view class="tab-active-bg" wx:if="{{activeTab === 'secret'}}"></view>
+        <view class="tab-active-glow" wx:if="{{activeTab === 'secret'}}"></view>
+        <image class="tab-icon {{activeTab === 'secret' ? 'tab-icon--lg' : ''}}" src="{{tabIcons[2]}}" mode="aspectFit" />
+        <text class="tab-label {{activeTab === 'secret' ? 'tab-label--active' : ''}}">魔法秘典</text>
+      </view>
+      <view class="header-tab {{activeTab === 'track' ? 'header-tab--active' : ''}}" bindtap="handleTabTap" data-tab="track">
+        <view class="tab-active-bg" wx:if="{{activeTab === 'track'}}"></view>
+        <view class="tab-active-glow" wx:if="{{activeTab === 'track'}}"></view>
+        <image class="tab-icon {{activeTab === 'track' ? 'tab-icon--lg' : ''}}" src="{{tabIcons[3]}}" mode="aspectFit" />
+        <text class="tab-label {{activeTab === 'track' ? 'tab-label--active' : ''}}">成长追踪</text>
+      </view>
+      <view class="header-tab {{activeTab === 'more' ? 'header-tab--active' : ''}}" bindtap="handleTabTap" data-tab="more">
+        <view class="tab-active-bg" wx:if="{{activeTab === 'more'}}"></view>
+        <view class="tab-active-glow" wx:if="{{activeTab === 'more'}}"></view>
+        <image class="tab-icon {{activeTab === 'more' ? 'tab-icon--lg' : ''}}" src="{{tabIcons[4]}}" mode="aspectFit" />
+        <text class="tab-label {{activeTab === 'more' ? 'tab-label--active' : ''}}">更多精灵服务</text>
+      </view>
+    </view>
+  </view>
+
+  <magic-page-bg bg-style="{{pageBgStyle}}">
+    <view class="report-page">
+
+      <!-- 肌肤全览内容 -->
+      <view wx:if="{{activeTab === 'overview'}}">
+
+      <!-- 报告头部信息 -->
+      <view class="report-header">
+        <view class="report-date-row">
+          <text class="report-date">{{reportDate}} · {{reportType}}</text>
+        </view>
+        <view class="report-intro-card">
+        <text class="report-intro-icon">✦</text>
+        <text class="report-intro-text">{{introText}}</text>
+        </view>
+      </view>
+
+      <!-- 五维魔法星盘 -->
+      <view class="report-section">
+        <view class="magic-card">
+          <!-- 魔法框：花角装饰 + 四边中点星点 -->
+          <view class="card-corner card-corner-tl"></view>
+          <view class="card-corner card-corner-tr"></view>
+          <view class="card-corner card-corner-bl"></view>
+          <view class="card-corner card-corner-br"></view>
+          <view class="card-edge card-edge-top">✦</view>
+          <view class="card-edge card-edge-bottom">✦</view>
+          <view class="card-edge card-edge-left">✦</view>
+          <view class="card-edge card-edge-right">✦</view>
+
+          <view class="card-inner">
+            <!-- 标题 -->
+            <view class="section-title">
+              <view class="section-title-icon"></view>
+              <text class="section-title-text">五维魔法星盘</text>
+            </view>
+
+            <!-- 雷达图 -->
+            <radar-chart
+              dimensions="{{radarDimensions}}"
+            />
+
+            <!-- 收起/展开五维解读 -->
+            <view class="overview-toggle" bindtap="handleToggleOverview">
+              <text class="overview-toggle-text">{{isOverviewExpanded ? '收起五维解读' : '展开五维解读'}}</text>
+              <view class="overview-toggle-icon {{isOverviewExpanded ? 'overview-toggle-icon--up' : ''}}">▼</view>
+            </view>
+
+            <!-- 五维解读列表 -->
+            <view class="overview-list" wx:if="{{isOverviewExpanded}}">
+              <view
+                class="overview-item"
+                wx:for="{{radarOverview}}"
+                wx:key="name"
+              >
+                <view class="overview-item-header">
+                  <text class="overview-item-name">{{item.name}}</text>
+                  <view class="status-badge status-badge--{{item.statusType}}">
+                    <text class="status-badge-text">{{item.status}}</text>
+                  </view>
+                </view>
+                <text class="overview-item-metric">核心指标：{{item.coreMetric}}</text>
+                <text class="overview-item-desc">{{item.desc}}</text>
+              </view>
+            </view>
+          </view>
+        </view>
+      </view>
+
+      <!-- 分隔线 -->
+      <view class="section-divider"></view>
+
+      <!-- 肌肤小信号 -->
+      <view class="report-section">
+        <skin-signal
+          signal-count="{{skinSignalCount}}"
+          signal-tags="{{skinSignalTags}}"
+          signal-text="{{skinSignalText}}"
+          signal-footer="{{skinSignalFooter}}"
+          signal-image-url="{{skinSignalImageUrl}}"
+          bindviewsignals="handleViewSignals"
+        />
+      </view>
+
+      <!-- 分隔线 -->
+      <view class="section-divider"></view>
+
+      <!-- 肌肤属性 -->
+      <view class="report-section">
+        <skin-attribute
+          skin-stage="{{skinStage}}"
+          skin-oil-type="{{skinOilType}}"
+          skin-oil-desc="{{skinOilDesc}}"
+          intro-text="{{skinAttributeIntroText}}"
+          bindviewdetail="handleViewAttribute"
+        />
+      </view>
+
+      <!-- 分隔线 -->
+      <view class="section-divider"></view>
+
+      <!-- 精灵悄悄话 -->
+      <view class="report-section">
+        <view class="fairy-whisper-card">
+          <!-- 折叠头部 -->
+          <view class="fairy-whisper-header" bindtap="handleToggleFairyWhisper">
+            <text class="fairy-whisper-title">精灵悄悄话（评估依据 / 检测边界）</text>
+            <text class="fairy-whisper-toggle {{isFairyWhisperExpanded ? 'fairy-whisper-toggle--up' : ''}}">∧</text>
+          </view>
+
+          <!-- 折叠内容 -->
+          <view class="fairy-whisper-body" wx:if="{{isFairyWhisperExpanded}}">
+            <!-- 分类 1 -->
+            <view class="fairy-category">
+              <text class="fairy-category-title">皮下深层结构</text>
+              <text class="fairy-category-item">● 真皮层胶原/弹性纤维</text>
+              <text class="fairy-category-item">● 经皮水分丢失（TEWL）</text>
+              <text class="fairy-category-item">● 深层色素沉着</text>
+              <text class="fairy-category-note">AI仅能覆盖表皮层，无法穿透至真皮层及皮下组织</text>
+            </view>
+
+            <!-- 分类 2 -->
+            <view class="fairy-category">
+              <text class="fairy-category-title">内分泌及全身健康</text>
+              <text class="fairy-category-item">● 体内激素波动</text>
+              <text class="fairy-category-item">● 甲状腺/肠胃等健康指标</text>
+              <text class="fairy-category-item">● 先天基因肤质</text>
+              <text class="fairy-category-note">表皮影像无法反向推断内在生理状态</text>
+            </view>
+
+            <!-- 分类 3 -->
+            <view class="fairy-category">
+              <text class="fairy-category-title">主观感受与过敏史</text>
+              <text class="fairy-category-item">● 肌肤紧绷/刺痛等体感</text>
+              <text class="fairy-category-item">● 护肤成分过敏史</text>
+              <text class="fairy-category-item">● 既往皮肤病/医美治疗史</text>
+              <text class="fairy-category-note">非视觉类信息无法通过影像捕捉</text>
+            </view>
+
+            <!-- 分类 4 -->
+            <view class="fairy-category">
+              <text class="fairy-category-title">量化精度限制</text>
+              <text class="fairy-category-item">● 院线级精准量化数值</text>
+              <text class="fairy-category-item">● 瞬时状态影响</text>
+              <text class="fairy-category-item">● 滤镜/化妆遮挡</text>
+              <text class="fairy-category-note">家用AI测肤结果变异系数约12%-18%</text>
+            </view>
+
+            <!-- 报告专业说明 -->
+            <view class="fairy-disclaimer">
+              <text class="fairy-disclaimer-title">报告专业说明</text>
+              <text class="fairy-disclaimer-item">1. 本报告基于面影像特征学、皮肤生理学及地域气候多维度综合分析</text>
+              <text class="fairy-disclaimer-item">2. 所有护肤方案均遵循"循证护肤"核心原则</text>
+              <text class="fairy-disclaimer-item">3. 分析模型经百万级面部样本训练，检测准确率≥92%</text>
+              <text class="fairy-disclaimer-item">4. 检测结果仅供科学护肤参考，不替代医疗诊断</text>
+            </view>
+          </view>
+        </view>
+      </view>
+
+      <!-- 底部装饰 -->
+      <view class="report-footer">
+        <text class="report-footer-text">✦ 分析内容由AI生成，仅作参考</text>
+      </view>
+
+      </view><!-- /overview -->
+
+      <!-- 深度破译内容 -->
+      <skin-decode
+        wx:if="{{activeTab === 'decode'}}"
+        banner-text="{{decodeBannerText}}"
+        signals="{{decodeSignals}}"
+        bindgosecret="handleGoSecret"
+      />
+
+      <!-- 魔法秘典内容 -->
+      <magic-prescription
+        wx:if="{{activeTab === 'secret'}}"
+        location-text="{{secretLocationText}}"
+        morning-steps="{{secretMorningSteps}}"
+        evening-steps="{{secretEveningSteps}}"
+        internal-steps="{{secretInternalSteps}}"
+        focus-tags="{{secretFocusTags}}"
+        bindregenerate="handleRegenerate"
+      />
+
+      <!-- 成长追踪内容 -->
+      <growth-tracking
+        wx:if="{{activeTab === 'track'}}"
+        report-date="{{reportDate}}"
+        dimensions="{{radarDimensions}}"
+        talent-tags="{{trackTalentTags}}"
+        signal-items="{{trackSignalItems}}"
+        bindgooverview="handleGoOverview"
+        bindgosecret="handleGoSecret"
+      />
+
+      <!-- 更多精灵服务内容 -->
+      <p5-service
+        wx:if="{{activeTab === 'more'}}"
+      />
+
+    </view>
+  </magic-page-bg>
+
+</scroll-view>

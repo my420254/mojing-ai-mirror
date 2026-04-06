@@ -297,7 +297,16 @@ Page({
       return
     }
     const type = e.currentTarget.dataset.type as string
+    if (type === 'report') {
+      wx.navigateTo({ url: '/pages/deep-report/index' })
+      return
+    }
     wx.navigateTo({ url: `/pages/chat-detail/index?type=${type}` })
+  },
+
+  /** 深度报告对话页（弹窗内「深度报告」入口复用） */
+  navigateToDeepReport() {
+    wx.navigateTo({ url: '/pages/deep-report/index' })
   },
 
   /* ---- 左滑操作 ---- */

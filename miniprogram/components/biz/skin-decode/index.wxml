@@ -1,0 +1,426 @@
+<view class="decode-page">
+
+  <!-- 图片弹窗 -->
+  <image-viewer
+    visible="{{imageViewerVisible}}"
+    images="{{imageViewerImages}}"
+    current-index="{{imageViewerIndex}}"
+    description="{{imageViewerDesc}}"
+    location-tabs="{{imageViewerLocationTabs}}"
+    bindclose="handleImageViewerClose"
+    bindindexchange="handleImageViewerIndexChange"
+  />
+
+  <!-- 通知 Banner -->
+  <view class="decode-banner">
+    <text class="decode-banner-icon">✦</text>
+    <text class="decode-banner-text">{{bannerText}}</text>
+  </view>
+
+  <!-- 信号分类 Tab 卡片 -->
+  <view class="decode-tab-card">
+    <!-- Tab 栏 -->
+    <view class="decode-tab-bar">
+      <view
+        class="decode-tab-item {{activeSignalTab === item.key ? 'decode-tab-item--active' : ''}}"
+        wx:for="{{signalTabs}}"
+        wx:key="key"
+        wx:for-item="item"
+        bindtap="handleSignalTabTap"
+        data-key="{{item.key}}"
+      >
+        <view class="decode-tab-item-row">
+          <text class="decode-tab-label">{{item.label}}</text>
+          <!-- 圆圈问号：点击展开/收起该分类说明 -->
+          <view
+            class="decode-tab-info-btn {{expandedTabDesc === item.key ? 'decode-tab-info-btn--active' : ''}}"
+            catchtap="handleTabDescToggle"
+            data-key="{{item.key}}"
+          >
+            <text class="decode-tab-info-icon">?</text>
+          </view>
+        </view>
+        <view class="decode-tab-underline" wx:if="{{activeSignalTab === item.key}}" />
+      </view>
+    </view>
+    <!-- 分隔线 -->
+    <view class="decode-tab-sep" />
+    <!-- 当前 Tab 描述（默认隐藏，点击圆圈问号展开） -->
+    <block wx:for="{{signalTabs}}" wx:key="key" wx:for-item="tab">
+      <view class="decode-tab-desc" wx:if="{{expandedTabDesc === tab.key}}">
+        <text class="decode-tab-desc-main">{{tab.desc}}</text>
+        <text class="decode-tab-desc-examples">{{tab.examples}}</text>
+        <text class="decode-tab-desc-citation">{{tab.citation}}</text>
+        <!-- 信号标签 Pills -->
+        <view class="decode-tab-signal-tags" wx:if="{{tab.signalTags && tab.signalTags.length > 0}}">
+          <view
+            class="decode-signal-tag {{tag.id === activeSignalId ? 'decode-signal-tag--active' : ''}}"
+            wx:for="{{tab.signalTags}}"
+            wx:key="id"
+            wx:for-item="tag"
+            wx:for-index="tagIdx"
+            bindtap="handleSignalTagTap"
+            data-signal-id="{{tag.id}}"
+          >
+            <text class="decode-signal-tag-text {{tag.id === activeSignalId ? 'decode-signal-tag-text--active' : ''}}">{{tag.label}}</text>
+          </view>
+        </view>
+      </view>
+    </block>
+  </view>
+
+  <!-- 信号列表 -->
+  <block wx:for="{{viewSignals}}" wx:key="id" wx:for-item="signal" wx:for-index="sIdx">
+    <view wx:if="{{signal.type === activeSignalTab && (!activeSignalId || signal.id === activeSignalId)}}">
+
+      <!-- 信号标题行 -->
+      <view class="signal-title-row">
+        <view class="signal-title-bar" />
+        <text class="signal-name">{{signal.name}}</text>
+        <text class="signal-location">{{signal.locationText}}</text>
+      </view>
+
+      <!-- 深度分析卡片 (显像分析 + 魔镜解读) -->
+      <view class="magic-card">
+        <!-- 魔法框：花角装饰 + 四边中点星点 -->
+        <view class="card-corner card-corner-tl"></view>
+        <view class="card-corner card-corner-tr"></view>
+        <view class="card-corner card-corner-bl"></view>
+        <view class="card-corner card-corner-br"></view>
+        <view class="card-edge card-edge-top">✦</view>
+        <view class="card-edge card-edge-bottom">✦</view>
+        <view class="card-edge card-edge-left">✦</view>
+        <view class="card-edge card-edge-right">✦</view>
+
+        <!-- 显像分析 Section Label -->
+        <view class="section-label-row">
+          <text class="section-label-dot">✦</text>
+          <text class="section-label-text">显像分析</text>
+        </view>
+
+        <!-- 图片区 (可左右滑动) -->
+        <view class="image-area">
+          <swiper
+            class="image-swiper"
+            circular="{{false}}"
+            current="{{signal.currentImageIndex}}"
+            bindchange="handleImageSwipe"
+            data-signal-index="{{sIdx}}"
+          >
+            <swiper-item wx:for="{{signal.images}}" wx:key="label" wx:for-item="img">
+              <view
+                class="image-slide"
+                bindtap="handleImageViewerOpen"
+                data-signal-index="{{sIdx}}"
+              >
+                <image class="signal-image" src="{{img.url}}" mode="aspectFill" />
+                <!-- 底部文字标签 -->
+                <view class="image-label-bar">
+                  <text class="image-label-text">{{img.label}}</text>
+                </view>
+              </view>
+            </swiper-item>
+          </swiper>
+          <!-- 底部渐变遮罩 -->
+          <view class="image-gradient" />
+          <!-- 全屏展开按钮 -->
+          <view class="image-expand-btn" bindtap="handleImageViewerOpen" data-signal-index="{{sIdx}}">
+            <text class="image-expand-icon">⊕</text>
+          </view>
+          <!-- 分页点 -->
+          <view class="image-pagination">
+            <view
+              class="pagination-dot {{signal.currentImageIndex === imgIdx ? 'pagination-dot--active' : ''}}"
+              wx:for="{{signal.images}}"
+              wx:key="label"
+              wx:for-item="img"
+              wx:for-index="imgIdx"
+            />
+          </view>
+          <!-- 位置指示点 -->
+          <view class="image-location-marker" />
+        </view>
+
+        <!-- AI 分析摘要文本块 -->
+        <view class="analysis-block">
+          <text class="analysis-text">{{signal.aiAnalysis}}</text>
+        </view>
+
+        <!-- 收起/展开深层破译 -->
+        <view
+          class="collapse-toggle"
+          bindtap="handleAiDetailToggle"
+          data-signal-index="{{sIdx}}"
+        >
+          <text class="collapse-icon">{{signal.isAiDetailExpanded ? '▴' : '▾'}}</text>
+          <text class="collapse-text">{{signal.isAiDetailExpanded ? '收起深层破译' : '展开深层破译'}}</text>
+        </view>
+
+        <!-- AI 专业检测说明 (可展开) -->
+        <view class="ai-detail-block" wx:if="{{signal.isAiDetailExpanded}}">
+          <text class="ai-detail-label">AI 专业检测说明</text>
+          <text class="ai-detail-text">{{signal.aiLevelDetail}}</text>
+        </view>
+
+        <!-- 节区间分隔线 -->
+        <view class="section-divider" />
+
+        <!-- 魔镜解读 Section Label -->
+        <view class="section-label-row section-label-row--spaced">
+          <text class="section-label-dot">✦</text>
+          <text class="section-label-text">魔镜解读</text>
+        </view>
+
+        <!-- 西医/中医 Tab 切换 -->
+        <view class="medicine-tabs-wrap">
+          <view
+            class="medicine-tab {{signal.activeMedicineTab === 'western' ? 'medicine-tab--active' : ''}}"
+            bindtap="handleMedicinTabTap"
+            data-signal-index="{{sIdx}}"
+            data-tab="western"
+          >
+            <text>西医解析</text>
+          </view>
+          <view
+            class="medicine-tab {{signal.activeMedicineTab === 'tcm' ? 'medicine-tab--active' : ''}}"
+            bindtap="handleMedicinTabTap"
+            data-signal-index="{{sIdx}}"
+            data-tab="tcm"
+          >
+            <text>中医解析</text>
+          </view>
+        </view>
+
+        <!-- 魔镜解读文本块 -->
+        <view class="analysis-block">
+          <text class="analysis-text" wx:if="{{signal.activeMedicineTab === 'western'}}">{{signal.westernMedicine}}</text>
+          <text class="analysis-text" wx:if="{{signal.activeMedicineTab === 'tcm'}}">{{signal.tcmMedicine}}</text>
+        </view>
+
+        <!-- 收起/展开深层破译 (魔镜) -->
+        <view
+          class="collapse-toggle collapse-toggle--bottom"
+          bindtap="handleMedicineDetailToggle"
+          data-signal-index="{{sIdx}}"
+        >
+          <text class="collapse-icon">{{signal.isMedicineDetailExpanded ? '▴' : '▾'}}</text>
+          <text class="collapse-text">{{signal.isMedicineDetailExpanded ? '收起深层破译' : '展开深层破译'}}</text>
+        </view>
+
+        <!-- 详细医学说明 (可展开，区分西医/中医) -->
+        <view class="ai-detail-block" wx:if="{{signal.isMedicineDetailExpanded}}">
+          <text class="ai-detail-text" wx:if="{{signal.activeMedicineTab === 'western' && signal.westernMedicineDetail}}">{{signal.westernMedicineDetail}}</text>
+          <text class="ai-detail-text" wx:if="{{signal.activeMedicineTab === 'tcm' && signal.tcmMedicineDetail}}">{{signal.tcmMedicineDetail}}</text>
+          <text class="ai-detail-text" wx:if="{{!(signal.activeMedicineTab === 'western' && signal.westernMedicineDetail) && !(signal.activeMedicineTab === 'tcm' && signal.tcmMedicineDetail)}}">{{signal.medicineDetail}}</text>
+        </view>
+
+      </view>
+
+      <!-- 配方推荐卡片 -->
+      <view class="formula-card">
+        <!-- 魔法框：花角装饰 + 四边中点星点 -->
+        <view class="card-corner card-corner-tl"></view>
+        <view class="card-corner card-corner-tr"></view>
+        <view class="card-corner card-corner-bl"></view>
+        <view class="card-corner card-corner-br"></view>
+        <view class="card-edge card-edge-top">✦</view>
+        <view class="card-edge card-edge-bottom">✦</view>
+        <view class="card-edge card-edge-left">✦</view>
+        <view class="card-edge card-edge-right">✦</view>
+
+        <!-- 配方推荐 Section Label -->
+        <view class="section-label-row">
+          <text class="section-label-dot">✦</text>
+          <text class="section-label-text">配方推荐</text>
+        </view>
+
+        <!-- 西医/中医 Tab 切换 -->
+        <view class="medicine-tabs-wrap medicine-tabs-wrap--spaced">
+          <view
+            class="medicine-tab {{signal.activeFormulaTab === 'western' ? 'medicine-tab--active' : ''}}"
+            bindtap="handleFormulaTabTap"
+            data-signal-index="{{sIdx}}"
+            data-tab="western"
+          >
+            <text>西医解析</text>
+          </view>
+          <view
+            class="medicine-tab {{signal.activeFormulaTab === 'tcm' ? 'medicine-tab--active' : ''}}"
+            bindtap="handleFormulaTabTap"
+            data-signal-index="{{sIdx}}"
+            data-tab="tcm"
+          >
+            <text>中医解析</text>
+          </view>
+        </view>
+
+        <!-- 西医配方步骤 -->
+        <view wx:if="{{signal.activeFormulaTab === 'western'}}">
+          <view
+            class="recipe-step"
+            wx:for="{{signal.formula.western}}"
+            wx:key="name"
+            wx:for-item="step"
+            wx:for-index="stepIdx"
+          >
+            <!-- 角落 ✦ 装饰 -->
+            <text class="recipe-star recipe-star--tr">✦</text>
+            <text class="recipe-star recipe-star--bl">✦</text>
+            <text class="recipe-star recipe-star--br">✦</text>
+
+            <view class="recipe-step-body">
+              <!-- 步骤编号圆圈 -->
+              <view class="recipe-num">
+                <text class="recipe-num-text">{{stepIdx + 1}}</text>
+                <text class="recipe-num-star">✦</text>
+              </view>
+
+              <view class="recipe-content">
+                <!-- 步骤标题 + 频次 Tag -->
+                <view class="recipe-header">
+                  <text class="recipe-name">{{step.name}}</text>
+                  <view class="recipe-freq-tag">
+                    <text class="recipe-freq-text">{{step.frequency}}</text>
+                  </view>
+                </view>
+
+                <!-- 魔法步骤 -->
+                <view class="recipe-step-text-wrap">
+                  <text class="recipe-step-label">魔法步骤：</text>
+                  <text class="recipe-step-text">{{step.step}}</text>
+                </view>
+
+                <!-- 收起魔法解读 按钮 -->
+                <view
+                  class="recipe-toggle"
+                  bindtap="handleFormulaDetailToggle"
+                  data-signal-index="{{sIdx}}"
+                  data-formula-type="western"
+                  data-step-index="{{stepIdx}}"
+                >
+                  <text class="recipe-toggle-text">{{step.isDetailExpanded ? '▴ 收起魔法解读' : '▾ 展开魔法解读'}}</text>
+                  <text class="recipe-toggle-icon">{{step.isDetailExpanded ? '∧' : '∨'}}</text>
+                </view>
+
+                <!-- 展开详情 -->
+                <view class="recipe-detail" wx:if="{{step.isDetailExpanded}}">
+                  <text class="recipe-detail-text">{{step.detail}}</text>
+                </view>
+              </view>
+            </view>
+          </view>
+        </view>
+
+        <!-- 中医配方步骤 -->
+        <view wx:if="{{signal.activeFormulaTab === 'tcm'}}">
+          <view
+            class="recipe-step"
+            wx:for="{{signal.formula.tcm}}"
+            wx:key="name"
+            wx:for-item="step"
+            wx:for-index="stepIdx"
+          >
+            <text class="recipe-star recipe-star--tr">✦</text>
+            <text class="recipe-star recipe-star--bl">✦</text>
+            <text class="recipe-star recipe-star--br">✦</text>
+
+            <view class="recipe-step-body">
+              <view class="recipe-num">
+                <text class="recipe-num-text">{{stepIdx + 1}}</text>
+                <text class="recipe-num-star">✦</text>
+              </view>
+
+              <view class="recipe-content">
+                <view class="recipe-header">
+                  <text class="recipe-name">{{step.name}}</text>
+                  <view class="recipe-freq-tag">
+                    <text class="recipe-freq-text">{{step.frequency}}</text>
+                  </view>
+                </view>
+
+                <view class="recipe-step-text-wrap">
+                  <text class="recipe-step-label">魔法步骤：</text>
+                  <text class="recipe-step-text">{{step.step}}</text>
+                </view>
+
+                <view
+                  class="recipe-toggle"
+                  bindtap="handleFormulaDetailToggle"
+                  data-signal-index="{{sIdx}}"
+                  data-formula-type="tcm"
+                  data-step-index="{{stepIdx}}"
+                >
+                  <text class="recipe-toggle-text">{{step.isDetailExpanded ? '▴ 收起魔法解读' : '▾ 展开魔法解读'}}</text>
+                  <text class="recipe-toggle-icon">{{step.isDetailExpanded ? '∧' : '∨'}}</text>
+                </view>
+
+                <view class="recipe-detail" wx:if="{{step.isDetailExpanded}}">
+                  <text class="recipe-detail-text">{{step.detail}}</text>
+                </view>
+              </view>
+            </view>
+          </view>
+        </view>
+
+      </view>
+
+        <!-- 魔法依据 折叠卡片 -->
+        <view class="references-card">
+          <view
+            class="references-header"
+            bindtap="handleReferencesToggle"
+            data-signal-index="{{sIdx}}"
+          >
+            <text class="references-icon">⊕</text>
+            <text class="references-title">魔法依据</text>
+            <text class="references-subtitle">· 循证参考资料</text>
+            <text class="references-arrow {{signal.isReferencesExpanded ? 'references-arrow--open' : ''}}">›</text>
+          </view>
+          <view class="references-body" wx:if="{{signal.isReferencesExpanded}}">
+            <!-- 西医循证 -->
+            <view class="references-group">
+              <text class="references-group-title">西医循证</text>
+              <view wx:for="{{signal.references.western}}" wx:key="index" wx:for-item="ref">
+                <text class="references-item">{{ref}}</text>
+              </view>
+            </view>
+            <!-- 中医循证 -->
+            <view class="references-group">
+              <text class="references-group-title">中医循证</text>
+              <view wx:for="{{signal.references.tcm}}" wx:key="index" wx:for-item="ref">
+                <text class="references-item">{{ref}}</text>
+              </view>
+            </view>
+            <!-- 免责声明 -->
+            <view class="references-disclaimer-row">
+              <text class="references-disclaimer">✦ 以上内容由 AI 辅助生成，建议仅供参考，不构成医疗诊断或治疗建议。</text>
+            </view>
+          </view>
+        </view>
+
+    </view>
+  </block>
+
+  <!-- 空状态 -->
+  <view class="decode-empty" wx:if="{{!hasVisibleSignals}}">
+    <text class="decode-empty-text">✦ 该类别暂无信号</text>
+  </view>
+
+  <!-- 底部 CTA 卡片 -->
+  <view class="cta-card">
+    <!-- 魔法框：花角装饰 + 四边中点星点 -->
+    <view class="card-corner card-corner-tl"></view>
+    <view class="card-corner card-corner-tr"></view>
+    <view class="card-corner card-corner-bl"></view>
+    <view class="card-corner card-corner-br"></view>
+    <view class="card-edge card-edge-top">✦</view>
+    <view class="card-edge card-edge-bottom">✦</view>
+    <view class="card-edge card-edge-left">✦</view>
+    <view class="card-edge card-edge-right">✦</view>
+    <text class="cta-title">✨破译肌肤小信号后，带你看看你的专属魔法秘典吧～</text>
+    <view class="cta-btn" bindtap="handleGoSecret">
+      <text class="cta-btn-text">去看专属魔法秘典 →</text>
+    </view>
+  </view>
+
+</view>

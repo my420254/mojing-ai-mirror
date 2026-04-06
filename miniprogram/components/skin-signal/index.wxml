@@ -1,0 +1,62 @@
+<view class="skin-signal-card magic-card">
+  <!-- 魔法框：花角装饰 + 四边中点星点 -->
+  <view class="card-corner card-corner-tl"></view>
+  <view class="card-corner card-corner-tr"></view>
+  <view class="card-corner card-corner-bl"></view>
+  <view class="card-corner card-corner-br"></view>
+  <view class="card-edge card-edge-top">✦</view>
+  <view class="card-edge card-edge-bottom">✦</view>
+  <view class="card-edge card-edge-left">✦</view>
+  <view class="card-edge card-edge-right">✦</view>
+
+  <view class="card-inner">
+    <!-- 标题 -->
+    <view class="section-title">
+      <view class="section-title-icon"></view>
+      <text class="section-title-text">肌肤小信号</text>
+    </view>
+
+    <!-- 脸部图示区域 -->
+    <view class="signal-face-wrap">
+      <image
+        class="signal-face-image"
+        src="{{signalImageUrl}}"
+        mode="aspectFit"
+        wx:if="{{signalImageUrl}}"
+      />
+      <view class="signal-face-placeholder" wx:else>
+        <text class="signal-face-placeholder-text">🧖</text>
+      </view>
+    </view>
+
+    <!-- 信号说明卡 -->
+    <view class="signal-info-card">
+      <text class="signal-info-icon">✦</text>
+      <view class="signal-info-content">
+        <view class="signal-info-text-wrap">
+          <text class="signal-info-text">你许的愿望，魔镜都记住啦！本次有 </text>
+          <text class="signal-info-text signal-info-text--bold">{{signalCount}} 个小信号</text>
+          <text class="signal-info-text">与你最在意的问题相关哦。</text>
+        </view>
+
+        <!-- 标签列表 -->
+        <view class="signal-tags">
+          <view
+            class="signal-tag"
+            wx:for="{{signalTags}}"
+            wx:key="*this"
+          >
+            <text class="signal-tag-text">{{item}}</text>
+          </view>
+        </view>
+
+        <text class="signal-footer-text">{{signalFooter}}</text>
+      </view>
+    </view>
+
+    <!-- 查看按钮 -->
+    <view class="signal-view-btn" bindtap="handleViewSignals">
+      <text class="signal-view-btn-text">逐一查看 →</text>
+    </view>
+  </view>
+</view>

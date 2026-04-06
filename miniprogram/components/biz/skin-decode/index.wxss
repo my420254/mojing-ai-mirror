@@ -1,0 +1,813 @@
+/* ============================
+   页面容器
+   ============================ */
+.decode-page {
+  padding: 24rpx 24rpx 100rpx;
+  min-height: 100vh;
+}
+
+/* ============================
+   通知 Banner
+   ============================ */
+.decode-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 16rpx;
+  background: linear-gradient(135deg, rgba(139,111,216,0.05) 0%, rgba(212,176,106,0.04) 100%);
+  border: 1rpx solid rgba(139,111,216,0.12);
+  border-radius: 20rpx;
+  padding: 24rpx 28rpx;
+  margin-bottom: 24rpx;
+}
+
+.decode-banner-icon {
+  font-size: 24rpx;
+  color: #8b6fd8;
+  flex-shrink: 0;
+  margin-top: 4rpx;
+  opacity: 0.7;
+}
+
+.decode-banner-text {
+  font-size: 22rpx;
+  color: #6b5ba8;
+  line-height: 1.75;
+}
+
+/* ============================
+   信号类型 Tab 卡片
+   ============================ */
+.decode-tab-card {
+  background: linear-gradient(180deg, #fffcf9 0%, #ffffff 100%);
+  border: 1rpx solid rgba(212,176,106,0.18);
+  border-radius: 20rpx;
+  margin-bottom: 24rpx;
+  overflow: hidden;
+}
+
+.decode-tab-bar {
+  display: flex;
+  justify-content: space-evenly;
+}
+
+.decode-tab-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 20rpx 16rpx 14rpx;
+  position: relative;
+  gap: 0rpx;
+}
+
+.decode-tab-item-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 4rpx;
+}
+
+.decode-tab-label {
+  font-size: 22rpx;
+  font-weight: 600;
+  color: #b8a08a;
+  font-family: "Noto Serif SC", serif;
+  letter-spacing: 0rpx;
+  white-space: nowrap;
+}
+
+.decode-tab-item--active .decode-tab-label {
+  color: #3a3a3a;
+}
+
+/* 圆圈问号按钮 */
+.decode-tab-info-btn {
+  width: 24rpx;
+  height: 24rpx;
+  border-radius: 50%;
+  border: 1.5rpx solid rgba(184, 160, 138, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 2rpx;
+  flex-shrink: 0;
+}
+
+.decode-tab-info-btn--active {
+  border-color: #8b6fd8;
+  background: rgba(139, 111, 216, 0.08);
+}
+
+.decode-tab-info-icon {
+  font-size: 16rpx;
+  color: #b8a08a;
+  line-height: 1;
+}
+
+.decode-tab-info-btn--active .decode-tab-info-icon {
+  color: #8b6fd8;
+}
+
+.decode-tab-underline {
+  position: absolute;
+  bottom: 0;
+  left: 20rpx;
+  right: 20rpx;
+  height: 4rpx;
+  border-radius: 9999rpx;
+  background: linear-gradient(90deg, #d4b06a 0%, #c490d4 50%, #8b6fd8 100%);
+}
+
+.decode-tab-sep {
+  height: 1rpx;
+  background: #eeeeee;
+  margin: 0 24rpx;
+}
+
+.decode-tab-desc {
+  padding: 20rpx 24rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+}
+
+.decode-tab-desc-main {
+  font-size: 20rpx;
+  color: #4f4f4f;
+  line-height: 1.65;
+}
+
+.decode-tab-desc-examples {
+  font-size: 18rpx;
+  color: #9a8a7a;
+  line-height: 1.6;
+}
+
+.decode-tab-desc-citation {
+  font-size: 16rpx;
+  color: #bbbbbb;
+  line-height: 1.6;
+  margin-top: 4rpx;
+}
+
+/* ============================
+   Tab 描述区信号标签 Pills
+   ============================ */
+.decode-tab-signal-tags {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 16rpx;
+  margin-top: 16rpx;
+  padding: 0;
+}
+
+.decode-signal-tag {
+  background: #f5f0ff;
+  border-radius: 9999rpx;
+  padding: 8rpx 24rpx;
+  flex-shrink: 0;
+}
+
+.decode-signal-tag--active {
+  background: #8b6fd8;
+}
+
+.decode-signal-tag-text {
+  font-size: 22rpx;
+  color: #b8a08a;
+  font-weight: 400;
+  line-height: 1.65;
+  white-space: nowrap;
+}
+
+.decode-signal-tag-text--active {
+  color: #ffffff;
+  font-weight: 500;
+}
+
+/* ============================
+   信号标题行
+   ============================ */
+.signal-title-row {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  padding: 0 8rpx;
+  margin-bottom: 16rpx;
+}
+
+.signal-title-bar {
+  width: 8rpx;
+  height: 40rpx;
+  border-radius: 9999rpx;
+  flex-shrink: 0;
+  background: linear-gradient(180deg, #d4b06a 0%, #c8a080 17%, #b99898 33%, #ad94aa 50%, #a189bb 67%, #9580ca 83%, #8b6fd8 100%);
+}
+
+.signal-name {
+  flex: 1;
+  font-size: 32rpx;
+  font-weight: 600;
+  color: #2b2b2b;
+  font-family: "Noto Serif SC", serif;
+}
+
+.signal-location {
+  font-size: 18rpx;
+  color: #9a8a7a;
+  flex-shrink: 0;
+}
+
+/* ============================
+   通用 MagicCard 卡片样式
+   ============================ */
+.magic-card,
+.formula-card,
+.cta-card {
+  position: relative;
+  background: linear-gradient(167deg, rgba(255,253,250,0.85) 6%, rgba(255,251,247,0.82) 58%, rgba(252,246,240,0.80) 94%);
+  border: 1rpx solid rgba(255,255,255,0.5);
+  border-radius: 28rpx;
+  box-shadow:
+    0 0 0 2rpx rgba(212,176,106,0.18),
+    0 8rpx 28rpx rgba(100,140,220,0.05),
+    0 12rpx 24rpx -8rpx rgba(80,120,200,0.03),
+    inset 0 2rpx 0 0 rgba(255,255,255,0.6);
+  overflow: hidden;
+  margin-bottom: 24rpx;
+  padding: 28rpx 28rpx 0;
+}
+
+/* ===== 魔法框（花角 + 四边星点）—— 继承自 report/index.wxss via addGlobalClass ===== */
+/* card-corner / card-edge 样式由 report/index.wxss 全局注入，此处补充本组件专属覆盖 */
+.magic-card .card-corner,
+.formula-card .card-corner,
+.cta-card .card-corner {
+  /* 继承全局花角样式，无需重复声明 */
+}
+
+.magic-card .card-edge,
+.formula-card .card-edge,
+.cta-card .card-edge {
+  /* 继承全局星点样式 */
+}
+
+/* ============================
+   Section Label 行
+   ============================ */
+.section-label-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin-bottom: 20rpx;
+}
+
+.section-label-row--spaced {
+  margin-top: 20rpx;
+}
+
+.section-label-dot {
+  font-size: 18rpx;
+  color: #8b6fd8;
+  opacity: 0.75;
+}
+
+.section-label-text {
+  font-size: 26rpx;
+  font-weight: 500;
+  color: #3a3a3a;
+  font-family: "Noto Serif SC", serif;
+  letter-spacing: 1rpx;
+}
+
+/* ============================
+   图片区域
+   ============================ */
+.image-area {
+  position: relative;
+  width: 100%;
+  height: 324rpx;
+  border-radius: 20rpx;
+  overflow: hidden;
+  margin-bottom: 20rpx;
+  background: #e0dada;
+}
+
+.image-swiper {
+  width: 100%;
+  height: 324rpx;
+  border-radius: 20rpx;
+  overflow: hidden;
+}
+
+.image-slide {
+  position: relative;
+  width: 100%;
+  height: 324rpx;
+  overflow: hidden;
+}
+
+.signal-image {
+  width: 100%;
+  height: 324rpx;
+  display: block;
+}
+
+.image-gradient {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 96rpx;
+  background: linear-gradient(to top, rgba(0,0,0,0.5) 0%, transparent 100%);
+  pointer-events: none;
+}
+
+.image-expand-btn {
+  position: absolute;
+  top: 16rpx;
+  right: 16rpx;
+  width: 56rpx;
+  height: 56rpx;
+  border-radius: 50%;
+  background: rgba(0,0,0,0.3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.image-expand-icon {
+  font-size: 28rpx;
+  color: rgba(255,255,255,0.9);
+  line-height: 1;
+}
+
+.image-label-bar {
+  position: absolute;
+  bottom: 12rpx;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 32rpx;
+}
+
+.image-label-text {
+  font-size: 22rpx;
+  font-weight: 500;
+  color: rgba(255,255,255,0.9);
+}
+
+.image-pagination {
+  position: absolute;
+  bottom: 12rpx;
+  right: 16rpx;
+  display: flex;
+  gap: 8rpx;
+  align-items: center;
+}
+
+.pagination-dot {
+  width: 12rpx;
+  height: 12rpx;
+  border-radius: 50%;
+  background: rgba(255,255,255,0.5);
+}
+
+.pagination-dot--active {
+  background: #8b6fd8;
+}
+
+.image-location-marker {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 32rpx;
+  height: 32rpx;
+  border-radius: 50%;
+  background: rgba(139,111,216,0.3);
+  border: 1.5rpx solid rgba(139,111,216,0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.5;
+}
+
+/* ============================
+   分析文本块 (紫金渐变背景)
+   ============================ */
+.analysis-block {
+  background: linear-gradient(135deg, rgba(139,111,216,0.08) 0%, rgba(212,176,106,0.05) 100%);
+  border-radius: 20rpx;
+  padding: 20rpx 24rpx;
+  margin-bottom: 16rpx;
+}
+
+.analysis-text {
+  font-size: 22rpx;
+  color: #4f4f4f;
+  line-height: 1.75;
+  display: block;
+}
+
+/* ============================
+   收起深层破译 Toggle
+   ============================ */
+.collapse-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  padding: 8rpx 4rpx 16rpx;
+}
+
+.collapse-toggle--bottom {
+  padding-bottom: 24rpx;
+}
+
+.collapse-icon {
+  font-size: 18rpx;
+  color: #c8a070;
+}
+
+.collapse-text {
+  font-size: 20rpx;
+  font-weight: 500;
+  color: #c8a070;
+}
+
+/* ============================
+   AI 专业检测说明块
+   ============================ */
+.ai-detail-block {
+  background: #f8f5ff;
+  border: 1.5rpx solid rgba(139,111,216,0.08);
+  border-radius: 20rpx;
+  padding: 20rpx 24rpx;
+  margin-bottom: 20rpx;
+}
+
+.ai-detail-label {
+  display: block;
+  font-size: 18rpx;
+  font-weight: 500;
+  color: #8b6fd8;
+  margin-bottom: 12rpx;
+}
+
+.ai-detail-text {
+  font-size: 20rpx;
+  color: #4f4f4f;
+  line-height: 1.65;
+  display: block;
+}
+
+/* ============================
+   节区间分隔线
+   ============================ */
+.section-divider {
+  height: 1.5rpx;
+  background: linear-gradient(90deg, transparent 0%, rgba(139,111,216,0.18) 20%, rgba(212,176,106,0.15) 80%, transparent 100%);
+  margin: 4rpx 0 0;
+}
+
+/* ============================
+   西医/中医 Tab (紫色容器)
+   ============================ */
+.medicine-tabs-wrap {
+  background: rgba(139,111,216,0.08);
+  border-radius: 9999rpx;
+  padding: 8rpx;
+  display: flex;
+  gap: 16rpx;
+  margin-bottom: 20rpx;
+}
+
+.medicine-tabs-wrap--spaced {
+  margin-top: 20rpx;
+  margin-bottom: 24rpx;
+}
+
+.medicine-tab {
+  flex: 1;
+  text-align: center;
+  padding: 12rpx 0;
+  border-radius: 9999rpx;
+  font-size: 22rpx;
+  color: #3a3a3a;
+  line-height: 1.5;
+}
+
+.medicine-tab--active {
+  background: #ffffff;
+  box-shadow: 0 4rpx 8rpx rgba(100,140,220,0.1);
+  font-weight: 500;
+}
+
+/* ============================
+   配方步骤卡片 (紫色主题)
+   ============================ */
+.formula-card {
+  padding: 28rpx 28rpx 8rpx;
+}
+
+.recipe-step {
+  position: relative;
+  background: linear-gradient(153deg, rgba(251,249,255,0.88) 0%, rgba(248,245,255,0.85) 100%);
+  border: 1.5rpx solid rgba(139,111,216,0.22);
+  border-radius: 24rpx;
+  box-shadow: 0 4rpx 20rpx rgba(100,140,220,0.05), 0 2rpx 8rpx rgba(80,120,200,0.03);
+  overflow: hidden;
+  margin-bottom: 16rpx;
+  padding: 24rpx;
+}
+
+/* 步骤卡内 ✦ 装饰 */
+.recipe-star {
+  position: absolute;
+  font-size: 14rpx;
+  color: #8b6fd8;
+  pointer-events: none;
+  line-height: 1;
+}
+
+.recipe-star--tr {
+  top: 8rpx;
+  right: 12rpx;
+  opacity: 0.22;
+}
+
+.recipe-star--bl {
+  bottom: 8rpx;
+  left: 20rpx;
+  opacity: 0.14;
+}
+
+.recipe-star--br {
+  bottom: 8rpx;
+  right: 20rpx;
+  opacity: 0.14;
+}
+
+.recipe-step-body {
+  display: flex;
+  gap: 20rpx;
+  align-items: flex-start;
+}
+
+/* 步骤编号圆圈 */
+.recipe-num {
+  position: relative;
+  width: 48rpx;
+  height: 48rpx;
+  border-radius: 50%;
+  background: rgba(139,111,216,0.12);
+  border: 1.5rpx solid rgba(139,111,216,0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.recipe-num-text {
+  font-size: 20rpx;
+  font-weight: 700;
+  color: rgba(139,111,216,0.9);
+  line-height: 1;
+}
+
+.recipe-num-star {
+  position: absolute;
+  top: -2rpx;
+  left: -2rpx;
+  font-size: 9rpx;
+  color: rgba(139,111,216,0.55);
+  line-height: 1;
+}
+
+.recipe-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.recipe-header {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin-bottom: 16rpx;
+  flex-wrap: wrap;
+}
+
+.recipe-name {
+  font-size: 24rpx;
+  font-weight: 500;
+  color: #2b2b2b;
+  font-family: "Noto Serif SC", serif;
+}
+
+.recipe-freq-tag {
+  background: rgba(139,111,216,0.1);
+  border: 1.5rpx solid rgba(139,111,216,0.22);
+  border-radius: 16rpx;
+  padding: 3rpx 12rpx;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.recipe-freq-text {
+  font-size: 16rpx;
+  color: #8b6fd8;
+  line-height: 22rpx;
+  white-space: nowrap;
+}
+
+.recipe-step-text-wrap {
+  margin-bottom: 16rpx;
+  font-size: 0;
+}
+
+.recipe-step-label,
+.recipe-step-text {
+  font-size: 20rpx;
+  line-height: 1.65;
+  vertical-align: top;
+}
+
+.recipe-step-label {
+  font-size: 20rpx;
+  font-weight: 500;
+  color: #8b6fd8;
+}
+
+.recipe-step-text {
+  font-size: 20rpx;
+  color: #4f4f4f;
+  line-height: 1.65;
+}
+
+/* 收起/展开魔法解读 Toggle */
+.recipe-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: linear-gradient(90deg, rgba(212,176,106,0.08) 0%, rgba(212,176,106,0.04) 100%);
+  border: 1.5rpx solid rgba(212,176,106,0.18);
+  border-radius: 16rpx;
+  padding: 10rpx 20rpx;
+  margin-bottom: 12rpx;
+}
+
+.recipe-toggle-text {
+  font-size: 18rpx;
+  font-weight: 500;
+  color: #c4973a;
+}
+
+.recipe-toggle-icon {
+  font-size: 20rpx;
+  color: #c4973a;
+}
+
+/* 展开详情 */
+.recipe-detail {
+  background: #f8f5ff;
+  border-top: 1.5rpx solid rgba(238,238,238,0.8);
+  border-radius: 20rpx;
+  padding: 16rpx 16rpx;
+}
+
+.recipe-detail-text {
+  font-size: 20rpx;
+  color: #8b6fd8;
+  line-height: 1.65;
+  display: block;
+}
+
+/* ============================
+   空状态
+   ============================ */
+.decode-empty {
+  padding: 80rpx 32rpx;
+  text-align: center;
+}
+
+.decode-empty-text {
+  font-size: 28rpx;
+  color: #b8a890;
+}
+
+/* ============================
+   魔法依据 折叠卡片
+   ============================ */
+.references-card {
+  margin: 20rpx 0 0;
+  border-radius: 24rpx;
+  border: 1.5rpx solid #e8e2f8;
+  background: linear-gradient(180deg, #fafaff 0%, #f8f5ff 100%);
+  overflow: hidden;
+}
+
+.references-header {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding: 20rpx 24rpx;
+}
+
+.references-icon {
+  font-size: 20rpx;
+  color: #b8a8c8;
+  margin-right: 8rpx;
+}
+
+.references-title {
+  font-size: 20rpx;
+  font-weight: 500;
+  color: #9a8a9a;
+  margin-right: 8rpx;
+}
+
+.references-subtitle {
+  font-size: 16rpx;
+  color: #c5bac8;
+  flex: 1;
+}
+
+.references-arrow {
+  font-size: 28rpx;
+  color: #c5bac8;
+  transform: rotate(90deg);
+  display: inline-block;
+  transition: transform 0.2s;
+}
+
+.references-arrow--open {
+  transform: rotate(-90deg);
+}
+
+.references-body {
+  padding: 0 24rpx 20rpx;
+}
+
+.references-group {
+  margin-bottom: 16rpx;
+}
+
+.references-group-title {
+  display: block;
+  font-size: 18rpx;
+  font-weight: 500;
+  color: #9a8a7a;
+  margin-bottom: 10rpx;
+}
+
+.references-item {
+  display: block;
+  font-size: 16rpx;
+  color: #9a9aa8;
+  line-height: 2;
+}
+
+.references-disclaimer-row {
+  padding-top: 14rpx;
+  border-top: 1.5rpx solid #eeeeee;
+  margin-top: 8rpx;
+}
+
+.references-disclaimer {
+  font-size: 16rpx;
+  color: #c5bac8;
+  line-height: 1.8;
+}
+
+/* ============================
+   底部 CTA 卡片
+   ============================ */
+.cta-card {
+  padding: 24rpx 28rpx 24rpx;
+  margin-bottom: 0;
+}
+
+.cta-title {
+  display: block;
+  font-size: 24rpx;
+  color: #2b2b2b;
+  line-height: 1.75;
+  margin-bottom: 20rpx;
+}
+
+.cta-btn {
+  background: #f2c4b3;
+  border-radius: 16rpx;
+  padding: 20rpx;
+  text-align: center;
+  box-shadow: 0 6rpx 32rpx rgba(242,196,179,0.35);
+}
+
+.cta-btn-text {
+  font-size: 24rpx;
+  font-weight: 500;
+  color: #ffffff;
+  letter-spacing: 1rpx;
+}

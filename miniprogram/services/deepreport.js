@@ -1,0 +1,38 @@
+/**
+ * 深度报告接口服务（适配 ui/miniprogram/utils/request.ts）
+ */
+
+// request.ts 编译后 default export 通过 .default 访问
+const request = require('../utils/request').default
+
+/**
+ * 获取最新报告（不限已读/未读，取列表第一条）
+ */
+function getLatestReport() {
+  return request({ url: '/report/list', method: 'GET', params: { limit: 1 }, custom: { showLoading: false } })
+    .then(function(res) {
+      console.log('[deepreport] /report/list raw res:', JSON.stringify(res))
+      var list = res.data
+      return Array.isArray(list) && list.length > 0 ? list[0] : null
+    })
+}
+
+/**
+ * 获取报告详情
+ * @param {string} reportId
+ */
+function getReport(reportId) {
+  return request({ url: '/report/' + reportId, method: 'GET' })
+    .then(function(res) { return res.data })
+}
+
+/**
+ * 标记报告已读
+ * @param {string} reportId
+ */
+function markRead(reportId) {
+  return request({ url: '/report/' + reportId + '/read', method: 'PUT', custom: { showLoading: false, showError: false } })
+    .then(function(res) { return res.data })
+}
+
+module.exports = { getLatestReport, getReport, markRead }

@@ -1,0 +1,185 @@
+.skin-attr-card {
+  width: 100%;
+}
+
+/* 双列属性卡 */
+.attr-cards-row {
+  display: flex;
+  gap: 16rpx;
+  margin-bottom: 24rpx;
+}
+
+.attr-card {
+  flex: 1;
+  border-radius: 14rpx;
+  border: 1.5rpx solid rgba(212,176,106,0.2);
+  padding: 18rpx 20rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+  /* 肌龄阶段默认：暖粉渐变 */
+  background: linear-gradient(151deg, rgb(251,247,245) 0%, rgb(249,244,241) 20%, rgb(247,241,238) 40%, rgb(246,238,234) 60%, rgb(244,235,231) 80%, rgb(242,232,227) 100%);
+}
+
+/* 水油类型：蓝色渐变 */
+.attr-card--right {
+  background: linear-gradient(151deg, rgb(232,244,248) 0%, rgb(235,245,249) 25%, rgb(237,246,249) 50%, rgb(240,247,250) 75%, rgb(242,248,250) 100%);
+  border-color: rgba(91,168,200,0.2);
+}
+
+.attr-card-label {
+  font-size: 18rpx;
+  color: #9a8a7a;
+  line-height: 28rpx;
+}
+
+.attr-card--right .attr-card-label {
+  color: #7aabb8;
+}
+
+.attr-card-value {
+  font-size: 28rpx;
+  font-weight: 500;
+  color: #333333;
+  line-height: 40rpx;
+  font-family: "Noto Serif SC", serif;
+}
+
+.attr-card-range {
+  font-size: 18rpx;
+  color: #888888;
+  line-height: 26rpx;
+}
+
+.attr-card-focus-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 4rpx;
+  margin-top: 4rpx;
+}
+
+.attr-card-focus-dot {
+  font-size: 18rpx;
+  color: #90c4a9;
+  line-height: 26rpx;
+  flex-shrink: 0;
+}
+
+.attr-card-focus-text {
+  font-size: 18rpx;
+  color: #90c4a9;
+  line-height: 26rpx;
+}
+
+/* 介绍语 */
+.attr-intro-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12rpx;
+  margin-bottom: 20rpx;
+  padding: 16rpx;
+  background: rgba(212,160,106,0.04);
+  border-radius: 12rpx;
+}
+
+.attr-intro-icon {
+  font-size: 22rpx;
+  color: #c8a070;
+  flex-shrink: 0;
+  line-height: 36rpx;
+}
+
+.attr-intro-text {
+  font-size: 22rpx;
+  color: #4a4a4a;
+  line-height: 36rpx;
+  flex: 1;
+}
+
+/* 展开/收起 */
+.attr-toggle {
+  padding: 4rpx 0 16rpx;
+}
+
+.attr-toggle-text {
+  font-size: 22rpx;
+  color: #c8a070;
+}
+
+/* 分类详情 */
+.attr-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+
+.attr-section-header {
+  margin-bottom: 16rpx;
+}
+
+.attr-section-header--mt {
+  margin-top: 24rpx;
+}
+
+.attr-section-title {
+  font-size: 22rpx;
+  color: #6a6a6a;
+  line-height: 34rpx;
+}
+
+/* 类型列表 */
+.attr-type-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+
+.attr-type-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+}
+
+.attr-type-header {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.attr-type-indicator {
+  width: 10rpx;
+  height: 10rpx;
+  border-radius: 50%;
+  background: rgba(212,176,106,0.3);
+  flex-shrink: 0;
+}
+
+.attr-type-indicator--active {
+  background: #c8a070;
+}
+
+.attr-type-name {
+  font-size: 22rpx;
+  color: #6a6a6a;
+  line-height: 34rpx;
+}
+
+.attr-type-name--active {
+  font-weight: 500;
+  color: #c8a070;
+}
+
+.attr-type-tag {
+  font-size: 18rpx;
+  color: #c8a070;
+  background: rgba(200,160,112,0.08);
+  border-radius: 9999rpx;
+  padding: 2rpx 10rpx;
+}
+
+.attr-type-desc {
+  font-size: 20rpx;
+  color: #888;
+  line-height: 32rpx;
+  padding-left: 22rpx;
+}

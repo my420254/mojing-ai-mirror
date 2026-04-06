@@ -1,0 +1,70 @@
+<!-- P3Plan 关注重点内容块 (由 include 引入) -->
+<view class="p3plan-inner">
+
+  <view class="p3plan-header">
+    <text class="p3plan-header-icon">✦</text>
+    <text class="p3plan-title">随时调整关注重点</text>
+  </view>
+  <text class="p3plan-subtitle">魔镜已按的关注点生成方案，可直接增删标签即时调整</text>
+
+  <!-- 当前重点标签 -->
+  <view class="p3plan-section">
+    <text class="p3plan-section-label">当前重点：</text>
+    <view class="p3plan-active-tags">
+      <view
+        class="p3plan-active-tag"
+        wx:for="{{viewFocusTags}}"
+        wx:key="label"
+        wx:for-item="tag"
+        bindtap="handleFocusTagRemove"
+        data-tag-index="{{index}}"
+      >
+        <text>{{tag.label}} ×</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 更多可选方向 -->
+  <view class="p3plan-section">
+    <text class="p3plan-section-label">更多可选方向：</text>
+    <view class="p3plan-more-tags">
+      <view
+        class="p3plan-more-tag"
+        wx:for="{{moreFocusTags}}"
+        wx:key="*this"
+        wx:for-item="tag"
+        bindtap="handleMoreTagAdd"
+        data-tag="{{tag}}"
+      >{{tag}}</view>
+    </view>
+  </view>
+
+  <!-- 手写输入行 -->
+  <view class="p3plan-input-row">
+    <view class="p3plan-input-wrap">
+      <input
+        class="p3plan-input"
+        placeholder="手写输入你的关注点..."
+        value="{{noteText}}"
+        bindinput="handleNoteInput"
+        placeholder-style="color: #c5bab0; font-size: 22rpx;"
+      />
+      <text class="p3plan-input-edit-icon">✎</text>
+    </view>
+    <!-- 麦克风按钮（语音输入） -->
+    <view class="p3plan-voice-btn">
+      <image class="p3plan-voice-icon" src="/assets/icons/voice.svg" mode="aspectFit" />
+    </view>
+    <!-- 确认按钮：将输入内容添加到当前重点 -->
+    <view class="p3plan-confirm-btn" bindtap="handleConfirmInput">
+      <text class="p3plan-confirm-text">确认</text>
+    </view>
+  </view>
+
+  <!-- 重新生成按钮 -->
+  <view class="p3plan-regen-btn" bindtap="handleRegenerate">
+    <text class="p3plan-regen-icon">✦</text>
+    <text class="p3plan-regen-text">重新生成深度报告</text>
+  </view>
+
+</view>

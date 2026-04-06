@@ -1,0 +1,260 @@
+const { getLatestReport, getReport, markRead } = require('../../services/deepreport')
+
+const TAB_BG_STYLES = {
+  overview: 'linear-gradient(180deg, #ffffff 0%, #ffffff 35%, #fffcf9 60%, #fdf6ee 80%, #faf0e8 100%)',
+  decode:   'linear-gradient(180deg, #ffffff 0%, #ffffff 30%, #fbf9ff 48%, #f5eefa 62%, #faf0f6 80%, #fff5f8 100%)',
+  secret:   'linear-gradient(180deg, #ffffff 0%, #ffffff 45%, #fffbfa 68%, #fff7f5 100%)',
+  track:    'linear-gradient(180deg, #ffffff 0%, #ffffff 38%, #f6fbf9 62%, #eef6f2 82%, #f3eeee 100%)',
+  more:     'linear-gradient(180deg, #ffffff 0%, #ffffff 38%, #f4f9fd 62%, #eaf2f8 82%, #f0edf4 100%)',
+}
+
+// 导航栏背景：与页面底色对应的半透明磨砂感渐变
+const TAB_HEADER_BG = {
+  overview: 'linear-gradient(180deg, rgba(255,252,248,0.98) 0%, rgba(255,249,242,0.96) 70%, rgba(253,246,238,0.94) 100%)',
+  decode:   'linear-gradient(180deg, rgba(253,251,255,0.98) 0%, rgba(251,248,255,0.96) 70%, rgba(248,240,252,0.94) 100%)',
+  secret:   'linear-gradient(180deg, rgba(255,253,252,0.98) 0%, rgba(255,251,250,0.96) 70%, rgba(255,247,245,0.94) 100%)',
+  track:    'linear-gradient(180deg, rgba(248,253,251,0.98) 0%, rgba(246,251,249,0.96) 70%, rgba(238,246,242,0.94) 100%)',
+  more:     'linear-gradient(180deg, rgba(247,251,255,0.98) 0%, rgba(244,249,253,0.96) 70%, rgba(234,242,248,0.94) 100%)',
+}
+
+// 导航栏底部分割线颜色
+const TAB_DIVIDER_COLOR = {
+  overview: 'rgba(238,224,204,0.8)',
+  decode:   'rgba(210,195,235,0.8)',
+  secret:   'rgba(235,210,205,0.8)',
+  track:    'rgba(195,228,215,0.8)',
+  more:     'rgba(195,220,242,0.8)',
+}
+
+// coreMetric 已由数据库 slow_model_reports.overview_json.radarDimensions[].coreMetric 提供，无需前端静态配置
+
+Page({
+  data: {
+    statusBarHeight: 0,
+    activeTab: 'overview',
+    pageBgStyle: TAB_BG_STYLES.overview,
+    pageHeaderBgStyle: TAB_HEADER_BG.overview,
+    pageHeaderBorderColor: TAB_DIVIDER_COLOR.overview,
+
+    tabIcons: [
+      '/assets/icons/report-tab-overview.svg',
+      '/assets/icons/report-tab-decode.svg',
+      '/assets/icons/report-tab-secret.svg',
+      '/assets/icons/report-tab-track.svg',
+      '/assets/icons/report-tab-more.svg',
+    ],
+
+    // 以下字段由 API 响应后通过 _distributePageData() 分发，初始为空
+    reportDate: '',
+    reportType: '深度检测报告',
+    introText: '',
+
+    radarDimensions: [],
+    radarOverview: [],
+
+    skinSignalCount: 0,
+    skinSignalTags: [],
+    skinSignalFooter: '',
+    skinSignalImageUrl: '',
+    skinSignalLocationLabels: [],
+
+    skinStage: '',
+    skinOilType: '',
+    skinOilDesc: '',
+    skinAttributeIntroText: '',
+
+    // Tab2 数据（传给 skin-decode 组件）
+    decodeBannerText: '',
+    decodeSignals: [],
+
+    // Tab3 数据（传给 magic-prescription 组件）
+    secretLocationText: '',
+    secretMorningSteps: [],
+    secretEveningSteps: [],
+    secretInternalSteps: [],
+    secretFocusTags: [],
+
+    // Tab4 数据（传给 growth-tracking 组件）
+    trackTalentTags: [],
+    trackSignalItems: [],
+
+    isOverviewExpanded: true,
+    isFairyWhisperExpanded: false,
+  },
+
+  onLoad() {
+    const { statusBarHeight } = wx.getSystemInfoSync()
+    this.setData({ statusBarHeight })
+  },
+
+  onShow() {
+    const pages = getCurrentPages()
+    const currentPage = pages[pages.length - 1]
+    // 只使用 URL 参数中的 reportId，不使用硬编码的测试 ID
+    const reportId = (currentPage && currentPage.options && currentPage.options.reportId) || ''
+    // 只在首次或 reportId 变化时重新加载
+    if (this._loadedReportId === reportId && this._loadedReportId !== '') return
+    this._loadedReportId = reportId
+    this._loadReport(reportId)
+  },
+
+  async _loadReport(reportId) {
+    if (this._isLoading) return
+    this._isLoading = true
+    try {
+      let id = reportId
+      if (!id) {
+        // 没有指定 reportId，获取当前登录用户的最新报告
+        const latest = await getLatestReport()
+        if (!latest || !latest.reportId) {
+          console.warn('[report] 暂无报告数据')
+          return
+        }
+        id = latest.reportId
+      }
+      const report = await getReport(id)
+      console.log('[report] getReport raw:', JSON.stringify(report).slice(0, 300))
+      if (report && report.pageData) {
+        this._distributePageData(report)
+        markRead(id).catch(() => {})
+      } else {
+        console.warn('[report] report 或 pageData 为空', report)
+      }
+    } catch (e) {
+      console.error('[report] 加载报告失败', e)
+    } finally {
+      this._isLoading = false
+    }
+  },
+
+  /**
+   * 将 API 返回的 pageData 分发到各 Tab 所需的 data 字段
+   */
+  _distributePageData(report) {
+    const { pageData, createTime } = report
+    const overview  = pageData.overview  || {}
+    const decode    = pageData.decode    || {}
+    const secret    = pageData.secret    || {}
+    const track     = pageData.track     || {}
+
+    // reportDate：将 createTime 格式化为 "YYYY年M月D日"
+    const date = createTime ? new Date(createTime) : new Date()
+    const reportDate = `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`
+
+    // 雷达图：coreMetric 已由数据库提供，直接使用
+    const radarDimensions = (overview.radarDimensions || [])
+    const radarOverview = radarDimensions.map(d => ({ ...d }))
+
+    const signal = overview.signal || {}
+    const skinAttr = overview.skinAttribute || {}
+
+    console.log('[report] decode:', JSON.stringify(decode).slice(0, 500))
+    console.log('[report] decode.signals count:', (decode.signals || []).length)
+    if (decode.signals && decode.signals.length > 0) {
+      console.log('[report] first signal:', JSON.stringify(decode.signals[0]).slice(0, 300))
+    }
+
+    this.setData({
+      reportDate,
+
+      // Tab1 — 肌肤全貌
+      introText: overview.introText || '',
+      radarDimensions,
+      radarOverview,
+      skinSignalCount: signal.count || 0,
+      skinSignalTags: signal.tags || [],
+      skinSignalFooter: signal.footer || '',
+      skinSignalImageUrl: signal.imageUrl || '',
+      skinSignalLocationLabels: signal.locationLabels || [],
+      skinStage: skinAttr.stage || '',
+      skinOilType: skinAttr.oilType || '',
+      skinOilDesc: skinAttr.oilDesc || '',
+      skinAttributeIntroText: skinAttr.introText || '',
+
+      // Tab2 — 深层破译
+      decodeBannerText: decode.bannerText || '',
+      decodeSignals: decode.signals || [],
+
+      // Tab3 — 魔法秘典
+      secretLocationText: secret.locationText || '',
+      secretMorningSteps: secret.morningSteps || [],
+      secretEveningSteps: secret.eveningSteps || [],
+      secretInternalSteps: secret.internalSteps || [],
+      secretFocusTags: secret.focusTags || [],
+
+      // Tab4 — 成长追踪
+      trackTalentTags: track.talentTags || [],
+      trackSignalItems: track.signalItems || [],
+    })
+  },
+
+  _scrollToTop() {
+    this.createSelectorQuery()
+      .select('#reportScroll')
+      .node()
+      .exec((res) => {
+        if (res[0] && res[0].node) {
+          res[0].node.scrollTo({ top: 0, animated: false })
+        }
+      })
+  },
+
+  handleToggleOverview() {
+    this.setData({ isOverviewExpanded: !this.data.isOverviewExpanded })
+  },
+
+  handleToggleFairyWhisper() {
+    this.setData({ isFairyWhisperExpanded: !this.data.isFairyWhisperExpanded })
+  },
+
+  handleTabTap(e) {
+    const { tab } = e.currentTarget.dataset
+    if (tab === 'overview' || tab === 'decode' || tab === 'secret' || tab === 'track' || tab === 'more') {
+      this.setData({
+        activeTab: tab,
+        pageBgStyle: TAB_BG_STYLES[tab],
+        pageHeaderBgStyle: TAB_HEADER_BG[tab],
+        pageHeaderBorderColor: TAB_DIVIDER_COLOR[tab],
+      })
+      this._scrollToTop()
+    } else {
+      wx.showToast({ title: '功能开发中', icon: 'none' })
+    }
+  },
+
+  handleGoOverview() {
+    this.setData({
+      activeTab: 'overview',
+      pageBgStyle: TAB_BG_STYLES.overview,
+      pageHeaderBgStyle: TAB_HEADER_BG.overview,
+      pageHeaderBorderColor: TAB_DIVIDER_COLOR.overview,
+    })
+    this._scrollToTop()
+  },
+
+  handleGoSecret() {
+    this.setData({
+      activeTab: 'secret',
+      pageBgStyle: TAB_BG_STYLES.secret,
+      pageHeaderBgStyle: TAB_HEADER_BG.secret,
+      pageHeaderBorderColor: TAB_DIVIDER_COLOR.secret,
+    })
+    this._scrollToTop()
+  },
+
+  handleBack() {
+    wx.navigateBack()
+  },
+
+  handleRegenerate() {
+    wx.showToast({ title: '功能开发中', icon: 'none' })
+  },
+
+  handleViewSignals() {
+    wx.showToast({ title: '功能开发中', icon: 'none' })
+  },
+
+  handleViewAttribute() {
+    wx.showToast({ title: '功能开发中', icon: 'none' })
+  },
+})

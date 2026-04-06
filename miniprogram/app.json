@@ -18,7 +18,8 @@
     "pages/device-manage/index",
     "pages/device-detail/index",
     "pages/settings/index",
-    "pages/scan/index"
+    "pages/scan/index",
+    "pages/deep-report/index"
   ],
   "tabBar": {
     "custom": true,

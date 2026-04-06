@@ -58,6 +58,8 @@ Temporary Items
 *.swp
 *.swo
 *~
+.omc/
+**/.omc/
 
 # ─── 本地参考（整项目目录，仅本机查阅，勿入库）────────────
 mojing-project/

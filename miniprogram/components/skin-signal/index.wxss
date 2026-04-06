@@ -1,0 +1,108 @@
+.skin-signal-card {
+  width: 100%;
+}
+
+/* 脸部图示 */
+.signal-face-wrap {
+  border-radius: 28rpx;
+  overflow: hidden;
+  background: linear-gradient(170deg, #fbf7f5 8%, #f5ede7 92%);
+  margin-bottom: 20rpx;
+  height: 280rpx;
+  position: relative;
+}
+
+.signal-face-image {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.signal-face-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.signal-face-placeholder-text {
+  font-size: 80rpx;
+}
+
+/* 信号说明卡 */
+.signal-info-card {
+  background: linear-gradient(to right, rgba(212,160,106,0.06), rgba(242,196,179,0.06));
+  border-radius: 14rpx;
+  padding: 20rpx;
+  display: flex;
+  gap: 16rpx;
+  align-items: flex-start;
+  margin-bottom: 16rpx;
+}
+
+.signal-info-icon {
+  font-size: 22rpx;
+  color: #c8a070;
+  flex-shrink: 0;
+  line-height: 36rpx;
+}
+
+.signal-info-content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+
+.signal-info-text-wrap {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.signal-info-text {
+  font-size: 22rpx;
+  color: #4a4a4a;
+  line-height: 36rpx;
+}
+
+.signal-info-text--bold {
+  font-weight: 500;
+}
+
+/* 信号标签 */
+.signal-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16rpx;
+}
+
+.signal-tag {
+  background: rgba(215,124,143,0.07);
+  border: 1.5rpx solid rgba(215,124,143,0.14);
+  border-radius: 9999rpx;
+  padding: 6rpx 22rpx;
+}
+
+.signal-tag-text {
+  font-size: 20rpx;
+  color: #d77c8f;
+  white-space: nowrap;
+}
+
+.signal-footer-text {
+  font-size: 20rpx;
+  color: #4a4a4a;
+  line-height: 30rpx;
+}
+
+/* 查看按钮 */
+.signal-view-btn {
+  padding: 8rpx 0;
+}
+
+.signal-view-btn-text {
+  font-size: 22rpx;
+  font-weight: 500;
+  color: #c8a070;
+}

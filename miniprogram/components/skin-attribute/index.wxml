@@ -1,0 +1,81 @@
+<view class="skin-attr-card magic-card">
+  <!-- 魔法框：花角装饰 + 四边中点星点 -->
+  <view class="card-corner card-corner-tl"></view>
+  <view class="card-corner card-corner-tr"></view>
+  <view class="card-corner card-corner-bl"></view>
+  <view class="card-corner card-corner-br"></view>
+  <view class="card-edge card-edge-top">✦</view>
+  <view class="card-edge card-edge-bottom">✦</view>
+  <view class="card-edge card-edge-left">✦</view>
+  <view class="card-edge card-edge-right">✦</view>
+
+  <view class="card-inner">
+    <!-- 标题 -->
+    <view class="section-title">
+      <view class="section-title-icon"></view>
+      <text class="section-title-text">肌肤属性</text>
+    </view>
+
+    <!-- 双列属性卡 -->
+    <view class="attr-cards-row">
+      <!-- 肌龄阶段 -->
+      <view class="attr-card">
+        <text class="attr-card-label">肌龄阶段</text>
+        <text class="attr-card-value">{{skinStage}}</text>
+      </view>
+
+      <!-- 水油类型 -->
+      <view class="attr-card attr-card--right">
+        <text class="attr-card-label">水油类型</text>
+        <text class="attr-card-value">{{skinOilType}}</text>
+        <text class="attr-card-range">{{skinOilDesc}}</text>
+      </view>
+    </view>
+
+    <!-- 魔镜介绍语（来自 agent 生成的 skinAttribute.introText） -->
+    <view class="attr-intro-row" wx:if="{{introText}}">
+      <text class="attr-intro-icon">✦</text>
+      <text class="attr-intro-text">{{introText}}</text>
+    </view>
+
+    <!-- 展开/收起分类依据 -->
+    <view class="attr-toggle" bindtap="handleToggle">
+      <text class="attr-toggle-text">{{isExpanded ? '收起分类依据' : '展开分类依据'}} ↑</text>
+    </view>
+
+    <!-- 分类依据详情 -->
+    <view class="attr-detail" wx:if="{{isExpanded}}">
+      <!-- 基础分类 -->
+      <view class="attr-section-header">
+        <text class="attr-section-title">基础分类：按水油平衡划分（4大核心类型）</text>
+      </view>
+
+      <view class="attr-type-list">
+        <view class="attr-type-item" wx:for="{{oilTypes}}" wx:key="name">
+          <view class="attr-type-header">
+            <view class="attr-type-indicator {{item.active ? 'attr-type-indicator--active' : ''}}"></view>
+            <text class="attr-type-name {{item.active ? 'attr-type-name--active' : ''}}">{{item.name}}</text>
+            <text class="attr-type-tag" wx:if="{{item.active}}">← 你在这里</text>
+          </view>
+          <text class="attr-type-desc">{{item.desc}}</text>
+        </view>
+      </view>
+
+      <!-- 年龄相关分类 -->
+      <view class="attr-section-header attr-section-header--mt">
+        <text class="attr-section-title">年龄相关分类（3阶段）</text>
+      </view>
+
+      <view class="attr-type-list">
+        <view class="attr-type-item" wx:for="{{ageTypes}}" wx:key="name">
+          <view class="attr-type-header">
+            <view class="attr-type-indicator {{item.active ? 'attr-type-indicator--active' : ''}}"></view>
+            <text class="attr-type-name {{item.active ? 'attr-type-name--active' : ''}}">{{item.name}}</text>
+            <text class="attr-type-tag" wx:if="{{item.active}}">← 你在这里</text>
+          </view>
+          <text class="attr-type-desc">{{item.desc}}</text>
+        </view>
+      </view>
+    </view>
+  </view>
+</view>
