@@ -1,9 +1,40 @@
+import { clearBindFlowDraftState } from '../../utils/bind-flow-state'
 import tcpClient, { type WifiItem } from '../../utils/tcp-client'
 
 const app = getApp<IAppOption>()
 
+/** 为 true 表示已通过 redirectTo 进入 bind-result，onUnload 不清 deviceInfo、不强制关 TCP（bind-result/onLoad 会关） */
+let wifiSetupLeftViaRedirectToResult = false
+
+function initialWifiSetupData(): {
+  dropdownOpen: boolean
+  selectedWifi: string
+  password: string
+  wifiError: string
+  passwordError: string
+  loading: boolean
+  wifiList: WifiItem[]
+  tcpConnecting: boolean
+  tcpStatus: string
+  tcpError: string
+} {
+  return {
+    dropdownOpen: false,
+    selectedWifi: '',
+    password: '',
+    wifiError: '',
+    passwordError: '',
+    loading: false,
+    wifiList: [],
+    tcpConnecting: true,
+    tcpStatus: '正在连接设备...',
+    tcpError: '',
+  }
+}
+
 Page({
   data: {
+    statusBarHeight: 0,
     dropdownOpen: false,
     selectedWifi: '',
     password: '',
@@ -17,11 +48,35 @@ Page({
   },
 
   onLoad() {
+    wifiSetupLeftViaRedirectToResult = false
+    this.setData({
+      statusBarHeight: wx.getSystemInfoSync().statusBarHeight || 44,
+      ...initialWifiSetupData(),
+    })
     this.initTcpAndScanWifi()
   },
 
   onUnload() {
-    // 页面卸载时不关闭 TCP，bind-result 还需要用
+    if (!wifiSetupLeftViaRedirectToResult) {
+      clearBindFlowDraftState()
+      try {
+        tcpClient.close()
+      } catch {
+        /* ignore */
+      }
+    }
+    wifiSetupLeftViaRedirectToResult = false
+  },
+
+  /** 返回 / 取消：清草稿、断 TCP、回上一页 */
+  onCancelWifiSetup() {
+    clearBindFlowDraftState()
+    try {
+      tcpClient.close()
+    } catch {
+      /* ignore */
+    }
+    wx.navigateBack()
   },
 
   async initTcpAndScanWifi() {
@@ -121,6 +176,7 @@ Page({
         console.log('[WifiSetup] set_wifi 成功')
       }
 
+      wifiSetupLeftViaRedirectToResult = true
       wx.redirectTo({ url: '/pages/bind-result/index' })
     } catch (err) {
       console.error('[WifiSetup] set_wifi 失败:', err)

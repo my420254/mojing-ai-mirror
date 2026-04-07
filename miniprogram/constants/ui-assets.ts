@@ -5,8 +5,8 @@
  * 且微信真机预览常无法加载，导致 `<image>` 空白。
  */
 
-/** 自定义 Tab：对话 */
-export const TAB_BAR_CHAT_ICON = '/assets/images/chat_nav_search_341777.svg'
+/** 自定义 Tab：对话（Figma 870:15415 气泡线框） */
+export const TAB_BAR_CHAT_ICON = '/assets/images/tab_bar_chat_87015415.svg'
 /** 自定义 Tab：秘典（文档感，与「深度报告」行图标同源） */
 export const TAB_BAR_WIKI_ICON = '/assets/images/profile_menu_report.svg'
 /** 自定义 Tab：精灵服务 / 我的（设置入口同 profile） */

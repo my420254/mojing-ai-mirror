@@ -11,6 +11,8 @@
  * 普通网址、微信文本码等无法解析，会提示「二维码内容无法解析」。
  */
 
+import { normalizeDeviceEndpoint } from './device-endpoint'
+
 export interface QrResult {
   deviceCode: string
   ip: string
@@ -24,11 +26,11 @@ export function parseQrContent(raw: string): QrResult | null {
   try {
     const data = JSON.parse(str) as Record<string, unknown>
     const deviceCode = (data.deviceCode ?? data.device_code ?? '') as string
-    const ip = (data.ip ?? '') as string
-    const port = Number(data.port) || 8888
+    const rawIp = (data.ip ?? '') as string
+    const ep = normalizeDeviceEndpoint(rawIp, data.port as number | string | undefined)
 
-    if (deviceCode && ip) return { deviceCode, ip, port }
-    if (ip) return { deviceCode: 'unknown-device', ip, port }
+    if (deviceCode && ep.ip) return { deviceCode, ip: ep.ip, port: ep.port }
+    if (ep.ip) return { deviceCode: 'unknown-device', ip: ep.ip, port: ep.port }
   } catch {
     // 非 JSON，尝试逗号分隔
   }
@@ -36,9 +38,10 @@ export function parseQrContent(raw: string): QrResult | null {
   const parts = str.split(',')
   if (parts.length >= 2) {
     const deviceCode = parts[0].trim()
-    const ip = parts[1].trim()
-    const port = parseInt(parts[2], 10) || 8888
-    if (deviceCode && ip) return { deviceCode, ip, port }
+    const rawIp = parts[1].trim()
+    const portPart = parts.length >= 3 ? parts[2].trim() : undefined
+    const ep = normalizeDeviceEndpoint(rawIp, portPart ? parseInt(portPart, 10) : undefined)
+    if (deviceCode && ep.ip) return { deviceCode, ip: ep.ip, port: ep.port }
   }
 
   return null

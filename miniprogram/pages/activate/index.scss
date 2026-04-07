@@ -1,0 +1,363 @@
+/* Figma 870:15108 ActivationOverlay — 深色渐变、右上关闭、居中标题与主按钮 */
+
+.activate-page {
+  position: relative;
+  min-height: 100vh;
+  background: linear-gradient(180deg, #050a14 0%, #0f1828 48%, #050a14 100%);
+}
+
+/* 右上关闭（Figma ~36px 圆、白半透明底） */
+.activate-close {
+  position: absolute;
+  right: 24px;
+  z-index: 10;
+  width: 36px;
+  height: 36px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1rpx solid rgba(255, 255, 255, 0.2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
+.activate-close--hover {
+  opacity: 0.82;
+}
+
+.activate-close__icon {
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 22px;
+  line-height: 1;
+  font-weight: 300;
+}
+
+/* getPhoneNumber 必须用 button：抹平原生默认边框/内边距 */
+button.btn.btn--native-phone {
+  padding: 0;
+  margin: 0;
+  border-width: 0;
+  line-height: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  text-align: center;
+  box-sizing: border-box;
+}
+
+button.btn.btn--native-phone::after {
+  border: none;
+}
+
+/* 微信图标（Figma 按钮内 20×20） */
+.icon-wechat {
+  width: 20px;
+  height: 20px;
+  margin-right: 10px;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.wc-bubble {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 20px;
+  height: 15px;
+  background: rgba(255, 255, 255, 0.92);
+  border-radius: 4px;
+}
+
+.wc-tail {
+  position: absolute;
+  bottom: 1px;
+  left: 3px;
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-top: 4px solid rgba(255, 255, 255, 0.92);
+}
+
+.wc-eye {
+  position: absolute;
+  top: 4px;
+  width: 3px;
+  height: 3px;
+  background: #3eb581;
+  border-radius: 50%;
+
+  &--l { left: 5px; }
+  &--r { left: 11px; }
+}
+
+/* 手机图标（与微信同外框 20×20） */
+.icon-phone {
+  width: 20px;
+  height: 20px;
+  box-sizing: border-box;
+  border: 2px solid rgba(44, 58, 74, 0.7);
+  border-radius: 4px;
+  margin-right: 10px;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.ph-dot {
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 5px;
+  height: 2px;
+  background: rgba(44, 58, 74, 0.7);
+  border-radius: 1px;
+}
+
+/* 弹窗（手机号输入） */
+.modal-card {
+  width: calc(100vw - 64px);
+  border-radius: 24px;
+  background: linear-gradient(to bottom, #fff7f5 0%, #ffffff 100%);
+  border: 1px solid rgba(212, 176, 106, 0.25);
+  padding: 36px 24px 28px;
+}
+
+.corner {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+
+  &--tl { top: 12px; left: 12px; border-top: 2px solid rgba(212, 176, 106, 0.45); border-left: 2px solid rgba(212, 176, 106, 0.45); }
+  &--tr { top: 12px; right: 12px; border-top: 2px solid rgba(212, 176, 106, 0.45); border-right: 2px solid rgba(212, 176, 106, 0.45); }
+  &--bl { bottom: 12px; left: 12px; border-bottom: 2px solid rgba(212, 176, 106, 0.45); border-left: 2px solid rgba(212, 176, 106, 0.45); }
+  &--br { bottom: 12px; right: 12px; border-bottom: 2px solid rgba(212, 176, 106, 0.45); border-right: 2px solid rgba(212, 176, 106, 0.45); }
+}
+
+.diamond {
+  position: absolute;
+  left: 50%;
+  width: 10px;
+  height: 10px;
+  transform: translateX(-50%) rotate(45deg);
+  background: rgba(212, 176, 106, 0.45);
+  border-radius: 1px;
+
+  &--t { top: -5px; }
+  &--b { bottom: -5px; }
+}
+
+.modal-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: 28px;
+  height: 28px;
+}
+
+.input-row {
+  height: 52px;
+  border-radius: 12px;
+  background: #fff6f4;
+  border: 1px solid #f1e6e4;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  margin-bottom: 16px;
+  transition: border-color 0.2s ease;
+
+  &--flex {
+    flex: 1;
+    margin-bottom: 0;
+  }
+
+  &--active {
+    border-color: #f3cfcb;
+  }
+}
+
+.input-field {
+  flex: 1;
+  height: 100%;
+  font-size: 15px;
+  color: #2b2b2b;
+}
+
+.send-code-btn {
+  margin-left: 12px;
+  min-width: 88px;
+  height: 52px;
+  padding: 0 8px;
+}
+
+.activate-btn {
+  height: 52px;
+  border-radius: 12px;
+  background: linear-gradient(to right, #f3cfcb, #eab4b8);
+  box-shadow: 0 2px 10px rgba(212, 176, 106, 0.22);
+
+  &__label {
+    font-size: 16px;
+    font-weight: 600;
+    color: #2b2b2b;
+  }
+}
+
+.agree-checkbox {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  border: 1.5px solid #d9d9d9;
+  background: transparent;
+  margin-right: 8px;
+  margin-top: 1px;
+  flex-shrink: 0;
+
+  &--on {
+    border-color: #3eb581;
+    background: #3eb581;
+  }
+}
+
+/* 主内容区 */
+.splash-activate--figma {
+  min-height: 100vh;
+  width: 100%;
+  box-sizing: border-box;
+  padding-left: 16px;
+  padding-right: 16px;
+  padding-bottom: calc(24px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+}
+
+/* 标题区：相对状态栏下缘整体下移，避免与关闭按钮挤在一起 */
+.activate-hero {
+  width: 100%;
+  text-align: center;
+  margin-top: 130px;
+  margin-bottom: 32px;
+  padding: 0 8px;
+  box-sizing: border-box;
+}
+
+.activate-hero__title {
+  display: block;
+  font-family: 'Noto Serif SC', 'Songti SC', serif;
+  font-size: 48px;
+  font-weight: 400;
+  color: #ffffff;
+  letter-spacing: 14.4px;
+  line-height: 1.12;
+}
+
+.activate-hero__en {
+  display: block;
+  margin-top: 8px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.55);
+  letter-spacing: 3px;
+  line-height: 18px;
+}
+
+.activate-actions {
+  width: 100%;
+  max-width: 296px;
+  margin: 0 auto;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 0;
+}
+
+/* 微信 button 与手机号 view：Figma 约 52×296 */
+.splash-activate__btn {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+  height: 52px;
+  min-height: 52px;
+  max-height: 52px;
+  border-radius: 26px;
+  margin-bottom: 16px;
+  box-sizing: border-box;
+  overflow: hidden;
+  transition: transform 0.14s ease, opacity 0.14s ease;
+}
+
+.splash-activate__btn--wechat {
+  padding: 0;
+  margin-left: 0;
+  margin-right: 0;
+  border: none;
+  line-height: normal;
+  font-size: 16px;
+  font-weight: 500;
+  background: rgba(7, 193, 96, 0.92);
+  box-shadow: 0 4px 16px rgba(7, 193, 96, 0.35);
+}
+
+.splash-activate__btn--wechat::after {
+  border: none;
+}
+
+button.splash-activate__btn.splash-activate__btn--wechat.btn--native-phone {
+  width: 100%;
+  min-width: 0;
+}
+
+.splash-activate__btn--phone {
+  position: relative;
+  background: #f3cfcb;
+  border: none;
+  box-shadow:
+    inset 0 0 0 1rpx rgba(212, 176, 106, 0.5),
+    0 0 16px rgba(212, 176, 106, 0.28);
+}
+
+.splash-activate__btn--press {
+  transform: scale(0.98);
+  opacity: 0.9;
+}
+
+.splash-activate__btn-label {
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  color: #ffffff;
+}
+
+.splash-activate__btn-label--dark {
+  color: #2b2b2b;
+}
+
+.activate-footnote {
+  margin-top: 8px;
+  text-align: center;
+}
+
+.activate-footnote__line {
+  display: block;
+  font-size: 12px;
+  line-height: 19.2px;
+  color: rgba(255, 255, 255, 0.35);
+}
+
+.activate-legal {
+  margin-top: 20px;
+  text-align: center;
+  line-height: 22px;
+}
+
+.activate-legal__link {
+  font-size: 13px;
+  color: rgba(110, 200, 160, 0.95);
+}
+
+.activate-legal__dot {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.35);
+}

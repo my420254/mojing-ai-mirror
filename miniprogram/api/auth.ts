@@ -256,8 +256,11 @@ export const MojingAuth = {
     })
   },
 
-  /** POST /mojing/auth/login-by-sms — 验证码登录（自动注册） */
-  loginBySms(data: MojingAuthLoginBySmsReq) {
+  /**
+   * POST /mojing/auth/login-by-sms — 验证码登录（自动注册）
+   * @param customOverrides 页面自行 showLoading/toast 时可传 { showLoading: false, showError: false, showSuccess: false }
+   */
+  loginBySms(data: MojingAuthLoginBySmsReq, customOverrides?: Partial<RequestCustom>) {
     return request<MojingAuthLoginRespData>({
       url: '/mojing/auth/login-by-sms',
       method: 'POST',
@@ -267,6 +270,7 @@ export const MojingAuth = {
         loadingMsg: '登录中',
         showSuccess: true,
         successMsg: '登录成功',
+        ...customOverrides,
       },
     })
   },

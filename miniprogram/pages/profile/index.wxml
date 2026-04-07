@@ -5,8 +5,19 @@
   </view>
 
   <view class="profile-body">
-    <!-- Figma 368:4454 资料卡：精灵头像与 Figma 一致 -->
-    <view class="card profile-user" bindtap="goProfile">
+    <!-- Figma 870:15299 — 未登录仅替换用户卡；其余与已登录一致（无退出登录） -->
+    <view wx:if="{{!isLoggedIn}}" class="card profile-guest" bindtap="goLogin" hover-class="profile-guest--hover">
+      <view class="profile-guest__avatar">
+        <image class="profile-guest__avatar-img" src="{{guestAvatarSrc}}" mode="aspectFill" />
+      </view>
+      <view class="profile-guest__mid">
+        <text class="profile-guest__title">未登录</text>
+        <text class="profile-guest__desc">点击登录或激活魔镜账号</text>
+      </view>
+      <image class="profile-guest__chev" src="{{chevronSrc}}" mode="aspectFit" />
+    </view>
+
+    <view wx:else class="card profile-user" bindtap="goProfile">
       <view class="profile-user__avatar-ring">
         <image class="profile-user__avatar-img" src="{{fairyAvatarSrc}}" mode="aspectFill" />
       </view>
@@ -17,7 +28,6 @@
       <image class="profile-user__chev" src="{{chevronSrc}}" mode="aspectFit" />
     </view>
 
-    <!-- 设备管理：与对话列表同款图标 -->
     <view class="card profile-menu" bindtap="goDevice">
       <view class="profile-menu__icon profile-menu__icon--device">
         <image class="profile-menu__icon-img" src="{{deviceImageSrc}}" mode="aspectFit" />
@@ -56,7 +66,7 @@
       <image class="profile-menu__chev" src="{{chevronSrc}}" mode="aspectFit" />
     </view>
 
-    <view class="card profile-logout" bindtap="onLogout">
+    <view wx:if="{{isLoggedIn}}" class="card profile-logout" bindtap="onLogout">
       <text class="profile-logout__text">退出登录</text>
     </view>
 
@@ -66,5 +76,5 @@
     </view>
   </view>
 
-  <genie-chat-fab />
+  <genie-chat-fab wx:if="{{isLoggedIn}}" />
 </view>

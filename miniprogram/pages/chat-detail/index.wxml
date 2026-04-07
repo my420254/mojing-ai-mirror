@@ -253,6 +253,7 @@
         class="device-card"
         bindtap="goDeviceDetail"
         data-name="{{item.name}}"
+        data-device-id="{{item.id}}"
       >
         <view class="device-card__top">
           <view class="device-card__icon-ring">
@@ -266,6 +267,7 @@
               mode="aspectFit"
               catchtap="goDeviceDetail"
               data-name="{{item.name}}"
+              data-device-id="{{item.id}}"
             />
           </view>
         </view>

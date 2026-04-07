@@ -13,7 +13,7 @@
     data-path="/pages/chat/index"
     data-index="0"
   >
-    <image src="{{chatIcon}}" class="tab-icon" mode="aspectFit" />
+    <view class="tab-icon tab-icon--chat" />
     <text class="tab-label tab-label--active">对话</text>
   </view>
   <view
@@ -23,7 +23,7 @@
     data-path="/pages/chat/index"
     data-index="0"
   >
-    <image src="{{chatIcon}}" class="tab-icon tab-icon--dim" mode="aspectFit" />
+    <view class="tab-icon tab-icon--chat tab-icon--dim" />
   </view>
 
   <!-- 秘典 -->
