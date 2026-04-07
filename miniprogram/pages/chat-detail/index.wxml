@@ -1,0 +1,312 @@
+<view class="page">
+
+  <!-- 状态栏占位 -->
+  <view class="status-bar" style="height: {{statusBarHeight}}px;"></view>
+
+  <!-- 自定义导航栏 -->
+  <view class="nav-bar" style="padding-right: {{navRightPadding}}px;">
+    <view bindtap="goBack" class="nav-back">
+      <image
+        class="nav-back__icon"
+        src="../../assets/icons/nav-back-diag.svg"
+        mode="aspectFit"
+      />
+    </view>
+    <view class="nav-avatar-ring">
+      <view wx:if="{{type === 'genie'}}" class="nav-avatar nav-avatar--fairy">
+        <image class="nav-avatar__img" src="{{fairyAvatarSrc}}" mode="aspectFit" />
+      </view>
+      <view wx:elif="{{type === 'report'}}" class="nav-avatar nav-avatar--icon nav-avatar--report">
+        <image class="nav-avatar__icon-img" src="{{reportImageSrc}}" mode="aspectFit" />
+      </view>
+      <view wx:elif="{{type === 'device'}}" class="nav-avatar nav-avatar--icon nav-avatar--device">
+        <image class="nav-avatar__icon-img" src="{{deviceImageSrc}}" mode="aspectFit" />
+      </view>
+    </view>
+    <view class="nav-info">
+      <text class="nav-title">{{title}}</text>
+      <text class="nav-subtitle">{{subtitle}}</text>
+    </view>
+    <view class="nav-right">
+      <view wx:if="{{type === 'report'}}" bindtap="onShare" class="nav-btn">
+        <image
+          class="nav-btn__share-icon"
+          src="../../assets/icons/nav-share-360-3303.svg"
+          mode="aspectFit"
+        />
+      </view>
+      <view wx:if="{{type === 'report' || type === 'device'}}" bindtap="onMore" class="nav-btn">
+        <text class="nav-btn__icon">⋮</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 魔镜精灵：历史接口返回前展示加载，避免 chatConfig 假数据闪现 -->
+  <view
+    wx:if="{{type === 'genie' && historyLoading}}"
+    class="history-loading"
+    style="height: {{msgListHeightPx}}px;"
+  >
+    <view class="history-loading__inner">
+      <view class="history-loading__spinner"></view>
+      <text class="history-loading__text">加载中…</text>
+    </view>
+  </view>
+
+  <!-- 消息列表 -->
+  <scroll-view
+    wx:else
+    scroll-y
+    scroll-into-view="{{scrollToId}}"
+    class="msg-list"
+    style="height: {{msgListHeightPx}}px;"
+  >
+    <view
+      wx:if="{{type === 'genie' && messages.length === 0}}"
+      class="history-empty"
+    >
+      <text class="history-empty__text">暂无消息，在下方输入开始对话</text>
+    </view>
+    <view wx:for="{{messages}}" wx:key="msgKey" id="msg-{{index}}">
+
+      <!-- AI 消息 -->
+      <view wx:if="{{item.role === 'ai'}}" class="msg-ai">
+        <view wx:if="{{item.showThinking}}" class="thinking-toggle" bindtap="toggleThinking" data-idx="{{index}}">
+          <view class="thinking-toggle__left">
+            <text class="thinking-icon">◈</text>
+            <text class="thinking-text">显示思考过程</text>
+            <text class="thinking-chevron">{{item.thinkingOpen ? '∧' : '∨'}}</text>
+          </view>
+          <text class="speaker-btn">🔊</text>
+        </view>
+        <view class="ai-bubble">
+          <view wx:if="{{item.showImageSseLoading}}" class="ai-bubble__loading-wrap">
+            <view class="ai-bubble__loading-dot"></view>
+            <text class="ai-bubble__loading-text">{{item.content}}</text>
+          </view>
+          <block wx:else>
+            <text>{{item.content}}</text>
+          </block>
+        </view>
+      </view>
+
+      <!-- 用户消息：图片（msgType === 'image' 或带 imageUrl）与文本分栏，避免空气泡 / 图片高度为 0 -->
+      <view wx:elif="{{item.role === 'user'}}" class="msg-user">
+        <view
+          wx:if="{{item.msgType === 'image' || item.imageUrl}}"
+          class="user-bubble user-bubble--image"
+          bindtap="previewImage"
+          data-src="{{item.imageUrl}}"
+        >
+          <view class="user-bubble__img-frame">
+            <image
+              class="user-bubble__image"
+              src="{{item.imageUrl}}"
+              mode="aspectFill"
+              show-menu-by-longpress="{{false}}"
+            />
+          </view>
+        </view>
+        <view wx:else class="user-bubble">
+          <text>{{item.content}}</text>
+        </view>
+      </view>
+
+      <!-- 分析结果卡片（Figma：初步分析结果 + 指标行 + 精灵按钮） -->
+      <view wx:elif="{{item.role === 'analysis'}}" class="msg-analysis">
+        <view wx:if="{{item.imageUrl}}" class="analysis-photo">
+          <image class="analysis-photo__img" src="{{item.imageUrl}}" mode="aspectFill" />
+        </view>
+        <view class="ai-bubble">
+          <text>{{item.content}}</text>
+        </view>
+        <view class="analysis-card">
+          <text class="analysis-title">初步分析结果</text>
+          <text wx:if="{{item.cardIntro}}" class="analysis-intro">{{item.cardIntro}}</text>
+          <view class="analysis-rows">
+            <view class="analysis-row" wx:for="{{item.results}}" wx:for-item="r" wx:key="label">
+              <text class="analysis-label">{{r.label}}</text>
+              <text class="analysis-value" style="color: {{r.color}};">{{r.value}}</text>
+            </view>
+          </view>
+          <text class="analysis-advice">{{item.advice}}</text>
+          <view class="analysis-btn" bindtap="goReport">
+            <image class="analysis-btn__avatar" src="{{fairyAvatarSrc}}" mode="aspectFit" />
+            <text class="analysis-btn__label">唤醒深度报告</text>
+            <text class="analysis-btn__arrow">›</text>
+          </view>
+        </view>
+      </view>
+
+    </view>
+    <view style="height: 20rpx;"></view>
+  </scroll-view>
+
+  <!-- 底部输入栏 -->
+  <view class="input-bar" style="padding-bottom: {{safeAreaBottom}}px;">
+    <view class="input-card">
+      <input
+        class="input-field"
+        placeholder="{{placeholder}}"
+        placeholder-class="input-placeholder"
+        value="{{inputValue}}"
+        bindinput="onInput"
+        bindconfirm="onSend"
+        confirm-type="send"
+        disabled="{{type === 'genie' && genieSending}}"
+      />
+      <view class="input-actions">
+        <view wx:if="{{type === 'genie'}}" bindtap="toggleAttach" class="input-action-btn">
+          <text class="input-plus-icon">+</text>
+        </view>
+        <view wx:else class="input-action-btn input-action-btn--ghost"></view>
+        <view class="input-action-btn">
+          <image
+            class="input-mic-icon"
+            src="../../assets/icons/input-mic-360-3280.svg"
+            mode="aspectFit"
+          />
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 附件面板 -->
+  <view wx:if="{{showAttach}}" class="attach-mask" bindtap="toggleAttach"></view>
+  <view wx:if="{{showAttach}}" class="attach-panel">
+    <view class="attach-item" bindtap="onCamera">
+      <image
+        class="attach-item__icon"
+        src="../../assets/icons/attach-camera-360-2116.svg"
+        mode="aspectFit"
+      />
+      <text>拍摄照片</text>
+    </view>
+    <view class="attach-item" bindtap="onAlbum">
+      <image
+        class="attach-item__icon"
+        src="../../assets/icons/attach-album-360-2122.svg"
+        mode="aspectFit"
+      />
+      <text>上传照片</text>
+    </view>
+  </view>
+
+  <!-- 相机/相册授权说明弹窗（对齐 Figma / CameraDialog：顶悬浮相机图标、星星点缀、主/次按钮） -->
+  <view wx:if="{{showCameraModal}}" class="cam-perm-mask" bindtap="onPermSkip">
+    <view class="cam-perm-inner" catchtap="onPermModalCatch">
+      <view class="cam-perm-card">
+        <view class="cam-perm-float">
+          <view class="cam-perm-float-ring">
+            <view class="cam-perm-float-core">
+              <image
+                wx:if="{{permType === 'camera'}}"
+                class="cam-perm-float-ico-img"
+                src="../../assets/icons/attach-camera-360-2116.svg"
+                mode="aspectFit"
+              />
+              <image
+                wx:else
+                class="cam-perm-float-ico-img"
+                src="../../assets/icons/attach-album-360-2122.svg"
+                mode="aspectFit"
+              />
+            </view>
+          </view>
+        </view>
+        <view class="cam-perm-spark cam-perm-spark--1"></view>
+        <view class="cam-perm-spark cam-perm-spark--2"></view>
+        <view class="cam-perm-spark cam-perm-spark--3"></view>
+        <view class="cam-perm-spark cam-perm-spark--4"></view>
+        <view class="cam-perm-title-row">
+          <text class="cam-perm-title-orn">✨</text>
+          <text class="cam-perm-title">{{permType === 'camera' ? '相机唤醒中' : '相册唤醒中'}}</text>
+          <text class="cam-perm-title-orn">✨</text>
+        </view>
+        <text class="cam-perm-desc" wx:if="{{permType === 'camera'}}">魔镜需要使用你的相机权限，以提供拍摄和分析服务。</text>
+        <text class="cam-perm-desc" wx:else>魔镜需要使用你的相册权限，以提供照片上传和分析服务。</text>
+        <view class="cam-perm-btn" bindtap="onPermGrant">同意唤醒</view>
+        <view class="cam-perm-skip" bindtap="onPermSkip">先不开启</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- report 模式菜单 -->
+  <view wx:if="{{showMenu}}" class="menu-mask" bindtap="closeMenu"></view>
+  <view wx:if="{{showMenu}}" class="menu-popup">
+    <view class="menu-item" bindtap="goHistory">📋 查看历史报告</view>
+  </view>
+
+  <!-- Figma 360:3724 device 模式 — 设备列表弹窗 -->
+  <view wx:if="{{showDeviceList}}" class="device-sheet-mask" bindtap="closeDeviceList">
+    <view class="device-sheet__panel" catchtap="noopDeviceSheet">
+      <view class="device-sheet__header">
+        <text class="device-sheet__title">设备列表</text>
+        <view class="device-sheet__close" bindtap="closeDeviceList">
+          <text class="device-sheet__close-x">×</text>
+        </view>
+      </view>
+
+      <view
+        wx:for="{{deviceList}}"
+        wx:key="id"
+        class="device-card"
+        bindtap="goDeviceDetail"
+        data-name="{{item.name}}"
+      >
+        <view class="device-card__top">
+          <view class="device-card__icon-ring">
+            <image class="device-card__spark" src="{{deviceSparkIcon}}" mode="aspectFit" />
+          </view>
+          <view class="device-card__title-row">
+            <text class="device-card__name">{{item.name}}</text>
+            <image
+              class="device-card__gear"
+              src="{{deviceGearIcon}}"
+              mode="aspectFit"
+              catchtap="goDeviceDetail"
+              data-name="{{item.name}}"
+            />
+          </view>
+        </view>
+
+        <view wx:if="{{item.connected}}" class="device-card__bottom">
+          <view class="device-card__status device-card__status--on">
+            <view class="device-card__dot device-card__dot--on"></view>
+            <text class="device-card__status-text">已连接</text>
+          </view>
+        </view>
+
+        <view wx:else class="device-card__bottom device-card__bottom--split">
+          <view class="device-card__status device-card__status--off">
+            <view class="device-card__dot device-card__dot--off"></view>
+            <text class="device-card__status-text">未连接</text>
+          </view>
+          <view
+            class="device-card__connect"
+            catchtap="onDeviceConnect"
+            data-id="{{item.id}}"
+          >连接</view>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- Figma 360:3026 / 360:3027 全屏图片预览：近全屏大容器 + aspectFit 撑满 + 360:3028 关闭 -->
+  <view wx:if="{{showImagePreview}}" class="img-preview">
+    <view class="img-preview__mask" bindtap="closeImagePreview"></view>
+    <view class="img-preview__stage" catchtap="onPreviewContentCatch">
+      <image
+        class="img-preview__img"
+        src="{{previewImageSrc}}"
+        mode="aspectFit"
+        show-menu-by-longpress="{{false}}"
+      />
+    </view>
+    <view class="img-preview__close" catchtap="closeImagePreview">
+      <text class="img-preview__close-x">×</text>
+    </view>
+  </view>
+
+  <genie-chat-fab />
+</view>

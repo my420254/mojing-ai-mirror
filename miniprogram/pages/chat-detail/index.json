@@ -1,0 +1,7 @@
+{
+  "navigationStyle": "custom",
+  "renderer": "webview",
+  "usingComponents": {
+    "genie-chat-fab": "/components/genie-chat-fab/index"
+  }
+}

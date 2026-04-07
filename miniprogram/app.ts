@@ -1,0 +1,35 @@
+import { configureRequestAuth, setHttpBaseUrl } from './utils/request'
+import { resolveHttpBaseUrl } from './config/api'
+
+/**
+ * 统一走 `config/api.ts`：
+ * - 默认：远程 HTTPS（与服务器 Nginx 反代一致，`USE_NGROK_TUNNEL === false`）
+ * - 本地联调 Java：在 config/api.ts 设 `USE_NGROK_TUNNEL = true` 并填 ngrok 域名
+ *
+ * 开发者工具 / 体验版 / 正式版 均使用同一套 BaseURL，避免体验版仍指向旧 ngrok。
+ */
+App<IAppOption>({
+  globalData: {},
+  onLaunch() {
+    setHttpBaseUrl(resolveHttpBaseUrl())
+
+    configureRequestAuth({
+      setToken: (accessToken, refreshToken) => {
+        wx.setStorageSync('token', accessToken)
+        if (refreshToken) {
+          wx.setStorageSync('refresh-token', refreshToken)
+        }
+      },
+      logout: () => {
+        wx.removeStorageSync('token')
+        wx.removeStorageSync('refresh-token')
+      },
+      loginPagePath: '/pages/login/index',
+    })
+
+    const token = wx.getStorageSync('token')
+    if (!token) {
+      wx.reLaunch({ url: '/pages/splash/index' })
+    }
+  },
+})

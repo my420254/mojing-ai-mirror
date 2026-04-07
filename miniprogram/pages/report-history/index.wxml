@@ -1,0 +1,64 @@
+<view class="page" style="min-height: 100vh; background: #FFF5F0; position: relative;">
+
+  <!-- 自定义导航栏 -->
+  <view style="padding-top: {{statusBarHeight}}px; background: #FFF5F0;">
+    <view style="height: 44px; display: flex; align-items: center; padding: 0 16px; position: relative;">
+      <view bindtap="goBack" style="font-size: 24px; color: #666; width: 32px;">←</view>
+      <text style="position: absolute; left: 50%; transform: translateX(-50%); font-size: 17px; font-weight: bold; color: #2B2B2B;">历史报告</text>
+    </view>
+  </view>
+
+  <!-- 搜索栏 -->
+  <view style="padding: 12px 16px;">
+    <view style="display: flex; align-items: center; background: #fff; border-radius: 24px; height: 44px; padding: 0 16px; border: 1rpx solid #F0E0E0;">
+      <text style="font-size: 16px; color: #BBBBBB; margin-right: 8px;">🔍</text>
+      <input placeholder="搜索报告关键词..." style="flex: 1; font-size: 14px;" placeholder-style="color: #BBBBBB;" />
+    </view>
+  </view>
+
+  <!-- 筛选器 -->
+  <view style="padding: 0 16px 12px; display: flex; align-items: center;">
+    <view style="display: flex; align-items: center; gap: 6px; background: #fff; border-radius: 20px; padding: 6px 14px; border: 1rpx solid #F0E0E0;">
+      <text style="font-size: 14px;">📅</text>
+      <text style="font-size: 14px; color: #2B2B2B;">全部</text>
+      <text style="font-size: 12px; color: #BBBBBB;">∨</text>
+    </view>
+  </view>
+
+  <!-- 报告卡片列表 -->
+  <view style="padding: 0 16px 24px;">
+    <view wx:for="{{reports}}" wx:key="title" class="report-card" style="background: #fff; border-radius: 16px; padding: 20px; margin-bottom: 16px; position: relative; overflow: hidden;">
+      <!-- 左侧金色边线 -->
+      <view style="position: absolute; left: 0; top: 16px; bottom: 16px; width: 3px; background: #D4B06A; border-radius: 2px;"></view>
+
+      <!-- 日期 -->
+      <text style="font-size: 13px; color: #C4956A; margin-bottom: 6px; display: block;">{{item.date}}</text>
+
+      <!-- 标题 -->
+      <text style="font-size: 18px; font-weight: bold; color: #2B2B2B; margin-bottom: 8px; display: block;">{{item.title}}</text>
+
+      <!-- 摘要 -->
+      <text style="font-size: 14px; color: #666666; line-height: 1.5; margin-bottom: 12px; display: block;">{{item.summary}}</text>
+
+      <!-- 亮点卡片 -->
+      <view style="background: #FFF5F0; border-radius: 12px; padding: 10px 14px; margin-bottom: 12px; display: flex; align-items: center;">
+        <text style="font-size: 14px; color: #2B2B2B;">✨ {{item.highlight}}</text>
+      </view>
+
+      <!-- AI 建议 -->
+      <text style="font-size: 14px; color: #8A8A8A; margin-bottom: 12px; display: block;">AI建议：{{item.advice}}</text>
+
+      <!-- 标签行 -->
+      <view style="display: flex; align-items: center; gap: 8px;">
+        <view wx:for="{{item.tags}}" wx:for-item="tag" wx:key="*this" style="background: #FFF0ED; border-radius: 20px; padding: 4px 12px;">
+          <text style="font-size: 12px; color: #C4956A;">{{tag}}</text>
+        </view>
+        <view style="margin-left: auto;">
+          <text style="font-size: 16px; color: #D4B06A;">›</text>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <genie-chat-fab />
+</view>

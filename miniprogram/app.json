@@ -1,0 +1,52 @@
+{
+  "pages": [
+    "pages/chat/index",
+    "pages/wiki/index",
+    "pages/profile/index",
+    "pages/splash/index",
+    "pages/activate/index",
+    "pages/provisioning-choice/index",
+    "pages/legal/index",
+    "pages/bind-mirror/index",
+    "pages/wifi-setup/index",
+    "pages/bind-result/index",
+    "pages/chat-detail/index",
+    "pages/camera/index",
+    "pages/report-history/index",
+    "pages/profile-edit/index",
+    "pages/nickname-edit/index",
+    "pages/device-manage/index",
+    "pages/device-detail/index",
+    "pages/settings/index",
+    "pages/scan/index"
+  ],
+  "tabBar": {
+    "custom": true,
+    "list": [
+      { "pagePath": "pages/chat/index", "text": "对话" },
+      { "pagePath": "pages/wiki/index", "text": "秘典" },
+      { "pagePath": "pages/profile/index", "text": "精灵服务" }
+    ]
+  },
+  "networkTimeout": {
+    "request": 600000
+  },
+  "window": {
+    "navigationBarTextStyle": "black",
+    "navigationStyle": "custom"
+  },
+  "style": "v2",
+  "rendererOptions": {
+    "skyline": {
+      "defaultDisplayBlock": true,
+      "defaultContentBox": true,
+      "tagNameStyleIsolation": "legacy",
+      "disableABTest": true,
+      "sdkVersionBegin": "3.0.0",
+      "sdkVersionEnd": "15.255.255"
+    }
+  },
+  "componentFramework": "glass-easel",
+  "sitemapLocation": "sitemap.json",
+  "lazyCodeLoading": "requiredComponents"
+}

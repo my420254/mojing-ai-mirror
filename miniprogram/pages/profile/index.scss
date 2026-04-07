@@ -1,0 +1,208 @@
+// Figma 368:4450 ProfilePage — 背景与列表卡片
+.profile-page {
+  min-height: 100vh;
+  background: #fff6f4;
+  position: relative;
+  padding-bottom: 200rpx;
+  box-sizing: border-box;
+}
+
+.profile-header {
+  padding: 0 20px 0;
+}
+
+.profile-header__title {
+  font-family: 'Noto Serif SC', 'Songti SC', serif;
+  font-size: 24px;
+  font-weight: 600;
+  color: #6b4f3f;
+  letter-spacing: 0.96px;
+  display: block;
+}
+
+.profile-header__sub {
+  display: block;
+  margin-top: 8px;
+  font-size: 14px;
+  color: #8a8a8a;
+  line-height: 21px;
+}
+
+.profile-body {
+  padding: 20px 16px 0;
+}
+
+.card {
+  background: #fff;
+  border-radius: 16px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+  border: 1rpx solid #f1e6e4;
+  box-sizing: border-box;
+}
+
+/* Figma 368:4481 列表行：12px 圆角、与画板间距 ~8px */
+.profile-menu.card {
+  border-radius: 12px;
+}
+
+// 368:4454 用户卡
+.profile-user {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding: 20px 16px;
+  margin-bottom: 12px;
+}
+
+.profile-user__avatar-ring {
+  width: 64px;
+  height: 64px;
+  border-radius: 32px;
+  border: 2px solid #f3cfcb;
+  box-shadow: 0 4px 12px rgba(243, 207, 203, 0.3);
+  overflow: hidden;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+.profile-user__avatar-img {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.profile-user__text {
+  flex: 1;
+  margin-left: 16px;
+  min-width: 0;
+}
+
+.profile-user__name {
+  font-size: 18px;
+  font-weight: 500;
+  color: #2b2b2b;
+  line-height: 27px;
+  display: block;
+}
+
+.profile-user__id {
+  font-size: 13px;
+  color: #8a8a8a;
+  line-height: 19.5px;
+  display: block;
+  margin-top: 4px;
+}
+
+.profile-user__chev {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  opacity: 0.45;
+}
+
+// 菜单行（设备 / 深度报告 / 消息通知 / 设置）— Figma 368:4481 + 对话列表位图
+.profile-menu {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding: 16px;
+  margin-bottom: 8px;
+  min-height: 77px;
+  box-sizing: border-box;
+}
+
+.profile-menu__icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.profile-menu__icon--device {
+  background: rgba(144, 196, 169, 0.08);
+}
+
+.profile-menu__icon--notify {
+  background: rgba(212, 176, 106, 0.08);
+}
+
+.profile-menu__icon--settings {
+  background: rgba(138, 138, 138, 0.08);
+}
+
+.profile-menu__icon-img {
+  width: 20px;
+  height: 20px;
+}
+
+.profile-menu__mid {
+  flex: 1;
+  margin-left: 12px;
+  min-width: 0;
+}
+
+.profile-menu__title {
+  font-size: 15px;
+  font-weight: 500;
+  color: #2b2b2b;
+  line-height: 22.5px;
+  display: block;
+}
+
+.profile-menu__desc {
+  font-size: 13px;
+  color: #8a8a8a;
+  line-height: 19.5px;
+  display: block;
+  margin-top: 2px;
+}
+
+.profile-menu__chev {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  opacity: 0.5;
+}
+
+/* Figma 368:4504 开关轨道 #90c4a9 */
+.profile-menu__switch {
+  transform: scale(0.92);
+}
+
+.profile-logout {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+  margin-bottom: 20px;
+}
+
+.profile-logout__text {
+  font-size: 15px;
+  font-weight: 500;
+  color: #f5a6a6;
+}
+
+.profile-footer {
+  text-align: center;
+  padding: 16px 0 32px;
+}
+
+.profile-footer__line1 {
+  font-size: 12px;
+  color: #8a8a8a;
+  line-height: 19.2px;
+  display: block;
+}
+
+.profile-footer__line2 {
+  font-size: 11px;
+  color: #bbbbbb;
+  line-height: 16.5px;
+  display: block;
+  margin-top: 8px;
+}
+

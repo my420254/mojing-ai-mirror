@@ -1,0 +1,109 @@
+.bind-mirror-page {
+  overflow-x: hidden;
+  overflow-y: visible;
+}
+
+.bind-mirror-page__center {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 48rpx 32rpx;
+  box-sizing: border-box;
+  overflow: visible;
+}
+
+.bind-mirror-card {
+  overflow: visible;
+}
+
+/* ===== 星点粒子 ===== */
+.star {
+  position: absolute;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.8);
+  animation: twinkle 3s ease-in-out infinite, float 6s ease-in-out infinite;
+}
+
+.star-1  { width: 3px; height: 3px; top: 8%;  left: 15%; animation-delay: 0s, 0s; }
+.star-2  { width: 2px; height: 2px; top: 12%; left: 72%; animation-delay: 0.5s, 1s; }
+.star-3  { width: 4px; height: 4px; top: 20%; left: 35%; animation-delay: 1s, 0.5s; }
+.star-4  { width: 2px; height: 2px; top: 30%; left: 85%; animation-delay: 1.5s, 2s; }
+.star-5  { width: 3px; height: 3px; top: 38%; left: 10%; animation-delay: 2s, 1.5s; }
+.star-6  { width: 5px; height: 5px; top: 15%; left: 55%; animation-delay: 0.8s, 0.3s; }
+.star-7  { width: 2px; height: 2px; top: 45%; left: 90%; animation-delay: 2.5s, 3s; }
+.star-8  { width: 3px; height: 3px; top: 55%; left: 25%; animation-delay: 1.2s, 2.5s; }
+.star-9  { width: 4px; height: 4px; top: 65%; left: 65%; animation-delay: 0.3s, 1.8s; }
+.star-10 { width: 2px; height: 2px; top: 75%; left: 40%; animation-delay: 1.8s, 0.8s; }
+.star-11 { width: 3px; height: 3px; top: 25%; left: 48%; animation-delay: 2.2s, 1.2s; }
+.star-12 { width: 2px; height: 2px; top: 50%; left: 78%; animation-delay: 0.6s, 2.8s; }
+
+@keyframes twinkle {
+  0%, 100% { opacity: 0.3; }
+  50%      { opacity: 1; }
+}
+
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-8px); }
+}
+
+/* ===== WiFi 图标（CSS 弧线模拟） ===== */
+.wifi-icon {
+  position: relative;
+  width: 24px;
+  height: 24px;
+}
+
+.wifi-dot {
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+}
+
+.wifi-arc {
+  position: absolute;
+  left: 50%;
+  border-radius: 50%;
+  border: 2px solid transparent;
+}
+
+.wifi-arc-1 {
+  bottom: 5px;
+  width: 10px;
+  height: 10px;
+  transform: translateX(-50%);
+  border-top-color: inherit;
+}
+
+.wifi-arc-2 {
+  bottom: 8px;
+  width: 16px;
+  height: 16px;
+  transform: translateX(-50%);
+  border-top-color: inherit;
+}
+
+.wifi-arc-3 {
+  bottom: 11px;
+  width: 22px;
+  height: 22px;
+  transform: translateX(-50%);
+  border-top-color: inherit;
+}
+
+.wifi-icon-blue {
+  .wifi-dot { background: #007AFF; }
+  .wifi-arc { border-top-color: #007AFF; }
+}
+
+.wifi-icon-gray {
+  .wifi-dot { background: #8E8E93; }
+  .wifi-arc { border-top-color: #8E8E93; }
+}

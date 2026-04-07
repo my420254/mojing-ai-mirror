@@ -1,0 +1,224 @@
+<!-- 剪纸悬疑 · 立体书展开 — Pop-up Book Dark -->
+<view class="splash-page bg-[#0B0F19] relative w-full overflow-hidden" style="min-height: 100vh;">
+
+  <!-- ════════════════════════════════════════════
+       图层 1 · 夜空底层（星辰散点）
+       ════════════════════════════════════════════ -->
+  <view class="star-field absolute inset-0 pointer-events-none">
+    <view class="s s-1"></view>
+    <view class="s s-2"></view>
+    <view class="s s-3"></view>
+    <view class="s s-4"></view>
+    <view class="s s-5"></view>
+    <view class="s s-6"></view>
+    <view class="s s-7"></view>
+    <view class="s s-8"></view>
+    <view class="s s-9"></view>
+    <view class="s s-10"></view>
+  </view>
+
+  <!-- ════════════════════════════════════════════
+       图层 2 · 背景剪影层（亭子，从底部升起）
+       animate-slide-up-paper: translateY(100%) → (0)，
+       1.2s，delay 0.5s，带阻尼弹性
+       ════════════════════════════════════════════ -->
+  <view class="pav-wrap absolute bottom-0 left-0 right-0 flex flex-col items-center animate-slide-up-paper pointer-events-none">
+    <!-- 顶部饰件（鸱吻/宝瓶） -->
+    <view class="pav-finial"></view>
+    <!-- 上层屋顶（脊线） -->
+    <view class="pav-eave-top"></view>
+    <!-- 下层飞檐（两端翘起） -->
+    <view class="pav-eave-bottom"></view>
+    <!-- 亭柱与内室 -->
+    <view class="pav-body"></view>
+    <!-- 须弥座基台 -->
+    <view class="pav-platform"></view>
+    <!-- 地景横条（暗示丘陵轮廓） -->
+    <view class="pav-ground w-full"></view>
+  </view>
+
+  <!-- ════════════════════════════════════════════
+       图层 3 + 4 · 中央魔镜 + 按钮组（正常文档流）
+       ════════════════════════════════════════════ -->
+  <view class="main-layout relative w-full flex flex-col items-center" style="min-height: 100vh;">
+
+    <!-- ════ 拱门透视场景（双扇门 · Dolly-In 镜头前移） ════ -->
+    <view class="arch-scene animate-dolly-in" style="margin-top: 18vh;">
+
+      <!-- [Z0] 门后视野：白橙临床实验室氛围（门开时透出） -->
+      <view class="arch-bg-reveal">
+        <view class="bg-lab-glow"></view>
+        <view class="bg-data-card bg-data-card--1"></view>
+        <view class="bg-data-card bg-data-card--2"></view>
+        <!-- 门后刻印品牌文字（温暖金棕色） -->
+        <view class="arch-brand-inner">
+          <view class="title-rule-inner"></view>
+          <text class="brand-title-inner">魔 镜</text>
+          <view class="brand-sep-inner"></view>
+          <text class="brand-sub-inner">MAGIC MIRROR SKIN LAB</text>
+          <view class="title-rule-inner title-rule-inner--b"></view>
+        </view>
+      </view>
+
+      <!-- [Z1] 左门扇（以左侧为旋转轴，向外展开） -->
+      <view class="door door-left animate-door-open-left">
+        <!-- 基底毛玻璃（棱彩微光渐变） -->
+        <view class="door-glass door-glass-left"></view>
+        <!-- 弧顶冷银月光高光 -->
+        <view class="door-arc-glow door-arc-glow-left"></view>
+        <!-- 纳米 AI 扫描点网格微纹理 -->
+        <view class="door-nano-grid"></view>
+        <!-- 棱镜极光内缝（左扇右侧合页线） -->
+        <view class="door-prism-seam door-prism-seam-left"></view>
+        <!-- 琉璃把手（含呼吸光晕内芯） -->
+        <view class="door-handle door-handle-left-inner">
+          <view class="handle-glow-inner"></view>
+        </view>
+      </view>
+
+      <!-- [Z2] 右门扇（以右侧为旋转轴，向外展开） -->
+      <view class="door door-right animate-door-open-right">
+        <view class="door-glass door-glass-right"></view>
+        <view class="door-arc-glow door-arc-glow-right"></view>
+        <view class="door-nano-grid"></view>
+        <!-- 棱镜极光内缝（右扇左侧合页线） -->
+        <view class="door-prism-seam door-prism-seam-right"></view>
+        <view class="door-handle door-handle-right-inner">
+          <view class="handle-glow-inner"></view>
+        </view>
+      </view>
+
+      <!-- [Z3] 拱门装饰描边（浮于门扇之上的轮廓线） -->
+      <view class="arch-line animate-draw-line"></view>
+
+    </view><!-- /arch-scene -->
+
+    <view
+      class="btn-group absolute flex flex-col items-center animate-slide-up-buttons z-20"
+      style="bottom: 96px; left: 0; right: 0;"
+    >
+
+      <!-- 微信激活：莫兰迪绿 bg-[#3eb581]（getPhoneNumber 须用原生 button） -->
+      <button
+        class="btn w-[80%] bg-[#3eb581] btn--native-phone btn--splash-cta"
+        style="box-shadow: 0 4px 20px rgba(62,181,129,0.28);"
+        hover-class="btn--press"
+        open-type="getPhoneNumber"
+        bindgetphonenumber="handleGetPhoneNumber"
+      >
+        <view class="icon-wechat">
+          <view class="wc-bubble"></view>
+          <view class="wc-tail"></view>
+          <view class="wc-eye wc-eye--l"></view>
+          <view class="wc-eye wc-eye--r"></view>
+        </view>
+        <text class="btn__label" style="color: #fff;">微信激活</text>
+      </button>
+
+      <!-- 手机号激活：柔和粉白 bg-[#f0d5d8] text-slate-800 -->
+      <view
+        class="btn w-[80%] bg-[#f0d5d8] btn--splash-cta"
+        style="margin-top: 16px; border: 1px solid rgba(255,255,255,0.12);"
+        hover-class="btn--press"
+        bindtap="onPhoneActivate"
+      >
+        <view class="icon-phone">
+          <view class="ph-dot"></view>
+        </view>
+        <text class="btn__label text-slate-800">手机号激活</text>
+      </view>
+
+    </view>
+
+  </view><!-- /main-layout -->
+
+  <!-- ════════════════════════════════════════════
+       手机号激活弹窗（深色遮罩 + 暖白卡片）
+       ════════════════════════════════════════════ -->
+  <view
+    wx:if="{{showActivateModal}}"
+    class="modal-mask absolute inset-0 flex items-center justify-center"
+    style="background: rgba(5,8,18,0.6); z-index: 100;"
+    catchtap="onMaskTap"
+  >
+    <view class="modal-card relative flex flex-col mx-8" catchtap="stopPropagation">
+
+      <!-- 四角金色装饰线 -->
+      <view class="corner corner--tl"></view>
+      <view class="corner corner--tr"></view>
+      <view class="corner corner--bl"></view>
+      <view class="corner corner--br"></view>
+      <!-- 菱形角标 -->
+      <view class="diamond diamond--t"></view>
+      <view class="diamond diamond--b"></view>
+
+      <!-- 关闭 -->
+      <view class="modal-close absolute flex items-center justify-center" bindtap="onCloseModal">
+        <text style="font-size: 20px; color: #AAAAAA; line-height: 28px;">×</text>
+      </view>
+
+      <!-- 标题 -->
+      <view class="flex flex-col items-center" style="margin-bottom: 24px;">
+        <text style="font-family: 'Noto Serif SC', serif; font-size: 22px; font-weight: bold; color: #2B2B2B;">欢迎来到魔镜世界</text>
+        <text style="font-size: 13px; color: #8A8A8A; margin-top: 8px;">请输入手机号，激活你的魔法身份</text>
+      </view>
+
+      <!-- 手机号输入 -->
+      <view class="input-row {{phoneFocused ? 'input-row--active' : ''}}">
+        <input
+          class="input-field"
+          type="number"
+          maxlength="11"
+          placeholder="请输入手机号"
+          placeholder-style="color: #CCBBBB;"
+          value="{{phone}}"
+          bindinput="onPhoneInput"
+          bindfocus="onPhoneFocus"
+          bindblur="onPhoneBlur"
+        />
+      </view>
+
+      <!-- 验证码 + 发送 -->
+      <view class="code-row flex items-center" style="margin-bottom: 20px;">
+        <view class="input-row input-row--flex {{codeFocused ? 'input-row--active' : ''}}">
+          <input
+            class="input-field"
+            type="number"
+            maxlength="6"
+            placeholder="请输入验证码"
+            placeholder-style="color: #CCBBBB;"
+            value="{{code}}"
+            bindinput="onCodeInput"
+            bindfocus="onCodeFocus"
+            bindblur="onCodeBlur"
+          />
+        </view>
+        <view class="send-code-btn flex items-center justify-center" bindtap="onSendCode">
+          <text style="font-size: 14px; white-space: nowrap; color: {{countdown > 0 ? '#8A8A8A' : '#3eb581'}};">
+            {{countdown > 0 ? countdown + 's' : '发送验证码'}}
+          </text>
+        </view>
+      </view>
+
+      <!-- 激活按钮 -->
+      <view class="activate-btn flex items-center justify-center w-full" hover-class="opacity-80" bindtap="onActivate">
+        <text class="activate-btn__label">激活</text>
+      </view>
+
+      <!-- 协议勾选 -->
+      <view class="agree-row flex items-start" style="margin-top: 16px;">
+        <view class="agree-checkbox flex items-center justify-center {{agreed ? 'agree-checkbox--on' : ''}}" bindtap="onToggleAgree">
+          <text wx:if="{{agreed}}" style="font-size: 12px; color: #FFFFFF; line-height: 18px;">✓</text>
+        </view>
+        <view class="flex flex-wrap items-center" style="flex: 1; line-height: 20px;">
+          <text style="font-size: 12px; color: #8A8A8A;">我已阅读并同意</text>
+          <text style="font-size: 12px; color: #3eb581;" bindtap="goAgreement">《用户协议》</text>
+          <text style="font-size: 12px; color: #8A8A8A;">和</text>
+          <text style="font-size: 12px; color: #3eb581;" bindtap="goPrivacy">《隐私政策》</text>
+        </view>
+      </view>
+
+    </view>
+  </view>
+
+</view>

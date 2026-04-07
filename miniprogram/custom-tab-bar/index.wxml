@@ -1,0 +1,70 @@
+<!--
+  Figma node 331:2404 — floating pill tab bar
+  w=180.666px  h=45.468px  bg=rgba(255,248,245,0.93)
+  border=rgba(212,176,106,0.2) 0.749px  radius=32px
+  Position: fixed, centered, bottom ~68px
+-->
+<view wx:if="{{!hidden}}" class="tab-bar">
+  <!-- Active item: "对话" -->
+  <view
+    class="tab-item tab-item--active"
+    wx:if="{{selected === 0}}"
+    bindtap="switchTab"
+    data-path="/pages/chat/index"
+    data-index="0"
+  >
+    <image src="{{chatIcon}}" class="tab-icon" mode="aspectFit" />
+    <text class="tab-label tab-label--active">对话</text>
+  </view>
+  <view
+    class="tab-item"
+    wx:else
+    bindtap="switchTab"
+    data-path="/pages/chat/index"
+    data-index="0"
+  >
+    <image src="{{chatIcon}}" class="tab-icon tab-icon--dim" mode="aspectFit" />
+  </view>
+
+  <!-- 秘典 -->
+  <view
+    class="tab-item tab-item--active"
+    wx:if="{{selected === 1}}"
+    bindtap="switchTab"
+    data-path="/pages/wiki/index"
+    data-index="1"
+  >
+    <image src="{{bookIcon}}" class="tab-icon" mode="aspectFit" />
+    <text class="tab-label tab-label--active">秘典</text>
+  </view>
+  <view
+    class="tab-item"
+    wx:else
+    bindtap="switchTab"
+    data-path="/pages/wiki/index"
+    data-index="1"
+  >
+    <image src="{{bookIcon}}" class="tab-icon tab-icon--dim" mode="aspectFit" />
+  </view>
+
+  <!-- 精灵服务 -->
+  <view
+    class="tab-item tab-item--active"
+    wx:if="{{selected === 2}}"
+    bindtap="switchTab"
+    data-path="/pages/profile/index"
+    data-index="2"
+  >
+    <image src="{{userIcon}}" class="tab-icon" mode="aspectFit" />
+    <text class="tab-label tab-label--active">我的</text>
+  </view>
+  <view
+    class="tab-item"
+    wx:else
+    bindtap="switchTab"
+    data-path="/pages/profile/index"
+    data-index="2"
+  >
+    <image src="{{userIcon}}" class="tab-icon tab-icon--dim" mode="aspectFit" />
+  </view>
+</view>

@@ -1,0 +1,189 @@
+.profile-edit-page {
+  min-height: 100vh;
+  background: #fff6f4;
+  position: relative;
+  box-sizing: border-box;
+}
+
+.profile-edit-nav {
+  background: #fff6f4;
+  border-bottom: 1rpx solid #f1e6e4;
+  box-sizing: border-box;
+}
+
+.profile-edit-nav__inner {
+  height: 44px;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  padding: 0 16px;
+  box-sizing: border-box;
+}
+
+.profile-edit-nav__back {
+  position: absolute;
+  left: 16px;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  color: #666;
+}
+
+.profile-edit-nav__title {
+  font-size: 17px;
+  font-weight: bold;
+  color: #2b2b2b;
+}
+
+.profile-edit-body {
+  padding: 16px;
+  box-sizing: border-box;
+}
+
+.profile-edit-card {
+  background: #fff;
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+}
+
+.profile-edit-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding: 16px;
+  border-bottom: 1rpx solid #f5f0ee;
+  box-sizing: border-box;
+}
+
+.profile-edit-row:last-child {
+  border-bottom: none;
+}
+
+.profile-edit-row__label {
+  flex: 1;
+  font-size: 15px;
+  color: #2b2b2b;
+  line-height: 22.5px;
+}
+
+.profile-edit-row__value {
+  font-size: 14px;
+  color: #8a8a8a;
+  line-height: 21px;
+}
+
+.profile-edit-row__chev {
+  margin-left: 8px;
+  font-size: 16px;
+  color: #ccc;
+}
+
+/* Figma 个人档案列表行头像：粉边圆环 + 精灵图 */
+.profile-edit-avatar-ring {
+  width: 48px;
+  height: 48px;
+  border-radius: 24px;
+  border: 2px solid #f3cfcb;
+  box-sizing: border-box;
+  overflow: hidden;
+  flex-shrink: 0;
+  box-shadow: 0 4px 12px rgba(243, 207, 203, 0.3);
+}
+
+.profile-edit-avatar-img {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* Figma 368:5361 BirthdayPickerSheet */
+.birthday-mask {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.35);
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.birthday-sheet {
+  width: 100%;
+  background: #fff;
+  border-radius: 16px 16px 0 0;
+  padding-bottom: env(safe-area-inset-bottom);
+  box-sizing: border-box;
+}
+
+.birthday-sheet__header {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  height: 57px;
+  padding: 0 20px;
+  border-bottom: 1rpx solid #f1e6e4;
+  box-sizing: border-box;
+}
+
+.birthday-sheet__btn {
+  font-size: 15px;
+  line-height: 22.5px;
+  padding: 8px 0;
+}
+
+.birthday-sheet__btn--cancel {
+  color: #8a8a8a;
+}
+
+.birthday-sheet__btn--confirm {
+  color: #d77c8f;
+  font-weight: 500;
+}
+
+.birthday-sheet__title {
+  font-size: 16px;
+  font-weight: bold;
+  color: #2b2b2b;
+  line-height: 24px;
+}
+
+.birthday-sheet__body {
+  padding: 20px 16px 28px;
+  box-sizing: border-box;
+}
+
+/* Figma 368:5369 Date field */
+.birthday-sheet__field {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 52px;
+  padding: 12px 16px;
+  box-sizing: border-box;
+  background: #fff6f4;
+  border: 1rpx solid #f1e6e4;
+  border-radius: 12px;
+}
+
+.birthday-sheet__field-text {
+  font-size: 18px;
+  color: #666;
+  line-height: 21px;
+}
+
+.birthday-sheet__field-icon {
+  width: 22px;
+  height: 22px;
+  opacity: 0.65;
+}

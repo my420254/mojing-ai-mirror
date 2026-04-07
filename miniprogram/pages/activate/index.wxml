@@ -1,0 +1,15 @@
+<view class="flex flex-col items-center justify-center min-h-screen" style="background: var(--color-dark-bg);">
+  <view class="text-2xl font-bold" style="color: var(--color-text-on-dark);">激活方式选择</view>
+  <view class="mt-2 text-sm" style="color: var(--color-text-secondary);">手机号激活 / 扫码激活</view>
+  <button
+    class="mt-8 px-8 py-3 rounded-full text-white activate-phone-btn"
+    style="background: var(--color-primary);"
+    open-type="getPhoneNumber"
+    bindgetphonenumber="handleGetPhoneNumber"
+    hover-class="activate-phone-btn-hover"
+  >下一步 →</button>
+  <view class="mt-4 flex gap-4">
+    <view class="px-4 py-2 text-sm" style="color: var(--color-text-link);" bindtap="goAgreement">用户协议</view>
+    <view class="px-4 py-2 text-sm" style="color: var(--color-text-link);" bindtap="goPrivacy">隐私政策</view>
+  </view>
+</view>

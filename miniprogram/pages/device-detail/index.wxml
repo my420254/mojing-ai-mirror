@@ -1,0 +1,90 @@
+<view class="device-detail-page">
+  <view class="device-detail-nav" style="padding-top: {{statusBarHeight}}px;">
+    <view class="device-detail-nav__inner">
+      <view class="device-detail-nav__back" bindtap="goBack">
+        <image class="device-detail-nav__back-img" src="{{navBackSrc}}" mode="aspectFit" />
+      </view>
+      <text class="device-detail-nav__title">{{deviceName}}</text>
+    </view>
+  </view>
+
+  <scroll-view scroll-y class="device-detail-scroll" style="height: {{scrollHeightPx}}px;">
+    <view class="device-detail-stats">
+      <view class="device-detail-stat-card">
+        <view class="device-detail-stat-card__row">
+          <view class="device-detail-stat-card__icon device-detail-stat-card__icon--magic">
+            <image class="device-detail-stat-card__icon-img" src="{{statMagicSrc}}" mode="aspectFit" />
+          </view>
+          <view class="device-detail-stat-card__text">
+            <text class="device-detail-stat-card__label">魔力值</text>
+            <text class="device-detail-stat-card__value">86%</text>
+          </view>
+        </view>
+      </view>
+      <view class="device-detail-stat-card">
+        <view class="device-detail-stat-card__row">
+          <view class="device-detail-stat-card__icon device-detail-stat-card__icon--time">
+            <image class="device-detail-stat-card__icon-img" src="{{statTimeSrc}}" mode="aspectFit" />
+          </view>
+          <view class="device-detail-stat-card__text">
+            <text class="device-detail-stat-card__label">陪伴时光</text>
+            <text class="device-detail-stat-card__value">127天</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view class="device-detail-hero">
+      <image class="device-detail-hero__img" src="{{mirrorSrc}}" mode="widthFix" />
+    </view>
+
+    <view class="device-detail-controls">
+      <view
+        wx:for="{{params}}"
+        wx:key="label"
+        class="device-detail-card device-detail-card--slider"
+      >
+        <view class="device-detail-card__row">
+          <view class="device-detail-card__left">
+            <view class="device-detail-card__icon" style="background: {{item.iconBg}};">
+              <image class="device-detail-card__icon-img" src="{{item.iconSrc}}" mode="aspectFit" />
+            </view>
+            <view class="device-detail-card__titles">
+              <text class="device-detail-card__label">{{item.label}}</text>
+              <text class="device-detail-card__desc">{{item.desc}}</text>
+            </view>
+          </view>
+          <text class="device-detail-card__value">{{item.value}}</text>
+        </view>
+        <slider
+          wx:if="{{item.hasSlider}}"
+          class="device-detail-slider"
+          value="{{item.sliderValue}}"
+          min="{{item.sliderMin}}"
+          max="{{item.sliderMax}}"
+          step="1"
+          activeColor="#f3cfcb"
+          backgroundColor="#f1e6e4"
+          block-size="14"
+          data-idx="{{index}}"
+          bindchange="onSliderChange"
+        />
+      </view>
+
+      <view class="device-detail-card device-detail-card--wifi" bindtap="goWifi">
+        <view class="device-detail-card__left">
+          <view class="device-detail-card__icon" style="background: rgba(243, 207, 203, 0.2);">
+            <image class="device-detail-card__icon-img" src="{{wifiIconSrc}}" mode="aspectFit" />
+          </view>
+          <view class="device-detail-card__titles">
+            <text class="device-detail-card__label">WiFi 设置</text>
+            <text class="device-detail-card__desc">已连接：Home WiFi</text>
+          </view>
+        </view>
+        <image class="device-detail-wifi-chev" src="{{chevronSrc}}" mode="aspectFit" />
+      </view>
+    </view>
+  </scroll-view>
+
+  <genie-chat-fab />
+</view>

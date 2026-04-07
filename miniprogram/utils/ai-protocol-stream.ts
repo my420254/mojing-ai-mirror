@@ -1,0 +1,416 @@
+/**
+ * 魔镜 AI 流式协议解析（与 mojing-uniapp/pages/chat/index.vue 中 createAiProtocolStream 对齐）
+ *
+ * 后端可能在 SSE 正文中输出控制标记，需过滤后再展示，否则界面会出现 [CHAT]、[TOOL] 等「夹杂字符」。
+ *
+ * - `[CHAT]`：切回首条 AI 气泡承载正文
+ * - `[TOOL]`：新气泡或复用空气泡
+ * - `[NEED_TOOL]` + 数字：丢弃不展示
+ * - `[TOOL_CALLED:xxx]`：回调 onToolCalled，不展示
+ * - `<redacted_thinking>…</redacted_thinking>`、`<redacted_thinking>…</redacted_thinking>`、`<reasoning>…</reasoning>`：思考块不展示（支持跨 chunk）
+ * - 支持标记被拆到多个 chunk（保留末尾不完整前缀）
+ */
+
+const MARK_CHAT = '[CHAT]'
+const MARK_TOOL = '[TOOL]'
+const MARK_NEED = '[NEED_TOOL]'
+const MARK_TOOL_CALLED = '[TOOL_CALLED:'
+const MARKS = [MARK_CHAT, MARK_TOOL, MARK_NEED, MARK_TOOL_CALLED]
+
+/** 模型思考块（与后端 n8n 流式原文一致）；若不剥离会整段出现在气泡里 */
+const THINK_OPEN = '<think>'
+const THINK_CLOSE = '</think>'
+/** 部分网关会用反引号包裹标签 */
+const THINK_OPEN_BT = '`<redacted_thinking>`'
+const THINK_CLOSE_BT = '`</redacted_thinking>`'
+/** 部分模型（如 DeepSeek）使用 redacted 标签 */
+const REDACTED_THINK_OPEN = '<redacted_thinking>'
+const REDACTED_THINK_CLOSE = '</redacted_thinking>'
+const REASONING_OPEN = '<reasoning>'
+const REASONING_CLOSE = '</reasoning>'
+const THINK_TAIL_KEEP = 24
+
+/**
+ * 流式剥离 `<think>…</think>` / `<reasoning>…</reasoning>`，处理跨 chunk 切断。
+ * 无标签、纯自然语言 CoT 无法可靠识别，需 n8n/提示词只输出给用户的内容。
+ */
+function createIncrementalThinkStripper() {
+  let buf = ''
+  let inside = false
+  let closeTag = ''
+
+  function feed(chunk: string, final: boolean): string {
+    buf += chunk
+    let out = ''
+
+    while (buf.length) {
+      if (!inside) {
+        const low = buf.toLowerCase()
+        const iBt = low.indexOf(THINK_OPEN_BT)
+        const i1 = low.indexOf(THINK_OPEN)
+        const i1b = low.indexOf(REDACTED_THINK_OPEN)
+        const i2 = low.indexOf(REASONING_OPEN)
+        type Cand = { idx: number; len: number; close: string }
+        const cands: Cand[] = []
+        if (iBt !== -1) cands.push({ idx: iBt, len: THINK_OPEN_BT.length, close: THINK_CLOSE_BT })
+        if (i1 !== -1) cands.push({ idx: i1, len: THINK_OPEN.length, close: THINK_CLOSE })
+        if (i1b !== -1) cands.push({ idx: i1b, len: REDACTED_THINK_OPEN.length, close: REDACTED_THINK_CLOSE })
+        if (i2 !== -1) cands.push({ idx: i2, len: REASONING_OPEN.length, close: REASONING_CLOSE })
+        cands.sort((a, b) => a.idx - b.idx)
+        let openIdx = -1
+        let openLen = 0
+        let cTag = ''
+        if (cands.length) {
+          const pick = cands[0]
+          openIdx = pick.idx
+          openLen = pick.len
+          cTag = pick.close
+        }
+
+        if (openIdx === -1) {
+          if (!final && buf.length > THINK_TAIL_KEEP) {
+            const emitLen = buf.length - THINK_TAIL_KEEP
+            out += buf.slice(0, emitLen)
+            buf = buf.slice(emitLen)
+          } else if (final) {
+            out += buf
+            buf = ''
+          }
+          break
+        }
+
+        out += buf.slice(0, openIdx)
+        buf = buf.slice(openIdx + openLen)
+        inside = true
+        closeTag = cTag
+        continue
+      }
+
+      const low = buf.toLowerCase()
+      const cIdx = low.indexOf(closeTag.toLowerCase())
+      if (cIdx === -1) {
+        if (final) {
+          buf = ''
+          inside = false
+          closeTag = ''
+        }
+        break
+      }
+      buf = buf.slice(cIdx + closeTag.length)
+      inside = false
+      closeTag = ''
+    }
+
+    return out
+  }
+
+  function reset() {
+    buf = ''
+    inside = false
+    closeTag = ''
+  }
+
+  return { feed, reset }
+}
+
+/** 非流式：历史/整段清洗 */
+export function stripThinkingBlocksForDisplay(s: string): string {
+  if (!s) return ''
+  let t = String(s)
+  t = t.replace(/`<redacted_thinking>`[\s\S]*?`<\/redacted_thinking>`/gi, '')
+  t = t.replace(/<think>[\s\S]*?<\/redacted_thinking>/gi, '')
+  t = t.replace(/<redacted_thinking>[\s\S]*?<\/redacted_thinking>/gi, '')
+  t = t.replace(/<reasoning>[\s\S]*?<\/reasoning>/gi, '')
+  return t
+}
+
+/**
+ * 模型常输出 Markdown 加粗/下划线，小程序气泡用纯文本不解析，用户会看到 **、__。
+ * 去掉成对标记并清除残余符号。
+ */
+export function stripMarkdownEmphasisForDisplay(s: string): string {
+  if (!s) return ''
+  let t = String(s)
+  let prev = ''
+  while (t !== prev) {
+    prev = t
+    t = t.replace(/\*\*([\s\S]*?)\*\*/g, '$1')
+  }
+  t = t.replace(/\*\*/g, '')
+  prev = ''
+  while (t !== prev) {
+    prev = t
+    t = t.replace(/__([\s\S]*?)__/g, '$1')
+  }
+  t = t.replace(/__/g, '')
+  return t
+}
+
+export interface AiProtocolStreamMessage {
+  role: 'ai' | 'user' | 'analysis'
+  msgKey: string
+  content?: string
+  msgType?: 'text' | 'image'
+  imageUrl?: string
+  /** 图片 SSE 首包前：与 bridge 文案配套，展示闪烁 loading */
+  showImageSseLoading?: boolean
+  showThinking?: boolean
+  thinkingOpen?: boolean
+  cardIntro?: string
+  results?: Array<{ label: string; value: string; color: string }>
+  advice?: string
+}
+
+export interface CreateAiProtocolStreamOptions {
+  /** 已包含首条 AI 占位，且存在 firstAiMsgKey 对应项 */
+  initialMessages: AiProtocolStreamMessage[]
+  firstAiMsgKey: string
+  onChange: (messages: AiProtocolStreamMessage[]) => void
+  onToolCalled?: (toolName: string) => void
+}
+
+export interface AiProtocolStreamHandle {
+  feed: (chunk: string) => void
+  flush: () => void
+  reset: () => void
+  applyFull: (content: string) => void
+}
+
+let keySeq = 0
+function nextAiMsgKey(): string {
+  keySeq += 1
+  return `ai-proto-${Date.now()}-${keySeq}`
+}
+
+function isPlaceholderContent(c: string | undefined): boolean {
+  return (
+    c === '正在思考中...' ||
+    c === '…' ||
+    c === '魔镜正在深度分析中，请稍候...' ||
+    c === '正在上传照片，请稍候...' ||
+    c === '收到你的照片啦！魔镜正在为你深度检测肤况...'
+  )
+}
+
+function calcKeepSuffixLen(s: string): number {
+  const maxCheck = Math.min(20, s.length)
+  let keep = 0
+  for (const mark of MARKS) {
+    const maxPrefix = Math.min(mark.length - 1, maxCheck)
+    for (let l = maxPrefix; l >= 1; l--) {
+      const prefix = mark.slice(0, l)
+      if (s.endsWith(prefix)) {
+        keep = Math.max(keep, l)
+        break
+      }
+    }
+  }
+  return keep
+}
+
+export function createAiProtocolStream(options: CreateAiProtocolStreamOptions): AiProtocolStreamHandle {
+  const { initialMessages, firstAiMsgKey, onChange, onToolCalled } = options
+  const messages: AiProtocolStreamMessage[] = initialMessages.map((m) => ({ ...m }))
+
+  const firstMsg = messages.find((m) => m.msgKey === firstAiMsgKey && m.role === 'ai')
+  if (!firstMsg) {
+    console.error('[createAiProtocolStream] 未找到 firstAiMsgKey:', firstAiMsgKey)
+  }
+
+  let current: AiProtocolStreamMessage | undefined = firstMsg
+  let raw = ''
+  let skipNeedDigits = false
+  const thinkStrip = createIncrementalThinkStripper()
+
+  function emit() {
+    onChange(messages.map((m) => ({ ...m })))
+  }
+
+  function ensureFirstRole() {
+    if (!current || !firstMsg) return
+    if (isPlaceholderContent(current.content)) {
+      current.content = ''
+    }
+  }
+
+  function pushNew() {
+    const m: AiProtocolStreamMessage = {
+      role: 'ai',
+      msgKey: nextAiMsgKey(),
+      content: '',
+      showThinking: false,
+      thinkingOpen: false,
+    }
+    messages.push(m)
+    current = m
+    emit()
+  }
+
+  function appendText(t: string) {
+    if (!t || !current) return
+    if (isPlaceholderContent(current.content)) {
+      current.content = ''
+    }
+    current.content = stripMarkdownEmphasisForDisplay((current.content || '') + t)
+    emit()
+  }
+
+  function processChunk(str: string | undefined, final: boolean) {
+    raw += thinkStrip.feed(String(str ?? ''), final)
+
+    if (skipNeedDigits) {
+      raw = raw.replace(/^\d+/, '')
+      if (!/^\d/.test(raw)) {
+        skipNeedDigits = false
+      }
+    }
+
+    const keepLen = final ? 0 : calcKeepSuffixLen(raw)
+    const processable = keepLen > 0 ? raw.slice(0, raw.length - keepLen) : raw
+    raw = keepLen > 0 ? raw.slice(raw.length - keepLen) : ''
+
+    let i = 0
+    while (i < processable.length) {
+      if (skipNeedDigits) {
+        while (i < processable.length && /\d/.test(processable[i])) i++
+        if (i >= processable.length) break
+        skipNeedDigits = false
+        continue
+      }
+
+      if (processable.startsWith(MARK_CHAT, i)) {
+        ensureFirstRole()
+        if (firstMsg) current = firstMsg
+        i += MARK_CHAT.length
+        continue
+      }
+
+      if (processable.startsWith(MARK_TOOL, i)) {
+        const cur = current
+        const empty =
+          !!cur &&
+          (String(cur.content || '').trim() === '' || isPlaceholderContent(cur.content))
+        if (empty) {
+          i += MARK_TOOL.length
+          continue
+        }
+        pushNew()
+        i += MARK_TOOL.length
+        continue
+      }
+
+      if (processable.startsWith(MARK_NEED, i)) {
+        i += MARK_NEED.length
+        skipNeedDigits = true
+        continue
+      }
+
+      if (processable.startsWith(MARK_TOOL_CALLED, i)) {
+        const closeIdx = processable.indexOf(']', i + MARK_TOOL_CALLED.length)
+        if (closeIdx !== -1) {
+          const toolName = processable.slice(i + MARK_TOOL_CALLED.length, closeIdx)
+          onToolCalled?.(toolName)
+          i = closeIdx + 1
+          continue
+        }
+        raw = processable.slice(i) + raw
+        break
+      }
+
+      const next = processable.indexOf('[', i)
+      const end = next === -1 ? processable.length : next
+      const text = processable.slice(i, end)
+      if (text) {
+        appendText(text)
+      }
+      i = end
+    }
+  }
+
+  function finalize() {
+    processChunk('', true)
+    if (firstMsg && typeof firstMsg.content === 'string') {
+      firstMsg.content = firstMsg.content.replace(/\[NEED_TOOL\]\d+/g, '')
+    }
+    for (let idx = messages.length - 1; idx >= 0; idx--) {
+      const m = messages[idx]
+      if (m?.role !== 'ai') break
+      const c = String(m?.content || '').trim()
+      if (c) break
+      if (m === firstMsg) break
+      messages.splice(idx, 1)
+    }
+    emit()
+  }
+
+  function resetToEmpty() {
+    raw = ''
+    skipNeedDigits = false
+    thinkStrip.reset()
+    if (firstMsg) {
+      firstMsg.content = ''
+    }
+    current = firstMsg
+    emit()
+  }
+
+  function applyFullContent(content: string) {
+    resetToEmpty()
+    processChunk(content, true)
+    finalize()
+  }
+
+  return {
+    feed: (chunk: string) => processChunk(chunk, false),
+    flush: () => finalize(),
+    reset: () => resetToEmpty(),
+    applyFull: (content: string) => applyFullContent(content),
+  }
+}
+
+/**
+ * 后端 `insertAiTextMessage` 落库的是流式拼接后的原文，常带 `[CHAT]`、`[TOOL]`、`[NEED_TOOL]`、`[TOOL_CALLED:…]`
+ *（Java 注释：CHAT/TOOL 保留给前端多气泡；流式时 createAiProtocolStream 会剥掉，但 GET /chat/history 若直接展示 raw，会再次像「乱码」）。
+ * 与 {@link createAiProtocolStream} 展示语义一致的非流式清洗，供历史列表使用。
+ */
+export function stripMojingAiProtocolForDisplay(raw: string): string {
+  if (!raw) return ''
+  let t = String(raw)
+  t = t.replace(/\[NEED_TOOL\]\d+/g, '')
+  t = t.replace(/\[NEED_TO\s*OL\]\d+/gi, '')
+  t = t.replace(/\[TOOL_CALLED:[^\]]+\]/g, '')
+  t = t.replace(/\[(CHAT|TOOL)\]/g, '')
+  t = stripThinkingBlocksForDisplay(t)
+  return stripMarkdownEmphasisForDisplay(t).trim()
+}
+
+/**
+ * GET /chat/history 里单条 AI 文本：可能是结构化 JSON（与 uniapp loadHistoryMessages 一致）或带协议前缀的纯文本。
+ */
+export function formatChatHistoryAiPlainText(raw: string, messageType?: string): string {
+  if (!raw) return ''
+  if (messageType && messageType !== 'text') return raw.trim()
+  const head = raw.trimStart()
+  if (head.startsWith('{')) {
+    try {
+      const o = JSON.parse(raw) as {
+        type?: string
+        segments?: Array<{ type?: string; content?: string }>
+      }
+      if (o?.type === 'structured' && Array.isArray(o.segments)) {
+        const skip = new Set(['TOOL_CALLED', 'THINKING', 'REASONING', 'THINK'])
+        return stripMarkdownEmphasisForDisplay(
+          o.segments
+            .filter((seg) => !skip.has((seg.type || '').toUpperCase()))
+            .map((seg) => stripThinkingBlocksForDisplay(seg.content || ''))
+            .filter(Boolean)
+            .join('\n\n')
+            .trim(),
+        )
+      }
+    } catch {
+      /* 非 JSON，走协议剥离 */
+    }
+  }
+  return stripMojingAiProtocolForDisplay(raw)
+}

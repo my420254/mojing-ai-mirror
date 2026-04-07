@@ -1,0 +1,102 @@
+<view class="page">
+  <!-- 状态栏占位 -->
+  <view style="height: {{statusBarHeight}}px;"></view>
+
+  <!-- 自定义导航栏 -->
+  <view class="nav-bar">
+    <view class="nav-bar__left">
+      <view class="search-btn">
+        <view class="search-btn__inner">
+          <!-- 双层 SVG：小程序对单文件内 path transform 支持差，拆成圆环+手柄更稳 -->
+          <view class="search-btn__stack">
+            <image class="search-btn__layer search-btn__layer--ring" src="{{assets.searchIconRing}}" mode="aspectFit" />
+            <image class="search-btn__layer search-btn__layer--handle" src="{{assets.searchIconHandle}}" mode="aspectFit" />
+          </view>
+        </view>
+      </view>
+    </view>
+    <view class="nav-bar__center">
+      <text class="nav-sparkle nav-sparkle--l">✦</text>
+      <text class="nav-bar__title">对话</text>
+      <text class="nav-sparkle nav-sparkle--r">✦</text>
+    </view>
+    <view class="nav-bar__right"></view>
+  </view>
+
+  <!-- 对话列表 -->
+  <scroll-view scroll-y class="chat-scroll" enhanced="{{true}}" bounces="{{true}}" type="list">
+    <view class="chat-list">
+      <view
+        wx:for="{{conversations}}"
+        wx:key="id"
+        class="chat-item {{item.unread ? 'chat-item--unread' : ''}} {{item.type === 'genie' ? 'chat-item--genie' : ''}} {{item.pinned && item.type !== 'genie' ? 'chat-item--pinned' : ''}} {{index === conversations.length - 1 ? 'chat-item--last' : ''}}"
+      >
+        <!-- 可滑动内容层 -->
+        <view
+          class="chat-item__inner"
+          style="transform: translateX({{item.offsetX}}px); transition: transform 0.25s ease;"
+          data-index="{{index}}"
+          data-type="{{item.type}}"
+          bindtouchstart="onTouchStart"
+          bindtouchmove="onTouchMove"
+          bindtouchend="onTouchEnd"
+          bindtap="onChatTap"
+        >
+          <!-- 头像区 -->
+          <view class="chat-item__avatar-wrap">
+            <!-- 精灵圆形头像 -->
+            <view wx:if="{{item.type === 'genie'}}" class="avatar avatar--genie">
+              <image src="{{fairyAvatarSrc}}" class="avatar__img" mode="aspectFit" />
+            </view>
+            <!-- 功能方形头像（报告 / 设备） -->
+            <view wx:else class="avatar avatar--icon avatar--{{item.type}}">
+              <image src="{{assets[item.type + 'Image']}}" class="avatar__icon" mode="aspectFit" />
+            </view>
+            <view wx:if="{{item.unread}}" class="chat-item__badge">{{item.unreadCount}}</view>
+          </view>
+
+          <!-- 文字区 -->
+          <view class="chat-item__body">
+            <text class="chat-item__name">{{item.name}}</text>
+            <view class="chat-item__msg">{{item.message}}</view>
+          </view>
+
+          <!-- 时间 + 箭头 -->
+          <view class="chat-item__meta">
+            <text class="chat-item__time">{{item.time}}</text>
+            <image src="{{assets.chevron}}" class="chat-item__chevron" mode="aspectFit" />
+          </view>
+        </view>
+
+        <!-- 左滑操作按钮 -->
+        <view class="chat-item__actions">
+          <view class="action action--pin" data-index="{{index}}" catchtap="onPin">
+            <image src="{{assets.pinIcon}}" class="action__icon" mode="aspectFit" />
+            <text class="action__label">{{item.type === 'genie' ? '置顶' : (item.pinned ? '取消置顶' : '置顶')}}</text>
+          </view>
+          <view wx:if="{{item.type !== 'genie'}}" class="action action--del" data-index="{{index}}" catchtap="onDelete">
+            <image src="{{assets.deleteIcon}}" class="action__icon" mode="aspectFit" />
+            <text class="action__label">删除</text>
+          </view>
+        </view>
+      </view>
+    </view>
+    <view style="height: 200rpx;"></view>
+  </scroll-view>
+
+  <!-- ══ 装饰层：四角边框（右下已去，避免与右下角精灵浮标叠层混淆） ══ -->
+  <view class="corner corner--tl"></view>
+  <view class="corner corner--tr"></view>
+  <view class="corner corner--bl"></view>
+
+  <!-- 顶 / 底中心菱形 -->
+  <view class="diamond diamond--top"></view>
+  <view class="diamond diamond--bottom"></view>
+
+  <!-- 散落星星装饰 -->
+  <text class="sparkle-deco sparkle-deco--1">✦</text>
+  <text class="sparkle-deco sparkle-deco--2">✦</text>
+  <text class="sparkle-deco sparkle-deco--3">✦</text>
+
+  <genie-chat-fab />
+</view>

@@ -1,0 +1,21 @@
+<view class="flex flex-col items-center justify-center min-h-screen px-6" style="background: var(--color-dark-bg); padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom);">
+  <view class="text-xl font-bold text-center" style="color: var(--color-text-on-dark);">是否跳过配网环节？</view>
+  <view class="mt-3 text-sm text-center max-w-md" style="color: var(--color-text-secondary); line-height: 1.6;">
+    选择「否」将进入扫一扫，扫描魔镜二维码完成配网；选择「是」直接进入对话主页，可稍后在设备管理中再配网。
+  </view>
+
+  <view class="mt-10 w-full max-w-xs flex flex-col gap-4">
+    <button
+      class="rounded-full text-white py-3 provisioning-btn-primary"
+      style="background: var(--color-primary);"
+      bindtap="onContinueProvisioning"
+      hover-class="provisioning-btn-hover"
+    >否，去扫一扫配网</button>
+    <button
+      class="rounded-full py-3 provisioning-btn-secondary"
+      style="background: transparent; color: var(--color-text-on-dark); border: 1px solid rgba(255,255,255,0.35);"
+      bindtap="onSkipProvisioning"
+      hover-class="provisioning-btn-hover"
+    >是，跳过配网</button>
+  </view>
+</view>

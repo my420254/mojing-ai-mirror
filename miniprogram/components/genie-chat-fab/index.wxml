@@ -1,0 +1,89 @@
+<!-- 右下角魔镜精灵 + 半屏预览；嵌入各主流程页面，样式见 index.scss -->
+<view class="genie-chat-fab">
+  <view
+    class="fab-fairy"
+    style="left: {{fabLeftPx}}px; top: {{fabTopPx}}px;"
+    bindtouchstart="onFabTouchStart"
+    catchtouchmove="onFabTouchMove"
+    bindtouchend="onFabTouchEnd"
+    bindtouchcancel="onFabTouchEnd"
+  >
+    <view class="fab-fairy__inner">
+      <image class="fab-fairy__img" src="{{fairyAvatarSrc}}" mode="aspectFit" />
+    </view>
+  </view>
+
+  <view
+    wx:if="{{showChatBottomSheet}}"
+    class="chat-popup-mask {{chatBottomSheetActive ? 'chat-popup-mask--active' : ''}}"
+    bindtap="closeChatBottomSheet"
+  ></view>
+
+  <view
+    wx:if="{{showChatBottomSheet}}"
+    class="chat-popup-sheet {{chatBottomSheetActive ? 'chat-popup-sheet--active' : ''}}"
+  >
+    <view class="chat-popup-sheet__handle"></view>
+
+    <view class="chat-popup-sheet__toolbar">
+      <view class="chat-popup-sheet__head">
+        <view class="chat-popup-sheet__avatar">
+          <image src="{{fairyAvatarSrc}}" class="chat-popup-sheet__avatar-img" mode="aspectFit" />
+        </view>
+        <view class="chat-popup-sheet__info">
+          <text class="chat-popup-sheet__name">魔镜精灵</text>
+          <view class="chat-popup-sheet__online">
+            <view class="chat-popup-sheet__dot"></view>
+            <text class="chat-popup-sheet__status-text">在线</text>
+          </view>
+        </view>
+      </view>
+      <view class="chat-popup-sheet__close" bindtap="closeChatBottomSheet" hover-class="none">
+        <text class="chat-popup-sheet__close-x">×</text>
+      </view>
+    </view>
+
+    <scroll-view
+      scroll-y
+      scroll-into-view="{{fabScrollIntoView}}"
+      scroll-with-animation
+      class="chat-popup-sheet__body"
+      bindtap="goGenieChat"
+    >
+      <block wx:if="{{messageList.length > 0}}">
+        <view
+          wx:for="{{messageList}}"
+          wx:key="msgKey"
+          id="fab-msg-{{index}}"
+          class="bubble {{item.role === 'user' ? 'bubble--user' : 'bubble--ai'}}"
+        >
+          <text>{{item.content}}</text>
+        </view>
+      </block>
+      <view wx:else class="chat-popup-sheet__empty">
+        <text class="chat-popup-sheet__empty-title">暂无对话</text>
+        <text class="chat-popup-sheet__empty-hint">点击下方「问问魔镜…」或进入魔镜精灵，开始对话</text>
+      </view>
+    </scroll-view>
+
+    <view class="chat-popup-sheet__report-strip">
+      <view class="report-inline-card" bindtap="goReportChat" hover-class="none">
+        <view class="report-inline-card__stone">
+          <view class="report-inline-card__stone-diamond-wrap">
+            <view class="report-inline-card__stone-diamond"></view>
+          </view>
+          <view class="report-inline-card__stone-dot"></view>
+        </view>
+        <text class="report-inline-card__title">深度报告</text>
+        <view class="report-inline-card__grow"></view>
+        <text class="report-inline-card__pct">100%</text>
+        <image class="report-inline-card__chevron" src="{{reportInlineChevronSrc}}" mode="aspectFit" />
+      </view>
+    </view>
+
+    <view class="chat-popup-sheet__input" bindtap="goGenieChat">
+      <text class="popup-input__hint">问问魔镜…</text>
+      <text class="popup-input__mic">🎤</text>
+    </view>
+  </view>
+</view>

@@ -1,0 +1,64 @@
+<view class="profile-edit-page">
+  <view class="profile-edit-nav" style="padding-top: {{statusBarHeight}}px;">
+    <view class="profile-edit-nav__inner">
+      <view class="profile-edit-nav__back" bindtap="goBack">←</view>
+      <text class="profile-edit-nav__title">个人档案</text>
+    </view>
+  </view>
+
+  <view class="profile-edit-body">
+    <view class="profile-edit-card">
+      <view class="profile-edit-row" bindtap="changeAvatar">
+        <text class="profile-edit-row__label">我的头像</text>
+        <view class="profile-edit-avatar-ring">
+          <image class="profile-edit-avatar-img" src="{{fairyAvatarSrc}}" mode="aspectFill" />
+        </view>
+        <text class="profile-edit-row__chev">›</text>
+      </view>
+      <view class="profile-edit-row" bindtap="editNickname">
+        <text class="profile-edit-row__label">我的昵称</text>
+        <text class="profile-edit-row__value">冒泡的鱼儿</text>
+        <text class="profile-edit-row__chev">›</text>
+      </view>
+      <view class="profile-edit-row" bindtap="openBirthdayPicker">
+        <text class="profile-edit-row__label">我的生日</text>
+        <text class="profile-edit-row__value">{{birthday}}</text>
+        <text class="profile-edit-row__chev">›</text>
+      </view>
+    </view>
+  </view>
+
+  <view
+    wx:if="{{showBirthdayModal}}"
+    class="birthday-mask"
+    bindtap="closeBirthdayModal"
+  >
+    <view class="birthday-sheet" catchtap="noop">
+      <view class="birthday-sheet__header">
+        <text class="birthday-sheet__btn birthday-sheet__btn--cancel" bindtap="closeBirthdayModal">取消</text>
+        <text class="birthday-sheet__title">选择生日</text>
+        <text class="birthday-sheet__btn birthday-sheet__btn--confirm" bindtap="confirmBirthday">确定</text>
+      </view>
+      <view class="birthday-sheet__body">
+        <picker
+          mode="date"
+          value="{{birthdayPickerValue}}"
+          start="1900-01-01"
+          end="{{birthdayPickerEnd}}"
+          bindchange="onBirthdayPickerChange"
+        >
+          <view class="birthday-sheet__field">
+            <text class="birthday-sheet__field-text">{{birthdaySlashDisplay}}</text>
+            <image
+              class="birthday-sheet__field-icon"
+              src="/assets/images/profile_birthday_calendar.svg"
+              mode="aspectFit"
+            />
+          </view>
+        </picker>
+      </view>
+    </view>
+  </view>
+
+  <genie-chat-fab />
+</view>

@@ -1,0 +1,360 @@
+// Figma node 360:2342 FaceScanPage — 扫描线、底部控件尺寸来自 360:2357–360:2362
+page {
+  height: 100%;
+}
+
+.face-scan {
+  position: relative;
+  width: 100%;
+  height: 100vh;
+  overflow: hidden;
+  background: #000;
+}
+
+.face-scan__camera {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+}
+
+// 虚线椭圆（Figma Icon 全幅矢量）
+.face-scan__guide {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+}
+
+// 扫描高光线 360:2347
+.face-scan__scanline {
+  position: absolute;
+  left: 50%;
+  top: 28.9%;
+  transform: translateX(-50%);
+  width: 251.75px;
+  max-width: 64vw;
+  height: 2px;
+  z-index: 2;
+  pointer-events: none;
+  box-shadow: 0 0 12px rgba(243, 207, 203, 0.5);
+  background: linear-gradient(
+    90deg,
+    rgba(0, 0, 0, 0) 0%,
+    rgba(243, 207, 203, 0.8) 25%,
+    rgba(212, 176, 106, 0.6) 50%,
+    rgba(243, 207, 203, 0.8) 75%,
+    rgba(0, 0, 0, 0) 100%
+  );
+}
+
+.face-scan__header {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding-left: 32px;
+  padding-right: 32px;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+// Noto Serif / 衬线标题 18px
+.face-scan__title {
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 27px;
+  color: #ffffff;
+  text-align: center;
+  font-family: 'Songti SC', 'Noto Serif SC', serif;
+}
+
+.face-scan__subtitle {
+  font-size: 14px;
+  line-height: 21px;
+  color: rgba(255, 255, 255, 0.64);
+  text-align: center;
+}
+
+.face-scan__close {
+  position: absolute;
+  left: 20px;
+  z-index: 4;
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  box-sizing: border-box;
+}
+
+.face-scan__close-img {
+  width: 24px;
+  height: 24px;
+}
+
+// 底部控件区 360:2357
+.face-scan__bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 48px;
+  padding-top: 8px;
+  min-height: 128px;
+  box-sizing: border-box;
+}
+
+// 相册 47.995px
+.face-scan__album {
+  width: 48px;
+  height: 48px;
+  border-radius: 8px;
+  border: 2.5px solid #fff;
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
+.face-scan__album-inner {
+  width: 22px;
+  height: 18px;
+  border-radius: 3px;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  background: rgba(0, 0, 0, 0.2);
+}
+
+// 快门 71.992px 外圈 + 58px 白芯
+.face-scan__shutter-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.face-scan__shutter-ring {
+  width: 72px;
+  height: 72px;
+  border-radius: 36px;
+  border: 4.5px solid #fff;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  background: rgba(255, 255, 255, 0.98);
+}
+
+.face-scan__shutter-core {
+  width: 58px;
+  height: 58px;
+  border-radius: 29px;
+  background: #fff;
+  border: 1.9px solid rgba(0, 0, 0, 0.06);
+  box-shadow: inset 0 0 0 0 rgba(0, 0, 0, 0.08);
+  box-sizing: border-box;
+}
+
+// 闪光灯 47.995px
+.face-scan__flash {
+  width: 48px;
+  height: 48px;
+  border-radius: 24px;
+  border: 2.5px solid #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
+.face-scan__flash-img {
+  width: 22px;
+  height: 22px;
+}
+
+// ── Figma 360:3044 相册唤醒中（与 chat-detail cam-perm / CameraDialog 同源） ──
+.cam-perm-mask {
+  position: fixed;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1000;
+  background: rgba(0, 0, 0, 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 24px;
+  box-sizing: border-box;
+}
+
+.cam-perm-inner {
+  position: relative;
+  width: 100%;
+  max-width: 340px;
+}
+
+.cam-perm-card {
+  position: relative;
+  margin-top: 28px;
+  background: #fff6f4;
+  border-radius: 24px;
+  padding: 32px 24px 24px;
+  box-shadow:
+    0 8px 32px rgba(0, 0, 0, 0.2),
+    inset 0 0 0 2px rgba(212, 176, 106, 0.3);
+  box-sizing: border-box;
+}
+
+.cam-perm-float {
+  position: absolute;
+  top: -28px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+}
+
+.cam-perm-float-ring {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: #fff6f4;
+  border: 3px solid rgba(212, 176, 106, 0.4);
+  box-shadow:
+    0 4px 16px rgba(0, 0, 0, 0.15),
+    inset 0 0 0 8px rgba(243, 207, 203, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
+.cam-perm-float-core {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: rgba(212, 176, 106, 0.2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cam-perm-float-ico {
+  font-size: 20px;
+  line-height: 1;
+}
+
+.cam-perm-spark {
+  position: absolute;
+  border-radius: 50%;
+  background: #d4b06a;
+  pointer-events: none;
+  box-shadow: 0 0 6px rgba(212, 176, 106, 0.8);
+
+  &--1 {
+    width: 3px;
+    height: 3px;
+    top: 12%;
+    left: 10%;
+    opacity: 0.6;
+  }
+
+  &--2 {
+    width: 4px;
+    height: 4px;
+    top: 15%;
+    right: 12%;
+    opacity: 0.8;
+  }
+
+  &--3 {
+    width: 3.5px;
+    height: 3.5px;
+    bottom: 18%;
+    left: 15%;
+    opacity: 0.7;
+  }
+
+  &--4 {
+    width: 3px;
+    height: 3px;
+    bottom: 16%;
+    right: 18%;
+    opacity: 0.6;
+  }
+}
+
+.cam-perm-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 8px;
+  margin-bottom: 16px;
+}
+
+.cam-perm-title-orn {
+  font-size: 16px;
+  color: #d4b06a;
+  line-height: 1;
+}
+
+.cam-perm-title {
+  font-size: 20px;
+  font-weight: 600;
+  color: #2b2b2b;
+  line-height: 1.4;
+}
+
+.cam-perm-desc {
+  display: block;
+  font-size: 14px;
+  line-height: 1.6;
+  color: #666666;
+  text-align: center;
+  margin-bottom: 24px;
+}
+
+.cam-perm-btn {
+  width: 100%;
+  height: 44px;
+  border-radius: 8px;
+  background: #f3cfcb;
+  color: #2b2b2b;
+  font-size: 16px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 12px;
+  box-shadow:
+    inset 0 0 0 1px rgba(212, 176, 106, 0.4),
+    0 2px 8px rgba(212, 176, 106, 0.2);
+  box-sizing: border-box;
+}
+
+.cam-perm-skip {
+  width: 100%;
+  text-align: center;
+  font-size: 14px;
+  color: #8a8a8a;
+  padding: 8px 0;
+  box-sizing: border-box;
+}

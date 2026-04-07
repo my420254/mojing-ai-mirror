@@ -1,0 +1,79 @@
+<!-- 星空背景 + 垂直水平居中弹窗（与 wifi-setup 一致） -->
+<view class="bind-mirror-page relative w-full" style="height: 100vh; background: linear-gradient(to bottom, #050A14 0%, #0D1B2A 100%);">
+
+  <view class="bind-mirror-page__stars absolute inset-0" style="overflow: hidden; z-index: 1;">
+    <view class="star star-1"></view>
+    <view class="star star-2"></view>
+    <view class="star star-3"></view>
+    <view class="star star-4"></view>
+    <view class="star star-5"></view>
+    <view class="star star-6"></view>
+    <view class="star star-7"></view>
+    <view class="star star-8"></view>
+    <view class="star star-9"></view>
+    <view class="star star-10"></view>
+    <view class="star star-11"></view>
+    <view class="star star-12"></view>
+  </view>
+
+  <view class="absolute inset-0" style="z-index: 1; background: linear-gradient(to bottom, rgba(5,10,20,0.3) 0%, rgba(5,10,20,0.8) 100%);"></view>
+
+  <view class="bind-mirror-page__center">
+    <view class="relative flex flex-col mx-8 bind-mirror-card" style="width: calc(100vw - 64px); max-width: 692rpx; border-radius: 24px; background: linear-gradient(to bottom, #FFF7F5 0%, #FFFFFF 100%); border: 1px solid rgba(212,176,106,0.25); padding: 32px 20px 24px;">
+
+      <view class="absolute" style="top: 12px; left: 12px; width: 28px; height: 28px; border-top: 2px solid rgba(212,176,106,0.45); border-left: 2px solid rgba(212,176,106,0.45);"></view>
+      <view class="absolute" style="top: 12px; right: 12px; width: 28px; height: 28px; border-top: 2px solid rgba(212,176,106,0.45); border-right: 2px solid rgba(212,176,106,0.45);"></view>
+      <view class="absolute" style="bottom: 12px; left: 12px; width: 28px; height: 28px; border-bottom: 2px solid rgba(212,176,106,0.45); border-left: 2px solid rgba(212,176,106,0.45);"></view>
+      <view class="absolute" style="bottom: 12px; right: 12px; width: 28px; height: 28px; border-bottom: 2px solid rgba(212,176,106,0.45); border-right: 2px solid rgba(212,176,106,0.45);"></view>
+
+      <view class="absolute" style="top: -5px; left: 50%; transform: translateX(-50%) rotate(45deg); width: 10px; height: 10px; background: rgba(212,176,106,0.45); border-radius: 1px;"></view>
+      <view class="absolute" style="bottom: -5px; left: 50%; transform: translateX(-50%) rotate(45deg); width: 10px; height: 10px; background: rgba(212,176,106,0.45); border-radius: 1px;"></view>
+
+      <view class="flex items-center justify-center" style="margin-bottom: 12px;">
+        <text style="font-size: 14px;">✨</text>
+        <text style="font-family: serif; font-size: 20px; font-weight: bold; color: #2B2B2B; margin: 0 8px;">绑定魔镜</text>
+        <text style="font-size: 14px;">✨</text>
+      </view>
+
+      <text class="text-center" style="font-size: 14px; color: #4F4F4F; margin-bottom: 20px; line-height: 20px;">打开手机【设置】→ WiFi，点击连接魔镜热点</text>
+
+      <view style="margin-bottom: 20px;">
+        <text style="font-size: 12px; color: #8A8A8A; margin-bottom: 8px; display: block;">网络</text>
+        <view style="background: #F2F2F7; border-radius: 12px; overflow: hidden;">
+          <view class="flex items-center" style="height: 48px; padding: 0 16px; background: #FFFFFF;">
+            <text style="font-size: 17px; color: #000000; flex: 1; font-weight: 500;">魔镜</text>
+            <view class="wifi-icon wifi-icon-blue">
+              <view class="wifi-arc wifi-arc-1"></view>
+              <view class="wifi-arc wifi-arc-2"></view>
+              <view class="wifi-arc wifi-arc-3"></view>
+              <view class="wifi-dot"></view>
+            </view>
+          </view>
+          <view style="height: 1px; background: #E5E5EA; margin-left: 16px;"></view>
+          <view class="flex items-center" style="height: 48px; padding: 0 16px; opacity: 0.45;">
+            <text style="font-size: 17px; color: #000000; flex: 1;">HomeWiFi_5G</text>
+            <view class="wifi-icon wifi-icon-gray">
+              <view class="wifi-arc wifi-arc-1"></view>
+              <view class="wifi-arc wifi-arc-2"></view>
+              <view class="wifi-arc wifi-arc-3"></view>
+              <view class="wifi-dot"></view>
+            </view>
+          </view>
+        </view>
+      </view>
+
+      <view class="flex items-center justify-center" style="margin-bottom: 20px;">
+        <text style="font-size: 13px; color: #8A8A8A;">连接成功后，请点击下方按钮</text>
+      </view>
+
+      <view
+        class="flex items-center justify-center w-full"
+        style="height: 48px; border-radius: 8px; background: #F3CFCB; box-shadow: 0 2px 8px rgba(212,176,106,0.25); border: 1px solid rgba(212,176,106,0.3);"
+        hover-class="opacity-80"
+        bindtap="onConfirm"
+      >
+        <text style="font-size: 15px; font-weight: 500; color: #2B2B2B;">魔镜契约已建立，继续前行 ✨</text>
+      </view>
+    </view>
+  </view>
+</view>

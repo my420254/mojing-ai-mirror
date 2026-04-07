@@ -1,0 +1,70 @@
+<view class="profile-page">
+  <view class="profile-header" style="padding-top: {{statusBarHeight + 16}}px;">
+    <text class="profile-header__title">精灵服务</text>
+    <text class="profile-header__sub">管理你的魔镜账户与设置</text>
+  </view>
+
+  <view class="profile-body">
+    <!-- Figma 368:4454 资料卡：精灵头像与 Figma 一致 -->
+    <view class="card profile-user" bindtap="goProfile">
+      <view class="profile-user__avatar-ring">
+        <image class="profile-user__avatar-img" src="{{fairyAvatarSrc}}" mode="aspectFill" />
+      </view>
+      <view class="profile-user__text">
+        <text class="profile-user__name">Alisa</text>
+        <text class="profile-user__id">冒泡的鱼儿 · ID: 203847</text>
+      </view>
+      <image class="profile-user__chev" src="{{chevronSrc}}" mode="aspectFit" />
+    </view>
+
+    <!-- 设备管理：与对话列表同款图标 -->
+    <view class="card profile-menu" bindtap="goDevice">
+      <view class="profile-menu__icon profile-menu__icon--device">
+        <image class="profile-menu__icon-img" src="{{deviceImageSrc}}" mode="aspectFit" />
+      </view>
+      <view class="profile-menu__mid">
+        <text class="profile-menu__title">设备管理</text>
+        <text class="profile-menu__desc">魔镜连接状态</text>
+      </view>
+      <image class="profile-menu__chev" src="{{chevronSrc}}" mode="aspectFit" />
+    </view>
+
+    <view class="card profile-menu">
+      <view class="profile-menu__icon profile-menu__icon--notify">
+        <image class="profile-menu__icon-img" src="{{notifyImageSrc}}" mode="aspectFit" />
+      </view>
+      <view class="profile-menu__mid">
+        <text class="profile-menu__title">消息通知</text>
+        <text class="profile-menu__desc">{{notifyOn ? '已开启' : '已关闭'}}</text>
+      </view>
+      <switch
+        checked="{{notifyOn}}"
+        bindchange="toggleNotify"
+        color="#90c4a9"
+        class="profile-menu__switch"
+      />
+    </view>
+
+    <view class="card profile-menu" bindtap="goSettings">
+      <view class="profile-menu__icon profile-menu__icon--settings">
+        <image class="profile-menu__icon-img" src="{{settingsImageSrc}}" mode="aspectFit" />
+      </view>
+      <view class="profile-menu__mid">
+        <text class="profile-menu__title">设置</text>
+        <text class="profile-menu__desc">用户协议、隐私政策</text>
+      </view>
+      <image class="profile-menu__chev" src="{{chevronSrc}}" mode="aspectFit" />
+    </view>
+
+    <view class="card profile-logout" bindtap="onLogout">
+      <text class="profile-logout__text">退出登录</text>
+    </view>
+
+    <view class="profile-footer">
+      <text class="profile-footer__line1">魔镜肌肤秘典 · 专业护肤智能助手</text>
+      <text class="profile-footer__line2">© 2026 MagicMirror. All rights reserved.</text>
+    </view>
+  </view>
+
+  <genie-chat-fab />
+</view>

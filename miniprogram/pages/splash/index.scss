@@ -1,0 +1,687 @@
+/* ================================================================
+   剪纸悬疑 · 立体书展开 — Pop-up Book Dark
+   Splash Page Stylesheet
+   ================================================================ */
+
+/* ── 页面基础（overflow-hidden 配合 Tailwind 类） ── */
+.splash-page {
+  height: 100vh;
+  /* background 由 Tailwind bg-[#0B0F19] 控制 */
+}
+
+/* ================================================================
+   1. 星辰散点层
+   ================================================================ */
+.star-field { pointer-events: none; }
+
+.s {
+  position: absolute;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.75);
+  animation: starTwinkle 3s ease-in-out infinite;
+}
+
+/* 10 颗星，尺寸 / 位置各异，延迟错开 */
+.s-1  { width: 2px; height: 2px; top:  6%; left: 14%; animation-delay: 0.0s; }
+.s-2  { width: 3px; height: 3px; top: 10%; left: 68%; animation-delay: 0.8s; }
+.s-3  { width: 2px; height: 2px; top: 17%; left: 38%; animation-delay: 1.4s; }
+.s-4  { width: 2px; height: 2px; top: 22%; left: 82%; animation-delay: 0.3s; }
+.s-5  { width: 3px; height: 3px; top: 32%; left:  8%; animation-delay: 2.0s; }
+.s-6  { width: 2px; height: 2px; top: 13%; left: 50%; animation-delay: 1.1s; }
+.s-7  { width: 2px; height: 2px; top: 42%; left: 88%; animation-delay: 0.6s; }
+.s-8  { width: 3px; height: 3px; top:  8%; left: 29%; animation-delay: 1.7s; }
+.s-9  { width: 2px; height: 2px; top: 28%; left: 74%; animation-delay: 2.3s; }
+.s-10 { width: 2px; height: 2px; top: 19%; left: 58%; animation-delay: 0.4s; }
+
+@keyframes starTwinkle {
+  0%, 100% { opacity: 0.25; }
+  50%       { opacity: 0.90; }
+}
+
+/* ================================================================
+   2. 剪纸剪影层 — 亭子 CSS 形状
+   全部纯黑 #000，与 #0B0F19 夜空形成深浅对比
+   ================================================================ */
+
+/* 顶部宝瓶饰件 */
+.pav-finial {
+  width: 18px;
+  height: 28px;
+  background: #000;
+  clip-path: polygon(50% 0%, 80% 30%, 70% 50%, 80% 70%, 100% 85%, 80% 100%, 20% 100%, 0% 85%, 20% 70%, 30% 50%, 20% 30%);
+}
+
+/* 上层屋顶（三角脊线） */
+.pav-eave-top {
+  width: 140px;
+  height: 52px;
+  margin-top: -4px;
+  background: #000;
+  clip-path: polygon(50% 0%, 92% 100%, 8% 100%);
+}
+
+/* 下层飞檐（两端翘起，剪纸飞檐特征） */
+.pav-eave-bottom {
+  width: 280px;
+  height: 64px;
+  margin-top: -10px;
+  background: #000;
+  clip-path: polygon(
+    0%   42%,
+    12%  68%,
+    30%  30%,
+    50%   5%,
+    70%  30%,
+    88%  68%,
+    100% 42%,
+    95%  100%,
+    5%   100%
+  );
+}
+
+/* 亭柱与内室（梯形，上窄下宽） */
+.pav-body {
+  width: 160px;
+  height: 110px;
+  margin-top: -2px;
+  background: #000;
+  clip-path: polygon(8% 0%, 92% 0%, 100% 100%, 0% 100%);
+}
+
+/* 须弥座平台 */
+.pav-platform {
+  width: 240px;
+  height: 22px;
+  background: #000;
+  border-radius: 2px 2px 0 0;
+}
+
+/* 地景（全屏宽横条，模拟丘陵地平线） */
+.pav-ground {
+  height: 36px;
+  background: #000;
+}
+
+/* ================================================================
+   3. 中央魔镜层（重构：透视双扇门 + 门后视野 + Dolly-In）
+   ================================================================ */
+
+/* ── 透视场景容器（为子门扇提供 perspective 3D 上下文） ── */
+.arch-scene {
+  position: relative;
+  width: 280px;
+  height: 420px;   /* 缩短 70px，减少初始底部占用 */
+  flex-shrink: 0;
+  perspective: 700px;
+  perspective-origin: 50% 38%;
+}
+
+/* ── 门后视野：深邃暗色星空（与页面底色融为一体） ── */
+.arch-bg-reveal {
+  position: absolute;
+  inset: 0;
+  border-radius: 140px 140px 12px 12px;
+  overflow: hidden;
+  background: radial-gradient(
+    ellipse at 50% 40%,
+    #121828 0%,
+    #0B0F19 55%,
+    #08090F 100%
+  );
+  z-index: 0;
+  opacity: 0;
+  animation: fade-in-bg-reveal 0.9s ease-out 2.0s forwards;
+}
+
+/* 银白微光（来自远处的星光或魔法感，极度克制） */
+.bg-lab-glow {
+  position: absolute;
+  top: 15%;
+  left: 15%;
+  right: 15%;
+  height: 50%;
+  background: radial-gradient(ellipse at 50% 42%, rgba(210, 225, 255, 0.10) 0%, transparent 68%);
+  filter: blur(14px);
+}
+
+/* 隐形占位（原数据卡片，已移除，保留结构防止 WXML 报错） */
+.bg-data-card {
+  position: absolute;
+}
+
+.bg-data-card--1 {
+  opacity: 0;
+}
+
+.bg-data-card--2 {
+  opacity: 0;
+}
+
+/* 门后刻印品牌文字（金棕色，门开时透出） */
+.arch-brand-inner {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.title-rule-inner {
+  width: 52px;
+  height: 1px;
+  background: linear-gradient(to right, transparent, rgba(200, 215, 255, 0.28), transparent);
+  margin: 16px 0;
+
+  &--b { margin-top: 16px; margin-bottom: 0; }
+}
+
+.brand-title-inner {
+  font-family: 'Noto Serif SC', 'STKaiti', 'KaiTi', serif;
+  font-size: 38px;
+  color: rgba(210, 225, 255, 0.55);
+  font-weight: 600;
+  letter-spacing: 0.32em;
+  text-shadow: 0 0 20px rgba(180, 200, 255, 0.20);
+}
+
+.brand-sep-inner {
+  width: 48px;
+  height: 1px;
+  background: rgba(200, 215, 255, 0.20);
+  margin: 12px 0;
+}
+
+.brand-sub-inner {
+  font-size: 8px;
+  color: rgba(180, 200, 255, 0.40);
+  letter-spacing: 0.30em;
+  font-weight: 300;
+}
+
+/* ── 门扇公共 ── */
+.door {
+  position: absolute;
+  top: 0;
+  width: 140px;
+  height: 100%;   /* 自适应父容器高度，门框缩短时同步收缩 */
+  will-change: transform;
+}
+
+/* 左门扇：以左侧边缘为旋转轴 */
+.door-left {
+  left: 0;
+  transform-origin: left center;
+  border-radius: 140px 0 0 12px;
+  overflow: hidden;
+  z-index: 2;
+}
+
+/* 右门扇：以右侧边缘为旋转轴 */
+.door-right {
+  right: 0;
+  transform-origin: right center;
+  border-radius: 0 140px 12px 0;
+  overflow: hidden;
+  z-index: 3;
+}
+
+/* 门扇毛玻璃层（半透明夜色质感） */
+.door-glass {
+  position: absolute;
+  inset: 0;
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+
+.door-glass-left {
+  border-radius: 140px 0 0 12px;
+  /* 棱彩亚克力：极薄青/蓝微光叠加，模拟琉璃折射 */
+  background: linear-gradient(
+    148deg,
+    rgba(110, 231, 183, 0.028) 0%,
+    rgba(255, 255, 255, 0.055) 28%,
+    rgba(59, 130, 246, 0.018) 58%,
+    rgba(255, 255, 255, 0.022) 100%
+  );
+  border-top: 1px solid rgba(255,255,255,0.20);
+  border-left: 1px solid rgba(255,255,255,0.12);
+  border-bottom: 1px solid rgba(255,255,255,0.06);
+}
+
+.door-glass-right {
+  border-radius: 0 140px 12px 0;
+  background: linear-gradient(
+    212deg,
+    rgba(110, 231, 183, 0.028) 0%,
+    rgba(255, 255, 255, 0.055) 28%,
+    rgba(59, 130, 246, 0.018) 58%,
+    rgba(255, 255, 255, 0.022) 100%
+  );
+  border-top: 1px solid rgba(255,255,255,0.20);
+  border-right: 1px solid rgba(255,255,255,0.12);
+  border-bottom: 1px solid rgba(255,255,255,0.06);
+}
+
+/* 门扇顶部弧形内侧高光 */
+.door-arc-glow {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 44%;
+  pointer-events: none;
+}
+
+.door-arc-glow-left {
+  border-radius: 140px 0 0 0;
+  /* 弧顶冷月光：冰蓝→淡青，模拟穹顶内侧折射 */
+  background: linear-gradient(
+    to bottom,
+    rgba(200, 230, 255, 0.14) 0%,
+    rgba(110, 231, 183, 0.05) 55%,
+    transparent 100%
+  );
+}
+
+.door-arc-glow-right {
+  border-radius: 0 140px 0 0;
+  background: linear-gradient(
+    to bottom,
+    rgba(200, 230, 255, 0.14) 0%,
+    rgba(110, 231, 183, 0.05) 55%,
+    transparent 100%
+  );
+}
+
+/* 琉璃把手：通透亚克力竖条，含棱镜色心 + 呼吸光晕 */
+.door-handle {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 8px;
+  height: 64px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: linear-gradient(
+    to right,
+    rgba(120, 200, 220, 0.22) 0%,
+    rgba(204, 251, 241, 0.50) 22%,
+    rgba(255, 255, 255, 0.80) 50%,
+    rgba(204, 251, 241, 0.50) 78%,
+    rgba(120, 200, 220, 0.22) 100%
+  );
+  box-shadow:
+    0 0 10px rgba(204, 251, 241, 0.16),
+    inset 0 0 6px rgba(255, 255, 255, 0.24);
+  opacity: 0;
+  animation:
+    fade-in-handles  0.5s ease-out 1.8s forwards,
+    handle-breathe   3.2s ease-in-out 2.3s infinite;
+}
+
+/* 把手晶光内芯（呼吸流光） */
+.handle-glow-inner {
+  position: absolute;
+  inset: 0;
+  border-radius: 4px;
+  background: linear-gradient(
+    to bottom,
+    rgba(204, 251, 241, 0) 0%,
+    rgba(204, 251, 241, 0.40) 38%,
+    rgba(167, 243, 208, 0.52) 52%,
+    rgba(204, 251, 241, 0.40) 66%,
+    rgba(204, 251, 241, 0) 100%
+  );
+  animation: inner-glow-pulse 3.2s ease-in-out 2.3s infinite;
+}
+
+.door-handle-left-inner  { right: 11px; }
+.door-handle-right-inner { left: 11px; }
+
+/* 拱门装饰描边（极光晕边，z-index 最高） */
+.arch-line {
+  position: absolute;
+  inset: 0;
+  border-radius: 140px 140px 12px 12px;
+  border: 1.5px solid rgba(230, 245, 255, 0.62);
+  pointer-events: none;
+  z-index: 10;
+  will-change: clip-path;
+  /* 纳米极光外晕：青→蓝→银三色叠加 */
+  box-shadow:
+    0 0 10px rgba(110, 231, 183, 0.14),
+    0 0 22px rgba(59, 130, 246, 0.09),
+    inset 0 0 10px rgba(200, 230, 255, 0.06);
+}
+
+/* ================================================================
+   4. 按钮组
+   ================================================================ */
+
+/* 按钮公共（Tailwind w-full 控制宽度） */
+.btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 52px;
+  border-radius: 26px;
+  transition: transform 0.14s ease, opacity 0.14s ease;
+
+  &--press {
+    transform: scale(0.96);
+    opacity: 0.84;
+  }
+}
+
+/* getPhoneNumber 必须用 button：抹平原生默认边框/内边距，保留 .btn 外观 */
+button.btn.btn--native-phone {
+  padding: 0;
+  margin: 0;
+  border-width: 0;
+  line-height: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  text-align: center;
+  box-sizing: border-box;
+}
+
+button.btn.btn--native-phone::after {
+  border: none;
+}
+
+/* 与微信激活 button 同宽同高：统一盒模型并抵消原生 button 默认 min-width */
+.btn-group .btn--splash-cta {
+  width: 80%;
+  max-width: 100%;
+  box-sizing: border-box;
+  flex-shrink: 0;
+}
+
+button.btn.btn--native-phone.btn--splash-cta {
+  min-width: 0;
+}
+
+.btn__label {
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+}
+
+/* 微信图标 */
+.icon-wechat {
+  width: 22px;
+  height: 22px;
+  margin-right: 10px;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.wc-bubble {
+  position: absolute;
+  top: 0; left: 0;
+  width: 22px; height: 17px;
+  background: rgba(255, 255, 255, 0.92);
+  border-radius: 5px;
+}
+
+.wc-tail {
+  position: absolute;
+  bottom: 1px; left: 4px;
+  width: 0; height: 0;
+  border-left: 5px solid transparent;
+  border-top: 5px solid rgba(255, 255, 255, 0.92);
+}
+
+.wc-eye {
+  position: absolute;
+  top: 5px;
+  width: 3px; height: 3px;
+  background: #3eb581;
+  border-radius: 50%;
+
+  &--l { left: 6px; }
+  &--r { left: 12px; }
+}
+
+/* 手机图标 */
+.icon-phone {
+  width: 14px; height: 22px;
+  border: 2px solid rgba(44, 58, 74, 0.70);
+  border-radius: 3px;
+  margin-right: 10px;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.ph-dot {
+  position: absolute;
+  bottom: 2px; left: 50%;
+  transform: translateX(-50%);
+  width: 4px; height: 1px;
+  background: rgba(44, 58, 74, 0.70);
+  border-radius: 1px;
+}
+
+/* ================================================================
+   5. 关键帧动画（双扇门 · Dolly-In 镜头前移开场序列）
+
+   分镜时间轴：
+     0.0s  ─ 星空呼吸（持续循环 starTwinkle）
+     0.2s  ─ draw-line         （1.3s，描边勾勒拱门装饰线）
+     1.2s  ─ slide-up-paper    （0.9s，古建剪影带阻尼弹性升起）
+     1.5s  ─ fade-in-door      （0.8s，双门扇玻璃质感浮现）
+     1.8s  ─ fade-in-handles   （0.5s，把手微光浮现）
+     2.0s  ─ fade-in-bg-reveal （0.9s，门后实验室暖光预热）
+     2.4s  ─ open-door-left    （0.8s，左扇 rotateY 弹簧旋开）
+     2.4s  ─ open-door-right   （0.8s，右扇 rotateY 弹簧旋开）
+     2.4s  ─ dolly-in          （1.2s，镜头前移 scale 1→1.08 + translateY(-16px)）
+     2.8s  ─ slide-up-buttons  （0.7s，按钮组滑入）
+   ================================================================ */
+
+/* ─ draw-line ──────────────────────────────────────────────────
+   clip-path inset 从底部展开，模拟 SVG stroke 描边效果
+   ─────────────────────────────────────────────────────────────── */
+.animate-draw-line {
+  clip-path: inset(0 0 100% 0 round 140px 140px 12px 12px);
+  animation: draw-line 1.3s ease-in-out 0.2s both;
+}
+
+@keyframes draw-line {
+  from { clip-path: inset(0 0 100% 0 round 140px 140px 12px 12px); }
+  to   { clip-path: inset(0 0 0%   0 round 140px 140px 12px 12px); }
+}
+
+/* ─ slide-up-paper ─────────────────────────────────────────────
+   古建筑剪影从底部升起，带超调回弹（物理弹性感）
+   ─────────────────────────────────────────────────────────────── */
+.animate-slide-up-paper {
+  animation: slide-up-paper 0.9s cubic-bezier(0.16, 1, 0.3, 1) 1.2s both;
+}
+
+@keyframes slide-up-paper {
+  0%   { transform: translateY(100%); }
+  65%  { transform: translateY(-2%);  }
+  80%  { transform: translateY(1%);   }
+  100% { transform: translateY(0);    }
+}
+
+/* ─ 门扇淡入 ─────────────────────────────────────────────────── */
+@keyframes fade-in-door {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+/* ─ 门后背景（实验室）预热浮现 ───────────────────────────────── */
+@keyframes fade-in-bg-reveal {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+/* ─ 门把手微光浮现 ───────────────────────────────────────────── */
+@keyframes fade-in-handles {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+/* ─ 左门扇：淡入 + rotateY 旋开（弹簧回弹曲线） ─────────────── */
+.animate-door-open-left {
+  opacity: 0;
+  animation:
+    fade-in-door    0.8s ease-out                              1.5s forwards,
+    open-door-left  0.8s cubic-bezier(0.175, 0.885, 0.32, 1.275) 2.4s both;
+}
+
+/* ─ 右门扇：淡入 + rotateY 旋开（弹簧回弹曲线） ─────────────── */
+.animate-door-open-right {
+  opacity: 0;
+  animation:
+    fade-in-door    0.8s ease-out                              1.5s forwards,
+    open-door-right 0.8s cubic-bezier(0.175, 0.885, 0.32, 1.275) 2.4s both;
+}
+
+@keyframes open-door-left {
+  from { transform: rotateY(0deg);   }
+  to   { transform: rotateY(-75deg); }
+}
+
+@keyframes open-door-right {
+  from { transform: rotateY(0deg);  }
+  to   { transform: rotateY(75deg); }
+}
+
+/* ─ Dolly-In 镜头前移（与门扇旋开同步，1.2s 缓慢推进） ─────── */
+.animate-dolly-in {
+  animation: dolly-in 1.2s cubic-bezier(0.16, 1, 0.3, 1) 2.4s both;
+}
+
+@keyframes dolly-in {
+  from { transform: scale(1.00) translateY(0);     }
+  to   { transform: scale(1.08) translateY(-16px); } /* scale 降至 1.08；translateY(-16px) 抵消放大后底部下坠 */
+}
+
+/* ─ slide-up-buttons ───────────────────────────────────────────
+   门扇接近打开时（2.8s）底部按钮优雅滑入成为新前景
+   ─────────────────────────────────────────────────────────────── */
+.animate-slide-up-buttons {
+  opacity: 0;
+  animation: slide-up-buttons 0.7s cubic-bezier(0.16, 1, 0.3, 1) 2.8s forwards;
+}
+
+@keyframes slide-up-buttons {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ================================================================
+   6. 弹窗
+   ================================================================ */
+
+.modal-card {
+  width: calc(100vw - 64px);
+  border-radius: 24px;
+  background: linear-gradient(to bottom, #FFF7F5 0%, #FFFFFF 100%);
+  border: 1px solid rgba(212, 176, 106, 0.25);
+  padding: 36px 24px 28px;
+}
+
+/* 四角金色装饰线 */
+.corner {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+
+  &--tl { top: 12px; left: 12px;     border-top:    2px solid rgba(212,176,106,0.45); border-left:   2px solid rgba(212,176,106,0.45); }
+  &--tr { top: 12px; right: 12px;    border-top:    2px solid rgba(212,176,106,0.45); border-right:  2px solid rgba(212,176,106,0.45); }
+  &--bl { bottom: 12px; left: 12px;  border-bottom: 2px solid rgba(212,176,106,0.45); border-left:   2px solid rgba(212,176,106,0.45); }
+  &--br { bottom: 12px; right: 12px; border-bottom: 2px solid rgba(212,176,106,0.45); border-right:  2px solid rgba(212,176,106,0.45); }
+}
+
+/* 菱形角标 */
+.diamond {
+  position: absolute;
+  left: 50%;
+  width: 10px; height: 10px;
+  transform: translateX(-50%) rotate(45deg);
+  background: rgba(212, 176, 106, 0.45);
+  border-radius: 1px;
+
+  &--t { top: -5px; }
+  &--b { bottom: -5px; }
+}
+
+.modal-close {
+  position: absolute;
+  top: 16px; right: 16px;
+  width: 28px; height: 28px;
+}
+
+/* 输入框行 */
+.input-row {
+  height: 52px;
+  border-radius: 12px;
+  background: #FFF6F4;
+  border: 1px solid #F1E6E4;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  margin-bottom: 16px;
+  transition: border-color 0.2s ease;
+
+  &--flex {
+    flex: 1;
+    margin-bottom: 0;
+  }
+
+  &--active {
+    border-color: #F3CFCB;
+  }
+}
+
+.input-field {
+  flex: 1;
+  height: 100%;
+  font-size: 15px;
+  color: #2B2B2B;
+}
+
+.send-code-btn {
+  margin-left: 12px;
+  min-width: 88px;
+  height: 52px;
+  padding: 0 8px;
+}
+
+/* 激活按钮 */
+.activate-btn {
+  height: 52px;
+  border-radius: 12px;
+  background: linear-gradient(to right, #F3CFCB, #EAB4B8);
+  box-shadow: 0 2px 10px rgba(212, 176, 106, 0.22);
+
+  &__label {
+    font-size: 16px;
+    font-weight: 600;
+    color: #2B2B2B;
+  }
+}
+
+/* 协议勾选 */
+.agree-checkbox {
+  width: 18px; height: 18px;
+  border-radius: 4px;
+  border: 1.5px solid #D9D9D9;
+  background: transparent;
+  margin-right: 8px;
+  margin-top: 1px;
+  flex-shrink: 0;
+
+  &--on {
+    border-color: #3eb581;
+    background: #3eb581;
+  }
+}

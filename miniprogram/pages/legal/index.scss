@@ -1,0 +1,46 @@
+.legal-page {
+  min-height: 100vh;
+  background: #f7f8fa;
+  box-sizing: border-box;
+}
+
+/* 与导航左右留白一致，避免正文视觉偏移 */
+.legal-scroll {
+  box-sizing: border-box;
+  padding: 0 16px 32px;
+}
+
+.legal-card {
+  background: #fff;
+  border-radius: 12px;
+  padding: 24px 20px;
+  margin-top: 12px;
+  box-sizing: border-box;
+  width: 100%;
+}
+
+/* 文首标题：加粗、居中 */
+.legal-heading {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 600;
+  color: #2b2b2b;
+  line-height: 1.5;
+  margin-bottom: 16px;
+}
+
+/* 正文：左对齐；pre-wrap 保留换行 */
+.legal-content {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  font-size: 14px;
+  color: #2b2b2b;
+  line-height: 1.9;
+  text-align: left;
+  white-space: pre-wrap;
+  word-break: break-word;
+}

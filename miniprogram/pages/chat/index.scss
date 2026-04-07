@@ -1,0 +1,409 @@
+// ─── Figma Design Tokens ─────────────────────────────────────────────────────
+// Page:   394px × 853px → rpx = px × 2  (750rpx base, 375px screen)
+// chat-detail（360:3239）顶栏色号以源码为准：
+//   .status-bar / .nav-bar → #fdf0eb（见 pages/chat-detail/index.scss）
+// 列表整行若直接铺 #fdf0eb，面积远大于顶栏窄条，视觉上会比顶栏「更重」、显深。
+// 故魔镜精灵/置顶行用同暖粉系、更浅的 #fff6f4，与普通白底 #ffffff 区分但不抢戏。
+// ─────────────────────────────────────────────────────────────────────────────
+
+$chat-page-bg: #ffffff;
+$chat-list-row-default: #ffffff;
+$chat-list-row-accent: #fff6f4;
+
+// Page
+.page {
+  min-height: 100vh;
+  background: $chat-page-bg;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+// ── Nav bar ──────────────────────────────────────────────────────────────────
+// Figma: h=62.735px → 126rpx; border-bottom #f1e6e4 0.749px
+.nav-bar {
+  background: transparent;
+  height: 126rpx;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 40rpx;
+  border-bottom: 1rpx solid #f1e6e4;
+  flex-shrink: 0;
+
+  &__left,
+  &__right {
+    width: 76rpx;
+  }
+
+  &__center {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8rpx;
+  }
+
+  &__title {
+    font-size: 36rpx;       // Figma: 18px Noto Serif SC SemiBold
+    font-weight: 600;
+    color: #2b2b2b;
+    letter-spacing: 2rpx;  // Figma: 1.08px
+    font-family: 'Noto Serif SC', 'SimSun', serif;
+  }
+}
+
+// Figma 341:777 Container + 341:778 Button：圆 37.988px → 76rpx，内边距 7.996px → 16rpx，图标区 21.997px → 44rpx
+.search-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 76rpx;
+  height: 76rpx;
+  border-radius: 50%;
+  flex-shrink: 0;
+  box-sizing: border-box;
+
+  &__inner {
+    width: 100%;
+    height: 100%;
+    padding: 16rpx;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  &__stack {
+    position: relative;
+    width: 44rpx;
+    height: 44rpx;
+  }
+
+  &__layer {
+    position: absolute;
+    display: block;
+  }
+
+  /* 圆环区：对应 Figma vector 约 2/3 区域 */
+  &__layer--ring {
+    left: 10%;
+    top: 10%;
+    width: 68%;
+    height: 68%;
+  }
+
+  /* 手柄：单独 SVG 为右下对角线，叠在右下角（比例过小在真机上会糊成看不见） */
+  &__layer--handle {
+    right: -4%;
+    bottom: -4%;
+    width: 38%;
+    height: 38%;
+    left: auto;
+    top: auto;
+  }
+}
+
+// Sparkle ✦ flanking the title
+.nav-sparkle {
+  font-size: 24rpx;
+  color: #d4b06a;
+  line-height: 1;
+
+  &--l { opacity: 0.65; }
+  &--r { opacity: 0.37; font-size: 20rpx; }
+}
+
+// ── Chat scroll area ──────────────────────────────────────────────────────────
+.chat-scroll {
+  flex: 1;
+}
+
+// ── Chat list ─────────────────────────────────────────────────────────────────
+.chat-list {
+  background: transparent;
+}
+
+// ── Chat item ─────────────────────────────────────────────────────────────────
+// 普通行白底；魔镜精灵与置顶行共用白粉底（见 $chat-list-row-accent）
+.chat-item {
+  position: relative;
+  overflow: hidden;
+  background: transparent;
+  border-bottom: 1rpx solid #f1e6e4;
+
+  &--unread {
+    background: transparent;
+  }
+
+  &--last {
+    border-bottom: none;
+  }
+
+  &--genie .chat-item__inner,
+  &--pinned .chat-item__inner {
+    background: $chat-list-row-accent;
+  }
+
+  &__inner {
+    display: flex;
+    align-items: center;
+    gap: 28rpx;                 // Figma: 13.989px gap
+    padding: 36rpx 40rpx 36rpx 32rpx; // Figma: px≈16–20 lr, 18 tb
+    background: $chat-list-row-default; // must be opaque to mask action buttons until swiped
+    position: relative;
+    z-index: 2;
+    min-height: 168rpx;
+  }
+
+  // ── Avatar area ────────────────────────────────────────────────────────────
+  &__avatar-wrap {
+    position: relative;
+    flex-shrink: 0;
+  }
+
+  &__badge {
+    position: absolute;
+    top: -10rpx;
+    right: -8rpx;
+    min-width: 40rpx;
+    height: 40rpx;
+    line-height: 40rpx;
+    text-align: center;
+    background: #90c4a9;        // Figma: #90c4a9
+    color: #ffffff;
+    font-size: 22rpx;
+    font-weight: 700;
+    border-radius: 20rpx;
+    border: 3rpx solid #fff5f2; // Figma: border #fff5f2 1.498px
+    padding: 0 8rpx;
+    box-sizing: border-box;
+  }
+
+  // ── Body ───────────────────────────────────────────────────────────────────
+  &__body {
+    flex: 1;
+    min-width: 0;
+    max-width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 4rpx;                  // Figma: 1.99px gap
+    overflow: hidden;           // 配合摘要单行，避免撑高整行
+  }
+
+  &__name {
+    font-size: 32rpx;           // Figma: 16px medium
+    font-weight: 500;
+    color: #2b2b2b;
+    line-height: 48rpx;         // Figma: 24px
+  }
+
+  /* 摘要单行 + 省略号；用 view 而非 text，避免小程序 text 自动换行撑高行高 */
+  &__msg {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    font-size: 28rpx;           // Figma: 14px regular
+    font-weight: 400;
+    color: #999999;
+    line-height: 42rpx;         // Figma: 21px
+    max-height: 42rpx;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    word-break: break-all;
+  }
+
+  // ── Meta (time + chevron) ──────────────────────────────────────────────────
+  &__meta {
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8rpx;
+  }
+
+  &__time {
+    font-size: 26rpx;           // Figma: 13px regular
+    font-weight: 400;
+    color: #cccccc;
+    line-height: 39rpx;         // Figma: 19.5px
+  }
+
+  &__chevron {
+    width: 40rpx;               // Figma: 19.995px
+    height: 40rpx;
+  }
+
+  // ── Swipe actions layer ────────────────────────────────────────────────────
+  &__actions {
+    position: absolute;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    display: flex;
+    z-index: 1;
+  }
+}
+
+// ── Avatars ───────────────────────────────────────────────────────────────────
+.avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+
+  // Genie: circle 52px, white bg, border rgba(242,196,179,0.6) 1.498px
+  &--genie {
+    width: 104rpx;
+    height: 104rpx;
+    border-radius: 50%;
+    background: #ffffff;
+    border: 3rpx solid rgba(242, 196, 179, 0.6);
+  }
+
+  // Icon avatars: rounded square 44px, colored bg
+  &--icon {
+    width: 88rpx;
+    height: 88rpx;
+    border-radius: 44rpx;       // Figma: 21.997px ≈ half of 44px
+    border: 3rpx solid rgba(212, 176, 106, 0.4);
+    box-shadow: 0 4rpx 12rpx rgba(123, 184, 212, 0.25);
+  }
+
+  &--report {
+    background: rgba(212, 176, 106, 0.15); // Figma: rgba(212,176,106,0.15)
+  }
+
+  &--device {
+    background: rgba(124, 191, 212, 0.15); // Figma: rgba(124,191,212,0.15)
+  }
+
+  &__img {
+    width: 88rpx;              // Figma: 44px image inside 52px circle
+    height: 88rpx;
+  }
+
+  &__icon {
+    width: 40rpx;              // Figma: 19.995px icon inside 44px square
+    height: 40rpx;
+  }
+}
+
+// ── Swipe action buttons ──────────────────────────────────────────────────────
+.action {
+  width: 112rpx;              // Figma: 55.992px
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;                  // Figma: 3.992px
+  color: #ffffff;
+
+  &--pin {
+    background: #90c4a9;      // Figma: #90c4a9
+  }
+
+  &--del {
+    background: #f5a6a6;      // Figma: #f5a6a6
+  }
+
+  &__icon {
+    width: 36rpx;             // Figma: 17.993px
+    height: 36rpx;
+  }
+
+  &__label {
+    font-size: 22rpx;         // Figma: 11px medium
+    font-weight: 500;
+    color: #ffffff;
+    text-align: center;
+  }
+}
+
+// ── Decorative corner brackets ────────────────────────────────────────────────
+// Figma: 24px × 24px, border rgba(212,176,106,0.35) 1.498px, at inset 8px
+.corner {
+  position: absolute;
+  width: 48rpx;               // Figma: 24px
+  height: 48rpx;
+  z-index: 10;
+  pointer-events: none;
+
+  $c: rgba(212, 176, 106, 0.35);
+  $w: 3rpx;                   // Figma: 1.498px ≈ 2–3rpx
+
+  &--tl {
+    top: 16rpx;
+    left: 16rpx;
+    border-top: $w solid $c;
+    border-left: $w solid $c;
+  }
+
+  &--tr {
+    top: 16rpx;
+    right: 16rpx;
+    border-top: $w solid $c;
+    border-right: $w solid $c;
+  }
+
+  &--bl {
+    bottom: 16rpx;
+    left: 16rpx;
+    border-bottom: $w solid $c;
+    border-left: $w solid $c;
+  }
+}
+
+// ── Center top/bottom diamonds ────────────────────────────────────────────────
+// Figma: 5px square rotated 45°, bg rgba(212,176,106,0.35)
+.diamond {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%) rotate(45deg);
+  width: 10rpx;
+  height: 10rpx;
+  background: rgba(212, 176, 106, 0.35);
+  z-index: 10;
+  pointer-events: none;
+
+  &--top    { top: 8rpx; }
+  &--bottom { bottom: 8rpx; }
+}
+
+// ── Scattered sparkle star decorations ───────────────────────────────────────
+// Figma: scattered ✦ at various opacities and sizes
+.sparkle-deco {
+  position: absolute;
+  color: #d4b06a;
+  pointer-events: none;
+  z-index: 5;
+  line-height: 1;
+
+  // Top-right corner (Figma: 8.5px, opacity 20%, left≈371px top≈61px)
+  &--1 {
+    font-size: 18rpx;
+    opacity: 0.20;
+    right: 48rpx;
+    top: 122rpx;
+  }
+
+  // Left edge mid-top (Figma: 7.7px, opacity 21%, left≈10px top≈180px)
+  &--2 {
+    font-size: 16rpx;
+    opacity: 0.21;
+    left: 20rpx;
+    top: 360rpx;
+  }
+
+  // Right side mid (Figma: 6.6px, opacity 18%, left≈357px top≈320px)
+  &--3 {
+    font-size: 14rpx;
+    opacity: 0.18;
+    right: 76rpx;
+    top: 640rpx;
+  }
+}
+
+/* 右下角魔镜精灵与半屏弹窗已抽离至 components/genie-chat-fab */

@@ -1,0 +1,83 @@
+.nickname-page {
+  min-height: 100vh;
+  background: #fff5f0;
+  box-sizing: border-box;
+}
+
+.nickname-nav {
+  background: #fff5f0;
+  box-sizing: border-box;
+}
+
+.nickname-nav__inner {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
+.nickname-nav__back {
+  position: absolute;
+  left: 16px;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  font-size: 22px;
+  color: #666;
+  z-index: 1;
+}
+
+.nickname-nav__title {
+  font-size: 17px;
+  font-weight: bold;
+  color: #2b2b2b;
+}
+
+/* 与胶囊左侧对齐留白，避免与原生菜单重叠 */
+.nickname-nav__save-wrap {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  z-index: 1;
+}
+
+.nickname-nav__save {
+  font-size: 15px;
+  font-weight: bold;
+  color: #ea8094;
+  padding: 8px 0 8px 12px;
+}
+
+.nickname-body {
+  padding: 16px;
+  box-sizing: border-box;
+}
+
+.nickname-input-card {
+  background: #fff;
+  border-radius: 16px;
+  padding: 16px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+  box-sizing: border-box;
+}
+
+.nickname-input {
+  font-size: 16px;
+  height: 44px;
+}
+
+.nickname-counter {
+  font-size: 12px;
+  color: #bbb;
+  text-align: right;
+  display: block;
+  margin-top: 8px;
+}

@@ -1,0 +1,15 @@
+<view class="legal-page">
+  <navigation-bar
+    title="{{title}}"
+    back="{{true}}"
+    color="#2B2B2B"
+    background="#F7F8FA"
+  />
+
+  <scroll-view scroll-y class="legal-scroll" style="height: calc(100vh - 88px);">
+    <view class="legal-card">
+      <text class="legal-heading">{{heading}}</text>
+      <text class="legal-content" selectable>{{body}}</text>
+    </view>
+  </scroll-view>
+</view>

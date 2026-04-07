@@ -1,0 +1,73 @@
+<!-- Figma node 360:2267 — FaceScanPage（人脸取景） -->
+<view class="face-scan">
+  <camera
+    id="faceCamera"
+    class="face-scan__camera"
+    device-position="front"
+    flash="{{flash}}"
+  />
+
+  <image
+    class="face-scan__guide"
+    src="/assets/icons/camera-face-guide.svg"
+    mode="aspectFill"
+  />
+
+  <view class="face-scan__scanline" />
+
+  <view class="face-scan__header" style="padding-top: {{headerPaddingTop}}px;">
+    <text class="face-scan__title">请保持正面人脸在识别圈中</text>
+    <text class="face-scan__subtitle">露出全脸，保证光线充足柔和</text>
+  </view>
+
+  <view
+    class="face-scan__close"
+    style="top: {{statusBarHeight + 8}}px;"
+    bindtap="onClose"
+  >
+    <image class="face-scan__close-img" src="/assets/icons/camera-close.svg" mode="aspectFit" />
+  </view>
+
+  <view class="face-scan__bottom" style="padding-bottom: {{safeAreaBottom}}px;">
+    <view class="face-scan__album" bindtap="openAlbumPermissionModal">
+      <view class="face-scan__album-inner" />
+    </view>
+
+    <view class="face-scan__shutter-wrap" bindtap="onCapture">
+      <view class="face-scan__shutter-ring">
+        <view class="face-scan__shutter-core" />
+      </view>
+    </view>
+
+    <view class="face-scan__flash" bindtap="toggleFlash">
+      <image class="face-scan__flash-img" src="/assets/icons/camera-flash.svg" mode="aspectFit" />
+    </view>
+  </view>
+
+  <!-- Figma 360:3044 相册唤醒中（结构与 chat-detail cam-perm 一致，悬浮相册图标） -->
+  <view wx:if="{{showAlbumModal}}" class="cam-perm-mask" bindtap="onAlbumModalSkip">
+    <view class="cam-perm-inner" catchtap="onAlbumModalCatch">
+      <view class="cam-perm-card">
+        <view class="cam-perm-float">
+          <view class="cam-perm-float-ring">
+            <view class="cam-perm-float-core">
+              <text class="cam-perm-float-ico">🖼</text>
+            </view>
+          </view>
+        </view>
+        <view class="cam-perm-spark cam-perm-spark--1"></view>
+        <view class="cam-perm-spark cam-perm-spark--2"></view>
+        <view class="cam-perm-spark cam-perm-spark--3"></view>
+        <view class="cam-perm-spark cam-perm-spark--4"></view>
+        <view class="cam-perm-title-row">
+          <text class="cam-perm-title-orn">✨</text>
+          <text class="cam-perm-title">相册唤醒中</text>
+          <text class="cam-perm-title-orn">✨</text>
+        </view>
+        <text class="cam-perm-desc">魔镜需要使用你的相册权限，以提供照片上传和分析服务。</text>
+        <view class="cam-perm-btn" bindtap="onAlbumModalGrant">同意唤醒</view>
+        <view class="cam-perm-skip" bindtap="onAlbumModalSkip">先不开启</view>
+      </view>
+    </view>
+  </view>
+</view>

@@ -1,0 +1,26 @@
+<view class="nickname-page">
+  <view class="nickname-nav" style="padding-top: {{statusBarHeight}}px;">
+    <view class="nickname-nav__inner" style="height: {{navBarInnerHeight}}px;">
+      <view class="nickname-nav__back" bindtap="goBack">←</view>
+      <text class="nickname-nav__title">修改昵称</text>
+      <view class="nickname-nav__save-wrap" style="right: {{saveBtnOffsetRight}}px;">
+        <text class="nickname-nav__save" bindtap="onSave">保存</text>
+      </view>
+    </view>
+  </view>
+
+  <view class="nickname-body">
+    <view class="nickname-input-card">
+      <input
+        class="nickname-input"
+        value="{{nickname}}"
+        bindinput="onInput"
+        maxlength="20"
+        placeholder="请输入昵称"
+      />
+      <text class="nickname-counter">{{nickname.length}}/20 个字符</text>
+    </view>
+  </view>
+
+  <genie-chat-fab />
+</view>
