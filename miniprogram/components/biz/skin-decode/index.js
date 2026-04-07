@@ -88,7 +88,7 @@ Component({
           activeFormulaTab: 'western',
           isReferencesExpanded: false,
         }, s, {
-          id: s.id || s.signalCode || '',
+          id: s.name || '',
           type: s.type || '',
         })
         // 后端设计：images = [分析图, 原图]，第二张起统一标为"原图"
@@ -143,8 +143,13 @@ Component({
     },
 
     handleSignalTagTap(e) {
-      const { signalId } = e.currentTarget.dataset
-      this.setData({ activeSignalId: signalId })
+      const { signalId, tabKey } = e.currentTarget.dataset
+      const update = { activeSignalId: signalId }
+      if (tabKey && tabKey !== this.data.activeSignalTab) {
+        update.activeSignalTab = tabKey
+        update.hasVisibleSignals = this.data.viewSignals.some(function(s) { return s.type === tabKey })
+      }
+      this.setData(update)
     },
 
     handleMedicinTabTap(e) {
