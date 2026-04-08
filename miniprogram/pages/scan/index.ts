@@ -1,9 +1,12 @@
+import { clearBindFlowDraftState } from '../../utils/bind-flow-state'
 import { parseQrContent } from '../../utils/qr-parser'
 
 const app = getApp<IAppOption>()
 
 /** 防止 camera / 系统扫码 连续触发多次 */
 let scanBusy = false
+/** 为 true 表示已成功解析并即将进入 bind-mirror，onUnload 不清 global deviceInfo */
+let scanLeavingAfterSuccessfulParse = false
 
 Page({
   data: {
@@ -14,14 +17,20 @@ Page({
   },
 
   onLoad() {
+    scanLeavingAfterSuccessfulParse = false
     this.setData({ statusBarHeight: wx.getSystemInfoSync().statusBarHeight })
   },
 
   onUnload() {
     scanBusy = false
+    if (!scanLeavingAfterSuccessfulParse) {
+      clearBindFlowDraftState()
+    }
+    scanLeavingAfterSuccessfulParse = false
   },
 
   onClose() {
+    clearBindFlowDraftState()
     wx.navigateBack()
   },
 
@@ -101,6 +110,15 @@ Page({
       port: parsed.port,
     }
 
-    wx.navigateTo({ url: '/pages/bind-mirror/index' })
+    scanLeavingAfterSuccessfulParse = true
+    wx.navigateTo({
+      url: '/pages/bind-mirror/index',
+      fail: () => {
+        scanLeavingAfterSuccessfulParse = false
+        scanBusy = false
+        clearBindFlowDraftState()
+        wx.showToast({ title: '无法打开绑定页', icon: 'none' })
+      },
+    })
   },
 })

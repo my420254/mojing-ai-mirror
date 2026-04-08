@@ -138,8 +138,9 @@ Page({
 
   goDetail(e: WechatMiniprogram.TouchEvent) {
     const name = e.currentTarget.dataset.name as string | undefined
-    if (!name) return
-    wx.navigateTo({ url: `/pages/device-detail/index?name=${name}` })
+    const deviceId = Number(e.currentTarget.dataset.deviceId)
+    if (!name || Number.isNaN(deviceId)) return
+    wx.navigateTo({ url: `/pages/device-detail/index?name=${name}&deviceId=${deviceId}` })
   },
 
   onEditName(e: WechatMiniprogram.TouchEvent) {

@@ -242,3 +242,34 @@
   flex-shrink: 0;
   opacity: 0.5;
 }
+
+.device-detail-card--photo {
+  padding-bottom: 12px;
+}
+
+.device-detail-photo-emoji {
+  font-size: 22px;
+  line-height: 32px;
+}
+
+.device-detail-photo-btn {
+  margin-top: 12px;
+  height: 44px;
+  border-radius: 22px;
+  background: #f3cfcb;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
+.device-detail-photo-btn--busy {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.device-detail-photo-btn__text {
+  font-size: 15px;
+  font-weight: 500;
+  color: #2b2b2b;
+}

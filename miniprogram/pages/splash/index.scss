@@ -354,115 +354,7 @@
 }
 
 /* ================================================================
-   4. 按钮组
-   ================================================================ */
-
-/* 按钮公共（Tailwind w-full 控制宽度） */
-.btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 52px;
-  border-radius: 26px;
-  transition: transform 0.14s ease, opacity 0.14s ease;
-
-  &--press {
-    transform: scale(0.96);
-    opacity: 0.84;
-  }
-}
-
-/* getPhoneNumber 必须用 button：抹平原生默认边框/内边距，保留 .btn 外观 */
-button.btn.btn--native-phone {
-  padding: 0;
-  margin: 0;
-  border-width: 0;
-  line-height: inherit;
-  font-size: inherit;
-  font-weight: inherit;
-  text-align: center;
-  box-sizing: border-box;
-}
-
-button.btn.btn--native-phone::after {
-  border: none;
-}
-
-/* 与微信激活 button 同宽同高：统一盒模型并抵消原生 button 默认 min-width */
-.btn-group .btn--splash-cta {
-  width: 80%;
-  max-width: 100%;
-  box-sizing: border-box;
-  flex-shrink: 0;
-}
-
-button.btn.btn--native-phone.btn--splash-cta {
-  min-width: 0;
-}
-
-.btn__label {
-  font-size: 16px;
-  font-weight: 500;
-  letter-spacing: 0.06em;
-}
-
-/* 微信图标 */
-.icon-wechat {
-  width: 22px;
-  height: 22px;
-  margin-right: 10px;
-  position: relative;
-  flex-shrink: 0;
-}
-
-.wc-bubble {
-  position: absolute;
-  top: 0; left: 0;
-  width: 22px; height: 17px;
-  background: rgba(255, 255, 255, 0.92);
-  border-radius: 5px;
-}
-
-.wc-tail {
-  position: absolute;
-  bottom: 1px; left: 4px;
-  width: 0; height: 0;
-  border-left: 5px solid transparent;
-  border-top: 5px solid rgba(255, 255, 255, 0.92);
-}
-
-.wc-eye {
-  position: absolute;
-  top: 5px;
-  width: 3px; height: 3px;
-  background: #3eb581;
-  border-radius: 50%;
-
-  &--l { left: 6px; }
-  &--r { left: 12px; }
-}
-
-/* 手机图标 */
-.icon-phone {
-  width: 14px; height: 22px;
-  border: 2px solid rgba(44, 58, 74, 0.70);
-  border-radius: 3px;
-  margin-right: 10px;
-  position: relative;
-  flex-shrink: 0;
-}
-
-.ph-dot {
-  position: absolute;
-  bottom: 2px; left: 50%;
-  transform: translateX(-50%);
-  width: 4px; height: 1px;
-  background: rgba(44, 58, 74, 0.70);
-  border-radius: 1px;
-}
-
-/* ================================================================
-   5. 关键帧动画（双扇门 · Dolly-In 镜头前移开场序列）
+   4. 关键帧动画（双扇门 · Dolly-In 镜头前移开场序列）
 
    分镜时间轴：
      0.0s  ─ 星空呼吸（持续循环 starTwinkle）
@@ -578,110 +470,64 @@ button.btn.btn--native-phone.btn--splash-cta {
 }
 
 /* ================================================================
-   6. 弹窗
+   5. 首屏 intro：深色 + 剪纸开门动画（拱门结构见上 .arch-scene）
    ================================================================ */
-
-.modal-card {
-  width: calc(100vw - 64px);
-  border-radius: 24px;
-  background: linear-gradient(to bottom, #FFF7F5 0%, #FFFFFF 100%);
-  border: 1px solid rgba(212, 176, 106, 0.25);
-  padding: 36px 24px 28px;
+.splash-intro {
+  position: relative;
+  min-height: 100vh;
+  width: 100%;
+  overflow: hidden;
+  background: #0b0f19;
 }
 
-/* 四角金色装饰线 */
-.corner {
+.splash-intro__bg {
   position: absolute;
-  width: 28px;
-  height: 28px;
-
-  &--tl { top: 12px; left: 12px;     border-top:    2px solid rgba(212,176,106,0.45); border-left:   2px solid rgba(212,176,106,0.45); }
-  &--tr { top: 12px; right: 12px;    border-top:    2px solid rgba(212,176,106,0.45); border-right:  2px solid rgba(212,176,106,0.45); }
-  &--bl { bottom: 12px; left: 12px;  border-bottom: 2px solid rgba(212,176,106,0.45); border-left:   2px solid rgba(212,176,106,0.45); }
-  &--br { bottom: 12px; right: 12px; border-bottom: 2px solid rgba(212,176,106,0.45); border-right:  2px solid rgba(212,176,106,0.45); }
+  inset: 0;
+  background: radial-gradient(ellipse 120% 80% at 50% 18%, #1a2840 0%, #0b0f19 55%, #050a14 100%);
 }
 
-/* 菱形角标 */
-.diamond {
+.splash-intro__bg-gradient {
   position: absolute;
-  left: 50%;
-  width: 10px; height: 10px;
-  transform: translateX(-50%) rotate(45deg);
-  background: rgba(212, 176, 106, 0.45);
-  border-radius: 1px;
-
-  &--t { top: -5px; }
-  &--b { bottom: -5px; }
+  inset: 0;
+  background: linear-gradient(180deg, rgba(5, 10, 20, 0.2) 0%, rgba(5, 10, 20, 0.55) 100%);
+  pointer-events: none;
 }
 
-.modal-close {
-  position: absolute;
-  top: 16px; right: 16px;
-  width: 28px; height: 28px;
-}
-
-/* 输入框行 */
-.input-row {
+/* 底部「激活魔镜」主按钮（与开门动画时间轴对齐滑入） */
+.splash-intro__cta-row {
+  width: 80%;
+  max-width: 320px;
+  margin: 0 auto;
   height: 52px;
-  border-radius: 12px;
-  background: #FFF6F4;
-  border: 1px solid #F1E6E4;
-  padding: 0 16px;
+  border-radius: 26px;
   display: flex;
+  flex-direction: row;
   align-items: center;
-  margin-bottom: 16px;
-  transition: border-color 0.2s ease;
-
-  &--flex {
-    flex: 1;
-    margin-bottom: 0;
-  }
-
-  &--active {
-    border-color: #F3CFCB;
-  }
+  justify-content: center;
+  gap: 12px;
+  padding: 0 24px;
+  box-sizing: border-box;
+  background: linear-gradient(171deg, #f3cfcb 0%, #eab4b2 100%);
+  border: 1rpx solid rgba(212, 176, 106, 0.5);
+  box-shadow:
+    0 0 20px rgba(212, 176, 106, 0.35),
+    0 4px 16px rgba(0, 0, 0, 0.15);
 }
 
-.input-field {
-  flex: 1;
-  height: 100%;
-  font-size: 15px;
-  color: #2B2B2B;
+.splash-intro__cta-hover {
+  opacity: 0.92;
 }
 
-.send-code-btn {
-  margin-left: 12px;
-  min-width: 88px;
-  height: 52px;
-  padding: 0 8px;
+.splash-intro__cta-text {
+  font-family: 'Noto Serif SC', 'Songti SC', serif;
+  font-size: 16px;
+  font-weight: 500;
+  color: #2b2b2b;
+  letter-spacing: 1.6px;
 }
 
-/* 激活按钮 */
-.activate-btn {
-  height: 52px;
-  border-radius: 12px;
-  background: linear-gradient(to right, #F3CFCB, #EAB4B8);
-  box-shadow: 0 2px 10px rgba(212, 176, 106, 0.22);
-
-  &__label {
-    font-size: 16px;
-    font-weight: 600;
-    color: #2B2B2B;
-  }
-}
-
-/* 协议勾选 */
-.agree-checkbox {
-  width: 18px; height: 18px;
-  border-radius: 4px;
-  border: 1.5px solid #D9D9D9;
-  background: transparent;
-  margin-right: 8px;
-  margin-top: 1px;
-  flex-shrink: 0;
-
-  &--on {
-    border-color: #3eb581;
-    background: #3eb581;
-  }
+.splash-intro__cta-star {
+  font-size: 16px;
+  color: rgba(43, 43, 43, 0.85);
+  line-height: 1;
 }

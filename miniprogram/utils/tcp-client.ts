@@ -3,6 +3,8 @@
  * 协议参考 docs/miniprogram-logic/old-uniapp-bind-flow.md
  */
 
+import { normalizeDeviceEndpoint } from './device-endpoint'
+
 export interface WifiItem {
   ssid: string
   rssi: number
@@ -27,6 +29,19 @@ const COMMAND_TIMEOUT_DEFAULT = 10000
 const SCAN_WIFI_TIMEOUT = 30000
 const SET_WIFI_TIMEOUT = 30000
 const POST_CONNECT_DELAY = 1000
+
+/** 开发者工具 / 部分基础库下 createTCPSocket 可能不存在或返回 undefined，直接调 onConnect 会报错 */
+function tryCreateTcpSocket(): WechatMiniprogram.TCPSocket | null {
+  try {
+    const fn = wx.createTCPSocket
+    if (typeof fn !== 'function') return null
+    const socket = fn.call(wx)
+    if (!socket || typeof socket.onConnect !== 'function') return null
+    return socket
+  } catch {
+    return null
+  }
+}
 
 function utf8Encode(str: string): Uint8Array {
   const arr: number[] = []
@@ -88,15 +103,17 @@ class TcpClient {
 
   /* ---------- 连接 / 断开 ---------- */
 
-  connect(host: string, port = 8888): Promise<boolean> {
+  connect(host: string, port: number | string = 8888): Promise<boolean> {
     this.close()
 
     return new Promise((resolve, reject) => {
-      this.host = host
-      const portNum = typeof port === 'number' ? port : parseInt(String(port), 10) || 8888
+      const portInput = typeof port === 'number' ? port : parseInt(String(port), 10) || 8888
+      const ep = normalizeDeviceEndpoint(host, portInput)
+      this.host = ep.ip
+      const portNum = ep.port
       this.port = portNum
 
-      console.log('[TCP] connect 开始', { host, port: portNum })
+      console.log('[TCP] connect 开始（已规范化端点）', { host: ep.ip, port: portNum, rawHost: host })
 
       if (portNum >= 8000 && portNum <= 8100) {
         console.warn(`[TCP] 端口 ${portNum} 在 8000-8100 范围内，微信可能禁止连接`)
@@ -107,12 +124,28 @@ class TcpClient {
         if (!settled) {
           settled = true
           console.error(`[TCP] 连接超时 (${CONNECT_TIMEOUT}ms)`)
-          try { tcp.close() } catch { /* ignore */ }
+          try {
+            tcpRef?.close()
+          } catch {
+            /* ignore */
+          }
           reject(new Error(`TCP 连接超时（${CONNECT_TIMEOUT / 1000}秒），请确认已连接魔镜热点`))
         }
       }, CONNECT_TIMEOUT)
 
-      const tcp = wx.createTCPSocket()
+      const tcp = tryCreateTcpSocket()
+      const tcpRef = tcp
+      if (!tcp) {
+        settled = true
+        clearTimeout(connectTimer)
+        console.error('[TCP] wx.createTCPSocket 不可用或返回空，常见于开发者工具；请用真机预览并连接魔镜热点')
+        reject(
+          new Error(
+            '当前环境无法创建 TCP（请使用真机预览，连接魔镜热点后再配网；微信开发者工具通常不支持 TCP 配网）',
+          ),
+        )
+        return
+      }
 
       tcp.onConnect(() => {
         if (settled) return
@@ -156,8 +189,8 @@ class TcpClient {
         this.isConnected = false
       })
 
-      console.log('[TCP] tcpSocket.connect 调用:', { address: host, port: Number(portNum) })
-      tcp.connect({ address: host, port: Number(portNum) })
+      console.log('[TCP] tcpSocket.connect 调用:', { address: ep.ip, port: Number(portNum) })
+      tcp.connect({ address: ep.ip, port: Number(portNum) })
     })
   }
 

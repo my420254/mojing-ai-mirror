@@ -16,6 +16,7 @@
       class="device-manage-card {{item.compact ? 'device-manage-card--compact' : ''}}"
       bindtap="goDetail"
       data-name="{{item.name}}"
+      data-device-id="{{item.deviceId}}"
     >
       <view class="device-manage-card__row">
         <view

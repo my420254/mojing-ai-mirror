@@ -3,6 +3,52 @@
   overflow-y: visible;
 }
 
+.wifi-setup-page__nav {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 50;
+  box-sizing: border-box;
+}
+
+.wifi-setup-page__nav-inner {
+  height: 44px;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  padding: 0 12px;
+  box-sizing: border-box;
+}
+
+.wifi-setup-page__back {
+  position: absolute;
+  left: 12px;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.wifi-setup-page__nav-title {
+  font-size: 16px;
+  font-weight: bold;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.wifi-setup-page__cancel {
+  position: absolute;
+  right: 12px;
+  padding: 8px 4px;
+  font-size: 15px;
+  color: rgba(255, 224, 216, 0.95);
+}
+
 /* 弹窗在屏幕正中（替代原 padding-top: 12vh 顶对齐） */
 .wifi-setup-page__center {
   position: absolute;

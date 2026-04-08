@@ -958,14 +958,17 @@ Page({
     wx.showToast({ title: id === 'newmirror' ? '连接新魔镜…' : '连接', icon: 'none' })
   },
 
-  /** 与 pages/device-manage 一致：进入魔镜详情（query.name 供 device-detail 展示标题） */
+  /** 与 pages/device-manage 一致：进入魔镜详情（name + deviceId） */
   goDeviceDetail(e: WechatMiniprogram.TouchEvent) {
     const name = e.currentTarget.dataset.name as string | undefined
-    if (!name) return
+    const deviceId = Number(e.currentTarget.dataset.deviceId)
+    if (!name || Number.isNaN(deviceId)) {
+      wx.showToast({ title: '缺少设备信息', icon: 'none' })
+      return
+    }
     this.setData({ showDeviceList: false })
-    // 与 device-manage 一致：中文设备名直接拼入 query（勿再 encodeURIComponent，否则部分环境下会二次编码导致标题乱码）
     wx.navigateTo({
-      url: `/pages/device-detail/index?name=${name}`,
+      url: `/pages/device-detail/index?name=${name}&deviceId=${deviceId}`,
     })
   },
 

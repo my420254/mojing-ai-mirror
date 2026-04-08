@@ -1,42 +1,90 @@
 import authApi from '../../api/auth'
 
+/** 与后端 SmsSceneEnum.MEMBER_LOGIN 一致，用于发送登录短信 */
+const SMS_SCENE_MEMBER_LOGIN = 1
+
 Page({
-  goAgreement() {
-    wx.navigateTo({ url: '/pages/legal/index?type=agreement' })
+  data: {
+    statusBarHeight: 0,
+    /** 从精灵服务未登录入口进入时，登录成功后返回 profile 而非配网页 */
+    entryFromProfile: false,
+    showActivateModal: false,
+    phone: '',
+    code: '',
+    countdown: 0,
+    agreed: false,
+    phoneFocused: false,
+    codeFocused: false,
   },
 
-  goPrivacy() {
-    wx.navigateTo({ url: '/pages/legal/index?type=privacy' })
+  _timer: null as number | null,
+
+  onLoad(options: Record<string, string | undefined>) {
+    const fromProfile = options.step === 'activate' || options.from === 'profile'
+    this.setData({
+      statusBarHeight: wx.getSystemInfoSync().statusBarHeight || 20,
+      entryFromProfile: fromProfile,
+    })
   },
 
+  /** 退出：有上一页则返回，否则回对话首页 */
+  onTapExit() {
+    wx.navigateBack({
+      fail: () => {
+        wx.switchTab({ url: '/pages/chat/index' })
+      },
+    })
+  },
+
+  /** 登录成功后：从 profile 来则返回；否则进配网（兼容旧入口） */
+  _afterLoginSuccessNavigate() {
+    if (this.data.entryFromProfile) {
+      wx.navigateBack()
+    } else {
+      wx.redirectTo({ url: '/pages/provisioning-choice/index' })
+    }
+  },
+
+  onUnload() {
+    if (this._timer) {
+      clearInterval(this._timer)
+      this._timer = null
+    }
+  },
+
+  /**
+   * 微信激活：`open-type="getPhoneNumber"` 回调。
+   * - 客户端失败：看 `errMsg`（如用户拒绝、开发者工具限制）。
+   * - 接口返回「获得手机号失败/获取手机号失败」：多为换 AppID 后后端仍用旧小程序 AppSecret，
+   *   需在管理后台「社交客户端 / 微信小程序」配置与当前小程序一致的 AppId + AppSecret。
+   */
   async handleGetPhoneNumber(e: WechatMiniprogram.CustomEvent) {
     const detail = e.detail as {
       errMsg?: string
       code?: string
       errno?: number
     }
-    console.log('获取手机号返回详情：', detail)
+    console.log('[activate] getPhoneNumber detail', detail)
 
     const errMsg = detail.errMsg || ''
     if (errMsg && !errMsg.includes('ok')) {
       const denied =
         errMsg.includes('deny') || errMsg.includes('cancel') || errMsg.includes('拒绝')
       wx.showToast({
-        title: denied ? '需要允许授权才能激活哦' : `获取手机号失败：${errMsg}`,
-        icon: 'none',
-      })
-      return
-    }
-
-    if (!detail.code) {
-      wx.showToast({
-        title: '未拿到手机号凭证，请用真机预览重试（开发者工具能力有限）',
+        title: denied ? '需要授权手机号才能完成激活' : `获取手机号失败：${errMsg}`,
         icon: 'none',
       })
       return
     }
 
     const phoneCode = detail.code
+    if (!phoneCode) {
+      wx.showToast({
+        title: '未拿到手机号凭证，请用真机预览重试（开发者工具能力有限）',
+        icon: 'none',
+      })
+      return
+    }
 
     wx.showLoading({ title: '登录中', mask: true })
 
@@ -68,10 +116,9 @@ Page({
       )
 
       if (res.code === 0 && res.data?.accessToken) {
-        // token 已在 request 成功回调里经 setToken 写入 Storage
         wx.showToast({ title: '激活成功', icon: 'success' })
         setTimeout(() => {
-          wx.redirectTo({ url: '/pages/provisioning-choice/index' })
+          this._afterLoginSuccessNavigate()
         }, 1600)
       } else {
         const msg = res.msg || '激活失败，请稍后重试'
@@ -79,7 +126,7 @@ Page({
         if (phoneCfgHint) {
           wx.showModal({
             title: '激活失败',
-            content: `${msg}\n\n若刚更换小程序 AppID：请在服务端/管理后台将微信小程序的 AppId、AppSecret 更新为新小程序后再试。`,
+            content: `${msg}\n\n若刚更换小程序 AppID：请在服务端/管理后台将微信小程序的 AppId、AppSecret 更新为新小程序，与当前开发者工具一致后再试。`,
             showCancel: false,
             confirmText: '知道了',
           })
@@ -99,11 +146,158 @@ Page({
       console.error('[activate] weixinMiniAppLogin 失败', err)
       const content = msg.length > 2000 ? `${msg.slice(0, 2000)}…` : msg
       wx.showModal({
-        title: '激活失败',
+        title: '微信激活失败',
         content,
         showCancel: false,
         confirmText: '知道了',
       })
+    } finally {
+      wx.hideLoading()
+    }
+  },
+
+  onPhoneActivate() {
+    this.setData({ showActivateModal: true })
+  },
+
+  onCloseModal() {
+    this.setData({
+      showActivateModal: false,
+      phone: '',
+      code: '',
+      agreed: false,
+    })
+  },
+
+  onMaskTap() {
+    this.onCloseModal()
+  },
+
+  stopPropagation() {
+    // 阻止点击卡片时冒泡关闭弹窗
+  },
+
+  onPhoneInput(e: WechatMiniprogram.Input) {
+    this.setData({ phone: e.detail.value })
+  },
+
+  onCodeInput(e: WechatMiniprogram.Input) {
+    this.setData({ code: e.detail.value })
+  },
+
+  onPhoneFocus() {
+    this.setData({ phoneFocused: true })
+  },
+
+  onPhoneBlur() {
+    this.setData({ phoneFocused: false })
+  },
+
+  onCodeFocus() {
+    this.setData({ codeFocused: true })
+  },
+
+  onCodeBlur() {
+    this.setData({ codeFocused: false })
+  },
+
+  _startSmsCountdown() {
+    this.setData({ countdown: 60 })
+    if (this._timer) {
+      clearInterval(this._timer)
+      this._timer = null
+    }
+    this._timer = setInterval(() => {
+      const c = this.data.countdown - 1
+      if (c <= 0) {
+        clearInterval(this._timer!)
+        this._timer = null
+        this.setData({ countdown: 0 })
+      } else {
+        this.setData({ countdown: c })
+      }
+    }, 1000) as unknown as number
+  },
+
+  async onSendCode() {
+    const { phone, countdown } = this.data
+    if (countdown > 0) return
+
+    if (!phone || phone.length !== 11) {
+      wx.showToast({ title: '请输入正确的手机号', icon: 'none' })
+      return
+    }
+
+    try {
+      const res = await authApi.member.sendSmsCode(phone, SMS_SCENE_MEMBER_LOGIN)
+      if (res.code !== 0) {
+        return
+      }
+      this._startSmsCountdown()
+    } catch (e) {
+      console.error('[activate] sendSmsCode', e)
+    }
+  },
+
+  onToggleAgree() {
+    this.setData({ agreed: !this.data.agreed })
+  },
+
+  goAgreement() {
+    wx.navigateTo({ url: '/pages/legal/index?type=agreement' })
+  },
+
+  goPrivacy() {
+    wx.navigateTo({ url: '/pages/legal/index?type=privacy' })
+  },
+
+  /**
+   * 手机号+验证码：走 `/mojing/auth/login-by-sms`，成功后 request 层写入真实 token。
+   */
+  async onActivate() {
+    const { phone, code, agreed } = this.data
+
+    if (!phone || phone.length !== 11) {
+      wx.showToast({ title: '请输入正确的手机号', icon: 'none' })
+      return
+    }
+
+    if (!code || code.length < 4) {
+      wx.showToast({ title: '请输入验证码', icon: 'none' })
+      return
+    }
+
+    if (!agreed) {
+      wx.showToast({ title: '请先同意用户协议和隐私政策', icon: 'none' })
+      return
+    }
+
+    wx.showLoading({ title: '激活中...', mask: true })
+
+    try {
+      const res = await authApi.mojing.loginBySms(
+        { mobile: phone, code },
+        {
+          showLoading: false,
+          showSuccess: false,
+          showError: false,
+        },
+      )
+
+      if (res.code === 0 && res.data?.accessToken) {
+        wx.showToast({ title: '激活成功', icon: 'success' })
+        setTimeout(() => {
+          this._afterLoginSuccessNavigate()
+        }, 600)
+      } else {
+        wx.showToast({
+          title: res.msg || '激活失败，请检查验证码',
+          icon: 'none',
+        })
+      }
+    } catch (e) {
+      console.error('[activate] loginBySms', e)
+      wx.showToast({ title: '登录失败，请稍后重试', icon: 'none' })
     } finally {
       wx.hideLoading()
     }

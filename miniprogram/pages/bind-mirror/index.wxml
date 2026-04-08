@@ -76,4 +76,16 @@
       </view>
     </view>
   </view>
+
+  <!-- 置于最上层，避免被居中层盖住 -->
+  <view
+    class="bind-mirror-page__nav"
+    style="padding-top: {{statusBarHeight}}px; z-index: 50;"
+  >
+    <view class="bind-mirror-page__nav-inner">
+      <view class="bind-mirror-page__back" bindtap="onCancel">←</view>
+      <text class="bind-mirror-page__nav-title">绑定魔镜</text>
+      <view class="bind-mirror-page__cancel" bindtap="onCancel">取消</view>
+    </view>
+  </view>
 </view>

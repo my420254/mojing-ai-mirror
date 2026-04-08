@@ -1,3 +1,4 @@
+import DeviceApi from '../../api/device'
 import { FIGMA_DEVICE_MIRROR_HERO } from '../../constants/figma-assets'
 
 const MIRROR_SRC = FIGMA_DEVICE_MIRROR_HERO
@@ -10,7 +11,12 @@ const ICON_VOLUME = '/assets/images/device_detail_icon_volume.svg'
 const ICON_WIFI = '/assets/images/device_detail_icon_wifi.svg'
 const CHEVRON_SRC = '/assets/images/device_detail_chevron.svg'
 
-/** 色温：slider 0–100 → 2700K–6500K */
+/**
+ * 后端 CapturePhotoReqVO 要求 uploadUrl 非空；服务端 processCapturePhoto 会用 TOS 预签名 URL 覆盖。
+ */
+const CAPTURE_UPLOAD_URL_PLACEHOLDER = 'https://example.com/mojing-capture-placeholder'
+
+/** 色温滑块 0–100 → 2700K–6500K（展示用） */
 function kelvinFromSlider(v: number): number {
   return Math.round(2700 + (v / 100) * (6500 - 2700))
 }
@@ -19,9 +25,16 @@ function sliderFromKelvin(k: number): number {
   return Math.round(((k - 2700) / (6500 - 2700)) * 100)
 }
 
-/** 解析路由上的设备名：兼容明文中文与已编码的 name 参数 */
+/** 后端 LightColorTempEnum：cool / warm / mixed */
+function kelvinToColorTempMode(k: number): 'cool' | 'warm' | 'mixed' {
+  if (k <= 3800) return 'warm'
+  if (k >= 5200) return 'cool'
+  return 'mixed'
+}
+
+/** 解析路由上的设备名 */
 function parseDeviceNameFromQuery(raw?: string): string {
-  if (!raw) return '卧室镜'
+  if (!raw) return '魔镜'
   try {
     if (/%[0-9A-Fa-f]{2}/.test(raw)) {
       return decodeURIComponent(raw)
@@ -32,17 +45,53 @@ function parseDeviceNameFromQuery(raw?: string): string {
   return raw
 }
 
+interface ControlParamRow {
+  iconSrc: string
+  iconBg: string
+  label: string
+  desc: string
+  value: string
+  hasSlider: boolean
+  sliderValue: number
+  sliderMin: number
+  sliderMax: number
+}
+
+function cloneParams(rows: ControlParamRow[]): ControlParamRow[] {
+  return rows.map((r) => ({ ...r }))
+}
+
+function buildParamsAfterSliderMove(
+  params: ControlParamRow[],
+  idx: number,
+  val: number,
+): ControlParamRow[] {
+  return params.map((p, i) => {
+    if (i !== idx) return p
+    if (idx === 0) {
+      return { ...p, value: `${Math.round(val)}%`, sliderValue: val }
+    }
+    if (idx === 1) {
+      const k = kelvinFromSlider(val)
+      return { ...p, value: `${k}K`, sliderValue: val }
+    }
+    return { ...p, value: `${Math.round(val)}%`, sliderValue: val }
+  })
+}
+
 Page({
   data: {
     statusBarHeight: 0,
     scrollHeightPx: 500,
-    deviceName: '卧室镜',
+    deviceName: '魔镜',
+    deviceId: 0,
     mirrorSrc: MIRROR_SRC,
     statMagicSrc: STAT_MAGIC_SRC,
     statTimeSrc: STAT_TIME_SRC,
     navBackSrc: NAV_BACK_SRC,
     wifiIconSrc: ICON_WIFI,
     chevronSrc: CHEVRON_SRC,
+    photoBusy: false,
     params: [
       {
         iconSrc: ICON_BRIGHTNESS,
@@ -59,7 +108,7 @@ Page({
         iconSrc: ICON_COLORTEMP,
         iconBg: 'rgba(144, 196, 169, 0.2)',
         label: '色温',
-        desc: '调节光线色温',
+        desc: '调节光线色温（暖/混合/冷）',
         value: '4500K',
         hasSlider: true,
         sliderValue: sliderFromKelvin(4500),
@@ -77,18 +126,28 @@ Page({
         sliderMin: 0,
         sliderMax: 100,
       },
-    ],
+    ] as ControlParamRow[],
   },
 
   onLoad(options: Record<string, string>) {
     const win = wx.getSystemInfoSync()
     const statusBarHeight = win.statusBarHeight
     const navBlock = statusBarHeight + 54
+    const deviceId = Number(options.deviceId)
+    const deviceName = parseDeviceNameFromQuery(options.name)
+
     this.setData({
       statusBarHeight,
       scrollHeightPx: (win.windowHeight ?? 0) - navBlock,
-      deviceName: parseDeviceNameFromQuery(options.name),
+      deviceName,
+      deviceId: Number.isNaN(deviceId) ? 0 : deviceId,
     })
+
+    if (!options.deviceId || Number.isNaN(deviceId) || deviceId <= 0) {
+      wx.showToast({ title: '缺少设备信息，请从设备列表进入', icon: 'none' })
+      setTimeout(() => wx.navigateBack(), 400)
+      return
+    }
   },
 
   goBack() {
@@ -101,15 +160,88 @@ Page({
 
   onSliderChange(e: WechatMiniprogram.SliderChange) {
     const idx = Number(e.currentTarget.dataset.idx)
-    const val = e.detail.value
-    const params = this.data.params.map((p, i) => {
-      if (i !== idx) return p
-      let value = p.value
-      if (idx === 0) value = `${val}%`
-      else if (idx === 1) value = `${kelvinFromSlider(val)}K`
-      else value = `${val}%`
-      return { ...p, value, sliderValue: val }
-    })
+    const val = Number(e.detail.value)
+    const rollback = cloneParams(this.data.params)
+    const params = buildParamsAfterSliderMove(rollback, idx, val)
     this.setData({ params })
+    void this.commitSliderControl(idx, val, rollback)
+  },
+
+  async commitSliderControl(idx: number, val: number, rollbackParams: ControlParamRow[]) {
+    const deviceId = this.data.deviceId
+    if (!deviceId) return
+
+    const custom = { showLoading: false, showError: false, showSuccess: false }
+
+    try {
+      if (idx === 0) {
+        const res = await DeviceApi.lightBrightnessSet(
+          { deviceId, brightness: Math.round(val) },
+          custom,
+        )
+        if (res.code !== 0) {
+          throw new Error(res.msg || '亮度设置失败')
+        }
+      } else if (idx === 1) {
+        const k = kelvinFromSlider(val)
+        const mode = kelvinToColorTempMode(k)
+        const res = await DeviceApi.lightColorTemp({ deviceId, colorTempMode: mode }, custom)
+        if (res.code !== 0) {
+          throw new Error(res.msg || '色温设置失败')
+        }
+      } else if (idx === 2) {
+        const res = await DeviceApi.volumeSet(
+          { deviceId, percentage: Math.round(val) },
+          custom,
+        )
+        if (res.code !== 0) {
+          throw new Error(res.msg || '音量设置失败')
+        }
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : '控制失败，请重试'
+      wx.showToast({ title: msg, icon: 'none' })
+      this.setData({ params: rollbackParams })
+    }
+  },
+
+  async onCapturePhoto() {
+    const deviceId = this.data.deviceId
+    if (!deviceId) {
+      wx.showToast({ title: '缺少设备信息', icon: 'none' })
+      return
+    }
+    if (this.data.photoBusy) return
+
+    this.setData({ photoBusy: true })
+    wx.showLoading({ title: '发送拍照指令…', mask: true })
+    try {
+      const res = await DeviceApi.capturePhoto(
+        {
+          deviceId,
+          uploadUrl: CAPTURE_UPLOAD_URL_PLACEHOLDER,
+          quality: 'high',
+        },
+        {
+          showLoading: false,
+          showError: false,
+          showSuccess: false,
+        },
+      )
+      if (res.code !== 0) {
+        throw new Error(res.msg || '拍照指令发送失败')
+      }
+      wx.showToast({ title: '已发送拍照指令', icon: 'success' })
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : '拍照失败，请重试'
+      wx.showToast({ title: msg, icon: 'none' })
+    } finally {
+      try {
+        wx.hideLoading()
+      } catch {
+        /* ignore */
+      }
+      this.setData({ photoBusy: false })
+    }
   },
 })

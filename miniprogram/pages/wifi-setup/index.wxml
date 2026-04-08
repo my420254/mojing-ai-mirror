@@ -155,4 +155,15 @@
       </block>
     </view>
   </view>
+
+  <view
+    class="wifi-setup-page__nav"
+    style="padding-top: {{statusBarHeight}}px;"
+  >
+    <view class="wifi-setup-page__nav-inner">
+      <view class="wifi-setup-page__back" bindtap="onCancelWifiSetup">←</view>
+      <text class="wifi-setup-page__nav-title">WiFi 配网</text>
+      <view class="wifi-setup-page__cancel" bindtap="onCancelWifiSetup">取消</view>
+    </view>
+  </view>
 </view>

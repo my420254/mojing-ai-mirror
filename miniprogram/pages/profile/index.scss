@@ -206,3 +206,62 @@
   margin-top: 8px;
 }
 
+/* Figma 870:15299 — 未登录入口 */
+.profile-guest {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding: 20px 16px;
+  margin-bottom: 12px;
+}
+
+.profile-guest--hover {
+  opacity: 0.92;
+}
+
+.profile-guest__avatar {
+  width: 64px;
+  height: 64px;
+  border-radius: 32px;
+  overflow: hidden;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  background: #f2efee;
+  border: 2px solid #f1e6e4;
+}
+
+.profile-guest__avatar-img {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.profile-guest__mid {
+  flex: 1;
+  margin-left: 16px;
+  min-width: 0;
+}
+
+.profile-guest__title {
+  font-size: 18px;
+  font-weight: 500;
+  color: #2b2b2b;
+  line-height: 27px;
+  display: block;
+}
+
+.profile-guest__desc {
+  font-size: 13px;
+  color: #8a8a8a;
+  line-height: 19.5px;
+  display: block;
+  margin-top: 4px;
+}
+
+.profile-guest__chev {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  opacity: 0.45;
+}
+
