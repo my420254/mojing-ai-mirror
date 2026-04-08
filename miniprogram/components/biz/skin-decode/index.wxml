@@ -61,6 +61,7 @@
             wx:for-index="tagIdx"
             bindtap="handleSignalTagTap"
             data-signal-id="{{tag.id}}"
+            data-tab-key="{{tab.key}}"
           >
             <text class="decode-signal-tag-text {{tag.id === activeSignalId ? 'decode-signal-tag-text--active' : ''}}">{{tag.label}}</text>
           </view>
