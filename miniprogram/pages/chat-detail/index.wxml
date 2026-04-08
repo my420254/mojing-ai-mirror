@@ -41,9 +41,19 @@
     </view>
   </view>
 
+  <!-- 魔镜精灵：未登录 -->
+  <view
+    wx:if="{{type === 'genie' && genieChatNeedLogin}}"
+    class="chat-login-gate"
+    style="height: {{msgListHeightPx}}px;"
+  >
+    <text class="chat-login-gate__text">请登录来开启对话功能</text>
+    <view class="chat-login-gate__btn" bindtap="goLoginForChat">去登录</view>
+  </view>
+
   <!-- 魔镜精灵：历史接口返回前展示加载，避免 chatConfig 假数据闪现 -->
   <view
-    wx:if="{{type === 'genie' && historyLoading}}"
+    wx:elif="{{type === 'genie' && historyLoading}}"
     class="history-loading"
     style="height: {{msgListHeightPx}}px;"
   >
@@ -144,23 +154,37 @@
 
   <!-- 底部输入栏 -->
   <view class="input-bar" style="padding-bottom: {{safeAreaBottom}}px;">
+    <view wx:if="{{voiceRecording}}" class="voice-recording-tip">正在录音，松开发送</view>
     <view class="input-card">
       <input
         class="input-field"
-        placeholder="{{placeholder}}"
+        placeholder="{{type === 'genie' && genieChatNeedLogin ? '登录后即可对话' : placeholder}}"
         placeholder-class="input-placeholder"
         value="{{inputValue}}"
         bindinput="onInput"
         bindconfirm="onSend"
         confirm-type="send"
-        disabled="{{type === 'genie' && genieSending}}"
+        disabled="{{type === 'genie' && (genieSending || genieChatNeedLogin)}}"
       />
       <view class="input-actions">
-        <view wx:if="{{type === 'genie'}}" bindtap="toggleAttach" class="input-action-btn">
+        <view wx:if="{{type === 'genie' && !genieChatNeedLogin}}" bindtap="toggleAttach" class="input-action-btn">
           <text class="input-plus-icon">+</text>
         </view>
         <view wx:else class="input-action-btn input-action-btn--ghost"></view>
-        <view class="input-action-btn">
+        <view
+          wx:if="{{type === 'genie' && !genieChatNeedLogin}}"
+          class="input-action-btn {{voiceRecording ? 'input-action-btn--voice-recording' : ''}}"
+          catchtouchstart="onVoiceTouchStart"
+          catchtouchend="onVoiceTouchEnd"
+          catchtouchcancel="onVoiceTouchCancel"
+        >
+          <image
+            class="input-mic-icon"
+            src="../../assets/icons/input-mic-360-3280.svg"
+            mode="aspectFit"
+          />
+        </view>
+        <view wx:else class="input-action-btn">
           <image
             class="input-mic-icon"
             src="../../assets/icons/input-mic-360-3280.svg"

@@ -8,6 +8,8 @@ Page({
     statusBarHeight: 0,
     /** 从精灵服务未登录入口进入时，登录成功后返回 profile 而非配网页 */
     entryFromProfile: false,
+    /** 从对话页「去登录」进入时，登录成功后 navigateBack 回对话 */
+    entryFromChat: false,
     showActivateModal: false,
     phone: '',
     code: '',
@@ -21,9 +23,11 @@ Page({
 
   onLoad(options: Record<string, string | undefined>) {
     const fromProfile = options.step === 'activate' || options.from === 'profile'
+    const fromChat = options.from === 'chat'
     this.setData({
       statusBarHeight: wx.getSystemInfoSync().statusBarHeight || 20,
-      entryFromProfile: fromProfile,
+      entryFromProfile: fromProfile && !fromChat,
+      entryFromChat: fromChat,
     })
   },
 
@@ -36,9 +40,9 @@ Page({
     })
   },
 
-  /** 登录成功后：从 profile 来则返回；否则进配网（兼容旧入口） */
+  /** 登录成功后：从对话 / profile 来则返回；否则进配网（兼容旧入口） */
   _afterLoginSuccessNavigate() {
-    if (this.data.entryFromProfile) {
+    if (this.data.entryFromChat || this.data.entryFromProfile) {
       wx.navigateBack()
     } else {
       wx.redirectTo({ url: '/pages/provisioning-choice/index' })

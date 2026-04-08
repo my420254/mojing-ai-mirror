@@ -21,6 +21,7 @@
  */
 
 import { resolveHttpBaseUrl } from '../config/api'
+import { persistUserInfoFromAuthData } from './user-info'
 
 /** 与旧版 sheep/helper/const TerminalEnum.WECHAT_MINI_PROGRAM 一致 */
 export const TERMINAL_WECHAT_MINI_PROGRAM = 10;
@@ -30,7 +31,7 @@ export const PLATFORM_HEADER = 'WechatMiniProgram';
 
 /**
  * 协议 + 主机（+ 可选网关路径如 `/mojing`），**不含** `/app-api`。
- * 默认与 `config/api.ts` 中远程地址一致；`onLaunch` 内仍会 `setHttpBaseUrl` 同步一次。
+ * 联调 ngrok：与后端 `application-local*.yaml` 中回调地址一致，为 `https://kolby-palaeontologic-fuzzily.ngrok-free.dev`。
  */
 export let HTTP_BASE_URL = resolveHttpBaseUrl()
 
@@ -314,6 +315,7 @@ function trySaveTokenFromLoginResponse(url: string, body: ApiResponse): void {
     if (refreshToken) {
       wx.setStorageSync(REFRESH_TOKEN_KEY, refreshToken);
     }
+    persistUserInfoFromAuthData(d);
   } catch {
     /* ignore */
   }

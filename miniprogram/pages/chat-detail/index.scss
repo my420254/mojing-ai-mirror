@@ -199,6 +199,39 @@
   color: rgba(42, 47, 61, 0.55);
 }
 
+// 魔镜精灵：未登录（需与 .history-loading 同高，避免「空白无反馈」）
+.chat-login-gate {
+  box-sizing: border-box;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  padding: 32px 28px;
+  background: #ffffff;
+}
+
+.chat-login-gate__text {
+  font-size: 15px;
+  line-height: 1.55;
+  color: rgba(42, 47, 61, 0.72);
+  text-align: center;
+  max-width: 280px;
+}
+
+.chat-login-gate__btn {
+  min-width: 160px;
+  padding: 12px 28px;
+  border-radius: 24px;
+  background: linear-gradient(135deg, #e8b4b8 0%, #d4a574 100%);
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 500;
+  text-align: center;
+  box-shadow: 0 4px 14px rgba(212, 165, 116, 0.35);
+}
+
 .history-empty {
   padding: 48px 24px 24px;
   display: flex;
@@ -471,6 +504,18 @@
   &--ghost {
     visibility: hidden;
   }
+
+  &--voice-recording {
+    background: rgba(234, 128, 148, 0.2);
+    box-shadow: 0 0 0 2px rgba(234, 128, 148, 0.55);
+  }
+}
+
+.voice-recording-tip {
+  text-align: center;
+  font-size: 13px;
+  color: #c4917e;
+  padding: 6px 12px 4px;
 }
 
 .input-plus-icon {

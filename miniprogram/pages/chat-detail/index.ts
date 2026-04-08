@@ -20,10 +20,73 @@ import {
 import DeviceApi from '../../api/device'
 import { mapDeviceListToSheetItems } from '../../utils/device-display-names'
 import { setGenieLastReadMessageId } from '../../utils/genie-read-state'
+import { getStoredUserDisplayName, substituteUserPlaceholders } from '../../utils/user-info'
 import { getAccessToken } from '../../utils/request'
 
 /** 与 pages/chat/index 一致，用于 /chat/history */
 const MOJING_CHAT_SESSION_STORAGE_KEY = 'mojing-chat-active-session-id'
+
+/** 过短视为误触，不进入上传 / STT */
+const VOICE_MIN_DURATION_MS = 500
+
+/**
+ * 麦克风授权：已拒绝则弹窗引导 `wx.openSetting`；未请求过则 `wx.authorize`
+ */
+function ensureRecordPermission(): Promise<boolean> {
+  return new Promise((resolve) => {
+    wx.getSetting({
+      success: (res) => {
+        const st = res.authSetting['scope.record']
+        if (st === true) {
+          resolve(true)
+          return
+        }
+        if (st === false) {
+          wx.showModal({
+            title: '需要麦克风权限',
+            content: '你此前拒绝了麦克风授权。使用语音输入需在设置中开启麦克风。',
+            confirmText: '去设置',
+            cancelText: '取消',
+            success: (m) => {
+              if (!m.confirm) {
+                resolve(false)
+                return
+              }
+              wx.openSetting({
+                success: (s) => resolve(s.authSetting['scope.record'] === true),
+                fail: () => resolve(false),
+              })
+            },
+          })
+          return
+        }
+        wx.authorize({
+          scope: 'scope.record',
+          success: () => resolve(true),
+          fail: () => {
+            wx.showModal({
+              title: '需要麦克风权限',
+              content: '使用语音输入需要麦克风权限，请在设置中开启。',
+              confirmText: '去设置',
+              cancelText: '取消',
+              success: (m) => {
+                if (!m.confirm) {
+                  resolve(false)
+                  return
+                }
+                wx.openSetting({
+                  success: (s) => resolve(s.authSetting['scope.record'] === true),
+                  fail: () => resolve(false),
+                })
+              },
+            })
+          },
+        })
+      },
+      fail: () => resolve(false),
+    })
+  })
+}
 
 /** 魔镜发图 upload 目标上限，超出则继续降 `wx.compressImage` 的 quality */
 const MAX_CHAT_IMAGE_UPLOAD_BYTES = 500 * 1024
@@ -141,6 +204,19 @@ function logSendMessageStreamPayload(payload: ChatAgentMessageSendReqVO, label: 
   )
 }
 
+/** 首条 Bot 文案中的 {username}/{nickname} 等与本地昵称对齐（无昵称时用「你」） */
+function applyFirstAiWelcomeNickname(messages: ChatMessage[]): ChatMessage[] {
+  const idx = messages.findIndex((m) => m.role === 'ai')
+  if (idx < 0) return messages
+  const m = messages[idx]
+  const raw = String(m.content || '')
+  const next = substituteUserPlaceholders(raw, getStoredUserDisplayName())
+  if (next === raw) return messages
+  const copy = messages.slice()
+  copy[idx] = { ...m, content: next }
+  return copy
+}
+
 function mapHistoryVosToMessages(rows: ChatMessageVO[]): ChatMessage[] {
   return (rows || []).map((m, i) => {
     const isUser = m.senderType === 'user'
@@ -252,6 +328,10 @@ Page({
    * 最近一次魔镜精灵发送开始时间（ms）。用于判断：异步 getHistory 若在本次发送之后才结束，则不应 setData，以免冲掉流式 UI。
    */
   _genieLastSendAt: 0,
+  _recorderManager: null as WechatMiniprogram.RecorderManager | null,
+  _voiceFingerDown: false,
+  _voiceRecordStarted: false,
+  _voiceStartPending: false,
 
   data: {
     statusBarHeight: 0,
@@ -286,6 +366,10 @@ Page({
     genieSending: false,
     /** 魔镜精灵：正在拉取 /chat/history，首屏不展示 chatConfig 占位假数据 */
     historyLoading: false,
+    /** 魔镜精灵：未登录时展示登录引导，禁止发消息 */
+    genieChatNeedLogin: false,
+    /** 魔镜精灵：长按麦克风录音中 */
+    voiceRecording: false,
   },
 
   onLoad(options: Record<string, string>) {
@@ -311,6 +395,8 @@ Page({
     )
 
     const isGenie = type === 'genie'
+    const genieLoggedIn = Boolean(getAccessToken())
+    const genieChatNeedLogin = isGenie && !genieLoggedIn
     const messages = isGenie
       ? []
       : (config.messages || []).map((m, i) => ({
@@ -326,14 +412,162 @@ Page({
       type,
       ...config,
       messages,
-      historyLoading: isGenie,
+      genieChatNeedLogin,
+      historyLoading: isGenie && genieLoggedIn,
       deviceList: [],
     })
 
-    // 魔镜精灵会话页：拉取后端历史（report/device 仍用本地占位）
-    if (isGenie) {
+    // 魔镜精灵：已登录才拉历史；未登录仅展示登录引导（report/device 仍用本地占位）
+    if (isGenie && genieLoggedIn) {
       void this.loadChatHistoryForGenie()
     }
+
+    const rm = wx.getRecorderManager()
+    this._recorderManager = rm
+    rm.onStart(() => {
+      if (!this._voiceFingerDown) {
+        try {
+          rm.stop()
+        } catch {
+          /* 尚未就绪时 stop 可能无效，忽略 */
+        }
+        return
+      }
+      this._voiceRecordStarted = true
+      this._voiceStartPending = false
+      this.setData({ voiceRecording: true })
+      wx.showToast({ title: '正在录音…', icon: 'none', duration: 60000 })
+    })
+    rm.onStop((res) => {
+      this._onRecorderManagerStop(res)
+    })
+    rm.onError((err) => {
+      console.error('[chat-detail] RecorderManager.onError', err)
+      wx.hideToast()
+      this._voiceRecordStarted = false
+      this._voiceStartPending = false
+      this.setData({ voiceRecording: false })
+      const msg = err && typeof (err as WechatMiniprogram.GeneralCallbackResult).errMsg === 'string'
+        ? (err as WechatMiniprogram.GeneralCallbackResult).errMsg
+        : ''
+      const title =
+        /not support|不支持|fail system|interrupted|operate.*too\s*frequent/i.test(msg)
+          ? '当前机型请尝试松手稍等再录'
+          : /auth|deny|permission|authorize/i.test(msg)
+            ? '请允许麦克风权限后重试'
+            : '录音失败，请长按麦克风说话'
+      wx.showToast({ title, icon: 'none' })
+    })
+  },
+
+  onUnload() {
+    wx.hideToast()
+    try {
+      if (this._voiceRecordStarted && this._recorderManager) {
+        this._recorderManager.stop()
+      }
+    } catch {
+      /* ignore */
+    }
+    this._voiceRecordStarted = false
+    this._voiceFingerDown = false
+    this._voiceStartPending = false
+  },
+
+  _onRecorderManagerStop(res: { tempFilePath: string; duration: number; fileSize?: number }) {
+    wx.hideToast()
+    this.setData({ voiceRecording: false })
+    this._voiceRecordStarted = false
+    const durationMs = typeof res.duration === 'number' ? res.duration : 0
+    if (durationMs < VOICE_MIN_DURATION_MS) {
+      wx.showToast({ title: '说话时间太短', icon: 'none' })
+      return
+    }
+    const path = res.tempFilePath
+    if (!path) return
+    if (this.data.type === 'genie' && !this.data.genieChatNeedLogin) {
+      this.handleVoiceRecord(path, durationMs)
+    }
+  },
+
+  /**
+   * TODO：将本地录音交给后端 STT 或直接随会话发送。
+   * - 上传：`ChatApi.uploadVoice({ filePath, duration: 秒, sessionId })` → `POST /chat/voice/upload`
+   * - 发消息：`ChatApi.sendMessageStream({ sessionId, messageType: 'voice', voiceUrl, voiceDuration, content? })`
+   * - 若接口返回 `voiceText`，可像文本一样展示或再发给 Agent
+   */
+  handleVoiceRecord(_tempFilePath: string, _durationMs: number) {
+    // 对接后端前无 UI；需要联调时删除下方 void 并接入上传 / SSE
+    void _tempFilePath
+    void _durationMs
+  },
+
+  onVoiceTouchStart() {
+    if (
+      this.data.type !== 'genie' ||
+      this.data.genieChatNeedLogin ||
+      this.data.genieSending ||
+      this.data.showAttach
+    ) {
+      return
+    }
+    this._voiceFingerDown = true
+    this._voiceStartPending = true
+    void this._tryStartVoiceRecord()
+  },
+
+  async _tryStartVoiceRecord() {
+    if (
+      this.data.type !== 'genie' ||
+      this.data.genieChatNeedLogin ||
+      this.data.genieSending
+    ) {
+      this._voiceStartPending = false
+      return
+    }
+    const ok = await ensureRecordPermission()
+    if (!this._voiceFingerDown || !this._voiceStartPending) return
+    if (!ok) {
+      this._voiceStartPending = false
+      return
+    }
+    const rm = this._recorderManager
+    if (!rm) return
+    try {
+      /**
+       * 真机上 `mp3` + 自定义 sampleRate/encodeBitRate 常触发 onError；
+       * `aac` + 仅 duration 兼容性最好（与微信文档推荐一致）。
+       */
+      rm.start({
+        duration: 60000,
+        format: 'aac',
+      })
+    } catch (e) {
+      console.error('[chat-detail] recorder.start', e)
+      this._voiceStartPending = false
+      wx.showToast({ title: '无法启动录音', icon: 'none' })
+      return
+    }
+    // 须等 onStart 再置 _voiceRecordStarted / 展示「正在录音」，避免未就绪就 stop 导致失败
+  },
+
+  onVoiceTouchEnd() {
+    this._voiceFingerDown = false
+    if (!this._voiceRecordStarted) {
+      this._voiceStartPending = false
+      return
+    }
+    wx.hideToast()
+    this.setData({ voiceRecording: false })
+    try {
+      this._recorderManager?.stop()
+    } catch {
+      /* ignore */
+    }
+  },
+
+  onVoiceTouchCancel() {
+    this.onVoiceTouchEnd()
   },
 
   /**
@@ -405,7 +639,7 @@ Page({
 
       // 后端按 sendTime 倒序分页，前端按聊天时间正序展示（上旧下新）
       const chronological = [...list].reverse()
-      const messages = mapHistoryVosToMessages(chronological)
+      const messages = applyFirstAiWelcomeNickname(mapHistoryVosToMessages(chronological))
       const newest = list[0]
       if (newest?.messageId) {
         setGenieLastReadMessageId(newest.messageId)
@@ -422,6 +656,40 @@ Page({
   },
 
   onShow() {
+    if (this.data.type === 'genie') {
+      const loggedIn = Boolean(getAccessToken())
+      if (!loggedIn) {
+        this.setData({
+          genieChatNeedLogin: true,
+          historyLoading: false,
+          messages: [],
+          genieSending: false,
+          inputValue: '',
+          showAttach: false,
+        })
+      } else {
+        const wasNeedLogin = this.data.genieChatNeedLogin
+        this.setData({ genieChatNeedLogin: false })
+        if (wasNeedLogin) {
+          this.setData({ historyLoading: true })
+          void this.loadChatHistoryForGenie()
+        } else if (this.data.messages.length && !this.data.historyLoading) {
+          // 从「编辑昵称」等返回时本地 userInfo 已更新，重跑首条 Bot 占位符替换
+          const next = applyFirstAiWelcomeNickname(
+            this.data.messages.map((m) => ({ ...m })),
+          )
+          const firstAiIdx = next.findIndex((m) => m.role === 'ai')
+          const prevFirstAiIdx = this.data.messages.findIndex((m) => m.role === 'ai')
+          if (
+            firstAiIdx >= 0 &&
+            prevFirstAiIdx >= 0 &&
+            next[firstAiIdx].content !== this.data.messages[prevFirstAiIdx].content
+          ) {
+            this.setData({ messages: next })
+          }
+        }
+      }
+    }
     void this.refreshDeviceSheetList()
   },
 
@@ -444,13 +712,19 @@ Page({
    * （进入时已在 loadChatHistoryForGenie 写入；此处覆盖用户停留期间产生的新消息。）
    */
   onHide() {
-    if (this.data.type === 'genie') {
+    if (this.data.type === 'genie' && getAccessToken()) {
       void this.syncGenieLastReadFromServer()
     }
   },
 
+  /** 跳转激活页登录，成功后返回本页（activate `from=chat`） */
+  goLoginForChat() {
+    wx.navigateTo({ url: '/pages/activate/index?from=chat' })
+  },
+
   async syncGenieLastReadFromServer() {
     try {
+      if (!getAccessToken()) return
       let sessionId = ''
       try {
         const s = wx.getStorageSync(MOJING_CHAT_SESSION_STORAGE_KEY)
@@ -489,6 +763,10 @@ Page({
     if (!text) return
 
     if (this.data.type === 'genie') {
+      if (this.data.genieChatNeedLogin) {
+        wx.showToast({ title: '请先登录后再发送', icon: 'none' })
+        return
+      }
       if (this.data.genieSending) return
       void this.sendGenieTextMessage(text)
       return
@@ -514,6 +792,11 @@ Page({
    * 魔镜精灵：POST /chat/message/send（SSE），终端/Network 可看到 wx.request
    */
   async sendGenieTextMessage(text: string) {
+    if (!getAccessToken()) {
+      wx.showToast({ title: '请先登录后再发送', icon: 'none' })
+      this.setData({ genieChatNeedLogin: true, messages: [] })
+      return
+    }
     console.log('[chat-detail] 发送消息，调用 /chat/message/send', text)
     this._genieLastSendAt = Date.now()
     this.setData({ genieSending: true })
@@ -657,6 +940,10 @@ Page({
   },
 
   toggleAttach() {
+    if (this.data.type === 'genie' && this.data.genieChatNeedLogin) {
+      wx.showToast({ title: '请先登录后再发送图片', icon: 'none' })
+      return
+    }
     this.setData({ showAttach: !this.data.showAttach })
   },
 

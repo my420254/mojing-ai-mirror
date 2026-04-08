@@ -60,6 +60,10 @@
           <text>{{item.content}}</text>
         </view>
       </block>
+      <view wx:elif="{{fabNeedLogin}}" class="chat-popup-sheet__empty chat-popup-sheet__empty--need-login">
+        <text class="chat-popup-sheet__empty-title">请先登录</text>
+        <text class="chat-popup-sheet__empty-hint">登录后即可与魔镜精灵对话；点击下方输入栏去登录</text>
+      </view>
       <view wx:else class="chat-popup-sheet__empty">
         <text class="chat-popup-sheet__empty-title">暂无对话</text>
         <text class="chat-popup-sheet__empty-hint">点击下方「问问魔镜…」或进入魔镜精灵，开始对话</text>
@@ -82,7 +86,7 @@
     </view>
 
     <view class="chat-popup-sheet__input" bindtap="goGenieChat">
-      <text class="popup-input__hint">问问魔镜…</text>
+      <text class="popup-input__hint">{{fabNeedLogin ? '登录后与魔镜精灵对话…' : '问问魔镜…'}}</text>
       <text class="popup-input__mic">🎤</text>
     </view>
   </view>

@@ -1,5 +1,9 @@
 import type { ChatMessageVO } from '../api/chat'
 
+function isUserMessage(m: ChatMessageVO): boolean {
+  return (m.senderType || '') === 'user'
+}
+
 export const MOJING_GENIE_LAST_READ_MESSAGE_ID_KEY = 'mojing-genie-last-read-message-id'
 
 export function getGenieLastReadMessageId(): string {
@@ -23,7 +27,8 @@ export function setGenieLastReadMessageId(messageId: string) {
 /**
  * rawDesc：GET /chat/history 返回的列表，sendTime 倒序，[0] 为最新一条。
  * lastReadId：用户上次在魔镜精灵会话页已读到的最新消息 messageId。
- * 未读条数 = 比 lastRead 更新的消息个数 = lastRead 在倒序数组中的下标 k（k 条更新）。
+ *
+ * 未读只统计 **精灵（非 user）** 的新消息：自己刚发出去的用户消息不应算未读、也不应驱动角标。
  */
 export function computeGenieUnread(
   rawDesc: ChatMessageVO[],
@@ -34,16 +39,20 @@ export function computeGenieUnread(
     return { unread: false, unreadCount: 0 }
   }
 
+  const countAi = (rows: ChatMessageVO[]) =>
+    Math.min(99, rows.filter((m) => !isUserMessage(m)).length)
+
   if (!lastReadId) {
-    const n = Math.min(99, list.length)
+    const n = countAi(list)
     return { unread: n > 0, unreadCount: n }
   }
 
   const k = list.findIndex((m) => m.messageId === lastReadId)
   if (k < 0) {
-    const n = Math.min(99, list.length)
+    const n = countAi(list)
     return { unread: n > 0, unreadCount: n }
   }
-  const unreadCount = Math.min(99, k)
+  const newerThanRead = list.slice(0, k)
+  const unreadCount = countAi(newerThanRead)
   return { unread: unreadCount > 0, unreadCount }
 }

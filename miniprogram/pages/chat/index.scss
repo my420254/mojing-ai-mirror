@@ -31,6 +31,8 @@ $chat-list-row-accent: #fff6f4;
   padding: 0 40rpx;
   border-bottom: 1rpx solid #f1e6e4;
   flex-shrink: 0;
+  position: relative;
+  z-index: 20; // 高于四角装饰 .corner / .diamond（z-index:10），避免盖住星芒
 
   &__left,
   &__right {
@@ -42,14 +44,16 @@ $chat-list-row-accent: #fff6f4;
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 8rpx;
+    // Figma 870:9824：左星与「对话」间距约 5.5px → 11rpx
+    gap: 11rpx;
   }
 
   &__title {
-    font-size: 36rpx;       // Figma: 18px Noto Serif SC SemiBold
+    font-size: 36rpx;       // Figma 870:9826: 18px Noto Serif SC SemiBold
     font-weight: 600;
     color: #2b2b2b;
-    letter-spacing: 2rpx;  // Figma: 1.08px
+    letter-spacing: 2.16rpx; // Figma: 1.08px
+    line-height: 54rpx; // Figma: 27px
     font-family: 'Noto Serif SC', 'SimSun', serif;
   }
 }
@@ -105,19 +109,31 @@ $chat-list-row-accent: #fff6f4;
   }
 }
 
-// Sparkle ✦ flanking the title
-.nav-sparkle {
-  font-size: 24rpx;
-  color: #d4b06a;
-  line-height: 1;
+// Figma 870:9824 / 870:9827：顶栏「对话」两侧星芒（包内 SVG，经 <image> 加载）
+.nav-sparkle-img {
+  display: block;
+  flex-shrink: 0;
 
-  &--l { opacity: 0.65; }
-  &--r { opacity: 0.37; font-size: 20rpx; }
+  &--l {
+    width: 32rpx;
+    height: 32rpx;
+    opacity: 0.85;
+  }
+
+  &--r {
+    width: 28rpx;
+    height: 28rpx;
+    opacity: 0.5;
+  }
 }
 
 // ── Chat scroll area ──────────────────────────────────────────────────────────
+// 高度由内联 chatScrollHeightPx（JS 按窗口与顶栏、底部悬浮 Tab 计算）指定。
+// 勿再使用 flex:1 + height:0：Skyline 真机上子项可视高度常为 0，对话条整段消失。
 .chat-scroll {
-  flex: 1;
+  flex-shrink: 0;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 // ── Chat list ─────────────────────────────────────────────────────────────────

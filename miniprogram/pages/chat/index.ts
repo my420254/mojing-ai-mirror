@@ -5,6 +5,8 @@ import {
   CHAT_LIST_DEVICE_IMAGE,
   CHAT_LIST_PIN_ICON,
   CHAT_LIST_REPORT_IMAGE,
+  CHAT_NAV_SPARKLE_LEFT_8709824,
+  CHAT_NAV_SPARKLE_RIGHT_8709824,
   TAB_BAR_CHAT_ICON,
   TAB_BAR_PROFILE_ICON,
   TAB_BAR_WIKI_ICON,
@@ -12,9 +14,10 @@ import {
 import {
   fetchGenieSessionListLastSendTime,
   loadGenieFabHistoryFull,
+  pickGenieSessionListPreview,
   pickLatestSendTimeRaw,
 } from '../../utils/genie-fab-messages'
-import { formatChatListTime } from '../../utils/chat-list-time'
+import { formatChatListTime, parseSendTimeToMs } from '../../utils/chat-list-time'
 import {
   computeGenieUnread,
   getGenieLastReadMessageId,
@@ -26,6 +29,27 @@ let actionWidth = 130
 let actionWidthSingle = 65
 
 const CHAT_PINS_STORAGE_KEY = 'chat_conversation_pins'
+const CHAT_ACTIVITY_STORAGE_KEY = 'chat_conversation_last_activity_ms'
+
+/**
+ * Skyline 真机上 `.chat-scroll` 使用 flex:1 + height:0 时，scroll-view 可视高度常被算成 0，列表整段不可见；
+ * 开发者工具与 WebView 行为不一致。改为用窗口高度减去顶栏与底部悬浮 Tab 占位，得到显式 px 高度。
+ */
+function computeChatScrollHeightPx(sys: WechatMiniprogram.SystemInfo): number {
+  const ww = sys.windowWidth || sys.screenWidth || 375
+  const wh = sys.windowHeight || sys.screenHeight || 667
+  const statusBar = sys.statusBarHeight || 44
+  const navBarPx = Math.ceil((126 / 750) * ww)
+  const insets = sys.safeAreaInsets as { bottom?: number } | undefined
+  const safeBottom =
+    typeof insets?.bottom === 'number'
+      ? insets.bottom
+      : sys.safeArea
+        ? Math.max(0, sys.screenHeight - sys.safeArea.bottom)
+        : 0
+  const tabReservePx = Math.ceil(((68 + 91) / 750) * ww) + safeBottom
+  return Math.max(160, Math.floor(wh - statusBar - navBarPx - tabReservePx))
+}
 
 interface ChatRow {
   id: number
@@ -39,18 +63,57 @@ interface ChatRow {
   offsetX: number
   /** 置顶（魔镜精灵始终在列表最上，深度报告/设备管理置顶后紧挨其下且行背景为粉色） */
   pinned: boolean
+  /** 用于列表排序：魔镜取服务端最后消息时间，报告/设备取最近一次从列表进入的时间（ms） */
+  lastActivityMs?: number
 }
 
-/** 魔镜精灵永远第 1 条；其下为已置顶的 report/device（报告优先于设备），再为未置顶 */
-function sortConversationsByPin(items: ChatRow[]): ChatRow[] {
+function readStoredActivity(): Record<string, number> {
+  try {
+    const raw = wx.getStorageSync(CHAT_ACTIVITY_STORAGE_KEY)
+    return raw && typeof raw === 'object' ? (raw as Record<string, number>) : {}
+  } catch {
+    return {}
+  }
+}
+
+function persistActivity(rowId: number, ms: number) {
+  const o = readStoredActivity()
+  o[String(rowId)] = ms
+  try {
+    wx.setStorageSync(CHAT_ACTIVITY_STORAGE_KEY, o)
+  } catch {
+    /* ignore */
+  }
+}
+
+function hydrateRowsActivityFromStorage(rows: ChatRow[]): ChatRow[] {
+  const act = readStoredActivity()
+  return rows.map((row) => {
+    if (row.type === 'genie') return row
+    const ms = act[String(row.id)]
+    if (ms != null && Number.isFinite(ms)) {
+      return { ...row, lastActivityMs: ms }
+    }
+    return row
+  })
+}
+
+/** 魔镜精灵永远第 1 条；其下先置顶、后未置顶；各组内按 lastActivityMs 倒序（越新越靠上），相同时报告优先于设备 */
+function sortConversationsByPinAndTime(items: ChatRow[]): ChatRow[] {
   const list = items.map((c) => ({ ...c, offsetX: 0 }))
   const genie = list.find((c) => c.type === 'genie')
   const rest = list.filter((c) => c.type !== 'genie')
   const rank = (t: string) => (t === 'report' ? 0 : 1)
+  const byTimeThenType = (a: ChatRow, b: ChatRow) => {
+    const da = a.lastActivityMs ?? 0
+    const db = b.lastActivityMs ?? 0
+    if (db !== da) return db - da
+    return rank(a.type) - rank(b.type)
+  }
   const pinned = rest.filter((c) => c.pinned)
   const unpinned = rest.filter((c) => !c.pinned)
-  pinned.sort((a, b) => rank(a.type) - rank(b.type))
-  unpinned.sort((a, b) => rank(a.type) - rank(b.type))
+  pinned.sort(byTimeThenType)
+  unpinned.sort(byTimeThenType)
   return genie ? [genie, ...pinned, ...unpinned] : [...pinned, ...unpinned]
 }
 
@@ -81,6 +144,8 @@ const ASSETS = {
   /** Figma 341:777 放大镜：圆环 + 手柄（分文件，避免真机/工具不渲染 transform） */
   searchIconRing: '/assets/images/chat_search_a.svg',
   searchIconHandle: '/assets/images/chat_search_b.svg',
+  navSparkleLeft: CHAT_NAV_SPARKLE_LEFT_8709824,
+  navSparkleRight: CHAT_NAV_SPARKLE_RIGHT_8709824,
   genieImage: CHAT_HOME_FAIRY_SRC,
   reportImage: CHAT_LIST_REPORT_IMAGE,
   deviceImage: CHAT_LIST_DEVICE_IMAGE,
@@ -98,6 +163,9 @@ Page({
     assets: ASSETS,
     fairyAvatarSrc: CHAT_HOME_FAIRY_SRC,
     conversations: [] as ChatRow[],
+    refresherTriggered: false,
+    /** 对话列表 scroll-view 显式高度（px），避免 Skyline 真机 flex 子项高度为 0 */
+    chatScrollHeightPx: 400,
   } as Record<string, any>,
 
   _startX: 0,
@@ -108,12 +176,20 @@ Page({
 
   onLoad() {
     const sys = wx.getSystemInfoSync()
-    this.setData({ statusBarHeight: sys.statusBarHeight || 44 })
+    const chatScrollHeightPx = computeChatScrollHeightPx(sys)
+    this.setData({
+      statusBarHeight: sys.statusBarHeight || 44,
+      chatScrollHeightPx,
+    })
     // 260rpx = 置顶+删除；130rpx = 仅置顶（魔镜精灵不可删除）
     actionWidth = Math.round((260 / 750) * sys.screenWidth)
     actionWidthSingle = Math.round((130 / 750) * sys.screenWidth)
 
     const pins = readStoredPins()
+    const act = readStoredActivity()
+    const genieStoredMs = act['1']
+    const reportMs = act['2']
+    const deviceMs = act['3']
     const base: ChatRow[] = [
       {
         id: 1,
@@ -121,11 +197,12 @@ Page({
         avatarEmoji: '💫',
         name: '魔镜精灵',
         message: '已将「毛孔破译」和「成分检测」任务发给专属助手 ✨',
-        time: '--',
+        time: genieStoredMs ? formatChatListTime(genieStoredMs) : '--',
         unread: false,
         unreadCount: 0,
         offsetX: 0,
         pinned: pins['1'] !== false,
+        lastActivityMs: genieStoredMs ?? 0,
       },
       {
         id: 2,
@@ -133,11 +210,12 @@ Page({
         avatarEmoji: '📄',
         name: '深度报告',
         message: '本月魔法档案已生成，点击查看秘典',
-        time: '周一',
+        time: reportMs ? formatChatListTime(reportMs) : '周一',
         unread: false,
         unreadCount: 0,
         offsetX: 0,
         pinned: !!pins['2'],
+        lastActivityMs: reportMs ?? 0,
       },
       {
         id: 3,
@@ -145,14 +223,15 @@ Page({
         avatarEmoji: '⚙️',
         name: '设备管理',
         message: '可调节亮度、色温、音量等魔镜设置',
-        time: '周一',
+        time: deviceMs ? formatChatListTime(deviceMs) : '周一',
         unread: false,
         unreadCount: 0,
         offsetX: 0,
         pinned: !!pins['3'],
+        lastActivityMs: deviceMs ?? 0,
       },
     ]
-    const sorted = sortConversationsByPin(base)
+    const sorted = sortConversationsByPinAndTime(base)
     this.setData({ conversations: sorted })
     persistPins(sorted)
 
@@ -170,29 +249,39 @@ Page({
 
       /** bustCache：避免与发消息前发起的 getHistory 请求去重，导致列表仍无最新一条、sendTime 为空 → 显示 -- */
       const result = await loadGenieFabHistoryFull(true)
-      const messageList = result.messages
       const rawDesc = result.rawListDesc
-      const conv = (this.data.conversations as ChatRow[]) || []
+      let conv = hydrateRowsActivityFromStorage((this.data.conversations as ChatRow[]) || []).map(
+        (row) => {
+          if (row.type === 'report' || row.type === 'device') {
+            const ms = row.lastActivityMs ?? 0
+            return { ...row, time: ms ? formatChatListTime(ms) : '周一' }
+          }
+          return row
+        },
+      )
       if (!conv.length) return
 
       if (!rawDesc.length) {
         const next = conv.map((row) =>
-          row.type === 'genie' ? { ...row, time: '--', unread: false, unreadCount: 0 } : row,
+          row.type === 'genie'
+            ? { ...row, time: '--', unread: false, unreadCount: 0, lastActivityMs: 0 }
+            : row,
         )
-        this.setData({ conversations: next })
+        const sorted = sortConversationsByPinAndTime(next)
+        this.setData({ conversations: sorted })
+        persistPins(sorted)
         return
       }
 
-      const latest = messageList[0]
-      const preview = latest
-        ? latest.content.length > 36
-          ? `${latest.content.slice(0, 36)}…`
-          : latest.content
-        : ''
+      const preview = pickGenieSessionListPreview(rawDesc)
 
-      let timeStr = formatChatListTime(pickLatestSendTimeRaw(rawDesc))
-      if (!timeStr) {
-        timeStr = formatChatListTime(await fetchGenieSessionListLastSendTime())
+      const rawSend = pickLatestSendTimeRaw(rawDesc)
+      let genieActivityMs = parseSendTimeToMs(rawSend) ?? 0
+      let timeStr = formatChatListTime(rawSend)
+      if (!timeStr || !genieActivityMs) {
+        const fallback = await fetchGenieSessionListLastSendTime()
+        if (!timeStr) timeStr = formatChatListTime(fallback)
+        if (!genieActivityMs) genieActivityMs = parseSendTimeToMs(fallback) ?? 0
       }
       const lastRead = getGenieLastReadMessageId()
       const { unread, unreadCount } = computeGenieUnread(rawDesc, lastRead)
@@ -205,15 +294,51 @@ Page({
           ...(timeStr ? { time: timeStr } : { time: '--' }),
           unread,
           unreadCount,
+          lastActivityMs: genieActivityMs,
         }
       })
-      this.setData({ conversations: next })
+      if (genieActivityMs > 0) {
+        persistActivity(1, genieActivityMs)
+      }
+      const sorted = sortConversationsByPinAndTime(next)
+      this.setData({ conversations: sorted })
+      persistPins(sorted)
     } catch (e) {
       console.error('[chat/index] loadChatHistoryFromApi', e)
     }
   },
 
+  /** 下拉刷新：重拉魔镜会话时间；报告/设备按本地最近进入时间重排；魔镜精灵始终第一条 */
+  async onRefresherRefresh() {
+    this.setData({ refresherTriggered: true })
+    try {
+      if (getAccessToken()) {
+        await this.loadChatHistoryFromApi()
+      } else {
+        let list = hydrateRowsActivityFromStorage(
+          (this.data.conversations as ChatRow[]).map((c) => ({ ...c })),
+        )
+        list = list.map((row) => {
+          if (row.type === 'report' || row.type === 'device') {
+            const ms = row.lastActivityMs ?? 0
+            return { ...row, time: ms ? formatChatListTime(ms) : '周一' }
+          }
+          return row
+        })
+        this.setData({ conversations: sortConversationsByPinAndTime(list) })
+      }
+    } finally {
+      this.setData({ refresherTriggered: false })
+    }
+  },
+
   onShow() {
+    try {
+      const sys = wx.getSystemInfoSync()
+      this.setData({ chatScrollHeightPx: computeChatScrollHeightPx(sys) })
+    } catch {
+      /* ignore */
+    }
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
       this.getTabBar().setData({ selected: 0 })
     }
@@ -297,6 +422,17 @@ Page({
       return
     }
     const type = e.currentTarget.dataset.type as string
+    if (type === 'report' || type === 'device') {
+      const list = (this.data.conversations as ChatRow[]).map((c) => ({ ...c }))
+      const row = list[idx]
+      if (row) {
+        const now = Date.now()
+        persistActivity(row.id, now)
+        row.lastActivityMs = now
+        row.time = formatChatListTime(now)
+        this.setData({ conversations: sortConversationsByPinAndTime(list) })
+      }
+    }
     if (type === 'report') {
       wx.navigateTo({ url: '/pages/deep-report/index' })
       return
@@ -327,7 +463,7 @@ Page({
 
     const nextPinned = !item.pinned
     item.pinned = nextPinned
-    const sorted = sortConversationsByPin(list)
+    const sorted = sortConversationsByPinAndTime(list)
     this.setData({ conversations: sorted })
     persistPins(sorted)
     wx.showToast({ title: nextPinned ? '已置顶' : '已取消置顶', icon: 'success' })

@@ -1,4 +1,11 @@
+import { syncMessageNotifyEnabled } from '../../api/notify'
+import { getMemberUserInfo } from '../../api/member-user'
 import { FIGMA_FAIRY_AVATAR } from '../../constants/figma-assets'
+import { getStoredUserAvatarUrl, getStoredUserDisplayName, mergeStoredUserProfile } from '../../utils/user-info'
+import { getAccessToken } from '../../utils/request'
+
+/** 订阅消息模板 ID（微信公众平台 → 功能 → 订阅消息，与 wx.requestSubscribeMessage 的 tmplIds 一致） */
+const TEMPLATE_ID = 'p-DK-Rkiyh6cXOWBmBCPC7BYQvJANYhmRgkpFf4Zxcw'
 
 /** 与 chat / chat-detail 一致（Figma MCP 图，不入包） */
 const PROFILE_FAIRY_SRC = FIGMA_FAIRY_AVATAR
@@ -16,8 +23,13 @@ Page({
     /** 无 token 时展示未登录态（Figma 870:15299），有 token 展示精灵档案 */
     isLoggedIn: false,
     guestAvatarSrc: PROFILE_GUEST_AVATAR_SRC,
-    notifyOn: true,
+    /** 与后端一致前默认为关；TODO: onShow 中请求用户信息拉取服务端开关 */
+    notifyOn: false,
+    /** 防止重复点击；异步流程中禁用 switch */
+    notifySwitchBusy: false,
     fairyAvatarSrc: PROFILE_FAIRY_SRC,
+    profileUserName: '魔镜用户',
+    profileUserSub: '个人资料与设备管理',
     deviceImageSrc: PROFILE_DEVICE_ICON_SRC,
     notifyImageSrc: PROFILE_NOTIFY_ICON_SRC,
     settingsImageSrc: PROFILE_SETTINGS_ICON_SRC,
@@ -28,9 +40,46 @@ Page({
   },
   onShow() {
     const token = wx.getStorageSync('token')
-    this.setData({ isLoggedIn: !!token })
+    const loggedIn = !!token
+    const displayName = getStoredUserDisplayName()
+    const cachedAvatar = getStoredUserAvatarUrl()
+    this.setData({
+      isLoggedIn: loggedIn,
+      fairyAvatarSrc: loggedIn && cachedAvatar ? cachedAvatar : PROFILE_FAIRY_SRC,
+      profileUserName: displayName || '魔镜用户',
+      profileUserSub: '个人资料与设备管理',
+    })
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
       this.getTabBar().setData({ selected: 2 })
+    }
+    if (loggedIn && getAccessToken()) {
+      void this.refreshMemberBriefFromServer()
+    }
+  },
+
+  /** 登录态下轻量拉取会员信息，同步头像/昵称到 Tab 展示与本地缓存 */
+  async refreshMemberBriefFromServer() {
+    try {
+      const res = await getMemberUserInfo()
+      if (res.code !== 0 || !res.data) return
+      const d = res.data
+      const nick = (d.nickname || '').trim()
+      const av = (d.avatar || '').trim()
+      mergeStoredUserProfile({
+        nickname: nick || undefined,
+        avatar: /^https?:\/\//i.test(av) ? av : undefined,
+      })
+      const displayName = nick || getStoredUserDisplayName() || '魔镜用户'
+      const avatarUrl = /^https?:\/\//i.test(av) ? av : getStoredUserAvatarUrl()
+      const notifyPatch =
+        typeof d.subscribeMessageNotify === 'boolean' ? { notifyOn: d.subscribeMessageNotify } : {}
+      this.setData({
+        profileUserName: displayName,
+        fairyAvatarSrc: avatarUrl || PROFILE_FAIRY_SRC,
+        ...notifyPatch,
+      })
+    } catch {
+      /* ignore */
     }
   },
   /** 微信激活 / 手机号激活（Figma 870:15108，独立页 pages/activate） */
@@ -42,7 +91,92 @@ Page({
     wx.navigateTo({ url: '/pages/device-manage/index' })
   },
   toggleNotify(e: WechatMiniprogram.SwitchChange) {
-    this.setData({ notifyOn: e.detail.value })
+    const nextOn = e.detail.value
+    const prevOn = this.data.notifyOn
+
+    if (nextOn === prevOn) {
+      return
+    }
+
+    if (!this.data.isLoggedIn) {
+      this.setData({ notifyOn: false })
+      wx.showToast({ title: '请先登录', icon: 'none' })
+      return
+    }
+
+    if (nextOn) {
+      this.openNotifyAfterSubscribe()
+    } else {
+      this.closeNotifyAfterApi()
+    }
+  },
+
+  /** 关 -> 开：先保持关闭态，订阅授权成功后再调后端，最后亮灯 */
+  openNotifyAfterSubscribe() {
+    this.setData({ notifyOn: false, notifySwitchBusy: true })
+
+    const tmplIds = TEMPLATE_ID ? [TEMPLATE_ID] : []
+    if (!tmplIds.length) {
+      this.setData({ notifySwitchBusy: false })
+      wx.showToast({
+        title: '未配置订阅模板',
+        icon: 'none',
+      })
+      return
+    }
+
+    wx.requestSubscribeMessage({
+      tmplIds,
+      success: (res) => {
+        const status = (res as Record<string, string>)[TEMPLATE_ID]
+        const accepted = status === 'accept'
+
+        if (!accepted) {
+          this.setData({ notifyOn: false, notifySwitchBusy: false })
+          wx.showToast({ title: '已取消授权', icon: 'none' })
+          return
+        }
+
+        void this.persistNotifyOnAfterSubscribeAccepted()
+      },
+      fail: () => {
+        this.setData({ notifyOn: false, notifySwitchBusy: false })
+        wx.showToast({ title: '已取消授权', icon: 'none' })
+      },
+    })
+  },
+
+  async persistNotifyOnAfterSubscribeAccepted() {
+    try {
+      const body = await syncMessageNotifyEnabled(true)
+      if (body.code === 0) {
+        this.setData({ notifyOn: true, notifySwitchBusy: false })
+        return
+      }
+      this.setData({ notifyOn: false, notifySwitchBusy: false })
+      wx.showToast({ title: body.msg || '开启失败', icon: 'none' })
+    } catch {
+      this.setData({ notifyOn: false, notifySwitchBusy: false })
+      wx.showToast({ title: '开启失败', icon: 'none' })
+    }
+  },
+
+  /** 开 -> 关：不调微信授权，仅后端；失败则回滚为开启 */
+  async closeNotifyAfterApi() {
+    this.setData({ notifyOn: true, notifySwitchBusy: true })
+
+    try {
+      const body = await syncMessageNotifyEnabled(false)
+      if (body.code === 0) {
+        this.setData({ notifyOn: false, notifySwitchBusy: false })
+        return
+      }
+      this.setData({ notifyOn: true, notifySwitchBusy: false })
+      wx.showToast({ title: '关闭失败', icon: 'none' })
+    } catch {
+      this.setData({ notifyOn: true, notifySwitchBusy: false })
+      wx.showToast({ title: '关闭失败', icon: 'none' })
+    }
   },
   goSettings() {
     wx.navigateTo({ url: '/pages/settings/index' })

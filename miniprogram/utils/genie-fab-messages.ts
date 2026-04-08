@@ -18,6 +18,22 @@ export interface GenieFabHistoryResult {
   rawListDesc: ChatMessageVO[]
 }
 
+/**
+ * 对话首页 / 会话列表副标题：优先展示 **最新一条 AI 回复**。
+ * 若最新一条是你刚发的用户消息（精灵尚未落库回复），则展示上一条 AI 内容，避免副标题像「未读的是我自己」。
+ */
+export function pickGenieSessionListPreview(rawDesc: ChatMessageVO[]): string {
+  const list = rawDesc || []
+  if (!list.length) return ''
+  const items = mapHistoryToMessageList(list)
+  const firstAi = items.find((it) => it.role === 'ai')
+  const pick = firstAi || items[0]
+  const text = (pick.content || '').trim()
+  if (!text) return ''
+  if (text.length > 36) return `${text.slice(0, 36)}…`
+  return text
+}
+
 function mapHistoryToMessageList(rows: ChatMessageVO[]): GenieFabMessageItem[] {
   return (rows || []).map((m, i) => {
     const role: 'ai' | 'user' = m.senderType === 'user' ? 'user' : 'ai'

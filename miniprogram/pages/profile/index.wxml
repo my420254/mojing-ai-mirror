@@ -22,8 +22,8 @@
         <image class="profile-user__avatar-img" src="{{fairyAvatarSrc}}" mode="aspectFill" />
       </view>
       <view class="profile-user__text">
-        <text class="profile-user__name">Alisa</text>
-        <text class="profile-user__id">冒泡的鱼儿 · ID: 203847</text>
+        <text class="profile-user__name">{{profileUserName}}</text>
+        <text class="profile-user__id">{{profileUserSub}}</text>
       </view>
       <image class="profile-user__chev" src="{{chevronSrc}}" mode="aspectFit" />
     </view>
@@ -45,10 +45,11 @@
       </view>
       <view class="profile-menu__mid">
         <text class="profile-menu__title">消息通知</text>
-        <text class="profile-menu__desc">{{notifyOn ? '已开启' : '已关闭'}}</text>
+        <text class="profile-menu__desc">{{notifyOn ? '开启' : '关闭态'}}</text>
       </view>
       <switch
         checked="{{notifyOn}}"
+        disabled="{{notifySwitchBusy}}"
         bindchange="toggleNotify"
         color="#90c4a9"
         class="profile-menu__switch"

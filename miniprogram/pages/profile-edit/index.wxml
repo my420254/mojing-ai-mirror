@@ -8,7 +8,7 @@
 
   <view class="profile-edit-body">
     <view class="profile-edit-card">
-      <view class="profile-edit-row" bindtap="changeAvatar">
+      <view class="profile-edit-row" bindtap="onAvatarTap">
         <text class="profile-edit-row__label">我的头像</text>
         <view class="profile-edit-avatar-ring">
           <image class="profile-edit-avatar-img" src="{{fairyAvatarSrc}}" mode="aspectFill" />
@@ -17,7 +17,7 @@
       </view>
       <view class="profile-edit-row" bindtap="editNickname">
         <text class="profile-edit-row__label">我的昵称</text>
-        <text class="profile-edit-row__value">冒泡的鱼儿</text>
+        <text class="profile-edit-row__value">{{displayNickname}}</text>
         <text class="profile-edit-row__chev">›</text>
       </view>
       <view class="profile-edit-row" bindtap="openBirthdayPicker">

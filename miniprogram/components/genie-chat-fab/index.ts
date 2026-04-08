@@ -110,17 +110,25 @@ Component({
     chatBottomSheetActive: false,
     fabLeftPx: 0,
     fabTopPx: 0,
+    /** 未登录时半屏内展示登录说明，点击入口跳转激活页 */
+    fabNeedLogin: false,
   },
 
   lifetimes: {
-    attached() {
+    /**
+     * 勿在 attached 里读 Storage + setData：Skyline/glass-easel 首帧尚未就绪时易触发
+     * 渲染层 getGlobalStorage / setGlobalStorage fail: too early，Tab 切换进「我的」会像错乱。
+     */
+    ready() {
       this.syncFabPosition()
+      this.syncFabNeedLogin()
     },
   },
 
   pageLifetimes: {
     show() {
       this.syncFabPosition()
+      this.syncFabNeedLogin()
       if (getAccessToken()) {
         void loadGenieFabMessageList().then((list) => this.applyFabMessageList(list))
       } else {
@@ -137,6 +145,10 @@ Component({
   },
 
   methods: {
+    syncFabNeedLogin() {
+      this.setData({ fabNeedLogin: !getAccessToken() })
+    },
+
     /** 半屏列表：时间正序后最新在底部，滚至最后一条 */
     applyFabMessageList(list: GenieFabMessageItem[]) {
       this.setData({ messageList: list, fabScrollIntoView: '' })
@@ -235,6 +247,7 @@ Component({
 
     openChatBottomSheet() {
       if (this.data.showChatBottomSheet) return
+      this.syncFabNeedLogin()
       const bar = getPageTabBar()
       if (bar) bar.setData({ hidden: true })
       this.setData({ showChatBottomSheet: true })
@@ -254,6 +267,15 @@ Component({
     },
 
     goGenieChat() {
+      if (!getAccessToken()) {
+        wx.showToast({
+          title: '请先登录后使用魔镜精灵',
+          icon: 'none',
+          duration: 2200,
+        })
+        wx.navigateTo({ url: '/pages/activate/index?from=chat' })
+        return
+      }
       this.closeChatBottomSheet()
       wx.navigateTo({ url: '/pages/chat-detail/index?type=genie' })
     },

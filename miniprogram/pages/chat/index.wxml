@@ -16,15 +16,36 @@
       </view>
     </view>
     <view class="nav-bar__center">
-      <text class="nav-sparkle nav-sparkle--l">✦</text>
+      <!-- 与左侧搜索一致用 <image> 引用包内 SVG；WXSS background-image 引用本地 svg 在工具/Skyline 下常不显示 -->
+      <image
+        class="nav-sparkle-img nav-sparkle-img--l"
+        src="{{assets.navSparkleLeft}}"
+        mode="aspectFit"
+      />
       <text class="nav-bar__title">对话</text>
-      <text class="nav-sparkle nav-sparkle--r">✦</text>
+      <image
+        class="nav-sparkle-img nav-sparkle-img--r"
+        src="{{assets.navSparkleRight}}"
+        mode="aspectFit"
+      />
     </view>
     <view class="nav-bar__right"></view>
   </view>
 
   <!-- 对话列表 -->
-  <scroll-view scroll-y class="chat-scroll" enhanced="{{true}}" bounces="{{true}}" type="list">
+  <scroll-view
+    scroll-y
+    class="chat-scroll"
+    style="height: {{chatScrollHeightPx}}px;"
+    enhanced="{{true}}"
+    bounces="{{true}}"
+    type="list"
+    refresher-enabled="{{true}}"
+    refresher-threshold="{{80}}"
+    refresher-default-style="black"
+    refresher-triggered="{{refresherTriggered}}"
+    bindrefresherrefresh="onRefresherRefresh"
+  >
     <view class="chat-list">
       <view
         wx:for="{{conversations}}"

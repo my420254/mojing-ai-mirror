@@ -13,12 +13,12 @@
     <view class="nickname-input-card">
       <input
         class="nickname-input"
-        value="{{nickname}}"
-        bindinput="onInput"
-        maxlength="20"
+        type="text"
+        model:value="{{nickname}}"
         placeholder="请输入昵称"
+        confirm-type="done"
       />
-      <text class="nickname-counter">{{nickname.length}}/20 个字符</text>
+      <text class="nickname-counter {{nickname.length > 20 ? 'nickname-counter--over' : ''}}">{{nickname.length}}/20 个字</text>
     </view>
   </view>
 

@@ -13,8 +13,15 @@ Component({
     switchTab(e: any) {
       const data = e.currentTarget.dataset
       const index = Number(data.index)
-      this.setData({ selected: index })
-      wx.switchTab({ url: data.path })
+      const path = String(data.path || '')
+      if (!path) return
+      // 先切页再由各 Tab 页 onShow 同步 selected，避免与 Skyline 首帧竞态导致「选中态与页面不一致」
+      wx.switchTab({
+        url: path,
+        success: () => {
+          this.setData({ selected: index })
+        },
+      })
     },
   },
 })

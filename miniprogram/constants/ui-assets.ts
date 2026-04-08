@@ -21,6 +21,10 @@ export const CHAT_LIST_PIN_ICON = '/assets/images/device_detail_stat_magic.svg'
 /** 左滑删除 */
 export const CHAT_LIST_DELETE_ICON = '/assets/icons/camera-close.svg'
 
+/** 对话页顶栏标题两侧星芒（Figma 新手期 UI 870:9824） */
+export const CHAT_NAV_SPARKLE_LEFT_8709824 = '/assets/images/chat_nav_sparkle_left_8709824.svg'
+export const CHAT_NAV_SPARKLE_RIGHT_8709824 = '/assets/images/chat_nav_sparkle_right_8709824.svg'
+
 /** chat-detail 顶栏与设备弹层（与列表一致） */
 export const CHAT_DETAIL_REPORT_IMAGE = CHAT_LIST_REPORT_IMAGE
 export const CHAT_DETAIL_DEVICE_IMAGE = CHAT_LIST_DEVICE_IMAGE
