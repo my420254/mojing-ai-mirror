@@ -16,17 +16,42 @@
       <text class="section-title-text">肌肤小信号</text>
     </view>
 
-    <!-- 脸部图示区域 -->
-    <view class="signal-face-wrap">
-      <image
-        class="signal-face-image"
-        src="{{signalImageUrl}}"
-        mode="aspectFit"
-        wx:if="{{signalImageUrl}}"
-      />
-      <view class="signal-face-placeholder" wx:else>
-        <text class="signal-face-placeholder-text">🧖</text>
+    <!-- 三列布局：左标签 | 脸部插图 | 右标签 -->
+    <view class="signal-face-row">
+
+      <!-- 左侧：全脸类标签，垂直居中 -->
+      <view class="face-col face-col--left">
+        <view
+          wx:for="{{leftLabels}}"
+          wx:key="key"
+          class="face-col-label"
+        >
+          <text class="face-label-area">{{item.display}}：</text>
+          <text class="face-label-conditions">{{item.conditions}}</text>
+        </view>
       </view>
+
+      <!-- 中间：脸部插图 -->
+      <view class="face-col face-col--center">
+        <image
+          class="signal-face-image"
+          src="{{faceImageSrc}}"
+          mode="aspectFit"
+        />
+      </view>
+
+      <!-- 右侧：按解剖顺序排列的部位标签 -->
+      <view class="face-col face-col--right">
+        <view
+          wx:for="{{rightLabels}}"
+          wx:key="key"
+          class="face-col-label"
+        >
+          <text class="face-label-area">{{item.display}}：</text>
+          <text class="face-label-conditions">{{item.conditions}}</text>
+        </view>
+      </view>
+
     </view>
 
     <!-- 信号说明卡 -->
