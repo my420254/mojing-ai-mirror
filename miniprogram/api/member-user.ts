@@ -31,6 +31,11 @@ export interface AppMemberUserInfoRespVO {
   experience?: number
   /** 与后端 `AppMemberUserInfoRespVO.subscribeMessageNotify` 一致 */
   subscribeMessageNotify?: boolean
+  /**
+   * 账号状态（后端需在 VO 中返回；当前仓库 Java VO 可能尚未加字段，小程序侧先做兼容）。
+   * 冷静期示例：`canceling`
+   */
+  status?: string | number
 }
 
 /** 与 `AppMemberUserUpdateReqVO` 一致；未修改的字段可不传（由服务端/MP 更新策略处理） */
@@ -154,6 +159,24 @@ export function updateMemberUser(data: AppMemberUserUpdateReq) {
     custom: {
       auth: true,
       showLoading: false,
+      showError: false,
+    },
+  })
+}
+
+/**
+ * 撤销注销申请（冷静期内）。
+ * 后端需在 `AppMemberUserController` 等增加对应 POST/PUT 后，将 url 改为实际路径。
+ * 未实现时请求会失败，弹窗内会提示用户。
+ */
+export function revokeMemberAccountCancellation() {
+  return request<boolean>({
+    url: '/member/user/cancel-revoke',
+    method: 'POST',
+    data: {},
+    custom: {
+      auth: true,
+      showLoading: true,
       showError: false,
     },
   })

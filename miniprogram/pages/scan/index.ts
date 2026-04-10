@@ -12,6 +12,8 @@ Page({
   data: {
     statusBarHeight: 0,
     flashOn: false,
+    /** cover-view 内展示用（闪光灯按钮） */
+    flashLabel: '⚡',
     /** camera 组件 flash：关 / 常亮（扫码补光） */
     cameraFlash: 'off' as 'auto' | 'on' | 'off' | 'torch',
   },
@@ -31,7 +33,11 @@ Page({
 
   onClose() {
     clearBindFlowDraftState()
-    wx.navigateBack()
+    wx.navigateBack({
+      fail: () => {
+        wx.switchTab({ url: '/pages/chat/index' })
+      },
+    })
   },
 
   onAlbum() {
@@ -51,6 +57,7 @@ Page({
     this.setData({
       flashOn,
       cameraFlash: flashOn ? 'torch' : 'off',
+      flashLabel: flashOn ? '🔦' : '⚡',
     })
   },
 

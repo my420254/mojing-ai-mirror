@@ -1,9 +1,8 @@
-<!-- Figma 870:15108 / ActivationOverlay：深色星空、右上关闭、居中「魔 镜」+ 英文副标题 -->
+<!-- 标题 Figma 870:15275；按钮与协议 Figma 870:15280 -->
 <view class="activate-page relative w-full overflow-hidden" style="min-height: 100vh;">
 
   <view
     class="activate-close"
-    style="top: {{statusBarHeight + 8}}px;"
     bindtap="onTapExit"
     hover-class="activate-close--hover"
   >
@@ -12,25 +11,20 @@
 
   <view class="splash-activate splash-activate--figma" style="padding-top: {{statusBarHeight}}px;">
 
-    <view class="activate-hero">
+    <view class="activate-hero" style="margin-top: {{heroMarginTop}}px;">
       <text class="activate-hero__title">魔 镜</text>
-      <text class="activate-hero__en">MAGIC MIRROR SKIN LAB</text>
+      <text class="activate-hero__en">Magic Mirror Skin Lab</text>
     </view>
 
     <view class="activate-actions">
       <button
         class="splash-activate__btn splash-activate__btn--wechat btn--native-phone"
         hover-class="splash-activate__btn--press"
-        open-type="getPhoneNumber"
+        open-type="{{isAgreed ? 'getPhoneNumber' : ''}}"
+        bindtap="onWeChatPhoneLoginTap"
         bindgetphonenumber="handleGetPhoneNumber"
       >
-        <view class="icon-wechat">
-          <view class="wc-bubble"></view>
-          <view class="wc-tail"></view>
-          <view class="wc-eye wc-eye--l"></view>
-          <view class="wc-eye wc-eye--r"></view>
-        </view>
-        <text class="splash-activate__btn-label">微信激活</text>
+        <text class="splash-activate__btn-label">手机号一键登录</text>
       </button>
 
       <view
@@ -38,22 +32,30 @@
         hover-class="splash-activate__btn--press"
         bindtap="onPhoneActivate"
       >
-        <view class="icon-phone">
-          <view class="ph-dot"></view>
+        <text class="splash-activate__btn-label splash-activate__btn-label--outline">其他手机号登录</text>
+      </view>
+
+      <view class="activate-agree-row flex items-start">
+        <view
+          class="activate-agree-checkbox flex items-center justify-center {{isAgreed ? 'activate-agree-checkbox--on' : ''}}"
+          bindtap="onToggleIsAgreed"
+        >
+          <text wx:if="{{isAgreed}}" class="activate-agree-checkbox__mark">✓</text>
         </view>
-        <text class="splash-activate__btn-label splash-activate__btn-label--dark">手机号激活</text>
+        <view class="activate-agree-text">
+          <text class="activate-agree-text__plain">我已阅读并同意</text>
+          <text class="activate-agree-text__link" catchtap="goAgreement">《用户协议》</text>
+          <text class="activate-agree-text__plain">和</text>
+          <text class="activate-agree-text__link" catchtap="goPrivacy">《隐私政策》</text>
+        </view>
       </view>
+    </view>
 
-      <view class="activate-footnote">
-        <text class="activate-footnote__line">激活后即可使用全部魔镜功能</text>
-        <text class="activate-footnote__line">数据仅用于提供服务，严格保护隐私</text>
-      </view>
+    <view class="activate-spacer" />
 
-      <view class="activate-legal">
-        <text class="activate-legal__link" bindtap="goAgreement">《用户协议》</text>
-        <text class="activate-legal__dot"> · </text>
-        <text class="activate-legal__link" bindtap="goPrivacy">《隐私政策》</text>
-      </view>
+    <view class="activate-footnote">
+      <text class="activate-footnote__line">激活后即可使用全部魔镜功能</text>
+      <text class="activate-footnote__line">数据仅用于提供服务，严格保护隐私</text>
     </view>
   </view>
 
@@ -118,18 +120,6 @@
 
       <view class="activate-btn flex items-center justify-center w-full" hover-class="opacity-80" bindtap="onActivate">
         <text class="activate-btn__label">激活</text>
-      </view>
-
-      <view class="agree-row flex items-start" style="margin-top: 16px;">
-        <view class="agree-checkbox flex items-center justify-center {{agreed ? 'agree-checkbox--on' : ''}}" bindtap="onToggleAgree">
-          <text wx:if="{{agreed}}" style="font-size: 12px; color: #FFFFFF; line-height: 18px;">✓</text>
-        </view>
-        <view class="flex flex-wrap items-center" style="flex: 1; line-height: 20px;">
-          <text style="font-size: 12px; color: #8A8A8A;">我已阅读并同意</text>
-          <text style="font-size: 12px; color: #3eb581;" bindtap="goAgreement">《用户协议》</text>
-          <text style="font-size: 12px; color: #8A8A8A;">和</text>
-          <text style="font-size: 12px; color: #3eb581;" bindtap="goPrivacy">《隐私政策》</text>
-        </view>
       </view>
 
     </view>

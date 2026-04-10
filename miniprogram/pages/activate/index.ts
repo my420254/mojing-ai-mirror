@@ -6,6 +6,8 @@ const SMS_SCENE_MEMBER_LOGIN = 1
 Page({
   data: {
     statusBarHeight: 0,
+    /** 深色激活页标题区：Figma 870:15275 距屏顶 211px，减去状态栏后与稿对齐 */
+    heroMarginTop: 156,
     /** 从精灵服务未登录入口进入时，登录成功后返回 profile 而非配网页 */
     entryFromProfile: false,
     /** 从对话页「去登录」进入时，登录成功后 navigateBack 回对话 */
@@ -14,7 +16,8 @@ Page({
     phone: '',
     code: '',
     countdown: 0,
-    agreed: false,
+    /** 主界面协议勾选：一键登录 / 其他手机号登录前必须勾选 */
+    isAgreed: false,
     phoneFocused: false,
     codeFocused: false,
   },
@@ -24,8 +27,11 @@ Page({
   onLoad(options: Record<string, string | undefined>) {
     const fromProfile = options.step === 'activate' || options.from === 'profile'
     const fromChat = options.from === 'chat'
+    const statusBarHeight = wx.getSystemInfoSync().statusBarHeight || 20
+    const heroMarginTop = Math.max(40, Math.round(211 - statusBarHeight))
     this.setData({
-      statusBarHeight: wx.getSystemInfoSync().statusBarHeight || 20,
+      statusBarHeight,
+      heroMarginTop,
       entryFromProfile: fromProfile && !fromChat,
       entryFromChat: fromChat,
     })
@@ -34,10 +40,22 @@ Page({
   /** 退出：有上一页则返回，否则回对话首页 */
   onTapExit() {
     wx.navigateBack({
+      delta: 1,
       fail: () => {
         wx.switchTab({ url: '/pages/chat/index' })
       },
     })
+  },
+
+  /** 未勾选协议时拦截原生手机号能力；勾选后由 open-type=getPhoneNumber 正常拉起授权 */
+  onWeChatPhoneLoginTap() {
+    if (!this.data.isAgreed) {
+      wx.showToast({ title: '请先阅读并勾选协议', icon: 'none' })
+    }
+  },
+
+  onToggleIsAgreed() {
+    this.setData({ isAgreed: !this.data.isAgreed })
   },
 
   /** 登录成功后：从对话 / profile 来则返回；否则进配网（兼容旧入口） */
@@ -69,6 +87,11 @@ Page({
       errno?: number
     }
     console.log('[activate] getPhoneNumber detail', detail)
+
+    if (!this.data.isAgreed) {
+      wx.showToast({ title: '请先阅读并勾选协议', icon: 'none' })
+      return
+    }
 
     const errMsg = detail.errMsg || ''
     if (errMsg && !errMsg.includes('ok')) {
@@ -161,6 +184,10 @@ Page({
   },
 
   onPhoneActivate() {
+    if (!this.data.isAgreed) {
+      wx.showToast({ title: '请先阅读并勾选协议', icon: 'none' })
+      return
+    }
     this.setData({ showActivateModal: true })
   },
 
@@ -169,7 +196,6 @@ Page({
       showActivateModal: false,
       phone: '',
       code: '',
-      agreed: false,
     })
   },
 
@@ -243,10 +269,6 @@ Page({
     }
   },
 
-  onToggleAgree() {
-    this.setData({ agreed: !this.data.agreed })
-  },
-
   goAgreement() {
     wx.navigateTo({ url: '/pages/legal/index?type=agreement' })
   },
@@ -259,7 +281,7 @@ Page({
    * 手机号+验证码：走 `/mojing/auth/login-by-sms`，成功后 request 层写入真实 token。
    */
   async onActivate() {
-    const { phone, code, agreed } = this.data
+    const { phone, code, isAgreed } = this.data
 
     if (!phone || phone.length !== 11) {
       wx.showToast({ title: '请输入正确的手机号', icon: 'none' })
@@ -271,8 +293,8 @@ Page({
       return
     }
 
-    if (!agreed) {
-      wx.showToast({ title: '请先同意用户协议和隐私政策', icon: 'none' })
+    if (!isAgreed) {
+      wx.showToast({ title: '请先阅读并勾选协议', icon: 'none' })
       return
     }
 

@@ -23,12 +23,23 @@ export function getStoredUserDisplayName(): string {
   }
 }
 
-/** 登录成功响应 data 中常见昵称字段写入 Storage，供魔镜精灵欢迎语等使用 */
+function parseUserIdFromAuthPayload(d: Record<string, unknown>): number | undefined {
+  const raw = d.userId ?? d.id
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return raw
+  if (typeof raw === 'string' && /^\d+$/.test(raw)) {
+    const n = Number(raw)
+    return Number.isFinite(n) && n > 0 ? n : undefined
+  }
+  return undefined
+}
+
+/** 登录成功响应 data 中常见昵称 / 头像 / userId 写入 Storage */
 export function persistUserInfoFromAuthData(d: Record<string, unknown>): void {
   const s = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
   const nick = s(d.nickname) || s(d.name) || s(d.username) || s(d.userName)
   const avatar = s(d.avatar)
-  if (!nick && !avatar) return
+  const userId = parseUserIdFromAuthPayload(d)
+  if (!nick && !avatar && userId === undefined) return
   try {
     const prev = wx.getStorageSync(USER_INFO_STORAGE_KEY)
     const base =
@@ -37,9 +48,21 @@ export function persistUserInfoFromAuthData(d: Record<string, unknown>): void {
         : {}
     if (nick) base.nickname = nick
     if (avatar) base.avatar = avatar
+    if (userId !== undefined) base.userId = userId
     wx.setStorageSync(USER_INFO_STORAGE_KEY, base)
   } catch {
     /* ignore */
+  }
+}
+
+/** 当前登录会员用户 ID（登录成功写入 `userInfo.userId`，供配网等场景使用） */
+export function getStoredUserId(): number | undefined {
+  try {
+    const raw = wx.getStorageSync(USER_INFO_STORAGE_KEY)
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+    return parseUserIdFromAuthPayload(raw as Record<string, unknown>)
+  } catch {
+    return undefined
   }
 }
 

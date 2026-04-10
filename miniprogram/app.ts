@@ -1,5 +1,7 @@
 import { configureRequestAuth, setHttpBaseUrl } from './utils/request'
 import { resolveHttpBaseUrl } from './config/api'
+import { fetchAndPromptAccountCancellationIfNeeded } from './utils/account-cancel-guard'
+import { clearAuthSessionStorage } from './utils/session-cleanup'
 
 /**
  * 统一走 `config/api.ts`：
@@ -21,8 +23,7 @@ App<IAppOption>({
         }
       },
       logout: () => {
-        wx.removeStorageSync('token')
-        wx.removeStorageSync('refresh-token')
+        clearAuthSessionStorage()
       },
       loginPagePath: '/pages/login/index',
     })
@@ -31,5 +32,8 @@ App<IAppOption>({
     if (!token) {
       wx.reLaunch({ url: '/pages/splash/index' })
     }
+  },
+  onShow() {
+    void fetchAndPromptAccountCancellationIfNeeded()
   },
 })

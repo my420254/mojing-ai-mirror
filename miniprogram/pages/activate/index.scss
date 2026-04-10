@@ -1,4 +1,4 @@
-/* Figma 870:15108 ActivationOverlay — 深色渐变、右上关闭、居中标题与主按钮 */
+/* 登录页：背景 870:15108；标题 870:15275；按钮与协议 870:15280 */
 
 .activate-page {
   position: relative;
@@ -6,10 +6,11 @@
   background: linear-gradient(180deg, #050a14 0%, #0f1828 48%, #050a14 100%);
 }
 
-/* 右上关闭（Figma ~36px 圆、白半透明底） */
+/* 右上关闭 Figma 870:15295：top 119px、right ≈41（393 稿宽下） */
 .activate-close {
   position: absolute;
-  right: 24px;
+  top: 119px;
+  right: 41px;
   z-index: 10;
   width: 36px;
   height: 36px;
@@ -47,70 +48,6 @@ button.btn.btn--native-phone {
 
 button.btn.btn--native-phone::after {
   border: none;
-}
-
-/* 微信图标（Figma 按钮内 20×20） */
-.icon-wechat {
-  width: 20px;
-  height: 20px;
-  margin-right: 10px;
-  position: relative;
-  flex-shrink: 0;
-}
-
-.wc-bubble {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 20px;
-  height: 15px;
-  background: rgba(255, 255, 255, 0.92);
-  border-radius: 4px;
-}
-
-.wc-tail {
-  position: absolute;
-  bottom: 1px;
-  left: 3px;
-  width: 0;
-  height: 0;
-  border-left: 4px solid transparent;
-  border-top: 4px solid rgba(255, 255, 255, 0.92);
-}
-
-.wc-eye {
-  position: absolute;
-  top: 4px;
-  width: 3px;
-  height: 3px;
-  background: #3eb581;
-  border-radius: 50%;
-
-  &--l { left: 5px; }
-  &--r { left: 11px; }
-}
-
-/* 手机图标（与微信同外框 20×20） */
-.icon-phone {
-  width: 20px;
-  height: 20px;
-  box-sizing: border-box;
-  border: 2px solid rgba(44, 58, 74, 0.7);
-  border-radius: 4px;
-  margin-right: 10px;
-  position: relative;
-  flex-shrink: 0;
-}
-
-.ph-dot {
-  position: absolute;
-  bottom: 2px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 5px;
-  height: 2px;
-  background: rgba(44, 58, 74, 0.7);
-  border-radius: 1px;
 }
 
 /* 弹窗（手机号输入） */
@@ -202,75 +139,138 @@ button.btn.btn--native-phone::after {
   }
 }
 
-.agree-checkbox {
+/* 主界面协议勾选：与双按钮同宽区域内整体水平居中 */
+.activate-agree-row {
+  width: 100%;
+  max-width: 296px;
+  /* Figma 870:15280：次按钮底约 120，协议行顶 143，间距约 23px */
+  margin-top: 23px;
+  margin-bottom: 4px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: row;
+  justify-content: center;
+  align-items: flex-start;
+}
+
+.activate-agree-checkbox {
   width: 18px;
   height: 18px;
   border-radius: 4px;
-  border: 1.5px solid #d9d9d9;
-  background: transparent;
+  border: 1.5px solid #cccccc;
+  background: #ffffff;
   margin-right: 8px;
-  margin-top: 1px;
+  margin-top: 2px;
   flex-shrink: 0;
+  box-sizing: border-box;
 
   &--on {
-    border-color: #3eb581;
-    background: #3eb581;
+    border-color: #d77c8f;
+    background: #d77c8f;
   }
 }
 
-/* 主内容区 */
+.activate-agree-checkbox__mark {
+  font-size: 12px;
+  color: #ffffff;
+  line-height: 18px;
+}
+
+.activate-agree-text {
+  flex: 1;
+  min-width: 0;
+  line-height: 20px;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.activate-agree-text__plain {
+  font-size: 12px;
+  color: #8a8a8a;
+}
+
+.activate-agree-text__link {
+  font-size: 12px;
+  color: #d77c8f;
+  padding: 0 2px;
+}
+
+/* 主内容区：标题/按钮按稿定位，中间留白由 spacer 撑开，脚注贴底 */
 .splash-activate--figma {
   min-height: 100vh;
   width: 100%;
   box-sizing: border-box;
   padding-left: 16px;
   padding-right: 16px;
-  padding-bottom: calc(24px + env(safe-area-inset-bottom));
+  padding-bottom: 0;
   display: flex;
   flex-direction: column;
 }
 
-/* 标题区：相对状态栏下缘整体下移，避免与关闭按钮挤在一起 */
+/* 标题区 Figma 870:15275：列间距 ~8px；中英样式见子选择器 */
 .activate-hero {
   width: 100%;
   text-align: center;
-  margin-top: 130px;
-  margin-bottom: 32px;
+  /* margin-top 由内联按 211px - statusBar 计算 */
+  margin-bottom: 0;
   padding: 0 8px;
   box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
 }
 
 .activate-hero__title {
   display: block;
+  position: relative;
+  top: -6px;
+  white-space: nowrap;
   font-family: 'Noto Serif SC', 'Songti SC', serif;
   font-size: 48px;
   font-weight: 400;
   color: #ffffff;
   letter-spacing: 14.4px;
-  line-height: 1.12;
+  line-height: 72px;
+  height: 72px;
 }
 
 .activate-hero__en {
   display: block;
-  margin-top: 8px;
+  position: relative;
+  top: 1px;
+  font-family: 'Inter', 'SF Pro Text', 'Helvetica Neue', sans-serif;
   font-size: 12px;
+  font-weight: 400;
+  font-style: normal;
   color: rgba(255, 255, 255, 0.55);
   letter-spacing: 3px;
   line-height: 18px;
+  text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .activate-actions {
   width: 100%;
   max-width: 296px;
   margin: 0 auto;
-  flex: 1;
+  margin-top: 48px;
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  align-items: center;
   min-height: 0;
 }
 
-/* 微信 button 与手机号 view：Figma 约 52×296 */
+.activate-spacer {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+}
+
+/* 双按钮 Figma 870:15280：主按钮粉底 #f3cfcb + 深字；次按钮描边 #f3cfcb + 浅字；无图标 */
 .splash-activate__btn {
   display: flex;
   flex-direction: row;
@@ -282,22 +282,23 @@ button.btn.btn--native-phone::after {
   min-height: 52px;
   max-height: 52px;
   border-radius: 26px;
-  margin-bottom: 16px;
   box-sizing: border-box;
-  overflow: hidden;
+  overflow: visible;
   transition: transform 0.14s ease, opacity 0.14s ease;
 }
 
 .splash-activate__btn--wechat {
+  margin-bottom: 16px;
   padding: 0;
   margin-left: 0;
   margin-right: 0;
-  border: none;
   line-height: normal;
   font-size: 16px;
   font-weight: 500;
-  background: rgba(7, 193, 96, 0.92);
-  box-shadow: 0 4px 16px rgba(7, 193, 96, 0.35);
+  background: #f3cfcb;
+  color: #2b2b2b;
+  border: 1px solid rgba(212, 176, 106, 0.5);
+  box-shadow: 0 0 16px rgba(212, 176, 106, 0.3);
 }
 
 .splash-activate__btn--wechat::after {
@@ -311,11 +312,10 @@ button.splash-activate__btn.splash-activate__btn--wechat.btn--native-phone {
 
 .splash-activate__btn--phone {
   position: relative;
-  background: #f3cfcb;
-  border: none;
-  box-shadow:
-    inset 0 0 0 1rpx rgba(212, 176, 106, 0.5),
-    0 0 16px rgba(212, 176, 106, 0.28);
+  margin-bottom: 0;
+  background: transparent;
+  border: 2px solid #f3cfcb;
+  box-shadow: 0 0 16px rgba(212, 176, 106, 0.3);
 }
 
 .splash-activate__btn--press {
@@ -324,40 +324,28 @@ button.splash-activate__btn.splash-activate__btn--wechat.btn--native-phone {
 }
 
 .splash-activate__btn-label {
+  font-family: 'Noto Sans SC', 'PingFang SC', sans-serif;
   font-size: 16px;
   font-weight: 500;
-  letter-spacing: 0.06em;
-  color: #ffffff;
-}
-
-.splash-activate__btn-label--dark {
+  line-height: 24px;
   color: #2b2b2b;
 }
 
+.splash-activate__btn-label--outline {
+  color: #f3cfcb;
+}
+
 .activate-footnote {
-  margin-top: 8px;
+  flex-shrink: 0;
+  width: 100%;
   text-align: center;
+  padding: 12px 12px calc(20px + env(safe-area-inset-bottom));
+  box-sizing: border-box;
 }
 
 .activate-footnote__line {
   display: block;
   font-size: 12px;
   line-height: 19.2px;
-  color: rgba(255, 255, 255, 0.35);
-}
-
-.activate-legal {
-  margin-top: 20px;
-  text-align: center;
-  line-height: 22px;
-}
-
-.activate-legal__link {
-  font-size: 13px;
-  color: rgba(110, 200, 160, 0.95);
-}
-
-.activate-legal__dot {
-  font-size: 13px;
   color: rgba(255, 255, 255, 0.35);
 }

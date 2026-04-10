@@ -1,4 +1,5 @@
 import { clearBindFlowDraftState } from '../../utils/bind-flow-state'
+import { getStoredUserId } from '../../utils/user-info'
 import tcpClient, { type WifiItem } from '../../utils/tcp-client'
 
 const app = getApp<IAppOption>()
@@ -161,11 +162,20 @@ Page({
     }
     if (hasError) return
 
+    const userId = getStoredUserId()
+    if (userId === undefined) {
+      wx.showToast({
+        title: '未获取到用户ID，请重新登录后再配网',
+        icon: 'none',
+      })
+      return
+    }
+
     this.setData({ loading: true })
 
     try {
       const raceResult = await Promise.race([
-        tcpClient.setWifi(this.data.selectedWifi, this.data.password)
+        tcpClient.setWifi(this.data.selectedWifi, this.data.password, userId)
           .then(() => 'success' as const),
         new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), 5000)),
       ])

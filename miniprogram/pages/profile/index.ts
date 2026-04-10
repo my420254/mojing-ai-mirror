@@ -3,6 +3,7 @@ import { getMemberUserInfo } from '../../api/member-user'
 import { FIGMA_FAIRY_AVATAR } from '../../constants/figma-assets'
 import { getStoredUserAvatarUrl, getStoredUserDisplayName, mergeStoredUserProfile } from '../../utils/user-info'
 import { getAccessToken } from '../../utils/request'
+import { promptAccountCancellationIfNeeded } from '../../utils/account-cancel-guard'
 
 /** 订阅消息模板 ID（微信公众平台 → 功能 → 订阅消息，与 wx.requestSubscribeMessage 的 tmplIds 一致） */
 const TEMPLATE_ID = 'p-DK-Rkiyh6cXOWBmBCPC7BYQvJANYhmRgkpFf4Zxcw'
@@ -63,6 +64,7 @@ Page({
       const res = await getMemberUserInfo()
       if (res.code !== 0 || !res.data) return
       const d = res.data
+      promptAccountCancellationIfNeeded(d)
       const nick = (d.nickname || '').trim()
       const av = (d.avatar || '').trim()
       mergeStoredUserProfile({

@@ -23,6 +23,7 @@ import {
   getGenieLastReadMessageId,
 } from '../../utils/genie-read-state'
 import { getAccessToken } from '../../utils/request'
+import { fetchAndPromptAccountCancellationIfNeeded } from '../../utils/account-cancel-guard'
 
 let actionWidth = 130
 /** 仅「置顶」一项时（魔镜精灵无删除）左滑露出宽度，对应 130rpx */
@@ -345,6 +346,7 @@ Page({
     this._setCustomTabBarHidden(false)
     // 登录成功后再切到本 tab 时只会走 onShow，在此补拉历史；无 token 则静默跳过。
     if (getAccessToken()) {
+      void fetchAndPromptAccountCancellationIfNeeded()
       void this.loadChatHistoryFromApi()
     }
   },

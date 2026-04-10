@@ -355,13 +355,20 @@ class TcpClient {
     return this.normalizeWifiList(res.result)
   }
 
-  async setWifi(ssid: string, psk: string): Promise<TcpResponse> {
+  /**
+   * 下发局域网 WiFi 配网。JSON `data` 与硬件约定：ssid、psk（预共享密钥）、userId。
+   */
+  async setWifi(ssid: string, password: string, userId: number): Promise<TcpResponse> {
     if (!this.isConnected) {
       console.log('[TCP] setWifi: 未连接，尝试重连', this.host, this.port)
       await this.connect(this.host || '192.168.4.1', this.port || 8888)
       await this.delay(POST_CONNECT_DELAY)
     }
-    return this.sendCommand('set_wifi', { ssid, psk }, SET_WIFI_TIMEOUT)
+    return this.sendCommand(
+      'set_wifi',
+      { ssid, psk: password, userId },
+      SET_WIFI_TIMEOUT,
+    )
   }
 
   async heartbeat(): Promise<TcpResponse> {

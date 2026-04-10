@@ -9,13 +9,18 @@
     binderror="onCameraError"
   />
 
-  <!-- 导航栏 -->
-  <view class="scan-page__nav" style="padding-top: {{statusBarHeight}}px;">
-    <view style="height: 44px; display: flex; align-items: center; padding: 0 16px; position: relative;">
-      <view bindtap="onClose" style="font-size: 28px; color: #fff; width: 32px;">×</view>
-      <text style="position: absolute; left: 50%; transform: translateX(-50%); font-size: 17px; font-weight: bold; color: #fff;">扫一扫</text>
-    </view>
-  </view>
+  <!-- 原生 camera 会吃掉上层 view 的触摸，顶栏必须用 cover-view 才能点击 -->
+  <cover-view class="scan-page__nav" style="padding-top: {{statusBarHeight}}px;">
+    <cover-view class="scan-page__nav-row">
+      <cover-view class="scan-page__nav-close" bindtap="onClose">
+        <cover-text class="scan-page__nav-close-icon">×</cover-text>
+      </cover-view>
+      <cover-view class="scan-page__nav-center">
+        <cover-text class="scan-page__nav-title">扫一扫</cover-text>
+      </cover-view>
+      <cover-view class="scan-page__nav-spacer"></cover-view>
+    </cover-view>
+  </cover-view>
 
   <!-- 扫描区域（取景框叠在实时画面上） -->
   <view class="scan-page__frame-area">
@@ -42,23 +47,26 @@
     </view>
   </view>
 
-  <!-- 底部操作栏 -->
-  <view class="scan-page__toolbar">
-    <!-- 相册 -->
-    <view bindtap="onAlbum" style="display: flex; flex-direction: column; align-items: center; gap: 6px;">
-      <view style="width: 48px; height: 48px; border-radius: 50%; background: rgba(255,224,216,0.2); display: flex; align-items: center; justify-content: center; font-size: 20px;">🖼</view>
-      <text style="font-size: 12px; color: #8A8A8A;">相册</text>
-    </view>
-    <!-- 调起系统扫码界面（与旧版 uni.scanCode 一致）；主路径仍为上方 camera 实时识别 -->
-    <view bindtap="onSystemScanCode" style="display: flex; flex-direction: column; align-items: center; gap: 6px;">
-      <view style="width: 64px; height: 64px; border-radius: 50%; background: #FFE0D8; display: flex; align-items: center; justify-content: center; font-size: 28px;">📸</view>
-      <text style="font-size: 12px; color: #FFE0D8;">系统扫码</text>
-    </view>
-    <!-- 闪光灯 -->
-    <view bindtap="toggleFlash" style="display: flex; flex-direction: column; align-items: center; gap: 6px;">
-      <view style="width: 48px; height: 48px; border-radius: 50%; background: rgba(255,224,216,0.2); display: flex; align-items: center; justify-content: center; font-size: 20px;">{{flashOn ? '🔦' : '⚡'}}</view>
-      <text style="font-size: 12px; color: #8A8A8A;">闪光灯</text>
-    </view>
-  </view>
+  <!-- 底部操作栏：同样需 cover-view，否则点击被 camera 拦截 -->
+  <cover-view class="scan-page__toolbar">
+    <cover-view class="scan-page__tool-item" bindtap="onAlbum">
+      <cover-view class="scan-page__tool-circle scan-page__tool-circle--dim">
+        <cover-text class="scan-page__tool-emoji">🖼</cover-text>
+      </cover-view>
+      <cover-text class="scan-page__tool-label">相册</cover-text>
+    </cover-view>
+    <cover-view class="scan-page__tool-item" bindtap="onSystemScanCode">
+      <cover-view class="scan-page__tool-circle scan-page__tool-circle--main">
+        <cover-text class="scan-page__tool-emoji scan-page__tool-emoji--lg">📸</cover-text>
+      </cover-view>
+      <cover-text class="scan-page__tool-label scan-page__tool-label--accent">系统扫码</cover-text>
+    </cover-view>
+    <cover-view class="scan-page__tool-item" bindtap="toggleFlash">
+      <cover-view class="scan-page__tool-circle scan-page__tool-circle--dim">
+        <cover-text class="scan-page__tool-emoji">{{flashLabel}}</cover-text>
+      </cover-view>
+      <cover-text class="scan-page__tool-label">闪光灯</cover-text>
+    </cover-view>
+  </cover-view>
 
 </view>
