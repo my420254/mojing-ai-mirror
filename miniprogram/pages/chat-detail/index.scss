@@ -294,7 +294,7 @@
   height: 100%;
 }
 
-// ── Figma 360:3026 / 360:3027 全屏图片预览（大容器 ≈ 屏宽 −48px，近全屏高度）──
+// ── Figma 1190:1574 / 1190:1618 — 全屏图片预览：遮罩 + 纵向居中相框 + 关闭在图下方 ──
 .img-preview {
   position: fixed;
   left: 0;
@@ -311,43 +311,59 @@
   top: 0;
   right: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.85);
+  background: rgba(0, 0, 0, 0.72);
 }
 
-// 360:3027：left 24px、圆角 12px、shadow；内部 img object-contain / 小程序 aspectFit + 100% 宽高撑满容器
-.img-preview__stage {
+// 居中列：相框 + 关闭；列本身不拦截点击，空白处点遮罩可关闭
+.img-preview__column {
   position: absolute;
   z-index: 1;
-  left: 24px;
-  right: 24px;
-  top: calc(env(safe-area-inset-top, 0px) + 16px);
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
   box-sizing: border-box;
-  border-radius: 12px;
+  padding: calc(env(safe-area-inset-top, 0px) + 24px) 24px calc(env(safe-area-inset-bottom, 0px) + 32px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+// 1190:1618 用户图气泡：约 2px rgba(243,207,203,0.4) + 内边距 + 16px 圆角；宽高由 JS 按图片比例写入 style
+.img-preview__frame {
+  pointer-events: auto;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  padding: 2px;
+  border-radius: 16px;
+  border: 2px solid rgba(243, 207, 203, 0.4);
+  background: rgba(0, 0, 0, 0.25);
   overflow: hidden;
-  background: #000000;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: calc(100vw - 48px);
 }
 
 .img-preview__img {
-  width: 100%;
-  height: 100%;
   display: block;
-  border-radius: 12px;
+  border-radius: 14px;
   vertical-align: top;
 }
 
-// 360:3028：35.99px 圆角按钮，半透明白底 + 白描边（置于深色遮罩上）
+// 关闭：圆形，置于图片正下方（Figma 1190:1574 预览稿）
 .img-preview__close {
-  position: absolute;
-  top: calc(env(safe-area-inset-top, 0px) + 12px);
-  right: 20px;
-  z-index: 2;
-  width: 36px;
-  height: 36px;
-  border-radius: 18px;
-  background: rgba(255, 255, 255, 0.15);
-  border: 0.636px solid rgba(255, 255, 255, 0.3);
+  pointer-events: auto;
+  margin-top: 28rpx;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 22px;
+  background: rgba(0, 0, 0, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.35);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -356,7 +372,7 @@
 
 .img-preview__close-x {
   color: #ffffff;
-  font-size: 22px;
+  font-size: 24px;
   line-height: 1;
   font-weight: 300;
 }
@@ -446,14 +462,20 @@
 }
 
 // ── Bottom input bar ──────────────────────────────────────────────────────────
-// Figma node 360:3271: absolute bottom, pt=12px, px=16px
+// Figma node 360:3271: fixed bottom, pt=12px, px=16px
+// position:fixed 保证键盘弹起后 input-bar 随 bottom 上移，不被键盘遮挡；
+// 同时避免 adjust-position 将整页上推导致顶部导航栏消失。
+// transition 与 iOS 键盘 ease-out 动画曲线对齐，防止 onKeyboardHeightChange
+// 上报目标值时输入框瞬移、与系统键盘之间出现视觉间隙。
 .input-bar {
-  position: absolute;
+  position: fixed;
   bottom: 0;
   left: 0;
   right: 0;
   padding: 12px 16px;
   background: #ffffff;
+  z-index: 99;
+  transition: bottom 0.25s ease, padding-bottom 0.25s ease;
 }
 
 // Figma node 360:3272: white bg, border #eee 0.636px, radius 24px
@@ -533,15 +555,6 @@
 }
 
 // ── Attachment panel ──────────────────────────────────────────────────────────
-.attach-mask {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.3);
-}
-
 .attach-panel {
   position: absolute;
   bottom: 120px;

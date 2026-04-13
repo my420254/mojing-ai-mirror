@@ -37,23 +37,23 @@
   display: flex;
   flex-direction: row;
   align-items: center;
-  height: 44px;
+  min-height: 48px;
   padding: 0 8px;
   box-sizing: border-box;
 }
 
+/* 关闭：44×44 透明点击区域，cover-image 填满后 mode=aspectFit 自动居中 × */
 .scan-page__nav-close {
-  display: flex;
-  align-items: center;
-  justify-content: center;
   width: 44px;
   height: 44px;
+  margin-left: 10px;
+  box-sizing: border-box;
+  flex-shrink: 0;
 }
 
-.scan-page__nav-close-icon {
-  font-size: 32px;
-  line-height: 32px;
-  color: #ffffff;
+.scan-page__nav-close-img {
+  display: block;
+  opacity: 0.72;
 }
 
 .scan-page__nav-center {
@@ -61,20 +61,20 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 44px;
+  min-height: 48px;
 }
 
 .scan-page__nav-title {
   font-size: 17px;
   font-weight: bold;
   color: #ffffff;
-  line-height: 44px;
+  line-height: 48px;
   text-align: center;
 }
 
 .scan-page__nav-spacer {
-  width: 44px;
-  height: 44px;
+  width: 48px;
+  height: 48px;
   flex-shrink: 0;
 }
 
@@ -112,34 +112,39 @@
   align-items: center;
 }
 
-.scan-page__tool-circle {
+/* 相册：方形半透明白边框，与 camera 页 face-scan__album 一致 */
+.scan-page__tool-album {
+  width: 48px;
+  height: 48px;
+  border-radius: 8px;
+  border: 2.5px solid #fff;
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
   display: flex;
   align-items: center;
   justify-content: center;
+  box-sizing: border-box;
+}
+
+/* 快门（系统扫码）：整颗按钮为一张 PNG，与 face-scan__shutter-wrap 一致 */
+.scan-page__tool-shutter {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 闪光灯：圆形半透明白边框，与 camera 页 face-scan__flash 一致 */
+.scan-page__tool-flash {
   width: 48px;
   height: 48px;
   border-radius: 24px;
-}
-
-.scan-page__tool-circle--dim {
-  background: rgba(255, 224, 216, 0.2);
-}
-
-.scan-page__tool-circle--main {
-  width: 64px;
-  height: 64px;
-  border-radius: 32px;
-  background: #ffe0d8;
-}
-
-.scan-page__tool-emoji {
-  font-size: 20px;
-  line-height: 24px;
-}
-
-.scan-page__tool-emoji--lg {
-  font-size: 28px;
-  line-height: 32px;
+  border: 2.5px solid #fff;
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
 }
 
 .scan-page__tool-label {
@@ -151,4 +156,16 @@
 
 .scan-page__tool-label--accent {
   color: #ffe0d8;
+}
+
+/* canvas type="2d" 用于相册二维码解码，勿 display:none（部分基础库会影响初始化） */
+.scan-page__hidden-canvas {
+  position: fixed;
+  width: 4px;
+  height: 4px;
+  left: -100px;
+  top: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0;
 }

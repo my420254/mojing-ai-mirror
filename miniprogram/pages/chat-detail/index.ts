@@ -328,6 +328,8 @@ Page({
    * 最近一次魔镜精灵发送开始时间（ms）。用于判断：异步 getHistory 若在本次发送之后才结束，则不应 setData，以免冲掉流式 UI。
    */
   _genieLastSendAt: 0,
+  /** 防止连续点开多张图时异步 getImageInfo 乱序写回 */
+  _previewOpenToken: '',
   _recorderManager: null as WechatMiniprogram.RecorderManager | null,
   _voiceFingerDown: false,
   _voiceRecordStarted: false,
@@ -357,6 +359,9 @@ Page({
     /** Figma 360:2866 全屏图片预览 */
     showImagePreview: false,
     previewImageSrc: '',
+    /** 预览相框 / 图片显示尺寸（px，由图片真实比例在可视区内等比算出） */
+    previewFrameStyle: '',
+    previewImgStyle: '',
     /** 避让微信胶囊，避免导航栏右侧按钮被挡 */
     navRightPadding: 16,
     deviceSparkIcon: DEVICE_SHEET_SPARK_ICON,
@@ -370,6 +375,10 @@ Page({
     genieChatNeedLogin: false,
     /** 魔镜精灵：长按麦克风录音中 */
     voiceRecording: false,
+    /** 键盘弹起高度（px），用于将 input-bar 上移至键盘上方 */
+    keyboardBottom: 0,
+    /** 消息列表基准高度（键盘收起时），用于键盘弹起/收起时恢复 */
+    msgListBaseHeightPx: 400,
   },
 
   onLoad(options: Record<string, string>) {
@@ -409,6 +418,7 @@ Page({
       safeAreaBottom: Math.max(safeAreaBottom, 8),
       navRightPadding,
       msgListHeightPx,
+      msgListBaseHeightPx: msgListHeightPx,
       type,
       ...config,
       messages,
@@ -691,6 +701,18 @@ Page({
       }
     }
     void this.refreshDeviceSheetList()
+
+    // 实时监听键盘高度变化，在键盘动画过程中同步上移 input-bar，消除 bindfocus 的弹出延迟。
+    // onKeyboardHeightChange 会在整个动画期间持续回调（高度从 0 → 最终值），
+    // 使输入框与键盘保持同步；键盘收起时 height=0，自动归位。
+    wx.onKeyboardHeightChange((res) => {
+      const height = res.height
+      const updates: Record<string, number> = { keyboardBottom: height }
+      if (height === 0) {
+        updates.msgListHeightPx = this.data.msgListBaseHeightPx
+      }
+      this.setData(updates)
+    })
   },
 
   /** 与设备管理页同源：拉取用户设备列表供底部设备条使用 */
@@ -712,6 +734,8 @@ Page({
    * （进入时已在 loadChatHistoryForGenie 写入；此处覆盖用户停留期间产生的新消息。）
    */
   onHide() {
+    // 页面隐藏时注销键盘监听，防止在其他页面误触发
+    wx.offKeyboardHeightChange()
     if (this.data.type === 'genie' && getAccessToken()) {
       void this.syncGenieLastReadFromServer()
     }
@@ -742,6 +766,34 @@ Page({
     } catch {
       /* ignore */
     }
+  },
+
+  /**
+   * 键盘弹起：keyboardBottom 已由 wx.onKeyboardHeightChange 实时更新，此处仅压缩消息列
+   * 高度（一次性），并滚动至最新消息，确保最新内容在键盘上方可见。
+   */
+  onInputFocus(e: WechatMiniprogram.InputFocus) {
+    const keyboardHeight = (e.detail as { height?: number }).height || 0
+    if (keyboardHeight <= 0) return
+    const newHeight = Math.max(100, this.data.msgListBaseHeightPx - keyboardHeight)
+    this.setData({ msgListHeightPx: newHeight })
+    const msgs = this.data.messages as { role: string }[]
+    if (msgs.length) {
+      setTimeout(() => {
+        this.setData({ scrollToId: `msg-${msgs.length - 1}` })
+      }, 80)
+    }
+  },
+
+  /**
+   * 键盘收起：恢复消息列高度；keyboardBottom 由 onKeyboardHeightChange(height=0) 自动归零。
+   * 此处作为安全兜底同步重置。
+   */
+  onInputBlur() {
+    this.setData({
+      keyboardBottom: 0,
+      msgListHeightPx: this.data.msgListBaseHeightPx,
+    })
   },
 
   goBack() {
@@ -947,55 +999,104 @@ Page({
     this.setData({ showAttach: !this.data.showAttach })
   },
 
+  /**
+   * 相机入口：
+   * - scope.camera === true  → 已授权，直接跳转相机页（不再弹说明框）
+   * - scope.camera === false → 已拒绝，引导前往系统设置开启
+   * - scope.camera === undefined → 首次使用，弹"相机唤醒中"说明框
+   */
   onCamera() {
-    this.setData({
-      showAttach: false,
-      showCameraModal: true,
-      permType: 'camera',
+    this.setData({ showAttach: false })
+    wx.getSetting({
+      success: (res) => {
+        const auth = res.authSetting['scope.camera']
+        if (auth === true) {
+          this.navigateToCamera()
+        } else if (auth === false) {
+          wx.showModal({
+            title: '相机权限已关闭',
+            content: '拍摄照片需要相机权限，请前往系统设置中开启。',
+            confirmText: '去设置',
+            cancelText: '取消',
+            success: (m) => {
+              if (m.confirm) wx.openSetting()
+            },
+          })
+        } else {
+          // 首次：展示说明弹窗
+          this.setData({ showCameraModal: true, permType: 'camera' })
+        }
+      },
+      fail: () => {
+        this.setData({ showCameraModal: true, permType: 'camera' })
+      },
     })
   },
 
+  /**
+   * 相册入口：
+   * wx.chooseMedia 由系统处理相册权限，无需显式 authorize。
+   * 仅首次展示"相册唤醒中"说明框（通过 Storage 标记），之后直接调起选图。
+   */
   onAlbum() {
-    this.setData({
-      showAttach: false,
-      showCameraModal: true,
-      permType: 'album',
-    })
+    this.setData({ showAttach: false })
+    let explained = false
+    try {
+      explained = !!wx.getStorageSync('mojing-album-explained')
+    } catch { /* ignore */ }
+    if (explained) {
+      this.pickFromAlbum()
+    } else {
+      this.setData({ showCameraModal: true, permType: 'album' })
+    }
   },
 
+  /** 用户在说明弹窗点击"同意唤醒" */
   onPermGrant() {
     const permType = this.data.permType
     this.setData({ showCameraModal: false })
     if (permType === 'camera') {
-      wx.navigateTo({
-        url: '/pages/camera/index',
-        events: {
-          cameraCapture: (data: { tempImagePath: string }) => {
-            if (data?.tempImagePath) {
-              this.applySkinAnalysisFromImage(data.tempImagePath)
-            }
-          },
-        },
-      })
+      this.navigateToCamera()
     } else {
-      wx.chooseMedia({
-        count: 1,
-        mediaType: ['image'],
-        sourceType: ['album'],
-        /** 仅 compressed，禁止 original，避免原图过大拖慢 upload */
-        sizeType: ['compressed'],
-        success: (res) => {
-          const path = res.tempFiles[0]?.tempFilePath
-          if (path) this.applySkinAnalysisFromImage(path)
-        },
-        fail: (err) => {
-          const msg = String(err?.errMsg || '')
-          if (/cancel|取消/i.test(msg)) return
-          console.warn('[chat-detail] chooseMedia fail', err)
-          wx.showToast({ title: '无法选择图片，请检查相册权限', icon: 'none' })
-        },
-      })
+      // 记录"已看过说明"，下次直接跳过弹窗
+      try { wx.setStorageSync('mojing-album-explained', true) } catch { /* ignore */ }
+      this.pickFromAlbum()
     }
+  },
+
+  /** 跳转相机拍摄页，监听拍照结果回调 */
+  navigateToCamera() {
+    wx.navigateTo({
+      url: '/pages/camera/index',
+      events: {
+        cameraCapture: (data: { tempImagePath: string }) => {
+          if (data?.tempImagePath) {
+            this.applySkinAnalysisFromImage(data.tempImagePath)
+          }
+        },
+      },
+    })
+  },
+
+  /** 调起系统相册选图 */
+  pickFromAlbum() {
+    wx.chooseMedia({
+      count: 1,
+      mediaType: ['image'],
+      sourceType: ['album'],
+      /** 仅 compressed，禁止 original，避免原图过大拖慢 upload */
+      sizeType: ['compressed'],
+      success: (res) => {
+        const path = res.tempFiles[0]?.tempFilePath
+        if (path) this.applySkinAnalysisFromImage(path)
+      },
+      fail: (err) => {
+        const msg = String(err?.errMsg || '')
+        if (/cancel|取消/i.test(msg)) return
+        console.warn('[chat-detail] chooseMedia fail', err)
+        wx.showToast({ title: '无法选择图片，请检查相册权限', icon: 'none' })
+      },
+    })
   },
 
   /**
@@ -1266,17 +1367,94 @@ Page({
   previewImage(e: WechatMiniprogram.TouchEvent) {
     const src = e.currentTarget.dataset.src as string | undefined
     if (!src) return
-    this.setData({
-      showImagePreview: true,
-      previewImageSrc: src,
+    this._previewOpenToken = src
+    wx.getImageInfo({
+      src,
+      success: (info) => {
+        if (this._previewOpenToken !== src) return
+        const w = typeof info.width === 'number' ? info.width : 0
+        const h = typeof info.height === 'number' ? info.height : 0
+        const layout = this.buildPreviewLayoutStyles(w, h)
+        if (!layout) {
+          this.setData({
+            showImagePreview: true,
+            previewImageSrc: src,
+            previewFrameStyle: '',
+            previewImgStyle: '',
+          })
+          return
+        }
+        this.setData({
+          showImagePreview: true,
+          previewImageSrc: src,
+          previewImgStyle: layout.previewImgStyle,
+          previewFrameStyle: layout.previewFrameStyle,
+        })
+      },
+      fail: () => {
+        if (this._previewOpenToken !== src) return
+        this.setData({
+          showImagePreview: true,
+          previewImageSrc: src,
+          previewFrameStyle: '',
+          previewImgStyle: '',
+        })
+      },
     })
   },
 
   closeImagePreview() {
+    this._previewOpenToken = ''
     this.setData({
       showImagePreview: false,
       previewImageSrc: '',
+      previewFrameStyle: '',
+      previewImgStyle: '',
     })
+  },
+
+  onPreviewImageLoad(e: WechatMiniprogram.CustomEvent<{ width: number; height: number }>) {
+    if (!this.data.showImagePreview) return
+    if (this.data.previewImgStyle) return
+    const d = e.detail
+    const nw = typeof d.width === 'number' ? d.width : 0
+    const nh = typeof d.height === 'number' ? d.height : 0
+    const layout = this.buildPreviewLayoutStyles(nw, nh)
+    if (!layout) return
+    this.setData(layout)
+  },
+
+  /**
+   * 按图片原始宽高在可视区内等比缩放（不放大），相框紧贴内容（含 2px 内边距 + 2px 描边）。
+   */
+  buildPreviewLayoutStyles(
+    naturalW: number,
+    naturalH: number,
+  ): { previewImgStyle: string; previewFrameStyle: string } | null {
+    if (!naturalW || !naturalH) return null
+    const win = wx.getSystemInfoSync()
+    const sw = typeof win.windowWidth === 'number' && win.windowWidth > 0 ? win.windowWidth : 375
+    const sh = typeof win.windowHeight === 'number' && win.windowHeight > 0 ? win.windowHeight : 667
+    const maxW = Math.max(80, sw - 48)
+    const closeGapPx = (28 * sw) / 750
+    const closeBtn = 44
+    const verticalSlack = 56
+    const maxH = Math.max(80, sh - closeGapPx - closeBtn - verticalSlack)
+
+    let rw = naturalW
+    let rh = naturalH
+    const scale = Math.min(maxW / rw, maxH / rh, 1)
+    rw = Math.max(1, Math.floor(rw * scale))
+    rh = Math.max(1, Math.floor(rh * scale))
+
+    const FRAME_INSET = 8
+    const ow = rw + FRAME_INSET
+    const oh = rh + FRAME_INSET
+
+    return {
+      previewImgStyle: `width:${rw}px;height:${rh}px`,
+      previewFrameStyle: `width:${ow}px;height:${oh}px`,
+    }
   },
 
   /** 点击图片区域不穿透关闭（遮罩单独关闭） */

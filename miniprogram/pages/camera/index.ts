@@ -24,6 +24,18 @@ Page({
     wx.navigateBack()
   },
 
+  onCloseIconError(e: WechatMiniprogram.CoverImageError) {
+    console.error('[camera] 关闭 cover-image 加载失败', e?.detail)
+  },
+
+  onAlbumIconError(e: WechatMiniprogram.CoverImageError) {
+    console.error('[camera] 相册 cover-image 加载失败', e?.detail)
+  },
+
+  onShutterIconError(e: WechatMiniprogram.CoverImageError) {
+    console.error('[camera] 快门 cover-image 加载失败', e?.detail)
+  },
+
   onCapture() {
     const ctx = wx.createCameraContext()
     ctx.takePhoto({
@@ -79,6 +91,17 @@ Page({
   toggleFlash() {
     const order: Array<'auto' | 'on' | 'off'> = ['auto', 'on', 'off']
     const idx = order.indexOf(this.data.flash)
-    this.setData({ flash: order[(idx + 1) % 3] })
+    const next = order[(idx + 1) % 3]
+    const toast: Record<'auto' | 'on' | 'off', string> = {
+      auto: '闪光灯：自动',
+      on: '闪光灯：开',
+      off: '闪光灯：关',
+    }
+    this.setData({ flash: next })
+    wx.showToast({ title: toast[next], icon: 'none', duration: 900 })
+  },
+
+  onFlashIconError(e: WechatMiniprogram.CoverImageError) {
+    console.error('[camera] 闪光灯 cover-image 加载失败', e?.detail)
   },
 })

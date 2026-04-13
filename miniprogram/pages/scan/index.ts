@@ -1,10 +1,13 @@
 import { clearBindFlowDraftState } from '../../utils/bind-flow-state'
+import { decodeQrFromImagePath } from '../../utils/decode-qr-from-image'
 import { parseQrContent } from '../../utils/qr-parser'
 
 const app = getApp<IAppOption>()
 
 /** 防止 camera / 系统扫码 连续触发多次 */
 let scanBusy = false
+/** 相册选图解码中（不能与 scanBusy 混用，否则 applyScanResult 会直接 return） */
+let albumDecodeBusy = false
 /** 为 true 表示已成功解析并即将进入 bind-mirror，onUnload 不清 global deviceInfo */
 let scanLeavingAfterSuccessfulParse = false
 
@@ -12,8 +15,6 @@ Page({
   data: {
     statusBarHeight: 0,
     flashOn: false,
-    /** cover-view 内展示用（闪光灯按钮） */
-    flashLabel: '⚡',
     /** camera 组件 flash：关 / 常亮（扫码补光） */
     cameraFlash: 'off' as 'auto' | 'on' | 'off' | 'torch',
   },
@@ -25,6 +26,7 @@ Page({
 
   onUnload() {
     scanBusy = false
+    albumDecodeBusy = false
     if (!scanLeavingAfterSuccessfulParse) {
       clearBindFlowDraftState()
     }
@@ -40,14 +42,59 @@ Page({
     })
   },
 
+  onScanCloseIconError(e: WechatMiniprogram.CoverImageError) {
+    console.error('[scan] 关闭 cover-image 加载失败', e?.detail)
+  },
+
+  onAlbumIconError(e: WechatMiniprogram.CoverImageError) {
+    console.error('[scan] 相册 cover-image 加载失败', e?.detail)
+  },
+
+  onShutterIconError(e: WechatMiniprogram.CoverImageError) {
+    console.error('[scan] 快门 cover-image 加载失败', e?.detail)
+  },
+
+  onFlashIconError(e: WechatMiniprogram.CoverImageError) {
+    console.error('[scan] 闪光灯 cover-image 加载失败', e?.detail)
+  },
+
+  /**
+   * 相册：直接调起系统相册选图，再用 canvas2d + jsQR 解码（避免 wx.scanCode 全屏扫一扫页）。
+   */
   onAlbum() {
+    if (scanBusy || albumDecodeBusy) return
     wx.chooseMedia({
       count: 1,
       mediaType: ['image'],
       sourceType: ['album'],
-      success: () => {
-        // TODO: 从相册图片中识别二维码（需第三方解码或服务端）
-        wx.showToast({ title: '暂不支持相册识别', icon: 'none' })
+      success: (r) => {
+        const path = r.tempFiles[0]?.tempFilePath
+        if (!path) {
+          wx.showToast({ title: '未选择图片', icon: 'none' })
+          return
+        }
+        albumDecodeBusy = true
+        wx.showLoading({ title: '识别中', mask: true })
+        decodeQrFromImagePath(this, path)
+          .then((text) => {
+            if (!text) {
+              wx.showToast({ title: '未识别到二维码', icon: 'none' })
+              return
+            }
+            this.applyScanResult(text)
+          })
+          .catch((e) => {
+            console.error('[scan] album decode', e)
+            wx.showToast({ title: '识别失败', icon: 'none' })
+          })
+          .finally(() => {
+            wx.hideLoading()
+            albumDecodeBusy = false
+          })
+      },
+      fail: (err) => {
+        if (err.errMsg?.includes('cancel')) return
+        wx.showToast({ title: '无法打开相册', icon: 'none' })
       },
     })
   },
@@ -57,7 +104,6 @@ Page({
     this.setData({
       flashOn,
       cameraFlash: flashOn ? 'torch' : 'off',
-      flashLabel: flashOn ? '🔦' : '⚡',
     })
   },
 
@@ -87,6 +133,7 @@ Page({
   },
 
   onCameraScanCode(e: WechatMiniprogram.CustomEvent<{ result: string }>) {
+    if (scanBusy) return
     const raw = e.detail?.result
     if (raw) this.applyScanResult(raw)
   },
@@ -101,11 +148,14 @@ Page({
     const parsed = parseQrContent(raw)
 
     if (!parsed) {
-      scanBusy = false
+      console.warn('[Scan] 非魔镜配网码，已忽略内容:', raw.length > 200 ? `${raw.slice(0, 200)}…` : raw)
       wx.showModal({
-        title: '识别失败',
-        content: `二维码内容无法解析：${raw}`,
+        title: '无法识别',
+        content: '请扫描魔镜设备上的配网二维码（需包含设备与 IP 等信息）。当前二维码不是有效的配网码。',
         showCancel: false,
+        complete: () => {
+          scanBusy = false
+        },
       })
       return
     }

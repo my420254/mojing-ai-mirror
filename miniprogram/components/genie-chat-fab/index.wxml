@@ -1,5 +1,6 @@
 <!-- 右下角魔镜精灵 + 半屏预览；嵌入各主流程页面，样式见 index.scss -->
-<view class="genie-chat-fab">
+<!-- fabNeedLogin 由 syncFabNeedLogin 在 ready / pageLifetimes.show 时同步，未登录时整体隐藏 -->
+<view wx:if="{{!fabNeedLogin}}" class="genie-chat-fab">
   <view
     class="fab-fairy"
     style="left: {{fabLeftPx}}px; top: {{fabTopPx}}px;"
@@ -70,7 +71,8 @@
       </view>
     </scroll-view>
 
-    <view class="chat-popup-sheet__report-strip">
+    <!-- reportProgress >= 0 表示深度报告已触发（0-100 为生成进度），否则隐藏整个条目 -->
+    <view wx:if="{{reportProgress >= 0}}" class="chat-popup-sheet__report-strip">
       <view class="report-inline-card" bindtap="goReportChat" hover-class="none">
         <view class="report-inline-card__stone">
           <view class="report-inline-card__stone-diamond-wrap">
@@ -80,7 +82,7 @@
         </view>
         <text class="report-inline-card__title">深度报告</text>
         <view class="report-inline-card__grow"></view>
-        <text class="report-inline-card__pct">100%</text>
+        <text class="report-inline-card__pct">{{reportProgress}}%</text>
         <image class="report-inline-card__chevron" src="{{reportInlineChevronSrc}}" mode="aspectFit" />
       </view>
     </view>

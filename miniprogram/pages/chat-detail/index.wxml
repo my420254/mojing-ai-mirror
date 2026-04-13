@@ -153,7 +153,9 @@
   </scroll-view>
 
   <!-- 底部输入栏 -->
-  <view class="input-bar" style="padding-bottom: {{safeAreaBottom}}px;">
+  <!-- bottom 由 JS 在键盘弹起/收起时动态写入；adjust-position=false 关闭微信自动上推，
+       防止整页被顶起导致顶部导航栏消失。 -->
+  <view class="input-bar" style="bottom: {{keyboardBottom}}px; padding-bottom: {{keyboardBottom > 0 ? 12 : safeAreaBottom}}px;">
     <view wx:if="{{voiceRecording}}" class="voice-recording-tip">正在录音，松开发送</view>
     <view class="input-card">
       <input
@@ -165,6 +167,9 @@
         bindconfirm="onSend"
         confirm-type="send"
         disabled="{{type === 'genie' && (genieSending || genieChatNeedLogin)}}"
+        adjust-position="{{false}}"
+        bindfocus="onInputFocus"
+        bindblur="onInputBlur"
       />
       <view class="input-actions">
         <view wx:if="{{type === 'genie' && !genieChatNeedLogin}}" bindtap="toggleAttach" class="input-action-btn">
@@ -196,7 +201,6 @@
   </view>
 
   <!-- 附件面板 -->
-  <view wx:if="{{showAttach}}" class="attach-mask" bindtap="toggleAttach"></view>
   <view wx:if="{{showAttach}}" class="attach-panel">
     <view class="attach-item" bindtap="onCamera">
       <image
@@ -318,21 +322,29 @@
     </view>
   </view>
 
-  <!-- Figma 360:3026 / 360:3027 全屏图片预览：近全屏大容器 + aspectFit 撑满 + 360:3028 关闭 -->
+  <!-- Figma 1190:1574 — 全屏预览：圆角相框包图 + 关闭在图片正下方居中 -->
   <view wx:if="{{showImagePreview}}" class="img-preview">
     <view class="img-preview__mask" bindtap="closeImagePreview"></view>
-    <view class="img-preview__stage" catchtap="onPreviewContentCatch">
-      <image
-        class="img-preview__img"
-        src="{{previewImageSrc}}"
-        mode="aspectFit"
-        show-menu-by-longpress="{{false}}"
-      />
-    </view>
-    <view class="img-preview__close" catchtap="closeImagePreview">
-      <text class="img-preview__close-x">×</text>
+    <view class="img-preview__column">
+      <view
+        class="img-preview__frame"
+        style="{{previewFrameStyle}}"
+        catchtap="onPreviewContentCatch"
+      >
+        <image
+          class="img-preview__img"
+          src="{{previewImageSrc}}"
+          style="{{previewImgStyle}}"
+          mode="aspectFit"
+          bindload="onPreviewImageLoad"
+          show-menu-by-longpress="{{false}}"
+        />
+      </view>
+      <view class="img-preview__close" catchtap="closeImagePreview">
+        <text class="img-preview__close-x">×</text>
+      </view>
     </view>
   </view>
 
-  <genie-chat-fab />
+  <genie-chat-fab wx:if="{{type !== 'genie'}}" />
 </view>

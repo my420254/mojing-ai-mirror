@@ -1,6 +1,7 @@
 import { FIGMA_FAIRY_AVATAR } from '../../constants/figma-assets'
 import { loadGenieFabMessageList, type GenieFabMessageItem } from '../../utils/genie-fab-messages'
 import { getAccessToken } from '../../utils/request'
+import DeepReportApi from '../../api/deep-report'
 
 const REPORT_INLINE_CHEVRON_SRC = '/assets/images/report_inline_chevron.png'
 const FAB_POS_STORAGE_KEY = 'genie-fab-position'
@@ -112,6 +113,12 @@ Component({
     fabTopPx: 0,
     /** 未登录时半屏内展示登录说明，点击入口跳转激活页 */
     fabNeedLogin: false,
+    /**
+     * 深度报告生成进度（-1 = 未触发/不显示；0-100 = 生成进度百分比）。
+     * 后端当前仅在报告已生成时返回数据，故存在报告时置 100；
+     * 若后端后续提供进度字段（如 progress），直接读取即可。
+     */
+    reportProgress: -1 as number,
   },
 
   lifetimes: {
@@ -131,8 +138,9 @@ Component({
       this.syncFabNeedLogin()
       if (getAccessToken()) {
         void loadGenieFabMessageList().then((list) => this.applyFabMessageList(list))
+        void this.syncReportProgress()
       } else {
-        this.setData({ messageList: [], fabScrollIntoView: '' })
+        this.setData({ messageList: [], fabScrollIntoView: '', reportProgress: -1 })
       }
     },
     hide() {
@@ -147,6 +155,33 @@ Component({
   methods: {
     syncFabNeedLogin() {
       this.setData({ fabNeedLogin: !getAccessToken() })
+    },
+
+    /**
+     * 查询最新深度报告状态，更新 reportProgress：
+     * - 未触发/后端无数据 → -1（隐藏报告条目）
+     * - 报告已生成      → 100（后端若新增 progress 字段可直接读取替换）
+     */
+    async syncReportProgress() {
+      if (!getAccessToken()) {
+        this.setData({ reportProgress: -1 })
+        return
+      }
+      try {
+        const res = await DeepReportApi.getLatestUnreadReport({
+          showLoading: false,
+          showError: false,
+          auth: true,
+        })
+        if (res.code === 0 && res.data != null) {
+          // 后端返回报告对象时视为已生成；若后续 VO 增加 progress 字段，改为 res.data.progress
+          this.setData({ reportProgress: 100 })
+        } else {
+          this.setData({ reportProgress: -1 })
+        }
+      } catch {
+        this.setData({ reportProgress: -1 })
+      }
     },
 
     /** 半屏列表：时间正序后最新在底部，滚至最后一条 */
@@ -254,6 +289,7 @@ Component({
       setTimeout(() => this.setData({ chatBottomSheetActive: true }), 50)
       if (getAccessToken()) {
         void loadGenieFabMessageList().then((list) => this.applyFabMessageList(list))
+        void this.syncReportProgress()
       }
     },
 

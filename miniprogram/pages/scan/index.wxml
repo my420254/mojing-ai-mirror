@@ -12,8 +12,14 @@
   <!-- 原生 camera 会吃掉上层 view 的触摸，顶栏必须用 cover-view 才能点击 -->
   <cover-view class="scan-page__nav" style="padding-top: {{statusBarHeight}}px;">
     <cover-view class="scan-page__nav-row">
+      <!-- 纯叉叉图标，与拍照页关闭按钮共用同一 PNG，无圆圈容器 -->
       <cover-view class="scan-page__nav-close" bindtap="onClose">
-        <cover-text class="scan-page__nav-close-icon">×</cover-text>
+        <cover-image
+          src="/assets/icons/camera-close.png"
+          mode="aspectFit"
+          style="width: 44px; height: 44px;"
+          binderror="onScanCloseIconError"
+        />
       </cover-view>
       <cover-view class="scan-page__nav-center">
         <cover-text class="scan-page__nav-title">扫一扫</cover-text>
@@ -47,26 +53,44 @@
     </view>
   </view>
 
-  <!-- 底部操作栏：同样需 cover-view，否则点击被 camera 拦截 -->
+  <!-- 底部操作栏：cover-view + cover-image PNG，与拍照页图标风格一致，emoji 在真机上渲染不稳定故不用 -->
   <cover-view class="scan-page__toolbar">
     <cover-view class="scan-page__tool-item" bindtap="onAlbum">
-      <cover-view class="scan-page__tool-circle scan-page__tool-circle--dim">
-        <cover-text class="scan-page__tool-emoji">🖼</cover-text>
+      <cover-view class="scan-page__tool-album">
+        <cover-image
+          src="/assets/icons/camera-album.png"
+          mode="aspectFit"
+          style="width: 22px; height: 18px;"
+          binderror="onAlbumIconError"
+        />
       </cover-view>
       <cover-text class="scan-page__tool-label">相册</cover-text>
     </cover-view>
     <cover-view class="scan-page__tool-item" bindtap="onSystemScanCode">
-      <cover-view class="scan-page__tool-circle scan-page__tool-circle--main">
-        <cover-text class="scan-page__tool-emoji scan-page__tool-emoji--lg">📸</cover-text>
+      <cover-view class="scan-page__tool-shutter">
+        <cover-image
+          src="/assets/icons/camera-shutter.png"
+          mode="aspectFit"
+          style="width: 72px; height: 72px;"
+          binderror="onShutterIconError"
+        />
       </cover-view>
       <cover-text class="scan-page__tool-label scan-page__tool-label--accent">系统扫码</cover-text>
     </cover-view>
     <cover-view class="scan-page__tool-item" bindtap="toggleFlash">
-      <cover-view class="scan-page__tool-circle scan-page__tool-circle--dim">
-        <cover-text class="scan-page__tool-emoji">{{flashLabel}}</cover-text>
+      <!-- flashOn 时不透明度提高，视觉区分闪光灯开关状态 -->
+      <cover-view class="scan-page__tool-flash" style="opacity: {{flashOn ? 1 : 0.55}};">
+        <cover-image
+          src="/assets/icons/camera-flash-off.png"
+          mode="aspectFit"
+          style="width: 22px; height: 22px;"
+          binderror="onFlashIconError"
+        />
       </cover-view>
       <cover-text class="scan-page__tool-label">闪光灯</cover-text>
     </cover-view>
   </cover-view>
 
+  <!-- 相册选图后 canvas2d 读像素给 jsQR；移出屏外，避免遮挡取景 -->
+  <canvas type="2d" id="albumQrCanvas" class="scan-page__hidden-canvas"></canvas>
 </view>
