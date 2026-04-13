@@ -54,6 +54,7 @@ Page({
 
     skinSignalCount: 0,
     skinSignalTags: [],
+    skinSignalTextTop: '',
     skinSignalFooter: '',
     skinSignalImageUrl: '',
     skinSignalLocationLabels: [],
@@ -62,6 +63,8 @@ Page({
     skinOilType: '',
     skinOilDesc: '',
     skinAttributeIntroText: '',
+
+    // 注意：signal.tags 由 Python 深度报告服务从 user_query.用户愿望 解析
 
     // Tab2 数据（传给 skin-decode 组件）
     decodeBannerText: '',
@@ -72,7 +75,7 @@ Page({
     secretMorningSteps: [],
     secretEveningSteps: [],
     secretInternalSteps: [],
-    secretFocusTags: [],
+    secretFocusTags: [],  // 用户心愿标签（从 user_query.用户愿望 解析），由深度分析模块生成
 
     // Tab4 数据（传给 growth-tracking 组件）
     trackTalentTags: [],
@@ -128,6 +131,24 @@ Page({
   },
 
   /**
+   * 拆分 signal.footer 为上下两部分
+   * 示例："你许的关于...的小愿望，魔镜都听见啦！下面我们逐一破译这4个信号背后的原因。"
+   *  -> { textTop: "你许的关于...的小愿望，魔镜都听见啦！", footer: "下面我们逐一破译这4个信号背后的原因。" }
+   */
+  _splitSignalText(footer) {
+    if (!footer) return { skinSignalTextTop: '', skinSignalFooter: '' }
+    // 按句号分割，但保留第一句末尾的感叹号/句号
+    const match = footer.match(/^(.*?[。！])(.*)$/)
+    if (match) {
+      return {
+        skinSignalTextTop: match[1].trim(),
+        skinSignalFooter: match[2].trim()
+      }
+    }
+    return { skinSignalTextTop: '', skinSignalFooter: footer }
+  },
+
+  /**
    * 将 API 返回的 pageData 分发到各 Tab 所需的 data 字段
    */
   _distributePageData(report) {
@@ -163,7 +184,7 @@ Page({
       radarOverview,
       skinSignalCount: signal.count || 0,
       skinSignalTags: signal.tags || [],
-      skinSignalFooter: signal.footer || '',
+      ...this._splitSignalText(signal.footer || ''),
       skinSignalImageUrl: signal.imageUrl || '',
       skinSignalLocationLabels: signal.locationLabels || [],
       skinStage: skinAttr.stage || '',
@@ -176,11 +197,12 @@ Page({
       decodeSignals: decode.signals || [],
 
       // Tab3 — 魔法秘典
+      // 注意：focusTags 由 Java Agent 层根据用户愿望生成
       secretLocationText: secret.locationText || '',
       secretMorningSteps: secret.morningSteps || [],
       secretEveningSteps: secret.eveningSteps || [],
       secretInternalSteps: secret.internalSteps || [],
-      secretFocusTags: secret.focusTags || [],
+      secretFocusTags: secret.focusTags || [],  // 用户心愿标签（如"成为大美女"、"拥有水嫩好皮肤"）
 
       // Tab4 — 成长追踪
       trackTalentTags: track.talentTags || [],

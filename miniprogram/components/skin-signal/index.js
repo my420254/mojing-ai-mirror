@@ -59,6 +59,7 @@ Component({
     signalCount: { type: Number, value: 0 },
     signalTags: { type: Array, value: [] },
     signalText: { type: String, value: '' },
+    signalTextTop: { type: String, value: '' },
     signalFooter: { type: String, value: '' },
     signalImageUrl: { type: String, value: '' },
     locationLabels: { type: Array, value: [] },

@@ -58,10 +58,9 @@
     <view class="signal-info-card">
       <text class="signal-info-icon">✦</text>
       <view class="signal-info-content">
-        <view class="signal-info-text-wrap">
-          <text class="signal-info-text">你许的愿望，魔镜都记住啦！本次有 </text>
-          <text class="signal-info-text signal-info-text--bold">{{signalCount}} 个小信号</text>
-          <text class="signal-info-text">与你最在意的问题相关哦。</text>
+        <!-- 第一句：放在标签上面 -->
+        <view class="signal-info-text-wrap" wx:if="{{signalTextTop}}">
+          <text class="signal-info-text">{{signalTextTop}}</text>
         </view>
 
         <!-- 标签列表 -->

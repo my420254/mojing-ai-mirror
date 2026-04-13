@@ -138,7 +138,7 @@
         <skin-signal
           signal-count="{{skinSignalCount}}"
           signal-tags="{{skinSignalTags}}"
-          signal-text="{{skinSignalText}}"
+          signal-text-top="{{skinSignalTextTop}}"
           signal-footer="{{skinSignalFooter}}"
           signal-image-url="{{skinSignalImageUrl}}"
           location-labels="{{skinSignalLocationLabels}}"
