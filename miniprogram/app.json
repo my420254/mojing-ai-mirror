@@ -19,7 +19,8 @@
     "pages/device-detail/index",
     "pages/settings/index",
     "pages/scan/index",
-    "pages/deep-report/index"
+    "pages/deep-report/index",
+    "pages/skin-diary/index"
   ],
   "tabBar": {
     "custom": true,

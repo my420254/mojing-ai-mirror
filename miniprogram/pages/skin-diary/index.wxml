@@ -1,0 +1,143 @@
+<view class="page" style="background: {{pageBg}}">
+
+  <!-- 顶部状态栏占位 -->
+  <view class="page__status-bar" style="height: {{statusBarHeight}}px" />
+
+  <!-- Header -->
+  <view class="page__header">
+    <view class="page__back" bind:tap="onBack">
+      <text class="page__back-icon">‹</text>
+    </view>
+    <text class="page__title">肌肤日记</text>
+  </view>
+
+  <!-- 加载态 -->
+  <view wx:if="{{loading}}" class="page__loading">
+    <text class="page__loading-text">加载中...</text>
+  </view>
+
+  <!-- 错误态 -->
+  <view wx:elif="{{error}}" class="page__error">
+    <text class="page__error-text">{{error}}</text>
+    <view class="page__retry-btn" bind:tap="onRetry">
+      <text class="page__retry-text">重试</text>
+    </view>
+  </view>
+
+  <!-- 空态 -->
+  <view wx:elif="{{!diary}}" class="page__empty">
+    <text class="page__empty-icon">📷</text>
+    <text class="page__empty-title">暂无日记记录</text>
+    <text class="page__empty-desc">完成一次深度检测后，肌肤日记将自动生成</text>
+  </view>
+
+  <!-- 主内容 -->
+  <block wx:elif="{{diary}}">
+
+    <!-- 金色竖线 -->
+    <view class="page__gold-line-wrap">
+      <view class="page__gold-line" />
+    </view>
+
+    <!-- 状态胶囊 -->
+    <view class="page__pill-wrap">
+      <view class="page__pill" style="background: {{pillBg}}">
+        <text class="page__pill-text">{{diary.stateLabel}}</text>
+      </view>
+    </view>
+
+    <!-- 金色竖线 -->
+    <view class="page__gold-line-wrap">
+      <view class="page__gold-line" />
+    </view>
+
+    <!-- 主内容卡片 -->
+    <view class="page__card" style="background: {{cardBg}}">
+      <!-- 内卡（渐变背景） -->
+      <view class="page__inner-card" style="background: {{innerCardBg}}">
+
+        <!-- 皮肤缩略图 + summary -->
+        <view class="page__summary-row">
+          <!-- 左侧图标区：improving/excellent 显示角色图，其余显示默认图标 -->
+          <view class="page__summary-icon-wrap">
+            <image
+              wx:if="{{characterImageUrl}}"
+              class="page__char-img"
+              src="{{characterImageUrl}}"
+              mode="aspectFit"
+            />
+            <view wx:else class="page__summary-icon-bg">
+              <text class="page__summary-icon-text">🌿</text>
+            </view>
+          </view>
+
+          <!-- 摘要文字 -->
+          <view class="page__summary-body">
+            <text class="page__summary-text">{{truncatedSummary}}</text>
+          </view>
+
+          <!-- 皮肤缩略图（第一张 chip 图片） -->
+          <view
+            wx:if="{{diary.chips.length > 0 && diary.chips[0].imageUrl}}"
+            class="page__thumb-wrap"
+            bind:tap="onImageTap"
+            data-images="{{[diary.chips[0].imageUrl]}}"
+            data-index="{{0}}"
+          >
+            <image class="page__thumb" src="{{diary.chips[0].imageUrl}}" mode="aspectFill" />
+          </view>
+        </view>
+
+        <!-- 分割线 -->
+        <view class="page__inner-divider" />
+
+        <!-- 当前关注标签行 -->
+        <view class="page__chips-row">
+          <text class="page__chips-label">当前关注：</text>
+          <view class="page__chips-list">
+            <focus-chip
+              wx:for="{{diary.chips}}"
+              wx:key="index"
+              label="{{item.label}}"
+              severity="{{item.severity}}"
+              is-new="{{item.isNew}}"
+              bind:tap="onChipTap"
+            />
+          </view>
+        </view>
+
+        <!-- 有疑惑按钮 -->
+        <view class="page__wonder-btn" bind:tap="onWonderTap">
+          <text class="page__wonder-icon">💬</text>
+          <text class="page__wonder-text">有疑惑？</text>
+        </view>
+
+        <!-- 蜿蜒路径占位（Story 2.2） -->
+        <view class="winding-path-placeholder" />
+
+        <!-- isYesterday 时间戳 -->
+        <view wx:if="{{diary.isYesterday && timestampLabel}}" class="page__timestamp">
+          <text class="page__timestamp-text">📷 {{timestampLabel}}</text>
+        </view>
+      </view>
+    </view>
+
+  </block>
+
+  <!-- AllConcernsDetail overlay -->
+  <all-concerns-detail
+    wx:if="{{showAllConcerns && diary}}"
+    chips="{{diary.chips}}"
+    bind:close="onAllConcernsClose"
+  />
+
+  <!-- ImagePreview overlay -->
+  <image-preview
+    wx:if="{{showImagePreview}}"
+    images="{{previewImages}}"
+    current="{{previewCurrent}}"
+    bind:close="onPreviewClose"
+    bind:change="onPreviewChange"
+  />
+
+</view>

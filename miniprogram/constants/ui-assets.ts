@@ -33,3 +33,12 @@ export const CHAT_DETAIL_DEVICE_SHEET_GEAR_ICON = '/assets/images/profile_menu_s
 
 /** 设备详情页中部主图（原 Figma MCP，改为包内魔镜图） */
 export const DEVICE_DETAIL_MIRROR_HERO = '/assets/images/device_manage_mirror.svg'
+
+// ─── Skin Diary 静态资源（TOS: tos-cn-guangzhou.volces.com / bucket: mojing-photo-cat / prefix: skin-diary/）───
+// TODO: 上传图标到 TOS 后替换下列占位 URL
+export const SKIN_DIARY_ICON_CONCERN = 'https://mojing-photo-cat.tos-cn-guangzhou.volces.com/skin-diary/icon_concern.svg'
+export const SKIN_DIARY_ICON_FLUCTUATING = 'https://mojing-photo-cat.tos-cn-guangzhou.volces.com/skin-diary/icon_fluctuating.svg'
+export const SKIN_DIARY_ICON_STABLE = 'https://mojing-photo-cat.tos-cn-guangzhou.volces.com/skin-diary/icon_stable.svg'
+export const SKIN_DIARY_CHAR_IMPROVING = 'https://mojing-photo-cat.tos-cn-guangzhou.volces.com/skin-diary/char_improving.png'
+export const SKIN_DIARY_CHAR_EXCELLENT = 'https://mojing-photo-cat.tos-cn-guangzhou.volces.com/skin-diary/char_excellent.png'
+export const SKIN_DIARY_ICON_DIARY = 'https://mojing-photo-cat.tos-cn-guangzhou.volces.com/skin-diary/icon_diary.svg'

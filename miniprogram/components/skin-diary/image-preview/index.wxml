@@ -1,0 +1,30 @@
+<view class="preview-mask" bind:tap="onMaskTap">
+  <view class="preview-card" catchtap="stopPropagation">
+    <swiper
+      class="preview-swiper"
+      circular
+      current="{{current}}"
+      bind:change="onSwiperChange"
+    >
+      <swiper-item wx:for="{{images}}" wx:key="index">
+        <view class="preview-img-wrap">
+          <image
+            class="preview-img"
+            src="{{item}}"
+            mode="aspectFit"
+          />
+        </view>
+      </swiper-item>
+    </swiper>
+  </view>
+  <view class="preview-close" catch:tap="onClose">
+    <text class="preview-close__icon">✕</text>
+  </view>
+  <view class="preview-dots" wx:if="{{images.length > 1}}">
+    <view
+      wx:for="{{images}}"
+      wx:key="index"
+      class="preview-dot {{index === current ? 'preview-dot--active' : ''}}"
+    />
+  </view>
+</view>
