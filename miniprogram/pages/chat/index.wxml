@@ -69,6 +69,10 @@
             <view wx:if="{{item.type === 'genie'}}" class="avatar avatar--genie">
               <image src="{{fairyAvatarSrc}}" class="avatar__img" mode="aspectFit" />
             </view>
+            <!-- 肌肤日记头像（type 含连字符，需显式绑定资源） -->
+            <view wx:elif="{{item.type === 'skin-diary'}}" class="avatar avatar--icon avatar--skin-diary">
+              <image src="{{assets.skinDiaryImage}}" class="avatar__icon" mode="aspectFit" />
+            </view>
             <!-- 功能方形头像（报告 / 设备） -->
             <view wx:else class="avatar avatar--icon avatar--{{item.type}}">
               <image src="{{assets[item.type + 'Image']}}" class="avatar__icon" mode="aspectFit" />

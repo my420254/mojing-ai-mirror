@@ -296,6 +296,11 @@ $chat-list-row-accent: #fff6f4;
     background: rgba(124, 191, 212, 0.15); // Figma: rgba(124,191,212,0.15)
   }
 
+  &--skin-diary {
+    background: #fff5f1;
+    border-color: rgba(233, 215, 181, 0.6); // #e9d7b5 @ 60%
+  }
+
   &__img {
     width: 88rpx;              // Figma: 44px image inside 52px circle
     height: 88rpx;

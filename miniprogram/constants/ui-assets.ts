@@ -41,4 +41,11 @@ export const SKIN_DIARY_ICON_FLUCTUATING = 'https://mojing-photo-cat.tos-cn-guan
 export const SKIN_DIARY_ICON_STABLE = 'https://mojing-photo-cat.tos-cn-guangzhou.volces.com/skin-diary/icon_stable.svg'
 export const SKIN_DIARY_CHAR_IMPROVING = 'https://mojing-photo-cat.tos-cn-guangzhou.volces.com/skin-diary/char_improving.png'
 export const SKIN_DIARY_CHAR_EXCELLENT = 'https://mojing-photo-cat.tos-cn-guangzhou.volces.com/skin-diary/char_excellent.png'
-export const SKIN_DIARY_ICON_DIARY = 'https://mojing-photo-cat.tos-cn-guangzhou.volces.com/skin-diary/icon_diary.svg'
+export const SKIN_DIARY_ICON_DIARY = '/assets/images/skin_diary_icon_diary.svg'
+
+// Story 2.2：蜿蜒路径背景图（S 形曲线 + 驿站圆圈 + 皇冠，Figma 节点 104-266 导出）
+// TODO：从 Figma 导出完整 S 形路径背景图 → 上传 TOS 后替换占位 URL
+export const SKIN_DIARY_WINDING_PATH = 'https://mojing-photo-cat.tos-cn-guangzhou.volces.com/skin-diary/winding_path.png'
+// Story 2.2：步骤节点左侧 15×15 图标（Figma 节点 104-266 / step-node 左侧 icon）
+// TODO：从 Figma 导出步骤图标 → 上传 TOS 后替换占位 URL
+export const SKIN_DIARY_STEP_ICON = 'https://mojing-photo-cat.tos-cn-guangzhou.volces.com/skin-diary/step_icon.svg'

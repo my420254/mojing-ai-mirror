@@ -1,0 +1,199 @@
+<!-- Figma: node 104-272（对话页面） -->
+<view class="page">
+
+  <!-- ── 顶部固定区域 ── -->
+  <view class="header">
+    <!-- 状态栏占位 -->
+    <view class="header__status-bar" style="height: {{statusBarHeight}}px" />
+
+    <!-- NavBar（Figma: node 1-4182, bg #fdf0eb） -->
+    <view class="navbar">
+      <!-- 返回按钮（Figma: node 1-4183, left 8px） -->
+      <view class="navbar__back" bind:tap="onBack">
+        <text class="navbar__back-icon">‹</text>
+      </view>
+
+      <!-- 日记图标圆圈（Figma: node 1-4186, border rgba(232,145,154,0.6)） -->
+      <view class="navbar__icon-circle">
+        <image class="navbar__icon" src="{{diaryIconUrl}}" mode="aspectFit" />
+      </view>
+
+      <!-- 标题+副标题（Figma: node 1-4195） -->
+      <view class="navbar__center">
+        <text class="navbar__title">肌肤日记</text>
+        <text class="navbar__subtitle">内容由AI生成</text>
+      </view>
+
+      <!-- 右侧按钮区（Figma: node 1-4200）：左按钮 ⋮ 占位；右按钮 → 跳转状态页 -->
+      <view class="navbar__right">
+        <view class="navbar__right-btn">
+          <text class="navbar__right-btn-icon">⋮</text>
+        </view>
+        <view class="navbar__right-btn" bind:tap="onNavigateToStatus">
+          <text class="navbar__right-btn-icon">→</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- Chips 行（Figma: node 104-278） -->
+    <view wx:if="{{chips.length > 0}}" class="chips-row">
+      <text class="chips-row__label">当前关注：</text>
+      <scroll-view class="chips-row__scroll" scroll-x enhanced show-scrollbar="{{false}}">
+        <view class="chips-row__inner">
+          <focus-chip
+            wx:for="{{chips}}"
+            wx:key="label"
+            label="{{item.label}}"
+            is-new="{{item.isNew}}"
+            bind:tap="onChipTap"
+          />
+        </view>
+      </scroll-view>
+    </view>
+  </view>
+
+  <!-- ── 消息滚动区（Figma: node 104-290） ── -->
+  <scroll-view
+    class="messages"
+    scroll-y
+    scroll-into-view="{{scrollIntoId}}"
+    scroll-with-animation
+  >
+    <view class="messages__inner">
+      <block wx:for="{{messages}}" wx:key="id">
+
+        <!-- AI 消息 -->
+        <view wx:if="{{item.role === 'ai'}}" class="msg-ai" id="{{item.id}}">
+          <!-- AI Avatar（Figma: node 104-292 ChatAvatar，diary icon circle 32px） -->
+          <view class="msg-ai__avatar">
+            <image class="msg-ai__avatar-icon" src="{{diaryIconUrl}}" mode="aspectFit" />
+          </view>
+
+          <!-- 内容区 -->
+          <view class="msg-ai__content">
+
+            <!-- 纯文字气泡（Figma: node 104-301） -->
+            <view wx:if="{{item.type === 'text'}}" class="msg-ai__bubble">
+              <text class="msg-ai__bubble-text">{{item.text}}</text>
+            </view>
+
+            <!-- 晨/晚间步骤卡片（Figma: node 1-2912 / 1-3555） -->
+            <step-card
+              wx:elif="{{item.type === 'morningSteps' || item.type === 'eveningSteps'}}"
+              steps="{{item.steps}}"
+              type="{{item.type === 'morningSteps' ? 'morning' : 'evening'}}"
+            />
+
+            <!-- 单项关注卡片（Figma: node 1-4841） -->
+            <view wx:elif="{{item.type === 'singleConcern' && item.chip}}" class="concern-card">
+              <!-- 头部：emoji + 标签 + badge -->
+              <view class="concern-card__header">
+                <text class="concern-card__emoji">{{item.chip.isNew ? '🔴' : '🟠'}}</text>
+                <text class="concern-card__label">{{item.chip.label}}</text>
+                <view wx:if="{{item.chip.isNew}}" class="concern-card__badge">
+                  <text class="concern-card__badge-text">新</text>
+                </view>
+              </view>
+              <!-- 皮肤照片 -->
+              <view wx:if="{{item.chip.image_url}}" class="concern-card__img-wrap">
+                <image
+                  class="concern-card__img"
+                  src="{{item.chip.image_url}}"
+                  mode="aspectFill"
+                />
+              </view>
+              <!-- 问题解析 -->
+              <view wx:if="{{item.chip.analysis}}" class="concern-card__section">
+                <text class="concern-card__section-title">📋 问题解析</text>
+                <text class="concern-card__section-body">{{item.chip.analysis}}</text>
+              </view>
+              <!-- 护理建议 -->
+              <view wx:if="{{item.chip.suggestion}}" class="concern-card__section">
+                <text class="concern-card__section-title">💡 护理建议</text>
+                <text class="concern-card__section-body">{{item.chip.suggestion}}</text>
+              </view>
+            </view>
+
+            <!-- 全部关注卡片（allConcerns） -->
+            <view wx:elif="{{item.type === 'allConcerns' && item.chips}}" class="all-concerns-card">
+              <text class="all-concerns-card__title">今日检测 · 当前关注</text>
+              <view
+                class="all-concerns-card__item"
+                wx:for="{{item.chips}}"
+                wx:for-item="chip"
+                wx:key="label"
+              >
+                <view class="all-concerns-card__item-header">
+                  <text class="all-concerns-card__emoji">{{chip.isNew ? '🔴' : '🟠'}}</text>
+                  <text class="all-concerns-card__label">{{chip.label}}</text>
+                  <view wx:if="{{chip.isNew}}" class="all-concerns-card__badge">
+                    <text class="all-concerns-card__badge-text">本次新检测到</text>
+                  </view>
+                </view>
+                <view wx:if="{{chip.analysis}}" class="all-concerns-card__section">
+                  <text class="all-concerns-card__section-title">📋 问题解析</text>
+                  <text class="all-concerns-card__section-body">{{chip.analysis}}</text>
+                </view>
+                <view wx:if="{{chip.suggestion}}" class="all-concerns-card__section">
+                  <text class="all-concerns-card__section-title">💡 护理建议</text>
+                  <text class="all-concerns-card__section-body">{{chip.suggestion}}</text>
+                </view>
+                <view wx:if="{{index < item.chips.length - 1}}" class="all-concerns-card__divider" />
+              </view>
+            </view>
+
+          </view>
+        </view>
+
+        <!-- 用户消息（Figma: node 104-305） -->
+        <view wx:elif="{{item.role === 'user'}}" class="msg-user" id="{{item.id}}">
+          <view class="msg-user__bubble">
+            <text class="msg-user__text">{{item.text}}</text>
+          </view>
+        </view>
+
+      </block>
+      <!-- 底部留白，防止内容被底部栏遮挡 -->
+      <view class="messages__bottom-space" />
+    </view>
+  </scroll-view>
+
+  <!-- ── 底部固定区域（Figma: node 104-833） ── -->
+  <view class="bottom">
+    <!-- Tab 行（Figma: node 104-834） -->
+    <view class="tabs">
+      <view class="tab tab--morning" bind:tap="onTabTap" data-type="morning">
+        <text class="tab__text">☀️ 晨间护理</text>
+      </view>
+      <view class="tab tab--evening" bind:tap="onTabTap" data-type="evening">
+        <text class="tab__text">🌙 晚间护理</text>
+      </view>
+    </view>
+
+    <!-- 输入框（Figma: node 104-839） -->
+    <view class="input-box">
+      <input
+        class="input-box__field"
+        placeholder="问问肌肤日记"
+        placeholder-class="input-box__placeholder"
+        value="{{inputValue}}"
+        bindinput="onInputChange"
+        bindconfirm="onSend"
+        confirm-type="send"
+        adjust-position="{{false}}"
+      />
+      <view class="input-box__actions">
+        <view class="input-box__action-btn">
+          <text class="input-box__mic-icon">🎤</text>
+        </view>
+        <view class="input-box__action-btn input-box__send-btn" bind:tap="onSend">
+          <text class="input-box__send-icon">↑</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- 底部安全区 -->
+    <view style="height: env(safe-area-inset-bottom)" />
+  </view>
+
+</view>

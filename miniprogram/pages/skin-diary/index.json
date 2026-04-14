@@ -2,7 +2,7 @@
   "navigationStyle": "custom",
   "usingComponents": {
     "focus-chip": "../../components/skin-diary/focus-chip/index",
-    "all-concerns-detail": "../../components/skin-diary/all-concerns-detail/index",
-    "image-preview": "../../components/skin-diary/image-preview/index"
+    "image-preview": "../../components/skin-diary/image-preview/index",
+    "winding-path": "../../components/skin-diary/winding-path/index"
   }
 }

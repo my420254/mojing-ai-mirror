@@ -1,0 +1,52 @@
+// Figma: node 104-266 winding-path 区域
+// 背景图等比撑满容器宽度；step-node 以 position:absolute 叠加
+// 切换箭头：⌀40px rgba(255,255,255,0.2) bg，左右居中偏外
+
+.winding-path {
+  position: relative;
+  width: 100%;
+  box-sizing: border-box;
+  overflow: visible;
+  padding: 20rpx 0;
+  // 容器最小高度保证 step-node 能定位；实际高度由 bg image widthFix 撑开
+  min-height: 600rpx;
+}
+
+.winding-path__bg {
+  width: 100%;
+  display: block;
+}
+
+.winding-path__arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 80rpx;
+  height: 80rpx;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2;
+
+  &--left {
+    left: -20rpx;
+  }
+
+  &--right {
+    right: -20rpx;
+  }
+}
+
+.winding-path__arrow-icon {
+  font-size: 40rpx;
+  color: #7a6b5c;
+  line-height: 1;
+  font-weight: 300;
+}
+
+.winding-path__node {
+  position: absolute;
+  z-index: 1;
+}

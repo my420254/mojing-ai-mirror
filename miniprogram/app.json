@@ -20,7 +20,8 @@
     "pages/settings/index",
     "pages/scan/index",
     "pages/deep-report/index",
-    "pages/skin-diary/index"
+    "pages/skin-diary/index",
+    "pages/skin-diary/chat/index"
   ],
   "tabBar": {
     "custom": true,

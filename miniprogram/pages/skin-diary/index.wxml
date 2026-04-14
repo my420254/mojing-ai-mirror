@@ -39,7 +39,7 @@
       <view class="page__gold-line" />
     </view>
 
-    <!-- 状态胶囊 -->
+    <!-- 状态胶囊（Figma 104-266：有色 bg + 白 border 2.712px + 外阴影 + inset 白阴影） -->
     <view class="page__pill-wrap">
       <view class="page__pill" style="background: {{pillBg}}">
         <text class="page__pill-text">{{diary.stateLabel}}</text>
@@ -76,15 +76,15 @@
             <text class="page__summary-text">{{truncatedSummary}}</text>
           </view>
 
-          <!-- 皮肤缩略图（第一张 chip 图片） -->
+          <!-- 皮肤缩略图（第一张 chip 图片；字段为 snake_case image_url） -->
           <view
-            wx:if="{{diary.chips.length > 0 && diary.chips[0].imageUrl}}"
+            wx:if="{{diary.chips.length > 0 && diary.chips[0].image_url}}"
             class="page__thumb-wrap"
             bind:tap="onImageTap"
-            data-images="{{[diary.chips[0].imageUrl]}}"
+            data-images="{{[diary.chips[0].image_url]}}"
             data-index="{{0}}"
           >
-            <image class="page__thumb" src="{{diary.chips[0].imageUrl}}" mode="aspectFill" />
+            <image class="page__thumb" src="{{diary.chips[0].image_url}}" mode="aspectFill" />
           </view>
         </view>
 
@@ -99,7 +99,6 @@
               wx:for="{{diary.chips}}"
               wx:key="index"
               label="{{item.label}}"
-              severity="{{item.severity}}"
               is-new="{{item.isNew}}"
               bind:tap="onChipTap"
             />
@@ -112,8 +111,14 @@
           <text class="page__wonder-text">有疑惑？</text>
         </view>
 
-        <!-- 蜿蜒路径占位（Story 2.2） -->
-        <view class="winding-path-placeholder" />
+        <!-- 蜿蜒路径（Story 2.2）：Figma 104-266 winding-path 区域 -->
+        <winding-path
+          wx:if="{{hasSteps}}"
+          steps="{{activeSteps}}"
+          active-tab="{{activeTab}}"
+          bind:tabswitch="onTabSwitch"
+          bind:steptap="onStepTap"
+        />
 
         <!-- isYesterday 时间戳 -->
         <view wx:if="{{diary.isYesterday && timestampLabel}}" class="page__timestamp">
@@ -123,13 +128,6 @@
     </view>
 
   </block>
-
-  <!-- AllConcernsDetail overlay -->
-  <all-concerns-detail
-    wx:if="{{showAllConcerns && diary}}"
-    chips="{{diary.chips}}"
-    bind:close="onAllConcernsClose"
-  />
 
   <!-- ImagePreview overlay -->
   <image-preview

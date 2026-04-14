@@ -26,22 +26,22 @@
     <view class="tab-icon tab-icon--chat tab-icon--dim" />
   </view>
 
-  <!-- 秘典 -->
+  <!-- 肌肤日记 -->
   <view
     class="tab-item tab-item--active"
     wx:if="{{selected === 1}}"
     bindtap="switchTab"
-    data-path="/pages/wiki/index"
+    data-path="/pages/skin-diary/index"
     data-index="1"
   >
     <image src="{{bookIcon}}" class="tab-icon" mode="aspectFit" />
-    <text class="tab-label tab-label--active">秘典</text>
+    <text class="tab-label tab-label--active">肌肤日记</text>
   </view>
   <view
     class="tab-item"
     wx:else
     bindtap="switchTab"
-    data-path="/pages/wiki/index"
+    data-path="/pages/skin-diary/index"
     data-index="1"
   >
     <image src="{{bookIcon}}" class="tab-icon tab-icon--dim" mode="aspectFit" />

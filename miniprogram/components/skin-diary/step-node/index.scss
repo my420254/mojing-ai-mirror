@@ -1,0 +1,85 @@
+// Figma: node 104-266 / step-node 浮动卡
+// w:~115px h:35px border:0.678px #f3cfcb rounded-12px shadow:0px 6px 24px rgba(180,100,120,0.12)
+// padding:10.668px; 步骤图标:15×15px left; 步骤标题:9px Bold #2b2b2b; 查看链接:7px #d77c8f
+// focus_area 紫色标签: bg #ede9ff text #7b68d9 5px rounded-11px
+
+.step-node {
+  display: inline-flex;
+  background: #fff;
+  border: 1.4rpx solid #f3cfcb;
+  border-radius: 24rpx;
+  box-shadow: 0 12rpx 48rpx rgba(180, 100, 120, 0.12);
+  padding: 12rpx 16rpx;
+  box-sizing: border-box;
+  min-width: 220rpx;
+  max-width: 260rpx;
+  height: 70rpx;
+  align-items: center;
+
+  &__inner {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 12rpx;
+    width: 100%;
+  }
+
+  &__icon {
+    width: 30rpx;
+    height: 30rpx;
+    flex-shrink: 0;
+  }
+
+  &__body {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1;
+  }
+
+  // Figma: 9px Bold #2b2b2b Noto Sans SC (9px ≈ 18rpx)
+  &__title {
+    font-family: "Noto Sans SC", sans-serif;
+    font-weight: 700;
+    font-size: 18rpx;
+    color: #2b2b2b;
+    line-height: 28rpx;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__meta {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8rpx;
+    margin-top: 2rpx;
+  }
+
+  // Figma: bg #ede9ff text #7b68d9 5px rounded-11px
+  &__focus {
+    background: #ede9ff;
+    border-radius: 22rpx;
+    padding: 2rpx 10rpx;
+    flex-shrink: 0;
+  }
+
+  &__focus-text {
+    font-family: "Noto Sans SC", sans-serif;
+    font-weight: 500;
+    font-size: 16rpx;
+    color: #7b68d9;
+    line-height: 1.4;
+  }
+
+  // Figma: 7px #d77c8f + 箭头（合并为 "→"）
+  &__link {
+    font-family: "Noto Sans SC", sans-serif;
+    font-weight: 500;
+    font-size: 16rpx;
+    color: #d77c8f;
+    line-height: 1.4;
+    white-space: nowrap;
+  }
+}

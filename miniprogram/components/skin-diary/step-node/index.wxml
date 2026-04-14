@@ -1,0 +1,15 @@
+<!-- Figma: node 104-266 / step-node 浮动卡（w:115 h:35 border:0.678px #f3cfcb） -->
+<view class="step-node" bind:tap="onTap">
+  <view class="step-node__inner">
+    <image class="step-node__icon" src="{{stepIconUrl}}" mode="aspectFit" />
+    <view class="step-node__body">
+      <text class="step-node__title">{{step.title}}</text>
+      <view class="step-node__meta">
+        <view wx:if="{{step.focus_area}}" class="step-node__focus">
+          <text class="step-node__focus-text">{{step.focus_area}}</text>
+        </view>
+        <text class="step-node__link">查看详细步骤 →</text>
+      </view>
+    </view>
+  </view>
+</view>

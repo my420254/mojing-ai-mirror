@@ -1,0 +1,31 @@
+<!-- Figma: node 104-266 winding-path 区域
+     背景图：SKIN_DIARY_WINDING_PATH（S 形曲线 + 驿站圆圈 + 皇冠）
+     step-node 浮动卡：position absolute 叠在图片上，坐标取自 Figma 节点 -->
+<view class="winding-path">
+  <image class="winding-path__bg" src="{{windingPathUrl}}" mode="widthFix" />
+
+  <!-- 左切换箭头（Figma: ⌀40px rgba(255,255,255,0.2)） -->
+  <view class="winding-path__arrow winding-path__arrow--left" bind:tap="onSwitchLeft">
+    <text class="winding-path__arrow-icon">‹</text>
+  </view>
+
+  <!-- 右切换箭头 -->
+  <view class="winding-path__arrow winding-path__arrow--right" bind:tap="onSwitchRight">
+    <text class="winding-path__arrow-icon">›</text>
+  </view>
+
+  <!-- step-node 浮动卡（坐标从 Figma 节点读取；2 / 3 步分别取不同坐标集） -->
+  <block wx:for="{{displaySteps}}" wx:key="order">
+    <view
+      class="winding-path__node"
+      style="left: {{item._posLeft}}rpx; top: {{item._posTop}}rpx;"
+    >
+      <step-node
+        step="{{item}}"
+        index="{{index}}"
+        active-tab="{{activeTab}}"
+        bind:tap="onStepTap"
+      />
+    </view>
+  </block>
+</view>

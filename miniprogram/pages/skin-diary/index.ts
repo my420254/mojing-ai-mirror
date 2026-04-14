@@ -1,11 +1,12 @@
-import { SkinDiaryApi, type SkinDiaryRespVO } from '../../api/skin-diary'
+import { SkinDiaryApi, type SkinDiaryRespVO, type StepVO } from '../../api/skin-diary'
 import {
   SKIN_DIARY_CHAR_IMPROVING,
   SKIN_DIARY_CHAR_EXCELLENT,
 } from '../../constants/ui-assets'
 
 // ---------------------------------------------------------------------------
-// 状态配置（来自 Figma 核查精确值）
+// 状态配置（Figma 节点 104-266 / 104-267 / 1-290 / 1-2 / 104-268 / 104-269 /
+// 104-270 / 104-271 / 107-1134 / 107-1135 精确 token）
 // ---------------------------------------------------------------------------
 const STATE_CONFIG = {
   concern: {
@@ -51,12 +52,12 @@ const STATE_CONFIG = {
 } as const
 
 type StateKey = keyof typeof STATE_CONFIG
+type TabKey = 'morning' | 'evening'
 
 interface PageData {
   diary: SkinDiaryRespVO | null
   loading: boolean
   error: string
-  showAllConcerns: boolean
   previewImages: string[]
   previewCurrent: number
   showImagePreview: boolean
@@ -68,6 +69,9 @@ interface PageData {
   statusBarHeight: number
   truncatedSummary: string
   timestampLabel: string
+  activeTab: TabKey
+  activeSteps: StepVO[]
+  hasSteps: boolean
 }
 
 Page({
@@ -75,7 +79,6 @@ Page({
     diary: null,
     loading: false,
     error: '',
-    showAllConcerns: false,
     previewImages: [],
     previewCurrent: 0,
     showImagePreview: false,
@@ -87,6 +90,9 @@ Page({
     statusBarHeight: 0,
     truncatedSummary: '',
     timestampLabel: '',
+    activeTab: 'morning',
+    activeSteps: [],
+    hasSteps: false,
   } as PageData,
 
   onLoad() {
@@ -119,20 +125,36 @@ Page({
 
       // isYesterday 时间戳格式化（iOS 兼容：space→T）
       let timestampLabel = ''
-      if (diary.isYesterday && diary.analyzedAt) {
+      let analyzedHour = new Date().getHours()
+      if (diary.analyzedAt) {
         const normalized = diary.analyzedAt.replace(' ', 'T')
         const d = new Date(normalized)
         if (!isNaN(d.getTime())) {
-          const Y = d.getFullYear()
-          const M = d.getMonth() + 1
-          const D = d.getDate()
-          const h = String(d.getHours()).padStart(2, '0')
-          const m = String(d.getMinutes()).padStart(2, '0')
-          timestampLabel = `${Y}.${M}.${D} ${h}:${m}`
-        } else {
+          analyzedHour = d.getHours()
+          if (diary.isYesterday) {
+            const Y = d.getFullYear()
+            const M = d.getMonth() + 1
+            const D = d.getDate()
+            const h = String(d.getHours()).padStart(2, '0')
+            const m = String(d.getMinutes()).padStart(2, '0')
+            timestampLabel = `${Y}.${M}.${D} ${h}:${m}`
+          }
+        } else if (diary.isYesterday) {
           timestampLabel = diary.analyzedAt
         }
       }
+
+      // 晨/晚默认：analyzedAt < 12 → morning，≥ 12 → evening；若首选侧无数据则回退到有数据的一侧
+      const morningSteps = Array.isArray(diary.morningSteps) ? diary.morningSteps : []
+      const eveningSteps = Array.isArray(diary.eveningSteps) ? diary.eveningSteps : []
+      const hasSteps = morningSteps.length > 0 || eveningSteps.length > 0
+      let activeTab: TabKey = analyzedHour < 12 ? 'morning' : 'evening'
+      if (activeTab === 'morning' && morningSteps.length === 0 && eveningSteps.length > 0) {
+        activeTab = 'evening'
+      } else if (activeTab === 'evening' && eveningSteps.length === 0 && morningSteps.length > 0) {
+        activeTab = 'morning'
+      }
+      const activeSteps = activeTab === 'morning' ? morningSteps : eveningSteps
 
       this.setData({
         diary,
@@ -145,6 +167,9 @@ Page({
         characterImageUrl: cfg.characterImageUrl,
         truncatedSummary,
         timestampLabel,
+        activeTab,
+        activeSteps,
+        hasSteps,
       })
     } catch (e) {
       console.error('[skin-diary] 加载失败', e)
@@ -165,12 +190,35 @@ Page({
     wx.navigateTo({ url: '/pages/skin-diary/chat?source=wonder' })
   },
 
-  onChipTap() {
-    this.setData({ showAllConcerns: true })
+  /** Chip tap → navigateTo chat（不发 AI 消息，chat 页按 label 直接渲染本地卡片） */
+  onChipTap(e: WechatMiniprogram.CustomEvent<{ label: string }>) {
+    const label = e?.detail?.label
+    if (!label) return
+    wx.navigateTo({
+      url: `/pages/skin-diary/chat?source=chip&label=${encodeURIComponent(label)}`,
+    })
   },
 
-  onAllConcernsClose() {
-    this.setData({ showAllConcerns: false })
+  /** step-node 点击 → navigateTo chat（source=step&tab=morning|evening） */
+  onStepTap(e: WechatMiniprogram.CustomEvent<{ activeTab: TabKey }>) {
+    const tab = e?.detail?.activeTab ?? this.data.activeTab
+    wx.navigateTo({
+      url: `/pages/skin-diary/chat?source=step&tab=${tab}`,
+    })
+  },
+
+  /** 晨/晚切换（winding-path 左右箭头；direction: 'left' → morning，'right' → evening） */
+  onTabSwitch(e: WechatMiniprogram.CustomEvent<{ direction: 'left' | 'right' }>) {
+    if (!this.data.diary) return
+    const direction = e?.detail?.direction
+    const next: TabKey =
+      direction === 'left' ? 'morning'
+      : direction === 'right' ? 'evening'
+      : this.data.activeTab === 'morning' ? 'evening' : 'morning'
+    const morningSteps = Array.isArray(this.data.diary.morningSteps) ? this.data.diary.morningSteps : []
+    const eveningSteps = Array.isArray(this.data.diary.eveningSteps) ? this.data.diary.eveningSteps : []
+    const activeSteps = next === 'morning' ? morningSteps : eveningSteps
+    this.setData({ activeTab: next, activeSteps })
   },
 
   onImageTap(e: WechatMiniprogram.TouchEvent) {

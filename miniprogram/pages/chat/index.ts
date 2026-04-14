@@ -7,6 +7,7 @@ import {
   CHAT_LIST_REPORT_IMAGE,
   CHAT_NAV_SPARKLE_LEFT_8709824,
   CHAT_NAV_SPARKLE_RIGHT_8709824,
+  SKIN_DIARY_ICON_DIARY,
   TAB_BAR_CHAT_ICON,
   TAB_BAR_PROFILE_ICON,
   TAB_BAR_WIKI_ICON,
@@ -150,6 +151,7 @@ const ASSETS = {
   genieImage: CHAT_HOME_FAIRY_SRC,
   reportImage: CHAT_LIST_REPORT_IMAGE,
   deviceImage: CHAT_LIST_DEVICE_IMAGE,
+  skinDiaryImage: SKIN_DIARY_ICON_DIARY,
   chevron: CHAT_LIST_CHEVRON,
   pinIcon: CHAT_LIST_PIN_ICON,
   deleteIcon: CHAT_LIST_DELETE_ICON,
@@ -191,6 +193,7 @@ Page({
     const genieStoredMs = act['1']
     const reportMs = act['2']
     const deviceMs = act['3']
+    const skinDiaryMs = act['4']
     const base: ChatRow[] = [
       {
         id: 1,
@@ -231,6 +234,19 @@ Page({
         pinned: !!pins['3'],
         lastActivityMs: deviceMs ?? 0,
       },
+      {
+        id: 4,
+        type: 'skin-diary',
+        avatarEmoji: '📷',
+        name: '肌肤日记',
+        message: '动态记录皮肤状态，提供护肤步骤',
+        time: skinDiaryMs ? formatChatListTime(skinDiaryMs) : '周一',
+        unread: false,
+        unreadCount: 0,
+        offsetX: 0,
+        pinned: !!pins['4'],
+        lastActivityMs: skinDiaryMs ?? 0,
+      },
     ]
     const sorted = sortConversationsByPinAndTime(base)
     this.setData({ conversations: sorted })
@@ -253,7 +269,7 @@ Page({
       const rawDesc = result.rawListDesc
       let conv = hydrateRowsActivityFromStorage((this.data.conversations as ChatRow[]) || []).map(
         (row) => {
-          if (row.type === 'report' || row.type === 'device') {
+          if (row.type === 'report' || row.type === 'device' || row.type === 'skin-diary') {
             const ms = row.lastActivityMs ?? 0
             return { ...row, time: ms ? formatChatListTime(ms) : '周一' }
           }
@@ -320,7 +336,7 @@ Page({
           (this.data.conversations as ChatRow[]).map((c) => ({ ...c })),
         )
         list = list.map((row) => {
-          if (row.type === 'report' || row.type === 'device') {
+          if (row.type === 'report' || row.type === 'device' || row.type === 'skin-diary') {
             const ms = row.lastActivityMs ?? 0
             return { ...row, time: ms ? formatChatListTime(ms) : '周一' }
           }
@@ -424,7 +440,7 @@ Page({
       return
     }
     const type = e.currentTarget.dataset.type as string
-    if (type === 'report' || type === 'device') {
+    if (type === 'report' || type === 'device' || type === 'skin-diary') {
       const list = (this.data.conversations as ChatRow[]).map((c) => ({ ...c }))
       const row = list[idx]
       if (row) {
@@ -437,6 +453,10 @@ Page({
     }
     if (type === 'report') {
       wx.navigateTo({ url: '/pages/deep-report/index' })
+      return
+    }
+    if (type === 'skin-diary') {
+      wx.navigateTo({ url: '/pages/skin-diary/chat/index' })
       return
     }
     wx.navigateTo({ url: `/pages/chat-detail/index?type=${type}` })
