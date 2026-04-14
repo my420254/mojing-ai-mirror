@@ -1,19 +1,21 @@
-// Figma: node 104-266 winding-path 区域
-// 背景图等比撑满容器宽度；step-node 以 position:absolute 叠加
-// 切换箭头：⌀40px rgba(255,255,255,0.2) bg，左右居中偏外
+// 最佳实践：百分比定位
+// 容器用 padding-bottom 锁定 SVG 宽高比（392.328/322.401≈121.7%）
+// 这样 background image 和 overlay 元素共享同一个百分比坐标系
 
 .winding-path {
   position: relative;
   width: 100%;
-  box-sizing: border-box;
+  height: 0;
+  padding-bottom: 121.7%; // 392.328 / 322.401 * 100
   overflow: visible;
-  padding: 20rpx 0;
-  // 容器最小高度保证 step-node 能定位；实际高度由 bg image widthFix 撑开
-  min-height: 600rpx;
 }
 
 .winding-path__bg {
+  position: absolute;
+  top: 0;
+  left: 0;
   width: 100%;
+  height: 100%;
   display: block;
 }
 
@@ -46,7 +48,15 @@
   font-weight: 300;
 }
 
+.winding-path__crown {
+  position: absolute;
+  width: 56rpx;
+  height: 48rpx;
+  z-index: 1;
+  transform: translate(-50%, -50%);
+}
+
 .winding-path__node {
   position: absolute;
-  z-index: 1;
+  z-index: 2;
 }

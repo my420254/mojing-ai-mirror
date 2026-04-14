@@ -1,5 +1,5 @@
-<!-- Figma: node 104-266 / step-node 浮动卡（w:115 h:35 border:0.678px #f3cfcb） -->
-<view class="step-node" bind:tap="onTap">
+<!-- Figma: node 104-266 morning / 104-267 evening step-node 浮动卡 -->
+<view class="step-node {{activeTab === 'evening' ? 'step-node--evening' : 'step-node--morning'}}" bind:tap="onTap">
   <view class="step-node__inner">
     <image class="step-node__icon" src="{{stepIconUrl}}" mode="aspectFit" />
     <view class="step-node__body">

@@ -1,15 +1,18 @@
 <view class="page" style="background: {{pageBg}}">
 
-  <!-- 顶部状态栏占位 -->
-  <view class="page__status-bar" style="height: {{statusBarHeight}}px" />
-
-  <!-- Header -->
-  <view class="page__header">
-    <view class="page__back" bind:tap="onBack">
-      <text class="page__back-icon">‹</text>
+  <!-- 固定顶部：状态栏 + 标题栏（跟随页面背景色） -->
+  <view class="page__fixed-header" style="background: {{pageBg}}">
+    <view class="page__status-bar" style="height: {{statusBarHeight}}px" />
+    <view class="page__header">
+      <view class="page__back" bind:tap="onBack">
+        <text class="page__back-icon">‹</text>
+      </view>
+      <text class="page__title">肌肤日记</text>
     </view>
-    <text class="page__title">肌肤日记</text>
   </view>
+
+  <!-- 固定头部占位（撑开正文，高度 = statusBarHeight + navBarHeight） -->
+  <view style="height: {{headerOffset}}px; flex-shrink: 0;" />
 
   <!-- 加载态 -->
   <view wx:if="{{loading}}" class="page__loading">
@@ -51,67 +54,74 @@
       <view class="page__gold-line" />
     </view>
 
-    <!-- 主内容卡片 -->
+    <!-- 主内容卡片：Figma 104-266 大卡片 Container10（465px 高，圆角 24px） -->
     <view class="page__card" style="background: {{cardBg}}">
-      <!-- 内卡（渐变背景） -->
-      <view class="page__inner-card" style="background: {{innerCardBg}}">
+      <view class="page__inner-card">
+        <!-- 皮肤状态小卡片：Figma SkinStatusCard（117px 高，圆角 14px，渐变背景） -->
+        <view class="page__skin-status-card" style="background: {{innerCardBg}}">
+          <!-- 皮肤缩略图 + summary -->
+          <view class="page__summary-row">
+            <!-- 左侧图标区 -->
+            <view class="page__summary-icon-wrap">
+              <image
+                wx:if="{{characterImageUrl}}"
+                class="page__char-img"
+                src="{{characterImageUrl}}"
+                mode="aspectFit"
+              />
+              <image
+                wx:elif="{{stateIconUrl}}"
+                class="page__state-icon"
+                src="{{stateIconUrl}}"
+                mode="aspectFit"
+              />
+              <view wx:else class="page__summary-icon-bg">
+                <text class="page__summary-icon-text">🌿</text>
+              </view>
+            </view>
 
-        <!-- 皮肤缩略图 + summary -->
-        <view class="page__summary-row">
-          <!-- 左侧图标区：improving/excellent 显示角色图，其余显示默认图标 -->
-          <view class="page__summary-icon-wrap">
-            <image
-              wx:if="{{characterImageUrl}}"
-              class="page__char-img"
-              src="{{characterImageUrl}}"
-              mode="aspectFit"
-            />
-            <view wx:else class="page__summary-icon-bg">
-              <text class="page__summary-icon-text">🌿</text>
+            <!-- 摘要文字 -->
+            <view class="page__summary-body">
+              <text class="page__summary-text">{{truncatedSummary}}</text>
+            </view>
+
+            <!-- 皮肤缩略图 -->
+            <view
+              wx:if="{{thumbUrl}}"
+              class="page__thumb-wrap"
+              bind:tap="onImageTap"
+              data-images="{{[thumbUrl]}}"
+              data-index="{{0}}"
+            >
+              <image class="page__thumb" src="{{thumbUrl}}" mode="aspectFill" />
             </view>
           </view>
 
-          <!-- 摘要文字 -->
-          <view class="page__summary-body">
-            <text class="page__summary-text">{{truncatedSummary}}</text>
+          <!-- 分割线 -->
+          <view class="page__inner-divider" />
+
+          <!-- 当前关注标签行 -->
+          <view class="page__chips-row">
+            <text class="page__chips-label">当前关注：</text>
+            <view class="page__chips-list">
+              <focus-chip
+                wx:for="{{diary.chips}}"
+                wx:key="index"
+                label="{{item.label}}"
+                is-new="{{item.isNew}}"
+                bind:tap="onChipTap"
+              />
+            </view>
           </view>
 
-          <!-- 皮肤缩略图（第一张 chip 图片；字段为 snake_case image_url） -->
-          <view
-            wx:if="{{diary.chips.length > 0 && diary.chips[0].image_url}}"
-            class="page__thumb-wrap"
-            bind:tap="onImageTap"
-            data-images="{{[diary.chips[0].image_url]}}"
-            data-index="{{0}}"
-          >
-            <image class="page__thumb" src="{{diary.chips[0].image_url}}" mode="aspectFill" />
-          </view>
-        </view>
-
-        <!-- 分割线 -->
-        <view class="page__inner-divider" />
-
-        <!-- 当前关注标签行 -->
-        <view class="page__chips-row">
-          <text class="page__chips-label">当前关注：</text>
-          <view class="page__chips-list">
-            <focus-chip
-              wx:for="{{diary.chips}}"
-              wx:key="index"
-              label="{{item.label}}"
-              is-new="{{item.isNew}}"
-              bind:tap="onChipTap"
-            />
+          <!-- 有疑惑按钮 -->
+          <view class="page__wonder-btn" bind:tap="onWonderTap">
+            <text class="page__wonder-icon">💬</text>
+            <text class="page__wonder-text">有疑惑？</text>
           </view>
         </view>
 
-        <!-- 有疑惑按钮 -->
-        <view class="page__wonder-btn" bind:tap="onWonderTap">
-          <text class="page__wonder-icon">💬</text>
-          <text class="page__wonder-text">有疑惑？</text>
-        </view>
-
-        <!-- 蜿蜒路径（Story 2.2）：Figma 104-266 winding-path 区域 -->
+        <!-- 蜿蜒路径：位于大卡片内部下方 -->
         <winding-path
           wx:if="{{hasSteps}}"
           steps="{{activeSteps}}"

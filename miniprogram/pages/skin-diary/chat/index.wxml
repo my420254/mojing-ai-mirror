@@ -37,7 +37,9 @@
 
     <!-- Chips 行（Figma: node 104-278） -->
     <view wx:if="{{chips.length > 0}}" class="chips-row">
-      <text class="chips-row__label">当前关注：</text>
+      <view class="chips-row__label-wrap" bind:tap="onAllConcernsTap">
+        <text class="chips-row__label">当前关注：</text>
+      </view>
       <scroll-view class="chips-row__scroll" scroll-x enhanced show-scrollbar="{{false}}">
         <view class="chips-row__inner">
           <focus-chip
@@ -75,6 +77,8 @@
             <!-- 纯文字气泡（Figma: node 104-301） -->
             <view wx:if="{{item.type === 'text'}}" class="msg-ai__bubble">
               <text class="msg-ai__bubble-text">{{item.text}}</text>
+              <!-- 流式输出中的光标动画（仅最后一条 AI 消息且 streaming=true 时） -->
+              <text wx:if="{{streaming && index === messages.length - 1}}" class="msg-ai__cursor">···</text>
             </view>
 
             <!-- 晨/晚间步骤卡片（Figma: node 1-2912 / 1-3555） -->
@@ -117,6 +121,7 @@
             <!-- 全部关注卡片（allConcerns） -->
             <view wx:elif="{{item.type === 'allConcerns' && item.chips}}" class="all-concerns-card">
               <text class="all-concerns-card__title">今日检测 · 当前关注</text>
+              <text class="all-concerns-card__intro">根据你今天的检测结果，我注意到以下{{item.chips.length}}个方面：</text>
               <view
                 class="all-concerns-card__item"
                 wx:for="{{item.chips}}"
@@ -124,11 +129,15 @@
                 wx:key="label"
               >
                 <view class="all-concerns-card__item-header">
+                  <text class="all-concerns-card__index">{{index + 1}}.</text>
                   <text class="all-concerns-card__emoji">{{chip.isNew ? '🔴' : '🟠'}}</text>
                   <text class="all-concerns-card__label">{{chip.label}}</text>
                   <view wx:if="{{chip.isNew}}" class="all-concerns-card__badge">
                     <text class="all-concerns-card__badge-text">本次新检测到</text>
                   </view>
+                </view>
+                <view wx:if="{{chip.image_url}}" class="all-concerns-card__img-wrap">
+                  <image class="all-concerns-card__img" src="{{chip.image_url}}" mode="aspectFill" />
                 </view>
                 <view wx:if="{{chip.analysis}}" class="all-concerns-card__section">
                   <text class="all-concerns-card__section-title">📋 问题解析</text>
@@ -140,6 +149,7 @@
                 </view>
                 <view wx:if="{{index < item.chips.length - 1}}" class="all-concerns-card__divider" />
               </view>
+              <text class="all-concerns-card__footer">以上判断基于你今天的检测图像生成，如果你觉得某项不准确，告诉我是哪一条，我可以帮你重新分析。</text>
             </view>
 
           </view>
@@ -181,14 +191,27 @@
         bindconfirm="onSend"
         confirm-type="send"
         adjust-position="{{false}}"
+        disabled="{{streaming}}"
       />
       <view class="input-box__actions">
         <view class="input-box__action-btn">
           <text class="input-box__mic-icon">🎤</text>
         </view>
-        <view class="input-box__action-btn input-box__send-btn" bind:tap="onSend">
+        <!-- streaming 时发送按钮置灰 -->
+        <view
+          class="input-box__action-btn input-box__send-btn {{streaming ? 'input-box__send-btn--disabled' : ''}}"
+          bind:tap="onSend"
+        >
           <text class="input-box__send-icon">↑</text>
         </view>
+      </view>
+    </view>
+
+    <!-- 重试栏（仅 sendError=true 时展示） -->
+    <view wx:if="{{sendError}}" class="retry-bar">
+      <text class="retry-bar__tip">消息发送失败</text>
+      <view class="retry-bar__btn" bind:tap="onRetry">
+        <text class="retry-bar__btn-text">重试</text>
       </view>
     </view>
 

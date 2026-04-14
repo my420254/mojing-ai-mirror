@@ -1,21 +1,20 @@
-// Figma: node 104-266 winding-path 区域
-// 使用 SKIN_DIARY_WINDING_PATH 背景图；step-node 坐标从 Figma 节点读取（rpx = px × 2）
-// 3-步布局（Figma 104-266 三步形态）/ 2-步布局（Figma 107-1134 两步形态）
+// 最佳实践：百分比定位
+// 容器用 padding-bottom: 121.7% 锁定 SVG 宽高比（392.328/322.401）
+// 所有 overlay 坐标均以百分比表示，随容器自动等比缩放，彻底告别 rpx 硬编码错位
 import type { StepVO } from '../../../api/skin-diary'
-import { SKIN_DIARY_WINDING_PATH } from '../../../constants/ui-assets'
+import { SKIN_DIARY_WINDING_PATH, SKIN_DIARY_CROWN_ICON } from '../../../constants/ui-assets'
 
-// 坐标单位：rpx（px × 2），相对卡片内部左上角
-// 3-step 布局（Figma node 104-266 concern·morning：step1 top-left，step2 top-right，step3 bottom-right with focus）
+// 3-step 百分比坐标（左上 corner 为原点，基于当前视觉对齐）
 const POS_3STEP: Array<{ left: number; top: number }> = [
-  { left: -20, top: 80 },
-  { left: 280, top: 26 },
-  { left: 190, top: 540 },
+  { left: 50.0, top: 16.8 }, // step1 右上（左移防溢出）
+  { left: 0,   top: 37.4 }, // step2 左中
+  { left: 62.7, top: 87.0 }, // step3 底部右
 ]
 
-// 2-step 布局（Figma node 107-1134 excellent·morning：step1 上右，step2 下左）
+// 2-step 百分比坐标
 const POS_2STEP: Array<{ left: number; top: number }> = [
-  { left: 340, top: 210 },
-  { left: 190, top: 450 },
+  { left: 50.0, top: 16.8 }, // step1 右上（左移防溢出）
+  { left: 0,   top: 37.4 }, // step2 左中
 ]
 
 interface DisplayStep extends StepVO {
@@ -35,18 +34,20 @@ Component({
 
   data: {
     windingPathUrl: SKIN_DIARY_WINDING_PATH,
+    crownUrl: SKIN_DIARY_CROWN_ICON,
     displaySteps: [] as DisplayStep[],
+    showCrown: false,
   },
 
   observers: {
-    steps(steps: StepVO[]) {
+    'steps, activeTab'(steps: StepVO[]) {
       const list = Array.isArray(steps) ? steps.slice(0, 3) : []
       const posTable = list.length >= 3 ? POS_3STEP : POS_2STEP
       const displaySteps: DisplayStep[] = list.map((s, i) => {
         const pos = posTable[i] ?? posTable[posTable.length - 1]
         return { ...s, _posLeft: pos.left, _posTop: pos.top }
       })
-      this.setData({ displaySteps })
+      this.setData({ displaySteps, showCrown: list.length > 0 })
     },
   },
 

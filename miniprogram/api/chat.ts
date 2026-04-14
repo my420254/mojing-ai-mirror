@@ -317,7 +317,7 @@ function normalizeBearer(token: string): string {
 }
 
 /** SSE / 上传用请求头（对齐旧版 MojingChatApi.buildHeaders） */
-function buildSseOrUploadHeaders(options: { includeAuth: boolean; guestId?: string }): Record<string, string> {
+export function buildSseOrUploadHeaders(options: { includeAuth: boolean; guestId?: string }): Record<string, string> {
   const headers: Record<string, string> = {
     ...getNgrokInterstitialBypassHeaders(),
     Accept: 'text/event-stream, */*',
@@ -375,7 +375,7 @@ function tryLogSseAgentFieldsFromJsonDataLine(data: string, eventName: string) {
   }
 }
 
-function parseAndEmitSse(
+export function parseAndEmitSse(
   buffer: string,
   onData: SseStreamHandlers['onData'],
   onDone: SseStreamHandlers['onDone'],
@@ -413,7 +413,7 @@ function parseAndEmitSse(
   return tail
 }
 
-function createUtf8StreamDecoder(): {
+export function createUtf8StreamDecoder(): {
   decode: (ab: ArrayBuffer | Uint8Array | null | undefined, final?: boolean) => string
 } {
   try {
