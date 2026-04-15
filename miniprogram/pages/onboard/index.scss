@@ -1,0 +1,389 @@
+/* ================================================================
+   Onboard Welcome Page — Figma 1422:4470
+   暖色背景 · 魔镜精灵 · 立即开始
+   稿面底色：WarmBg / App / Container 均为 #fff6f4（淡粉）
+   ================================================================ */
+
+/* 与稿一致，避免 page 默认白底从安全区或边缘透出 */
+page {
+  height: 100%;
+  background-color: #fff6f4;
+}
+
+.onboard-page {
+  min-height: 100vh;
+  background-color: #fff6f4;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  /* Figma 1422:4470 画板 393.348 × 851.994，横向用 vw、纵向用 vh 对齐 */
+  --fig-w: 393.348;
+  --fig-h: 851.994;
+}
+
+/* ── 背景光晕（与稿 1422:4476 / 4477 / 4478 渐变 stop 对齐） ─── */
+.onboard-bg-blob {
+  position: absolute;
+  pointer-events: none;
+}
+
+/* 右上：left 213.35 top -40 size 219.995，稿中 radial 多档透明 */
+.onboard-bg-blob--tr {
+  left: calc(213.35 * 100vw / var(--fig-w));
+  top: calc(-40 * 100vh / var(--fig-h));
+  width: calc(219.995 * 100vw / var(--fig-w));
+  height: calc(219.995 * 100vw / var(--fig-w));
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 70% 30%,
+    rgba(243, 207, 203, 0.55) 0%,
+    rgba(182, 155, 152, 0.4125) 16.25%,
+    rgba(122, 104, 102, 0.275) 32.5%,
+    rgba(61, 52, 51, 0.1375) 48.75%,
+    rgba(0, 0, 0, 0) 65%
+  );
+}
+
+/* 左下：left -31.99 top 663.99 w 199.995 h 219.995 */
+.onboard-bg-blob--bl {
+  left: calc(-31.99 * 100vw / var(--fig-w));
+  top: calc(663.99 * 100vh / var(--fig-h));
+  width: calc(199.995 * 100vw / var(--fig-w));
+  height: calc(219.995 * 100vw / var(--fig-w));
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 30% 70%,
+    rgba(231, 220, 250, 0.28) 0%,
+    rgba(116, 110, 125, 0.14) 32.5%,
+    rgba(0, 0, 0, 0) 65%
+  );
+}
+
+/* 中部椭圆光：left 98.34 top 298.19 w 279.994 h 179.996 */
+.onboard-bg-blob--mid {
+  left: calc(98.34 * 100vw / var(--fig-w));
+  top: calc(298.19 * 100vh / var(--fig-h));
+  width: calc(279.994 * 100vw / var(--fig-w));
+  height: calc(179.996 * 100vh / var(--fig-h));
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse 50% 42% at 50% 50%,
+    rgba(248, 227, 181, 0.12) 0%,
+    rgba(124, 114, 91, 0.06) 35%,
+    rgba(0, 0, 0, 0) 70%
+  );
+}
+
+/* ── 四角金线装饰 ─────────────────────────────────────────────── */
+.onboard-corner {
+  position: absolute;
+  width: calc(23.997 * 100vw / var(--fig-w));
+  height: calc(23.997 * 100vw / var(--fig-w));
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+.onboard-corner--tl {
+  top: calc(9.99 * 100vh / var(--fig-h));
+  left: calc(9.99 * 100vw / var(--fig-w));
+  border-top: 1.273px solid rgba(212, 176, 106, 0.38);
+  border-left: 1.273px solid rgba(212, 176, 106, 0.38);
+}
+
+.onboard-corner--tr {
+  top: calc(9.99 * 100vh / var(--fig-h));
+  right: calc(9.99 * 100vw / var(--fig-w));
+  border-top: 1.273px solid rgba(212, 176, 106, 0.38);
+  border-right: 1.273px solid rgba(212, 176, 106, 0.38);
+}
+
+.onboard-corner--bl {
+  top: calc(818 * 100vh / var(--fig-h));
+  left: calc(9.99 * 100vw / var(--fig-w));
+  border-bottom: 1.273px solid rgba(212, 176, 106, 0.38);
+  border-left: 1.273px solid rgba(212, 176, 106, 0.38);
+}
+
+.onboard-corner--br {
+  top: calc(818 * 100vh / var(--fig-h));
+  right: calc(9.99 * 100vw / var(--fig-w));
+  border-bottom: 1.273px solid rgba(212, 176, 106, 0.38);
+  border-right: 1.273px solid rgba(212, 176, 106, 0.38);
+}
+
+/* ── 菱形点（稿 top 6.96 / 837.97，水平约 49.1%） ─────────────── */
+.onboard-diamond {
+  position: absolute;
+  width: calc(5 * 100vw / var(--fig-w));
+  height: calc(5 * 100vw / var(--fig-w));
+  background: rgba(212, 176, 106, 0.38);
+  transform: rotate(45deg);
+  left: 50%;
+  margin-left: calc(-2.5 * 100vw / var(--fig-w));
+  pointer-events: none;
+}
+
+.onboard-diamond--top {
+  top: calc(6.96 * 100vh / var(--fig-h));
+}
+
+.onboard-diamond--bottom {
+  top: calc(837.97 * 100vh / var(--fig-h));
+}
+
+/* ── 散落小圆点（稿 1422:4479–4484） ─────────────────────────── */
+.onboard-dot {
+  position: absolute;
+  border-radius: 50%;
+  background: #d4b06a;
+  box-shadow: 0 0 6px rgba(212, 176, 106, 0.8);
+  pointer-events: none;
+}
+
+.onboard-dot--1 {
+  left: calc(346.14 * 100vw / var(--fig-w));
+  top: calc(59.63 * 100vh / var(--fig-h));
+  width: calc(3.998 * 100vw / var(--fig-w));
+  height: calc(3.998 * 100vw / var(--fig-w));
+  opacity: 0.64;
+}
+
+.onboard-dot--2 {
+  left: calc(19.66 * 100vw / var(--fig-w));
+  top: calc(161.88 * 100vh / var(--fig-h));
+  width: calc(2.993 * 100vw / var(--fig-w));
+  height: calc(2.993 * 100vw / var(--fig-w));
+  opacity: 0.27;
+}
+
+.onboard-dot--3 {
+  left: calc(369.74 * 100vw / var(--fig-w));
+  top: calc(357.83 * 100vh / var(--fig-h));
+  width: calc(2.496 * 100vw / var(--fig-w));
+  height: calc(2.496 * 100vw / var(--fig-w));
+  opacity: 0.21;
+}
+
+.onboard-dot--4 {
+  left: calc(370.2 * 100vw / var(--fig-w));
+  top: calc(536.76 * 100vh / var(--fig-h));
+  width: calc(3.491 * 100vw / var(--fig-w));
+  height: calc(3.491 * 100vw / var(--fig-w));
+  opacity: 0.39;
+}
+
+.onboard-dot--5 {
+  left: calc(19.66 * 100vw / var(--fig-w));
+  top: calc(681.6 * 100vh / var(--fig-h));
+  width: calc(2.993 * 100vw / var(--fig-w));
+  height: calc(2.993 * 100vw / var(--fig-w));
+  opacity: 0.4;
+}
+
+.onboard-dot--6 {
+  left: calc(343.65 * 100vw / var(--fig-w));
+  top: calc(775.31 * 100vh / var(--fig-h));
+  width: calc(2.496 * 100vw / var(--fig-w));
+  height: calc(2.496 * 100vw / var(--fig-w));
+  opacity: 0.28;
+}
+
+/* ── 主内容 ───────────────────────────────────────────────────── */
+.onboard-content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 56px 16px 44px;
+  box-sizing: border-box;
+  position: relative;
+  z-index: 1;
+}
+
+/* ── 上半区 ───────────────────────────────────────────────────── */
+.onboard-top {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+}
+
+/*
+ * 精灵图（稿 1422:4517 宽 162 + shadow）
+ * aspectFill 会裁掉上下/左右，只剩「框里一块」；aspectFit 在固定方形容器里会留边。
+ * widthFix：宽度对齐稿 162，高度随素材比例自动增高，整张图完整显示；裁切区仅圆角外轮廓。
+ * 容器底色 #fff6f4 与 WarmBg 一致，避免与导出图边缘色差。
+ */
+.onboard-avatar-wrap {
+  position: relative;
+  width: calc(162 * 100vw / var(--fig-w));
+  border-radius: calc(28 * 100vw / var(--fig-w));
+  overflow: hidden;
+  background-color: #fff6f4;
+  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.12);
+  flex-shrink: 0;
+}
+
+/* 脚底椭圆光（稿 1422:4516：约 116.64 × 13.99） */
+.onboard-avatar-glow {
+  position: absolute;
+  z-index: 1;
+  bottom: calc(4 * 100vw / var(--fig-w));
+  left: 50%;
+  transform: translateX(-50%);
+  width: calc(116.636 * 100vw / var(--fig-w));
+  height: calc(13.993 * 100vw / var(--fig-w));
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse 100% 100% at 50% 50%,
+    rgba(243, 207, 203, 0.7) 0%,
+    rgba(182, 155, 152, 0.525) 17.5%,
+    rgba(122, 104, 102, 0.35) 35%,
+    rgba(61, 52, 51, 0.175) 52.5%,
+    rgba(0, 0, 0, 0) 70%
+  );
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.onboard-avatar {
+  position: relative;
+  z-index: 2;
+  display: block;
+  width: 100%;
+}
+
+/* 品牌标题 */
+.onboard-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.onboard-title {
+  font-family: 'Noto Serif SC', 'Songti SC', serif;
+  font-size: 32px;
+  font-weight: 500;
+  color: #6b4f3f;
+  letter-spacing: 10px;
+  line-height: 48px;
+  text-align: center;
+}
+
+.onboard-en {
+  font-family: 'Inter', sans-serif;
+  font-size: 10px;
+  color: #8a8a8a;
+  letter-spacing: 3.6px;
+  text-align: center;
+}
+
+.onboard-gold-rule {
+  width: 60px;
+  height: 1px;
+  background: linear-gradient(to right, transparent, rgba(212, 176, 106, 0.7), transparent);
+}
+
+/* 副标题 */
+.onboard-subtitle {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin-top: 16px;
+}
+
+.onboard-subtitle__main {
+  font-size: 14px;
+  color: #4f4f4f;
+  text-align: center;
+  line-height: 24px;
+}
+
+.onboard-subtitle__sub {
+  font-size: 12px;
+  color: #8a8a8a;
+  text-align: center;
+  line-height: 20px;
+}
+
+/* 功能标签 */
+.onboard-features {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 20px;
+  flex-wrap: nowrap;
+}
+
+.onboard-pill {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 5px;
+  padding: 7.5px 12.5px;
+  background: #ffffff;
+  border: 0.6px solid rgba(212, 176, 106, 0.2);
+  border-radius: 16px;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.04);
+  box-sizing: border-box;
+  flex-shrink: 0;
+}
+
+.onboard-pill__emoji {
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.onboard-pill__label {
+  font-size: 12px;
+  color: #4f4f4f;
+  line-height: 18px;
+}
+
+/* ── 底部 CTA ─────────────────────────────────────────────────── */
+.onboard-footer {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.onboard-btn {
+  width: 100%;
+  height: 48px;
+  background: #f3cfcb;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 12px rgba(212, 176, 106, 0.22);
+  box-sizing: border-box;
+}
+
+.onboard-btn--press {
+  opacity: 0.85;
+}
+
+.onboard-btn__label {
+  font-family: 'Noto Sans SC', sans-serif;
+  font-size: 15px;
+  font-weight: 500;
+  color: #2b2b2b;
+  letter-spacing: 0.5px;
+}
+
+.onboard-footnote {
+  font-size: 11px;
+  color: rgba(212, 176, 106, 0.6);
+  text-align: center;
+  line-height: 17px;
+}

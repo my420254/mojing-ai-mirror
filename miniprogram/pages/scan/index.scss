@@ -42,13 +42,16 @@
   box-sizing: border-box;
 }
 
-/* 关闭：44×44 透明点击区域，cover-image 填满后 mode=aspectFit 自动居中 × */
+/* 关闭：Figma 1457:1561 — Icon ~24×24，外圈约 44×44 可点区（与稿 padding ~10 一致） */
 .scan-page__nav-close {
   width: 44px;
   height: 44px;
   margin-left: 10px;
   box-sizing: border-box;
   flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .scan-page__nav-close-img {

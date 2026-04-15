@@ -22,6 +22,7 @@ import { formatChatListTime, parseSendTimeToMs } from '../../utils/chat-list-tim
 import {
   computeGenieUnread,
   getGenieLastReadMessageId,
+  setGenieLastReadMessageId,
 } from '../../utils/genie-read-state'
 import { getAccessToken } from '../../utils/request'
 import { fetchAndPromptAccountCancellationIfNeeded } from '../../utils/account-cancel-guard'
@@ -301,7 +302,15 @@ Page({
         if (!genieActivityMs) genieActivityMs = parseSendTimeToMs(fallback) ?? 0
       }
       const lastRead = getGenieLastReadMessageId()
-      const { unread, unreadCount } = computeGenieUnread(rawDesc, lastRead)
+      // 首次加载（lastRead 为空）时，将当前最新消息设为已读基准：
+      // 避免把所有历史 AI 消息都算作未读，导致角标显示全量消息数。
+      // 此后只有比这条更新的消息才会被计为未读。
+      if (!lastRead && rawDesc.length > 0) {
+        const newestId = rawDesc[0]?.messageId
+        if (newestId) setGenieLastReadMessageId(newestId)
+      }
+      const effectiveLastRead = lastRead || (rawDesc[0]?.messageId ?? '')
+      const { unread, unreadCount } = computeGenieUnread(rawDesc, effectiveLastRead)
 
       const next = conv.map((row) => {
         if (row.type !== 'genie') return row

@@ -268,6 +268,8 @@ interface ChatMessage {
   thinkingOpen?: boolean
   /** 图片消息：upload 完成至 SSE 首包前，展示桥接文案 + 闪烁 loading */
   showImageSseLoading?: boolean
+  /** SSE 流中正处于 <think> 块内，显示思考中动画 */
+  thinkingActive?: boolean
   results?: Array<{ label: string; value: string; color: string }>
   advice?: string
 }
@@ -931,6 +933,7 @@ Page({
       )
     } catch (e) {
       console.error('[chat-detail] sendMessageStream 异常', e)
+      stream.destroy()  // 异常时立即停止打字机，避免显示残留内容
       wx.showToast({ title: '网络异常', icon: 'none' })
     } finally {
       this.setData({ genieSending: false })
@@ -1301,6 +1304,7 @@ Page({
       }
     } catch (e) {
       console.error('[chat-detail] applySkinAnalysisFromImage', e)
+      stream.destroy()  // 异常时立即停止打字机
       wx.showToast({ title: '发送失败，请稍后重试', icon: 'none' })
       setAiBubble(GENERIC_BUBBLE)
     } finally {

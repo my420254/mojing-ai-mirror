@@ -90,10 +90,23 @@
           <text class="speaker-btn">🔊</text>
         </view>
         <view class="ai-bubble">
-          <view wx:if="{{item.showImageSseLoading}}" class="ai-bubble__loading-wrap">
-            <view class="ai-bubble__loading-dot"></view>
-            <text class="ai-bubble__loading-text">{{item.content}}</text>
-          </view>
+          <!-- SSE 流中处于 <think> 块：显示思考中动画 -->
+          <block wx:if="{{item.thinkingActive}}">
+            <view class="ai-thinking-indicator">
+              <text class="ai-thinking-label">精灵思考中</text>
+              <view class="ai-thinking-dots">
+                <view class="ai-thinking-dot ai-thinking-dot--1"></view>
+                <view class="ai-thinking-dot ai-thinking-dot--2"></view>
+                <view class="ai-thinking-dot ai-thinking-dot--3"></view>
+              </view>
+            </view>
+          </block>
+          <block wx:elif="{{item.showImageSseLoading}}">
+            <view class="ai-bubble__loading-wrap">
+              <view class="ai-bubble__loading-dot"></view>
+              <text class="ai-bubble__loading-text">{{item.content}}</text>
+            </view>
+          </block>
           <block wx:else>
             <text>{{item.content}}</text>
           </block>

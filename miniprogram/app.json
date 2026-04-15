@@ -4,6 +4,7 @@
     "pages/wiki/index",
     "pages/profile/index",
     "pages/splash/index",
+    "pages/onboard/index",
     "pages/activate/index",
     "pages/provisioning-choice/index",
     "pages/legal/index",

@@ -1,0 +1,81 @@
+<!-- Figma 1422:4470 — 欢迎引导页；点击「立即开始」跳转至 pages/activate/index -->
+<view class="onboard-page" style="padding-top: {{statusBarHeight}}px;">
+
+  <!-- 柔和背景光晕（CSS radial gradient 实现，无图片依赖） -->
+  <view class="onboard-bg-blob onboard-bg-blob--tr" />
+  <view class="onboard-bg-blob onboard-bg-blob--bl" />
+  <view class="onboard-bg-blob onboard-bg-blob--mid" />
+
+  <!-- 四角金线装饰 -->
+  <view class="onboard-corner onboard-corner--tl" />
+  <view class="onboard-corner onboard-corner--tr" />
+  <view class="onboard-corner onboard-corner--bl" />
+  <view class="onboard-corner onboard-corner--br" />
+
+  <!-- 上下居中菱形点 -->
+  <view class="onboard-diamond onboard-diamond--top" />
+  <view class="onboard-diamond onboard-diamond--bottom" />
+
+  <!-- 散落金色小圆点（稿 1422:4479–4484 坐标） -->
+  <view class="onboard-dot onboard-dot--1" />
+  <view class="onboard-dot onboard-dot--2" />
+  <view class="onboard-dot onboard-dot--3" />
+  <view class="onboard-dot onboard-dot--4" />
+  <view class="onboard-dot onboard-dot--5" />
+  <view class="onboard-dot onboard-dot--6" />
+
+  <!-- 主内容区 -->
+  <view class="onboard-content">
+
+    <!-- 上半：精灵 + 品牌 + 副标题 + 功能标签 -->
+    <view class="onboard-top">
+
+      <!-- 精灵：widthFix 按宽度等比展示整张图（不裁切）；容器底色 #fff6f4 + 圆角与页面一致，无拼色条 -->
+      <view class="onboard-avatar-wrap">
+        <view class="onboard-avatar-glow" />
+        <image class="onboard-avatar" src="{{fairyAvatar}}" mode="widthFix" />
+      </view>
+
+      <view class="onboard-brand">
+        <text class="onboard-title">魔 镜</text>
+        <text class="onboard-en">AI SKINCARE CONTROL CENTER</text>
+        <view class="onboard-gold-rule" />
+      </view>
+
+      <view class="onboard-subtitle">
+        <text class="onboard-subtitle__main">登录即可连接你的 AI 智能护肤镜</text>
+        <text class="onboard-subtitle__sub">开启更懂你的肌肤管理体验</text>
+      </view>
+
+      <view class="onboard-features">
+        <view class="onboard-pill">
+          <text class="onboard-pill__emoji">🔬</text>
+          <text class="onboard-pill__label">肌肤检测</text>
+        </view>
+        <view class="onboard-pill">
+          <text class="onboard-pill__emoji">📊</text>
+          <text class="onboard-pill__label">数据同步</text>
+        </view>
+        <view class="onboard-pill">
+          <text class="onboard-pill__emoji">💡</text>
+          <text class="onboard-pill__label">护理建议</text>
+        </view>
+      </view>
+
+    </view>
+
+    <!-- 下半：立即开始按钮 + 隐私说明 -->
+    <view class="onboard-footer">
+      <view
+        class="onboard-btn"
+        hover-class="onboard-btn--press"
+        bindtap="onStart"
+      >
+        <text class="onboard-btn__label">立即开始</text>
+      </view>
+      <text class="onboard-footnote">激活后即可使用全部魔镜功能 · 严格保护隐私</text>
+    </view>
+
+  </view>
+
+</view>

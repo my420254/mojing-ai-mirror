@@ -110,7 +110,7 @@ function createIncrementalThinkStripper() {
     closeTag = ''
   }
 
-  return { feed, reset }
+  return { feed, reset, isInside: () => inside }
 }
 
 /** 非流式：历史/整段清洗 */
@@ -156,6 +156,8 @@ export interface AiProtocolStreamMessage {
   showImageSseLoading?: boolean
   showThinking?: boolean
   thinkingOpen?: boolean
+  /** SSE 流中正处于 <think> 块内（实时思考中动画） */
+  thinkingActive?: boolean
   cardIntro?: string
   results?: Array<{ label: string; value: string; color: string }>
   advice?: string
@@ -174,6 +176,8 @@ export interface AiProtocolStreamHandle {
   flush: () => void
   reset: () => void
   applyFull: (content: string) => void
+  /** 清理打字机定时器；在 SSE 结束或页面卸载时调用 */
+  destroy: () => void
 }
 
 let keySeq = 0
@@ -222,6 +226,62 @@ export function createAiProtocolStream(options: CreateAiProtocolStreamOptions): 
   let skipNeedDigits = false
   const thinkStrip = createIncrementalThinkStripper()
 
+  // ── 打字机动画状态 ─────────────────────────────────────────────────────
+  // _typingTarget: 已累积的、完全清洗后的目标文本（最终要展示的全文）
+  // _typingShown: 已通过定时器显示出来的字符数
+  // _typingTimer: 打字定时器句柄
+  let _typingTarget = ''
+  let _typingShown = 0
+  let _typingTimer: ReturnType<typeof setInterval> | null = null
+
+  /** 每帧展示的字符数（自适应：队列短时慢、队列长时快，避免等待太久）*/
+  function _charsPerTick(): number {
+    const pending = _typingTarget.length - _typingShown
+    if (pending > 200) return 12
+    if (pending > 80) return 6
+    return 3
+  }
+
+  function _startTypingTimer() {
+    if (_typingTimer !== null) return
+    _typingTimer = setInterval(() => {
+      if (!current) return
+      const pending = _typingTarget.length - _typingShown
+      if (pending <= 0) {
+        clearInterval(_typingTimer!)
+        _typingTimer = null
+        return
+      }
+      _typingShown = Math.min(_typingShown + _charsPerTick(), _typingTarget.length)
+      current.content = _typingTarget.slice(0, _typingShown)
+      onChange(messages.map((m) => ({ ...m })))
+    }, 30)
+  }
+
+  /** 立刻将全部缓冲文字写入 current.content（flush / finalize 时调用） */
+  function _flushTyping() {
+    if (_typingTimer !== null) {
+      clearInterval(_typingTimer!)
+      _typingTimer = null
+    }
+    if (current && _typingTarget) {
+      _typingShown = _typingTarget.length
+      current.content = _typingTarget
+    }
+  }
+
+  /** 重置打字机状态（切换消息 / reset 时调用） */
+  function _resetTyping() {
+    if (_typingTimer !== null) {
+      clearInterval(_typingTimer!)
+      _typingTimer = null
+    }
+    _typingTarget = ''
+    _typingShown = 0
+  }
+  // ── 思考状态 ────────────────────────────────────────────────────────────
+  let _thinkingNow = false
+
   function emit() {
     onChange(messages.map((m) => ({ ...m })))
   }
@@ -234,6 +294,8 @@ export function createAiProtocolStream(options: CreateAiProtocolStreamOptions): 
   }
 
   function pushNew() {
+    _flushTyping()
+    _resetTyping()
     const m: AiProtocolStreamMessage = {
       role: 'ai',
       msgKey: nextAiMsgKey(),
@@ -249,14 +311,34 @@ export function createAiProtocolStream(options: CreateAiProtocolStreamOptions): 
   function appendText(t: string) {
     if (!t || !current) return
     if (isPlaceholderContent(current.content)) {
+      // 占位内容清空，打字机也从头开始
+      _resetTyping()
       current.content = ''
     }
-    current.content = stripMarkdownEmphasisForDisplay((current.content || '') + t)
-    emit()
+    // 始终对完整累积文本做 Markdown 清洗（处理跨 chunk 成对标记）
+    const newTarget = stripMarkdownEmphasisForDisplay(_typingTarget + t)
+    if (newTarget.length >= _typingTarget.length) {
+      _typingTarget = newTarget
+    } else {
+      // 极少情况：清洗后内容变短（如配对标记补全导致删除），同步修正
+      _typingTarget = newTarget
+      _typingShown = Math.min(_typingShown, _typingTarget.length)
+    }
+    _startTypingTimer()
   }
 
   function processChunk(str: string | undefined, final: boolean) {
     raw += thinkStrip.feed(String(str ?? ''), final)
+
+    // 检测是否进入/离开思考块，实时更新 thinkingActive 供 UI 显示动画
+    const nowInsideThinking = thinkStrip.isInside()
+    if (nowInsideThinking !== _thinkingNow) {
+      _thinkingNow = nowInsideThinking
+      if (current) {
+        current.thinkingActive = _thinkingNow
+        onChange(messages.map((m) => ({ ...m })))
+      }
+    }
 
     if (skipNeedDigits) {
       raw = raw.replace(/^\d+/, '')
@@ -329,6 +411,11 @@ export function createAiProtocolStream(options: CreateAiProtocolStreamOptions): 
 
   function finalize() {
     processChunk('', true)
+    // 思考状态在 SSE 结束时立即清除，不再等打字机
+    if (current && current.thinkingActive) {
+      current.thinkingActive = false
+      _thinkingNow = false
+    }
     if (firstMsg && typeof firstMsg.content === 'string') {
       firstMsg.content = firstMsg.content.replace(/\[NEED_TOOL\]\d+/g, '')
     }
@@ -336,19 +423,26 @@ export function createAiProtocolStream(options: CreateAiProtocolStreamOptions): 
       const m = messages[idx]
       if (m?.role !== 'ai') break
       const c = String(m?.content || '').trim()
-      if (c) break
+      // 当前消息还有待打字内容时不删除（_typingShown < _typingTarget.length）
+      const hasPendingTyping = m === current && _typingTarget.length > _typingShown
+      if (c || hasPendingTyping) break
       if (m === firstMsg) break
       messages.splice(idx, 1)
     }
     emit()
+    // 注意：不在此处 flush 打字机缓冲 —— 定时器会继续以打字机节奏
+    // 逐步展示剩余文字，直到 _typingShown === _typingTarget.length 自动停止
   }
 
   function resetToEmpty() {
     raw = ''
     skipNeedDigits = false
     thinkStrip.reset()
+    _resetTyping()
+    _thinkingNow = false
     if (firstMsg) {
       firstMsg.content = ''
+      firstMsg.thinkingActive = false
     }
     current = firstMsg
     emit()
@@ -365,6 +459,10 @@ export function createAiProtocolStream(options: CreateAiProtocolStreamOptions): 
     flush: () => finalize(),
     reset: () => resetToEmpty(),
     applyFull: (content: string) => applyFullContent(content),
+    destroy: () => {
+      _flushTyping()
+      _resetTyping()
+    },
   }
 }
 

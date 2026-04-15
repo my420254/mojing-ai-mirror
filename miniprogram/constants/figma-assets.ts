@@ -11,5 +11,11 @@
  */
 export const FIGMA_FAIRY_AVATAR = '/assets/images/fairy_genie_avatar.png'
 
+/**
+ * 新手引导欢迎页精灵大图（Figma 1422:4517「Image (魔镜精灵)」导出 PNG，见 `assets/images/onboard-genie.png`）。
+ * 与列表/聊天小头像 `FIGMA_FAIRY_AVATAR` 区分，避免与欢迎页视觉稿不一致。
+ */
+export const FIGMA_ONBOARD_GENIE = '/assets/images/onboard-genie.png'
+
 /** @deprecated 使用 `DEVICE_DETAIL_MIRROR_HERO`（见 `constants/ui-assets.ts`） */
 export { DEVICE_DETAIL_MIRROR_HERO as FIGMA_DEVICE_MIRROR_HERO } from './ui-assets'

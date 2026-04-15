@@ -493,37 +493,41 @@
   pointer-events: none;
 }
 
-/* 底部「激活魔镜」主按钮（与开门动画时间轴对齐滑入） */
+/* 底部「轻触进入」：透明容器 + 白色半透明文字 + 弹跳下箭头 */
 .splash-intro__cta-row {
-  width: 80%;
-  max-width: 320px;
-  margin: 0 auto;
-  height: 52px;
-  border-radius: 26px;
   display: flex;
-  flex-direction: row;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  padding: 0 24px;
-  box-sizing: border-box;
-  background: linear-gradient(171deg, #f3cfcb 0%, #eab4b2 100%);
-  border: 1rpx solid rgba(212, 176, 106, 0.5);
-  box-shadow:
-    0 0 20px rgba(212, 176, 106, 0.35),
-    0 4px 16px rgba(0, 0, 0, 0.15);
+  gap: 8px;
+  margin: 0 auto;
 }
 
 .splash-intro__cta-hover {
-  opacity: 0.92;
+  opacity: 0.7;
 }
 
 .splash-intro__cta-text {
-  font-family: 'Noto Serif SC', 'Songti SC', serif;
-  font-size: 16px;
-  font-weight: 500;
-  color: #2b2b2b;
-  letter-spacing: 1.6px;
+  font-family: 'Noto Sans SC', sans-serif;
+  font-size: 12px;
+  font-weight: 400;
+  color: rgba(255, 255, 255, 0.55);
+  letter-spacing: 4px;
+}
+
+/* CSS 下箭头（border-right + border-bottom 旋转 45°） */
+.splash-intro__cta-chevron {
+  width: 10px;
+  height: 10px;
+  border-right: 1.5px solid rgba(255, 255, 255, 0.55);
+  border-bottom: 1.5px solid rgba(255, 255, 255, 0.55);
+  transform: rotate(45deg);
+  animation: chevronBounce 1.6s ease-in-out infinite;
+}
+
+@keyframes chevronBounce {
+  0%, 100% { transform: rotate(45deg) translateY(0); opacity: 0.55; }
+  50%       { transform: rotate(45deg) translateY(4px); opacity: 0.9; }
 }
 
 .splash-intro__cta-star {

@@ -13,8 +13,8 @@ Page({
     }
   },
 
-  /** 首屏「激活魔镜」→ 配网选择页（非登录页） */
+  /** 首屏「轻触进入」→ 欢迎引导页（再由「立即开始」进入登录） */
   onTapActivateIntro() {
-    wx.redirectTo({ url: '/pages/provisioning-choice/index' })
+    wx.navigateTo({ url: '/pages/onboard/index' })
   },
 })

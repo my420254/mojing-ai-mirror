@@ -27,7 +27,7 @@
       <cover-image
         src="/assets/icons/camera-close.png"
         mode="aspectFit"
-        style="width: 44px; height: 44px;"
+        style="width: 24px; height: 24px;"
         binderror="onCloseIconError"
       />
     </cover-view>

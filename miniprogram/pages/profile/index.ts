@@ -18,6 +18,20 @@ const PROFILE_CHEVRON_SRC = '/assets/images/profile_menu_chevron.svg'
 /** 未登录占位头像（设计稿 PNG） */
 const PROFILE_GUEST_AVATAR_SRC = '/assets/images/profile_guest_avatar.png'
 
+/** 与后端约定：仅明确为「开」时为 true；null/undefined/其它一律关（默认关） */
+function parseSubscribeMessageNotifyOn(v: unknown): boolean {
+  if (v === true) return true
+  if (v === false) return false
+  if (typeof v === 'number' && v === 1) return true
+  if (typeof v === 'number' && v === 0) return false
+  if (typeof v === 'string') {
+    const s = v.trim().toLowerCase()
+    if (s === '1' || s === 'true') return true
+    if (s === '0' || s === 'false' || s === '') return false
+  }
+  return false
+}
+
 Page({
   data: {
     statusBarHeight: 0,
@@ -73,8 +87,7 @@ Page({
       })
       const displayName = nick || getStoredUserDisplayName() || '魔镜用户'
       const avatarUrl = /^https?:\/\//i.test(av) ? av : getStoredUserAvatarUrl()
-      const notifyPatch =
-        typeof d.subscribeMessageNotify === 'boolean' ? { notifyOn: d.subscribeMessageNotify } : {}
+      const notifyPatch = { notifyOn: parseSubscribeMessageNotifyOn(d.subscribeMessageNotify) }
       this.setData({
         profileUserName: displayName,
         fairyAvatarSrc: avatarUrl || PROFILE_FAIRY_SRC,

@@ -67,15 +67,15 @@
         <view class="arch-line animate-draw-line"></view>
       </view>
 
+      <!-- 轻触进入：文字 + 下箭头，点击后进入欢迎引导页 -->
       <view
         class="splash-intro__cta-row animate-slide-up-buttons absolute z-20"
-        style="bottom: 132px; left: 0; right: 0;"
+        style="bottom: 120px; left: 0; right: 0;"
         bindtap="onTapActivateIntro"
         hover-class="splash-intro__cta-hover"
       >
-        <text class="splash-intro__cta-star" aria-hidden="true">✦</text>
-        <text class="splash-intro__cta-text">激活魔镜</text>
-        <text class="splash-intro__cta-star" aria-hidden="true">✦</text>
+        <text class="splash-intro__cta-text">轻 触 进 入</text>
+        <view class="splash-intro__cta-chevron"></view>
       </view>
     </view>
   </view>
