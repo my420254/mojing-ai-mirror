@@ -54,7 +54,7 @@ Component({
 
   methods: {
     handleJournalCta() {
-      wx.showToast({ title: '功能开发中', icon: 'none' })
+      wx.navigateTo({ url: '/pages/skin-diary/chat/index' })
     },
 
     handleStarTap(e) {

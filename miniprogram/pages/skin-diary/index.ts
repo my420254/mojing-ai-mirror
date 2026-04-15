@@ -142,15 +142,15 @@ Page({
       const truncatedSummary =
         graphemes.length > 22 ? graphemes.slice(0, 22).join('') + '...' : summary
 
-      // isYesterday 时间戳格式化（iOS 兼容：space→T）
+      // isYesterday 时间戳格式化（兼容毫秒数字 / "YYYY-MM-DD HH:mm:ss" 字符串）
       let timestampLabel = ''
-      let analyzedHour = new Date().getHours()
       if (diary.analyzedAt != null) {
         const analyzedAtStr = String(diary.analyzedAt)
-        const normalized = analyzedAtStr.replace(' ', 'T')
-        const d = new Date(normalized)
+        // 纯数字视为毫秒时间戳，否则 iOS 兼容：space→T
+        const d = /^\d+$/.test(analyzedAtStr)
+          ? new Date(Number(analyzedAtStr))
+          : new Date(analyzedAtStr.replace(' ', 'T'))
         if (!isNaN(d.getTime())) {
-          analyzedHour = d.getHours()
           if (diary.isYesterday) {
             const Y = d.getFullYear()
             const M = d.getMonth() + 1
@@ -159,20 +159,16 @@ Page({
             const m = String(d.getMinutes()).padStart(2, '0')
             timestampLabel = `${Y}.${M}.${D} ${h}:${m}`
           }
-        } else if (diary.isYesterday) {
-          timestampLabel = analyzedAtStr
         }
       }
 
-      // 晨/晚默认：analyzedAt < 12 → morning，≥ 12 → evening；若首选侧无数据则回退到有数据的一侧
+      // 进入页面默认展示晨间；仅当晨间无数据且晚间有数据时，才回退到晚间
       const morningSteps = Array.isArray(diary.morningSteps) ? diary.morningSteps : []
       const eveningSteps = Array.isArray(diary.eveningSteps) ? diary.eveningSteps : []
       const hasSteps = morningSteps.length > 0 || eveningSteps.length > 0
-      let activeTab: TabKey = analyzedHour < 12 ? 'morning' : 'evening'
-      if (activeTab === 'morning' && morningSteps.length === 0 && eveningSteps.length > 0) {
+      let activeTab: TabKey = 'morning'
+      if (morningSteps.length === 0 && eveningSteps.length > 0) {
         activeTab = 'evening'
-      } else if (activeTab === 'evening' && eveningSteps.length === 0 && morningSteps.length > 0) {
-        activeTab = 'morning'
       }
       const activeSteps = activeTab === 'morning' ? morningSteps : eveningSteps
 
