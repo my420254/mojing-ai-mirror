@@ -98,14 +98,29 @@
                   <text class="concern-card__badge-text">新</text>
                 </view>
               </view>
-              <!-- 皮肤照片 -->
-              <view wx:if="{{item.chip.image_url}}" class="concern-card__img-wrap">
-                <image
-                  class="concern-card__img"
-                  src="{{item.chip.image_url}}"
-                  mode="aspectFill"
-                />
-              </view>
+              <!-- 皮肤照片（多张横向滚动） -->
+              <scroll-view
+                wx:if="{{item.chip.image_urls && item.chip.image_urls.length > 0}}"
+                class="concern-card__imgs"
+                scroll-x
+                enhanced
+                show-scrollbar="{{false}}"
+              >
+                <view class="concern-card__imgs-row">
+                  <image
+                    wx:for="{{item.chip.image_urls}}"
+                    wx:for-item="imgUrl"
+                    wx:for-index="imgIndex"
+                    wx:key="imgIndex"
+                    class="concern-card__img"
+                    src="{{imgUrl}}"
+                    mode="aspectFill"
+                    bind:tap="onImageTap"
+                    data-images="{{item.chip.image_urls}}"
+                    data-index="{{imgIndex}}"
+                  />
+                </view>
+              </scroll-view>
               <!-- 问题解析 -->
               <view wx:if="{{item.chip.analysis}}" class="concern-card__section">
                 <text class="concern-card__section-title">📋 问题解析</text>
@@ -136,9 +151,29 @@
                     <text class="all-concerns-card__badge-text">本次新检测到</text>
                   </view>
                 </view>
-                <view wx:if="{{chip.image_url}}" class="all-concerns-card__img-wrap">
-                  <image class="all-concerns-card__img" src="{{chip.image_url}}" mode="aspectFill" />
-                </view>
+                <!-- 皮肤照片（多张横向滚动） -->
+                <scroll-view
+                  wx:if="{{chip.image_urls && chip.image_urls.length > 0}}"
+                  class="all-concerns-card__imgs"
+                  scroll-x
+                  enhanced
+                  show-scrollbar="{{false}}"
+                >
+                  <view class="all-concerns-card__imgs-row">
+                    <image
+                      wx:for="{{chip.image_urls}}"
+                      wx:for-item="imgUrl"
+                      wx:for-index="imgIndex"
+                      wx:key="imgIndex"
+                      class="all-concerns-card__img"
+                      src="{{imgUrl}}"
+                      mode="aspectFill"
+                      bind:tap="onImageTap"
+                      data-images="{{chip.image_urls}}"
+                      data-index="{{imgIndex}}"
+                    />
+                  </view>
+                </scroll-view>
                 <view wx:if="{{chip.analysis}}" class="all-concerns-card__section">
                   <text class="all-concerns-card__section-title">📋 问题解析</text>
                   <text class="all-concerns-card__section-body">{{chip.analysis}}</text>
@@ -218,5 +253,14 @@
     <!-- 底部安全区 -->
     <view style="height: env(safe-area-inset-bottom)" />
   </view>
+
+  <!-- 图片预览 overlay -->
+  <image-preview
+    wx:if="{{showImagePreview}}"
+    images="{{previewImages}}"
+    current="{{previewCurrent}}"
+    bind:close="onPreviewClose"
+    bind:change="onPreviewChange"
+  />
 
 </view>

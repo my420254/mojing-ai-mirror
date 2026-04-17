@@ -39,6 +39,10 @@ interface PageData {
   autoSource: string
   autoLabel: string
   autoTab: string
+  /** 图片预览 */
+  previewImages: string[]
+  previewCurrent: number
+  showImagePreview: boolean
 }
 
 // ---------------------------------------------------------------------------
@@ -80,6 +84,9 @@ Page({
     autoSource: '',
     autoLabel: '',
     autoTab: '',
+    previewImages: [],
+    previewCurrent: 0,
+    showImagePreview: false,
   } as PageData,
 
   onLoad(options) {
@@ -288,6 +295,19 @@ Page({
         return
       }
     }
+  },
+
+  onImageTap(e: WechatMiniprogram.TouchEvent) {
+    const { images, index } = e.currentTarget.dataset as { images: string[]; index: number }
+    this.setData({ previewImages: images, previewCurrent: index, showImagePreview: true })
+  },
+
+  onPreviewClose() {
+    this.setData({ showImagePreview: false, previewImages: [], previewCurrent: 0 })
+  },
+
+  onPreviewChange(e: WechatMiniprogram.CustomEvent<{ current: number }>) {
+    this.setData({ previewCurrent: e.detail.current })
   },
 
   onBack() {

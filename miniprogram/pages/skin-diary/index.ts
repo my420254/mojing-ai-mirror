@@ -172,10 +172,10 @@ Page({
       }
       const activeSteps = activeTab === 'morning' ? morningSteps : eveningSteps
 
-      // 取第一张带 image_url 的 chip 作为缩略图
+      // 取第一张带 image_urls 的 chip 的首图作为缩略图
       const chips = Array.isArray(diary.chips) ? diary.chips : []
-      const thumbChip = chips.find((c) => c.image_url) ?? null
-      const thumbUrl = thumbChip?.image_url ?? ''
+      const thumbChip = chips.find((c) => c.image_urls?.length) ?? null
+      const thumbUrl = thumbChip?.image_urls?.[0] ?? ''
 
       this.setData({
         diary,

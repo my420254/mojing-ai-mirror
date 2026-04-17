@@ -34,7 +34,7 @@ export interface StepVO {
 export interface ChipVO {
   label: string
   isNew: boolean
-  image_url?: string
+  image_urls?: string[]
   analysis?: string
   suggestion?: string
 }

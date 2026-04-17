@@ -288,17 +288,23 @@ page {
     line-height: 30rpx;
   }
 
-  // Figma: rounded 14px, h 140px
-  &__img-wrap {
-    border-radius: 28rpx;
-    overflow: hidden;
-    height: 280rpx;
+  // 多图横向滚动区
+  &__imgs {
     margin-bottom: 24rpx;
   }
 
+  &__imgs-row {
+    display: flex;
+    flex-direction: row;
+    gap: 12rpx;
+    width: max-content;
+  }
+
   &__img {
-    width: 100%;
-    height: 100%;
+    width: 200rpx;
+    height: 200rpx;
+    border-radius: 20rpx;
+    flex-shrink: 0;
   }
 
   &__section {
@@ -397,16 +403,23 @@ page {
     line-height: 30rpx;
   }
 
-  &__img-wrap {
-    border-radius: 28rpx;
-    overflow: hidden;
-    height: 256rpx;
+  // 多图横向滚动区
+  &__imgs {
     margin-bottom: 20rpx;
   }
 
+  &__imgs-row {
+    display: flex;
+    flex-direction: row;
+    gap: 12rpx;
+    width: max-content;
+  }
+
   &__img {
-    width: 100%;
-    height: 100%;
+    width: 200rpx;
+    height: 200rpx;
+    border-radius: 20rpx;
+    flex-shrink: 0;
   }
 
   &__section {
