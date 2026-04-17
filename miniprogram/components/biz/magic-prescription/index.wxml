@@ -3,7 +3,7 @@
   <!-- 环境描述卡 -->
   <view class="env-msg-card">
     <text class="env-msg-icon">✦</text>
-    <text class="env-msg-text">感知到你在上海的春天魔法能量波动，结合你「改善黑头」的变美心愿，专属护肤魔法密语已生成 ✨</text>
+    <text class="env-msg-text">{{introText}}</text>
   </view>
 
   <!-- 位置/气候条：locationText 为空时整行隐藏（后端 v1 不生成，下版本接入天气后自然显示） -->

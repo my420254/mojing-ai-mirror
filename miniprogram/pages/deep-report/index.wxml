@@ -240,6 +240,7 @@
       <!-- 魔法秘典内容 -->
       <magic-prescription
         wx:if="{{activeTab === 'secret'}}"
+        intro-text="{{secretIntroText}}"
         location-text="{{secretLocationText}}"
         morning-steps="{{secretMorningSteps}}"
         evening-steps="{{secretEveningSteps}}"

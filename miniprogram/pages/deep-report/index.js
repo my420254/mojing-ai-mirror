@@ -71,6 +71,7 @@ Page({
     decodeSignals: [],
 
     // Tab3 数据（传给 magic-prescription 组件）
+    secretIntroText: '',
     secretLocationText: '',
     secretMorningSteps: [],
     secretEveningSteps: [],
@@ -203,6 +204,7 @@ Page({
 
       // Tab3 — 魔法秘典
       // 注意：focusTags 由 Java Agent 层根据用户愿望生成
+      secretIntroText: secret.introText || '',
       secretLocationText: secret.locationText || '',
       secretMorningSteps: secret.morningSteps || [],
       secretEveningSteps: secret.eveningSteps || [],

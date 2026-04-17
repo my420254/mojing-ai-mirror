@@ -5,6 +5,7 @@ Component({
   },
 
   properties: {
+    introText:      { type: String, value: '' },
     locationText:   { type: String, value: '' },
     morningSteps:   { type: Array,  value: [] },
     eveningSteps:   { type: Array,  value: [] },
