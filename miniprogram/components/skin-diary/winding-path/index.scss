@@ -63,9 +63,14 @@
 
 .winding-path__step-arrow {
   position: absolute;
-  font-size: 28rpx;
-  color: #b8935a;
   z-index: 1;
   transform: translate(-50%, -50%);
+  width: 36rpx;
+  height: 36rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28rpx;
+  color: #b8935a;
   line-height: 1;
 }

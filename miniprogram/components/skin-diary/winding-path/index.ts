@@ -37,6 +37,8 @@ Component({
     crownUrl: SKIN_DIARY_CROWN_ICON,
     displaySteps: [] as DisplayStep[],
     showCrown: false,
+    crownLeft: 70,
+    crownTop: 60,
     arrowPositions: [] as Array<{ left: number; top: number }>,
   },
 
@@ -52,7 +54,11 @@ Component({
         left: (posTable[i].left + posTable[i + 1].left) / 2,
         top: (posTable[i].top + posTable[i + 1].top) / 2,
       }))
-      this.setData({ displaySteps, showCrown: list.length > 0, arrowPositions })
+      // 皇冠跟随最后一个步骤节点，居中在卡片上方
+      const lastPos = posTable[list.length - 1] ?? posTable[posTable.length - 1]
+      const crownLeft = lastPos.left + 20  // 卡片约 40% 宽，+20 近似居中
+      const crownTop = lastPos.top - 8    // 卡片顶部上方约 8%
+      this.setData({ displaySteps, showCrown: list.length > 0, arrowPositions, crownLeft, crownTop })
     },
   },
 

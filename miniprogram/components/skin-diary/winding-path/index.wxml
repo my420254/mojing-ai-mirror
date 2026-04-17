@@ -7,7 +7,7 @@
   <image class="winding-path__bg" src="{{windingPathUrl}}" mode="aspectFill" />
 
   <!-- 终点皇冠 -->
-  <image wx:if="{{showCrown}}" class="winding-path__crown" src="{{crownUrl}}" mode="aspectFit" style="left: 86%; top: 82%; z-index: 0;" />
+  <image wx:if="{{showCrown}}" class="winding-path__crown" src="{{crownUrl}}" mode="aspectFit" style="left: {{crownLeft}}%; top: {{crownTop}}%; z-index: 3;" />
 
   <!-- 左切换箭头 -->
   <view class="winding-path__arrow winding-path__arrow--left" bind:tap="onSwitchLeft">
