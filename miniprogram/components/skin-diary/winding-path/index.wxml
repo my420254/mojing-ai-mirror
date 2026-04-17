@@ -34,10 +34,4 @@
     </view>
   </block>
 
-  <!-- 步骤顺序箭头 -->
-  <block wx:for="{{arrowPositions}}" wx:key="*this">
-    <view class="winding-path__step-arrow" style="left: {{item.left}}%; top: {{item.top}}%;">
-      <text>↓</text>
-    </view>
-  </block>
 </view>
