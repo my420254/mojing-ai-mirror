@@ -54,7 +54,7 @@ Component({
 
   methods: {
     handleJournalCta() {
-      wx.navigateTo({ url: '/pages/skin-diary/chat/index' })
+      wx.navigateTo({ url: '/pages/skin-diary/index' })
     },
 
     handleStarTap(e) {

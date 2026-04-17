@@ -310,6 +310,17 @@ Page({
     this.setData({ previewCurrent: e.detail.current })
   },
 
+  onImageUpload() {
+    wx.chooseMedia({
+      mediaType: ['image'],
+      count: 1,
+      success: (res) => {
+        // TODO: 上传逻辑待确认接口后补充
+        console.log('选图成功', res.tempFiles)
+      },
+    })
+  },
+
   onBack() {
     wx.navigateBack()
   },

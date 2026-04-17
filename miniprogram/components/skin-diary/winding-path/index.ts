@@ -8,7 +8,7 @@ import { SKIN_DIARY_WINDING_PATH, SKIN_DIARY_CROWN_ICON } from '../../../constan
 const POS_3STEP: Array<{ left: number; top: number }> = [
   { left: 50.0, top: 16.8 }, // step1 右上（左移防溢出）
   { left: 0,   top: 37.4 }, // step2 左中
-  { left: 62.7, top: 87.0 }, // step3 底部右
+  { left: 58, top: 74 }, // step3 底部右（避免遮住时间戳）
 ]
 
 // 2-step 百分比坐标
@@ -37,6 +37,7 @@ Component({
     crownUrl: SKIN_DIARY_CROWN_ICON,
     displaySteps: [] as DisplayStep[],
     showCrown: false,
+    arrowPositions: [] as Array<{ left: number; top: number }>,
   },
 
   observers: {
@@ -47,7 +48,11 @@ Component({
         const pos = posTable[i] ?? posTable[posTable.length - 1]
         return { ...s, _posLeft: pos.left, _posTop: pos.top }
       })
-      this.setData({ displaySteps, showCrown: list.length > 0 })
+      const arrowPositions = displaySteps.slice(0, -1).map((_, i) => ({
+        left: (posTable[i].left + posTable[i + 1].left) / 2,
+        top: (posTable[i].top + posTable[i + 1].top) / 2,
+      }))
+      this.setData({ displaySteps, showCrown: list.length > 0, arrowPositions })
     },
   },
 

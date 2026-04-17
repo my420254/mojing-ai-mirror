@@ -278,14 +278,17 @@ page {
   &__badge {
     background: #e85d5d;
     border-radius: 8rpx;
-    padding: 2rpx 8rpx;
+    padding: 4rpx 12rpx;
+    display: flex;
+    align-items: center;
+    justify-content: center;
   }
 
   &__badge-text {
     font-size: 20rpx;
     font-weight: 500;
     color: #fff;
-    line-height: 30rpx;
+    line-height: 1;
   }
 
   // 多图横向滚动区
@@ -393,14 +396,17 @@ page {
   &__badge {
     background: #e85d5d;
     border-radius: 8rpx;
-    padding: 2rpx 10rpx;
+    padding: 4rpx 12rpx;
+    display: flex;
+    align-items: center;
+    justify-content: center;
   }
 
   &__badge-text {
     font-size: 20rpx;
     font-weight: 500;
     color: #fff;
-    line-height: 30rpx;
+    line-height: 1;
   }
 
   // 多图横向滚动区
@@ -549,7 +555,7 @@ page {
     justify-content: center;
   }
 
-  &__mic-icon {
+  &__plus-icon {
     font-size: 44rpx;
   }
 

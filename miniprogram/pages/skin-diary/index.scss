@@ -141,6 +141,8 @@ $card-border: #f1e6e4;
   padding: 20rpx 20rpx 24rpx;
   position: relative;
   margin-bottom: 24rpx;
+  display: flex;
+  flex-direction: column;
 }
 
 // Summary row
@@ -232,7 +234,7 @@ $card-border: #f1e6e4;
 .page__chips-label {
   font-family: "Noto Sans SC", sans-serif;
   font-weight: 700;
-  font-size: 22rpx;
+  font-size: 24rpx;
   color: #6b4f3f;
   line-height: 52rpx;
   flex-shrink: 0;
@@ -244,11 +246,10 @@ $card-border: #f1e6e4;
   flex: 1;
 }
 
-// Wonder button（Figma: 位于 summary card 右侧中部，避免覆盖缩略图）
+// Wonder button（Figma: 位于当前关注行右下角，文档流布局避免遮盖 chips）
 .page__wonder-btn {
-  position: absolute;
-  right: 28rpx;
-  top: 110rpx;
+  align-self: flex-end;
+  margin-top: 12rpx;
   display: flex;
   align-items: center;
   gap: 8rpx;

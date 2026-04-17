@@ -1,6 +1,5 @@
 // Figma: node 104-266 / step-node 浮动卡
 // 点击卡片 → 触发 tap 事件，父组件决定跳转（Story 2.2 规范：navigateTo chat）
-import { SKIN_DIARY_STEP_ICON } from '../../../constants/ui-assets'
 
 Component({
   options: {
@@ -16,9 +15,7 @@ Component({
     activeTab: { type: String, value: 'morning' as 'morning' | 'evening' },
   },
 
-  data: {
-    stepIconUrl: SKIN_DIARY_STEP_ICON,
-  },
+  data: {},
 
   methods: {
     onTap() {

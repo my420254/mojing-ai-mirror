@@ -47,5 +47,3 @@ export const SKIN_DIARY_ICON_DIARY = '/assets/images/skin_diary_icon_diary.svg'
 export const SKIN_DIARY_WINDING_PATH = '/assets/images/skin-diary/winding_path.svg'
 // Story 2.2：终点皇冠图标
 export const SKIN_DIARY_CROWN_ICON = '/assets/images/skin-diary/crown.svg'
-// Story 2.2：步骤节点左侧 15×15 图标
-export const SKIN_DIARY_STEP_ICON = '/assets/images/skin-diary/step_icon.svg'

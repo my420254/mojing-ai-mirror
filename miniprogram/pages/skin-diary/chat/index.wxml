@@ -229,12 +229,12 @@
         disabled="{{streaming}}"
       />
       <view class="input-box__actions">
-        <view class="input-box__action-btn">
-          <text class="input-box__mic-icon">🎤</text>
+        <view class="input-box__action-btn" bind:tap="onImageUpload">
+          <text class="input-box__plus-icon">＋</text>
         </view>
-        <!-- streaming 时发送按钮置灰 -->
+        <!-- streaming 或输入为空时发送按钮置灰 -->
         <view
-          class="input-box__action-btn input-box__send-btn {{streaming ? 'input-box__send-btn--disabled' : ''}}"
+          class="input-box__action-btn input-box__send-btn {{streaming || !inputValue ? 'input-box__send-btn--disabled' : ''}}"
           bind:tap="onSend"
         >
           <text class="input-box__send-icon">↑</text>
