@@ -52,7 +52,7 @@ Component({
       })
       // 皇冠跟随最后一个步骤节点，居中在卡片上方
       const lastPos = posTable[list.length - 1] ?? posTable[posTable.length - 1]
-      const crownLeft = lastPos.left + 38  // 卡片约 40% 宽，+38 偏右侧居中
+      const crownLeft = lastPos.left + 32  // 卡片约 40% 宽，+32 居中偏右
       const crownTop = lastPos.top - 8    // 卡片顶部上方约 8%
       this.setData({ displaySteps, showCrown: list.length > 0, crownLeft, crownTop })
     },
