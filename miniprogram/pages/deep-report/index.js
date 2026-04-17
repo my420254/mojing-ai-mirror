@@ -81,7 +81,7 @@ Page({
     trackTalentTags: [],
     trackSignalItems: [],
 
-    isOverviewExpanded: true,
+    isOverviewExpanded: false,
     isFairyWhisperExpanded: false,
   },
 
@@ -91,6 +91,11 @@ Page({
   },
 
   onShow() {
+    const token = wx.getStorageSync('token')
+    if (!token) {
+      wx.navigateTo({ url: '/pages/activate/index' })
+      return
+    }
     const pages = getCurrentPages()
     const currentPage = pages[pages.length - 1]
     // 只使用 URL 参数中的 reportId，不使用硬编码的测试 ID
@@ -273,7 +278,13 @@ Page({
   },
 
   handleViewSignals() {
-    wx.showToast({ title: '功能开发中', icon: 'none' })
+    this.setData({
+      activeTab: 'decode',
+      pageBgStyle: TAB_BG_STYLES.decode,
+      pageHeaderBgStyle: TAB_HEADER_BG.decode,
+      pageHeaderBorderColor: TAB_DIVIDER_COLOR.decode,
+    })
+    this._scrollToTop()
   },
 
   handleViewAttribute() {
