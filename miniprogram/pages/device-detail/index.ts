@@ -4,7 +4,6 @@ import { FIGMA_DEVICE_MIRROR_HERO } from '../../constants/figma-assets'
 const MIRROR_SRC = FIGMA_DEVICE_MIRROR_HERO
 const STAT_MAGIC_SRC = '/assets/images/device_detail_stat_magic.svg'
 const STAT_TIME_SRC = '/assets/images/device_detail_stat_time.svg'
-const NAV_BACK_SRC = '/assets/images/device_detail_nav_back.svg'
 const ICON_BRIGHTNESS = '/assets/images/device_detail_icon_brightness.svg'
 const ICON_COLORTEMP = '/assets/images/device_detail_icon_colortemp.svg'
 const ICON_VOLUME = '/assets/images/device_detail_icon_volume.svg'
@@ -88,7 +87,6 @@ Page({
     mirrorSrc: MIRROR_SRC,
     statMagicSrc: STAT_MAGIC_SRC,
     statTimeSrc: STAT_TIME_SRC,
-    navBackSrc: NAV_BACK_SRC,
     wifiIconSrc: ICON_WIFI,
     chevronSrc: CHEVRON_SRC,
     photoBusy: false,

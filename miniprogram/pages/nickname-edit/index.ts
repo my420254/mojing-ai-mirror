@@ -5,19 +5,14 @@ import { getStoredUserDisplayName, mergeStoredUserProfile } from '../../utils/us
 /** 与后端 `AppMemberUserUpdateReqVO` 中昵称 `@Size(max = 20)` 一致 */
 const NICKNAME_MAX_LEN = 20
 
-function computeNavLayout(): {
-  navBarInnerHeight: number
-  saveBtnOffsetRight: number
-} {
+function computeNavBarInnerHeight(): number {
   try {
     const win = wx.getSystemInfoSync()
     const menu = wx.getMenuButtonBoundingClientRect()
     const topGap = menu.top - win.statusBarHeight
-    const navBarInnerHeight = topGap * 2 + menu.height
-    const saveBtnOffsetRight = win.windowWidth - menu.left + 8
-    return { navBarInnerHeight, saveBtnOffsetRight }
+    return topGap * 2 + menu.height
   } catch {
-    return { navBarInnerHeight: 44, saveBtnOffsetRight: 16 }
+    return 44
   }
 }
 
@@ -25,19 +20,17 @@ Page({
   data: {
     statusBarHeight: 0,
     navBarInnerHeight: 44,
-    saveBtnOffsetRight: 16,
     nickname: '',
     saveBusy: false,
   },
 
   onLoad() {
     const win = wx.getSystemInfoSync()
-    const { navBarInnerHeight, saveBtnOffsetRight } = computeNavLayout()
+    const navBarInnerHeight = computeNavBarInnerHeight()
     const local = getStoredUserDisplayName() || ''
     this.setData({
       statusBarHeight: win.statusBarHeight,
       navBarInnerHeight,
-      saveBtnOffsetRight,
       nickname: local,
     })
     void this.bootstrapNicknameFromServer(local)

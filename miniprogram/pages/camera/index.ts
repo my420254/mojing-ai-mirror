@@ -4,8 +4,6 @@ Page({
     safeAreaBottom: 0,
     headerPaddingTop: 100,
     flash: 'auto' as 'auto' | 'on' | 'off',
-    /** Figma 360:3044 相册唤醒中弹窗 */
-    showAlbumModal: false,
   },
 
   onLoad() {
@@ -55,22 +53,7 @@ Page({
     })
   },
 
-  openAlbumPermissionModal() {
-    this.setData({ showAlbumModal: true })
-  },
-
-  onAlbumModalSkip() {
-    this.setData({ showAlbumModal: false })
-  },
-
-  onAlbumModalCatch() {},
-
-  onAlbumModalGrant() {
-    this.setData({ showAlbumModal: false })
-    this.pickFromAlbumAndReturn()
-  },
-
-  /** 同意唤醒后：选择相册图片并沿用原有回传逻辑 */
+  /** 从相册选图并沿用原有回传逻辑（系统权限由微信处理） */
   pickFromAlbumAndReturn() {
     wx.chooseMedia({
       count: 1,

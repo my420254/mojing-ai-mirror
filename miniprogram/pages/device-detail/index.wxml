@@ -2,7 +2,13 @@
   <view class="device-detail-nav" style="padding-top: {{statusBarHeight}}px;">
     <view class="device-detail-nav__inner">
       <view class="device-detail-nav__back" bindtap="goBack">
-        <image class="device-detail-nav__back-img" src="{{navBackSrc}}" mode="aspectFit" />
+        <view class="nav-back">
+          <image
+            class="nav-back__icon"
+            src="../../assets/icons/nav-back-diag.svg"
+            mode="aspectFit"
+          />
+        </view>
       </view>
       <text class="device-detail-nav__title">{{deviceName}}</text>
     </view>

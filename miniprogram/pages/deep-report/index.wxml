@@ -6,7 +6,13 @@
     <view class="header-title-row">
       <!-- 返回按钮 -->
       <view class="header-back-btn" bindtap="handleBack">
-        <text class="header-back-icon">‹</text>
+        <view class="nav-back">
+          <image
+            class="nav-back__icon"
+            src="../../assets/icons/nav-back-diag.svg"
+            mode="aspectFit"
+          />
+        </view>
       </view>
       <view class="header-stars header-stars--left">
         <text class="hstar hstar--xs">✦</text>

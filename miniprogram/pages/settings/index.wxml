@@ -1,7 +1,13 @@
 <view class="settings-page">
   <view class="settings-header" style="padding-top: {{statusBarHeight}}px;">
     <view class="settings-nav">
-      <view class="settings-nav__back" bindtap="goBack">←</view>
+      <view bindtap="goBack" class="nav-back">
+        <image
+          class="nav-back__icon"
+          src="../../assets/icons/nav-back-diag.svg"
+          mode="aspectFit"
+        />
+      </view>
       <text class="settings-nav__title">设置</text>
     </view>
   </view>

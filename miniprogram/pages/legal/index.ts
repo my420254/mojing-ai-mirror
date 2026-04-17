@@ -1,72 +1,45 @@
-const AGREEMENT_TEXT = `[知己魔镜]用户协议
+import { AGREEMENT_FULL_TEXT } from './agreement-text'
+import { PRIVACY_FULL_TEXT } from './privacy-text'
 
-欢迎您使用知己魔镜（以下简称"本平台"）提供的各项服务。本用户协议（以下简称"本协议"）是您与知己魔镜运营主体（以下简称"本平台运营方"）之间就您注册、登录、使用本平台服务所订立的具有法律约束力的契约。
-
-在您注册成为本平台用户或使用本平台任何服务前，请务必仔细阅读并充分理解本协议的全部条款，特别是关于本平台运营方免责条款、知识产权、用户隐私保护、争议解决方式以及限制或免除责任的条款（相关条款可能以加粗、下划线等形式提示您重点关注）。您一旦点击"同意""注册"或实际使用本平台服务，即表示您已充分阅读、理解并接受本协议的全部内容，自愿与本平台运营方订立本协议，并同意受本协议约束。若您不同意本协议任何条款，请勿注册或使用本平台服务。
-
-本平台运营方有权根据法律法规变化、业务发展需要及技术升级等情况，对本协议内容进行修改或更新。修改后的协议内容将通过本平台首页公告、弹窗提示等合理方式向您公示。若您在本协议修改或更新后继续使用本平台服务，即视为您已充分阅读、理解并接修改或更新后的协议内容；若您不同意修改或更新后的协议内容，请立即停止使用本平台服务。
-
-一、服务内容
-1.1 本平台提供智能化妆镜配套的皮肤检测、护肤建议、产品管理等服务。
-1.2 本平台提供的AI分析结果仅供参考，不构成医疗建议。
-
-二、用户行为规范
-2.1 用户应提供真实、准确的注册信息。
-2.2 用户不得利用本平台从事违法活动。
-2.3 用户应妥善保管账号密码，因用户自身原因导致的损失由用户自行承担。
-
-三、知识产权
-3.1 本平台的所有内容（包括但不限于文字、图片、软件、音频等）均受知识产权法保护。
-3.2 未经本平台书面授权，用户不得复制、传播本平台内容。`
-
-const PRIVACY_TEXT = `[知己魔镜]隐私政策
-
-欢迎您使用知己魔镜（以下简称"本平台"）提供的各项服务。知己魔镜运营主体（以下简称"我们"）作为本平台的运营方，高度重视您的个人信息保护与隐私安全。本隐私政策旨在向您清晰说明我们在收集、使用、存储、共享、转让、公开披露及保护您个人信息的具体做法，以及您享有的相关权利。
-
-在您注册、登录或使用本平台任何服务前，请务必仔细阅读并充分理解本隐私政策的全部内容，特别是以加粗形式提示的与您重大权益相关的条款。您一旦点击"同意""注册"或实际使用本平台服务，即表示您已充分阅读、理解并接受本隐私政策的全部约定，同意我们按照本隐私政策处理您的个人信息。若您不同意本隐私政策的任何内容，请立即停止注册或使用本平台服务。
-
-一、政策概述
-1.1 适用范围
-本隐私政策适用于我们通过本平台（包括但不限于网站、移动应用程序、小程序等）向您提供的所有服务，以及在服务过程中对您个人信息的收集、使用、存储、共享、转让、公开披露等活动。
-
-二、我们收集的信息
-2.1 注册信息：手机号码、微信账号等。
-2.2 设备信息：设备型号、操作系统、网络状态等。
-2.3 皮肤检测数据：面部图像、皮肤分析结果等。
-2.4 使用记录：功能使用频率、偏好设置等。
-
-三、信息使用目的
-3.1 提供核心服务功能。
-3.2 改善产品体验和服务质量。
-3.3 保障账户和平台安全。
-
-四、信息保护
-4.1 我们采用加密存储、访问控制等技术手段保护您的个人信息。
-4.2 未经您的同意，我们不会向第三方披露您的个人信息。`
-
-function splitHeadingAndBody(full: string): { heading: string; body: string } {
-  const idx = full.indexOf('\n')
-  if (idx === -1) return { heading: full.trim(), body: '' }
-  const heading = full.slice(0, idx).trim()
-  const body = full.slice(idx + 1).replace(/^\n+/, '')
-  return { heading, body }
+function computeNavBarInnerHeight(): number {
+  try {
+    const win = wx.getSystemInfoSync()
+    const menu = wx.getMenuButtonBoundingClientRect()
+    const topGap = menu.top - win.statusBarHeight
+    return topGap * 2 + menu.height
+  } catch {
+    return 44
+  }
 }
 
 Page({
   data: {
+    statusBarHeight: 0,
+    navBarInnerHeight: 44,
+    scrollHeightPx: 500,
     title: '',
-    heading: '',
-    body: '',
+    legalContent: '',
   },
 
   onLoad(options: Record<string, string | undefined>) {
-    const type = options.type || 'agreement'
-    const full = type === 'agreement' ? AGREEMENT_TEXT : PRIVACY_TEXT
-    const { heading, body } = splitHeadingAndBody(full)
+    const win = wx.getSystemInfoSync()
+    const type = options.type === 'privacy' ? 'privacy' : 'agreement'
+    const legalContent = type === 'agreement' ? AGREEMENT_FULL_TEXT : PRIVACY_FULL_TEXT
+    const navBarInnerHeight = computeNavBarInnerHeight()
+    const scrollHeightPx = Math.max(
+      200,
+      win.windowHeight - win.statusBarHeight - navBarInnerHeight,
+    )
     this.setData({
+      statusBarHeight: win.statusBarHeight,
+      navBarInnerHeight,
+      scrollHeightPx,
       title: type === 'agreement' ? '用户协议' : '隐私政策',
-      heading,
-      body,
+      legalContent,
     })
+  },
+
+  goBack() {
+    wx.navigateBack()
   },
 })

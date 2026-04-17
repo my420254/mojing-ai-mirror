@@ -1,3 +1,5 @@
+@import '../../styles/nav-back.scss';
+
 $gold: #b8935a;
 $gold-light: #d4b06a;
 $card-border: #f1e6e4;
@@ -48,13 +50,6 @@ $card-border: #f1e6e4;
   display: flex;
   align-items: center;
   justify-content: center;
-}
-
-.page__back-icon {
-  font-size: 52rpx;
-  color: #7a6b5c;
-  line-height: 1;
-  margin-top: -4rpx;
 }
 
 .page__title {

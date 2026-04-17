@@ -353,9 +353,6 @@ Page({
     /** 消息区高度（px），避免开发者工具里 calc(100vh) 与 Skyline 导致列表高度为 0 */
     msgListHeightPx: 400,
     showAttach: false,
-    /** 相机/相册「唤醒」说明弹窗（点击拍摄照片 / 上传照片后展示） */
-    showCameraModal: false,
-    permType: 'camera' as 'camera' | 'album',
     showMenu: false,
     showDeviceList: false,
     /** Figma 360:2866 全屏图片预览 */
@@ -1002,12 +999,7 @@ Page({
     this.setData({ showAttach: !this.data.showAttach })
   },
 
-  /**
-   * 相机入口：
-   * - scope.camera === true  → 已授权，直接跳转相机页（不再弹说明框）
-   * - scope.camera === false → 已拒绝，引导前往系统设置开启
-   * - scope.camera === undefined → 首次使用，弹"相机唤醒中"说明框
-   */
+  /** 相机入口：走微信 `getSetting` / `authorize` / 系统授权，无自定义「唤醒」弹窗 */
   onCamera() {
     this.setData({ showAttach: false })
     wx.getSetting({
@@ -1026,45 +1018,37 @@ Page({
             },
           })
         } else {
-          // 首次：展示说明弹窗
-          this.setData({ showCameraModal: true, permType: 'camera' })
+          wx.authorize({
+            scope: 'scope.camera',
+            success: () => this.navigateToCamera(),
+            fail: () => {
+              wx.showModal({
+                title: '需要相机权限',
+                content: '拍摄需要相机权限。若此前拒绝过，请在设置中开启「相机」。',
+                confirmText: '去设置',
+                cancelText: '取消',
+                success: (m) => {
+                  if (m.confirm) wx.openSetting()
+                },
+              })
+            },
+          })
         }
       },
       fail: () => {
-        this.setData({ showCameraModal: true, permType: 'camera' })
+        wx.authorize({
+          scope: 'scope.camera',
+          success: () => this.navigateToCamera(),
+          fail: () => wx.showToast({ title: '需要相机权限', icon: 'none' }),
+        })
       },
     })
   },
 
-  /**
-   * 相册入口：
-   * wx.chooseMedia 由系统处理相册权限，无需显式 authorize。
-   * 仅首次展示"相册唤醒中"说明框（通过 Storage 标记），之后直接调起选图。
-   */
+  /** 相册入口：直接调起系统选图（权限由系统处理） */
   onAlbum() {
     this.setData({ showAttach: false })
-    let explained = false
-    try {
-      explained = !!wx.getStorageSync('mojing-album-explained')
-    } catch { /* ignore */ }
-    if (explained) {
-      this.pickFromAlbum()
-    } else {
-      this.setData({ showCameraModal: true, permType: 'album' })
-    }
-  },
-
-  /** 用户在说明弹窗点击"同意唤醒" */
-  onPermGrant() {
-    const permType = this.data.permType
-    this.setData({ showCameraModal: false })
-    if (permType === 'camera') {
-      this.navigateToCamera()
-    } else {
-      // 记录"已看过说明"，下次直接跳过弹窗
-      try { wx.setStorageSync('mojing-album-explained', true) } catch { /* ignore */ }
-      this.pickFromAlbum()
-    }
+    this.pickFromAlbum()
   },
 
   /** 跳转相机拍摄页，监听拍照结果回调 */
@@ -1311,13 +1295,6 @@ Page({
       this.setData({ genieSending: false })
     }
   },
-
-  onPermSkip() {
-    this.setData({ showCameraModal: false })
-  },
-
-  /** 阻止点击弹窗内容区关闭（遮罩 bindtap 仍生效） */
-  onPermModalCatch() {},
 
   onMore() {
     if (this.data.type === 'report') {

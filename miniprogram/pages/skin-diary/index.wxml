@@ -5,7 +5,13 @@
     <view class="page__status-bar" style="height: {{statusBarHeight}}px" />
     <view class="page__header">
       <view class="page__back" bind:tap="onBack">
-        <text class="page__back-icon">‹</text>
+        <view class="nav-back">
+          <image
+            class="nav-back__icon"
+            src="../../assets/icons/nav-back-diag.svg"
+            mode="aspectFit"
+          />
+        </view>
       </view>
       <text class="page__title">肌肤日记</text>
     </view>

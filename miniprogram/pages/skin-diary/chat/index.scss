@@ -1,3 +1,5 @@
+@import '../../../styles/nav-back.scss';
+
 // Figma: node 104-272（对话页面）
 // Design tokens: Noto Sans SC + Noto Serif SC；gold #b8935a；card border rgba(243,207,203,0.5)
 
@@ -39,14 +41,6 @@ page {
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
-  }
-
-  &__back-icon {
-    font-size: 56rpx;
-    color: #333;
-    font-weight: 300;
-    line-height: 1;
-    margin-top: -4rpx;
   }
 
   // 日记图标圆圈（Figma: node 1-4186, border rgba(232,145,154,0.6) 1.5px, size 32px）

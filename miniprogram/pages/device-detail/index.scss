@@ -1,3 +1,5 @@
+@import '../../styles/nav-back.scss';
+
 // Figma 381:6950 DeviceDetailPage / 381:7042 控制区
 .device-detail-page {
   min-height: 100vh;
@@ -27,18 +29,10 @@
   left: 16px;
   top: 50%;
   transform: translateY(-50%);
-  width: 44px;
-  height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 50%;
   box-sizing: border-box;
-}
-
-.device-detail-nav__back-img {
-  width: 20px;
-  height: 20px;
 }
 
 .device-detail-nav__title {

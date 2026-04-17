@@ -1,11 +1,16 @@
 <view class="nickname-page">
   <view class="nickname-nav" style="padding-top: {{statusBarHeight}}px;">
     <view class="nickname-nav__inner" style="height: {{navBarInnerHeight}}px;">
-      <view class="nickname-nav__back" bindtap="goBack">←</view>
-      <text class="nickname-nav__title">修改昵称</text>
-      <view class="nickname-nav__save-wrap" style="right: {{saveBtnOffsetRight}}px;">
-        <text class="nickname-nav__save" bindtap="onSave">保存</text>
+      <view class="nickname-nav__back" bindtap="goBack">
+        <view class="nav-back">
+          <image
+            class="nav-back__icon"
+            src="../../assets/icons/nav-back-diag.svg"
+            mode="aspectFit"
+          />
+        </view>
       </view>
+      <text class="nickname-nav__title">修改昵称</text>
     </view>
   </view>
 
@@ -19,6 +24,14 @@
         confirm-type="done"
       />
       <text class="nickname-counter {{nickname.length > 20 ? 'nickname-counter--over' : ''}}">{{nickname.length}}/20 个字</text>
+    </view>
+    <view class="nickname-save-row">
+      <view
+        class="nickname-save-btn {{saveBusy ? 'nickname-save-btn--disabled' : ''}}"
+        bindtap="onSave"
+      >
+        保存
+      </view>
     </view>
   </view>
 

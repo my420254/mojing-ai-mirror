@@ -3,7 +3,13 @@
   <!-- 自定义导航栏 -->
   <view style="padding-top: {{statusBarHeight}}px; background: #FFF5F0;">
     <view style="height: 44px; display: flex; align-items: center; padding: 0 16px; position: relative;">
-      <view bindtap="goBack" style="font-size: 24px; color: #666; width: 32px;">←</view>
+      <view bindtap="goBack" class="nav-back">
+        <image
+          class="nav-back__icon"
+          src="../../assets/icons/nav-back-diag.svg"
+          mode="aspectFit"
+        />
+      </view>
       <text style="position: absolute; left: 50%; transform: translateX(-50%); font-size: 17px; font-weight: bold; color: #2B2B2B;">历史报告</text>
     </view>
   </view>
