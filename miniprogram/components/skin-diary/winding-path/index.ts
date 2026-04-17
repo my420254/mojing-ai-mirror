@@ -17,6 +17,18 @@ const POS_2STEP: Array<{ left: number; top: number }> = [
   { left: 0,   top: 37.4 }, // step2 左中
 ]
 
+// 顺序箭头：精确落在 SVG Bezier 路径上
+// viewBox 322.401×392.328，坐标转百分比 = coord/dim*100
+// 3-step 箭头：seg2 t≈0.25 → (35%,34%)；seg3 t≈0.05 → (62%,55%)
+const ARROW_3STEP: Array<{ left: number; top: number }> = [
+  { left: 35, top: 34 }, // step1→step2：seg2 Bezier t=0.25
+  { left: 62, top: 55 }, // step2→step3：seg3 Bezier t=0.05
+]
+// 2-step 箭头：仅 seg2 t≈0.25
+const ARROW_2STEP: Array<{ left: number; top: number }> = [
+  { left: 35, top: 34 },
+]
+
 interface DisplayStep extends StepVO {
   _posLeft: number
   _posTop: number
@@ -50,13 +62,12 @@ Component({
         const pos = posTable[i] ?? posTable[posTable.length - 1]
         return { ...s, _posLeft: pos.left, _posTop: pos.top }
       })
-      const arrowPositions = displaySteps.slice(0, -1).map((_, i) => ({
-        left: (posTable[i].left + posTable[i + 1].left) / 2,
-        top: (posTable[i].top + posTable[i + 1].top) / 2,
-      }))
+      // 箭头落在 SVG Bezier 曲线精确坐标，而非步骤节点中点
+      const arrowTable = list.length >= 3 ? ARROW_3STEP : ARROW_2STEP
+      const arrowPositions = arrowTable.slice(0, list.length - 1)
       // 皇冠跟随最后一个步骤节点，居中在卡片上方
       const lastPos = posTable[list.length - 1] ?? posTable[posTable.length - 1]
-      const crownLeft = lastPos.left + 20  // 卡片约 40% 宽，+20 近似居中
+      const crownLeft = lastPos.left + 28  // 卡片约 40% 宽，+28 近似右侧居中
       const crownTop = lastPos.top - 8    // 卡片顶部上方约 8%
       this.setData({ displaySteps, showCrown: list.length > 0, arrowPositions, crownLeft, crownTop })
     },
