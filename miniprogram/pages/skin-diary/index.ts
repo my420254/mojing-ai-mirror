@@ -136,11 +136,7 @@ Page({
       ) as StateKey
       const cfg = STATE_CONFIG[stateKey]
 
-      // 截断 summary 超 22 个字符（emoji 安全）
-      const summary = diary.summary || ''
-      const graphemes = Array.from(summary)
-      const truncatedSummary =
-        graphemes.length > 22 ? graphemes.slice(0, 22).join('') + '...' : summary
+      const truncatedSummary = diary.summary || ''
 
       // isYesterday 时间戳格式化（兼容毫秒数字 / "YYYY-MM-DD HH:mm:ss" 字符串）
       let timestampLabel = ''

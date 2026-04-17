@@ -7,19 +7,16 @@
   display: inline-flex;
   flex-direction: column;
   align-items: center;
-  border-radius: 24rpx;
-  padding: 16rpx 20rpx;
-  box-sizing: border-box;
   min-width: 280rpx;
   max-width: 400rpx;
-  min-height: 88rpx;
-  height: auto;
 
   // 晨间：Figma 104-266
   &--morning {
-    background: #fff;
-    border: 1.4rpx solid #f3cfcb;
-    box-shadow: 0 12rpx 48rpx rgba(180, 100, 120, 0.12);
+    .step-node__inner {
+      background: #fff;
+      border: 1.4rpx solid #f3cfcb;
+      box-shadow: 0 12rpx 48rpx rgba(180, 100, 120, 0.12);
+    }
 
     .step-node__link {
       color: #d77c8f;
@@ -28,9 +25,11 @@
 
   // 晚间：Figma 104-267
   &--evening {
-    background: #f2faff;
-    border: 1.4rpx solid #91a0c3;
-    box-shadow: 0 12rpx 48rpx rgba(100, 120, 180, 0.12);
+    .step-node__inner {
+      background: #f2faff;
+      border: 1.4rpx solid #91a0c3;
+      box-shadow: 0 12rpx 48rpx rgba(100, 120, 180, 0.12);
+    }
 
     .step-node__link {
       color: #53679d;
@@ -43,6 +42,10 @@
     align-items: center;
     gap: 10rpx;
     width: 100%;
+    border-radius: 24rpx;
+    padding: 16rpx 20rpx;
+    box-sizing: border-box;
+    min-height: 88rpx;
   }
 
   &__emoji {
