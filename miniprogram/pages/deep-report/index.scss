@@ -480,6 +480,67 @@
   background: linear-gradient(to right, rgba(0,0,0,0), rgba(212,176,106,0.2), rgba(212,160,106,0.15), rgba(0,0,0,0));
 }
 
+/* 未登录提示 */
+.login-required-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 120rpx 40rpx;
+}
+
+.login-required-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24rpx;
+  padding: 72rpx 48rpx;
+  background: linear-gradient(126deg, rgba(255,253,250,0.92) 6%, rgba(252,246,240,0.88) 94%);
+  border-radius: 36rpx;
+  border: 1.5rpx solid rgba(212,176,106,0.2);
+  box-shadow: 0 8rpx 32rpx rgba(180,140,100,0.08);
+  width: 100%;
+}
+
+.login-required-icon {
+  font-size: 72rpx;
+  color: #d4b06a;
+  line-height: 1;
+  opacity: 0.7;
+}
+
+.login-required-title {
+  font-size: 34rpx;
+  font-weight: 600;
+  color: #5a4e3e;
+  font-family: "Noto Serif SC", serif;
+  letter-spacing: 2rpx;
+  text-align: center;
+}
+
+.login-required-desc {
+  font-size: 24rpx;
+  color: #9a8a78;
+  line-height: 40rpx;
+  text-align: center;
+  font-family: "Noto Sans SC", sans-serif;
+}
+
+.login-required-btn {
+  margin-top: 16rpx;
+  padding: 24rpx 80rpx;
+  border-radius: 9999rpx;
+  background: linear-gradient(135deg, #e8c990, #c8a070);
+  box-shadow: 0 4rpx 16rpx rgba(200,160,112,0.3);
+}
+
+.login-required-btn-text {
+  font-size: 30rpx;
+  font-weight: 500;
+  color: #fff;
+  font-family: "Noto Sans SC", sans-serif;
+  letter-spacing: 4rpx;
+}
+
 /* 页脚 */
 .report-footer {
   padding: 24rpx 0 16rpx;

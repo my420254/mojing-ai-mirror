@@ -26,8 +26,8 @@
     <!-- 标题底部分隔线 -->
     <view class="header-title-divider"></view>
 
-    <!-- 标签导航栏 -->
-    <view class="header-tab-bar">
+    <!-- 标签导航栏（未登录时隐藏） -->
+    <view class="header-tab-bar" wx:if="{{isLoggedIn}}">
       <view class="header-tab {{activeTab === 'overview' ? 'header-tab--active' : ''}}" bindtap="handleTabTap" data-tab="overview">
         <view class="tab-active-bg" wx:if="{{activeTab === 'overview'}}"></view>
         <view class="tab-active-glow" wx:if="{{activeTab === 'overview'}}"></view>
@@ -61,7 +61,19 @@
     </view>
   </view>
 
-  <magic-page-bg bg-style="{{pageBgStyle}}">
+  <!-- 未登录提示 -->
+  <view wx:if="{{!isLoggedIn}}" class="login-required-wrap">
+    <view class="login-required-card">
+      <text class="login-required-icon">✦</text>
+      <text class="login-required-title">登录后查看深度报告</text>
+      <text class="login-required-desc">专属肌肤检测报告，登录后即可解锁</text>
+      <view class="login-required-btn" bindtap="handleGoLogin">
+        <text class="login-required-btn-text">去登录</text>
+      </view>
+    </view>
+  </view>
+
+  <magic-page-bg wx:else bg-style="{{pageBgStyle}}">
     <view class="report-page">
 
       <!-- 肌肤全览内容 -->

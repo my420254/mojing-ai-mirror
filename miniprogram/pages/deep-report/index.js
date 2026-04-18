@@ -30,6 +30,7 @@ const TAB_DIVIDER_COLOR = {
 
 Page({
   data: {
+    isLoggedIn: true,
     statusBarHeight: 0,
     activeTab: 'overview',
     pageBgStyle: TAB_BG_STYLES.overview,
@@ -94,9 +95,10 @@ Page({
   onShow() {
     const token = wx.getStorageSync('token')
     if (!token) {
-      wx.navigateTo({ url: '/pages/activate/index' })
+      this.setData({ isLoggedIn: false })
       return
     }
+    this.setData({ isLoggedIn: true })
     const pages = getCurrentPages()
     const currentPage = pages[pages.length - 1]
     // 只使用 URL 参数中的 reportId，不使用硬编码的测试 ID
@@ -105,6 +107,10 @@ Page({
     if (this._loadedReportId === reportId && this._loadedReportId !== '') return
     this._loadedReportId = reportId
     this._loadReport(reportId)
+  },
+
+  handleGoLogin() {
+    wx.navigateTo({ url: '/pages/activate/index' })
   },
 
   async _loadReport(reportId) {
