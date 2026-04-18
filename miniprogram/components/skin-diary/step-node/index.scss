@@ -80,6 +80,12 @@
     flex-wrap: wrap;
     gap: 4rpx 8rpx;
     margin-top: 4rpx;
+
+    &--break {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 4rpx 0;
+    }
   }
 
   // Figma: bg #ede9ff text #7b68d9 5px rounded-11px

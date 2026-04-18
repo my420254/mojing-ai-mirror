@@ -4,7 +4,7 @@
     <text class="step-node__emoji">{{activeTab === 'evening' ? '🌙' : '☀️'}}</text>
     <view class="step-node__body">
       <text class="step-node__title">{{step.title}}</text>
-      <view class="step-node__meta">
+      <view class="step-node__meta {{index === 1 ? 'step-node__meta--break' : ''}}">
         <view wx:if="{{step.focus_area && step.focus_area !== '暂无显著局部问题'}}" class="step-node__focus">
           <text class="step-node__focus-text">{{step.focus_area}}</text>
         </view>
