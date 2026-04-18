@@ -16,8 +16,8 @@ Component({
   observers: {
     'morningSteps, eveningSteps, internalSteps': function(morning, evening, internal) {
       // 为每个步骤补充 isExpanded 交互状态
-      const enrich = (steps) => (steps || []).map((s, i) => ({
-        isExpanded: i === 0,
+      const enrich = (steps) => (steps || []).map((s) => ({
+        isExpanded: false,
         ...s,
       }))
       this.setData({

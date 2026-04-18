@@ -24,10 +24,10 @@
         <view class="acd__item-header">
           <text class="acd__item-index">{{index + 1}}.</text>
           <text class="acd__item-emoji">{{item.severity === 'high' ? '🔴' : '🟠'}}</text>
-          <text class="acd__item-name">{{item.label}}</text>
           <view wx:if="{{item.isNew}}" class="acd__item-badge">
             <text class="acd__item-badge-text">本次新检测到</text>
           </view>
+          <text class="acd__item-name">{{item.label}}</text>
         </view>
 
         <!-- 皮肤照片 -->

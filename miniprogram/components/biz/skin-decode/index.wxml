@@ -108,7 +108,7 @@
             bindchange="handleImageSwipe"
             data-signal-index="{{sIdx}}"
           >
-            <swiper-item wx:for="{{signal.images}}" wx:key="label" wx:for-item="img">
+            <swiper-item wx:for="{{signal.images}}" wx:key="index" wx:for-item="img">
               <view
                 class="image-slide"
                 bindtap="handleImageViewerOpen"
@@ -116,7 +116,7 @@
               >
                 <image class="signal-image" src="{{img.url}}" mode="aspectFill" />
                 <!-- 底部文字标签 -->
-                <view class="image-label-bar">
+                <view wx:if="{{img.label}}" class="image-label-bar">
                   <text class="image-label-text">{{img.label}}</text>
                 </view>
               </view>
@@ -133,7 +133,7 @@
             <view
               class="pagination-dot {{signal.currentImageIndex === imgIdx ? 'pagination-dot--active' : ''}}"
               wx:for="{{signal.images}}"
-              wx:key="label"
+              wx:key="index"
               wx:for-item="img"
               wx:for-index="imgIdx"
             />

@@ -91,12 +91,7 @@ Component({
           id: s.name || '',
           type: s.type || '',
         })
-        // 后端设计：images = [分析图, 原图]，第二张起统一标为"原图"
-        if (base.images && base.images.length > 1) {
-          base.images = base.images.map(function(img, idx) {
-            return idx === 0 ? img : Object.assign({}, img, { label: '原图' })
-          })
-        }
+        // 后端 images 数组每项均带 label 字段，支持多部位图
         return base
       })
       const tabOrder = ['structural', 'inflammatory', 'pigment', 'other']
