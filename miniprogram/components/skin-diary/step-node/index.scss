@@ -7,8 +7,8 @@
   display: inline-flex;
   flex-direction: column;
   align-items: center;
-  min-width: 280rpx;
-  max-width: 400rpx;
+  min-width: 240rpx;
+  max-width: 320rpx;
 
   // 晨间：Figma 104-266
   &--morning {
@@ -39,11 +39,11 @@
   &__inner {
     display: flex;
     flex-direction: row;
-    align-items: center;
-    gap: 10rpx;
+    align-items: flex-start;
+    gap: 8rpx;
     width: 100%;
     border-radius: 24rpx;
-    padding: 16rpx 20rpx;
+    padding: 14rpx 16rpx;
     box-sizing: border-box;
     min-height: 88rpx;
   }
@@ -68,9 +68,8 @@
     font-size: 24rpx;
     color: #2b2b2b;
     line-height: 30rpx;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: normal;
+    word-break: break-all;
   }
 
   &__meta {
@@ -92,14 +91,13 @@
   &__focus {
     background: #ede9ff;
     border-radius: 22rpx;
-    padding: 0 10rpx;
+    padding: 4rpx 10rpx;
     flex-shrink: 0;
     display: flex;
     align-items: center;
     justify-content: center;
-    height: 28rpx;
+    min-height: 28rpx;
     max-width: 100%;
-    overflow: hidden;
   }
 
   &__focus-text {
@@ -107,10 +105,9 @@
     font-weight: 500;
     font-size: 16rpx;
     color: #7b68d9;
-    line-height: 1;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    line-height: 22rpx;
+    white-space: normal;
+    word-break: break-all;
   }
 
   // Figma: 7px + 箭头（合并为 "→"）

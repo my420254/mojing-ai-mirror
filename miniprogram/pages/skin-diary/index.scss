@@ -8,7 +8,7 @@ $card-border: #f1e6e4;
   flex-direction: column;
   align-items: center;
   transition: background 0.3s;
-  padding-bottom: 60rpx;
+  padding-bottom: 0;
 }
 
 // Fixed header container（包裹 status-bar + header，随页面背景色变化）
@@ -118,7 +118,7 @@ $card-border: #f1e6e4;
 // Main card
 .page__card {
   width: 100%;
-  padding: 0 28rpx 40rpx;
+  padding: 0 28rpx 520rpx;
   box-sizing: border-box;
   flex: 1;
   overflow: visible;

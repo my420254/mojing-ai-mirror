@@ -50,18 +50,19 @@ Component({
           ? POS_3STEP.map((p) => ({ ...p }))
           : POS_2STEP.map((p) => ({ ...p }))
 
-      // step1 上移
-      if (posTable[0]) posTable[0].top = 10
+      // step1/step2 上移
+      if (posTable[0]) posTable[0].top = 2
+      if (posTable[1]) posTable[1].top = 28
 
       let crownLeft: number
       let crownTop: number
 
       if (list.length >= 3) {
-        // step3 往左上移动，避免超出屏幕右侧
-        posTable[2] = { left: 42, top: 65 }
-        // 皇冠在 step3 上方偏右（还原原来相对位置）
-        crownLeft = posTable[2].left + 34
-        crownTop = posTable[2].top - 8
+        // step3 固定右下区域，不跟皇冠绑定
+        posTable[2] = { left: 52, top: 40 }
+        // 皇冠独立放在 step3 右下角外侧
+        crownLeft = 82
+        crownTop = 82
       } else {
         const lastPos = posTable[list.length - 1] ?? posTable[posTable.length - 1]
         crownLeft = lastPos.left + 34
@@ -70,7 +71,11 @@ Component({
 
       const displaySteps: DisplayStep[] = list.map((s, i) => {
         const pos = posTable[i] ?? posTable[posTable.length - 1]
-        return { ...s, _posLeft: pos.left, _posTop: pos.top }
+        return {
+          ...s,
+          _posLeft: pos.left,
+          _posTop: pos.top,
+        }
       })
 
       this.setData({
@@ -96,3 +101,4 @@ Component({
     },
   },
 })
+
