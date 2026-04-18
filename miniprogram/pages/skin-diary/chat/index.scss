@@ -175,7 +175,7 @@ page {
   }
 
   &__bottom-space {
-    height: 40rpx;
+    flex-shrink: 0;
   }
 }
 
@@ -468,19 +468,41 @@ page {
 // ── 底部区域（Figma: node 104-833） ───────────────────────────────────────
 
 .bottom {
-  flex-shrink: 0;
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  box-sizing: border-box;
   background: #fff;
   padding: 16rpx 32rpx 0;
   box-shadow: 0 -1rpx 0 rgba(0, 0, 0, 0.06);
+  transition: bottom 0.25s ease, padding-bottom 0.25s ease;
 }
 
 // Tab 行（Figma: node 104-834）
 .tabs {
   display: flex;
   flex-direction: row;
+  align-items: center;
   gap: 16rpx;
   padding-left: 8rpx;
   margin-bottom: 16rpx;
+}
+
+.tabs__nav-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 52rpx;
+  height: 52rpx;
+  margin-left: 8rpx;
+  flex-shrink: 0;
+}
+
+.tabs__nav-btn-icon {
+  font-size: 28rpx;
+  color: #666;
 }
 
 .tab {

@@ -24,12 +24,14 @@ interface ChatMsg {
 
 interface PageData {
   statusBarHeight: number
+  safeAreaBottom: number
   chips: ChipVO[]
   morningSteps: StepVO[]
   eveningSteps: StepVO[]
   messages: ChatMsg[]
   inputValue: string
   scrollIntoId: string
+  scrollWithAnimation: boolean
   diaryIconUrl: string
   /** 当前 SSE 是否正在流式输出 */
   streaming: boolean
@@ -43,6 +45,9 @@ interface PageData {
   previewImages: string[]
   previewCurrent: number
   showImagePreview: boolean
+  keyboardHeight: number
+  bottomHeightPx: number
+  bottomSpacerPx: number
 }
 
 // ---------------------------------------------------------------------------
@@ -70,14 +75,18 @@ const OPENING_TEXT = '你好！我是你肌肤日记助手，可以帮你记录�
 // ---------------------------------------------------------------------------
 
 Page({
+  _keyboardHeightHandler: null as ((res: WechatMiniprogram.OnKeyboardHeightChangeCallbackResult) => void) | null,
+
   data: {
     statusBarHeight: 0,
+    safeAreaBottom: 0,
     chips: [],
     morningSteps: [],
     eveningSteps: [],
     messages: [],
     inputValue: '',
     scrollIntoId: '',
+    scrollWithAnimation: false,
     diaryIconUrl: SKIN_DIARY_ICON_DIARY,
     streaming: false,
     sendError: false,
@@ -87,18 +96,58 @@ Page({
     previewImages: [],
     previewCurrent: 0,
     showImagePreview: false,
+    keyboardHeight: 0,
+    bottomHeightPx: 0,
+    bottomSpacerPx: 220,
   } as PageData,
 
   onLoad(options) {
-    const { statusBarHeight } = wx.getSystemInfoSync()
+    const sys = wx.getSystemInfoSync()
+    const { statusBarHeight, safeArea, screenHeight } = sys
     const source = safeDecode((options?.source ?? '') as string)
     const label = safeDecode((options?.label ?? '') as string)
     const tab = safeDecode((options?.tab ?? '') as string)
-    this.setData({ statusBarHeight, autoSource: source, autoLabel: label, autoTab: tab })
+    const safeAreaBottom = safeArea ? Math.max(screenHeight - safeArea.bottom, 0) : 0
+    this.setData({
+      statusBarHeight,
+      safeAreaBottom,
+      autoSource: source,
+      autoLabel: label,
+      autoTab: tab,
+    })
     this._init()
   },
 
+  onReady() {
+    this._refreshBottomLayout()
+  },
+
+  onShow() {
+    if (this._keyboardHeightHandler) {
+      wx.offKeyboardHeightChange(this._keyboardHeightHandler)
+    }
+
+    this._keyboardHeightHandler = (res) => {
+      const keyboardHeight = res.height || 0
+      this.setData({ keyboardHeight }, () => {
+        this._refreshBottomLayout()
+        if (keyboardHeight > 0) {
+          this._scrollToLatest(false)
+        }
+      })
+    }
+
+    wx.onKeyboardHeightChange(this._keyboardHeightHandler)
+  },
+
+  onHide() {
+    if (this._keyboardHeightHandler) {
+      wx.offKeyboardHeightChange(this._keyboardHeightHandler)
+    }
+  },
+
   async _init() {
+    const hasAutoSource = Boolean(this.data.autoSource)
     // 先展示固定开场白（init 失败时保留）
     const opening: ChatMsg = {
       id: nextId(),
@@ -106,34 +155,48 @@ Page({
       type: 'text',
       text: OPENING_TEXT,
     }
-    this.setData({ messages: [opening], scrollIntoId: opening.id })
+    this.setData({
+      messages: [opening],
+      scrollIntoId: opening.id,
+      scrollWithAnimation: false,
+    })
 
-    // 并行发起：(1) diary latest  (2) chat init
-    const [latestResult, initResult] = await Promise.allSettled([
-      SkinDiaryApi.getLatest({ showLoading: false }),
-      SkinDiaryApi.chatInit(),
-    ])
+    // 并行发起 diary latest / chat init；但 source 跳转优先本地卡片，避免首屏等待+滚动抖动
+    const latestPromise = SkinDiaryApi.getLatest({ showLoading: false })
+    const initPromise = SkinDiaryApi.chatInit()
 
     // (1) 加载日记数据
+    const latestResult = await latestPromise.then(
+      (value) => ({ status: 'fulfilled', value } as const),
+      (reason) => ({ status: 'rejected', reason } as const),
+    )
     if (latestResult.status === 'fulfilled') {
       const diary = latestResult.value.data
       if (diary) {
-        this.setData({
-          chips: Array.isArray(diary.chips) ? diary.chips : [],
+        const nextData = {
+          chips: (Array.isArray(diary.chips) ? diary.chips : []).slice().sort((a, b) => (b.isNew ? 1 : 0) - (a.isNew ? 1 : 0)),
           morningSteps: Array.isArray(diary.morningSteps) ? diary.morningSteps : [],
           eveningSteps: Array.isArray(diary.eveningSteps) ? diary.eveningSteps : [],
-        })
+        }
+        this.setData(nextData)
+        if (hasAutoSource) {
+          this._autoRenderCard()
+        }
       }
     } else {
       console.error('[skin-diary/chat] 加载日记数据失败', latestResult.reason)
     }
 
-    // (2) 加载历史消息，非空时替换开场白
-      if (initResult.status === 'fulfilled') {
+    // (2) 加载历史消息，source 跳转时不覆盖已直达的首屏卡片
+    const initResult = await initPromise.then(
+      (value) => ({ status: 'fulfilled', value } as const),
+      (reason) => ({ status: 'rejected', reason } as const),
+    )
+    if (initResult.status === 'fulfilled') {
       const initData = initResult.value?.data
       const recent = initData?.recentMessages
       // EC-5: 若用户已开始流式对话，不覆盖 messages
-      if (!this.data.streaming && Array.isArray(recent) && recent.length > 0) {
+      if (!hasAutoSource && !this.data.streaming && Array.isArray(recent) && recent.length > 0) {
         const historyMsgs: ChatMsg[] = recent.map((m) => ({
           id: nextId(),
           role: m.role === 'user' ? 'user' : 'ai',
@@ -141,7 +204,11 @@ Page({
           text: m.content,
         }))
         const last = historyMsgs[historyMsgs.length - 1]
-        this.setData({ messages: historyMsgs, scrollIntoId: last.id })
+        this.setData({
+          messages: historyMsgs,
+          scrollIntoId: last.id,
+          scrollWithAnimation: false,
+        })
       }
       // 空 recentMessages 时保留开场白，不做任何操作
     } else {
@@ -149,8 +216,13 @@ Page({
       // 已有开场白，降级展示，页面不崩溃
     }
 
-    // Story 2.2：根据 source 参数自动渲染本地卡片（直接展示，不发送 AI 消息）
-    this._autoRenderCard()
+    if (!hasAutoSource) {
+      // Story 2.2：根据 source 参数自动渲染本地卡片（直接展示，不发送 AI 消息）
+      this._autoRenderCard()
+    }
+
+    this._refreshBottomLayout()
+    this._enableScrollAnimationLater()
   },
 
   /** 根据状态页传入的 source 参数自动渲染对应卡片 */
@@ -162,20 +234,20 @@ Page({
       const normalizedLabel = safeDecode(autoLabel)
       const chip = this.data.chips.find((c) => safeDecode(c.label) === normalizedLabel)
       if (chip) {
-        this._push({ id: nextId(), role: 'ai', type: 'singleConcern', chip })
+        this._push({ id: nextId(), role: 'ai', type: 'singleConcern', chip }, { animate: false })
       } else {
         console.warn('[skin-diary/chat] auto chip not found', { autoLabel: normalizedLabel })
       }
     } else if (autoSource === 'wonder') {
       if (this.data.chips.length > 0) {
-        this._push({ id: nextId(), role: 'ai', type: 'allConcerns', chips: this.data.chips })
+        this._push({ id: nextId(), role: 'ai', type: 'allConcerns', chips: this.data.chips }, { animate: false })
       }
     } else if (autoSource === 'step') {
       const isMorning = autoTab !== 'evening'
       const steps = isMorning ? this.data.morningSteps : this.data.eveningSteps
       const msgType: MsgType = isMorning ? 'morningSteps' : 'eveningSteps'
       if (steps && steps.length > 0) {
-        this._push({ id: nextId(), role: 'ai', type: msgType, steps })
+        this._push({ id: nextId(), role: 'ai', type: msgType, steps }, { animate: false })
       }
     }
 
@@ -184,10 +256,67 @@ Page({
   },
 
   /** 追加消息并自动滚动到最新 */
-  _push(...msgs: ChatMsg[]) {
+  _push(...args: Array<ChatMsg | { animate?: boolean }>) {
+    let options: { animate?: boolean } | undefined
+    const msgs = args.filter((item) => {
+      const isMsg = typeof item === 'object' && item != null && 'id' in item
+      if (!isMsg && typeof item === 'object' && item != null) {
+        options = item as { animate?: boolean }
+      }
+      return isMsg
+    }) as ChatMsg[]
+    if (msgs.length === 0) return
+
+    const animate = options?.animate ?? true
     const messages = [...this.data.messages, ...msgs]
     const last = msgs[msgs.length - 1]
-    this.setData({ messages, scrollIntoId: last.id })
+    this.setData({
+      messages,
+      scrollIntoId: last.id,
+      scrollWithAnimation: animate,
+    }, () => {
+      this._refreshBottomLayout()
+      if (!animate) {
+        this._enableScrollAnimationLater()
+      }
+    })
+  },
+
+  _scrollToLatest(animate = true) {
+    const last = this.data.messages[this.data.messages.length - 1]
+    if (!last) return
+    this.setData({
+      scrollIntoId: last.id,
+      scrollWithAnimation: animate,
+    }, () => {
+      if (!animate) {
+        this._enableScrollAnimationLater()
+      }
+    })
+  },
+
+  _enableScrollAnimationLater() {
+    setTimeout(() => {
+      if (!this.data.scrollWithAnimation) {
+        this.setData({ scrollWithAnimation: true })
+      }
+    }, 80)
+  },
+
+  _refreshBottomLayout() {
+    wx.nextTick(() => {
+      const query = wx.createSelectorQuery()
+      query.select('.bottom').boundingClientRect()
+      query.exec((res) => {
+        const rect = res?.[0] as WechatMiniprogram.BoundingClientRectCallbackResult | undefined
+        const bottomHeightPx = rect?.height ? Math.ceil(rect.height) : this.data.bottomHeightPx
+        const bottomSpacerPx = bottomHeightPx + this.data.keyboardHeight + 24
+        this.setData({
+          bottomHeightPx,
+          bottomSpacerPx,
+        })
+      })
+    })
   },
 
   // ---- Current concerns tap (Figma: node 1-4115 entry) ----
@@ -231,11 +360,25 @@ Page({
     this.setData({ inputValue: e.detail.value })
   },
 
+  onInputFocus() {
+    this._scrollToLatest(false)
+  },
+
+  onInputBlur() {
+    if (this.data.keyboardHeight !== 0) {
+      this.setData({ keyboardHeight: 0 }, () => {
+        this._refreshBottomLayout()
+      })
+    }
+  },
+
   onSend() {
     const text = this.data.inputValue.trim()
     if (!text || this.data.streaming) return
 
-    this.setData({ inputValue: '', sendError: false, streaming: true })
+    this.setData({ inputValue: '', sendError: false, streaming: true }, () => {
+      this._refreshBottomLayout()
+    })
 
     // Push user bubble
     const userMsg: ChatMsg = { id: nextId(), role: 'user', type: 'text', text }
@@ -265,9 +408,13 @@ Page({
         if (idx !== -1) {
           const updated = [...messages]
           updated[idx] = { ...updated[idx], text: '发送失败，请点击重试' }
-          this.setData({ messages: updated, streaming: false, sendError: true })
+          this.setData({ messages: updated, streaming: false, sendError: true }, () => {
+            this._refreshBottomLayout()
+          })
         } else {
-          this.setData({ streaming: false, sendError: true })
+          this.setData({ streaming: false, sendError: true }, () => {
+            this._refreshBottomLayout()
+          })
         }
       },
     })
@@ -290,6 +437,8 @@ Page({
           scrollIntoId: last?.id ?? '',
           inputValue: text,
           sendError: false,
+        }, () => {
+          this._refreshBottomLayout()
         })
         this.onSend()
         return

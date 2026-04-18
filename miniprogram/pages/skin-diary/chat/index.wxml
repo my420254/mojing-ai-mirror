@@ -24,13 +24,10 @@
         <text class="navbar__subtitle">内容由AI生成</text>
       </view>
 
-      <!-- 右侧按钮区（Figma: node 1-4200）：左按钮 ⋮ 占位；右按钮 → 跳转状态页 -->
+      <!-- 右侧按钮区（Figma: node 1-4200）：⋮ 占位 -->
       <view class="navbar__right">
         <view class="navbar__right-btn">
           <text class="navbar__right-btn-icon">⋮</text>
-        </view>
-        <view class="navbar__right-btn" bind:tap="onNavigateToStatus">
-          <text class="navbar__right-btn-icon">→</text>
         </view>
       </view>
     </view>
@@ -59,7 +56,7 @@
     class="messages"
     scroll-y
     scroll-into-view="{{scrollIntoId}}"
-    scroll-with-animation
+    scroll-with-animation="{{scrollWithAnimation}}"
   >
     <view class="messages__inner">
       <block wx:for="{{messages}}" wx:key="id">
@@ -199,12 +196,15 @@
 
       </block>
       <!-- 底部留白，防止内容被底部栏遮挡 -->
-      <view class="messages__bottom-space" />
+      <view class="messages__bottom-space" style="height: {{bottomSpacerPx}}px;" />
     </view>
   </scroll-view>
 
   <!-- ── 底部固定区域（Figma: node 104-833） ── -->
-  <view class="bottom">
+  <view
+    class="bottom"
+    style="bottom: {{keyboardHeight}}px; padding-bottom: {{keyboardHeight > 0 ? 12 : safeAreaBottom}}px;"
+  >
     <!-- Tab 行（Figma: node 104-834） -->
     <view class="tabs">
       <view class="tab tab--morning" bind:tap="onTabTap" data-type="morning">
@@ -212,6 +212,9 @@
       </view>
       <view class="tab tab--evening" bind:tap="onTabTap" data-type="evening">
         <text class="tab__text">🌙 晚间护理</text>
+      </view>
+      <view class="tabs__nav-btn" bind:tap="onNavigateToStatus">
+        <text class="tabs__nav-btn-icon">→</text>
       </view>
     </view>
 
@@ -224,6 +227,8 @@
         value="{{inputValue}}"
         bindinput="onInputChange"
         bindconfirm="onSend"
+        bindfocus="onInputFocus"
+        bindblur="onInputBlur"
         confirm-type="send"
         adjust-position="{{false}}"
         disabled="{{streaming}}"
@@ -249,9 +254,6 @@
         <text class="retry-bar__btn-text">重试</text>
       </view>
     </view>
-
-    <!-- 底部安全区 -->
-    <view style="height: env(safe-area-inset-bottom)" />
   </view>
 
   <!-- 图片预览 overlay -->

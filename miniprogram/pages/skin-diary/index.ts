@@ -5,6 +5,7 @@ import {
   SKIN_DIARY_ICON_STABLE,
   SKIN_DIARY_CHAR_IMPROVING,
   SKIN_DIARY_CHAR_EXCELLENT,
+  SKIN_DIARY_SPRITE_ELF,
 } from '../../constants/ui-assets'
 
 // ---------------------------------------------------------------------------
@@ -75,6 +76,7 @@ interface PageData {
   pageBg: string
   stateIconUrl: string
   characterImageUrl: string
+  spriteElfUrl: string
   thumbUrl: string
   statusBarHeight: number
   headerOffset: number
@@ -99,6 +101,7 @@ Page({
     pageBg: STATE_CONFIG.concern.pageBg,
     stateIconUrl: STATE_CONFIG.concern.stateIconUrl,
     characterImageUrl: '',
+    spriteElfUrl: SKIN_DIARY_SPRITE_ELF,
     thumbUrl: '',
     statusBarHeight: 0,
     headerOffset: 0,

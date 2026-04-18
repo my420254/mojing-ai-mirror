@@ -59,6 +59,12 @@
       <view class="page__inner-card">
         <!-- 皮肤状态小卡片：Figma SkinStatusCard（117px 高，圆角 14px，渐变背景） -->
         <view class="page__skin-status-card" style="background: {{innerCardBg}}">
+          <image
+            wx:if="{{characterImageUrl}}"
+            class="page__sprite-elf"
+            src="{{spriteElfUrl}}"
+            mode="aspectFill"
+          />
           <!-- 皮肤缩略图 + summary -->
           <view class="page__summary-row">
             <!-- 左侧图标区 -->
@@ -102,7 +108,6 @@
 
           <!-- 当前关注标签行 -->
           <view class="page__chips-row">
-            <text class="page__chips-label">当前关注：</text>
             <view class="page__chips-list">
               <focus-chip
                 wx:for="{{diary.chips}}"
