@@ -45,33 +45,23 @@ Component({
   observers: {
     'steps, activeTab'(steps: StepVO[]) {
       const list = Array.isArray(steps) ? steps.slice(0, 3) : []
-      // 深拷贝避免改常量
       const posTable: Array<{ left: number; top: number }> =
         list.length >= 3
           ? POS_3STEP.map((p) => ({ ...p }))
           : POS_2STEP.map((p) => ({ ...p }))
 
-      // step1 上移（更小的 top 值）
+      // step1 上移
       if (posTable[0]) posTable[0].top = 10
 
       let crownLeft: number
       let crownTop: number
 
       if (list.length >= 3) {
-        // step3 与皇冠互换位置
-        const step3Orig = { ...posTable[2] } // 原始 step3 坐标 (58,74)
-        const crownTarget = {
-          left: step3Orig.left + 34, // 92
-          top: step3Orig.top - 8,    // 66
-        }
-        // step3 去皇冠目标位置，限制 left 防止溢出
-        posTable[2] = {
-          left: Math.min(crownTarget.left, 78),
-          top: crownTarget.top,
-        }
-        // 皇冠去 step3 原始位置
-        crownLeft = step3Orig.left
-        crownTop = step3Orig.top
+        // step3 往左上移动，避免超出屏幕右侧
+        posTable[2] = { left: 42, top: 65 }
+        // 皇冠在 step3 上方偏右（还原原来相对位置）
+        crownLeft = posTable[2].left + 34
+        crownTop = posTable[2].top - 8
       } else {
         const lastPos = posTable[list.length - 1] ?? posTable[posTable.length - 1]
         crownLeft = lastPos.left + 34
