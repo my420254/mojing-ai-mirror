@@ -59,24 +59,19 @@
       <view class="page__inner-card">
         <!-- 皮肤状态小卡片：Figma SkinStatusCard（117px 高，圆角 14px，渐变背景） -->
         <view class="page__skin-status-card" style="background: {{innerCardBg}}">
+          <!-- 精灵图：improving/excellent 专属，绝对定位不占布局空间 -->
           <image
             wx:if="{{characterImageUrl}}"
             class="page__sprite-elf"
             src="{{spriteElfUrl}}"
-            mode="aspectFill"
+            mode="aspectFit"
           />
           <!-- 皮肤缩略图 + summary -->
-          <view class="page__summary-row">
-            <!-- 左侧图标区 -->
-            <view class="page__summary-icon-wrap">
+          <view class="page__summary-row" style="{{characterImageUrl ? 'padding-left: 256rpx;' : ''}}">
+            <!-- 左侧图标区：仅 concern/fluctuating/stable state -->
+            <view wx:if="{{!characterImageUrl}}" class="page__summary-icon-wrap">
               <image
-                wx:if="{{characterImageUrl}}"
-                class="page__char-img"
-                src="{{characterImageUrl}}"
-                mode="aspectFit"
-              />
-              <image
-                wx:elif="{{stateIconUrl}}"
+                wx:if="{{stateIconUrl}}"
                 class="page__state-icon"
                 src="{{stateIconUrl}}"
                 mode="aspectFit"
@@ -91,9 +86,9 @@
               <text class="page__summary-text">{{truncatedSummary}}</text>
             </view>
 
-            <!-- 皮肤缩略图 -->
+            <!-- 皮肤缩略图：concern/fluctuating/stable 有图时显示 -->
             <view
-              wx:if="{{thumbUrl}}"
+              wx:if="{{!characterImageUrl && thumbUrl}}"
               class="page__thumb-wrap"
               bind:tap="onImageTap"
               data-images="{{[thumbUrl]}}"
@@ -108,6 +103,7 @@
 
           <!-- 当前关注标签行 -->
           <view class="page__chips-row">
+            <text wx:if="{{!characterImageUrl && diary.chips && diary.chips.length}}" class="page__chips-header">当前关注：</text>
             <view class="page__chips-list">
               <focus-chip
                 wx:for="{{diary.chips}}"

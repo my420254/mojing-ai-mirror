@@ -54,20 +54,14 @@ Component({
       if (posTable[0]) posTable[0].top = 2
       if (posTable[1]) posTable[1].top = 28
 
-      let crownLeft: number
-      let crownTop: number
-
+      // step3 固定右下区域
       if (list.length >= 3) {
-        // step3 固定右下区域，不跟皇冠绑定
         posTable[2] = { left: 52, top: 40 }
-        // 皇冠独立放在 step3 右下角外侧
-        crownLeft = 82
-        crownTop = 82
-      } else {
-        const lastPos = posTable[list.length - 1] ?? posTable[posTable.length - 1]
-        crownLeft = lastPos.left + 34
-        crownTop = lastPos.top - 8
       }
+
+      // 皇冠固定在右下角，所有状态保持同一位置
+      const crownLeft = 82
+      const crownTop = 82
 
       const displaySteps: DisplayStep[] = list.map((s, i) => {
         const pos = posTable[i] ?? posTable[posTable.length - 1]
