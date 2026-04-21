@@ -1,0 +1,417 @@
+/* Figma 1613:2496 — 手机号登录全屏页 */
+
+page {
+  height: 100%;
+  background-color: #fff6f4;
+}
+
+.phone-login-page {
+  min-height: 100vh;
+  position: relative;
+  background: #fff6f4;
+  overflow: hidden;
+  box-sizing: border-box;
+  --fig-w: 393.348;
+  --fig-h: 852.889;
+}
+
+.phone-login-bg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.phone-login-blob {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.phone-login-blob--tr {
+  left: calc(213.35 * 100vw / var(--fig-w));
+  top: calc(-40 * 100vh / var(--fig-h));
+  width: calc(219.995 * 100vw / var(--fig-w));
+  height: calc(219.995 * 100vw / var(--fig-w));
+  background: radial-gradient(
+    circle at 70% 30%,
+    rgba(243, 207, 203, 0.55) 0%,
+    rgba(0, 0, 0, 0) 65%
+  );
+}
+
+.phone-login-blob--bl {
+  left: calc(-31.99 * 100vw / var(--fig-w));
+  top: calc(663.99 * 100vh / var(--fig-h));
+  width: calc(199.995 * 100vw / var(--fig-w));
+  height: calc(219.995 * 100vw / var(--fig-w));
+  background: radial-gradient(
+    circle at 30% 70%,
+    rgba(231, 220, 250, 0.28) 0%,
+    rgba(0, 0, 0, 0) 65%
+  );
+}
+
+.phone-login-blob--mid {
+  left: calc(98.34 * 100vw / var(--fig-w));
+  top: calc(298.19 * 100vh / var(--fig-h));
+  width: calc(279.994 * 100vw / var(--fig-w));
+  height: calc(179.996 * 100vh / var(--fig-h));
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse 50% 42% at 50% 50%,
+    rgba(248, 227, 181, 0.12) 0%,
+    rgba(0, 0, 0, 0) 70%
+  );
+}
+
+.phone-login-dot {
+  position: absolute;
+  border-radius: 50%;
+  background: #d4b06a;
+  pointer-events: none;
+}
+
+.phone-login-dot--1 {
+  left: calc(346.14 * 100vw / var(--fig-w));
+  top: calc(59.63 * 100vh / var(--fig-h));
+  width: calc(3.998 * 100vw / var(--fig-w));
+  height: calc(3.998 * 100vw / var(--fig-w));
+  opacity: 0.65;
+}
+
+.phone-login-dot--2 {
+  left: calc(19.66 * 100vw / var(--fig-w));
+  top: calc(161.88 * 100vh / var(--fig-h));
+  width: calc(2.993 * 100vw / var(--fig-w));
+  height: calc(2.993 * 100vw / var(--fig-w));
+  opacity: 0.33;
+}
+
+.phone-login-dot--3 {
+  left: calc(369.74 * 100vw / var(--fig-w));
+  top: calc(357.83 * 100vh / var(--fig-h));
+  width: calc(2.496 * 100vw / var(--fig-w));
+  height: calc(2.496 * 100vw / var(--fig-w));
+  opacity: 0.21;
+}
+
+.phone-login-dot--4 {
+  left: calc(370.2 * 100vw / var(--fig-w));
+  top: calc(536.76 * 100vh / var(--fig-h));
+  width: calc(3.491 * 100vw / var(--fig-w));
+  height: calc(3.491 * 100vw / var(--fig-w));
+  opacity: 0.28;
+}
+
+.phone-login-dot--5 {
+  left: calc(19.66 * 100vw / var(--fig-w));
+  top: calc(681.6 * 100vh / var(--fig-h));
+  width: calc(2.993 * 100vw / var(--fig-w));
+  height: calc(2.993 * 100vw / var(--fig-w));
+  opacity: 0.23;
+}
+
+.phone-login-dot--6 {
+  left: calc(343.65 * 100vw / var(--fig-w));
+  top: calc(775.31 * 100vh / var(--fig-h));
+  width: calc(2.496 * 100vw / var(--fig-w));
+  height: calc(2.496 * 100vw / var(--fig-w));
+  opacity: 0.2;
+}
+
+.phone-login-corner {
+  position: absolute;
+  width: calc(23.997 * 100vw / var(--fig-w));
+  height: calc(23.997 * 100vw / var(--fig-w));
+  pointer-events: none;
+  box-sizing: border-box;
+  z-index: 2;
+}
+
+.phone-login-corner--tl {
+  top: calc(9.99 * 100vh / var(--fig-h));
+  left: calc(9.99 * 100vw / var(--fig-w));
+  border-top: 1.273px solid rgba(212, 176, 106, 0.38);
+  border-left: 1.273px solid rgba(212, 176, 106, 0.38);
+}
+
+.phone-login-corner--tr {
+  top: calc(9.99 * 100vh / var(--fig-h));
+  right: calc(9.99 * 100vw / var(--fig-w));
+  border-top: 1.273px solid rgba(212, 176, 106, 0.38);
+  border-right: 1.273px solid rgba(212, 176, 106, 0.38);
+}
+
+.phone-login-corner--bl {
+  bottom: calc(10 * 100vh / var(--fig-h));
+  left: calc(9.99 * 100vw / var(--fig-w));
+  border-bottom: 1.273px solid rgba(212, 176, 106, 0.38);
+  border-left: 1.273px solid rgba(212, 176, 106, 0.38);
+}
+
+.phone-login-corner--br {
+  bottom: calc(10 * 100vh / var(--fig-h));
+  right: calc(9.99 * 100vw / var(--fig-w));
+  border-bottom: 1.273px solid rgba(212, 176, 106, 0.38);
+  border-right: 1.273px solid rgba(212, 176, 106, 0.38);
+}
+
+.phone-login-diamond {
+  position: absolute;
+  left: 50%;
+  /* 稿 5px 菱形 */
+  width: calc(5 * 750rpx / var(--fig-w));
+  height: calc(5 * 750rpx / var(--fig-w));
+  margin-left: calc(-2.5 * 750rpx / var(--fig-w));
+  transform: rotate(45deg);
+  background: rgba(212, 176, 106, 0.38);
+  z-index: 2;
+  pointer-events: none;
+}
+
+.phone-login-diamond--top {
+  top: calc(6.96 * 100vh / var(--fig-h));
+}
+
+.phone-login-diamond--bottom {
+  bottom: calc(11.5 * 100vh / var(--fig-h));
+}
+
+.phone-login-nav {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding: 12rpx 24rpx 8rpx;
+  box-sizing: border-box;
+}
+
+.phone-login-back {
+  /* 稿 43.997px */
+  width: calc(43.997 * 750rpx / var(--fig-w));
+  height: calc(43.997 * 750rpx / var(--fig-w));
+  min-width: calc(43.997 * 750rpx / var(--fig-w));
+  min-height: calc(43.997 * 750rpx / var(--fig-w));
+  border-radius: 50%;
+  background: rgba(43, 43, 43, 0.05);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.phone-login-back--hover {
+  opacity: 0.88;
+}
+
+.phone-login-back__icon {
+  width: calc(21.999 * 750rpx / var(--fig-w));
+  height: calc(21.999 * 750rpx / var(--fig-w));
+}
+
+.phone-login-nav__title {
+  flex: 1;
+  text-align: center;
+  font-family: 'Noto Serif SC', 'Songti SC', 'STSong', serif;
+  /* 稿 17px / Regular / tracking 1px */
+  font-size: calc(17 * 750rpx / var(--fig-w));
+  font-weight: 400;
+  line-height: calc(25.5 * 750rpx / var(--fig-w));
+  color: #2b2b2b;
+  letter-spacing: calc(1 * 750rpx / var(--fig-w));
+}
+
+.phone-login-nav__spacer {
+  width: calc(43.997 * 750rpx / var(--fig-w));
+  flex-shrink: 0;
+}
+
+.phone-login-scroll {
+  position: relative;
+  z-index: 3;
+  height: calc(100vh - 120rpx);
+  box-sizing: border-box;
+}
+
+.phone-login-body {
+  /* 稿主内容区左右 15.99px */
+  padding: calc(16 * 750rpx / var(--fig-w)) calc(15.99 * 750rpx / var(--fig-w))
+    calc(48rpx + env(safe-area-inset-bottom));
+  box-sizing: border-box;
+}
+
+.phone-login-h1 {
+  display: block;
+  font-family: 'Noto Serif SC', 'Songti SC', 'STSong', serif;
+  /* 稿 20px / Medium / lh 30px / tracking 0.5px */
+  font-size: calc(20 * 750rpx / var(--fig-w));
+  font-weight: 500;
+  color: #2b2b2b;
+  letter-spacing: calc(0.5 * 750rpx / var(--fig-w));
+  line-height: calc(30 * 750rpx / var(--fig-w));
+}
+
+.phone-login-sub {
+  display: block;
+  margin-top: calc(6 * 750rpx / var(--fig-w));
+  font-family: 'Noto Sans SC', 'PingFang SC', 'Helvetica Neue', sans-serif;
+  /* 稿 13px / Regular / lh 19.5px */
+  font-size: calc(13 * 750rpx / var(--fig-w));
+  font-weight: 400;
+  color: #8a8a8a;
+  line-height: calc(19.5 * 750rpx / var(--fig-w));
+}
+
+.phone-login-rule {
+  margin-top: calc(10 * 750rpx / var(--fig-w));
+  height: 2rpx;
+  width: 100%;
+  background: linear-gradient(
+    90deg,
+    rgba(0, 0, 0, 0) 0%,
+    rgba(212, 176, 106, 0.7) 50%,
+    rgba(0, 0, 0, 0) 100%
+  );
+}
+
+.phone-login-label {
+  display: block;
+  margin-top: calc(32 * 750rpx / var(--fig-w));
+  font-family: 'Noto Sans SC', 'PingFang SC', sans-serif;
+  /* 稿 12px / lh 18px */
+  font-size: calc(12 * 750rpx / var(--fig-w));
+  font-weight: 400;
+  color: #4f4f4f;
+  line-height: calc(18 * 750rpx / var(--fig-w));
+
+  &--second {
+    margin-top: calc(16 * 750rpx / var(--fig-w));
+  }
+}
+
+.phone-login-field {
+  /* 稿 label 与输入框间距约 8px */
+  margin-top: calc(8 * 750rpx / var(--fig-w));
+  height: calc(47.995 * 750rpx / var(--fig-w));
+  border-radius: calc(12 * 750rpx / var(--fig-w));
+  background: #fff;
+  border: 1.2rpx solid #f1e6e4;
+  padding: 0 calc(16 * 750rpx / var(--fig-w));
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  transition: border-color 0.2s ease;
+
+  &--focus {
+    border-color: #f3cfcb;
+  }
+
+  &--grow {
+    flex: 1;
+    margin-top: 0;
+    min-width: 0;
+  }
+}
+
+.phone-login-input {
+  flex: 1;
+  height: 100%;
+  font-family: 'Noto Sans SC', 'PingFang SC', sans-serif;
+  /* 稿输入/占位 15px */
+  font-size: calc(15 * 750rpx / var(--fig-w));
+  font-weight: 400;
+  color: #2b2b2b;
+}
+
+.phone-login-input-ph {
+  color: rgba(43, 43, 43, 0.5);
+}
+
+.phone-login-code-row {
+  margin-top: calc(8 * 750rpx / var(--fig-w));
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  /* 稿验证码与发送按钮间距约 10px */
+  gap: calc(10 * 750rpx / var(--fig-w));
+}
+
+.phone-login-send {
+  width: calc(94.249 * 750rpx / var(--fig-w));
+  height: calc(47.995 * 750rpx / var(--fig-w));
+  flex-shrink: 0;
+  border-radius: calc(12 * 750rpx / var(--fig-w));
+  background: #fff;
+  border: 1.2rpx solid #f1e6e4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
+.phone-login-send__text {
+  font-family: 'Noto Sans SC', 'PingFang SC', sans-serif;
+  /* 稿 13px Medium，颜色 #8a8a8a（非绿色） */
+  font-size: calc(13 * 750rpx / var(--fig-w));
+  font-weight: 500;
+  line-height: calc(19.5 * 750rpx / var(--fig-w));
+  color: #8a8a8a;
+}
+
+.phone-login-send__text--muted {
+  color: rgba(138, 138, 138, 0.65);
+}
+
+.phone-login-submit {
+  margin-top: calc(24 * 750rpx / var(--fig-w));
+  height: calc(47.995 * 750rpx / var(--fig-w));
+  border-radius: calc(12 * 750rpx / var(--fig-w));
+  background: #f3cfcb;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* 稿 shadow 0 0 12px rgba(212,176,106,0.22) */
+  box-shadow: 0 0 calc(12 * 750rpx / var(--fig-w)) rgba(212, 176, 106, 0.22);
+  box-sizing: border-box;
+}
+
+.phone-login-submit--press {
+  opacity: 0.9;
+}
+
+.phone-login-submit__label {
+  font-family: 'Noto Sans SC', 'PingFang SC', sans-serif;
+  /* 稿 15px Medium / lh 22.5px */
+  font-size: calc(15 * 750rpx / var(--fig-w));
+  font-weight: 500;
+  line-height: calc(22.5 * 750rpx / var(--fig-w));
+  color: #2b2b2b;
+}
+
+.phone-login-foot {
+  margin-top: calc(120 * 750rpx / var(--fig-w));
+  text-align: center;
+}
+
+.phone-login-foot__line {
+  display: block;
+  font-family: 'Noto Sans SC', 'PingFang SC', sans-serif;
+  /* 稿 11px / lh 17px / rgba(212,176,106,0.55) 整行 */
+  font-size: calc(11 * 750rpx / var(--fig-w));
+  font-weight: 400;
+  line-height: calc(17 * 750rpx / var(--fig-w));
+  letter-spacing: calc(0.0645 * 750rpx / var(--fig-w));
+  color: rgba(212, 176, 106, 0.55);
+}
+
+.phone-login-foot__plain {
+  color: rgba(212, 176, 106, 0.55);
+}
+
+.phone-login-foot__link {
+  /* 稿整段同色，链接略加重以可点 */
+  color: rgba(212, 176, 106, 0.55);
+  font-weight: 500;
+}

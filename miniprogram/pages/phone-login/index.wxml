@@ -1,0 +1,87 @@
+<!-- Figma 1613:2496 手机号登录全屏页 -->
+<view class="phone-login-page">
+  <view class="phone-login-bg">
+    <view class="phone-login-blob phone-login-blob--tr" />
+    <view class="phone-login-blob phone-login-blob--bl" />
+    <view class="phone-login-blob phone-login-blob--mid" />
+    <view class="phone-login-dot phone-login-dot--1" />
+    <view class="phone-login-dot phone-login-dot--2" />
+    <view class="phone-login-dot phone-login-dot--3" />
+    <view class="phone-login-dot phone-login-dot--4" />
+    <view class="phone-login-dot phone-login-dot--5" />
+    <view class="phone-login-dot phone-login-dot--6" />
+  </view>
+
+  <view class="phone-login-corner phone-login-corner--tl" />
+  <view class="phone-login-corner phone-login-corner--tr" />
+  <view class="phone-login-corner phone-login-corner--bl" />
+  <view class="phone-login-corner phone-login-corner--br" />
+  <view class="phone-login-diamond phone-login-diamond--top" />
+  <view class="phone-login-diamond phone-login-diamond--bottom" />
+
+  <view class="phone-login-nav" style="padding-top: {{statusBarHeight}}px;">
+    <view class="phone-login-back" bindtap="onBack" hover-class="phone-login-back--hover">
+      <image class="phone-login-back__icon" src="/assets/icons/nav-back-diag.svg" mode="aspectFit" />
+    </view>
+    <text class="phone-login-nav__title">手机号登录</text>
+    <view class="phone-login-nav__spacer" />
+  </view>
+
+  <scroll-view class="phone-login-scroll" scroll-y enhanced show-scrollbar="{{false}}">
+    <view class="phone-login-body">
+      <text class="phone-login-h1">欢迎来到魔镜世界</text>
+      <text class="phone-login-sub">请输入手机号，激活你的魔法身份</text>
+      <view class="phone-login-rule" />
+
+      <text class="phone-login-label">手机号</text>
+      <view class="phone-login-field {{phoneFocused ? 'phone-login-field--focus' : ''}}">
+        <input
+          class="phone-login-input"
+          type="number"
+          maxlength="11"
+          placeholder="请输入手机号"
+          placeholder-class="phone-login-input-ph"
+          value="{{phone}}"
+          bindinput="onPhoneInput"
+          bindfocus="onPhoneFocus"
+          bindblur="onPhoneBlur"
+        />
+      </view>
+
+      <text class="phone-login-label phone-login-label--second">验证码</text>
+      <view class="phone-login-code-row">
+        <view class="phone-login-field phone-login-field--grow {{codeFocused ? 'phone-login-field--focus' : ''}}">
+          <input
+            class="phone-login-input"
+            type="number"
+            maxlength="6"
+            placeholder="请输入验证码"
+            placeholder-class="phone-login-input-ph"
+            value="{{code}}"
+            bindinput="onCodeInput"
+            bindfocus="onCodeFocus"
+            bindblur="onCodeBlur"
+          />
+        </view>
+        <view class="phone-login-send" bindtap="onSendCode">
+          <text class="phone-login-send__text {{countdown > 0 ? 'phone-login-send__text--muted' : ''}}">
+            {{countdown > 0 ? countdown + 's' : '发送验证码'}}
+          </text>
+        </view>
+      </view>
+
+      <view class="phone-login-submit" hover-class="phone-login-submit--press" bindtap="onActivate">
+        <text class="phone-login-submit__label">激活</text>
+      </view>
+
+      <view class="phone-login-foot">
+        <text class="phone-login-foot__line">
+          <text class="phone-login-foot__plain">登录即表示同意</text>
+          <text class="phone-login-foot__link" catchtap="goAgreement">《用户协议》</text>
+          <text class="phone-login-foot__plain">与</text>
+          <text class="phone-login-foot__link" catchtap="goPrivacy">《隐私政策》</text>
+        </text>
+      </view>
+    </view>
+  </scroll-view>
+</view>

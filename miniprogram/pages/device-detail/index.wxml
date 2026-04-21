@@ -46,6 +46,13 @@
 
     <view class="device-detail-controls">
       <view
+        wx:if="{{controlStatusText}}"
+        class="device-detail-status-tip device-detail-status-tip--{{controlStatusType}}"
+      >
+        <text class="device-detail-status-tip__text">{{controlStatusText}}</text>
+      </view>
+
+      <view
         wx:for="{{params}}"
         wx:key="label"
         class="device-detail-card device-detail-card--slider"

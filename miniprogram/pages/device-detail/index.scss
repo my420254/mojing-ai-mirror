@@ -138,6 +138,33 @@
   margin-top: 8px;
 }
 
+.device-detail-status-tip {
+  border-radius: 10px;
+  padding: 10px 12px;
+  box-sizing: border-box;
+}
+
+.device-detail-status-tip__text {
+  font-size: 13px;
+  line-height: 18px;
+  color: #2b2b2b;
+}
+
+.device-detail-status-tip--working {
+  background: #fff4d9;
+  border: 1px solid #f0ddab;
+}
+
+.device-detail-status-tip--success {
+  background: #ecf7ef;
+  border: 1px solid #c8e6d1;
+}
+
+.device-detail-status-tip--error {
+  background: #fdeeee;
+  border: 1px solid #f4c7c7;
+}
+
 .device-detail-card {
   background: #fff;
   border-radius: 16px;

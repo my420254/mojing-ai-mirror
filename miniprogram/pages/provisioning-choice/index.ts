@@ -1,10 +1,22 @@
+import { ONBOARD_HERO_COMPOSITE } from '../../constants/figma-assets'
+
 Page({
-  /** 否：进入扫一扫配网 */
+  data: {
+    statusBarHeight: 0,
+    heroComposite: ONBOARD_HERO_COMPOSITE,
+  },
+
+  onLoad() {
+    const sys = wx.getSystemInfoSync()
+    this.setData({ statusBarHeight: sys.statusBarHeight || 44 })
+  },
+
+  /** 开始连接设备 → 扫一扫配网 */
   onContinueProvisioning() {
     wx.redirectTo({ url: '/pages/scan/index' })
   },
 
-  /** 是：进主对话页（Tab） */
+  /** 稍后再说 → 主对话 Tab */
   onSkipProvisioning() {
     wx.switchTab({ url: '/pages/chat/index' })
   },

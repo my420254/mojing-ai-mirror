@@ -30,6 +30,11 @@
   z-index: 100;
 }
 
+/* 仅「对话 + 精灵服务」两枚 Tab 时收窄胶囊宽度 */
+.tab-bar--compact {
+  width: 272rpx;
+}
+
 // ── Active tab item ───────────────────────────────────────────────────────────
 // Figma active: w=75.214px h=33.972px, radius=24px,
 //              bg=rgba(255,255,255,0.75), shadow, inner border rgba(212,176,106,0.18)

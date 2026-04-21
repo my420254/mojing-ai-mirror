@@ -4,8 +4,19 @@ import tcpClient, { type WifiItem } from '../../utils/tcp-client'
 
 const app = getApp<IAppOption>()
 
+type WifiSetupFailure = { cause: 'tcp' | 'submit'; message: string }
+
 /** 为 true 表示已通过 redirectTo 进入 bind-result，onUnload 不清 deviceInfo、不强制关 TCP（bind-result/onLoad 会关） */
 let wifiSetupLeftViaRedirectToResult = false
+
+let wifiSetupProgressTimer: ReturnType<typeof setInterval> | null = null
+
+function clearWifiSetupProgressTimer() {
+  if (wifiSetupProgressTimer) {
+    clearInterval(wifiSetupProgressTimer)
+    wifiSetupProgressTimer = null
+  }
+}
 
 function initialWifiSetupData(): {
   dropdownOpen: boolean
@@ -17,7 +28,8 @@ function initialWifiSetupData(): {
   wifiList: WifiItem[]
   tcpConnecting: boolean
   tcpStatus: string
-  tcpError: string
+  tcpProgress: number
+  failure: WifiSetupFailure | null
 } {
   return {
     dropdownOpen: false,
@@ -28,8 +40,9 @@ function initialWifiSetupData(): {
     loading: false,
     wifiList: [],
     tcpConnecting: true,
-    tcpStatus: '正在连接设备...',
-    tcpError: '',
+    tcpStatus: '建立魔法连接，请稍候...',
+    tcpProgress: 0,
+    failure: null,
   }
 }
 
@@ -44,8 +57,9 @@ Page({
     loading: false,
     wifiList: [] as WifiItem[],
     tcpConnecting: true,
-    tcpStatus: '正在连接设备...',
-    tcpError: '',
+    tcpStatus: '建立魔法连接，请稍候...',
+    tcpProgress: 0,
+    failure: null as WifiSetupFailure | null,
   },
 
   onLoad() {
@@ -58,6 +72,7 @@ Page({
   },
 
   onUnload() {
+    clearWifiSetupProgressTimer()
     if (!wifiSetupLeftViaRedirectToResult) {
       clearBindFlowDraftState()
       try {
@@ -71,6 +86,7 @@ Page({
 
   /** 返回 / 取消：清草稿、断 TCP、回上一页 */
   onCancelWifiSetup() {
+    clearWifiSetupProgressTimer()
     clearBindFlowDraftState()
     try {
       tcpClient.close()
@@ -80,58 +96,144 @@ Page({
     wx.navigateBack()
   },
 
+  async _withProgressWhile<T>(
+    work: Promise<T>,
+    opts: { max: number; intervalMs: number; step: number },
+  ): Promise<T> {
+    clearWifiSetupProgressTimer()
+    wifiSetupProgressTimer = setInterval(() => {
+      const cur = this.data.tcpProgress
+      if (cur < opts.max) {
+        this.setData({ tcpProgress: Math.min(opts.max, cur + opts.step) })
+      }
+    }, opts.intervalMs)
+    try {
+      return await work
+    } finally {
+      clearWifiSetupProgressTimer()
+    }
+  },
+
   async initTcpAndScanWifi() {
     const deviceInfo = app.globalData.deviceInfo
     if (!deviceInfo) {
-      this.setData({ tcpConnecting: false, tcpError: '未获取到设备信息，请返回重新扫码' })
+      this.setData({
+        tcpConnecting: false,
+        failure: { cause: 'tcp', message: '未获取到设备信息，请返回重新扫码' },
+        tcpProgress: 0,
+      })
       return
     }
 
     const { ip, port } = deviceInfo
     console.log('[WifiSetup] 开始连接设备 TCP:', ip, port)
-    this.setData({ tcpStatus: `正在连接设备 ${ip}:${port}...` })
+
+    clearWifiSetupProgressTimer()
+    this.setData({
+      tcpConnecting: true,
+      failure: null,
+      tcpProgress: 0,
+      tcpStatus: '正在与安全通道握手...',
+    })
 
     try {
-      await tcpClient.connect(ip, port)
+      await this._withProgressWhile(tcpClient.connect(ip, port), {
+        max: 34,
+        intervalMs: 90,
+        step: 2,
+      })
       console.log('[WifiSetup] TCP 连接成功')
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
       console.error('[WifiSetup] TCP 连接失败:', msg)
       this.setData({
         tcpConnecting: false,
-        tcpError: `连接设备失败：${msg}`,
+        failure: { cause: 'tcp', message: `连接设备失败：${msg}` },
+        tcpProgress: 0,
       })
       return
     }
 
-    this.setData({ tcpStatus: '连接成功，等待设备就绪...' })
-    await tcpClient.delay(1000)
+    this.setData({
+      tcpProgress: Math.max(this.data.tcpProgress, 38),
+      tcpStatus: '建立魔法连接，请稍候...',
+    })
 
-    this.setData({ tcpStatus: '正在获取 WiFi 列表（最长30秒）...' })
+    await tcpClient.delay(1000)
+    this.setData({ tcpProgress: Math.max(this.data.tcpProgress, 52) })
+
+    this.setData({ tcpStatus: '正在同步魔镜 WiFi 列表...' })
     console.log('[WifiSetup] 开始扫描 WiFi...')
 
     try {
-      const list = await tcpClient.scanWifi()
+      const list = await this._withProgressWhile(tcpClient.scanWifi(), {
+        max: 94,
+        intervalMs: 110,
+        step: 2,
+      })
       console.log('[WifiSetup] WiFi 列表:', JSON.stringify(list))
-      this.setData({ tcpConnecting: false, wifiList: list })
+      this.setData({
+        tcpProgress: 100,
+        tcpStatus: '魔法连接即将完成...',
+      })
+      await new Promise<void>((r) => setTimeout(r, 320))
+      this.setData({
+        tcpConnecting: false,
+        wifiList: list,
+        tcpProgress: 0,
+      })
 
       if (list.length === 0) {
-        this.setData({ tcpError: '设备返回的 WiFi 列表为空，请确认设备正常后重试' })
+        this.setData({
+          failure: {
+            cause: 'tcp',
+            message: '设备返回的 WiFi 列表为空，请确认设备正常后重试',
+          },
+        })
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
       console.error('[WifiSetup] 扫描 WiFi 失败:', msg)
       this.setData({
         tcpConnecting: false,
-        tcpError: `获取 WiFi 列表失败：${msg}`,
+        failure: { cause: 'tcp', message: `获取 WiFi 列表失败：${msg}` },
+        tcpProgress: 0,
       })
     }
   },
 
   onRetryTcp() {
+    clearWifiSetupProgressTimer()
     tcpClient.close()
-    this.setData({ tcpConnecting: true, tcpError: '', tcpStatus: '正在连接设备...' })
+    this.setData({
+      tcpConnecting: true,
+      failure: null,
+      tcpStatus: '建立魔法连接，请稍候...',
+      tcpProgress: 0,
+    })
     this.initTcpAndScanWifi()
+  },
+
+  /** 02 配网失败弹窗 — 主按钮 */
+  onWifiFailurePrimary() {
+    const f = this.data.failure
+    if (!f) return
+    if (f.cause === 'submit') {
+      this.setData({ failure: null })
+      return
+    }
+    this.onRetryTcp()
+  },
+
+  /** 稍后再试：关闭 TCP 并返回上一页（如绑定热点引导） */
+  onWifiFailureTertiary() {
+    try {
+      tcpClient.close()
+    } catch {
+      /* ignore */
+    }
+    this.setData({ failure: null })
+    wx.navigateBack()
   },
 
   toggleDropdown() {
@@ -190,8 +292,14 @@ Page({
       wx.redirectTo({ url: '/pages/bind-result/index' })
     } catch (err) {
       console.error('[WifiSetup] set_wifi 失败:', err)
-      this.setData({ loading: false })
-      wx.showToast({ title: '配网失败，请重试', icon: 'none' })
+      const msg = err instanceof Error ? err.message : String(err)
+      this.setData({
+        loading: false,
+        failure: {
+          cause: 'submit',
+          message: `配网指令未成功：${msg}。请检查 WiFi 密码与网络后，点击「重新配网」再次尝试。`,
+        },
+      })
     }
   },
 })

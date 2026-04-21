@@ -1,24 +1,19 @@
-<!-- 全屏星空背景 + 垂直水平居中弹窗（与 wifi-setup / bind-mirror 一致） -->
-<view class="bind-result-page relative w-full" style="height: 100vh; background: linear-gradient(to bottom, #050A14 0%, #0D1B2A 100%);">
-
-  <!-- 星点粒子层 -->
-  <view class="bind-result-page__stars absolute inset-0" style="overflow: hidden; z-index: 1;">
-    <view class="star star-1"></view>
-    <view class="star star-2"></view>
-    <view class="star star-3"></view>
-    <view class="star star-4"></view>
-    <view class="star star-5"></view>
-    <view class="star star-6"></view>
-    <view class="star star-7"></view>
-    <view class="star star-8"></view>
-    <view class="star star-9"></view>
-    <view class="star star-10"></view>
-    <view class="star star-11"></view>
-    <view class="star star-12"></view>
+<!-- Figma 1613:4005：暖粉底（同「连接魔镜」1613:2065）+ 居中弹窗 -->
+<view class="bind-result-page flow-warm-page relative w-full" style="height: 100vh;">
+  <view class="flow-warm-bg">
+    <view class="flow-warm-blob flow-warm-blob--tr" />
+    <view class="flow-warm-blob flow-warm-blob--bl" />
+    <view class="flow-warm-blob flow-warm-blob--mid" />
+    <view class="flow-warm-dot flow-warm-dot--1" />
+    <view class="flow-warm-dot flow-warm-dot--2" />
+    <view class="flow-warm-dot flow-warm-dot--3" />
+    <view class="flow-warm-dot flow-warm-dot--4" />
+    <view class="flow-warm-dot flow-warm-dot--5" />
+    <view class="flow-warm-dot flow-warm-dot--6" />
   </view>
-
-  <!-- 星空渐变叠加层 -->
-  <view class="absolute inset-0" style="z-index: 1; background: linear-gradient(to bottom, rgba(5,10,20,0.3) 0%, rgba(5,10,20,0.8) 100%);"></view>
+  <view class="flow-warm-corner flow-warm-corner--bl" />
+  <view class="flow-warm-corner flow-warm-corner--br" />
+  <view class="flow-warm-diamond" />
 
   <!-- ========== 阶段 1：连接中 ========== -->
   <view wx:if="{{phase === 'loading'}}" class="bind-result-page__center">
@@ -38,12 +33,12 @@
       <!-- 标题 -->
       <view class="flex items-center justify-center" style="margin-bottom: 8px;">
         <text style="font-size: 14px;">✨</text>
-        <text style="font-family: serif; font-size: 20px; font-weight: bold; color: #2B2B2B; margin: 0 8px;">正在与魔镜连接中</text>
+        <text style="font-family: serif; font-size: 20px; font-weight: bold; color: #2B2B2B; margin: 0 8px;">{{loadingTitle}}</text>
         <text style="font-size: 14px;">✨</text>
       </view>
 
       <!-- 副标题 -->
-      <text class="text-center" style="font-size: 13px; color: #8A8A8A; margin-bottom: 32px;">建立魔法连接，请稍候...</text>
+      <text class="text-center" style="font-size: 13px; color: #8A8A8A; margin-bottom: 32px;">{{loadingDesc}}</text>
 
       <!-- WiFi 图标 + 旋转进度环 -->
       <view class="flex items-center justify-center" style="margin-bottom: 32px;">
@@ -82,10 +77,10 @@
       </view>
 
       <!-- 主标题 -->
-      <text class="text-center" style="font-size: 15px; font-weight: bold; color: #2B2B2B; margin-bottom: 8px;">主人，你的专属魔镜已就位</text>
+      <text class="text-center" style="font-size: 15px; font-weight: bold; color: #2B2B2B; margin-bottom: 8px;">{{resultTitle}}</text>
 
       <!-- 副标题 -->
-      <text class="text-center" style="font-size: 13px; color: #8A8A8A; margin-bottom: 28px;">现在，让我们开启魔镜肌肤秘典吧！</text>
+      <text class="text-center" style="font-size: 13px; color: #8A8A8A; margin-bottom: 28px;">{{resultDesc}}</text>
 
       <!-- 操作按钮 -->
       <view
@@ -96,6 +91,26 @@
       >
         <text style="font-size: 15px; font-weight: 500; color: #2B2B2B;">唤醒魔镜世界</text>
       </view>
+
+      <view
+        wx:if="{{!onlineConfirmed}}"
+        class="flex items-center justify-center w-full bind-result-secondary-btn"
+        hover-class="opacity-80"
+        bindtap="onRetryOnlineCheck"
+      >
+        <text style="font-size: 14px; color: #6B4F3F;">{{retryingOnline ? '检测中…' : '重试检测设备上线'}}</text>
+      </view>
     </view>
+  </view>
+
+  <!-- ========== 阶段 3：05 设备连接失败（与统一失败弹窗一致） ========== -->
+  <view wx:if="{{phase === 'failed'}}" class="bind-result-page__center">
+    <flow-failure-panel
+      show="{{true}}"
+      scenario="device_connect"
+      desc="{{resultDesc}}"
+      bind:primary="onRetryHotspot"
+      bind:tertiary="onBackToScan"
+    />
   </view>
 </view>

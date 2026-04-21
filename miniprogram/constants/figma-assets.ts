@@ -17,5 +17,10 @@ export const FIGMA_FAIRY_AVATAR = '/assets/images/fairy_genie_avatar.png'
  */
 export const FIGMA_ONBOARD_GENIE = '/assets/images/onboard-genie.png'
 
+/**
+ * 未登录未连接首页主视觉：魔镜精灵 + 环绕功能图标（单张透明底合成图，见 `assets/images/onboard-hero-composite.png`）。
+ */
+export const ONBOARD_HERO_COMPOSITE = '/assets/images/onboard-hero-composite.png'
+
 /** @deprecated 使用 `DEVICE_DETAIL_MIRROR_HERO`（见 `constants/ui-assets.ts`） */
 export { DEVICE_DETAIL_MIRROR_HERO as FIGMA_DEVICE_MIRROR_HERO } from './ui-assets'

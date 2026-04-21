@@ -3,7 +3,13 @@ import { getMemberUserInfo } from '../../api/member-user'
 import { FIGMA_FAIRY_AVATAR } from '../../constants/figma-assets'
 import { getStoredUserAvatarUrl, getStoredUserDisplayName, mergeStoredUserProfile } from '../../utils/user-info'
 import { getAccessToken } from '../../utils/request'
+import { syncCustomTabBarForPage } from '../../utils/skin-diary-tab'
 import { promptAccountCancellationIfNeeded } from '../../utils/account-cancel-guard'
+import {
+  CUSTOMER_SERVICE_PHONE_DIAL,
+  CUSTOMER_SERVICE_PHONE_DISPLAY,
+  digitsForPhoneCall,
+} from '../../utils/customer-service'
 
 /** 订阅消息模板 ID（微信公众平台 → 功能 → 订阅消息，与 wx.requestSubscribeMessage 的 tmplIds 一致） */
 const TEMPLATE_ID = 'p-DK-Rkiyh6cXOWBmBCPC7BYQvJANYhmRgkpFf4Zxcw'
@@ -14,6 +20,7 @@ const PROFILE_FAIRY_SRC = FIGMA_FAIRY_AVATAR
 const PROFILE_DEVICE_ICON_SRC = '/assets/images/profile_menu_device.svg'
 const PROFILE_NOTIFY_ICON_SRC = '/assets/images/profile_menu_notify.svg'
 const PROFILE_SETTINGS_ICON_SRC = '/assets/images/profile_menu_settings.svg'
+const PROFILE_CONTACT_ICON_SRC = '/assets/images/profile_menu_contact.svg'
 const PROFILE_CHEVRON_SRC = '/assets/images/profile_menu_chevron.svg'
 /** 未登录占位头像（设计稿 PNG） */
 const PROFILE_GUEST_AVATAR_SRC = '/assets/images/profile_guest_avatar.png'
@@ -48,7 +55,12 @@ Page({
     deviceImageSrc: PROFILE_DEVICE_ICON_SRC,
     notifyImageSrc: PROFILE_NOTIFY_ICON_SRC,
     settingsImageSrc: PROFILE_SETTINGS_ICON_SRC,
+    contactImageSrc: PROFILE_CONTACT_ICON_SRC,
     chevronSrc: PROFILE_CHEVRON_SRC,
+    /** 联系客服弹窗 */
+    showContactModal: false,
+    contactPhoneDisplay: '',
+    contactPhoneDial: '',
   },
   onLoad() {
     this.setData({ statusBarHeight: wx.getSystemInfoSync().statusBarHeight })
@@ -64,9 +76,7 @@ Page({
       profileUserName: displayName || '魔镜用户',
       profileUserSub: '个人资料与设备管理',
     })
-    if (typeof this.getTabBar === 'function' && this.getTabBar()) {
-      this.getTabBar().setData({ selected: 2 })
-    }
+    syncCustomTabBarForPage(this, 'profile')
     if (loggedIn && getAccessToken()) {
       void this.refreshMemberBriefFromServer()
     }
@@ -195,6 +205,54 @@ Page({
   },
   goSettings() {
     wx.navigateTo({ url: '/pages/settings/index' })
+  },
+
+  /** Figma 1613:1765 — 联系客服：弹窗展示虚拟号，用户确认后拨打 */
+  goContactService() {
+    const display = (CUSTOMER_SERVICE_PHONE_DISPLAY || '').trim()
+    if (!display) {
+      wx.showToast({ title: '客服号码未配置', icon: 'none' })
+      return
+    }
+    const num = digitsForPhoneCall(display, CUSTOMER_SERVICE_PHONE_DIAL)
+    if (!num) {
+      wx.showToast({ title: '客服号码格式无效', icon: 'none' })
+      return
+    }
+    this.setData({
+      showContactModal: true,
+      contactPhoneDisplay: display,
+      contactPhoneDial: num,
+    })
+  },
+
+  preventContactModalScroll() {
+    /* 遮罩层阻止底层页面滚动 */
+  },
+
+  onContactModalMaskTap() {
+    this.setData({ showContactModal: false })
+  },
+
+  onContactModalCancel() {
+    this.setData({ showContactModal: false })
+  },
+
+  onContactModalCall() {
+    const num = (this.data.contactPhoneDial || '').replace(/\D/g, '')
+    if (!num) {
+      this.setData({ showContactModal: false })
+      return
+    }
+    wx.makePhoneCall({
+      phoneNumber: num,
+      complete: () => {
+        this.setData({ showContactModal: false })
+      },
+      fail: () => {
+        wx.showToast({ title: '无法拨打电话', icon: 'none' })
+      },
+    })
   },
   onLogout() {
     wx.showModal({

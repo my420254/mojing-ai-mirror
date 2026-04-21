@@ -25,6 +25,7 @@ import {
   setGenieLastReadMessageId,
 } from '../../utils/genie-read-state'
 import { getAccessToken } from '../../utils/request'
+import { syncCustomTabBarForPage } from '../../utils/skin-diary-tab'
 import { fetchAndPromptAccountCancellationIfNeeded } from '../../utils/account-cancel-guard'
 
 let actionWidth = 130
@@ -365,9 +366,7 @@ Page({
     } catch {
       /* ignore */
     }
-    if (typeof this.getTabBar === 'function' && this.getTabBar()) {
-      this.getTabBar().setData({ selected: 0 })
-    }
+    syncCustomTabBarForPage(this, 'chat')
     this._setCustomTabBarHidden(false)
     // 登录成功后再切到本 tab 时只会走 onShow，在此补拉历史；无 token 则静默跳过。
     if (getAccessToken()) {

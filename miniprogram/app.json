@@ -6,6 +6,7 @@
     "pages/splash/index",
     "pages/onboard/index",
     "pages/activate/index",
+    "pages/phone-login/index",
     "pages/provisioning-choice/index",
     "pages/legal/index",
     "pages/bind-mirror/index",
@@ -20,6 +21,7 @@
     "pages/device-detail/index",
     "pages/settings/index",
     "pages/scan/index",
+    "pages/flow-failure/index",
     "pages/deep-report/index",
     "pages/skin-diary/chat/index",
     "pages/skin-diary/index"

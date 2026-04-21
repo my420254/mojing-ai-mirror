@@ -78,6 +78,36 @@ function buildParamsAfterSliderMove(
   })
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+async function waitCommandFinished(commandId: string): Promise<void> {
+  const MAX_ATTEMPTS = 12
+  for (let i = 0; i < MAX_ATTEMPTS; i++) {
+    const res = await DeviceApi.getCommandStatus(commandId, {
+      showLoading: false,
+      showError: false,
+    })
+    if (res.code !== 0 || !res.data) {
+      await sleep(700)
+      continue
+    }
+    const st = res.data.status
+    if (st === 'ack_success') {
+      return
+    }
+    if (st === 'ack_failed') {
+      throw new Error(res.data.errorMsg || '设备执行失败')
+    }
+    if (st === 'timeout') {
+      throw new Error(res.data.errorMsg || '设备响应超时')
+    }
+    await sleep(700)
+  }
+  throw new Error('设备响应超时，请重试')
+}
+
 Page({
   data: {
     statusBarHeight: 0,
@@ -90,6 +120,8 @@ Page({
     wifiIconSrc: ICON_WIFI,
     chevronSrc: CHEVRON_SRC,
     photoBusy: false,
+    controlStatusText: '',
+    controlStatusType: 'idle' as 'idle' | 'working' | 'success' | 'error',
     params: [
       {
         iconSrc: ICON_BRIGHTNESS,
@@ -170,6 +202,10 @@ Page({
     if (!deviceId) return
 
     const custom = { showLoading: false, showError: false, showSuccess: false }
+    this.setData({
+      controlStatusText: '指令下发中，正在等待设备确认...',
+      controlStatusType: 'working',
+    })
 
     try {
       if (idx === 0) {
@@ -180,6 +216,9 @@ Page({
         if (res.code !== 0) {
           throw new Error(res.msg || '亮度设置失败')
         }
+        const commandId = res.data?.commandId
+        if (!commandId) throw new Error('亮度设置失败：缺少命令ID')
+        await waitCommandFinished(commandId)
       } else if (idx === 1) {
         const k = kelvinFromSlider(val)
         const mode = kelvinToColorTempMode(k)
@@ -187,6 +226,9 @@ Page({
         if (res.code !== 0) {
           throw new Error(res.msg || '色温设置失败')
         }
+        const commandId = res.data?.commandId
+        if (!commandId) throw new Error('色温设置失败：缺少命令ID')
+        await waitCommandFinished(commandId)
       } else if (idx === 2) {
         const res = await DeviceApi.volumeSet(
           { deviceId, percentage: Math.round(val) },
@@ -195,11 +237,22 @@ Page({
         if (res.code !== 0) {
           throw new Error(res.msg || '音量设置失败')
         }
+        const commandId = res.data?.commandId
+        if (!commandId) throw new Error('音量设置失败：缺少命令ID')
+        await waitCommandFinished(commandId)
       }
+      this.setData({
+        controlStatusText: '设备执行成功',
+        controlStatusType: 'success',
+      })
     } catch (e) {
       const msg = e instanceof Error ? e.message : '控制失败，请重试'
       wx.showToast({ title: msg, icon: 'none' })
       this.setData({ params: rollbackParams })
+      this.setData({
+        controlStatusText: msg,
+        controlStatusType: 'error',
+      })
     }
   },
 
@@ -212,6 +265,10 @@ Page({
     if (this.data.photoBusy) return
 
     this.setData({ photoBusy: true })
+    this.setData({
+      controlStatusText: '拍照指令下发中，正在等待设备确认...',
+      controlStatusType: 'working',
+    })
     wx.showLoading({ title: '发送拍照指令…', mask: true })
     try {
       const res = await DeviceApi.capturePhoto(
@@ -229,10 +286,23 @@ Page({
       if (res.code !== 0) {
         throw new Error(res.msg || '拍照指令发送失败')
       }
+      const commandId = res.data?.commandId
+      if (!commandId) {
+        throw new Error('拍照指令发送失败：缺少命令ID')
+      }
+      await waitCommandFinished(commandId)
+      this.setData({
+        controlStatusText: '拍照指令已执行',
+        controlStatusType: 'success',
+      })
       wx.showToast({ title: '已发送拍照指令', icon: 'success' })
     } catch (e) {
       const msg = e instanceof Error ? e.message : '拍照失败，请重试'
       wx.showToast({ title: msg, icon: 'none' })
+      this.setData({
+        controlStatusText: msg,
+        controlStatusType: 'error',
+      })
     } finally {
       try {
         wx.hideLoading()

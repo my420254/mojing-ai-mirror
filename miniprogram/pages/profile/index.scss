@@ -111,6 +111,10 @@
   box-sizing: border-box;
 }
 
+.profile-menu--hover {
+  opacity: 0.92;
+}
+
 .profile-menu__icon {
   width: 40px;
   height: 40px;
@@ -131,6 +135,11 @@
 
 .profile-menu__icon--settings {
   background: rgba(138, 138, 138, 0.08);
+}
+
+/* Figma 1613:1766 — 与设备行同款薄荷底 */
+.profile-menu__icon--contact {
+  background: rgba(144, 196, 169, 0.08);
 }
 
 .profile-menu__icon-img {
@@ -263,5 +272,114 @@
   height: 20px;
   flex-shrink: 0;
   opacity: 0.45;
+}
+
+/* ── 联系客服弹窗（虚拟号码 + 可选拨打） ───────────────────────── */
+.contact-modal-root {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  z-index: 10001;
+  pointer-events: auto;
+}
+
+.contact-modal-mask {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.contact-modal-sheet {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 560rpx;
+  max-width: 92vw;
+  padding: 40rpx 36rpx 32rpx;
+  box-sizing: border-box;
+  background: #fff;
+  border-radius: 24rpx;
+  border: 1rpx solid #f1e6e4;
+  box-shadow: 0 16rpx 48rpx rgba(0, 0, 0, 0.12);
+}
+
+.contact-modal__title {
+  display: block;
+  font-size: 34rpx;
+  font-weight: 600;
+  color: #2b2b2b;
+  text-align: center;
+  line-height: 48rpx;
+}
+
+.contact-modal__sub {
+  display: block;
+  margin-top: 12rpx;
+  font-size: 26rpx;
+  color: #8a8a8a;
+  text-align: center;
+  line-height: 39rpx;
+}
+
+.contact-modal__phone {
+  display: block;
+  margin-top: 28rpx;
+  padding: 24rpx 16rpx;
+  font-size: 40rpx;
+  font-weight: 600;
+  letter-spacing: 2rpx;
+  color: #6b4f3f;
+  text-align: center;
+  line-height: 56rpx;
+  background: #fff8f5;
+  border-radius: 16rpx;
+  border: 1rpx solid rgba(243, 207, 203, 0.5);
+}
+
+.contact-modal__actions {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24rpx;
+  margin-top: 36rpx;
+}
+
+.contact-modal__btn {
+  flex: 1;
+  height: 88rpx;
+  border-radius: 16rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
+.contact-modal__btn--ghost {
+  background: #f5f5f5;
+  border: 1rpx solid #e8e8e8;
+}
+
+.contact-modal__btn--primary {
+  background: #f3cfcb;
+  border: 1rpx solid rgba(212, 176, 106, 0.35);
+  box-shadow: 0 4rpx 16rpx rgba(212, 176, 106, 0.2);
+}
+
+.contact-modal__btn-text {
+  font-size: 30rpx;
+  font-weight: 500;
+  color: #4f4f4f;
+}
+
+.contact-modal__btn-text--primary {
+  color: #2b2b2b;
+  font-weight: 600;
 }
 

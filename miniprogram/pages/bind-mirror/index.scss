@@ -1,154 +1,412 @@
-@import '../../styles/nav-back.scss';
+/* Figma 1613:2065 — 连接魔镜 */
 
-.bind-mirror-page {
-  overflow-x: hidden;
-  overflow-y: visible;
+page {
+  height: 100%;
+  background-color: #fff6f4;
 }
 
-.bind-mirror-page__nav {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
+.bind-mirror-page {
+  min-height: 100vh;
+  position: relative;
+  background: #fff6f4;
+  overflow: hidden;
+  box-sizing: border-box;
+  --fig-w: 394;
+  --fig-h: 852;
+  display: flex;
+  flex-direction: column;
+}
+
+.bind-mirror-bg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.bind-mirror-blob {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.bind-mirror-blob--tr {
+  left: calc(214 * 100vw / var(--fig-w));
+  top: calc(-40 * 100vh / var(--fig-h));
+  width: calc(220 * 100vw / var(--fig-w));
+  height: calc(220 * 100vw / var(--fig-w));
+  background: radial-gradient(
+    circle at 70% 30%,
+    rgba(243, 207, 203, 0.55) 0%,
+    transparent 65%
+  );
+}
+
+.bind-mirror-blob--bl {
+  left: calc(-32 * 100vw / var(--fig-w));
+  top: calc(664 * 100vh / var(--fig-h));
+  width: calc(200 * 100vw / var(--fig-w));
+  height: calc(220 * 100vw / var(--fig-w));
+  background: radial-gradient(
+    circle at 30% 70%,
+    rgba(231, 220, 250, 0.28) 0%,
+    transparent 65%
+  );
+}
+
+.bind-mirror-blob--mid {
+  left: calc(98.5 * 100vw / var(--fig-w));
+  top: calc(298.2 * 100vh / var(--fig-h));
+  width: calc(280 * 100vw / var(--fig-w));
+  height: calc(180 * 100vh / var(--fig-h));
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse 50% 42% at 50% 50%,
+    rgba(248, 227, 181, 0.12) 0%,
+    transparent 70%
+  );
+}
+
+.bind-mirror-dot {
+  position: absolute;
+  border-radius: 50%;
+  background: #d4b06a;
+  pointer-events: none;
+}
+
+.bind-mirror-dot--1 {
+  left: calc(346.72 * 100vw / var(--fig-w));
+  top: calc(59.63 * 100vh / var(--fig-h));
+  width: 8rpx;
+  height: 8rpx;
+  opacity: 0.38;
+}
+
+.bind-mirror-dot--2 {
+  left: calc(19.7 * 100vw / var(--fig-w));
+  top: calc(161.88 * 100vh / var(--fig-h));
+  width: 6rpx;
+  height: 6rpx;
+  opacity: 0.31;
+}
+
+.bind-mirror-dot--3 {
+  left: calc(370.36 * 100vw / var(--fig-w));
+  top: calc(357.84 * 100vh / var(--fig-h));
+  width: 5rpx;
+  height: 5rpx;
+  opacity: 0.29;
+}
+
+.bind-mirror-dot--4 {
+  left: calc(370.8 * 100vw / var(--fig-w));
+  top: calc(536.76 * 100vh / var(--fig-h));
+  width: 7rpx;
+  height: 7rpx;
+  opacity: 0.46;
+}
+
+.bind-mirror-dot--5 {
+  left: calc(19.7 * 100vw / var(--fig-w));
+  top: calc(681.59 * 100vh / var(--fig-h));
+  width: 6rpx;
+  height: 6rpx;
+  opacity: 0.4;
+}
+
+.bind-mirror-dot--6 {
+  left: calc(344.23 * 100vw / var(--fig-w));
+  top: calc(775.31 * 100vh / var(--fig-h));
+  width: 5rpx;
+  height: 5rpx;
+  opacity: 0.33;
+}
+
+.bind-mirror-corner {
+  position: absolute;
+  width: 24rpx;
+  height: 24rpx;
+  pointer-events: none;
+  z-index: 4;
+  box-sizing: border-box;
+  bottom: calc(34 * 100vh / var(--fig-h));
+}
+
+.bind-mirror-corner--bl {
+  left: 20rpx;
+  border-bottom: 3rpx solid rgba(212, 176, 106, 0.38);
+  border-left: 3rpx solid rgba(212, 176, 106, 0.38);
+}
+
+.bind-mirror-corner--br {
+  right: 20rpx;
+  border-bottom: 3rpx solid rgba(212, 176, 106, 0.38);
+  border-right: 3rpx solid rgba(212, 176, 106, 0.38);
+}
+
+.bind-mirror-diamond {
+  position: absolute;
+  left: 50%;
+  bottom: calc(14 * 100vh / var(--fig-h));
+  width: 10rpx;
+  height: 10rpx;
+  margin-left: -5rpx;
+  transform: rotate(45deg);
+  background: rgba(212, 176, 106, 0.38);
+  z-index: 4;
+  pointer-events: none;
+}
+
+.bind-mirror-nav {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding: 12rpx 24rpx 8rpx;
+  flex-shrink: 0;
+}
+
+.bind-mirror-back {
+  width: 88rpx;
+  height: 88rpx;
+  border-radius: 50%;
+  background: rgba(43, 43, 43, 0.05);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.bind-mirror-back--hover {
+  opacity: 0.88;
+}
+
+.bind-mirror-back__icon {
+  width: 44rpx;
+  height: 44rpx;
+}
+
+.bind-mirror-nav__title {
+  flex: 1;
+  text-align: center;
+  font-family: 'Noto Serif SC', 'Songti SC', serif;
+  font-size: 34rpx;
+  font-weight: 400;
+  color: #2b2b2b;
+  letter-spacing: 2rpx;
+}
+
+.bind-mirror-nav__spacer {
+  width: 88rpx;
+  flex-shrink: 0;
+}
+
+.bind-mirror-scroll {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  z-index: 1;
+}
+
+.bind-mirror-body {
+  padding: 8rpx 32rpx calc(48rpx + env(safe-area-inset-bottom));
   box-sizing: border-box;
 }
 
-.bind-mirror-page__nav-inner {
-  height: 44px;
+.bind-mirror-hint {
+  display: block;
+  text-align: center;
+  font-size: 26rpx;
+  line-height: 44rpx;
+  color: #4f4f4f;
+  margin-bottom: 24rpx;
+}
+
+.bind-mirror-net-card {
+  background: #f2f2f7;
+  border: 1rpx solid #e5e5ea;
+  border-radius: 28rpx;
+  overflow: hidden;
+  margin-bottom: 32rpx;
+}
+
+.bind-mirror-net-card__head {
+  padding: 16rpx 32rpx 8rpx;
+}
+
+.bind-mirror-net-card__head-label {
+  font-size: 24rpx;
+  color: #8e8e93;
+  line-height: 36rpx;
+}
+
+.bind-mirror-net-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 104rpx;
+  padding: 0 32rpx;
+  background: #fff;
+  box-sizing: border-box;
+}
+
+.bind-mirror-net-row--active {
+  border-bottom: 1rpx solid #e5e5ea;
+}
+
+.bind-mirror-net-row--dim {
+  opacity: 0.42;
+}
+
+.bind-mirror-net-row__name {
+  font-size: 34rpx;
+  color: #000;
+  line-height: 51rpx;
+}
+
+.bind-mirror-net-row__right {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 16rpx;
+}
+
+.bind-mirror-net-row__check {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #007aff;
+  line-height: 1;
+}
+
+.bind-mirror-net-divider {
+  height: 1rpx;
+  background: #e5e5ea;
+  margin-left: 32rpx;
+}
+
+.bind-mirror-signal {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-end;
+  gap: 4rpx;
+  height: 28rpx;
+}
+
+.bind-mirror-signal__bar {
+  width: 6rpx;
+  border-radius: 2rpx;
+  background: #007aff;
+}
+
+.bind-mirror-signal__bar--tall {
+  flex: 1;
+  min-width: 6rpx;
+  height: 28rpx !important;
+  background: #007aff;
+}
+
+.bind-mirror-signal--blue .bind-mirror-signal__bar {
+  background: #007aff;
+}
+
+.bind-mirror-signal--muted .bind-mirror-signal__bar--green {
+  background: #90c4a9;
+}
+
+.bind-mirror-steps {
+  background: #fff;
+  border: 1rpx solid rgba(212, 176, 106, 0.16);
+  border-radius: 28rpx;
+  padding: 28rpx 28rpx 20rpx;
+  margin-bottom: 32rpx;
+}
+
+.bind-mirror-step {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 24rpx;
+  margin-bottom: 20rpx;
+}
+
+.bind-mirror-step:last-child {
+  margin-bottom: 0;
+}
+
+.bind-mirror-step__num {
+  width: 44rpx;
+  height: 44rpx;
+  border-radius: 22rpx;
+  background: rgba(212, 176, 106, 0.15);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.bind-mirror-step__num-t {
+  font-size: 20rpx;
+  font-weight: 600;
+  color: #d4b06a;
+  line-height: 30rpx;
+}
+
+.bind-mirror-step__txt {
+  flex: 1;
+  font-size: 24rpx;
+  line-height: 36rpx;
+  color: #4f4f4f;
+}
+
+.bind-mirror-status {
   display: flex;
   flex-direction: row;
   align-items: center;
   justify-content: center;
-  position: relative;
-  padding: 0 12px;
-  box-sizing: border-box;
+  gap: 12rpx;
+  margin-bottom: 32rpx;
+  padding: 0 16rpx;
 }
 
-.bind-mirror-page__back {
-  position: absolute;
-  left: 12px;
-  top: 50%;
-  transform: translateY(-50%);
+.bind-mirror-status__dot {
+  width: 12rpx;
+  height: 12rpx;
+  border-radius: 6rpx;
+  background: #c8c8c8;
+  flex-shrink: 0;
+}
+
+.bind-mirror-status__dot--on {
+  background: #34c759;
+}
+
+.bind-mirror-status__txt {
+  font-size: 26rpx;
+  line-height: 39rpx;
+  color: #4f4f4f;
+}
+
+.bind-mirror-cta {
+  width: 100%;
+  min-height: 96rpx;
+  border-radius: 24rpx;
+  background: #f3cfcb;
   display: flex;
   align-items: center;
   justify-content: center;
-}
-
-.bind-mirror-page__nav-title {
-  font-size: 16px;
-  font-weight: bold;
-  color: rgba(255, 255, 255, 0.92);
-}
-
-.bind-mirror-page__cancel {
-  position: absolute;
-  right: 12px;
-  padding: 8px 4px;
-  font-size: 15px;
-  color: rgba(255, 224, 216, 0.95);
-}
-
-.bind-mirror-page__center {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 48rpx 32rpx;
+  box-shadow: 0 0 24rpx rgba(212, 176, 106, 0.22);
   box-sizing: border-box;
-  overflow: visible;
 }
 
-.bind-mirror-card {
-  overflow: visible;
+.bind-mirror-cta--press {
+  opacity: 0.9;
 }
 
-/* ===== 星点粒子 ===== */
-.star {
-  position: absolute;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.8);
-  animation: twinkle 3s ease-in-out infinite, float 6s ease-in-out infinite;
-}
-
-.star-1  { width: 3px; height: 3px; top: 8%;  left: 15%; animation-delay: 0s, 0s; }
-.star-2  { width: 2px; height: 2px; top: 12%; left: 72%; animation-delay: 0.5s, 1s; }
-.star-3  { width: 4px; height: 4px; top: 20%; left: 35%; animation-delay: 1s, 0.5s; }
-.star-4  { width: 2px; height: 2px; top: 30%; left: 85%; animation-delay: 1.5s, 2s; }
-.star-5  { width: 3px; height: 3px; top: 38%; left: 10%; animation-delay: 2s, 1.5s; }
-.star-6  { width: 5px; height: 5px; top: 15%; left: 55%; animation-delay: 0.8s, 0.3s; }
-.star-7  { width: 2px; height: 2px; top: 45%; left: 90%; animation-delay: 2.5s, 3s; }
-.star-8  { width: 3px; height: 3px; top: 55%; left: 25%; animation-delay: 1.2s, 2.5s; }
-.star-9  { width: 4px; height: 4px; top: 65%; left: 65%; animation-delay: 0.3s, 1.8s; }
-.star-10 { width: 2px; height: 2px; top: 75%; left: 40%; animation-delay: 1.8s, 0.8s; }
-.star-11 { width: 3px; height: 3px; top: 25%; left: 48%; animation-delay: 2.2s, 1.2s; }
-.star-12 { width: 2px; height: 2px; top: 50%; left: 78%; animation-delay: 0.6s, 2.8s; }
-
-@keyframes twinkle {
-  0%, 100% { opacity: 0.3; }
-  50%      { opacity: 1; }
-}
-
-@keyframes float {
-  0%, 100% { transform: translateY(0); }
-  50%      { transform: translateY(-8px); }
-}
-
-/* ===== WiFi 图标（CSS 弧线模拟） ===== */
-.wifi-icon {
-  position: relative;
-  width: 24px;
-  height: 24px;
-}
-
-.wifi-dot {
-  position: absolute;
-  bottom: 2px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-}
-
-.wifi-arc {
-  position: absolute;
-  left: 50%;
-  border-radius: 50%;
-  border: 2px solid transparent;
-}
-
-.wifi-arc-1 {
-  bottom: 5px;
-  width: 10px;
-  height: 10px;
-  transform: translateX(-50%);
-  border-top-color: inherit;
-}
-
-.wifi-arc-2 {
-  bottom: 8px;
-  width: 16px;
-  height: 16px;
-  transform: translateX(-50%);
-  border-top-color: inherit;
-}
-
-.wifi-arc-3 {
-  bottom: 11px;
-  width: 22px;
-  height: 22px;
-  transform: translateX(-50%);
-  border-top-color: inherit;
-}
-
-.wifi-icon-blue {
-  .wifi-dot { background: #007AFF; }
-  .wifi-arc { border-top-color: #007AFF; }
-}
-
-.wifi-icon-gray {
-  .wifi-dot { background: #8E8E93; }
-  .wifi-arc { border-top-color: #8E8E93; }
+.bind-mirror-cta__label {
+  font-size: 30rpx;
+  font-weight: 500;
+  color: #2b2b2b;
+  line-height: 45rpx;
 }

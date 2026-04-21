@@ -1,0 +1,64 @@
+<view wx:if="{{show}}" class="ffp-root">
+  <view class="ffp-card relative flex flex-col items-center">
+    <view class="absolute" style="top: 12px; left: 12px; width: 28px; height: 28px; border-top: 2px solid rgba(212,176,106,0.45); border-left: 2px solid rgba(212,176,106,0.45);"></view>
+    <view class="absolute" style="top: 12px; right: 12px; width: 28px; height: 28px; border-top: 2px solid rgba(212,176,106,0.45); border-right: 2px solid rgba(212,176,106,0.45);"></view>
+    <view class="absolute" style="bottom: 12px; left: 12px; width: 28px; height: 28px; border-bottom: 2px solid rgba(212,176,106,0.45); border-left: 2px solid rgba(212,176,106,0.45);"></view>
+    <view class="absolute" style="bottom: 12px; right: 12px; width: 28px; height: 28px; border-bottom: 2px solid rgba(212,176,106,0.45); border-right: 2px solid rgba(212,176,106,0.45);"></view>
+    <view class="absolute" style="top: -5px; left: 50%; transform: translateX(-50%) rotate(45deg); width: 10px; height: 10px; background: rgba(212,176,106,0.45); border-radius: 1px;"></view>
+    <view class="absolute" style="bottom: -5px; left: 50%; transform: translateX(-50%) rotate(45deg); width: 10px; height: 10px; background: rgba(212,176,106,0.45); border-radius: 1px;"></view>
+
+    <view class="ffp-art">
+      <view class="ffp-ring ffp-ring--1" />
+      <view class="ffp-ring ffp-ring--2" />
+      <view class="ffp-ring ffp-ring--3" />
+      <view class="ffp-wifi">
+        <view class="ffp-wifi-arc ffp-wifi-arc--lg" />
+        <view class="ffp-wifi-arc ffp-wifi-arc--md" />
+        <view class="ffp-wifi-arc ffp-wifi-arc--sm" />
+        <view class="ffp-wifi-slash" />
+      </view>
+      <view class="ffp-x">×</view>
+    </view>
+
+    <view class="ffp-title-row">
+      <text class="ffp-star">✦</text>
+      <text class="ffp-title-text">{{titleText}}</text>
+      <text class="ffp-star">✦</text>
+    </view>
+
+    <text class="ffp-desc">{{displayDesc}}</text>
+
+    <view class="ffp-primary" hover-class="opacity-80" bindtap="onPrimaryTap">
+      <text class="ffp-primary__txt">{{primaryLabel}}</text>
+    </view>
+
+    <view class="ffp-secondary" hover-class="opacity-80" bindtap="goContactService">
+      <text class="ffp-secondary__txt">联系客服</text>
+    </view>
+
+    <view wx:if="{{showTertiary}}" class="ffp-tertiary" hover-class="opacity-80" bindtap="onTertiaryTap">
+      <text class="ffp-tertiary__txt">{{tertiaryLabel}}</text>
+    </view>
+  </view>
+
+  <view wx:if="{{showContactModal}}" class="contact-modal-root">
+    <view
+      class="contact-modal-mask"
+      catchtouchmove="preventContactModalScroll"
+      bindtap="onContactModalMaskTap"
+    />
+    <view class="contact-modal-sheet">
+      <text class="contact-modal__title">联系客服</text>
+      <text class="contact-modal__sub">虚拟客服热线，可选择是否拨打</text>
+      <text class="contact-modal__phone" selectable>{{contactPhoneDisplay}}</text>
+      <view class="contact-modal__actions">
+        <view class="contact-modal__btn contact-modal__btn--ghost" bindtap="onContactModalCancel">
+          <text class="contact-modal__btn-text">取消</text>
+        </view>
+        <view class="contact-modal__btn contact-modal__btn--primary" bindtap="onContactModalCall">
+          <text class="contact-modal__btn-text contact-modal__btn-text--primary">拨打</text>
+        </view>
+      </view>
+    </view>
+  </view>
+</view>
