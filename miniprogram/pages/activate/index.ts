@@ -1,4 +1,5 @@
 import { weixinMiniAppLoginWithPhoneCode } from '../../utils/weixin-mini-login'
+import { getBindStatusForEntry } from '../../utils/device-binding'
 
 Page({
   data: {
@@ -47,13 +48,18 @@ Page({
     this.setData({ isAgreed: !this.data.isAgreed })
   },
 
-  /** 登录成功后：从对话 / profile 来则返回；否则进配网（兼容旧入口） */
-  _afterLoginSuccessNavigate() {
+  /** 登录成功后：从对话 / profile 来则返回；其余根据是否已绑定设备分流 */
+  async _afterLoginSuccessNavigate() {
     if (this.data.entryFromChat || this.data.entryFromProfile) {
       wx.navigateBack()
-    } else {
-      wx.redirectTo({ url: '/pages/provisioning-choice/index' })
+      return
     }
+    const bindStatus = await getBindStatusForEntry()
+    if (bindStatus === 'unbound') {
+      wx.redirectTo({ url: '/pages/provisioning-choice/index' })
+      return
+    }
+    wx.switchTab({ url: '/pages/chat/index' })
   },
 
   /**
@@ -103,7 +109,7 @@ Page({
       if (result.ok) {
         wx.showToast({ title: '激活成功', icon: 'success' })
         setTimeout(() => {
-          this._afterLoginSuccessNavigate()
+          void this._afterLoginSuccessNavigate()
         }, 1600)
       } else {
         const msg = result.msg || '激活失败，请稍后重试'

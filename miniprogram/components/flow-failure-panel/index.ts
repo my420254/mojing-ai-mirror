@@ -1,9 +1,14 @@
+import { FLOW_FAILURE_GENIE_ILLUSTRATION } from '../../constants/figma-assets'
 import {
   CUSTOMER_SERVICE_PHONE_DIAL,
   CUSTOMER_SERVICE_PHONE_DISPLAY,
   digitsForPhoneCall,
 } from '../../utils/customer-service'
-import { FLOW_FAILURE_META, normalizeFlowFailureScenario } from '../../utils/flow-failure-meta'
+import {
+  DEVICE_CONNECT_DESC_LINE2,
+  FLOW_FAILURE_META,
+  normalizeFlowFailureScenario,
+} from '../../utils/flow-failure-meta'
 
 Component({
   properties: {
@@ -12,6 +17,8 @@ Component({
     scenario: { type: String, value: 'provisioning' },
     /** 非空时覆盖默认说明文案 */
     desc: { type: String, value: '' },
+    /** 中央插画（默认 Figma 1613:1961 魔镜精灵，各失败页可共用或单独覆盖） */
+    illustrationSrc: { type: String, value: FLOW_FAILURE_GENIE_ILLUSTRATION },
   },
   data: {
     titleText: '',
@@ -19,6 +26,9 @@ Component({
     showTertiary: false,
     tertiaryLabel: '',
     displayDesc: '',
+    /** Figma 1613:1280：provisioning / device_connect 且非「缺少设备码」时用两行说明 */
+    deviceConnectStructured: false,
+    deviceConnectDescLine2: DEVICE_CONNECT_DESC_LINE2,
     showContactModal: false,
     contactPhoneDisplay: '',
     contactPhoneDial: '',
@@ -38,13 +48,19 @@ Component({
       const scenario = normalizeFlowFailureScenario(String(this.properties.scenario || 'provisioning'))
       const meta = FLOW_FAILURE_META[scenario]
       const raw = (this.properties.desc || '').trim()
-      const displayDesc = raw || meta.defaultDesc
+      const missingDeviceCode = /缺少有效设备码/.test(raw)
+      const deviceConnectStructured =
+        (scenario === 'device_connect' || scenario === 'provisioning') &&
+        !missingDeviceCode
+      const displayDesc =
+        deviceConnectStructured ? '' : (raw || meta.defaultDesc)
       this.setData({
         titleText: meta.title,
         primaryLabel: meta.primary,
         showTertiary: meta.showTertiary,
         tertiaryLabel: meta.tertiaryLabel,
         displayDesc,
+        deviceConnectStructured,
       })
     },
 

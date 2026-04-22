@@ -1,5 +1,5 @@
-import DeviceApi from '../../api/device'
-import { FIGMA_DEVICE_MIRROR_HERO } from '../../constants/figma-assets'
+import DeviceApi, { type DeviceCommandStatusData, type DeviceStatusData } from '../../api/device'
+import { FIGMA_DEVICE_MIRROR_HERO, FLOW_FAILURE_GENIE_ILLUSTRATION } from '../../constants/figma-assets'
 
 const MIRROR_SRC = FIGMA_DEVICE_MIRROR_HERO
 const STAT_MAGIC_SRC = '/assets/images/device_detail_stat_magic.svg'
@@ -8,12 +8,17 @@ const ICON_BRIGHTNESS = '/assets/images/device_detail_icon_brightness.svg'
 const ICON_COLORTEMP = '/assets/images/device_detail_icon_colortemp.svg'
 const ICON_VOLUME = '/assets/images/device_detail_icon_volume.svg'
 const ICON_WIFI = '/assets/images/device_detail_icon_wifi.svg'
+const ICON_PHOTO = '/assets/images/device_detail_icon_photo.svg'
 const CHEVRON_SRC = '/assets/images/device_detail_chevron.svg'
+/** Figma 1613:4282「重新加载」图标 */
+const DEVICE_DETAIL_RELOAD_ICON_SRC = '/assets/images/device_detail_reload.svg'
 
 /**
  * 后端 CapturePhotoReqVO 要求 uploadUrl 非空；服务端 processCapturePhoto 会用 TOS 预签名 URL 覆盖。
  */
 const CAPTURE_UPLOAD_URL_PLACEHOLDER = 'https://example.com/mojing-capture-placeholder'
+const DEVICE_DETAIL_COMMAND_SNAPSHOT_KEY = 'device_detail_command_param_snapshots'
+const DEVICE_DETAIL_COMMAND_SNAPSHOT_MAX = 200
 
 /** 色温滑块 0–100 → 2700K–6500K（展示用） */
 function kelvinFromSlider(v: number): number {
@@ -42,6 +47,181 @@ function parseDeviceNameFromQuery(raw?: string): string {
     /* ignore */
   }
   return raw
+}
+
+function parseMaybeDate(raw?: string): Date | null {
+  if (!raw) return null
+  const normalized = raw.includes('T') ? raw : raw.replace(' ', 'T')
+  const d = new Date(normalized)
+  return Number.isNaN(d.getTime()) ? null : d
+}
+
+function formatLastConnectAgo(raw?: string): string {
+  const d = parseMaybeDate(raw)
+  if (!d) return '--'
+  const diffMs = Date.now() - d.getTime()
+  if (diffMs <= 0) return '刚刚'
+  const minutes = Math.floor(diffMs / 60000)
+  if (minutes < 1) return '刚刚'
+  if (minutes < 60) return `${minutes}分钟前`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours}小时前`
+  const days = Math.floor(hours / 24)
+  return `${days}天前`
+}
+
+function isDeviceOnline(st?: Pick<DeviceStatusData, 'status' | 'mqttStatus'> | null): boolean {
+  if (!st) return false
+  return st.status === 1 || st.mqttStatus === 1
+}
+
+interface CommandParamSnapshot {
+  commandId: string
+  deviceId: number
+  command: string
+  params: Record<string, unknown>
+  ts: number
+}
+
+function readCommandSnapshots(): CommandParamSnapshot[] {
+  try {
+    const raw = wx.getStorageSync(DEVICE_DETAIL_COMMAND_SNAPSHOT_KEY)
+    if (!Array.isArray(raw)) return []
+    return raw
+      .map((it) => (it && typeof it === 'object' ? (it as CommandParamSnapshot) : null))
+      .filter((it): it is CommandParamSnapshot => !!it && !!it.commandId && !!it.command)
+  } catch {
+    return []
+  }
+}
+
+function writeCommandSnapshots(rows: CommandParamSnapshot[]) {
+  try {
+    wx.setStorageSync(DEVICE_DETAIL_COMMAND_SNAPSHOT_KEY, rows.slice(0, DEVICE_DETAIL_COMMAND_SNAPSHOT_MAX))
+  } catch {
+    /* ignore */
+  }
+}
+
+function rememberCommandSnapshot(
+  commandId: string,
+  deviceId: number,
+  command: string,
+  params: Record<string, unknown>,
+) {
+  if (!commandId || !deviceId || !command) return
+  const rows = readCommandSnapshots()
+  const filtered = rows.filter((r) => r.commandId !== commandId)
+  filtered.unshift({
+    commandId,
+    deviceId,
+    command,
+    params,
+    ts: Date.now(),
+  })
+  writeCommandSnapshots(filtered)
+}
+
+function readSnapshotParamsByCommandId(commandId?: string): Record<string, unknown> | null {
+  if (!commandId) return null
+  const hit = readCommandSnapshots().find((r) => r.commandId === commandId)
+  return hit?.params || null
+}
+
+function parseRawParams(raw: unknown): Record<string, unknown> | null {
+  if (!raw) return null
+  if (typeof raw === 'object') {
+    return raw as Record<string, unknown>
+  }
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw) as unknown
+      if (parsed && typeof parsed === 'object') return parsed as Record<string, unknown>
+    } catch {
+      /* ignore */
+    }
+  }
+  return null
+}
+
+function pickCommandParams(row: Record<string, unknown>): Record<string, unknown> | null {
+  const fromServer =
+    parseRawParams(row.paramsJson) || parseRawParams(row.params) || parseRawParams(row.payload)
+  if (fromServer) return fromServer
+  const commandId = typeof row.commandId === 'string' ? row.commandId : ''
+  return readSnapshotParamsByCommandId(commandId)
+}
+
+function parseNumber(v: unknown): number | null {
+  if (typeof v === 'number' && Number.isFinite(v)) return v
+  if (typeof v === 'string') {
+    const n = Number(v)
+    if (Number.isFinite(n)) return n
+  }
+  return null
+}
+
+function sliderFromColorTempMode(mode: unknown): number | null {
+  const m = String(mode || '').toLowerCase()
+  if (m === 'warm') return sliderFromKelvin(3200)
+  if (m === 'mixed') return sliderFromKelvin(4500)
+  if (m === 'cool') return sliderFromKelvin(5800)
+  return null
+}
+
+function parseSliderValueFromCommand(
+  command: string,
+  params: Record<string, unknown>,
+): { idx: 0 | 1 | 2; sliderValue: number; valueText: string } | null {
+  if (command === 'light_brightness_set') {
+    const n = parseNumber(params.percentage ?? params.brightness)
+    if (n == null) return null
+    const v = Math.max(0, Math.min(100, Math.round(n)))
+    return { idx: 0, sliderValue: v, valueText: `${v}%` }
+  }
+  if (command === 'volume_set') {
+    const n = parseNumber(params.percentage)
+    if (n == null) return null
+    const v = Math.max(0, Math.min(100, Math.round(n)))
+    return { idx: 2, sliderValue: v, valueText: `${v}%` }
+  }
+  if (command === 'light_color_temp') {
+    const byMode = sliderFromColorTempMode(params.colorTempMode ?? params.mode)
+    const byKelvin = parseNumber(params.kelvin)
+    const sliderValue =
+      byMode != null
+        ? byMode
+        : byKelvin != null
+          ? Math.max(0, Math.min(100, sliderFromKelvin(byKelvin)))
+          : null
+    if (sliderValue == null) return null
+    const k = kelvinFromSlider(sliderValue)
+    return { idx: 1, sliderValue, valueText: `${k}K` }
+  }
+  return null
+}
+
+function selectLatestUsefulCommands(
+  rows: DeviceCommandStatusData[],
+): Record<string, DeviceCommandStatusData> {
+  const targets = ['light_brightness_set', 'light_color_temp', 'volume_set']
+  const hit: Record<string, DeviceCommandStatusData> = {}
+  const fallback: Record<string, DeviceCommandStatusData> = {}
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]
+    const cmd = row.command
+    if (!targets.includes(cmd)) continue
+    if (!hit[cmd] && row.status === 'ack_success') {
+      hit[cmd] = row
+    }
+    if (!fallback[cmd] && row.status === 'sent') {
+      fallback[cmd] = row
+    }
+  }
+  targets.forEach((cmd) => {
+    if (!hit[cmd] && fallback[cmd]) hit[cmd] = fallback[cmd]
+  })
+  return hit
 }
 
 interface ControlParamRow {
@@ -118,7 +298,15 @@ Page({
     statMagicSrc: STAT_MAGIC_SRC,
     statTimeSrc: STAT_TIME_SRC,
     wifiIconSrc: ICON_WIFI,
+    photoIconSrc: ICON_PHOTO,
     chevronSrc: CHEVRON_SRC,
+    /** Figma 1613:4270 设备详情加载失败全屏态 */
+    detailLoadFailed: false,
+    errorGenieSrc: FLOW_FAILURE_GENIE_ILLUSTRATION,
+    reloadIconSrc: DEVICE_DETAIL_RELOAD_ICON_SRC,
+    magicValueText: '--',
+    companionValueText: '--',
+    wifiDescText: '设备状态：未知',
     photoBusy: false,
     controlStatusText: '',
     controlStatusType: 'idle' as 'idle' | 'working' | 'success' | 'error',
@@ -178,6 +366,108 @@ Page({
       setTimeout(() => wx.navigateBack(), 400)
       return
     }
+
+    void this.loadDeviceDetailPrimary()
+  },
+
+  onShow() {
+    if (this.data.deviceId > 0 && !this.data.detailLoadFailed) {
+      void this.refreshDeviceRealtimeStatus()
+      void this.restoreSlidersFromLatestCommands()
+    }
+  },
+
+  /** 进入页 / 点击「重新加载」：失败则全屏错误态（Figma 1613:4270） */
+  async loadDeviceDetailPrimary() {
+    const deviceId = this.data.deviceId
+    if (!deviceId) return
+    try {
+      const res = await DeviceApi.getDeviceStatus(deviceId, {
+        showLoading: false,
+        showError: false,
+      })
+      if (res.code !== 0) {
+        this.setData({ detailLoadFailed: true })
+        return
+      }
+      this.setData({ detailLoadFailed: false })
+      this.applyDeviceStatusToView(res.data ?? null)
+      void this.restoreSlidersFromLatestCommands()
+    } catch {
+      this.setData({ detailLoadFailed: true })
+    }
+  },
+
+  retryDeviceDetail() {
+    void this.loadDeviceDetailPrimary()
+  },
+
+  goDeviceList() {
+    wx.redirectTo({ url: '/pages/device-manage/index' })
+  },
+
+  applyDeviceStatusToView(st: DeviceStatusData | null | undefined) {
+    const online = isDeviceOnline(st)
+    const battery =
+      typeof st?.batteryLevel === 'number' && Number.isFinite(st.batteryLevel)
+        ? Math.max(0, Math.min(100, Math.round(st.batteryLevel)))
+        : null
+    const magicValueText = battery != null ? `${battery}%` : '--'
+    const companionValueText = formatLastConnectAgo(st?.lastConnectTime)
+    const wifiDescText = online ? '设备状态：已连接' : '设备状态：离线'
+    this.setData({
+      magicValueText,
+      companionValueText,
+      wifiDescText,
+    })
+  },
+
+  async refreshDeviceRealtimeStatus() {
+    const deviceId = this.data.deviceId
+    if (!deviceId) return
+    try {
+      const res = await DeviceApi.getDeviceStatus(deviceId, {
+        showLoading: false,
+        showError: false,
+      })
+      if (res.code !== 0) return
+      this.applyDeviceStatusToView(res.data ?? null)
+    } catch {
+      /* 状态刷新失败时保留当前展示，避免打断操作 */
+    }
+  },
+
+  async restoreSlidersFromLatestCommands() {
+    const deviceId = this.data.deviceId
+    if (!deviceId) return
+    try {
+      const res = await DeviceApi.getLatestCommandStatus(deviceId, 30, {
+        showLoading: false,
+        showError: false,
+      })
+      if (res.code !== 0 || !res.data?.length) return
+
+      const latestByCommand = selectLatestUsefulCommands(res.data)
+      const next = cloneParams(this.data.params)
+      let changed = false
+      Object.keys(latestByCommand).forEach((cmd) => {
+        const row = latestByCommand[cmd]
+        const params = pickCommandParams(row as unknown as Record<string, unknown>)
+        if (!params) return
+        const patch = parseSliderValueFromCommand(cmd, params)
+        if (!patch) return
+        const old = next[patch.idx]
+        if (!old) return
+        if (old.sliderValue === patch.sliderValue && old.value === patch.valueText) return
+        next[patch.idx] = { ...old, sliderValue: patch.sliderValue, value: patch.valueText }
+        changed = true
+      })
+      if (changed) {
+        this.setData({ params: next })
+      }
+    } catch {
+      /* 忽略恢复失败，保留当前值 */
+    }
   },
 
   goBack() {
@@ -209,6 +499,7 @@ Page({
 
     try {
       if (idx === 0) {
+        const payload = { percentage: Math.round(val) }
         const res = await DeviceApi.lightBrightnessSet(
           { deviceId, brightness: Math.round(val) },
           custom,
@@ -218,18 +509,22 @@ Page({
         }
         const commandId = res.data?.commandId
         if (!commandId) throw new Error('亮度设置失败：缺少命令ID')
+        rememberCommandSnapshot(commandId, deviceId, 'light_brightness_set', payload)
         await waitCommandFinished(commandId)
       } else if (idx === 1) {
         const k = kelvinFromSlider(val)
         const mode = kelvinToColorTempMode(k)
+        const payload = { colorTempMode: mode, kelvin: k }
         const res = await DeviceApi.lightColorTemp({ deviceId, colorTempMode: mode }, custom)
         if (res.code !== 0) {
           throw new Error(res.msg || '色温设置失败')
         }
         const commandId = res.data?.commandId
         if (!commandId) throw new Error('色温设置失败：缺少命令ID')
+        rememberCommandSnapshot(commandId, deviceId, 'light_color_temp', payload)
         await waitCommandFinished(commandId)
       } else if (idx === 2) {
+        const payload = { percentage: Math.round(val) }
         const res = await DeviceApi.volumeSet(
           { deviceId, percentage: Math.round(val) },
           custom,
@@ -239,6 +534,7 @@ Page({
         }
         const commandId = res.data?.commandId
         if (!commandId) throw new Error('音量设置失败：缺少命令ID')
+        rememberCommandSnapshot(commandId, deviceId, 'volume_set', payload)
         await waitCommandFinished(commandId)
       }
       this.setData({

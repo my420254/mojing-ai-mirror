@@ -27,13 +27,16 @@ import {
 import { getAccessToken } from '../../utils/request'
 import { syncCustomTabBarForPage } from '../../utils/skin-diary-tab'
 import { fetchAndPromptAccountCancellationIfNeeded } from '../../utils/account-cancel-guard'
+import {
+  persistChatConversationActivity,
+  readChatConversationActivityMap,
+} from '../../utils/chat-list-activity'
 
 let actionWidth = 130
 /** 仅「置顶」一项时（魔镜精灵无删除）左滑露出宽度，对应 130rpx */
 let actionWidthSingle = 65
 
 const CHAT_PINS_STORAGE_KEY = 'chat_conversation_pins'
-const CHAT_ACTIVITY_STORAGE_KEY = 'chat_conversation_last_activity_ms'
 
 /**
  * Skyline 真机上 `.chat-scroll` 使用 flex:1 + height:0 时，scroll-view 可视高度常被算成 0，列表整段不可见；
@@ -71,27 +74,8 @@ interface ChatRow {
   lastActivityMs?: number
 }
 
-function readStoredActivity(): Record<string, number> {
-  try {
-    const raw = wx.getStorageSync(CHAT_ACTIVITY_STORAGE_KEY)
-    return raw && typeof raw === 'object' ? (raw as Record<string, number>) : {}
-  } catch {
-    return {}
-  }
-}
-
-function persistActivity(rowId: number, ms: number) {
-  const o = readStoredActivity()
-  o[String(rowId)] = ms
-  try {
-    wx.setStorageSync(CHAT_ACTIVITY_STORAGE_KEY, o)
-  } catch {
-    /* ignore */
-  }
-}
-
 function hydrateRowsActivityFromStorage(rows: ChatRow[]): ChatRow[] {
-  const act = readStoredActivity()
+  const act = readChatConversationActivityMap()
   return rows.map((row) => {
     if (row.type === 'genie') return row
     const ms = act[String(row.id)]
@@ -191,7 +175,7 @@ Page({
     actionWidthSingle = Math.round((130 / 750) * sys.screenWidth)
 
     const pins = readStoredPins()
-    const act = readStoredActivity()
+    const act = readChatConversationActivityMap()
     const genieStoredMs = act['1']
     const reportMs = act['2']
     const deviceMs = act['3']
@@ -325,7 +309,7 @@ Page({
         }
       })
       if (genieActivityMs > 0) {
-        persistActivity(1, genieActivityMs)
+        persistChatConversationActivity(1, genieActivityMs)
       }
       const sorted = sortConversationsByPinAndTime(next)
       this.setData({ conversations: sorted })
@@ -448,17 +432,6 @@ Page({
       return
     }
     const type = e.currentTarget.dataset.type as string
-    if (type === 'report' || type === 'device' || type === 'skin-diary') {
-      const list = (this.data.conversations as ChatRow[]).map((c) => ({ ...c }))
-      const row = list[idx]
-      if (row) {
-        const now = Date.now()
-        persistActivity(row.id, now)
-        row.lastActivityMs = now
-        row.time = formatChatListTime(now)
-        this.setData({ conversations: sortConversationsByPinAndTime(list) })
-      }
-    }
     if (type === 'report') {
       wx.navigateTo({ url: '/pages/deep-report/index' })
       return

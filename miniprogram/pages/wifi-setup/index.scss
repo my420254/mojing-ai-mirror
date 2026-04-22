@@ -78,10 +78,145 @@ page {
   overflow: visible;
 }
 
+/* 与 bind-result-page__center 同级：失败弹窗盖住页面，避免顶栏 z-index 压在上面 */
+.wifi-setup-page__center--failure-modal {
+  z-index: 40;
+}
+
 /* 允许下拉浮层超出卡片绘制，不撑高 flex 卡片 */
 .wifi-setup-card {
   overflow: visible;
   z-index: 2;
+}
+
+/* Figma 1613:2233 WiFi 配网表单 */
+.wifi-setup-card__subtitle {
+  display: block;
+  text-align: center;
+  font-size: 26rpx;
+  line-height: 39rpx;
+  color: #8a8a8a;
+  margin-bottom: 32rpx;
+}
+
+.wifi-setup-field-label {
+  display: block;
+  font-size: 24rpx;
+  line-height: 36rpx;
+  color: #4f4f4f;
+  margin-bottom: 16rpx;
+}
+
+.wifi-setup-ssid-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  height: 96rpx;
+  border-radius: 24rpx;
+  background: #ffffff;
+  border: 1px solid #f1e6e4;
+  padding: 0 32rpx;
+  box-sizing: border-box;
+}
+
+.wifi-setup-ssid-row__text {
+  flex: 1;
+  font-size: 30rpx;
+  font-weight: 500;
+  color: #8a8a8a;
+  min-width: 0;
+}
+
+.wifi-setup-ssid-row__text--filled {
+  color: #2b2b2b;
+  font-weight: 500;
+}
+
+.wifi-setup-password-block {
+  margin-bottom: 32rpx;
+}
+
+.wifi-password-field {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  height: 96rpx;
+  border-radius: 24rpx;
+  background: #ffffff;
+  border: 1px solid #f1e6e4;
+  padding-left: 32rpx;
+  padding-right: 88rpx;
+  box-sizing: border-box;
+}
+
+.wifi-password-field__input {
+  flex: 1;
+  min-width: 0;
+  height: 96rpx;
+  font-size: 30rpx;
+  color: #2b2b2b;
+}
+
+.wifi-password-field__eye {
+  position: absolute;
+  right: 12rpx;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 52rpx;
+  height: 52rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8rpx;
+  box-sizing: border-box;
+}
+
+.wifi-password-field__eye--pressed {
+  opacity: 0.65;
+}
+
+.wifi-password-field__eye-img {
+  width: 36rpx;
+  height: 36rpx;
+}
+
+.wifi-setup-field-error {
+  display: block;
+  font-size: 26rpx;
+  color: #d4b06a;
+  margin-top: 12rpx;
+}
+
+.wifi-submit-hint {
+  display: block;
+  text-align: center;
+  font-size: 24rpx;
+  line-height: 36rpx;
+  color: #e07a8e;
+  margin-bottom: 16rpx;
+}
+
+.wifi-setup-submit-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 96rpx;
+  border-radius: 24rpx;
+  background: #ffd7d2;
+  opacity: 0.95;
+  box-sizing: border-box;
+}
+
+.wifi-setup-submit-btn--pressed {
+  opacity: 0.88;
+}
+
+.wifi-setup-submit-btn__txt {
+  font-size: 30rpx;
+  font-weight: 500;
+  color: #2b2b2b;
 }
 
 .wifi-dropdown-wrap {

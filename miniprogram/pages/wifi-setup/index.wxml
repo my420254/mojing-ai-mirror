@@ -66,17 +66,17 @@
       <view class="flow-warm-corner flow-warm-corner--br" />
       <view class="flow-warm-diamond" />
 
-      <view class="wifi-setup-page__center">
+      <!-- 失败态：与 bind-result「魔镜连接失败」同用 flow-failure-panel（Figma 1613:1280），全屏居中、无顶栏以免遮挡 -->
+      <view class="wifi-setup-page__center {{failure ? 'wifi-setup-page__center--failure-modal' : ''}}">
         <block wx:if="{{failure}}">
           <flow-failure-panel
             show="{{true}}"
-            scenario="provisioning"
-            desc="{{failure.message}}"
+            scenario="device_connect"
             bind:primary="onWifiFailurePrimary"
             bind:tertiary="onWifiFailureTertiary"
           />
         </block>
-        <view wx:else class="relative flex flex-col mx-8 wifi-setup-card" style="width: calc(100vw - 64px); max-width: 692rpx; border-radius: 24px; background: linear-gradient(to bottom, #FFF7F5 0%, #FFFFFF 100%); border: 1px solid rgba(212,176,106,0.25); padding: 32px 20px 24px;">
+        <view wx:else class="relative flex flex-col mx-8 wifi-setup-card" style="width: calc(100vw - 64px); max-width: 692rpx; border-radius: 24px; background: linear-gradient(to bottom, #FFF7F5 0%, #FFFFFF 100%); border: 1px solid rgba(212,176,106,0.25); padding: 28px 20px 24px;">
 
           <view class="absolute" style="top: 12px; left: 12px; width: 28px; height: 28px; border-top: 2px solid rgba(212,176,106,0.45); border-left: 2px solid rgba(212,176,106,0.45);"></view>
           <view class="absolute" style="top: 12px; right: 12px; width: 28px; height: 28px; border-top: 2px solid rgba(212,176,106,0.45); border-right: 2px solid rgba(212,176,106,0.45);"></view>
@@ -86,22 +86,16 @@
           <view class="absolute" style="top: -5px; left: 50%; transform: translateX(-50%) rotate(45deg); width: 10px; height: 10px; background: rgba(212,176,106,0.45); border-radius: 1px;"></view>
           <view class="absolute" style="bottom: -5px; left: 50%; transform: translateX(-50%) rotate(45deg); width: 10px; height: 10px; background: rgba(212,176,106,0.45); border-radius: 1px;"></view>
 
-          <view class="flex items-center justify-center" style="margin-bottom: 6px;">
-            <text style="font-size: 14px;">✨</text>
-            <text style="font-family: serif; font-size: 20px; font-weight: bold; color: #2B2B2B; margin: 0 8px;">WiFi 配网</text>
-            <text style="font-size: 14px;">✨</text>
-          </view>
-
-          <text class="text-center" style="font-size: 13px; color: #8A8A8A; margin-bottom: 24px;">为魔镜编织连接这个世界的网络</text>
+          <!-- Figma 1613:2233：标题在顶栏，卡片内仅副标题 -->
+          <text class="wifi-setup-card__subtitle">为魔镜编织连接这个世界的网络</text>
 
             <view class="wifi-dropdown-wrap">
-              <text style="font-size: 13px; color: #4F4F4F; margin-bottom: 8px; display: block;">WiFi名称：</text>
+              <text class="wifi-setup-field-label">WiFi 名称</text>
               <view
-                class="flex items-center"
-                style="height: 48px; border-radius: 12px; background: #FFF6F4; border: 1px solid #F1E6E4; padding: 0 16px;"
+                class="wifi-setup-ssid-row"
                 bindtap="toggleDropdown"
               >
-                <text style="flex: 1; font-size: 15px; color: {{selectedWifi ? '#2B2B2B' : '#CCBBBB'}};">{{selectedWifi || '请选择一个WiFi网络'}}</text>
+                <text class="wifi-setup-ssid-row__text {{selectedWifi ? 'wifi-setup-ssid-row__text--filled' : ''}}">{{selectedWifi || '请选择一个 WiFi 网络'}}</text>
                 <view class="dropdown-arrow {{dropdownOpen ? 'dropdown-arrow-up' : ''}}">
                   <view style="width: 10px; height: 10px; border-right: 2px solid #8A8A8A; border-bottom: 2px solid #8A8A8A; transform: rotate(45deg);"></view>
                 </view>
@@ -141,36 +135,48 @@
               </view>
             </view>
 
-            <view style="margin-bottom: 24px;">
-              <text style="font-size: 13px; color: #4F4F4F; margin-bottom: 8px; display: block;">WiFi密码：</text>
-              <view class="flex items-center" style="height: 48px; border-radius: 12px; background: #FFF6F4; border: 1px solid #F1E6E4; padding: 0 16px;">
+            <view class="wifi-setup-password-block">
+              <text class="wifi-setup-field-label">WiFi 密码</text>
+              <view class="wifi-password-field">
                 <input
+                  class="wifi-password-field__input"
                   type="text"
-                  password="{{true}}"
-                  placeholder="请输入WiFi密码"
-                  placeholder-style="color: #CCBBBB;"
+                  password="{{!passwordVisible}}"
+                  placeholder="请输入 WiFi 密码"
+                  placeholder-style="color: rgba(43,43,43,0.5);"
                   value="{{password}}"
                   bindinput="onPasswordInput"
-                  style="flex: 1; font-size: 15px; color: #2B2B2B;"
                 />
+                <view
+                  class="wifi-password-field__eye"
+                  hover-class="wifi-password-field__eye--pressed"
+                  catchtap="togglePasswordVisible"
+                >
+                  <image
+                    class="wifi-password-field__eye-img"
+                    src="{{passwordVisible ? '/assets/icons/wifi-password-eye-off.svg' : '/assets/icons/wifi-password-eye.svg'}}"
+                    mode="aspectFit"
+                  />
+                </view>
               </view>
-              <text wx:if="{{passwordError}}" style="font-size: 13px; color: #D4B06A; margin-top: 6px; display: block;">{{passwordError}}</text>
+              <text wx:if="{{passwordError}}" class="wifi-setup-field-error">{{passwordError}}</text>
             </view>
 
+            <text wx:if="{{submitPasswordHint}}" class="wifi-submit-hint">{{submitPasswordHint}}</text>
+
             <view
-              class="flex items-center justify-center w-full"
-              style="height: 48px; border-radius: 8px; background: #F3CFCB; box-shadow: 0 2px 8px rgba(212,176,106,0.25); border: 1px solid rgba(212,176,106,0.3);"
-              hover-class="opacity-80"
+              class="wifi-setup-submit-btn"
+              hover-class="wifi-setup-submit-btn--pressed"
               bindtap="onSubmit"
             >
-              <text style="font-size: 15px; font-weight: 500; color: #2B2B2B;">{{loading ? '魔法连接中...' : '建立魔法连接'}}</text>
+              <text class="wifi-setup-submit-btn__txt">{{loading ? '魔法连接中...' : '建立魔法连接'}}</text>
             </view>
         </view>
       </view>
     </view>
   </block>
 
-  <view class="wifi-setup-page__nav wifi-setup-page__nav--warm" style="padding-top: {{statusBarHeight}}px;">
+  <view wx:if="{{!failure}}" class="wifi-setup-page__nav wifi-setup-page__nav--warm" style="padding-top: {{statusBarHeight}}px;">
     <view class="wifi-setup-page__nav-inner">
       <view class="wifi-setup-page__back" bindtap="onCancelWifiSetup">
         <view class="wifi-setup-back-warm">

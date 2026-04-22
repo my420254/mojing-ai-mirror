@@ -1,6 +1,6 @@
 import { syncMessageNotifyEnabled } from '../../api/notify'
 import { getMemberUserInfo } from '../../api/member-user'
-import { FIGMA_FAIRY_AVATAR } from '../../constants/figma-assets'
+import { FIGMA_FAIRY_AVATAR, FLOW_FAILURE_GENIE_ILLUSTRATION } from '../../constants/figma-assets'
 import { getStoredUserAvatarUrl, getStoredUserDisplayName, mergeStoredUserProfile } from '../../utils/user-info'
 import { getAccessToken } from '../../utils/request'
 import { syncCustomTabBarForPage } from '../../utils/skin-diary-tab'
@@ -10,6 +10,10 @@ import {
   CUSTOMER_SERVICE_PHONE_DISPLAY,
   digitsForPhoneCall,
 } from '../../utils/customer-service'
+import {
+  CHAT_NAV_SPARKLE_LEFT_8709824,
+  CHAT_NAV_SPARKLE_RIGHT_8709824,
+} from '../../constants/ui-assets'
 
 /** 订阅消息模板 ID（微信公众平台 → 功能 → 订阅消息，与 wx.requestSubscribeMessage 的 tmplIds 一致） */
 const TEMPLATE_ID = 'p-DK-Rkiyh6cXOWBmBCPC7BYQvJANYhmRgkpFf4Zxcw'
@@ -61,6 +65,13 @@ Page({
     showContactModal: false,
     contactPhoneDisplay: '',
     contactPhoneDial: '',
+    /** 退出登录确认弹窗 */
+    showLogoutModal: false,
+    /** 退出确认弹窗插画：Figma 1613:1961，与流程失败页同源包内图 */
+    logoutModalGenieSrc: FLOW_FAILURE_GENIE_ILLUSTRATION,
+    /** 标题两侧金星：Figma 1613:1972 GoldSparkleIcon，与聊天导航同款包内 SVG */
+    logoutModalSparkleLeft: CHAT_NAV_SPARKLE_LEFT_8709824,
+    logoutModalSparkleRight: CHAT_NAV_SPARKLE_RIGHT_8709824,
   },
   onLoad() {
     this.setData({ statusBarHeight: wx.getSystemInfoSync().statusBarHeight })
@@ -107,9 +118,9 @@ Page({
       /* ignore */
     }
   },
-  /** 微信激活 / 手机号激活（Figma 870:15108，独立页 pages/activate） */
+  /** 精灵服务未登录入口：走新版 onboard 底部登录弹层 */
   goLogin() {
-    wx.navigateTo({ url: '/pages/activate/index?from=profile' })
+    wx.navigateTo({ url: '/pages/onboard/index?from=profile&showLoginSheet=1' })
   },
   goProfile() { wx.navigateTo({ url: '/pages/profile-edit/index' }) },
   goDevice() {
@@ -255,17 +266,24 @@ Page({
     })
   },
   onLogout() {
-    wx.showModal({
-      title: '确认退出',
-      content: '确定要退出登录吗？',
-      confirmText: '退出',
-      confirmColor: '#EA8094',
-      success(res) {
-        if (res.confirm) {
-          wx.clearStorageSync()
-          wx.reLaunch({ url: '/pages/profile/index' })
-        }
-      }
-    })
+    this.setData({ showLogoutModal: true })
+  },
+
+  preventLogoutModalScroll() {
+    /* 遮罩层阻止底层页面滚动 */
+  },
+
+  onLogoutModalMaskTap() {
+    this.setData({ showLogoutModal: false })
+  },
+
+  onLogoutModalCancel() {
+    this.setData({ showLogoutModal: false })
+  },
+
+  onLogoutModalConfirm() {
+    this.setData({ showLogoutModal: false })
+    wx.clearStorageSync()
+    wx.reLaunch({ url: '/pages/profile/index' })
   },
 })

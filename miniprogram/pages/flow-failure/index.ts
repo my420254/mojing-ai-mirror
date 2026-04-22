@@ -1,3 +1,4 @@
+import { clearBindFlowDraftState } from '../../utils/bind-flow-state'
 import { normalizeFlowFailureScenario, type FlowFailureScenario } from '../../utils/flow-failure-meta'
 
 /**
@@ -35,7 +36,7 @@ Page({
       })
       return
     }
-    if (scenario === 'device_connect') {
+    if (scenario === 'device_connect' || scenario === 'provisioning') {
       wx.navigateTo({
         url: '/pages/bind-mirror/index',
         fail: () => wx.showToast({ title: '无法打开页面', icon: 'none' }),
@@ -51,7 +52,8 @@ Page({
 
   onFlowTertiary() {
     const { scenario } = this.data
-    if (scenario === 'device_connect') {
+    if (scenario === 'device_connect' || scenario === 'provisioning') {
+      clearBindFlowDraftState()
       wx.redirectTo({
         url: '/pages/scan/index',
         fail: () => wx.showToast({ title: '无法打开扫一扫', icon: 'none' }),

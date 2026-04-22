@@ -95,6 +95,12 @@ export interface DeviceCommandStatusData {
   command: string
   status: 'sent' | 'ack_success' | 'ack_failed' | 'timeout' | 'unknown'
   errorMsg?: string
+  /** 兼容后端未来扩展：命令参数快照（可能是对象或 JSON 字符串） */
+  paramsJson?: Record<string, unknown> | string
+  /** 兼容部分网关字段命名 */
+  params?: Record<string, unknown> | string
+  /** 兼容其他返回命名 */
+  payload?: Record<string, unknown> | string
   sentAt?: string
   ackedAt?: string
 }

@@ -112,4 +112,30 @@
       </view>
     </view>
   </view>
+
+  <!-- 退出登录确认弹窗（Figma 1613:1956） -->
+  <view wx:if="{{showLogoutModal}}" class="logout-modal-root">
+    <view
+      class="logout-modal-mask"
+      catchtouchmove="preventLogoutModalScroll"
+      bindtap="onLogoutModalMaskTap"
+    />
+    <view class="logout-modal-sheet">
+      <view class="logout-modal__content">
+        <image class="logout-modal__illustration" src="{{logoutModalGenieSrc}}" mode="aspectFit" />
+        <view class="logout-modal__title-row">
+          <image class="logout-modal__sparkle-img" src="{{logoutModalSparkleLeft}}" mode="aspectFit" />
+          <text class="logout-modal__title">确认退出登录</text>
+          <image class="logout-modal__sparkle-img" src="{{logoutModalSparkleRight}}" mode="aspectFit" />
+        </view>
+        <text class="logout-modal__sub">断开后可重新连接</text>
+        <view class="logout-modal__confirm" bindtap="onLogoutModalConfirm">
+          <text class="logout-modal__confirm-text">确认退出</text>
+        </view>
+        <view class="logout-modal__cancel" bindtap="onLogoutModalCancel">
+          <text class="logout-modal__cancel-text">取消</text>
+        </view>
+      </view>
+    </view>
+  </view>
 </view>

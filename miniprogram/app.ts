@@ -3,6 +3,19 @@ import { resolveHttpBaseUrl } from './config/api'
 import { fetchAndPromptAccountCancellationIfNeeded } from './utils/account-cancel-guard'
 import { clearAuthSessionStorage } from './utils/session-cleanup'
 
+let appHiddenOnce = false
+
+function relaunchSplashIfNeeded() {
+  try {
+    const pages = getCurrentPages()
+    const cur = pages[pages.length - 1]
+    if (cur?.route === 'pages/splash/index') return
+  } catch {
+    /* ignore */
+  }
+  wx.reLaunch({ url: '/pages/splash/index' })
+}
+
 /**
  * 统一走 `config/api.ts`：
  * - 默认：远程 HTTPS（与服务器 Nginx 反代一致，`USE_NGROK_TUNNEL === false`）
@@ -28,12 +41,21 @@ App<IAppOption>({
       loginPagePath: '/pages/login/index',
     })
 
-    const token = wx.getStorageSync('token')
-    if (!token) {
-      wx.reLaunch({ url: '/pages/splash/index' })
-    }
+    relaunchSplashIfNeeded()
+  },
+  onHide() {
+    appHiddenOnce = true
   },
   onShow() {
+    /**
+     * 从后台回到前台时统一回到 splash 起点页；
+     * 不在首次冷启动 onShow 执行（避免 onLaunch 后重复 reLaunch）。
+     */
+    if (appHiddenOnce) {
+      appHiddenOnce = false
+      relaunchSplashIfNeeded()
+      return
+    }
     void fetchAndPromptAccountCancellationIfNeeded()
   },
 })

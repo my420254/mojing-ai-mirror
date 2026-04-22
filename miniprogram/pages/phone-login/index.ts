@@ -1,4 +1,5 @@
 import authApi from '../../api/auth'
+import { getBindStatusForEntry } from '../../utils/device-binding'
 
 /** 与后端 SmsSceneEnum.MEMBER_LOGIN 一致 */
 const SMS_SCENE_MEMBER_LOGIN = 1
@@ -46,12 +47,17 @@ Page({
     })
   },
 
-  _afterLoginSuccessNavigate() {
+  async _afterLoginSuccessNavigate() {
     if (this.data.entryFromChat || this.data.entryFromProfile) {
       wx.navigateBack()
       return
     }
-    wx.redirectTo({ url: '/pages/provisioning-choice/index' })
+    const bindStatus = await getBindStatusForEntry()
+    if (bindStatus === 'unbound') {
+      wx.redirectTo({ url: '/pages/provisioning-choice/index' })
+      return
+    }
+    wx.switchTab({ url: '/pages/chat/index' })
   },
 
   onPhoneInput(e: WechatMiniprogram.Input) {
@@ -150,7 +156,7 @@ Page({
       if (res.code === 0 && res.data?.accessToken) {
         wx.showToast({ title: '激活成功', icon: 'success' })
         setTimeout(() => {
-          this._afterLoginSuccessNavigate()
+          void this._afterLoginSuccessNavigate()
         }, 600)
       } else {
         wx.showToast({

@@ -14,7 +14,23 @@
     </view>
   </view>
 
-  <scroll-view scroll-y class="device-detail-scroll" style="height: {{scrollHeightPx}}px;">
+  <!-- Figma 1613:4270 设备详情加载失败全屏态 -->
+  <view wx:if="{{detailLoadFailed}}" class="device-detail-error" style="height: {{scrollHeightPx}}px;">
+    <view class="device-detail-error__inner">
+      <image class="device-detail-error__genie" src="{{errorGenieSrc}}" mode="aspectFit" />
+      <text class="device-detail-error__title">设备信息加载失败</text>
+      <text class="device-detail-error__sub">网络异常或设备无响应，稍后再试试吧🥺</text>
+      <view class="device-detail-error__btn device-detail-error__btn--primary" bindtap="retryDeviceDetail">
+        <image class="device-detail-error__reload-icon" src="{{reloadIconSrc}}" mode="aspectFit" />
+        <text class="device-detail-error__btn-text">重新加载</text>
+      </view>
+      <view class="device-detail-error__btn device-detail-error__btn--secondary" bindtap="goDeviceList">
+        <text class="device-detail-error__btn-text">返回设备列表</text>
+      </view>
+    </view>
+  </view>
+
+  <scroll-view wx:else scroll-y class="device-detail-scroll" style="height: {{scrollHeightPx}}px;">
     <view class="device-detail-stats">
       <view class="device-detail-stat-card">
         <view class="device-detail-stat-card__row">
@@ -23,7 +39,7 @@
           </view>
           <view class="device-detail-stat-card__text">
             <text class="device-detail-stat-card__label">魔力值</text>
-            <text class="device-detail-stat-card__value">86%</text>
+            <text class="device-detail-stat-card__value">{{magicValueText}}</text>
           </view>
         </view>
       </view>
@@ -34,7 +50,7 @@
           </view>
           <view class="device-detail-stat-card__text">
             <text class="device-detail-stat-card__label">陪伴时光</text>
-            <text class="device-detail-stat-card__value">127天</text>
+            <text class="device-detail-stat-card__value">{{companionValueText}}</text>
           </view>
         </view>
       </view>
@@ -87,8 +103,8 @@
       <view class="device-detail-card device-detail-card--photo">
         <view class="device-detail-card__row">
           <view class="device-detail-card__left">
-            <view class="device-detail-card__icon" style="background: rgba(212, 176, 106, 0.15);">
-              <text class="device-detail-photo-emoji">📷</text>
+            <view class="device-detail-card__icon" style="background: rgba(212, 176, 106, 0.2);">
+              <image class="device-detail-card__icon-img" src="{{photoIconSrc}}" mode="aspectFit" />
             </view>
             <view class="device-detail-card__titles">
               <text class="device-detail-card__label">拍照</text>
@@ -111,7 +127,7 @@
           </view>
           <view class="device-detail-card__titles">
             <text class="device-detail-card__label">WiFi 设置</text>
-            <text class="device-detail-card__desc">已连接：Home WiFi</text>
+            <text class="device-detail-card__desc">{{wifiDescText}}</text>
           </view>
         </view>
         <image class="device-detail-wifi-chev" src="{{chevronSrc}}" mode="aspectFit" />
@@ -119,5 +135,5 @@
     </view>
   </scroll-view>
 
-  <genie-chat-fab />
+  <genie-chat-fab wx:if="{{!detailLoadFailed}}" />
 </view>

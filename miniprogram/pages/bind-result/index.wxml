@@ -15,91 +15,51 @@
   <view class="flow-warm-corner flow-warm-corner--br" />
   <view class="flow-warm-diamond" />
 
-  <!-- ========== 阶段 1：连接中 ========== -->
-  <view wx:if="{{phase === 'loading'}}" class="bind-result-page__center">
-    <view class="relative flex flex-col items-center mx-8 bind-result-card" style="width: calc(100vw - 64px); max-width: 692rpx; border-radius: 24px; background: linear-gradient(to bottom, #FFF7F5 0%, #FFFFFF 100%); border: 1px solid rgba(212,176,106,0.25); padding: 36px 20px 32px;">
-
-      <!-- 四角金色装饰线 -->
-      <view class="absolute" style="top: 12px; left: 12px; width: 28px; height: 28px; border-top: 2px solid rgba(212,176,106,0.45); border-left: 2px solid rgba(212,176,106,0.45);"></view>
-      <view class="absolute" style="top: 12px; right: 12px; width: 28px; height: 28px; border-top: 2px solid rgba(212,176,106,0.45); border-right: 2px solid rgba(212,176,106,0.45);"></view>
-      <view class="absolute" style="bottom: 12px; left: 12px; width: 28px; height: 28px; border-bottom: 2px solid rgba(212,176,106,0.45); border-left: 2px solid rgba(212,176,106,0.45);"></view>
-      <view class="absolute" style="bottom: 12px; right: 12px; width: 28px; height: 28px; border-bottom: 2px solid rgba(212,176,106,0.45); border-right: 2px solid rgba(212,176,106,0.45);"></view>
-
-      <!-- 顶部菱形角标 -->
-      <view class="absolute" style="top: -5px; left: 50%; transform: translateX(-50%) rotate(45deg); width: 10px; height: 10px; background: rgba(212,176,106,0.45); border-radius: 1px;"></view>
-      <!-- 底部菱形角标 -->
-      <view class="absolute" style="bottom: -5px; left: 50%; transform: translateX(-50%) rotate(45deg); width: 10px; height: 10px; background: rgba(212,176,106,0.45); border-radius: 1px;"></view>
-
-      <!-- 标题 -->
-      <view class="flex items-center justify-center" style="margin-bottom: 8px;">
-        <text style="font-size: 14px;">✨</text>
-        <text style="font-family: serif; font-size: 20px; font-weight: bold; color: #2B2B2B; margin: 0 8px;">{{loadingTitle}}</text>
-        <text style="font-size: 14px;">✨</text>
-      </view>
-
-      <!-- 副标题 -->
-      <text class="text-center" style="font-size: 13px; color: #8A8A8A; margin-bottom: 32px;">{{loadingDesc}}</text>
-
-      <!-- WiFi 图标 + 旋转进度环 -->
-      <view class="flex items-center justify-center" style="margin-bottom: 32px;">
-        <view class="loading-ring relative flex items-center justify-center" style="width: 80px; height: 80px;">
-          <!-- 旋转外圈 -->
-          <view class="ring-spin" style="position: absolute; top: 0; left: 0; width: 80px; height: 80px; border-radius: 50%; border: 2px solid rgba(212,176,106,0.15);"></view>
-          <view class="ring-spin ring-spin-active" style="position: absolute; top: 0; left: 0; width: 80px; height: 80px; border-radius: 50%; border: 2px solid transparent; border-top-color: rgba(212,176,106,0.8); border-right-color: rgba(212,176,106,0.4);"></view>
-          <!-- 金色 WiFi 图标 -->
-          <text style="font-size: 28px;">📶</text>
+  <!-- ========== 阶段 1：正在为魔镜编织网络（Figma 1613:2312） ========== -->
+  <view wx:if="{{phase === 'loading'}}" class="bind-result-page__stage bind-result-page__stage--loading">
+    <view class="bind-loading__icon-wrap">
+      <view class="bind-loading__icon-halo bind-loading__icon-halo--1" />
+      <view class="bind-loading__icon-halo bind-loading__icon-halo--2" />
+      <view class="bind-loading__icon-halo bind-loading__icon-halo--3" />
+      <view class="bind-loading__icon-core">
+        <view class="bind-loading__wifi">
+          <view class="bind-loading__wifi-arc bind-loading__wifi-arc--3" />
+          <view class="bind-loading__wifi-arc bind-loading__wifi-arc--2" />
+          <view class="bind-loading__wifi-arc bind-loading__wifi-arc--1" />
+          <view class="bind-loading__wifi-dot" />
         </view>
       </view>
+    </view>
 
-      <!-- 底部文案 -->
-      <text class="text-center" style="font-size: 12px; color: #8A8A8A;">魔法连接即将完成...</text>
+    <text class="bind-loading__title">{{loadingTitle}}</text>
+    <text class="bind-loading__desc">{{loadingDesc}}</text>
+    <view class="bind-loading__dots">
+      <view class="bind-loading__dot bind-loading__dot--1" />
+      <view class="bind-loading__dot bind-loading__dot--2" />
+      <view class="bind-loading__dot bind-loading__dot--3" />
     </view>
   </view>
 
-  <!-- ========== 阶段 2：连接完成 ========== -->
-  <view wx:if="{{phase === 'done'}}" class="bind-result-page__center">
-    <view class="relative flex flex-col items-center mx-8 bind-result-card" style="width: calc(100vw - 64px); max-width: 692rpx; border-radius: 24px; background: linear-gradient(to bottom, #FFF7F5 0%, #FFFFFF 100%); border: 1px solid rgba(212,176,106,0.25); padding: 36px 20px 28px;">
-
-      <!-- 四角金色装饰线 -->
-      <view class="absolute" style="top: 12px; left: 12px; width: 28px; height: 28px; border-top: 2px solid rgba(212,176,106,0.45); border-left: 2px solid rgba(212,176,106,0.45);"></view>
-      <view class="absolute" style="top: 12px; right: 12px; width: 28px; height: 28px; border-top: 2px solid rgba(212,176,106,0.45); border-right: 2px solid rgba(212,176,106,0.45);"></view>
-      <view class="absolute" style="bottom: 12px; left: 12px; width: 28px; height: 28px; border-bottom: 2px solid rgba(212,176,106,0.45); border-left: 2px solid rgba(212,176,106,0.45);"></view>
-      <view class="absolute" style="bottom: 12px; right: 12px; width: 28px; height: 28px; border-bottom: 2px solid rgba(212,176,106,0.45); border-right: 2px solid rgba(212,176,106,0.45);"></view>
-
-      <!-- 顶部菱形角标 -->
-      <view class="absolute" style="top: -5px; left: 50%; transform: translateX(-50%) rotate(45deg); width: 10px; height: 10px; background: rgba(212,176,106,0.45); border-radius: 1px;"></view>
-      <!-- 底部菱形角标 -->
-      <view class="absolute" style="bottom: -5px; left: 50%; transform: translateX(-50%) rotate(45deg); width: 10px; height: 10px; background: rgba(212,176,106,0.45); border-radius: 1px;"></view>
-
-      <!-- 绿色对勾图标 -->
-      <view class="flex items-center justify-center" style="width: 48px; height: 48px; border-radius: 50%; background: #90C4A9; margin-bottom: 20px;">
-        <text style="font-size: 24px; color: #FFFFFF; line-height: 48px;">✓</text>
+  <!-- ========== 阶段 2：魔镜已就绪（Figma 1613:2280） ========== -->
+  <view wx:if="{{phase === 'done'}}" class="bind-result-page__stage bind-result-page__stage--done">
+    <view class="bind-done__content">
+      <view class="bind-done__hero-wrap">
+        <view class="bind-done__hero-shadow" />
+        <image class="bind-done__hero" src="{{genieSrc}}" mode="aspectFit" />
       </view>
 
-      <!-- 主标题 -->
-      <text class="text-center" style="font-size: 15px; font-weight: bold; color: #2B2B2B; margin-bottom: 8px;">{{resultTitle}}</text>
-
-      <!-- 副标题 -->
-      <text class="text-center" style="font-size: 13px; color: #8A8A8A; margin-bottom: 28px;">{{resultDesc}}</text>
-
-      <!-- 操作按钮 -->
-      <view
-        class="flex items-center justify-center w-full"
-        style="height: 48px; border-radius: 8px; background: #F3CFCB; box-shadow: 0 2px 8px rgba(212,176,106,0.25); border: 1px solid rgba(212,176,106,0.3);"
-        hover-class="opacity-80"
-        bindtap="onEnter"
-      >
-        <text style="font-size: 15px; font-weight: 500; color: #2B2B2B;">唤醒魔镜世界</text>
+      <view class="bind-done__title-row">
+        <text class="bind-done__sparkle">✦</text>
+        <text class="bind-done__title">{{resultTitle}}</text>
+        <text class="bind-done__sparkle">✦</text>
       </view>
 
-      <view
-        wx:if="{{!onlineConfirmed}}"
-        class="flex items-center justify-center w-full bind-result-secondary-btn"
-        hover-class="opacity-80"
-        bindtap="onRetryOnlineCheck"
-      >
-        <text style="font-size: 14px; color: #6B4F3F;">{{retryingOnline ? '检测中…' : '重试检测设备上线'}}</text>
-      </view>
+      <view class="bind-done__rule" />
+      <text class="bind-done__desc">{{resultDesc}}</text>
+    </view>
+
+    <view class="bind-done__cta" hover-class="bind-done__cta--pressed" bindtap="onEnter">
+      <text class="bind-done__cta-txt">开始对话 ✨</text>
     </view>
   </view>
 

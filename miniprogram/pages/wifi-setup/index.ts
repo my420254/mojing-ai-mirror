@@ -6,6 +6,15 @@ const app = getApp<IAppOption>()
 
 type WifiSetupFailure = { cause: 'tcp' | 'submit'; message: string }
 
+const WIFI_PSK_ERROR_HINT = 'WiFi密码错误，请检查后重试'
+
+/** 设备返回的失败文案中，推断为 WiFi 密码错误时走按钮上方粉字提示，其余仍用全屏失败面板 */
+function isLikelyWifiPasswordError(message: string): boolean {
+  return /密码|口令|密钥错误|PSK|WPA|认证失败|鉴权失败|wrong\s*password|incorrect\s*password|invalid\s*psk|authentication\s*fail|auth\s*fail/i.test(
+    message,
+  )
+}
+
 /** 为 true 表示已通过 redirectTo 进入 bind-result，onUnload 不清 deviceInfo、不强制关 TCP（bind-result/onLoad 会关） */
 let wifiSetupLeftViaRedirectToResult = false
 
@@ -22,8 +31,10 @@ function initialWifiSetupData(): {
   dropdownOpen: boolean
   selectedWifi: string
   password: string
+  passwordVisible: boolean
   wifiError: string
   passwordError: string
+  submitPasswordHint: string
   loading: boolean
   wifiList: WifiItem[]
   tcpConnecting: boolean
@@ -35,8 +46,10 @@ function initialWifiSetupData(): {
     dropdownOpen: false,
     selectedWifi: '',
     password: '',
+    passwordVisible: false,
     wifiError: '',
     passwordError: '',
+    submitPasswordHint: '',
     loading: false,
     wifiList: [],
     tcpConnecting: true,
@@ -52,8 +65,10 @@ Page({
     dropdownOpen: false,
     selectedWifi: '',
     password: '',
+    passwordVisible: false,
     wifiError: '',
     passwordError: '',
+    submitPasswordHint: '',
     loading: false,
     wifiList: [] as WifiItem[],
     tcpConnecting: true,
@@ -132,6 +147,7 @@ Page({
     this.setData({
       tcpConnecting: true,
       failure: null,
+      submitPasswordHint: '',
       tcpProgress: 0,
       tcpStatus: '正在与安全通道握手...',
     })
@@ -208,6 +224,7 @@ Page({
     this.setData({
       tcpConnecting: true,
       failure: null,
+      submitPasswordHint: '',
       tcpStatus: '建立魔法连接，请稍候...',
       tcpProgress: 0,
     })
@@ -219,13 +236,13 @@ Page({
     const f = this.data.failure
     if (!f) return
     if (f.cause === 'submit') {
-      this.setData({ failure: null })
+      this.setData({ failure: null, submitPasswordHint: '' })
       return
     }
     this.onRetryTcp()
   },
 
-  /** 稍后再试：关闭 TCP 并返回上一页（如绑定热点引导） */
+  /** Figma 1613:1280「返回扫码」— 与 bind-result 一致：清草稿、断 TCP、进扫一扫 */
   onWifiFailureTertiary() {
     try {
       tcpClient.close()
@@ -233,7 +250,13 @@ Page({
       /* ignore */
     }
     this.setData({ failure: null })
-    wx.navigateBack()
+    clearBindFlowDraftState()
+    wx.redirectTo({
+      url: '/pages/scan/index',
+      fail: () => {
+        wx.showToast({ title: '无法打开扫一扫', icon: 'none' })
+      },
+    })
   },
 
   toggleDropdown() {
@@ -243,11 +266,19 @@ Page({
 
   selectWifi(e: WechatMiniprogram.TouchEvent) {
     const name = e.currentTarget.dataset.name as string
-    this.setData({ selectedWifi: name, dropdownOpen: false, wifiError: '' })
+    this.setData({ selectedWifi: name, dropdownOpen: false, wifiError: '', submitPasswordHint: '' })
+  },
+
+  togglePasswordVisible() {
+    this.setData({ passwordVisible: !this.data.passwordVisible })
   },
 
   onPasswordInput(e: WechatMiniprogram.Input) {
-    this.setData({ password: e.detail.value, passwordError: '' })
+    this.setData({
+      password: e.detail.value,
+      passwordError: '',
+      submitPasswordHint: '',
+    })
   },
 
   async onSubmit() {
@@ -255,11 +286,11 @@ Page({
 
     let hasError = false
     if (!this.data.selectedWifi) {
-      this.setData({ wifiError: '请选择一个WiFi网络' })
+      this.setData({ wifiError: '请选择一个WiFi网络', submitPasswordHint: '' })
       hasError = true
     }
     if (!this.data.password) {
-      this.setData({ passwordError: '请输入WiFi密码' })
+      this.setData({ passwordError: '请输入WiFi密码', submitPasswordHint: '' })
       hasError = true
     }
     if (hasError) return
@@ -273,7 +304,7 @@ Page({
       return
     }
 
-    this.setData({ loading: true })
+    this.setData({ loading: true, submitPasswordHint: '' })
 
     try {
       const raceResult = await Promise.race([
@@ -293,6 +324,13 @@ Page({
     } catch (err) {
       console.error('[WifiSetup] set_wifi 失败:', err)
       const msg = err instanceof Error ? err.message : String(err)
+      if (isLikelyWifiPasswordError(msg)) {
+        this.setData({
+          loading: false,
+          submitPasswordHint: WIFI_PSK_ERROR_HINT,
+        })
+        return
+      }
       this.setData({
         loading: false,
         failure: {

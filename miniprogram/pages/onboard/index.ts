@@ -1,5 +1,6 @@
 import { ONBOARD_HERO_COMPOSITE } from '../../constants/figma-assets'
 import { TAB_BAR_PROFILE_ICON } from '../../constants/ui-assets'
+import { getBindStatusForEntry } from '../../utils/device-binding'
 import { getAccessToken } from '../../utils/request'
 import { weixinMiniAppLoginWithPhoneCode } from '../../utils/weixin-mini-login'
 
@@ -12,10 +13,22 @@ Page({
     profileTabIcon: TAB_BAR_PROFILE_ICON,
     showLoginSheet: false,
     isAgreed: false,
+    /** 从精灵服务页未登录入口进入：登录成功后返回上一页 */
+    entryFromChat: false,
+    /** 从 profile 未登录入口进入：登录成功后返回上一页 */
+    entryFromProfile: false,
   },
 
-  onLoad() {
+  onLoad(options: Record<string, string | undefined>) {
     this._syncLoginPanelHeight()
+    const fromChat = options.from === 'chat'
+    const fromProfile = options.from === 'profile'
+    const forceShowLoginSheet = options.showLoginSheet === '1'
+    this.setData({
+      entryFromChat: fromChat,
+      entryFromProfile: fromProfile,
+      showLoginSheet: forceShowLoginSheet,
+    })
   },
 
   onShow() {
@@ -32,14 +45,27 @@ Page({
   },
 
   /**
-   * 登录优先于配网：未登录 → 底部登录弹层；已登录 → 设备连接引导
+   * 未登录：弹登录层；已登录：已绑定进对话，未绑定进绑定引导
    */
   onAddDevice() {
     if (getAccessToken()) {
-      wx.navigateTo({ url: '/pages/provisioning-choice/index' })
+      void this._afterOnboardLoginNavigate()
       return
     }
     this.setData({ showLoginSheet: true })
+  },
+
+  async _afterOnboardLoginNavigate() {
+    if (this.data.entryFromChat || this.data.entryFromProfile) {
+      wx.navigateBack()
+      return
+    }
+    const bindStatus = await getBindStatusForEntry()
+    if (bindStatus === 'unbound') {
+      wx.redirectTo({ url: '/pages/provisioning-choice/index' })
+      return
+    }
+    wx.switchTab({ url: '/pages/chat/index' })
   },
 
   onLoginSheetMaskTap() {
@@ -100,7 +126,7 @@ Page({
         wx.showToast({ title: '登录成功', icon: 'success' })
         this.setData({ showLoginSheet: false, isAgreed: false })
         setTimeout(() => {
-          wx.redirectTo({ url: '/pages/provisioning-choice/index' })
+          void this._afterOnboardLoginNavigate()
         }, 600)
       } else {
         const msg = result.msg || '登录失败，请稍后重试'
@@ -128,7 +154,13 @@ Page({
       return
     }
     this.setData({ showLoginSheet: false })
-    wx.navigateTo({ url: '/pages/phone-login/index?from=onboard' })
+    wx.navigateTo({
+      url: this.data.entryFromChat
+        ? '/pages/phone-login/index?from=chat'
+        : this.data.entryFromProfile
+          ? '/pages/phone-login/index?from=profile'
+          : '/pages/phone-login/index?from=onboard',
+    })
   },
 
   goLoginAgreement() {

@@ -31,8 +31,8 @@ export const CHAT_DETAIL_DEVICE_IMAGE = CHAT_LIST_DEVICE_IMAGE
 export const CHAT_DETAIL_DEVICE_SHEET_SPARK_ICON = '/assets/images/device_detail_stat_magic.svg'
 export const CHAT_DETAIL_DEVICE_SHEET_GEAR_ICON = '/assets/images/profile_menu_settings.svg'
 
-/** 设备详情页中部主图（原 Figma MCP，改为包内魔镜图） */
-export const DEVICE_DETAIL_MIRROR_HERO = '/assets/images/device_manage_mirror.svg'
+/** 设备详情页中部主图（Figma 新手期 UI 1365:5613 智能魔镜产品图，包内 PNG） */
+export const DEVICE_DETAIL_MIRROR_HERO = '/assets/images/device_detail_mirror_hero.png'
 
 // ─── Skin Diary 静态资源 ───
 // 状态图标（本地 SVG，Figma 节点 104-266 对齐）

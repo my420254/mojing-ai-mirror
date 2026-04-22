@@ -3,10 +3,12 @@
  *
  * 编号与按钮（主按钮 / 联系客服 / 第三按钮）：
  * - 01 scan：重新扫码；联系客服
- * - 02 provisioning：重新配网；联系客服；稍后再试
+ * - 02 provisioning：与 05 同文案（Figma 1613:1280）— 独立失败页 scene=provisioning；WiFi 配网页失败现与 bind-result 一样用 05
  * - 03 upload：重新上传；联系客服；稍后再试 — 跳转：`/pages/flow-failure/index?scene=upload&desc=...`
  * - 04 analysis：重新分析；联系客服；稍后再试 — `scene=analysis`
- * - 05 device_connect：我再试一次；联系客服；返回扫码 — 见 bind-result 内嵌 panel
+ * - 05 device_connect：我再试一次；联系客服；返回扫码 — bind-result、WiFi 配网失败弹窗 / 与 02 同一套文字稿
+ *
+ * 中央插画：Figma 1613:1961，包内 `FLOW_FAILURE_GENIE_ILLUSTRATION`（`flow-failure-panel` 默认）。
  */
 
 export type FlowFailureScenario =
@@ -24,6 +26,17 @@ export type FlowFailureMeta = {
   defaultDesc: string
 }
 
+/** Figma 1613:1280「尚未与魔镜建立连接」— 配网失败与设备连接失败共用 */
+const META_MIRROR_CONNECTION_FAIL: FlowFailureMeta = {
+  title: '尚未与魔镜建立连接',
+  primary: '我再试一次',
+  showTertiary: true,
+  tertiaryLabel: '返回扫码',
+  /** 缺少设备码等需整段说明时由页面传入 desc；正常失败用组件内两行排版 */
+  defaultDesc:
+    '请前往手机【设置】→ WiFi，连接魔镜热点后返回此页，点击「我再试一次」继续。',
+}
+
 export const FLOW_FAILURE_META: Record<FlowFailureScenario, FlowFailureMeta> = {
   scan: {
     title: '扫码未成功',
@@ -32,14 +45,7 @@ export const FLOW_FAILURE_META: Record<FlowFailureScenario, FlowFailureMeta> = {
     tertiaryLabel: '',
     defaultDesc: '请扫描魔镜设备上的配网二维码，确保光线充足、二维码清晰完整。',
   },
-  provisioning: {
-    title: 'WiFi 配网未成功',
-    primary: '重新配网',
-    showTertiary: true,
-    tertiaryLabel: '稍后再试',
-    defaultDesc:
-      '请前往手机【设置】→ WiFi，确认已连接魔镜热点后返回本页，再点击「重新配网」重试。',
-  },
+  provisioning: META_MIRROR_CONNECTION_FAIL,
   upload: {
     title: '上传未成功',
     primary: '重新上传',
@@ -54,15 +60,11 @@ export const FLOW_FAILURE_META: Record<FlowFailureScenario, FlowFailureMeta> = {
     tertiaryLabel: '稍后再试',
     defaultDesc: '分析服务暂不可用，请稍后重试。',
   },
-  device_connect: {
-    title: '尚未与魔镜建立连接',
-    primary: '我再试一次',
-    showTertiary: true,
-    tertiaryLabel: '返回扫码',
-    defaultDesc:
-      '请前往手机【设置】→ WiFi，连接魔镜热点后返回此页，点击「我再试一次」继续。',
-  },
+  device_connect: META_MIRROR_CONNECTION_FAIL,
 }
+
+/** Figma 1613:1280 说明第二行（与画板 1661:1236 一致） */
+export const DEVICE_CONNECT_DESC_LINE2 = '连接魔镜热点后返回此页重试'
 
 export function normalizeFlowFailureScenario(v: string): FlowFailureScenario {
   if (v === 'scan' || v === 'provisioning' || v === 'upload' || v === 'analysis' || v === 'device_connect') {

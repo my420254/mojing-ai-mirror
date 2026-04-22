@@ -1,4 +1,5 @@
 import { DeviceApi } from '../../api/device'
+import { FLOW_FAILURE_GENIE_ILLUSTRATION } from '../../constants/figma-assets'
 import { clearBindFlowDraftState } from '../../utils/bind-flow-state'
 import tcpClient from '../../utils/tcp-client'
 
@@ -39,13 +40,14 @@ async function waitDeviceOnlineAfterBind(deviceCode: string): Promise<boolean> {
 Page({
   data: {
     phase: 'loading' as 'loading' | 'done' | 'failed',
-    loadingTitle: '正在与魔镜连接中',
-    loadingDesc: '建立魔法连接，请稍候...',
-    resultTitle: '主人，你的专属魔镜已就位',
-    resultDesc: '现在，让我们开启魔镜肌肤秘典吧！',
+    loadingTitle: '正在为魔镜编织网络...',
+    loadingDesc: '连接成功后即可开始肌肤检测',
+    resultTitle: '魔镜已就绪！',
+    resultDesc: '你的 AI 护肤镜已完成所有配置\n准备好开始你的肌肤管理之旅了',
     onlineConfirmed: false,
     deviceCode: '',
     retryingOnline: false,
+    genieSrc: FLOW_FAILURE_GENIE_ILLUSTRATION,
   },
 
   onLoad() {
@@ -70,8 +72,8 @@ Page({
     const startedAt = Date.now()
     this.setData({
       phase: 'loading',
-      loadingTitle: '正在绑定设备',
-      loadingDesc: '正在将魔镜加入你的账号...',
+      loadingTitle: '正在为魔镜编织网络...',
+      loadingDesc: '连接成功后即可开始肌肤检测',
       onlineConfirmed: false,
       retryingOnline: false,
     })
@@ -89,18 +91,22 @@ Page({
     }
 
     try {
-      await DeviceApi.bindDevice(
+      const bindRes = await DeviceApi.bindDevice(
         { deviceCode: code },
         {
           showLoading: false,
-          showSuccess: true,
-          successMsg: '绑定成功',
+          showSuccess: false,
           showError: true,
         },
       )
+      // request.ts 对 code!=0 仍会 resolve；这里必须显式校验，避免“绑定失败却进入成功页”。
+      if (bindRes.code !== 0) {
+        throw new Error(bindRes.msg || '绑定失败，请重试')
+      }
+      wx.showToast({ title: '绑定成功', icon: 'success' })
       this.setData({
-        loadingTitle: '正在确认设备上线',
-        loadingDesc: '检测魔镜是否已连接到网络（最多30秒）...',
+        loadingTitle: '正在为魔镜编织网络...',
+        loadingDesc: '连接成功后即可开始肌肤检测',
       })
       const onlineConfirmed = await waitDeviceOnlineAfterBind(code)
       const elapsed = Date.now() - startedAt
@@ -109,17 +115,9 @@ Page({
         this.setData({
           phase: 'done',
           onlineConfirmed,
-          resultTitle: onlineConfirmed ? '主人，你的专属魔镜已就位' : '设备已绑定，等待上线中',
-          resultDesc: onlineConfirmed
-            ? '现在，让我们开启魔镜肌肤秘典吧！'
-            : '可稍后在设备管理页查看在线状态，或点击下方重试检测。',
+          resultTitle: '魔镜已就绪！',
+          resultDesc: '你的 AI 护肤镜已完成所有配置\n准备好开始你的肌肤管理之旅了',
         })
-        if (!onlineConfirmed) {
-          wx.showToast({
-            title: '设备已绑定，正在等待上线，可稍后重试检测',
-            icon: 'none',
-          })
-        }
         tcpClient.close()
         console.log('[BindResult] TCP 连接已关闭')
       }, rest)
@@ -152,8 +150,8 @@ Page({
       if (ok) {
         this.setData({
           onlineConfirmed: true,
-          resultTitle: '主人，你的专属魔镜已就位',
-          resultDesc: '现在，让我们开启魔镜肌肤秘典吧！',
+          resultTitle: '魔镜已就绪！',
+          resultDesc: '你的 AI 护肤镜已完成所有配置\n准备好开始你的肌肤管理之旅了',
         })
         wx.showToast({ title: '设备已上线', icon: 'success' })
       } else {

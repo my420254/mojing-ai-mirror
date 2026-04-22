@@ -22,6 +22,7 @@ import { mapDeviceListToSheetItems } from '../../utils/device-display-names'
 import { setGenieLastReadMessageId } from '../../utils/genie-read-state'
 import { getStoredUserDisplayName, substituteUserPlaceholders } from '../../utils/user-info'
 import { getAccessToken } from '../../utils/request'
+import { bumpChatListActivityForConversationType } from '../../utils/chat-list-activity'
 
 /** 与 pages/chat/index 一致，用于 /chat/history */
 const MOJING_CHAT_SESSION_STORAGE_KEY = 'mojing-chat-active-session-id'
@@ -740,9 +741,9 @@ Page({
     }
   },
 
-  /** 跳转激活页登录，成功后返回本页（activate `from=chat`） */
+  /** 跳转新版底部登录弹层入口，登录成功后返回本页 */
   goLoginForChat() {
-    wx.navigateTo({ url: '/pages/activate/index?from=chat' })
+    wx.navigateTo({ url: '/pages/onboard/index?from=chat&showLoginSheet=1' })
   },
 
   async syncGenieLastReadFromServer() {
@@ -837,6 +838,10 @@ Page({
       inputValue: '',
       scrollToId: `msg-${messages.length - 1}`,
     })
+    const t = this.data.type
+    if (t === 'report' || t === 'device') {
+      bumpChatListActivityForConversationType(t)
+    }
   },
 
   /**
