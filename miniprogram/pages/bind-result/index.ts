@@ -15,8 +15,25 @@ function isDeviceOnline(status?: number, mqttStatus?: number): boolean {
   return status === 1 || mqttStatus === 1
 }
 
-async function waitDeviceOnlineAfterBind(deviceCode: string): Promise<boolean> {
+function isGenericProvisioningCode(deviceCode: string): boolean {
+  const code = (deviceCode || '').trim().toLowerCase()
+  return !code || code === 'unknown-device' || code === 'mock-device'
+}
+
+async function waitDeviceOnlineAfterBind(
+  deviceCode: string,
+  baseDevices: IBindFlowBaselineDevice[] = [],
+): Promise<{ bindDetected: boolean; onlineConfirmed: boolean }> {
   const started = Date.now()
+  const genericCode = isGenericProvisioningCode(deviceCode)
+  const baselineMap = new Map<number, IBindFlowBaselineDevice>()
+  for (const d of baseDevices) {
+    if (Number.isFinite(d.deviceId)) {
+      baselineMap.set(Number(d.deviceId), d)
+    }
+  }
+  let bindDetected = false
+
   while (Date.now() - started < ONLINE_WAIT_MAX_MS) {
     try {
       const listRes = await DeviceApi.getDeviceList({
@@ -24,9 +41,32 @@ async function waitDeviceOnlineAfterBind(deviceCode: string): Promise<boolean> {
         showError: false,
       })
       if (listRes.code === 0 && listRes.data?.length) {
-        const hit = listRes.data.find((d) => d.deviceCode === deviceCode)
-        if (hit && isDeviceOnline(hit.status, hit.mqttStatus)) {
-          return true
+        if (genericCode) {
+          const turnedOnline = listRes.data.some((d) => {
+            const id = Number(d.deviceId)
+            if (!Number.isFinite(id)) return false
+            const old = baselineMap.get(id)
+            if (!old) return false
+            return !isDeviceOnline(old.status, old.mqttStatus) && isDeviceOnline(d.status, d.mqttStatus)
+          })
+          const newBound = listRes.data.filter((d) => {
+            const id = Number(d.deviceId)
+            return Number.isFinite(id) && !baselineMap.has(id)
+          })
+          if (newBound.length > 0 || turnedOnline) {
+            bindDetected = true
+          }
+          if (turnedOnline || newBound.some((d) => isDeviceOnline(d.status, d.mqttStatus))) {
+            return { bindDetected: true, onlineConfirmed: true }
+          }
+        } else {
+          const hit = listRes.data.find((d) => d.deviceCode === deviceCode)
+          if (hit) {
+            bindDetected = true
+            if (isDeviceOnline(hit.status, hit.mqttStatus)) {
+              return { bindDetected: true, onlineConfirmed: true }
+            }
+          }
         }
       }
     } catch {
@@ -34,7 +74,7 @@ async function waitDeviceOnlineAfterBind(deviceCode: string): Promise<boolean> {
     }
     await delay(ONLINE_POLL_INTERVAL_MS)
   }
-  return false
+  return { bindDetected, onlineConfirmed: false }
 }
 
 Page({
@@ -80,9 +120,10 @@ Page({
     const app = getApp<IAppOption>()
     const info = app.globalData.deviceInfo
     const code = info?.deviceCode || ''
+    const baseDevices = app.globalData.bindFlowBaseDevices || []
     this.setData({ deviceCode: code })
 
-    if (!code || code === 'unknown-device') {
+    if (!code) {
       this.setData({
         phase: 'failed',
         resultDesc: '缺少有效设备码，请返回「扫一扫」重新扫码后再试。',
@@ -91,30 +132,25 @@ Page({
     }
 
     try {
-      const bindRes = await DeviceApi.bindDevice(
-        { deviceCode: code },
-        {
-          showLoading: false,
-          showSuccess: false,
-          showError: true,
-        },
-      )
-      // request.ts 对 code!=0 仍会 resolve；这里必须显式校验，避免“绑定失败却进入成功页”。
-      if (bindRes.code !== 0) {
-        throw new Error(bindRes.msg || '绑定失败，请重试')
-      }
-      wx.showToast({ title: '绑定成功', icon: 'success' })
+      // 统一以硬件回调绑定为准：前端不再调用 /app-api/device/bind，避免与 IoT 绑定通道并存导致状态冲突。
+      console.info('[BindResult] 等待硬件回调绑定（POST /iot-api/device/bind）')
+      wx.showToast({ title: '配网已提交', icon: 'success' })
       this.setData({
         loadingTitle: '正在为魔镜编织网络...',
         loadingDesc: '连接成功后即可开始肌肤检测',
       })
-      const onlineConfirmed = await waitDeviceOnlineAfterBind(code)
+      const waitResult = await waitDeviceOnlineAfterBind(code, baseDevices)
+      if (!waitResult.bindDetected) {
+        throw new Error(
+          '设备已联网，但用户设备列表中仍未出现新绑定。请确认硬件是否已调用 IoT 绑定：POST /iot-api/device/bind。',
+        )
+      }
       const elapsed = Date.now() - startedAt
       const rest = Math.max(0, MIN_LOADING_MS - elapsed)
       setTimeout(() => {
         this.setData({
           phase: 'done',
-          onlineConfirmed,
+          onlineConfirmed: waitResult.onlineConfirmed,
           resultTitle: '魔镜已就绪！',
           resultDesc: '你的 AI 护肤镜已完成所有配置\n准备好开始你的肌肤管理之旅了',
         })
@@ -123,9 +159,11 @@ Page({
       }, rest)
     } catch (e) {
       console.error('[BindResult] bindDevice', e)
+      const detail = e instanceof Error ? e.message : ''
       this.setData({
         phase: 'failed',
         resultDesc:
+          detail ||
           '请前往手机【设置】→ WiFi，连接魔镜热点后返回此页，点击「我再试一次」继续。',
       })
       try {
@@ -146,8 +184,10 @@ Page({
     this.setData({ retryingOnline: true })
     wx.showLoading({ title: '正在检测上线…', mask: true })
     try {
-      const ok = await waitDeviceOnlineAfterBind(code)
-      if (ok) {
+      const app = getApp<IAppOption>()
+      const baseDevices = app.globalData.bindFlowBaseDevices || []
+      const ret = await waitDeviceOnlineAfterBind(code, baseDevices)
+      if (ret.onlineConfirmed) {
         this.setData({
           onlineConfirmed: true,
           resultTitle: '魔镜已就绪！',

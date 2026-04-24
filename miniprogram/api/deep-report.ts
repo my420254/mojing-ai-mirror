@@ -1,9 +1,9 @@
 /**
- * 深度报告 API —— 对齐 AppDeepReportController（@RequestMapping("/deep-report")）
- * 完整路径：HTTP_BASE_URL + HTTP_API_PATH + /deep-report/...
+ * 深度报告 API —— 对齐 AppReportController（@RequestMapping("/report")）
+ * 完整路径：HTTP_BASE_URL + HTTP_API_PATH + /report/...
  *
  * 说明：ui-merge 分支里 `services/deepreport.js` 曾使用 `/report/list`、`/report/:id`，
- * 与当前后端不一致；请统一使用本文件的 `/deep-report/*`。
+ * 与当前后端不一致；请统一使用本文件的 `/report/*`。
  */
 
 import request, { type RequestCustom } from '../utils/request'
@@ -36,37 +36,37 @@ const defaultCustom: Partial<RequestCustom> = {
 }
 
 export const DeepReportApi = {
-  /** GET /deep-report/{reportId} */
+  /** GET /report/{reportId} */
   getReport(reportId: string, custom?: Partial<RequestCustom>) {
     return request<DeepReportRespVO>({
-      url: `/deep-report/${encodeURIComponent(reportId)}`,
+      url: `/report/${encodeURIComponent(reportId)}`,
       method: 'GET',
       custom: { ...defaultCustom, ...custom },
     })
   },
 
-  /** GET /deep-report/unread */
+  /** GET /report/unread */
   getUnreadReports(custom?: Partial<RequestCustom>) {
     return request<DeepReportSimpleVO[]>({
-      url: '/deep-report/unread',
+      url: '/report/unread',
       method: 'GET',
       custom: { ...defaultCustom, ...custom },
     })
   },
 
-  /** GET /deep-report/latest — 最新未读（弹窗等） */
+  /** GET /report/latest — 最新未读（弹窗等） */
   getLatestUnreadReport(custom?: Partial<RequestCustom>) {
     return request<DeepReportSimpleVO | null>({
-      url: '/deep-report/latest',
+      url: '/report/latest',
       method: 'GET',
       custom: { ...defaultCustom, ...custom },
     })
   },
 
-  /** PUT /deep-report/{reportId}/read */
+  /** PUT /report/{reportId}/read */
   markAsRead(reportId: string, custom?: Partial<RequestCustom>) {
     return request<boolean>({
-      url: `/deep-report/${encodeURIComponent(reportId)}/read`,
+      url: `/report/${encodeURIComponent(reportId)}/read`,
       method: 'PUT',
       custom: {
         showLoading: false,

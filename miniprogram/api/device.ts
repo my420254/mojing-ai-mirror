@@ -16,11 +16,6 @@ export interface DeviceControlReq {
   params?: Record<string, unknown>
 }
 
-export interface DeviceBindReq {
-  deviceCode: string
-  deviceName?: string
-}
-
 export interface VolumeControlReq {
   deviceId: number
   /** 音量百分比 0–100（/volume/set） */
@@ -118,22 +113,6 @@ export const DeviceApi = {
       url: '/device/list',
       method: 'GET',
       custom: { ...defaultDeviceCustom, ...custom },
-    })
-  },
-
-  /** POST /device/bind */
-  bindDevice(data: DeviceBindReq, custom?: Partial<RequestCustom>) {
-    return request<boolean>({
-      url: '/device/bind',
-      method: 'POST',
-      data: { ...data },
-      custom: {
-        showLoading: true,
-        loadingMsg: '绑定中',
-        showSuccess: true,
-        successMsg: '绑定成功',
-        ...custom,
-      },
     })
   },
 

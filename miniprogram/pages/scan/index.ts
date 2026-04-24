@@ -21,7 +21,15 @@ Page({
 
   onLoad() {
     scanLeavingAfterSuccessfulParse = false
+    scanBusy = false
+    albumDecodeBusy = false
     this.setData({ statusBarHeight: wx.getSystemInfoSync().statusBarHeight })
+  },
+
+  onShow() {
+    // 回到扫码页时允许重新触发扫码，避免前次成功后 scanBusy 残留导致“扫了没反应”
+    scanBusy = false
+    albumDecodeBusy = false
   },
 
   onUnload() {

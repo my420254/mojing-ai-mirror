@@ -1,4 +1,5 @@
 import { clearBindFlowDraftState } from '../../utils/bind-flow-state'
+import { DeviceApi } from '../../api/device'
 import { getStoredUserId } from '../../utils/user-info'
 import tcpClient, { type WifiItem } from '../../utils/tcp-client'
 
@@ -307,6 +308,24 @@ Page({
     this.setData({ loading: true, submitPasswordHint: '' })
 
     try {
+      try {
+        const listRes = await DeviceApi.getDeviceList({ showLoading: false, showError: false })
+        if (listRes.code === 0 && listRes.data) {
+          app.globalData.bindFlowBaseDevices = listRes.data
+            .map((d) => ({
+              deviceId: Number(d.deviceId),
+              status: d.status,
+              mqttStatus: d.mqttStatus,
+              bindAt: d.bindAt,
+            }))
+            .filter((d) => Number.isFinite(d.deviceId))
+        } else {
+          app.globalData.bindFlowBaseDevices = []
+        }
+      } catch {
+        app.globalData.bindFlowBaseDevices = []
+      }
+
       const raceResult = await Promise.race([
         tcpClient.setWifi(this.data.selectedWifi, this.data.password, userId)
           .then(() => 'success' as const),
@@ -319,6 +338,12 @@ Page({
         console.log('[WifiSetup] set_wifi 成功')
       }
 
+      // 进入结果页后仅通过后端状态判断，无需保留 TCP 连接，提前关闭避免 30s command timeout 噪声日志。
+      try {
+        tcpClient.close()
+      } catch {
+        /* ignore */
+      }
       wifiSetupLeftViaRedirectToResult = true
       wx.redirectTo({ url: '/pages/bind-result/index' })
     } catch (err) {

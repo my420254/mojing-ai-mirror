@@ -19,6 +19,8 @@ const DEVICE_DETAIL_RELOAD_ICON_SRC = '/assets/images/device_detail_reload.svg'
 const CAPTURE_UPLOAD_URL_PLACEHOLDER = 'https://example.com/mojing-capture-placeholder'
 const DEVICE_DETAIL_COMMAND_SNAPSHOT_KEY = 'device_detail_command_param_snapshots'
 const DEVICE_DETAIL_COMMAND_SNAPSHOT_MAX = 200
+const DEVICE_DETAIL_UI_STATE_KEY = 'device_detail_ui_state_snapshots'
+const DEVICE_DETAIL_UI_STATE_MAX = 100
 
 /** 色温滑块 0–100 → 2700K–6500K（展示用） */
 function kelvinFromSlider(v: number): number {
@@ -49,14 +51,24 @@ function parseDeviceNameFromQuery(raw?: string): string {
   return raw
 }
 
-function parseMaybeDate(raw?: string): Date | null {
-  if (!raw) return null
+function parseMaybeDate(raw?: string | number | Date | null): Date | null {
+  if (raw == null || raw === '') return null
+  if (raw instanceof Date) {
+    return Number.isNaN(raw.getTime()) ? null : raw
+  }
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    const d = new Date(raw)
+    return Number.isNaN(d.getTime()) ? null : d
+  }
+  if (typeof raw !== 'string') {
+    return null
+  }
   const normalized = raw.includes('T') ? raw : raw.replace(' ', 'T')
   const d = new Date(normalized)
   return Number.isNaN(d.getTime()) ? null : d
 }
 
-function formatLastConnectAgo(raw?: string): string {
+function formatLastConnectAgo(raw?: string | number | Date | null): string {
   const d = parseMaybeDate(raw)
   if (!d) return '--'
   const diffMs = Date.now() - d.getTime()
@@ -83,6 +95,14 @@ interface CommandParamSnapshot {
   ts: number
 }
 
+interface DeviceDetailUiStateSnapshot {
+  deviceId: number
+  brightness: number
+  colorTemp: number
+  volume: number
+  ts: number
+}
+
 function readCommandSnapshots(): CommandParamSnapshot[] {
   try {
     const raw = wx.getStorageSync(DEVICE_DETAIL_COMMAND_SNAPSHOT_KEY)
@@ -101,6 +121,57 @@ function writeCommandSnapshots(rows: CommandParamSnapshot[]) {
   } catch {
     /* ignore */
   }
+}
+
+function readUiStateSnapshots(): DeviceDetailUiStateSnapshot[] {
+  try {
+    const raw = wx.getStorageSync(DEVICE_DETAIL_UI_STATE_KEY)
+    if (!Array.isArray(raw)) return []
+    return raw
+      .map((it) => (it && typeof it === 'object' ? (it as DeviceDetailUiStateSnapshot) : null))
+      .filter(
+        (it): it is DeviceDetailUiStateSnapshot =>
+          !!it &&
+          Number.isFinite(it.deviceId) &&
+          Number.isFinite(it.brightness) &&
+          Number.isFinite(it.colorTemp) &&
+          Number.isFinite(it.volume),
+      )
+  } catch {
+    return []
+  }
+}
+
+function writeUiStateSnapshots(rows: DeviceDetailUiStateSnapshot[]) {
+  try {
+    wx.setStorageSync(DEVICE_DETAIL_UI_STATE_KEY, rows.slice(0, DEVICE_DETAIL_UI_STATE_MAX))
+  } catch {
+    /* ignore */
+  }
+}
+
+function saveUiStateSnapshot(deviceId: number, params: ControlParamRow[]) {
+  if (!deviceId || !params?.length) return
+  const brightness = Number(params[0]?.sliderValue)
+  const colorTemp = Number(params[1]?.sliderValue)
+  const volume = Number(params[2]?.sliderValue)
+  if (!Number.isFinite(brightness) || !Number.isFinite(colorTemp) || !Number.isFinite(volume)) return
+
+  const rows = readUiStateSnapshots().filter((r) => r.deviceId !== deviceId)
+  rows.unshift({
+    deviceId,
+    brightness: Math.max(0, Math.min(100, Math.round(brightness))),
+    colorTemp: Math.max(0, Math.min(100, Math.round(colorTemp))),
+    volume: Math.max(0, Math.min(100, Math.round(volume))),
+    ts: Date.now(),
+  })
+  writeUiStateSnapshots(rows)
+}
+
+function readUiStateSnapshotByDeviceId(deviceId: number): DeviceDetailUiStateSnapshot | null {
+  if (!deviceId) return null
+  const hit = readUiStateSnapshots().find((r) => r.deviceId === deviceId)
+  return hit || null
 }
 
 function rememberCommandSnapshot(
@@ -262,6 +333,16 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+function getErrorMessage(e: unknown): string {
+  if (e instanceof Error) return e.message
+  if (typeof e === 'string') return e
+  try {
+    return JSON.stringify(e)
+  } catch {
+    return String(e)
+  }
+}
+
 async function waitCommandFinished(commandId: string): Promise<void> {
   const MAX_ATTEMPTS = 12
   for (let i = 0; i < MAX_ATTEMPTS; i++) {
@@ -367,11 +448,13 @@ Page({
       return
     }
 
+    this.restoreSlidersFromLocalSnapshot()
     void this.loadDeviceDetailPrimary()
   },
 
   onShow() {
     if (this.data.deviceId > 0 && !this.data.detailLoadFailed) {
+      this.restoreSlidersFromLocalSnapshot()
       void this.refreshDeviceRealtimeStatus()
       void this.restoreSlidersFromLatestCommands()
     }
@@ -386,14 +469,34 @@ Page({
         showLoading: false,
         showError: false,
       })
+      // #region agent log
+      console.info('[agent-log][H4] loadDeviceDetailPrimary response', {
+        deviceId,
+        code: res?.code,
+        msg: res?.msg,
+        lastConnectTimeType: typeof res?.data?.lastConnectTime,
+        lastConnectTime: res?.data?.lastConnectTime,
+      })
+      // #endregion
       if (res.code !== 0) {
+        console.error('[device-detail] loadDeviceDetailPrimary business failed', {
+          deviceId,
+          code: res.code,
+          msg: res.msg,
+          data: res.data,
+        })
         this.setData({ detailLoadFailed: true })
         return
       }
       this.setData({ detailLoadFailed: false })
       this.applyDeviceStatusToView(res.data ?? null)
       void this.restoreSlidersFromLatestCommands()
-    } catch {
+    } catch (e) {
+      console.error('[device-detail] loadDeviceDetailPrimary request failed', {
+        deviceId,
+        error: getErrorMessage(e),
+        raw: e,
+      })
       this.setData({ detailLoadFailed: true })
     }
   },
@@ -430,9 +533,29 @@ Page({
         showLoading: false,
         showError: false,
       })
-      if (res.code !== 0) return
+      // #region agent log
+      console.info('[agent-log][H4] refreshDeviceRealtimeStatus response', {
+        deviceId,
+        code: res?.code,
+        msg: res?.msg,
+        lastConnectTimeType: typeof res?.data?.lastConnectTime,
+        lastConnectTime: res?.data?.lastConnectTime,
+      })
+      // #endregion
+      if (res.code !== 0) {
+        console.warn('[device-detail] refreshDeviceRealtimeStatus business failed', {
+          deviceId,
+          code: res.code,
+          msg: res.msg,
+        })
+        return
+      }
       this.applyDeviceStatusToView(res.data ?? null)
-    } catch {
+    } catch (e) {
+      console.warn('[device-detail] refreshDeviceRealtimeStatus request failed', {
+        deviceId,
+        error: getErrorMessage(e),
+      })
       /* 状态刷新失败时保留当前展示，避免打断操作 */
     }
   },
@@ -464,10 +587,30 @@ Page({
       })
       if (changed) {
         this.setData({ params: next })
+        this.persistCurrentSliders()
       }
     } catch {
       /* 忽略恢复失败，保留当前值 */
     }
+  },
+
+  restoreSlidersFromLocalSnapshot() {
+    const deviceId = this.data.deviceId
+    if (!deviceId) return
+    const snapshot = readUiStateSnapshotByDeviceId(deviceId)
+    if (!snapshot) return
+
+    let next = cloneParams(this.data.params)
+    next = buildParamsAfterSliderMove(next, 0, snapshot.brightness)
+    next = buildParamsAfterSliderMove(next, 1, snapshot.colorTemp)
+    next = buildParamsAfterSliderMove(next, 2, snapshot.volume)
+    this.setData({ params: next })
+  },
+
+  persistCurrentSliders() {
+    const deviceId = this.data.deviceId
+    if (!deviceId) return
+    saveUiStateSnapshot(deviceId, this.data.params)
   },
 
   goBack() {
@@ -484,6 +627,7 @@ Page({
     const rollback = cloneParams(this.data.params)
     const params = buildParamsAfterSliderMove(rollback, idx, val)
     this.setData({ params })
+    this.persistCurrentSliders()
     void this.commitSliderControl(idx, val, rollback)
   },
 
@@ -545,6 +689,7 @@ Page({
       const msg = e instanceof Error ? e.message : '控制失败，请重试'
       wx.showToast({ title: msg, icon: 'none' })
       this.setData({ params: rollbackParams })
+      this.persistCurrentSliders()
       this.setData({
         controlStatusText: msg,
         controlStatusType: 'error',
