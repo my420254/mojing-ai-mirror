@@ -1,10 +1,8 @@
 /* ================================================================
-   Onboard Welcome Page — Figma 1422:4470
-   暖色背景 · 魔镜精灵 · 立即开始
-   稿面底色：WarmBg / App / Container 均为 #fff6f4（淡粉）
+   Onboard — Figma 1613:1345「未连接设备、未登录状态下的首页」
+   画板 393.348 × 852.889，暖底 #fff6f4，主按钮 #f3cfcb，底部双 Tab
    ================================================================ */
 
-/* 与稿一致，避免 page 默认白底从安全区或边缘透出 */
 page {
   height: 100%;
   background-color: #fff6f4;
@@ -15,375 +13,563 @@ page {
   background-color: #fff6f4;
   position: relative;
   overflow: hidden;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  box-sizing: border-box;
-  /* Figma 1422:4470 画板 393.348 × 851.994，横向用 vw、纵向用 vh 对齐 */
   --fig-w: 393.348;
-  --fig-h: 851.994;
+  --fig-h: 852.889;
+  /* 为底部悬浮 Tab 预留（与 custom-tab-bar 近似） */
+  padding-bottom: calc(68rpx + 91rpx + env(safe-area-inset-bottom));
 }
 
-/* ── 背景光晕（与稿 1422:4476 / 4477 / 4478 渐变 stop 对齐） ─── */
-.onboard-bg-blob {
+/* ── 背景双环（稿 Ellipse44 496 / Ellipse43 300） ───────────────── */
+.onboard-ring {
   position: absolute;
   pointer-events: none;
-}
-
-/* 右上：left 213.35 top -40 size 219.995，稿中 radial 多档透明 */
-.onboard-bg-blob--tr {
-  left: calc(213.35 * 100vw / var(--fig-w));
-  top: calc(-40 * 100vh / var(--fig-h));
-  width: calc(219.995 * 100vw / var(--fig-w));
-  height: calc(219.995 * 100vw / var(--fig-w));
   border-radius: 50%;
-  background: radial-gradient(
-    circle at 70% 30%,
-    rgba(243, 207, 203, 0.55) 0%,
-    rgba(182, 155, 152, 0.4125) 16.25%,
-    rgba(122, 104, 102, 0.275) 32.5%,
-    rgba(61, 52, 51, 0.1375) 48.75%,
-    rgba(0, 0, 0, 0) 65%
-  );
-}
-
-/* 左下：left -31.99 top 663.99 w 199.995 h 219.995 */
-.onboard-bg-blob--bl {
-  left: calc(-31.99 * 100vw / var(--fig-w));
-  top: calc(663.99 * 100vh / var(--fig-h));
-  width: calc(199.995 * 100vw / var(--fig-w));
-  height: calc(219.995 * 100vw / var(--fig-w));
-  border-radius: 50%;
-  background: radial-gradient(
-    circle at 30% 70%,
-    rgba(231, 220, 250, 0.28) 0%,
-    rgba(116, 110, 125, 0.14) 32.5%,
-    rgba(0, 0, 0, 0) 65%
-  );
-}
-
-/* 中部椭圆光：left 98.34 top 298.19 w 279.994 h 179.996 */
-.onboard-bg-blob--mid {
-  left: calc(98.34 * 100vw / var(--fig-w));
-  top: calc(298.19 * 100vh / var(--fig-h));
-  width: calc(279.994 * 100vw / var(--fig-w));
-  height: calc(179.996 * 100vh / var(--fig-h));
-  border-radius: 50%;
-  background: radial-gradient(
-    ellipse 50% 42% at 50% 50%,
-    rgba(248, 227, 181, 0.12) 0%,
-    rgba(124, 114, 91, 0.06) 35%,
-    rgba(0, 0, 0, 0) 70%
-  );
-}
-
-/* ── 四角金线装饰 ─────────────────────────────────────────────── */
-.onboard-corner {
-  position: absolute;
-  width: calc(23.997 * 100vw / var(--fig-w));
-  height: calc(23.997 * 100vw / var(--fig-w));
-  pointer-events: none;
   box-sizing: border-box;
 }
 
-.onboard-corner--tl {
-  top: calc(9.99 * 100vh / var(--fig-h));
-  left: calc(9.99 * 100vw / var(--fig-w));
-  border-top: 1.273px solid rgba(212, 176, 106, 0.38);
-  border-left: 1.273px solid rgba(212, 176, 106, 0.38);
+.onboard-ring--outer {
+  width: calc(496 * 100vw / var(--fig-w));
+  height: calc(496 * 100vw / var(--fig-w));
+  left: calc(-57 * 100vw / var(--fig-w));
+  top: calc(128.05 * 100vh / var(--fig-h));
+  border: 1.5rpx solid rgba(243, 207, 203, 0.22);
+  background: radial-gradient(
+    circle at 50% 45%,
+    rgba(255, 248, 245, 0.5) 0%,
+    rgba(255, 246, 244, 0) 68%
+  );
+  opacity: 0.85;
 }
 
-.onboard-corner--tr {
-  top: calc(9.99 * 100vh / var(--fig-h));
-  right: calc(9.99 * 100vw / var(--fig-w));
-  border-top: 1.273px solid rgba(212, 176, 106, 0.38);
-  border-right: 1.273px solid rgba(212, 176, 106, 0.38);
+.onboard-ring--mid {
+  width: calc(300 * 100vw / var(--fig-w));
+  height: calc(300 * 100vw / var(--fig-w));
+  left: calc(43 * 100vw / var(--fig-w));
+  top: calc(226.05 * 100vh / var(--fig-h));
+  border: 1rpx solid rgba(212, 176, 106, 0.18);
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(243, 207, 203, 0.08) 0%,
+    rgba(255, 246, 244, 0) 70%
+  );
 }
 
-.onboard-corner--bl {
-  top: calc(818 * 100vh / var(--fig-h));
-  left: calc(9.99 * 100vw / var(--fig-w));
-  border-bottom: 1.273px solid rgba(212, 176, 106, 0.38);
-  border-left: 1.273px solid rgba(212, 176, 106, 0.38);
-}
-
-.onboard-corner--br {
-  top: calc(818 * 100vh / var(--fig-h));
-  right: calc(9.99 * 100vw / var(--fig-w));
-  border-bottom: 1.273px solid rgba(212, 176, 106, 0.38);
-  border-right: 1.273px solid rgba(212, 176, 106, 0.38);
-}
-
-/* ── 菱形点（稿 top 6.96 / 837.97，水平约 49.1%） ─────────────── */
-.onboard-diamond {
+/* ── 星点（稿 1613:1353–1369 位置简化） ─────────────────────────── */
+.onboard-sparkle {
   position: absolute;
-  width: calc(5 * 100vw / var(--fig-w));
-  height: calc(5 * 100vw / var(--fig-w));
-  background: rgba(212, 176, 106, 0.38);
-  transform: rotate(45deg);
-  left: 50%;
-  margin-left: calc(-2.5 * 100vw / var(--fig-w));
   pointer-events: none;
-}
-
-.onboard-diamond--top {
-  top: calc(6.96 * 100vh / var(--fig-h));
-}
-
-.onboard-diamond--bottom {
-  top: calc(837.97 * 100vh / var(--fig-h));
-}
-
-/* ── 散落小圆点（稿 1422:4479–4484） ─────────────────────────── */
-.onboard-dot {
-  position: absolute;
-  border-radius: 50%;
+  width: calc(6 * 100vw / var(--fig-w));
+  height: calc(6 * 100vw / var(--fig-w));
   background: #d4b06a;
-  box-shadow: 0 0 6px rgba(212, 176, 106, 0.8);
-  pointer-events: none;
+  border-radius: 1rpx;
+  opacity: 0.35;
+  transform: rotate(45deg);
+  box-shadow: 0 0 8rpx rgba(212, 176, 106, 0.45);
 }
 
-.onboard-dot--1 {
-  left: calc(346.14 * 100vw / var(--fig-w));
-  top: calc(59.63 * 100vh / var(--fig-h));
-  width: calc(3.998 * 100vw / var(--fig-w));
-  height: calc(3.998 * 100vw / var(--fig-w));
-  opacity: 0.64;
+.onboard-sparkle--1 {
+  left: calc(71.94 * 100vw / var(--fig-w));
+  top: calc(126.7 * 100vh / var(--fig-h));
+  opacity: 0.5;
 }
 
-.onboard-dot--2 {
-  left: calc(19.66 * 100vw / var(--fig-w));
-  top: calc(161.88 * 100vh / var(--fig-h));
-  width: calc(2.993 * 100vw / var(--fig-w));
-  height: calc(2.993 * 100vw / var(--fig-w));
-  opacity: 0.27;
-}
-
-.onboard-dot--3 {
-  left: calc(369.74 * 100vw / var(--fig-w));
-  top: calc(357.83 * 100vh / var(--fig-h));
-  width: calc(2.496 * 100vw / var(--fig-w));
-  height: calc(2.496 * 100vw / var(--fig-w));
-  opacity: 0.21;
-}
-
-.onboard-dot--4 {
-  left: calc(370.2 * 100vw / var(--fig-w));
-  top: calc(536.76 * 100vh / var(--fig-h));
-  width: calc(3.491 * 100vw / var(--fig-w));
-  height: calc(3.491 * 100vw / var(--fig-w));
-  opacity: 0.39;
-}
-
-.onboard-dot--5 {
-  left: calc(19.66 * 100vw / var(--fig-w));
-  top: calc(681.6 * 100vh / var(--fig-h));
-  width: calc(2.993 * 100vw / var(--fig-w));
-  height: calc(2.993 * 100vw / var(--fig-w));
+.onboard-sparkle--2 {
+  left: calc(282.58 * 100vw / var(--fig-w));
+  top: calc(155.1 * 100vh / var(--fig-h));
+  transform: rotate(-25deg);
   opacity: 0.4;
 }
 
-.onboard-dot--6 {
-  left: calc(343.65 * 100vw / var(--fig-w));
-  top: calc(775.31 * 100vh / var(--fig-h));
-  width: calc(2.496 * 100vw / var(--fig-w));
-  height: calc(2.496 * 100vw / var(--fig-w));
+.onboard-sparkle--3 {
+  left: calc(38 * 100vw / var(--fig-w));
+  top: calc(290.12 * 100vh / var(--fig-h));
+  opacity: 0.12;
+}
+
+.onboard-sparkle--4 {
+  left: calc(315.32 * 100vw / var(--fig-w));
+  top: calc(277.01 * 100vh / var(--fig-h));
+  opacity: 0.55;
+}
+
+.onboard-sparkle--5 {
+  left: calc(242.53 * 100vw / var(--fig-w));
+  top: calc(109.15 * 100vh / var(--fig-h));
+  opacity: 0.15;
+}
+
+.onboard-sparkle--6 {
+  left: calc(116.11 * 100vw / var(--fig-w));
+  top: calc(101.05 * 100vh / var(--fig-h));
   opacity: 0.28;
 }
 
-/* ── 主内容 ───────────────────────────────────────────────────── */
-.onboard-content {
+/* ── 主列 ─────────────────────────────────────────────────────── */
+.onboard-body {
+  position: relative;
+  z-index: 1;
   flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: space-between;
-  padding: 56px 16px 44px;
+  justify-content: center;
+  padding: 16rpx 40rpx 0;
   box-sizing: border-box;
-  position: relative;
-  z-index: 1;
 }
 
-/* ── 上半区 ───────────────────────────────────────────────────── */
-.onboard-top {
+/* 主视觉 + CTA 作为一整块上移，避免只动按钮、主图仍偏下 */
+.onboard-main-stack {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
-  width: 100%;
+  justify-content: center;
+  transform: translateY(-100rpx);
 }
 
-/*
- * 精灵图（稿 1422:4517 宽 162 + shadow）
- * aspectFill 会裁掉上下/左右，只剩「框里一块」；aspectFit 在固定方形容器里会留边。
- * widthFix：宽度对齐稿 162，高度随素材比例自动增高，整张图完整显示；裁切区仅圆角外轮廓。
- * 容器底色 #fff6f4 与 WarmBg 一致，避免与导出图边缘色差。
- */
-.onboard-avatar-wrap {
+/* 主视觉区：合成图（精灵 + 环绕图标）垂直居中占满中部 */
+.onboard-hero-zone {
   position: relative;
-  width: calc(162 * 100vw / var(--fig-w));
-  border-radius: calc(28 * 100vw / var(--fig-w));
-  overflow: hidden;
-  background-color: #fff6f4;
-  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.12);
-  flex-shrink: 0;
+  flex: 1;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 280rpx;
 }
 
-/* 脚底椭圆光（稿 1422:4516：约 116.64 × 13.99） */
-.onboard-avatar-glow {
+.onboard-hero-glow {
   position: absolute;
-  z-index: 1;
-  bottom: calc(4 * 100vw / var(--fig-w));
+  bottom: 8%;
   left: 50%;
   transform: translateX(-50%);
-  width: calc(116.636 * 100vw / var(--fig-w));
-  height: calc(13.993 * 100vw / var(--fig-w));
+  width: 70%;
+  max-width: 420rpx;
+  height: 48rpx;
   border-radius: 50%;
   background: radial-gradient(
     ellipse 100% 100% at 50% 50%,
-    rgba(243, 207, 203, 0.7) 0%,
-    rgba(182, 155, 152, 0.525) 17.5%,
-    rgba(122, 104, 102, 0.35) 35%,
-    rgba(61, 52, 51, 0.175) 52.5%,
-    rgba(0, 0, 0, 0) 70%
+    rgba(243, 207, 203, 0.4) 0%,
+    rgba(0, 0, 0, 0) 72%
   );
-  opacity: 0.5;
+  opacity: 0.6;
   pointer-events: none;
 }
 
-.onboard-avatar {
+.onboard-hero-wrap {
   position: relative;
-  z-index: 2;
+  z-index: 1;
+  width: 88vw;
+  max-width: 620rpx;
+  margin: 0 auto;
+}
+
+/* widthFix：宽度铺满容器，高度随素材比例完整展示透明底合成图 */
+.onboard-hero-composite {
+  width: 100%;
   display: block;
+}
+
+/* ── CTA（稿 1613:1348–1352） ──────────────────────────────────── */
+.onboard-cta-block {
   width: 100%;
-}
-
-/* 品牌标题 */
-.onboard-brand {
+  max-width: calc(290 * 100vw / var(--fig-w));
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  margin-top: 8px;
-}
-
-.onboard-title {
-  font-family: 'Noto Serif SC', 'Songti SC', serif;
-  font-size: 32px;
-  font-weight: 500;
-  color: #6b4f3f;
-  letter-spacing: 10px;
-  line-height: 48px;
-  text-align: center;
-}
-
-.onboard-en {
-  font-family: 'Inter', sans-serif;
-  font-size: 10px;
-  color: #8a8a8a;
-  letter-spacing: 3.6px;
-  text-align: center;
-}
-
-.onboard-gold-rule {
-  width: 60px;
-  height: 1px;
-  background: linear-gradient(to right, transparent, rgba(212, 176, 106, 0.7), transparent);
-}
-
-/* 副标题 */
-.onboard-subtitle {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  margin-top: 16px;
-}
-
-.onboard-subtitle__main {
-  font-size: 14px;
-  color: #4f4f4f;
-  text-align: center;
-  line-height: 24px;
-}
-
-.onboard-subtitle__sub {
-  font-size: 12px;
-  color: #8a8a8a;
-  text-align: center;
-  line-height: 20px;
-}
-
-/* 功能标签 */
-.onboard-features {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  margin-top: 20px;
-  flex-wrap: nowrap;
-}
-
-.onboard-pill {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 5px;
-  padding: 7.5px 12.5px;
-  background: #ffffff;
-  border: 0.6px solid rgba(212, 176, 106, 0.2);
-  border-radius: 16px;
-  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.04);
-  box-sizing: border-box;
+  gap: 20rpx;
+  /* 与合成图间距（整块已由 onboard-main-stack translateY 上移） */
+  margin-top: -40rpx;
   flex-shrink: 0;
-}
-
-.onboard-pill__emoji {
-  font-size: 14px;
-  line-height: 1.5;
-}
-
-.onboard-pill__label {
-  font-size: 12px;
-  color: #4f4f4f;
-  line-height: 18px;
-}
-
-/* ── 底部 CTA ─────────────────────────────────────────────────── */
-.onboard-footer {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
 }
 
 .onboard-btn {
   width: 100%;
-  height: 48px;
+  min-height: calc(51.993 * 100vw / var(--fig-w));
+  padding: 20rpx 24rpx;
   background: #f3cfcb;
-  border-radius: 12px;
+  border-radius: 32rpx;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 0 12px rgba(212, 176, 106, 0.22);
   box-sizing: border-box;
+  box-shadow: 0 4rpx 16rpx rgba(212, 176, 106, 0.22);
 }
 
 .onboard-btn--press {
-  opacity: 0.85;
+  opacity: 0.88;
 }
 
 .onboard-btn__label {
-  font-family: 'Noto Sans SC', sans-serif;
-  font-size: 15px;
-  font-weight: 500;
+  font-size: 32rpx;
+  font-weight: 700;
   color: #2b2b2b;
-  letter-spacing: 0.5px;
+  text-align: center;
+  line-height: 48rpx;
 }
 
-.onboard-footnote {
-  font-size: 11px;
-  color: rgba(212, 176, 106, 0.6);
+.onboard-hint {
+  font-size: 22rpx;
+  line-height: 33rpx;
+  color: #8a8a8a;
   text-align: center;
-  line-height: 17px;
+}
+
+/* ── 底部双 Tab（稿 1613:1371，宽度按两枚 Tab 收窄） ───────────── */
+.onboard-dock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(68rpx + env(safe-area-inset-bottom));
+  z-index: 100;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.onboard-dock-pill {
+  pointer-events: auto;
+  width: 272rpx;
+  height: 91rpx;
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  padding: 0 14rpx;
+  background: rgba(255, 248, 245, 0.93);
+  border: 1rpx solid rgba(212, 176, 106, 0.2);
+  border-radius: 64rpx;
+  box-shadow:
+    0 8rpx 48rpx rgba(160, 100, 80, 0.1),
+    0 2rpx 6rpx rgba(0, 0, 0, 0.05),
+    inset 0 2rpx 0 rgba(255, 255, 255, 0.7);
+  box-sizing: border-box;
+}
+
+.onboard-dock-item {
+  height: 68rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10rpx;
+  border-radius: 48rpx;
+}
+
+/* 稿：左侧「对话」胶囊更宽，右侧仅图标 */
+.onboard-dock-item--active {
+  flex: 1;
+  min-width: 0;
+  background: rgba(255, 255, 255, 0.75);
+  box-shadow:
+    0 2rpx 12rpx rgba(139, 105, 20, 0.12),
+    inset 0 0 0 1rpx rgba(212, 176, 106, 0.18);
+}
+
+.onboard-dock-item:not(.onboard-dock-item--active) {
+  flex: 0 0 88rpx;
+}
+
+.onboard-dock-icon {
+  width: 40rpx;
+  height: 40rpx;
+  flex-shrink: 0;
+}
+
+/* 与 custom-tab-bar 对话图标一致 */
+$tab-chat-svg-enc: '%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2020%2020%22%20fill%3D%22none%22%3E%3Cpath%20d%3D%22M6.58318%2016.6663C8.17363%2017.4821%2010.0032%2017.7031%2011.7421%2017.2894C13.4811%2016.8757%2015.0151%2015.8545%2016.0678%2014.4098C17.1204%2012.9651%2017.6224%2011.192%2017.4834%209.40992C17.3444%207.62784%2016.5734%205.95401%2015.3095%204.69005C14.0455%203.4261%2012.3717%202.65515%2010.5896%202.51612C8.80754%202.3771%207.0344%202.87914%205.58972%203.93178C4.14505%204.98443%203.12384%206.51844%202.71012%208.2574C2.29641%209.99637%202.51739%2011.8259%203.33326%2013.4164L1.66663%2018.3329L6.58318%2016.6663Z%22%20stroke%3D%22%232B2B2B%22%20stroke-width%3D%221.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E';
+
+.onboard-dock-icon--chat {
+  background-image: url('data:image/svg+xml;charset=utf-8,#{$tab-chat-svg-enc}');
+  background-size: contain;
+  background-repeat: no-repeat;
+  background-position: center;
+}
+
+.onboard-dock-icon-img {
+  width: 40rpx;
+  height: 40rpx;
+  opacity: 0.5;
+}
+
+.onboard-dock-label {
+  font-size: 24rpx;
+  font-weight: 700;
+  color: #8b6914;
+  white-space: nowrap;
+}
+
+/* ── Figma 1613:1514 底部登录弹层 ─────────────────────────────── */
+.onboard-login-root {
+  position: fixed;
+  inset: 0;
+  z-index: 450;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+
+.onboard-login-mask {
+  flex: 1;
+  min-height: 0;
+  background: rgba(43, 43, 43, 0.38);
+  pointer-events: auto;
+}
+
+.onboard-login-panel {
+  position: relative;
+  width: 100%;
+  /* 高度由 index.ts 按 windowHeight/2 写入内联 px（顶边约在屏幕垂直中线） */
+  display: flex;
+  flex-direction: column;
+  pointer-events: auto;
+  background: #fff6f4;
+  border-radius: 32rpx 32rpx 0 0;
+  padding-bottom: env(safe-area-inset-bottom);
+  box-shadow:
+    0 -12rpx 48rpx rgba(160, 100, 80, 0.12),
+    0 -4rpx 16rpx rgba(0, 0, 0, 0.06);
+  box-sizing: border-box;
+  border-top: 1rpx solid rgba(212, 176, 106, 0.22);
+}
+
+.onboard-login-panel__corner {
+  position: absolute;
+  width: 28rpx;
+  height: 28rpx;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+.onboard-login-panel__corner--tl {
+  top: 20rpx;
+  left: 20rpx;
+  border-top: 2rpx solid rgba(212, 176, 106, 0.45);
+  border-left: 2rpx solid rgba(212, 176, 106, 0.45);
+}
+
+.onboard-login-panel__corner--tr {
+  top: 20rpx;
+  right: 20rpx;
+  border-top: 2rpx solid rgba(212, 176, 106, 0.45);
+  border-right: 2rpx solid rgba(212, 176, 106, 0.45);
+}
+
+.onboard-login-panel__corner--bl {
+  bottom: 20rpx;
+  left: 20rpx;
+  border-bottom: 2rpx solid rgba(212, 176, 106, 0.45);
+  border-left: 2rpx solid rgba(212, 176, 106, 0.45);
+}
+
+.onboard-login-panel__corner--br {
+  bottom: 20rpx;
+  right: 20rpx;
+  border-bottom: 2rpx solid rgba(212, 176, 106, 0.45);
+  border-right: 2rpx solid rgba(212, 176, 106, 0.45);
+}
+
+.onboard-login-panel__diamond {
+  position: absolute;
+  left: 50%;
+  width: 14rpx;
+  height: 14rpx;
+  transform: translateX(-50%) rotate(45deg);
+  background: rgba(212, 176, 106, 0.45);
+  border-radius: 2rpx;
+  pointer-events: none;
+}
+
+.onboard-login-panel__diamond--top {
+  top: -7rpx;
+}
+
+.onboard-login-panel__diamond--bottom {
+  bottom: -7rpx;
+  opacity: 0.35;
+}
+
+.onboard-login-panel__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 56rpx 48rpx 40rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
+.onboard-login-brand {
+  font-size: 44rpx;
+  font-weight: 700;
+  letter-spacing: 0.35em;
+  color: #2b2b2b;
+  line-height: 1.3;
+  margin-bottom: 12rpx;
+}
+
+.onboard-login-en {
+  font-size: 20rpx;
+  font-weight: 500;
+  letter-spacing: 0.2em;
+  color: #8a8a8a;
+  line-height: 1.4;
+  margin-bottom: 28rpx;
+}
+
+.onboard-login-divider {
+  width: 120rpx;
+  height: 2rpx;
+  background: linear-gradient(
+    90deg,
+    rgba(212, 176, 106, 0) 0%,
+    rgba(212, 176, 106, 0.55) 50%,
+    rgba(212, 176, 106, 0) 100%
+  );
+  margin-bottom: 32rpx;
+}
+
+.onboard-login-desc {
+  font-size: 26rpx;
+  line-height: 40rpx;
+  color: #5c5c5c;
+  text-align: center;
+  margin-bottom: 48rpx;
+  padding: 0 16rpx;
+}
+
+/* getPhoneNumber：与 activate 页一致抹平原生样式（本页独立 wxss） */
+button.btn.btn--native-phone {
+  padding: 0;
+  margin: 0;
+  border-width: 0;
+  line-height: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  text-align: center;
+  box-sizing: border-box;
+}
+
+button.btn.btn--native-phone::after {
+  border: none;
+}
+
+.onboard-login-btn {
+  width: 100%;
+  max-width: 560rpx;
+  min-height: 104rpx;
+  border-radius: 48rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  margin: 0 auto;
+  transition: transform 0.14s ease, opacity 0.14s ease;
+}
+
+.onboard-login-btn--wechat {
+  background: #f3cfcb;
+  color: #2b2b2b;
+  border: 1rpx solid rgba(212, 176, 106, 0.5);
+  box-shadow: 0 4rpx 20rpx rgba(212, 176, 106, 0.28);
+  /* 与「手机号登录」之间留白加大 */
+  margin-bottom: 80rpx;
+}
+
+.onboard-login-btn--outline {
+  background: transparent;
+  border: 2rpx solid #f3cfcb;
+  box-shadow: 0 2rpx 16rpx rgba(212, 176, 106, 0.18);
+  margin-bottom: 48rpx;
+}
+
+.onboard-login-btn--press {
+  transform: scale(0.98);
+  opacity: 0.9;
+}
+
+button.onboard-login-btn.onboard-login-btn--wechat.btn.btn--native-phone {
+  width: 100%;
+  max-width: 560rpx;
+}
+
+.onboard-login-btn__label {
+  font-size: 32rpx;
+  font-weight: 600;
+  line-height: 48rpx;
+  color: #2b2b2b;
+}
+
+.onboard-login-btn--outline .onboard-login-btn__label {
+  color: #8b6914;
+}
+
+.onboard-login-agree {
+  width: 100%;
+  max-width: 560rpx;
+  display: flex;
+  align-items: flex-start;
+  gap: 12rpx;
+  margin-bottom: 28rpx;
+}
+
+.onboard-login-check {
+  flex-shrink: 0;
+  width: 32rpx;
+  height: 32rpx;
+  margin-top: 4rpx;
+  border-radius: 6rpx;
+  border: 2rpx solid rgba(212, 176, 106, 0.65);
+  background: #fffefb;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.onboard-login-check--on {
+  background: #f3cfcb;
+  border-color: #d4b06a;
+}
+
+.onboard-login-check__mark {
+  font-size: 20rpx;
+  font-weight: 700;
+  color: #2b2b2b;
+  line-height: 1;
+}
+
+.onboard-login-agree__text {
+  flex: 1;
+  font-size: 24rpx;
+  line-height: 38rpx;
+  color: #5c5c5c;
+}
+
+.onboard-login-agree__plain {
+  color: #5c5c5c;
+}
+
+.onboard-login-agree__link {
+  color: #8b6914;
+  font-weight: 600;
+  display: inline;
+}
+
+.onboard-login-foot {
+  font-size: 22rpx;
+  line-height: 34rpx;
+  color: #9a9a9a;
+  text-align: center;
+  padding: 0 24rpx;
 }

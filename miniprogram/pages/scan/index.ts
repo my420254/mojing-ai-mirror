@@ -21,7 +21,15 @@ Page({
 
   onLoad() {
     scanLeavingAfterSuccessfulParse = false
+    scanBusy = false
+    albumDecodeBusy = false
     this.setData({ statusBarHeight: wx.getSystemInfoSync().statusBarHeight })
+  },
+
+  onShow() {
+    // 回到扫码页时允许重新触发扫码，避免前次成功后 scanBusy 残留导致“扫了没反应”
+    scanBusy = false
+    albumDecodeBusy = false
   },
 
   onUnload() {
@@ -78,14 +86,18 @@ Page({
         decodeQrFromImagePath(this, path)
           .then((text) => {
             if (!text) {
-              wx.showToast({ title: '未识别到二维码', icon: 'none' })
+              wx.redirectTo({
+                url: `/pages/flow-failure/index?scene=scan&desc=${encodeURIComponent('未识别到有效二维码，可换一张图或改用相机扫描。')}`,
+              })
               return
             }
             this.applyScanResult(text)
           })
           .catch((e) => {
             console.error('[scan] album decode', e)
-            wx.showToast({ title: '识别失败', icon: 'none' })
+            wx.redirectTo({
+              url: `/pages/flow-failure/index?scene=scan&desc=${encodeURIComponent('图片识别失败，请重试或改用相机扫描。')}`,
+            })
           })
           .finally(() => {
             wx.hideLoading()
@@ -118,7 +130,9 @@ Page({
       },
       fail: (err) => {
         if (err.errMsg?.includes('cancel')) return
-        wx.showToast({ title: '扫码已取消或失败', icon: 'none' })
+        wx.redirectTo({
+          url: `/pages/flow-failure/index?scene=scan&desc=${encodeURIComponent('扫码未完成，请重试或检查相机权限。')}`,
+        })
       },
     })
   },
@@ -149,13 +163,11 @@ Page({
 
     if (!parsed) {
       console.warn('[Scan] 非魔镜配网码，已忽略内容:', raw.length > 200 ? `${raw.slice(0, 200)}…` : raw)
-      wx.showModal({
-        title: '无法识别',
-        content: '请扫描魔镜设备上的配网二维码（需包含设备与 IP 等信息）。当前二维码不是有效的配网码。',
-        showCancel: false,
-        complete: () => {
-          scanBusy = false
-        },
+      scanBusy = false
+      wx.redirectTo({
+        url: `/pages/flow-failure/index?scene=scan&desc=${encodeURIComponent(
+          '请扫描魔镜设备上的配网二维码（需包含设备与 IP 等信息）。当前二维码不是有效的配网码。',
+        )}`,
       })
       return
     }

@@ -1,3 +1,5 @@
+@import '../../styles/nav-back.scss';
+
 // Figma 367:27809 设置子页 — 背景与冷静期条（367:27901）
 .settings-page {
   min-height: 100vh;
@@ -15,16 +17,6 @@
   align-items: center;
   padding: 0 8px 0 12px;
   position: relative;
-}
-
-.settings-nav__back {
-  width: 44px;
-  height: 44px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 22px;
-  color: #666;
 }
 
 .settings-nav__title {

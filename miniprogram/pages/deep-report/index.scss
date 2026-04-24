@@ -1,3 +1,5 @@
+@import '../../styles/nav-back.scss';
+
 .report-scroll {
   height: 100vh;
   box-sizing: border-box;
@@ -39,13 +41,6 @@
   align-items: center;
   justify-content: center;
   z-index: 1;
-}
-
-.header-back-icon {
-  font-size: 52rpx;
-  color: #7a6b5c;
-  line-height: 1;
-  margin-top: -4rpx;
 }
 
 .header-stars {

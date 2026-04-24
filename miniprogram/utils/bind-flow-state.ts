@@ -14,6 +14,7 @@ export function clearBindFlowDraftState(): void {
   try {
     const app = getApp<IAppOption>()
     delete app.globalData.deviceInfo
+    delete app.globalData.bindFlowBaseDevices
   } catch {
     /* ignore */
   }

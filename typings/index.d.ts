@@ -7,10 +7,18 @@ interface IDeviceInfo {
   port: number
 }
 
+interface IBindFlowBaselineDevice {
+  deviceId: number
+  status?: number
+  mqttStatus?: number
+  bindAt?: string
+}
+
 interface IAppOption {
   globalData: {
     userInfo?: WechatMiniprogram.UserInfo
     deviceInfo?: IDeviceInfo
+    bindFlowBaseDevices?: IBindFlowBaselineDevice[]
   }
   userInfoReadyCallback?: WechatMiniprogram.GetUserInfoSuccessCallback
 }

@@ -1,81 +1,117 @@
-<!-- Figma 1422:4470 — 欢迎引导页；点击「立即开始」跳转至 pages/activate/index -->
+<!-- Figma 1613:1345 — 未连接设备、未登录状态下的首页（v1.1.2） -->
 <view class="onboard-page" style="padding-top: {{statusBarHeight}}px;">
 
-  <!-- 柔和背景光晕（CSS radial gradient 实现，无图片依赖） -->
-  <view class="onboard-bg-blob onboard-bg-blob--tr" />
-  <view class="onboard-bg-blob onboard-bg-blob--bl" />
-  <view class="onboard-bg-blob onboard-bg-blob--mid" />
+  <!-- 环形装饰背景（稿中 Ellipse44 / Ellipse43 层级简化） -->
+  <view class="onboard-ring onboard-ring--outer" />
+  <view class="onboard-ring onboard-ring--mid" />
 
-  <!-- 四角金线装饰 -->
-  <view class="onboard-corner onboard-corner--tl" />
-  <view class="onboard-corner onboard-corner--tr" />
-  <view class="onboard-corner onboard-corner--bl" />
-  <view class="onboard-corner onboard-corner--br" />
+  <!-- 散落星点装饰 -->
+  <view class="onboard-sparkle onboard-sparkle--1" />
+  <view class="onboard-sparkle onboard-sparkle--2" />
+  <view class="onboard-sparkle onboard-sparkle--3" />
+  <view class="onboard-sparkle onboard-sparkle--4" />
+  <view class="onboard-sparkle onboard-sparkle--5" />
+  <view class="onboard-sparkle onboard-sparkle--6" />
 
-  <!-- 上下居中菱形点 -->
-  <view class="onboard-diamond onboard-diamond--top" />
-  <view class="onboard-diamond onboard-diamond--bottom" />
-
-  <!-- 散落金色小圆点（稿 1422:4479–4484 坐标） -->
-  <view class="onboard-dot onboard-dot--1" />
-  <view class="onboard-dot onboard-dot--2" />
-  <view class="onboard-dot onboard-dot--3" />
-  <view class="onboard-dot onboard-dot--4" />
-  <view class="onboard-dot onboard-dot--5" />
-  <view class="onboard-dot onboard-dot--6" />
-
-  <!-- 主内容区 -->
-  <view class="onboard-content">
-
-    <!-- 上半：精灵 + 品牌 + 副标题 + 功能标签 -->
-    <view class="onboard-top">
-
-      <!-- 精灵：widthFix 按宽度等比展示整张图（不裁切）；容器底色 #fff6f4 + 圆角与页面一致，无拼色条 -->
-      <view class="onboard-avatar-wrap">
-        <view class="onboard-avatar-glow" />
-        <image class="onboard-avatar" src="{{fairyAvatar}}" mode="widthFix" />
-      </view>
-
-      <view class="onboard-brand">
-        <text class="onboard-title">魔 镜</text>
-        <text class="onboard-en">AI SKINCARE CONTROL CENTER</text>
-        <view class="onboard-gold-rule" />
-      </view>
-
-      <view class="onboard-subtitle">
-        <text class="onboard-subtitle__main">登录即可连接你的 AI 智能护肤镜</text>
-        <text class="onboard-subtitle__sub">开启更懂你的肌肤管理体验</text>
-      </view>
-
-      <view class="onboard-features">
-        <view class="onboard-pill">
-          <text class="onboard-pill__emoji">🔬</text>
-          <text class="onboard-pill__label">肌肤检测</text>
-        </view>
-        <view class="onboard-pill">
-          <text class="onboard-pill__emoji">📊</text>
-          <text class="onboard-pill__label">数据同步</text>
-        </view>
-        <view class="onboard-pill">
-          <text class="onboard-pill__emoji">💡</text>
-          <text class="onboard-pill__label">护理建议</text>
+  <view class="onboard-body">
+    <view class="onboard-main-stack">
+      <view class="onboard-hero-zone">
+        <view class="onboard-hero-glow" />
+        <view class="onboard-hero-wrap">
+          <image
+            class="onboard-hero-composite"
+            src="{{heroComposite}}"
+            mode="widthFix"
+          />
         </view>
       </view>
 
+      <view class="onboard-cta-block">
+        <view
+          class="onboard-btn"
+          hover-class="onboard-btn--press"
+          bindtap="onAddDevice"
+        >
+          <text class="onboard-btn__label">开启肌肤之旅</text>
+        </view>
+        <text class="onboard-hint">需要登录且连接设备，才能开启肌肤之旅哦</text>
+      </view>
     </view>
-
-    <!-- 下半：立即开始按钮 + 隐私说明 -->
-    <view class="onboard-footer">
-      <view
-        class="onboard-btn"
-        hover-class="onboard-btn--press"
-        bindtap="onStart"
-      >
-        <text class="onboard-btn__label">立即开始</text>
-      </view>
-      <text class="onboard-footnote">激活后即可使用全部魔镜功能 · 严格保护隐私</text>
-    </view>
-
   </view>
 
+  <!-- 底部仅「对话」「精灵服务」（与稿 1613:1371 一致；本页非 tabBar 页，自绘悬浮条） -->
+  <view class="onboard-dock">
+    <view class="onboard-dock-pill">
+      <view class="onboard-dock-item onboard-dock-item--active" bindtap="onDockChat">
+        <view class="onboard-dock-icon onboard-dock-icon--chat" />
+        <text class="onboard-dock-label">对话</text>
+      </view>
+      <view class="onboard-dock-item" bindtap="onDockProfile">
+        <image class="onboard-dock-icon-img" src="{{profileTabIcon}}" mode="aspectFit" />
+      </view>
+    </view>
+  </view>
+
+  <!-- Figma 1613:1514 — 底部登录弹层（非居中） -->
+  <view wx:if="{{showLoginSheet}}" class="onboard-login-root">
+    <view
+      class="onboard-login-mask"
+      catchtouchmove="preventLoginSheetScroll"
+      bindtap="onLoginSheetMaskTap"
+    />
+    <view
+      class="onboard-login-panel"
+      style="height: {{loginPanelHeightPx}}px; min-height: {{loginPanelHeightPx}}px;"
+      catchtap="noop"
+    >
+      <view class="onboard-login-panel__corner onboard-login-panel__corner--tl" />
+      <view class="onboard-login-panel__corner onboard-login-panel__corner--tr" />
+      <view class="onboard-login-panel__corner onboard-login-panel__corner--bl" />
+      <view class="onboard-login-panel__corner onboard-login-panel__corner--br" />
+      <view class="onboard-login-panel__diamond onboard-login-panel__diamond--top" />
+      <view class="onboard-login-panel__diamond onboard-login-panel__diamond--bottom" />
+
+      <view class="onboard-login-panel__body">
+        <text class="onboard-login-brand">魔 镜</text>
+        <text class="onboard-login-en">MAGIC MIRROR SKIN LAB</text>
+        <view class="onboard-login-divider" />
+        <text class="onboard-login-desc">登录即可连接魔镜，开启专属肌肤管理体验</text>
+
+        <button
+          class="onboard-login-btn onboard-login-btn--wechat btn btn--native-phone"
+          hover-class="onboard-login-btn--press"
+          open-type="{{isAgreed ? 'getPhoneNumber' : ''}}"
+          bindtap="onWeChatPhoneLoginTap"
+          bindgetphonenumber="handleGetPhoneNumber"
+        >
+          <text class="onboard-login-btn__label">一键快捷登录</text>
+        </button>
+
+        <view
+          class="onboard-login-btn onboard-login-btn--outline"
+          hover-class="onboard-login-btn--press"
+          bindtap="goPhoneLoginFromSheet"
+        >
+          <text class="onboard-login-btn__label">手机号登录</text>
+        </view>
+
+        <view class="onboard-login-agree">
+          <view
+            class="onboard-login-check {{isAgreed ? 'onboard-login-check--on' : ''}}"
+            bindtap="onToggleLoginAgreed"
+          >
+            <text wx:if="{{isAgreed}}" class="onboard-login-check__mark">✓</text>
+          </view>
+          <view class="onboard-login-agree__text">
+            <text class="onboard-login-agree__plain">我已阅读并同意 </text>
+            <text class="onboard-login-agree__link" catchtap="goLoginAgreement">《用户协议》</text>
+            <text class="onboard-login-agree__plain"> 和 </text>
+            <text class="onboard-login-agree__link" catchtap="goLoginPrivacy">《隐私政策》</text>
+          </view>
+        </view>
+
+        <text class="onboard-login-foot">数据仅用于提供服务，严格保护你的个人信息</text>
+      </view>
+    </view>
+  </view>
 </view>

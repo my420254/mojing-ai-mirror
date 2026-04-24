@@ -1,3 +1,5 @@
+@import '../../styles/nav-back.scss';
+
 .nickname-page {
   min-height: 100vh;
   background: #fff5f0;
@@ -26,9 +28,6 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  font-size: 22px;
-  color: #666;
   z-index: 1;
 }
 
@@ -36,24 +35,6 @@
   font-size: 17px;
   font-weight: bold;
   color: #2b2b2b;
-}
-
-/* 与胶囊左侧对齐留白，避免与原生菜单重叠 */
-.nickname-nav__save-wrap {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  z-index: 1;
-}
-
-.nickname-nav__save {
-  font-size: 15px;
-  font-weight: bold;
-  color: #ea8094;
-  padding: 8px 0 8px 12px;
 }
 
 .nickname-body {
@@ -84,4 +65,36 @@
 
 .nickname-counter--over {
   color: #ea8094;
+}
+
+/* 在字数统计下方、输入卡片外：短按钮、靠右 */
+.nickname-save-row {
+  margin-top: 20px;
+  display: flex;
+  justify-content: flex-end;
+  padding-right: 4px;
+  box-sizing: border-box;
+}
+
+.nickname-save-btn {
+  min-width: 72px;
+  padding: 0 22px;
+  height: 40px;
+  border-radius: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  font-weight: 600;
+  color: #2b2b2b;
+  background: linear-gradient(to right, #f3cfcb, #eab4b8);
+  box-shadow: 0 2px 8px rgba(212, 176, 106, 0.22);
+  border: 1px solid rgba(212, 176, 106, 0.35);
+  box-sizing: border-box;
+  flex-shrink: 0;
+}
+
+.nickname-save-btn--disabled {
+  opacity: 0.5;
+  pointer-events: none;
 }

@@ -54,7 +54,19 @@ Component({
 
   methods: {
     handleJournalCta() {
-      wx.navigateTo({ url: '/pages/skin-diary/index' })
+      try {
+        const mod = require('../../utils/skin-diary-tab')
+        if (mod && typeof mod.unlockSkinDiaryTabBar === 'function') {
+          mod.unlockSkinDiaryTabBar()
+        }
+      } catch (_) {
+        try {
+          wx.setStorageSync('skin_diary_tab_unlocked', true)
+        } catch (e) {
+          /* ignore */
+        }
+      }
+      wx.navigateTo({ url: '/pages/skin-diary/chat/index' })
     },
 
     handleStarTap(e) {

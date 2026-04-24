@@ -15,7 +15,13 @@
               aria-role="button"
               aria-label="返回"
             >
-              <view class="weui-navigation-bar__button weui-navigation-bar__btn_goback"></view>
+              <view class="nav-back">
+                <image
+                  class="nav-back__icon"
+                  src="../../assets/icons/nav-back-diag.svg"
+                  mode="aspectFit"
+                />
+              </view>
             </view>
           </view>
         </block>

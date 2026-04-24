@@ -1,91 +1,84 @@
-<!-- 星空背景 + 垂直水平居中弹窗（与 wifi-setup 一致） -->
-<view class="bind-mirror-page relative w-full" style="height: 100vh; background: linear-gradient(to bottom, #050A14 0%, #0D1B2A 100%);">
-
-  <view class="bind-mirror-page__stars absolute inset-0" style="overflow: hidden; z-index: 1;">
-    <view class="star star-1"></view>
-    <view class="star star-2"></view>
-    <view class="star star-3"></view>
-    <view class="star star-4"></view>
-    <view class="star star-5"></view>
-    <view class="star star-6"></view>
-    <view class="star star-7"></view>
-    <view class="star star-8"></view>
-    <view class="star star-9"></view>
-    <view class="star star-10"></view>
-    <view class="star star-11"></view>
-    <view class="star star-12"></view>
+<!-- Figma 1613:2065「9连接魔镜页面」 -->
+<view class="bind-mirror-page" style="padding-top: {{statusBarHeight}}px;">
+  <view class="bind-mirror-bg">
+    <view class="bind-mirror-blob bind-mirror-blob--tr" />
+    <view class="bind-mirror-blob bind-mirror-blob--bl" />
+    <view class="bind-mirror-blob bind-mirror-blob--mid" />
+    <view class="bind-mirror-dot bind-mirror-dot--1" />
+    <view class="bind-mirror-dot bind-mirror-dot--2" />
+    <view class="bind-mirror-dot bind-mirror-dot--3" />
+    <view class="bind-mirror-dot bind-mirror-dot--4" />
+    <view class="bind-mirror-dot bind-mirror-dot--5" />
+    <view class="bind-mirror-dot bind-mirror-dot--6" />
   </view>
 
-  <view class="absolute inset-0" style="z-index: 1; background: linear-gradient(to bottom, rgba(5,10,20,0.3) 0%, rgba(5,10,20,0.8) 100%);"></view>
+  <view class="bind-mirror-corner bind-mirror-corner--bl" />
+  <view class="bind-mirror-corner bind-mirror-corner--br" />
+  <view class="bind-mirror-diamond" />
 
-  <view class="bind-mirror-page__center">
-    <view class="relative flex flex-col mx-8 bind-mirror-card" style="width: calc(100vw - 64px); max-width: 692rpx; border-radius: 24px; background: linear-gradient(to bottom, #FFF7F5 0%, #FFFFFF 100%); border: 1px solid rgba(212,176,106,0.25); padding: 32px 20px 24px;">
+  <view class="bind-mirror-nav">
+    <view class="bind-mirror-back" bindtap="onBack" hover-class="bind-mirror-back--hover">
+      <image class="bind-mirror-back__icon" src="../../assets/icons/nav-back-diag.svg" mode="aspectFit" />
+    </view>
+    <text class="bind-mirror-nav__title">连接魔镜</text>
+    <view class="bind-mirror-nav__spacer" />
+  </view>
 
-      <view class="absolute" style="top: 12px; left: 12px; width: 28px; height: 28px; border-top: 2px solid rgba(212,176,106,0.45); border-left: 2px solid rgba(212,176,106,0.45);"></view>
-      <view class="absolute" style="top: 12px; right: 12px; width: 28px; height: 28px; border-top: 2px solid rgba(212,176,106,0.45); border-right: 2px solid rgba(212,176,106,0.45);"></view>
-      <view class="absolute" style="bottom: 12px; left: 12px; width: 28px; height: 28px; border-bottom: 2px solid rgba(212,176,106,0.45); border-left: 2px solid rgba(212,176,106,0.45);"></view>
-      <view class="absolute" style="bottom: 12px; right: 12px; width: 28px; height: 28px; border-bottom: 2px solid rgba(212,176,106,0.45); border-right: 2px solid rgba(212,176,106,0.45);"></view>
+  <scroll-view class="bind-mirror-scroll" scroll-y enhanced show-scrollbar="{{false}}">
+    <view class="bind-mirror-body">
+      <text class="bind-mirror-hint">打开手机【设置】→ WiFi，点击连接魔镜热点</text>
 
-      <view class="absolute" style="top: -5px; left: 50%; transform: translateX(-50%) rotate(45deg); width: 10px; height: 10px; background: rgba(212,176,106,0.45); border-radius: 1px;"></view>
-      <view class="absolute" style="bottom: -5px; left: 50%; transform: translateX(-50%) rotate(45deg); width: 10px; height: 10px; background: rgba(212,176,106,0.45); border-radius: 1px;"></view>
-
-      <view class="flex items-center justify-center" style="margin-bottom: 12px;">
-        <text style="font-size: 14px;">✨</text>
-        <text style="font-family: serif; font-size: 20px; font-weight: bold; color: #2B2B2B; margin: 0 8px;">绑定魔镜</text>
-        <text style="font-size: 14px;">✨</text>
-      </view>
-
-      <text class="text-center" style="font-size: 14px; color: #4F4F4F; margin-bottom: 20px; line-height: 20px;">打开手机【设置】→ WiFi，点击连接魔镜热点</text>
-
-      <view style="margin-bottom: 20px;">
-        <text style="font-size: 12px; color: #8A8A8A; margin-bottom: 8px; display: block;">网络</text>
-        <view style="background: #F2F2F7; border-radius: 12px; overflow: hidden;">
-          <view class="flex items-center" style="height: 48px; padding: 0 16px; background: #FFFFFF;">
-            <text style="font-size: 17px; color: #000000; flex: 1; font-weight: 500;">魔镜</text>
-            <view class="wifi-icon wifi-icon-blue">
-              <view class="wifi-arc wifi-arc-1"></view>
-              <view class="wifi-arc wifi-arc-2"></view>
-              <view class="wifi-arc wifi-arc-3"></view>
-              <view class="wifi-dot"></view>
+      <view class="bind-mirror-net-card">
+        <view class="bind-mirror-net-card__head">
+          <text class="bind-mirror-net-card__head-label">网络</text>
+        </view>
+        <view class="bind-mirror-net-row bind-mirror-net-row--active">
+          <text class="bind-mirror-net-row__name">魔镜</text>
+          <view class="bind-mirror-net-row__right">
+            <text class="bind-mirror-net-row__check">✓</text>
+            <view class="bind-mirror-signal bind-mirror-signal--blue">
+              <view class="bind-mirror-signal__bar" style="height: 12rpx;" />
+              <view class="bind-mirror-signal__bar" style="height: 20rpx;" />
+              <view class="bind-mirror-signal__bar bind-mirror-signal__bar--tall" />
             </view>
           </view>
-          <view style="height: 1px; background: #E5E5EA; margin-left: 16px;"></view>
-          <view class="flex items-center" style="height: 48px; padding: 0 16px; opacity: 0.45;">
-            <text style="font-size: 17px; color: #000000; flex: 1;">HomeWiFi_5G</text>
-            <view class="wifi-icon wifi-icon-gray">
-              <view class="wifi-arc wifi-arc-1"></view>
-              <view class="wifi-arc wifi-arc-2"></view>
-              <view class="wifi-arc wifi-arc-3"></view>
-              <view class="wifi-dot"></view>
-            </view>
+        </view>
+        <view class="bind-mirror-net-divider" />
+        <view class="bind-mirror-net-row bind-mirror-net-row--dim">
+          <text class="bind-mirror-net-row__name">HomeWiFi_5G</text>
+          <view class="bind-mirror-signal bind-mirror-signal--muted">
+            <view class="bind-mirror-signal__bar bind-mirror-signal__bar--green" style="height: 12rpx;" />
+            <view class="bind-mirror-signal__bar bind-mirror-signal__bar--green" style="height: 20rpx;" />
+            <view class="bind-mirror-signal__bar" style="height: 28rpx; background: #e0e0e0;" />
           </view>
         </view>
       </view>
 
-      <view class="flex items-center justify-center" style="margin-bottom: 20px;">
-        <text style="font-size: 13px; color: #8A8A8A;">连接成功后，请点击下方按钮</text>
+      <view class="bind-mirror-steps">
+        <view class="bind-mirror-step">
+          <view class="bind-mirror-step__num"><text class="bind-mirror-step__num-t">01</text></view>
+          <text class="bind-mirror-step__txt">前往手机【设置】→【无线局域网】</text>
+        </view>
+        <view class="bind-mirror-step">
+          <view class="bind-mirror-step__num"><text class="bind-mirror-step__num-t">02</text></view>
+          <text class="bind-mirror-step__txt">在列表中找到「魔镜」热点并点击连接</text>
+        </view>
+        <view class="bind-mirror-step">
+          <view class="bind-mirror-step__num"><text class="bind-mirror-step__num-t">03</text></view>
+          <text class="bind-mirror-step__txt">连接成功后返回此页，点击下方按钮</text>
+        </view>
       </view>
 
-      <view
-        class="flex items-center justify-center w-full"
-        style="height: 48px; border-radius: 8px; background: #F3CFCB; box-shadow: 0 2px 8px rgba(212,176,106,0.25); border: 1px solid rgba(212,176,106,0.3);"
-        hover-class="opacity-80"
-        bindtap="onConfirm"
-      >
-        <text style="font-size: 15px; font-weight: 500; color: #2B2B2B;">魔镜契约已建立，继续前行 ✨</text>
+      <view class="bind-mirror-status">
+        <view class="bind-mirror-status__dot {{mirrorHotspotConnected ? 'bind-mirror-status__dot--on' : ''}}" />
+        <text class="bind-mirror-status__txt">
+          {{mirrorHotspotConnected ? '已连接到魔镜热点' : '尚未检测到魔镜热点，请先完成 WiFi 连接'}}
+        </text>
+      </view>
+
+      <view class="bind-mirror-cta" hover-class="bind-mirror-cta--press" bindtap="onConfirm">
+        <text class="bind-mirror-cta__label">魔镜契约已建立，继续前行 ✨</text>
       </view>
     </view>
-  </view>
-
-  <!-- 置于最上层，避免被居中层盖住 -->
-  <view
-    class="bind-mirror-page__nav"
-    style="padding-top: {{statusBarHeight}}px; z-index: 50;"
-  >
-    <view class="bind-mirror-page__nav-inner">
-      <view class="bind-mirror-page__back" bindtap="onCancel">←</view>
-      <text class="bind-mirror-page__nav-title">绑定魔镜</text>
-      <view class="bind-mirror-page__cancel" bindtap="onCancel">取消</view>
-    </view>
-  </view>
+  </scroll-view>
 </view>

@@ -67,6 +67,18 @@
       <image class="profile-menu__chev" src="{{chevronSrc}}" mode="aspectFit" />
     </view>
 
+    <!-- Figma 1613:1765 MenuRow — 联系客服 -->
+    <view class="card profile-menu" bindtap="goContactService" hover-class="profile-menu--hover">
+      <view class="profile-menu__icon profile-menu__icon--contact">
+        <image class="profile-menu__icon-img" src="{{contactImageSrc}}" mode="aspectFit" />
+      </view>
+      <view class="profile-menu__mid">
+        <text class="profile-menu__title">联系客服</text>
+        <text class="profile-menu__desc">拨打电话联系我们</text>
+      </view>
+      <image class="profile-menu__chev" src="{{chevronSrc}}" mode="aspectFit" />
+    </view>
+
     <view wx:if="{{isLoggedIn}}" class="card profile-logout" bindtap="onLogout">
       <text class="profile-logout__text">退出登录</text>
     </view>
@@ -78,4 +90,52 @@
   </view>
 
   <genie-chat-fab wx:if="{{isLoggedIn}}" />
+
+  <!-- 联系客服：虚拟号码弹窗 -->
+  <view wx:if="{{showContactModal}}" class="contact-modal-root">
+    <view
+      class="contact-modal-mask"
+      catchtouchmove="preventContactModalScroll"
+      bindtap="onContactModalMaskTap"
+    />
+    <view class="contact-modal-sheet">
+      <text class="contact-modal__title">联系客服</text>
+      <text class="contact-modal__sub">虚拟客服热线，可选择是否拨打</text>
+      <text class="contact-modal__phone" selectable>{{contactPhoneDisplay}}</text>
+      <view class="contact-modal__actions">
+        <view class="contact-modal__btn contact-modal__btn--ghost" bindtap="onContactModalCancel">
+          <text class="contact-modal__btn-text">取消</text>
+        </view>
+        <view class="contact-modal__btn contact-modal__btn--primary" bindtap="onContactModalCall">
+          <text class="contact-modal__btn-text contact-modal__btn-text--primary">拨打</text>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 退出登录确认弹窗（Figma 1613:1956） -->
+  <view wx:if="{{showLogoutModal}}" class="logout-modal-root">
+    <view
+      class="logout-modal-mask"
+      catchtouchmove="preventLogoutModalScroll"
+      bindtap="onLogoutModalMaskTap"
+    />
+    <view class="logout-modal-sheet">
+      <view class="logout-modal__content">
+        <image class="logout-modal__illustration" src="{{logoutModalGenieSrc}}" mode="aspectFit" />
+        <view class="logout-modal__title-row">
+          <image class="logout-modal__sparkle-img" src="{{logoutModalSparkleLeft}}" mode="aspectFit" />
+          <text class="logout-modal__title">确认退出登录</text>
+          <image class="logout-modal__sparkle-img" src="{{logoutModalSparkleRight}}" mode="aspectFit" />
+        </view>
+        <text class="logout-modal__sub">断开后可重新连接</text>
+        <view class="logout-modal__confirm" bindtap="onLogoutModalConfirm">
+          <text class="logout-modal__confirm-text">确认退出</text>
+        </view>
+        <view class="logout-modal__cancel" bindtap="onLogoutModalCancel">
+          <text class="logout-modal__cancel-text">取消</text>
+        </view>
+      </view>
+    </view>
+  </view>
 </view>

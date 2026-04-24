@@ -233,45 +233,6 @@
     </view>
   </view>
 
-  <!-- 相机/相册授权说明弹窗（对齐 Figma / CameraDialog：顶悬浮相机图标、星星点缀、主/次按钮） -->
-  <view wx:if="{{showCameraModal}}" class="cam-perm-mask" bindtap="onPermSkip">
-    <view class="cam-perm-inner" catchtap="onPermModalCatch">
-      <view class="cam-perm-card">
-        <view class="cam-perm-float">
-          <view class="cam-perm-float-ring">
-            <view class="cam-perm-float-core">
-              <image
-                wx:if="{{permType === 'camera'}}"
-                class="cam-perm-float-ico-img"
-                src="../../assets/icons/attach-camera-360-2116.svg"
-                mode="aspectFit"
-              />
-              <image
-                wx:else
-                class="cam-perm-float-ico-img"
-                src="../../assets/icons/attach-album-360-2122.svg"
-                mode="aspectFit"
-              />
-            </view>
-          </view>
-        </view>
-        <view class="cam-perm-spark cam-perm-spark--1"></view>
-        <view class="cam-perm-spark cam-perm-spark--2"></view>
-        <view class="cam-perm-spark cam-perm-spark--3"></view>
-        <view class="cam-perm-spark cam-perm-spark--4"></view>
-        <view class="cam-perm-title-row">
-          <text class="cam-perm-title-orn">✨</text>
-          <text class="cam-perm-title">{{permType === 'camera' ? '相机唤醒中' : '相册唤醒中'}}</text>
-          <text class="cam-perm-title-orn">✨</text>
-        </view>
-        <text class="cam-perm-desc" wx:if="{{permType === 'camera'}}">魔镜需要使用你的相机权限，以提供拍摄和分析服务。</text>
-        <text class="cam-perm-desc" wx:else>魔镜需要使用你的相册权限，以提供照片上传和分析服务。</text>
-        <view class="cam-perm-btn" bindtap="onPermGrant">同意唤醒</view>
-        <view class="cam-perm-skip" bindtap="onPermSkip">先不开启</view>
-      </view>
-    </view>
-  </view>
-
   <!-- report 模式菜单 -->
   <view wx:if="{{showMenu}}" class="menu-mask" bindtap="closeMenu"></view>
   <view wx:if="{{showMenu}}" class="menu-popup">

@@ -1,7 +1,15 @@
 <view class="profile-edit-page">
   <view class="profile-edit-nav" style="padding-top: {{statusBarHeight}}px;">
     <view class="profile-edit-nav__inner">
-      <view class="profile-edit-nav__back" bindtap="goBack">←</view>
+      <view class="profile-edit-nav__back" bindtap="goBack">
+        <view class="nav-back">
+          <image
+            class="nav-back__icon"
+            src="../../assets/icons/nav-back-diag.svg"
+            mode="aspectFit"
+          />
+        </view>
+      </view>
       <text class="profile-edit-nav__title">个人档案</text>
     </view>
   </view>

@@ -1,6 +1,7 @@
 // Figma: node 104-272（对话页面）
 import { SkinDiaryApi, type ChipVO, type StepVO } from '../../../api/skin-diary'
 import { SKIN_DIARY_ICON_DIARY } from '../../../constants/ui-assets'
+import { bumpChatListActivityForConversationType } from '../../../utils/chat-list-activity'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -327,6 +328,7 @@ Page({
       { id: nextId(), role: 'user', type: 'text', text: '查看当前关注' },
       { id: nextId(), role: 'ai', type: 'allConcerns', chips: this.data.chips },
     )
+    bumpChatListActivityForConversationType('skin-diary')
   },
 
   // ---- Chip tap (Figma: chips row node 104-278) ----
@@ -339,6 +341,7 @@ Page({
       { id: nextId(), role: 'user', type: 'text', text: `查看${label}` },
       { id: nextId(), role: 'ai', type: 'singleConcern', chip },
     )
+    bumpChatListActivityForConversationType('skin-diary')
   },
 
   // ---- Tab tap (Figma: tab row node 104-834) ----
@@ -353,6 +356,7 @@ Page({
       { id: nextId(), role: 'user', type: 'text', text: userText },
       { id: nextId(), role: 'ai', type: msgType, steps },
     )
+    bumpChatListActivityForConversationType('skin-diary')
   },
 
   // ---- Input (Figma: input box node 104-839) ----
@@ -399,6 +403,7 @@ Page({
       },
       onDone: () => {
         this.setData({ streaming: false })
+        bumpChatListActivityForConversationType('skin-diary')
       },
       onError: (err: unknown) => {
         console.error('[skin-diary/chat] SSE 失败', err)

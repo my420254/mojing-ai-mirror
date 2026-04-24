@@ -1,0 +1,22 @@
+@import '../../styles/flow-warm-mirror-bg.scss';
+
+page {
+  background-color: #fff6f4;
+}
+
+.flow-failure-page {
+  overflow-x: hidden;
+  overflow-y: visible;
+}
+
+.flow-failure-page__center {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 48rpx 32rpx;
+  box-sizing: border-box;
+  overflow: visible;
+}

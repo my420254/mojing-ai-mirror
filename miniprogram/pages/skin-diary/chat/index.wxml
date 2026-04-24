@@ -10,7 +10,13 @@
     <view class="navbar">
       <!-- 返回按钮（Figma: node 1-4183, left 8px） -->
       <view class="navbar__back" bind:tap="onBack">
-        <text class="navbar__back-icon">‹</text>
+        <view class="nav-back">
+          <image
+            class="nav-back__icon"
+            src="../../../assets/icons/nav-back-diag.svg"
+            mode="aspectFit"
+          />
+        </view>
       </view>
 
       <!-- 日记图标圆圈（Figma: node 1-4186, border rgba(232,145,154,0.6)） -->

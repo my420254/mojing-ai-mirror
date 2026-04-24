@@ -16,11 +16,6 @@ export interface DeviceControlReq {
   params?: Record<string, unknown>
 }
 
-export interface DeviceBindReq {
-  deviceCode: string
-  deviceName?: string
-}
-
 export interface VolumeControlReq {
   deviceId: number
   /** 音量百分比 0–100（/volume/set） */
@@ -83,6 +78,28 @@ export interface DeviceStatusData {
   lastMqttMessageTime?: string
 }
 
+export interface DeviceCommandSubmitData {
+  accepted: boolean
+  commandId: string
+  status: 'sent'
+}
+
+export interface DeviceCommandStatusData {
+  commandId: string
+  deviceId: number
+  command: string
+  status: 'sent' | 'ack_success' | 'ack_failed' | 'timeout' | 'unknown'
+  errorMsg?: string
+  /** 兼容后端未来扩展：命令参数快照（可能是对象或 JSON 字符串） */
+  paramsJson?: Record<string, unknown> | string
+  /** 兼容部分网关字段命名 */
+  params?: Record<string, unknown> | string
+  /** 兼容其他返回命名 */
+  payload?: Record<string, unknown> | string
+  sentAt?: string
+  ackedAt?: string
+}
+
 const defaultDeviceCustom: Partial<RequestCustom> = {
   showLoading: true,
   loadingMsg: '加载中',
@@ -96,22 +113,6 @@ export const DeviceApi = {
       url: '/device/list',
       method: 'GET',
       custom: { ...defaultDeviceCustom, ...custom },
-    })
-  },
-
-  /** POST /device/bind */
-  bindDevice(data: DeviceBindReq, custom?: Partial<RequestCustom>) {
-    return request<boolean>({
-      url: '/device/bind',
-      method: 'POST',
-      data: { ...data },
-      custom: {
-        showLoading: true,
-        loadingMsg: '绑定中',
-        showSuccess: true,
-        successMsg: '绑定成功',
-        ...custom,
-      },
     })
   },
 
@@ -146,7 +147,7 @@ export const DeviceApi = {
 
   /** POST /device/control */
   controlDevice(data: DeviceControlReq, custom?: Partial<RequestCustom>) {
-    return request<boolean>({
+    return request<DeviceCommandSubmitData>({
       url: '/device/control',
       method: 'POST',
       data: { ...data },
@@ -162,7 +163,7 @@ export const DeviceApi = {
 
   /** POST /device/volume/up */
   volumeUp(data: VolumeControlReq, custom?: Partial<RequestCustom>) {
-    return request<boolean>({
+    return request<DeviceCommandSubmitData>({
       url: '/device/volume/up',
       method: 'POST',
       data: {
@@ -175,7 +176,7 @@ export const DeviceApi = {
 
   /** POST /device/volume/down */
   volumeDown(data: VolumeControlReq, custom?: Partial<RequestCustom>) {
-    return request<boolean>({
+    return request<DeviceCommandSubmitData>({
       url: '/device/volume/down',
       method: 'POST',
       data: {
@@ -188,7 +189,7 @@ export const DeviceApi = {
 
   /** POST /device/volume/set */
   volumeSet(data: VolumeControlReq, custom?: Partial<RequestCustom>) {
-    return request<boolean>({
+    return request<DeviceCommandSubmitData>({
       url: '/device/volume/set',
       method: 'POST',
       data: {
@@ -201,7 +202,7 @@ export const DeviceApi = {
 
   /** POST /device/photo/capture */
   capturePhoto(data: CapturePhotoReq, custom?: Partial<RequestCustom>) {
-    return request<boolean>({
+    return request<DeviceCommandSubmitData>({
       url: '/device/photo/capture',
       method: 'POST',
       data: { ...data },
@@ -211,7 +212,7 @@ export const DeviceApi = {
 
   /** POST /device/light/color-temp */
   lightColorTemp(data: LightControlReq, custom?: Partial<RequestCustom>) {
-    return request<boolean>({
+    return request<DeviceCommandSubmitData>({
       url: '/device/light/color-temp',
       method: 'POST',
       data: {
@@ -224,7 +225,7 @@ export const DeviceApi = {
 
   /** POST /device/light/brightness/up */
   lightBrightnessUp(data: LightControlReq, custom?: Partial<RequestCustom>) {
-    return request<boolean>({
+    return request<DeviceCommandSubmitData>({
       url: '/device/light/brightness/up',
       method: 'POST',
       data: {
@@ -237,7 +238,7 @@ export const DeviceApi = {
 
   /** POST /device/light/brightness/down */
   lightBrightnessDown(data: LightControlReq, custom?: Partial<RequestCustom>) {
-    return request<boolean>({
+    return request<DeviceCommandSubmitData>({
       url: '/device/light/brightness/down',
       method: 'POST',
       data: {
@@ -250,7 +251,7 @@ export const DeviceApi = {
 
   /** POST /device/light/brightness/set */
   lightBrightnessSet(data: LightControlReq, custom?: Partial<RequestCustom>) {
-    return request<boolean>({
+    return request<DeviceCommandSubmitData>({
       url: '/device/light/brightness/set',
       method: 'POST',
       data: {
@@ -263,7 +264,7 @@ export const DeviceApi = {
 
   /** POST /device/light/preset */
   lightPresetMode(data: LightControlReq, custom?: Partial<RequestCustom>) {
-    return request<boolean>({
+    return request<DeviceCommandSubmitData>({
       url: '/device/light/preset',
       method: 'POST',
       data: {
@@ -291,6 +292,26 @@ export const DeviceApi = {
       method: 'GET',
       params: { deviceId },
       custom: { showLoading: false, ...custom },
+    })
+  },
+
+  /** GET /device/command/status?commandId= */
+  getCommandStatus(commandId: string, custom?: Partial<RequestCustom>) {
+    return request<DeviceCommandStatusData>({
+      url: '/device/command/status',
+      method: 'GET',
+      params: { commandId },
+      custom: { showLoading: false, showError: false, ...custom },
+    })
+  },
+
+  /** GET /device/command/latest?deviceId=&limit= */
+  getLatestCommandStatus(deviceId: number, limit = 20, custom?: Partial<RequestCustom>) {
+    return request<DeviceCommandStatusData[]>({
+      url: '/device/command/latest',
+      method: 'GET',
+      params: { deviceId, limit },
+      custom: { showLoading: false, showError: false, ...custom },
     })
   },
 }
