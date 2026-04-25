@@ -676,6 +676,26 @@
   line-height: 1;
 }
 
+// 魔镜思考中：+ 附件不可点（视觉弱化）
+.input-action-btn--disabled-genie {
+  opacity: 0.38;
+  pointer-events: none;
+}
+
+// 魔镜思考中：输入栏上方轻提示
+.genie-thinking-hint {
+  padding: 6px 16px 8px;
+  box-sizing: border-box;
+}
+
+.genie-thinking-hint__text {
+  display: block;
+  font-size: 12px;
+  line-height: 1.45;
+  color: rgba(196, 145, 126, 0.92);
+  text-align: center;
+}
+
 .input-send-btn {
   position: relative;
   overflow: hidden;
@@ -729,28 +749,33 @@
 
 .input-send-btn__thinking-wrap {
   position: relative;
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
 .input-send-btn__spinner {
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
-  border: 2px solid rgba(155, 106, 87, 0.3);
+  border: 2px solid rgba(155, 106, 87, 0.28);
   border-top-color: #9b6a57;
   animation: input-thinking-spin 0.8s linear infinite;
 }
 
+// 环内「停止」方块，略大便于识别为「停止思考」
 .input-send-btn__stop {
   position: absolute;
-  width: 7px;
-  height: 7px;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 8px;
+  height: 8px;
   border-radius: 2px;
   background: #9b6a57;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35);
 }
 
 @keyframes input-thinking-spin {

@@ -571,12 +571,18 @@ Page({
       if (res.code !== 0 || !res.data?.length) return
 
       const latestByCommand = selectLatestUsefulCommands(res.data)
+      /** 本地快照存在时，避免用服务端仅含 colorTempMode 的记录覆盖精细色温滑块（亮度/音量回显为精确 percentage） */
+      const localUi = readUiStateSnapshotByDeviceId(deviceId)
       const next = cloneParams(this.data.params)
       let changed = false
       Object.keys(latestByCommand).forEach((cmd) => {
         const row = latestByCommand[cmd]
         const params = pickCommandParams(row as unknown as Record<string, unknown>)
         if (!params) return
+        if (cmd === 'light_color_temp' && localUi) {
+          const hasKelvin = parseNumber(params.kelvin) != null
+          if (!hasKelvin) return
+        }
         const patch = parseSliderValueFromCommand(cmd, params)
         if (!patch) return
         const old = next[patch.idx]

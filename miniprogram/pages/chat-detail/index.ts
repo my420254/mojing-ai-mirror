@@ -868,6 +868,7 @@ Page({
           inputCanSend: false,
           showAttach: false,
           pendingPhotoPath: '',
+          pendingImages: [],
           ...this._msgListHeightsDataForInputStrip(false),
         })
       } else {
@@ -1004,11 +1005,12 @@ Page({
   },
 
   computeInputCanSend(nextValue?: string, pendingPhotoPathOverride?: string): boolean {
+    if (this.data.type === 'genie' && this.data.genieSending) return false
     const text = (nextValue != null ? nextValue : this.data.inputValue || '').trim()
     const hasPendingPhoto =
       pendingPhotoPathOverride != null
         ? Boolean(pendingPhotoPathOverride)
-        : Boolean(this.data.pendingPhotoPath)
+        : Boolean(this.data.pendingPhotoPath) || this.data.pendingImages.length > 0
     if (!text && !hasPendingPhoto) return false
     if (this.data.type === 'genie' && this.data.genieChatNeedLogin) return false
     return true
@@ -1068,7 +1070,11 @@ Page({
       // 有待发图片时优先发图（取第一张，其余丢弃）
       if (this.data.pendingImages.length > 0) {
         const imagePath = this.data.pendingImages[0]
-        this.setData({ pendingImages: [] })
+        this.setData({
+          pendingImages: [],
+          inputCanSend: this.computeInputCanSend(this.data.inputValue),
+          ...this._msgListHeightsDataForInputStrip(false),
+        })
         void this.applySkinAnalysisFromImage(imagePath)
         return
       }
@@ -1483,6 +1489,10 @@ Page({
   },
 
   toggleAttach() {
+    if (this.data.type === 'genie' && this.data.genieSending) {
+      wx.showToast({ title: '魔镜正在思考，请稍候', icon: 'none' })
+      return
+    }
     if (this.data.type === 'genie' && this.data.genieChatNeedLogin) {
       wx.showToast({ title: '请先登录后再发送图片', icon: 'none' })
       return
@@ -1499,19 +1509,29 @@ Page({
 
   setPendingPhoto(tempImagePath: string) {
     if (!tempImagePath || this.data.type !== 'genie') return
+    const pendingImages = [...this.data.pendingImages, tempImagePath]
     this.setData({
-      pendingPhotoPath: tempImagePath,
+      pendingImages,
+      pendingPhotoPath: '',
       showAttach: false,
-      inputCanSend: this.computeInputCanSend(this.data.inputValue, tempImagePath),
-      ...this._msgListHeightsDataForInputStrip(true),
+      inputCanSend: this.computeInputCanSend(this.data.inputValue),
+      ...this._msgListHeightsDataForInputStrip(pendingImages.length > 0),
     })
   },
 
   onRemovePendingPhoto() {
+    if (this.data.pendingImages.length > 0) {
+      this.setData({
+        pendingImages: [],
+        inputCanSend: this.computeInputCanSend(this.data.inputValue),
+        ...this._msgListHeightsDataForInputStrip(false),
+      })
+      return
+    }
     if (!this.data.pendingPhotoPath) return
     this.setData({
       pendingPhotoPath: '',
-      inputCanSend: this.computeInputCanSend(this.data.inputValue, ''),
+      inputCanSend: this.computeInputCanSend(this.data.inputValue),
       ...this._msgListHeightsDataForInputStrip(false),
     })
   },
@@ -1966,6 +1986,10 @@ Page({
   },
 
   handleAddImage() {
+    if (this.data.type === 'genie' && this.data.genieSending) {
+      wx.showToast({ title: '魔镜正在思考，请稍候', icon: 'none' })
+      return
+    }
     if (this.data.genieSending || this.data.genieChatNeedLogin) return
     wx.chooseMedia({
       count: 9,
@@ -1975,7 +1999,12 @@ Page({
       success: (res) => {
         const paths = res.tempFiles.map((f) => f.tempFilePath).filter(Boolean)
         if (paths.length) {
-          this.setData({ pendingImages: [...this.data.pendingImages, ...paths] })
+          const pendingImages = [...this.data.pendingImages, ...paths]
+          this.setData({
+            pendingImages,
+            inputCanSend: this.computeInputCanSend(this.data.inputValue),
+            ...this._msgListHeightsDataForInputStrip(pendingImages.length > 0),
+          })
         }
       },
       fail: (err) => {
@@ -1988,7 +2017,12 @@ Page({
 
   handleRemoveImage(e: WechatMiniprogram.TouchEvent) {
     const idx = e.currentTarget.dataset.index as number
-    this.setData({ pendingImages: this.data.pendingImages.filter((_, i) => i !== idx) })
+    const pendingImages = this.data.pendingImages.filter((_, i) => i !== idx)
+    this.setData({
+      pendingImages,
+      inputCanSend: this.computeInputCanSend(this.data.inputValue),
+      ...this._msgListHeightsDataForInputStrip(pendingImages.length > 0),
+    })
   },
 
   onStopSend() {
