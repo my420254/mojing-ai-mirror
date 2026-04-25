@@ -29,14 +29,7 @@
       <text wx:if="{{subtitle}}" class="nav-subtitle">{{subtitle}}</text>
     </view>
     <view class="nav-right">
-      <view wx:if="{{type === 'report'}}" bindtap="onShare" class="nav-btn">
-        <image
-          class="nav-btn__share-icon"
-          src="../../assets/icons/nav-share-360-3303.svg"
-          mode="aspectFit"
-        />
-      </view>
-      <view wx:if="{{type === 'report'}}" bindtap="handleOpenHistory" class="nav-btn">
+<view wx:if="{{type === 'report'}}" bindtap="handleOpenHistory" class="nav-btn">
         <text class="nav-btn__icon">···</text>
       </view>
       <view wx:if="{{type === 'device'}}" bindtap="onMore" class="nav-btn">
