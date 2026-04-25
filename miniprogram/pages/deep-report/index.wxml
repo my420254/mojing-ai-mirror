@@ -27,6 +27,9 @@
         <text class="hstar hstar--sm">✦</text>
         <text class="hstar hstar--xs">✦</text>
       </view>
+      <view wx:if="{{isLoggedIn}}" class="header-history-btn" bindtap="handleOpenHistory">
+        <text class="header-history-icon">···</text>
+      </view>
     </view>
 
     <!-- 标题底部分隔线 -->
@@ -274,6 +277,9 @@
         dimensions="{{radarDimensions}}"
         talent-tags="{{trackTalentTags}}"
         signal-items="{{trackSignalItems}}"
+        chart-points="{{chartPoints}}"
+        day-number="{{dayNumber}}"
+        is-first-report="{{isFirstReport}}"
         bindgooverview="handleGoOverview"
         bindgosecret="handleGoSecret"
       />

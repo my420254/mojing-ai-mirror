@@ -496,11 +496,7 @@ Page({
     }
     const type = e.currentTarget.dataset.type as string
     if (type === 'report') {
-      if (!this.data.reportEntryUnlocked) {
-        this.setData({ showReportLockedModal: true })
-        return
-      }
-      wx.navigateTo({ url: '/pages/deep-report/index' })
+      wx.navigateTo({ url: '/pages/chat-detail/index?type=report' })
       return
     }
     if (type === 'skin-diary') {

@@ -1,4 +1,4 @@
-const { getLatestReport, getReport, markRead } = require('../../services/deepreport')
+const { getLatestReport, getReport, markRead, getGrowthChart } = require('../../services/deepreport')
 
 const TAB_BG_STYLES = {
   overview: 'linear-gradient(180deg, #ffffff 0%, #ffffff 35%, #fffcf9 60%, #fdf6ee 80%, #faf0e8 100%)',
@@ -82,6 +82,9 @@ Page({
     // Tab4 数据（传给 growth-tracking 组件）
     trackTalentTags: [],
     trackSignalItems: [],
+    chartPoints: [],
+    dayNumber: 1,
+    isFirstReport: true,
 
     isOverviewExpanded: false,
     isFairyWhisperExpanded: false,
@@ -252,8 +255,39 @@ Page({
         pageHeaderBorderColor: TAB_DIVIDER_COLOR[tab],
       })
       this._scrollToTop()
+      if (tab === 'track' && !this._growthChartLoaded) {
+        this._loadGrowthChart()
+      }
     } else {
       wx.showToast({ title: '功能开发中', icon: 'none' })
+    }
+  },
+
+  async _loadGrowthChart() {
+    try {
+      const rawList = await getGrowthChart(50)
+      // Filter points with no radarDimensions scores
+      const valid = rawList.filter(pt => pt.radarDimensions && pt.radarDimensions.length > 0)
+      // Deduplicate by date (keep latest createTime per date)
+      const dateMap = {}
+      valid.forEach(pt => {
+        const dateKey = pt.createTime.slice(0, 10)
+        if (!dateMap[dateKey] || pt.createTime > dateMap[dateKey].createTime) {
+          dateMap[dateKey] = pt
+        }
+      })
+      const deduped = Object.values(dateMap).sort((a, b) => a.createTime.localeCompare(b.createTime))
+      const n = deduped.length
+      let dayNumber = 1
+      if (n >= 2) {
+        const first = new Date(deduped[0].createTime.replace(' ', 'T'))
+        const last  = new Date(deduped[n - 1].createTime.replace(' ', 'T'))
+        dayNumber = Math.floor((last - first) / 86400000) + 1
+      }
+      this._growthChartLoaded = true
+      this.setData({ chartPoints: deduped, dayNumber, isFirstReport: n <= 1 })
+    } catch (e) {
+      console.error('[deep-report] 加载成长折线图失败', e)
     }
   },
 
@@ -279,6 +313,10 @@ Page({
 
   handleBack() {
     wx.navigateBack()
+  },
+
+  handleOpenHistory() {
+    wx.navigateTo({ url: '/pages/deep-report-history/index' })
   },
 
   handleRegenerate() {

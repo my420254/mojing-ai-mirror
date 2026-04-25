@@ -605,107 +605,33 @@
   transition: bottom 0.25s ease, padding-bottom 0.25s ease;
 }
 
-// 无待传图：去掉底栏上沿白块，对话可贴近圆角输入条，避免「多一行白底挡消息」
-.input-bar--tight {
-  padding-top: 0;
-  background: transparent;
-}
-
-// Figma 1613:3498 有待传图：同一张白底圆角卡片内，上为预览、下为 + / 输入 / 发送（与旧版条 + 行分离不同）
-.input-card--with-pending {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  padding: 0;
-  box-sizing: border-box;
-}
-
-// 待传图区：小正方形缩略图居左，不再整块铺满
-.input-card__pending {
-  position: relative;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  width: 100%;
-  height: 80px;
-  background: #f6f6f6;
-  border-bottom: 0.5px solid rgba(232, 224, 220, 0.9);
-  box-sizing: border-box;
-  padding: 8px 10px 8px 10px;
-}
-
-.input-card__pending-frame {
-  position: relative;
-  width: 56px;
-  height: 56px;
-  border-radius: 10px;
-  overflow: hidden;
-  flex-shrink: 0;
-  background: #f0f0f0;
-  border: 0.6px solid #e8e0dc;
-  box-sizing: border-box;
-}
-
-.input-card__pending-img {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.input-card__pending-remove {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  z-index: 1;
-  width: 18px;
-  height: 18px;
-  border-radius: 9px;
-  background: rgba(0, 0, 0, 0.58);
-  color: #ffffff;
-  font-size: 14px;
-  line-height: 18px;
-  text-align: center;
-}
-
-// 与 Figma 1613:3498 底栏同一行：+、输入、发送
-.input-card__row {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 8px;
-  height: 48px;
-  padding: 0 8px 0 10px;
-  box-sizing: border-box;
-}
-
-// Figma node 360:3272: white bg, border #eee 0.636px, radius 24px
-// shadow: 0 4px 24px rgba(0,0,0,0.1), 0 1.5px 6px rgba(0,0,0,0.06)
+// Figma 8:3792 — pill card, pink border rgba(242,196,179,0.6), shadow 0 2px 6px
 .input-card {
   background: #ffffff;
-  border: 0.6px solid #e8e0dc;
+  border: 1.9px solid rgba(242, 196, 179, 0.6);
   border-radius: 24px;
   box-shadow:
-    0 4px 24px rgba(0, 0, 0, 0.1),
-    0 1.5px 6px rgba(0, 0, 0, 0.06);
+    0 0 0 3px rgba(242, 196, 179, 0.15),
+    0 2px 6px rgba(0, 0, 0, 0.07);
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
 }
 
-.input-card--single-row {
-  height: 48px;
+// 主输入行：[+] [input] [send]，单行水平排列
+.input-row {
   display: flex;
   align-items: center;
+  padding: 8px 8px 8px 10px;
   gap: 8px;
-  padding: 0 8px 0 10px;
-  box-sizing: border-box;
+  min-height: 48px;
 }
 
-// Figma node 360:3274: placeholder 16px rgba(51,51,51,0.5), top=16px left=20px
+
 .input-field {
-  display: block;
-  width: 100%;
-  height: 44px;
-  padding: 0 20px;
+  flex: 1;
+  height: 30px;
+  padding: 0 4px;
   font-size: 16px;
   box-sizing: border-box;
   border: none;
@@ -720,11 +646,10 @@
 }
 
 .input-placeholder {
-  color: rgba(51, 51, 51, 0.5);
+  color: rgba(170, 170, 170, 1);
   font-size: 16px;
 }
 
-// Figma node 360:3275: action row, justify space-between, 38px circles
 .input-action-btn {
   width: 32px;
   height: 32px;
@@ -1198,4 +1123,157 @@
   color: #c4917e;
   line-height: 28px;
   text-align: center;
+}
+
+// ── 魔镜思考气泡（Figma 8:4149） ─────────────────────────────────────────────
+.thinking-bubble {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #f3f3f3;
+  border-radius: 4px 18px 18px 18px;
+  padding: 10px 14px;
+  max-width: 75%;
+  margin-bottom: 4px;
+}
+
+.thinking-bubble__text {
+  font-size: 15.5px;
+  color: #999999;
+  line-height: 1.4;
+}
+
+.thinking-bubble__dots {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+}
+
+.thinking-dot {
+  font-size: 20px;
+  color: #999999;
+  line-height: 1;
+  opacity: 0.15;
+}
+
+.thinking-dot--1 {
+  animation: thinking-fade 1.2s ease-in-out infinite 0s;
+}
+
+.thinking-dot--2 {
+  animation: thinking-fade 1.2s ease-in-out infinite 0.3s;
+}
+
+.thinking-dot--3 {
+  animation: thinking-fade 1.2s ease-in-out infinite 0.6s;
+}
+
+@keyframes thinking-fade {
+  0%,
+  100% {
+    opacity: 0.15;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+// ── 待发图片缩略图区（Figma 8:3589） ─────────────────────────────────────────
+.pending-images {
+  overflow: hidden;
+}
+
+.pending-images__divider {
+  height: 1px;
+  background: #e8e0dc;
+  margin: 0 12px;
+}
+
+.pending-images__scroll {
+  width: 100%;
+}
+
+.pending-images__list {
+  display: flex;
+  flex-direction: row;
+  gap: 8rpx;
+  padding: 8rpx 24rpx;
+  white-space: nowrap;
+}
+
+.pending-thumb {
+  position: relative;
+  flex-shrink: 0;
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: 10rpx;
+  overflow: hidden;
+  display: inline-flex;
+}
+
+.pending-thumb__img {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.pending-thumb__del {
+  position: absolute;
+  top: 2rpx;
+  right: 2rpx;
+  width: 28rpx;
+  height: 28rpx;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pending-thumb__del-x {
+  font-size: 18rpx;
+  color: #ffffff;
+  line-height: 1;
+}
+
+// ── 发送 / 停止按钮（Figma 8:3765 / 8:4149） ─────────────────────────────────
+.input-send-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.input-send-btn--idle {
+  background: #dcdcdc;
+}
+
+.input-send-btn--active {
+  background: #ffdfcf;
+}
+
+.input-send-btn--stop {
+  background: #ffdfcf;
+}
+
+.input-send-arrow {
+  font-size: 20px;
+  color: #ffffff;
+  line-height: 1;
+  font-weight: 700;
+}
+
+.stop-icon {
+  width: 12px;
+  height: 12px;
+  background: #c4917e;
+  border-radius: 2px;
+}
+
+// +按钮禁用态
+.btn--disabled {
+  opacity: 0.4;
 }

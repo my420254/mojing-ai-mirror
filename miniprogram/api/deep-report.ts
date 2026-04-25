@@ -6,7 +6,17 @@
  * 与当前后端不一致；请统一使用本文件的 `/report/*`。
  */
 
-import request, { type RequestCustom } from '../utils/request'
+import request, {
+  HTTP_API_PATH,
+  HTTP_BASE_URL,
+  getAccessToken,
+  getTenantId,
+  getNgrokInterstitialBypassHeaders,
+  PLATFORM_HEADER,
+  TERMINAL_WECHAT_MINI_PROGRAM,
+  type RequestCustom,
+} from '../utils/request'
+import { parseAndEmitSse, createUtf8StreamDecoder, type SseStreamHandlers } from './chat'
 
 // ---------------------------------------------------------------------------
 // Response VO（与 Java DeepReportSimpleVO / DeepReportRespVO 字段名一致）
@@ -89,5 +99,99 @@ export const DeepReportApi = {
 }
 
 export default DeepReportApi
+
+// ---------------------------------------------------------------------------
+// Deep Report Chat API
+// ---------------------------------------------------------------------------
+
+export interface DeepReportChatMessage {
+  role: string
+  content: string
+}
+
+export interface DeepReportChatInitRespVO {
+  conversationId: string
+  recentMessages: DeepReportChatMessage[]
+}
+
+const DEEP_REPORT_CHAT_INIT_PATH = '/deep-report/chat/init'
+const DEEP_REPORT_CHAT_SEND_PATH = '/deep-report/chat/message/send'
+const DEEP_REPORT_SSE_TIMEOUT_MS = 300_000
+
+function buildDeepReportApiUrl(path: string): string {
+  return `${HTTP_BASE_URL.replace(/\/$/, '')}${HTTP_API_PATH}${path}`
+}
+
+function buildDeepReportSseHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {
+    ...getNgrokInterstitialBypassHeaders(),
+    Accept: 'text/event-stream, */*',
+    'Content-Type': 'application/json;charset=UTF-8',
+    platform: PLATFORM_HEADER,
+    terminal: String(TERMINAL_WECHAT_MINI_PROGRAM),
+    'tenant-id': getTenantId(),
+  }
+  const token = getAccessToken()
+  if (token) {
+    headers.Authorization = token.startsWith('Bearer ') ? token : `Bearer ${token}`
+  }
+  return headers
+}
+
+export const DeepReportChatApi = {
+  /** GET /deep-report/chat/init — 返回 conversationId 和历史消息 */
+  init(): Promise<DeepReportChatInitRespVO> {
+    return request<DeepReportChatInitRespVO>({
+      url: DEEP_REPORT_CHAT_INIT_PATH,
+      method: 'GET',
+      custom: { showLoading: false, showError: false },
+    }).then((res) => (res as { data: DeepReportChatInitRespVO }).data)
+  },
+
+  /** POST /deep-report/chat/message/send — SSE 流式 */
+  sendMessageStream(message: string, handlers: SseStreamHandlers = {}): Promise<void> {
+    const { onData, onDone, onError } = handlers
+    const url = buildDeepReportApiUrl(DEEP_REPORT_CHAT_SEND_PATH)
+    const headers = buildDeepReportSseHeaders()
+
+    return new Promise((resolve, reject) => {
+      try {
+        const utf8 = createUtf8StreamDecoder()
+        let buf = ''
+        const task = wx.request({
+          url,
+          method: 'POST',
+          data: { message },
+          header: headers,
+          enableChunked: true,
+          enableHttp2: false,
+          enableQuic: false,
+          responseType: 'arraybuffer',
+          timeout: DEEP_REPORT_SSE_TIMEOUT_MS,
+          success(res) {
+            try {
+              if (res && typeof res.statusCode === 'number' && res.statusCode >= 400) {
+                const err = new Error(`HTTP ${res.statusCode}`)
+                onError?.(err); reject(err); return
+              }
+              if (res?.data) {
+                const all = typeof res.data === 'string'
+                  ? res.data : utf8.decode(res.data as ArrayBuffer, true)
+                buf += all
+                buf = parseAndEmitSse(buf, onData, onDone, undefined)
+              }
+            } catch (e) { onError?.(e) }
+            onDone?.(); resolve()
+          },
+          fail(err) { onError?.(err); reject(err) },
+        })
+        task.onChunkReceived((res) => {
+          buf += utf8.decode(res.data, false)
+          buf = parseAndEmitSse(buf, onData, onDone, undefined)
+        })
+      } catch (e) { onError?.(e); reject(e) }
+    })
+  },
+}
 
 export type { ApiResponse } from '../utils/request'

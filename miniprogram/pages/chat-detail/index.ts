@@ -19,6 +19,7 @@ import {
   type AiProtocolStreamMessage,
 } from '../../utils/ai-protocol-stream'
 import DeviceApi from '../../api/device'
+import { DeepReportChatApi } from '../../api/deep-report'
 import { mapDeviceListToSheetItems } from '../../utils/device-display-names'
 import { setGenieLastReadMessageId } from '../../utils/genie-read-state'
 import { getStoredUserDisplayName, substituteUserPlaceholders } from '../../utils/user-info'
@@ -325,6 +326,8 @@ interface ChatMessage {
   showImageSseLoading?: boolean
   /** SSE 流中正处于 <think> 块内，显示思考中动画 */
   thinkingActive?: boolean
+  /** genieSending 开始到首包内容到达前，展示"魔镜正在思考"气泡 */
+  showThinkingBubble?: boolean
   results?: Array<{ label: string; value: string; color: string }>
   advice?: string
   /** 消息时间（ms）用于插入时间分隔；role=time 时可为空 */
@@ -444,7 +447,7 @@ const chatConfig: Record<string, ChatConfig> = {
   },
   report: {
     title: '深度报告',
-    subtitle: '内容由AI生成',
+    subtitle: '',
     placeholder: '问问深度报告',
     messages: [
       {
@@ -477,9 +480,8 @@ Page({
   _activeSseTask: null as WechatMiniprogram.RequestTask | null,
   _activeAiStream: null as AiProtocolStreamHandle | null,
   _manualStopSending: false,
-  /** 与 wx.onKeyboardHeightChange 传入同一引用，便于 off 注销（无参 off 不符合类型且会重复注册） */
-  _keyboardHeightChangeListener:
-    null as WechatMiniprogram.OnKeyboardHeightChangeCallback | null,
+  /** 键盘高度监听回调引用，用于 onHide 时精确注销 */
+  _keyboardHeightHandler: null as ((res: WechatMiniprogram.OnKeyboardHeightChangeCallbackResult) => void) | null,
 
   data: {
     statusBarHeight: 0,
@@ -515,10 +517,14 @@ Page({
     deviceList: [] as DeviceSheetItem[],
     /** 魔镜精灵：正在请求 SSE，防止重复发送 */
     genieSending: false,
+    /** 待发图片临时路径列表（用户选图后暂存，点发送时一并发出） */
+    pendingImages: [] as string[],
     /** 魔镜精灵：正在拉取 /chat/history，首屏不展示 chatConfig 占位假数据 */
     historyLoading: false,
     /** 魔镜精灵：未登录时展示登录引导，禁止发消息 */
     genieChatNeedLogin: false,
+    /** 深度报告：SSE 发送中，禁止重复提交 */
+    reportSending: false,
     /** 魔镜精灵：长按麦克风录音中 */
     voiceRecording: false,
     /** 键盘弹起高度（px），用于将 input-bar 上移至键盘上方 */
@@ -573,9 +579,13 @@ Page({
       inputCanSend: false,
     })
 
-    // 魔镜精灵：已登录才拉历史；未登录仅展示登录引导（report/device 仍用本地占位）
+    // 魔镜精灵：已登录才拉历史；未登录仅展示登录引导
     if (isGenie && genieLoggedIn) {
       void this.loadChatHistoryForGenie()
+    }
+    // 深度报告：加载历史对话
+    if (type === 'report' && getAccessToken()) {
+      void this.loadDeepReportHistory()
     }
 
     const rm = wx.getRecorderManager()
@@ -615,14 +625,6 @@ Page({
       wx.showToast({ title, icon: 'none' })
     })
 
-    this._keyboardHeightChangeListener = (res) => {
-      const height = res.height
-      const updates: Record<string, number> = { keyboardBottom: height }
-      if (height === 0) {
-        updates.msgListHeightPx = this.data.msgListBaseHeightPx
-      }
-      this.setData(updates)
-    }
   },
 
   /**
@@ -665,8 +667,10 @@ Page({
     this._voiceRecordStarted = false
     this._voiceFingerDown = false
     this._voiceStartPending = false
-    const kb = this._keyboardHeightChangeListener
-    if (kb) wx.offKeyboardHeightChange(kb)
+    if (this._keyboardHeightHandler) {
+      wx.offKeyboardHeightChange(this._keyboardHeightHandler)
+      this._keyboardHeightHandler = null
+    }
   },
 
   _onRecorderManagerStop(res: { tempFilePath: string; duration: number; fileSize?: number }) {
@@ -894,11 +898,15 @@ Page({
     // 实时监听键盘高度变化，在键盘动画过程中同步上移 input-bar，消除 bindfocus 的弹出延迟。
     // onKeyboardHeightChange 会在整个动画期间持续回调（高度从 0 → 最终值），
     // 使输入框与键盘保持同步；键盘收起时 height=0，自动归位。
-    const kb = this._keyboardHeightChangeListener
-    if (kb) {
-      wx.offKeyboardHeightChange(kb)
-      wx.onKeyboardHeightChange(kb)
+    this._keyboardHeightHandler = (res) => {
+      const height = res.height
+      const updates: Record<string, number> = { keyboardBottom: height }
+      if (height === 0) {
+        updates.msgListHeightPx = this.data.msgListBaseHeightPx
+      }
+      this.setData(updates)
     }
+    wx.onKeyboardHeightChange(this._keyboardHeightHandler)
   },
 
   /** 与设备管理页同源：拉取用户设备列表供底部设备条使用 */
@@ -921,8 +929,10 @@ Page({
    */
   onHide() {
     // 页面隐藏时注销键盘监听，防止在其他页面误触发
-    const kb = this._keyboardHeightChangeListener
-    if (kb) wx.offKeyboardHeightChange(kb)
+    if (this._keyboardHeightHandler) {
+      wx.offKeyboardHeightChange(this._keyboardHeightHandler)
+      this._keyboardHeightHandler = null
+    }
     if (this.data.type === 'genie' && getAccessToken()) {
       void this.syncGenieLastReadFromServer()
     }
@@ -1048,8 +1058,6 @@ Page({
 
   onSend() {
     const text = this.data.inputValue.trim()
-    const pendingPhotoPath = String(this.data.pendingPhotoPath || '')
-    if (!text && !pendingPhotoPath) return
 
     if (this.data.type === 'genie') {
       if (this.data.genieChatNeedLogin) {
@@ -1057,18 +1065,23 @@ Page({
         return
       }
       if (this.data.genieSending) return
-      if (pendingPhotoPath) {
-        this.setData({
-          showAttach: false,
-          pendingPhotoPath: '',
-          inputValue: '',
-          inputCanSend: false,
-          ...this._msgListHeightsDataForInputStrip(false),
-        })
-        void this.applySkinAnalysisFromImage(pendingPhotoPath, text)
+      // 有待发图片时优先发图（取第一张，其余丢弃）
+      if (this.data.pendingImages.length > 0) {
+        const imagePath = this.data.pendingImages[0]
+        this.setData({ pendingImages: [] })
+        void this.applySkinAnalysisFromImage(imagePath)
         return
       }
+      if (!text) return
       void this.sendGenieTextMessage(text)
+      return
+    }
+
+    if (!text) return
+
+    if (this.data.type === 'report') {
+      if (this.data.reportSending) return
+      void this.sendReportTextMessage(text)
       return
     }
 
@@ -1170,6 +1183,7 @@ Page({
             thinkingOpen: false,
             sentAtMs: Date.now(),
             thinkingActive: false,
+            showThinkingBubble: true,
           } as ChatMessage
         }
         return m
@@ -1200,6 +1214,7 @@ Page({
           showThinking: false,
           thinkingOpen: false,
           sentAtMs: Date.now(),
+          showThinkingBubble: true,
         },
       ]
       const withAiDisplay0 = withTimeDividers(
@@ -1252,9 +1267,9 @@ Page({
       onChange: (next) => {
         const display = next.map((m) => {
           if (m.role === 'ai' && !String(m.content || '').trim()) {
-            return { ...m, content: '…' }
+            return { ...m, content: '…', showThinkingBubble: true }
           }
-          return m
+          return { ...m, showThinkingBubble: false }
         }) as ChatMessage[]
         const displayWithTime = withTimeDividers(
           enrichAiBubbleFlags(display, { genieSending: this.data.genieSending }),
@@ -1338,6 +1353,82 @@ Page({
       // 会把界面覆盖成「最后一条还是旧乱码」。退出再进由 onLoad 拉取即可；若需对齐 msgId 可改延迟刷新。
     }
   },
+
+  // ── 深度报告对话 ──────────────────────────────────────────────────────────
+
+  /** 加载深度报告历史消息（/deep-report/chat/init） */
+  async loadDeepReportHistory() {
+    try {
+      const res = await DeepReportChatApi.init()
+      const { recentMessages } = res
+      if (!recentMessages || recentMessages.length === 0) return
+      const messages = recentMessages.map((m, i) => ({
+        role: m.role === 'user' ? 'user' as const : 'ai' as const,
+        msgType: 'text' as const,
+        msgKey: `hist-${i}`,
+        content: m.content,
+      }))
+      this.setData({ messages, scrollToId: `msg-${messages.length - 1}` })
+    } catch (e) {
+      console.error('[chat-detail][report] init 失败', e)
+    }
+  },
+
+  /** 发送深度报告消息并流式展示 AI 回复 */
+  async sendReportTextMessage(text: string) {
+    const userMsg = {
+      role: 'user' as const,
+      msgType: 'text' as const,
+      msgKey: `txt-${Date.now()}`,
+      content: text,
+    }
+    const aiMsgKey = `ai-${Date.now()}`
+    const withPlaceholder = [
+      ...this.data.messages,
+      userMsg,
+      { role: 'ai' as const, msgType: 'text' as const, msgKey: aiMsgKey, content: '' },
+    ]
+    this.setData({
+      messages: withPlaceholder,
+      inputValue: '',
+      scrollToId: `msg-${withPlaceholder.length - 1}`,
+      reportSending: true,
+    })
+
+    let accumulated = ''
+
+    try {
+      await DeepReportChatApi.sendMessageStream(text, {
+        onData: (chunk) => {
+          // 过滤 nanobot 工具调用明文（如 fetch_deep_report("get_latest")）
+          if (/^[a-z_]+\(/.test(chunk.trim())) return
+          accumulated += chunk
+          const msgs = this.data.messages.map((m) =>
+            m.msgKey === aiMsgKey ? { ...m, content: accumulated } : m,
+          )
+          this.setData({ messages: msgs, scrollToId: `msg-${msgs.length - 1}` })
+        },
+        onDone: () => {
+          this.setData({ reportSending: false })
+        },
+        onError: (err) => {
+          console.error('[chat-detail][report] SSE error', err)
+          const msgs = this.data.messages.map((m) =>
+            m.msgKey === aiMsgKey ? { ...m, content: accumulated || '回复出错，请重试' } : m,
+          )
+          this.setData({ messages: msgs, reportSending: false })
+        },
+      })
+    } catch (e) {
+      console.error('[chat-detail][report] sendReportTextMessage 异常', e)
+      const msgs = this.data.messages.map((m) =>
+        m.msgKey === aiMsgKey ? { ...m, content: accumulated || '网络异常，请重试' } : m,
+      )
+      this.setData({ messages: msgs, reportSending: false })
+    }
+  },
+
+  // ── end 深度报告对话 ───────────────────────────────────────────────────────
 
   /**
    * 优先：本地缓存 → 已有会话列表（避免无谓 create，减少失败与等待）
@@ -1868,6 +1959,40 @@ Page({
   goHistory() {
     this.setData({ showMenu: false })
     wx.navigateTo({ url: '/pages/report-history/index' })
+  },
+
+  handleOpenHistory() {
+    wx.navigateTo({ url: '/pages/deep-report-history/index' })
+  },
+
+  handleAddImage() {
+    if (this.data.genieSending || this.data.genieChatNeedLogin) return
+    wx.chooseMedia({
+      count: 9,
+      mediaType: ['image'],
+      sourceType: ['album', 'camera'],
+      sizeType: ['compressed'],
+      success: (res) => {
+        const paths = res.tempFiles.map((f) => f.tempFilePath).filter(Boolean)
+        if (paths.length) {
+          this.setData({ pendingImages: [...this.data.pendingImages, ...paths] })
+        }
+      },
+      fail: (err) => {
+        const msg = String((err as { errMsg?: string })?.errMsg || '')
+        if (/cancel|取消/i.test(msg)) return
+        wx.showToast({ title: '无法选择图片', icon: 'none' })
+      },
+    })
+  },
+
+  handleRemoveImage(e: WechatMiniprogram.TouchEvent) {
+    const idx = e.currentTarget.dataset.index as number
+    this.setData({ pendingImages: this.data.pendingImages.filter((_, i) => i !== idx) })
+  },
+
+  onStopSend() {
+    this.setData({ genieSending: false })
   },
 
   closeDeviceList() {

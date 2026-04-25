@@ -612,3 +612,39 @@
   color: #9a8a7a;
   line-height: 1.5;
 }
+
+/* ========================================
+   成长折线图：维度 tabs + Canvas
+   ======================================== */
+.gt-dim-tabs {
+  white-space: nowrap;
+  padding: 0 8rpx 16rpx;
+}
+
+.gt-dim-tab {
+  display: inline-block;
+  font-size: 22rpx;
+  color: #c4917e;
+  padding: 8rpx 20rpx;
+  border-radius: 20rpx;
+  background: transparent;
+  margin-right: 8rpx;
+}
+
+.gt-dim-tab--active {
+  background: rgba(196, 145, 126, 0.12);
+  font-weight: bold;
+  border-bottom: 2rpx solid #c4917e;
+}
+
+.gt-canvas-wrap {
+  width: 100%;
+  height: 320rpx;
+  position: relative;
+}
+
+.gt-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}

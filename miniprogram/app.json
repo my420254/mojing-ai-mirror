@@ -23,6 +23,7 @@
     "pages/scan/index",
     "pages/flow-failure/index",
     "pages/deep-report/index",
+    "pages/deep-report-history/index",
     "pages/skin-diary/chat/index",
     "pages/skin-diary/index"
   ],

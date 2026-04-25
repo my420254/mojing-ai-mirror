@@ -35,4 +35,22 @@ function markRead(reportId) {
     .then(function(res) { return res.data })
 }
 
-module.exports = { getLatestReport, getReport, markRead }
+/**
+ * 获取报告列表（历史深度报告页使用）
+ * @param {number} limit
+ */
+function getReportList(limit) {
+  return request({ url: '/report/list', method: 'GET', params: { limit: limit || 20 }, custom: { showLoading: false } })
+    .then(function(res) { return Array.isArray(res.data) ? res.data : [] })
+}
+
+/**
+ * 获取成长趋势折线图数据点
+ * @param {number} limit
+ */
+function getGrowthChart(limit) {
+  return request({ url: '/report/growth-chart', method: 'GET', params: { limit: limit || 50 }, custom: { showLoading: false } })
+    .then(function(res) { return Array.isArray(res.data) ? res.data : [] })
+}
+
+module.exports = { getLatestReport, getReport, markRead, getReportList, getGrowthChart }
