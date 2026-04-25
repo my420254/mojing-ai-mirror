@@ -6,6 +6,18 @@ module.exports = {
   corePlugins: {
     preflight: false,
     container: false,
+    // 含 `filter: var(--tw-…` 的行长句在 weapp 构建链上可能被截断，导致 app.wxss 出现非法残片（如 `(--tw-grayscale) var…`）
+    filter: false,
+    invert: false,
+    ringWidth: false,
+    ringColor: false,
+    ringOpacity: false,
+    ringOffsetWidth: false,
+    ringOffsetColor: false,
+    transitionProperty: false,
+    transitionDuration: false,
+    transitionDelay: false,
+    transitionTimingFunction: false,
   },
   plugins: [
     // 放在 Tailwind 体系内生成，避免与 weapp 构建链在 app.wxss 里二次插入 `page{}` 导致 WXSS 截断、编译失败

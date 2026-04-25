@@ -15,6 +15,7 @@ import {
 import {
   createAiProtocolStream,
   formatChatHistoryAiPlainText,
+  type AiProtocolStreamHandle,
   type AiProtocolStreamMessage,
 } from '../../utils/ai-protocol-stream'
 import DeviceApi from '../../api/device'
@@ -26,6 +27,53 @@ import { bumpChatListActivityForConversationType } from '../../utils/chat-list-a
 
 /** 与 pages/chat/index 一致，用于 /chat/history */
 const MOJING_CHAT_SESSION_STORAGE_KEY = 'mojing-chat-active-session-id'
+
+/** 与 index.scss .chat-page__nav 区域一致，用于从屏幕高度扣减 */
+const CHAT_DETAIL_NAV_BAR_PX = 60
+/** 有待传图时 .input-bar 上白边 12，与 wxml 仅此时非 input-bar--tight 一致 */
+const INPUT_BAR_TOP_PAD_WITH_PENDING_PX = 12
+/** 无待传图：上沿不留白，与 .input-bar--tight 一致 */
+const INPUT_BAR_TOP_PAD_TIGHT_PX = 0
+/** 单行「问问魔镜精灵」+ +/发送 行高（.input-card--single-row / .input-card__row） */
+const INPUT_ROW_PX = 48
+/** 魔镜有待传图：.input-card__pending 区块高度，与 index.scss 一致 */
+const PENDING_BLOCK_PX = 80
+const PENDING_PREVIEW_GAP_PX = 0
+/**
+ * 消息区与底栏之间略留数 px，避免「顶死」在输入条上沿（与纯公式对齐相比略减 msgList 高度）
+ */
+const MSG_LIST_STRIP_FUDGE_PX = 10
+
+/**
+ * 根据底栏真实占用反推消息列表高度（无图：.input-bar--tight 无上白边；有图：上 12 + 上预览块 + 输入行 + safe）；
+ * 与 index.wxml / index.scss 一致。
+ */
+function computeMsgListHeights(
+  win: WechatMiniprogram.SystemInfo,
+  safeAreaBottom: number,
+  hasPendingPhoto: boolean,
+  pageType: string,
+): { msgListHeightPx: number; msgListBaseHeightPx: number } {
+  const { statusBarHeight, screenHeight, windowHeight } = win
+  const safeB = Math.max(safeAreaBottom, 8)
+  const cardInnerPx =
+    pageType === 'genie' && hasPendingPhoto
+      ? PENDING_BLOCK_PX + PENDING_PREVIEW_GAP_PX + INPUT_ROW_PX
+      : INPUT_ROW_PX
+  const inputBarTopPadPx =
+    pageType === 'genie' && hasPendingPhoto
+      ? INPUT_BAR_TOP_PAD_WITH_PENDING_PX
+      : INPUT_BAR_TOP_PAD_TIGHT_PX
+  const inputStripPx =
+    inputBarTopPadPx + cardInnerPx + safeB + MSG_LIST_STRIP_FUDGE_PX
+  const screenH = screenHeight || windowHeight || 667
+  const statusH = statusBarHeight || 0
+  const msgListHeightPx = Math.max(
+    120,
+    Math.floor(screenH - statusH - CHAT_DETAIL_NAV_BAR_PX - inputStripPx),
+  )
+  return { msgListHeightPx, msgListBaseHeightPx: msgListHeightPx }
+}
 
 /** 过短视为误触，不进入上传 / STT */
 const VOICE_MIN_DURATION_MS = 500
@@ -235,6 +283,7 @@ function mapHistoryVosToMessages(rows: ChatMessageVO[]): ChatMessage[] {
       msgKey: m.messageId || `hist-${i}`,
       showThinking: false,
       thinkingOpen: false,
+      sentAtMs: parseSendTimeMs(m.sendTime),
     }
 
     if (isUser && (m.imageUrl || m.messageType === 'image')) {
@@ -242,7 +291,7 @@ function mapHistoryVosToMessages(rows: ChatMessageVO[]): ChatMessage[] {
         ...base,
         msgType: 'image',
         imageUrl: m.imageUrl || '',
-        content: content || ' ',
+        content: content || '',
       }
     }
 
@@ -254,8 +303,11 @@ function mapHistoryVosToMessages(rows: ChatMessageVO[]): ChatMessage[] {
   })
 }
 
+/** 仅魔镜：用户条发送失败（Figma 1613:3324 点击重试） */
+type UserMessageSendStatus = 'failed'
+
 interface ChatMessage {
-  role: 'ai' | 'user' | 'analysis'
+  role: 'ai' | 'user' | 'analysis' | 'time'
   /** 列表项稳定 key */
   msgKey?: string
   /** 用户消息类型：图片 / 文本（用于 WXML 分支） */
@@ -263,6 +315,8 @@ interface ChatMessage {
   content?: string
   /** 用户发送的图片（本地临时路径） */
   imageUrl?: string
+  /** 魔镜 type=genie：用户气泡发送中 / 失败，用于 发送中/点击重试 UI */
+  sendStatus?: UserMessageSendStatus
   /** 分析卡片内标题下的说明文案 */
   cardIntro?: string
   showThinking?: boolean
@@ -273,6 +327,12 @@ interface ChatMessage {
   thinkingActive?: boolean
   results?: Array<{ label: string; value: string; color: string }>
   advice?: string
+  /** 消息时间（ms）用于插入时间分隔；role=time 时可为空 */
+  sentAtMs?: number
+  /** role=time 时显示的分隔文案 */
+  timeLabel?: string
+  /** 魔镜流式：占位/思考块内展示「魔镜正在思考」灰气泡（Figma 1613:3964） */
+  mirrorThinkingUi?: boolean
 }
 
 /** Figma 368:5161 — 魔镜精灵（包内 PNG，见 figma-assets） */
@@ -297,10 +357,87 @@ interface ChatConfig {
   messages: ChatMessage[]
 }
 
+function parseSendTimeMs(raw: string | undefined): number {
+  if (!raw) return 0
+  const ms = new Date(raw).getTime()
+  return Number.isFinite(ms) ? ms : 0
+}
+
+function pad2(n: number): string {
+  return n < 10 ? `0${n}` : String(n)
+}
+
+function formatDividerTimeLabel(ts: number): string {
+  const d = new Date(ts)
+  const now = new Date()
+  const startOf = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
+  const todayStart = startOf(now)
+  const targetStart = startOf(d)
+  const diffDays = Math.floor((todayStart - targetStart) / (24 * 60 * 60 * 1000))
+  const hm = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
+  if (diffDays === 0) return `今天 ${hm}`
+  if (diffDays === 1) return `昨天 ${hm}`
+  return `${d.getMonth() + 1}月${d.getDate()}日 ${hm}`
+}
+
+function minuteBucket(ms: number): number {
+  return Math.floor(ms / 60000)
+}
+
+/** 流式展示用：仅在本轮仍「等待流式 / 回复」且占位为 … 时显示「魔镜正在思考」；失败态（genieSending 已为 false 或传入 false）不显示 */
+function enrichAiBubbleFlags(
+  messages: ChatMessage[],
+  opts?: { genieSending?: boolean },
+): ChatMessage[] {
+  const g = opts?.genieSending ?? false
+  return messages.map((m) => {
+    if (m.role !== 'ai') return m
+    const mm = { ...m }
+    const mirrorThinkingUi =
+      !mm.showImageSseLoading &&
+      (!!mm.thinkingActive ||
+        mm.content === '正在思考中...' ||
+        (mm.content === '…' && g))
+    return { ...mm, mirrorThinkingUi }
+  })
+}
+
+function mapPatchUserByKey(
+  messages: ChatMessage[],
+  key: string,
+  patch: (m: ChatMessage) => ChatMessage,
+  opts?: { genieSending?: boolean },
+): ChatMessage[] {
+  return enrichAiBubbleFlags(
+    messages.map((m) => (m.msgKey === key && m.role === 'user' ? patch(m) : m)) as ChatMessage[],
+    { genieSending: opts?.genieSending ?? false },
+  )
+}
+
+function withTimeDividers(messages: ChatMessage[]): ChatMessage[] {
+  const out: ChatMessage[] = []
+  let prevBucket = -1
+  messages.forEach((msg, idx) => {
+    if (msg.role === 'time') return
+    const ts = msg.sentAtMs || 0
+    const curBucket = ts > 0 ? minuteBucket(ts) : prevBucket
+    if (idx === 0 || (ts > 0 && curBucket !== prevBucket)) {
+      out.push({
+        role: 'time',
+        msgKey: `time-${msg.msgKey || idx}-${ts || idx}`,
+        timeLabel: formatDividerTimeLabel(ts || Date.now()),
+      })
+    }
+    out.push(msg)
+    if (ts > 0) prevBucket = curBucket
+  })
+  return out
+}
+
 const chatConfig: Record<string, ChatConfig> = {
   genie: {
     title: '魔镜精灵',
-    subtitle: '由魔镜精灵施法生成',
+    subtitle: '',
     placeholder: '问问魔镜精灵',
     /** 首屏消息由 GET /chat/history 填充；勿在此写占位会话（会先闪假数据） */
     messages: [],
@@ -320,7 +457,7 @@ const chatConfig: Record<string, ChatConfig> = {
   },
   device: {
     title: '设备管理',
-    subtitle: '由魔镜精灵施法生成',
+    subtitle: '',
     placeholder: '问问设备管理',
     messages: [],
   },
@@ -337,6 +474,12 @@ Page({
   _voiceFingerDown: false,
   _voiceRecordStarted: false,
   _voiceStartPending: false,
+  _activeSseTask: null as WechatMiniprogram.RequestTask | null,
+  _activeAiStream: null as AiProtocolStreamHandle | null,
+  _manualStopSending: false,
+  /** 与 wx.onKeyboardHeightChange 传入同一引用，便于 off 注销（无参 off 不符合类型且会重复注册） */
+  _keyboardHeightChangeListener:
+    null as WechatMiniprogram.OnKeyboardHeightChangeCallback | null,
 
   data: {
     statusBarHeight: 0,
@@ -350,10 +493,13 @@ Page({
     placeholder: '',
     messages: [] as ChatMessage[],
     inputValue: '',
+    inputCanSend: false,
     scrollToId: '',
     /** 消息区高度（px），避免开发者工具里 calc(100vh) 与 Skyline 导致列表高度为 0 */
     msgListHeightPx: 400,
     showAttach: false,
+    /** 待发送图片（当前仅支持单张） */
+    pendingPhotoPath: '',
     showMenu: false,
     showDeviceList: false,
     /** Figma 360:2866 全屏图片预览 */
@@ -395,12 +541,11 @@ Page({
       Math.round(windowWidth - menu.left + 8),
     )
 
-    const NAV_BAR_PX = 60
-    const INPUT_STRIP_PX = 116
-    const screenH = win.screenHeight || win.windowHeight || 667
-    const msgListHeightPx = Math.max(
-      120,
-      Math.floor(screenH - statusBarHeight - NAV_BAR_PX - INPUT_STRIP_PX),
+    const { msgListHeightPx, msgListBaseHeightPx: initialMsgListBase } = computeMsgListHeights(
+      win,
+      Math.max(safeAreaBottom, 8),
+      false,
+      type,
     )
 
     const isGenie = type === 'genie'
@@ -418,13 +563,14 @@ Page({
       safeAreaBottom: Math.max(safeAreaBottom, 8),
       navRightPadding,
       msgListHeightPx,
-      msgListBaseHeightPx: msgListHeightPx,
+      msgListBaseHeightPx: initialMsgListBase,
       type,
       ...config,
       messages,
       genieChatNeedLogin,
       historyLoading: isGenie && genieLoggedIn,
       deviceList: [],
+      inputCanSend: false,
     })
 
     // 魔镜精灵：已登录才拉历史；未登录仅展示登录引导（report/device 仍用本地占位）
@@ -468,10 +614,47 @@ Page({
             : '录音失败，请长按麦克风说话'
       wx.showToast({ title, icon: 'none' })
     })
+
+    this._keyboardHeightChangeListener = (res) => {
+      const height = res.height
+      const updates: Record<string, number> = { keyboardBottom: height }
+      if (height === 0) {
+        updates.msgListHeightPx = this.data.msgListBaseHeightPx
+      }
+      this.setData(updates)
+    }
+  },
+
+  /**
+   * 待传图条显隐时重算消息区高度，使列表底部与底栏上沿对齐；键盘弹起时仍按新基准减去 keyboardBottom。
+   */
+  _msgListHeightsDataForInputStrip(
+    hasPendingPhoto: boolean,
+  ): { msgListHeightPx: number; msgListBaseHeightPx: number } {
+    const win = wx.getSystemInfoSync()
+    const { msgListHeightPx: base, msgListBaseHeightPx: baseH } = computeMsgListHeights(
+      win,
+      this.data.safeAreaBottom,
+      hasPendingPhoto,
+      this.data.type,
+    )
+    const kb = this.data.keyboardBottom || 0
+    return {
+      msgListBaseHeightPx: baseH,
+      msgListHeightPx: kb > 0 ? Math.max(100, base - kb) : base,
+    }
   },
 
   onUnload() {
     wx.hideToast()
+    try {
+      this._activeSseTask?.abort()
+    } catch {
+      /* ignore */
+    }
+    this._activeSseTask = null
+    this._activeAiStream?.destroy()
+    this._activeAiStream = null
     try {
       if (this._voiceRecordStarted && this._recorderManager) {
         this._recorderManager.stop()
@@ -482,6 +665,8 @@ Page({
     this._voiceRecordStarted = false
     this._voiceFingerDown = false
     this._voiceStartPending = false
+    const kb = this._keyboardHeightChangeListener
+    if (kb) wx.offKeyboardHeightChange(kb)
   },
 
   _onRecorderManagerStop(res: { tempFilePath: string; duration: number; fileSize?: number }) {
@@ -649,7 +834,8 @@ Page({
 
       // 后端按 sendTime 倒序分页，前端按聊天时间正序展示（上旧下新）
       const chronological = [...list].reverse()
-      const messages = applyFirstAiWelcomeNickname(mapHistoryVosToMessages(chronological))
+      const rawMessages = applyFirstAiWelcomeNickname(mapHistoryVosToMessages(chronological))
+      const messages = withTimeDividers(enrichAiBubbleFlags(rawMessages, { genieSending: false }))
       const newest = list[0]
       if (newest?.messageId) {
         setGenieLastReadMessageId(newest.messageId)
@@ -675,7 +861,10 @@ Page({
           messages: [],
           genieSending: false,
           inputValue: '',
+          inputCanSend: false,
           showAttach: false,
+          pendingPhotoPath: '',
+          ...this._msgListHeightsDataForInputStrip(false),
         })
       } else {
         const wasNeedLogin = this.data.genieChatNeedLogin
@@ -705,14 +894,11 @@ Page({
     // 实时监听键盘高度变化，在键盘动画过程中同步上移 input-bar，消除 bindfocus 的弹出延迟。
     // onKeyboardHeightChange 会在整个动画期间持续回调（高度从 0 → 最终值），
     // 使输入框与键盘保持同步；键盘收起时 height=0，自动归位。
-    wx.onKeyboardHeightChange((res) => {
-      const height = res.height
-      const updates: Record<string, number> = { keyboardBottom: height }
-      if (height === 0) {
-        updates.msgListHeightPx = this.data.msgListBaseHeightPx
-      }
-      this.setData(updates)
-    })
+    const kb = this._keyboardHeightChangeListener
+    if (kb) {
+      wx.offKeyboardHeightChange(kb)
+      wx.onKeyboardHeightChange(kb)
+    }
   },
 
   /** 与设备管理页同源：拉取用户设备列表供底部设备条使用 */
@@ -735,7 +921,8 @@ Page({
    */
   onHide() {
     // 页面隐藏时注销键盘监听，防止在其他页面误触发
-    wx.offKeyboardHeightChange()
+    const kb = this._keyboardHeightChangeListener
+    if (kb) wx.offKeyboardHeightChange(kb)
     if (this.data.type === 'genie' && getAccessToken()) {
       void this.syncGenieLastReadFromServer()
     }
@@ -806,13 +993,63 @@ Page({
     this.setData({ [key]: !this.data.messages[idx].thinkingOpen })
   },
 
+  computeInputCanSend(nextValue?: string, pendingPhotoPathOverride?: string): boolean {
+    const text = (nextValue != null ? nextValue : this.data.inputValue || '').trim()
+    const hasPendingPhoto =
+      pendingPhotoPathOverride != null
+        ? Boolean(pendingPhotoPathOverride)
+        : Boolean(this.data.pendingPhotoPath)
+    if (!text && !hasPendingPhoto) return false
+    if (this.data.type === 'genie' && this.data.genieChatNeedLogin) return false
+    return true
+  },
+
   onInput(e: WechatMiniprogram.Input) {
-    this.setData({ inputValue: e.detail.value })
+    const next = e.detail.value || ''
+    this.setData({
+      inputValue: next,
+      inputCanSend: this.computeInputCanSend(next),
+    })
+  },
+
+  onStopThinking() {
+    if (this.data.type !== 'genie' || !this.data.genieSending) return
+    this._manualStopSending = true
+    try {
+      this._activeSseTask?.abort()
+    } catch {
+      /* ignore */
+    }
+    this._activeSseTask = null
+    this._activeAiStream?.destroy()
+    this._activeAiStream = null
+    const msgs = (this.data.messages as ChatMessage[]).map((m) =>
+      m.role === 'ai' && m.thinkingActive ? { ...m, thinkingActive: false } : m,
+    )
+    const lastAiIdx = [...msgs]
+      .reverse()
+      .findIndex((m) => m.role === 'ai')
+    if (lastAiIdx >= 0) {
+      const idx = msgs.length - 1 - lastAiIdx
+      const target = msgs[idx]
+      msgs[idx] = {
+        ...target,
+        content: String(target.content || '').trim() || '已停止思考',
+        thinkingActive: false,
+        showImageSseLoading: false,
+      }
+    }
+    this.setData({
+      messages: enrichAiBubbleFlags(msgs, { genieSending: false }),
+      genieSending: false,
+      inputCanSend: this.computeInputCanSend(this.data.inputValue),
+    })
   },
 
   onSend() {
     const text = this.data.inputValue.trim()
-    if (!text) return
+    const pendingPhotoPath = String(this.data.pendingPhotoPath || '')
+    if (!text && !pendingPhotoPath) return
 
     if (this.data.type === 'genie') {
       if (this.data.genieChatNeedLogin) {
@@ -820,22 +1057,36 @@ Page({
         return
       }
       if (this.data.genieSending) return
+      if (pendingPhotoPath) {
+        this.setData({
+          showAttach: false,
+          pendingPhotoPath: '',
+          inputValue: '',
+          inputCanSend: false,
+          ...this._msgListHeightsDataForInputStrip(false),
+        })
+        void this.applySkinAnalysisFromImage(pendingPhotoPath, text)
+        return
+      }
       void this.sendGenieTextMessage(text)
       return
     }
 
+    const rawExisting = (this.data.messages as ChatMessage[]).filter((m) => m.role !== 'time')
     const messages = [
-      ...this.data.messages,
+      ...rawExisting,
       {
         role: 'user' as const,
         msgType: 'text' as const,
         msgKey: `txt-${Date.now()}`,
         content: text,
+        sentAtMs: Date.now(),
       },
     ]
     this.setData({
-      messages,
+      messages: withTimeDividers(messages),
       inputValue: '',
+      inputCanSend: false,
       scrollToId: `msg-${messages.length - 1}`,
     })
     const t = this.data.type
@@ -844,55 +1095,156 @@ Page({
     }
   },
 
+  onSendAction() {
+    if (this.data.type === 'genie' && this.data.genieSending) {
+      this.onStopThinking()
+      return
+    }
+    this.onSend()
+  },
+
+  /**
+   * 用户失败条「点击重试」→ 再发 /chat/message/send（Figma 1613:3324 红 ! + 点击重试，无「发送中」条）
+   */
+  onRetryUserMessage(e: WechatMiniprogram.Touch) {
+    const ds = (e.currentTarget as { dataset?: { msgKey?: string } })?.dataset
+    const k = ds?.msgKey
+    if (!k || this.data.type !== 'genie') return
+    const raw = (this.data.messages as ChatMessage[]).filter((m) => m.role !== 'time')
+    const m = raw.find((x) => x.msgKey === k && x.role === 'user')
+    if (!m || m.sendStatus !== 'failed') return
+    if (m.msgType === 'image') {
+      if (!m.imageUrl) return
+      void this.applySkinAnalysisFromImage(m.imageUrl, m.content, { retryUserMsgKey: k })
+      return
+    }
+    void this.sendGenieTextMessage(String(m.content || ''), { retryUserMsgKey: k })
+  },
+
   /**
    * 魔镜精灵：POST /chat/message/send（SSE），终端/Network 可看到 wx.request
    */
-  async sendGenieTextMessage(text: string) {
+  async sendGenieTextMessage(
+    text: string,
+    opt?: { retryUserMsgKey?: string },
+  ) {
     if (!getAccessToken()) {
       wx.showToast({ title: '请先登录后再发送', icon: 'none' })
       this.setData({ genieChatNeedLogin: true, messages: [] })
       return
     }
-    console.log('[chat-detail] 发送消息，调用 /chat/message/send', text)
-    this._genieLastSendAt = Date.now()
-    this.setData({ genieSending: true })
-
-    const userMsg: ChatMessage = {
-      role: 'user',
-      msgType: 'text',
-      msgKey: `txt-${Date.now()}`,
-      content: text,
-    }
-    const baseMessages = [...this.data.messages, userMsg]
-    this.setData({
-      messages: baseMessages,
-      inputValue: '',
-      scrollToId: `msg-${baseMessages.length - 1}`,
-    })
-
-    const sessionId = await this.ensureGenieSessionId()
-    if (!sessionId) {
-      wx.showToast({ title: '无法创建或获取会话', icon: 'none' })
-      this.setData({ genieSending: false })
+    const stripped = String(text || '').trim()
+    if (!stripped) {
+      this.setData({ genieSending: false, inputCanSend: this.computeInputCanSend(this.data.inputValue) })
       return
     }
+    console.log('[chat-detail] 发送消息，调用 /chat/message/send', stripped)
+    this._genieLastSendAt = Date.now()
+    this._manualStopSending = false
+    this.setData({ genieSending: true, inputCanSend: false })
 
-    const aiMsgKey = `ai-${Date.now()}`
-    const withAiPlaceholder: ChatMessage[] = [
-      ...baseMessages,
-      {
-        role: 'ai',
-        msgKey: aiMsgKey,
-        content: '…',
-        showThinking: false,
-        thinkingOpen: false,
-      },
-    ]
-    const aiIdx = withAiPlaceholder.length - 1
-    this.setData({
-      messages: withAiPlaceholder,
-      scrollToId: `msg-${aiIdx}`,
-    })
+    let userMsg: ChatMessage
+    let withAiPlaceholder: ChatMessage[]
+
+    if (opt?.retryUserMsgKey) {
+      const raw = (this.data.messages as ChatMessage[]).filter((m) => m.role !== 'time')
+      const uidx = raw.findIndex((m) => m.msgKey === opt.retryUserMsgKey && m.role === 'user')
+      if (uidx < 0) {
+        this.setData({ genieSending: false, inputCanSend: this.computeInputCanSend(this.data.inputValue) })
+        return
+      }
+      const u = raw[uidx]
+      if (u.sendStatus !== 'failed' || u.msgType !== 'text') {
+        this.setData({ genieSending: false, inputCanSend: this.computeInputCanSend(this.data.inputValue) })
+        return
+      }
+      const { sendStatus: _rs, ...uRest } = u
+      userMsg = { ...uRest, content: stripped }
+      const next = raw.map((m, i) => {
+        if (i === uidx) return userMsg
+        if (i === uidx + 1 && m.role === 'ai') {
+          return {
+            ...m,
+            content: '…',
+            showThinking: false,
+            thinkingOpen: false,
+            sentAtMs: Date.now(),
+            thinkingActive: false,
+          } as ChatMessage
+        }
+        return m
+      })
+      withAiPlaceholder = next
+      this.setData({
+        messages: withTimeDividers(enrichAiBubbleFlags(withAiPlaceholder, { genieSending: true })),
+      })
+    } else {
+      userMsg = {
+        role: 'user',
+        msgType: 'text',
+        msgKey: `txt-${Date.now()}`,
+        content: stripped,
+        sentAtMs: Date.now(),
+      }
+      const baseMessages = [
+        ...(this.data.messages as ChatMessage[]).filter((m) => m.role !== 'time'),
+        userMsg,
+      ]
+      const aiMsgKeyN = `ai-${Date.now()}`
+      withAiPlaceholder = [
+        ...baseMessages,
+        {
+          role: 'ai',
+          msgKey: aiMsgKeyN,
+          content: '…',
+          showThinking: false,
+          thinkingOpen: false,
+          sentAtMs: Date.now(),
+        },
+      ]
+      const withAiDisplay0 = withTimeDividers(
+        enrichAiBubbleFlags(withAiPlaceholder, { genieSending: true }),
+      )
+      const lastIdx0 = withAiDisplay0.length - 1
+      this.setData({
+        messages: withAiDisplay0,
+        inputValue: '',
+        inputCanSend: false,
+        scrollToId: lastIdx0 >= 0 ? `msg-${lastIdx0}` : '',
+      })
+    }
+
+    const uIdx = withAiPlaceholder.findIndex((m) => m.msgKey === userMsg.msgKey && m.role === 'user')
+    const afterAi = uIdx >= 0 ? withAiPlaceholder[uIdx + 1] : undefined
+    const aiMsgKey: string =
+      afterAi && afterAi.role === 'ai' && afterAi.msgKey ? afterAi.msgKey : `ai-${Date.now()}`
+
+    const userMsgKey = userMsg.msgKey as string
+    /** 首包到达：去掉用户失败态（发送已成功） */
+    const clearUserFailedAfterFirstChunk = () => {
+      this.setData({
+        messages: mapPatchUserByKey(
+          this.data.messages as ChatMessage[],
+          userMsgKey,
+          (m) => {
+            const o: ChatMessage = { ...m }
+            delete o.sendStatus
+            return o
+          },
+          { genieSending: this.data.genieSending },
+        ),
+      })
+    }
+    const markUserFailed = () => {
+      this.setData({
+        messages: mapPatchUserByKey(
+          this.data.messages as ChatMessage[],
+          userMsgKey,
+          (m) => ({ ...m, sendStatus: 'failed' as const }),
+          { genieSending: false },
+        ),
+      })
+    }
 
     const stream = createAiProtocolStream({
       initialMessages: withAiPlaceholder as AiProtocolStreamMessage[],
@@ -904,41 +1256,84 @@ Page({
           }
           return m
         }) as ChatMessage[]
-        const lastIdx = display.length - 1
+        const displayWithTime = withTimeDividers(
+          enrichAiBubbleFlags(display, { genieSending: this.data.genieSending }),
+        )
+        const lastIdx = displayWithTime.length - 1
         this.setData({
-          messages: display,
+          messages: displayWithTime,
           scrollToId: lastIdx >= 0 ? `msg-${lastIdx}` : '',
         })
       },
     })
+    this._activeAiStream = stream
+    let gotFirstData = false
+
+    const sessionId = await this.ensureGenieSessionId()
+    if (this._manualStopSending) return
+    if (!sessionId) {
+      wx.showToast({ title: '无法创建或获取会话', icon: 'none' })
+      stream.destroy()
+      this.setData({
+        genieSending: false,
+        inputCanSend: this.computeInputCanSend(this.data.inputValue),
+        messages: mapPatchUserByKey(
+          this.data.messages as ChatMessage[],
+          userMsgKey,
+          (m) => ({ ...m, sendStatus: 'failed' as const }),
+          { genieSending: false },
+        ),
+      })
+      this._activeAiStream = null
+      return
+    }
 
     try {
       await ChatApi.sendMessageStream(
         {
           sessionId,
           messageType: 'text',
-          content: text,
+          content: stripped,
         },
         {
           onData: (chunk: string) => {
+            if (!gotFirstData) {
+              gotFirstData = true
+              clearUserFailedAfterFirstChunk()
+            }
             stream.feed(chunk)
+          },
+          onTask: (task) => {
+            this._activeSseTask = task
           },
           onDone: () => {
             stream.flush()
+            if (!gotFirstData) markUserFailed()
             console.log('[chat-detail] SSE 结束')
           },
           onError: (err) => {
+            if (this._manualStopSending) return
             console.error('[chat-detail] SSE onError', err)
+            markUserFailed()
             wx.showToast({ title: '回复失败，请重试', icon: 'none' })
           },
         },
       )
     } catch (e) {
+      if (this._manualStopSending) return
       console.error('[chat-detail] sendMessageStream 异常', e)
       stream.destroy()  // 异常时立即停止打字机，避免显示残留内容
+      markUserFailed()
       wx.showToast({ title: '网络异常', icon: 'none' })
     } finally {
-      this.setData({ genieSending: false })
+      this._activeSseTask = null
+      this._activeAiStream = null
+      this._manualStopSending = false
+      this.setData({
+        genieSending: false,
+        inputCanSend: this.computeInputCanSend(this.data.inputValue),
+        messages: enrichAiBubbleFlags(this.data.messages as ChatMessage[], { genieSending: false }),
+      })
       // 不要在 SSE 刚结束立刻拉历史：后端此时可能尚未把本轮 AI 回复落库，getHistory 仍是旧数据，
       // 会把界面覆盖成「最后一条还是旧乱码」。退出再进由 onLoad 拉取即可；若需对齐 msgId 可改延迟刷新。
     }
@@ -1004,6 +1399,32 @@ Page({
     this.setData({ showAttach: !this.data.showAttach })
   },
 
+  closeAttach() {
+    if (!this.data.showAttach) return
+    this.setData({ showAttach: false })
+  },
+
+  onAttachPanelTap() {},
+
+  setPendingPhoto(tempImagePath: string) {
+    if (!tempImagePath || this.data.type !== 'genie') return
+    this.setData({
+      pendingPhotoPath: tempImagePath,
+      showAttach: false,
+      inputCanSend: this.computeInputCanSend(this.data.inputValue, tempImagePath),
+      ...this._msgListHeightsDataForInputStrip(true),
+    })
+  },
+
+  onRemovePendingPhoto() {
+    if (!this.data.pendingPhotoPath) return
+    this.setData({
+      pendingPhotoPath: '',
+      inputCanSend: this.computeInputCanSend(this.data.inputValue, ''),
+      ...this._msgListHeightsDataForInputStrip(false),
+    })
+  },
+
   /** 相机入口：走微信 `getSetting` / `authorize` / 系统授权，无自定义「唤醒」弹窗 */
   onCamera() {
     this.setData({ showAttach: false })
@@ -1063,7 +1484,7 @@ Page({
       events: {
         cameraCapture: (data: { tempImagePath: string }) => {
           if (data?.tempImagePath) {
-            this.applySkinAnalysisFromImage(data.tempImagePath)
+            this.setPendingPhoto(data.tempImagePath)
           }
         },
       },
@@ -1080,7 +1501,7 @@ Page({
       sizeType: ['compressed'],
       success: (res) => {
         const path = res.tempFiles[0]?.tempFilePath
-        if (path) this.applySkinAnalysisFromImage(path)
+        if (path) this.setPendingPhoto(path)
       },
       fail: (err) => {
         const msg = String(err?.errMsg || '')
@@ -1094,8 +1515,13 @@ Page({
   /**
    * 收到拍照/选图临时路径：与 mojing-uniapp chat 一致 —— 先展示本地图 + AI 占位，再上传 OSS，
    * 再以 messageType=image 走 /chat/message/send SSE，把真实图片 URL 交给 Agent。
+   * `retryUserMsgKey`：对失败的用户图片条点「点击重试」时，原地进入发送中（Figma 1613:3324）。
    */
-  async applySkinAnalysisFromImage(tempImagePath: string) {
+  async applySkinAnalysisFromImage(
+    tempImagePath: string,
+    queryTextOverride?: string,
+    opt?: { retryUserMsgKey?: string },
+  ) {
     if (this.data.type !== 'genie') return
     if (this.data.genieSending) {
       wx.showToast({ title: '请等待上一条发送完成', icon: 'none' })
@@ -1107,48 +1533,139 @@ Page({
     }
 
     this._genieLastSendAt = Date.now()
-    this.setData({ genieSending: true })
+    this._manualStopSending = false
+    this.setData({ genieSending: true, inputCanSend: false })
 
-    let fileToUpload = tempImagePath
-    try {
-      fileToUpload = await compressImageForChatUpload(tempImagePath)
-    } catch (e) {
-      console.warn('[chat-detail] compressImage 链失败，使用原临时路径', e)
-    }
-
-    const queryText = this.data.inputValue.trim()
-    const userMsg: ChatMessage = {
-      role: 'user',
-      msgType: 'image',
-      msgKey: `img-${Date.now()}`,
-      imageUrl: fileToUpload,
-    }
+    const queryText = queryTextOverride != null ? String(queryTextOverride).trim() : this.data.inputValue.trim()
     /** 压缩 + upload 完成前 */
     const IMAGE_PRE_UPLOAD = '正在上传照片，请稍候...'
     /** upload 成功且已发起 send，等待 SSE 首包 */
-    const IMAGE_SSE_BRIDGE =
-      '收到你的照片啦！魔镜正在为你深度检测肤况...'
+    const IMAGE_SSE_BRIDGE = '收到你的照片啦！魔镜正在为你深度检测肤况...'
     const MAX_IMAGE_SSE_ATTEMPTS = 2
 
-    const baseMessages = [...this.data.messages, userMsg]
-    const aiMsgKey = `ai-${Date.now()}`
-    const withAiPlaceholder: ChatMessage[] = [
-      ...baseMessages,
-      {
-        role: 'ai',
-        msgKey: aiMsgKey,
-        content: IMAGE_PRE_UPLOAD,
-        showThinking: false,
-        thinkingOpen: false,
-        showImageSseLoading: false,
-      },
-    ]
-    const aiIdx = withAiPlaceholder.length - 1
-    this.setData({
-      messages: withAiPlaceholder,
-      scrollToId: `msg-${aiIdx}`,
-      ...(queryText ? { inputValue: '' } : {}),
-    })
+    let fileToUpload: string
+    let userMsg: ChatMessage
+    let withAiPlaceholder: ChatMessage[]
+
+    if (opt?.retryUserMsgKey) {
+      const raw0 = (this.data.messages as ChatMessage[]).filter((m) => m.role !== 'time')
+      const uix = raw0.findIndex(
+        (m) => m.msgKey === opt.retryUserMsgKey && m.role === 'user',
+      )
+      if (uix < 0) {
+        this.setData({ genieSending: false, inputCanSend: this.computeInputCanSend(this.data.inputValue) })
+        return
+      }
+      const u0 = raw0[uix]
+      if (u0.sendStatus !== 'failed' || u0.msgType !== 'image' || !u0.imageUrl) {
+        this.setData({ genieSending: false, inputCanSend: this.computeInputCanSend(this.data.inputValue) })
+        return
+      }
+      fileToUpload = u0.imageUrl
+      try {
+        fileToUpload = await compressImageForChatUpload(u0.imageUrl)
+      } catch (e) {
+        console.warn('[chat-detail] 重试 compress 失败，用原图路径', e)
+      }
+      if (this._manualStopSending) return
+      const { sendStatus: _s1, ...u0Rest } = u0
+      userMsg = { ...u0Rest, imageUrl: fileToUpload, content: queryText || u0.content }
+      withAiPlaceholder = raw0.map((m, i) => {
+        if (i === uix) return userMsg
+        if (i === uix + 1 && m.role === 'ai') {
+          return {
+            ...m,
+            content: IMAGE_PRE_UPLOAD,
+            showImageSseLoading: false,
+            showThinking: false,
+            thinkingOpen: false,
+            sentAtMs: Date.now(),
+          } as ChatMessage
+        }
+        return m
+      })
+      this.setData({
+        messages: withTimeDividers(enrichAiBubbleFlags(withAiPlaceholder, { genieSending: true })),
+      })
+    } else {
+      fileToUpload = tempImagePath
+      try {
+        fileToUpload = await compressImageForChatUpload(tempImagePath)
+      } catch (e) {
+        console.warn('[chat-detail] compressImage 链失败，使用原临时路径', e)
+      }
+      if (this._manualStopSending) return
+
+      userMsg = {
+        role: 'user',
+        msgType: 'image',
+        msgKey: `img-${Date.now()}`,
+        imageUrl: fileToUpload,
+        content: queryText || '',
+        sentAtMs: Date.now(),
+      }
+      const baseMessages = [
+        ...(this.data.messages as ChatMessage[]).filter((m) => m.role !== 'time'),
+        userMsg,
+      ]
+      const newAiKey = `ai-${Date.now()}`
+      withAiPlaceholder = [
+        ...baseMessages,
+        {
+          role: 'ai',
+          msgKey: newAiKey,
+          content: IMAGE_PRE_UPLOAD,
+          showThinking: false,
+          thinkingOpen: false,
+          showImageSseLoading: false,
+          sentAtMs: Date.now(),
+        },
+      ]
+      const withAiDisplayN = withTimeDividers(
+        enrichAiBubbleFlags(withAiPlaceholder, { genieSending: true }),
+      )
+      const aiIdxN = withAiDisplayN.length - 1
+      this.setData({
+        messages: withAiDisplayN,
+        scrollToId: `msg-${aiIdxN}`,
+        ...(queryText ? { inputValue: '', inputCanSend: false } : {}),
+      })
+    }
+
+    const uIndex = withAiPlaceholder.findIndex(
+      (m) => m.msgKey === userMsg.msgKey && m.role === 'user',
+    )
+    const afterUser = uIndex >= 0 ? withAiPlaceholder[uIndex + 1] : undefined
+    const aiMsgKey: string =
+      afterUser && afterUser.role === 'ai' && afterUser.msgKey
+        ? afterUser.msgKey
+        : `ai-${Date.now()}`
+
+    const userKey = userMsg.msgKey as string
+    const markUserImageFailed = () => {
+      this.setData({
+        messages: mapPatchUserByKey(
+          this.data.messages as ChatMessage[],
+          userKey,
+          (m) => ({ ...m, sendStatus: 'failed' as const }),
+          { genieSending: false },
+        ),
+      })
+    }
+    const clearUserImageAfterSse = () => {
+      this.setData({
+        messages: mapPatchUserByKey(
+          this.data.messages as ChatMessage[],
+          userKey,
+          (m) => {
+            const o: ChatMessage = { ...m }
+            delete o.sendStatus
+            return o
+          },
+          { genieSending: this.data.genieSending },
+        ),
+      })
+    }
 
     const stream = createAiProtocolStream({
       initialMessages: withAiPlaceholder as AiProtocolStreamMessage[],
@@ -1164,39 +1681,51 @@ Page({
           }
           return m
         }) as ChatMessage[]
-        const lastIdx = display.length - 1
+        const displayWithTime = withTimeDividers(
+          enrichAiBubbleFlags(display, { genieSending: this.data.genieSending }),
+        )
+        const lastIdx = displayWithTime.length - 1
         this.setData({
-          messages: display,
+          messages: displayWithTime,
           scrollToId: lastIdx >= 0 ? `msg-${lastIdx}` : '',
         })
       },
     })
+    this._activeAiStream = stream
 
     const GENERIC_BUBBLE = '发送失败，请重试'
     const UPLOAD_FAIL_TOAST = '图片上传失败，请稍后再试'
 
     const setAiBubble = (text: string) => {
       this.setData({
-        messages: this.data.messages.map((m) =>
-          m.msgKey === aiMsgKey
-            ? { ...m, content: text, showImageSseLoading: false }
-            : m,
+        messages: enrichAiBubbleFlags(
+          this.data.messages.map((m) =>
+            m.msgKey === aiMsgKey
+              ? { ...m, content: text, showImageSseLoading: false }
+              : m,
+          ) as ChatMessage[],
+          { genieSending: this.data.genieSending },
         ),
       })
     }
 
     const patchAiImageUi = (patch: Partial<ChatMessage>) => {
       this.setData({
-        messages: this.data.messages.map((m) =>
-          m.msgKey === aiMsgKey ? { ...m, ...patch } : m,
+        messages: enrichAiBubbleFlags(
+          this.data.messages.map((m) =>
+            m.msgKey === aiMsgKey ? { ...m, ...patch } : m,
+          ) as ChatMessage[],
+          { genieSending: this.data.genieSending },
         ),
       })
     }
 
     try {
       const sessionId = await this.ensureGenieSessionId()
+      if (this._manualStopSending) return
       if (!sessionId) {
         wx.showToast({ title: '无法创建或获取会话', icon: 'none' })
+        markUserImageFailed()
         setAiBubble(GENERIC_BUBBLE)
         return
       }
@@ -1211,11 +1740,13 @@ Page({
             ? uploadErr.message
             : UPLOAD_FAIL_TOAST
         wx.showToast({ title: hint, icon: 'none' })
+        markUserImageFailed()
         setAiBubble(GENERIC_BUBBLE)
         return
       }
 
       const remoteImageUrl = pickUploadedImageUrl(uploadRes.data)
+      if (this._manualStopSending) return
       console.log('[chat-detail] uploadImage 响应摘要', {
         code: uploadRes.code,
         msg: uploadRes.msg,
@@ -1225,6 +1756,7 @@ Page({
       })
       if (uploadRes.code !== 0 || !remoteImageUrl) {
         wx.showToast({ title: UPLOAD_FAIL_TOAST, icon: 'none' })
+        markUserImageFailed()
         setAiBubble(GENERIC_BUBBLE)
         return
       }
@@ -1254,15 +1786,22 @@ Page({
               receivedChunk = true
               if (sseFirstData) {
                 sseFirstData = false
+                clearUserImageAfterSse()
                 patchAiImageUi({ showImageSseLoading: false })
               }
               stream.feed(chunk)
             },
+            onTask: (task) => {
+              this._activeSseTask = task
+            },
             onDone: () => {
               stream.flush()
+              clearUserImageAfterSse()
             },
             onError: (err) => {
+              if (this._manualStopSending) return
               console.error('[chat-detail] 图片消息 SSE onError', err)
+              markUserImageFailed()
             },
           })
           break
@@ -1287,17 +1826,27 @@ Page({
             title: '分析中断，请检查网络或稍后重试',
             icon: 'none',
           })
+          markUserImageFailed()
           setAiBubble(GENERIC_BUBBLE)
           return
         }
       }
     } catch (e) {
+      if (this._manualStopSending) return
       console.error('[chat-detail] applySkinAnalysisFromImage', e)
+      markUserImageFailed()
       stream.destroy()  // 异常时立即停止打字机
       wx.showToast({ title: '发送失败，请稍后重试', icon: 'none' })
       setAiBubble(GENERIC_BUBBLE)
     } finally {
-      this.setData({ genieSending: false })
+      this._activeSseTask = null
+      this._activeAiStream = null
+      this._manualStopSending = false
+      this.setData({
+        genieSending: false,
+        inputCanSend: this.computeInputCanSend(this.data.inputValue),
+        messages: enrichAiBubbleFlags(this.data.messages as ChatMessage[], { genieSending: false }),
+      })
     }
   },
 

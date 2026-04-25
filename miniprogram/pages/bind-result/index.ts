@@ -1,7 +1,14 @@
 import { DeviceApi } from '../../api/device'
 import { FLOW_FAILURE_GENIE_ILLUSTRATION } from '../../constants/figma-assets'
 import { clearBindFlowDraftState } from '../../utils/bind-flow-state'
+import { agentDebugLog } from '../../utils/agent-debug-log'
 import tcpClient from '../../utils/tcp-client'
+
+// #region agent log
+const DBG_BR = (location: string, message: string, data: Record<string, unknown>, hypothesisId: string) => {
+  agentDebugLog(location, message, data, hypothesisId, 'pre')
+}
+// #endregion
 
 const MIN_LOADING_MS = 3000
 const ONLINE_WAIT_MAX_MS = 30000
@@ -124,6 +131,9 @@ Page({
     this.setData({ deviceCode: code })
 
     if (!code) {
+      // #region agent log
+      DBG_BR('bind-result/index.ts:startBindFlow', 'failed_no_deviceCode', { page: 'bind-result' }, 'E')
+      // #endregion
       this.setData({
         phase: 'failed',
         resultDesc: '缺少有效设备码，请返回「扫一扫」重新扫码后再试。',
@@ -140,9 +150,22 @@ Page({
         loadingDesc: '连接成功后即可开始肌肤检测',
       })
       const waitResult = await waitDeviceOnlineAfterBind(code, baseDevices)
+      // #region agent log
+      DBG_BR(
+        'bind-result/index.ts:startBindFlow',
+        'wait_bind_result',
+        {
+          bindDetected: waitResult.bindDetected,
+          onlineConfirmed: waitResult.onlineConfirmed,
+          genericCode: isGenericProvisioningCode(code),
+          baseDeviceCount: baseDevices.length,
+        },
+        'F',
+      )
+      // #endregion
       if (!waitResult.bindDetected) {
         throw new Error(
-          '设备已联网，但用户设备列表中仍未出现新绑定。请确认硬件是否已调用 IoT 绑定：POST /iot-api/device/bind。',
+          '配网已提交，但在等待窗口内未检测到新的绑定记录。请确认硬件是否已调用 IoT 绑定：POST /iot-api/device/bind。',
         )
       }
       const elapsed = Date.now() - startedAt
@@ -160,11 +183,22 @@ Page({
     } catch (e) {
       console.error('[BindResult] bindDevice', e)
       const detail = e instanceof Error ? e.message : ''
+      // #region agent log
+      DBG_BR(
+        'bind-result/index.ts:startBindFlow',
+        'catch_failed',
+        {
+          errDetail: (detail || 'unknown').slice(0, 240),
+          isBindNotDetectedMsg: /仍未出现新绑定/.test(detail),
+        },
+        'F',
+      )
+      // #endregion
       this.setData({
         phase: 'failed',
         resultDesc:
           detail ||
-          '请前往手机【设置】→ WiFi，连接魔镜热点后返回此页，点击「我再试一次」继续。',
+          '当前未能确认设备联网状态。请确认设备已完成联网并保持开机，稍后点击「我再试一次」。',
       })
       try {
         tcpClient.close()

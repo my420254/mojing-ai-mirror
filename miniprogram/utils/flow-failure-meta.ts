@@ -34,7 +34,7 @@ const META_MIRROR_CONNECTION_FAIL: FlowFailureMeta = {
   tertiaryLabel: '返回扫码',
   /** 缺少设备码等需整段说明时由页面传入 desc；正常失败用组件内两行排版 */
   defaultDesc:
-    '请前往手机【设置】→ WiFi，连接魔镜热点后返回此页，点击「我再试一次」继续。',
+    '当前未能确认魔镜联网状态，请前往手机【设置】→ WiFi 检查连接后返回重试。',
 }
 
 export const FLOW_FAILURE_META: Record<FlowFailureScenario, FlowFailureMeta> = {

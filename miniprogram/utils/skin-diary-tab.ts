@@ -1,6 +1,7 @@
 /**
- * 肌肤日记 Tab：仅在深度报告「更多」页点击「唤醒肌肤日记」后解锁底部栏第二项。
- * 未解锁时仅显示「对话」「精灵服务」两项。
+ * 肌肤日记：仅在深度报告 P5 等流程中点击「唤醒肌肤日记」后解锁（本地 `skin_diary_tab_unlocked`）。
+ * 与 custom-tab-bar 第二项、首页对话列表中「肌肤日记」行（pages/chat）共用 isSkinDiaryTabBarUnlocked()。
+ * 未解锁时底部仅「对话」「精灵服务」，且首页不展示「肌肤日记」会话行。
  */
 const STORAGE_KEY = 'skin_diary_tab_unlocked'
 

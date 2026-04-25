@@ -16,6 +16,7 @@ export const TAB_BAR_PROFILE_ICON = '/assets/images/profile_menu_settings.svg'
 export const CHAT_LIST_REPORT_IMAGE = '/assets/images/profile_menu_report.svg'
 export const CHAT_LIST_DEVICE_IMAGE = '/assets/images/profile_menu_device.svg'
 export const CHAT_LIST_CHEVRON = '/assets/images/profile_menu_chevron.svg'
+export const CHAT_LIST_REPORT_LOCK_ICON = '/assets/images/chat_report_lock_16133042.svg'
 /** 左滑置顶 */
 export const CHAT_LIST_PIN_ICON = '/assets/images/device_detail_stat_magic.svg'
 /** 左滑删除 */

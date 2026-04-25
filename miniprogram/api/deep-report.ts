@@ -36,6 +36,16 @@ const defaultCustom: Partial<RequestCustom> = {
 }
 
 export const DeepReportApi = {
+  /** GET /report/list?limit= */
+  getReportList(limit = 1, custom?: Partial<RequestCustom>) {
+    return request<DeepReportSimpleVO[]>({
+      url: '/report/list',
+      method: 'GET',
+      params: { limit },
+      custom: { ...defaultCustom, ...custom },
+    })
+  },
+
   /** GET /report/{reportId} */
   getReport(reportId: string, custom?: Partial<RequestCustom>) {
     return request<DeepReportRespVO>({

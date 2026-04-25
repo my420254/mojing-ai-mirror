@@ -108,7 +108,7 @@ page {
 }
 
 .face-scan__close-img,
-.face-scan__album-img,
+.face-scan__flip-img,
 .face-scan__shutter-img,
 .face-scan__flash-img {
   display: block;
@@ -131,8 +131,8 @@ page {
   box-sizing: border-box;
 }
 
-// 相册 47.995px
-.face-scan__album {
+// 反转镜头（与相册同尺寸坑位，Figma 1613:4635）
+.face-scan__flip {
   width: 48px;
   height: 48px;
   border-radius: 8px;
@@ -157,7 +157,7 @@ page {
   margin-right: 24px;
 }
 
-// 闪光灯：与相册一致半透明白底 + 白描边圆，内为白闪电图标
+// 闪光灯：与左下键一致半透明白底 + 白描边圆，内为白闪电图标
 .face-scan__flash {
   width: 48px;
   height: 48px;

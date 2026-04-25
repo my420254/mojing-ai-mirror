@@ -1,10 +1,10 @@
-<!-- Figma node 360:2267 — FaceScanPage（人脸取景） -->
+<!-- FaceScanPage：360:2267；底栏反转镜头图标 1613:4741；拍摄失败提示 1613:4651 -->
 <!-- 与 pages/scan 一致：camera 为原生组件，上层可点击区域须用 cover-view，否则触摸被 camera 吃掉 -->
 <view class="face-scan">
   <camera
     id="faceCamera"
     class="face-scan__camera"
-    device-position="front"
+    device-position="{{devicePosition}}"
     flash="{{flash}}"
   />
 
@@ -34,13 +34,13 @@
   </cover-view>
 
   <cover-view class="face-scan__bottom" style="padding-bottom: {{safeAreaBottom}}px;">
-    <cover-view class="face-scan__album" bindtap="pickFromAlbumAndReturn">
+    <cover-view class="face-scan__flip" bindtap="onFlipCamera">
       <cover-image
-        class="face-scan__album-img"
-        src="/assets/icons/camera-album.png"
+        class="face-scan__flip-img"
+        src="/assets/icons/camera-flip.png"
         mode="aspectFit"
-        style="width: 22px; height: 18px;"
-        binderror="onAlbumIconError"
+        style="width: 24px; height: 24px;"
+        binderror="onFlipIconError"
       />
     </cover-view>
 

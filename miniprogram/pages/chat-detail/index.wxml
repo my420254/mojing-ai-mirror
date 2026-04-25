@@ -1,4 +1,5 @@
 <view class="page">
+  <wxs src="./user-bubble.wxs" module="ud" />
 
   <!-- 状态栏占位 -->
   <view class="status-bar" style="height: {{statusBarHeight}}px;"></view>
@@ -25,7 +26,7 @@
     </view>
     <view class="nav-info">
       <text class="nav-title">{{title}}</text>
-      <text class="nav-subtitle">{{subtitle}}</text>
+      <text wx:if="{{subtitle}}" class="nav-subtitle">{{subtitle}}</text>
     </view>
     <view class="nav-right">
       <view wx:if="{{type === 'report'}}" bindtap="onShare" class="nav-btn">
@@ -78,9 +79,12 @@
       <text class="history-empty__text">暂无消息，在下方输入开始对话</text>
     </view>
     <view wx:for="{{messages}}" wx:key="msgKey" id="msg-{{index}}">
+      <view wx:if="{{item.role === 'time'}}" class="msg-time-divider">
+        <text class="msg-time-divider__text">{{item.timeLabel}}</text>
+      </view>
 
       <!-- AI 消息 -->
-      <view wx:if="{{item.role === 'ai'}}" class="msg-ai">
+      <view wx:elif="{{item.role === 'ai'}}" class="msg-ai">
         <view wx:if="{{item.showThinking}}" class="thinking-toggle" bindtap="toggleThinking" data-idx="{{index}}">
           <view class="thinking-toggle__left">
             <text class="thinking-icon">◈</text>
@@ -90,48 +94,73 @@
           <text class="speaker-btn">🔊</text>
         </view>
         <view class="ai-bubble">
-          <!-- SSE 流中处于 <think> 块：显示思考中动画 -->
-          <block wx:if="{{item.thinkingActive}}">
-            <view class="ai-thinking-indicator">
-              <text class="ai-thinking-label">精灵思考中</text>
-              <view class="ai-thinking-dots">
-                <view class="ai-thinking-dot ai-thinking-dot--1"></view>
-                <view class="ai-thinking-dot ai-thinking-dot--2"></view>
-                <view class="ai-thinking-dot ai-thinking-dot--3"></view>
-              </view>
-            </view>
-          </block>
-          <block wx:elif="{{item.showImageSseLoading}}">
+          <!-- 图片链路：upload / 等待首包 -->
+          <block wx:if="{{item.showImageSseLoading}}">
             <view class="ai-bubble__loading-wrap">
               <view class="ai-bubble__loading-dot"></view>
               <text class="ai-bubble__loading-text">{{item.content}}</text>
             </view>
           </block>
+          <!-- Figma 1613:3964：魔镜正在思考 + ···（替代省略号占位） -->
+          <block wx:elif="{{item.mirrorThinkingUi}}">
+            <view class="ai-bubble__thinking-row">
+              <text class="ai-bubble__thinking-label">魔镜正在思考</text>
+              <view class="ai-bubble__thinking-dots">
+                <text class="ai-bubble__thinking-dot ai-bubble__thinking-dot--1">·</text>
+                <text class="ai-bubble__thinking-dot ai-bubble__thinking-dot--2">·</text>
+                <text class="ai-bubble__thinking-dot ai-bubble__thinking-dot--3">·</text>
+              </view>
+            </view>
+          </block>
           <block wx:else>
-            <text>{{item.content}}</text>
+            <text class="ai-bubble__text">{{item.content}}</text>
           </block>
         </view>
       </view>
 
-      <!-- 用户消息：图片（msgType === 'image' 或带 imageUrl）与文本分栏，避免空气泡 / 图片高度为 0 -->
+      <!-- 用户消息：默认与 d1abe42 前一致，msg-user 下直接 user-bubble，避免无失败条时多一层 flex 导致一字一行 -->
+      <!-- 仅失败态用 msg-user__row 排布「点击重试」（Figma 1613:3324） -->
       <view wx:elif="{{item.role === 'user'}}" class="msg-user">
-        <view
-          wx:if="{{item.msgType === 'image' || item.imageUrl}}"
-          class="user-bubble user-bubble--image"
-          bindtap="previewImage"
-          data-src="{{item.imageUrl}}"
-        >
-          <view class="user-bubble__img-frame">
+        <view wx:if="{{type === 'genie' && item.sendStatus === 'failed'}}" class="msg-user__row--failed">
+          <view
+            class="msg-user__fail"
+            catchtap="onRetryUserMessage"
+            data-msg-key="{{item.msgKey}}"
+          >
+            <view class="msg-user__fail-icon">
+              <text class="msg-user__fail-bang">!</text>
+            </view>
+            <text class="msg-user__fail-label">点击重试</text>
+          </view>
+          <view
+            class="user-bubble user-bubble--in-fail-row {{ud.hasImage(item) ? 'user-bubble--has-image' : ''}} user-bubble--failed"
+          >
             <image
+              wx:if="{{ud.hasImage(item)}}"
               class="user-bubble__image"
               src="{{item.imageUrl}}"
               mode="aspectFill"
               show-menu-by-longpress="{{false}}"
+              bindtap="previewImage"
+              data-src="{{item.imageUrl}}"
             />
+            <text wx:if="{{ud.userText(item)}}" class="user-bubble__text">{{ud.userText(item)}}</text>
           </view>
         </view>
-        <view wx:else class="user-bubble">
-          <text>{{item.content}}</text>
+        <view
+          wx:else
+          class="user-bubble {{ud.hasImage(item) ? 'user-bubble--has-image' : ''}}"
+        >
+          <image
+            wx:if="{{ud.hasImage(item)}}"
+            class="user-bubble__image"
+            src="{{item.imageUrl}}"
+            mode="aspectFill"
+            show-menu-by-longpress="{{false}}"
+            bindtap="previewImage"
+            data-src="{{item.imageUrl}}"
+          />
+          <text wx:if="{{ud.userText(item)}}" class="user-bubble__text">{{ud.userText(item)}}</text>
         </view>
       </view>
 
@@ -141,7 +170,7 @@
           <image class="analysis-photo__img" src="{{item.imageUrl}}" mode="aspectFill" />
         </view>
         <view class="ai-bubble">
-          <text>{{item.content}}</text>
+          <text class="ai-bubble__text">{{item.content}}</text>
         </view>
         <view class="analysis-card">
           <text class="analysis-title">初步分析结果</text>
@@ -162,59 +191,104 @@
       </view>
 
     </view>
-    <view style="height: 20rpx;"></view>
+    <view style="height: 8rpx;"></view>
   </scroll-view>
 
   <!-- 底部输入栏 -->
   <!-- bottom 由 JS 在键盘弹起/收起时动态写入；adjust-position=false 关闭微信自动上推，
        防止整页被顶起导致顶部导航栏消失。 -->
-  <view class="input-bar" style="bottom: {{keyboardBottom}}px; padding-bottom: {{keyboardBottom > 0 ? 12 : safeAreaBottom}}px;">
-    <view wx:if="{{voiceRecording}}" class="voice-recording-tip">正在录音，松开发送</view>
-    <view class="input-card">
+  <!-- Figma 1613:3498 有待传图：单白底容器内上预览、下为 +/输入/发送，无图时仅一行 -->
+  <view
+    class="input-bar {{ (type === 'genie' && pendingPhotoPath) ? '' : 'input-bar--tight' }}"
+    style="bottom: {{keyboardBottom}}px; padding-bottom: {{keyboardBottom > 0 ? 12 : safeAreaBottom}}px;"
+  >
+    <view wx:if="{{type === 'genie' && pendingPhotoPath}}" class="input-card input-card--with-pending">
+      <view class="input-card__pending">
+        <view class="input-card__pending-frame">
+          <image
+            class="input-card__pending-img"
+            src="{{pendingPhotoPath}}"
+            mode="aspectFit"
+          />
+          <view class="input-card__pending-remove" catchtap="onRemovePendingPhoto">×</view>
+        </view>
+      </view>
+      <view class="input-card__row">
+        <view
+          wx:if="{{!genieChatNeedLogin}}"
+          bindtap="toggleAttach"
+          class="input-action-btn"
+        >
+          <text class="input-plus-icon">+</text>
+        </view>
+        <view wx:else class="input-action-btn input-action-btn--ghost"></view>
+
+        <input
+          class="input-field input-field--single-row"
+          placeholder="{{genieChatNeedLogin ? '登录后即可对话' : placeholder}}"
+          placeholder-class="input-placeholder"
+          value="{{inputValue}}"
+          bindinput="onInput"
+          bindconfirm="onSend"
+          confirm-type="send"
+          disabled="{{genieChatNeedLogin}}"
+          adjust-position="{{false}}"
+          bindfocus="onInputFocus"
+          bindblur="onInputBlur"
+        />
+
+        <view
+          class="input-action-btn input-send-btn {{genieSending ? 'input-send-btn--thinking' : ''}} {{inputCanSend ? 'input-send-btn--active' : 'input-send-btn--disabled'}}"
+          bindtap="onSendAction"
+        >
+          <view wx:if="{{genieSending}}" class="input-send-btn__thinking-wrap">
+            <view class="input-send-btn__spinner"></view>
+            <view class="input-send-btn__stop"></view>
+          </view>
+          <view wx:else class="input-send-btn__arrow"></view>
+        </view>
+      </view>
+    </view>
+    <view wx:else class="input-card input-card--single-row">
+      <view
+        wx:if="{{type === 'genie' && !genieChatNeedLogin}}"
+        bindtap="toggleAttach"
+        class="input-action-btn"
+      >
+        <text class="input-plus-icon">+</text>
+      </view>
+      <view wx:else class="input-action-btn input-action-btn--ghost"></view>
+
       <input
-        class="input-field"
+        class="input-field input-field--single-row"
         placeholder="{{type === 'genie' && genieChatNeedLogin ? '登录后即可对话' : placeholder}}"
         placeholder-class="input-placeholder"
         value="{{inputValue}}"
         bindinput="onInput"
         bindconfirm="onSend"
         confirm-type="send"
-        disabled="{{type === 'genie' && (genieSending || genieChatNeedLogin)}}"
+        disabled="{{type === 'genie' && genieChatNeedLogin}}"
         adjust-position="{{false}}"
         bindfocus="onInputFocus"
         bindblur="onInputBlur"
       />
-      <view class="input-actions">
-        <view wx:if="{{type === 'genie' && !genieChatNeedLogin}}" bindtap="toggleAttach" class="input-action-btn">
-          <text class="input-plus-icon">+</text>
+
+      <view
+        class="input-action-btn input-send-btn {{type === 'genie' && genieSending ? 'input-send-btn--thinking' : ''}} {{inputCanSend ? 'input-send-btn--active' : 'input-send-btn--disabled'}}"
+        bindtap="onSendAction"
+      >
+        <view wx:if="{{type === 'genie' && genieSending}}" class="input-send-btn__thinking-wrap">
+          <view class="input-send-btn__spinner"></view>
+          <view class="input-send-btn__stop"></view>
         </view>
-        <view wx:else class="input-action-btn input-action-btn--ghost"></view>
-        <view
-          wx:if="{{type === 'genie' && !genieChatNeedLogin}}"
-          class="input-action-btn {{voiceRecording ? 'input-action-btn--voice-recording' : ''}}"
-          catchtouchstart="onVoiceTouchStart"
-          catchtouchend="onVoiceTouchEnd"
-          catchtouchcancel="onVoiceTouchCancel"
-        >
-          <image
-            class="input-mic-icon"
-            src="../../assets/icons/input-mic-360-3280.svg"
-            mode="aspectFit"
-          />
-        </view>
-        <view wx:else class="input-action-btn">
-          <image
-            class="input-mic-icon"
-            src="../../assets/icons/input-mic-360-3280.svg"
-            mode="aspectFit"
-          />
-        </view>
+        <view wx:else class="input-send-btn__arrow"></view>
       </view>
     </view>
   </view>
 
   <!-- 附件面板 -->
-  <view wx:if="{{showAttach}}" class="attach-panel">
+  <view wx:if="{{showAttach}}" class="attach-mask" bindtap="closeAttach"></view>
+  <view wx:if="{{showAttach}}" class="attach-panel" catchtap="onAttachPanelTap">
     <view class="attach-item" bindtap="onCamera">
       <image
         class="attach-item__icon"

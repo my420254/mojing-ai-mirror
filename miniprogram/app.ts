@@ -3,8 +3,6 @@ import { resolveHttpBaseUrl } from './config/api'
 import { fetchAndPromptAccountCancellationIfNeeded } from './utils/account-cancel-guard'
 import { clearAuthSessionStorage } from './utils/session-cleanup'
 
-let appHiddenOnce = false
-
 function relaunchSplashIfNeeded() {
   try {
     const pages = getCurrentPages()
@@ -41,21 +39,11 @@ App<IAppOption>({
       loginPagePath: '/pages/login/index',
     })
 
+    // 仅冷启动进入 splash；从后台回前台不 reLaunch，避免中断当前页流程
     relaunchSplashIfNeeded()
   },
-  onHide() {
-    appHiddenOnce = true
-  },
   onShow() {
-    /**
-     * 从后台回到前台时统一回到 splash 起点页；
-     * 不在首次冷启动 onShow 执行（避免 onLaunch 后重复 reLaunch）。
-     */
-    if (appHiddenOnce) {
-      appHiddenOnce = false
-      relaunchSplashIfNeeded()
-      return
-    }
+    // 从后台切回与冷启动后都会走 onShow；不再在此处 reLaunch splash
     void fetchAndPromptAccountCancellationIfNeeded()
   },
 })

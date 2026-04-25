@@ -4,19 +4,8 @@
 
   <!-- 自定义导航栏 -->
   <view class="nav-bar">
-    <view class="nav-bar__left">
-      <view class="search-btn">
-        <view class="search-btn__inner">
-          <!-- 双层 SVG：小程序对单文件内 path transform 支持差，拆成圆环+手柄更稳 -->
-          <view class="search-btn__stack">
-            <image class="search-btn__layer search-btn__layer--ring" src="{{assets.searchIconRing}}" mode="aspectFit" />
-            <image class="search-btn__layer search-btn__layer--handle" src="{{assets.searchIconHandle}}" mode="aspectFit" />
-          </view>
-        </view>
-      </view>
-    </view>
+    <view class="nav-bar__left"></view>
     <view class="nav-bar__center">
-      <!-- 与左侧搜索一致用 <image> 引用包内 SVG；WXSS background-image 引用本地 svg 在工具/Skyline 下常不显示 -->
       <image
         class="nav-sparkle-img nav-sparkle-img--l"
         src="{{assets.navSparkleLeft}}"
@@ -48,15 +37,15 @@
   >
     <view class="chat-list">
       <view
-        wx:for="{{conversations}}"
+        wx:for="{{conversationsView}}"
         wx:key="id"
-        class="chat-item {{item.unread ? 'chat-item--unread' : ''}} {{item.type === 'genie' ? 'chat-item--genie' : ''}} {{item.pinned && item.type !== 'genie' ? 'chat-item--pinned' : ''}} {{index === conversations.length - 1 ? 'chat-item--last' : ''}}"
+        class="chat-item {{item.unread ? 'chat-item--unread' : ''}} {{item.type === 'genie' ? 'chat-item--genie' : ''}} {{item.pinned && item.type !== 'genie' ? 'chat-item--pinned' : ''}} {{index === conversationsView.length - 1 ? 'chat-item--last' : ''}}"
       >
-        <!-- 可滑动内容层 -->
+        <!-- 可滑动内容层（id 对齐全量 conversations，避免未展示「肌肤日记」时 index 错位） -->
         <view
           class="chat-item__inner"
           style="transform: translateX({{item.offsetX}}px); transition: transform 0.25s ease;"
-          data-index="{{index}}"
+          data-id="{{item.id}}"
           data-type="{{item.type}}"
           bindtouchstart="onTouchStart"
           bindtouchmove="onTouchMove"
@@ -89,17 +78,23 @@
           <!-- 时间 + 箭头 -->
           <view class="chat-item__meta">
             <text class="chat-item__time">{{item.time}}</text>
-            <image src="{{assets.chevron}}" class="chat-item__chevron" mode="aspectFit" />
+            <image
+              wx:if="{{item.type === 'report' && !reportEntryUnlocked}}"
+              src="{{assets.reportLockIcon}}"
+              class="chat-item__report-lock"
+              mode="aspectFit"
+            />
+            <image wx:else src="{{assets.chevron}}" class="chat-item__chevron" mode="aspectFit" />
           </view>
         </view>
 
         <!-- 左滑操作按钮 -->
         <view class="chat-item__actions">
-          <view class="action action--pin" data-index="{{index}}" catchtap="onPin">
+          <view class="action action--pin" data-id="{{item.id}}" catchtap="onPin">
             <image src="{{assets.pinIcon}}" class="action__icon" mode="aspectFit" />
             <text class="action__label">{{item.type === 'genie' ? '置顶' : (item.pinned ? '取消置顶' : '置顶')}}</text>
           </view>
-          <view wx:if="{{item.type !== 'genie'}}" class="action action--del" data-index="{{index}}" catchtap="onDelete">
+          <view wx:if="{{item.type !== 'genie' && item.type !== 'report'}}" class="action action--del" data-id="{{item.id}}" catchtap="onDelete">
             <image src="{{assets.deleteIcon}}" class="action__icon" mode="aspectFit" />
             <text class="action__label">删除</text>
           </view>
@@ -122,5 +117,34 @@
   <text class="sparkle-deco sparkle-deco--1">✦</text>
   <text class="sparkle-deco sparkle-deco--2">✦</text>
   <text class="sparkle-deco sparkle-deco--3">✦</text>
+
+  <view wx:if="{{showReportLockedModal}}" class="report-lock-modal-mask" catchtap="closeReportLockedModal">
+    <view class="report-lock-modal" catchtap="noop">
+      <view class="report-lock-modal__lock-wrap">
+        <view class="report-lock-modal__lock-ring"></view>
+        <image class="report-lock-modal__lock-icon" src="{{assets.reportLockIcon}}" mode="aspectFit" />
+      </view>
+      <!-- 标题行：Figma 1613-3267 — 开启深度报告 + 左右星芒簇 -->
+      <view class="report-lock-modal__title-row">
+        <view class="report-lock-modal__sparkle-cluster report-lock-modal__sparkle-cluster--left">
+          <text class="report-lock-modal__spark report-lock-modal__spark--s">✦</text>
+          <text class="report-lock-modal__spark report-lock-modal__spark--l">✦</text>
+          <text class="report-lock-modal__spark report-lock-modal__spark--s2">✦</text>
+        </view>
+        <text class="report-lock-modal__title">开启深度报告</text>
+        <view class="report-lock-modal__sparkle-cluster report-lock-modal__sparkle-cluster--right">
+          <text class="report-lock-modal__spark report-lock-modal__spark--s2">✦</text>
+          <text class="report-lock-modal__spark report-lock-modal__spark--l">✦</text>
+          <text class="report-lock-modal__spark report-lock-modal__spark--s">✦</text>
+        </view>
+      </view>
+      <text class="report-lock-modal__desc">
+        请先进入魔镜精灵激活拍照功能，完成拍照后即可进行深度分析，并为你生成专属报告
+      </text>
+      <view class="report-lock-modal__cta" bindtap="onReportLockedPrimary">
+        <text class="report-lock-modal__cta-text">返回魔镜精灵</text>
+      </view>
+    </view>
+  </view>
 
 </view>

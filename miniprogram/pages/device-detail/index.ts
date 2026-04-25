@@ -257,13 +257,13 @@ function parseSliderValueFromCommand(
     return { idx: 2, sliderValue: v, valueText: `${v}%` }
   }
   if (command === 'light_color_temp') {
-    const byMode = sliderFromColorTempMode(params.colorTempMode ?? params.mode)
     const byKelvin = parseNumber(params.kelvin)
+    const byMode = sliderFromColorTempMode(params.colorTempMode ?? params.mode)
     const sliderValue =
-      byMode != null
-        ? byMode
-        : byKelvin != null
-          ? Math.max(0, Math.min(100, sliderFromKelvin(byKelvin)))
+      byKelvin != null
+        ? Math.max(0, Math.min(100, sliderFromKelvin(byKelvin)))
+        : byMode != null
+          ? Math.max(0, Math.min(100, byMode))
           : null
     if (sliderValue == null) return null
     const k = kelvinFromSlider(sliderValue)

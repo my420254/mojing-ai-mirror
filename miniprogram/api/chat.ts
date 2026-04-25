@@ -346,6 +346,8 @@ export interface SseStreamHandlers {
   onData?: (chunk: string) => void
   onDone?: () => void
   onError?: (err: unknown) => void
+  /** 暴露 request task，供上层在“停止思考”时调用 abort() */
+  onTask?: (task: WechatMiniprogram.RequestTask) => void
   /** 登录会话流可能携带 analysisId 事件 */
   onAnalysisId?: (id: string) => void
 }
@@ -430,8 +432,8 @@ export function createUtf8StreamDecoder(): {
   } catch {
     /* fallback below */
   }
-  let pending = new Uint8Array(0)
-  function concatBytes(a: Uint8Array, b: Uint8Array): Uint8Array {
+  let pending: Uint8Array<ArrayBufferLike> = new Uint8Array(0)
+  function concatBytes(a: Uint8Array, b: Uint8Array): Uint8Array<ArrayBufferLike> {
     if (!a.length) return b
     if (!b.length) return a
     const out = new Uint8Array(a.length + b.length)
@@ -709,7 +711,7 @@ export const ChatApi = {
    * 尽量走 HTTP/1.1；仍失败时请在本机反代上对 `/chat/message/send` 关闭 HTTP/2 或 `proxy_buffering off`。
    */
   sendMessageStream(payload: ChatAgentMessageSendReqVO, handlers: SseStreamHandlers = {}): Promise<void> {
-    const { onData, onDone, onError, onAnalysisId } = handlers
+    const { onData, onDone, onError, onTask, onAnalysisId } = handlers
     const url = buildApiUrl(CHAT_MESSAGE_SEND_PATH)
     const headers = buildSseOrUploadHeaders({ includeAuth: true })
 
@@ -762,6 +764,7 @@ export const ChatApi = {
             reject(err)
           },
         })
+        onTask?.(task)
         task.onChunkReceived((res) => {
           const chunk = utf8.decode(res.data, false)
           buf += chunk

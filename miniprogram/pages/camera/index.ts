@@ -3,6 +3,7 @@ Page({
     statusBarHeight: 0,
     safeAreaBottom: 0,
     headerPaddingTop: 100,
+    devicePosition: 'front' as 'front' | 'back',
     flash: 'auto' as 'auto' | 'on' | 'off',
   },
 
@@ -26,8 +27,8 @@ Page({
     console.error('[camera] 关闭 cover-image 加载失败', e?.detail)
   },
 
-  onAlbumIconError(e: WechatMiniprogram.CoverImageError) {
-    console.error('[camera] 相册 cover-image 加载失败', e?.detail)
+  onFlipIconError(e: WechatMiniprogram.CoverImageError) {
+    console.error('[camera] 反转镜头 cover-image 加载失败', e?.detail)
   },
 
   onShutterIconError(e: WechatMiniprogram.CoverImageError) {
@@ -47,28 +48,21 @@ Page({
         }
         wx.navigateBack()
       },
-      fail: () => {
-        wx.showToast({ title: '拍照失败', icon: 'none' })
+      fail: (res) => {
+        const em = (res && res.errMsg) || ''
+        let title = '拍摄未成功，请重试'
+        if (/auth|deny|permission|授权|authorize/i.test(em)) {
+          title = '未获得相机权限，请在设置中开启后重试'
+        }
+        wx.showToast({ title, icon: 'none', duration: 2800 })
       },
     })
   },
 
-  /** 从相册选图并沿用原有回传逻辑（系统权限由微信处理） */
-  pickFromAlbumAndReturn() {
-    wx.chooseMedia({
-      count: 1,
-      mediaType: ['image'],
-      sourceType: ['album'],
-      sizeType: ['compressed'],
-      success: (r) => {
-        const path = r.tempFiles[0]?.tempFilePath
-        const ec = this.getOpenerEventChannel?.()
-        if (ec && path) {
-          ec.emit('cameraCapture', { tempImagePath: path })
-        }
-        wx.navigateBack()
-      },
-    })
+  /** 左下角：前后摄切换（Figma 1613:4635） */
+  onFlipCamera() {
+    const next: 'front' | 'back' = this.data.devicePosition === 'front' ? 'back' : 'front'
+    this.setData({ devicePosition: next })
   },
 
   toggleFlash() {
