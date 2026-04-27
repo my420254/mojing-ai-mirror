@@ -105,7 +105,8 @@ Component({
     },
 
     handleRegenerate() {
-      this.triggerEvent('regenerate')
+      const focusTags = this.data.viewFocusTags.map(function(t) { return t.label })
+      this.triggerEvent('regenerate', { focusTags: focusTags })
     },
   },
 })

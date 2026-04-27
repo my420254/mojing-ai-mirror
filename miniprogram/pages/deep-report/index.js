@@ -1,4 +1,4 @@
-const { getLatestReport, getReport, markRead, getGrowthChart } = require('../../services/deepreport')
+const { getLatestReport, getReport, markRead, getGrowthChart, regenerateReport } = require('../../services/deepreport')
 
 const TAB_BG_STYLES = {
   overview: 'linear-gradient(180deg, #ffffff 0%, #ffffff 35%, #fffcf9 60%, #fdf6ee 80%, #faf0e8 100%)',
@@ -319,8 +319,27 @@ Page({
     wx.navigateTo({ url: '/pages/deep-report-history/index' })
   },
 
-  handleRegenerate() {
-    wx.showToast({ title: '功能开发中', icon: 'none' })
+  handleRegenerate(e) {
+    const reportId = this._loadedReportId
+    if (!reportId) {
+      wx.showToast({ title: '当前无报告可重新生成', icon: 'none' })
+      return
+    }
+    const focusTags = (e && e.detail && e.detail.focusTags) || []
+    wx.showLoading({ title: '生成中，请稍候…', mask: true })
+    regenerateReport(reportId, focusTags)
+      .then((result) => {
+        wx.hideLoading()
+        wx.showToast({ title: '重新生成成功', icon: 'success' })
+        const newReportId = (result && result.reportId) || ''
+        this._loadedReportId = ''
+        this._loadReport(newReportId)
+      })
+      .catch((err) => {
+        wx.hideLoading()
+        console.error('[report] 重新生成深度报告失败', err)
+        wx.showToast({ title: '生成失败，请稍后重试', icon: 'none' })
+      })
   },
 
   handleViewSignals() {

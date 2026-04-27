@@ -53,4 +53,18 @@ function getGrowthChart(limit) {
     .then(function(res) { return Array.isArray(res.data) ? res.data : [] })
 }
 
-module.exports = { getLatestReport, getReport, markRead, getReportList, getGrowthChart }
+/**
+ * 重新生成深度报告
+ * @param {string} reportId  当前报告ID
+ * @param {string[]} focusTags 用户关注重点标签
+ */
+function regenerateReport(reportId, focusTags) {
+  return request({
+    url: '/report/regenerate',
+    method: 'POST',
+    data: { reportId: reportId, focusTags: focusTags || [] },
+    custom: { showLoading: false, showError: false },
+  }).then(function(res) { return res.data })
+}
+
+module.exports = { getLatestReport, getReport, markRead, getReportList, getGrowthChart, regenerateReport }
