@@ -1,0 +1,19 @@
+"""Mojing task stream names.
+
+simpleclaw 的 runtime 层只把 stream 当作字符串通道；Mojing 在这里集中声明
+自己的业务流名，避免业务枚举泄漏回框架协议。
+"""
+
+from __future__ import annotations
+
+from enum import StrEnum
+
+
+class MojingTaskStream(StrEnum):
+    POSTPROCESS = "postprocess"
+    TOPIC_TRACKING = "topic_tracking"
+    IMAGE_ANALYSIS = "image_analysis"
+    DEEP_RESEARCH = "deep_research"
+    SUBAGENT_DISPATCH = "subagent_dispatch"
+    MEMORY_EXTRACT = "memory_extract"
+    BACKGROUND = "background"

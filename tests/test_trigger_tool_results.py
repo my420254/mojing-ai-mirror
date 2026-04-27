@@ -1,0 +1,57 @@
+"""Tests for trigger tool results returned to the second ReAct turn."""
+
+from __future__ import annotations
+
+import json
+import sys
+import types
+import unittest
+
+sys.modules.setdefault("loguru", types.SimpleNamespace(logger=types.SimpleNamespace(
+    info=lambda *_, **__: None,
+    debug=lambda *_, **__: None,
+    warning=lambda *_, **__: None,
+    error=lambda *_, **__: None,
+)))
+
+from Mojing.tools.notify_skin_diary import NotifySkinDiaryChatTool
+from Mojing.tools.deep_report_chat import DeepReportChatTool
+from simpleclaw.runtime.task_protocol import TaskEnvelope
+
+
+class NotifySkinDiaryToolResultTest(unittest.IsolatedAsyncioTestCase):
+    async def test_durable_result_contains_second_turn_guidance(self) -> None:
+        tool = NotifySkinDiaryChatTool()
+        tool.set_context(tenant_key="tenant-1")
+
+        task = await tool.prepare_task(task="帮用户看看今天的肌肤日记")
+        self.assertIsInstance(task, TaskEnvelope)
+
+        result = tool.durable_result(task, "queue-1")
+        payload = json.loads(result.content)
+
+        self.assertEqual(payload["action"], "queued")
+        self.assertEqual(payload["subagent"], "skin_diary_chat")
+        self.assertIn("肌肤日记", payload["where"])
+        self.assertIn("message_focus", payload)
+
+
+class DeepReportChatToolResultTest(unittest.IsolatedAsyncioTestCase):
+    async def test_durable_result_guides_user_to_deep_report_chat(self) -> None:
+        tool = DeepReportChatTool()
+        tool.set_context(tenant_key="tenant-1")
+
+        task = await tool.prepare_task(task="帮用户解释深度分析报告里的屏障问题")
+        self.assertIsInstance(task, TaskEnvelope)
+
+        result = tool.durable_result(task, "queue-1")
+        payload = json.loads(result.content)
+
+        self.assertEqual(payload["action"], "queued")
+        self.assertEqual(payload["subagent"], "deep_report")
+        self.assertIn("深度分析报告", payload["where"])
+        self.assertIn("message_focus", payload)
+
+
+if __name__ == "__main__":
+    unittest.main()

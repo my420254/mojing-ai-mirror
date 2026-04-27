@@ -1,0 +1,158 @@
+"""Mojing API 端点的请求载荷标准化处理。
+
+两个入口函数：
+  resolve_agent_chat_context(payload)          — 用于 POST /agent/chat
+  resolve_volcano_context(payload, headers)    — 用于 POST /v1/chat/completions
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import re
+from typing import Any
+
+_IMAGE_LINE_RE = re.compile(r"^(?:\s*\[图片\]\s*)+(\S+)\s*$")
+
+
+def _dedupe_media(media: list[str]) -> list[str]:
+    result: list[str] = []
+    seen: set[str] = set()
+    for ref in media:
+        value = str(ref or "").strip()
+        if not value or value in seen:
+            continue
+        seen.add(value)
+        result.append(value)
+    return result
+
+
+def _split_image_markers(message: str, media: list[str]) -> tuple[str, list[str]]:
+    """把 admin UI 里显示用的 [图片] URL 行归一化到 media 字段。"""
+    text_lines: list[str] = []
+    merged_media = list(media)
+    for line in str(message or "").splitlines():
+        match = _IMAGE_LINE_RE.match(line)
+        if match:
+            merged_media.append(match.group(1))
+            continue
+        text_lines.append(line)
+    return "\n".join(text_lines).strip(), _dedupe_media(merged_media)
+
+
+# ---------------------------------------------------------------------------
+# /agent/chat
+# ---------------------------------------------------------------------------
+
+def resolve_agent_chat_context(payload: dict[str, Any]) -> dict[str, Any]:
+    """将 /agent/chat 请求体标准化为统一的上下文字典。
+
+    tenant_key = user_id（在魔镜模型中，用户即租户）
+    session_key = 若提供了 session_id 则使用之，否则为 "main:{user_id}"
+    """
+    user_id = str(payload.get("user_id") or payload.get("tenant_key") or "__default__")
+    raw_session = payload.get("session_id") or payload.get("session_key")
+    session_key = str(raw_session) if raw_session else f"main:{user_id}"
+
+    media: list[str] = []
+    # 兼容三种字段名（向后兼容，逐步统一）：
+    #   payload["image"]        — 单条 URL（旧字段）
+    #   payload["image_base64"] — 单条 base64（旧字段）
+    #   payload["media"]        — URL 数组（admin 前端 / 通用客户端）
+    if payload.get("image"):
+        media.append(str(payload["image"]))
+    if payload.get("image_base64"):
+        media.append(f"data:image/jpeg;base64,{payload['image_base64']}")
+    if isinstance(payload.get("media"), list):
+        for item in payload["media"]:
+            if isinstance(item, str) and item.strip():
+                media.append(item.strip())
+
+    message, media = _split_image_markers(str(payload.get("message") or ""), media)
+    user_context = payload.get("user_context") or {}
+    device_id = payload.get("device_id") or payload.get("deviceId") or user_context.get("device_id") or user_context.get("deviceId")
+    device_code = payload.get("device_code") or payload.get("deviceCode") or user_context.get("device_code") or user_context.get("deviceCode")
+
+    return {
+        "tenant_key":   user_id,
+        "session_key":  session_key,
+        "message":      message,
+        "message_id":   payload.get("message_id"),
+        "media":        media,
+        "device_id":    device_id,
+        "device_code":  device_code,
+        "user_context": user_context,
+        "stream":       payload.get("stream", True),
+    }
+
+
+# ---------------------------------------------------------------------------
+# /v1/chat/completions
+# ---------------------------------------------------------------------------
+
+def resolve_volcano_context(
+    payload: dict[str, Any],
+    headers: dict[str, str],
+) -> dict[str, Any]:
+    """将 /v1/chat/completions 请求标准化为统一的上下文字典。
+
+    user_id 和 device_id 来自 `custom` 字段（JSON 字符串）。
+    用户消息从 messages 数组中提取（取最后一条 user 轮次）。
+    """
+    # --- custom 字段（JSON 字符串）---
+    custom_raw = payload.get("custom") or "{}"
+    try:
+        custom: dict = json.loads(custom_raw) if isinstance(custom_raw, str) else custom_raw
+    except Exception:
+        custom = {}
+
+    user_id = str(custom.get("user_id") or "__default__")
+    device_id = custom.get("device_id") or custom.get("deviceId")
+    device_code = custom.get("device_code") or custom.get("deviceCode")
+    session_key = f"main:{user_id}"
+
+    # --- 从 messages 数组中提取最后一条用户消息 ---
+    message = ""
+    media: list[str] = []
+    for msg in reversed(payload.get("messages") or []):
+        if not isinstance(msg, dict) or msg.get("role") != "user":
+            continue
+        content = msg.get("content")
+        if isinstance(content, str):
+            message = content.strip()
+        elif isinstance(content, list):
+            texts: list[str] = []
+            for part in content:
+                if not isinstance(part, dict):
+                    continue
+                if part.get("type") == "text":
+                    texts.append(part.get("text") or "")
+                elif part.get("type") == "image_url":
+                    url = (part.get("image_url") or {}).get("url") or ""
+                    if url:
+                        media.append(url)
+            message = " ".join(texts).strip()
+        break
+
+    message, media = _split_image_markers(message, media)
+
+    # --- X-Biz-Trace-Info 请求头（base64 编码的 JSON）---
+    trace_info = None
+    raw_trace = headers.get("x-biz-trace-info") or headers.get("X-Biz-Trace-Info")
+    if raw_trace:
+        try:
+            trace_info = json.loads(base64.b64decode(raw_trace).decode())
+        except Exception:
+            pass
+
+    return {
+        "tenant_key":  user_id,
+        "session_key": session_key,
+        "user_id":     user_id,
+        "device_id":   device_id,
+        "device_code": device_code,
+        "message":     message,
+        "media":       media,
+        "trace_info":  trace_info,
+        "model":       payload.get("model") or "",
+    }

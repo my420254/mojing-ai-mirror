@@ -1,0 +1,344 @@
+"""Mojing 任务执行器工厂。
+
+每个 make_*_executor() 返回一个闭包，捕获服务依赖，
+由 server.py 在启动时调用并注册到 TaskWorker。
+
+任务类型对应关系：
+  postprocess                    → PostprocessHook.on_turn_end()（主 Agent）
+  skin_diary_postprocess         → PostprocessHook.on_turn_end()（子 Agent）
+  structured_memory              → ColdPathHook.on_turn_end()（主 Agent）
+  skin_diary_structured_memory   → ColdPathHook.on_turn_end()（子 Agent）
+  skin_profile_sync              → 将 pending 皮肤画像同步进 USER.md
+  image_analysis                 → HTTP POST 到图片分析服务
+  deep_research                  → HTTP POST 到深度报告服务
+  subagent_dispatch              → SubagentStore.run_turn()
+
+任务状态（queued / running / triggered / succeeded / noop / failed）由 TaskWorker
+通过注入的 TaskStateStore 统一管理；executor 只返回 TaskExecutionResult，
+不直接写状态表。
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Awaitable, Callable
+
+import httpx
+from loguru import logger
+
+from simpleclaw.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
+from Mojing.runtime.streams import MojingTaskStream
+
+if TYPE_CHECKING:
+    from simpleclaw.harness.hooks import PostrunHook
+    from simpleclaw.runtime.services import RuntimeServices
+    from Mojing.storage.document_repo import DocumentRepository
+    from Mojing.storage.skin_diary_result_repo import SkinDiaryResultRepository
+    from Mojing.storage.skin_profile_repo import SkinProfileRepository
+    from Mojing.storage.subagent_store import SubagentStore
+    from Mojing.storage.tenant_state_repo import TenantStateRepository
+
+
+# ---------------------------------------------------------------------------
+# postprocess stream
+# ---------------------------------------------------------------------------
+
+def make_postprocess_executor(
+    hook: "PostrunHook",
+) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
+    """PostprocessHook：用 LLM 重写 USER.md。"""
+    from simpleclaw.harness.hooks import TurnContext
+
+    async def execute(task: TaskEnvelope) -> TaskExecutionResult:
+        p = task.payload
+        ctx = TurnContext(
+            tenant_key=p["tenant_key"],
+            session_key=p["session_key"],
+            user_message=p.get("user_message", ""),
+            assistant_reply=p.get("assistant_reply", ""),
+            media=list(p.get("media") or []),
+        )
+        result = await hook.on_turn_end(ctx)
+        logger.info(
+            "executor.postprocess {}: tenant={} session={} summary={}",
+            result.status,
+            p["tenant_key"],
+            p["session_key"],
+            result.summary or "(none)",
+        )
+        return result
+
+    return execute
+
+
+def make_structured_memory_executor(
+    hook: "PostrunHook",
+) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
+    """ColdPathHook：结构化记忆提取（话题追踪 + 压缩）。"""
+    from simpleclaw.harness.hooks import TurnContext
+
+    async def execute(task: TaskEnvelope) -> TaskExecutionResult:
+        p = task.payload
+        ctx = TurnContext(
+            tenant_key=p["tenant_key"],
+            session_key=p["session_key"],
+            user_message=p.get("user_message", ""),
+            assistant_reply=p.get("assistant_reply", ""),
+            media=list(p.get("media") or []),
+        )
+        result = await hook.on_turn_end(ctx)
+        logger.info(
+            "executor.structured_memory {}: tenant={} session={} summary={}",
+            result.status,
+            p["tenant_key"],
+            p["session_key"],
+            result.summary or "(none)",
+        )
+        return result
+
+    return execute
+
+
+def make_skin_profile_sync_executor(
+    *,
+    skin_repo: "SkinProfileRepository",
+    document_repo: "DocumentRepository",
+    tenant_state_repo: "TenantStateRepository | None" = None,
+    skin_diary_result_repo: "SkinDiaryResultRepository | None" = None,
+    runtime: "RuntimeServices | None" = None,
+) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
+    """把 pending 皮肤画像同步进 USER.md。"""
+    from Mojing.agent.skin_profile_sync import SkinProfileSyncer, SyncOutcome
+
+    _trigger_outcomes = {
+        SyncOutcome.FIRST_SEED,
+        SyncOutcome.SELF_UPDATE,
+        SyncOutcome.OVERWRITE,
+    }
+
+    async def execute(task: TaskEnvelope) -> TaskExecutionResult:
+        tenant_key = task.payload.get("tenant_key") or task.tenant_key or ""
+        if not tenant_key:
+            return TaskExecutionResult.failed(
+                "missing tenant_key",
+                summary="skin_profile_sync missing tenant_key",
+            )
+
+        syncer = SkinProfileSyncer(
+            skin_repo=skin_repo,
+            document_repo=document_repo,
+            tenant_state_repo=tenant_state_repo,
+        )
+        result = await syncer.sync(tenant_key)
+        details = {
+            "outcome": result.outcome.value,
+            "profile_id": result.profile_id,
+        }
+        if result.outcome == SyncOutcome.NO_PENDING:
+            return TaskExecutionResult.noop(
+                summary="skin_profile_sync no pending profile",
+                details=details,
+            )
+        if result.outcome == SyncOutcome.NO_CHANGE:
+            return TaskExecutionResult.noop(
+                summary="skin_profile_sync no change",
+                details=details,
+            )
+        if result.outcome == SyncOutcome.FAILED:
+            return TaskExecutionResult.failed(
+                result.detail or "skin_profile_sync failed",
+                summary=result.detail or "skin_profile_sync failed",
+                details=details,
+            )
+        if result.outcome in _trigger_outcomes:
+            dispatched = await _maybe_enqueue_skin_diary_generation(
+                tenant_key=tenant_key,
+                profile_id=result.profile_id,
+                tenant_state_repo=tenant_state_repo,
+                skin_diary_result_repo=skin_diary_result_repo,
+                runtime=runtime,
+            )
+            details["skin_diary_dispatch"] = dispatched
+        return TaskExecutionResult.succeeded(
+            summary=f"skin_profile_sync outcome={result.outcome.value}",
+            details=details,
+        )
+
+    return execute
+
+
+async def _maybe_enqueue_skin_diary_generation(
+    *,
+    tenant_key: str,
+    profile_id: int | None,
+    tenant_state_repo: "TenantStateRepository | None",
+    skin_diary_result_repo: "SkinDiaryResultRepository | None",
+    runtime: "RuntimeServices | None",
+) -> str:
+    """临时自动触发策略：已激活肌肤日记且当天无结果时，派发子 Agent。"""
+    if tenant_state_repo is None or skin_diary_result_repo is None or runtime is None:
+        return "skipped:dependency_missing"
+
+    journey = await tenant_state_repo.get_journey(tenant_key)
+    milestones = journey.get("milestones") or {}
+    if not milestones.get("skin_diary_entered"):
+        return "skipped:not_activated"
+
+    if await skin_diary_result_repo.has_today_result(tenant_key):
+        return "skipped:already_has_today_result"
+
+    session_key = f"skin_diary:{tenant_key}"
+    message = (
+        "[系统通知] 用户刚完成了一次新的肌肤检测，皮肤画像已更新。\n"
+        "请根据最新的用户画像，调用 generate_skin_diary 工具，"
+        "生成今日肌肤日记的结构化分析数据。"
+    )
+    task = TaskEnvelope(
+        task_type="subagent_dispatch",
+        payload={
+            "session_key": session_key,
+            "tenant_key": tenant_key,
+            "message": message,
+            "source": "skin_profile_sync",
+            "profile_id": profile_id,
+        },
+        stream=MojingTaskStream.SUBAGENT_DISPATCH,
+        tenant_key=tenant_key,
+        session_key=session_key,
+        scope_key=f"subagent_dispatch:{session_key}",
+        service_role="mojing:skin-profile-sync-followup",
+    )
+    queue_id = await runtime.submit_task(task)
+    logger.info(
+        "skin_profile_sync dispatched skin diary generation: tenant={} profile_id={} queue_id={}",
+        tenant_key, profile_id, queue_id,
+    )
+    return "queued"
+
+
+# ---------------------------------------------------------------------------
+# domain task streams
+# ---------------------------------------------------------------------------
+
+def make_deep_research_executor(
+    endpoint_url: str,
+    timeout_s: int = 10,
+) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
+    """向深度报告服务发 HTTP 请求。
+
+    任务状态流转（queued / running / triggered / failed）统一由 TaskWorker
+    通过注入的 task_state_store 管理；executor 只返回 TaskExecutionResult。
+    """
+
+    async def execute(task: TaskEnvelope) -> TaskExecutionResult:
+        payload = task.payload
+        tenant_key = payload.get("user_id", task.tenant_key or "")
+
+        try:
+            async with httpx.AsyncClient(timeout=float(timeout_s)) as client:
+                response = await client.post(endpoint_url, json=payload)
+        except httpx.TimeoutException:
+            # 超时视为已接收（深度报告服务本身是异步的，业务上不当失败）
+            logger.info(
+                "executor.deep_research timeout_ok (async service): tenant={}",
+                tenant_key,
+            )
+            return TaskExecutionResult.triggered(
+                summary="deep research timed out but upstream accepted asynchronously",
+            )
+        except Exception as exc:
+            return TaskExecutionResult.failed(
+                str(exc),
+                summary=f"deep research request failed: {exc}",
+            )
+
+        if 200 <= response.status_code < 300:
+            logger.info(
+                "executor.deep_research ok: tenant={} status={}",
+                tenant_key, response.status_code,
+            )
+            return TaskExecutionResult.triggered(
+                summary=f"deep research accepted: HTTP {response.status_code}",
+                details={"http_status": response.status_code},
+            )
+        error = f"HTTP {response.status_code}"
+        logger.warning(
+            "executor.deep_research http_error: tenant={} status={}",
+            tenant_key, response.status_code,
+        )
+        return TaskExecutionResult.failed(
+            error,
+            summary=f"deep research upstream error: {error}",
+            details={"http_status": response.status_code},
+        )
+
+    return execute
+
+
+def make_image_analysis_executor(
+    endpoint_url: str,
+    timeout_s: float = 30.0,
+) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
+    """向图片分析 webhook 发 HTTP 请求。"""
+
+    async def execute(task: TaskEnvelope) -> TaskExecutionResult:
+        payload = task.payload
+        tenant_key = payload.get("tenant_key", task.tenant_key or "")
+
+        try:
+            async with httpx.AsyncClient(timeout=float(timeout_s)) as client:
+                response = await client.post(endpoint_url, json=payload)
+        except Exception as exc:
+            return TaskExecutionResult.failed(
+                str(exc),
+                summary=f"image analysis request failed: {exc}",
+            )
+
+        if 200 <= response.status_code < 300:
+            logger.info(
+                "executor.image_analysis ok: tenant={} status={}",
+                tenant_key, response.status_code,
+            )
+            return TaskExecutionResult.triggered(
+                summary=f"image analysis accepted: HTTP {response.status_code}",
+                details={"http_status": response.status_code},
+            )
+
+        error = f"HTTP {response.status_code}"
+        logger.warning(
+            "executor.image_analysis http_error: tenant={} status={}",
+            tenant_key, response.status_code,
+        )
+        return TaskExecutionResult.failed(
+            error,
+            summary=f"image analysis upstream error: {error}",
+            details={"http_status": response.status_code},
+        )
+
+    return execute
+
+
+def make_subagent_dispatch_executor(
+    subagent_store: "SubagentStore",
+) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
+    """在后台运行一轮子 Agent 对话（如肌肤日记）。"""
+
+    async def execute(task: TaskEnvelope) -> TaskExecutionResult:
+        p = task.payload
+        session_key = p["session_key"]
+        tenant_key  = p["tenant_key"]
+        message     = p["message"]
+
+        await subagent_store.run_turn(
+            session_key=session_key,
+            tenant_key=tenant_key,
+            message=message,
+        )
+        logger.info(
+            "executor.subagent_dispatch ok: session={} tenant={}",
+            session_key, tenant_key,
+        )
+        return TaskExecutionResult.succeeded(
+            summary="subagent dispatch completed",
+        )
+
+    return execute

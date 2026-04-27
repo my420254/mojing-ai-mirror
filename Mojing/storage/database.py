@@ -1,0 +1,439 @@
+"""Mojing 的异步 MySQL 连接池。"""
+
+from __future__ import annotations
+
+import aiomysql
+
+
+async def ensure_schema(db: "Database") -> None:
+    """建表（IF NOT EXISTS），16 张表全覆盖，安全幂等。"""
+    statements = [
+        """
+        CREATE TABLE IF NOT EXISTS nb_tenants (
+            tenant_id  BIGINT NOT NULL AUTO_INCREMENT,
+            tenant_key VARCHAR(255) NOT NULL,
+            status     VARCHAR(32)  NOT NULL DEFAULT 'active',
+            created_at DATETIME NOT NULL,
+            updated_at DATETIME NOT NULL,
+            PRIMARY KEY (tenant_id),
+            UNIQUE KEY uq_tenant_key (tenant_key)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS nb_tenant_state (
+            tenant_key                  VARCHAR(255) PRIMARY KEY,
+            primary_session_key         VARCHAR(255) NULL,
+            primary_channel             VARCHAR(255) NULL,
+            primary_chat_id             VARCHAR(255) NULL,
+            last_user_activity_at       DATETIME NULL,
+            updated_at                  DATETIME NOT NULL,
+            heartbeat_enabled           TINYINT(1) NOT NULL DEFAULT 0,
+            heartbeat_interval_s        INT NOT NULL DEFAULT 0,
+            heartbeat_next_run_at       DATETIME NULL,
+            heartbeat_last_run_at       DATETIME NULL,
+            heartbeat_last_status       VARCHAR(32) NULL,
+            heartbeat_last_error        TEXT NULL,
+            journey_json                JSON NULL,
+            last_cron_session_key       VARCHAR(255) NULL,
+            last_heartbeat_session_key  VARCHAR(255) NULL
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS nb_cron_jobs (
+            id          VARCHAR(64) PRIMARY KEY,
+            tenant_key  VARCHAR(255) NULL,
+            session_key VARCHAR(255) NOT NULL,
+            cron_type   VARCHAR(32)  NOT NULL,
+            cron_expr   VARCHAR(128) NULL,
+            interval_s  INT NULL,
+            run_at      DATETIME NOT NULL,
+            task        TEXT NOT NULL,
+            status      VARCHAR(32) NOT NULL DEFAULT 'active',
+            created_at  DATETIME NOT NULL,
+            updated_at  DATETIME NOT NULL,
+            last_run_at DATETIME NULL,
+            KEY idx_cron_due (status, run_at),
+            KEY idx_cron_tenant (tenant_key, status)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS nb_sessions (
+            tenant_key          VARCHAR(255) NOT NULL,
+            session_key         VARCHAR(255) NOT NULL,
+            session_type        VARCHAR(32)  NOT NULL DEFAULT 'main',
+            origin_session_key  VARCHAR(255) NULL,
+            channel             VARCHAR(64)  NULL,
+            chat_id             VARCHAR(255) NULL,
+            title               VARCHAR(255) NULL,
+            is_primary          TINYINT(1)   NOT NULL DEFAULT 0,
+            last_consolidated   INT          NOT NULL DEFAULT 0,
+            metadata_json       JSON NULL,
+            created_at          DATETIME NOT NULL,
+            updated_at          DATETIME NOT NULL,
+            PRIMARY KEY (tenant_key, session_key),
+            KEY idx_sessions_tenant_type (tenant_key, session_type),
+            KEY idx_sessions_origin      (tenant_key, origin_session_key),
+            KEY idx_sessions_updated     (tenant_key, updated_at)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS nb_session_messages (
+            tenant_key     VARCHAR(255) NOT NULL,
+            session_key    VARCHAR(255) NOT NULL,
+            seq            INT NOT NULL,
+            content_json   JSON NULL,
+            message_json   JSON NULL,
+            role           VARCHAR(32)  NULL,
+            tool_name      VARCHAR(128) NULL,
+            tool_call_id   VARCHAR(128) NULL,
+            tokens_estimate INT NULL,
+            created_at     DATETIME NOT NULL,
+            PRIMARY KEY (tenant_key, session_key, seq),
+            KEY idx_messages_role (tenant_key, session_key, role),
+            KEY idx_messages_time (tenant_key, session_key, created_at)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS nb_tenant_documents (
+            doc_id       BIGINT NOT NULL AUTO_INCREMENT,
+            tenant_key   VARCHAR(255) NOT NULL,
+            doc_type     VARCHAR(64)  NOT NULL,
+            doc_name     VARCHAR(255) NOT NULL,
+            content      LONGTEXT NOT NULL,
+            content_hash VARCHAR(64)  NOT NULL,
+            format       VARCHAR(16)  NOT NULL DEFAULT 'markdown',
+            version_no   INT NOT NULL DEFAULT 1,
+            is_active    TINYINT(1)   NOT NULL DEFAULT 1,
+            created_by   VARCHAR(64)  NULL,
+            updated_by   VARCHAR(64)  NULL,
+            created_at   DATETIME NOT NULL,
+            updated_at   DATETIME NOT NULL,
+            PRIMARY KEY (doc_id),
+            UNIQUE KEY uq_tenant_doc_type_name (tenant_key, doc_type, doc_name),
+            KEY idx_docs_tenant_type (tenant_key, doc_type),
+            KEY idx_docs_active      (tenant_key, is_active)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS nb_tenant_document_versions (
+            version_id     BIGINT NOT NULL AUTO_INCREMENT,
+            doc_id         BIGINT NOT NULL,
+            tenant_key     VARCHAR(255) NOT NULL,
+            doc_type       VARCHAR(64)  NOT NULL,
+            doc_name       VARCHAR(255) NOT NULL,
+            version_no     INT NOT NULL,
+            content        LONGTEXT NOT NULL,
+            content_hash   VARCHAR(64)  NOT NULL,
+            change_summary VARCHAR(512) NULL,
+            change_source  VARCHAR(64)  NULL,
+            operator_id    VARCHAR(255) NULL,
+            created_at     DATETIME NOT NULL,
+            PRIMARY KEY (version_id),
+            KEY idx_doc_versions        (doc_id, version_no),
+            KEY idx_doc_versions_tenant (tenant_key, doc_type, doc_name, version_no)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS nb_image_analysis_jobs (
+            job_id              VARCHAR(64)  NOT NULL,
+            tenant_key          VARCHAR(255) NOT NULL,
+            session_key         VARCHAR(255) NOT NULL,
+            message_id          VARCHAR(255) NULL,
+            image_id            VARCHAR(64)  NOT NULL,
+            image_ref           TEXT NOT NULL,
+            focus               VARCHAR(128) NOT NULL,
+            status              VARCHAR(32)  NOT NULL,
+            request_payload_json JSON NULL,
+            result_json         JSON NULL,
+            summary_text        LONGTEXT NULL,
+            external_job_id     VARCHAR(255) NULL,
+            last_error          TEXT NULL,
+            created_at          DATETIME NOT NULL,
+            updated_at          DATETIME NOT NULL,
+            started_at          DATETIME NULL,
+            completed_at        DATETIME NULL,
+            PRIMARY KEY (job_id),
+            KEY idx_image_jobs_lookup (tenant_key, session_key, image_id, focus, created_at),
+            KEY idx_image_jobs_status (tenant_key, session_key, status, updated_at),
+            KEY idx_image_jobs_latest (tenant_key, session_key, created_at)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS nb_skin_diary_results (
+            id            BIGINT NOT NULL AUTO_INCREMENT COMMENT '主键',
+            tenant_key    VARCHAR(128) NOT NULL,
+            analyzed_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            state         VARCHAR(32) NOT NULL,
+            summary       TEXT NOT NULL,
+            chips         JSON DEFAULT NULL,
+            morning_steps JSON DEFAULT NULL,
+            evening_steps JSON DEFAULT NULL,
+            raw_output    JSON DEFAULT NULL,
+            creator       VARCHAR(64) DEFAULT '',
+            create_time   DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updater       VARCHAR(64) DEFAULT '',
+            update_time   DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            deleted       BIT(1) DEFAULT b'0',
+            tenant_id     BIGINT DEFAULT 0,
+            PRIMARY KEY (id),
+            KEY idx_tenant_date (tenant_key, analyzed_at DESC)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS nb_skin_diary_sessions (
+            id                 VARCHAR(64)  NOT NULL,
+            tenant_key         VARCHAR(128) NOT NULL,
+            session_key        VARCHAR(256) NOT NULL,
+            parent_session_key VARCHAR(256) NOT NULL,
+            display_name       VARCHAR(128) NOT NULL DEFAULT '肌肤日记助手',
+            status             VARCHAR(32)  NOT NULL DEFAULT 'idle',
+            last_active_at     DATETIME NULL,
+            created_at         DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at         DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            UNIQUE KEY uk_tenant    (tenant_key),
+            KEY idx_session_key     (session_key)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS nb_deep_analysis_reports (
+            id               BIGINT       NOT NULL AUTO_INCREMENT COMMENT '编号',
+            report_id        VARCHAR(64)  NOT NULL COMMENT '报告唯一标识',
+            user_id          VARCHAR(255) NOT NULL COMMENT '用户ID',
+            session_id       VARCHAR(64)  NULL COMMENT '关联会话ID',
+            status           VARCHAR(20)  NOT NULL DEFAULT 'pending' COMMENT '状态: pending/done/error',
+            strategy_version VARCHAR(32)  NULL COMMENT '深度分析策略版本',
+            trace_id         VARCHAR(64)  NULL COMMENT '链路追踪ID',
+            overview_json    MEDIUMTEXT   NULL COMMENT 'Tab1数据',
+            decode_json      MEDIUMTEXT   NULL COMMENT 'Tab2数据',
+            secret_json      MEDIUMTEXT   NULL COMMENT 'Tab3数据',
+            track_json       MEDIUMTEXT   NULL COMMENT 'Tab4数据',
+            creator          VARCHAR(64)  DEFAULT '' COMMENT '创建者',
+            create_time      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+            updater          VARCHAR(64)  DEFAULT '' COMMENT '更新者',
+            update_time      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+            deleted          TINYINT      NOT NULL DEFAULT 0 COMMENT '是否删除',
+            tenant_id        BIGINT       NOT NULL DEFAULT 0 COMMENT '租户编号',
+            PRIMARY KEY (id, user_id) USING BTREE,
+            UNIQUE KEY uk_report_id (report_id),
+            KEY idx_user_id (user_id),
+            KEY idx_user_status_time (user_id, status, create_time)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='深度分析报告（核心解读 + 护肤步骤）'
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS nb_agent_field_reports (
+            id              BIGINT       NOT NULL AUTO_INCREMENT COMMENT '编号',
+            report_id       VARCHAR(64)  NOT NULL COMMENT '报告唯一标识',
+            user_id         VARCHAR(255) NOT NULL COMMENT '用户ID',
+            session_id      VARCHAR(64)  NULL COMMENT '关联会话ID',
+            status          VARCHAR(20)  NOT NULL DEFAULT 'pending' COMMENT '状态: pending/done/error',
+            trace_id        VARCHAR(64)  NULL COMMENT '链路追踪ID',
+            overview_json   MEDIUMTEXT   NULL COMMENT 'Tab1数据',
+            decode_json     MEDIUMTEXT   NULL COMMENT 'Tab2数据',
+            secret_json     MEDIUMTEXT   NULL COMMENT 'Tab3数据',
+            track_json      MEDIUMTEXT   NULL COMMENT 'Tab4数据',
+            creator         VARCHAR(64)  DEFAULT '' COMMENT '创建者',
+            create_time     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+            updater         VARCHAR(64)  DEFAULT '' COMMENT '更新者',
+            update_time     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+            deleted         TINYINT      NOT NULL DEFAULT 0 COMMENT '是否删除',
+            tenant_id       BIGINT       NOT NULL DEFAULT 0 COMMENT '租户编号',
+            PRIMARY KEY (id, user_id) USING BTREE,
+            UNIQUE KEY uk_report_id (report_id),
+            KEY idx_user_id (user_id),
+            KEY idx_user_status_time (user_id, status, create_time)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Agent 业务字段报告（UI 展示字段）'
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS nb_topic_tracking (
+            tenant_key               VARCHAR(128) PRIMARY KEY,
+            topics                   JSON NOT NULL,
+            mood                     JSON NULL,
+            total_turns              INT NOT NULL DEFAULT 0,
+            last_reminder_turn       INT NOT NULL DEFAULT 0,
+            last_memory_extract_turn INT NOT NULL DEFAULT 0,
+            updated_at               DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS nb_memory_entries (
+            id                 BIGINT AUTO_INCREMENT PRIMARY KEY,
+            tenant_key         VARCHAR(128) NOT NULL,
+            source             VARCHAR(64)  NOT NULL DEFAULT 'main',
+            topic              VARCHAR(128) NOT NULL,
+            description        VARCHAR(256) NOT NULL,
+            content            TEXT NOT NULL,
+            token_count        INT NOT NULL DEFAULT 0,
+            last_referenced_at DATETIME DEFAULT NULL,
+            created_at         DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at         DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            UNIQUE KEY uk_tenant_source_topic (tenant_key, source, topic),
+            KEY idx_tenant_source (tenant_key, source)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS nb_runtime_tasks (
+            task_id          VARCHAR(64)  PRIMARY KEY,
+            task_type        VARCHAR(64)  NOT NULL,
+            stream_name      VARCHAR(64)  NOT NULL DEFAULT '',
+            tenant_key       VARCHAR(128) NULL,
+            session_key      VARCHAR(256) NULL,
+            scope_key        VARCHAR(255) NULL,
+            trace_id         VARCHAR(64)  NULL,
+            service_role     VARCHAR(64)  NULL,
+            status           VARCHAR(32)  NOT NULL DEFAULT 'queued',
+            attempt          INT NOT NULL DEFAULT 0,
+            max_attempts     INT NOT NULL DEFAULT 3,
+            payload_json     MEDIUMTEXT NOT NULL,
+            queue_message_id VARCHAR(128) NULL,
+            last_error       TEXT NULL,
+            claimed_by       VARCHAR(128) NULL,
+            created_at       DATETIME NOT NULL,
+            updated_at       DATETIME NOT NULL,
+            completed_at     DATETIME NULL,
+            KEY idx_status     (status),
+            KEY idx_tenant_key (tenant_key)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS nb_tenant_skin_profiles (
+            profile_id           BIGINT NOT NULL AUTO_INCREMENT,
+            tenant_key           VARCHAR(255) NOT NULL,
+            session_key          VARCHAR(255) NOT NULL,
+            message_id           VARCHAR(255) NULL,
+            image_url            TEXT NULL,
+            analysis_id          VARCHAR(255) NULL,
+            skin_attribute_json  JSON NULL,
+            overall_state        VARCHAR(64)  NULL,
+            advantages_json      JSON NULL,
+            signals_json         JSON NULL,
+            sync_status          VARCHAR(32)  NOT NULL DEFAULT 'pending',
+            sync_reason          VARCHAR(128) NULL,
+            synced_to_user_doc_at DATETIME NULL,
+            sync_error           TEXT NULL,
+            created_at           DATETIME NOT NULL,
+            updated_at           DATETIME NOT NULL,
+            PRIMARY KEY (profile_id),
+            KEY idx_tenant_sync (tenant_key, sync_status, created_at)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS nb_tenant_profile_block_meta (
+            meta_id         BIGINT NOT NULL AUTO_INCREMENT,
+            tenant_key      VARCHAR(255) NOT NULL,
+            block_name      VARCHAR(128) NOT NULL,
+            last_writer     VARCHAR(64)  NULL,
+            last_profile_id BIGINT NULL,
+            content_hash    VARCHAR(64)  NOT NULL DEFAULT '',
+            last_synced_at  DATETIME NULL,
+            created_at      DATETIME NOT NULL,
+            updated_at      DATETIME NOT NULL,
+            PRIMARY KEY (meta_id),
+            UNIQUE KEY uk_tenant_block (tenant_key, block_name)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS nb_tenant_memory_events (
+            id         BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            tenant_key VARCHAR(128) NOT NULL,
+            session_key VARCHAR(256) NULL,
+            source     VARCHAR(64)  NOT NULL COMMENT 'consolidation/structured_memory',
+            event_name VARCHAR(128) NOT NULL,
+            topic      VARCHAR(128) NULL,
+            content    TEXT NULL,
+            version_no INT NULL DEFAULT 0,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            KEY idx_tenant_source  (tenant_key, source),
+            KEY idx_tenant_created (tenant_key, created_at)
+        )
+        """,
+    ]
+    async with db.acquire() as conn:
+        async with conn.cursor() as cur:
+            # ── 迁移：若 nb_cron_jobs 是旧 schema（主键为 job_id），则重建 ──
+            await cur.execute(
+                """
+                SELECT COUNT(*) FROM information_schema.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME   = 'nb_cron_jobs'
+                  AND COLUMN_NAME  = 'job_id'
+                """
+            )
+            row = await cur.fetchone()
+            if row and row[0] > 0:
+                await cur.execute("DROP TABLE nb_cron_jobs")
+
+            for sql in statements:
+                await cur.execute(sql)
+
+            # 迁移：给 nb_runtime_tasks 补 scope_key（用于展示/排障）
+            await cur.execute(
+                """
+                SELECT COUNT(*) FROM information_schema.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME   = 'nb_runtime_tasks'
+                  AND COLUMN_NAME  = 'scope_key'
+                """
+            )
+            row = await cur.fetchone()
+            if row and row[0] == 0:
+                await cur.execute(
+                    """
+                    ALTER TABLE nb_runtime_tasks
+                    ADD COLUMN scope_key VARCHAR(255) NULL AFTER session_key
+                    """
+                )
+
+
+class Database:
+    """对 aiomysql 连接池的轻量封装。
+
+    用法示例：
+        db = Database(host=..., port=..., user=..., password=..., db=...)
+        await db.connect()                      # 启动时调用一次
+        async with db.acquire() as conn:        # 在各仓库中使用
+            async with conn.cursor() as cur:
+                await cur.execute(...)
+        await db.close()                        # 关闭时调用
+    """
+
+    def __init__(
+        self,
+        *,
+        host: str,
+        port: int,
+        user: str,
+        password: str,
+        db: str,
+        charset: str = "utf8mb4",
+        minsize: int = 1,
+        maxsize: int = 10,
+        connect_timeout: float = 5,
+    ) -> None:
+        self._kwargs = dict(
+            host=host,
+            port=port,
+            user=user,
+            password=password,
+            db=db,
+            charset=charset,
+            minsize=minsize,
+            maxsize=maxsize,
+            connect_timeout=connect_timeout,
+            autocommit=True,
+        )
+        self._pool: aiomysql.Pool | None = None
+
+    async def connect(self) -> None:
+        self._pool = await aiomysql.create_pool(**self._kwargs)
+
+    async def close(self) -> None:
+        if self._pool:
+            self._pool.close()
+            await self._pool.wait_closed()
+            self._pool = None
+
+    def acquire(self) -> aiomysql.pool._PoolConnectionContextManager:
+        if self._pool is None:
+            raise RuntimeError("Database.connect() has not been called")
+        return self._pool.acquire()

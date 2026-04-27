@@ -1,0 +1,230 @@
+"""Unit tests for runtime task submission and worker status flow."""
+
+from __future__ import annotations
+
+import sys
+import types
+import unittest
+
+sys.modules.setdefault("loguru", types.SimpleNamespace(logger=types.SimpleNamespace(
+    info=lambda *_, **__: None,
+    debug=lambda *_, **__: None,
+    warning=lambda *_, **__: None,
+    error=lambda *_, **__: None,
+)))
+
+from Mojing.runtime.worker import TaskWorker
+from simpleclaw.runtime.services import RuntimeServices
+from simpleclaw.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
+from simpleclaw.runtime.task_queue import InMemoryTaskQueue
+
+
+class _RecordingTaskStateStore:
+    def __init__(self) -> None:
+        self.events: list[dict] = []
+
+    async def record_queued(
+        self,
+        task: TaskEnvelope,
+        *,
+        queue_message_id: str | None = None,
+    ) -> None:
+        self.events.append({
+            "kind": "queued",
+            "task_id": task.task_id,
+            "attempt": task.attempt,
+            "queue_message_id": queue_message_id,
+        })
+
+    async def mark_running(
+        self,
+        task: TaskEnvelope,
+        *,
+        claimed_by: str,
+    ) -> None:
+        self.events.append({
+            "kind": "running",
+            "task_id": task.task_id,
+            "attempt": task.attempt,
+            "claimed_by": claimed_by,
+        })
+
+    async def mark_finished(
+        self,
+        task: TaskEnvelope,
+        result: TaskExecutionResult,
+    ) -> None:
+        self.events.append({
+            "kind": result.status,
+            "task_id": task.task_id,
+            "attempt": task.attempt,
+            "summary": result.summary,
+        })
+
+    async def mark_failed(
+        self,
+        task: TaskEnvelope,
+        error: str,
+        *,
+        claimed_by: str | None = None,
+    ) -> None:
+        self.events.append({
+            "kind": "failed",
+            "task_id": task.task_id,
+            "attempt": task.attempt,
+            "claimed_by": claimed_by,
+            "error": error,
+        })
+
+
+class RuntimeServicesTest(unittest.IsolatedAsyncioTestCase):
+    async def test_submit_task_records_queued_state(self) -> None:
+        queue = InMemoryTaskQueue()
+        state_store = _RecordingTaskStateStore()
+        runtime = RuntimeServices(task_queue=queue, task_state_store=state_store)
+        task = TaskEnvelope(
+            task_type="postprocess",
+            payload={"tenant_key": "tenant-1"},
+            stream="test_stream",
+            tenant_key="tenant-1",
+            session_key="session-1",
+            service_role="test",
+        )
+
+        queue_id = await runtime.submit_task(task)
+        consumed = await queue.consume(
+            "test_stream",
+            consumer_group="test",
+            consumer_name="tester",
+        )
+
+        self.assertEqual(queue_id, "mem-1")
+        self.assertEqual(len(consumed), 1)
+        self.assertEqual(consumed[0].task.task_id, task.task_id)
+        self.assertEqual(state_store.events, [{
+            "kind": "queued",
+            "task_id": task.task_id,
+            "attempt": 0,
+            "queue_message_id": "mem-1",
+        }])
+
+
+class TaskWorkerStatusFlowTest(unittest.IsolatedAsyncioTestCase):
+    async def test_worker_marks_noop_as_terminal_status(self) -> None:
+        queue = InMemoryTaskQueue()
+        state_store = _RecordingTaskStateStore()
+        runtime = RuntimeServices(task_queue=queue, task_state_store=state_store)
+        task = TaskEnvelope(
+            task_type="structured_memory",
+            payload={"tenant_key": "tenant-1"},
+            stream="test_stream",
+            tenant_key="tenant-1",
+            session_key="session-1",
+        )
+        await runtime.submit_task(task)
+        [message] = await queue.consume(
+            "test_stream",
+            consumer_group="test",
+            consumer_name="tester",
+        )
+
+        async def _executor(_: TaskEnvelope) -> TaskExecutionResult:
+            return TaskExecutionResult.noop("no state changes")
+
+        worker = TaskWorker(
+            queue,
+            "test_stream",
+            consumer_group="test",
+            executors={"structured_memory": _executor},
+            task_state_store=state_store,
+        )
+        await worker._handle(message)
+
+        self.assertEqual(
+            [event["kind"] for event in state_store.events],
+            ["queued", "running", "noop"],
+        )
+        self.assertEqual(state_store.events[-1]["summary"], "no state changes")
+
+    async def test_worker_marks_triggered_for_async_business_task(self) -> None:
+        queue = InMemoryTaskQueue()
+        state_store = _RecordingTaskStateStore()
+        runtime = RuntimeServices(task_queue=queue, task_state_store=state_store)
+        task = TaskEnvelope(
+            task_type="image_analysis",
+            payload={"tenant_key": "tenant-1"},
+            stream="test_stream",
+            tenant_key="tenant-1",
+            session_key="session-1",
+        )
+        await runtime.submit_task(task)
+        [message] = await queue.consume(
+            "test_stream",
+            consumer_group="test",
+            consumer_name="tester",
+        )
+
+        async def _executor(_: TaskEnvelope) -> TaskExecutionResult:
+            return TaskExecutionResult.triggered("accepted by upstream")
+
+        worker = TaskWorker(
+            queue,
+            "test_stream",
+            consumer_group="test",
+            executors={"image_analysis": _executor},
+            task_state_store=state_store,
+        )
+        await worker._handle(message)
+
+        self.assertEqual(
+            [event["kind"] for event in state_store.events],
+            ["queued", "running", "triggered"],
+        )
+        self.assertEqual(state_store.events[-1]["summary"], "accepted by upstream")
+
+    async def test_worker_requeues_failed_result_with_same_task_id(self) -> None:
+        queue = InMemoryTaskQueue()
+        state_store = _RecordingTaskStateStore()
+        runtime = RuntimeServices(task_queue=queue, task_state_store=state_store)
+        task = TaskEnvelope(
+            task_type="postprocess",
+            payload={"tenant_key": "tenant-1"},
+            stream="test_stream",
+            tenant_key="tenant-1",
+            session_key="session-1",
+            max_attempts=2,
+        )
+        await runtime.submit_task(task)
+        [message] = await queue.consume(
+            "test_stream",
+            consumer_group="test",
+            consumer_name="tester",
+        )
+
+        async def _executor(_: TaskEnvelope) -> TaskExecutionResult:
+            return TaskExecutionResult.failed("boom", summary="hook failed")
+
+        worker = TaskWorker(
+            queue,
+            "test_stream",
+            consumer_group="test",
+            executors={"postprocess": _executor},
+            task_state_store=state_store,
+        )
+        await worker._handle(message)
+        [retried] = await queue.consume(
+            "test_stream",
+            consumer_group="test",
+            consumer_name="tester",
+        )
+
+        self.assertEqual(retried.task.task_id, task.task_id)
+        self.assertEqual(retried.task.attempt, 1)
+        self.assertEqual(
+            [event["kind"] for event in state_store.events],
+            ["queued", "running", "failed", "queued"],
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
