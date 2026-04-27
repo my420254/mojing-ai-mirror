@@ -605,6 +605,38 @@
   transition: bottom 0.25s ease, padding-bottom 0.25s ease;
 }
 
+// 查看完整报告入口按钮（Figma 14:765）
+.view-full-report-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 33px;
+  padding: 0 12px;
+  margin-bottom: 8px;
+  background: #fffaf9;
+  border: 0.75px solid rgba(138, 106, 94, 0.5);
+  border-radius: 100px;
+}
+
+.view-full-report-btn__icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+.view-full-report-btn__label {
+  font-size: 13px;
+  font-weight: 500;
+  color: #8a6a5e;
+  white-space: nowrap;
+}
+
+.view-full-report-btn__arrow {
+  font-size: 16px;
+  color: #8a6a5e;
+  line-height: 1;
+}
+
 // Figma 8:3792 — pill card, pink border rgba(242,196,179,0.6), shadow 0 2px 6px
 .input-card {
   background: #ffffff;
@@ -1289,6 +1321,10 @@
   color: #ffffff;
   line-height: 1;
   font-weight: 700;
+}
+
+.input-send-btn--active .input-send-arrow {
+  color: #c4917e;
 }
 
 .stop-icon {

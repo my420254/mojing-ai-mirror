@@ -1985,6 +1985,10 @@ Page({
     wx.navigateTo({ url: '/pages/deep-report-history/index' })
   },
 
+  goFullReport() {
+    wx.navigateTo({ url: '/pages/deep-report/index' })
+  },
+
   handleAddImage() {
     if (this.data.type === 'genie' && this.data.genieSending) {
       wx.showToast({ title: '魔镜正在思考，请稍候', icon: 'none' })

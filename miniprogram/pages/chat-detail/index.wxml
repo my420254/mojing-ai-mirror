@@ -221,6 +221,12 @@
     >
       <text class="genie-thinking-hint__text">魔镜正在思考，暂时无法输入</text>
     </view>
+    <!-- 查看完整报告入口（仅 report 模式） -->
+    <view wx:if="{{type === 'report'}}" class="view-full-report-btn" bindtap="goFullReport">
+      <image class="view-full-report-btn__icon" src="../../assets/icons/nav-avatar-report.png" mode="aspectFit" />
+      <text class="view-full-report-btn__label">查看完整报告</text>
+      <text class="view-full-report-btn__arrow">›</text>
+    </view>
     <view class="input-card">
       <view wx:if="{{pendingImages.length > 0}}" class="pending-images">
         <view class="pending-images__divider"></view>
