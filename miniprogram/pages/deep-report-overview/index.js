@@ -1,4 +1,5 @@
-const towxml = require('towxml')
+// towxml 放在小程序源码根目录 miniprogram/towxml/，不走 npm 形式，所以用相对路径 require
+const towxml = require('../../towxml/index')
 const { getReportOverview } = require('../../services/deepreport')
 
 Page({
