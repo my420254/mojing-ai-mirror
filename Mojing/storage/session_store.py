@@ -230,10 +230,34 @@ class SessionStore:
     def clear_tenant_sessions(self, tenant_key: str) -> None:
         """从内存中移除该租户的所有会话，使下一轮冷启动时重建 ContextBuilder。
 
-        journey stage 跳转后调用此方法，确保新阶段的 overlay 在下一轮生效。
+        激进做法：丢弃 prefix cache、丢弃 in-memory ReactLoop 状态。仅在
+        必须冷重启的场景使用（如 admin 后台手动清空）。journey stage 跳转
+        请使用 swap_tenant_overlay 做无感切换。
         """
         for sk in self._tenant_index.pop(tenant_key, set()):
             self._evict(sk)
+
+    async def swap_tenant_overlay(self, tenant_key: str, new_stage: str) -> int:
+        """阶段切换时无感替换 in-memory session 的 context_builder / tool_registry。
+
+        保留 messages / consolidated_from 等所有运行时状态——下一轮 turn 只是
+        prompt 的 stable_sections 段切到新 stage。Prefix cache 命中率不受影响。
+
+        Returns: 实际被换的 session 数量（可能为 0，比如该 tenant 还没冷启动过）。
+        """
+        affected = 0
+        for sk in list(self._tenant_index.get(tenant_key, set())):
+            loop = self._sessions.get(sk)
+            if loop is None:
+                continue
+            loop.context_builder = await self._main_agent.make_context_builder(
+                tenant_key, stage=new_stage
+            )
+            loop.tool_registry = self._main_agent.make_tool_registry(
+                tenant_key, stage=new_stage
+            )
+            affected += 1
+        return affected
 
     @property
     def active_sessions(self) -> list[str]:

@@ -1,0 +1,464 @@
+"""Chat 路由：/events/stream, /agent/chat, /v1/chat/completions"""
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+import uuid
+
+from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse, StreamingResponse
+from loguru import logger
+
+from simpleclaw.core.events import DoneEvent, ErrorEvent, TextEvent, ToolResultEvent
+from simpleclaw.core.timing import elapsed_ms, mark_turn_start
+
+from Mojing.api.request_utils import resolve_agent_chat_context, resolve_volcano_context
+from Mojing.tools.image_tools import build_image_analysis_envelope
+from Mojing.tools.recall_memory import needs_memory_recall
+
+router = APIRouter()
+
+_SSE_HEADERS = {
+    "Cache-Control": "no-cache",
+    "X-Accel-Buffering": "no",
+    "Connection": "keep-alive",
+}
+
+
+def _get_container(request: Request):
+    return request.app.state.container
+
+
+# ---------------------------------------------------------------------------
+# 副作用：用户上传图片时立即派发分析任务
+# ---------------------------------------------------------------------------
+
+async def _ingest_uploaded_images(
+    c,
+    *,
+    tenant_key: str,
+    session_key: str,
+    media: list[str],
+    message_id: str | None,
+    query: str,
+) -> None:
+    if not media or c.image_repo is None:
+        return
+    for image_ref in media:
+        if not isinstance(image_ref, str) or not image_ref.strip():
+            continue
+        try:
+            await c.image_repo.store(tenant_key, session_key, image_ref)
+        except Exception as exc:
+            logger.warning("image_repo.store 失败：{}", exc)
+            continue
+        try:
+            envelope = build_image_analysis_envelope(
+                tenant_key=tenant_key,
+                session_key=session_key,
+                image_ref=image_ref,
+                message_id=message_id,
+                query=query or "",
+                source="upload",
+            )
+            queue_id = await c.runtime.submit_task(envelope)
+            logger.info(
+                "image_analysis auto-triggered on upload: tenant={} image_ref={} queue_id={}",
+                tenant_key, image_ref, queue_id,
+            )
+        except Exception as exc:
+            logger.warning("image_analysis 自动派发失败：{}", exc)
+
+
+# ---------------------------------------------------------------------------
+# 副作用：主轮结束后将 postprocess / structured_memory 入队
+# ---------------------------------------------------------------------------
+
+async def _enqueue_post_turn_tasks(
+    c,
+    *,
+    tenant_key: str,
+    session_key: str,
+    user_message: str,
+    assistant_reply: str,
+    media: list[str] | None = None,
+) -> None:
+    from simpleclaw.runtime.task_protocol import TaskEnvelope
+    from Mojing.runtime.streams import MojingTaskStream
+
+    payload = {
+        "tenant_key":      tenant_key,
+        "session_key":     session_key,
+        "user_message":    user_message,
+        "assistant_reply": assistant_reply,
+        "media":           list(media or []),
+    }
+    tasks = [
+        TaskEnvelope(
+            task_type="postprocess",
+            payload=payload,
+            stream=MojingTaskStream.POSTPROCESS,
+            tenant_key=tenant_key,
+            session_key=session_key,
+            scope_key=f"postprocess:{tenant_key}:USER.md",
+            service_role="mojing:post-turn",
+        ),
+        TaskEnvelope(
+            task_type="structured_memory",
+            payload=payload,
+            stream=MojingTaskStream.TOPIC_TRACKING,
+            tenant_key=tenant_key,
+            session_key=session_key,
+            scope_key=f"topic_tracking:{tenant_key}",
+            service_role="mojing:post-turn",
+        ),
+    ]
+
+    if c.skin_profile_repo is not None:
+        try:
+            pending_profile = await c.skin_profile_repo.find_pending(tenant_key)
+        except Exception as exc:
+            logger.warning(
+                "skin_profile_sync pending check failed: tenant={} err={}",
+                tenant_key, exc,
+            )
+            pending_profile = None
+
+        if pending_profile is not None:
+            profile_id = int(pending_profile["profile_id"])
+            tasks.append(
+                TaskEnvelope(
+                    task_type="skin_profile_sync",
+                    payload={
+                        "tenant_key": tenant_key,
+                        "session_key": session_key,
+                        "profile_id": profile_id,
+                    },
+                    stream=MojingTaskStream.POSTPROCESS,
+                    tenant_key=tenant_key,
+                    session_key=session_key,
+                    scope_key=f"postprocess:{tenant_key}:USER.md",
+                    service_role="mojing:skin-profile-sync",
+                )
+            )
+            logger.info(
+                "skin_profile_sync pending found: tenant={} profile_id={}",
+                tenant_key, profile_id,
+            )
+
+    results = await asyncio.gather(
+        *[c.runtime.submit_task(t) for t in tasks],
+        return_exceptions=True,
+    )
+    for task, result in zip(tasks, results):
+        if isinstance(result, Exception):
+            logger.warning(
+                "post-turn enqueue failed: type={} tenant={} session={} err={}",
+                task.task_type, tenant_key, session_key, result,
+            )
+        else:
+            logger.info(
+                "post-turn queued: type={} tenant={} session={} queue_id={}",
+                task.task_type, tenant_key, session_key, result,
+            )
+
+
+# ---------------------------------------------------------------------------
+# 核心：运行 ReactLoop 并保存到数据库
+# ---------------------------------------------------------------------------
+
+async def _run_turn(
+    c,
+    session_key: str,
+    tenant_key: str,
+    message: str,
+    queue: asyncio.Queue,
+    *,
+    on_text,
+    on_done,
+    on_error,
+    media: list[str] | None = None,
+    message_id: str | None = None,
+    device_id: int | str | None = None,
+    device_code: str | None = None,
+) -> None:
+    if c.subagent_store is not None and c.subagent_store.find_subagent(session_key) is not None:
+        try:
+            async def _on_token(token: str) -> None:
+                await queue.put(on_text(token))
+
+            await c.subagent_store.run_turn(
+                session_key=session_key,
+                tenant_key=tenant_key,
+                message=message,
+                on_token=_on_token,
+                media=media,
+                message_id=message_id,
+            )
+            await queue.put(on_done())
+        except Exception as exc:
+            logger.error("SubagentStore.run_turn failed: {}", exc)
+            await queue.put(on_error(str(exc)))
+        finally:
+            await queue.put(None)
+        return
+
+    session_lock = c.sessions.get_lock(session_key)
+    async with session_lock:
+        await _run_main_turn(
+            c, session_key, tenant_key, message, queue,
+            on_text=on_text, on_done=on_done, on_error=on_error,
+            media=media, message_id=message_id,
+            device_id=device_id, device_code=device_code,
+        )
+
+
+async def _run_main_turn(
+    c,
+    session_key: str,
+    tenant_key: str,
+    message: str,
+    queue: asyncio.Queue,
+    *,
+    on_text,
+    on_done,
+    on_error,
+    media: list[str] | None = None,
+    message_id: str | None = None,
+    device_id: int | str | None = None,
+    device_code: str | None = None,
+) -> None:
+    mark_turn_start()
+    is_cold = session_key not in c.sessions.active_sessions
+    logger.info("⏱ ttft turn.start session={} tenant={} cold={} msg_len={}",
+                session_key, tenant_key, is_cold, len(message))
+
+    loop = await c.sessions.get_or_create(session_key, tenant_key)
+    messages_before = len(loop.messages)
+    logger.info("⏱ ttft session.ready +{}ms history_n={}", elapsed_ms(), messages_before)
+
+    await c.sessions.maybe_compress(session_key, tenant_key)
+
+    dynamic_sections = await c.main_agent.fetch_dynamic_sections(
+        tenant_key,
+        image_just_uploaded=bool(media),
+    )
+    reminder = await c.main_agent.fetch_reminder(tenant_key)
+    logger.info("⏱ ttft context.fetched +{}ms dyn_n={} dyn_bytes={} reminder_bytes={}",
+                elapsed_ms(), len(dynamic_sections),
+                sum(len(s) for s in dynamic_sections),
+                len(reminder or ""))
+
+    if needs_memory_recall(message):
+        recall_hint = (
+            "【需要回忆历史】用户在询问过去发生的事。"
+            "请先用一句温暖简短的话告知用户稍等（如「嗯，让我想想～」），"
+            "再调用 recall_memory 工具。"
+        )
+        reminder = f"{reminder}\n\n{recall_hint}" if reminder else recall_hint
+
+    c.sessions.set_turn_context(
+        session_key,
+        tenant_key=tenant_key,
+        query=message,
+        media=media,
+        message_id=message_id,
+        device_id=device_id,
+        device_code=device_code,
+    )
+
+    reply_parts: list[str] = []
+    first_token_logged = False
+
+    try:
+        async for event in loop.run(
+            message,
+            dynamic_sections=dynamic_sections,
+            reminder=reminder,
+            media=media,
+        ):
+            if isinstance(event, TextEvent):
+                if not first_token_logged:
+                    logger.info("⏱ ttft first_token +{}ms", elapsed_ms())
+                    first_token_logged = True
+                reply_parts.append(event.token)
+                await queue.put(on_text(event.token))
+            elif isinstance(event, ToolResultEvent):
+                pass
+            elif isinstance(event, DoneEvent):
+                logger.info("⏱ ttft stream.done +{}ms reply_chars={}",
+                            elapsed_ms(), sum(len(p) for p in reply_parts))
+                await queue.put(on_done())
+            elif isinstance(event, ErrorEvent):
+                await queue.put(on_error(event.message))
+    except Exception as exc:
+        await queue.put(on_error(str(exc)))
+    finally:
+        try:
+            await c.sessions.save_turn(session_key, tenant_key, messages_before)
+        except Exception as e:
+            logger.warning("save_turn 失败：{}", e)
+
+        if reply_parts and c.runtime is not None:
+            await _enqueue_post_turn_tasks(
+                c,
+                tenant_key=tenant_key,
+                session_key=session_key,
+                user_message=message,
+                assistant_reply="".join(reply_parts),
+                media=media,
+            )
+
+        await queue.put(None)
+
+
+# ---------------------------------------------------------------------------
+# Routes
+# ---------------------------------------------------------------------------
+
+@router.get("/events/stream")
+async def event_stream(request: Request, tenant_key: str = "", session_key: str = "") -> StreamingResponse:
+    c = _get_container(request)
+    tenant_key = tenant_key.strip()
+    session_key = session_key.strip()
+    logger.info("events.stream connect tenant={} session={}", tenant_key, session_key)
+    if not tenant_key or not session_key:
+        async def _bad_request():
+            data = json.dumps({"type": "error", "error": "missing tenant_key or session_key"}, ensure_ascii=False)
+            yield f"data: {data}\n\n".encode()
+        return StreamingResponse(_bad_request(), media_type="text/event-stream", headers=_SSE_HEADERS)
+
+    async def _events():
+        async for event in c.event_hub.subscribe(tenant_key, session_key):
+            data = json.dumps(event, ensure_ascii=False)
+            yield f"data: {data}\n\n".encode()
+
+    return StreamingResponse(_events(), media_type="text/event-stream", headers=_SSE_HEADERS)
+
+
+@router.post("/agent/chat", response_model=None)
+async def agent_chat(request: Request) -> StreamingResponse | JSONResponse:
+    c = _get_container(request)
+    try:
+        payload = await request.json()
+    except Exception:
+        return JSONResponse({"ok": False, "error": "Request body must be valid JSON"}, status_code=400)
+
+    ctx     = resolve_agent_chat_context(payload)
+    message = ctx["message"]
+    if not message and not ctx["media"]:
+        return JSONResponse({"ok": False, "error": "Missing required field: message"}, status_code=400)
+
+    session_key = ctx["session_key"]
+    tenant_key  = ctx["tenant_key"]
+
+    await _ingest_uploaded_images(
+        c,
+        tenant_key=tenant_key,
+        session_key=session_key,
+        media=ctx["media"],
+        message_id=ctx.get("message_id"),
+        query=message,
+    )
+
+    def on_text(token: str) -> str:
+        data = json.dumps({"type": "chunk", "node": "expert", "data": {"text": token}}, ensure_ascii=False)
+        return f"data: {data}\n\n"
+
+    def on_done() -> str:
+        data = json.dumps({"type": "done", "node": None, "data": {"current_state": "expert"}}, ensure_ascii=False)
+        return f"data: {data}\n\n"
+
+    def on_error(msg: str) -> str:
+        data = json.dumps({"type": "error", "node": None, "data": {"error": msg}}, ensure_ascii=False)
+        return f"data: {data}\n\n"
+
+    queue: asyncio.Queue[str | None] = asyncio.Queue(maxsize=128)
+
+    async def _event_stream():
+        task = asyncio.create_task(
+            _run_turn(c, session_key, tenant_key, message, queue,
+                      on_text=on_text, on_done=on_done, on_error=on_error,
+                      media=ctx["media"], message_id=ctx.get("message_id"),
+                      device_id=ctx.get("device_id"), device_code=ctx.get("device_code"))
+        )
+        try:
+            while True:
+                item = await queue.get()
+                if item is None:
+                    break
+                yield item.encode()
+        finally:
+            if not task.done():
+                task.cancel()
+
+    return StreamingResponse(_event_stream(), media_type="text/event-stream", headers=_SSE_HEADERS)
+
+
+@router.post("/v1/chat/completions", response_model=None)
+async def volcano_chat(request: Request) -> StreamingResponse:
+    c = _get_container(request)
+    try:
+        payload = await request.json()
+    except Exception:
+        payload = {}
+
+    ctx         = resolve_volcano_context(payload, dict(request.headers))
+    message     = ctx["message"]
+    session_key = ctx["session_key"]
+    tenant_key  = ctx["tenant_key"]
+    model_name  = ctx["model"] or "doubao-seed-2-0-pro-260215"
+
+    await _ingest_uploaded_images(
+        c,
+        tenant_key=tenant_key,
+        session_key=session_key,
+        media=ctx["media"],
+        message_id=None,
+        query=message,
+    )
+
+    chat_id    = f"chatcmpl-{uuid.uuid4().hex[:16]}"
+    created_ts = int(time.time())
+
+    def _chunk(delta: dict, finish_reason=None) -> str:
+        obj = {
+            "id": chat_id,
+            "object": "chat.completion.chunk",
+            "created": created_ts,
+            "model": model_name,
+            "choices": [{"index": 0, "delta": delta, "finish_reason": finish_reason}],
+        }
+        return f"data: {json.dumps(obj, ensure_ascii=False)}\n\n"
+
+    def on_text(token: str) -> str:
+        return _chunk({"content": token})
+
+    def on_done() -> str:
+        return _chunk({}, finish_reason="stop") + "data: [DONE]\n\n"
+
+    def on_error(msg: str) -> str:
+        return _chunk({"content": f"[Error: {msg}]"}, finish_reason="stop") + "data: [DONE]\n\n"
+
+    queue: asyncio.Queue[str | None] = asyncio.Queue(maxsize=128)
+
+    async def _event_stream():
+        yield _chunk({"role": "assistant"}).encode()
+        task = asyncio.create_task(
+            _run_turn(c, session_key, tenant_key, message, queue,
+                      on_text=on_text, on_done=on_done, on_error=on_error,
+                      media=ctx["media"],
+                      device_id=ctx.get("device_id"), device_code=ctx.get("device_code"))
+        )
+        try:
+            while True:
+                item = await queue.get()
+                if item is None:
+                    break
+                yield item.encode()
+        finally:
+            if not task.done():
+                task.cancel()
+
+    return StreamingResponse(_event_stream(), media_type="text/event-stream", headers=_SSE_HEADERS)

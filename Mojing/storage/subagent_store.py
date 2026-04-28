@@ -2,7 +2,7 @@
 
 职责：
   - 根据 session_key 前缀路由到对应的 SubagentBase 实现
-  - 从 SessionRepository（nb_session_messages）加载历史记录
+  - 内存缓存消息历史（与 SessionStore 对齐，避免每轮 DB load）
   - 调用 SubagentRunner 执行单轮对话
   - 将新消息写回 SessionRepository
 
@@ -11,12 +11,10 @@
   - 子 Agent 类型注册（由调用方在构造时传入 subagents 列表）
   - SSE 格式化（on_token 回调由调用方提供）
 
-每次 run_turn() 调用都会：
-  1. 重新从 DB 加载最新历史（不内存缓存）
-  2. 必要时同步推进 last_consolidated（压缩工作窗口）
-  3. 调用 subagent.make_context_builder() 构建上下文（含最新分析数据）
-  4. 通过 SubagentRunner 执行 ReactLoop
-  5. 将本轮新消息追加到 DB
+内存缓存策略（对齐 SessionStore）：
+  - session_key → (messages, last_consolidated) 缓存在 _sessions
+  - TTL 淘汰：不活跃超过 session_ttl 秒后下次冷启动
+  - 冷启动：从 DB 读完整历史；热路径：直接取内存
 
 消息持久化复用 SessionRepository（nb_session_messages 表），
 通过不同的 session_key 前缀与主 Agent 隔离。
@@ -25,6 +23,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
 from loguru import logger
@@ -59,6 +58,7 @@ class SubagentStore:
         compressor: ContextCompressor | None = None,
         memory_extractors: dict[str, "ExtractCallback"] | None = None,
         publish_fn: Callable[[str, str, dict[str, Any]], Awaitable[int]] | None = None,
+        session_ttl: int = 1800,
     ) -> None:
         self._runner = SubagentRunner(llm)
         self._subagents: list[SubagentBase] = subagents
@@ -68,6 +68,18 @@ class SubagentStore:
         self._compressor = compressor
         self._memory_extractors = memory_extractors or {}
         self._publish_fn = publish_fn
+        self._session_ttl = session_ttl
+        # session_key → (messages, last_consolidated)
+        self._sessions: dict[str, tuple[list, int]] = {}
+        self._last_active: dict[str, float] = {}
+
+    @property
+    def active_sessions(self) -> list[str]:
+        return list(self._sessions.keys())
+
+    def _evict(self, session_key: str) -> None:
+        self._sessions.pop(session_key, None)
+        self._last_active.pop(session_key, None)
 
     def find_subagent(self, session_key: str) -> SubagentBase | None:
         """根据 session_key 找到对应的子 Agent 类型，无匹配返回 None。"""
@@ -104,9 +116,23 @@ class SubagentStore:
         dispatch_ctx: TurnContext | None = None
         session_lock = self._session_store.get_lock(session_key)
         async with session_lock:
-            # 从 DB 加载消息历史
-            stored, last_consolidated = await self._repo.load_messages(tenant_key, session_key)
-            history = _deserialize_messages(stored)
+            # 内存缓存命中检查（对齐 SessionStore）
+            now = time.monotonic()
+            if (session_key in self._sessions and
+                    now - self._last_active.get(session_key, 0) <= self._session_ttl):
+                history, last_consolidated = self._sessions[session_key]
+                logger.info(
+                    "subagent session.ready: cache_hit session={} history_n={}",
+                    session_key, len(history),
+                )
+            else:
+                stored, last_consolidated = await self._repo.load_messages(tenant_key, session_key)
+                history = _deserialize_messages(stored)
+                logger.info(
+                    "subagent session.cold: db_loaded session={} history_n={}",
+                    session_key, len(history),
+                )
+
             last_consolidated = await self._maybe_compress(
                 subagent=subagent,
                 tenant_key=tenant_key,
@@ -177,6 +203,10 @@ class SubagentStore:
                     )
                 except Exception as exc:
                     logger.warning("SubagentStore.append_messages failed: {}", exc)
+
+            # 回写内存缓存（DB 落库后再更新，保证一致性）
+            self._sessions[session_key] = (updated_history, last_consolidated)
+            self._last_active[session_key] = time.monotonic()
 
             # Dispatch：只有 assistant 实质回复才触发 post-turn 副作用。
             # 与主 Agent 的 `if reply_parts:` 严格对齐 — `new_msgs` 非空只说明进过 loop，

@@ -1,0 +1,381 @@
+"""AppContainer — 应用依赖的统一组装与生命周期管理。
+
+build_container() 负责：
+  - 初始化所有 repos / LLM / agents / stores
+  - 启动后台 TaskWorker
+  - 返回完整的 AppContainer 实例
+
+server.py startup() 负责：
+  - 调用 build_container()
+  - 挂载 admin 路由（需要 app 实例，故留在 server.py）
+  - 将 container 存入 app.state.container
+"""
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass, field
+
+from loguru import logger
+
+from simpleclaw.llm.volcengine import VolcengineLLM
+from simpleclaw.runtime.scope_lock import ScopeLockRegistry
+from simpleclaw.runtime.services import RuntimeServices
+from simpleclaw.tools.registry import ToolRegistry
+
+from Mojing.agent.cold_path import ColdPathHook
+from Mojing.agent.main_agent import MainAgent
+from Mojing.agent.postprocess import PostprocessHook
+from Mojing.api.event_hub import EventHub
+from Mojing.config import (
+    make_db_kwargs,
+    make_deep_research_url,
+    make_device_command_timeout_s,
+    make_device_command_url,
+    make_hook_llm_config,
+    make_image_analysis_url,
+    make_llm_config,
+    make_task_queue,
+)
+from Mojing.runtime.streams import MojingTaskStream
+from Mojing.storage.cron_repo import CronRepository
+from Mojing.storage.database import Database
+from Mojing.storage.deep_report_repo import DeepReportRepository
+from Mojing.storage.document_repo import DocumentRepository
+from Mojing.storage.image_repo import ImageRepository
+from Mojing.storage.memory_repo import MySQLMemory
+from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
+from Mojing.storage.session_repo import SessionRepository
+from Mojing.storage.session_store import SessionStore
+from Mojing.storage.skin_diary_result_repo import SkinDiaryResultRepository
+from Mojing.storage.skin_profile_repo import SkinProfileRepository
+from Mojing.storage.subagent_store import SubagentStore
+from Mojing.storage.tenant_state_repo import TenantStateRepository
+from Mojing.storage.topic_repo import TopicRepository
+from Mojing.tools.recall_memory import RecallMemoryTool
+
+
+@dataclass
+class AppContainer:
+    # 核心基础设施
+    db: Database
+    llm: VolcengineLLM
+    runtime: RuntimeServices
+    event_hub: EventHub
+    task_scope_locks: ScopeLockRegistry
+
+    # Agent
+    main_agent: MainAgent
+    sessions: SessionStore
+    subagent_store: SubagentStore
+    cron_scheduler: object  # CronScheduler
+
+    # 子 Agent 实例（admin 路由需要）
+    skin_diary_subagent: object
+    deep_report_subagent: object
+
+    # Repos（admin 路由 + 测试需要）
+    doc_repo: DocumentRepository
+    topic_repo: TopicRepository
+    session_repo: SessionRepository
+    runtime_task_repo: RuntimeTaskRepository
+    image_repo: ImageRepository
+    skin_profile_repo: SkinProfileRepository
+    tenant_state_repo: TenantStateRepository
+
+    # 后台 Worker tasks
+    worker_tasks: list[asyncio.Task] = field(default_factory=list)
+
+
+async def build_container() -> AppContainer:
+    """初始化所有依赖，启动后台 Worker，返回 AppContainer。"""
+    from Mojing.storage.database import ensure_schema
+    db = Database(**make_db_kwargs())
+    await db.connect()
+    await ensure_schema(db)
+    logger.info("MySQL 已连接，Schema 确认完毕")
+
+    llm      = VolcengineLLM(make_llm_config())
+    hook_llm = VolcengineLLM(make_hook_llm_config())
+    registry = ToolRegistry()
+
+    repo                   = SessionRepository(db)
+    doc_repo               = DocumentRepository(db)
+    topic_repo             = TopicRepository(db)
+    image_repo             = ImageRepository(db)
+    skin_diary_result_repo = SkinDiaryResultRepository(db)
+    deep_report_repo       = DeepReportRepository(db)
+    skin_profile_repo      = SkinProfileRepository(db)
+    tenant_state_repo      = TenantStateRepository(db)
+
+    from Mojing.agent.cron_scheduler import CronScheduler
+    from Mojing.subagent.deep_report import DeepReportSubagent
+    from Mojing.subagent.skin_diary import SkinDiarySubagent
+    from Mojing.tools.cron_tools import (
+        CronAddCronTool,
+        CronAddIntervalTool,
+        CronAddOnceTool,
+        CronListTool,
+        CronRemoveTool,
+    )
+    from Mojing.tools.deep_report_chat import DeepReportChatTool
+    from Mojing.tools.device_command import DeviceCommandTool
+    from Mojing.tools.image_tools import AnalyzeImageTool
+    from Mojing.tools.notify_skin_diary import NotifySkinDiaryChatTool
+
+    _image_analysis_url       = make_image_analysis_url()
+    _deep_research_url        = make_deep_research_url()
+    _device_command_url       = make_device_command_url()
+    _device_command_timeout_s = make_device_command_timeout_s()
+
+    cron_repo        = CronRepository(db)
+    task_repo        = RuntimeTaskRepository(db)
+    task_queue       = make_task_queue()
+    runtime          = RuntimeServices(task_queue=task_queue, task_state_store=task_repo)
+    task_scope_locks = ScopeLockRegistry()
+    registry.set_runtime_services(runtime)
+
+    skin_diary_subagent = SkinDiarySubagent(
+        db=db,
+        document_repo=doc_repo,
+        llm=llm,
+        hook_llm=hook_llm,
+        topic_repo=topic_repo,
+        session_repo=repo,
+    )
+    deep_report_subagent = DeepReportSubagent(
+        db=db,
+        document_repo=doc_repo,
+        llm=llm,
+        hook_llm=hook_llm,
+        topic_repo=topic_repo,
+        session_repo=repo,
+        endpoint_url=_deep_research_url,
+        runtime_task_repo=task_repo,
+    )
+    subagents = [skin_diary_subagent, deep_report_subagent]
+
+    _EXPLORE_AND_ABOVE = frozenset({"explore", "mature"})
+
+    main_agent = MainAgent(
+        db=db,
+        document_repo=doc_repo,
+        image_repo=image_repo,
+        topic_repo=topic_repo,
+        base_registry=registry,
+        runtime_task_repo=task_repo,
+        deep_report_repo=deep_report_repo,
+        tenant_state_repo=tenant_state_repo,
+        tool_factories=[
+            lambda tenant_key: RecallMemoryTool(
+                llm=llm,
+                memory=MySQLMemory(db, tenant_key=tenant_key, source="main"),
+            ),
+            lambda _: AnalyzeImageTool(image_repo=image_repo),
+            lambda _: CronAddOnceTool(cron_repo),
+            lambda _: CronAddIntervalTool(cron_repo),
+            lambda _: CronAddCronTool(cron_repo),
+            lambda _: CronListTool(cron_repo),
+            lambda _: CronRemoveTool(cron_repo),
+            lambda _: DeviceCommandTool(
+                api_url=_device_command_url,
+                timeout_s=_device_command_timeout_s,
+            ),
+            lambda _: DeepReportChatTool(),
+        ],
+        staged_tool_factories=[
+            (_EXPLORE_AND_ABOVE, lambda _: NotifySkinDiaryChatTool()),
+        ],
+    )
+    logger.info("MainAgent 就绪")
+
+    from simpleclaw.context.compressor import ContextCompressor
+    from Mojing.agent.memory_extract import (
+        make_memory_extract_executor,
+        make_memory_extract_submitter,
+    )
+
+    main_compressor        = ContextCompressor(max_tokens=2200, target_tokens=1000, min_keep_tokens=600)
+    main_memory_extractor  = make_memory_extract_submitter(runtime=runtime, source="main")
+    subagent_compressor    = ContextCompressor(max_tokens=2200, target_tokens=1000, min_keep_tokens=600)
+    subagent_memory_extractors = {
+        sub.memory_source(): make_memory_extract_submitter(runtime=runtime, source=sub.memory_source())
+        for sub in subagents
+    }
+
+    event_hub = EventHub()
+
+    sessions = SessionStore(
+        llm=llm,
+        main_agent=main_agent,
+        session_repo=repo,
+        tenant_state_repo=tenant_state_repo,
+        compressor=main_compressor,
+        memory_extractor=main_memory_extractor,
+    )
+    logger.info("SessionStore 就绪")
+
+    subagent_store = SubagentStore(
+        llm=llm,
+        subagents=subagents,
+        session_repo=repo,
+        session_store=sessions,
+        postprocess_runtime=runtime,
+        compressor=subagent_compressor,
+        memory_extractors=subagent_memory_extractors,
+        publish_fn=event_hub.publish,
+    )
+    logger.info("SubagentStore 就绪：subagents={}", [a.name for a in subagents])
+
+    cron_scheduler = CronScheduler(
+        cron_repo=cron_repo,
+        session_store=sessions,
+        publish_fn=event_hub.publish,
+    )
+    cron_scheduler.start()
+
+    postprocess_hook = PostprocessHook(llm=hook_llm, document_repo=doc_repo)
+
+    async def _seed_main_topic_state(tnk: str):
+        from Mojing.agent.cold_path import _initial_topic_state
+        try:
+            stage = await tenant_state_repo.get_stage(tnk)
+        except Exception:
+            stage = "novice"
+        return _initial_topic_state(stage)
+
+    cold_path_hook = ColdPathHook(
+        llm=hook_llm,
+        topic_repo=topic_repo,
+        initial_state_fn=_seed_main_topic_state,
+    )
+    logger.info("PostrunHooks 初始化完成（postprocess / structured_memory 已转为队列驱动）")
+
+    # ------------------------------------------------------------------
+    # 启动后台 Worker
+    # ------------------------------------------------------------------
+    from Mojing.runtime.executors import (
+        make_deep_research_executor,
+        make_image_analysis_executor,
+        make_postprocess_executor,
+        make_skin_profile_sync_executor,
+        make_structured_memory_executor,
+        make_subagent_dispatch_executor,
+    )
+    from Mojing.runtime.triggered_monitor import TriggeredTaskMonitor
+    from Mojing.runtime.worker import TaskWorker
+
+    postprocess_executors = {
+        "postprocess": make_postprocess_executor(postprocess_hook),
+        "skin_profile_sync": make_skin_profile_sync_executor(
+            skin_repo=skin_profile_repo,
+            document_repo=doc_repo,
+            tenant_state_repo=tenant_state_repo,
+            skin_diary_result_repo=skin_diary_result_repo,
+            runtime=runtime,
+        ),
+    }
+    topic_tracking_executors = {
+        "structured_memory": make_structured_memory_executor(cold_path_hook),
+    }
+    for sub in subagents:
+        sub_postprocess_hook = sub.make_postprocess_hook()
+        if sub_postprocess_hook is not None:
+            postprocess_executors[f"{sub.name}_postprocess"] = make_postprocess_executor(sub_postprocess_hook)
+        sub_cold_path_hook = sub.make_cold_path_hook()
+        if sub_cold_path_hook is not None:
+            topic_tracking_executors[f"{sub.name}_structured_memory"] = make_structured_memory_executor(sub_cold_path_hook)
+
+    # 兼容旧 postprocess stream 中尚未消费的 structured_memory 任务
+    legacy_postprocess_executors = {**postprocess_executors, **topic_tracking_executors}
+
+    def _make_worker(stream, executors):
+        return TaskWorker(
+            task_queue,
+            stream,
+            consumer_group="mojing",
+            executors=executors,
+            task_state_store=task_repo,
+            scope_locks=task_scope_locks,
+        )
+
+    triggered_task_monitor = TriggeredTaskMonitor(
+        runtime_task_repo=task_repo,
+        deep_report_repo=deep_report_repo,
+        skin_profile_repo=skin_profile_repo,
+    )
+
+    worker_tasks = [
+        asyncio.create_task(
+            _make_worker(MojingTaskStream.POSTPROCESS, legacy_postprocess_executors).run(),
+            name="worker-postprocess",
+        ),
+        asyncio.create_task(
+            _make_worker(MojingTaskStream.TOPIC_TRACKING, topic_tracking_executors).run(),
+            name="worker-topic-tracking",
+        ),
+        asyncio.create_task(
+            _make_worker(
+                MojingTaskStream.IMAGE_ANALYSIS,
+                {"image_analysis": make_image_analysis_executor(endpoint_url=_image_analysis_url)},
+            ).run(),
+            name="worker-image-analysis",
+        ),
+        asyncio.create_task(
+            _make_worker(
+                MojingTaskStream.MEMORY_EXTRACT,
+                {"memory_extract": make_memory_extract_executor(llm=hook_llm, db=db)},
+            ).run(),
+            name="worker-memory-extract",
+        ),
+        asyncio.create_task(
+            _make_worker(
+                MojingTaskStream.DEEP_RESEARCH,
+                {"deep_research": make_deep_research_executor(endpoint_url=_deep_research_url)},
+            ).run(),
+            name="worker-deep-research",
+        ),
+        asyncio.create_task(
+            _make_worker(
+                MojingTaskStream.SUBAGENT_DISPATCH,
+                {"subagent_dispatch": make_subagent_dispatch_executor(subagent_store)},
+            ).run(),
+            name="worker-subagent-dispatch",
+        ),
+        asyncio.create_task(
+            _make_worker(
+                MojingTaskStream.BACKGROUND,
+                {
+                    "deep_research":    make_deep_research_executor(endpoint_url=_deep_research_url),
+                    "subagent_dispatch": make_subagent_dispatch_executor(subagent_store),
+                },
+            ).run(),
+            name="worker-background-legacy",
+        ),
+        asyncio.create_task(triggered_task_monitor.run(), name="worker-triggered-monitor"),
+    ]
+    logger.info(
+        "TaskWorkers 已启动：postprocess / topic_tracking / image_analysis / memory_extract / "
+        "deep_research / subagent_dispatch / triggered-monitor / background(legacy)"
+    )
+
+    return AppContainer(
+        db=db,
+        llm=llm,
+        runtime=runtime,
+        event_hub=event_hub,
+        task_scope_locks=task_scope_locks,
+        main_agent=main_agent,
+        sessions=sessions,
+        subagent_store=subagent_store,
+        cron_scheduler=cron_scheduler,
+        skin_diary_subagent=skin_diary_subagent,
+        deep_report_subagent=deep_report_subagent,
+        doc_repo=doc_repo,
+        topic_repo=topic_repo,
+        session_repo=repo,
+        runtime_task_repo=task_repo,
+        image_repo=image_repo,
+        skin_profile_repo=skin_profile_repo,
+        tenant_state_repo=tenant_state_repo,
+        worker_tasks=worker_tasks,
+    )

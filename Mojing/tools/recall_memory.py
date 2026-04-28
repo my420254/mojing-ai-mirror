@@ -81,17 +81,23 @@ class RecallMemoryTool(Tool):
         self._query = query
         self._prefetch_task = None
         if query and needs_memory_recall(query):
+            matched_kws = [kw for kw in _RECALL_KEYWORDS if kw in query]
+            logger.info("recall_memory 预热启动: query={!r} matched_keywords={}", query[:60], matched_kws)
             self._prefetch_task = asyncio.create_task(self._prefetch(query))
-            logger.debug("recall_memory 预热启动: query_len={}", len(query))
 
     async def execute(self, **_) -> ToolResult:
         if self._prefetch_task is None:
+            logger.info("recall_memory execute: no prefetch task (query did not match recall keywords)")
             return ToolResult(content="（无相关历史记忆）")
+        prefetch_done = self._prefetch_task.done()
+        logger.info("recall_memory execute: awaiting prefetch (already_done={})", prefetch_done)
         try:
             recalled = await self._prefetch_task
         except Exception as exc:
             logger.warning("recall_memory 预热失败: {}", exc)
             return ToolResult(content="（记忆召回失败，请直接根据已知信息回答）")
+        logger.info("recall_memory execute: result_len={} content_preview={!r}",
+                    len(recalled or ""), (recalled or "")[:80])
         return ToolResult(content=recalled or "（未找到相关历史记忆）")
 
     # ------------------------------------------------------------------
@@ -101,6 +107,7 @@ class RecallMemoryTool(Tool):
     async def _prefetch(self, query: str) -> str:
         """Stage 1 关键词匹配 + Stage 2 轻量 LLM 选择器 → 取全文 → 格式化。"""
         all_items = await self._memory.retrieve(top_k=20)
+        logger.info("recall_memory _prefetch: memory_items_fetched={}", len(all_items))
         if not all_items:
             return ""
 
@@ -108,15 +115,20 @@ class RecallMemoryTool(Tool):
         kw_task  = asyncio.create_task(_keyword_match_async(query, all_items))
         lm_task  = asyncio.create_task(self._lite_model_select(query, all_items))
         kw_ids, lm_ids = await asyncio.gather(kw_task, lm_task)
+        logger.info("recall_memory _prefetch: kw_ids={} lm_ids={} → using={}",
+                    kw_ids, lm_ids, "lm" if lm_ids else "kw")
 
         chosen_ids = lm_ids if lm_ids else kw_ids
         if not chosen_ids:
+            logger.info("recall_memory _prefetch: no items selected, returning empty")
             return ""
 
         chosen_items = [all_items[i] for i in chosen_ids if i < len(all_items)]
         if not chosen_items:
             return ""
 
+        logger.info("recall_memory _prefetch: selected_keys={}",
+                    [item.key for item in chosen_items])
         parts = ["# 相关历史记忆"]
         for item in chosen_items:
             parts.append(f"## {item.key}\n\n{item.content}")
@@ -133,6 +145,7 @@ class RecallMemoryTool(Tool):
             query=query,
             index=index_lines,
         )
+        logger.debug("recall lite_select prompt index:\n{}", index_lines)
         raw = ""
         try:
             async for chunk in self._llm.stream_with_retry(
@@ -143,11 +156,12 @@ class RecallMemoryTool(Tool):
                 if isinstance(chunk, TextChunk):
                     raw += chunk.token
             raw = raw.strip()
+            logger.info("recall lite_select raw_output={!r}", raw)
             result = json.loads(raw)
             if isinstance(result, list):
                 return [int(x) - 1 for x in result if isinstance(x, int) and x >= 1]
         except Exception as exc:
-            logger.debug("recall lite_select 失败: {} raw={!r}", exc, raw[:80])
+            logger.warning("recall lite_select 失败: {} raw={!r}", exc, raw[:80])
         return []
 
 
