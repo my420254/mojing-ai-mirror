@@ -69,5 +69,3 @@ mojing-project-master/
 coverage/
 .nyc_output/
 
-# towxml 由 npm install 还原（不入库，避免大体积）
-miniprogram/towxml/
