@@ -275,6 +275,26 @@
   line-height: 30rpx;
 }
 
+.report-type {
+  font-size: 20rpx;
+  color: #b8a890;
+  line-height: 30rpx;
+}
+
+/* 当 deep_analysis_reports.overview_json 非空时启用 */
+.report-type--clickable {
+  color: #c4917e;
+  text-decoration: underline;
+  text-decoration-style: dashed;
+  text-underline-offset: 4rpx;
+}
+
+.report-type-arrow {
+  font-size: 20rpx;
+  color: #c4917e;
+  margin-left: 4rpx;
+}
+
 .report-intro-card {
   background: linear-gradient(to right, rgba(212,160,106,0.08), rgba(242,196,179,0.05));
   border-radius: 14rpx;

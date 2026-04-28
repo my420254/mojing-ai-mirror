@@ -91,7 +91,8 @@
       <!-- 报告头部信息 -->
       <view class="report-header">
         <view class="report-date-row">
-          <text class="report-date">{{reportDate}} · {{reportType}}</text>
+          <text class="report-date">{{reportDate}} · </text>
+          <text class="report-type {{hasOverview ? 'report-type--clickable' : ''}}" bindtap="handleOpenOverview">{{reportType}}<text wx:if="{{hasOverview}}" class="report-type-arrow"> ›</text></text>
         </view>
         <view class="report-intro-card">
         <text class="report-intro-icon">✦</text>

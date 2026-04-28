@@ -1,0 +1,8 @@
+{
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "",
+  "backgroundColor": "#faf6f2",
+  "usingComponents": {
+    "towxml": "/miniprogram_npm/towxml/towxml"
+  }
+}

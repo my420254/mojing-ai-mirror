@@ -27,6 +27,16 @@ function getReport(reportId) {
 }
 
 /**
+ * 获取深度报告 overview markdown 详情（懒加载）
+ * 后端从 mojing_deep_analysis_reports.overview_json 读取并切分参考文献后返回。
+ * @param {string} reportId
+ */
+function getReportOverview(reportId) {
+  return request({ url: '/report/' + reportId + '/overview', method: 'GET' })
+    .then(function(res) { return res.data })
+}
+
+/**
  * 标记报告已读
  * @param {string} reportId
  */
@@ -67,4 +77,4 @@ function regenerateReport(reportId, focusTags) {
   }).then(function(res) { return res.data })
 }
 
-module.exports = { getLatestReport, getReport, markRead, getReportList, getGrowthChart, regenerateReport }
+module.exports = { getLatestReport, getReport, getReportOverview, markRead, getReportList, getGrowthChart, regenerateReport }

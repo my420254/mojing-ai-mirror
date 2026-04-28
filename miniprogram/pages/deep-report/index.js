@@ -48,6 +48,7 @@ Page({
     // 以下字段由 API 响应后通过 _distributePageData() 分发，初始为空
     reportDate: '',
     reportType: '深度检测报告',
+    hasOverview: false,
     introText: '',
 
     radarDimensions: [],
@@ -223,6 +224,10 @@ Page({
       // Tab4 — 成长追踪
       trackTalentTags: track.talentTags || [],
       trackSignalItems: track.signalItems || [],
+
+      // 入口可点击判断（"深度检测报告"标签）：来自 overview.hasDeepOverview
+      // 严格 === true 判定，防御 jackson 类型漂移把 boolean 序列化成字符串 "false" 等情况
+      hasOverview: overview.hasDeepOverview === true,
     })
   },
 
@@ -317,6 +322,17 @@ Page({
 
   handleOpenHistory() {
     wx.navigateTo({ url: '/pages/deep-report-history/index' })
+  },
+
+  /**
+   * 跳转 deep-report-overview 详情页：仅当 hasOverview=true 时生效。
+   * bindtap 始终绑定，运行时再用 hasOverview 守卫，避免 wxml 条件 bindtap 兼容性坑。
+   */
+  handleOpenOverview() {
+    if (!this.data.hasOverview) return
+    const reportId = this._loadedReportId || ''
+    if (!reportId) return
+    wx.navigateTo({ url: '/pages/deep-report-overview/index?reportId=' + reportId })
   },
 
   handleRegenerate(e) {
