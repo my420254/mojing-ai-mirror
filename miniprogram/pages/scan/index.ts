@@ -10,6 +10,8 @@ let scanBusy = false
 let albumDecodeBusy = false
 /** 为 true 表示已成功解析并即将进入 bind-mirror，onUnload 不清 global deviceInfo */
 let scanLeavingAfterSuccessfulParse = false
+/** 点击扫描框后识别动效计时器 */
+let frameAnimTimer: number | null = null
 
 Page({
   data: {
@@ -17,12 +19,18 @@ Page({
     flashOn: false,
     /** camera 组件 flash：关 / 常亮（扫码补光） */
     cameraFlash: 'off' as 'auto' | 'on' | 'off' | 'torch',
+    /** 扫描框识别动效（点击框区域触发） */
+    frameAnimating: false,
   },
 
   onLoad() {
     scanLeavingAfterSuccessfulParse = false
     scanBusy = false
     albumDecodeBusy = false
+    if (frameAnimTimer) {
+      clearTimeout(frameAnimTimer)
+      frameAnimTimer = null
+    }
     this.setData({ statusBarHeight: wx.getSystemInfoSync().statusBarHeight })
   },
 
@@ -35,6 +43,10 @@ Page({
   onUnload() {
     scanBusy = false
     albumDecodeBusy = false
+    if (frameAnimTimer) {
+      clearTimeout(frameAnimTimer)
+      frameAnimTimer = null
+    }
     if (!scanLeavingAfterSuccessfulParse) {
       clearBindFlowDraftState()
     }
@@ -56,10 +68,6 @@ Page({
 
   onAlbumIconError(e: WechatMiniprogram.CoverImageError) {
     console.error('[scan] 相册 cover-image 加载失败', e?.detail)
-  },
-
-  onShutterIconError(e: WechatMiniprogram.CoverImageError) {
-    console.error('[scan] 快门 cover-image 加载失败', e?.detail)
   },
 
   onFlashIconError(e: WechatMiniprogram.CoverImageError) {
@@ -119,22 +127,20 @@ Page({
     })
   },
 
-  /** 调起微信系统扫码（与旧版 uni.scanCode 一致；camera 预览仍为主路径） */
-  onSystemScanCode() {
-    if (scanBusy) return
-    wx.scanCode({
-      onlyFromCamera: true,
-      scanType: ['qrCode', 'barCode'],
-      success: (res) => {
-        this.applyScanResult(res.result)
-      },
-      fail: (err) => {
-        if (err.errMsg?.includes('cancel')) return
-        wx.redirectTo({
-          url: `/pages/flow-failure/index?scene=scan&desc=${encodeURIComponent('扫码未完成，请重试或检查相机权限。')}`,
-        })
-      },
-    })
+  onTapScanFrame() {
+    this.startFrameRecognitionAnim()
+  },
+
+  startFrameRecognitionAnim() {
+    if (frameAnimTimer) {
+      clearTimeout(frameAnimTimer)
+      frameAnimTimer = null
+    }
+    this.setData({ frameAnimating: true })
+    frameAnimTimer = setTimeout(() => {
+      this.setData({ frameAnimating: false })
+      frameAnimTimer = null
+    }, 1600) as unknown as number
   },
 
   onCameraError(e: WechatMiniprogram.CustomEvent) {
@@ -149,7 +155,9 @@ Page({
   onCameraScanCode(e: WechatMiniprogram.CustomEvent<{ result: string }>) {
     if (scanBusy) return
     const raw = e.detail?.result
-    if (raw) this.applyScanResult(raw)
+    if (!raw) return
+    this.startFrameRecognitionAnim()
+    this.applyScanResult(raw)
   },
 
   applyScanResult(raw: string) {

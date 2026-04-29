@@ -395,5 +395,15 @@
     </view>
   </view>
 
+  <login-sheet
+    visible="{{type === 'genie' && showLoginSheet}}"
+    panelHeightPx="{{loginPanelHeightPx}}"
+    bind:close="onLoginSheetMaskTap"
+    bind:success="onLoginSheetSuccess"
+    bind:phonelogin="goPhoneLoginFromSheet"
+    bind:agreement="goLoginAgreement"
+    bind:privacy="goLoginPrivacy"
+  />
+
   <genie-chat-fab wx:if="{{type !== 'genie'}}" />
 </view>

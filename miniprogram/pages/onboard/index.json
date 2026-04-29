@@ -1,5 +1,8 @@
 {
   "navigationStyle": "custom",
   "navigationBarTextStyle": "black",
-  "backgroundColor": "#fff6f4"
+  "backgroundColor": "#fff6f4",
+  "usingComponents": {
+    "login-sheet": "/components/login-sheet/index"
+  }
 }

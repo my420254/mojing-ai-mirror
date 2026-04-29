@@ -523,6 +523,9 @@ Page({
     historyLoading: false,
     /** 魔镜精灵：未登录时展示登录引导，禁止发消息 */
     genieChatNeedLogin: false,
+    /** 精灵服务内登录弹层（保持当前页底图） */
+    showLoginSheet: false,
+    loginPanelHeightPx: 0,
     /** 深度报告：SSE 发送中，禁止重复提交 */
     reportSending: false,
     /** 深度报告：当前要解读的报告 ID（来自 onLoad URL 参数）；空 → Agent 读最新一份 */
@@ -584,6 +587,7 @@ Page({
       inputCanSend: false,
       reportId,
     })
+    this._syncLoginPanelHeight()
 
     // 魔镜精灵：已登录才拉历史；未登录仅展示登录引导
     if (isGenie && genieLoggedIn) {
@@ -862,6 +866,7 @@ Page({
   },
 
   onShow() {
+    this._syncLoginPanelHeight()
     if (this.data.type === 'genie') {
       const loggedIn = Boolean(getAccessToken())
       if (!loggedIn) {
@@ -947,7 +952,40 @@ Page({
 
   /** 跳转新版底部登录弹层入口，登录成功后返回本页 */
   goLoginForChat() {
-    wx.navigateTo({ url: '/pages/onboard/index?from=chat&showLoginSheet=1' })
+    this._syncLoginPanelHeight()
+    this.setData({ showLoginSheet: true })
+  },
+
+  _syncLoginPanelHeight() {
+    const sys = wx.getSystemInfoSync()
+    const winH = sys.windowHeight || 667
+    this.setData({ loginPanelHeightPx: Math.round(winH / 2) })
+  },
+
+  onLoginSheetMaskTap() {
+    this.setData({ showLoginSheet: false })
+  },
+
+  onLoginSheetSuccess() {
+    this.setData({
+      showLoginSheet: false,
+      genieChatNeedLogin: false,
+      historyLoading: true,
+    })
+    void this.loadChatHistoryForGenie()
+  },
+
+  goPhoneLoginFromSheet() {
+    this.setData({ showLoginSheet: false })
+    wx.navigateTo({ url: '/pages/phone-login/index?from=chat' })
+  },
+
+  goLoginAgreement() {
+    wx.navigateTo({ url: '/pages/legal/index?type=agreement' })
+  },
+
+  goLoginPrivacy() {
+    wx.navigateTo({ url: '/pages/legal/index?type=privacy' })
   },
 
   async syncGenieLastReadFromServer() {
