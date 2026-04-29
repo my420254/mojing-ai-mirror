@@ -89,6 +89,86 @@ class DeepReportRepository:
             tuple(params),
         )
 
+    async def find_by_report_id_full(
+        self,
+        tenant_key: str,
+        report_id: str,
+    ) -> dict[str, Any] | None:
+        """三表 JOIN 按 reportId 查指定报告（双条件 user_id + report_id 强校验）。
+
+        仅 status='done' 且 deleted=0；返回 slow_* / deep_* / agent_* 字段。
+        跨租户报告会被静默过滤（user_id 不匹配返回 None）。
+        """
+        return await self._fetch_one_full(
+            "AND s.report_id = %s LIMIT 1",
+            (tenant_key, report_id),
+        )
+
+    async def find_latest_full(self, tenant_key: str) -> dict[str, Any] | None:
+        """三表 JOIN 按 create_time DESC 查该用户最新一份完成态报告。"""
+        return await self._fetch_one_full(
+            "ORDER BY s.create_time DESC LIMIT 1",
+            (tenant_key,),
+        )
+
+    async def _fetch_one_full(
+        self,
+        tail_sql: str,
+        params: tuple[Any, ...],
+    ) -> dict[str, Any] | None:
+        """新方法专用：JOIN nb_slow_model_reports + deep + agent 三张表。
+
+        字段命名：slow_* / deep_* / agent_*，与旧方法的 analysis_* / field_* 区分，
+        避免误用。LEFT JOIN 让 deep / agent 缺段时不阻塞 slow 主体读取。
+        """
+        sql = f"""
+            SELECT
+                s.report_id, s.user_id, s.session_id, s.status,
+                s.model_name, s.model_version, s.trace_id,
+                s.summary, s.read_status, s.notified,
+                s.overview_json AS slow_overview,
+                s.decode_json   AS slow_decode,
+                s.secret_json   AS slow_secret,
+                s.track_json    AS slow_track,
+                s.create_time, s.update_time,
+                d.strategy_version,
+                d.overview_json AS deep_overview,
+                d.decode_json   AS deep_decode,
+                d.secret_json   AS deep_secret,
+                d.track_json    AS deep_track,
+                a.overview_json AS agent_overview,
+                a.decode_json   AS agent_decode,
+                a.secret_json   AS agent_secret,
+                a.track_json    AS agent_track
+            FROM nb_slow_model_reports s
+            LEFT JOIN nb_deep_analysis_reports d
+              ON d.report_id = s.report_id AND d.deleted = 0
+            LEFT JOIN nb_agent_field_reports a
+              ON a.report_id = s.report_id AND a.deleted = 0
+            WHERE s.user_id = %s AND s.deleted = 0 AND s.status = 'done'
+            {tail_sql}
+        """
+        async with self._db.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(sql, params)
+                row = await cur.fetchone()
+                cols = [d[0] for d in cur.description] if cur.description else []
+        if row is None:
+            return None
+        item = dict(zip(cols, row))
+        json_fields = (
+            "slow_overview", "slow_decode", "slow_secret", "slow_track",
+            "deep_overview", "deep_decode", "deep_secret", "deep_track",
+            "agent_overview", "agent_decode", "agent_secret", "agent_track",
+        )
+        for key in json_fields:
+            item[key] = self.parse_json_field(item.get(key))
+        for key in ("create_time", "update_time"):
+            value = item.get(key)
+            if isinstance(value, datetime):
+                item[key] = value.strftime("%Y-%m-%d %H:%M:%S")
+        return item
+
     async def _fetch_one(self, where_sql: str, params: tuple[Any, ...]) -> dict[str, Any] | None:
         async with self._db.acquire() as conn:
             async with conn.cursor() as cur:

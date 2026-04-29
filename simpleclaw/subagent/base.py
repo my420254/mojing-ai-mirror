@@ -75,12 +75,24 @@ class SubagentBase(ABC):
     # 可选方法：默认为空操作，子 Agent 按需覆盖
     # ------------------------------------------------------------------
 
-    async def fetch_dynamic_sections(self, tenant_key: str) -> list[str]:
+    async def fetch_dynamic_sections(
+        self,
+        tenant_key: str,
+        *,
+        report_id: str | None = None,
+    ) -> list[str]:
         """返回每轮动态注入系统提示的段落（如 USER.md）。
 
         每轮调用，结果通过 ContextBuilder.build(dynamic_sections=...) 注入。
+
+        Args:
+            tenant_key: 租户标识。
+            report_id:  可选的报告 ID，仅深度报告子 Agent 使用；其他子 Agent 忽略。
+                        keyword-only 保证向后兼容（旧调用点无需修改）。
+
         默认返回空列表。
         """
+        del report_id
         return []
 
     async def fetch_reminder(self, tenant_key: str) -> str | None:

@@ -73,6 +73,11 @@ def resolve_agent_chat_context(payload: dict[str, Any]) -> dict[str, Any]:
     device_id = payload.get("device_id") or payload.get("deviceId") or user_context.get("device_id") or user_context.get("deviceId")
     device_code = payload.get("device_code") or payload.get("deviceCode") or user_context.get("device_code") or user_context.get("deviceCode")
 
+    # 深度报告子 Agent 专用：前端可显式指定要解读的报告 ID（兼容 snake / camel）
+    # 一次性归一化：兼容字面 "0"、空白字符串、None、缺省键。
+    raw_report_id = payload.get("report_id") or payload.get("reportId") or ""
+    report_id = str(raw_report_id).strip() or None
+
     return {
         "tenant_key":   user_id,
         "session_key":  session_key,
@@ -82,6 +87,7 @@ def resolve_agent_chat_context(payload: dict[str, Any]) -> dict[str, Any]:
         "device_id":    device_id,
         "device_code":  device_code,
         "user_context": user_context,
+        "report_id":    report_id,
         "stream":       payload.get("stream", True),
     }
 

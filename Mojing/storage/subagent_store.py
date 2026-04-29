@@ -97,6 +97,7 @@ class SubagentStore:
         on_token: Callable[[str], Awaitable[None]] | None = None,
         media: list[str] | None = None,
         message_id: str | None = None,
+        report_id: str | None = None,
     ) -> str:
         """执行单轮子 Agent 对话，持久化新消息，返回完整回复文本。
 
@@ -105,6 +106,8 @@ class SubagentStore:
             tenant_key:   租户标识
             message:      本轮用户消息
             on_token:     流式 token 回调（可选，用于 SSE 实时推送）
+            report_id:    可选的深度报告 ID；仅深度报告子 Agent 会消费，
+                          其他子 Agent 忽略。缺省时子 Agent 走 latest fallback。
 
         Returns:
             完整回复文本（同时已写入 DB）
@@ -144,7 +147,10 @@ class SubagentStore:
 
             # 构建本轮上下文
             context_builder = await subagent.make_context_builder(tenant_key)
-            dynamic_sections = await subagent.fetch_dynamic_sections(tenant_key)
+            dynamic_sections = await subagent.fetch_dynamic_sections(
+                tenant_key,
+                report_id=report_id,
+            )
             reminder = await subagent.fetch_reminder(tenant_key)
             tool_registry = subagent.make_tool_registry(tenant_key)
 
