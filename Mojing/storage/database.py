@@ -180,6 +180,56 @@ async def ensure_schema(db: "Database") -> None:
         )
         """,
         """
+        CREATE TABLE IF NOT EXISTS nb_skin_diary_current_concerns (
+            id            BIGINT NOT NULL AUTO_INCREMENT COMMENT '主键',
+            tenant_key    VARCHAR(128) NOT NULL,
+            label         VARCHAR(128) NOT NULL COMMENT '当前关注短标签，如 下巴闭口',
+            active_label_key VARCHAR(128) NULL COMMENT '未删除时用于唯一约束的规范化 label',
+            issue_type    VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '痘痘/泛红/闭口等',
+            body_part     VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '下巴/脸颊等部位',
+            sensation     VARCHAR(128) NOT NULL DEFAULT '' COMMENT '痒/刺痛/紧绷等用户感受',
+            source        VARCHAR(32)  NOT NULL DEFAULT 'user_claim' COMMENT 'user_claim/image_review/mixed',
+            status        VARCHAR(32)  NOT NULL DEFAULT 'pending_confirmation' COMMENT 'pending_confirmation/confirmed',
+            evidence      TEXT NULL COMMENT '用户原话或复核依据摘要',
+            note          TEXT NULL COMMENT '护理/观察备注',
+            created_at    DATETIME NOT NULL,
+            updated_at    DATETIME NOT NULL,
+            confirmed_at  DATETIME NULL,
+            deleted       BIT(1) DEFAULT b'0',
+            PRIMARY KEY (id),
+            KEY idx_skin_diary_concern_active (tenant_key, deleted, updated_at),
+            KEY idx_skin_diary_concern_label  (tenant_key, label, deleted),
+            UNIQUE KEY uk_skin_diary_active_concern (tenant_key, active_label_key)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS nb_skin_diary_detection_disputes (
+            id            BIGINT NOT NULL AUTO_INCREMENT COMMENT '主键',
+            tenant_key    VARCHAR(128) NOT NULL,
+            session_key   VARCHAR(256) NOT NULL,
+            active_key    VARCHAR(32) NULL DEFAULT 'active' COMMENT 'active 表示当前活跃；关闭后置 NULL',
+            issue         VARCHAR(128) NOT NULL DEFAULT '检测异议',
+            issue_type    VARCHAR(64)  NOT NULL DEFAULT '',
+            body_part     VARCHAR(64)  NOT NULL DEFAULT '',
+            asked_count   INT NOT NULL DEFAULT 0,
+            refused       TINYINT(1) NOT NULL DEFAULT 0,
+            retake_invited TINYINT(1) NOT NULL DEFAULT 0,
+            retake_received TINYINT(1) NOT NULL DEFAULT 0,
+            stage         VARCHAR(32) NOT NULL DEFAULT 'questioning',
+            concern_confirmed TINYINT(1) NOT NULL DEFAULT 0,
+            concern_recorded  TINYINT(1) NOT NULL DEFAULT 0,
+            last_user_message TEXT NULL,
+            last_assistant_reply TEXT NULL,
+            created_at    DATETIME NOT NULL,
+            updated_at    DATETIME NOT NULL,
+            closed_at     DATETIME NULL,
+            deleted       BIT(1) DEFAULT b'0',
+            PRIMARY KEY (id),
+            UNIQUE KEY uk_skin_diary_active_dispute (tenant_key, session_key, active_key),
+            KEY idx_skin_diary_dispute_lookup (tenant_key, session_key, updated_at)
+        )
+        """,
+        """
         CREATE TABLE IF NOT EXISTS nb_skin_diary_sessions (
             id                 VARCHAR(64)  NOT NULL,
             tenant_key         VARCHAR(128) NOT NULL,
@@ -381,6 +431,62 @@ async def ensure_schema(db: "Database") -> None:
                     """
                     ALTER TABLE nb_runtime_tasks
                     ADD COLUMN scope_key VARCHAR(255) NULL AFTER session_key
+                    """
+                )
+
+            # 迁移：当前关注增加 active_label_key，用于原子 upsert 的唯一约束。
+            await cur.execute(
+                """
+                SELECT COUNT(*) FROM information_schema.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME   = 'nb_skin_diary_current_concerns'
+                  AND COLUMN_NAME  = 'active_label_key'
+                """
+            )
+            row = await cur.fetchone()
+            if row and row[0] == 0:
+                await cur.execute(
+                    """
+                    ALTER TABLE nb_skin_diary_current_concerns
+                    ADD COLUMN active_label_key VARCHAR(128) NULL COMMENT '未删除时用于唯一约束的规范化 label' AFTER label
+                    """
+                )
+            await cur.execute(
+                """
+                UPDATE nb_skin_diary_current_concerns
+                SET active_label_key = LOWER(TRIM(label))
+                WHERE deleted = 0 AND active_label_key IS NULL
+                """
+            )
+            await cur.execute(
+                """
+                UPDATE nb_skin_diary_current_concerns older
+                JOIN nb_skin_diary_current_concerns newer
+                  ON older.tenant_key = newer.tenant_key
+                 AND older.active_label_key = newer.active_label_key
+                 AND older.id < newer.id
+                 AND older.deleted = 0
+                 AND newer.deleted = 0
+                 AND older.active_label_key IS NOT NULL
+                SET older.deleted = b'1',
+                    older.active_label_key = NULL,
+                    older.updated_at = newer.updated_at
+                """
+            )
+            await cur.execute(
+                """
+                SELECT COUNT(*) FROM information_schema.STATISTICS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME   = 'nb_skin_diary_current_concerns'
+                  AND INDEX_NAME   = 'uk_skin_diary_active_concern'
+                """
+            )
+            row = await cur.fetchone()
+            if row and row[0] == 0:
+                await cur.execute(
+                    """
+                    CREATE UNIQUE INDEX uk_skin_diary_active_concern
+                    ON nb_skin_diary_current_concerns (tenant_key, active_label_key)
                     """
                 )
 

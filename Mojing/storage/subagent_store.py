@@ -116,9 +116,21 @@ class SubagentStore:
             )
             messages_before = len(history)
 
-            # 构建本轮上下文
+            # 构建本轮上下文。actual_media 是用户本轮真实上传；model_media 允许
+            # 子 Agent 在明确复核历史图时附带最近图片，但不应污染 cold_path 的
+            # “本轮上传”系统信号。
+            actual_media = list(media or [])
+            model_media = await subagent.prepare_turn_media(
+                tenant_key,
+                message=message,
+                media=actual_media,
+            )
             context_builder = await subagent.make_context_builder(tenant_key)
-            dynamic_sections = await subagent.fetch_dynamic_sections(tenant_key)
+            dynamic_sections = await subagent.fetch_turn_dynamic_sections(
+                tenant_key,
+                message=message,
+                media=actual_media,
+            )
             reminder = await subagent.fetch_reminder(tenant_key)
             tool_registry = subagent.make_tool_registry(tenant_key)
 
@@ -129,7 +141,7 @@ class SubagentStore:
                         tenant_key=tenant_key,
                         session_key=session_key,
                         query=message,
-                        media=list(media or []),
+                        media=actual_media,
                         message_id=message_id,
                     )
 
@@ -158,7 +170,8 @@ class SubagentStore:
                 tool_registry=tool_registry,
                 dynamic_sections=dynamic_sections,
                 reminder=reminder,
-                media=list(media or []),
+                media=actual_media,
+                model_media=model_media,
                 on_token=_on_token,
                 consolidated_from=last_consolidated,
             )
@@ -187,7 +200,15 @@ class SubagentStore:
                     session_key=session_key,
                     user_message=message,
                     assistant_reply=reply,
+                    media=actual_media,
                 )
+                try:
+                    await subagent.on_turn_completed(dispatch_ctx)
+                except Exception as exc:
+                    logger.warning(
+                        "subagent on_turn_completed failed: subagent={} tenant={} session={} err={}",
+                        subagent.name, tenant_key, session_key, exc,
+                    )
 
         if dispatch_ctx is not None:
             # 三档优先级（从最优到 fallback）：
@@ -289,6 +310,7 @@ class SubagentStore:
             "session_key": ctx.session_key,
             "user_message": ctx.user_message,
             "assistant_reply": ctx.assistant_reply,
+            "media": list(ctx.media or []),
         }
         tasks: list[TaskEnvelope] = []
         if subagent.make_postprocess_hook() is not None:

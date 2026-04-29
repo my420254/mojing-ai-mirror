@@ -149,6 +149,7 @@ async def startup() -> None:
         hook_llm=hook_llm,     # 子 Agent 的后台 hook 用 lite
         topic_repo=topic_repo,
         session_repo=repo,
+        image_repo=_image_repo,
     )
     deep_report_subagent = DeepReportSubagent(
         db=_db,

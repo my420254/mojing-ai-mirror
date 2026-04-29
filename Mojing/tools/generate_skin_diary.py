@@ -65,5 +65,17 @@ class GenerateSkinDiaryTool(Tool):
             self._tenant_key, has_data,
         )
         return ToolResult(
-            content=json.dumps({"ok": True, "has_data": has_data}, ensure_ascii=False)
+            content=json.dumps(
+                {
+                    "ok": True,
+                    "has_data": has_data,
+                    "latest_diary_date": result.get("diary_date") if result else None,
+                    "latest_diary_slot": result.get("diary_slot") if result else None,
+                    "manual_regeneration_policy": (
+                        "如果本轮是用户第一次要求再生成且已有历史日记，先展示历史；"
+                        "只有用户明确不满意或继续要求刷新时，才生成新版本并保留旧版本。"
+                    ),
+                },
+                ensure_ascii=False,
+            )
         )

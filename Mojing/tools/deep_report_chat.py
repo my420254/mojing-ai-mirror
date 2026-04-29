@@ -40,8 +40,9 @@ class DeepReportChatTool(Tool):
             self._tenant_key = tenant_key
         self._query = str(query or "").strip()
 
-    async def prepare_task(self, **_) -> TaskEnvelope | ToolResult:
-        if not self._query:
+    async def prepare_task(self, **kwargs) -> TaskEnvelope | ToolResult:
+        query = self._query or str(kwargs.get("task") or "").strip()
+        if not query:
             return ToolResult(
                 content=json.dumps({"ok": False, "error": "missing user query"}, ensure_ascii=False),
                 ok=False,
@@ -53,7 +54,7 @@ class DeepReportChatTool(Tool):
             payload={
                 "session_key": session_key,
                 "tenant_key": self._tenant_key,
-                "message": self._query,
+                "message": query,
                 "source": "deep_report_chat",
             },
             stream=MojingTaskStream.SUBAGENT_DISPATCH,
