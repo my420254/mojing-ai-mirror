@@ -23,7 +23,8 @@
           <text class="gt-day0-date">{{reportDate}}</text>
         </view>
       </view>
-      <text class="gt-day0-text">我已经见证过很多张脸的变化啦，每一张脸的故事都不一样，你的故事，今天才刚刚开始哟～✨</text>
+      <text class="gt-day0-text" wx:if="{{isFirstReport}}">我已经见证过很多张脸的变化啦，每一张脸的故事都不一样，你的故事，今天才刚刚开始哟～✨</text>
+      <text class="gt-day0-text" wx:else>又见面啦～看着你一步步走过来，皮肤上的细微变化正在悄悄发生，继续加油呀 ✨</text>
     </view>
     <view class="gt-card-inset-shadow"></view>
   </view>
@@ -56,7 +57,10 @@
         </scroll-view>
         <!-- Canvas 2D 折线图 -->
         <view class="gt-canvas-wrap">
-          <canvas type="2d" id="growth-chart" class="gt-canvas"></canvas>
+          <canvas type="2d" id="growth-chart" class="gt-canvas" bindtouchstart="handleCanvasTouch"></canvas>
+          <view class="gt-chart-tip" wx:if="{{tipVisible}}" style="left: {{tipX}}px; top: {{tipY}}px;">
+            <text class="gt-chart-tip-text">{{tipDate}} · {{tipDim}} · {{tipScore}}分</text>
+          </view>
         </view>
       </view>
       <view class="gt-chart-area" wx:else>
@@ -72,13 +76,6 @@
         </view>
       </view>
 
-      <!-- 图例 -->
-      <view class="gt-legend">
-        <view class="gt-legend-item" wx:for="{{legendItems}}" wx:key="label">
-          <view class="gt-legend-dot" style="background: {{item.color}}"></view>
-          <text class="gt-legend-label">{{item.label}}</text>
-        </view>
-      </view>
     </view>
   </view>
 

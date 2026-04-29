@@ -55,12 +55,24 @@ function getReportList(limit) {
 }
 
 /**
- * 获取成长趋势折线图数据点
+ * 获取成长趋势折线图数据（含 dayNumber/isFirstReport 快照元信息）
+ * @param {string} reportId 当前打开报告ID；不传则走兼容路径返回全量
  * @param {number} limit
+ * @returns {Promise<{points: Array, dayNumber: number, isFirstReport: boolean, firstDeepReportTime: string}>}
  */
-function getGrowthChart(limit) {
-  return request({ url: '/report/growth-chart', method: 'GET', params: { limit: limit || 50 }, custom: { showLoading: false } })
-    .then(function(res) { return Array.isArray(res.data) ? res.data : [] })
+function getGrowthChart(reportId, limit) {
+  var params = { limit: limit || 50 }
+  if (reportId) params.reportId = reportId
+  return request({ url: '/report/growth-chart', method: 'GET', params: params, custom: { showLoading: false } })
+    .then(function(res) {
+      var data = res.data || {}
+      return {
+        points: Array.isArray(data.points) ? data.points : [],
+        dayNumber: typeof data.dayNumber === 'number' ? data.dayNumber : 1,
+        isFirstReport: data.isFirstReport === true,
+        firstDeepReportTime: data.firstDeepReportTime || '',
+      }
+    })
 }
 
 /**

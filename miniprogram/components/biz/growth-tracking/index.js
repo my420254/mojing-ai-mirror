@@ -13,9 +13,15 @@ const TALENT_COLORS = [
 
 // 折线图 Y 轴级别
 const STATUS_LEVEL = { '超棒': 4, '稳定': 3, '需留意': 2, '待提升': 1 }
-const LEVEL_LABELS = ['待提升', '需留意', '稳定', '超棒']
+const LEVEL_LABELS = ['待提升', '需留意', '稳定', '超棒']  // 索引 = level - 1
 const LEVEL_COLORS = { '超棒': '#90c4a9', '稳定': '#5ba8c8', '需留意': '#f8d29d', '待提升': '#f5a6a6' }
 const CHART_LINE_COLOR = '#c4917e'
+
+// 维度切换 tabs：顺序锁定，与五维基准状态保持一致
+const DIM_TABS = ['综合', '匀净度', '水油平衡', '纹理细腻', '紧致抗老', '健康度']
+
+// 命中检测半径（CSS 像素）
+const HIT_RADIUS = 24
 
 function scoreToStatus(score) {
   if (score >= 75) return '超棒'
@@ -43,7 +49,7 @@ Component({
   observers: {
     'dimensions': function(dims) {
       if (!dims || dims.length === 0) {
-        this.setData({ viewDimensions: [], legendItems: [] })
+        this.setData({ viewDimensions: [] })
         return
       }
       const enriched = dims.map(d => ({
@@ -51,8 +57,7 @@ Component({
         ...(STATUS_COLOR_MAP[d.status] || {}),
         ...d,
       }))
-      const legendItems = enriched.map(d => ({ label: d.name.slice(0, 3), color: d.color }))
-      this.setData({ viewDimensions: enriched, legendItems })
+      this.setData({ viewDimensions: enriched })
     },
     'talentTags': function(tags) {
       if (!tags || tags.length === 0) {
@@ -79,16 +84,17 @@ Component({
       this.setData({ reportDateShort: short })
     },
     'chartPoints': function(points) {
+      // 切到新报告时关闭悬浮 tooltip 并清空命中上下文
+      if (this.data.tipVisible) this.setData({ tipVisible: false })
+      this._chartCtx = null
       if (!points || points.length < 2) return
-      // Build dim tabs from first point
-      const firstDims = points[0].radarDimensions || []
-      const dimNames = firstDims.map(d => d.name).filter(Boolean)
-      const dimTabs = ['综合', ...dimNames]
-      this.setData({ dimTabs })
       // Defer canvas draw until next tick so canvas node is rendered
       setTimeout(() => this._drawChart(), 60)
     },
     'activeChartDim': function() {
+      if (this.data.tipVisible) this.setData({ tipVisible: false })
+      // 立即清空命中上下文，避免 60ms 重绘窗口内触摸命中旧维度坐标
+      this._chartCtx = null
       if ((this.data.chartPoints || []).length >= 2) {
         setTimeout(() => this._drawChart(), 60)
       }
@@ -100,9 +106,17 @@ Component({
     viewDimensions: [],
     viewTalentTags: [],
     viewSignalItems: [],
-    legendItems: [],
     activeChartDim: '综合',
-    dimTabs: ['综合'],
+    dimTabs: DIM_TABS,
+
+    // tooltip 状态
+    tipVisible: false,
+    tipIdx: -1,
+    tipX: 0,
+    tipY: 0,
+    tipDate: '',
+    tipDim: '',
+    tipScore: '',
 
     circleIconUrl: 'https://www.figma.com/api/mcp/asset/962174ad-563a-4dc3-95ce-dd4d8cd102ff',
     fiveDimIconUrl: 'https://www.figma.com/api/mcp/asset/f574d2d2-15bd-42b4-bf2e-385bef442aab',
@@ -129,7 +143,76 @@ Component({
 
     handleDimSwitch(e) {
       const dim = e.currentTarget.dataset.dim
-      this.setData({ activeChartDim: dim })
+      this.setData({ activeChartDim: dim, tipVisible: false })
+    },
+
+    /**
+     * Canvas 触摸命中检测：距最近数据点 < HIT_RADIUS 命中 → 显示 tooltip；否则关闭。
+     * 二次点击同一点亦关闭。
+     */
+    handleCanvasTouch(e) {
+      const cc = this._chartCtx
+      if (!cc) return
+      const points = this.data.chartPoints || []
+      if (points.length < 2) return
+      const t = e.touches && e.touches[0]
+      if (!t) return
+      // wx canvas touch event 提供 x/y（CSS 像素，相对 canvas 左上角）
+      const tx = t.x
+      const ty = t.y
+
+      let bestIdx = -1, bestDist = Infinity
+      for (let i = 0; i < cc.yValues.length; i++) {
+        const yLevel = cc.yValues[i]
+        if (yLevel == null) continue
+        const px = cc.padL + i * cc.xStep
+        const py = cc.padT + cc.chartH - ((yLevel - 0.5) / 4) * cc.chartH
+        const d = Math.hypot(tx - px, ty - py)
+        if (d < bestDist) { bestDist = d; bestIdx = i }
+      }
+
+      if (bestIdx < 0 || bestDist >= HIT_RADIUS) {
+        if (this.data.tipVisible) this.setData({ tipVisible: false })
+        return
+      }
+      // 同点二次触摸 → 关闭
+      if (this.data.tipVisible && this.data.tipIdx === bestIdx) {
+        this.setData({ tipVisible: false })
+        return
+      }
+
+      const pt = points[bestIdx]
+      const dt = new Date(pt.createTime.replace(' ', 'T'))
+      const date = `${dt.getMonth() + 1}/${dt.getDate()}`
+      const activeDim = this.data.activeChartDim
+      let score = '-'
+      if (activeDim === '综合') {
+        const dims = pt.radarDimensions || []
+        if (dims.length) {
+          score = Math.round(dims.reduce((s, x) => s + (x.score || 0), 0) / dims.length)
+        }
+      } else {
+        const dim = (pt.radarDimensions || []).find(d => d.name === activeDim)
+        if (dim && typeof dim.score === 'number') score = dim.score
+      }
+
+      const yLevel = cc.yValues[bestIdx]
+      const px = cc.padL + bestIdx * cc.xStep
+      const py = cc.padT + cc.chartH - ((yLevel - 0.5) / 4) * cc.chartH
+      // 防止 tooltip 跨出 canvas 左右边缘：clamp 到 [TIP_HALF, canvasW - TIP_HALF]
+      const TIP_HALF = 80
+      const canvasW = cc.padL + cc.chartW + 16 // padR=16
+      const clampedX = Math.max(TIP_HALF, Math.min(canvasW - TIP_HALF, px))
+
+      this.setData({
+        tipVisible: true,
+        tipIdx: bestIdx,
+        tipX: clampedX,
+        tipY: py - 12, // 浮在点上方
+        tipDate: date,
+        tipDim: activeDim,
+        tipScore: score,
+      })
     },
 
     _drawChart() {
@@ -149,27 +232,32 @@ Component({
         ctx.scale(dpr, dpr)
         ctx.clearRect(0, 0, w, h)
 
-        const padL = 36, padR = 16, padT = 12, padB = 32
+        // padL 加宽至 56：给"待提升"3 字标签完整空间
+        const padL = 56, padR = 16, padT = 12, padB = 32
         const chartW = w - padL - padR
         const chartH = h - padT - padB
 
-        // Y-axis: 4 levels (1-4), draw grid lines and labels
-        const yLevels = 4
-        for (let i = 0; i < yLevels; i++) {
-          const y = padT + chartH - (i / (yLevels - 1)) * chartH
+        // Y 轴：5 条等距网格线（划成 4 个区间），4 个标签居中放在每个区间中央
+        const gridCount = 5
+        for (let i = 0; i < gridCount; i++) {
+          const y = padT + chartH - (i / (gridCount - 1)) * chartH
           ctx.beginPath()
           ctx.strokeStyle = 'rgba(196,145,126,0.12)'
           ctx.lineWidth = 1
           ctx.moveTo(padL, y)
           ctx.lineTo(w - padR, y)
           ctx.stroke()
-          ctx.fillStyle = '#c4917e'
-          ctx.font = `${9 * dpr / dpr}px sans-serif`
-          ctx.textAlign = 'right'
-          ctx.fillText(LEVEL_LABELS[i].slice(0, 2), padL - 4, y + 3)
+        }
+        ctx.fillStyle = '#c4917e'
+        ctx.font = '11px sans-serif'
+        ctx.textAlign = 'right'
+        for (let i = 0; i < 4; i++) {
+          // 区间 i（自下往上）中央：(i + 0.5) / 4 of chartH from bottom
+          const yCenter = padT + chartH - ((i + 0.5) / 4) * chartH
+          ctx.fillText(LEVEL_LABELS[i], padL - 6, yCenter + 4)
         }
 
-        // Compute Y values for active dimension
+        // 每点 Y level（按当前维度）
         const yValues = points.map((pt) => {
           if (activeDim === '综合') {
             const dims = pt.radarDimensions || []
@@ -182,11 +270,10 @@ Component({
           }
         })
 
-        // X values: evenly spaced
         const n = points.length
         const xStep = chartW / Math.max(n - 1, 1)
 
-        // Draw line
+        // 折线
         ctx.beginPath()
         ctx.strokeStyle = CHART_LINE_COLOR
         ctx.lineWidth = 2
@@ -195,25 +282,24 @@ Component({
         for (let i = 0; i < n; i++) {
           if (yValues[i] == null) continue
           const x = padL + i * xStep
-          const y = padT + chartH - ((yValues[i] - 1) / (yLevels - 1)) * chartH
+          const y = padT + chartH - ((yValues[i] - 0.5) / 4) * chartH
           if (firstPoint) { ctx.moveTo(x, y); firstPoint = false }
           else ctx.lineTo(x, y)
         }
         ctx.stroke()
 
-        // Draw dots + X labels
+        // 数据点 + X 轴日期标签
         for (let i = 0; i < n; i++) {
           const x = padL + i * xStep
           const d = new Date(points[i].createTime.replace(' ', 'T'))
           const label = `${d.getMonth() + 1}/${d.getDate()}`
-          // X label
           ctx.fillStyle = '#bbb'
-          ctx.font = `${9 * dpr / dpr}px sans-serif`
+          ctx.font = '11px sans-serif'
           ctx.textAlign = 'center'
-          ctx.fillText(label, x, h - padB + 12)
+          ctx.fillText(label, x, h - padB + 14)
 
           if (yValues[i] == null) continue
-          const y = padT + chartH - ((yValues[i] - 1) / (yLevels - 1)) * chartH
+          const y = padT + chartH - ((yValues[i] - 0.5) / 4) * chartH
           const status = activeDim === '综合'
             ? scoreToStatus((points[i].radarDimensions || []).reduce((s, d) => s + (d.score || 0), 0) / Math.max((points[i].radarDimensions || []).length, 1))
             : ((points[i].radarDimensions || []).find(d => d.name === activeDim) || {}).status
@@ -225,6 +311,9 @@ Component({
           ctx.lineWidth = 1.5
           ctx.stroke()
         }
+
+        // 命中检测所需上下文（CSS 像素）
+        this._chartCtx = { padL, padT, chartW, chartH, xStep, yValues }
       }).exec()
     },
   },

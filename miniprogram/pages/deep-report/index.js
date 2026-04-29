@@ -110,6 +110,8 @@ Page({
     // 只在首次或 reportId 变化时重新加载
     if (this._loadedReportId === reportId && this._loadedReportId !== '') return
     this._loadedReportId = reportId
+    // reportId 变化时重置成长图加载标记，下次切到 Tab4 重新拉
+    this._growthChartLoaded = false
     this._loadReport(reportId)
   },
 
@@ -269,11 +271,13 @@ Page({
   },
 
   async _loadGrowthChart() {
+    const reqReportId = this._loadedReportId || ''
     try {
-      const rawList = await getGrowthChart(50)
-      // Filter points with no radarDimensions scores
-      const valid = rawList.filter(pt => pt.radarDimensions && pt.radarDimensions.length > 0)
-      // Deduplicate by date (keep latest createTime per date)
+      const { points, dayNumber, isFirstReport } = await getGrowthChart(reqReportId, 50)
+      // 竞态保护：用户在 await 期间切到了别的报告，丢弃陈旧响应
+      if (this._loadedReportId !== reqReportId) return
+      // 防御性：剔除无评分点；同天保留最新一条（后端已按 createTime 升序排序，此处仅兜底）
+      const valid = (points || []).filter(pt => pt.radarDimensions && pt.radarDimensions.length > 0)
       const dateMap = {}
       valid.forEach(pt => {
         const dateKey = pt.createTime.slice(0, 10)
@@ -282,15 +286,12 @@ Page({
         }
       })
       const deduped = Object.values(dateMap).sort((a, b) => a.createTime.localeCompare(b.createTime))
-      const n = deduped.length
-      let dayNumber = 1
-      if (n >= 2) {
-        const first = new Date(deduped[0].createTime.replace(' ', 'T'))
-        const last  = new Date(deduped[n - 1].createTime.replace(' ', 'T'))
-        dayNumber = Math.floor((last - first) / 86400000) + 1
-      }
       this._growthChartLoaded = true
-      this.setData({ chartPoints: deduped, dayNumber, isFirstReport: n <= 1 })
+      this.setData({
+        chartPoints: deduped,
+        dayNumber: dayNumber || 1,
+        isFirstReport: !!isFirstReport,
+      })
     } catch (e) {
       console.error('[deep-report] 加载成长折线图失败', e)
     }
@@ -349,6 +350,7 @@ Page({
         wx.showToast({ title: '重新生成成功', icon: 'success' })
         const newReportId = (result && result.reportId) || ''
         this._loadedReportId = ''
+        this._growthChartLoaded = false
         this._loadReport(newReportId)
       })
       .catch((err) => {
