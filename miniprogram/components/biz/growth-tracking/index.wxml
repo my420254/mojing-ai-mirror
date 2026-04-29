@@ -43,8 +43,8 @@
         <text class="gt-track-title-text">成长轨迹</text>
       </view>
 
-      <!-- 图表区域：≥2个数据点显示折线图，否则保留占位 -->
-      <view wx:if="{{chartPoints.length >= 2}}">
+      <!-- 图表区域：非首份报告且 ≥2 数据点才显示折线图；首份报告永远显示「锁住」占位 -->
+      <view wx:if="{{!isFirstReport && chartPoints.length >= 2}}">
         <!-- 维度切换 tabs -->
         <scroll-view scroll-x class="gt-dim-tabs">
           <view
@@ -55,9 +55,22 @@
             data-dim="{{item}}"
           >{{item}}</view>
         </scroll-view>
-        <!-- Canvas 2D 折线图 -->
+        <!-- Canvas 2D 折线图：image 在底层始终常驻提供视觉连续性；
+             canvas 浮在 image 上、滚动时卸载（避免原生层脱层），停手后重新挂载并重绘 -->
         <view class="gt-canvas-wrap">
-          <canvas type="2d" id="growth-chart" class="gt-canvas" bindtouchstart="handleCanvasTouch"></canvas>
+          <image
+            wx:if="{{chartImageUrl}}"
+            class="gt-canvas-snapshot"
+            src="{{chartImageUrl}}"
+            mode="aspectFit"
+          />
+          <canvas
+            wx:if="{{!isPageScrolling}}"
+            type="2d"
+            id="growth-chart"
+            class="gt-canvas"
+            bindtouchstart="handleCanvasTouch"
+          ></canvas>
           <view class="gt-chart-tip" wx:if="{{tipVisible}}" style="left: {{tipX}}px; top: {{tipY}}px;">
             <text class="gt-chart-tip-text">{{tipDate}} · {{tipDim}} · {{tipScore}}分</text>
           </view>

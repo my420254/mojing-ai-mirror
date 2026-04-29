@@ -84,6 +84,8 @@ Page({
     trackTalentTags: [],
     trackSignalItems: [],
     chartPoints: [],
+    chartTick: 0,
+    isPageScrolling: false,
     dayNumber: 1,
     isFirstReport: true,
 
@@ -295,6 +297,26 @@ Page({
     } catch (e) {
       console.error('[deep-report] 加载成长折线图失败', e)
     }
+  },
+
+  /**
+   * 滚动结束后触发成长折线图重绘：解决 wx canvas type="2d" 在 scroll-view enhanced
+   * 内的"原生层脱层"问题（滚动后 canvas 内容停留在原始屏幕位置不跟随父容器移动）。
+   * 防抖 180ms 后 bump chartTick → 组件 observer 触发 _drawChart 重建画布。
+   */
+  /**
+   * 滚动期间用图片占位代替 canvas（解决 wx canvas type="2d" 在 scroll-view enhanced
+   * 内的「原生层脱层」问题），停手 180ms 后切回 canvas + 触发重绘。
+   */
+  handlePageScroll() {
+    if (this.data.activeTab !== 'track' || !this._growthChartLoaded) return
+    if (!this.data.isPageScrolling) {
+      this.setData({ isPageScrolling: true })
+    }
+    if (this._scrollEndTimer) clearTimeout(this._scrollEndTimer)
+    this._scrollEndTimer = setTimeout(() => {
+      this.setData({ isPageScrolling: false, chartTick: Date.now() })
+    }, 180)
   },
 
   handleGoOverview() {

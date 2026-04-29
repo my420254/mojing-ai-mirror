@@ -1,4 +1,4 @@
-<scroll-view id="reportScroll" class="report-scroll" scroll-y enhanced style="background: {{pageBgStyle}}">
+<scroll-view id="reportScroll" class="report-scroll" scroll-y enhanced bindscroll="handlePageScroll" style="background: {{pageBgStyle}}">
 
   <!-- 页面顶部导航 - 直接在 scroll-view 下，可正确吸顶 -->
   <view class="report-page-header" style="padding-top: {{statusBarHeight}}px; background: {{pageHeaderBgStyle}}; border-bottom-color: {{pageHeaderBorderColor}}">
@@ -279,6 +279,8 @@
         talent-tags="{{trackTalentTags}}"
         signal-items="{{trackSignalItems}}"
         chart-points="{{chartPoints}}"
+        chart-tick="{{chartTick}}"
+        is-page-scrolling="{{isPageScrolling}}"
         day-number="{{dayNumber}}"
         is-first-report="{{isFirstReport}}"
         bindgooverview="handleGoOverview"

@@ -42,6 +42,8 @@ Component({
     talentTags:   { type: Array,  value: [] },
     signalItems:  { type: Array,  value: [] },
     chartPoints:  { type: Array,  value: [] },
+    chartTick:    { type: Number, value: 0 },
+    isPageScrolling: { type: Boolean, value: false },
     dayNumber:    { type: Number, value: 1 },
     isFirstReport: { type: Boolean, value: true },
   },
@@ -99,6 +101,15 @@ Component({
         setTimeout(() => this._drawChart(), 60)
       }
     },
+    // 页面滚动结束触发：bump chartTick → 重绘 canvas，解决 scroll-view enhanced 内
+    // type="2d" canvas 滚动后位置不更新（原生层脱层）的问题。
+    'chartTick': function(t) {
+      if (t > 0 && (this.data.chartPoints || []).length >= 2) {
+        if (this.data.tipVisible) this.setData({ tipVisible: false })
+        this._chartCtx = null
+        setTimeout(() => this._drawChart(), 30)
+      }
+    },
   },
 
   data: {
@@ -108,6 +119,10 @@ Component({
     viewSignalItems: [],
     activeChartDim: '综合',
     dimTabs: DIM_TABS,
+
+    // 画布快照：滚动时用 image 占位，避免 wx canvas type="2d" 在 scroll-view 内
+    // 的"原生层脱层"问题（官方已知 bug，社区推荐方案）
+    chartImageUrl: '',
 
     // tooltip 状态
     tipVisible: false,
@@ -314,6 +329,19 @@ Component({
 
         // 命中检测所需上下文（CSS 像素）
         this._chartCtx = { padL, padT, chartW, chartH, xStep, yValues }
+
+        // 画布转临时图片：滚动期间用此 image 占位，避免原生 canvas 层脱层
+        wx.canvasToTempFilePath({
+          canvas: canvas,
+          success: (r) => {
+            if (r && r.tempFilePath) {
+              this.setData({ chartImageUrl: r.tempFilePath })
+            }
+          },
+          fail: (err) => {
+            console.warn('[growth-tracking] canvasToTempFilePath failed:', err)
+          },
+        }, this)
       }).exec()
     },
   },
