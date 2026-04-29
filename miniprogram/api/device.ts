@@ -116,7 +116,7 @@ export const DeviceApi = {
     })
   },
 
-  /** DELETE /device/unbind?deviceId= */
+  /** DELETE /device/unbind?deviceId= — 直接 DB 解绑，不经硬件确认 */
   unbindDevice(deviceId: number, custom?: Partial<RequestCustom>) {
     return request<boolean>({
       url: '/device/unbind',
@@ -125,6 +125,27 @@ export const DeviceApi = {
       custom: {
         showLoading: true,
         loadingMsg: '解绑中',
+        showSuccess: true,
+        successMsg: '解绑成功',
+        ...custom,
+      },
+    })
+  },
+
+  /** POST /device/unbind/hardware — 先 MQTT 通知硬件，硬件回 success 后才解绑 DB */
+  unbindDeviceWithMqtt(deviceCode: string, waitTimeoutMs?: number, custom?: Partial<RequestCustom>) {
+    const timeout = waitTimeoutMs ?? 20000
+    return request<boolean>({
+      url: '/device/unbind/hardware',
+      method: 'POST',
+      data: {
+        deviceCode,
+        ...(waitTimeoutMs !== undefined ? { waitTimeoutMs } : {}),
+      },
+      timeout: Math.max(timeout + 10000, 30000),
+      custom: {
+        showLoading: true,
+        loadingMsg: '正在通知设备断开…',
         showSuccess: true,
         successMsg: '解绑成功',
         ...custom,

@@ -15,6 +15,16 @@ function isDeviceOnline(it: Pick<DeviceListItem, 'status' | 'mqttStatus'>): bool
   return it.status === 1 || it.mqttStatus === 1
 }
 
+const HARDWARE_UNBIND_FAIL = '1_001_000_011'
+const HARDWARE_UNBIND_TIMEOUT = '1_001_000_012'
+
+function errorCodeToUnbindMsg(code: number, serverMsg?: string): string {
+  const codeStr = String(code)
+  if (codeStr === HARDWARE_UNBIND_FAIL) return serverMsg || '硬件侧解绑失败'
+  if (codeStr === HARDWARE_UNBIND_TIMEOUT) return '设备未响应，请确认设备在线后重试'
+  return serverMsg || '解绑失败'
+}
+
 function mapItemsToRows(items: DeviceListItem[], prev: DeviceManageRow[]): DeviceManageRow[] {
   return items.map((it, index) => {
     const deviceId = it.deviceId
@@ -22,6 +32,7 @@ function mapItemsToRows(items: DeviceListItem[], prev: DeviceManageRow[]): Devic
     return {
       id: String(deviceId),
       deviceId,
+      deviceCode: it.deviceCode ?? '',
       name: resolveDeviceDisplayName(deviceId, it.deviceName),
       connected: isDeviceOnline(it),
       compact: index > 0,
@@ -184,19 +195,25 @@ Page({
 
   async onDisconnect(e: WechatMiniprogram.TouchEvent) {
     const deviceId = Number(e.currentTarget.dataset.deviceId)
+    const deviceCode = e.currentTarget.dataset.deviceCode as string | undefined
     if (!deviceId || Number.isNaN(deviceId)) return
+    if (!deviceCode) {
+      wx.showToast({ title: '设备编码缺失，请重试', icon: 'none' })
+      return
+    }
     const row = this.data.devices.find((d) => d.deviceId === deviceId)
     if (row?.actionBusy) return
 
     this.setDeviceActionBusy(deviceId, true)
     try {
-      const res = await DeviceApi.unbindDevice(deviceId, {
+      const res = await DeviceApi.unbindDeviceWithMqtt(deviceCode, undefined, {
         showLoading: false,
         showError: false,
         showSuccess: false,
       })
       if (res.code !== 0) {
-        wx.showToast({ title: res.msg || '解绑失败', icon: 'none' })
+        const errMsg = errorCodeToUnbindMsg(res.code, res.msg)
+        wx.showToast({ title: errMsg, icon: 'none' })
         return
       }
       wx.showToast({ title: '已解绑', icon: 'success' })

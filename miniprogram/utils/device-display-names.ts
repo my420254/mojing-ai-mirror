@@ -37,6 +37,8 @@ export interface DeviceManageRow {
   /** wx:key，与 deviceId 字符串一致 */
   id: string
   deviceId: number
+  /** MQTT 硬件解绑用的设备编码 */
+  deviceCode: string
   name: string
   connected: boolean
   compact: boolean

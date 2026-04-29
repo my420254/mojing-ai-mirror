@@ -67,6 +67,7 @@
             class="device-manage-card__action {{item.actionBusy ? 'device-manage-card__action--busy' : ''}}"
             catchtap="onDisconnect"
             data-device-id="{{item.deviceId}}"
+            data-device-code="{{item.deviceCode}}"
           >
             <text class="device-manage-card__action-text">{{item.actionBusy ? '请稍候…' : '断开'}}</text>
           </view>
