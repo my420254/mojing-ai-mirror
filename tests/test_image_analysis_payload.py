@@ -18,6 +18,8 @@ class ImageAnalysisPayloadTest(unittest.TestCase):
         )
 
         self.assertEqual(task.payload["image"], "https://example.com/face.png")
+        self.assertEqual(task.payload["session_id"], "main:tenant-1")
+        self.assertEqual(task.payload["session_key"], "main:tenant-1")
         self.assertNotIn("image_ref", task.payload)
 
 
