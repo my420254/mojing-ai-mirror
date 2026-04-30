@@ -1,7 +1,8 @@
-"""Tests for deterministic Skin Diary dispute-state transitions."""
+"""Regression tests for Skin Diary Markdown concern state and image order."""
 
 from __future__ import annotations
 
+import json
 import sys
 import types
 import unittest
@@ -28,86 +29,114 @@ except ModuleNotFoundError:
         ),
     )
 
-from Mojing.subagent.skin_diary import _derive_dispute_patch, _format_dispute_state
+from simpleclaw.core.messages import ToolResultMessage
+
+from Mojing.storage.subagent_store import _extract_postprocess_hints
+from Mojing.subagent.skin_diary import SkinDiarySubagent
 
 
-class SkinDiaryDisputeStateTest(unittest.TestCase):
-    def test_uploaded_media_after_retake_invitation_moves_to_retake_review(self) -> None:
-        patch, close = _derive_dispute_patch(
-            {"stage": "retake_invited", "retake_invited": True, "asked_count": 2},
-            user_message="我重拍了",
-            assistant_reply="收到新照片，我直接复核重点区域和全脸",
-            media=["new-image"],
+class _FakeImageRepo:
+    async def get_latest(self, tenant_key: str) -> str:
+        del tenant_key
+        return "original-image-url"
+
+    async def get_latest_excluding(self, tenant_key: str, exclude_refs: list[str]) -> str:
+        del tenant_key, exclude_refs
+        return "original-image-url"
+
+
+class _FakeRetakeLatestImageRepo:
+    async def get_latest(self, tenant_key: str) -> str:
+        del tenant_key
+        return "retake-image-url"
+
+    async def get_latest_excluding(self, tenant_key: str, exclude_refs: list[str]) -> str:
+        del tenant_key
+        self.exclude_refs = exclude_refs
+        return "original-image-url"
+
+
+class _FakeDocumentRepo:
+    async def get(self, tenant_key: str, doc_name: str) -> str | None:
+        del tenant_key, doc_name
+        return "## skin\n\n### current_concerns\n\n- 下巴闭口｜来源：用户主诉关注｜状态：待确认｜不作为图片检测结论"
+
+
+class _FakeResultRepo:
+    async def get_latest(self, tenant_key: str):
+        del tenant_key
+        return None
+
+
+class SkinDiaryMarkdownStateTest(unittest.IsolatedAsyncioTestCase):
+    async def test_prepare_turn_media_orders_original_before_retake(self) -> None:
+        agent = object.__new__(SkinDiarySubagent)
+        agent._image_repo = _FakeImageRepo()  # type: ignore[attr-defined]
+
+        refs = await agent.prepare_turn_media(
+            "tenant-1",
+            message="我重拍了，帮我再看下巴闭口",
+            media=["retake-image-url"],
         )
 
-        self.assertFalse(close)
-        self.assertTrue(patch["retake_received"])
-        self.assertEqual(patch["stage"], "retake_review")
+        self.assertEqual(refs, ["original-image-url", "retake-image-url"])
 
-    def test_fallback_confirmation_closes_state(self) -> None:
-        patch, close = _derive_dispute_patch(
-            {"stage": "concern_confirmation", "asked_count": 2},
-            user_message="确认，可以",
-            assistant_reply="我按这个当前关注整理护理步骤",
-            media=[],
+    async def test_prepare_turn_media_excludes_current_retake_when_latest_is_retake(self) -> None:
+        agent = object.__new__(SkinDiarySubagent)
+        repo = _FakeRetakeLatestImageRepo()
+        agent._image_repo = repo  # type: ignore[attr-defined]
+
+        refs = await agent.prepare_turn_media(
+            "tenant-1",
+            message="我重拍了，帮我再看下巴闭口",
+            media=["retake-image-url"],
         )
 
-        self.assertTrue(close)
-        self.assertTrue(patch["concern_confirmed"])
+        self.assertEqual(repo.exclude_refs, ["retake-image-url"])
+        self.assertEqual(refs, ["original-image-url", "retake-image-url"])
 
-    def test_confirmation_card_mentioning_steps_does_not_close_without_user_confirmation(self) -> None:
-        patch, close = _derive_dispute_patch(
-            {"stage": "fallback", "asked_count": 2},
-            user_message="还是没检测出来",
-            assistant_reply=(
-                "我先按你的主诉把它作为用户主诉关注加入当前关注，"
-                "它不作为本次图片检测结论。你先确认这版是否准确，"
-                "确认后我再按它整理今日护理步骤。"
-            ),
-            media=[],
+    async def test_user_md_current_concerns_are_injected_from_markdown(self) -> None:
+        agent = object.__new__(SkinDiarySubagent)
+        agent._document_repo = _FakeDocumentRepo()  # type: ignore[attr-defined]
+        agent._result_repo = _FakeResultRepo()  # type: ignore[attr-defined]
+
+        sections = await agent.fetch_dynamic_sections("tenant-1")
+
+        self.assertEqual(len(sections), 1)
+        self.assertIn("current_concerns", sections[0])
+        self.assertIn("下巴闭口", sections[0])
+
+    async def test_turn_dynamic_section_describes_image_order_for_retake(self) -> None:
+        agent = object.__new__(SkinDiarySubagent)
+        agent._document_repo = _FakeDocumentRepo()  # type: ignore[attr-defined]
+        agent._result_repo = _FakeResultRepo()  # type: ignore[attr-defined]
+        agent._image_repo = _FakeImageRepo()  # type: ignore[attr-defined]
+
+        sections = await agent.fetch_turn_dynamic_sections(
+            "tenant-1",
+            message="我重拍了，再看下巴闭口",
+            media=["retake-image-url"],
         )
 
-        self.assertFalse(close)
-        self.assertEqual(patch["stage"], "concern_confirmation")
-        self.assertTrue(patch["concern_recorded"])
-
-    def test_can_you_review_original_image_is_not_confirmation(self) -> None:
-        patch, close = _derive_dispute_patch(
-            {"stage": "concern_confirmation", "asked_count": 2},
-            user_message="可以再看一下原图吗",
-            assistant_reply="我继续按当前关注帮你复核原图",
-            media=[],
-        )
-
-        self.assertFalse(close)
-        self.assertNotIn("concern_confirmed", patch)
-
-    def test_safe_confirmation_phrases_close_state(self) -> None:
-        for message in ("可以了", "这版可以了", "这样可以了"):
-            with self.subTest(message=message):
-                patch, close = _derive_dispute_patch(
-                    {"stage": "concern_confirmation", "asked_count": 2},
-                    user_message=message,
-                    assistant_reply="我按这个当前关注整理护理步骤",
-                    media=[],
-                )
-
-                self.assertTrue(close)
-                self.assertTrue(patch["concern_confirmed"])
-
-    def test_injected_state_contains_hard_loop_limits(self) -> None:
-        block = _format_dispute_state({
-            "issue": "下巴闭口",
-            "asked_count": 2,
-            "retake_invited": True,
-            "retake_received": False,
-            "stage": "retake_invited",
-        })
-
-        self.assertIn("asked=2/3", block)
-        self.assertIn("retake_invited=true", block)
-        self.assertIn("禁止再次邀请重拍", block)
+        joined = "\n".join(sections)
+        self.assertIn("第一张是原肌肤日记/原检测图", joined)
+        self.assertIn("第二张及之后是用户本轮重拍/补拍图", joined)
 
 
+class PostprocessHintExtractionTest(unittest.TestCase):
+    def test_extracts_tool_postprocess_hint_from_new_messages(self) -> None:
+        hint = {
+            "type": "skin_diary_current_concern",
+            "target_doc": "USER.md",
+            "current_concern": {"label": "下巴闭口"},
+        }
+        messages = [
+            ToolResultMessage(
+                call_id="call-1",
+                content=json.dumps({"ok": True, "postprocess_hint": hint}, ensure_ascii=False),
+            )
+        ]
+
+        self.assertEqual(_extract_postprocess_hints(messages), [hint])
 if __name__ == "__main__":
     unittest.main()

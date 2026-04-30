@@ -61,6 +61,7 @@ def make_postprocess_executor(
             user_message=p.get("user_message", ""),
             assistant_reply=p.get("assistant_reply", ""),
             media=list(p.get("media") or []),
+            postprocess_hints=list(p.get("postprocess_hints") or []),
         )
         result = await hook.on_turn_end(ctx)
         logger.info(
@@ -89,6 +90,7 @@ def make_structured_memory_executor(
             user_message=p.get("user_message", ""),
             assistant_reply=p.get("assistant_reply", ""),
             media=list(p.get("media") or []),
+            postprocess_hints=list(p.get("postprocess_hints") or []),
         )
         result = await hook.on_turn_end(ctx)
         logger.info(

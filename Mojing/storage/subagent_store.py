@@ -25,6 +25,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
 from loguru import logger
@@ -180,6 +181,8 @@ class SubagentStore:
             # ReactLoop.run() 会在入口立即追加 UserMessage，所以 new_msgs 在成功轮、
             # 空回复轮、异常轮都可能非空。
             all_serialized = _serialize_messages(updated_history)
+            new_message_objects = updated_history[messages_before:]
+            postprocess_hints = _extract_postprocess_hints(new_message_objects)
             new_msgs = all_serialized[messages_before:]
             if new_msgs:
                 try:
@@ -201,6 +204,7 @@ class SubagentStore:
                     user_message=message,
                     assistant_reply=reply,
                     media=actual_media,
+                    postprocess_hints=postprocess_hints,
                 )
                 try:
                     await subagent.on_turn_completed(dispatch_ctx)
@@ -311,6 +315,7 @@ class SubagentStore:
             "user_message": ctx.user_message,
             "assistant_reply": ctx.assistant_reply,
             "media": list(ctx.media or []),
+            "postprocess_hints": list(ctx.postprocess_hints or []),
         }
         tasks: list[TaskEnvelope] = []
         if subagent.make_postprocess_hook() is not None:
@@ -385,6 +390,21 @@ def _serialize_messages(messages: list) -> list[dict]:
                 "content": msg.content,
             })
     return result
+
+
+def _extract_postprocess_hints(messages: list) -> list[dict[str, Any]]:
+    hints: list[dict[str, Any]] = []
+    for msg in messages:
+        if not isinstance(msg, ToolResultMessage):
+            continue
+        try:
+            payload = json.loads(msg.content or "{}")
+        except (TypeError, json.JSONDecodeError):
+            continue
+        hint = payload.get("postprocess_hint") if isinstance(payload, dict) else None
+        if isinstance(hint, dict):
+            hints.append(hint)
+    return hints
 
 
 def _deserialize_messages(openai_msgs: list[dict]) -> list:

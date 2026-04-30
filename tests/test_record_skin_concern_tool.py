@@ -1,4 +1,4 @@
-"""Tests for Skin Diary current-concern recording tool."""
+"""Tests for Skin Diary current-concern card tool."""
 
 from __future__ import annotations
 
@@ -18,63 +18,11 @@ except ModuleNotFoundError:
     )))
 
 from Mojing.tools.record_skin_concern import RecordSkinConcernTool
-from Mojing.storage.skin_diary_concern_repo import SkinDiaryConcernRepository
-
-
-class _FakeConcernRepo:
-    def __init__(self) -> None:
-        self.saved: list[dict] = []
-
-    async def upsert(self, tenant_key: str, **kwargs) -> dict:
-        item = {"id": 1, "tenant_key": tenant_key, **kwargs}
-        self.saved.append(item)
-        return item
-
-    async def list_active(self, tenant_key: str, *, limit: int = 5) -> list[dict]:
-        del tenant_key, limit
-        return list(reversed(self.saved))
-
-
-class _AsyncContext:
-    def __init__(self, value) -> None:
-        self.value = value
-
-    async def __aenter__(self):
-        return self.value
-
-    async def __aexit__(self, *_):
-        return False
-
-
-class _RecordingCursor:
-    def __init__(self) -> None:
-        self.executed: list[tuple[str, tuple]] = []
-        self.lastrowid = 42
-
-    async def execute(self, sql, params=()):
-        self.executed.append((sql, tuple(params)))
-
-
-class _RecordingConnection:
-    def __init__(self, cursor: _RecordingCursor) -> None:
-        self._cursor = cursor
-
-    def cursor(self):
-        return _AsyncContext(self._cursor)
-
-
-class _RecordingDB:
-    def __init__(self) -> None:
-        self.cursor = _RecordingCursor()
-
-    def acquire(self):
-        return _AsyncContext(_RecordingConnection(self.cursor))
 
 
 class RecordSkinConcernToolTest(unittest.IsolatedAsyncioTestCase):
-    async def test_records_user_claim_and_returns_confirmation_card(self) -> None:
-        repo = _FakeConcernRepo()
-        tool = RecordSkinConcernTool(repo)  # type: ignore[arg-type]
+    async def test_returns_confirmation_card_and_postprocess_hint_without_repo(self) -> None:
+        tool = RecordSkinConcernTool()
         tool.set_context(tenant_key="tenant-1")
 
         result = await tool.execute(
@@ -87,26 +35,42 @@ class RecordSkinConcernToolTest(unittest.IsolatedAsyncioTestCase):
         payload = json.loads(result.content)
 
         self.assertTrue(payload["ok"])
-        self.assertEqual(payload["action"], "current_concern_recorded")
+        self.assertEqual(payload["action"], "current_concern_card_ready")
         self.assertEqual(payload["concern"]["label"], "下巴闭口")
         self.assertEqual(payload["card"]["type"], "skin_diary_current_concern_card")
         self.assertEqual(payload["card"]["items"][0]["source"], "user_claim")
         self.assertIn("不作为本次图片检测结论", payload["message_focus"])
 
+        hint = payload["postprocess_hint"]
+        self.assertEqual(hint["type"], "skin_diary_current_concern")
+        self.assertEqual(hint["target_doc"], "USER.md")
+        self.assertEqual(hint["operation"], "upsert_current_concern")
+        self.assertEqual(hint["current_concern"]["label"], "下巴闭口")
 
-class SkinDiaryConcernRepositoryTest(unittest.IsolatedAsyncioTestCase):
-    async def test_upsert_uses_atomic_duplicate_key_update(self) -> None:
-        db = _RecordingDB()
-        repo = SkinDiaryConcernRepository(db)  # type: ignore[arg-type]
+    async def test_normalizes_invalid_source_and_status(self) -> None:
+        payload = json.loads((await RecordSkinConcernTool().execute(
+            label="脸颊泛红",
+            source="db_only",
+            status="stored",
+        )).content)
 
-        result = await repo.upsert("tenant-1", label=" 下巴闭口 ", issue_type="闭口")
-        sql, params = db.cursor.executed[0]
+        self.assertEqual(payload["concern"]["source"], "user_claim")
+        self.assertEqual(payload["concern"]["status"], "pending_confirmation")
 
-        self.assertEqual(result["id"], 42)
-        self.assertEqual(result["active_label_key"], "下巴闭口")
-        self.assertIn("ON DUPLICATE KEY UPDATE", sql)
-        self.assertIn("LAST_INSERT_ID(id)", sql)
-        self.assertEqual(params[2], "下巴闭口")
+    async def test_clips_long_free_text_fields(self) -> None:
+        payload = json.loads((await RecordSkinConcernTool().execute(
+            label=" 下巴   闭口 " * 20,
+            sensation="刺痛" * 100,
+            evidence="用户说下巴闭口很明显" * 100,
+            note="后续重点观察" * 100,
+        )).content)
+
+        concern = payload["concern"]
+        self.assertLessEqual(len(concern["label"]), 64)
+        self.assertNotIn("  ", concern["label"])
+        self.assertLessEqual(len(concern["sensation"]), 128)
+        self.assertLessEqual(len(concern["evidence"]), 500)
+        self.assertLessEqual(len(concern["note"]), 500)
 
 
 if __name__ == "__main__":

@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from loguru import logger
@@ -90,6 +91,7 @@ def _render_input(
     user_message: str,
     assistant_reply: str,
     user_md: str,
+    postprocess_hints: list[dict] | None = None,
 ) -> str:
     """构造 user message：只含本轮动态数据（对话 + 当前 USER.md）。
 
@@ -99,6 +101,13 @@ def _render_input(
     parts = [
         f"## 本轮对话\n\n用户：{user_message}\n\n魔镜：{assistant_reply}",
     ]
+    if postprocess_hints:
+        parts.append(
+            "## 工具结构化归档提示\n\n"
+            "以下 JSON 来自工具返回的 postprocess_hint，优先按其中的 target_doc / operation / instructions 更新文档；"
+            "不要把它输出给用户。\n\n"
+            f"```json\n{json.dumps(postprocess_hints, ensure_ascii=False, indent=2)}\n```"
+        )
     if user_md:
         parts.append(f"## 当前 USER.md（此用户现有内容）\n\n{user_md}")
     else:
@@ -145,6 +154,7 @@ class PostprocessHook(PostrunHook):
             user_message=ctx.user_message,
             assistant_reply=ctx.assistant_reply,
             user_md=user_md or "",
+            postprocess_hints=list(ctx.postprocess_hints or []),
         )
 
         # 为该租户构建一个全新的 ToolRegistry，注册 UpdateDocTool

@@ -1,14 +1,12 @@
-"""RecordSkinConcernTool — 记录肌肤日记当前关注并返回确认卡片载荷。"""
+"""RecordSkinConcernTool — 生成肌肤日记当前关注确认卡片。"""
 
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from typing import Any
 
-from loguru import logger
-
 from simpleclaw.tools.base import Tool, ToolResult
-from Mojing.storage.skin_diary_concern_repo import SkinDiaryConcernRepository
 
 
 class RecordSkinConcernTool(Tool):
@@ -19,9 +17,10 @@ class RecordSkinConcernTool(Tool):
 
     name = "record_skin_concern"
     description = (
-        "Record a Skin Diary current concern and return a confirmation card payload. "
+        "Build a Skin Diary current concern confirmation card payload. "
         "Use when the user explicitly states a missed skin concern, when fallback needs "
         "to keep a user-claimed concern, or when the user confirms the concern. "
+        "The tool does not write DB or Markdown directly; postprocess will persist it. "
         "If source is user_claim, it must not be described as an image detection conclusion."
     )
     parameters = {
@@ -67,8 +66,7 @@ class RecordSkinConcernTool(Tool):
 
     needs_followup = True
 
-    def __init__(self, concern_repo: SkinDiaryConcernRepository) -> None:
-        self._concern_repo = concern_repo
+    def __init__(self) -> None:
         self._tenant_key = "__default__"
 
     def set_context(self, *, tenant_key: str = "", **_: Any) -> None:
@@ -87,42 +85,82 @@ class RecordSkinConcernTool(Tool):
         evidence: str = "",
         note: str = "",
     ) -> ToolResult:
-        try:
-            concern = await self._concern_repo.upsert(
-                self._tenant_key,
-                label=label,
-                issue_type=issue_type,
-                body_part=body_part,
-                sensation=sensation,
-                source=source,
-                status=status,
-                evidence=evidence,
-                note=note,
-            )
-            concerns = await self._concern_repo.list_active(self._tenant_key, limit=5)
-        except Exception as exc:
-            logger.warning("record_skin_concern failed tenant={} err={}", self._tenant_key, exc)
-            return ToolResult(
-                ok=False,
-                content=json.dumps(
-                    {"ok": False, "error": "current_concern_record_failed"},
-                    ensure_ascii=False,
-                ),
-            )
+        concern = _build_concern(
+            label=label,
+            issue_type=issue_type,
+            body_part=body_part,
+            sensation=sensation,
+            source=source,
+            status=status,
+            evidence=evidence,
+            note=note,
+        )
 
-        card = _build_card(concerns or [concern])
+        card = _build_card([concern])
         payload = {
             "ok": True,
-            "action": "current_concern_recorded",
+            "action": "current_concern_card_ready",
             "concern": concern,
             "card": card,
             "message_focus": (
-                "已更新当前关注。请把 card 用自然中文发给用户确认；"
+                "已生成当前关注确认卡。请把 card 用自然中文发给用户确认；"
                 "如果 source=user_claim，要明确这是根据用户主诉记录，"
-                "不作为本次图片检测结论。"
+                "不作为本次图片检测结论。不要声称已经写入数据库；"
+                "后台 postprocess 会根据 postprocess_hint 沉淀到 USER.md。"
             ),
+            "postprocess_hint": _build_postprocess_hint(concern),
         }
         return ToolResult(content=json.dumps(payload, ensure_ascii=False))
+
+
+def _safe_enum(value: str, allowed: set[str], default: str) -> str:
+    value = str(value or "").strip()
+    return value if value in allowed else default
+
+
+def _build_concern(
+    *,
+    label: str,
+    issue_type: str = "",
+    body_part: str = "",
+    sensation: str = "",
+    source: str = "user_claim",
+    status: str = "pending_confirmation",
+    evidence: str = "",
+    note: str = "",
+) -> dict[str, Any]:
+    cleaned_label = _clip(label, 64) or "待确认关注"
+    return {
+        "label": cleaned_label,
+        "issue_type": _clip(issue_type, 64),
+        "body_part": _clip(body_part, 64),
+        "sensation": _clip(sensation, 128),
+        "source": _safe_enum(source, {"user_claim", "image_review", "mixed"}, "user_claim"),
+        "status": _safe_enum(status, {"pending_confirmation", "confirmed"}, "pending_confirmation"),
+        "evidence": _clip(evidence, 500),
+        "note": _clip(note, 500),
+        "captured_at": datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S"),
+    }
+
+
+def _clip(value: str, limit: int) -> str:
+    text = " ".join(str(value or "").split())
+    return text[:limit]
+
+
+def _build_postprocess_hint(concern: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "type": "skin_diary_current_concern",
+        "target_doc": "USER.md",
+        "operation": "upsert_current_concern",
+        "current_concern": concern,
+        "markdown_section": "skin.current_concerns",
+        "instructions": (
+            "将 current_concern 沉淀进 USER.md 的 skin/current concerns 区域；"
+            "保留来源 user_claim/image_review/mixed；status=pending_confirmation 时保留待确认语义；"
+            "source=user_claim 必须标注为用户主诉关注，不作为图片检测结论。"
+        ),
+    }
 
 
 def _build_card(concerns: list[dict[str, Any]]) -> dict[str, Any]:

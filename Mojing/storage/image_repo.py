@@ -64,6 +64,29 @@ class ImageRepository:
                 row = await cur.fetchone()
         return row[0] if row else None
 
+    async def get_latest_excluding(self, tenant_key: str, exclude_refs: list[str] | None = None) -> str | None:
+        """返回排除指定图片后的最近上传图片 URL，用于重拍时取原图。"""
+        excluded = [str(ref) for ref in (exclude_refs or []) if str(ref or "").strip()]
+        if not excluded:
+            return await self.get_latest(tenant_key)
+
+        placeholders = ", ".join(["%s"] * len(excluded))
+        async with self._db.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    f"""
+                    SELECT image_ref
+                    FROM nb_image_analysis_jobs
+                    WHERE tenant_key = %s
+                      AND image_ref NOT IN ({placeholders})
+                    ORDER BY created_at DESC
+                    LIMIT 1
+                    """,
+                    (tenant_key, *excluded),
+                )
+                row = await cur.fetchone()
+        return row[0] if row else None
+
     async def get_latest_time(self, tenant_key: str) -> "datetime | None":
         """返回该租户最近一次上传图片的时间（UTC），若无则返回 None。"""
         from datetime import datetime

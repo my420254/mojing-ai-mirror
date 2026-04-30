@@ -40,15 +40,12 @@ from Mojing.storage.database import Database
 from Mojing.storage.document_repo import DocumentRepository
 from Mojing.storage.memory_repo import MySQLMemory
 from Mojing.storage.session_repo import SessionRepository
-from Mojing.storage.skin_diary_concern_repo import SkinDiaryConcernRepository
-from Mojing.storage.skin_diary_dispute_repo import SkinDiaryDisputeRepository
 from Mojing.storage.skin_diary_result_repo import SkinDiaryResultRepository
 from Mojing.storage.topic_repo import TopicRepository
 from Mojing.utils.skin_diary_time import resolve_skin_diary_generation_window
 
 if TYPE_CHECKING:
     from simpleclaw.llm.base import LLMProvider
-    from simpleclaw.harness.hooks import TurnContext
     from simpleclaw.runtime.side_effects import PostTurnEffects
     from Mojing.storage.image_repo import ImageRepository
 
@@ -179,39 +176,6 @@ def _format_analysis_freshness(result: dict[str, Any]) -> str:
     )
 
 
-def _format_current_concerns(concerns: list[dict[str, Any]]) -> str:
-    """将用户主诉/复核确认的当前关注注入动态上下文。"""
-    if not concerns:
-        return ""
-
-    lines = [
-        "## 肌肤日记当前关注（含用户主诉关注）",
-        "以下关注用于承接检测异议、护理步骤和观察提醒；其中 source=user_claim 的项目不等同于图片检测结论。",
-    ]
-    for item in concerns[:5]:
-        label = str(item.get("label") or "").strip()
-        if not label:
-            continue
-        source = str(item.get("source") or "user_claim")
-        status = str(item.get("status") or "pending_confirmation")
-        source_label = "用户主诉关注" if source == "user_claim" else "图片复核关注"
-        if source == "mixed":
-            source_label = "用户反馈 + 图片复核关注"
-        meta = []
-        if item.get("body_part"):
-            meta.append(f"部位：{item['body_part']}")
-        if item.get("issue_type"):
-            meta.append(f"类型：{item['issue_type']}")
-        if item.get("sensation"):
-            meta.append(f"感受：{item['sensation']}")
-        lines.append(f"- **{label}**（{source_label}，状态：{status}）")
-        if meta:
-            lines.append(f"  - {'；'.join(meta)}")
-        if item.get("note"):
-            lines.append(f"  - 备注：{item['note']}")
-    return "\n".join(lines)
-
-
 _DISPUTE_REVIEW_KEYWORDS = (
     "检测不准", "没检测到", "没有检测到", "检测错", "结果不对", "不满意检测",
     "不准", "漏检", "误检", "复核", "原图",
@@ -222,19 +186,6 @@ _REVIEW_CONTEXT_KEYWORDS = (
     "照片", "图片", "自拍", "图", "检测", "结果", "问题", "痘", "闭口",
     "泛红", "黑头", "起皮", "下巴", "脸颊", "额头", "鼻翼", "太阳穴",
 )
-_ISSUE_TYPE_KEYWORDS = ("闭口", "痘痘", "痘", "泛红", "黑头", "起皮", "干燥", "敏感", "红肿")
-_BODY_PART_KEYWORDS = ("下巴", "脸颊", "额头", "鼻翼", "鼻子", "唇周", "下颌线", "太阳穴", "T区", "眼下")
-_REFUSAL_KEYWORDS = ("你自己看", "不想说", "别问", "不知道", "懒得说", "不用问")
-_CONFIRM_EXACT_MESSAGES = (
-    "满意", "满意了", "准确", "准确了", "可以", "可以的", "可以了",
-    "确认", "确认了", "对", "对的", "是", "是的", "没问题", "就这样",
-    "好的", "好", "行", "行了",
-)
-_STRONG_CONFIRM_KEYWORDS = (
-    "确认", "准确", "满意", "没问题", "就这样", "按这个", "按它",
-    "这版可以", "这个可以", "这版可以了", "这个可以了", "这样可以", "这样可以了",
-)
-_CONFIRM_BLOCKING_CONTEXT = ("不", "不要", "别", "不是", "不对", "还是", "再看", "重新看", "复核", "原图", "吗", "？", "?")
 _RETAKE_WORDS = ("重拍", "补拍", "新照片", "新图", "重新拍", "再拍")
 
 
@@ -250,100 +201,9 @@ def _looks_like_detection_dispute_or_review(message: str) -> bool:
     )
 
 
-def _extract_dispute_issue(message: str) -> tuple[str, str, str]:
-    text = str(message or "")
-    issue_type = next((kw for kw in _ISSUE_TYPE_KEYWORDS if kw in text), "")
-    body_part = next((kw for kw in _BODY_PART_KEYWORDS if kw in text), "")
-    label = "".join([body_part, issue_type]) or issue_type or body_part or "检测异议"
-    return label, issue_type, body_part
-
-
-def _has_refused_dispute_questions(message: str) -> bool:
-    text = str(message or "")
-    return any(keyword in text for keyword in _REFUSAL_KEYWORDS)
-
-
-def _has_confirmed_concern(message: str) -> bool:
-    text = "".join(str(message or "").split())
-    if not text:
-        return False
-    if any(keyword in text for keyword in _CONFIRM_BLOCKING_CONTEXT):
-        return False
-    if text in _CONFIRM_EXACT_MESSAGES:
-        return True
-    return any(keyword in text for keyword in _STRONG_CONFIRM_KEYWORDS)
-
-
 def _mentions_retake(message: str) -> bool:
     text = str(message or "")
     return any(keyword in text for keyword in _RETAKE_WORDS)
-
-
-def _format_dispute_state(state: dict[str, Any]) -> str:
-    asked = max(0, min(int(state.get("asked_count") or 0), 3))
-    return (
-        "【系统内部状态 · 检测异议代码侧进度】\n"
-        f"issue={state.get('issue') or '检测异议'}; "
-        f"asked={asked}/3; "
-        f"refused={str(bool(state.get('refused'))).lower()}; "
-        f"retake_invited={str(bool(state.get('retake_invited'))).lower()}; "
-        f"retake_received={str(bool(state.get('retake_received'))).lower()}; "
-        f"stage={state.get('stage') or 'questioning'}; "
-        f"concern_confirmed={str(bool(state.get('concern_confirmed'))).lower()}\n"
-        "这是代码侧事实进度，优先级高于自由对话推断。asked>=2 时停止追问并复核；"
-        "retake_invited=true 后禁止再次邀请重拍；retake_received=true 后禁止继续追问，直接复核或兜底；"
-        "stage=fallback/concern_confirmation/closed 时只承接当前关注确认和护理步骤，不回到追问或重拍。"
-    )
-
-
-def _derive_dispute_patch(
-    state: dict[str, Any],
-    *,
-    user_message: str,
-    assistant_reply: str,
-    media: list[str] | None = None,
-) -> tuple[dict[str, Any], bool]:
-    """根据本轮真实用户输入/助手回复推导状态补丁；bool 表示是否关闭。"""
-    text = str(user_message or "")
-    reply = str(assistant_reply or "")
-    stage = str(state.get("stage") or "questioning")
-    patch: dict[str, Any] = {
-        "last_user_message": text,
-        "last_assistant_reply": reply,
-    }
-    close = False
-
-    if media and (state.get("retake_invited") or _mentions_retake(text)):
-        patch.update({"retake_received": True, "stage": "retake_review"})
-        stage = "retake_review"
-
-    if _has_refused_dispute_questions(text):
-        patch.update({"refused": True, "stage": "current_review"})
-        stage = "current_review"
-
-    if any(word in reply for word in ("重新拍", "重拍", "补拍", "再拍一张", "拍照指引", "标准拍照")):
-        patch.update({"retake_invited": True, "stage": "retake_invited"})
-        stage = "retake_invited"
-
-    if any(word in reply for word in ("检测局限", "没有足够把握", "用户主诉关注", "不作为本次图片检测结论")):
-        patch.update({"stage": "concern_confirmation"})
-        stage = "concern_confirmation"
-
-    if any(word in reply for word in ("record_skin_concern", "加入当前关注", "当前关注")):
-        patch["concern_recorded"] = True
-
-    asks_question = ("？" in reply or "?" in reply) and any(
-        word in reply for word in ("部位", "哪里", "什么问题", "类型", "感受", "痒", "刺痛", "发烫", "紧绷")
-    )
-    if asks_question and stage == "questioning" and not state.get("retake_invited"):
-        patch["asked_count"] = min(int(state.get("asked_count") or 0) + 1, 3)
-
-    if stage in {"confirmation", "concern_confirmation", "fallback"} and _has_confirmed_concern(text):
-        patch["concern_confirmed"] = True
-        close = True
-
-    return patch, close
-
 
 class SkinDiarySubagent(SubagentBase):
     """肌肤日记子 Agent 的具体实现。"""
@@ -364,8 +224,6 @@ class SkinDiarySubagent(SubagentBase):
         self._db = db
         self._document_repo = document_repo
         self._result_repo = SkinDiaryResultRepository(db)
-        self._concern_repo = SkinDiaryConcernRepository(db)
-        self._dispute_repo = SkinDiaryDisputeRepository(db)
         self._image_repo = image_repo
         self._topic_repo = topic_repo
         self._prompt = _load_prompt()
@@ -424,9 +282,7 @@ class SkinDiarySubagent(SubagentBase):
         registry.register(GenerateSkinDiaryTool(
             result_repo=self._result_repo,
         ))
-        registry.register(RecordSkinConcernTool(
-            concern_repo=self._concern_repo,
-        ))
+        registry.register(RecordSkinConcernTool())
         return registry
 
     # ------------------------------------------------------------------
@@ -466,11 +322,6 @@ class SkinDiarySubagent(SubagentBase):
                     if history_block:
                         sections.append(history_block)
 
-        concerns = await self._concern_repo.list_active(tenant_key, limit=5)
-        current_concerns = _format_current_concerns(concerns)
-        if current_concerns:
-            sections.append(current_concerns)
-
         return sections
 
     async def fetch_turn_dynamic_sections(
@@ -481,27 +332,27 @@ class SkinDiarySubagent(SubagentBase):
         media: list[str] | None = None,
     ) -> list[str]:
         sections = await self.fetch_dynamic_sections(tenant_key)
-        session_key = self.session_key_for(tenant_key)
-        dispute_state = await self._ensure_dispute_state_for_turn(
-            tenant_key,
-            session_key,
-            message=message,
-            media=list(media or []),
-        )
-        if dispute_state:
-            sections.append(_format_dispute_state(dispute_state))
+        refs = list(media or [])
+        is_dispute_or_review = _looks_like_detection_dispute_or_review(message) or _mentions_retake(message)
+        if refs and is_dispute_or_review:
+            sections.append(
+                "【系统提示 · 肌肤日记图片顺序】\n"
+                "用户本轮真实上传了图片，可按重拍/补拍图处理。若模型输入中同时出现历史图和本轮图，"
+                "第一张是原肌肤日记/原检测图，第二张及之后是用户本轮重拍/补拍图；不要把历史图当成本轮上传。"
+            )
+            return sections
 
-        if media or not (dispute_state or _looks_like_detection_dispute_or_review(message)):
+        if refs or not is_dispute_or_review:
             return sections
         if self._image_repo is None:
             return sections
 
-        latest_image = await self._image_repo.get_latest(tenant_key)
+        latest_image = await self._get_original_review_image(tenant_key, exclude_refs=[])
         if latest_image:
             sections.append(
                 "【系统内部状态 · 历史图片复核】\n"
                 "用户本轮没有重新上传图片；为了处理检测异议，系统已把最近一张已上传皮肤照附到本轮多模态输入。\n"
-                "请把这张图当作原图/历史图复核，不要当作用户完成了重拍；只有本轮真实上传图片时才视为重拍/补拍。"
+                "请把这张图当作原肌肤日记/原检测图复核，不要当作用户完成了重拍；只有本轮真实上传图片时才视为重拍/补拍。"
             )
         else:
             sections.append(
@@ -518,80 +369,28 @@ class SkinDiarySubagent(SubagentBase):
         media: list[str] | None = None,
     ) -> list[str]:
         refs = list(media or [])
-        if refs or self._image_repo is None:
+        if self._image_repo is None:
             return refs
-        has_active_dispute = await self._dispute_repo.get_active(tenant_key, self.session_key_for(tenant_key))
-        if not has_active_dispute and not _looks_like_detection_dispute_or_review(message):
+        is_dispute_or_review = _looks_like_detection_dispute_or_review(message) or _mentions_retake(message)
+        if not is_dispute_or_review:
             return refs
-        latest_image = await self._image_repo.get_latest(tenant_key)
+        latest_image = await self._get_original_review_image(tenant_key, exclude_refs=refs)
+        if refs:
+            if latest_image and latest_image not in refs:
+                return [latest_image, *refs]
+            return refs
         return [latest_image] if latest_image else refs
 
-    async def _ensure_dispute_state_for_turn(
-        self,
-        tenant_key: str,
-        session_key: str,
-        *,
-        message: str,
-        media: list[str],
-    ) -> dict[str, Any] | None:
-        state = await self._dispute_repo.get_active(tenant_key, session_key)
-        if state is None:
-            if not _looks_like_detection_dispute_or_review(message):
-                return None
-            issue, issue_type, body_part = _extract_dispute_issue(message)
-            stage = "current_review" if issue != "检测异议" or _has_refused_dispute_questions(message) else "questioning"
-            state = await self._dispute_repo.ensure_active(
-                tenant_key,
-                session_key,
-                issue=issue,
-                issue_type=issue_type,
-                body_part=body_part,
-                stage=stage,
-                last_user_message=message,
-            )
-
-        patch: dict[str, Any] = {"last_user_message": message}
-        if media and (state.get("retake_invited") or _mentions_retake(message)):
-            patch.update({"retake_received": True, "stage": "retake_review"})
-        if _has_refused_dispute_questions(message):
-            patch.update({"refused": True, "stage": "current_review"})
-        if len(patch) > 1:
-            state = await self._dispute_repo.update_active(tenant_key, session_key, **patch) or state
-        return state
-
-    async def on_turn_completed(self, ctx: "TurnContext") -> None:
-        state = await self._dispute_repo.get_active(ctx.tenant_key, ctx.session_key)
-        if state is None:
-            if not _looks_like_detection_dispute_or_review(ctx.user_message):
-                return
-            issue, issue_type, body_part = _extract_dispute_issue(ctx.user_message)
-            stage = "current_review" if issue != "检测异议" else "questioning"
-            state = await self._dispute_repo.ensure_active(
-                ctx.tenant_key,
-                ctx.session_key,
-                issue=issue,
-                issue_type=issue_type,
-                body_part=body_part,
-                stage=stage,
-                last_user_message=ctx.user_message,
-            )
-
-        patch, close = _derive_dispute_patch(
-            state,
-            user_message=ctx.user_message,
-            assistant_reply=ctx.assistant_reply,
-            media=list(ctx.media or []),
-        )
-        if close:
-            await self._dispute_repo.close_active(
-                ctx.tenant_key,
-                ctx.session_key,
-                concern_confirmed=bool(patch.get("concern_confirmed")),
-                last_user_message=ctx.user_message,
-                last_assistant_reply=ctx.assistant_reply,
-            )
-        else:
-            await self._dispute_repo.update_active(ctx.tenant_key, ctx.session_key, **patch)
+    async def _get_original_review_image(self, tenant_key: str, *, exclude_refs: list[str]) -> str | None:
+        """取用于复核的原图；重拍场景排除本轮真实上传图。"""
+        if self._image_repo is None:
+            return None
+        if exclude_refs and hasattr(self._image_repo, "get_latest_excluding"):
+            return await self._image_repo.get_latest_excluding(tenant_key, exclude_refs)  # type: ignore[attr-defined]
+        latest = await self._image_repo.get_latest(tenant_key)
+        if latest and latest not in set(exclude_refs or []):
+            return latest
+        return None
 
     async def fetch_reminder(self, tenant_key: str) -> str | None:
         """返回子 Agent 自己的话题追踪 reminder，与主 Agent 状态完全隔离。"""

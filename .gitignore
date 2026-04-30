@@ -34,9 +34,9 @@ Thumbs.db
 .pytest_cache/
 .coverage
 htmlcov/
+artifacts/test-runs/
 
 # Logs
 *.log
 
 MD/
-

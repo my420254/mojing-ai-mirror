@@ -33,6 +33,7 @@ class TurnContext:
     user_message: str     # 本轮用户的输入
     assistant_reply: str  # 助手累积的文本响应
     media: list[str] = field(default_factory=list)  # 本轮用户上传的图片 URL（可空）
+    postprocess_hints: list[dict] = field(default_factory=list)  # 工具给后台沉淀的结构化提示
 
 
 class PostrunHook(ABC):
