@@ -33,6 +33,8 @@ class TurnContext:
     user_message: str     # 本轮用户的输入
     assistant_reply: str  # 助手累积的文本响应
     media: list[str] = field(default_factory=list)  # 本轮用户上传的图片 URL（可空）
+    first_token_reply: str = ""  # first_token_llm 输出的短开场（可空）
+    main_assistant_reply: str = ""  # 正式 Agent 输出，不含 first_token_reply（可空）
 
 
 class PostrunHook(ABC):

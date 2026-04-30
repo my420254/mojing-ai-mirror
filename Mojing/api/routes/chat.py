@@ -14,6 +14,7 @@ from simpleclaw.core.events import DoneEvent, ErrorEvent, TextEvent, ToolResultE
 from simpleclaw.core.messages import AssistantMessage, UserMessage
 from simpleclaw.core.timing import elapsed_ms, mark_turn_start
 
+from Mojing.agent.first_token import join_first_token_reply
 from Mojing.api.request_utils import resolve_agent_chat_context, resolve_volcano_context
 from Mojing.tools.image_tools import build_image_analysis_envelope
 from Mojing.tools.recall_memory import needs_memory_recall
@@ -83,6 +84,8 @@ async def _enqueue_post_turn_tasks(
     session_key: str,
     user_message: str,
     assistant_reply: str,
+    first_token_reply: str = "",
+    main_assistant_reply: str = "",
     media: list[str] | None = None,
 ) -> None:
     from simpleclaw.runtime.task_protocol import TaskEnvelope
@@ -93,6 +96,8 @@ async def _enqueue_post_turn_tasks(
         "session_key":     session_key,
         "user_message":    user_message,
         "assistant_reply": assistant_reply,
+        "first_token_reply": first_token_reply,
+        "main_assistant_reply": main_assistant_reply or assistant_reply,
         "media":           list(media or []),
     }
     tasks = [
@@ -192,6 +197,20 @@ async def _run_turn(
             async def _on_token(token: str) -> None:
                 await queue.put(on_text(token))
 
+            async def _on_first_token(token: str) -> None:
+                formatter = on_first_token_text or on_text
+                await queue.put(formatter(token))
+
+            async def _on_first_token_status(status: str, **extra) -> None:
+                if on_first_token_status is not None:
+                    await queue.put(on_first_token_status(status, **extra))
+
+            first_token_agent = (
+                getattr(c, "first_token_agent", None)
+                if on_first_token_text is not None or on_first_token_status is not None
+                else None
+            )
+
             await c.subagent_store.run_turn(
                 session_key=session_key,
                 tenant_key=tenant_key,
@@ -200,6 +219,13 @@ async def _run_turn(
                 media=media,
                 message_id=message_id,
                 report_id=report_id,
+                first_token_agent=first_token_agent,
+                on_first_token=_on_first_token if first_token_agent is not None else None,
+                on_first_token_status=(
+                    _on_first_token_status
+                    if on_first_token_status is not None
+                    else None
+                ),
             )
             await queue.put(on_done())
         except Exception as exc:
@@ -318,6 +344,8 @@ async def _run_main_turn(
     if opener_text:
         logger.info("⏱ ttft opener.sent +{}ms chars={}", elapsed_ms(), len(opener_text))
         first_token_logged = True
+        formatter = on_first_token_text or on_text
+        await queue.put(formatter("\n\n"))
 
     tail_system_messages = []
     if opener_text:
@@ -359,7 +387,8 @@ async def _run_main_turn(
         except Exception as e:
             logger.warning("save_turn 失败：{}", e)
 
-        visible_reply = opener_text + "".join(reply_parts)
+        main_reply = "".join(reply_parts)
+        visible_reply = join_first_token_reply(opener_text, main_reply)
         if visible_reply and c.runtime is not None:
             await _enqueue_post_turn_tasks(
                 c,
@@ -367,6 +396,8 @@ async def _run_main_turn(
                 session_key=session_key,
                 user_message=message,
                 assistant_reply=visible_reply,
+                first_token_reply=opener_text,
+                main_assistant_reply=main_reply,
                 media=media,
             )
 

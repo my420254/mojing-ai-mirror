@@ -46,6 +46,7 @@ class SubagentRunner:
         media: list[str] | None = None,
         on_token: Callable[[str], Awaitable[None]] | None = None,
         consolidated_from: int = 0,
+        tail_system_messages: list[str] | None = None,
     ) -> tuple[list[Message], str]:
         """执行一轮子 Agent 对话。
 
@@ -59,6 +60,8 @@ class SubagentRunner:
             media:            本轮用户上传的图片 URL / data URI。
             on_token:         每个文本 token 的流式回调（可选，用于直连 SSE 推送）。
             consolidated_from: 工作窗口起始指针（来自 DB）。
+            tail_system_messages:
+                              冒泡到最后一条 user 前的本轮临时 system 消息。
 
         Returns:
             (updated_history, reply_text)
@@ -81,6 +84,7 @@ class SubagentRunner:
                 dynamic_sections=dynamic_sections,
                 reminder=reminder,
                 media=media,
+                tail_system_messages=tail_system_messages,
             ):
                 if isinstance(event, TextEvent):
                     reply_parts.append(event.token)

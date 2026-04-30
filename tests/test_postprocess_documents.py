@@ -40,6 +40,20 @@ class PostprocessDocumentsTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("偏好直接说结论", rendered)
         self.assertIn("拒绝聊年龄", rendered)
 
+    def test_render_input_keeps_first_token_and_formal_reply_separate(self) -> None:
+        rendered = _render_input(
+            user_message="帮我看看报告",
+            assistant_reply="我先接住。\n\n正式分析内容。",
+            first_token_reply="我先接住。",
+            main_assistant_reply="正式分析内容。",
+            user_md="",
+            soul_md="",
+            boundaries_md="",
+        )
+
+        self.assertIn("魔镜开场（first_token_llm）：我先接住。", rendered)
+        self.assertIn("魔镜正式回复：正式分析内容。", rendered)
+
     async def test_update_user_section_patches_only_one_section(self) -> None:
         repo = _DocRepo()
         repo.docs[("tenant-1", "USER.md")] = """## identity

@@ -1,4 +1,9 @@
-from Mojing.agent.first_token import _build_shared_context
+from Mojing.agent.first_token import (
+    _build_shared_context,
+    _infer_agent_lane,
+    _prompt_path_for_lane,
+    join_first_token_reply,
+)
 from Mojing.api.routes.chat import _insert_opener_message
 from simpleclaw.core.messages import AssistantMessage, ToolResultMessage, UserMessage
 
@@ -19,10 +24,25 @@ def test_shared_context_uses_latest_assistant_text_and_skips_tool_results():
 
     ctx = _build_shared_context(messages, consolidated_from=0)
 
-    assert ctx.last_main_reply == "主 agent 最终回复"
+    assert ctx.last_assistant_reply == "主 agent 最终回复"
     assert "工具结果不应该进 opener 上下文" not in ctx.active_window_text
     assert "短开场" in ctx.active_window_text
     assert ctx.context_version == 0
+
+
+def test_first_token_prompt_path_uses_agent_lane_files():
+    assert _infer_agent_lane("main:334") == "main"
+    assert _infer_agent_lane("skin_diary:334") == "skin_diary"
+    assert _infer_agent_lane("deep-report:334") == "deep_report"
+    assert _prompt_path_for_lane("skin_diary").name == "first_token.skin_diary.md"
+    assert _prompt_path_for_lane("deep_report").name == "first_token.deep_report.md"
+    assert _prompt_path_for_lane("unknown_lane").name == "first_token.md"
+
+
+def test_join_first_token_reply_keeps_bubble_boundary():
+    assert join_first_token_reply("我先看看", "正式回复") == "我先看看\n\n正式回复"
+    assert join_first_token_reply("", "正式回复") == "正式回复"
+    assert join_first_token_reply("我先看看", "") == "我先看看"
 
 
 def test_insert_opener_message_after_current_user():

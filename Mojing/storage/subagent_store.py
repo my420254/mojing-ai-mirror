@@ -36,6 +36,7 @@ from simpleclaw.runtime.task_protocol import TaskEnvelope
 from simpleclaw.subagent.base import SubagentBase
 from simpleclaw.subagent.runner import SubagentRunner
 
+from Mojing.agent.first_token import join_first_token_reply
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.storage.session_repo import SessionRepository
 
@@ -99,6 +100,9 @@ class SubagentStore:
         message_id: str | None = None,
         report_id: str | None = None,
         origin_session_key: str | None = None,
+        first_token_agent: Any | None = None,
+        on_first_token: Callable[[str], Awaitable[None]] | None = None,
+        on_first_token_status: Callable[..., Awaitable[None]] | None = None,
     ) -> str:
         """执行单轮子 Agent 对话，持久化新消息，返回完整回复文本。
 
@@ -109,6 +113,9 @@ class SubagentStore:
             on_token:     流式 token 回调（可选，用于 SSE 实时推送）
             report_id:    可选的深度报告 ID；仅深度报告子 Agent 会消费，
                           其他子 Agent 忽略。缺省时子 Agent 走 latest fallback。
+            first_token_agent:
+                          可选的旁路 first_token_llm；仅直连 /agent/chat 传入，
+                          后台 subagent_dispatch 不启用。
 
         Returns:
             完整回复文本（同时已写入 DB）
@@ -118,6 +125,7 @@ class SubagentStore:
             raise ValueError(f"No subagent registered for session_key={session_key!r}")
 
         dispatch_ctx: TurnContext | None = None
+        visible_reply = ""
         session_lock = self._session_store.get_lock(session_key)
         async with session_lock:
             # 内存缓存命中检查（对齐 SessionStore）
@@ -146,6 +154,35 @@ class SubagentStore:
             )
             messages_before = len(history)
 
+            opener_task: asyncio.Task | None = None
+            opener_buffer: list[str] = []
+            if first_token_agent is not None and on_first_token is not None and message.strip():
+                if on_first_token_status is not None:
+                    await on_first_token_status(
+                        "started",
+                        model=first_token_agent.config.model,
+                        timeout_ms=int(first_token_agent.timeout_s * 1000),
+                        agent_lane=subagent.name,
+                    )
+
+                async def _on_opener_token(token: str) -> None:
+                    opener_buffer.append(token)
+                    await on_first_token(token)
+
+                opener_task = asyncio.create_task(
+                    first_token_agent.generate_stream(
+                        tenant_key=tenant_key,
+                        session_key=session_key,
+                        user_message=message,
+                        history=history,
+                        consolidated_from=last_consolidated,
+                        agent_lane=subagent.name,
+                        on_token=_on_opener_token,
+                    )
+                )
+            elif on_first_token_status is not None:
+                await on_first_token_status("disabled", agent_lane=subagent.name)
+
             # 构建本轮上下文
             context_builder = await subagent.make_context_builder(tenant_key)
             dynamic_sections = await subagent.fetch_dynamic_sections(
@@ -166,6 +203,29 @@ class SubagentStore:
                         media=list(media or []),
                         message_id=message_id,
                     )
+
+            opener_text, opener_status, opener_detail = await _resolve_opener_text(
+                opener_task=opener_task,
+                timeout_s=getattr(first_token_agent, "timeout_s", 0.0),
+                opener_buffer=opener_buffer,
+                tenant_key=tenant_key,
+                session_key=session_key,
+                subagent_name=subagent.name,
+            )
+            if on_first_token_status is not None and opener_task is not None:
+                await on_first_token_status(
+                    opener_status,
+                    chars=len(opener_text),
+                    detail=opener_detail,
+                    agent_lane=subagent.name,
+                )
+            if opener_text:
+                logger.info(
+                    "subagent first_token opener.sent subagent={} tenant={} session={} chars={}",
+                    subagent.name, tenant_key, session_key, len(opener_text),
+                )
+                if on_first_token is not None:
+                    await on_first_token("\n\n")
 
             async def _on_token(token: str) -> None:
                 if on_token is not None:
@@ -195,7 +255,14 @@ class SubagentStore:
                 media=list(media or []),
                 on_token=_on_token,
                 consolidated_from=last_consolidated,
+                tail_system_messages=(
+                    [_opener_tail_system_message(opener_text)] if opener_text else None
+                ),
             )
+
+            if opener_text:
+                _insert_opener_message(updated_history, messages_before, opener_text)
+            visible_reply = join_first_token_reply(opener_text, reply)
 
             # 持久化：只要 ReactLoop 追加了新消息就落库（哪怕只有 user message / 失败轮）。
             # ReactLoop.run() 会在入口立即追加 UserMessage，所以 new_msgs 在成功轮、
@@ -216,15 +283,16 @@ class SubagentStore:
             self._sessions[session_key] = (updated_history, last_consolidated)
             self._last_active[session_key] = time.monotonic()
 
-            # Dispatch：只有 assistant 实质回复才触发 post-turn 副作用。
-            # 与主 Agent 的 `if reply_parts:` 严格对齐 — `new_msgs` 非空只说明进过 loop，
-            # 不足以判定本轮是否真的有产出。空回复 / 异常轮不应污染 USER.md 或 topic 状态。
-            if reply:
+            # Dispatch：只有 assistant 可见回复才触发 post-turn 副作用。
+            # first_token opener 已经展示给用户时，也应作为本轮 assistant_reply 的前缀。
+            if visible_reply:
                 dispatch_ctx = TurnContext(
                     tenant_key=tenant_key,
                     session_key=session_key,
                     user_message=message,
-                    assistant_reply=reply,
+                    assistant_reply=visible_reply,
+                    first_token_reply=opener_text,
+                    main_assistant_reply=reply,
                 )
 
         if dispatch_ctx is not None:
@@ -275,7 +343,7 @@ class SubagentStore:
                 },
             )
 
-        return reply
+        return visible_reply
 
     async def _maybe_compress(
         self,
@@ -327,6 +395,8 @@ class SubagentStore:
             "session_key": ctx.session_key,
             "user_message": ctx.user_message,
             "assistant_reply": ctx.assistant_reply,
+            "first_token_reply": ctx.first_token_reply,
+            "main_assistant_reply": ctx.main_assistant_reply or ctx.assistant_reply,
         }
         tasks: list[TaskEnvelope] = []
         if subagent.make_postprocess_hook() is not None:
@@ -367,6 +437,60 @@ class SubagentStore:
                     "subagent post-turn queued: subagent={} type={} tenant={} session={} queue_id={}",
                     subagent.name, task.task_type, ctx.tenant_key, ctx.session_key, result,
                 )
+
+
+async def _resolve_opener_text(
+    *,
+    opener_task: asyncio.Task | None,
+    timeout_s: float,
+    opener_buffer: list[str],
+    tenant_key: str,
+    session_key: str,
+    subagent_name: str,
+) -> tuple[str, str, str]:
+    if opener_task is None:
+        return "", "disabled", ""
+    try:
+        result = await asyncio.wait_for(opener_task, timeout=timeout_s)
+    except asyncio.TimeoutError:
+        opener_task.cancel()
+        logger.info(
+            "subagent first_token opener timeout after {}s subagent={} tenant={} session={}",
+            timeout_s, subagent_name, tenant_key, session_key,
+        )
+        return "".join(opener_buffer).strip(), "timeout", f"timeout after {timeout_s}s"
+    except Exception as exc:
+        logger.warning(
+            "subagent first_token opener failed subagent={} tenant={} session={}: {}",
+            subagent_name, tenant_key, session_key, exc,
+        )
+        return "".join(opener_buffer).strip(), "failed", str(exc)
+    text = str(getattr(result, "text", "") or "").strip() if result is not None else ""
+    return text, "done" if text else "empty", ""
+
+
+def _opener_tail_system_message(opener_text: str) -> str:
+    return (
+        "【本轮已经发送给用户的开场白】\n"
+        f"{opener_text}\n\n"
+        "请把它视为已经说过，不要重复这句话；从它后面继续完成真正回答。"
+    )
+
+
+def _insert_opener_message(messages: list, messages_before: int, opener_text: str) -> None:
+    """Persist the user-visible opener as part of the subagent transcript."""
+    if not opener_text.strip():
+        return
+    if len(messages) <= messages_before:
+        return
+    if not isinstance(messages[messages_before], UserMessage):
+        return
+    insert_at = min(messages_before + 1, len(messages))
+    if insert_at < len(messages):
+        existing = messages[insert_at]
+        if isinstance(existing, AssistantMessage) and existing.content == opener_text:
+            return
+    messages.insert(insert_at, AssistantMessage(opener_text))
 
 
 # ------------------------------------------------------------------

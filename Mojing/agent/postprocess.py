@@ -355,15 +355,28 @@ def _render_input(
     user_md: str,
     soul_md: str,
     boundaries_md: str,
+    first_token_reply: str = "",
+    main_assistant_reply: str = "",
 ) -> str:
     """构造 user message：只含本轮动态数据（对话 + 当前租户文档）。
 
     USER.md 格式模板已合并进 system prompt（稳定不变，享 prefix cache），
     不在这里重复。
     """
-    parts = [
-        f"## 本轮对话\n\n用户：{user_message}\n\n魔镜：{assistant_reply}",
-    ]
+    first_token_reply = str(first_token_reply or "").strip()
+    main_assistant_reply = str(main_assistant_reply or "").strip()
+    if first_token_reply:
+        formal_reply = main_assistant_reply or str(assistant_reply or "").strip()
+        turn_text = (
+            f"## 本轮对话\n\n"
+            f"用户：{user_message}\n\n"
+            f"魔镜开场（first_token_llm）：{first_token_reply}\n\n"
+            f"魔镜正式回复：{formal_reply}"
+        )
+    else:
+        turn_text = f"## 本轮对话\n\n用户：{user_message}\n\n魔镜：{assistant_reply}"
+
+    parts = [turn_text]
     if user_md:
         parts.append(f"## 当前 USER.md（此用户现有内容）\n\n{user_md}")
     else:
@@ -421,6 +434,8 @@ class PostprocessHook(PostrunHook):
         input_text = _render_input(
             user_message=ctx.user_message,
             assistant_reply=ctx.assistant_reply,
+            first_token_reply=ctx.first_token_reply,
+            main_assistant_reply=ctx.main_assistant_reply,
             user_md=user_md or "",
             soul_md=soul_md or "",
             boundaries_md=boundaries_md or "",

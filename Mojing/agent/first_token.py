@@ -23,7 +23,8 @@ from simpleclaw.llm.volcengine import VolcengineLLM
 
 from Mojing.storage.llm_cache_repo import LLMCacheRepository, SessionCacheRecord
 
-_FIRST_TOKEN_PROMPT_PATH = Path(__file__).parent.parent / "workspace" / "first_token.md"
+_FIRST_TOKEN_PROMPT_DIR = Path(__file__).parent.parent / "workspace"
+_DEFAULT_FIRST_TOKEN_PROMPT_PATH = _FIRST_TOKEN_PROMPT_DIR / "first_token.md"
 _CACHE_EXPIRE_S = 2 * 24 * 60 * 60
 _MAX_ACTIVE_WINDOW_CHARS = 3200
 _MAX_LAST_REPLY_CHARS = 1200
@@ -39,7 +40,7 @@ class FirstTokenResult:
 @dataclass(slots=True)
 class _SharedContext:
     active_window_text: str
-    last_main_reply: str
+    last_assistant_reply: str
     context_version: int
     context_fingerprint: str
 
@@ -64,8 +65,7 @@ class FirstTokenAgent:
         self._cache_repo = cache_repo
         self.timeout_s = timeout_s
         self.enabled = enabled
-        self._system_prompt = _load_prompt()
-        self._prompt_fingerprint = _hash(self._system_prompt)
+        self._prompt_cache: dict[str, tuple[str, str]] = {}
 
     async def generate(
         self,
@@ -75,6 +75,7 @@ class FirstTokenAgent:
         user_message: str,
         history: list,
         consolidated_from: int,
+        agent_lane: str | None = None,
     ) -> FirstTokenResult | None:
         """Return a short opener and persist the new session response id."""
         return await self.generate_stream(
@@ -83,6 +84,7 @@ class FirstTokenAgent:
             user_message=user_message,
             history=history,
             consolidated_from=consolidated_from,
+            agent_lane=agent_lane,
             on_token=None,
         )
 
@@ -94,12 +96,15 @@ class FirstTokenAgent:
         user_message: str,
         history: list,
         consolidated_from: int,
+        agent_lane: str | None = None,
         on_token: Callable[[str], Awaitable[None]] | None,
     ) -> FirstTokenResult | None:
         """Stream a short opener, buffer it, then persist the session response id."""
         if not self.enabled:
             return None
-        if not self._system_prompt.strip():
+        resolved_lane = _normalize_agent_lane(agent_lane or _infer_agent_lane(session_key))
+        system_prompt, prompt_fingerprint = self._prompt_for_lane(resolved_lane)
+        if not system_prompt.strip():
             return None
         if not user_message.strip():
             return None
@@ -113,23 +118,24 @@ class FirstTokenAgent:
             model=self.config.model,
             thinking_type=_thinking_type(self.config),
             cache_mode=self.cache_mode,
-            prompt_fingerprint=self._prompt_fingerprint,
+            prompt_fingerprint=prompt_fingerprint,
             context_version=shared.context_version,
         )
 
-        input_items = self._build_input(record, shared, user_message)
+        input_items = self._build_input(record, shared, user_message, system_prompt)
         visible_parts: list[str] = []
         first_delta_logged = False
         logger.info(
-            "first_token start tenant={} session={} model={} cache_hit={} input_items={} prev_resp={} active_chars={} last_main_chars={}",
+            "first_token start tenant={} session={} agent_lane={} model={} cache_hit={} input_items={} prev_resp={} active_chars={} last_reply_chars={}",
             tenant_key,
             session_key,
+            resolved_lane,
             self.config.model,
             bool(record),
             len(input_items),
             (record.response_id if record else "")[:24],
             len(shared.active_window_text),
-            len(shared.last_main_reply),
+            len(shared.last_assistant_reply),
         )
 
         async def _on_text(delta: str) -> None:
@@ -176,7 +182,7 @@ class FirstTokenAgent:
                 model=self.config.model,
                 thinking_type=_thinking_type(self.config),
                 cache_mode=self.cache_mode,
-                prompt_fingerprint=self._prompt_fingerprint,
+                prompt_fingerprint=prompt_fingerprint,
                 context_version=shared.context_version,
                 main_consolidated_from=consolidated_from,
                 context_fingerprint=shared.context_fingerprint,
@@ -185,8 +191,9 @@ class FirstTokenAgent:
                 turn_count=turn_count,
                 expire_at=expire_at,
                 metadata={
+                    "agent_lane": resolved_lane,
                     "cache_hit": bool(record),
-                    "last_main_reply_chars": len(shared.last_main_reply),
+                    "last_reply_chars": len(shared.last_assistant_reply),
                     "active_window_chars": len(shared.active_window_text),
                     "streamed": bool(on_token),
                 },
@@ -207,16 +214,17 @@ class FirstTokenAgent:
         record: SessionCacheRecord | None,
         shared: _SharedContext,
         user_message: str,
+        system_prompt: str,
     ) -> list[dict[str, Any]]:
         if record is not None:
             items: list[dict[str, Any]] = []
-            if shared.last_main_reply:
+            if shared.last_assistant_reply:
                 items.append({
                     "type": "message",
                     "role": "assistant",
                     "content": (
-                        "上一轮主 agent 最终回复，仅作为对话连续性上下文：\n"
-                        f"{shared.last_main_reply}"
+                        "上一轮最终回复，仅作为对话连续性上下文：\n"
+                        f"{shared.last_assistant_reply}"
                     ),
                 })
             items.append({"type": "message", "role": "user", "content": user_message})
@@ -225,7 +233,7 @@ class FirstTokenAgent:
         items = [{
             "type": "message",
             "role": "system",
-            "content": self._system_prompt,
+            "content": system_prompt,
         }]
         if shared.active_window_text:
             items.append({
@@ -236,11 +244,53 @@ class FirstTokenAgent:
         items.append({"type": "message", "role": "user", "content": user_message})
         return items
 
+    def _prompt_for_lane(self, agent_lane: str) -> tuple[str, str]:
+        cached = self._prompt_cache.get(agent_lane)
+        if cached is not None:
+            return cached
+        prompt = _load_prompt(agent_lane)
+        fingerprint = _hash(f"{agent_lane}\n{prompt}")
+        cached = (prompt, fingerprint)
+        self._prompt_cache[agent_lane] = cached
+        return cached
 
-def _load_prompt() -> str:
-    if not _FIRST_TOKEN_PROMPT_PATH.exists():
+
+def _load_prompt(agent_lane: str = "main") -> str:
+    path = _prompt_path_for_lane(agent_lane)
+    if not path.exists():
         return ""
-    return _FIRST_TOKEN_PROMPT_PATH.read_text(encoding="utf-8").strip()
+    return path.read_text(encoding="utf-8").strip()
+
+
+def _prompt_path_for_lane(agent_lane: str) -> Path:
+    lane = _normalize_agent_lane(agent_lane)
+    if lane == "main":
+        return _DEFAULT_FIRST_TOKEN_PROMPT_PATH
+    lane_path = _FIRST_TOKEN_PROMPT_DIR / f"first_token.{lane}.md"
+    if lane_path.exists():
+        return lane_path
+    return _DEFAULT_FIRST_TOKEN_PROMPT_PATH
+
+
+def _infer_agent_lane(session_key: str) -> str:
+    prefix, sep, _ = str(session_key or "").partition(":")
+    if sep and prefix:
+        return _normalize_agent_lane(prefix)
+    return "main"
+
+
+def _normalize_agent_lane(agent_lane: str) -> str:
+    lane = str(agent_lane or "").strip().lower().replace("-", "_")
+    return lane or "main"
+
+
+def join_first_token_reply(first_token_reply: str, assistant_reply: str) -> str:
+    """Join the visible first-token opener and the real assistant reply."""
+    opener = str(first_token_reply or "").strip()
+    reply = str(assistant_reply or "").lstrip()
+    if opener and reply:
+        return f"{opener}\n\n{reply}"
+    return opener or reply
 
 
 def _thinking_type(config: VolcengineConfig) -> str:
@@ -256,7 +306,7 @@ def _build_shared_context(history: list, *, consolidated_from: int) -> _SharedCo
     active_text = _render_active_window(active)
     return _SharedContext(
         active_window_text=active_text,
-        last_main_reply=_last_main_reply(active),
+        last_assistant_reply=_last_assistant_reply(active),
         context_version=int(consolidated_from or 0),
         context_fingerprint=_hash(active_text),
     )
@@ -282,7 +332,7 @@ def _render_active_window(messages: list) -> str:
     return text[-_MAX_ACTIVE_WINDOW_CHARS:]
 
 
-def _last_main_reply(messages: list) -> str:
+def _last_assistant_reply(messages: list) -> str:
     """Return the latest assistant text in the active business history."""
     for msg in reversed(messages):
         if isinstance(msg, AssistantMessage) and msg.content.strip():
