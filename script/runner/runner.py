@@ -188,6 +188,7 @@ async def _run_main_turn(
     runtime_tasks_created = _runtime_tasks_created(before, after)
     cron_jobs_created = _cron_jobs_created(before, after)
     session_delta = _session_delta(before, after)
+    subagent_session_delta = _subagent_session_delta(before, after)
 
     return {
         "turn": index,
@@ -211,12 +212,15 @@ async def _run_main_turn(
         "session_before": before["session"],
         "session_after": after["session"],
         "session_delta": session_delta,
+        "subagent_sessions_before": before["subagent_sessions"],
+        "subagent_sessions_after": after["subagent_sessions"],
+        "subagent_session_delta": subagent_session_delta,
     }
 
 
 async def _snapshot(container, tenant_key: str, session_key: str) -> dict[str, Any]:
     docs: dict[str, Any] = {}
-    for name in ("USER.md", "BOUNDARIES.md"):
+    for name in ("USER.md", "SOUL.md", "BOUNDARIES.md"):
         content = await container.doc_repo.get(tenant_key, name)
         docs[name] = {
             "exists": content is not None,
@@ -233,6 +237,10 @@ async def _snapshot(container, tenant_key: str, session_key: str) -> dict[str, A
         "runtime_tasks": tasks,
         "cron_jobs": await _cron_jobs(container, tenant_key),
         "session": await _session_messages(container, tenant_key, session_key),
+        "subagent_sessions": {
+            "skin_diary": await _session_messages(container, tenant_key, f"skin_diary:{tenant_key}"),
+            "deep_report": await _session_messages(container, tenant_key, f"deep_report:{tenant_key}"),
+        },
     }
 
 
@@ -278,6 +286,22 @@ def _session_delta(before: dict[str, Any], after: dict[str, Any]) -> dict[str, A
         "message_count_after": after_count,
         "message_count_delta": after_count - before_count,
     }
+
+
+def _subagent_session_delta(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    before_sessions = before.get("subagent_sessions") or {}
+    after_sessions = after.get("subagent_sessions") or {}
+    for name, before_session in before_sessions.items():
+        after_session = after_sessions.get(name) or {}
+        before_count = int((before_session or {}).get("message_count") or 0)
+        after_count = int(after_session.get("message_count") or 0)
+        out[name] = {
+            "message_count_before": before_count,
+            "message_count_after": after_count,
+            "message_count_delta": after_count - before_count,
+        }
+    return out
 
 
 async def _cron_jobs(container, tenant_key: str) -> list[dict[str, Any]]:

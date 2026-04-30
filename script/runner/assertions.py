@@ -71,6 +71,25 @@ def _eval_named(name: str, expected: Any, turn: dict[str, Any]) -> CheckResult:
         matched = [t for t in created if t.get("task_type") == expected]
         return CheckResult(_fmt(name, expected), bool(matched), f"created={created}")
 
+    if name == "runtime_task_succeeded":
+        created = list(turn.get("runtime_tasks_created") or [])
+        matched = [
+            t for t in created
+            if t.get("task_type") == expected and t.get("status") == "succeeded"
+        ]
+        return CheckResult(_fmt(name, expected), bool(matched), f"created={created}")
+
+    if name == "runtime_task_status":
+        task_type, status = _parse_task_status(expected)
+        if not task_type or not status:
+            return CheckResult(_fmt(name, expected), False, "expected must include task_type and status")
+        created = list(turn.get("runtime_tasks_created") or [])
+        matched = [
+            t for t in created
+            if t.get("task_type") == task_type and t.get("status") == status
+        ]
+        return CheckResult(_fmt(name, expected), bool(matched), f"created={created}")
+
     if name == "cron_job_created":
         created = list(turn.get("cron_jobs_created") or [])
         matched = [
@@ -102,6 +121,16 @@ def _eval_named(name: str, expected: Any, turn: dict[str, Any]) -> CheckResult:
             return CheckResult(_fmt(name, expected), False, "session_delta missing")
         return CheckResult(_fmt(name, expected), int(delta) >= int(expected), f"delta={delta}")
 
+    if name == "subagent_session_messages_increased_by_at_least":
+        agent, minimum = _parse_agent_count(expected)
+        if not agent:
+            return CheckResult(_fmt(name, expected), False, "expected must include agent")
+        sub_delta = (turn.get("subagent_session_delta") or {}).get(agent) or {}
+        delta = sub_delta.get("message_count_delta")
+        if delta is None:
+            return CheckResult(_fmt(name, expected), False, f"subagent_session_delta missing for {agent}")
+        return CheckResult(_fmt(name, expected), int(delta) >= minimum, f"{agent}_delta={sub_delta}")
+
     if name == "session_assistant_after_contains":
         expected_text = str(expected)
         session = turn.get("session_after") or {}
@@ -131,3 +160,27 @@ def _fmt(name: str, expected: Any) -> str:
     if expected is None:
         return name
     return f"{name}:{expected}"
+
+
+def _parse_agent_count(expected: Any) -> tuple[str | None, int]:
+    if isinstance(expected, dict):
+        agent = expected.get("agent") or expected.get("name")
+        count = expected.get("count", expected.get("min", 1))
+        return (str(agent) if agent else None), int(count)
+    text = str(expected or "")
+    if ":" in text:
+        agent, raw_count = text.split(":", 1)
+        return agent.strip(), int(raw_count.strip())
+    return text.strip() or None, 1
+
+
+def _parse_task_status(expected: Any) -> tuple[str | None, str | None]:
+    if isinstance(expected, dict):
+        task_type = expected.get("task_type") or expected.get("type") or expected.get("name")
+        status = expected.get("status")
+        return (str(task_type) if task_type else None), (str(status) if status else None)
+    text = str(expected or "")
+    if ":" in text:
+        task_type, status = text.split(":", 1)
+        return task_type.strip(), status.strip()
+    return None, None

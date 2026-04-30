@@ -191,6 +191,8 @@ class SubagentStore:
             )
             reminder = await subagent.fetch_reminder(tenant_key)
             tool_registry = subagent.make_tool_registry(tenant_key)
+            if self._postprocess_runtime is not None:
+                tool_registry.set_runtime_services(self._postprocess_runtime)
 
             # 为工具注入租户上下文（支持 set_context() 协议）
             for tool in tool_registry._tools.values():
