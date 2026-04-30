@@ -115,7 +115,13 @@ def resolve_volcano_context(
     user_id = str(custom.get("user_id") or "__default__")
     device_id = custom.get("device_id") or custom.get("deviceId")
     device_code = custom.get("device_code") or custom.get("deviceCode")
-    session_key = f"main:{user_id}"
+    raw_session = (
+        custom.get("session_id")
+        or custom.get("session_key")
+        or payload.get("session_id")
+        or payload.get("session_key")
+    )
+    session_key = str(raw_session) if raw_session else f"main:{user_id}"
 
     # --- 从 messages 数组中提取最后一条用户消息 ---
     message = ""

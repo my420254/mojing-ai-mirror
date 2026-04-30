@@ -59,6 +59,18 @@ class DeviceContextParsingTest(unittest.TestCase):
         self.assertEqual(ctx["device_id"], "42")
         self.assertEqual(ctx["device_code"], "mirror-42")
 
+    def test_volcano_custom_preserves_upstream_session_id(self) -> None:
+        ctx = resolve_volcano_context(
+            {
+                "custom": json.dumps({"user_id": "334", "session_id": "main:session_334_x"}),
+                "messages": [{"role": "user", "content": "拍一张照片"}],
+            },
+            {},
+        )
+
+        self.assertEqual(ctx["tenant_key"], "334")
+        self.assertEqual(ctx["session_key"], "main:session_334_x")
+
 
 if __name__ == "__main__":
     unittest.main()

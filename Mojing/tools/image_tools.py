@@ -54,6 +54,7 @@ def build_image_analysis_envelope(
         "job_id": job_id,
         "tenant_key": tenant_key,
         "session_key": session_key,
+        "session_id": session_key,
         "message_id": msg_id,
         "image_id": image_id,
         "user_id": tenant_key,

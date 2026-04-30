@@ -33,11 +33,13 @@ class DeepReportChatTool(Tool):
 
     def __init__(self) -> None:
         self._tenant_key = "__default__"
+        self._origin_session_key = ""
         self._query = ""
 
-    def set_context(self, *, tenant_key: str = "", query: str = "", **_) -> None:
+    def set_context(self, *, tenant_key: str = "", session_key: str = "", query: str = "", **_) -> None:
         if tenant_key:
             self._tenant_key = tenant_key
+        self._origin_session_key = str(session_key or "").strip()
         self._query = str(query or "").strip()
 
     async def prepare_task(self, **params) -> TaskEnvelope | ToolResult:
@@ -56,6 +58,7 @@ class DeepReportChatTool(Tool):
                 "tenant_key": self._tenant_key,
                 "message": query,
                 "source": "deep_report_chat",
+                "origin_session_key": self._origin_session_key,
             },
             stream=MojingTaskStream.SUBAGENT_DISPATCH,
             tenant_key=self._tenant_key,

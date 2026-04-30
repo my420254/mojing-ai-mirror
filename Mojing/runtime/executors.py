@@ -332,6 +332,7 @@ def make_subagent_dispatch_executor(
             session_key=session_key,
             tenant_key=tenant_key,
             message=message,
+            origin_session_key=p.get("origin_session_key"),
         )
         logger.info(
             "executor.subagent_dispatch ok: session={} tenant={}",

@@ -98,6 +98,7 @@ class SubagentStore:
         media: list[str] | None = None,
         message_id: str | None = None,
         report_id: str | None = None,
+        origin_session_key: str | None = None,
     ) -> str:
         """执行单轮子 Agent 对话，持久化新消息，返回完整回复文本。
 
@@ -160,6 +161,7 @@ class SubagentStore:
                     tool.set_context(
                         tenant_key=tenant_key,
                         session_key=session_key,
+                        origin_session_key=origin_session_key,
                         query=message,
                         media=list(media or []),
                         message_id=message_id,

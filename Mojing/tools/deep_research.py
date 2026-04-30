@@ -64,6 +64,7 @@ class DeepResearchTool(Tool):
         self._estimated_total_min = max(1, int(estimated_total_min))
         self._tenant_key = "__default__"
         self._session_key = "cli:direct"
+        self._origin_session_key = ""
         self._query = ""
         self._triggered_this_turn = False
 
@@ -72,6 +73,7 @@ class DeepResearchTool(Tool):
         *,
         tenant_key: str = "",
         session_key: str = "",
+        origin_session_key: str = "",
         query: str = "",
         **_,
     ) -> None:
@@ -79,6 +81,7 @@ class DeepResearchTool(Tool):
             self._tenant_key = tenant_key
         if session_key:
             self._session_key = session_key
+        self._origin_session_key = str(origin_session_key or "").strip()
         self._query = query
         self._triggered_this_turn = False
 
@@ -107,9 +110,10 @@ class DeepResearchTool(Tool):
             )
 
         trace_id = make_trace_id()
+        payload_session_id = self._origin_session_key or self._session_key
         payload = {
             "user_id":    self._tenant_key,
-            "session_id": self._session_key,
+            "session_id": payload_session_id,
             "user_query": user_query,
             "trace_id":   trace_id,
         }

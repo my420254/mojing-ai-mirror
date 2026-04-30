@@ -52,6 +52,20 @@ class DeepReportChatToolResultTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("深度分析报告", payload["where"])
         self.assertIn("message_focus", payload)
 
+    async def test_dispatch_payload_carries_upstream_main_session(self) -> None:
+        tool = DeepReportChatTool()
+        tool.set_context(
+            tenant_key="334",
+            session_key="main:session_334_1777472228080_CknLvH",
+            query="帮我触发深度分析报告",
+        )
+
+        task = await tool.prepare_task()
+
+        self.assertIsInstance(task, TaskEnvelope)
+        self.assertEqual(task.session_key, "deep_report:334")
+        self.assertEqual(task.payload["origin_session_key"], "main:session_334_1777472228080_CknLvH")
+
 
 if __name__ == "__main__":
     unittest.main()

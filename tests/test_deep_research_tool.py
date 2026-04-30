@@ -61,6 +61,25 @@ class DeepResearchToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.task_type, MojingTaskType.DEEP_RESEARCH)
         self.assertEqual(result.payload["trace_id"], result.trace_id)
 
+    async def test_payload_uses_origin_session_from_main_agent_dispatch(self) -> None:
+        tool = DeepResearchTool(
+            endpoint_url="http://example.invalid/deep",
+            document_repo=_DocRepo(),  # type: ignore[arg-type]
+            runtime_task_repo=_RuntimeTaskRepo({"status": "failed"}),  # type: ignore[arg-type]
+        )
+        tool.set_context(
+            tenant_key="334",
+            session_key="deep_report:334",
+            origin_session_key="main:session_334_1777472228080_CknLvH",
+            query="帮我生成报告",
+        )
+
+        result = await tool.prepare_task()
+
+        self.assertIsInstance(result, TaskEnvelope)
+        self.assertEqual(result.session_key, "deep_report:334")
+        self.assertEqual(result.payload["session_id"], "main:session_334_1777472228080_CknLvH")
+
     async def test_durable_result_guides_second_react_turn(self) -> None:
         task = await self._tool().prepare_task()
         self.assertIsInstance(task, TaskEnvelope)

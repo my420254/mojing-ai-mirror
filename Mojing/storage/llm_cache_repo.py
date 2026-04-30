@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Any
 
 from Mojing.storage.database import Database
@@ -62,7 +62,7 @@ class LLMCacheRepository:
         now_ts: int | None = None,
     ) -> PrefixCacheRecord | None:
         """Return the active provider prefix cache row, if still valid."""
-        now_ts = int(now_ts if now_ts is not None else datetime.utcnow().timestamp())
+        now_ts = int(now_ts if now_ts is not None else time.time())
         async with self._db.acquire() as conn:
             async with conn.cursor() as cur:
                 await cur.execute(
@@ -180,7 +180,7 @@ class LLMCacheRepository:
         now_ts: int | None = None,
     ) -> SessionCacheRecord | None:
         """Return the active cache row for a no-tools session lane."""
-        now_ts = int(now_ts if now_ts is not None else datetime.utcnow().timestamp())
+        now_ts = int(now_ts if now_ts is not None else time.time())
         cache_key = _session_cache_key(
             provider=provider,
             lane=lane,
