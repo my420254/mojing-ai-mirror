@@ -56,7 +56,9 @@
           <view class="chat-item__avatar-wrap">
             <!-- 精灵圆形头像 -->
             <view wx:if="{{item.type === 'genie'}}" class="avatar avatar--genie">
-              <image src="{{fairyAvatarSrc}}" class="avatar__img" mode="aspectFit" />
+              <view class="avatar__img-wrap">
+                <image src="{{fairyAvatarSrc}}" class="avatar__img" mode="aspectFit" />
+              </view>
             </view>
             <!-- 肌肤日记头像（type 含连字符，需显式绑定资源） -->
             <view wx:elif="{{item.type === 'skin-diary'}}" class="avatar avatar--icon avatar--skin-diary">

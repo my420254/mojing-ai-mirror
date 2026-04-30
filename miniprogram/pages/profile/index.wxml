@@ -91,6 +91,16 @@
 
   <genie-chat-fab wx:if="{{isLoggedIn}}" />
 
+  <login-sheet
+    visible="{{showLoginSheet}}"
+    panelHeightPx="{{loginPanelHeightPx}}"
+    bind:close="onLoginSheetMaskTap"
+    bind:success="onLoginSheetSuccess"
+    bind:phonelogin="goPhoneLoginFromSheet"
+    bind:agreement="goLoginAgreement"
+    bind:privacy="goLoginPrivacy"
+  />
+
   <!-- 联系客服：虚拟号码弹窗 -->
   <view wx:if="{{showContactModal}}" class="contact-modal-root">
     <view

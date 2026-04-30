@@ -95,19 +95,32 @@
   min-height: 48px;
 }
 
-.scan-page__nav-title {
-  font-size: 17px;
-  font-weight: 600;
-  color: #ffffff;
-  line-height: 25.5px;
-  letter-spacing: -1.16px;
-  text-align: center;
-}
-
 .scan-page__nav-spacer {
   width: 48px;
   height: 48px;
   flex-shrink: 0;
+}
+
+/* 标题：普通 view + text（跟随 hint 文案实现方式，避免 cover-text 在真机不可见） */
+.scan-page__nav-title {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 125;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+.scan-page__nav-title-text {
+  display: block;
+  font-size: 34rpx;
+  line-height: 48rpx;
+  color: #ffffff;
+  text-align: center;
 }
 
 .scan-page__frame-area {
@@ -215,9 +228,13 @@
   flex-direction: row;
   align-items: flex-end;
   justify-content: center;
-  gap: 168px;
   padding: 0;
   box-sizing: border-box;
+}
+
+/* cover-view 里 gap 在部分机型不生效，用品字距拉开两图标；与 tool-item:last-child margin 二选一亦可 */
+.scan-page__tool-item:last-child {
+  margin-left: 72px;
 }
 
 /* 原生 camera 会吞普通 view 触摸，点击扫描框交互用 cover-view 命中区兜底 */
@@ -237,20 +254,8 @@
   align-items: center;
 }
 
-/* 相册：方形半透明白边框，与 camera 页 face-scan__album 一致 */
+/* 相册 / 闪光灯底框共用（与 camera 页 face-scan__album 一致）；勿在 WXML 对容器设 opacity，真机 cover-image 会不显示 */
 .scan-page__tool-album {
-  width: 56px;
-  height: 56px;
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.15);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-}
-
-/* 闪光灯：圆形半透明白边框，与 camera 页 face-scan__flash 一致 */
-.scan-page__tool-flash {
   width: 56px;
   height: 56px;
   border-radius: 16px;
@@ -265,8 +270,37 @@
   margin-top: 8px;
   font-size: 11px;
   line-height: 16px;
-  color: #fff;
+  color: #ffffff;
   text-align: center;
+}
+
+/* 底部图标标签：普通 view+text，跟随 hint 文案实现方式 */
+.scan-page__tool-labels {
+  position: absolute;
+  bottom: 56px;
+  left: 0;
+  right: 0;
+  z-index: 105;
+  display: flex;
+  flex-direction: row;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.scan-page__tool-label-item {
+  width: 56px;
+  text-align: center;
+}
+
+.scan-page__tool-label-item:last-child {
+  margin-left: 72px;
+}
+
+.scan-page__tool-label-text {
+  display: block;
+  font-size: 22rpx;
+  line-height: 18px;
+  color: #ffffff;
 }
 
 .scan-page__hint {

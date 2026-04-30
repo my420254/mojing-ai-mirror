@@ -1,13 +1,9 @@
 /**
  * 设计资源路径
  *
- * 魔镜精灵头像：已改为 **包内静态图**（由 Figma MCP 368:5161 导出后压缩为 256px PNG），
- * 避免使用 `https://www.figma.com/api/mcp/asset/...` 远程地址导致的白屏、自上而下渐进解码。
+ * 魔镜精灵头像：**包内静态图**（产品提供透明底吉祥物 PNG，见仓库 `fairy_genie_avatar.png`）。
  *
- * 若需替换形象：直接覆盖 `assets/images/fairy_genie_avatar.png`（建议 512px 内正方形、体积小于 200KB）。
- *
- * 历史远程 URL（仅作溯源，代码不再引用）：
- * https://www.figma.com/api/mcp/asset/12b49913-6f9f-43df-9681-fa286a719b2f
+ * 若需替换形象：直接覆盖 `assets/images/fairy_genie_avatar.png`（建议正方形或接近方形、单边 ≤512px、体积小于 200KB）。
  */
 export const FIGMA_FAIRY_AVATAR = '/assets/images/fairy_genie_avatar.png'
 

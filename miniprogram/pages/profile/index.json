@@ -1,6 +1,7 @@
 {
   "renderer": "webview",
   "usingComponents": {
-    "genie-chat-fab": "/components/genie-chat-fab/index"
+    "genie-chat-fab": "/components/genie-chat-fab/index",
+    "login-sheet": "/components/login-sheet/index"
   }
 }

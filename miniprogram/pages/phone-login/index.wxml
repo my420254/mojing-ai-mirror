@@ -64,9 +64,9 @@
           />
         </view>
         <view class="phone-login-send" bindtap="onSendCode">
-          <text class="phone-login-send__text {{countdown > 0 ? 'phone-login-send__text--muted' : ''}}">
-            {{countdown > 0 ? countdown + 's' : '发送验证码'}}
-          </text>
+          <view class="phone-login-send__text {{countdown > 0 ? 'phone-login-send__text--counting' : ''}} {{phone.length >= 11 ? 'phone-login-send__text--active' : ''}}">
+            {{countdown > 0 ? countdown + 's 后重发' : '发送验证码'}}
+          </view>
         </view>
       </view>
 

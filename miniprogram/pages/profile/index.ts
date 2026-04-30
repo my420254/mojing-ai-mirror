@@ -67,6 +67,9 @@ Page({
     contactPhoneDial: '',
     /** 退出登录确认弹窗 */
     showLogoutModal: false,
+    /** 半屏登录弹窗 */
+    showLoginSheet: false,
+    loginPanelHeightPx: 0,
     /** 退出确认弹窗插画：Figma 1613:1961，与流程失败页同源包内图 */
     logoutModalGenieSrc: FLOW_FAILURE_GENIE_ILLUSTRATION,
     /** 标题两侧金星：Figma 1613:1972 GoldSparkleIcon，与聊天导航同款包内 SVG */
@@ -118,9 +121,52 @@ Page({
       /* ignore */
     }
   },
-  /** 精灵服务未登录入口：走新版 onboard 底部登录弹层 */
+  /** 精灵服务未登录入口：在当前页拉起半屏登录弹窗 */
   goLogin() {
-    wx.navigateTo({ url: '/pages/onboard/index?from=profile&showLoginSheet=1' })
+    this._syncLoginPanelHeight()
+    this.setData({ showLoginSheet: true })
+    // 隐藏底部 tabBar，避免盖在半屏弹窗之上
+    const tb = this.getTabBar()
+    if (tb) tb.setData({ hidden: true })
+  },
+
+  _syncLoginPanelHeight() {
+    const sys = wx.getSystemInfoSync()
+    const winH = sys.windowHeight || 667
+    this.setData({ loginPanelHeightPx: Math.round(winH / 2) })
+  },
+
+  onLoginSheetMaskTap() {
+    this.setData({ showLoginSheet: false })
+    const tb = this.getTabBar()
+    if (tb) tb.setData({ hidden: false })
+  },
+
+  onLoginSheetSuccess() {
+    this.setData({ showLoginSheet: false })
+    const tb = this.getTabBar()
+    if (tb) tb.setData({ hidden: false })
+    // 刷新登录态
+    const token = wx.getStorageSync('token')
+    if (token) {
+      this.setData({ isLoggedIn: true })
+      void this.refreshMemberBriefFromServer()
+    }
+  },
+
+  goPhoneLoginFromSheet() {
+    this.setData({ showLoginSheet: false })
+    const tb = this.getTabBar()
+    if (tb) tb.setData({ hidden: false })
+    wx.navigateTo({ url: '/pages/phone-login/index?from=profile' })
+  },
+
+  goLoginAgreement() {
+    wx.navigateTo({ url: '/pages/legal/index?type=agreement' })
+  },
+
+  goLoginPrivacy() {
+    wx.navigateTo({ url: '/pages/legal/index?type=privacy' })
   },
   goProfile() { wx.navigateTo({ url: '/pages/profile-edit/index' }) },
   goDevice() {

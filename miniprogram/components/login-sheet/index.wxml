@@ -1,11 +1,12 @@
 <view wx:if="{{visible}}" class="login-sheet-root">
   <view class="login-sheet-mask" catchtouchmove="stopTap" bindtap="onMaskTap" />
-  <view
-    class="login-sheet-panel"
-    style="height: {{panelHeightPx}}px; min-height: {{panelHeightPx}}px;"
-    catchtap="stopTap"
-  >
-    <view class="login-sheet__body">
+  <view class="login-sheet-panel-clip">
+    <view
+      class="login-sheet-panel"
+      style="height: {{panelHeightPx}}px; min-height: {{panelHeightPx}}px; border-top-left-radius: 32px; border-top-right-radius: 32px; overflow: hidden;"
+      catchtap="stopTap"
+    >
+      <view class="login-sheet__body">
       <text class="login-sheet__brand">魔 镜</text>
       <text class="login-sheet__en">MAGIC MIRROR SKIN LAB</text>
       <view class="login-sheet__divider" />
@@ -44,5 +45,6 @@
         </view>
       </view>
     </view>
+  </view>
   </view>
 </view>

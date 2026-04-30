@@ -200,7 +200,7 @@ function persistPins(rows: ChatRow[]) {
   }
 }
 
-/** Figma 368:5161 魔镜精灵（网络图，不入包） */
+/** 魔镜精灵头像：`figma-assets` 包内 PNG */
 const CHAT_HOME_FAIRY_SRC = FIGMA_FAIRY_AVATAR
 const ASSETS = {
   navSparkleLeft: CHAT_NAV_SPARKLE_LEFT_8709824,
@@ -496,6 +496,10 @@ Page({
     }
     const type = e.currentTarget.dataset.type as string
     if (type === 'report') {
+      if (!this.data.reportEntryUnlocked) {
+        this.setData({ showReportLockedModal: true })
+        return
+      }
       wx.navigateTo({ url: '/pages/chat-detail/index?type=report' })
       return
     }

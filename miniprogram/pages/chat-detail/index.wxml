@@ -13,7 +13,7 @@
         mode="aspectFit"
       />
     </view>
-    <view class="nav-avatar-ring">
+    <view class="nav-avatar-ring {{type === 'genie' ? 'nav-avatar-ring--fairy-pink' : ''}}">
       <view wx:if="{{type === 'genie'}}" class="nav-avatar nav-avatar--fairy">
         <image class="nav-avatar__img" src="{{fairyAvatarSrc}}" mode="aspectFit" />
       </view>
@@ -244,24 +244,26 @@
       <view class="input-row">
         <view
           wx:if="{{(type === 'genie' && !genieChatNeedLogin) || type === 'report'}}"
-          bindtap="handleAddImage"
+          bindtap="toggleAttach"
           class="input-action-btn {{type === 'genie' && genieSending ? 'input-action-btn--disabled-genie' : ''}}"
         >
           <text class="input-plus-icon">+</text>
         </view>
         <view wx:else class="input-action-btn input-action-btn--ghost"></view>
-        <input
+        <textarea
           class="input-field"
           placeholder="{{type === 'genie' && genieSending ? '魔镜正在思考，请稍候…' : (type === 'genie' && genieChatNeedLogin ? '登录后即可对话' : placeholder)}}"
           placeholder-class="input-placeholder"
           value="{{inputValue}}"
           bindinput="onInput"
           bindconfirm="onSend"
-          confirm-type="send"
           disabled="{{type === 'genie' && (genieSending || genieChatNeedLogin)}}"
           adjust-position="{{false}}"
           bindfocus="onInputFocus"
           bindblur="onInputBlur"
+          auto-height
+          show-confirm-bar="{{false}}"
+          cursor-spacing="12"
         />
         <view wx:if="{{(type === 'genie' && !genieChatNeedLogin) || type === 'report'}}">
           <view

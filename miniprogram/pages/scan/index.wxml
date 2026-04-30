@@ -10,22 +10,19 @@
   />
   <view class="scan-page__grid-overlay" />
 
-  <!-- 原生 camera 会吃掉上层 view 的触摸，顶栏必须用 cover-view 才能点击 -->
-  <cover-view class="scan-page__nav" style="padding-top: {{statusBarHeight}}px;">
-    <cover-view class="scan-page__nav-row">
-      <!-- 纯叉叉图标，与拍照页关闭按钮共用同一 PNG，无圆圈容器 -->
-      <cover-view class="scan-page__nav-close" bindtap="onClose">
-        <cover-image
-          src="/assets/icons/camera-close.png"
-          mode="aspectFit"
-          style="width: 24px; height: 24px;"
-          binderror="onScanCloseIconError"
-        />
-      </cover-view>
-      <cover-view class="scan-page__nav-center">
-        <cover-text class="scan-page__nav-title">扫一扫</cover-text>
-      </cover-view>
-      <cover-view class="scan-page__nav-spacer"></cover-view>
+  <!-- 顶栏：背景渐变 + 标题用普通 view，仅关闭按钮保留 cover-view（需要触摸） -->
+  <view class="scan-page__nav" style="padding-top: {{statusBarHeight}}px;"></view>
+  <view class="scan-page__nav-title" style="padding-top: {{statusBarHeight + 6}}px;">
+    <text class="scan-page__nav-title-text">扫一扫</text>
+  </view>
+  <cover-view style="position: absolute; top: 0; left: 0; z-index: 130; padding-top: {{statusBarHeight}}px;">
+    <cover-view class="scan-page__nav-close" bindtap="onClose">
+      <cover-image
+        src="/assets/icons/camera-close.png"
+        mode="aspectFit"
+        style="width: 24px; height: 24px;"
+        binderror="onScanCloseIconError"
+      />
     </cover-view>
   </cover-view>
 
@@ -61,7 +58,7 @@
 
   <!-- 底部操作栏：仅保留相册 + 闪光灯 -->
   <cover-view class="scan-page__toolbar">
-    <cover-view class="scan-page__tool-item" bindtap="onAlbum">
+    <cover-view class="scan-page__tool-item" bindtap="onAlbum" style="display: flex; flex-direction: column; align-items: center;">
       <cover-view class="scan-page__tool-album">
         <cover-image
           src="/assets/icons/camera-album.png"
@@ -70,21 +67,38 @@
           binderror="onAlbumIconError"
         />
       </cover-view>
-      <cover-text class="scan-page__tool-label">相册</cover-text>
     </cover-view>
-    <cover-view class="scan-page__tool-item" bindtap="toggleFlash">
-      <!-- flashOn 时不透明度提高，视觉区分闪光灯开关状态 -->
-      <cover-view class="scan-page__tool-flash" style="opacity: {{flashOn ? 1 : 0.55}};">
+    <!-- 与左侧相册完全一致：外层勿对 cover-view 设 opacity（真机上会导致 cover-image 不绘制） -->
+    <cover-view class="scan-page__tool-item" bindtap="toggleFlash" style="display: flex; flex-direction: column; align-items: center;">
+      <cover-view class="scan-page__tool-album">
+        <!-- 勿用 src 三元切换：真机 cover-image 常不刷新；两图 + wx:if 均为静态路径 -->
         <cover-image
-          src="/assets/icons/scan-flash-off-figma.svg"
+          wx:if="{{flashOn}}"
+          src="/assets/icons/scan-flash-on-figma.png"
           mode="aspectFit"
-          style="width: 24px; height: 24px;"
+          style="width: 22px; height: 22px;"
+          binderror="onFlashIconError"
+        />
+        <cover-image
+          wx:else
+          src="/assets/icons/scan-flash-figma.png"
+          mode="aspectFit"
+          style="width: 22px; height: 22px;"
           binderror="onFlashIconError"
         />
       </cover-view>
-      <cover-text class="scan-page__tool-label">闪光灯</cover-text>
     </cover-view>
   </cover-view>
+
+  <!-- 底部文字：普通 view+text（跟随 hint 实现方式） -->
+  <view class="scan-page__tool-labels">
+    <view class="scan-page__tool-label-item">
+      <text class="scan-page__tool-label-text">相册</text>
+    </view>
+    <view class="scan-page__tool-label-item">
+      <text class="scan-page__tool-label-text">闪光灯</text>
+    </view>
+  </view>
 
   <!-- 相册选图后 canvas2d 读像素给 jsQR；移出屏外，避免遮挡取景 -->
   <canvas type="2d" id="albumQrCanvas" class="scan-page__hidden-canvas"></canvas>

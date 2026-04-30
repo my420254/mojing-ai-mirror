@@ -20,39 +20,6 @@ page {
   z-index: 0;
 }
 
-// 虚线椭圆（Figma Icon 全幅矢量）
-.face-scan__guide {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 100%;
-  height: 100%;
-  z-index: 1;
-  pointer-events: none;
-}
-
-// 扫描高光线 360:2347
-.face-scan__scanline {
-  position: absolute;
-  left: 50%;
-  top: 28.9%;
-  transform: translateX(-50%);
-  width: 251.75px;
-  max-width: 64vw;
-  height: 2px;
-  z-index: 2;
-  pointer-events: none;
-  box-shadow: 0 0 12px rgba(243, 207, 203, 0.5);
-  background: linear-gradient(
-    90deg,
-    rgba(0, 0, 0, 0) 0%,
-    rgba(243, 207, 203, 0.8) 25%,
-    rgba(212, 176, 106, 0.6) 50%,
-    rgba(243, 207, 203, 0.8) 75%,
-    rgba(0, 0, 0, 0) 100%
-  );
-}
-
 .face-scan__header {
   position: absolute;
   left: 0;

@@ -1,7 +1,7 @@
 .login-sheet-root {
   position: fixed;
   inset: 0;
-  z-index: 1400;
+  z-index: 10000;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
@@ -10,25 +10,47 @@
 .login-sheet-mask {
   flex: 1;
   min-height: 0;
-  background: rgba(43, 43, 43, 0.38);
+  background: rgba(43, 43, 43, 0.35);
+  position: relative;
+  z-index: 0;
+}
+
+/* Figma 1:78835 根节点 rounded-[32px]；半屏贴底只圆上边两角。 */
+/* 用 px + 分列属性：部分机型上 rpx 简写 border-radius 对含原生 button 的面板整体不生效。 */
+$login-sheet-top-radius-px: 32px;
+
+/* 仅包一层 Flex，勿 overflow:hidden——会裁掉子 view 向上的 box-shadow。圆角全部由 .login-sheet-panel 承担。 */
+.login-sheet-panel-clip {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  flex-shrink: 0;
 }
 
 .login-sheet-panel {
+  position: relative;
   width: 100%;
-  background: #fff6f4;
-  border-radius: 32rpx 32rpx 0 0;
-  border-top: 1rpx solid rgba(212, 176, 106, 0.22);
-  box-shadow:
-    0 -12rpx 48rpx rgba(160, 100, 80, 0.12),
-    0 -4rpx 16rpx rgba(0, 0, 0, 0.06);
+  border-top-left-radius: $login-sheet-top-radius-px;
+  border-top-right-radius: $login-sheet-top-radius-px;
+  overflow: hidden;
+  transform: translateZ(0);
+  -webkit-transform: translateZ(0);
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  background-color: #fff6f4;
   padding-bottom: env(safe-area-inset-bottom);
   box-sizing: border-box;
+  /* Figma 1:78835：0 -20px 60px rgba(0,0,0,0.15) */
+  box-shadow: 0 -20px 60px rgba(0, 0, 0, 0.15);
 }
 
 .login-sheet__body {
+  border-top-left-radius: $login-sheet-top-radius-px;
+  border-top-right-radius: $login-sheet-top-radius-px;
+  overflow: hidden;
   height: 100%;
   box-sizing: border-box;
-  padding: 56rpx 48rpx 40rpx;
+  padding: 48rpx 48rpx 64rpx;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -53,6 +75,7 @@
   margin-bottom: 28rpx;
 }
 
+/* UX 规范：弹窗标题与说明间距 16px → 32rpx */
 .login-sheet__divider {
   width: 120rpx;
   height: 2rpx;
@@ -65,12 +88,13 @@
   margin-bottom: 32rpx;
 }
 
+/* UX 规范：说明与按钮区间距 32px → 64rpx */
 .login-sheet__desc {
   font-size: 26rpx;
   line-height: 40rpx;
   color: #5c5c5c;
   text-align: center;
-  margin-bottom: 48rpx;
+  margin-bottom: 64rpx;
 }
 
 button.btn.btn--native-phone {
@@ -88,11 +112,13 @@ button.btn.btn--native-phone::after {
   border: none;
 }
 
+/* Figma 1:78843/78845：按钮 rounded-[12px] */
 .login-sheet__btn {
   width: 100%;
   max-width: 560rpx;
-  min-height: 104rpx;
-  border-radius: 48rpx;
+  height: 88rpx;
+  border-radius: 12px;
+  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -103,26 +129,27 @@ button.btn.btn--native-phone::after {
 .login-sheet__btn--wechat {
   background: #f3cfcb;
   color: #2b2b2b;
-  border: 1rpx solid rgba(212, 176, 106, 0.5);
-  box-shadow: 0 4rpx 20rpx rgba(212, 176, 106, 0.28);
-  margin-bottom: 80rpx;
+  border: 1rpx solid rgba(212, 176, 106, 0.6);
+  /* UX 规范：金光边框 + 微光外发光 */
+  box-shadow: 0 0 12px rgba(212, 176, 106, 0.25);
 }
 
+/* UX 规范：弹窗双按钮间距 16px → 32rpx */
 .login-sheet__btn--outline {
   background: transparent;
   border: 2rpx solid #f3cfcb;
-  box-shadow: 0 2rpx 16rpx rgba(212, 176, 106, 0.18);
-  margin-bottom: 48rpx;
 }
 
 .login-sheet__btn--press {
-  transform: scale(0.98);
+  transform: scale(0.95);
   opacity: 0.9;
 }
 
 button.login-sheet__btn.login-sheet__btn--wechat.btn.btn--native-phone {
   width: 100%;
   max-width: 560rpx;
+  /* UX 规范：双按钮间距 */
+  margin-bottom: 32rpx;
 }
 
 .login-sheet__btn-label {
@@ -142,6 +169,7 @@ button.login-sheet__btn.login-sheet__btn--wechat.btn.btn--native-phone {
   display: flex;
   align-items: flex-start;
   gap: 12rpx;
+  margin-top: 48rpx;
 }
 
 .login-sheet__check {

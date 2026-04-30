@@ -338,7 +338,7 @@ interface ChatMessage {
   mirrorThinkingUi?: boolean
 }
 
-/** Figma 368:5161 — 魔镜精灵（包内 PNG，见 figma-assets） */
+/** 魔镜精灵头像：包内 PNG（见 `constants/figma-assets`） */
 const FAIRY_AVATAR_SRC = FIGMA_FAIRY_AVATAR
 
 /** 与首页对话列表 `pages/chat` 中 report / device 头像一致（包内资源） */
@@ -1014,7 +1014,7 @@ Page({
    * 键盘弹起：keyboardBottom 已由 wx.onKeyboardHeightChange 实时更新，此处仅压缩消息列
    * 高度（一次性），并滚动至最新消息，确保最新内容在键盘上方可见。
    */
-  onInputFocus(e: WechatMiniprogram.InputFocus) {
+  onInputFocus(e: WechatMiniprogram.TextareaFocus) {
     const keyboardHeight = (e.detail as { height?: number }).height || 0
     if (keyboardHeight <= 0) return
     const newHeight = Math.max(100, this.data.msgListBaseHeightPx - keyboardHeight)
@@ -1060,7 +1060,7 @@ Page({
     return true
   },
 
-  onInput(e: WechatMiniprogram.Input) {
+  onInput(e: WechatMiniprogram.TextareaInput) {
     const next = e.detail.value || ''
     this.setData({
       inputValue: next,

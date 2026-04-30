@@ -8,14 +8,6 @@
     flash="{{flash}}"
   />
 
-  <image
-    class="face-scan__guide"
-    src="/assets/icons/camera-face-guide.svg"
-    mode="aspectFill"
-  />
-
-  <view class="face-scan__scanline" />
-
   <view class="face-scan__header" style="padding-top: {{headerPaddingTop}}px;">
     <text class="face-scan__title">请保持正面人脸在识别圈中</text>
     <text class="face-scan__subtitle">露出全脸，保证光线充足柔和</text>

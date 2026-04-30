@@ -29,7 +29,7 @@
 
 @import '../../styles/nav-back.scss';
 
-// Figma node 360:3290 — 32px circle, white bg
+// Figma node 360:3290 — 32px circle, white bg（报告/设备保持金边）
 // border: rgba(212,176,106,0.6) 1.909px
 // shadow ring: 0 0 0 3px rgba(212,176,106,0.15)
 .nav-avatar-ring {
@@ -45,6 +45,12 @@
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+/* 魔镜精灵会话顶栏头像：粉环（与主色 #f3cfcb / #eab4b8 一致） */
+.nav-avatar-ring--fairy-pink {
+  border-color: rgba(234, 180, 184, 0.85);
+  box-shadow: 0 0 0 3px rgba(243, 207, 203, 0.35);
 }
 
 .nav-avatar {
@@ -339,6 +345,7 @@
 .user-bubble--has-image {
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 8px;
   padding: 12px 12px 10px;
 }
@@ -650,10 +657,10 @@
   overflow: hidden;
 }
 
-// 主输入行：[+] [input] [send]，单行水平排列
+// 主输入行：[+] [textarea] [send]，多行自适应
 .input-row {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   padding: 8px 8px 8px 10px;
   gap: 8px;
   min-height: 48px;
@@ -662,9 +669,11 @@
 
 .input-field {
   flex: 1;
-  height: 30px;
-  padding: 0 4px;
+  min-height: 30px;
+  max-height: 120px;
+  padding: 2px 4px;
   font-size: 16px;
+  line-height: 1.4;
   box-sizing: border-box;
   border: none;
   background: transparent;
