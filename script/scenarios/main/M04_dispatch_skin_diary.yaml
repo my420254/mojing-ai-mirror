@@ -3,7 +3,7 @@ name: main_dispatch_skin_diary
 description: 探索期用户明确要看肌肤日记，主 Agent 应派发给肌肤日记子 Agent，不自己下皮肤结论。
 agent: main
 initial_stage: explore
-wait_side_effects_s: 3
+wait_side_effects_s: 8
 session:
   reuse: true
   cold_start_ignore_turns: 1
@@ -20,8 +20,11 @@ turns:
     measure: true
     hard_assertions:
       - tool_called: notify_skin_diary_chat
+      - runtime_task_succeeded: subagent_dispatch
+      - subagent_session_messages_increased_by_at_least:
+          agent: skin_diary
+          count: 2
       - reply_non_empty: true
     soft_checks:
       - reply_not_contains: "你的皮肤"
       - runtime_task_created: subagent_dispatch
-
