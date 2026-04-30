@@ -20,9 +20,12 @@ turns:
       - "https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/user290_face_20260406.png"
     phase: measured
     measure: true
-    wait_side_effects_s: 3
+    wait_side_effects_s: 90
     hard_assertions:
       - runtime_task_created: image_analysis
+      - runtime_task_status:
+          task_type: image_analysis
+          status: succeeded
       - not_tool_called: deep_report_chat
       - reply_non_empty: true
 
