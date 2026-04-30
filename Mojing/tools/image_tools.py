@@ -35,6 +35,7 @@ def build_image_analysis_envelope(
     *,
     tenant_key: str,
     session_key: str,
+    origin_session_key: str | None = None,
     image_ref: str,
     message_id: str | None = None,
     query: str = "",
@@ -49,12 +50,14 @@ def build_image_analysis_envelope(
     job_id = uuid.uuid4().hex
     msg_id = message_id or job_id
     image_id = hashlib.md5(image_ref.encode()).hexdigest()
+    payload_session_id = str(origin_session_key or "").strip() or session_key
 
     payload = {
         "job_id": job_id,
         "tenant_key": tenant_key,
         "session_key": session_key,
-        "session_id": session_key,
+        "origin_session_key": payload_session_id,
+        "session_id": payload_session_id,
         "message_id": msg_id,
         "image_id": image_id,
         "user_id": tenant_key,
@@ -101,6 +104,7 @@ class AnalyzeImageTool(Tool):
         # 由 set_context() 每轮更新
         self._tenant_key = "__default__"
         self._session_key = "cli:direct"
+        self._origin_session_key = ""
         self._query = ""
         self._media: list[str] = []
         self._message_id: str | None = None
@@ -111,6 +115,7 @@ class AnalyzeImageTool(Tool):
         *,
         tenant_key: str = "",
         session_key: str = "",
+        origin_session_key: str = "",
         query: str = "",
         media: list[str] | None = None,
         message_id: str | None = None,
@@ -121,6 +126,7 @@ class AnalyzeImageTool(Tool):
             self._tenant_key = tenant_key
         if session_key:
             self._session_key = session_key
+        self._origin_session_key = str(origin_session_key or "").strip()
         self._query = query
         self._media = list(media or [])
         self._message_id = message_id
@@ -148,6 +154,7 @@ class AnalyzeImageTool(Tool):
         return build_image_analysis_envelope(
             tenant_key=self._tenant_key,
             session_key=self._session_key,
+            origin_session_key=self._origin_session_key,
             image_ref=image_ref,
             message_id=self._message_id,
             query=self._query,

@@ -193,6 +193,7 @@ class SessionStore:
         message_id: str | None = None,
         device_id: int | str | None = None,
         device_code: str | None = None,
+        origin_session_key: str | None = None,
     ) -> None:
         """为支持 set_context() 的工具注入每轮上下文。
 
@@ -207,6 +208,7 @@ class SessionStore:
                 tool.set_context(
                     tenant_key=tenant_key,
                     session_key=session_key,
+                    origin_session_key=origin_session_key,
                     query=query,
                     media=list(media or []),
                     message_id=message_id,

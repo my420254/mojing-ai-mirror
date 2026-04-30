@@ -70,6 +70,20 @@ class DeviceContextParsingTest(unittest.TestCase):
 
         self.assertEqual(ctx["tenant_key"], "334")
         self.assertEqual(ctx["session_key"], "main:session_334_x")
+        self.assertEqual(ctx["origin_session_key"], "main:session_334_x")
+
+    def test_agent_chat_context_preserves_user_context_session_id(self) -> None:
+        ctx = resolve_agent_chat_context(
+            {
+                "user_id": "334",
+                "user_context": {"session_id": "session_334_1777472228080"},
+                "message": "拍一张照片",
+            }
+        )
+
+        self.assertEqual(ctx["tenant_key"], "334")
+        self.assertEqual(ctx["session_key"], "session_334_1777472228080")
+        self.assertEqual(ctx["origin_session_key"], "session_334_1777472228080")
 
 
 if __name__ == "__main__":

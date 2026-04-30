@@ -51,8 +51,15 @@ def resolve_agent_chat_context(payload: dict[str, Any]) -> dict[str, Any]:
     session_key = 若提供了 session_id 则使用之，否则为 "main:{user_id}"
     """
     user_id = str(payload.get("user_id") or payload.get("tenant_key") or "__default__")
-    raw_session = payload.get("session_id") or payload.get("session_key")
+    user_context = payload.get("user_context") or {}
+    raw_session = (
+        payload.get("session_id")
+        or payload.get("session_key")
+        or user_context.get("session_id")
+        or user_context.get("session_key")
+    )
     session_key = str(raw_session) if raw_session else f"main:{user_id}"
+    origin_session_key = str(raw_session).strip() if raw_session else session_key
 
     media: list[str] = []
     # 兼容三种字段名（向后兼容，逐步统一）：
@@ -69,7 +76,6 @@ def resolve_agent_chat_context(payload: dict[str, Any]) -> dict[str, Any]:
                 media.append(item.strip())
 
     message, media = _split_image_markers(str(payload.get("message") or ""), media)
-    user_context = payload.get("user_context") or {}
     device_id = payload.get("device_id") or payload.get("deviceId") or user_context.get("device_id") or user_context.get("deviceId")
     device_code = payload.get("device_code") or payload.get("deviceCode") or user_context.get("device_code") or user_context.get("deviceCode")
 
@@ -81,6 +87,7 @@ def resolve_agent_chat_context(payload: dict[str, Any]) -> dict[str, Any]:
     return {
         "tenant_key":   user_id,
         "session_key":  session_key,
+        "origin_session_key": origin_session_key,
         "message":      message,
         "message_id":   payload.get("message_id"),
         "media":        media,
@@ -122,6 +129,7 @@ def resolve_volcano_context(
         or payload.get("session_key")
     )
     session_key = str(raw_session) if raw_session else f"main:{user_id}"
+    origin_session_key = str(raw_session).strip() if raw_session else session_key
 
     # --- 从 messages 数组中提取最后一条用户消息 ---
     message = ""
@@ -160,6 +168,7 @@ def resolve_volcano_context(
     return {
         "tenant_key":  user_id,
         "session_key": session_key,
+        "origin_session_key": origin_session_key,
         "user_id":     user_id,
         "device_id":   device_id,
         "device_code": device_code,

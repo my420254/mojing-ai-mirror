@@ -41,6 +41,7 @@ async def _ingest_uploaded_images(
     *,
     tenant_key: str,
     session_key: str,
+    origin_session_key: str | None = None,
     media: list[str],
     message_id: str | None,
     query: str,
@@ -59,6 +60,7 @@ async def _ingest_uploaded_images(
             envelope = build_image_analysis_envelope(
                 tenant_key=tenant_key,
                 session_key=session_key,
+                origin_session_key=origin_session_key,
                 image_ref=image_ref,
                 message_id=message_id,
                 query=query or "",
@@ -191,6 +193,7 @@ async def _run_turn(
     device_id: int | str | None = None,
     device_code: str | None = None,
     report_id: str | None = None,
+    origin_session_key: str | None = None,
 ) -> None:
     if c.subagent_store is not None and c.subagent_store.find_subagent(session_key) is not None:
         try:
@@ -219,6 +222,7 @@ async def _run_turn(
                 media=media,
                 message_id=message_id,
                 report_id=report_id,
+                origin_session_key=origin_session_key,
                 first_token_agent=first_token_agent,
                 on_first_token=_on_first_token if first_token_agent is not None else None,
                 on_first_token_status=(
@@ -244,6 +248,7 @@ async def _run_turn(
             on_first_token_status=on_first_token_status,
             media=media, message_id=message_id,
             device_id=device_id, device_code=device_code,
+            origin_session_key=origin_session_key,
         )
 
 
@@ -263,6 +268,7 @@ async def _run_main_turn(
     message_id: str | None = None,
     device_id: int | str | None = None,
     device_code: str | None = None,
+    origin_session_key: str | None = None,
 ) -> None:
     mark_turn_start()
     is_cold = session_key not in c.sessions.active_sessions
@@ -330,6 +336,7 @@ async def _run_main_turn(
         message_id=message_id,
         device_id=device_id,
         device_code=device_code,
+        origin_session_key=origin_session_key,
     )
 
     reply_parts: list[str] = []
@@ -484,6 +491,7 @@ async def agent_chat(request: Request) -> StreamingResponse | JSONResponse:
         c,
         tenant_key=tenant_key,
         session_key=session_key,
+        origin_session_key=ctx.get("origin_session_key"),
         media=ctx["media"],
         message_id=ctx.get("message_id"),
         query=message,
@@ -527,7 +535,8 @@ async def agent_chat(request: Request) -> StreamingResponse | JSONResponse:
                       on_first_token_status=on_first_token_status,
                       media=ctx["media"], message_id=ctx.get("message_id"),
                       device_id=ctx.get("device_id"), device_code=ctx.get("device_code"),
-                      report_id=ctx.get("report_id"))
+                      report_id=ctx.get("report_id"),
+                      origin_session_key=ctx.get("origin_session_key"))
         )
         try:
             while True:
@@ -560,6 +569,7 @@ async def volcano_chat(request: Request) -> StreamingResponse:
         c,
         tenant_key=tenant_key,
         session_key=session_key,
+        origin_session_key=ctx.get("origin_session_key"),
         media=ctx["media"],
         message_id=None,
         query=message,
@@ -595,7 +605,8 @@ async def volcano_chat(request: Request) -> StreamingResponse:
             _run_turn(c, session_key, tenant_key, message, queue,
                       on_text=on_text, on_done=on_done, on_error=on_error,
                       media=ctx["media"],
-                      device_id=ctx.get("device_id"), device_code=ctx.get("device_code"))
+                      device_id=ctx.get("device_id"), device_code=ctx.get("device_code"),
+                      origin_session_key=ctx.get("origin_session_key"))
         )
         try:
             while True:
