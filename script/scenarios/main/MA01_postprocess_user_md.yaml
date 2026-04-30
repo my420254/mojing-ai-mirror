@@ -1,0 +1,25 @@
+id: MA01_postprocess_user_md
+name: main_postprocess_user_md
+description: 用户提供稳定皮肤信息后，postprocess 应写入 USER.md。
+agent: main
+initial_stage: explore
+wait_side_effects_s: 5
+session:
+  reuse: true
+  cold_start_ignore_turns: 1
+
+turns:
+  - user: "你好。"
+    phase: warmup
+    measure: false
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "我最近两周脸颊比较干，鼻翼有点泛红，而且我不太喜欢厚重的面霜。"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+    soft_checks:
+      - postprocess_user_md_changed
+

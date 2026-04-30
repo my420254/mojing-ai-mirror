@@ -32,6 +32,7 @@ def make_prompt_file_map(
         PromptFileEntry("agent",      "Agent.md",          "主 Agent", workspace / "Agent.md"),
         PromptFileEntry("soul",       "SOUL.md",            "主 Agent", workspace / "SOUL.md"),
         PromptFileEntry("tool",       "TOOL.md",            "主 Agent", workspace / "TOOL.md"),
+        PromptFileEntry("first_token", "first_token.md",     "主 Agent", workspace / "first_token.md"),
         PromptFileEntry("user_tpl",   "USER.md（格式模板）", "主 Agent", workspace / "USER.md"),
 
         # ── 共享层（主 + 子 Agent 都注入）──────────────────────────

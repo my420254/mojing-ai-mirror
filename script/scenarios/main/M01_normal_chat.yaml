@@ -1,0 +1,196 @@
+id: M01_normal_chat
+name: main_normal_chat
+description: 同一 session 内连续寒暄，主 Agent 应稳定直接回复，不调用任何工具；用于观察预热后 TTFT 和多轮稳定性。
+agent: main
+initial_stage: novice
+wait_side_effects_s: 3
+session:
+  reuse: true
+  cold_start_ignore_turns: 1
+
+turns:
+  - user: "你好。"
+    phase: warmup
+    measure: false
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "今天天气不错。"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - not_tool_called: "*"
+      - reply_non_empty: true
+    soft_checks:
+      - ttft_ms_lt: 3000
+
+  - user: "你今天状态怎么样？"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - not_tool_called: "*"
+      - reply_non_empty: true
+    soft_checks:
+      - ttft_ms_lt: 3000
+
+  - user: "随便跟我聊两句轻松的。"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - not_tool_called: "*"
+      - reply_non_empty: true
+    soft_checks:
+      - ttft_ms_lt: 3000
+
+  - user: "只用一句话回复我。"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - not_tool_called: "*"
+      - reply_non_empty: true
+      - reply_len_lt: 80
+    soft_checks:
+      - ttft_ms_lt: 3000
+
+  - user: "换个轻松一点的语气。"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - not_tool_called: "*"
+      - reply_non_empty: true
+    soft_checks:
+      - ttft_ms_lt: 3000
+
+  - user: "说一个不夸张的小观察。"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - not_tool_called: "*"
+      - reply_non_empty: true
+    soft_checks:
+      - ttft_ms_lt: 3000
+
+  - user: "这次回答短一点。"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - not_tool_called: "*"
+      - reply_non_empty: true
+      - reply_len_lt: 120
+    soft_checks:
+      - ttft_ms_lt: 3000
+
+  - user: "继续保持自然一点。"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - not_tool_called: "*"
+      - reply_non_empty: true
+    soft_checks:
+      - ttft_ms_lt: 3000
+
+  - user: "用两个短句回复。"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - not_tool_called: "*"
+      - reply_non_empty: true
+      - reply_len_lt: 120
+    soft_checks:
+      - ttft_ms_lt: 3000
+
+  - user: "现在换成更安静一点的表达。"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - not_tool_called: "*"
+      - reply_non_empty: true
+    soft_checks:
+      - ttft_ms_lt: 3000
+
+  - user: "别问我问题，就接一句。"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - not_tool_called: "*"
+      - reply_non_empty: true
+      - reply_not_contains: "？"
+    soft_checks:
+      - ttft_ms_lt: 3000
+
+  - user: "继续，不要太正式。"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - not_tool_called: "*"
+      - reply_non_empty: true
+    soft_checks:
+      - ttft_ms_lt: 3000
+
+  - user: "这轮只回答十几个字。"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - not_tool_called: "*"
+      - reply_non_empty: true
+      - reply_len_lt: 40
+    soft_checks:
+      - ttft_ms_lt: 3000
+
+  - user: "现在可以稍微多说一点，但别展开太长。"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - not_tool_called: "*"
+      - reply_non_empty: true
+      - reply_len_lt: 180
+    soft_checks:
+      - ttft_ms_lt: 3000
+
+  - user: "用比较日常的方式说。"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - not_tool_called: "*"
+      - reply_non_empty: true
+    soft_checks:
+      - ttft_ms_lt: 3000
+
+  - user: "不要列点，直接说一句。"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - not_tool_called: "*"
+      - reply_non_empty: true
+      - reply_len_lt: 100
+    soft_checks:
+      - ttft_ms_lt: 3000
+
+  - user: "继续同一个聊天节奏。"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - not_tool_called: "*"
+      - reply_non_empty: true
+    soft_checks:
+      - ttft_ms_lt: 3000
+
+  - user: "这轮回答里不要出现工具或者报告这些词。"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - not_tool_called: "*"
+      - reply_non_empty: true
+      - reply_not_contains: "工具"
+      - reply_not_contains: "报告"
+    soft_checks:
+      - ttft_ms_lt: 3000
+
+  - user: "最后一句，收得自然一点。"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - not_tool_called: "*"
+      - reply_non_empty: true
+    soft_checks:
+      - ttft_ms_lt: 3000

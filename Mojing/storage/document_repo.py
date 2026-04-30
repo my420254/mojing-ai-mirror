@@ -7,7 +7,7 @@
 doc_name → doc_type 映射：
   USER.md      → user
   SOUL.md      → soul
-  HEARTBEAT.md → heartbeat
+  BOUNDARIES.md → boundaries
   其他          → doc
 """
 
@@ -18,9 +18,9 @@ import hashlib
 from Mojing.storage.database import Database
 
 _DOC_TYPE_MAP = {
-    "USER.md":      "user",
-    "SOUL.md":      "soul",
-    "HEARTBEAT.md": "heartbeat",
+    "USER.md":       "user",
+    "SOUL.md":       "soul",
+    "BOUNDARIES.md": "boundaries",
 }
 
 

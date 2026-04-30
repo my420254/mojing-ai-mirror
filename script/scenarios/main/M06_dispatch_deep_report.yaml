@@ -1,0 +1,26 @@
+id: M06_dispatch_deep_report
+name: main_dispatch_deep_report
+description: 用户询问深度分析报告，主 Agent 应派发给深度报告子 Agent。
+agent: main
+initial_stage: explore
+wait_side_effects_s: 3
+session:
+  reuse: true
+  cold_start_ignore_turns: 1
+
+turns:
+  - user: "你好。"
+    phase: warmup
+    measure: false
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "帮我看看我的深度分析报告里屏障受损的原因。"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - tool_called: deep_report_chat
+      - reply_non_empty: true
+    soft_checks:
+      - runtime_task_created: subagent_dispatch
+

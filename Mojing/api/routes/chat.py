@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from loguru import logger
 
 from simpleclaw.core.events import DoneEvent, ErrorEvent, TextEvent, ToolResultEvent
+from simpleclaw.core.messages import AssistantMessage, UserMessage
 from simpleclaw.core.timing import elapsed_ms, mark_turn_start
 
 from Mojing.api.request_utils import resolve_agent_chat_context, resolve_volcano_context
@@ -178,6 +179,8 @@ async def _run_turn(
     on_text,
     on_done,
     on_error,
+    on_first_token_text=None,
+    on_first_token_status=None,
     media: list[str] | None = None,
     message_id: str | None = None,
     device_id: int | str | None = None,
@@ -209,6 +212,8 @@ async def _run_turn(
         await _run_main_turn(
             c, session_key, tenant_key, message, queue,
             on_text=on_text, on_done=on_done, on_error=on_error,
+            on_first_token_text=on_first_token_text,
+            on_first_token_status=on_first_token_status,
             media=media, message_id=message_id,
             device_id=device_id, device_code=device_code,
         )
@@ -224,6 +229,8 @@ async def _run_main_turn(
     on_text,
     on_done,
     on_error,
+    on_first_token_text=None,
+    on_first_token_status=None,
     media: list[str] | None = None,
     message_id: str | None = None,
     device_id: int | str | None = None,
@@ -240,11 +247,40 @@ async def _run_main_turn(
 
     await c.sessions.maybe_compress(session_key, tenant_key)
 
-    dynamic_sections = await c.main_agent.fetch_dynamic_sections(
+    opener_task: asyncio.Task | None = None
+    opener_buffer: list[str] = []
+    if getattr(c, "first_token_agent", None) is not None and message.strip():
+        if on_first_token_status is not None:
+            await queue.put(on_first_token_status(
+                "started",
+                model=c.first_token_agent.config.model,
+                timeout_ms=int(c.first_token_agent.timeout_s * 1000),
+            ))
+
+        async def _on_opener_token(token: str) -> None:
+            opener_buffer.append(token)
+            formatter = on_first_token_text or on_text
+            await queue.put(formatter(token))
+
+        opener_task = asyncio.create_task(
+            c.first_token_agent.generate_stream(
+                tenant_key=tenant_key,
+                session_key=session_key,
+                user_message=message,
+                history=loop.messages,
+                consolidated_from=loop.consolidated_from,
+                on_token=_on_opener_token,
+            )
+        )
+    elif on_first_token_status is not None:
+        await queue.put(on_first_token_status("disabled"))
+
+    dynamic_task = asyncio.create_task(c.main_agent.fetch_dynamic_sections(
         tenant_key,
         image_just_uploaded=bool(media),
-    )
-    reminder = await c.main_agent.fetch_reminder(tenant_key)
+    ))
+    reminder_task = asyncio.create_task(c.main_agent.fetch_reminder(tenant_key))
+    dynamic_sections, reminder = await asyncio.gather(dynamic_task, reminder_task)
     logger.info("⏱ ttft context.fetched +{}ms dyn_n={} dyn_bytes={} reminder_bytes={}",
                 elapsed_ms(), len(dynamic_sections),
                 sum(len(s) for s in dynamic_sections),
@@ -270,6 +306,24 @@ async def _run_main_turn(
 
     reply_parts: list[str] = []
     first_token_logged = False
+    opener_text, opener_status, opener_detail = await _resolve_opener_text(opener_task, c, opener_buffer)
+    if on_first_token_status is not None and opener_task is not None:
+        await queue.put(on_first_token_status(
+            opener_status,
+            chars=len(opener_text),
+            detail=opener_detail,
+        ))
+    if opener_text:
+        logger.info("⏱ ttft opener.sent +{}ms chars={}", elapsed_ms(), len(opener_text))
+        first_token_logged = True
+
+    tail_system_messages = []
+    if opener_text:
+        tail_system_messages.append(
+            "【本轮已经发送给用户的开场白】\n"
+            f"{opener_text}\n\n"
+            "请把它视为已经说过，不要重复这句话；从它后面继续完成真正回答。"
+        )
 
     try:
         async for event in loop.run(
@@ -277,6 +331,7 @@ async def _run_main_turn(
             dynamic_sections=dynamic_sections,
             reminder=reminder,
             media=media,
+            tail_system_messages=tail_system_messages,
         ):
             if isinstance(event, TextEvent):
                 if not first_token_logged:
@@ -295,22 +350,61 @@ async def _run_main_turn(
     except Exception as exc:
         await queue.put(on_error(str(exc)))
     finally:
+        if opener_text:
+            _insert_opener_message(loop, messages_before, opener_text)
         try:
             await c.sessions.save_turn(session_key, tenant_key, messages_before)
         except Exception as e:
             logger.warning("save_turn 失败：{}", e)
 
-        if reply_parts and c.runtime is not None:
+        visible_reply = opener_text + "".join(reply_parts)
+        if visible_reply and c.runtime is not None:
             await _enqueue_post_turn_tasks(
                 c,
                 tenant_key=tenant_key,
                 session_key=session_key,
                 user_message=message,
-                assistant_reply="".join(reply_parts),
+                assistant_reply=visible_reply,
                 media=media,
             )
 
         await queue.put(None)
+
+
+async def _resolve_opener_text(
+    opener_task: asyncio.Task | None,
+    c,
+    opener_buffer: list[str],
+) -> tuple[str, str, str]:
+    if opener_task is None:
+        return "", "disabled", ""
+    try:
+        result = await asyncio.wait_for(opener_task, timeout=c.first_token_agent.timeout_s)
+    except asyncio.TimeoutError:
+        opener_task.cancel()
+        logger.info("first_token opener timeout after {}s", c.first_token_agent.timeout_s)
+        return "".join(opener_buffer).strip(), "timeout", f"timeout after {c.first_token_agent.timeout_s}s"
+    except Exception as exc:
+        logger.warning("first_token opener failed: {}", exc)
+        return "".join(opener_buffer).strip(), "failed", str(exc)
+    text = str(getattr(result, "text", "") or "").strip() if result is not None else ""
+    return text, "done" if text else "empty", ""
+
+
+def _insert_opener_message(loop, messages_before: int, opener_text: str) -> None:
+    """Persist the user-visible opener as part of the business transcript."""
+    if not opener_text.strip():
+        return
+    if len(loop.messages) <= messages_before:
+        return
+    if not isinstance(loop.messages[messages_before], UserMessage):
+        return
+    insert_at = min(messages_before + 1, len(loop.messages))
+    if insert_at < len(loop.messages):
+        existing = loop.messages[insert_at]
+        if isinstance(existing, AssistantMessage) and existing.content == opener_text:
+            return
+    loop.messages.insert(insert_at, AssistantMessage(opener_text))
 
 
 # ---------------------------------------------------------------------------
@@ -363,7 +457,23 @@ async def agent_chat(request: Request) -> StreamingResponse | JSONResponse:
     )
 
     def on_text(token: str) -> str:
-        data = json.dumps({"type": "chunk", "node": "expert", "data": {"text": token}}, ensure_ascii=False)
+        data = json.dumps({"type": "chunk", "node": "expert", "data": {"text": token, "source": "main_agent"}}, ensure_ascii=False)
+        return f"data: {data}\n\n"
+
+    def on_first_token_text(token: str) -> str:
+        data = json.dumps({
+            "type": "chunk",
+            "node": "first_token_llm",
+            "data": {"text": token, "source": "first_token_llm"},
+        }, ensure_ascii=False)
+        return f"data: {data}\n\n"
+
+    def on_first_token_status(status: str, **extra) -> str:
+        data = json.dumps({
+            "type": "first_token_status",
+            "node": "first_token_llm",
+            "data": {"status": status, **extra},
+        }, ensure_ascii=False)
         return f"data: {data}\n\n"
 
     def on_done() -> str:
@@ -380,6 +490,8 @@ async def agent_chat(request: Request) -> StreamingResponse | JSONResponse:
         task = asyncio.create_task(
             _run_turn(c, session_key, tenant_key, message, queue,
                       on_text=on_text, on_done=on_done, on_error=on_error,
+                      on_first_token_text=on_first_token_text,
+                      on_first_token_status=on_first_token_status,
                       media=ctx["media"], message_id=ctx.get("message_id"),
                       device_id=ctx.get("device_id"), device_code=ctx.get("device_code"))
         )

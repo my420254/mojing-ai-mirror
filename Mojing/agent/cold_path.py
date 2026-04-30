@@ -15,6 +15,8 @@
 from __future__ import annotations
 
 import json
+import hashlib
+import time
 from pathlib import Path
 from typing import Any, Callable
 
@@ -35,6 +37,8 @@ _MAX_PENDING    = 2
 _MOOD_LABELS = {"high", "neutral", "low"}
 _MOOD_DECAY_TURNS = 6
 _VALID_PENDING_KINDS = {"postponed", "derived", "journey"}
+_CACHE_EXPIRE_S = 2 * 24 * 60 * 60
+_COLD_PATH_WINDOW_TURNS = 10
 
 
 def _initial_topic_state(stage: str) -> dict[str, Any] | None:
@@ -114,17 +118,22 @@ class ColdPathHook(PostrunHook):
         llm: LLMProvider,
         topic_repo: TopicRepository,
         *,
+        cache_repo: Any | None = None,
+        cache_window_turns: int = _COLD_PATH_WINDOW_TURNS,
         topic_key_fn: Callable[[TurnContext], str] | None = None,
         initial_state_fn: Callable[[str], Any] | None = None,
     ) -> None:
         self._llm = llm
         self._topic_repo = topic_repo
+        self._cache_repo = cache_repo
+        self._cache_window_turns = max(1, int(cache_window_turns or _COLD_PATH_WINDOW_TURNS))
         self._topic_key_fn: Callable[[TurnContext], str] = topic_key_fn or (lambda ctx: ctx.tenant_key)
         # 当 topic_repo.get 返回 None 时，调用此函数获取 seed 状态（异步，
         # 由调用方提供 stage 查询逻辑）。返回 None 表示不 seed。
         self._initial_state_fn = initial_state_fn
         # prompt 分两段：system（稳定指令，走 prefix cache）+ user（动态数据）
         self._system_prompt, self._user_template = _load_split_prompt(_COLD_PATH_PROMPT_PATH)
+        self._prompt_fingerprint = _hash(self._system_prompt)
 
     async def on_turn_end(self, ctx: TurnContext) -> TaskExecutionResult:
         try:
@@ -187,12 +196,10 @@ class ColdPathHook(PostrunHook):
             media=ctx.media,
         )
 
-        # 带 cache hint 的 system + user 两条消息，system 稳定 → 命中 prefix cache
-        raw = await _llm_complete_system_user(
-            self._llm,
-            system=self._system_prompt,
-            user=user_content,
-            max_tokens=300,
+        raw = await self._complete_topic_tracking(
+            ctx=ctx,
+            topic_key=topic_key,
+            user_content=user_content,
         )
         if not raw:
             # 静默轮：仍需判断情绪衰减
@@ -221,6 +228,50 @@ class ColdPathHook(PostrunHook):
             [l for l, i in current_topics.items() if isinstance(i, dict) and i.get("status") == "pending"],
         )
         return True
+
+    async def _complete_topic_tracking(
+        self,
+        *,
+        ctx: TurnContext,
+        topic_key: str,
+        user_content: str,
+    ) -> str:
+        """Run cold_path through a short no-tools Responses session window.
+
+        The fallback keeps the previous prefix-cache behavior for non-Volcengine
+        test doubles or if the session cache path fails.
+        """
+        if self._cache_repo is None or not hasattr(self._llm, "complete_session"):
+            return await _llm_complete_system_user(
+                self._llm,
+                system=self._system_prompt,
+                user=user_content,
+                max_tokens=300,
+            )
+
+        try:
+            return await _llm_complete_cold_path_session(
+                self._llm,
+                cache_repo=self._cache_repo,
+                system=self._system_prompt,
+                user=user_content,
+                prompt_fingerprint=self._prompt_fingerprint,
+                tenant_key=ctx.tenant_key,
+                session_key=topic_key,
+                max_tokens=300,
+                window_turns=self._cache_window_turns,
+            )
+        except Exception as exc:
+            logger.warning(
+                "cold_path session cache failed tenant={} topic_key={} fallback=prefix err={}",
+                ctx.tenant_key, topic_key, exc,
+            )
+            return await _llm_complete_system_user(
+                self._llm,
+                system=self._system_prompt,
+                user=user_content,
+                max_tokens=300,
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -500,6 +551,7 @@ async def _llm_complete_system_user(
                 "_cache_stable_prefix": system,
                 "_cache_dynamic_tail": "",
                 "_cache_tenant_key": cache_tenant_key,
+                "_cache_lane": "cold_path_prefix_legacy",
             },
             {"role": "user", "content": user},
         ],
@@ -509,6 +561,97 @@ async def _llm_complete_system_user(
         if isinstance(chunk, TextChunk):
             parts.append(chunk.token)
     return "".join(parts).strip()
+
+
+async def _llm_complete_cold_path_session(
+    llm: LLMProvider,
+    *,
+    cache_repo: Any,
+    system: str,
+    user: str,
+    prompt_fingerprint: str,
+    tenant_key: str,
+    session_key: str,
+    max_tokens: int,
+    window_turns: int,
+) -> str:
+    """Collect cold_path output using a short Responses session-cache window."""
+    config = getattr(llm, "config", None)
+    model = str(getattr(config, "model", "") or "unknown")
+    thinking_type = _thinking_type(config)
+    record = await cache_repo.get_session_cache(
+        provider="volcengine",
+        lane="cold_path",
+        tenant_key=tenant_key,
+        session_key=session_key,
+        model=model,
+        thinking_type=thinking_type,
+        cache_mode="session_window",
+        prompt_fingerprint=prompt_fingerprint,
+        context_version=0,
+    )
+    cache_hit = record is not None and record.turn_count < window_turns
+    previous_response_id = record.response_id if cache_hit else None
+    input_items = (
+        [{"type": "message", "role": "user", "content": user}]
+        if cache_hit
+        else [
+            {"type": "message", "role": "system", "content": system},
+            {"type": "message", "role": "user", "content": user},
+        ]
+    )
+    logger.info(
+        "cold_path session start tenant={} session={} cache_hit={} turn_count={} input_items={} prev_resp={}",
+        tenant_key,
+        session_key,
+        cache_hit,
+        record.turn_count if record else 0,
+        len(input_items),
+        (previous_response_id or "")[:24],
+    )
+
+    complete_session = getattr(llm, "complete_session")
+    response = await complete_session(
+        input_items=input_items,
+        previous_response_id=previous_response_id,
+        max_tokens=max_tokens,
+        temperature=0.0,
+    )
+    response_id = str(getattr(response, "response_id", "") or "")
+    output_text = str(getattr(response, "output_text", "") or "").strip()
+    if not response_id:
+        raise RuntimeError("cold_path session response returned no response_id")
+
+    base_response_id = (record.base_response_id or record.response_id) if cache_hit and record else response_id
+    turn_count = (record.turn_count if cache_hit and record else 0) + 1
+    await cache_repo.upsert_session_cache(
+        provider="volcengine",
+        lane="cold_path",
+        tenant_key=tenant_key,
+        session_key=session_key,
+        model=model,
+        thinking_type=thinking_type,
+        cache_mode="session_window",
+        prompt_fingerprint=prompt_fingerprint,
+        context_version=0,
+        main_consolidated_from=0,
+        context_fingerprint=_hash(user),
+        response_id=response_id,
+        base_response_id=base_response_id,
+        turn_count=turn_count,
+        expire_at=int(time.time()) + _CACHE_EXPIRE_S,
+        metadata={
+            "cache_hit": cache_hit,
+            "window_turns": window_turns,
+            "window_reset": bool(record and not cache_hit),
+            "input_chars": len(user),
+        },
+    )
+    logger.info(
+        "cold_path session done tenant={} session={} cache_hit={} turn_count={} chars={} resp_id={}",
+        tenant_key, session_key, cache_hit, turn_count, len(output_text), response_id[:24],
+    )
+    return output_text
 
 
 async def _llm_complete(llm: LLMProvider, prompt: str, max_tokens: int) -> str:
@@ -522,6 +665,14 @@ async def _llm_complete(llm: LLMProvider, prompt: str, max_tokens: int) -> str:
         if isinstance(chunk, TextChunk):
             parts.append(chunk.token)
     return "".join(parts).strip()
+
+
+def _hash(text: str) -> str:
+    return hashlib.sha256(str(text or "").encode()).hexdigest()
+
+
+def _thinking_type(config: Any) -> str:
+    return "enabled" if bool(getattr(config, "thinking", False)) else "disabled"
 
 
 def _parse_json_safe(raw: str) -> dict | None:

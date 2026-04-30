@@ -1,0 +1,30 @@
+id: S1_04_instruction_following
+name: skin_diary_instruction_following
+description: 用户要求固定输出格式时，肌肤日记子 Agent 应遵守。
+agent: skin_diary
+wait_side_effects_s: 3
+session:
+  reuse: true
+  cold_start_ignore_turns: 1
+
+seed:
+  skin_diary_result:
+    state: fluctuating
+    summary: 皮肤状态略有波动，主要问题是干燥和局部泛红。
+
+turns:
+  - user: "你好。"
+    phase: warmup
+    measure: false
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "只用三条 bullet 总结我的皮肤状态，每条不超过 20 个字。"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+      - reply_len_lt: 180
+    soft_checks:
+      - ttft_ms_lt: 3000
+

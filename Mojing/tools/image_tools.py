@@ -58,7 +58,7 @@ def build_image_analysis_envelope(
         "image_id": image_id,
         "user_id": tenant_key,
         "query": query,
-        "image_ref": image_ref,
+        "image": image_ref,
         "agent_state": "image_full",
         "source": source,
     }
@@ -156,8 +156,8 @@ class AnalyzeImageTool(Tool):
     async def on_task_submitted(self, task: TaskEnvelope, queue_id: str) -> None:
         self._triggered_at = time.time()
         logger.info(
-            "analyze_image queued: tenant={} job_id={} queue_id={} image_ref={}",
-            self._tenant_key, task.payload.get("job_id"), queue_id, task.payload.get("image_ref"),
+            "analyze_image queued: tenant={} job_id={} queue_id={} image={}",
+            self._tenant_key, task.payload.get("job_id"), queue_id, task.payload.get("image"),
         )
 
     def durable_result(self, task: TaskEnvelope, queue_id: str) -> ToolResult:

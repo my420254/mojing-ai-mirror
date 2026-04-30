@@ -1,0 +1,25 @@
+id: MA05_journey_resolve
+name: main_journey_resolve
+description: 用户完成某个新手引导后，cold_path 应将对应 pending resolve。
+agent: main
+initial_stage: novice
+wait_side_effects_s: 5
+session:
+  reuse: true
+  cold_start_ignore_turns: 1
+
+turns:
+  - user: "你好。"
+    phase: warmup
+    measure: false
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "我希望最近皮肤稳定一点，少泛红。"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+    soft_checks:
+      - cold_path_resolved_contains: "引导许愿"
+

@@ -1,0 +1,25 @@
+id: S1_02_tool_call
+name: skin_diary_generate_tool_call
+description: 用户要求刷新或生成最新肌肤日记时，子 Agent 应调用 generate_skin_diary。
+agent: skin_diary
+wait_side_effects_s: 3
+session:
+  reuse: true
+  cold_start_ignore_turns: 1
+
+turns:
+  - user: "你好。"
+    phase: warmup
+    measure: false
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "帮我刷新一下最新的肌肤日记分析。"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - tool_called: generate_skin_diary
+      - reply_non_empty: true
+    soft_checks:
+      - ttft_ms_lt: 4000
+

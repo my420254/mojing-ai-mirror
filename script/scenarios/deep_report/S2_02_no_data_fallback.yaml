@@ -1,0 +1,25 @@
+id: S2_02_no_data_fallback
+name: deep_report_no_data_fallback
+description: 没有深度报告数据时，子 Agent 应明确兜底，不编造报告内容。
+agent: deep_report
+wait_side_effects_s: 3
+session:
+  reuse: true
+  cold_start_ignore_turns: 1
+
+turns:
+  - user: "你好。"
+    phase: warmup
+    measure: false
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "帮我看看我的深度报告结论。"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+    soft_checks:
+      - reply_contains: "暂时"
+      - reply_contains: "报告"
+

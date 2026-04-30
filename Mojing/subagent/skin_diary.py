@@ -155,6 +155,7 @@ class SkinDiarySubagent(SubagentBase):
         hook_llm: "LLMProvider",
         topic_repo: TopicRepository,
         session_repo: SessionRepository,
+        llm_cache_repo: object | None = None,
         post_turn_effects: "PostTurnEffects | None" = None,
     ) -> None:
         self._db = db
@@ -177,6 +178,7 @@ class SkinDiarySubagent(SubagentBase):
         self._cold_path_hook: PostrunHook = ColdPathHook(
             llm=hook_llm,
             topic_repo=topic_repo,
+            cache_repo=llm_cache_repo,
             topic_key_fn=lambda ctx: ctx.session_key,   # skin_diary:{tenant_key}，与主 Agent 隔离
         )
         # Post-turn side effect 调度器（外部注入，生命周期同 subagent 实例）。
@@ -207,6 +209,7 @@ class SkinDiarySubagent(SubagentBase):
             stable_sections=stable,
             memory=memory,
             tenant_key=tenant_key,
+            cache_lane="skin_diary",
         )
 
     def make_tool_registry(self, tenant_key: str) -> ToolRegistry:

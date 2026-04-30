@@ -347,6 +347,76 @@ async def ensure_schema(db: "Database") -> None:
             KEY idx_tenant_created (tenant_key, created_at)
         )
         """,
+        """
+        CREATE TABLE IF NOT EXISTS nb_llm_prefix_caches (
+            id                  BIGINT AUTO_INCREMENT PRIMARY KEY,
+            provider            VARCHAR(32)  NOT NULL DEFAULT 'volcengine',
+            lane                VARCHAR(64)  NOT NULL,
+            tenant_key          VARCHAR(128) NOT NULL DEFAULT '__default__',
+            session_key         VARCHAR(256) NOT NULL DEFAULT '',
+            model               VARCHAR(128) NOT NULL,
+            thinking_type       VARCHAR(32)  NOT NULL DEFAULT 'disabled',
+            prompt_fingerprint  CHAR(64)     NOT NULL,
+            tools_fingerprint   CHAR(64)     NOT NULL,
+            response_id         VARCHAR(128) NOT NULL,
+            expire_at           BIGINT       NULL,
+            status              VARCHAR(32)  NOT NULL DEFAULT 'active',
+            metadata_json       JSON         NULL,
+            created_at          DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at          DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            last_used_at        DATETIME     NULL,
+            UNIQUE KEY uk_prefix_cache (
+                provider,
+                lane,
+                tenant_key,
+                session_key,
+                model,
+                thinking_type,
+                prompt_fingerprint,
+                tools_fingerprint
+            ),
+            KEY idx_prefix_expire (status, expire_at),
+            KEY idx_prefix_response (response_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS nb_llm_session_caches (
+            id                     BIGINT AUTO_INCREMENT PRIMARY KEY,
+            provider               VARCHAR(32)  NOT NULL DEFAULT 'volcengine',
+            lane                   VARCHAR(64)  NOT NULL,
+            tenant_key             VARCHAR(128) NOT NULL DEFAULT '__default__',
+            session_key            VARCHAR(256) NOT NULL DEFAULT '',
+            model                  VARCHAR(128) NOT NULL,
+            thinking_type          VARCHAR(32)  NOT NULL DEFAULT 'disabled',
+            cache_mode             VARCHAR(32)  NOT NULL,
+            prompt_fingerprint     CHAR(64)     NOT NULL,
+            context_version        INT          NOT NULL DEFAULT 0,
+            main_consolidated_from INT          NOT NULL DEFAULT 0,
+            context_fingerprint    CHAR(64)     NULL,
+            response_id            VARCHAR(128) NOT NULL,
+            base_response_id       VARCHAR(128) NULL,
+            turn_count             INT          NOT NULL DEFAULT 0,
+            expire_at              BIGINT       NULL,
+            status                 VARCHAR(32)  NOT NULL DEFAULT 'active',
+            metadata_json          JSON         NULL,
+            created_at             DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at             DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            last_used_at           DATETIME     NULL,
+            UNIQUE KEY uk_session_cache (
+                provider,
+                lane,
+                tenant_key,
+                session_key,
+                model,
+                thinking_type,
+                cache_mode,
+                prompt_fingerprint,
+                context_version
+            ),
+            KEY idx_session_expire (status, expire_at),
+            KEY idx_session_response (response_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        """,
     ]
     async with db.acquire() as conn:
         async with conn.cursor() as cur:

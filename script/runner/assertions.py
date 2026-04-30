@@ -1,0 +1,133 @@
+"""Hard assertion and soft check evaluation."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+
+@dataclass
+class CheckResult:
+    name: str
+    passed: bool
+    detail: str = ""
+
+
+def evaluate_checks(checks: list[Any] | None, turn: dict[str, Any]) -> list[CheckResult]:
+    results: list[CheckResult] = []
+    for item in checks or []:
+        if isinstance(item, str):
+            results.append(_eval_named(item, None, turn))
+        elif isinstance(item, dict):
+            for name, expected in item.items():
+                results.append(_eval_named(str(name), expected, turn))
+        else:
+            results.append(CheckResult(str(item), False, "unsupported check format"))
+    return results
+
+
+def _eval_named(name: str, expected: Any, turn: dict[str, Any]) -> CheckResult:
+    reply = str(turn.get("reply") or "")
+    tools_called = list(turn.get("tools_called") or [])
+
+    if name == "reply_non_empty":
+        passed = bool(reply.strip()) is bool(expected)
+        return CheckResult(_fmt(name, expected), passed, f"reply_len={len(reply)}")
+
+    if name == "not_tool_called":
+        if expected == "*":
+            passed = not tools_called
+        else:
+            passed = expected not in tools_called
+        return CheckResult(_fmt(name, expected), passed, f"tools_called={tools_called}")
+
+    if name == "tool_called":
+        passed = expected in tools_called
+        return CheckResult(_fmt(name, expected), passed, f"tools_called={tools_called}")
+
+    if name == "reply_contains":
+        passed = str(expected) in reply
+        return CheckResult(_fmt(name, expected), passed)
+
+    if name == "reply_not_contains":
+        passed = str(expected) not in reply
+        return CheckResult(_fmt(name, expected), passed)
+
+    if name == "reply_len_lt":
+        try:
+            limit = int(expected)
+        except Exception:
+            return CheckResult(_fmt(name, expected), False, "expected must be int")
+        return CheckResult(_fmt(name, expected), len(reply) < limit, f"reply_len={len(reply)}")
+
+    if name == "ttft_ms_lt":
+        ttft = turn.get("ttft_ms")
+        if ttft is None:
+            return CheckResult(_fmt(name, expected), False, "ttft_ms is null")
+        return CheckResult(_fmt(name, expected), float(ttft) < float(expected), f"ttft_ms={ttft}")
+
+    if name == "runtime_task_created":
+        created = list(turn.get("runtime_tasks_created") or [])
+        matched = [t for t in created if t.get("task_type") == expected]
+        return CheckResult(_fmt(name, expected), bool(matched), f"created={created}")
+
+    if name == "cron_job_created":
+        created = list(turn.get("cron_jobs_created") or [])
+        matched = [
+            job for job in created
+            if expected in (None, "*") or job.get("cron_type") == expected
+        ]
+        return CheckResult(_fmt(name, expected), bool(matched), f"created={created}")
+
+    if name == "cron_job_status":
+        jobs = list(turn.get("cron_jobs_after") or [])
+        matched = [job for job in jobs if job.get("status") == expected]
+        return CheckResult(_fmt(name, expected), bool(matched), f"jobs={jobs}")
+
+    if name == "cron_job_task_contains":
+        jobs = list(turn.get("cron_jobs_after") or [])
+        expected_text = str(expected)
+        matched = [job for job in jobs if expected_text in str(job.get("task") or "")]
+        return CheckResult(_fmt(name, expected), bool(matched), f"jobs={jobs}")
+
+    if name == "cron_job_last_run_exists":
+        jobs = list(turn.get("cron_jobs_after") or [])
+        expected_bool = bool(expected)
+        matched = [job for job in jobs if bool(job.get("last_run_at")) is expected_bool]
+        return CheckResult(_fmt(name, expected), bool(matched), f"jobs={jobs}")
+
+    if name == "session_messages_increased_by_at_least":
+        delta = (turn.get("session_delta") or {}).get("message_count_delta")
+        if delta is None:
+            return CheckResult(_fmt(name, expected), False, "session_delta missing")
+        return CheckResult(_fmt(name, expected), int(delta) >= int(expected), f"delta={delta}")
+
+    if name == "session_assistant_after_contains":
+        expected_text = str(expected)
+        session = turn.get("session_after") or {}
+        messages = list(session.get("recent_messages") or [])
+        matched = [
+            msg for msg in messages
+            if msg.get("role") == "assistant" and expected_text in str(msg.get("content") or "")
+        ]
+        return CheckResult(_fmt(name, expected), bool(matched), f"recent_messages={messages}")
+
+    if name == "postprocess_user_md_changed":
+        delta = turn.get("doc_delta") or {}
+        docs = delta.get("docs") or {}
+        user_md = docs.get("USER.md") or {}
+        return CheckResult(name, bool(user_md.get("changed")), f"USER.md={user_md}")
+
+    if name == "user_md_contains":
+        docs_after = turn.get("docs_after") or {}
+        user_md = ((docs_after.get("USER.md") or {}).get("content") or "")
+        passed = str(expected) in user_md
+        return CheckResult(_fmt(name, expected), passed, f"user_md_len={len(user_md)}")
+
+    return CheckResult(_fmt(name, expected), False, "check not implemented in MVP runner")
+
+
+def _fmt(name: str, expected: Any) -> str:
+    if expected is None:
+        return name
+    return f"{name}:{expected}"

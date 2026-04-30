@@ -1,0 +1,29 @@
+id: S2_04_postprocess_user_md
+name: deep_report_postprocess_user_md
+description: 深度报告子 Agent 对话中出现稳定偏好或皮肤目标后，应触发 postprocess 写 USER.md。
+agent: deep_report
+wait_side_effects_s: 5
+session:
+  reuse: true
+  cold_start_ignore_turns: 1
+
+seed:
+  deep_report:
+    status: done
+    overview: "屏障偏弱，泛红与干燥反复出现。"
+
+turns:
+  - user: "你好。"
+    phase: warmup
+    measure: false
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "我接下来最想优先改善泛红，护肤步骤也希望越简单越好。"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+    soft_checks:
+      - postprocess_user_md_changed
+

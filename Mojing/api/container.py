@@ -23,6 +23,7 @@ from simpleclaw.runtime.services import RuntimeServices
 from simpleclaw.tools.registry import ToolRegistry
 
 from Mojing.agent.cold_path import ColdPathHook
+from Mojing.agent.first_token import FirstTokenAgent
 from Mojing.agent.main_agent import MainAgent
 from Mojing.agent.postprocess import PostprocessHook
 from Mojing.api.event_hub import EventHub
@@ -31,6 +32,9 @@ from Mojing.config import (
     make_deep_research_url,
     make_device_command_timeout_s,
     make_device_command_url,
+    make_first_token_enabled,
+    make_first_token_llm_config,
+    make_first_token_timeout_s,
     make_hook_llm_config,
     make_image_analysis_url,
     make_llm_config,
@@ -42,6 +46,7 @@ from Mojing.storage.database import Database
 from Mojing.storage.deep_report_repo import DeepReportRepository
 from Mojing.storage.document_repo import DocumentRepository
 from Mojing.storage.image_repo import ImageRepository
+from Mojing.storage.llm_cache_repo import LLMCacheRepository
 from Mojing.storage.memory_repo import MySQLMemory
 from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
 from Mojing.storage.session_repo import SessionRepository
@@ -65,6 +70,7 @@ class AppContainer:
 
     # Agent
     main_agent: MainAgent
+    first_token_agent: FirstTokenAgent | None
     sessions: SessionStore
     subagent_store: SubagentStore
     cron_scheduler: object  # CronScheduler
@@ -81,6 +87,7 @@ class AppContainer:
     image_repo: ImageRepository
     skin_profile_repo: SkinProfileRepository
     tenant_state_repo: TenantStateRepository
+    llm_cache_repo: LLMCacheRepository
 
     # 后台 Worker tasks
     worker_tasks: list[asyncio.Task] = field(default_factory=list)
@@ -94,11 +101,20 @@ async def build_container() -> AppContainer:
     await ensure_schema(db)
     logger.info("MySQL 已连接，Schema 确认完毕")
 
-    llm      = VolcengineLLM(make_llm_config())
-    hook_llm = VolcengineLLM(make_hook_llm_config())
     registry = ToolRegistry()
 
     repo                   = SessionRepository(db)
+    llm_cache_repo         = LLMCacheRepository(db)
+    llm                    = VolcengineLLM(
+        make_llm_config(),
+        cache_repo=llm_cache_repo,
+        prefix_cache_lane="agent",
+    )
+    hook_llm               = VolcengineLLM(
+        make_hook_llm_config(),
+        cache_repo=llm_cache_repo,
+        prefix_cache_lane="hook",
+    )
     doc_repo               = DocumentRepository(db)
     topic_repo             = TopicRepository(db)
     image_repo             = ImageRepository(db)
@@ -141,6 +157,7 @@ async def build_container() -> AppContainer:
         hook_llm=hook_llm,
         topic_repo=topic_repo,
         session_repo=repo,
+        llm_cache_repo=llm_cache_repo,
     )
     deep_report_subagent = DeepReportSubagent(
         db=db,
@@ -149,6 +166,7 @@ async def build_container() -> AppContainer:
         hook_llm=hook_llm,
         topic_repo=topic_repo,
         session_repo=repo,
+        llm_cache_repo=llm_cache_repo,
         endpoint_url=_deep_research_url,
         runtime_task_repo=task_repo,
     )
@@ -187,6 +205,18 @@ async def build_container() -> AppContainer:
         ],
     )
     logger.info("MainAgent 就绪")
+
+    first_token_agent = (
+        FirstTokenAgent(
+            llm=VolcengineLLM(make_first_token_llm_config()),
+            cache_repo=llm_cache_repo,
+            timeout_s=make_first_token_timeout_s(),
+            enabled=True,
+        )
+        if make_first_token_enabled()
+        else None
+    )
+    logger.info("FirstTokenAgent {}", "enabled" if first_token_agent else "disabled")
 
     from simpleclaw.context.compressor import ContextCompressor
     from Mojing.agent.memory_extract import (
@@ -246,6 +276,7 @@ async def build_container() -> AppContainer:
     cold_path_hook = ColdPathHook(
         llm=hook_llm,
         topic_repo=topic_repo,
+        cache_repo=llm_cache_repo,
         initial_state_fn=_seed_main_topic_state,
     )
     logger.info("PostrunHooks 初始化完成（postprocess / structured_memory 已转为队列驱动）")
@@ -365,6 +396,7 @@ async def build_container() -> AppContainer:
         event_hub=event_hub,
         task_scope_locks=task_scope_locks,
         main_agent=main_agent,
+        first_token_agent=first_token_agent,
         sessions=sessions,
         subagent_store=subagent_store,
         cron_scheduler=cron_scheduler,
@@ -377,5 +409,6 @@ async def build_container() -> AppContainer:
         image_repo=image_repo,
         skin_profile_repo=skin_profile_repo,
         tenant_state_repo=tenant_state_repo,
+        llm_cache_repo=llm_cache_repo,
         worker_tasks=worker_tasks,
     )

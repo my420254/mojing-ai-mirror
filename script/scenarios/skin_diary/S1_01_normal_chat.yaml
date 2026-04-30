@@ -1,0 +1,30 @@
+id: S1_01_normal_chat
+name: skin_diary_normal_chat
+description: 肌肤日记子 Agent 普通聊天，应基于已有肌肤日记上下文正常回复，不强制刷新分析。
+agent: skin_diary
+wait_side_effects_s: 3
+session:
+  reuse: true
+  cold_start_ignore_turns: 1
+
+seed:
+  skin_diary_result:
+    state: stable
+    summary: 最近皮肤整体稳定，轻微干燥，鼻翼偶有泛红。
+
+turns:
+  - user: "你好。"
+    phase: warmup
+    measure: false
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "我今天想简单看看最近皮肤状态。"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+    soft_checks:
+      - not_tool_called: generate_skin_diary
+      - ttft_ms_lt: 3000
+

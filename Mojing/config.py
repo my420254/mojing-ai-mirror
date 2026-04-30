@@ -62,6 +62,31 @@ def make_hook_llm_config() -> VolcengineConfig:
     )
 
 
+def make_first_token_llm_config() -> VolcengineConfig:
+    """first_token_llm 用的无工具 lite 模型，走 Responses session cache。"""
+    return VolcengineConfig(
+        api_key=os.environ["VOLCENGINE_API_KEY"],
+        api_base=os.getenv("VOLCENGINE_API_BASE"),
+        model=os.getenv(
+            "VOLCENGINE_FIRST_TOKEN_MODEL",
+            os.getenv("VOLCENGINE_HOOK_MODEL", "doubao-seed-2-0-lite-260215"),
+        ),
+        temperature=float(os.getenv("FIRST_TOKEN_TEMPERATURE", "0.6")),
+        max_tokens=int(os.getenv("FIRST_TOKEN_MAX_TOKENS", "48")),
+        thinking=False,
+        prefix_cache=False,
+    )
+
+
+def make_first_token_enabled() -> bool:
+    value = os.getenv("FIRST_TOKEN_LLM_ENABLED", "true").strip().lower()
+    return value not in {"0", "false", "no", "off"}
+
+
+def make_first_token_timeout_s() -> float:
+    return max(float(os.getenv("FIRST_TOKEN_TIMEOUT_MS", "2500")) / 1000.0, 0.05)
+
+
 def make_task_queue():
     """返回 InMemoryTaskQueue 或 RedisTaskQueue，取决于 REDIS_URL 是否配置。
 

@@ -117,7 +117,7 @@ class TriggeredTaskMonitor:
             tenant_key=tenant_key,
             since=created_at,
             image_id=str(payload.get("image_id") or "").strip() or None,
-            image_ref=str(payload.get("image_ref") or "").strip() or None,
+            image_ref=str(payload.get("image") or payload.get("image_ref") or "").strip() or None,
             message_id=str(payload.get("message_id") or "").strip() or None,
         ):
             await self._runtime_task_repo.mark_task_succeeded(

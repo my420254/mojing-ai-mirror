@@ -10,6 +10,7 @@ _PROMPT_FILES = [
     {"group": "主 Agent",    "key": "agent",              "label": "Agent.md",             "hot_reload": True},
     {"group": "主 Agent",    "key": "soul",               "label": "SOUL.md",              "hot_reload": True},
     {"group": "主 Agent",    "key": "tool",               "label": "TOOL.md",              "hot_reload": True},
+    {"group": "主 Agent",    "key": "first_token",        "label": "first_token.md",       "hot_reload": True},
     {"group": "主 Agent",    "key": "user_tpl",           "label": "USER.md（格式模板）",    "hot_reload": True},
     {"group": "Journey 阶段","key": "novice",              "label": "novice.md",            "hot_reload": True},
     {"group": "Journey 阶段","key": "explore",             "label": "explore.md",           "hot_reload": True},
@@ -151,6 +152,15 @@ label { font-size: 12px; color: #7070a0; display: block; margin-bottom: 4px; }
                          background: #1a1a28; color: #6060a0; border: 1px solid #2d2d3a; cursor: pointer; }
 .chat-log-box { flex: 1; overflow-y: auto; padding: 8px 12px; font-family: "JetBrains Mono", monospace;
                 font-size: 11px; line-height: 1.6; color: #7080a0; white-space: pre-wrap; word-break: break-word; }
+.first-token-body { padding: 0 12px 10px; display: flex; flex-direction: column; gap: 8px; }
+.first-token-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.first-token-card { background: #111722; border: 1px solid #243044; border-radius: 6px; padding: 6px 7px; min-width: 0; }
+.first-token-label { font-size: 9px; color: #5f7da0; text-transform: uppercase; letter-spacing: 0.06em; }
+.first-token-value { margin-top: 3px; font-size: 12px; color: #b8d4f0; font-family: "JetBrains Mono", monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.first-token-preview { background: #0d0d14; border: 1px solid #263044; border-radius: 6px;
+                       padding: 7px 8px; font-size: 11px; line-height: 1.5; color: #9fb7d8;
+                       min-height: 36px; max-height: 92px; overflow-y: auto; white-space: pre-wrap; word-break: break-word; }
+.first-token-note { font-size: 10px; line-height: 1.45; color: #536070; }
 .chat-messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column;
                  gap: 10px; padding: 4px 0; }
 .msg-row { display: flex; flex-direction: column; gap: 3px; }
@@ -235,6 +245,36 @@ label { font-size: 12px; color: #7070a0; display: block; margin-bottom: 4px; }
 
     <!-- 右侧：档案 + 日志面板 -->
     <div class="chat-right">
+
+      <!-- 首 token 流式观测 -->
+      <div class="chat-log-section" id="first-token-section" style="flex:0 0 auto;max-height:210px;">
+        <div class="chat-log-title">
+          首 token 观测
+          <button onclick="resetFirstTokenProbe()">清空</button>
+        </div>
+        <div id="first-token-body" class="first-token-body">
+          <div class="first-token-grid">
+            <div class="first-token-card">
+              <div class="first-token-label">Source</div>
+              <div class="first-token-value" id="ft-source">-</div>
+            </div>
+            <div class="first-token-card">
+              <div class="first-token-label">TTFT</div>
+              <div class="first-token-value" id="ft-ttft">-</div>
+            </div>
+            <div class="first-token-card">
+              <div class="first-token-label">FT / Main</div>
+              <div class="first-token-value" id="ft-chunks">0 / 0</div>
+            </div>
+            <div class="first-token-card">
+              <div class="first-token-label">Total</div>
+              <div class="first-token-value" id="ft-total">-</div>
+            </div>
+          </div>
+          <div class="first-token-preview" id="ft-preview">等待发送一轮对话…</div>
+          <div class="first-token-note" id="ft-note">这里会按 SSE node 区分 first_token_llm 和 main_agent。</div>
+        </div>
+      </div>
 
       <!-- 用户档案（可折叠） -->
       <div class="chat-log-section" id="profile-section" style="flex:0 0 auto;max-height:300px;">
@@ -775,6 +815,77 @@ let _chatEventsSource = null;
 let _cronBubble = null;
 let _cronText = '';
 
+function setText(id, text) {
+  const el = document.getElementById(id);
+  if (el) el.textContent = text;
+}
+
+function resetFirstTokenProbe(note) {
+  setText('ft-source', '-');
+  setText('ft-ttft', '-');
+  setText('ft-chunks', '0 / 0');
+  setText('ft-total', '-');
+  setText('ft-preview', '等待首个文本 chunk…');
+  setText('ft-note', note || '这里会按 SSE node 区分 first_token_llm 和 main_agent。');
+}
+
+function eventChunkSource(evt) {
+  const node = String((evt && evt.node) || (evt && evt.data && evt.data.source) || '').toLowerCase();
+  return node.includes('first_token') ? 'first_token_llm' : 'main_agent';
+}
+
+function handleFirstTokenStatus(data) {
+  const status = (data && data.status) || '?';
+  if (status === 'started') {
+    setText('ft-source', 'first_token_llm');
+    setText('ft-note', 'first_token_llm 已启动；model=' + (data.model || '?') + '，等待窗口 ' + (data.timeout_ms || '?') + 'ms。');
+  } else if (status === 'timeout') {
+    setText('ft-note', 'first_token_llm 超时，没有及时产出可注入 opener：' + (data.detail || ''));
+  } else if (status === 'failed') {
+    setText('ft-note', 'first_token_llm 调用失败：' + (data.detail || 'unknown'));
+  } else if (status === 'empty') {
+    setText('ft-note', 'first_token_llm 完成但没有产出文本。');
+  } else if (status === 'done') {
+    setText('ft-note', 'first_token_llm 完成，产出 ' + (data.chars || 0) + ' 个字符。');
+  } else if (status === 'disabled') {
+    setText('ft-source', 'disabled');
+    setText('ft-note', 'first_token_llm 未启用或本轮不适用。');
+  } else {
+    setText('ft-note', 'first_token_llm status=' + status);
+  }
+}
+
+function updateFirstTokenProbe(firstTextAt, elapsed, firstSource, ftChunks, mainChunks, fullText) {
+  setText('ft-source', firstSource || '-');
+  setText('ft-ttft', firstTextAt === null ? '-' : ms(firstTextAt));
+  setText('ft-chunks', String(ftChunks) + ' / ' + String(mainChunks));
+  setText('ft-total', ms(elapsed));
+  const preview = (fullText || '').slice(0, 160);
+  setText('ft-preview', preview || '等待首个文本 chunk…');
+  if (firstSource === 'first_token_llm') {
+    setText('ft-note', '已看到 first_token_llm 参与；首包来自 opener，后续 main agent 会继续接上。');
+  } else if (firstSource === 'main_agent') {
+    setText('ft-note', '首包来自 main_agent；本轮尚未看到 first_token_llm，可能是关闭、超时或未产出文本。');
+  } else {
+    setText('ft-note', '还没有收到文本 chunk。');
+  }
+}
+
+function finishFirstTokenProbe(firstTextAt, total, firstSource, ftChunks, mainChunks, fullText) {
+  setText('ft-source', firstSource || '-');
+  setText('ft-ttft', firstTextAt === null ? '-' : ms(firstTextAt));
+  setText('ft-chunks', String(ftChunks) + ' / ' + String(mainChunks));
+  setText('ft-total', ms(total));
+  setText('ft-preview', (fullText || '').slice(0, 160) || '(无回复)');
+  if (ftChunks > 0) {
+    setText('ft-note', '本轮完成；first_token_llm 已参与并流式输出 ' + ftChunks + ' 个 chunk。');
+  } else if (firstTextAt === null) {
+    setText('ft-note', '本轮没有收到文本 chunk。');
+  } else {
+    setText('ft-note', '本轮完成；没有看到 first_token_llm chunk。');
+  }
+}
+
 // session key for main agent in SimpleClaw is always main:{user_id}
 function chatSessionKey() {
   const t = (document.getElementById('chat-tenant').value || '').trim() || 'admin_debug';
@@ -838,9 +949,13 @@ async function sendChat() {
   appendMsg('user', parts.join('\n'));
   document.getElementById('btn-send').disabled = true;
   appendMsg('system', '思考中…');
+  resetFirstTokenProbe('请求已发出，等待首个文本 chunk…');
 
   const start = performance.now();
   let firstTextAt = null;
+  let firstSource = null;
+  let ftChunks = 0;
+  let mainChunks = 0;
 
   const requestBody = { user_id: tenant, message: msg };
   if (mediaUrl) requestBody.media = [mediaUrl];
@@ -875,33 +990,44 @@ async function sendChat() {
         const now = performance.now() - start;
 
         if (evt.type === 'chunk' && evt.data && evt.data.text) {
+          const source = eventChunkSource(evt);
+          if (source === 'first_token_llm') ftChunks += 1;
+          else mainChunks += 1;
           if (firstTextAt === null) firstTextAt = now;
+          if (firstSource === null) firstSource = source;
           text += evt.data.text;
           syncAssistantBubbles(chatBox, bubbleRows, text);
-          if (bubbleRows[0]) bubbleRows[0].metaEl.textContent = 'TTFT ' + ms(firstTextAt);
+          updateFirstTokenProbe(firstTextAt, now, firstSource, ftChunks, mainChunks, text);
+          if (bubbleRows[0]) bubbleRows[0].metaEl.textContent = firstSource + ' · TTFT ' + ms(firstTextAt);
           chatBox.scrollTop = 9999;
         } else if (evt.type === 'done') {
           const total = performance.now() - start;
+          finishFirstTokenProbe(firstTextAt, total, firstSource, ftChunks, mainChunks, text);
           const last = bubbleRows[bubbleRows.length - 1];
           if (bubbleRows.length > 1 && last) {
             last.metaEl.textContent = '总耗时 ' + ms(total);
           } else if (last) {
-            last.metaEl.textContent = (firstTextAt !== null ? 'TTFT ' + ms(firstTextAt) + '  ·  ' : '') + '总耗时 ' + ms(total);
+            last.metaEl.textContent = (firstTextAt !== null ? firstSource + ' · TTFT ' + ms(firstTextAt) + '  ·  ' : '') + '总耗时 ' + ms(total);
           }
           setTimeout(() => { refreshContextHistory(); refreshDynamicState(); }, 800);
         } else if (evt.type === 'error') {
           const last = bubbleRows[bubbleRows.length - 1] || makeMsgRow(chatBox, 'assistant');
           last.bubbleEl.textContent = '(错误) ' + ((evt.data && evt.data.error) || raw);
+          setText('ft-note', '本轮流式请求返回错误。');
+        } else if (evt.type === 'first_token_status') {
+          handleFirstTokenStatus(evt.data || {});
         }
       }
     }
     if (!text) {
       const row = bubbleRows[0] || makeMsgRow(chatBox, 'assistant');
       row.bubbleEl.textContent = '(无回复)';
+      finishFirstTokenProbe(firstTextAt, performance.now() - start, firstSource, ftChunks, mainChunks, text);
     }
   } catch(e) {
     removeLastSystemMsg();
     appendMsg('system', '请求失败: ' + e.message);
+    setText('ft-note', '请求失败: ' + e.message);
   } finally {
     document.getElementById('btn-send').disabled = false;
   }

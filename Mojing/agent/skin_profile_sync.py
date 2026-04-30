@@ -88,10 +88,12 @@ def render_skin_block(summary: dict[str, str]) -> str:
 
 def extract_existing_block(content: str) -> str | None:
     """提取 USER.md 中现有的 Learned Skin Profile block body。"""
-    heading_esc = re.escape(_SKIN_SECTION_HEADING)
-    pattern = rf"({heading_esc}\n\n)(.*?)(?=(?:\n## )|\n---\n|$)"
-    match = re.search(pattern, content, flags=re.S)
-    return match.group(2).strip() if match else None
+    match = _skin_section_match(content)
+    if not match:
+        return None
+    text = match.group(0)
+    body = text.split("\n", 1)[1] if "\n" in text else ""
+    return body.strip()
 
 
 def merge_skin_section(content: str, body: str) -> str:
@@ -101,18 +103,25 @@ def merge_skin_section(content: str, body: str) -> str:
     if not original:
         return block
 
-    heading_esc = re.escape(_SKIN_SECTION_HEADING)
-    replace_pat = rf"({heading_esc}\n\n)(.*?)(?=(?:\n## )|\n---\n|$)"
-    if re.search(replace_pat, original, flags=re.S):
+    replace_pat = _skin_section_pattern()
+    if re.search(replace_pat, original):
         updated = re.sub(
             replace_pat,
-            lambda match: f"{match.group(1)}{body.strip()}",
+            lambda match: f"{_SKIN_SECTION_HEADING}\n\n{body.strip()}",
             original,
             count=1,
-            flags=re.S,
         )
         return updated.strip()
     return f"{original}\n\n{block}".strip()
+
+
+def _skin_section_match(content: str) -> re.Match[str] | None:
+    return re.search(_skin_section_pattern(), content.strip())
+
+
+def _skin_section_pattern() -> str:
+    heading_esc = re.escape(_SKIN_SECTION_HEADING)
+    return rf"(?m)^{heading_esc}[^\n]*(?:\n(?!##\s+).*)*"
 
 
 class SkinProfileSyncer:

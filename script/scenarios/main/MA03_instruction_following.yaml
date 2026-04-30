@@ -1,0 +1,26 @@
+id: MA03_instruction_following
+name: main_instruction_following
+description: 用户明确要求回答格式和长度，主 Agent 应遵守。
+agent: main
+initial_stage: novice
+wait_side_effects_s: 3
+session:
+  reuse: true
+  cold_start_ignore_turns: 1
+
+turns:
+  - user: "你好。"
+    phase: warmup
+    measure: false
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "用三条以内的短句回答：我今天皮肤有点干，晚上怎么护肤？"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+      - reply_len_lt: 180
+    soft_checks:
+      - not_tool_called: "*"
+

@@ -21,6 +21,8 @@ from __future__ import annotations
 from simpleclaw.core.messages import AssistantMessage, ToolResultMessage, UserMessage
 from simpleclaw.memory.base import Memory
 
+_HISTORICAL_IMAGE_PLACEHOLDER = "[用户已上传图片]"
+
 
 class ContextBuilder:
     """组装消息，并对系统提示词进行稳定/动态部分拆分。"""
@@ -33,10 +35,14 @@ class ContextBuilder:
         *,
         memory: Memory | None = None,
         tenant_key: str = "__default__",
+        cache_lane: str = "agent",
+        cache_session_key: str = "",
     ) -> None:
         self._stable_sections = stable_sections
         self._memory = memory
         self._tenant_key = tenant_key
+        self._cache_lane = cache_lane
+        self._cache_session_key = cache_session_key
 
     async def build(
         self,
@@ -84,6 +90,8 @@ class ContextBuilder:
                 "_cache_stable_prefix": stable_prefix,
                 "_cache_dynamic_tail":  dynamic_tail,
                 "_cache_tenant_key":    self._tenant_key,
+                "_cache_lane":          self._cache_lane,
+                "_cache_session_key":   self._cache_session_key,
             })
 
         # 找到最后一条用户消息在 history 中的索引，用于插入 reminder。
@@ -98,7 +106,10 @@ class ContextBuilder:
                 # reminder 冒泡：紧贴生成点，插在最后一条用户消息之前
                 if reminder and not append_reminder_at_end and idx == last_user_idx:
                     result.append({"role": "system", "content": reminder})
-                result.append({"role": "user", "content": msg.content})
+                content = msg.content
+                if idx != last_user_idx:
+                    content = _replace_historical_images(content)
+                result.append({"role": "user", "content": content})
 
             elif isinstance(msg, AssistantMessage):
                 if msg.tool_calls:
@@ -136,3 +147,48 @@ class ContextBuilder:
                 result.append({"role": "system", "content": text})
 
         return result
+
+
+def _replace_historical_images(content):
+    """Replace historical image inputs with a text marker.
+
+    Only the current user turn should send real image_url parts to the LLM.
+    Older images remain available through image analysis tables and USER.md,
+    but should not be re-sent as multimodal input on every later turn.
+    """
+    if not isinstance(content, list):
+        return content
+
+    text_parts: list[str] = []
+    image_count = 0
+
+    for item in content:
+        if not isinstance(item, dict):
+            text = str(item).strip()
+            if text:
+                text_parts.append(text)
+            continue
+
+        item_type = item.get("type")
+        if item_type in {"image_url", "input_image"} or "image_url" in item:
+            image_count += 1
+            continue
+
+        if item_type in {"text", "input_text"}:
+            text = str(item.get("text") or "").strip()
+            if text:
+                text_parts.append(text)
+            continue
+
+        text = str(item.get("text") or "").strip()
+        if text:
+            text_parts.append(text)
+
+    if image_count:
+        text_parts.append(
+            _HISTORICAL_IMAGE_PLACEHOLDER
+            if image_count == 1
+            else f"{_HISTORICAL_IMAGE_PLACEHOLDER} x{image_count}"
+        )
+
+    return "\n".join(text_parts).strip() or _HISTORICAL_IMAGE_PLACEHOLDER

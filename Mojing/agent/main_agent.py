@@ -132,6 +132,7 @@ class MainAgent:
             stable_sections=stable,
             memory=memory,
             tenant_key=tenant_key,
+            cache_lane="main_agent",
         )
 
     def make_tool_registry(self, tenant_key: str, stage: str = "novice") -> ToolRegistry:
@@ -164,9 +165,11 @@ class MainAgent:
 
         顺序：
           1. USER.md（用户稳定画像）
-          2. 当前时间提示（计算提醒 / cron 的未来时间）
-          3. 自拍时距提示（引导 Agent 适时请求新照片）
-          4. 图片分析进行中提示（仅本轮有上传时；阻止 LLM 冗余调 analyze_image）
+          2. SOUL.md（用户沟通偏好）
+          3. BOUNDARIES.md（用户红线）
+          4. 当前时间提示（计算提醒 / cron 的未来时间）
+          5. 自拍时距提示（引导 Agent 适时请求新照片）
+          6. 图片分析进行中提示（仅本轮有上传时；阻止 LLM 冗余调 analyze_image）
 
         话题追踪 reminder 不在此处——通过 fetch_reminder() 单独返回，
         由 ReactLoop.run(reminder=...) 冒泡到最后一条用户消息前。
@@ -176,6 +179,14 @@ class MainAgent:
         content = await self._document_repo.get(tenant_key, "USER.md")
         if content and content.strip():
             sections.append(content.strip())
+
+        soul = await self._document_repo.get(tenant_key, "SOUL.md")
+        if soul and soul.strip():
+            sections.append(
+                "【用户沟通偏好 · SOUL.md】\n"
+                "以下是该用户明确表达过的长期沟通偏好，本轮回复要遵守：\n\n"
+                + soul.strip()
+            )
 
         boundaries = await self._document_repo.get(tenant_key, "BOUNDARIES.md")
         if boundaries and boundaries.strip():
@@ -204,11 +215,47 @@ class MainAgent:
                 "- **不要**在这一轮派发到任何子 Agent。本轮专属于「你看图直接回应」。"
             )
 
+        image_analysis_status = await self._image_analysis_status_note(tenant_key)
+        if image_analysis_status:
+            sections.append(image_analysis_status)
+
         deep_report_status = await self._deep_report_status_note(tenant_key)
         if deep_report_status:
             sections.append(deep_report_status)
 
         return sections
+
+    async def _image_analysis_status_note(self, tenant_key: str) -> str | None:
+        """给主 Agent 注入最近一次图片分析任务状态，不注入完整分析结果。"""
+        if self._runtime_task_repo is None:
+            return None
+
+        latest_task = await self._runtime_task_repo.find_latest_task_for(
+            tenant_key=tenant_key,
+            task_type="image_analysis",
+        )
+        if not latest_task:
+            return None
+
+        status = str(latest_task.get("status") or "").strip()
+        updated = latest_task.get("updated_at") or latest_task.get("created_at") or ""
+        last_error = str(latest_task.get("last_error") or "").strip()
+
+        lines = ["【图片分析状态】"]
+        if status in {"queued", "running", "triggered"}:
+            lines.append(f"- 最近一次图片分析仍在进行中（状态：{status}，更新时间：{updated}）。")
+            lines.append("- 如果用户询问分析结果，不要假装结构化分析已完成；可以先基于可见照片给温和的基础观察。")
+        elif status == "failed":
+            lines.append(f"- 最近一次图片分析失败（更新时间：{updated}）。")
+            if last_error:
+                lines.append(f"- 内部失败原因：{last_error}。")
+            lines.append("- 如果用户询问照片分析结果，请说明这次照片分析暂时没有成功，并引导她重新上传清晰正脸照或稍后再试。")
+        elif status == "succeeded":
+            lines.append(f"- 最近一次图片分析已完成（更新时间：{updated}）。")
+            lines.append("- 如果 USER.md 中有 `## Learned Skin Profile`，优先基于它回答；如果没有，不要编造结构化分析结果。")
+        else:
+            lines.append(f"- 最近一次图片分析状态未知（状态：{status or 'unknown'}，更新时间：{updated}）。")
+        return "\n".join(lines)
 
     async def _deep_report_status_note(self, tenant_key: str) -> str | None:
         """给主 Agent 一点深度报告可用性/生成状态，不注入完整报告内容。"""

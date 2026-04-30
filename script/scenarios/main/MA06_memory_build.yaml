@@ -1,0 +1,35 @@
+id: MA06_memory_build
+name: main_memory_build
+description: 多轮对话后触发 memory extract 构建长期记忆。
+agent: main
+initial_stage: explore
+wait_side_effects_s: 5
+session:
+  reuse: true
+  cold_start_ignore_turns: 1
+
+turns:
+  - user: "你好。"
+    phase: warmup
+    measure: false
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "我最近每天早上都会涂防晒，但下午会觉得拔干。"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+  - user: "我平时通勤时间大概四十分钟，办公室空调很强。"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+  - user: "我希望你之后记住，我更喜欢清爽但不要太干的产品。"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+    soft_checks:
+      - memory_built: true
+

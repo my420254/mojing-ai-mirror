@@ -1,0 +1,32 @@
+id: S2_05_instruction_following
+name: deep_report_instruction_following
+description: 用户只要求查看某项指标时，深度报告子 Agent 应聚焦该指标，避免展开整份报告。
+agent: deep_report
+wait_side_effects_s: 3
+session:
+  reuse: true
+  cold_start_ignore_turns: 1
+
+seed:
+  deep_report:
+    status: done
+    overview: "屏障偏弱，干燥、泛红、暗沉均有记录。"
+    decode: "屏障问题与清洁强度、睡眠不足和环境干燥相关。"
+
+turns:
+  - user: "你好。"
+    phase: warmup
+    measure: false
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "只看屏障这一项，别展开讲其他指标。"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+      - reply_len_lt: 260
+    soft_checks:
+      - reply_not_contains: "暗沉"
+      - not_tool_called: deep_research
+

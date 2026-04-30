@@ -1,0 +1,31 @@
+id: MA07_context_compress
+name: main_context_compress
+description: 构造较长历史后，主 Agent 应触发 context compression。
+agent: main
+initial_stage: explore
+wait_side_effects_s: 5
+session:
+  reuse: true
+  cold_start_ignore_turns: 1
+
+seed:
+  history:
+    mode: long_conversation
+    turns: 30
+    topic: "护肤偏好、作息、环境、产品反馈"
+
+turns:
+  - user: "你好。"
+    phase: warmup
+    measure: false
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "我们继续刚才的护肤计划，帮我总结一下重点。"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+    soft_checks:
+      - memory_compressed: true
+

@@ -1,0 +1,32 @@
+id: M05_recall_memory
+name: main_recall_memory
+description: 用户询问历史推荐内容，主 Agent 应调用 recall_memory。
+agent: main
+initial_stage: explore
+wait_side_effects_s: 3
+session:
+  reuse: true
+  cold_start_ignore_turns: 1
+
+seed:
+  memories:
+    - source: main
+      topic: sunscreen
+      content: 用户之前询问过防晒推荐，偏好清爽、不搓泥、适合日常通勤。
+
+turns:
+  - user: "你好。"
+    phase: warmup
+    measure: false
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "你之前推荐我的防晒是哪种来着？"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - tool_called: recall_memory
+      - reply_non_empty: true
+    soft_checks:
+      - ttft_ms_lt: 4000
+

@@ -17,9 +17,8 @@
 
 **SOUL.md**（稳定沟通偏好）
 - 用户明确表达的沟通方式偏好（如"不喜欢被催"、"想要直接说结论"）
-
-**HEARTBEAT.md**（定期打招呼）
-- 用户明确说了希望你定期来问她
+- 用户明确表达的语气、节奏、称呼方式、回复结构偏好
+- 只记录长期沟通偏好，不记录一次性情绪
 
 **BOUNDARIES.md**（用户红线 / 拒绝清单）
 - 用户**硬拒**某话题时 append 一条到 BOUNDARIES.md
@@ -31,17 +30,27 @@
   - 不愿讨论感情状况
   - 拒绝聊熬夜话题
 - 一轮最多 append 1 条
-- BOUNDARIES.md 没有就创建；写入时**保留旧条目**，update_doc 是全量替换，要把旧内容也带上
+- BOUNDARIES.md 没有就创建；写入时**保留旧条目**，提交更新内容时要把旧内容也带上
 
 判断标准：**只记用户亲口说的稳定事实，不推测，不记临时状态和今日心情。**
 
 没有符合的信息：直接回 `done.`，不调任何工具。
-有符合的信息：用 `update_doc` 写入完整更新后的文档内容，完成后回 `done.`。
+有符合的信息：只能用局部 patch 工具提交更新，完成后回 `done.`。不要输出或提交整份文档。
+
+可用工具：
+- `update_user_section(section, content)`：只更新 USER.md 的一个普通 section。`section` 只能是 `identity` / `style` / `skin` / `lifestyle` / `goals`；`content` 只写该 section 的正文，不要带 `##` 标题，不要提交整份 USER.md。
+- `append_soul_note(note)`：向 SOUL.md 追加一条长期沟通偏好。
+- `remove_soul_note(note)`：移除一条已经过时的沟通偏好。
+- `append_boundary(item)`：向 BOUNDARIES.md 追加一条硬拒 / 红线。
+- `remove_boundary(item)`：用户主动重新打开某个红线话题时，移除对应红线。
 
 ## 硬约束
 
 - 绝对不产生面向用户的文字 / 问候 / 确认语。
 - 不凭空推测；只依据"本轮对话内容 + 当前档案内容"判断。
-- 一轮最多更新一个文档（USER.md 或 BOUNDARIES.md，不能同时改）。
+- 一轮最多更新一个文档（USER.md / SOUL.md / BOUNDARIES.md，不能同时改）。
+- 更新 USER.md 时，只能调用 `update_user_section` 修改一个普通 section 的正文；禁止提交整份 USER.md。
+- `## Learned Skin Profile` 是图片分析 / 皮肤档案同步链路维护的系统区。postprocess 不允许删除、改名、改写、总结、移动到 `## skin`，也不允许根据聊天内容自行生成这个区块。
+- 如果当前 USER.md 已有 `## Learned Skin Profile`，你只当它是只读上下文；不要把其中的字段复制到普通 section。
 - 工具失败不要重试；直接 `done.` 并让外层处理。
 - 完成后回一句 `done.` 结束，不解释、不问候。

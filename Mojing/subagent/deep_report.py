@@ -162,6 +162,7 @@ class DeepReportSubagent(SubagentBase):
         hook_llm: "LLMProvider",
         topic_repo: TopicRepository,
         session_repo: SessionRepository,
+        llm_cache_repo: object | None = None,
         endpoint_url: str = "",
         runtime_task_repo: "RuntimeTaskRepository | None" = None,
         post_turn_effects: "PostTurnEffects | None" = None,
@@ -186,6 +187,7 @@ class DeepReportSubagent(SubagentBase):
         self._cold_path_hook: PostrunHook = ColdPathHook(
             llm=hook_llm,
             topic_repo=topic_repo,
+            cache_repo=llm_cache_repo,
             topic_key_fn=lambda ctx: ctx.session_key,
         )
         self._post_turn_effects = post_turn_effects
@@ -206,6 +208,7 @@ class DeepReportSubagent(SubagentBase):
             stable_sections=stable,
             memory=memory,
             tenant_key=tenant_key,
+            cache_lane="deep_report",
         )
 
     def make_tool_registry(self, tenant_key: str) -> ToolRegistry:
