@@ -525,6 +525,8 @@ Page({
     genieChatNeedLogin: false,
     /** 深度报告：SSE 发送中，禁止重复提交 */
     reportSending: false,
+    /** 深度报告：当前要解读的报告 ID（来自 onLoad URL 参数）；空 → Agent 读最新一份 */
+    reportId: '',
     /** 魔镜精灵：长按麦克风录音中 */
     voiceRecording: false,
     /** 键盘弹起高度（px），用于将 input-bar 上移至键盘上方 */
@@ -564,6 +566,9 @@ Page({
           msgKey: m.msgKey || `init-${i}`,
         }))
 
+    // 深度报告：URL 携带 reportId 时只解读这一份；为空则保持空字符串，由 Agent 默认读最新报告
+    const reportId = type === 'report' ? String(options.reportId || '').trim() : ''
+
     this.setData({
       statusBarHeight,
       safeAreaBottom: Math.max(safeAreaBottom, 8),
@@ -577,6 +582,7 @@ Page({
       historyLoading: isGenie && genieLoggedIn,
       deviceList: [],
       inputCanSend: false,
+      reportId,
     })
 
     // 魔镜精灵：已登录才拉历史；未登录仅展示登录引导
@@ -1404,7 +1410,7 @@ Page({
     let accumulated = ''
 
     try {
-      await DeepReportChatApi.sendMessageStream(text, {
+      await DeepReportChatApi.sendMessageStream(text, { reportId: this.data.reportId }, {
         onData: (chunk) => {
           // 过滤 nanobot 工具调用明文（如 fetch_deep_report("get_latest")）
           if (/^[a-z_]+\(/.test(chunk.trim())) return

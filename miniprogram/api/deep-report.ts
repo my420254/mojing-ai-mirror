@@ -148,11 +148,25 @@ export const DeepReportChatApi = {
     }).then((res) => (res as { data: DeepReportChatInitRespVO }).data)
   },
 
-  /** POST /deep-report/chat/message/send — SSE 流式 */
-  sendMessageStream(message: string, handlers: SseStreamHandlers = {}): Promise<void> {
+  /**
+   * POST /deep-report/chat/message/send — SSE 流式
+   * @param message  用户消息文本
+   * @param options  可选项；传入 reportId 时 Agent 只解读这一份报告，不传则读最新一份
+   * @param handlers SSE 事件回调
+   */
+  sendMessageStream(
+    message: string,
+    options: { reportId?: string } = {},
+    handlers: SseStreamHandlers = {},
+  ): Promise<void> {
+    const { reportId } = options
     const { onData, onDone, onError } = handlers
     const url = buildDeepReportApiUrl(DEEP_REPORT_CHAT_SEND_PATH)
     const headers = buildDeepReportSseHeaders()
+    const payload: Record<string, string> = { message }
+    if (reportId && reportId.trim()) {
+      payload.reportId = reportId.trim()
+    }
 
     return new Promise((resolve, reject) => {
       try {
@@ -161,7 +175,7 @@ export const DeepReportChatApi = {
         const task = wx.request({
           url,
           method: 'POST',
-          data: { message },
+          data: payload,
           header: headers,
           enableChunked: true,
           enableHttp2: false,
