@@ -185,6 +185,7 @@ async def _run_turn(
     message_id: str | None = None,
     device_id: int | str | None = None,
     device_code: str | None = None,
+    report_id: str | None = None,
 ) -> None:
     if c.subagent_store is not None and c.subagent_store.find_subagent(session_key) is not None:
         try:
@@ -198,6 +199,7 @@ async def _run_turn(
                 on_token=_on_token,
                 media=media,
                 message_id=message_id,
+                report_id=report_id,
             )
             await queue.put(on_done())
         except Exception as exc:
@@ -493,7 +495,8 @@ async def agent_chat(request: Request) -> StreamingResponse | JSONResponse:
                       on_first_token_text=on_first_token_text,
                       on_first_token_status=on_first_token_status,
                       media=ctx["media"], message_id=ctx.get("message_id"),
-                      device_id=ctx.get("device_id"), device_code=ctx.get("device_code"))
+                      device_id=ctx.get("device_id"), device_code=ctx.get("device_code"),
+                      report_id=ctx.get("report_id"))
         )
         try:
             while True:

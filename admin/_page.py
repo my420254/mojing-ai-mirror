@@ -636,6 +636,12 @@ label { font-size: 12px; color: #7070a0; display: block; margin-bottom: 4px; }
             style="background:#1a1a22;color:#e8e8ec;border:1px solid #2d2d3a;border-radius:6px;padding:8px 10px;font-size:12px;outline:none;">
           <button class="btn-blue" onclick="initDeepReportSession()" style="padding:5px 8px;font-size:11px;">载入会话</button>
         </div>
+        <div style="display:flex;flex-direction:column;gap:6px;flex:0 0 200px;">
+          <label style="font-size:12px;color:#7070a0;">Report ID（可选，留空走 latest）</label>
+          <input id="dr-report-id" type="text" placeholder="report_id（留空 fallback latest）"
+            style="background:#1a1a22;color:#e8e8ec;border:1px solid #2d2d3a;border-radius:6px;padding:8px 10px;font-size:12px;outline:none;">
+          <button class="btn-blue" onclick="loadDeepReportList()" style="padding:5px 8px;font-size:11px;background:#22324a;">列出本人报告</button>
+        </div>
         <textarea id="dr-input" class="mono" placeholder="输入消息，Cmd+Enter 发送…" style="flex:1;min-height:60px;max-height:120px;"></textarea>
         <button class="btn-purple" id="dr-send-btn" onclick="sendDeepReportChat()" style="align-self:flex-end;">发送</button>
       </div>
@@ -667,7 +673,7 @@ label { font-size: 12px; color: #7070a0; display: block; margin-bottom: 4px; }
           </div>
         </div>
         <div style="padding:6px 12px 8px;display:flex;flex-direction:column;gap:5px;">
-          <div style="font-size:10px;color:#6060a0;">JOIN nb_deep_analysis_reports + nb_agent_field_reports，按 user_id 取最新一条</div>
+          <div id="dr-tool-subtitle" style="font-size:10px;color:#6060a0;">V2 三表 JOIN，按 user_id 取最新一条 status=done</div>
           <div id="dr-tool-run-output" style="display:none;flex-direction:column;gap:5px;">
             <span style="font-size:10px;font-weight:600;color:#c8b4f8;">报告概要</span>
             <div class="output-box" id="dr-tool-summary" style="min-height:40px;max-height:80px;font-size:10px;"></div>
@@ -1862,26 +1868,39 @@ async function initDeepReportSession() {
 async function loadDeepReportResult() {
   const tenant = (document.getElementById('dr-tenant').value || '').trim();
   if (!tenant) { alert('请先填写 User ID'); return; }
+  const reportId = (document.getElementById('dr-report-id').value || '').trim();
   const statusEl = document.getElementById('dr-tool-status');
   const outputEl = document.getElementById('dr-tool-run-output');
   const summaryEl = document.getElementById('dr-tool-summary');
   const parsedEl = document.getElementById('dr-tool-parsed');
+  // 同步动态副标题，让用户一眼看到正在直读哪份
+  const subEl = document.getElementById('dr-tool-subtitle');
+  if (subEl) {
+    subEl.textContent = reportId
+      ? 'V2 三表 JOIN，按 report_id=' + reportId + ' 命中（不命中返回空）'
+      : 'V2 三表 JOIN，按 user_id 取最新一条 status=done';
+  }
   statusEl.textContent = '加载中…';
   outputEl.style.display = 'flex';
   summaryEl.textContent = ''; parsedEl.textContent = '';
   try {
-    const r = await fetch('/admin/tenant/deep_report?tenant_key=' + encodeURIComponent(tenant));
+    let url = '/admin/tenant/deep_report?tenant_key=' + encodeURIComponent(tenant);
+    if (reportId) url += '&report_id=' + encodeURIComponent(reportId);
+    const r = await fetch(url);
     const data = await r.json();
     if (data.error) { statusEl.textContent = '错误: ' + data.error; summaryEl.textContent = data.error; return; }
     if (!data.result) {
-      statusEl.textContent = '无报告数据';
-      summaryEl.textContent = '（该用户暂无深度报告，需先通过外部服务生成）';
+      statusEl.textContent = '无报告数据 [' + (data.source || '') + ']';
+      summaryEl.textContent = reportId
+        ? '（按 report_id=' + reportId + ' 未在本租户命中——可能不存在 / 跨用户 / 已删除）'
+        : '（该用户暂无深度报告，需先通过外部服务生成）';
       return;
     }
     const res = data.result;
     statusEl.textContent = 'status=' + (res.status || '?')
                         + (res.create_time ? '  ' + res.create_time : '')
-                        + (res.report_id ? '  rid=' + res.report_id : '');
+                        + (res.report_id ? '  rid=' + res.report_id : '')
+                        + '  [' + (data.source || '') + ']';
     summaryEl.textContent = data.formatted || '（无格式化摘要）';
     parsedEl.textContent = JSON.stringify(res, null, 2);
   } catch(e) { statusEl.textContent = '请求失败'; summaryEl.textContent = String(e); }
@@ -1905,9 +1924,28 @@ async function refreshDrProfile() {
   } catch(e) { body.innerHTML = '<div style="color:#f87171;">加载失败: ' + escHtml(e.message) + '</div>'; }
 }
 
+async function loadDeepReportList() {
+  const tenant = (document.getElementById('dr-tenant').value || '').trim();
+  if (!tenant) { alert('请先填写 User ID'); return; }
+  try {
+    const r = await fetch('/admin/tenant/deep_report_list?tenant_key=' + encodeURIComponent(tenant) + '&limit=20');
+    const data = await r.json();
+    if (data.error) { alert('加载失败: ' + data.error); return; }
+    const list = Array.isArray(data.results) ? data.results : [];
+    if (list.length === 0) {
+      alert('该用户没有完成态报告（status=done）');
+      return;
+    }
+    const lines = list.map(r => `${r.report_id}  ·  ${r.create_time || ''}  ·  ${(r.summary || '').slice(0, 40)}`);
+    const picked = prompt('选择 reportId 复制到输入框（Cancel 不变）：\n\n' + lines.join('\n'), list[0].report_id);
+    if (picked) document.getElementById('dr-report-id').value = picked.trim();
+  } catch (e) { alert('加载失败: ' + e.message); }
+}
+
 async function sendDeepReportChat() {
   const tenant = (document.getElementById('dr-tenant').value || '').trim();
   if (!tenant) { alert('请先填写 User ID'); return; }
+  const reportId = (document.getElementById('dr-report-id').value || '').trim();
   const input = document.getElementById('dr-input');
   const msg = input.value.trim();
   if (!msg) return;
@@ -1918,7 +1956,7 @@ async function sendDeepReportChat() {
   userRow.className = 'msg-row row-user';
   const userBubble = document.createElement('div');
   userBubble.className = 'msg msg-user';
-  userBubble.textContent = msg;
+  userBubble.textContent = msg + (reportId ? '  [report_id=' + reportId + ']' : '  [latest fallback]');
   userRow.appendChild(userBubble);
   box.appendChild(userRow);
 
@@ -1930,10 +1968,12 @@ async function sendDeepReportChat() {
   document.getElementById('dr-send-btn').disabled = true;
 
   try {
+    const payload = { user_id: tenant, message: msg, session_id: 'deep_report:' + tenant };
+    if (reportId) payload.report_id = reportId;
     const r = await fetch('/agent/chat', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ user_id: tenant, message: msg, session_id: 'deep_report:' + tenant }),
+      body: JSON.stringify(payload),
     });
     sysRow.remove();
     if (!r.ok) {
@@ -1989,22 +2029,27 @@ async function sendDeepReportChat() {
 async function previewDeepReportPrompt() {
   const tenant = (document.getElementById('dr-tenant').value || '').trim();
   if (!tenant) { alert('请先填写 User ID'); return; }
+  const reportId = (document.getElementById('dr-report-id').value || '').trim();
   const section = document.getElementById('dr-prompt-section');
   const agentBox = document.getElementById('dr-agent-prompt-preview');
   section.style.display = '';
   agentBox.textContent = '构建中…';
   try {
+    const payload = { tenant_key: tenant };
+    if (reportId) payload.report_id = reportId;
     const r = await fetch('/admin/preview/deep_report_agent', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ tenant_key: tenant }),
+      body: JSON.stringify(payload),
     });
     const data = await r.json();
     if (data.error) { agentBox.textContent = '错误: ' + data.error; return; }
+    const ridLabel = reportId ? '  report_id=' + reportId : '  [latest fallback]';
     const header = '[stable=' + data.stable_parts + '段'
                  + '  dynamic=' + data.dynamic_parts + '段'
                  + '  reminder=' + (data.has_reminder ? '有' : '无')
-                 + '  tools=' + (data.tools_count || 0) + '个]\n'
+                 + '  tools=' + (data.tools_count || 0) + '个'
+                 + ridLabel + ']\n'
                  + '─'.repeat(60) + '\n\n';
     agentBox.textContent = header + (data.full_prompt || '(空)');
   } catch(e) { agentBox.textContent = '请求失败: ' + e.message; }

@@ -196,6 +196,37 @@ async def ensure_schema(db: "Database") -> None:
         )
         """,
         """
+        CREATE TABLE IF NOT EXISTS nb_slow_model_reports (
+            id              BIGINT       NOT NULL AUTO_INCREMENT COMMENT '编号',
+            report_id       VARCHAR(64)  NOT NULL COMMENT '报告唯一标识',
+            user_id         VARCHAR(255) NOT NULL COMMENT '用户ID',
+            session_id      VARCHAR(128) NULL COMMENT '关联会话ID',
+            status          VARCHAR(32)  NOT NULL DEFAULT 'pending' COMMENT '状态: pending/done/error',
+            model_name      VARCHAR(128) NULL COMMENT '慢模型名称',
+            model_version   VARCHAR(64)  NULL COMMENT '慢模型版本',
+            trace_id        VARCHAR(128) NULL COMMENT '链路追踪ID',
+            overview_json   MEDIUMTEXT   NULL COMMENT 'Tab1骨架(radarDimensions/signal/skinAttribute/stage)',
+            decode_json     MEDIUMTEXT   NULL COMMENT 'Tab2骨架(signals[]含name/tags/images)',
+            secret_json     MEDIUMTEXT   NULL COMMENT 'Tab3骨架(focusTags[])',
+            track_json      MEDIUMTEXT   NULL COMMENT 'Tab4骨架(signalItems[])',
+            raw_input_json  MEDIUMTEXT   NULL COMMENT '慢模型原始输入快照',
+            summary         TEXT         NULL COMMENT '报告摘要(列表展示)',
+            read_status     TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '0-未读 1-已读',
+            notified        TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '0-未推送 1-已推送',
+            creator         VARCHAR(64)  DEFAULT '' COMMENT '创建者',
+            create_time     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+            updater         VARCHAR(64)  DEFAULT '' COMMENT '更新者',
+            update_time     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+            deleted         TINYINT      NOT NULL DEFAULT 0 COMMENT '是否删除',
+            tenant_id       BIGINT       NOT NULL DEFAULT 0 COMMENT '租户编号',
+            PRIMARY KEY (id, user_id) USING BTREE,
+            UNIQUE KEY uk_report_id (report_id),
+            KEY idx_user_id (user_id),
+            KEY idx_user_status_time (user_id, status, create_time),
+            KEY idx_session_id (session_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='慢模型报告(锚点表)'
+        """,
+        """
         CREATE TABLE IF NOT EXISTS nb_deep_analysis_reports (
             id               BIGINT       NOT NULL AUTO_INCREMENT COMMENT '编号',
             report_id        VARCHAR(64)  NOT NULL COMMENT '报告唯一标识',
@@ -453,6 +484,37 @@ async def ensure_schema(db: "Database") -> None:
                     ADD COLUMN scope_key VARCHAR(255) NULL AFTER session_key
                     """
                 )
+
+            # 迁移：兜底补齐 nb_deep_analysis_reports / nb_agent_field_reports 缺失字段
+            # （沿用 nb_runtime_tasks.scope_key 同款 information_schema 检查模式，幂等）
+            # 当前 DB 已与 docs/深度报告模块/深度报告模块文档.md §2 对齐，循环体一般不会触发；
+            # 仅在外部 schema 漂移时兜底，不允许 DROP 已有数据。
+            _deep_report_columns: list[tuple[str, str, str]] = [
+                ("nb_deep_analysis_reports", "strategy_version", "VARCHAR(32) NULL AFTER status"),
+                ("nb_deep_analysis_reports", "trace_id",         "VARCHAR(64) NULL AFTER strategy_version"),
+                ("nb_deep_analysis_reports", "overview_json",    "MEDIUMTEXT NULL AFTER trace_id"),
+                ("nb_deep_analysis_reports", "decode_json",      "MEDIUMTEXT NULL AFTER overview_json"),
+                ("nb_deep_analysis_reports", "secret_json",      "MEDIUMTEXT NULL AFTER decode_json"),
+                ("nb_deep_analysis_reports", "track_json",       "MEDIUMTEXT NULL AFTER secret_json"),
+                ("nb_agent_field_reports",   "trace_id",         "VARCHAR(64) NULL AFTER status"),
+                ("nb_agent_field_reports",   "overview_json",    "MEDIUMTEXT NULL AFTER trace_id"),
+                ("nb_agent_field_reports",   "decode_json",      "MEDIUMTEXT NULL AFTER overview_json"),
+                ("nb_agent_field_reports",   "secret_json",      "MEDIUMTEXT NULL AFTER decode_json"),
+                ("nb_agent_field_reports",   "track_json",       "MEDIUMTEXT NULL AFTER secret_json"),
+            ]
+            for table, column, definition in _deep_report_columns:
+                await cur.execute(
+                    """
+                    SELECT COUNT(*) FROM information_schema.COLUMNS
+                    WHERE TABLE_SCHEMA = DATABASE()
+                      AND TABLE_NAME   = %s
+                      AND COLUMN_NAME  = %s
+                    """,
+                    (table, column),
+                )
+                row = await cur.fetchone()
+                if row and row[0] == 0:
+                    await cur.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
 
 class Database:

@@ -26,7 +26,6 @@ Prompt 结构
 
 from __future__ import annotations
 
-import json
 from datetime import datetime
 from pathlib import Path
 from typing import Any, TYPE_CHECKING
@@ -225,8 +224,18 @@ class SkinDiarySubagent(SubagentBase):
     # SubagentBase 可选方法：完整 mini 主 Agent 能力
     # ------------------------------------------------------------------
 
-    async def fetch_dynamic_sections(self, tenant_key: str) -> list[str]:
-        """每轮注入 USER.md + 最新肌肤分析（动态，与稳定前缀分离）。"""
+    async def fetch_dynamic_sections(
+        self,
+        tenant_key: str,
+        *,
+        report_id: str | None = None,
+    ) -> list[str]:
+        """每轮注入 USER.md + 最新肌肤分析（动态，与稳定前缀分离）。
+
+        `report_id` 仅深度报告子 Agent 使用，本子 Agent 忽略；签名跟随基类
+        以避免 SubagentStore 透传时 TypeError。
+        """
+        del report_id
         sections: list[str] = []
 
         user_md = await self._document_repo.get(tenant_key, "USER.md")

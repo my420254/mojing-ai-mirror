@@ -435,12 +435,16 @@ def make_admin_router(
 
     @router.post("/preview/deep_report_agent")
     async def preview_deep_report_agent(request: Request):
-        """预览深度报告子 Agent 运行时完整 Prompt：static + dynamic + reminder + tools。"""
+        """预览深度报告子 Agent 运行时完整 Prompt：static + dynamic + reminder + tools。
+
+        可选 body.report_id 走 V2 三层 fallback（命中 → 注入对应报告；不命中 → latest）。
+        """
         try:
             body = await request.json()
         except Exception:
             body = {}
         tenant_key = str(body.get("tenant_key") or "").strip()
+        report_id = (str(body.get("report_id") or body.get("reportId") or "").strip()) or None
         try:
             stable_parts: list[str] = []
             dynamic_parts: list[str] = []
@@ -450,7 +454,9 @@ def make_admin_router(
             if deep_report_subagent is not None:
                 stable_parts = [deep_report_subagent._prompt] if deep_report_subagent._prompt else []
                 if tenant_key:
-                    dynamic_parts = await deep_report_subagent.fetch_dynamic_sections(tenant_key)
+                    dynamic_parts = await deep_report_subagent.fetch_dynamic_sections(
+                        tenant_key, report_id=report_id,
+                    )
                     reminder_text = (await deep_report_subagent.fetch_reminder(tenant_key)) or ""
                     tool_schemas = deep_report_subagent.make_tool_registry(tenant_key).schemas()
             else:
@@ -687,31 +693,74 @@ def make_admin_router(
             logger.warning("admin tenant_skin_diary_result: {}", exc)
             return JSONResponse({"error": str(exc)}, status_code=500)
 
+    @router.get("/tenant/deep_report_list")
+    async def tenant_deep_report_list(tenant_key: str = "", limit: int = 20):
+        """返回该租户所有 status=done 的报告列表（admin 测试用，仅 slow 表元信息）。"""
+        if not tenant_key:
+            return JSONResponse({"error": "missing tenant_key"}, status_code=400)
+        if db is None:
+            return JSONResponse({"results": []})
+        try:
+            limit = max(1, min(int(limit), 100))
+            sql = (
+                "SELECT report_id, status, summary, create_time "
+                "FROM nb_slow_model_reports "
+                "WHERE user_id=%s AND deleted=0 AND status='done' "
+                "ORDER BY create_time DESC LIMIT %s"
+            )
+            async with db.acquire() as conn:
+                async with conn.cursor() as cur:
+                    await cur.execute(sql, (tenant_key, limit))
+                    rows = await cur.fetchall()
+            results = [
+                {
+                    "report_id": r[0],
+                    "status": r[1],
+                    "summary": r[2],
+                    "create_time": r[3].strftime("%Y-%m-%d %H:%M:%S") if r[3] else None,
+                }
+                for r in rows
+            ]
+            return JSONResponse({"results": results})
+        except Exception as exc:
+            logger.warning("admin tenant_deep_report_list: {}", exc)
+            return JSONResponse({"error": str(exc)}, status_code=500)
+
     @router.get("/tenant/deep_report")
-    async def tenant_deep_report(tenant_key: str = ""):
-        """返回该租户最新一条深度分析报告（两张表 JOIN）。"""
+    async def tenant_deep_report(tenant_key: str = "", report_id: str = ""):
+        """返回该租户的深度分析报告（V2 三表 JOIN）。
+
+        - 传了 report_id：按 reportId 命中（双校验 user_id + report_id）；不命中也不 fallback，
+          直接返回 None 让前端能区分"找不到"vs"未传"。
+        - 没传 report_id：返回该用户最新一条 status=done 报告。
+        """
         if not tenant_key:
             return JSONResponse({"error": "missing tenant_key"}, status_code=400)
         if db is None:
             return JSONResponse({"result": None})
         try:
             from Mojing.storage.deep_report_repo import DeepReportRepository
+            from Mojing.subagent.deep_report import _format_deep_report
             repo = DeepReportRepository(db)
-            latest = await repo.find_latest(tenant_key)
-            if latest is None:
-                return JSONResponse({"result": None})
-
+            rid = (report_id or "").strip()
+            if rid:
+                row = await repo.find_by_report_id_full(tenant_key, rid)
+                source = f"by_report_id={rid}"
+            else:
+                row = await repo.find_latest_full(tenant_key)
+                source = "latest"
+            if row is None:
+                return JSONResponse({"result": None, "source": source})
             formatted = ""
             try:
-                # 子 Agent 用同一个渲染函数；不可用时静默返回空字符串
-                from Mojing.subagent.deep_report import _format_deep_report
-                formatted = _format_deep_report(latest)
-            except Exception:
-                pass
+                formatted = _format_deep_report(row)
+            except Exception as exc:
+                logger.warning("admin _format_deep_report failed: {}", exc)
 
             return JSONResponse({
-                "result": latest,
+                "result": row,
                 "formatted": formatted,
+                "source": source,
             })
         except Exception as exc:
             logger.warning("admin tenant_deep_report: {}", exc)

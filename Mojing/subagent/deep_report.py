@@ -1,4 +1,4 @@
-"""DeepReportSubagent — 深度分析报告子 Agent。"""
+"""DeepReportSubagent — 深度分析报告子 Agent（V2：reportId + 三表 JOIN）。"""
 
 from __future__ import annotations
 
@@ -6,6 +6,8 @@ import json
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+from loguru import logger
 
 from simpleclaw.context.builder import ContextBuilder
 from simpleclaw.harness.hooks import PostrunHook
@@ -28,6 +30,12 @@ _PROMPT_PATH = Path(__file__).parent / "prompt" / "deep_report.md"
 _MAX_TEXT = 900
 _MAX_LIST_ITEMS = 8
 _MAX_DEPTH = 4
+
+_NO_REPORT_NOTICE = (
+    "【系统状态】当前没有可用的深度分析报告。"
+    "如果用户询问报告内容，请诚实说明暂时还没有报告，不要编造；"
+    "可以引导她去小程序拍一张最新皮肤照，等肌肤分析完成后再生成新的深度报告。"
+)
 
 
 def _load_prompt() -> str:
@@ -61,8 +69,22 @@ def _format_deep_report_freshness(report: dict[str, Any]) -> str:
     )
 
 
+# ---------------------------------------------------------------------------
+# 三表 JOIN 报告渲染：按 docs/深度报告模块/深度报告模块文档.md §5 聚合规则
+# ---------------------------------------------------------------------------
+
 def _format_deep_report(report: dict[str, Any]) -> str:
-    """把两张表 JOIN 后的数据渲染为有限长度的 markdown。"""
+    """把三表 JOIN 后的数据渲染为 4 段 pageData 风格的有限长度 markdown。
+
+    覆盖 5 内容板块：
+      ① 五维量化评分        — overview.radarDimensions（slow 骨架 + agent 评分）
+      ② 完整肤质分型        — overview.skinAttribute（slow oilType/stage + agent introText）
+      ③ 肌肤小信号 + 区域 + 成因 — decode.signals（slow 区域骨架 + deep 中西医成因 + agent aiAnalysis）
+      ④ 长期护理方案        — secret（deep morning/evening/internal Steps + agent 标题/focusTags）
+      ⑤ 成长趋势轨迹        — track（slow signalItems + agent dayProgress）
+
+    `slow.secret_json` 按聚合规则不渲染，避免覆盖 deep 的护肤步骤。
+    """
     lines = ["## 最新深度分析报告"]
     report_id = str(report.get("report_id") or "").strip()
     if report_id:
@@ -71,24 +93,234 @@ def _format_deep_report(report: dict[str, Any]) -> str:
         lines.append(f"- 生成时间：{report['create_time']}")
     if report.get("strategy_version"):
         lines.append(f"- 策略版本：{report['strategy_version']}")
+    if report.get("summary"):
+        lines.append(f"- 摘要：{_clip(str(report['summary']))}")
 
-    sections = [
-        ("概览字段", report.get("field_overview")),
-        ("概览解读", report.get("analysis_overview")),
-        ("信号与成因", report.get("field_decode")),
-        ("深层解读", report.get("analysis_decode")),
-        ("护理方案字段", report.get("field_secret")),
-        ("护理步骤", report.get("analysis_secret")),
-        ("追踪字段", report.get("field_track")),
-        ("追踪解读", report.get("analysis_track")),
-    ]
-    for title, value in sections:
-        if _is_empty(value):
-            continue
-        lines.append(f"\n### {title}")
-        lines.extend(_render_value(value))
+    overview = _merge_overview(
+        slow=report.get("slow_overview"),
+        agent=report.get("agent_overview"),
+    )
+    if not _is_empty(overview):
+        lines.append("\n### Overview（五维评分 + 肤质分型）")
+        lines.extend(_render_value(overview))
+
+    decode = _merge_decode(
+        slow=report.get("slow_decode"),
+        deep=report.get("deep_decode"),
+        agent=report.get("agent_decode"),
+    )
+    if not _is_empty(decode):
+        lines.append("\n### Decode（信号 + 区域 + 成因 + AI 解读）")
+        lines.extend(_render_value(decode))
+
+    secret = _merge_secret(
+        deep=report.get("deep_secret"),
+        agent=report.get("agent_secret"),
+    )
+    if not _is_empty(secret):
+        lines.append("\n### Secret（长期护理方案）")
+        lines.extend(_render_value(secret))
+
+    track = _merge_track(
+        slow=report.get("slow_track"),
+        agent=report.get("agent_track"),
+    )
+    if not _is_empty(track):
+        lines.append("\n### Track（成长趋势）")
+        lines.extend(_render_value(track))
 
     return "\n".join(lines)
+
+
+def _merge_overview(*, slow: Any, agent: Any) -> dict[str, Any]:
+    """slow 骨架 + agent 评分，按 dimensionCode 合并 radarDimensions。"""
+    slow_o = _coerce_dict(slow)
+    agent_o = _coerce_dict(agent)
+
+    merged: dict[str, Any] = {}
+
+    radar = _merge_dim_list(
+        slow_o.get("radarDimensions"),
+        agent_o.get("radarDimensions"),
+        key="dimensionCode",
+    )
+    if radar:
+        merged["radarDimensions"] = radar
+
+    intro = agent_o.get("introText")
+    if not _is_empty(intro):
+        merged["introText"] = intro
+
+    signal = _merge_dict(slow_o.get("signal"), agent_o.get("signal"))
+    if not _is_empty(signal):
+        merged["signal"] = signal
+
+    skin_attr = _merge_dict(slow_o.get("skinAttribute"), agent_o.get("skinAttribute"))
+    if not _is_empty(skin_attr):
+        merged["skinAttribute"] = skin_attr
+
+    return merged
+
+
+def _merge_decode(*, slow: Any, deep: Any, agent: Any) -> dict[str, Any]:
+    """slow 骨架 + deep 中西医成因 + agent AI 解读，按 name 合并 signals。"""
+    slow_d = _coerce_dict(slow)
+    deep_d = _coerce_dict(deep)
+    agent_d = _coerce_dict(agent)
+
+    merged: dict[str, Any] = {}
+
+    banner = agent_d.get("bannerText")
+    if not _is_empty(banner):
+        merged["bannerText"] = banner
+
+    signals = _merge_signals(
+        slow_d.get("signals"),
+        deep_d.get("signals"),
+        agent_d.get("signals"),
+    )
+    if signals:
+        merged["signals"] = signals
+    return merged
+
+
+def _merge_secret(*, deep: Any, agent: Any) -> dict[str, Any]:
+    """deep 步骤 + agent 标题/focusTags；slow.secret_json 按聚合规则不参与。"""
+    deep_s = _coerce_dict(deep)
+    agent_s = _coerce_dict(agent)
+
+    merged: dict[str, Any] = {}
+    for key in ("introText", "focusTags", "morningTitle", "eveningTitle", "internalTitle"):
+        value = agent_s.get(key)
+        if not _is_empty(value):
+            merged[key] = value
+    for key in ("morningSteps", "eveningSteps", "internalSteps"):
+        value = deep_s.get(key)
+        if not _is_empty(value):
+            merged[key] = value
+    return merged
+
+
+def _merge_track(*, slow: Any, agent: Any) -> dict[str, Any]:
+    """slow signalItems + agent dayProgress。"""
+    slow_t = _coerce_dict(slow)
+    agent_t = _coerce_dict(agent)
+
+    merged: dict[str, Any] = {}
+    items = slow_t.get("signalItems")
+    if not _is_empty(items):
+        merged["signalItems"] = items
+    day = agent_t.get("dayProgress")
+    if not _is_empty(day):
+        merged["dayProgress"] = day
+    return merged
+
+
+def _merge_dim_list(
+    primary: Any,
+    secondary: Any,
+    *,
+    key: str,
+) -> list[dict[str, Any]]:
+    """按指定 key 合并两个 dict 列表，primary 在前，secondary 字段叠加上去。"""
+    primary_list = primary if isinstance(primary, list) else []
+    secondary_list = secondary if isinstance(secondary, list) else []
+    secondary_idx: dict[str, dict[str, Any]] = {}
+    for item in secondary_list:
+        if isinstance(item, dict) and item.get(key):
+            secondary_idx[str(item[key])] = item
+
+    merged: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for item in primary_list:
+        if not isinstance(item, dict):
+            continue
+        code = str(item.get(key) or "")
+        combined = dict(item)
+        if code and code in secondary_idx:
+            for k, v in secondary_idx[code].items():
+                if not _is_empty(v):
+                    combined[k] = v
+            seen.add(code)
+        merged.append(combined)
+    for code, item in secondary_idx.items():
+        if code not in seen:
+            merged.append(dict(item))
+    return merged
+
+
+def _merge_signals(
+    slow_signals: Any,
+    deep_signals: Any,
+    agent_signals: Any,
+) -> list[dict[str, Any]]:
+    """按 name 合并三表 signals；agent.analysisImages 前插到 images 数组。"""
+    def _index(items: Any) -> dict[str, dict[str, Any]]:
+        result: dict[str, dict[str, Any]] = {}
+        if not isinstance(items, list):
+            return result
+        for item in items:
+            if isinstance(item, dict) and item.get("name"):
+                result[str(item["name"])] = item
+        return result
+
+    slow_idx = _index(slow_signals)
+    deep_idx = _index(deep_signals)
+    agent_idx = _index(agent_signals)
+
+    names: list[str] = []
+    seen: set[str] = set()
+    for src in (slow_signals, deep_signals, agent_signals):
+        if not isinstance(src, list):
+            continue
+        for item in src:
+            if isinstance(item, dict) and item.get("name"):
+                name = str(item["name"])
+                if name not in seen:
+                    seen.add(name)
+                    names.append(name)
+
+    merged: list[dict[str, Any]] = []
+    for name in names:
+        combined: dict[str, Any] = {}
+        # 合并优先级：slow → deep → agent（同字段后写入者胜出，agent 最权威）
+        for src in (slow_idx, deep_idx, agent_idx):
+            payload = src.get(name) or {}
+            for k, v in payload.items():
+                if not _is_empty(v):
+                    combined[k] = v
+        # analysisImages 前插到 images，符合前端聚合后的约定
+        analysis_imgs = combined.pop("analysisImages", None)
+        if isinstance(analysis_imgs, list) and analysis_imgs:
+            base_images = combined.get("images") if isinstance(combined.get("images"), list) else []
+            combined["images"] = list(analysis_imgs) + list(base_images)
+        merged.append(combined)
+    return merged
+
+
+def _merge_dict(primary: Any, secondary: Any) -> dict[str, Any]:
+    primary_d = _coerce_dict(primary)
+    secondary_d = _coerce_dict(secondary)
+    merged: dict[str, Any] = {}
+    for k, v in primary_d.items():
+        if not _is_empty(v):
+            merged[k] = v
+    for k, v in secondary_d.items():
+        if not _is_empty(v):
+            merged[k] = v
+    return merged
+
+
+def _coerce_dict(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+        except (TypeError, json.JSONDecodeError):
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+    return {}
 
 
 def _render_value(value: Any, *, depth: int = 0) -> list[str]:
@@ -150,7 +382,7 @@ def _try_json(text: str) -> Any:
 
 
 class DeepReportSubagent(SubagentBase):
-    """深度报告子 Agent 的具体实现。"""
+    """深度报告子 Agent 的具体实现（V2：reportId + 三表 JOIN）。"""
 
     name = "deep_report"
 
@@ -225,22 +457,76 @@ class DeepReportSubagent(SubagentBase):
         )
         return registry
 
-    async def fetch_dynamic_sections(self, tenant_key: str) -> list[str]:
-        sections: list[str] = []
-        user_md = await self._document_repo.get(tenant_key, "USER.md")
-        if user_md and user_md.strip():
-            sections.append(user_md.strip())
+    async def fetch_dynamic_sections(
+        self,
+        tenant_key: str,
+        *,
+        report_id: str | None = None,
+    ) -> list[str]:
+        """每轮注入 USER.md + 三表 JOIN 后的报告 markdown。
 
-        latest = await self._report_repo.find_latest(tenant_key)
-        if latest:
-            sections.append(_format_deep_report_freshness(latest))
-            sections.append(_format_deep_report(latest))
-        else:
-            sections.append(
-                "【系统状态】当前没有可用的深度分析报告。"
-                "如果用户询问报告内容，请诚实说明暂时还没有报告，不要编造。"
-            )
+        三层 fallback：
+          层 1：reportId 命中 → find_by_report_id_full
+          层 2：reportId 未命中 / 未传 → find_latest_full
+          层 3：均无 → 注入 _NO_REPORT_NOTICE 引导拍照
+
+        DB 异常静默降级到层 3，对话不阻断。
+        """
+        sections: list[str] = []
+
+        try:
+            user_md = await self._document_repo.get(tenant_key, "USER.md")
+            if user_md and user_md.strip():
+                sections.append(user_md.strip())
+        except Exception as exc:
+            logger.warning("deep_report fetch USER.md failed: tenant={} err={}", tenant_key, exc)
+
+        report = await self._load_report(tenant_key, report_id=report_id)
+        if report is None:
+            sections.append(_NO_REPORT_NOTICE)
+            return sections
+
+        try:
+            sections.append(_format_deep_report_freshness(report))
+            sections.append(_format_deep_report(report))
+        except Exception as exc:
+            logger.warning("deep_report render failed: tenant={} err={}", tenant_key, exc)
+            sections.append(_NO_REPORT_NOTICE)
         return sections
+
+    async def _load_report(
+        self,
+        tenant_key: str,
+        *,
+        report_id: str | None,
+    ) -> dict[str, Any] | None:
+        """三层 fallback：reportId → latest → None；DB 异常返回 None。"""
+        rid = (report_id or "").strip()
+        if rid:
+            try:
+                hit = await self._report_repo.find_by_report_id_full(tenant_key, rid)
+            except Exception as exc:
+                logger.warning(
+                    "deep_report find_by_report_id_full failed: tenant={} report_id={} err={}",
+                    tenant_key, rid, exc,
+                )
+                hit = None
+            if hit is not None:
+                return hit
+            # 未命中（含跨用户被静默过滤）：降级到 latest，不报错也不告知用户
+            logger.info(
+                "deep_report fallback latest: tenant={} requested_report_id={}",
+                tenant_key, rid,
+            )
+
+        try:
+            return await self._report_repo.find_latest_full(tenant_key)
+        except Exception as exc:
+            logger.warning(
+                "deep_report find_latest_full failed: tenant={} err={}",
+                tenant_key, exc,
+            )
+            return None
 
     async def fetch_reminder(self, tenant_key: str) -> str | None:
         from Mojing.agent.cold_path import build_reminder
