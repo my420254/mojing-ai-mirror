@@ -13,6 +13,7 @@ import re
 from typing import Any
 
 _IMAGE_LINE_RE = re.compile(r"^(?:\s*\[图片\]\s*)+(\S+)\s*$")
+_INTERNAL_SESSION_PREFIXES = ("main:", "skin_diary:", "deep_report:")
 
 
 def _dedupe_media(media: list[str]) -> list[str]:
@@ -40,6 +41,15 @@ def _split_image_markers(message: str, media: list[str]) -> tuple[str, list[str]
     return "\n".join(text_lines).strip(), _dedupe_media(merged_media)
 
 
+def _normalize_session_key(raw_session: Any, user_id: str) -> str:
+    raw = str(raw_session or "").strip()
+    if not raw:
+        return f"main:{user_id}"
+    if raw.startswith(_INTERNAL_SESSION_PREFIXES):
+        return raw
+    return f"main:{raw}"
+
+
 # ---------------------------------------------------------------------------
 # /agent/chat
 # ---------------------------------------------------------------------------
@@ -48,7 +58,8 @@ def resolve_agent_chat_context(payload: dict[str, Any]) -> dict[str, Any]:
     """将 /agent/chat 请求体标准化为统一的上下文字典。
 
     tenant_key = user_id（在魔镜模型中，用户即租户）
-    session_key = 若提供了 session_id 则使用之，否则为 "main:{user_id}"
+    session_key = main:{session_id}；未传 session_id 时为 "main:{user_id}"。
+    已经带 main:/skin_diary:/deep_report: 前缀的内部 session_key 不重复拼接。
     """
     user_id = str(payload.get("user_id") or payload.get("tenant_key") or "__default__")
     user_context = payload.get("user_context") or {}
@@ -58,8 +69,8 @@ def resolve_agent_chat_context(payload: dict[str, Any]) -> dict[str, Any]:
         or user_context.get("session_id")
         or user_context.get("session_key")
     )
-    session_key = str(raw_session) if raw_session else f"main:{user_id}"
-    origin_session_key = str(raw_session).strip() if raw_session else session_key
+    session_key = _normalize_session_key(raw_session, user_id)
+    origin_session_key = session_key
 
     media: list[str] = []
     # 兼容三种字段名（向后兼容，逐步统一）：
@@ -128,8 +139,8 @@ def resolve_volcano_context(
         or payload.get("session_id")
         or payload.get("session_key")
     )
-    session_key = str(raw_session) if raw_session else f"main:{user_id}"
-    origin_session_key = str(raw_session).strip() if raw_session else session_key
+    session_key = _normalize_session_key(raw_session, user_id)
+    origin_session_key = session_key
 
     # --- 从 messages 数组中提取最后一条用户消息 ---
     message = ""

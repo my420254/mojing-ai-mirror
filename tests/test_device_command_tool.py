@@ -59,7 +59,7 @@ class DeviceContextParsingTest(unittest.TestCase):
         self.assertEqual(ctx["device_id"], "42")
         self.assertEqual(ctx["device_code"], "mirror-42")
 
-    def test_volcano_custom_preserves_upstream_session_id(self) -> None:
+    def test_volcano_custom_keeps_internal_main_session_id(self) -> None:
         ctx = resolve_volcano_context(
             {
                 "custom": json.dumps({"user_id": "334", "session_id": "main:session_334_x"}),
@@ -72,7 +72,7 @@ class DeviceContextParsingTest(unittest.TestCase):
         self.assertEqual(ctx["session_key"], "main:session_334_x")
         self.assertEqual(ctx["origin_session_key"], "main:session_334_x")
 
-    def test_agent_chat_context_preserves_user_context_session_id(self) -> None:
+    def test_agent_chat_context_wraps_frontend_session_id_as_main_session(self) -> None:
         ctx = resolve_agent_chat_context(
             {
                 "user_id": "334",
@@ -82,8 +82,33 @@ class DeviceContextParsingTest(unittest.TestCase):
         )
 
         self.assertEqual(ctx["tenant_key"], "334")
-        self.assertEqual(ctx["session_key"], "session_334_1777472228080")
-        self.assertEqual(ctx["origin_session_key"], "session_334_1777472228080")
+        self.assertEqual(ctx["session_key"], "main:session_334_1777472228080")
+        self.assertEqual(ctx["origin_session_key"], "main:session_334_1777472228080")
+
+    def test_agent_chat_context_wraps_numeric_tenant_frontend_session(self) -> None:
+        ctx = resolve_agent_chat_context(
+            {
+                "user_id": "290",
+                "session_id": "session_290_1770106399774_U992Dj",
+                "message": "拍一张照片",
+            }
+        )
+
+        self.assertEqual(ctx["tenant_key"], "290")
+        self.assertEqual(ctx["session_key"], "main:session_290_1770106399774_U992Dj")
+        self.assertEqual(ctx["origin_session_key"], "main:session_290_1770106399774_U992Dj")
+
+    def test_agent_chat_context_does_not_double_wrap_internal_session_key(self) -> None:
+        ctx = resolve_agent_chat_context(
+            {
+                "user_id": "334",
+                "session_id": "skin_diary:334",
+                "message": "看看肌肤日记",
+            }
+        )
+
+        self.assertEqual(ctx["session_key"], "skin_diary:334")
+        self.assertEqual(ctx["origin_session_key"], "skin_diary:334")
 
 
 if __name__ == "__main__":
