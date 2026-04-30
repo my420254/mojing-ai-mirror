@@ -20,7 +20,7 @@ import json
 
 from loguru import logger
 
-from simpleclaw.runtime.task_protocol import TaskEnvelope
+from simpleclaw.runtime.task_protocol import TaskEnvelope, make_trace_id
 from simpleclaw.tools.base import Tool, ToolResult
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.runtime.task_types import MojingTaskType
@@ -106,10 +106,12 @@ class DeepResearchTool(Tool):
                 ok=False,
             )
 
+        trace_id = make_trace_id()
         payload = {
             "user_id":    self._tenant_key,
             "session_id": self._session_key,
             "user_query": user_query,
+            "trace_id":   trace_id,
         }
 
         return TaskEnvelope(
@@ -119,6 +121,7 @@ class DeepResearchTool(Tool):
             tenant_key=self._tenant_key,
             session_key=self._session_key,
             scope_key=f"{MojingTaskType.DEEP_RESEARCH}:{self._session_key}",
+            trace_id=trace_id,
             service_role="mojing:deep-research",
         )
 
@@ -169,4 +172,3 @@ class DeepResearchTool(Tool):
                 "请引导用户去小程序「我的报告」页面查看；如果还没显示再等几分钟。"
             ),
         )
-

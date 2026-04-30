@@ -58,8 +58,9 @@ class NotifySkinDiaryChatTool(Tool):
             self._tenant_key = tenant_key
         self._query = str(query or "").strip()
 
-    async def prepare_task(self, **_) -> TaskEnvelope | ToolResult:
-        if not self._query:
+    async def prepare_task(self, **params) -> TaskEnvelope | ToolResult:
+        query = self._query or str(params.get("task") or "").strip()
+        if not query:
             return ToolResult(
                 content=json.dumps({"ok": False, "error": "missing user query"}, ensure_ascii=False),
                 ok=False,
@@ -69,7 +70,7 @@ class NotifySkinDiaryChatTool(Tool):
         skin_session_key = f"skin_diary:{self._tenant_key}"
         return TaskEnvelope(
             task_type=MojingTaskType.SUBAGENT_DISPATCH,
-            payload={"session_key": skin_session_key, "tenant_key": self._tenant_key, "message": self._query},
+            payload={"session_key": skin_session_key, "tenant_key": self._tenant_key, "message": query},
             stream=MojingTaskStream.SUBAGENT_DISPATCH,
             tenant_key=self._tenant_key,
             session_key=skin_session_key,

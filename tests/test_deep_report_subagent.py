@@ -7,6 +7,7 @@ from typing import Any
 
 from Mojing.subagent.deep_report import (
     _NO_REPORT_NOTICE,
+    _REPORT_ID_NOT_FOUND_NOTICE,
     DeepReportSubagent,
 )
 
@@ -160,15 +161,32 @@ class _FakeDocumentRepo:
         return self._docs.get((tenant_key, doc_name))
 
 
+class _FakeRuntimeTaskRepo:
+    def __init__(self, latest: dict[str, Any] | None = None) -> None:
+        self._latest = latest
+        self.calls: list[tuple[str, str]] = []
+
+    async def find_latest_task_for(
+        self,
+        *,
+        tenant_key: str,
+        task_type: str,
+    ) -> dict[str, Any] | None:
+        self.calls.append((tenant_key, task_type))
+        return self._latest
+
+
 def _make_subagent(
     *,
     report_repo: _FakeReportRepo,
     document_repo: _FakeDocumentRepo | None = None,
+    runtime_task_repo: _FakeRuntimeTaskRepo | None = None,
 ) -> DeepReportSubagent:
     """绕过 __init__ 的依赖装配，只注入 fetch_dynamic_sections 需要的属性。"""
     sub = DeepReportSubagent.__new__(DeepReportSubagent)
     sub._report_repo = report_repo  # type: ignore[attr-defined]
     sub._document_repo = document_repo or _FakeDocumentRepo()  # type: ignore[attr-defined]
+    sub._runtime_task_repo = runtime_task_repo  # type: ignore[attr-defined]
     return sub
 
 
@@ -195,8 +213,8 @@ class DeepReportSubagentDynamicSectionsTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Day 3", joined)  # agent dayProgress
         self.assertEqual(repo.calls, [("by_id", "RPT-1")])  # 命中后不再 fallback
 
-    async def test_cross_tenant_report_id_silently_falls_back_to_latest(self) -> None:
-        """Given 跨 tenant reportId → 静默降级到本 tenant latest，绝不返回他人内容。"""
+    async def test_cross_tenant_report_id_does_not_fall_back_to_latest(self) -> None:
+        """Given 跨 tenant reportId → 不返回他人内容，也不静默改读 latest。"""
         other_report = _build_full_report("RPT-OTHER")
         other_report["user_id"] = "tenant-B"
         own_latest = _build_full_report("RPT-LATEST")
@@ -211,12 +229,10 @@ class DeepReportSubagentDynamicSectionsTests(unittest.IsolatedAsyncioTestCase):
         sections = await sub.fetch_dynamic_sections("tenant-A", report_id="RPT-OTHER")
 
         joined = "\n".join(sections)
-        self.assertIn("RPT-LATEST", joined)
+        self.assertIn(_REPORT_ID_NOT_FOUND_NOTICE, sections)
+        self.assertNotIn("RPT-LATEST", joined)
         self.assertNotIn("RPT-OTHER", joined)
-        self.assertEqual(
-            repo.calls,
-            [("by_id", "RPT-OTHER"), ("latest", None)],
-        )
+        self.assertEqual(repo.calls, [("by_id", "RPT-OTHER")])
 
     async def test_missing_report_id_uses_latest(self) -> None:
         """Given 没传 reportId（含主 Agent dispatch）→ 拉 latest。"""
@@ -231,15 +247,85 @@ class DeepReportSubagentDynamicSectionsTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("RPT-LATEST", joined)
         self.assertEqual(repo.calls, [("latest", None)])
 
-    async def test_no_report_returns_no_report_notice(self) -> None:
-        """Given 用户无报告 → 注入 _NO_REPORT_NOTICE 引导拍照而非编造。"""
+    async def test_no_report_returns_no_report_notice_without_report_id(self) -> None:
+        """Given 用户无报告且没传 reportId → 注入 _NO_REPORT_NOTICE 引导拍照而非编造。"""
         repo = _FakeReportRepo()  # 两层都返回 None
+        sub = _make_subagent(report_repo=repo)
+
+        sections = await sub.fetch_dynamic_sections("tenant-A")
+
+        self.assertIn(_NO_REPORT_NOTICE, sections)
+        self.assertNotIn("Overview", "\n".join(sections))
+
+    async def test_missing_explicit_report_id_returns_not_found_notice(self) -> None:
+        """Given 显式 reportId 未命中 → 注入指定报告不可用，不 fallback latest。"""
+        latest = _build_full_report("RPT-LATEST")
+        latest["user_id"] = "tenant-A"
+        repo = _FakeReportRepo(latest_map={"tenant-A": latest})
         sub = _make_subagent(report_repo=repo)
 
         sections = await sub.fetch_dynamic_sections("tenant-A", report_id="X")
 
-        self.assertIn(_NO_REPORT_NOTICE, sections)
-        self.assertNotIn("Overview", "\n".join(sections))
+        joined = "\n".join(sections)
+        self.assertIn(_REPORT_ID_NOT_FOUND_NOTICE, sections)
+        self.assertNotIn("RPT-LATEST", joined)
+        self.assertEqual(repo.calls, [("by_id", "X")])
+
+    async def test_runtime_pending_blocks_latest_report_without_report_id(self) -> None:
+        """Given 最近 runtime task 仍在生成 → 不读取旧 latest 报告。"""
+        latest = _build_full_report("RPT-OLD")
+        latest["user_id"] = "tenant-A"
+        repo = _FakeReportRepo(latest_map={"tenant-A": latest})
+        runtime_repo = _FakeRuntimeTaskRepo(
+            {
+                "status": "triggered",
+                "updated_at": "2026-04-21 10:00:00",
+            }
+        )
+        sub = _make_subagent(report_repo=repo, runtime_task_repo=runtime_repo)
+
+        sections = await sub.fetch_dynamic_sections("tenant-A")
+
+        joined = "\n".join(sections)
+        self.assertIn("仍在生成中", joined)
+        self.assertNotIn("RPT-OLD", joined)
+        self.assertEqual(repo.calls, [])
+        self.assertEqual(runtime_repo.calls, [("tenant-A", "deep_research")])
+
+    async def test_runtime_failed_blocks_latest_report_without_report_id(self) -> None:
+        """Given 最近 runtime task 失败 → 不读取旧 latest 报告。"""
+        latest = _build_full_report("RPT-OLD")
+        latest["user_id"] = "tenant-A"
+        repo = _FakeReportRepo(latest_map={"tenant-A": latest})
+        runtime_repo = _FakeRuntimeTaskRepo(
+            {
+                "status": "failed",
+                "updated_at": "2026-04-21 10:00:00",
+                "last_error": "timeout",
+            }
+        )
+        sub = _make_subagent(report_repo=repo, runtime_task_repo=runtime_repo)
+
+        sections = await sub.fetch_dynamic_sections("tenant-A")
+
+        joined = "\n".join(sections)
+        self.assertIn("生成失败", joined)
+        self.assertIn("timeout", joined)
+        self.assertNotIn("RPT-OLD", joined)
+        self.assertEqual(repo.calls, [])
+
+    async def test_runtime_succeeded_allows_latest_report_without_report_id(self) -> None:
+        """Given 最近 runtime task 已成功 → 可以读取 latest 报告内容。"""
+        latest = _build_full_report("RPT-LATEST")
+        latest["user_id"] = "tenant-A"
+        repo = _FakeReportRepo(latest_map={"tenant-A": latest})
+        runtime_repo = _FakeRuntimeTaskRepo({"status": "succeeded"})
+        sub = _make_subagent(report_repo=repo, runtime_task_repo=runtime_repo)
+
+        sections = await sub.fetch_dynamic_sections("tenant-A")
+
+        self.assertIn("RPT-LATEST", "\n".join(sections))
+        self.assertEqual(repo.calls, [("latest", None)])
 
     async def test_empty_report_fields_are_skipped(self) -> None:
         """Given 报告字段空 → _is_empty 跳过该段，不渲染空 heading。"""
@@ -277,11 +363,11 @@ class DeepReportSubagentDynamicSectionsTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("RPT-EMPTY", joined)
 
     async def test_db_failure_falls_back_to_no_report_notice(self) -> None:
-        """Given DB 连接失败 → log error 后注入"暂无报告"，对话不阻断。"""
+        """Given latest DB 连接失败 → log error 后注入"暂无报告"，对话不阻断。"""
         repo = _FakeReportRepo(raise_on_by_id=True, raise_on_latest=True)
         sub = _make_subagent(report_repo=repo)
 
-        sections = await sub.fetch_dynamic_sections("tenant-A", report_id="RPT-1")
+        sections = await sub.fetch_dynamic_sections("tenant-A")
 
         self.assertIn(_NO_REPORT_NOTICE, sections)
 

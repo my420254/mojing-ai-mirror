@@ -36,6 +36,12 @@ _NO_REPORT_NOTICE = (
     "如果用户询问报告内容，请诚实说明暂时还没有报告，不要编造；"
     "可以引导她去小程序拍一张最新皮肤照，等肌肤分析完成后再生成新的深度报告。"
 )
+_REPORT_ID_NOT_FOUND_NOTICE = (
+    "【系统状态】当前指定的深度分析报告不可用。"
+    "如果用户询问这份报告，请说明这份报告暂时没有找到、尚未完成，或不属于当前用户；"
+    "不要改读其他报告来回答。"
+)
+_REPORT_PENDING_STATUSES = {"queued", "running", "triggered"}
 
 
 def _load_prompt() -> str:
@@ -465,14 +471,13 @@ class DeepReportSubagent(SubagentBase):
     ) -> list[str]:
         """每轮注入 USER.md + 三表 JOIN 后的报告 markdown。
 
-        三层 fallback：
-          层 1：reportId 命中 → find_by_report_id_full
-          层 2：reportId 未命中 / 未传 → find_latest_full
-          层 3：均无 → 注入 _NO_REPORT_NOTICE 引导拍照
+        reportId 显式传入时只读指定报告；未命中不静默降级到 latest。
+        未传 reportId 时先看最近 runtime task 状态，避免在新报告生成中误读旧报告。
 
         DB 异常静默降级到层 3，对话不阻断。
         """
         sections: list[str] = []
+        rid = (report_id or "").strip()
 
         try:
             user_md = await self._document_repo.get(tenant_key, "USER.md")
@@ -481,9 +486,15 @@ class DeepReportSubagent(SubagentBase):
         except Exception as exc:
             logger.warning("deep_report fetch USER.md failed: tenant={} err={}", tenant_key, exc)
 
-        report = await self._load_report(tenant_key, report_id=report_id)
+        if not rid:
+            task_notice = await self._runtime_task_notice(tenant_key)
+            if task_notice:
+                sections.append(task_notice)
+                return sections
+
+        report = await self._load_report(tenant_key, report_id=rid)
         if report is None:
-            sections.append(_NO_REPORT_NOTICE)
+            sections.append(_REPORT_ID_NOT_FOUND_NOTICE if rid else _NO_REPORT_NOTICE)
             return sections
 
         try:
@@ -500,24 +511,17 @@ class DeepReportSubagent(SubagentBase):
         *,
         report_id: str | None,
     ) -> dict[str, Any] | None:
-        """三层 fallback：reportId → latest → None；DB 异常返回 None。"""
+        """显式 reportId 只读指定报告；未传 reportId 才读 latest。"""
         rid = (report_id or "").strip()
         if rid:
             try:
-                hit = await self._report_repo.find_by_report_id_full(tenant_key, rid)
+                return await self._report_repo.find_by_report_id_full(tenant_key, rid)
             except Exception as exc:
                 logger.warning(
                     "deep_report find_by_report_id_full failed: tenant={} report_id={} err={}",
                     tenant_key, rid, exc,
                 )
-                hit = None
-            if hit is not None:
-                return hit
-            # 未命中（含跨用户被静默过滤）：降级到 latest，不报错也不告知用户
-            logger.info(
-                "deep_report fallback latest: tenant={} requested_report_id={}",
-                tenant_key, rid,
-            )
+                return None
 
         try:
             return await self._report_repo.find_latest_full(tenant_key)
@@ -527,6 +531,39 @@ class DeepReportSubagent(SubagentBase):
                 tenant_key, exc,
             )
             return None
+
+    async def _runtime_task_notice(self, tenant_key: str) -> str | None:
+        if self._runtime_task_repo is None:
+            return None
+        try:
+            latest_task = await self._runtime_task_repo.find_latest_task_for(
+                tenant_key=tenant_key,
+                task_type="deep_research",
+            )
+        except Exception as exc:
+            logger.warning("deep_report fetch runtime task failed: tenant={} err={}", tenant_key, exc)
+            return None
+        if not latest_task:
+            return None
+
+        status = str(latest_task.get("status") or "").strip().lower()
+        updated = latest_task.get("updated_at") or latest_task.get("created_at") or ""
+        if status in _REPORT_PENDING_STATUSES:
+            return (
+                "【系统状态】最近一次深度分析报告仍在生成中"
+                f"（状态：{status}，更新时间：{updated}）。"
+                "如果用户询问报告内容，请说明报告还在生成，不要读取旧报告或编造结论。"
+            )
+        if status == "failed":
+            last_error = str(latest_task.get("last_error") or "").strip()
+            detail = f"内部失败原因：{last_error}。" if last_error else ""
+            return (
+                "【系统状态】最近一次深度分析报告生成失败"
+                f"（更新时间：{updated}）。"
+                f"{detail}"
+                "如果用户询问报告内容，请说明这次报告暂时没有生成成功，可以稍后重试。"
+            )
+        return None
 
     async def fetch_reminder(self, tenant_key: str) -> str | None:
         from Mojing.agent.cold_path import build_reminder

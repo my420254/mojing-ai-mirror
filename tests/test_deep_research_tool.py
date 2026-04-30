@@ -59,6 +59,7 @@ class DeepResearchToolTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertIsInstance(result, TaskEnvelope)
         self.assertEqual(result.task_type, MojingTaskType.DEEP_RESEARCH)
+        self.assertEqual(result.payload["trace_id"], result.trace_id)
 
     async def test_durable_result_guides_second_react_turn(self) -> None:
         task = await self._tool().prepare_task()
