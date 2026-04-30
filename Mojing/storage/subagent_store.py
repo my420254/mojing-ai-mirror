@@ -23,6 +23,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
@@ -154,6 +155,14 @@ class SubagentStore:
             )
             messages_before = len(history)
 
+            # actual_media 是用户本轮真实上传；model_media 允许子 Agent 在明确
+            # 复核历史图时附带最近图片，但不污染 cold_path 的“本轮上传”信号。
+            actual_media = list(media or [])
+            model_media = await subagent.prepare_turn_media(
+                tenant_key,
+                message=message,
+                media=actual_media,
+            )
             opener_task: asyncio.Task | None = None
             opener_buffer: list[str] = []
             if first_token_agent is not None and on_first_token is not None and message.strip():
@@ -185,8 +194,10 @@ class SubagentStore:
 
             # 构建本轮上下文
             context_builder = await subagent.make_context_builder(tenant_key)
-            dynamic_sections = await subagent.fetch_dynamic_sections(
+            dynamic_sections = await subagent.fetch_turn_dynamic_sections(
                 tenant_key,
+                message=message,
+                media=actual_media,
                 report_id=report_id,
             )
             reminder = await subagent.fetch_reminder(tenant_key)
@@ -202,7 +213,7 @@ class SubagentStore:
                         session_key=session_key,
                         origin_session_key=origin_session_key,
                         query=message,
-                        media=list(media or []),
+                        media=actual_media,
                         message_id=message_id,
                     )
 
@@ -254,7 +265,8 @@ class SubagentStore:
                 tool_registry=tool_registry,
                 dynamic_sections=dynamic_sections,
                 reminder=reminder,
-                media=list(media or []),
+                media=actual_media,
+                model_media=model_media,
                 on_token=_on_token,
                 consolidated_from=last_consolidated,
                 tail_system_messages=(
@@ -270,6 +282,8 @@ class SubagentStore:
             # ReactLoop.run() 会在入口立即追加 UserMessage，所以 new_msgs 在成功轮、
             # 空回复轮、异常轮都可能非空。
             all_serialized = _serialize_messages(updated_history)
+            new_message_objects = updated_history[messages_before:]
+            postprocess_hints = _extract_postprocess_hints(new_message_objects)
             new_msgs = all_serialized[messages_before:]
             if new_msgs:
                 try:
@@ -293,9 +307,18 @@ class SubagentStore:
                     session_key=session_key,
                     user_message=message,
                     assistant_reply=visible_reply,
+                    media=actual_media,
                     first_token_reply=opener_text,
                     main_assistant_reply=reply,
+                    postprocess_hints=postprocess_hints,
                 )
+                try:
+                    await subagent.on_turn_completed(dispatch_ctx)
+                except Exception as exc:
+                    logger.warning(
+                        "subagent on_turn_completed failed: subagent={} tenant={} session={} err={}",
+                        subagent.name, tenant_key, session_key, exc,
+                    )
 
         if dispatch_ctx is not None:
             # 三档优先级（从最优到 fallback）：
@@ -397,8 +420,10 @@ class SubagentStore:
             "session_key": ctx.session_key,
             "user_message": ctx.user_message,
             "assistant_reply": ctx.assistant_reply,
+            "media": list(ctx.media or []),
             "first_token_reply": ctx.first_token_reply,
             "main_assistant_reply": ctx.main_assistant_reply or ctx.assistant_reply,
+            "postprocess_hints": list(ctx.postprocess_hints or []),
         }
         tasks: list[TaskEnvelope] = []
         if subagent.make_postprocess_hook() is not None:
@@ -527,6 +552,21 @@ def _serialize_messages(messages: list) -> list[dict]:
                 "content": msg.content,
             })
     return result
+
+
+def _extract_postprocess_hints(messages: list) -> list[dict[str, Any]]:
+    hints: list[dict[str, Any]] = []
+    for msg in messages:
+        if not isinstance(msg, ToolResultMessage):
+            continue
+        try:
+            payload = json.loads(msg.content or "{}")
+        except (TypeError, json.JSONDecodeError):
+            continue
+        hint = payload.get("postprocess_hint") if isinstance(payload, dict) else None
+        if isinstance(hint, dict):
+            hints.append(hint)
+    return hints
 
 
 def _deserialize_messages(openai_msgs: list[dict]) -> list:

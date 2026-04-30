@@ -672,22 +672,33 @@ def make_admin_router(
             return JSONResponse({"error": str(exc)}, status_code=500)
 
     @router.get("/tenant/skin_diary_result")
-    async def tenant_skin_diary_result(tenant_key: str = ""):
-        """返回该租户最新一条肌肤日记分析结果。"""
+    async def tenant_skin_diary_result(tenant_key: str = "", diary_date: str = ""):
+        """返回该租户肌肤日记分析结果，包含最新结果和指定业务日期历史。"""
         if not tenant_key:
             return JSONResponse({"error": "missing tenant_key"}, status_code=400)
         if db is None:
             return JSONResponse({"result": None})
         try:
             from Mojing.storage.skin_diary_result_repo import SkinDiaryResultRepository
-            from Mojing.subagent.skin_diary import _format_analysis
+            from Mojing.subagent.skin_diary import _format_analysis, _format_analysis_history
             result_repo = SkinDiaryResultRepository(db)
             latest = await result_repo.get_latest(tenant_key)
             if latest is None:
                 return JSONResponse({"result": None})
+            results = []
+            if diary_date:
+                from datetime import datetime
+                parsed_date = datetime.strptime(diary_date, "%Y-%m-%d").date()
+                results = await result_repo.get_results_for_business_date(tenant_key, parsed_date)
+            elif latest.get("diary_date"):
+                from datetime import datetime
+                parsed_date = datetime.strptime(str(latest["diary_date"]), "%Y-%m-%d").date()
+                results = await result_repo.get_results_for_business_date(tenant_key, parsed_date)
             return JSONResponse({
                 "result": latest,
+                "results": results,
                 "formatted": _format_analysis(latest),
+                "formatted_history": _format_analysis_history(results),
             })
         except Exception as exc:
             logger.warning("admin tenant_skin_diary_result: {}", exc)

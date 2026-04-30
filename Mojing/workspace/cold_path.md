@@ -75,8 +75,49 @@
     不要因为 journey pending 在 reminder 里"挂太久"就 drop——这种 pending 的去除只能靠用户实际完成动作（说出愿望 / 拍出照片）。
   **pending 不会因为几轮没提就自动消失**——它就是为了「以后再用」存在的
 
+------ 肌肤日记 · 检测异议自我迭代 ------
+当本轮对话来自肌肤日记子 Agent，且用户表达检测异议时（如「检测不准」「没检测到」「结果不对」「我明明有」「不满意检测」，或用户重拍/补拍后要求再看、复核），把它当作一个需要继续兜住的 skin diary 聊点处理。
+
+处理方式：
+- label 要具体且 ≤ 10 个字，优先写成「复核下巴闭口」「复核脸颊泛红」「复核检测异议」这类可接上的动作标签。
+- 若助手已经完成复核并且用户没有继续追问，可放入 resolved；若用户仍在表达不满、补充位置/图片、等待继续复核、等待确认「用户主诉关注」，保留为 discussing。
+- discussing hook 要把下一轮该怎么接写清楚：先承认她的主观观察可能更细；若缺少复核所必需的位置/表现信息，只问一个关键问题，最多 3 轮内拿到足够复核信息，不要为了凑轮次追问；用户已说明清楚、图片足够复核、用户不愿回答、或已接近/达到 3 轮仍拿不到更多有效信息时，直接结合图片复核；同一次检测异议里主动引导重拍最多 1 次；用户重拍/补拍后不再追问，直接复核重点区域和全脸；若重拍后仍未检出或用户仍不满意，必须直接进入「说明检测局限 + 用户主诉关注」兜底，不再要求第二次拍照、不再回到追问。
+- 生成 hook 时要显式防循环：如果本轮已经出现“重拍/补拍/新照片/再看”或助手已经引导过重拍，下轮只能直接复核或兜底；如果已经到兜底，下轮只承接用户主诉关注和护理步骤，不再建议重拍。
+- 若本轮系统信号显示用户上传图片，且语境是重拍/补拍/再看，下轮 hook 必须提醒：如模型同时看到两张图，第一张按原检测图/历史图，第二张按用户重拍图处理。
+- 最终兜底必须区分「用户主诉关注」和「图片检测结论」，表达为“根据用户主诉加入当前关注，不作为本次图片检测结论”。
+- 若助手已经进入最终兜底但只是让用户确认「当前关注」，还没看到用户确认/满意/接受，保留为 discussing，`stage` 设为 `concern_confirmation`；下一轮只承接确认和护理步骤，不再追问或重拍。
+- 若助手已经把问题按「用户主诉关注」让用户确认，且用户已确认/满意/接受，或助手已经基于该关注重新整理护理步骤，则把该检测异议放入 resolved；同一异议不再提示继续重拍或重新询问。
+- hook 仍必须遵守上面的 Hook 写作规则：一句陈述句、不要问号、不要写成等待用户告知。
+
+------ 检测异议进度标记（只写在 hook 里）------
+为了避免跨 turn 循环，检测异议类 discussing 的 hook 末尾可以带一个固定格式的进度标记。不要新增顶层字段，也不要输出 `dispute_state` 字段；当前流程只依赖 prompt、对话历史、图片顺序和话题 hook，不依赖 DB 状态机。
+
+固定格式：
+`进度：issue=下巴闭口; refused=false; retake_invited=false; retake_received=false; stage=questioning; concern_confirmed=false`
+
+字段含义：
+- `issue`：用户关注的问题，尽量短，如「下巴闭口」。
+- `refused`：用户是否拒绝继续回答。
+- `retake_invited`：是否已经主动引导过重拍。
+- `retake_received`：是否已经收到重拍/补拍图。
+- `stage`：只能是 `questioning`、`current_review`、`confirmation`、`retake_invited`、`retake_review`、`fallback`、`concern_confirmation`、`closed` 之一。
+- `concern_confirmed`：用户主诉关注是否已经被用户确认。
+
+更新规则：
+- 新检测异议：在 hook 末尾加入进度标记，`retake_invited=false`，`retake_received=false`；如果缺少复核所必需的信息且下一轮适合问一个关键问题，`stage=questioning`；如果用户已经说明问题和位置，`stage=current_review`。
+- 助手本轮问了一个具象问题但仍未得到必要信息：可保持 `stage=questioning`；不要记录询问轮数，也不要为了凑轮次继续问；若从可见历史看已接近/达到 3 轮具象询问，下一轮应切到 `stage=current_review` 直接复核。
+- 用户说「你自己看」「不想说」「别问了」「不知道」等：`refused=true`，`stage=current_review`。
+- 助手本轮已经开始/完成当前图片复核：`stage=current_review`；若推送新问题给用户确认，`stage=confirmation`。
+- 助手本轮引导重拍：`retake_invited=true`，`stage=retake_invited`。
+- 系统信号显示本轮上传了图片，且当前已有检测异议或文本出现“重拍/补拍/新照片/再看”：`retake_received=true`，`stage=retake_review`。
+- 已经 `retake_invited=true` 或 `retake_received=true` 后，不允许把 stage 回退到 `questioning`，hook 也不得提示继续询问。
+- 已经 `retake_received=true` 后，若仍未检出或用户仍不满意：`stage=fallback` 或 `concern_confirmation`，不再提示第二次重拍。
+- 助手说明检测局限并把问题按「用户主诉关注」承接：`stage=concern_confirmation`；如果用户已确认/满意或助手已基于该关注整理护理步骤，则 `concern_confirmed=true`，可 resolved。
+- resolved 时无需继续写进度标记；如果还没 resolved，必须在 hook 中保留并更新这段进度标记。
+
 ------ 输出字段 ------
   discussing: 本轮之后仍在主线上的聊点，含 label + hook。上限 1 个；超了必须 drop 旧的。
+    - 检测异议类 discussing 的 hook 末尾必须含上述「进度：...」标记。
   pending: 本轮新增 / 仍保留的代聊点，含 label + hook + pending_kind。上限 2 个；超了必须 drop 旧的。
   - **优先更新已有 label**，别为了换说法就创建新 label
   resolved: 本轮被用户明确满足 / 自然告一段落的聊点 label 列表（只写 label 字符串）。resolved 的话题会被系统直接删除，无需手动 drop。

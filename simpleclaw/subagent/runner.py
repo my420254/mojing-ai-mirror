@@ -44,6 +44,7 @@ class SubagentRunner:
         dynamic_sections: list[str] | None = None,
         reminder: str | None = None,
         media: list[str] | None = None,
+        model_media: list[str] | None = None,
         on_token: Callable[[str], Awaitable[None]] | None = None,
         consolidated_from: int = 0,
         tail_system_messages: list[str] | None = None,
@@ -57,7 +58,8 @@ class SubagentRunner:
             tool_registry:    子 Agent 专用的 ToolRegistry 实例。
             dynamic_sections: 每轮动态注入的字符串（如用户画像更新）。
             reminder:         话题追踪 reminder，冒泡插入到最后一条用户消息前。
-            media:            本轮用户上传的图片 URL / data URI。
+            media:            本轮用户真实上传的图片 URL / data URI，会持久化到历史。
+            model_media:      仅本轮模型可见的图片列表，可包含系统附加的历史复核图。
             on_token:         每个文本 token 的流式回调（可选，用于直连 SSE 推送）。
             consolidated_from: 工作窗口起始指针（来自 DB）。
             tail_system_messages:
@@ -84,6 +86,7 @@ class SubagentRunner:
                 dynamic_sections=dynamic_sections,
                 reminder=reminder,
                 media=media,
+                model_media=model_media,
                 tail_system_messages=tail_system_messages,
             ):
                 if isinstance(event, TextEvent):

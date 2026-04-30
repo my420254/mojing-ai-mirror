@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -65,7 +66,7 @@ class _UpdateUserSectionTool(_TrackedDocumentTool):
     description = (
         "Patch one editable USER.md section only. The section must be one of "
         "identity, style, skin, lifestyle, goals. Pass only the section body, "
-        "without markdown headings. System-managed sections such as "
+        "without top-level markdown section headings. System-managed sections such as "
         "## Learned Skin Profile are never editable by this tool."
     )
     parameters = {
@@ -78,7 +79,7 @@ class _UpdateUserSectionTool(_TrackedDocumentTool):
             },
             "content": {
                 "type": "string",
-                "description": "New body for this section only. Do not include markdown headings or system-managed profile fields.",
+                "description": "New body for this section only. Do not include #/## section headings or system-managed profile fields.",
             },
         },
         "required": ["section", "content"],
@@ -88,7 +89,7 @@ class _UpdateUserSectionTool(_TrackedDocumentTool):
         if section not in _USER_SECTION_KEYS:
             return ToolResult(content=f"Error: section must be one of {list(_USER_SECTION_KEYS)}", ok=False)
         if _contains_markdown_heading(content):
-            return ToolResult(content="Error: content must be a section body without markdown headings.", ok=False)
+            return ToolResult(content="Error: content must be a section body without #/## headings.", ok=False)
         if _contains_managed_profile_content(content):
             return ToolResult(
                 content="Error: USER.md section content must not include Learned Skin Profile fields.",
@@ -280,7 +281,7 @@ def _normalize_section_body(body: str) -> str:
 
 
 def _contains_markdown_heading(content: str) -> bool:
-    return re.search(r"(?m)^#{1,6}\s+", content) is not None
+    return re.search(r"(?m)^#{1,2}\s+", content) is not None
 
 
 def _contains_managed_profile_content(content: str) -> bool:
@@ -357,6 +358,7 @@ def _render_input(
     boundaries_md: str,
     first_token_reply: str = "",
     main_assistant_reply: str = "",
+    postprocess_hints: list[dict] | None = None,
 ) -> str:
     """构造 user message：只含本轮动态数据（对话 + 当前租户文档）。
 
@@ -377,6 +379,13 @@ def _render_input(
         turn_text = f"## 本轮对话\n\n用户：{user_message}\n\n魔镜：{assistant_reply}"
 
     parts = [turn_text]
+    if postprocess_hints:
+        parts.append(
+            "## 工具结构化归档提示\n\n"
+            "以下 JSON 来自工具返回的 postprocess_hint，优先按其中的 target_doc / operation / instructions 更新文档；"
+            "不要把它输出给用户。\n\n"
+            f"```json\n{json.dumps(postprocess_hints, ensure_ascii=False, indent=2)}\n```"
+        )
     if user_md:
         parts.append(f"## 当前 USER.md（此用户现有内容）\n\n{user_md}")
     else:
@@ -439,6 +448,7 @@ class PostprocessHook(PostrunHook):
             user_md=user_md or "",
             soul_md=soul_md or "",
             boundaries_md=boundaries_md or "",
+            postprocess_hints=list(ctx.postprocess_hints or []),
         )
 
         # 为该租户构建一个全新的 ToolRegistry，注册局部文档 patch 工具

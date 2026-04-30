@@ -58,10 +58,12 @@ class ReactLoop:
         self.consolidated_from: int = 0
         # 每轮在 run() 中设置的状态 — 单线程异步下安全
         self._current_query: str = ""
+        self._current_user_input: str = ""
         self._current_dynamic_sections: list[str] | None = None
         self._current_reminder: str | None = None
         self._current_append_reminder_at_end: bool = False
         self._current_tail_system_messages: list[str] | None = None
+        self._current_model_media: list[str] | None = None
 
     # ------------------------------------------------------------------
     # 公共接口
@@ -75,6 +77,7 @@ class ReactLoop:
         reminder: str | None = None,
         query: str | None = None,
         media: list[str] | None = None,
+        model_media: list[str] | None = None,
         persist_user_input: bool = True,
         append_reminder_at_end: bool = False,
         tail_system_messages: list[str] | None = None,
@@ -87,18 +90,22 @@ class ReactLoop:
                               未设置 context_builder 时忽略。
             reminder:         话题追踪 / 情绪提示，默认冒泡插入到最后一条用户消息前。
             query:            本轮检索 query；不传时默认等于 user_input。
-            media:            本轮用户上传的图片 URL / data URI，会构造成多模态 content。
+            media:            本轮用户真实上传的图片 URL / data URI，会持久化到消息历史。
+            model_media:      仅本轮模型可见的图片列表；用于系统附加历史复核图。
+                              若为 None，则默认等于 media。该字段不会写入持久化历史。
             persist_user_input: 是否把 user_input 追加到可持久化历史中。
             append_reminder_at_end: 是否把 reminder 追加到历史尾部。
             tail_system_messages:   本轮临时系统消息，只参与本次推理，不写入历史。
         """
         if persist_user_input:
             self.messages.append(UserMessage(_build_user_content(user_input, media)))
+        self._current_user_input = user_input
         self._current_query = query if query is not None else user_input
         self._current_dynamic_sections = dynamic_sections
         self._current_reminder = reminder
         self._current_append_reminder_at_end = append_reminder_at_end
         self._current_tail_system_messages = list(tail_system_messages or [])
+        self._current_model_media = list(model_media) if model_media is not None else None
         try:
             async for event in self._react():
                 yield event
@@ -116,7 +123,7 @@ class ReactLoop:
         """
         active = self.messages[self.consolidated_from:]
         if self.context_builder is not None:
-            return await self.context_builder.build(
+            result = await self.context_builder.build(
                 active,
                 dynamic_sections=self._current_dynamic_sections,
                 reminder=self._current_reminder,
@@ -124,7 +131,21 @@ class ReactLoop:
                 tail_system_messages=self._current_tail_system_messages,
                 query=self._current_query,
             )
-        return self._build_messages_from(active)
+        else:
+            result = self._build_messages_from(active)
+
+        # `model_media` is an ephemeral override for the current model call only.
+        # It lets a caller attach a historical review image without serializing
+        # that image into the durable UserMessage stored in self.messages.
+        if self._current_model_media is not None:
+            for msg in reversed(result):
+                if msg.get("role") == "user":
+                    msg["content"] = _build_user_content(
+                        self._current_user_input,
+                        self._current_model_media,
+                    )
+                    break
+        return result
 
     async def _react(self) -> AsyncIterator[Event]:
         # 在本轮第一次调用 LLM 之前，对工作窗口执行一次压缩检查。

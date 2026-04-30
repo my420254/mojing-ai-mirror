@@ -21,7 +21,7 @@ Prompt 结构
   Postprocess：每轮后台更新 USER.md（基于子 Agent 对话历史，不看主 Agent）
   Cold path：话题追踪（topic_key=session_key）
   Memory recall：查 source="skin_diary" 的记忆表（独立于主 Agent）
-  工具：GenerateSkinDiaryTool（刷新分析）
+  工具：GenerateSkinDiaryTool（刷新分析）、RecordSkinConcernTool（当前关注）
 """
 
 from __future__ import annotations
@@ -41,10 +41,12 @@ from Mojing.storage.memory_repo import MySQLMemory
 from Mojing.storage.session_repo import SessionRepository
 from Mojing.storage.skin_diary_result_repo import SkinDiaryResultRepository
 from Mojing.storage.topic_repo import TopicRepository
+from Mojing.utils.skin_diary_time import resolve_skin_diary_generation_window
 
 if TYPE_CHECKING:
     from simpleclaw.llm.base import LLMProvider
     from simpleclaw.runtime.side_effects import PostTurnEffects
+    from Mojing.storage.image_repo import ImageRepository
 
 _PROMPT_PATH = Path(__file__).parent / "prompt" / "skin_diary.md"
 
@@ -67,6 +69,9 @@ def _format_analysis(result: dict[str, Any]) -> str:
     state = result.get("state", "")
     summary = result.get("summary", "")
     analyzed_at = result.get("analyzed_at", "")
+    diary_date = result.get("diary_date", "")
+    diary_slot = result.get("diary_slot", "")
+    generation_reason = result.get("generation_reason", "")
     chips: list[dict] = result.get("chips") or []
     morning: list[dict] = result.get("morning_steps") or []
     evening: list[dict] = result.get("evening_steps") or []
@@ -74,6 +79,16 @@ def _format_analysis(result: dict[str, Any]) -> str:
     lines = ["## 最新肌肤日记分析"]
     if analyzed_at:
         lines.append(f"- 生成时间：{analyzed_at}")
+    if diary_date:
+        slot_text = {
+            "morning": "晨间",
+            "evening": "晚间",
+            "midday": "午间补生成",
+            "manual": "手动生成",
+        }.get(str(diary_slot), str(diary_slot) or "未标注")
+        lines.append(f"- 归属日记：{diary_date} {slot_text}")
+    if generation_reason:
+        lines.append(f"- 推导生成窗口：{generation_reason}")
     label = _STATE_LABEL.get(state, state)
     lines.append(f"- 皮肤状态：{label}")
     if summary:
@@ -109,6 +124,25 @@ def _format_analysis(result: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _format_analysis_history(results: list[dict[str, Any]]) -> str:
+    """格式化同一业务日期下保留的历史肌肤日记索引。"""
+    if not results:
+        return ""
+
+    lines = ["## 今日/业务日期已保留的肌肤日记"]
+    for idx, result in enumerate(results[:10], start=1):
+        diary_date = result.get("diary_date") or "未标注日期"
+        diary_slot = result.get("diary_slot") or "未标注时段"
+        analyzed_at = result.get("analyzed_at") or "未知时间"
+        summary = result.get("summary") or "暂无摘要"
+        lines.append(f"{idx}. {diary_date} {diary_slot}｜{analyzed_at}｜{summary}")
+    lines.append(
+        "如果用户只是要求再看/再生成今日肌肤日记，必须先把这里已有的历史日记推送给她；"
+        "只有当用户看完后明确表示不满意、刷新、重新生成、再来一版时，才调用 generate_skin_diary。"
+    )
+    return "\n".join(lines)
+
+
 def _format_analysis_freshness(result: dict[str, Any]) -> str:
     """返回最新分析的新鲜度提示，帮助模型判断是否该建议刷新。"""
     analyzed_at_raw = str(result.get("analyzed_at") or "").strip()
@@ -141,6 +175,35 @@ def _format_analysis_freshness(result: dict[str, Any]) -> str:
     )
 
 
+_DISPUTE_REVIEW_KEYWORDS = (
+    "检测不准", "没检测到", "没有检测到", "检测错", "结果不对", "不满意检测",
+    "不准", "漏检", "误检", "复核", "原图",
+    "我明明有", "你们没看出来", "没看出来", "还是不对", "还是没检测",
+)
+_BROAD_REVIEW_KEYWORDS = ("重新看", "再看", "重看")
+_REVIEW_CONTEXT_KEYWORDS = (
+    "照片", "图片", "自拍", "图", "检测", "结果", "问题", "痘", "闭口",
+    "泛红", "黑头", "起皮", "下巴", "脸颊", "额头", "鼻翼", "太阳穴",
+)
+_RETAKE_WORDS = ("重拍", "补拍", "新照片", "新图", "重新拍", "再拍")
+
+
+def _looks_like_detection_dispute_or_review(message: str) -> bool:
+    text = str(message or "").strip()
+    if not text:
+        return False
+    if any(keyword in text for keyword in _DISPUTE_REVIEW_KEYWORDS):
+        return True
+    return (
+        any(keyword in text for keyword in _BROAD_REVIEW_KEYWORDS)
+        and any(keyword in text for keyword in _REVIEW_CONTEXT_KEYWORDS)
+    )
+
+
+def _mentions_retake(message: str) -> bool:
+    text = str(message or "")
+    return any(keyword in text for keyword in _RETAKE_WORDS)
+
 class SkinDiarySubagent(SubagentBase):
     """肌肤日记子 Agent 的具体实现。"""
 
@@ -155,11 +218,13 @@ class SkinDiarySubagent(SubagentBase):
         topic_repo: TopicRepository,
         session_repo: SessionRepository,
         llm_cache_repo: object | None = None,
+        image_repo: "ImageRepository | None" = None,
         post_turn_effects: "PostTurnEffects | None" = None,
     ) -> None:
         self._db = db
         self._document_repo = document_repo
         self._result_repo = SkinDiaryResultRepository(db)
+        self._image_repo = image_repo
         self._topic_repo = topic_repo
         self._prompt = _load_prompt()
         from Mojing.config import load_compliance
@@ -213,11 +278,13 @@ class SkinDiarySubagent(SubagentBase):
 
     def make_tool_registry(self, tenant_key: str) -> ToolRegistry:
         from Mojing.tools.generate_skin_diary import GenerateSkinDiaryTool
+        from Mojing.tools.record_skin_concern import RecordSkinConcernTool
 
         registry = ToolRegistry()
         registry.register(GenerateSkinDiaryTool(
             result_repo=self._result_repo,
         ))
+        registry.register(RecordSkinConcernTool())
         return registry
 
     # ------------------------------------------------------------------
@@ -248,8 +315,96 @@ class SkinDiarySubagent(SubagentBase):
             if freshness:
                 sections.append(freshness)
             sections.append(_format_analysis(latest))
+            history_date_raw = latest.get("diary_date")
+            history_date = None
+            if history_date_raw:
+                try:
+                    history_date = datetime.strptime(str(history_date_raw), "%Y-%m-%d").date()
+                except ValueError:
+                    history_date = None
+            if history_date is None:
+                history_date = resolve_skin_diary_generation_window().business_date
+            if history_date is not None:
+                history = await self._result_repo.get_results_for_business_date(
+                    tenant_key,
+                    history_date,
+                )
+                if len(history) > 1:
+                    history_block = _format_analysis_history(history)
+                    if history_block:
+                        sections.append(history_block)
 
         return sections
+
+    async def fetch_turn_dynamic_sections(
+        self,
+        tenant_key: str,
+        *,
+        message: str = "",
+        media: list[str] | None = None,
+        report_id: str | None = None,
+    ) -> list[str]:
+        del report_id
+        sections = await self.fetch_dynamic_sections(tenant_key)
+        refs = list(media or [])
+        is_dispute_or_review = _looks_like_detection_dispute_or_review(message) or _mentions_retake(message)
+        if refs and is_dispute_or_review:
+            sections.append(
+                "【系统提示 · 肌肤日记图片顺序】\n"
+                "用户本轮真实上传了图片，可按重拍/补拍图处理。若模型输入中同时出现历史图和本轮图，"
+                "第一张是原肌肤日记/原检测图，第二张及之后是用户本轮重拍/补拍图；不要把历史图当成本轮上传。"
+            )
+            return sections
+
+        if refs or not is_dispute_or_review:
+            return sections
+        if self._image_repo is None:
+            return sections
+
+        latest_image = await self._get_original_review_image(tenant_key, exclude_refs=[])
+        if latest_image:
+            sections.append(
+                "【系统内部状态 · 历史图片复核】\n"
+                "用户本轮没有重新上传图片；为了处理检测异议，系统已把最近一张已上传皮肤照附到本轮多模态输入。\n"
+                "请把这张图当作原肌肤日记/原检测图复核，不要当作用户完成了重拍；只有本轮真实上传图片时才视为重拍/补拍。"
+            )
+        else:
+            sections.append(
+                "【系统内部状态 · 历史图片复核】\n"
+                "当前没有可附带的历史皮肤照片。若需要图片复核，请诚实说明看不到原图；不要假装已经完成看图复核。"
+            )
+        return sections
+
+    async def prepare_turn_media(
+        self,
+        tenant_key: str,
+        *,
+        message: str = "",
+        media: list[str] | None = None,
+    ) -> list[str]:
+        refs = list(media or [])
+        if self._image_repo is None:
+            return refs
+        is_dispute_or_review = _looks_like_detection_dispute_or_review(message) or _mentions_retake(message)
+        if not is_dispute_or_review:
+            return refs
+        latest_image = await self._get_original_review_image(tenant_key, exclude_refs=refs)
+        if refs:
+            if latest_image and latest_image not in refs:
+                return [latest_image, *refs]
+            return refs
+        return [latest_image] if latest_image else refs
+
+    async def _get_original_review_image(self, tenant_key: str, *, exclude_refs: list[str]) -> str | None:
+        """取用于复核的原图；重拍场景排除本轮真实上传图。"""
+        if self._image_repo is None:
+            return None
+        if exclude_refs and hasattr(self._image_repo, "get_latest_excluding"):
+            return await self._image_repo.get_latest_excluding(tenant_key, exclude_refs)  # type: ignore[attr-defined]
+        latest = await self._image_repo.get_latest(tenant_key)
+        if latest and latest not in set(exclude_refs or []):
+            return latest
+        return None
 
     async def fetch_reminder(self, tenant_key: str) -> str | None:
         """返回子 Agent 自己的话题追踪 reminder，与主 Agent 状态完全隔离。"""

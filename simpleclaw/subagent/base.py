@@ -19,6 +19,7 @@ from simpleclaw.tools.registry import ToolRegistry
 
 if TYPE_CHECKING:
     from simpleclaw.harness.hooks import PostrunHook
+    from simpleclaw.harness.hooks import TurnContext
     from simpleclaw.runtime.side_effects import PostTurnEffects
 
 
@@ -30,8 +31,9 @@ class SubagentBase(ABC):
     必须实现的抽象方法（5个）：name / session_key_for / matches /
     make_context_builder / make_tool_registry。
 
-    可选覆盖的方法（5个）：fetch_dynamic_sections / fetch_reminder /
-    make_postprocess_hook / make_cold_path_hook / make_post_turn_effects。
+    可选覆盖的方法：fetch_dynamic_sections / fetch_turn_dynamic_sections /
+    prepare_turn_media / fetch_reminder / make_postprocess_hook /
+    make_cold_path_hook / make_post_turn_effects / on_turn_completed。
     默认实现均为空操作，子 Agent 按需覆盖以获得完整的"mini 主 Agent"能力。
     """
 
@@ -95,6 +97,38 @@ class SubagentBase(ABC):
         del report_id
         return []
 
+    async def fetch_turn_dynamic_sections(
+        self,
+        tenant_key: str,
+        *,
+        message: str = "",
+        media: list[str] | None = None,
+        report_id: str | None = None,
+    ) -> list[str]:
+        """返回可感知当前轮输入的动态段落。
+
+        默认兼容旧接口，直接返回 fetch_dynamic_sections()。子类可覆盖，
+        用于基于当前 message/media 注入按需技能、系统状态或图片复核提示。
+        """
+        del message, media
+        return await self.fetch_dynamic_sections(tenant_key, report_id=report_id)
+
+    async def prepare_turn_media(
+        self,
+        tenant_key: str,
+        *,
+        message: str = "",
+        media: list[str] | None = None,
+    ) -> list[str]:
+        """返回本轮实际送入多模态模型的图片列表。
+
+        默认只使用用户本轮上传的 media。子类可覆盖，在明确需要复核历史图时
+        追加最近图片。注意：这不代表用户本轮上传了新图；cold_path 仍应使用
+        原始 media 判断上传信号。
+        """
+        del tenant_key, message
+        return list(media or [])
+
     async def fetch_reminder(self, tenant_key: str) -> str | None:
         """返回话题追踪 reminder 文本，冒泡插入到最后一条用户消息前。
 
@@ -124,6 +158,15 @@ class SubagentBase(ABC):
 
         默认返回 None（不调度 post-turn side effects）。
         """
+        return None
+
+    async def on_turn_completed(self, ctx: "TurnContext") -> None:
+        """同步的子 Agent 轮次完成回调。
+
+        调用点在会话锁内、post-turn 后台任务入队前，适合更新下一轮必须立即
+        可见的小型业务状态（例如检测异议状态机）。默认无操作。
+        """
+        del ctx
         return None
 
     def memory_source(self) -> str:

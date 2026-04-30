@@ -158,6 +158,7 @@ async def build_container() -> AppContainer:
         topic_repo=topic_repo,
         session_repo=repo,
         llm_cache_repo=llm_cache_repo,
+        image_repo=image_repo,
     )
     deep_report_subagent = DeepReportSubagent(
         db=db,

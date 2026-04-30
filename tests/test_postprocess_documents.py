@@ -88,6 +88,19 @@ class PostprocessDocumentsTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result.ok)
         self.assertNotIn(("tenant-1", "USER.md"), repo.docs)
 
+    async def test_update_user_section_allows_nested_subheadings(self) -> None:
+        repo = _DocRepo()
+        repo.docs[("tenant-1", "USER.md")] = "## skin\n\n（无内容）"
+        tool = _UpdateUserSectionTool("tenant-1", repo)  # type: ignore[arg-type]
+
+        result = await tool.execute(
+            section="skin",
+            content="### current_concerns\n\n- 下巴闭口｜来源：用户主诉关注",
+        )
+
+        self.assertTrue(result.ok)
+        self.assertIn("### current_concerns", repo.docs[("tenant-1", "USER.md")])
+
     async def test_append_soul_note_dedupes(self) -> None:
         repo = _DocRepo()
         repo.docs[("tenant-1", "SOUL.md")] = "- 偏好直接说结论"

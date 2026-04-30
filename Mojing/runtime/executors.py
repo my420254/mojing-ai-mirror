@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import TYPE_CHECKING, Awaitable, Callable
 
 import httpx
@@ -27,6 +28,10 @@ from loguru import logger
 
 from simpleclaw.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
 from Mojing.runtime.streams import MojingTaskStream
+from Mojing.utils.skin_diary_time import (
+    DIARY_SLOT_MIDDAY,
+    resolve_skin_diary_generation_window,
+)
 
 if TYPE_CHECKING:
     from simpleclaw.harness.hooks import PostrunHook
@@ -58,6 +63,7 @@ def make_postprocess_executor(
             media=list(p.get("media") or []),
             first_token_reply=p.get("first_token_reply", ""),
             main_assistant_reply=p.get("main_assistant_reply", ""),
+            postprocess_hints=list(p.get("postprocess_hints") or []),
         )
         result = await hook.on_turn_end(ctx)
         logger.info(
@@ -88,6 +94,7 @@ def make_structured_memory_executor(
             media=list(p.get("media") or []),
             first_token_reply=p.get("first_token_reply", ""),
             main_assistant_reply=p.get("main_assistant_reply", ""),
+            postprocess_hints=list(p.get("postprocess_hints") or []),
         )
         result = await hook.on_turn_end(ctx)
         logger.info(
@@ -177,8 +184,9 @@ async def _maybe_enqueue_skin_diary_generation(
     tenant_state_repo: "TenantStateRepository | None",
     skin_diary_result_repo: "SkinDiaryResultRepository | None",
     runtime: "RuntimeServices | None",
+    now: datetime | None = None,
 ) -> str:
-    """临时自动触发策略：已激活肌肤日记且当天无结果时，派发子 Agent。"""
+    """在 skin_profile_sync 成功后按北京时间业务窗口派发肌肤日记生成。"""
     if tenant_state_repo is None or skin_diary_result_repo is None or runtime is None:
         return "skipped:dependency_missing"
 
@@ -187,14 +195,33 @@ async def _maybe_enqueue_skin_diary_generation(
     if not milestones.get("skin_diary_entered"):
         return "skipped:not_activated"
 
-    if await skin_diary_result_repo.has_today_result(tenant_key):
-        return "skipped:already_has_today_result"
+    window = resolve_skin_diary_generation_window(now)
+    if not window.should_consider or window.business_date is None or window.diary_slot is None:
+        return "skipped:outside_auto_window"
+
+    if window.diary_slot == DIARY_SLOT_MIDDAY:
+        if await skin_diary_result_repo.has_result_for_business_date(
+            tenant_key,
+            window.business_date,
+        ):
+            return "skipped:already_has_business_date_result"
+    elif await skin_diary_result_repo.has_result_for_business_date_slot(
+        tenant_key,
+        window.business_date,
+        window.diary_slot,
+    ):
+        return "skipped:already_has_business_date_slot_result"
 
     session_key = f"skin_diary:{tenant_key}"
+    business_date_text = window.business_date.isoformat()
     message = (
         "[系统通知] 用户刚完成了一次新的肌肤检测，皮肤画像已更新。\n"
+        f"本次自动生成上下文：业务日期={business_date_text}，"
+        f"日记时段={window.diary_slot}，生成原因={window.generation_reason}，"
+        f"北京时间触发时间={window.local_time.strftime('%Y-%m-%d %H:%M:%S')}。\n"
         "请根据最新的用户画像，调用 generate_skin_diary 工具，"
-        "生成今日肌肤日记的结构化分析数据。"
+        "生成对应业务日期与时段的肌肤日记结构化分析数据；生成结果需要作为历史保留，"
+        "不要覆盖已有肌肤日记。"
     )
     task = TaskEnvelope(
         task_type="subagent_dispatch",
@@ -204,6 +231,10 @@ async def _maybe_enqueue_skin_diary_generation(
             "message": message,
             "source": "skin_profile_sync",
             "profile_id": profile_id,
+            "diary_date": business_date_text,
+            "diary_slot": window.diary_slot,
+            "generation_reason": window.generation_reason,
+            "triggered_at_beijing": window.local_time.strftime("%Y-%m-%d %H:%M:%S"),
         },
         stream=MojingTaskStream.SUBAGENT_DISPATCH,
         tenant_key=tenant_key,
@@ -213,10 +244,10 @@ async def _maybe_enqueue_skin_diary_generation(
     )
     queue_id = await runtime.submit_task(task)
     logger.info(
-        "skin_profile_sync dispatched skin diary generation: tenant={} profile_id={} queue_id={}",
-        tenant_key, profile_id, queue_id,
+        "skin_profile_sync dispatched skin diary generation: tenant={} profile_id={} date={} slot={} queue_id={}",
+        tenant_key, profile_id, business_date_text, window.diary_slot, queue_id,
     )
-    return "queued"
+    return f"queued:{business_date_text}:{window.diary_slot}"
 
 
 # ---------------------------------------------------------------------------
