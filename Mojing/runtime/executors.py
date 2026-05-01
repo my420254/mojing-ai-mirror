@@ -10,6 +10,7 @@
   skin_diary_structured_memory   → ColdPathHook.on_turn_end()（子 Agent）
   skin_profile_sync              → 将 pending 皮肤画像同步进 USER.md
   image_analysis                 → HTTP POST 到图片分析服务
+  skin_diary_generation          → 生成新版肌肤日记并推送前端事件
   deep_research                  → HTTP POST 到深度报告服务
   subagent_dispatch              → SubagentStore.run_turn()
 
@@ -21,7 +22,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import TYPE_CHECKING, Awaitable, Callable
+from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
 import httpx
 from loguru import logger
@@ -35,6 +36,7 @@ from Mojing.utils.skin_diary_time import (
 
 if TYPE_CHECKING:
     from simpleclaw.harness.hooks import PostrunHook
+    from simpleclaw.llm.base import LLMProvider
     from simpleclaw.runtime.services import RuntimeServices
     from Mojing.storage.document_repo import DocumentRepository
     from Mojing.storage.skin_diary_result_repo import SkinDiaryResultRepository
@@ -253,6 +255,100 @@ async def _maybe_enqueue_skin_diary_generation(
 # ---------------------------------------------------------------------------
 # domain task streams
 # ---------------------------------------------------------------------------
+
+def make_skin_diary_generation_executor(
+    *,
+    llm: "LLMProvider",
+    document_repo: "DocumentRepository",
+    skin_profile_repo: "SkinProfileRepository",
+    skin_diary_result_repo: "SkinDiaryResultRepository",
+    publish_fn: Callable[[str, str, dict[str, Any]], Awaitable[int]] | None = None,
+    crop_endpoint_url: str = "",
+    crop_timeout_s: int = 20,
+) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
+    """生成新版肌肤日记并推送前端卡片事件。"""
+
+    async def execute(task: TaskEnvelope) -> TaskExecutionResult:
+        from Mojing.tools.generate_skin_diary import GenerateSkinDiaryTool
+
+        payload = task.payload or {}
+        tenant_key = str(payload.get("tenant_key") or task.tenant_key or "").strip()
+        session_key = str(payload.get("session_key") or task.session_key or "").strip()
+        if not tenant_key:
+            return TaskExecutionResult.failed(
+                "missing tenant_key",
+                summary="skin diary generation missing tenant_key",
+            )
+        if not session_key:
+            session_key = f"skin_diary:{tenant_key}"
+
+        tool = GenerateSkinDiaryTool(
+            llm=llm,
+            document_repo=document_repo,
+            skin_profile_repo=skin_profile_repo,
+            result_repo=skin_diary_result_repo,
+            crop_endpoint_url=crop_endpoint_url,
+            crop_timeout_s=crop_timeout_s,
+        )
+        result = await tool.generate(
+            tenant_key=tenant_key,
+            session_key=session_key,
+            query=str(payload.get("query") or ""),
+            generation_input=dict(payload.get("generation_input") or {}),
+        )
+        if not result.get("ok"):
+            status = str(result.get("status") or "error")
+            summary = f"skin diary generation {status}"
+            if status == "missing_skin_profile":
+                return TaskExecutionResult.noop(summary=summary, details=result)
+            return TaskExecutionResult.failed(
+                str(result.get("error") or summary),
+                summary=summary,
+                details=result,
+            )
+
+        event_error = ""
+        delivered = 0
+        if publish_fn is not None:
+            event = {
+                "type": "skin_diary_generated",
+                "source": "skin_diary_generation",
+                "subagent": "skin_diary",
+                "delivery": "defer_until_stream_idle",
+                "data": {
+                    "task_id": task.task_id,
+                    "result_id": result.get("result_id"),
+                    "state": result.get("state"),
+                    "summary": result.get("summary"),
+                    "card": result.get("card"),
+                },
+            }
+            try:
+                delivered = await publish_fn(tenant_key, session_key, event)
+            except Exception as exc:
+                event_error = str(exc) or exc.__class__.__name__
+                logger.warning(
+                    "skin_diary_generation event publish failed: tenant={} session={} err={}",
+                    tenant_key, session_key, event_error,
+                )
+
+        logger.info(
+            "executor.skin_diary_generation ok: tenant={} session={} result_id={} delivered={}",
+            tenant_key, session_key, result.get("result_id"), delivered,
+        )
+        details: dict[str, Any] = {
+            "result_id": result.get("result_id"),
+            "event_delivered": delivered,
+        }
+        if event_error:
+            details["event_error"] = event_error
+        return TaskExecutionResult.succeeded(
+            summary=f"skin diary generated result_id={result.get('result_id')}",
+            details=details,
+        )
+
+    return execute
+
 
 def make_deep_research_executor(
     endpoint_url: str,

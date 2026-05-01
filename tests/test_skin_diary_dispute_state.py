@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import sys
 import types
 import unittest
@@ -29,9 +28,6 @@ except ModuleNotFoundError:
         ),
     )
 
-from simpleclaw.core.messages import ToolResultMessage
-
-from Mojing.storage.subagent_store import _extract_postprocess_hints
 from Mojing.subagent.skin_diary import SkinDiarySubagent
 
 
@@ -66,6 +62,17 @@ class _FakeResultRepo:
     async def get_latest(self, tenant_key: str):
         del tenant_key
         return None
+
+
+class _FakeRuntimeTaskRepo:
+    async def find_latest_task_for(self, *, tenant_key: str, task_type: str):
+        del tenant_key, task_type
+        return {
+            "status": "succeeded",
+            "updated_at": "2026-05-01 10:00:00",
+            "completed_at": "2026-05-01 10:00:00",
+            "last_error": None,
+        }
 
 
 class SkinDiaryMarkdownStateTest(unittest.IsolatedAsyncioTestCase):
@@ -106,6 +113,18 @@ class SkinDiaryMarkdownStateTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("current_concerns", sections[0])
         self.assertIn("下巴闭口", sections[0])
 
+    async def test_generation_runtime_task_status_is_injected(self) -> None:
+        agent = object.__new__(SkinDiarySubagent)
+        agent._document_repo = _FakeDocumentRepo()  # type: ignore[attr-defined]
+        agent._result_repo = _FakeResultRepo()  # type: ignore[attr-defined]
+        agent._runtime_task_repo = _FakeRuntimeTaskRepo()  # type: ignore[attr-defined]
+
+        sections = await agent.fetch_dynamic_sections("tenant-1")
+
+        joined = "\n".join(sections)
+        self.assertIn("肌肤日记生成任务状态", joined)
+        self.assertIn("skin_diary_generated", joined)
+
     async def test_turn_dynamic_section_describes_image_order_for_retake(self) -> None:
         agent = object.__new__(SkinDiarySubagent)
         agent._document_repo = _FakeDocumentRepo()  # type: ignore[attr-defined]
@@ -122,21 +141,5 @@ class SkinDiaryMarkdownStateTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("第一张是原肌肤日记/原检测图", joined)
         self.assertIn("第二张及之后是用户本轮重拍/补拍图", joined)
 
-
-class PostprocessHintExtractionTest(unittest.TestCase):
-    def test_extracts_tool_postprocess_hint_from_new_messages(self) -> None:
-        hint = {
-            "type": "skin_diary_current_concern",
-            "target_doc": "USER.md",
-            "current_concern": {"label": "下巴闭口"},
-        }
-        messages = [
-            ToolResultMessage(
-                call_id="call-1",
-                content=json.dumps({"ok": True, "postprocess_hint": hint}, ensure_ascii=False),
-            )
-        ]
-
-        self.assertEqual(_extract_postprocess_hints(messages), [hint])
 if __name__ == "__main__":
     unittest.main()

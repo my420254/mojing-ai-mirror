@@ -44,18 +44,21 @@ class NotifySkinDiaryChatTool(Tool):
 
     def __init__(self) -> None:
         self._tenant_key = "__default__"
+        self._origin_session_key = ""
         self._query = ""
 
     def set_context(
         self,
         *,
         tenant_key: str = "",
+        session_key: str = "",
         query: str = "",
         **_,
     ) -> None:
         """由 SessionStore.set_turn_context() 在每轮开始时调用。"""
         if tenant_key:
             self._tenant_key = tenant_key
+        self._origin_session_key = str(session_key or "").strip()
         self._query = str(query or "").strip()
 
     async def prepare_task(self, **params) -> TaskEnvelope | ToolResult:
@@ -70,7 +73,12 @@ class NotifySkinDiaryChatTool(Tool):
         skin_session_key = f"skin_diary:{self._tenant_key}"
         return TaskEnvelope(
             task_type=MojingTaskType.SUBAGENT_DISPATCH,
-            payload={"session_key": skin_session_key, "tenant_key": self._tenant_key, "message": query},
+            payload={
+                "session_key": skin_session_key,
+                "tenant_key": self._tenant_key,
+                "message": query,
+                "origin_session_key": self._origin_session_key,
+            },
             stream=MojingTaskStream.SUBAGENT_DISPATCH,
             tenant_key=self._tenant_key,
             session_key=skin_session_key,

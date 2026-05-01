@@ -35,6 +35,20 @@ class NotifySkinDiaryToolResultTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("肌肤日记", payload["where"])
         self.assertIn("message_focus", payload)
 
+    async def test_dispatch_payload_carries_upstream_main_session(self) -> None:
+        tool = NotifySkinDiaryChatTool()
+        tool.set_context(
+            tenant_key="334",
+            session_key="main:session_334_1777472228080_CknLvH",
+            query="帮我看看肌肤日记",
+        )
+
+        task = await tool.prepare_task()
+
+        self.assertIsInstance(task, TaskEnvelope)
+        self.assertEqual(task.session_key, "skin_diary:334")
+        self.assertEqual(task.payload["origin_session_key"], "main:session_334_1777472228080_CknLvH")
+
 
 class DeepReportChatToolResultTest(unittest.IsolatedAsyncioTestCase):
     async def test_durable_result_guides_user_to_deep_report_chat(self) -> None:

@@ -381,8 +381,8 @@ def _render_input(
     parts = [turn_text]
     if postprocess_hints:
         parts.append(
-            "## 工具结构化归档提示\n\n"
-            "以下 JSON 来自工具返回的 postprocess_hint，优先按其中的 target_doc / operation / instructions 更新文档；"
+            "## 结构化归档提示\n\n"
+            "以下 JSON 来自上游结构化提示，优先按其中的 target_doc / operation / instructions 更新文档；"
             "不要把它输出给用户。\n\n"
             f"```json\n{json.dumps(postprocess_hints, ensure_ascii=False, indent=2)}\n```"
         )

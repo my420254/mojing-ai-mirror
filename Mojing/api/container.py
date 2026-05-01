@@ -38,6 +38,8 @@ from Mojing.config import (
     make_hook_llm_config,
     make_image_analysis_url,
     make_llm_config,
+    make_skin_diary_crop_timeout_s,
+    make_skin_diary_crop_url,
     make_task_queue,
 )
 from Mojing.runtime.streams import MojingTaskStream
@@ -140,6 +142,8 @@ async def build_container() -> AppContainer:
 
     _image_analysis_url       = make_image_analysis_url()
     _deep_research_url        = make_deep_research_url()
+    _skin_diary_crop_url      = make_skin_diary_crop_url()
+    _skin_diary_crop_timeout_s = make_skin_diary_crop_timeout_s()
     _device_command_url       = make_device_command_url()
     _device_command_timeout_s = make_device_command_timeout_s()
 
@@ -159,6 +163,9 @@ async def build_container() -> AppContainer:
         session_repo=repo,
         llm_cache_repo=llm_cache_repo,
         image_repo=image_repo,
+        crop_endpoint_url=_skin_diary_crop_url,
+        crop_timeout_s=_skin_diary_crop_timeout_s,
+        runtime_task_repo=task_repo,
     )
     deep_report_subagent = DeepReportSubagent(
         db=db,
@@ -288,6 +295,7 @@ async def build_container() -> AppContainer:
     from Mojing.runtime.executors import (
         make_deep_research_executor,
         make_image_analysis_executor,
+        make_skin_diary_generation_executor,
         make_postprocess_executor,
         make_skin_profile_sync_executor,
         make_structured_memory_executor,
@@ -354,6 +362,23 @@ async def build_container() -> AppContainer:
         ),
         asyncio.create_task(
             _make_worker(
+                MojingTaskStream.SKIN_DIARY,
+                {
+                    "skin_diary_generation": make_skin_diary_generation_executor(
+                        llm=llm,
+                        document_repo=doc_repo,
+                        skin_profile_repo=skin_profile_repo,
+                        skin_diary_result_repo=skin_diary_result_repo,
+                        publish_fn=event_hub.publish,
+                        crop_endpoint_url=_skin_diary_crop_url,
+                        crop_timeout_s=_skin_diary_crop_timeout_s,
+                    ),
+                },
+            ).run(),
+            name="worker-skin-diary",
+        ),
+        asyncio.create_task(
+            _make_worker(
                 MojingTaskStream.MEMORY_EXTRACT,
                 {"memory_extract": make_memory_extract_executor(llm=hook_llm, db=db)},
             ).run(),
@@ -387,7 +412,7 @@ async def build_container() -> AppContainer:
     ]
     logger.info(
         "TaskWorkers 已启动：postprocess / topic_tracking / image_analysis / memory_extract / "
-        "deep_research / subagent_dispatch / triggered-monitor / background(legacy)"
+        "skin_diary / deep_research / subagent_dispatch / triggered-monitor / background(legacy)"
     )
 
     return AppContainer(

@@ -14,6 +14,7 @@ from typing import Any
 
 _IMAGE_LINE_RE = re.compile(r"^(?:\s*\[图片\]\s*)+(\S+)\s*$")
 _INTERNAL_SESSION_PREFIXES = ("main:", "skin_diary:", "deep_report:")
+_MAIN_SESSION_PREFIX = "main:"
 
 
 def _dedupe_media(media: list[str]) -> list[str]:
@@ -41,13 +42,35 @@ def _split_image_markers(message: str, media: list[str]) -> tuple[str, list[str]
     return "\n".join(text_lines).strip(), _dedupe_media(merged_media)
 
 
-def _normalize_session_key(raw_session: Any, user_id: str) -> str:
+def normalize_session_key(raw_session: Any, user_id: str) -> str:
+    """Normalize a route/session id to the internal session namespace."""
     raw = str(raw_session or "").strip()
     if not raw:
         return f"main:{user_id}"
     if raw.startswith(_INTERNAL_SESSION_PREFIXES):
         return raw
     return f"main:{raw}"
+
+
+def normalize_origin_session_key(raw_origin_session: Any, user_id: str, *, session_key: str = "") -> str:
+    """Normalize the parent business session used by external tools.
+
+    `session_key` routes the current turn and may point at a subagent lane.
+    `origin_session_key` is always the main session external services should
+    bind to, such as image analysis and deep report generation.
+    """
+    raw = str(raw_origin_session or "").strip()
+    if raw:
+        if raw.startswith(_MAIN_SESSION_PREFIX):
+            return raw
+        if raw.startswith(_INTERNAL_SESSION_PREFIXES):
+            return f"main:{user_id}"
+        return f"main:{raw}"
+
+    current = str(session_key or "").strip()
+    if current.startswith(_MAIN_SESSION_PREFIX):
+        return current
+    return f"main:{user_id}"
 
 
 # ---------------------------------------------------------------------------
@@ -69,8 +92,26 @@ def resolve_agent_chat_context(payload: dict[str, Any]) -> dict[str, Any]:
         or user_context.get("session_id")
         or user_context.get("session_key")
     )
-    session_key = _normalize_session_key(raw_session, user_id)
-    origin_session_key = session_key
+    session_key = normalize_session_key(raw_session, user_id)
+    raw_origin_session = (
+        payload.get("origin_session_id")
+        or payload.get("originSessionId")
+        or payload.get("origin_session_key")
+        or payload.get("originSessionKey")
+        or payload.get("parent_session_id")
+        or payload.get("parentSessionId")
+        or payload.get("parent_session_key")
+        or payload.get("parentSessionKey")
+        or user_context.get("origin_session_id")
+        or user_context.get("originSessionId")
+        or user_context.get("origin_session_key")
+        or user_context.get("originSessionKey")
+        or user_context.get("parent_session_id")
+        or user_context.get("parentSessionId")
+        or user_context.get("parent_session_key")
+        or user_context.get("parentSessionKey")
+    )
+    origin_session_key = normalize_origin_session_key(raw_origin_session, user_id, session_key=session_key)
 
     media: list[str] = []
     # 兼容三种字段名（向后兼容，逐步统一）：
@@ -139,8 +180,26 @@ def resolve_volcano_context(
         or payload.get("session_id")
         or payload.get("session_key")
     )
-    session_key = _normalize_session_key(raw_session, user_id)
-    origin_session_key = session_key
+    session_key = normalize_session_key(raw_session, user_id)
+    raw_origin_session = (
+        custom.get("origin_session_id")
+        or custom.get("originSessionId")
+        or custom.get("origin_session_key")
+        or custom.get("originSessionKey")
+        or custom.get("parent_session_id")
+        or custom.get("parentSessionId")
+        or custom.get("parent_session_key")
+        or custom.get("parentSessionKey")
+        or payload.get("origin_session_id")
+        or payload.get("originSessionId")
+        or payload.get("origin_session_key")
+        or payload.get("originSessionKey")
+        or payload.get("parent_session_id")
+        or payload.get("parentSessionId")
+        or payload.get("parent_session_key")
+        or payload.get("parentSessionKey")
+    )
+    origin_session_key = normalize_origin_session_key(raw_origin_session, user_id, session_key=session_key)
 
     # --- 从 messages 数组中提取最后一条用户消息 ---
     message = ""

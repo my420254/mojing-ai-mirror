@@ -5,7 +5,12 @@ from __future__ import annotations
 import json
 import unittest
 
-from Mojing.api.request_utils import resolve_agent_chat_context, resolve_volcano_context
+from Mojing.api.request_utils import (
+    normalize_origin_session_key,
+    normalize_session_key,
+    resolve_agent_chat_context,
+    resolve_volcano_context,
+)
 from Mojing.tools.device_command import DeviceCommandTool
 
 
@@ -108,7 +113,66 @@ class DeviceContextParsingTest(unittest.TestCase):
         )
 
         self.assertEqual(ctx["session_key"], "skin_diary:334")
-        self.assertEqual(ctx["origin_session_key"], "skin_diary:334")
+        self.assertEqual(ctx["origin_session_key"], "main:334")
+
+    def test_agent_chat_subagent_context_uses_explicit_parent_main_session(self) -> None:
+        ctx = resolve_agent_chat_context(
+            {
+                "user_id": "290",
+                "session_id": "skin_diary:290",
+                "origin_session_id": "session_290_1770106399774_U992Dj",
+                "message": "看看肌肤日记",
+            }
+        )
+
+        self.assertEqual(ctx["session_key"], "skin_diary:290")
+        self.assertEqual(ctx["origin_session_key"], "main:session_290_1770106399774_U992Dj")
+
+    def test_volcano_subagent_context_uses_explicit_parent_main_session(self) -> None:
+        ctx = resolve_volcano_context(
+            {
+                "custom": json.dumps({
+                    "user_id": "290",
+                    "session_id": "deep_report:290",
+                    "originSessionId": "session_290_1770106399774_U992Dj",
+                }),
+                "messages": [{"role": "user", "content": "解读报告"}],
+            },
+            {},
+        )
+
+        self.assertEqual(ctx["session_key"], "deep_report:290")
+        self.assertEqual(ctx["origin_session_key"], "main:session_290_1770106399774_U992Dj")
+
+    def test_event_stream_can_share_session_normalization_contract(self) -> None:
+        self.assertEqual(
+            normalize_session_key("session_290_1770106399774_U992Dj", "290"),
+            "main:session_290_1770106399774_U992Dj",
+        )
+        self.assertEqual(
+            normalize_session_key("main:session_290_1770106399774_U992Dj", "290"),
+            "main:session_290_1770106399774_U992Dj",
+        )
+        self.assertEqual(normalize_session_key("skin_diary:290", "290"), "skin_diary:290")
+        self.assertEqual(normalize_session_key("deep_report:290", "290"), "deep_report:290")
+
+    def test_origin_session_normalization_always_targets_main_session(self) -> None:
+        self.assertEqual(
+            normalize_origin_session_key(
+                "session_290_1770106399774_U992Dj",
+                "290",
+                session_key="skin_diary:290",
+            ),
+            "main:session_290_1770106399774_U992Dj",
+        )
+        self.assertEqual(
+            normalize_origin_session_key("", "290", session_key="main:session_290_x"),
+            "main:session_290_x",
+        )
+        self.assertEqual(
+            normalize_origin_session_key("", "290", session_key="skin_diary:290"),
+            "main:290",
+        )
 
 
 if __name__ == "__main__":

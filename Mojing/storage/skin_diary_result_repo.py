@@ -1,7 +1,6 @@
-"""SkinDiaryResultRepository — nb_skin_diary_results 表的只读封装。
+"""SkinDiaryResultRepository — nb_skin_diary_results 表封装。
 
-只读最新结果，用于在子 Agent 上下文构建时注入稳定分析数据。
-写入由图像分析流水线（AnalyzeImageTool webhook 下游）负责，不在此处处理。
+读取最新结果用于子 Agent 上下文注入；写入由 generate_skin_diary 工具创建新版本。
 """
 
 from __future__ import annotations
@@ -48,7 +47,7 @@ def _format_row(row: Any) -> dict[str, Any]:
 
 
 class SkinDiaryResultRepository:
-    """从 nb_skin_diary_results 读取皮肤日记分析结果。"""
+    """读写皮肤日记分析结果。"""
 
     def __init__(self, db: Database) -> None:
         self._db = db
@@ -171,3 +170,44 @@ class SkinDiaryResultRepository:
                 )
                 rows = await cur.fetchall()
         return [_format_row(row) for row in rows]
+
+    async def create_result(
+        self,
+        *,
+        tenant_key: str,
+        analyzed_at: Any,
+        create_time: Any,
+        state: str,
+        summary: str,
+        chips: list[dict[str, Any]],
+        morning_steps: list[dict[str, Any]],
+        evening_steps: list[dict[str, Any]],
+        raw_output: dict[str, Any] | None = None,
+        creator: str = "generate_skin_diary",
+    ) -> int:
+        """插入一条新的肌肤日记结果，保留历史版本。"""
+        async with self._db.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    """
+                    INSERT INTO nb_skin_diary_results
+                        (tenant_key, analyzed_at, state, summary, chips,
+                         morning_steps, evening_steps, raw_output,
+                         creator, create_time, updater, update_time)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
+                    """,
+                    (
+                        tenant_key,
+                        analyzed_at,
+                        state,
+                        summary,
+                        json.dumps(chips, ensure_ascii=False),
+                        json.dumps(morning_steps, ensure_ascii=False),
+                        json.dumps(evening_steps, ensure_ascii=False),
+                        json.dumps(raw_output or {}, ensure_ascii=False),
+                        creator,
+                        create_time,
+                        creator,
+                    ),
+                )
+                return int(getattr(cur, "lastrowid", 0) or 0)

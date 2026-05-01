@@ -21,7 +21,7 @@ Prompt 结构
   Postprocess：每轮后台更新 USER.md（基于子 Agent 对话历史，不看主 Agent）
   Cold path：话题追踪（topic_key=session_key）
   Memory recall：查 source="skin_diary" 的记忆表（独立于主 Agent）
-  工具：GenerateSkinDiaryTool（刷新分析）、RecordSkinConcernTool（当前关注）
+  工具：GenerateSkinDiaryTool（异步生成新版肌肤日记）
 """
 
 from __future__ import annotations
@@ -40,6 +40,7 @@ from Mojing.storage.document_repo import DocumentRepository
 from Mojing.storage.memory_repo import MySQLMemory
 from Mojing.storage.session_repo import SessionRepository
 from Mojing.storage.skin_diary_result_repo import SkinDiaryResultRepository
+from Mojing.storage.skin_profile_repo import SkinProfileRepository
 from Mojing.storage.topic_repo import TopicRepository
 from Mojing.utils.skin_diary_time import resolve_skin_diary_generation_window
 
@@ -47,6 +48,7 @@ if TYPE_CHECKING:
     from simpleclaw.llm.base import LLMProvider
     from simpleclaw.runtime.side_effects import PostTurnEffects
     from Mojing.storage.image_repo import ImageRepository
+    from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
 
 _PROMPT_PATH = Path(__file__).parent / "prompt" / "skin_diary.md"
 
@@ -219,12 +221,20 @@ class SkinDiarySubagent(SubagentBase):
         session_repo: SessionRepository,
         llm_cache_repo: object | None = None,
         image_repo: "ImageRepository | None" = None,
+        crop_endpoint_url: str = "",
+        crop_timeout_s: int = 20,
+        runtime_task_repo: "RuntimeTaskRepository | None" = None,
         post_turn_effects: "PostTurnEffects | None" = None,
     ) -> None:
         self._db = db
         self._document_repo = document_repo
+        self._llm = llm
         self._result_repo = SkinDiaryResultRepository(db)
+        self._skin_profile_repo = SkinProfileRepository(db)
         self._image_repo = image_repo
+        self._crop_endpoint_url = str(crop_endpoint_url or "").strip()
+        self._crop_timeout_s = max(1, int(crop_timeout_s))
+        self._runtime_task_repo = runtime_task_repo
         self._topic_repo = topic_repo
         self._prompt = _load_prompt()
         from Mojing.config import load_compliance
@@ -278,13 +288,16 @@ class SkinDiarySubagent(SubagentBase):
 
     def make_tool_registry(self, tenant_key: str) -> ToolRegistry:
         from Mojing.tools.generate_skin_diary import GenerateSkinDiaryTool
-        from Mojing.tools.record_skin_concern import RecordSkinConcernTool
 
         registry = ToolRegistry()
         registry.register(GenerateSkinDiaryTool(
+            llm=self._llm,
+            document_repo=self._document_repo,
+            skin_profile_repo=self._skin_profile_repo,
             result_repo=self._result_repo,
+            crop_endpoint_url=self._crop_endpoint_url,
+            crop_timeout_s=self._crop_timeout_s,
         ))
-        registry.register(RecordSkinConcernTool())
         return registry
 
     # ------------------------------------------------------------------
@@ -334,7 +347,64 @@ class SkinDiarySubagent(SubagentBase):
                     if history_block:
                         sections.append(history_block)
 
+        task_notice = await self._format_generation_task_notice(tenant_key, latest)
+        if task_notice:
+            sections.append(task_notice)
+
         return sections
+
+    async def _format_generation_task_notice(
+        self,
+        tenant_key: str,
+        latest: dict[str, Any] | None,
+    ) -> str:
+        """把最新肌肤日记生成 runtime task 注入给模型。"""
+        runtime_task_repo = getattr(self, "_runtime_task_repo", None)
+        if runtime_task_repo is None:
+            return ""
+        from Mojing.runtime.task_types import MojingTaskType
+
+        task = await runtime_task_repo.find_latest_task_for(
+            tenant_key=tenant_key,
+            task_type=MojingTaskType.SKIN_DIARY_GENERATION,
+        )
+        if not task:
+            return ""
+
+        status = str(task.get("status") or "").strip()
+        updated_at = task.get("completed_at") or task.get("updated_at") or task.get("created_at") or "未知时间"
+        latest_time = ""
+        if latest:
+            latest_time = str(latest.get("create_time") or latest.get("analyzed_at") or "").strip()
+
+        lines = [
+            "## 肌肤日记生成任务状态",
+            f"- 最近任务状态：{status or 'unknown'}",
+            f"- 最近更新时间：{updated_at}",
+        ]
+        if latest_time:
+            lines.append(f"- 当前注入的最新肌肤日记时间：{latest_time}")
+
+        if status in {"queued", "running", "triggered"}:
+            lines.append(
+                "- 说明：新版肌肤日记仍在生成中。不要声称已经生成完成；可以告诉用户正在处理，先继续聊当前关注。"
+            )
+        elif status == "succeeded":
+            lines.append(
+                "- 说明：最近一次新版肌肤日记生成已完成，系统已向前端发送 skin_diary_generated 事件。"
+                "前端可能会等当前输出结束后再展示卡片；不要断言用户已经看到卡片。"
+            )
+        elif status == "noop":
+            lines.append(
+                "- 说明：最近一次生成任务没有产生新版日记，常见原因是没有可用的最新皮肤画像。"
+                "如果用户想看最新状态，请引导她先去小程序拍照。"
+            )
+        elif status == "failed":
+            err = str(task.get("last_error") or "").strip()
+            if err:
+                lines.append(f"- 失败原因：{err[:200]}")
+            lines.append("- 说明：最近一次生成失败。不要假装已生成；可以温和说明稍后重试或先基于现有日记沟通。")
+        return "\n".join(lines)
 
     async def fetch_turn_dynamic_sections(
         self,

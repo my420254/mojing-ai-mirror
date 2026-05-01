@@ -15,7 +15,7 @@ from simpleclaw.core.messages import AssistantMessage, UserMessage
 from simpleclaw.core.timing import elapsed_ms, mark_turn_start
 
 from Mojing.agent.first_token import join_first_token_reply
-from Mojing.api.request_utils import resolve_agent_chat_context, resolve_volcano_context
+from Mojing.api.request_utils import normalize_session_key, resolve_agent_chat_context, resolve_volcano_context
 from Mojing.tools.image_tools import build_image_analysis_envelope
 from Mojing.tools.recall_memory import needs_memory_recall
 
@@ -455,13 +455,17 @@ def _insert_opener_message(loop, messages_before: int, opener_text: str) -> None
 async def event_stream(request: Request, tenant_key: str = "", session_key: str = "") -> StreamingResponse:
     c = _get_container(request)
     tenant_key = tenant_key.strip()
-    session_key = session_key.strip()
-    logger.info("events.stream connect tenant={} session={}", tenant_key, session_key)
-    if not tenant_key or not session_key:
+    raw_session_key = session_key.strip()
+    if not tenant_key or not raw_session_key:
         async def _bad_request():
             data = json.dumps({"type": "error", "error": "missing tenant_key or session_key"}, ensure_ascii=False)
             yield f"data: {data}\n\n".encode()
         return StreamingResponse(_bad_request(), media_type="text/event-stream", headers=_SSE_HEADERS)
+    session_key = normalize_session_key(raw_session_key, tenant_key)
+    logger.info(
+        "events.stream connect tenant={} session={} raw_session={}",
+        tenant_key, session_key, raw_session_key,
+    )
 
     async def _events():
         async for event in c.event_hub.subscribe(tenant_key, session_key):

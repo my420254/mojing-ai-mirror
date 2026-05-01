@@ -28,6 +28,14 @@ def make_deep_research_url() -> str:
     return os.environ["MOJING_DEEP_RESEARCH_URL"]
 
 
+def make_skin_diary_crop_url() -> str:
+    return os.getenv("SKIN_DIARY_CROP_ENDPOINT_URL", "").strip()
+
+
+def make_skin_diary_crop_timeout_s() -> int:
+    return max(1, int(os.getenv("SKIN_DIARY_CROP_TIMEOUT_S", "20")))
+
+
 def make_device_command_url() -> str:
     return os.getenv(
         "DEVICE_COMMAND_API_URL",
