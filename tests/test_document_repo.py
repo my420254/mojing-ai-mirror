@@ -12,6 +12,7 @@ class DocumentRepoMappingTest(unittest.TestCase):
         self.assertEqual(_doc_type("USER.md"), "user")
         self.assertEqual(_doc_type("SOUL.md"), "soul")
         self.assertEqual(_doc_type("BOUNDARIES.md"), "boundaries")
+        self.assertEqual(_doc_type("SKIN_DIARY_TODO.md"), "skin_diary_todo")
 
     def test_unknown_doc_type_falls_back_to_doc(self) -> None:
         self.assertEqual(_doc_type("OTHER.md"), "doc")

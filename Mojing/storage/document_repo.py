@@ -21,6 +21,7 @@ _DOC_TYPE_MAP = {
     "USER.md":       "user",
     "SOUL.md":       "soul",
     "BOUNDARIES.md": "boundaries",
+    "SKIN_DIARY_TODO.md": "skin_diary_todo",
 }
 
 

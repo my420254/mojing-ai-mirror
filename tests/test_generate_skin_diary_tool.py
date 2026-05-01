@@ -26,9 +26,12 @@ class _FakeLLM:
 
 
 class _FakeDocumentRepo:
+    def __init__(self, content: str | None = None) -> None:
+        self.content = content or "## Learned Skin Profile\n\n- 肤质：混合偏油"
+
     async def get(self, tenant_key: str, doc_name: str) -> str | None:
         del tenant_key, doc_name
-        return "## Learned Skin Profile\n\n- 肤质：混合偏油"
+        return self.content
 
 
 class _FakeSkinProfileRepo:
@@ -199,6 +202,63 @@ class GenerateSkinDiaryToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(result_repo.created)
         assert result_repo.created is not None
         self.assertEqual(result_repo.created["state"], "fluctuating")
+
+    async def test_user_skin_focus_context_is_prompted_without_mutating_candidates(self) -> None:
+        result_repo = _FakeResultRepo()
+        llm = _FakeLLM({
+            "state": "stable",
+            "summary": "新版日记先围绕下巴闭口承接，鼻部黑头本轮不纳入。",
+            "chips": [{
+                "label": "下巴闭口",
+                "analysis": "这是用户确认要重点观察的关注。",
+                "suggestion": "晚间减少摩擦，观察是否刺痛。",
+            }],
+            "morning_steps": [],
+            "evening_steps": [],
+        })
+        user_md = """## skin
+
+### current_concerns
+
+- 下巴闭口｜来源：用户主诉关注｜状态：已确认｜不作为图片检测结论
+
+### excluded_concerns
+
+- 黑头｜用户确认暂时不纳入新版肌肤日记
+
+## Learned Skin Profile
+
+- 肤质：混合偏油
+"""
+        tool = GenerateSkinDiaryTool(
+            llm=llm,
+            document_repo=_FakeDocumentRepo(user_md),  # type: ignore[arg-type]
+            skin_profile_repo=_FakeSkinProfileRepo(_profile_row()),  # type: ignore[arg-type]
+            result_repo=result_repo,  # type: ignore[arg-type]
+        )
+        tool.set_context(tenant_key="tenant-1", session_key="skin_diary:tenant-1")
+
+        result = await tool.execute(
+            confirmed_focus="下巴闭口",
+            declined_focus="黑头",
+            source="mixed",
+            evidence="用户确认下巴闭口，本轮暂不看黑头",
+        )
+
+        self.assertTrue(result.ok)
+        self.assertIsNotNone(result_repo.created)
+        assert result_repo.created is not None
+        labels = [item["label"] for item in result_repo.created["chips"]]
+        self.assertEqual(labels, ["下巴闭口"])
+        raw_targets = result_repo.created["raw_output"]["issue_targets"]
+        self.assertEqual([item["label"] for item in raw_targets], ["黑头"])
+        self.assertEqual(result_repo.created["raw_output"]["generation_context"]["confirmed_focus"], "下巴闭口")
+        self.assertNotIn("focus_overrides", result_repo.created["raw_output"]["generation_context"])
+        prompt_text = llm.messages[1]["content"][0]["text"]
+        self.assertIn("用户画像 USER.md", prompt_text)
+        self.assertIn("生成上下文", prompt_text)
+        self.assertIn("下巴闭口", prompt_text)
+        self.assertIn("黑头", prompt_text)
 
 
 if __name__ == "__main__":

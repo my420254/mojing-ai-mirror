@@ -38,6 +38,7 @@ _REGION_ALIASES = {
     "前额": "额头",
     "额头": "额头",
     "鼻部": "鼻子",
+    "鼻翼": "鼻子",
     "左眼": "左眼周",
     "右眼": "右眼周",
     "左眼周": "左眼周",
@@ -258,14 +259,14 @@ class GenerateSkinDiaryTool(Tool):
         if not isinstance(signals, list):
             signals = []
 
+        generation_context = _parse_generation_context(self._query)
+        generation_context.update(_normalize_generation_input(generation_input or {}))
         issue_targets = self._collect_issue_targets(signals)
         issue_targets = await self._attach_crop_urls(
             issue_targets,
             image_url=str(profile.get("image_url") or "").strip(),
         )
         previous = await self._result_repo.get_latest(tenant_key)
-        generation_context = _parse_generation_context(self._query)
-        generation_context.update(_normalize_generation_input(generation_input or {}))
 
         model_payload = await self._ask_model(
             tenant_key=tenant_key,
@@ -386,28 +387,45 @@ class GenerateSkinDiaryTool(Tool):
         }
         payload = model_payload or {}
         raw_chips = payload.get("chips")
-        chips_by_label: dict[str, dict[str, Any]] = {}
+        targets_by_label = {
+            str(target.get("label") or "").strip(): target
+            for target in issue_targets
+            if str(target.get("label") or "").strip()
+        }
+
+        chips: list[dict[str, Any]] = []
         if isinstance(raw_chips, list):
-            for item in raw_chips:
+            for item in raw_chips[:5]:
                 if not isinstance(item, dict):
                     continue
                 label = str(item.get("label") or "").strip()
                 if label:
-                    chips_by_label[label] = item
+                    target = targets_by_label.get(label, {})
+                    fallback_analysis = f"该关注主要围绕{label}持续观察。"
+                    fallback_suggestion = (
+                        "、".join((target.get("care_suggestions") or [])[:2])
+                        or "建议温和护理并持续观察变化。"
+                    )
+                    chips.append({
+                        "label": label,
+                        "isNew": label not in previous_labels,
+                        "image_urls": list(target.get("image_urls") or []),
+                        "analysis": str(item.get("analysis") or fallback_analysis).strip(),
+                        "suggestion": str(item.get("suggestion") or fallback_suggestion).strip(),
+                    })
 
-        chips: list[dict[str, Any]] = []
-        for target in issue_targets[:5]:
-            label = target["label"]
-            model_chip = chips_by_label.get(label, {})
-            fallback_analysis = f"该问题主要集中在{'、'.join(target['regions']) or '局部区域'}。"
-            fallback_suggestion = "、".join(target["care_suggestions"][:2]) or "建议温和护理并持续观察变化。"
-            chips.append({
-                "label": label,
-                "isNew": label not in previous_labels,
-                "image_urls": list(target["image_urls"]),
-                "analysis": str(model_chip.get("analysis") or fallback_analysis).strip(),
-                "suggestion": str(model_chip.get("suggestion") or fallback_suggestion).strip(),
-            })
+        if not chips:
+            for target in issue_targets[:5]:
+                label = target["label"]
+                fallback_analysis = f"该问题主要集中在{'、'.join(target['regions']) or '局部区域'}。"
+                fallback_suggestion = "、".join(target["care_suggestions"][:2]) or "建议温和护理并持续观察变化。"
+                chips.append({
+                    "label": label,
+                    "isNew": label not in previous_labels,
+                    "image_urls": list(target["image_urls"]),
+                    "analysis": fallback_analysis,
+                    "suggestion": fallback_suggestion,
+                })
 
         summary_map = extract_skin_summary(profile, parse_json=self._skin_profile_repo.parse_json_field)
         state = _normalize_state(
@@ -579,13 +597,8 @@ def _build_user_prompt(
     previous_block = json.dumps(previous_result, ensure_ascii=False, indent=2) if previous_result else "（无历史肌肤日记）"
     context_block = json.dumps(generation_context, ensure_ascii=False, indent=2) if generation_context else "（手动或未指定）"
     return (
-        "请基于以下输入生成一份肌肤日记 JSON，输出格式、状态枚举、文案规则以系统提示词为准。\n\n"
-        "## 生成约束\n"
-        "- chips.label 必须从候选标签中选择，不要造新标签。\n"
-        "- chips 最多 5 个；morning_steps/evening_steps 各最多 4 个。\n"
-        "- 不推荐具体品牌或产品名，不使用诊断化、焦虑化措辞。\n"
-        "- 只能描述图片/画像可支持的视觉信息；用户主观感受只能作为护理提醒背景，不当作检测结论。\n"
-        "- 只输出 JSON，不加 markdown 代码块。\n\n"
+        "请基于以下动态输入生成一份肌肤日记 JSON。输出格式、字段含义、用户关注规则和文案边界"
+        "全部以系统提示词为准。\n\n"
         f"## Tenant\n{tenant_key}\n\n"
         f"## 生成上下文\n{context_block}\n\n"
         f"## 用户画像 USER.md\n{(user_profile or '（暂无）')[:3000]}\n\n"

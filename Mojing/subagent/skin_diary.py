@@ -11,14 +11,14 @@ Prompt 结构
     skin_diary.md                              ← 真稳定规则，便于前缀缓存
 
   Dynamic（每轮）：
-    USER.md + latest analysis from DB          ← 每轮注入，始终拿到最新分析
+    USER.md + SKIN_DIARY_TODO.md + latest analysis from DB
 
   Reminder（bubble-up，每轮）：
     子 Agent 自己的话题追踪状态                 ← topic_key = session_key，与主 Agent 隔离
 
 完整能力
 --------
-  Postprocess：每轮后台更新 USER.md（基于子 Agent 对话历史，不看主 Agent）
+  Postprocess：每轮后台更新 USER.md skin / SKIN_DIARY_TODO.md / BOUNDARIES.md
   Cold path：话题追踪（topic_key=session_key）
   Memory recall：查 source="skin_diary" 的记忆表（独立于主 Agent）
   工具：GenerateSkinDiaryTool（异步生成新版肌肤日记）
@@ -42,6 +42,7 @@ from Mojing.storage.session_repo import SessionRepository
 from Mojing.storage.skin_diary_result_repo import SkinDiaryResultRepository
 from Mojing.storage.skin_profile_repo import SkinProfileRepository
 from Mojing.storage.topic_repo import TopicRepository
+from Mojing.subagent.skin_diary_postprocess import SKIN_DIARY_TODO_DOC
 from Mojing.utils.skin_diary_time import resolve_skin_diary_generation_window
 
 if TYPE_CHECKING:
@@ -242,10 +243,10 @@ class SkinDiarySubagent(SubagentBase):
 
         # 后台 Hook 单例（构造一次，多轮复用）
         # hook 用独立的 lite LLM，不与子 Agent 对话的 pro LLM 竞争 caching。
-        from Mojing.agent.postprocess import PostprocessHook
         from Mojing.agent.cold_path import ColdPathHook
+        from Mojing.subagent.skin_diary_postprocess import SkinDiaryPostprocessHook
 
-        self._postprocess_hook: PostrunHook = PostprocessHook(
+        self._postprocess_hook: PostrunHook = SkinDiaryPostprocessHook(
             llm=hook_llm,
             document_repo=document_repo,
         )
@@ -272,7 +273,7 @@ class SkinDiarySubagent(SubagentBase):
     async def make_context_builder(self, tenant_key: str) -> ContextBuilder:
         """构建稳定前缀：skin_diary.md + compliance.md（共享合规层）。
 
-        USER.md 和最新肌肤分析都通过 fetch_dynamic_sections() 每轮动态注入，
+        USER.md、SKIN_DIARY_TODO.md 和最新肌肤分析都通过 fetch_dynamic_sections() 每轮动态注入，
         以避免分析刷新或文档更新后前缀缓存失效。
         """
         memory = MySQLMemory(db=self._db, tenant_key=tenant_key, source="skin_diary")
@@ -310,7 +311,7 @@ class SkinDiarySubagent(SubagentBase):
         *,
         report_id: str | None = None,
     ) -> list[str]:
-        """每轮注入 USER.md + 最新肌肤分析（动态，与稳定前缀分离）。
+        """每轮注入 USER.md + SKIN_DIARY_TODO.md + 最新肌肤分析（动态，与稳定前缀分离）。
 
         `report_id` 仅深度报告子 Agent 使用，本子 Agent 忽略；签名跟随基类
         以避免 SubagentStore 透传时 TypeError。
@@ -321,6 +322,14 @@ class SkinDiarySubagent(SubagentBase):
         user_md = await self._document_repo.get(tenant_key, "USER.md")
         if user_md and user_md.strip():
             sections.append(user_md.strip())
+
+        todo_md = await self._document_repo.get(tenant_key, SKIN_DIARY_TODO_DOC)
+        if todo_md and todo_md.strip():
+            sections.append(
+                "## 用户皮肤任务（SKIN_DIARY_TODO.md）\n"
+                f"{todo_md.strip()}\n\n"
+                "这些是用户已确认的皮肤护理/观察/复盘任务；优先用于承接安排，不要把它当作图片检测结论。"
+            )
 
         latest = await self._result_repo.get_latest(tenant_key)
         if latest:

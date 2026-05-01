@@ -102,7 +102,7 @@ steps[].effect：说功效是什么，有什么用，不是技术参数。
 
 硬约束
 
-• chips 里的 label 必须从候选标签里选，不要造新标签。
+• chips 里的 label 优先从候选标签里选；如果 USER.md 的 `## skin / ### current_concerns` 或生成上下文里的 `confirmed_focus` 明确要求承接某个关注，也可以使用该关注作为 label，但必须说明它是用户确认关注，不能写成图片检测发现。
 
 • chips 最多 5 个。
 
@@ -116,41 +116,38 @@ steps[].effect：说功效是什么，有什么用，不是技术参数。
 
 • 只输出 JSON，不加 markdown 代码块、不加解释。
 
-输入
+用户关注规则
 
-Tenant
+USER.md 中的 `## skin` 是用户在肌肤日记子 Agent 里沉淀的关注偏好：
 
-{tenant_key}
+• `### current_concerns`：用户希望本轮或近期肌肤日记重点承接的关注。
 
-用户画像（USER.md）
+• `### excluded_concerns`：用户明确表示本轮不要纳入新版肌肤日记的关注。
 
-{(user_profile or '(暂无)')[:3000]}
+生成上下文里的 `confirmed_focus` / `declined_focus` 是本轮最新确认，优先级高于 USER.md 里的旧记录。
 
-最新皮肤画像摘要
+生成 chips、summary 和护理步骤时必须遵守：
 
-• 肤龄阶段：{summary.get('skin_stage') or '未知'}
+1. 优先覆盖 current_concerns / confirmed_focus 中仍然有效的关注。
+2. 不要纳入 excluded_concerns / declined_focus 中用户明确排除的关注。
+3. 用户主诉或确认的关注不等于图片检测结论。若该关注没有被最新图片画像支持，只能表述为“用户确认关注/本轮希望观察”，不能说成“今日发现/图片发现”。
+4. 候选标签来自最新图片画像；它们是视觉证据。USER.md 和生成上下文是用户意图约束。两者冲突时，以用户本轮明确表达为准。
 
-• 肤色调：{summary.get('skin_tone_type') or '未知'}
+动态输入说明
 
-• 肤质：{summary.get('skin_type') or '未知'}
+工具会在 user 消息中提供以下动态输入：
 
-• 主要肤况：{summary.get('skin_concern') or '暂无'}
+• Tenant：当前租户，仅用于隔离上下文，不要写进给用户看的文案。
 
-• 问题分布：{summary.get('skin_concern_distribution') or '暂无'}
+• 生成上下文：本次触发原因、业务日期/时段，以及工具参数中的 `confirmed_focus`、`declined_focus`、`source`、`evidence`、`regeneration_reason`、`notes`。
 
-• 皮肤总评：{summary.get('skin_overall_state') or '暂无'}
+• 用户画像 USER.md：包含 `## skin` 关注偏好，以及图片分析链路维护的 Learned Skin Profile。
 
-• 皮肤优势：{summary.get('skin_advantages') or '暂无'}
+• 最新皮肤画像摘要：来自最新图片分析结果，是视觉判断的主要依据。
 
-• 护理关注点：{summary.get('skin_care_focus') or '暂无'}
+• 候选标签：图片画像支持的视觉候选，chips.label 和 focus_area 优先从这里选。
 
-昨日皮肤检测数据（首次检测则无此项）
-
-{yesterday_detection_data}
-
-候选标签（chips.label 和 focus_area 从这里选）
-
-{chr(10).join(issue_lines) if issue_lines else '- 暂无显著局部问题'}
+• 上一版肌肤日记：用于判断是否新增、延续、改善或保持稳定。
 
 ---
 

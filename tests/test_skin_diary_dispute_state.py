@@ -53,9 +53,17 @@ class _FakeRetakeLatestImageRepo:
 
 
 class _FakeDocumentRepo:
+    def __init__(self, docs: dict[str, str] | None = None) -> None:
+        self.docs = docs or {
+            "USER.md": (
+                "## skin\n\n### current_concerns\n\n"
+                "- 下巴闭口｜来源：用户主诉关注｜状态：待确认｜不作为图片检测结论"
+            )
+        }
+
     async def get(self, tenant_key: str, doc_name: str) -> str | None:
-        del tenant_key, doc_name
-        return "## skin\n\n### current_concerns\n\n- 下巴闭口｜来源：用户主诉关注｜状态：待确认｜不作为图片检测结论"
+        del tenant_key
+        return self.docs.get(doc_name)
 
 
 class _FakeResultRepo:
@@ -112,6 +120,20 @@ class SkinDiaryMarkdownStateTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(sections), 1)
         self.assertIn("current_concerns", sections[0])
         self.assertIn("下巴闭口", sections[0])
+
+    async def test_skin_diary_todo_document_is_injected(self) -> None:
+        agent = object.__new__(SkinDiarySubagent)
+        agent._document_repo = _FakeDocumentRepo({
+            "USER.md": "## skin\n\n（无内容）",
+            "SKIN_DIARY_TODO.md": "## active\n\n- [ ] due: tonight｜观察下巴闭口",
+        })  # type: ignore[attr-defined]
+        agent._result_repo = _FakeResultRepo()  # type: ignore[attr-defined]
+
+        sections = await agent.fetch_dynamic_sections("tenant-1")
+
+        joined = "\n".join(sections)
+        self.assertIn("用户皮肤任务", joined)
+        self.assertIn("观察下巴闭口", joined)
 
     async def test_generation_runtime_task_status_is_injected(self) -> None:
         agent = object.__new__(SkinDiarySubagent)
