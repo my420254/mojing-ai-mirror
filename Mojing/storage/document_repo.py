@@ -14,6 +14,8 @@ doc_name → doc_type 映射：
 from __future__ import annotations
 
 import hashlib
+from datetime import datetime
+from typing import Any
 
 from Mojing.storage.database import Database
 
@@ -51,6 +53,31 @@ class DocumentRepository:
                 )
                 row = await cur.fetchone()
         return row[0] if row else None
+
+    async def get_metadata(self, tenant_key: str, doc_name: str) -> dict[str, Any] | None:
+        """Return lightweight document metadata without loading large content."""
+        async with self._db.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    """
+                    SELECT content_hash, updated_at, created_at
+                    FROM nb_tenant_documents
+                    WHERE tenant_key = %s AND doc_name = %s AND is_active = 1
+                    ORDER BY updated_at DESC
+                    LIMIT 1
+                    """,
+                    (tenant_key, doc_name),
+                )
+                row = await cur.fetchone()
+                cols = [d[0] for d in cur.description] if cur.description else []
+        if row is None:
+            return None
+        item = dict(zip(cols, row))
+        for key in ("updated_at", "created_at"):
+            value = item.get(key)
+            if isinstance(value, datetime):
+                item[key] = value.strftime("%Y-%m-%d %H:%M:%S")
+        return item
 
     async def set(self, tenant_key: str, doc_name: str, content: str) -> None:
         """插入或更新一条文档记录（由后处理写入器调用）。"""

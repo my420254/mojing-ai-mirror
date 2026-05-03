@@ -6,6 +6,7 @@ import json
 import unittest
 
 from simpleclaw.core.messages import ToolCall
+from simpleclaw.harness.lifecycle import ToolGateDecision, ToolInvocationContext, ToolLifecycle
 from simpleclaw.runtime.task_protocol import TaskEnvelope
 from simpleclaw.tools.base import Tool, ToolResult
 from simpleclaw.tools.registry import ToolRegistry
@@ -56,6 +57,21 @@ class _DurableTool(Tool):
         )
 
 
+class _DenyHook:
+    def __init__(self) -> None:
+        self.seen: list[ToolInvocationContext] = []
+
+    async def before_tool(self, ctx: ToolInvocationContext) -> ToolGateDecision:
+        self.seen.append(ctx)
+        return ToolGateDecision.deny(
+            action="deferred",
+            reason="need_context",
+            phase="prerequisite_missing",
+            message_focus="ask for context first",
+            facts={"tenant_key": ctx.tenant_key},
+        )
+
+
 class ToolExecutionRuntimeTest(unittest.IsolatedAsyncioTestCase):
     async def test_structured_success_action_is_ok(self) -> None:
         registry = ToolRegistry()
@@ -88,6 +104,27 @@ class ToolExecutionRuntimeTest(unittest.IsolatedAsyncioTestCase):
         payload = json.loads(result.content)
         self.assertEqual(payload["action"], "queued")
         self.assertEqual(payload["queue_id"], "queue-1")
+
+    async def test_before_tool_gate_short_circuits_before_durable_submit(self) -> None:
+        runtime = _FakeRuntimeServices()
+        hook = _DenyHook()
+        registry = ToolRegistry(
+            runtime_services=runtime,  # type: ignore[arg-type]
+            tool_lifecycle=ToolLifecycle(before_tool_hooks=[hook]),
+        )
+        tool = _DurableTool()
+        tool._tenant_key = "tenant-1"  # type: ignore[attr-defined]
+        registry.register(tool)
+
+        result = await registry.execute(ToolCall(id="1", name="durable", arguments={}))
+
+        self.assertTrue(result.ok)
+        self.assertEqual(len(runtime.submitted), 0)
+        self.assertEqual(hook.seen[0].tenant_key, "tenant-1")
+        payload = json.loads(result.content)
+        self.assertEqual(payload["action"], "deferred")
+        self.assertEqual(payload["reason"], "need_context")
+        self.assertEqual(payload["message_focus"], "ask for context first")
 
     async def test_unknown_tool_is_failure(self) -> None:
         result = await ToolRegistry().execute(ToolCall(id="1", name="missing", arguments={}))

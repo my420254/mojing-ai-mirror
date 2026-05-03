@@ -141,7 +141,10 @@ class MainAgent:
         base_registry 的工具原样复制；tool_factories 按 tenant_key 实例化；
         staged_tool_factories 只在当前 stage 命中时实例化。
         """
-        reg = ToolRegistry(runtime_services=self._base_registry.runtime_services)
+        reg = ToolRegistry(
+            runtime_services=self._base_registry.runtime_services,
+            tool_lifecycle=self._make_tool_lifecycle(),
+        )
         for tool in self._base_registry._tools.values():
             reg.register(tool)
         for factory in self._tool_factories:
@@ -150,6 +153,19 @@ class MainAgent:
             if stage in allowed_stages:
                 reg.register(factory(tenant_key))
         return reg
+
+    def _make_tool_lifecycle(self):
+        from simpleclaw.harness.lifecycle import ToolLifecycle
+        from Mojing.harness.readiness import CapabilityReadinessService
+        from Mojing.harness.tool_gates import DeepReportGate
+
+        readiness = CapabilityReadinessService(
+            document_repo=self._document_repo,
+            image_repo=self._image_repo,
+            runtime_task_repo=self._runtime_task_repo,
+            deep_report_repo=self._deep_report_repo,
+        )
+        return ToolLifecycle(before_tool_hooks=[DeepReportGate(readiness)])
 
     # ------------------------------------------------------------------
     # 每轮动态段落（_run_main_turn 调用）

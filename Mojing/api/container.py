@@ -177,6 +177,7 @@ async def build_container() -> AppContainer:
         llm_cache_repo=llm_cache_repo,
         endpoint_url=_deep_research_url,
         runtime_task_repo=task_repo,
+        image_repo=image_repo,
     )
     subagents = [skin_diary_subagent, deep_report_subagent]
 

@@ -12,6 +12,7 @@ ReactLoop 持有一个 ToolRegistry，从不直接操作单个 Tool 对象。
 from __future__ import annotations
 
 from simpleclaw.core.messages import ToolCall
+from simpleclaw.harness.lifecycle import ToolLifecycle
 from simpleclaw.tools.base import Tool, ToolResult
 from simpleclaw.tools.execution_runtime import ToolExecutionRuntime
 
@@ -24,9 +25,16 @@ if TYPE_CHECKING:
 class ToolRegistry:
     """ReactLoop 会话中所有可用工具的注册表。"""
 
-    def __init__(self, runtime_services: "RuntimeServices | None" = None) -> None:
+    def __init__(
+        self,
+        runtime_services: "RuntimeServices | None" = None,
+        tool_lifecycle: ToolLifecycle | None = None,
+    ) -> None:
         self._tools: dict[str, Tool] = {}
-        self._execution_runtime = ToolExecutionRuntime(runtime_services)
+        self._execution_runtime = ToolExecutionRuntime(
+            runtime_services=runtime_services,
+            tool_lifecycle=tool_lifecycle,
+        )
 
     @property
     def runtime_services(self) -> "RuntimeServices | None":
@@ -34,6 +42,13 @@ class ToolRegistry:
 
     def set_runtime_services(self, runtime_services: "RuntimeServices | None") -> None:
         self._execution_runtime.set_runtime_services(runtime_services)
+
+    @property
+    def tool_lifecycle(self) -> ToolLifecycle | None:
+        return self._execution_runtime.tool_lifecycle
+
+    def set_tool_lifecycle(self, tool_lifecycle: ToolLifecycle | None) -> None:
+        self._execution_runtime.set_tool_lifecycle(tool_lifecycle)
 
     @property
     def tool_names(self) -> list[str]:

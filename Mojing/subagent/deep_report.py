@@ -24,6 +24,7 @@ from Mojing.storage.topic_repo import TopicRepository
 if TYPE_CHECKING:
     from simpleclaw.llm.base import LLMProvider
     from simpleclaw.runtime.side_effects import PostTurnEffects
+    from Mojing.storage.image_repo import ImageRepository
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
 
 _PROMPT_PATH = Path(__file__).parent / "prompt" / "deep_report.md"
@@ -403,6 +404,7 @@ class DeepReportSubagent(SubagentBase):
         llm_cache_repo: object | None = None,
         endpoint_url: str = "",
         runtime_task_repo: "RuntimeTaskRepository | None" = None,
+        image_repo: "ImageRepository | None" = None,
         post_turn_effects: "PostTurnEffects | None" = None,
     ) -> None:
         self._db = db
@@ -411,6 +413,7 @@ class DeepReportSubagent(SubagentBase):
         self._topic_repo = topic_repo
         self._endpoint_url = endpoint_url
         self._runtime_task_repo = runtime_task_repo
+        self._image_repo = image_repo
         self._prompt = _load_prompt()
         from Mojing.config import load_compliance
         self._compliance = load_compliance()
@@ -452,8 +455,19 @@ class DeepReportSubagent(SubagentBase):
     def make_tool_registry(self, tenant_key: str) -> ToolRegistry:
         del tenant_key
         from Mojing.tools.deep_research import DeepResearchTool
+        from simpleclaw.harness.lifecycle import ToolLifecycle
+        from Mojing.harness.readiness import CapabilityReadinessService
+        from Mojing.harness.tool_gates import DeepReportGate
 
-        registry = ToolRegistry()
+        readiness = CapabilityReadinessService(
+            document_repo=self._document_repo,
+            image_repo=self._image_repo,
+            runtime_task_repo=self._runtime_task_repo,
+            deep_report_repo=self._report_repo,
+        )
+        registry = ToolRegistry(
+            tool_lifecycle=ToolLifecycle(before_tool_hooks=[DeepReportGate(readiness)]),
+        )
         registry.register(
             DeepResearchTool(
                 endpoint_url=self._endpoint_url,

@@ -12,6 +12,7 @@ from typing import Any
 from loguru import logger
 
 from simpleclaw.core.messages import ToolCall
+from simpleclaw.harness.lifecycle import ToolGateDecision, ToolInvocationContext, ToolLifecycle
 from simpleclaw.runtime.services import RuntimeServices
 from simpleclaw.runtime.task_protocol import TaskEnvelope
 from simpleclaw.tools.base import Tool, ToolResult
@@ -42,8 +43,13 @@ class ToolExecutionRuntime:
         "deferred",
     }
 
-    def __init__(self, runtime_services: RuntimeServices | None = None) -> None:
+    def __init__(
+        self,
+        runtime_services: RuntimeServices | None = None,
+        tool_lifecycle: ToolLifecycle | None = None,
+    ) -> None:
         self._runtime_services = runtime_services
+        self._tool_lifecycle = tool_lifecycle
 
     @property
     def runtime_services(self) -> RuntimeServices | None:
@@ -51,6 +57,13 @@ class ToolExecutionRuntime:
 
     def set_runtime_services(self, runtime_services: RuntimeServices | None) -> None:
         self._runtime_services = runtime_services
+
+    @property
+    def tool_lifecycle(self) -> ToolLifecycle | None:
+        return self._tool_lifecycle
+
+    def set_tool_lifecycle(self, tool_lifecycle: ToolLifecycle | None) -> None:
+        self._tool_lifecycle = tool_lifecycle
 
     async def invoke(self, call: ToolCall, tool: Tool | None, available_tools: list[str]) -> ToolResult:
         if tool is None:
@@ -74,9 +87,65 @@ class ToolExecutionRuntime:
                 f"Invalid parameters for tool '{call.name}': " + "; ".join(str(e) for e in errors)
             )
 
+        gated = await self._invoke_before_tool(call, tool, params, available_tools)
+        if gated is not None:
+            return gated
+
         if tool.execution_mode == "durable":
             return await self._invoke_durable(tool, params)
         return await self._invoke_inline(tool, params)
+
+    async def _invoke_before_tool(
+        self,
+        call: ToolCall,
+        tool: Tool,
+        params: dict[str, Any],
+        available_tools: list[str],
+    ) -> ToolResult | None:
+        if self._tool_lifecycle is None:
+            return None
+        ctx = self._build_invocation_context(call, tool, params, available_tools)
+        try:
+            decision = await self._tool_lifecycle.before_tool(ctx)
+        except Exception as exc:
+            logger.warning("tool before_tool failed: tool={} err={}", call.name, exc)
+            return self._error_result(f"Tool '{call.name}' before_tool check failed: {self._stringify(exc)}")
+        if decision is None or decision.allowed:
+            return None
+        return self.normalize_result(self._gate_result(call.name, decision))
+
+    @staticmethod
+    def _build_invocation_context(
+        call: ToolCall,
+        tool: Tool,
+        params: dict[str, Any],
+        available_tools: list[str],
+    ) -> ToolInvocationContext:
+        metadata: dict[str, Any] = {}
+        for attr in (
+            "_tenant_key",
+            "_session_key",
+            "_origin_session_key",
+            "_query",
+            "_media",
+            "_message_id",
+        ):
+            value = getattr(tool, attr, None)
+            if value not in (None, ""):
+                metadata[attr.removeprefix("_")] = value
+
+        return ToolInvocationContext(
+            call=call,
+            tool=tool,
+            tool_name=call.name,
+            params=params,
+            available_tools=list(available_tools),
+            tenant_key=_clean_optional_str(getattr(tool, "_tenant_key", None)),
+            session_key=_clean_optional_str(getattr(tool, "_session_key", None)),
+            origin_session_key=_clean_optional_str(getattr(tool, "_origin_session_key", None)),
+            user_message=_clean_optional_str(getattr(tool, "_query", None)),
+            metadata=metadata,
+        )
 
     async def _invoke_inline(self, tool: Tool, params: dict[str, Any]) -> ToolResult:
         try:
@@ -168,3 +237,15 @@ class ToolExecutionRuntime:
         if not error.startswith("Error"):
             error = f"Error: {error}"
         return ToolResult(content=cls._with_error_hint(error), ok=False)
+
+    @staticmethod
+    def _gate_result(tool_name: str, decision: ToolGateDecision) -> ToolResult:
+        return ToolResult(
+            content=json.dumps(decision.to_payload(tool_name=tool_name), ensure_ascii=False),
+            ok=decision.ok,
+        )
+
+
+def _clean_optional_str(value: Any) -> str | None:
+    text = str(value or "").strip()
+    return text or None
