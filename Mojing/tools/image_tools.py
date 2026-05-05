@@ -19,8 +19,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-import time
 import uuid
+from datetime import UTC, datetime
+from typing import Any
 
 from loguru import logger
 
@@ -37,6 +38,8 @@ def build_image_analysis_envelope(
     session_key: str,
     origin_session_key: str | None = None,
     image_ref: str,
+    job_id: str | None = None,
+    image_id: str | None = None,
     message_id: str | None = None,
     query: str = "",
     source: str = "current_turn",
@@ -47,9 +50,9 @@ def build_image_analysis_envelope(
         source: "upload"（上传时框架自动派发）/ "current_turn"（LLM 用本轮上传图）
                 / "latest_known"（LLM 用历史最近一张）/ "explicit"
     """
-    job_id = uuid.uuid4().hex
+    job_id = str(job_id or uuid.uuid4().hex)
     msg_id = message_id or job_id
-    image_id = hashlib.md5(image_ref.encode()).hexdigest()
+    image_id = str(image_id or hashlib.md5(image_ref.encode()).hexdigest())
     payload_session_id = str(origin_session_key or "").strip() or session_key
 
     payload = {
@@ -97,9 +100,11 @@ class AnalyzeImageTool(Tool):
         self,
         *,
         image_repo: ImageRepository,
+        runtime_task_repo=None,
         dedupe_window_s: int = 300,
     ) -> None:
         self._image_repo = image_repo
+        self._runtime_task_repo = runtime_task_repo
         self._dedupe_window_s = max(0, dedupe_window_s)
         # 由 set_context() 每轮更新
         self._tenant_key = "__default__"
@@ -108,7 +113,6 @@ class AnalyzeImageTool(Tool):
         self._query = ""
         self._media: list[str] = []
         self._message_id: str | None = None
-        self._triggered_at: float = 0.0
 
     def set_context(
         self,
@@ -145,27 +149,120 @@ class AnalyzeImageTool(Tool):
             logger.warning("analyze_image: no image available for tenant={}", self._tenant_key)
             return ToolResult(content=json.dumps({"ok": False, "error": "no image available"}), ok=False)
 
-        # 去重：同一张图在窗口期内不重复投递
-        now = time.time()
-        if self._triggered_at and (now - self._triggered_at) < self._dedupe_window_s:
-            logger.debug("analyze_image deduped for tenant={}", self._tenant_key)
-            return ToolResult(content=json.dumps({"ok": True, "action": "deduped"}))
+        deduped = await self._dedupe_existing_analysis(image_ref)
+        if deduped is not None:
+            return deduped
+
+        try:
+            job = await self._image_repo.create_job(
+                tenant_key=self._tenant_key,
+                session_key=self._session_key,
+                image_ref=image_ref,
+                message_id=self._message_id,
+            )
+        except Exception as exc:
+            logger.warning("analyze_image create_job failed: tenant={} err={}", self._tenant_key, exc)
+            return ToolResult(
+                content=json.dumps({"ok": False, "error": "failed to create image analysis job"}),
+                ok=False,
+            )
 
         return build_image_analysis_envelope(
             tenant_key=self._tenant_key,
             session_key=self._session_key,
             origin_session_key=self._origin_session_key,
             image_ref=image_ref,
+            job_id=str(job["job_id"]),
+            image_id=str(job["image_id"]),
             message_id=self._message_id,
             query=self._query,
             source=source,
         )
 
     async def on_task_submitted(self, task: TaskEnvelope, queue_id: str) -> None:
-        self._triggered_at = time.time()
+        try:
+            await self._image_repo.mark_queued(
+                str(task.payload.get("job_id") or ""),
+                task_id=task.task_id,
+                queue_id=queue_id,
+                payload=task.payload,
+            )
+        except Exception as exc:
+            logger.warning(
+                "analyze_image mark_queued failed: tenant={} job_id={} err={}",
+                self._tenant_key,
+                task.payload.get("job_id"),
+                exc,
+            )
         logger.info(
             "analyze_image queued: tenant={} job_id={} queue_id={} image={}",
             self._tenant_key, task.payload.get("job_id"), queue_id, task.payload.get("image"),
+        )
+
+    async def _dedupe_existing_analysis(self, image_ref: str) -> ToolResult | None:
+        if self._dedupe_window_s <= 0:
+            return None
+        image_job_result, allow_runtime_fallback = await self._dedupe_by_image_job(image_ref)
+        if image_job_result is not None:
+            return image_job_result
+        if not allow_runtime_fallback:
+            return None
+        return await self._dedupe_by_runtime_task()
+
+    async def _dedupe_by_image_job(self, image_ref: str) -> tuple[ToolResult | None, bool]:
+        """Return (dedupe_result, allow_runtime_fallback)."""
+        if not hasattr(self._image_repo, "find_latest_job"):
+            return None, True
+        try:
+            latest = await self._image_repo.find_latest_job(self._tenant_key)
+        except Exception as exc:
+            logger.warning("analyze_image image job dedupe lookup failed: {}", exc)
+            return None, True
+        if not latest:
+            return None, True
+        latest_ref = str(latest.get("image_ref") or "").strip()
+        if latest_ref != str(image_ref or "").strip():
+            return None, False
+        status = str(latest.get("status") or "").strip().lower()
+        if status == "failed":
+            return None, False
+        age_s = _age_seconds(latest.get("created_at") or latest.get("updated_at"))
+        if age_s is None or age_s >= self._dedupe_window_s:
+            return None, False
+        return (
+            _deduped_result(
+                source="image_job",
+                status=status or "unknown",
+                job_id=str(latest.get("job_id") or ""),
+                age_s=age_s,
+            ),
+            False,
+        )
+
+    async def _dedupe_by_runtime_task(self) -> ToolResult | None:
+        if self._runtime_task_repo is None or not hasattr(self._runtime_task_repo, "find_latest_task_for"):
+            return None
+        try:
+            latest = await self._runtime_task_repo.find_latest_task_for(
+                tenant_key=self._tenant_key,
+                task_type=MojingTaskType.IMAGE_ANALYSIS,
+            )
+        except Exception as exc:
+            logger.warning("analyze_image runtime dedupe lookup failed: {}", exc)
+            return None
+        if not latest:
+            return None
+        status = str(latest.get("status") or "").strip().lower()
+        if status == "failed":
+            return None
+        age_s = _age_seconds(latest.get("created_at") or latest.get("updated_at"))
+        if age_s is None or age_s >= self._dedupe_window_s:
+            return None
+        return _deduped_result(
+            source="runtime_task",
+            status=status or "unknown",
+            task_id=str(latest.get("task_id") or ""),
+            age_s=age_s,
         )
 
     def durable_result(self, task: TaskEnvelope, queue_id: str) -> ToolResult:
@@ -186,3 +283,56 @@ class AnalyzeImageTool(Tool):
                 ensure_ascii=False,
             )
         )
+
+
+def _age_seconds(value: Any) -> float | None:
+    dt = _coerce_datetime(value)
+    if dt is None:
+        return None
+    now = datetime.now(dt.tzinfo) if dt.tzinfo is not None else datetime.now(UTC).replace(tzinfo=None)
+    return max(0.0, (now - dt).total_seconds())
+
+
+def _coerce_datetime(value: Any) -> datetime | None:
+    if isinstance(value, datetime):
+        return value
+    text = str(value or "").strip()
+    if not text:
+        return None
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"):
+        try:
+            return datetime.strptime(text, fmt)
+        except ValueError:
+            continue
+    try:
+        return datetime.fromisoformat(text)
+    except ValueError:
+        return None
+
+
+def _deduped_result(
+    *,
+    source: str,
+    status: str,
+    age_s: float,
+    job_id: str = "",
+    task_id: str = "",
+) -> ToolResult:
+    payload = {
+        "ok": True,
+        "action": "deduped",
+        "source": source,
+        "status": status,
+        "age_seconds": int(age_s),
+        "message_focus": (
+            "这张图片最近已经提交过基础图片分析，不要重复触发 analyze_image。"
+            "如果用户追问专业分析结果，先正常聊天或说明基础分析仍在处理中。"
+        ),
+    }
+    if job_id:
+        payload["job_id"] = job_id
+    if task_id:
+        payload["task_id"] = task_id
+    return ToolResult(content=json.dumps(payload, ensure_ascii=False))

@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     from simpleclaw.llm.base import LLMProvider
     from simpleclaw.runtime.services import RuntimeServices
     from Mojing.storage.document_repo import DocumentRepository
+    from Mojing.storage.image_repo import ImageRepository
     from Mojing.storage.skin_diary_result_repo import SkinDiaryResultRepository
     from Mojing.storage.skin_profile_repo import SkinProfileRepository
     from Mojing.storage.subagent_store import SubagentStore
@@ -115,6 +116,7 @@ def make_skin_profile_sync_executor(
     *,
     skin_repo: "SkinProfileRepository",
     document_repo: "DocumentRepository",
+    image_repo: "ImageRepository | None" = None,
     tenant_state_repo: "TenantStateRepository | None" = None,
     skin_diary_result_repo: "SkinDiaryResultRepository | None" = None,
     runtime: "RuntimeServices | None" = None,
@@ -139,6 +141,7 @@ def make_skin_profile_sync_executor(
         syncer = SkinProfileSyncer(
             skin_repo=skin_repo,
             document_repo=document_repo,
+            image_repo=image_repo,
             tenant_state_repo=tenant_state_repo,
         )
         result = await syncer.sync(tenant_key)
@@ -391,22 +394,38 @@ def make_deep_research_executor(
                 summary=f"deep research accepted: HTTP {response.status_code}",
                 details={"http_status": response.status_code},
             )
+        body_preview = _response_body_preview(response)
         error = f"HTTP {response.status_code}"
+        if body_preview:
+            error = f"{error}: {body_preview}"
         logger.warning(
-            "executor.deep_research http_error: tenant={} status={}",
-            tenant_key, response.status_code,
+            "executor.deep_research http_error: tenant={} status={} body={}",
+            tenant_key, response.status_code, body_preview,
         )
         return TaskExecutionResult.failed(
             error,
             summary=f"deep research upstream error: {error}",
-            details={"http_status": response.status_code},
+            details={"http_status": response.status_code, "response_body": body_preview},
         )
 
     return execute
 
 
+def _response_body_preview(response: httpx.Response, *, limit: int = 800) -> str:
+    text = ""
+    try:
+        text = response.text
+    except Exception:
+        return ""
+    text = " ".join(str(text or "").split())
+    if len(text) > limit:
+        return text[:limit] + "...[truncated]"
+    return text
+
+
 def make_image_analysis_executor(
     endpoint_url: str,
+    image_repo: "ImageRepository | None" = None,
     timeout_s: float = 30.0,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
     """向图片分析 webhook 发 HTTP 请求。"""
@@ -414,17 +433,40 @@ def make_image_analysis_executor(
     async def execute(task: TaskEnvelope) -> TaskExecutionResult:
         payload = task.payload
         tenant_key = payload.get("tenant_key", task.tenant_key or "")
+        job_id = str(payload.get("job_id") or "").strip()
+
+        if image_repo is not None and job_id:
+            try:
+                await image_repo.mark_running(job_id)
+            except Exception as exc:
+                logger.warning("executor.image_analysis mark_running failed: {}", exc)
 
         try:
             async with httpx.AsyncClient(timeout=float(timeout_s)) as client:
                 response = await client.post(endpoint_url, json=payload)
         except Exception as exc:
+            if image_repo is not None and job_id:
+                try:
+                    await image_repo.mark_failed(job_id, error=str(exc))
+                except Exception as mark_exc:
+                    logger.warning("executor.image_analysis mark_failed failed: {}", mark_exc)
             return TaskExecutionResult.failed(
                 str(exc),
                 summary=f"image analysis request failed: {exc}",
             )
 
         if 200 <= response.status_code < 300:
+            response_payload = _response_payload(response)
+            external_job_id = _external_job_id(response_payload)
+            if image_repo is not None and job_id:
+                try:
+                    await image_repo.mark_triggered(
+                        job_id,
+                        external_job_id=external_job_id,
+                        response=response_payload,
+                    )
+                except Exception as exc:
+                    logger.warning("executor.image_analysis mark_triggered failed: {}", exc)
             logger.info(
                 "executor.image_analysis ok: tenant={} status={}",
                 tenant_key, response.status_code,
@@ -439,6 +481,11 @@ def make_image_analysis_executor(
             "executor.image_analysis http_error: tenant={} status={}",
             tenant_key, response.status_code,
         )
+        if image_repo is not None and job_id:
+            try:
+                await image_repo.mark_failed(job_id, error=error)
+            except Exception as exc:
+                logger.warning("executor.image_analysis mark_failed failed: {}", exc)
         return TaskExecutionResult.failed(
             error,
             summary=f"image analysis upstream error: {error}",
@@ -446,6 +493,24 @@ def make_image_analysis_executor(
         )
 
     return execute
+
+
+def _response_payload(response: httpx.Response) -> Any:
+    try:
+        return response.json()
+    except Exception:
+        text = response.text
+        return {"text": text[:2000]} if text else {}
+
+
+def _external_job_id(payload: Any) -> str | None:
+    if not isinstance(payload, dict):
+        return None
+    for key in ("job_id", "task_id", "analysis_id", "id"):
+        value = str(payload.get(key) or "").strip()
+        if value:
+            return value
+    return None
 
 
 def make_subagent_dispatch_executor(

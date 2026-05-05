@@ -19,6 +19,8 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, AsyncIterator
 
+from loguru import logger
+
 from simpleclaw.core.events import DoneEvent, ErrorEvent, Event, TextEvent, ToolResultEvent
 from simpleclaw.core.messages import AssistantMessage, ToolCall, ToolResultMessage, UserMessage
 from simpleclaw.llm.base import LLMProvider
@@ -189,7 +191,10 @@ class ReactLoop:
 
             # 解耦工具：触发后不等待，不阻塞主循环。
             for call in decoupled:
-                asyncio.create_task(self.tool_registry.execute(call))
+                asyncio.create_task(
+                    self._fire_decoupled(call),
+                    name=f"decoupled-tool:{call.name}",
+                )
 
             if not coupled:
                 self.messages[-1] = AssistantMessage(text_buffer, [])
@@ -210,6 +215,20 @@ class ReactLoop:
             # 回到循环顶部 → 下次 LLM 调用时工具结果已在历史中。
 
         yield ErrorEvent(message=f"ReactLoop exceeded max_iterations={self.max_iterations}")
+
+    async def _fire_decoupled(self, call: ToolCall) -> None:
+        """Run a fire-and-forget tool and make failures observable."""
+        try:
+            result = await self.tool_registry.execute(call)
+        except Exception as exc:
+            logger.exception("decoupled tool failed: tool={} err={}", call.name, exc)
+            return
+        if not result.ok:
+            logger.warning(
+                "decoupled tool returned not ok: tool={} result={}",
+                call.name,
+                result.content,
+            )
 
     # ------------------------------------------------------------------
     # 消息组装

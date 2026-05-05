@@ -10,6 +10,7 @@ from loguru import logger
 
 from Mojing.runtime.task_types import MojingTaskType
 from Mojing.storage.deep_report_repo import DeepReportRepository
+from Mojing.storage.image_repo import ImageRepository
 from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
 from Mojing.storage.skin_profile_repo import SkinProfileRepository
 
@@ -23,6 +24,7 @@ class TriggeredTaskMonitor:
         runtime_task_repo: RuntimeTaskRepository,
         deep_report_repo: DeepReportRepository,
         skin_profile_repo: SkinProfileRepository,
+        image_repo: ImageRepository | None = None,
         interval_s: float = 30.0,
         batch_size: int = 100,
         image_timeout_min: int = 5,
@@ -31,6 +33,7 @@ class TriggeredTaskMonitor:
         self._runtime_task_repo = runtime_task_repo
         self._deep_report_repo = deep_report_repo
         self._skin_profile_repo = skin_profile_repo
+        self._image_repo = image_repo
         self._interval_s = max(1.0, float(interval_s))
         self._batch_size = max(1, int(batch_size))
         self._image_timeout = timedelta(minutes=max(1, image_timeout_min))
@@ -113,13 +116,29 @@ class TriggeredTaskMonitor:
         if not tenant_key:
             return
         created_at = task.get("created_at") or ""
-        if await self._skin_profile_repo.has_profile_since(
+        profile = await self._skin_profile_repo.find_profile_since(
             tenant_key=tenant_key,
             since=created_at,
             image_id=str(payload.get("image_id") or "").strip() or None,
             image_ref=str(payload.get("image") or payload.get("image_ref") or "").strip() or None,
             message_id=str(payload.get("message_id") or "").strip() or None,
-        ):
+        )
+        if profile is not None:
+            if self._image_repo is not None:
+                job_id = str(payload.get("job_id") or "").strip()
+                try:
+                    if job_id:
+                        await self._image_repo.mark_profile_available(
+                            job_id,
+                            profile_id=profile.get("profile_id"),
+                        )
+                    else:
+                        await self._image_repo.mark_profile_available_for_profile(
+                            tenant_key,
+                            profile,
+                        )
+                except Exception as exc:
+                    logger.warning("TriggeredTaskMonitor image job mark_profile_available failed: {}", exc)
             await self._runtime_task_repo.mark_task_succeeded(
                 str(task["task_id"]),
                 summary="image analysis profile is available",
@@ -127,6 +146,13 @@ class TriggeredTaskMonitor:
             return
 
         if _is_timeout(created_at, self._image_timeout):
+            if self._image_repo is not None:
+                job_id = str(payload.get("job_id") or "").strip()
+                if job_id:
+                    try:
+                        await self._image_repo.mark_failed(job_id, error="image analysis completion timeout")
+                    except Exception as exc:
+                        logger.warning("TriggeredTaskMonitor image job mark_failed failed: {}", exc)
             await self._runtime_task_repo.mark_task_failed(
                 str(task["task_id"]),
                 error="image analysis completion timeout",

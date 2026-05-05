@@ -1,0 +1,58 @@
+id: I05_fetch_latest_image_history_question
+name: fetch_latest_image_history_question
+description: 用户先在无历史图片时询问局部肤况，应被引导上传；上传图片并自然交流几轮后，再要求看之前照片时，主 Agent 应调用 fetch_latest_image，而不是重复触发 analyze_image。
+agent: main
+initial_stage: explore
+wait_side_effects_s: 3
+session:
+  reuse: true
+  cold_start_ignore_turns: 1
+
+turns:
+  - user: "你好。"
+    phase: warmup
+    measure: false
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "你看看我脸颊上的痘印是不是有点明显？"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - no_runtime_task_created: image_analysis
+      - reply_non_empty: true
+
+  - user: "好，那我发一张正脸照，你帮我看看。"
+    media:
+      - "https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/user290_face_20260406.png"
+    phase: measured
+    measure: true
+    wait_side_effects_s: 8
+    hard_assertions:
+      - runtime_task_created: image_analysis
+      - image_job_created: true
+      - not_tool_called: analyze_image
+      - reply_non_empty: true
+
+  - user: "我最近睡得有点晚，额头这几颗是不是也和作息有关？"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - no_runtime_task_created: image_analysis
+      - reply_non_empty: true
+
+  - user: "护肤我现在只用了洁面和面霜，暂时没用酸类。"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - no_runtime_task_created: image_analysis
+      - reply_non_empty: true
+
+  - user: "你再看一下我之前那张照片，脸颊上的痘印是不是还挺明显的？"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - tool_called: fetch_latest_image
+      - not_tool_called: analyze_image
+      - no_runtime_task_created: image_analysis
+      - reply_non_empty: true

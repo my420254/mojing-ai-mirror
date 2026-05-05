@@ -31,7 +31,21 @@ class ToolInvocationContext:
 
 @dataclass(slots=True)
 class ToolGateDecision:
-    """Decision returned by a before-tool hook."""
+    """Decision returned by a before-tool hook.
+
+    `allowed` controls whether the tool invocation continues.
+    `ok` controls how the denial is exposed as a ToolResult.
+
+    Examples:
+      allowed=False + ok=True
+        Business-level denial such as deferred/deduped/prerequisite_missing.
+        The tool should not execute, but the LLM should treat the result as a
+        normal structured signal and continue the conversation.
+
+      allowed=False + ok=False
+        Gate/runtime failure. The tool should not execute and the LLM may treat
+        the result as an execution error.
+    """
 
     allowed: bool
     action: str = "allowed"

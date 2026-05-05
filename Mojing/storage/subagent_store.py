@@ -206,7 +206,7 @@ class SubagentStore:
                 tool_registry.set_runtime_services(self._postprocess_runtime)
 
             # 为工具注入租户上下文（支持 set_context() 协议）
-            for tool in tool_registry._tools.values():
+            for tool in tool_registry.tools:
                 if hasattr(tool, "set_context"):
                     tool.set_context(
                         tenant_key=tenant_key,

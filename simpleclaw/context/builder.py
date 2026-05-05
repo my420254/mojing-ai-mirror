@@ -18,10 +18,14 @@
 
 from __future__ import annotations
 
+import json
+from typing import Any
+
 from simpleclaw.core.messages import AssistantMessage, ToolResultMessage, UserMessage
 from simpleclaw.memory.base import Memory
 
 _HISTORICAL_IMAGE_PLACEHOLDER = "[用户已上传图片]"
+_FETCHED_IMAGE_ACTION = "image_fetched"
 
 
 class ContextBuilder:
@@ -101,6 +105,7 @@ class ContextBuilder:
                 last_user_idx = i
 
         # --- 对话历史 ---
+        fetched_image_contexts: list[dict] = []
         for idx, msg in enumerate(history):
             if isinstance(msg, UserMessage):
                 # reminder 冒泡：紧贴生成点，插在最后一条用户消息之前
@@ -137,6 +142,13 @@ class ContextBuilder:
                     "tool_call_id": msg.call_id,
                     "content": msg.content,
                 })
+                if last_user_idx is not None and idx > last_user_idx:
+                    image_context = _build_fetched_image_context(msg.content)
+                    if image_context:
+                        fetched_image_contexts.append(image_context)
+
+        for image_context in fetched_image_contexts:
+            result.append(image_context)
 
         if reminder and (append_reminder_at_end or last_user_idx is None):
             result.append({"role": "system", "content": reminder})
@@ -192,3 +204,47 @@ def _replace_historical_images(content):
         )
 
     return "\n".join(text_parts).strip() or _HISTORICAL_IMAGE_PLACEHOLDER
+
+
+def _build_fetched_image_context(tool_content: str) -> dict | None:
+    payload = _parse_json_object(tool_content)
+    if not payload:
+        return None
+    if str(payload.get("action") or "").strip() != _FETCHED_IMAGE_ACTION:
+        return None
+
+    image_url = str(payload.get("image_url") or "").strip()
+    if not image_url:
+        return None
+
+    focus = str(payload.get("message_focus") or "").strip()
+    uploaded_at = str(payload.get("uploaded_at") or "").strip()
+    source = str(payload.get("source") or "").strip()
+    details = []
+    if uploaded_at:
+        details.append(f"上传时间：{uploaded_at}")
+    if source:
+        details.append(f"来源：{source}")
+    detail_text = "\n".join(details)
+    text = (
+        "【系统补充的历史图片】\n"
+        f"{focus or '这是一张用户之前上传的历史皮肤照，请结合当前问题看图回答。'}"
+    )
+    if detail_text:
+        text += "\n" + detail_text
+
+    return {
+        "role": "user",
+        "content": [
+            {"type": "text", "text": text},
+            {"type": "image_url", "image_url": {"url": image_url}},
+        ],
+    }
+
+
+def _parse_json_object(content: str) -> dict[str, Any] | None:
+    try:
+        value = json.loads(content)
+    except Exception:
+        return None
+    return value if isinstance(value, dict) else None

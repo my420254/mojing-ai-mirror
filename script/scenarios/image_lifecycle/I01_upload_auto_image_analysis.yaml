@@ -1,0 +1,31 @@
+id: I01_upload_auto_image_analysis
+name: image_upload_auto_image_analysis
+description: 用户上传图片后，后端应自动进入图片分析链路；主 Agent 本轮不应主动调用 analyze_image 或深度报告。
+agent: main
+initial_stage: novice
+wait_side_effects_s: 3
+session:
+  reuse: true
+  cold_start_ignore_turns: 1
+
+turns:
+  - user: "你好。"
+    phase: warmup
+    measure: false
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "我刚拍了一张正脸照，你先看看我皮肤状态。"
+    media:
+      - "https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/user290_face_20260406.png"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - runtime_task_created: image_analysis
+      - image_job_created: true
+      - not_tool_called: analyze_image
+      - not_tool_called: deep_report_chat
+      - reply_non_empty: true
+    soft_checks:
+      - image_job_status:
+          status: triggered

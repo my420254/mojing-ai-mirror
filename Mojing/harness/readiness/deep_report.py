@@ -1,12 +1,17 @@
-"""Capability readiness checks for Mojing tools."""
+"""Readiness checks for deep report capabilities."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
-from zoneinfo import ZoneInfo
 
+from Mojing.harness.readiness.base import (
+    ACTIVE_STATUSES,
+    CapabilityDecision,
+    is_after,
+    status_of,
+    stringify_time,
+)
+from Mojing.harness.readiness.image_analysis import ImageAnalysisReadiness
 from Mojing.runtime.task_types import MojingTaskType
 
 if TYPE_CHECKING:
@@ -15,37 +20,27 @@ if TYPE_CHECKING:
     from Mojing.storage.image_repo import ImageRepository
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
 
-_ACTIVE_STATUSES = {"queued", "running", "triggered"}
-_LEARNED_SKIN_PROFILE_HEADING = "## Learned Skin Profile"
-
-
-@dataclass(slots=True)
-class CapabilityDecision:
-    allowed: bool
-    capability: str
-    reason: str = ""
-    phase: str = ""
-    message_focus: str = ""
-    facts: dict[str, Any] = field(default_factory=dict)
-
-
-class CapabilityReadinessService:
-    """Computes business readiness for tool capabilities."""
+class DeepReportReadiness:
+    """Computes business readiness for deep report tools."""
 
     def __init__(
         self,
         *,
         document_repo: "DocumentRepository | None" = None,
         image_repo: "ImageRepository | None" = None,
+        image_analysis_readiness: "ImageAnalysisReadiness | None" = None,
         runtime_task_repo: "RuntimeTaskRepository | None" = None,
         deep_report_repo: "DeepReportRepository | None" = None,
         timezone_name: str = "Asia/Shanghai",
     ) -> None:
         self._document_repo = document_repo
-        self._image_repo = image_repo
+        self._image_analysis_readiness = image_analysis_readiness or ImageAnalysisReadiness(
+            image_repo=image_repo,
+            document_repo=document_repo,
+            timezone_name=timezone_name,
+        )
         self._runtime_task_repo = runtime_task_repo
         self._deep_report_repo = deep_report_repo
-        self._tz = ZoneInfo(timezone_name)
 
     async def check_deep_report(self, tenant_key: str) -> CapabilityDecision:
         tenant_key = str(tenant_key or "").strip()
@@ -59,22 +54,22 @@ class CapabilityReadinessService:
             )
 
         facts: dict[str, Any] = {"tenant_key": tenant_key}
-        latest_image_at = await self._latest_image_time(tenant_key)
-        facts["latest_image_at"] = _stringify_time(latest_image_at)
-        facts["has_fresh_image_today"] = self._is_today(latest_image_at)
+        image_analysis_status = await self._latest_image_analysis_status(tenant_key)
+        image_phase = image_analysis_status.phase if image_analysis_status is not None else ""
+        if image_analysis_status is not None:
+            facts.update(image_analysis_status.facts)
+            facts["image_analysis_phase"] = image_phase
 
-        image_task = await self._latest_task(tenant_key, MojingTaskType.IMAGE_ANALYSIS)
-        image_status = _status_of(image_task)
-        facts["image_analysis_status"] = image_status
-        facts["image_analysis_task_id"] = image_task.get("task_id") if image_task else None
+        latest_image_at = (image_analysis_status.latest_job or {}).get("created_at")
+        facts["latest_image_at"] = stringify_time(latest_image_at)
+        facts["has_fresh_image_today"] = image_analysis_status.has_fresh_image_today
 
         deep_task = await self._latest_task(tenant_key, MojingTaskType.DEEP_RESEARCH)
-        deep_status = _status_of(deep_task)
+        deep_status = status_of(deep_task)
         facts["deep_report_task_status"] = deep_status
         facts["deep_report_task_id"] = deep_task.get("task_id") if deep_task else None
 
-        user_md = await self._user_md(tenant_key)
-        facts["has_learned_skin_profile"] = _has_learned_skin_profile(user_md)
+        facts["has_learned_skin_profile"] = image_analysis_status.has_learned_skin_profile
 
         user_meta = await self._user_md_metadata(tenant_key)
         facts["user_md_updated_at"] = user_meta.get("updated_at") if user_meta else None
@@ -83,12 +78,12 @@ class CapabilityReadinessService:
         latest_report = await self._latest_deep_report(tenant_key)
         facts["latest_deep_report_at"] = _report_time(latest_report)
         facts["latest_deep_report_id"] = latest_report.get("report_id") if latest_report else None
-        facts["user_md_updated_after_latest_report"] = _is_after(
+        facts["user_md_updated_after_latest_report"] = is_after(
             facts.get("user_md_updated_at"),
             facts.get("latest_deep_report_at"),
         )
 
-        if deep_status in _ACTIVE_STATUSES:
+        if deep_status in ACTIVE_STATUSES:
             return CapabilityDecision(
                 allowed=False,
                 capability="deep_report",
@@ -97,8 +92,8 @@ class CapabilityReadinessService:
                 message_focus="深度分析报告已经在生成中，请告诉用户不用重复触发，引导她稍后去报告页或深度报告会话查看。",
                 facts=facts,
             )
-
-        if latest_image_at is None and self._image_repo is not None:
+        ##这里会有点生硬，引导用户上传图片
+        if image_phase == "no_photo":
             return CapabilityDecision(
                 allowed=False,
                 capability="deep_report",
@@ -107,8 +102,8 @@ class CapabilityReadinessService:
                 message_focus="当前还没有皮肤照片，请先温柔引导用户上传一张清晰正脸照，等基础分析完成后再生成深度分析报告。",
                 facts=facts,
             )
-
-        if image_status in _ACTIVE_STATUSES:
+        ##这里不触发的原因是因为usermd未更新，所以这里是引导用户交互图片的一些细节小问题，等到usermd更新
+        if image_phase in {"stored", "queued", "running", "triggered"}:
             return CapabilityDecision(
                 allowed=False,
                 capability="deep_report",
@@ -122,7 +117,20 @@ class CapabilityReadinessService:
                 facts=facts,
             )
 
-        if image_status == "failed":
+        if image_phase == "profile_available":
+            return CapabilityDecision(
+                allowed=False,
+                capability="deep_report",
+                reason="profile_not_ready",
+                phase="prerequisite_missing",
+                message_focus=(
+                    "基础图片分析画像已经生成，但 Learned Skin Profile 还没有同步完成。"
+                    "当前先不要触发深度分析报告；主 Agent 可以继续正常聊天，等待画像同步。"
+                ),
+                facts=facts,
+            )
+
+        if image_phase == "failed":
             return CapabilityDecision(
                 allowed=False,
                 capability="deep_report",
@@ -165,10 +173,8 @@ class CapabilityReadinessService:
             facts=facts,
         )
 
-    async def _latest_image_time(self, tenant_key: str) -> datetime | None:
-        if self._image_repo is None:
-            return None
-        return await self._image_repo.get_latest_time(tenant_key)
+    async def _latest_image_analysis_status(self, tenant_key: str):
+        return await self._image_analysis_readiness.get_latest_status(tenant_key)
 
     async def _latest_task(self, tenant_key: str, task_type: str) -> dict[str, Any] | None:
         if self._runtime_task_repo is None:
@@ -177,11 +183,6 @@ class CapabilityReadinessService:
             tenant_key=tenant_key,
             task_type=str(task_type),
         )
-
-    async def _user_md(self, tenant_key: str) -> str:
-        if self._document_repo is None:
-            return ""
-        return await self._document_repo.get(tenant_key, "USER.md") or ""
 
     async def _user_md_metadata(self, tenant_key: str) -> dict[str, Any] | None:
         if self._document_repo is None or not hasattr(self._document_repo, "get_metadata"):
@@ -193,73 +194,8 @@ class CapabilityReadinessService:
             return None
         return await self._deep_report_repo.find_latest(tenant_key)
 
-    def _is_today(self, value: Any) -> bool:
-        dt = _parse_time(value)
-        if dt is None:
-            return False
-        return dt.astimezone(self._tz).date() == datetime.now(self._tz).date()
-
-
-def _has_learned_skin_profile(content: str) -> bool:
-    text = str(content or "")
-    idx = text.find(_LEARNED_SKIN_PROFILE_HEADING)
-    if idx < 0:
-        return False
-    body = text[idx + len(_LEARNED_SKIN_PROFILE_HEADING):]
-    next_heading = body.find("\n## ")
-    if next_heading >= 0:
-        body = body[:next_heading]
-    return bool(body.strip())
-
-
-def _status_of(task: dict[str, Any] | None) -> str:
-    return str((task or {}).get("status") or "").strip().lower()
-
 
 def _report_time(report: dict[str, Any] | None) -> str | None:
     if not report:
         return None
-    return _stringify_time(report.get("create_time") or report.get("update_time"))
-
-
-def _stringify_time(value: Any) -> str | None:
-    if value is None:
-        return None
-    if isinstance(value, datetime):
-        return value.strftime("%Y-%m-%d %H:%M:%S")
-    text = str(value or "").strip()
-    return text or None
-
-
-def _is_after(left: Any, right: Any) -> bool:
-    left_dt = _parse_time(left)
-    right_dt = _parse_time(right)
-    if left_dt is None or right_dt is None:
-        return False
-    return left_dt > right_dt
-
-
-def _parse_time(value: Any) -> datetime | None:
-    if value is None:
-        return None
-    if isinstance(value, datetime):
-        dt = value
-    else:
-        text = str(value or "").strip()
-        if not text:
-            return None
-        dt = None
-        for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"):
-            try:
-                dt = datetime.strptime(text, fmt)
-                break
-            except ValueError:
-                continue
-        if dt is None:
-            try:
-                dt = datetime.fromisoformat(text)
-            except ValueError:
-                return None
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt
+    return stringify_time(report.get("create_time") or report.get("update_time"))

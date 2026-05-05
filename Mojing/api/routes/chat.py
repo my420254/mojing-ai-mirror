@@ -51,10 +51,16 @@ async def _ingest_uploaded_images(
     for image_ref in media:
         if not isinstance(image_ref, str) or not image_ref.strip():
             continue
+        job = None
         try:
-            await c.image_repo.store(tenant_key, session_key, image_ref)
+            job = await c.image_repo.create_job(
+                tenant_key=tenant_key,
+                session_key=session_key,
+                image_ref=image_ref,
+                message_id=message_id,
+            )
         except Exception as exc:
-            logger.warning("image_repo.store 失败：{}", exc)
+            logger.warning("image_repo.create_job 失败：{}", exc)
             continue
         try:
             envelope = build_image_analysis_envelope(
@@ -62,16 +68,29 @@ async def _ingest_uploaded_images(
                 session_key=session_key,
                 origin_session_key=origin_session_key,
                 image_ref=image_ref,
+                job_id=str(job["job_id"]),
+                image_id=str(job["image_id"]),
                 message_id=message_id,
                 query=query or "",
                 source="upload",
             )
             queue_id = await c.runtime.submit_task(envelope)
+            await c.image_repo.mark_queued(
+                str(job["job_id"]),
+                task_id=envelope.task_id,
+                queue_id=queue_id,
+                payload=envelope.payload,
+            )
             logger.info(
                 "image_analysis auto-triggered on upload: tenant={} image_ref={} queue_id={}",
                 tenant_key, image_ref, queue_id,
             )
         except Exception as exc:
+            try:
+                if job:
+                    await c.image_repo.mark_failed(str(job["job_id"]), error=str(exc))
+            except Exception as mark_exc:
+                logger.warning("image_analysis 自动派发失败后 mark_failed 失败：{}", mark_exc)
             logger.warning("image_analysis 自动派发失败：{}", exc)
 
 

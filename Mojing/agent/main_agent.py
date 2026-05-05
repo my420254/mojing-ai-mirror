@@ -145,7 +145,11 @@ class MainAgent:
             runtime_services=self._base_registry.runtime_services,
             tool_lifecycle=self._make_tool_lifecycle(),
         )
-        for tool in self._base_registry._tools.values():
+        for tool in self._base_registry.tools:
+            if hasattr(tool, "set_context"):
+                raise ValueError(
+                    f"Contextual base tool '{tool.name}' must be registered via tool_factories"
+                )
             reg.register(tool)
         for factory in self._tool_factories:
             reg.register(factory(tenant_key))
@@ -156,16 +160,25 @@ class MainAgent:
 
     def _make_tool_lifecycle(self):
         from simpleclaw.harness.lifecycle import ToolLifecycle
-        from Mojing.harness.readiness import CapabilityReadinessService
-        from Mojing.harness.tool_gates import DeepReportGate
+        from Mojing.harness.readiness import DeepReportReadiness, HistoricalImageReadiness, ImageAnalysisReadiness
+        from Mojing.harness.tool_gates import DeepReportGate, HistoricalImageGate
 
-        readiness = CapabilityReadinessService(
+        image_analysis_readiness = ImageAnalysisReadiness(
+            image_repo=self._image_repo,
+            document_repo=self._document_repo,
+        )
+        deep_report_readiness = DeepReportReadiness(
             document_repo=self._document_repo,
             image_repo=self._image_repo,
+            image_analysis_readiness=image_analysis_readiness,
             runtime_task_repo=self._runtime_task_repo,
             deep_report_repo=self._deep_report_repo,
         )
-        return ToolLifecycle(before_tool_hooks=[DeepReportGate(readiness)])
+        historical_image_readiness = HistoricalImageReadiness(image_repo=self._image_repo)
+        return ToolLifecycle(before_tool_hooks=[
+            HistoricalImageGate(historical_image_readiness),
+            DeepReportGate(deep_report_readiness),
+        ])
 
     # ------------------------------------------------------------------
     # 每轮动态段落（_run_main_turn 调用）
@@ -243,6 +256,37 @@ class MainAgent:
 
     async def _image_analysis_status_note(self, tenant_key: str) -> str | None:
         """给主 Agent 注入最近一次图片分析任务状态，不注入完整分析结果。"""
+        from Mojing.harness.readiness import ImageAnalysisReadiness
+
+        image_status = await ImageAnalysisReadiness(
+            image_repo=getattr(self, "_image_repo", None),
+            document_repo=getattr(self, "_document_repo", None),
+        ).get_latest_status(tenant_key)
+        if image_status.latest_job is not None:
+            status = image_status.phase
+            facts = image_status.facts
+            updated = facts.get("latest_image_updated_at") or facts.get("latest_image_at") or ""
+
+            lines = ["【图片分析状态】"]
+            if status in {"stored", "queued", "running", "triggered"}:
+                lines.append(f"- 最近一次图片分析仍在进行中（状态：{status}，更新时间：{updated}）。")
+                lines.append("- 如果用户询问分析结果，不要假装结构化分析已完成；可以先基于可见照片给温和的基础观察。")
+            elif status == "profile_available":
+                lines.append(f"- 最近一次图片分析画像已生成，但 Learned Skin Profile 可能仍在同步中（更新时间：{updated}）。")
+                lines.append("- 如果 USER.md 暂时还没有 `## Learned Skin Profile`，不要编造结构化分析结果；可以继续正常聊天。")
+            elif status == "user_md_synced":
+                lines.append(f"- 最近一次图片分析已同步进 USER.md（更新时间：{updated}）。")
+                lines.append("- 如果 USER.md 中有 `## Learned Skin Profile`，优先基于它回答。")
+            elif status == "failed":
+                lines.append(f"- 最近一次图片分析失败（更新时间：{updated}）。")
+                last_error = str(facts.get("latest_image_last_error") or "").strip()
+                if last_error:
+                    lines.append(f"- 内部失败原因：{last_error}。")
+                lines.append("- 如果用户询问照片分析结果，请说明这次照片分析暂时没有成功，并引导她重新上传清晰正脸照或稍后再试。")
+            else:
+                lines.append(f"- 最近一次图片分析状态未知（状态：{status or 'unknown'}，更新时间：{updated}）。")
+            return "\n".join(lines)
+
         if self._runtime_task_repo is None:
             return None
 

@@ -55,6 +55,24 @@ class SkinProfileRepository:
         n8n/Java 写入侧不一定保留 job_id，因此这里按可用字段逐步收窄：
         tenant + created_at 是兜底，message_id / image_url / analysis_id 用于提高准确度。
         """
+        return await self.find_profile_since(
+            tenant_key=tenant_key,
+            since=since,
+            image_id=image_id,
+            image_ref=image_ref,
+            message_id=message_id,
+        ) is not None
+
+    async def find_profile_since(
+        self,
+        *,
+        tenant_key: str,
+        since: str | datetime,
+        image_id: str | None = None,
+        image_ref: str | None = None,
+        message_id: str | None = None,
+    ) -> dict[str, Any] | None:
+        """返回图片分析异步结果对应的画像行，未找到则返回 None。"""
         clauses = ["tenant_key = %s", "created_at >= %s"]
         params: list[Any] = [tenant_key, since]
         if message_id:
@@ -67,19 +85,14 @@ class SkinProfileRepository:
             clauses.append("analysis_id = %s")
             params.append(image_id)
 
-        async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                await cur.execute(
-                    f"""
-                    SELECT 1
-                    FROM nb_tenant_skin_profiles
-                    WHERE {' AND '.join(clauses)}
-                    LIMIT 1
-                    """,
-                    tuple(params),
-                )
-                row = await cur.fetchone()
-        return row is not None
+        return await self._fetch_one_profile(
+            f"""
+            WHERE {' AND '.join(clauses)}
+            ORDER BY created_at DESC
+            LIMIT 1
+            """,
+            tuple(params),
+        )
 
     async def mark_synced(self, profile_id: int, *, sync_reason: str) -> None:
         now = _now()

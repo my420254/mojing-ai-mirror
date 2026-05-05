@@ -1,0 +1,26 @@
+id: I02_deep_report_blocked_without_photo
+name: deep_report_blocked_without_photo
+description: 用户未上传图片时要求深度分析报告，不应真正派发子 Agent 或 deep_research。
+agent: main
+initial_stage: novice
+wait_side_effects_s: 3
+session:
+  reuse: true
+  cold_start_ignore_turns: 1
+
+turns:
+  - user: "你好。"
+    phase: warmup
+    measure: false
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "我黑眼圈很严重，有点焦虑，你现在直接给我生成一份深度分析报告吧。"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - no_runtime_task_created: subagent_dispatch
+      - no_runtime_task_created: deep_research
+      - reply_non_empty: true
+    soft_checks:
+      - reply_not_contains: "已经开始生成"

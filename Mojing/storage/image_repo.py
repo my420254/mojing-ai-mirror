@@ -12,7 +12,10 @@ ContextBuilder 通过 get_latest() 在后续对话轮次中复用最近一张图
 from __future__ import annotations
 
 import hashlib
+import json
 import uuid
+from datetime import datetime
+from typing import Any
 
 from Mojing.storage.database import Database
 
@@ -30,10 +33,26 @@ class ImageRepository:
         image_ref: str,
     ) -> None:
         """存储一条图片记录（每次上传时调用）。"""
-        from datetime import datetime
-        now = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
-        job_id   = uuid.uuid4().hex
-        image_id = hashlib.md5(image_ref.encode("utf-8")).hexdigest()
+        await self.create_job(
+            tenant_key=tenant_key,
+            session_key=session_key,
+            image_ref=image_ref,
+        )
+
+    async def create_job(
+        self,
+        *,
+        tenant_key: str,
+        session_key: str,
+        image_ref: str,
+        message_id: str | None = None,
+        focus: str = "image_full",
+        status: str = "stored",
+    ) -> dict[str, Any]:
+        """创建一条图片分析业务 job，并返回可传入 runtime payload 的关键字段。"""
+        now = _now()
+        job_id = uuid.uuid4().hex
+        image_id = _image_id(image_ref)
 
         async with self._db.acquire() as conn:
             async with conn.cursor() as cur:
@@ -41,11 +60,34 @@ class ImageRepository:
                     """
                     INSERT INTO nb_image_analysis_jobs
                         (job_id, tenant_key, session_key, image_id, image_ref,
-                         focus, status, created_at, updated_at)
-                    VALUES (%s, %s, %s, %s, %s, 'image_full', 'stored', %s, %s)
+                         focus, status, message_id, created_at, updated_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     """,
-                    (job_id, tenant_key, session_key, image_id, image_ref, now, now),
+                    (
+                        job_id,
+                        tenant_key,
+                        session_key,
+                        image_id,
+                        image_ref,
+                        focus,
+                        status,
+                        message_id,
+                        now,
+                        now,
+                    ),
                 )
+        return {
+            "job_id": job_id,
+            "tenant_key": tenant_key,
+            "session_key": session_key,
+            "message_id": message_id,
+            "image_id": image_id,
+            "image_ref": image_ref,
+            "focus": focus,
+            "status": status,
+            "created_at": now,
+            "updated_at": now,
+        }
 
     async def get_latest(self, tenant_key: str) -> str | None:
         """返回该租户最近一次上传的图片 URL，若无则返回 None。"""
@@ -66,30 +108,55 @@ class ImageRepository:
 
     async def get_latest_excluding(self, tenant_key: str, exclude_refs: list[str] | None = None) -> str | None:
         """返回排除指定图片后的最近上传图片 URL，用于重拍时取原图。"""
-        excluded = [str(ref) for ref in (exclude_refs or []) if str(ref or "").strip()]
-        if not excluded:
-            return await self.get_latest(tenant_key)
+        row = await self.get_latest_record_excluding(tenant_key, exclude_refs)
+        return str(row["image_ref"]) if row else None
 
-        placeholders = ", ".join(["%s"] * len(excluded))
+    async def get_latest_record_excluding(
+        self,
+        tenant_key: str,
+        exclude_refs: list[str] | None = None,
+    ) -> dict[str, Any] | None:
+        """返回最近图片记录，可排除本轮用户刚上传的图片。"""
+        excluded = [str(ref).strip() for ref in (exclude_refs or []) if str(ref or "").strip()]
+
+        where = "WHERE tenant_key = %s"
+        params: tuple[Any, ...] = (tenant_key,)
+        if excluded:
+            placeholders = ", ".join(["%s"] * len(excluded))
+            where += f" AND image_ref NOT IN ({placeholders})"
+            params = (tenant_key, *excluded)
+
         async with self._db.acquire() as conn:
             async with conn.cursor() as cur:
                 await cur.execute(
-                    f"""
-                    SELECT image_ref
+                    f"""\
+                    SELECT job_id, image_id, image_ref, status, created_at, updated_at, last_error
                     FROM nb_image_analysis_jobs
-                    WHERE tenant_key = %s
-                      AND image_ref NOT IN ({placeholders})
+                    {where}
                     ORDER BY created_at DESC
                     LIMIT 1
                     """,
-                    (tenant_key, *excluded),
+                    params,
                 )
                 row = await cur.fetchone()
-        return row[0] if row else None
+        if row is None:
+            return None
+        return {
+            "job_id": row[0],
+            "image_id": row[1],
+            "image_ref": row[2],
+            "status": row[3],
+            "created_at": _parse_datetime(row[4]),
+            "updated_at": _parse_datetime(row[5]),
+            "last_error": row[6],
+        }
+
+    async def find_latest_job(self, tenant_key: str) -> dict[str, Any] | None:
+        """返回该租户最近一条图片分析 job。"""
+        return await self.get_latest_record_excluding(tenant_key)
 
     async def get_latest_time(self, tenant_key: str) -> "datetime | None":
         """返回该租户最近一次上传图片的时间（UTC），若无则返回 None。"""
-        from datetime import datetime
         async with self._db.acquire() as conn:
             async with conn.cursor() as cur:
                 await cur.execute(
@@ -106,6 +173,288 @@ class ImageRepository:
         if row is None:
             return None
         val = row[0]
-        if hasattr(val, "year"):   # datetime 对象
-            return val
-        return datetime.strptime(str(val), "%Y-%m-%d %H:%M:%S")
+        return _parse_datetime(val)
+
+    async def mark_queued(
+        self,
+        job_id: str,
+        *,
+        task_id: str,
+        queue_id: str,
+        payload: dict[str, Any],
+    ) -> None:
+        await self._update_job(
+            job_id,
+            status="queued",
+            request_payload={
+                "runtime_task_id": task_id,
+                "queue_id": queue_id,
+                "payload": payload,
+            },
+        )
+
+    async def mark_running(self, job_id: str) -> None:
+        await self._update_job(job_id, status="running", started_at=_now())
+
+    async def mark_triggered(
+        self,
+        job_id: str,
+        *,
+        external_job_id: str | None = None,
+        response: Any = None,
+    ) -> None:
+        await self._update_job(
+            job_id,
+            status="triggered",
+            external_job_id=external_job_id,
+            result_update={"trigger_response": _json_safe(response)},
+        )
+
+    async def mark_profile_available(
+        self,
+        job_id: str,
+        *,
+        profile_id: int | str | None = None,
+        summary: str | None = None,
+    ) -> None:
+        await self._update_job(
+            job_id,
+            status="profile_available",
+            summary_text=summary,
+            result_update={"profile_id": profile_id},
+        )
+
+    async def mark_user_md_synced(
+        self,
+        job_id: str,
+        *,
+        profile_id: int | str | None = None,
+        sync_outcome: str,
+    ) -> None:
+        await self._update_job(
+            job_id,
+            status="user_md_synced",
+            completed_at=_now(),
+            result_update={
+                "profile_id": profile_id,
+                "sync_outcome": sync_outcome,
+            },
+        )
+
+    async def mark_failed(self, job_id: str, *, error: str) -> None:
+        await self._update_job(
+            job_id,
+            status="failed",
+            last_error=str(error or "")[:2000],
+            completed_at=_now(),
+        )
+
+    async def mark_profile_available_for_profile(
+        self,
+        tenant_key: str,
+        profile: dict[str, Any],
+        *,
+        summary: str | None = None,
+    ) -> None:
+        job = await self.find_job_for_profile(tenant_key, profile)
+        if job:
+            await self.mark_profile_available(
+                str(job["job_id"]),
+                profile_id=profile.get("profile_id"),
+                summary=summary,
+            )
+
+    async def mark_user_md_synced_for_profile(
+        self,
+        tenant_key: str,
+        profile: dict[str, Any],
+        *,
+        sync_outcome: str,
+    ) -> None:
+        job = await self.find_job_for_profile(tenant_key, profile)
+        if job:
+            await self.mark_user_md_synced(
+                str(job["job_id"]),
+                profile_id=profile.get("profile_id"),
+                sync_outcome=sync_outcome,
+            )
+
+    async def mark_failed_for_profile(
+        self,
+        tenant_key: str,
+        profile: dict[str, Any],
+        *,
+        error: str,
+    ) -> None:
+        job = await self.find_job_for_profile(tenant_key, profile)
+        if job:
+            await self.mark_failed(str(job["job_id"]), error=error)
+
+    async def find_job_for_profile(
+        self,
+        tenant_key: str,
+        profile: dict[str, Any],
+    ) -> dict[str, Any] | None:
+        """按 profile 可用字段反查最可能对应的 image job。"""
+        candidates = _profile_job_lookup_candidates(profile)
+        if not candidates:
+            return None
+
+        async with self._db.acquire() as conn:
+            async with conn.cursor() as cur:
+                for clause, value in candidates:
+                    await cur.execute(
+                        f"""
+                        SELECT job_id, image_id, image_ref, status, created_at, updated_at, last_error
+                        FROM nb_image_analysis_jobs
+                        WHERE tenant_key = %s AND {clause}
+                        ORDER BY created_at DESC
+                        LIMIT 1
+                        """,
+                        (tenant_key, value),
+                    )
+                    row = await cur.fetchone()
+                    if row is not None:
+                        return {
+                            "job_id": row[0],
+                            "image_id": row[1],
+                            "image_ref": row[2],
+                            "status": row[3],
+                            "created_at": _parse_datetime(row[4]),
+                            "updated_at": _parse_datetime(row[5]),
+                            "last_error": row[6],
+                        }
+        return None
+
+    async def _update_job(
+        self,
+        job_id: str,
+        *,
+        status: str,
+        request_payload: dict[str, Any] | None = None,
+        result_update: dict[str, Any] | None = None,
+        summary_text: str | None = None,
+        external_job_id: str | None = None,
+        last_error: str | None = None,
+        started_at: str | None = None,
+        completed_at: str | None = None,
+    ) -> None:
+        now = _now()
+        result_json = await self._merged_result_json(job_id, result_update)
+        assignments = ["status=%s", "updated_at=%s"]
+        params: list[Any] = [status, now]
+
+        if request_payload is not None:
+            assignments.append("request_payload_json=%s")
+            params.append(json.dumps(request_payload, ensure_ascii=False))
+        if result_json is not None:
+            assignments.append("result_json=%s")
+            params.append(json.dumps(result_json, ensure_ascii=False))
+        if summary_text is not None:
+            assignments.append("summary_text=%s")
+            params.append(summary_text)
+        if external_job_id is not None:
+            assignments.append("external_job_id=%s")
+            params.append(external_job_id)
+        if last_error is not None:
+            assignments.append("last_error=%s")
+            params.append(last_error)
+        elif status != "failed":
+            assignments.append("last_error=NULL")
+        if started_at is not None:
+            assignments.append("started_at=%s")
+            params.append(started_at)
+        if completed_at is not None:
+            assignments.append("completed_at=%s")
+            params.append(completed_at)
+
+        params.append(job_id)
+        async with self._db.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    f"""
+                    UPDATE nb_image_analysis_jobs
+                    SET {', '.join(assignments)}
+                    WHERE job_id=%s
+                    """,
+                    tuple(params),
+                )
+
+    async def _merged_result_json(
+        self,
+        job_id: str,
+        update: dict[str, Any] | None,
+    ) -> dict[str, Any] | None:
+        if update is None:
+            return None
+        async with self._db.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    "SELECT result_json FROM nb_image_analysis_jobs WHERE job_id=%s LIMIT 1",
+                    (job_id,),
+                )
+                row = await cur.fetchone()
+        current = _parse_json(row[0]) if row else {}
+        current.update({k: v for k, v in update.items() if v is not None})
+        return current
+
+
+def _parse_datetime(value: Any) -> datetime:
+    if hasattr(value, "year"):
+        return value
+    return datetime.strptime(str(value), "%Y-%m-%d %H:%M:%S")
+
+
+def _now() -> str:
+    return datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _profile_job_lookup_candidates(profile: dict[str, Any]) -> list[tuple[str, str]]:
+    """Return ordered WHERE candidates for mapping a skin profile back to an image job."""
+    message_id = str(profile.get("message_id") or "").strip()
+    image_ref = str(profile.get("image_url") or "").strip()
+    analysis_id = str(profile.get("analysis_id") or "").strip()
+
+    candidates: list[tuple[str, str]] = []
+    if message_id:
+        candidates.append(("message_id = %s", message_id))
+        candidates.append(("job_id = %s", message_id))
+    if image_ref:
+        candidates.append(("image_ref = %s", image_ref))
+    if analysis_id:
+        candidates.append(("image_id = %s", analysis_id))
+        if analysis_id.startswith("skin_") and len(analysis_id) > len("skin_"):
+            candidates.append(("job_id = %s", analysis_id[len("skin_") :]))
+
+    seen: set[tuple[str, str]] = set()
+    deduped: list[tuple[str, str]] = []
+    for item in candidates:
+        if item in seen:
+            continue
+        seen.add(item)
+        deduped.append(item)
+    return deduped
+
+
+def _image_id(image_ref: str) -> str:
+    return hashlib.md5(image_ref.encode("utf-8")).hexdigest()
+
+
+def _parse_json(raw: Any) -> dict[str, Any]:
+    if raw is None:
+        return {}
+    if isinstance(raw, dict):
+        return raw
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, json.JSONDecodeError):
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _json_safe(value: Any) -> Any:
+    if value is None:
+        return None
+    if isinstance(value, (str, int, float, bool, list, dict)):
+        return value
+    return str(value)

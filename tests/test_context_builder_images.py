@@ -1,7 +1,8 @@
+import json
 import unittest
 
 from simpleclaw.context.builder import ContextBuilder
-from simpleclaw.core.messages import AssistantMessage, UserMessage
+from simpleclaw.core.messages import AssistantMessage, ToolCall, ToolResultMessage, UserMessage
 
 
 class ContextBuilderImageHistoryTests(unittest.IsolatedAsyncioTestCase):
@@ -40,6 +41,59 @@ class ContextBuilderImageHistoryTests(unittest.IsolatedAsyncioTestCase):
         user_messages = [m for m in messages if m["role"] == "user"]
 
         self.assertIs(user_messages[0]["content"], image_content)
+
+    async def test_fetch_latest_image_tool_result_injects_model_visible_image(self):
+        builder = ContextBuilder(["stable"], tenant_key="tenant_a")
+        payload = {
+            "ok": True,
+            "action": "image_fetched",
+            "image_url": "https://example.com/history.png",
+            "uploaded_at": "2026-05-04 10:00:00",
+            "source": "latest_known",
+            "message_focus": "这是一张用户之前上传的皮肤照。",
+        }
+        history = [
+            UserMessage("你看一下我之前那张图，痘印还明显吗？"),
+            AssistantMessage(
+                "我看一下之前那张照片。",
+                [ToolCall(id="call-1", name="fetch_latest_image", arguments={})],
+            ),
+            ToolResultMessage(call_id="call-1", content=json.dumps(payload, ensure_ascii=False)),
+        ]
+
+        messages = await builder.build(history)
+
+        self.assertEqual(messages[-1]["role"], "user")
+        self.assertIsInstance(messages[-1]["content"], list)
+        self.assertEqual(messages[-1]["content"][1]["image_url"]["url"], "https://example.com/history.png")
+
+    async def test_old_fetch_latest_image_result_does_not_reinject_image_after_new_user_turn(self):
+        builder = ContextBuilder(["stable"], tenant_key="tenant_a")
+        payload = {
+            "ok": True,
+            "action": "image_fetched",
+            "image_url": "https://example.com/history.png",
+        }
+        history = [
+            UserMessage("你看一下我之前那张图，痘印还明显吗？"),
+            AssistantMessage(
+                "我看一下之前那张照片。",
+                [ToolCall(id="call-1", name="fetch_latest_image", arguments={})],
+            ),
+            ToolResultMessage(call_id="call-1", content=json.dumps(payload, ensure_ascii=False)),
+            AssistantMessage("看到了，痘印不算突兀。"),
+            UserMessage("那我今天怎么护肤？"),
+        ]
+
+        messages = await builder.build(history)
+
+        image_contexts = [
+            m for m in messages
+            if isinstance(m.get("content"), list)
+            and any(part.get("image_url", {}).get("url") == "https://example.com/history.png"
+                    for part in m["content"] if isinstance(part, dict))
+        ]
+        self.assertEqual(image_contexts, [])
 
 
 if __name__ == "__main__":

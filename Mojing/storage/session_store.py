@@ -203,7 +203,7 @@ class SessionStore:
         loop = self._sessions.get(session_key)
         if loop is None:
             return
-        for tool in loop.tool_registry._tools.values():
+        for tool in loop.tool_registry.tools:
             if hasattr(tool, "set_context"):
                 tool.set_context(
                     tenant_key=tenant_key,

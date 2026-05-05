@@ -137,6 +137,7 @@ async def build_container() -> AppContainer:
     )
     from Mojing.tools.deep_report_chat import DeepReportChatTool
     from Mojing.tools.device_command import DeviceCommandTool
+    from Mojing.tools.fetch_latest_image import FetchLatestImageTool
     from Mojing.tools.image_tools import AnalyzeImageTool
     from Mojing.tools.notify_skin_diary import NotifySkinDiaryChatTool
 
@@ -197,7 +198,11 @@ async def build_container() -> AppContainer:
                 llm=llm,
                 memory=MySQLMemory(db, tenant_key=tenant_key, source="main"),
             ),
-            lambda _: AnalyzeImageTool(image_repo=image_repo),
+            lambda _: AnalyzeImageTool(
+                image_repo=image_repo,
+                runtime_task_repo=task_repo,
+            ),
+            lambda _: FetchLatestImageTool(image_repo=image_repo),
             lambda _: CronAddOnceTool(cron_repo),
             lambda _: CronAddIntervalTool(cron_repo),
             lambda _: CronAddCronTool(cron_repo),
@@ -310,6 +315,7 @@ async def build_container() -> AppContainer:
         "skin_profile_sync": make_skin_profile_sync_executor(
             skin_repo=skin_profile_repo,
             document_repo=doc_repo,
+            image_repo=image_repo,
             tenant_state_repo=tenant_state_repo,
             skin_diary_result_repo=skin_diary_result_repo,
             runtime=runtime,
@@ -343,6 +349,7 @@ async def build_container() -> AppContainer:
         runtime_task_repo=task_repo,
         deep_report_repo=deep_report_repo,
         skin_profile_repo=skin_profile_repo,
+        image_repo=image_repo,
     )
 
     worker_tasks = [
@@ -357,7 +364,12 @@ async def build_container() -> AppContainer:
         asyncio.create_task(
             _make_worker(
                 MojingTaskStream.IMAGE_ANALYSIS,
-                {"image_analysis": make_image_analysis_executor(endpoint_url=_image_analysis_url)},
+                {
+                    "image_analysis": make_image_analysis_executor(
+                        endpoint_url=_image_analysis_url,
+                        image_repo=image_repo,
+                    ),
+                },
             ).run(),
             name="worker-image-analysis",
         ),

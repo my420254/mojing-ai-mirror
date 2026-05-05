@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import unittest
+import json
+from datetime import UTC, datetime, timedelta
 
 from Mojing.tools.image_tools import build_image_analysis_envelope
 from Mojing.tools.image_tools import AnalyzeImageTool
@@ -15,10 +17,14 @@ class ImageAnalysisPayloadTest(unittest.TestCase):
             session_key="main:tenant-1",
             origin_session_key="main:session_123_1777472228080",
             image_ref="https://example.com/face.png",
+            job_id="job-123",
+            image_id="image-123",
             query="",
             source="upload",
         )
 
+        self.assertEqual(task.payload["job_id"], "job-123")
+        self.assertEqual(task.payload["image_id"], "image-123")
         self.assertEqual(task.payload["image"], "https://example.com/face.png")
         self.assertEqual(task.payload["session_id"], "main:session_123_1777472228080")
         self.assertEqual(task.payload["session_key"], "main:tenant-1")
@@ -27,13 +33,56 @@ class ImageAnalysisPayloadTest(unittest.TestCase):
 
 
 class _FakeImageRepo:
+    def __init__(self) -> None:
+        self.queued = []
+        self.created = []
+        self.latest_job = None
+
+    async def create_job(
+        self,
+        *,
+        tenant_key: str,
+        session_key: str,
+        image_ref: str,
+        message_id: str | None = None,
+    ) -> dict:
+        job = {
+            "job_id": "job-1",
+            "tenant_key": tenant_key,
+            "session_key": session_key,
+            "message_id": message_id,
+            "image_id": "image-1",
+            "image_ref": image_ref,
+            "created_at": _utc_naive_now(),
+            "updated_at": _utc_naive_now(),
+        }
+        self.created.append(job)
+        return job
+
     async def get_latest(self, tenant_key: str) -> str | None:
         return "https://example.com/latest.png"
+
+    async def find_latest_job(self, tenant_key: str) -> dict | None:
+        del tenant_key
+        return self.latest_job
+
+    async def mark_queued(self, job_id: str, *, task_id: str, queue_id: str, payload: dict) -> None:
+        self.queued.append((job_id, task_id, queue_id, payload))
+
+
+class _FakeRuntimeTaskRepo:
+    def __init__(self, latest: dict | None = None) -> None:
+        self.latest = latest
+
+    async def find_latest_task_for(self, *, tenant_key: str, task_type: str) -> dict | None:
+        self.last_query = (tenant_key, task_type)
+        return self.latest
 
 
 class AnalyzeImageToolPayloadTest(unittest.IsolatedAsyncioTestCase):
     async def test_tool_context_uses_origin_session_for_external_payload(self) -> None:
-        tool = AnalyzeImageTool(image_repo=_FakeImageRepo())  # type: ignore[arg-type]
+        repo = _FakeImageRepo()
+        tool = AnalyzeImageTool(image_repo=repo)  # type: ignore[arg-type]
         tool.set_context(
             tenant_key="tenant-1",
             session_key="main:tenant-1",
@@ -45,6 +94,100 @@ class AnalyzeImageToolPayloadTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(task.payload["session_key"], "main:tenant-1")
         self.assertEqual(task.payload["session_id"], "main:session_123_1777472228080")
+        self.assertEqual(task.payload["job_id"], "job-1")
+        self.assertEqual(task.payload["image_id"], "image-1")
+
+        await tool.on_task_submitted(task, "queue-1")
+
+        self.assertEqual(repo.queued[0][0], "job-1")
+        self.assertEqual(repo.queued[0][2], "queue-1")
+
+    async def test_dedupes_recent_same_image_job(self) -> None:
+        repo = _FakeImageRepo()
+        repo.latest_job = {
+            "job_id": "job-existing",
+            "image_ref": "https://example.com/face.png",
+            "status": "queued",
+            "created_at": _utc_naive_now() - timedelta(seconds=10),
+        }
+        tool = AnalyzeImageTool(image_repo=repo)  # type: ignore[arg-type]
+        tool.set_context(
+            tenant_key="tenant-1",
+            session_key="main:tenant-1",
+            media=["https://example.com/face.png"],
+        )
+
+        result = await tool.prepare_task()
+
+        payload = json.loads(result.content)
+        self.assertEqual(payload["action"], "deduped")
+        self.assertEqual(payload["source"], "image_job")
+        self.assertEqual(payload["job_id"], "job-existing")
+        self.assertEqual(repo.created, [])
+
+    async def test_dedupes_recent_runtime_task_when_no_matching_image_job(self) -> None:
+        repo = _FakeImageRepo()
+        runtime_repo = _FakeRuntimeTaskRepo(
+            {
+                "task_id": "task-existing",
+                "status": "triggered",
+                "created_at": _utc_naive_now() - timedelta(seconds=10),
+            }
+        )
+        tool = AnalyzeImageTool(
+            image_repo=repo,  # type: ignore[arg-type]
+            runtime_task_repo=runtime_repo,  # type: ignore[arg-type]
+        )
+        tool.set_context(
+            tenant_key="tenant-1",
+            session_key="main:tenant-1",
+            media=["https://example.com/face.png"],
+        )
+
+        result = await tool.prepare_task()
+
+        payload = json.loads(result.content)
+        self.assertEqual(payload["action"], "deduped")
+        self.assertEqual(payload["source"], "runtime_task")
+        self.assertEqual(payload["task_id"], "task-existing")
+        self.assertEqual(runtime_repo.last_query, ("tenant-1", "image_analysis"))
+        self.assertEqual(repo.created, [])
+
+    async def test_recent_runtime_task_does_not_dedupe_different_image_when_job_table_is_available(self) -> None:
+        repo = _FakeImageRepo()
+        repo.latest_job = {
+            "job_id": "job-other",
+            "image_ref": "https://example.com/other.png",
+            "status": "queued",
+            "created_at": _utc_naive_now() - timedelta(seconds=10),
+        }
+        runtime_repo = _FakeRuntimeTaskRepo(
+            {
+                "task_id": "task-existing",
+                "status": "triggered",
+                "created_at": _utc_naive_now() - timedelta(seconds=10),
+            }
+        )
+        tool = AnalyzeImageTool(
+            image_repo=repo,  # type: ignore[arg-type]
+            runtime_task_repo=runtime_repo,  # type: ignore[arg-type]
+        )
+        tool.set_context(
+            tenant_key="tenant-1",
+            session_key="main:tenant-1",
+            media=["https://example.com/face.png"],
+        )
+
+        task = await tool.prepare_task()
+
+        self.assertEqual(task.payload["image"], "https://example.com/face.png")
+        self.assertEqual(task.payload["job_id"], "job-1")
+        self.assertFalse(hasattr(runtime_repo, "last_query"))
+        self.assertEqual(len(repo.created), 1)
+
+
+def _utc_naive_now() -> datetime:
+    return datetime.now(UTC).replace(tzinfo=None)
 
 
 if __name__ == "__main__":

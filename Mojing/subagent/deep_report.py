@@ -456,12 +456,17 @@ class DeepReportSubagent(SubagentBase):
         del tenant_key
         from Mojing.tools.deep_research import DeepResearchTool
         from simpleclaw.harness.lifecycle import ToolLifecycle
-        from Mojing.harness.readiness import CapabilityReadinessService
+        from Mojing.harness.readiness import DeepReportReadiness, ImageAnalysisReadiness
         from Mojing.harness.tool_gates import DeepReportGate
 
-        readiness = CapabilityReadinessService(
+        image_analysis_readiness = ImageAnalysisReadiness(
+            image_repo=self._image_repo,
+            document_repo=self._document_repo,
+        )
+        readiness = DeepReportReadiness(
             document_repo=self._document_repo,
             image_repo=self._image_repo,
+            image_analysis_readiness=image_analysis_readiness,
             runtime_task_repo=self._runtime_task_repo,
             deep_report_repo=self._report_repo,
         )

@@ -50,13 +50,20 @@ class DeepReportChatTool(Tool):
                 ok=False,
             )
 
+        message = (
+            f"{query}\n\n"
+            "【任务要求】\n"
+            "主 Agent 已将本轮判断为深度分析报告生成任务。"
+            "请优先调用 deep_research 工具；如果工具返回 deferred/deduped/failed，"
+            "再根据工具反馈自然回复用户。"
+        )
         session_key = f"deep_report:{self._tenant_key}"
         return TaskEnvelope(
             task_type=MojingTaskType.SUBAGENT_DISPATCH,
             payload={
                 "session_key": session_key,
                 "tenant_key": self._tenant_key,
-                "message": query,
+                "message": message,
                 "source": "deep_report_chat",
                 "origin_session_key": self._origin_session_key,
             },

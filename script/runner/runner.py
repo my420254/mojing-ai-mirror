@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import sys
 import time
 from datetime import datetime
@@ -38,6 +39,7 @@ async def run_scenario(path: Path, *, run_dir: Path | None = None) -> dict[str, 
     log = RunLogger(run_dir / f"{scenario['id']}.log")
     log.write(f"SCENARIO START {scenario['id']} file={path}")
 
+    _isolate_task_queue_for_runner()
     container = await build_container()
     tenant_key = scenario.get("tenant_key") or f"test_{scenario['id']}_{datetime.now().strftime('%Y%m%d%H%M%S')}"
     session_key = scenario.get("session_key") or f"main:{tenant_key}"
@@ -96,6 +98,14 @@ async def run_scenario(path: Path, *, run_dir: Path | None = None) -> dict[str, 
         return output
     finally:
         await _shutdown_container(container)
+
+
+def _isolate_task_queue_for_runner() -> None:
+    """Use an in-process task queue by default so scenario runs are deterministic."""
+    use_redis = os.getenv("SCENARIO_RUNNER_USE_REDIS", "").strip().lower()
+    if use_redis in {"1", "true", "yes", "on"}:
+        return
+    os.environ["REDIS_URL"] = ""
 
 
 async def _run_main_turn(
@@ -184,8 +194,20 @@ async def _run_main_turn(
     if wait_s > 0:
         await asyncio.sleep(wait_s)
     after = await _snapshot(container, tenant_key, session_key)
+    after = await _wait_until_checks(
+        container,
+        tenant_key=tenant_key,
+        session_key=session_key,
+        before=before,
+        after=after,
+        turn=turn,
+        reply=reply,
+        error=error,
+        capture=capture,
+    )
     doc_delta = _doc_delta(before, after)
     runtime_tasks_created = _runtime_tasks_created(before, after)
+    image_jobs_created = _image_jobs_created(before, after)
     cron_jobs_created = _cron_jobs_created(before, after)
     session_delta = _session_delta(before, after)
     subagent_session_delta = _subagent_session_delta(before, after)
@@ -202,11 +224,14 @@ async def _run_main_turn(
         "tools_called": capture.tools_called,
         "tools": [item.__dict__ for item in capture.tools],
         "runtime_tasks_created": runtime_tasks_created,
+        "image_jobs_created": image_jobs_created,
         "cron_jobs_created": cron_jobs_created,
         "docs_before": before["docs"],
         "docs_after": after["docs"],
         "doc_delta": doc_delta,
         "runtime_tasks_after": after["runtime_tasks"],
+        "image_jobs_before": before["image_jobs"],
+        "image_jobs_after": after["image_jobs"],
         "cron_jobs_before": before["cron_jobs"],
         "cron_jobs_after": after["cron_jobs"],
         "session_before": before["session"],
@@ -215,6 +240,78 @@ async def _run_main_turn(
         "subagent_sessions_before": before["subagent_sessions"],
         "subagent_sessions_after": after["subagent_sessions"],
         "subagent_session_delta": subagent_session_delta,
+    }
+
+
+async def _wait_until_checks(
+    container,
+    *,
+    tenant_key: str,
+    session_key: str,
+    before: dict[str, Any],
+    after: dict[str, Any],
+    turn: dict[str, Any],
+    reply: str,
+    error: str | None,
+    capture: TurnCapture,
+) -> dict[str, Any]:
+    wait_until = turn.get("wait_until") or []
+    if not wait_until:
+        return after
+
+    timeout_s = float(turn.get("wait_until_timeout_s") or 60)
+    interval_s = float(turn.get("wait_until_interval_s") or 2)
+    deadline = time.monotonic() + max(0, timeout_s)
+
+    while True:
+        probe = _probe_turn_result(
+            before=before,
+            after=after,
+            reply=reply,
+            error=error,
+            capture=capture,
+        )
+        checks = evaluate_checks(wait_until, probe)
+        if checks and all(item.passed for item in checks):
+            return after
+        if time.monotonic() >= deadline:
+            return after
+        await asyncio.sleep(max(0.1, interval_s))
+        after = await _snapshot(container, tenant_key, session_key)
+
+
+def _probe_turn_result(
+    *,
+    before: dict[str, Any],
+    after: dict[str, Any],
+    reply: str,
+    error: str | None,
+    capture: TurnCapture,
+) -> dict[str, Any]:
+    return {
+        "reply": reply,
+        "error": error,
+        "ttft_ms": capture.ttft_ms,
+        "total_ms": capture.total_ms,
+        "tools_called": capture.tools_called,
+        "tools": [item.__dict__ for item in capture.tools],
+        "runtime_tasks_created": _runtime_tasks_created(before, after),
+        "image_jobs_created": _image_jobs_created(before, after),
+        "cron_jobs_created": _cron_jobs_created(before, after),
+        "docs_before": before["docs"],
+        "docs_after": after["docs"],
+        "doc_delta": _doc_delta(before, after),
+        "runtime_tasks_after": after["runtime_tasks"],
+        "image_jobs_before": before["image_jobs"],
+        "image_jobs_after": after["image_jobs"],
+        "cron_jobs_before": before["cron_jobs"],
+        "cron_jobs_after": after["cron_jobs"],
+        "session_before": before["session"],
+        "session_after": after["session"],
+        "session_delta": _session_delta(before, after),
+        "subagent_sessions_before": before["subagent_sessions"],
+        "subagent_sessions_after": after["subagent_sessions"],
+        "subagent_session_delta": _subagent_session_delta(before, after),
     }
 
 
@@ -235,6 +332,7 @@ async def _snapshot(container, tenant_key: str, session_key: str) -> dict[str, A
     return {
         "docs": docs,
         "runtime_tasks": tasks,
+        "image_jobs": await _image_jobs(container, tenant_key),
         "cron_jobs": await _cron_jobs(container, tenant_key),
         "session": await _session_messages(container, tenant_key, session_key),
         "subagent_sessions": {
@@ -263,6 +361,15 @@ def _runtime_tasks_created(before: dict[str, Any], after: dict[str, Any]) -> lis
     created = []
     for item in after.get("runtime_tasks", []):
         if item.get("task_id") not in before_ids:
+            created.append(item)
+    return list(reversed(created))
+
+
+def _image_jobs_created(before: dict[str, Any], after: dict[str, Any]) -> list[dict[str, Any]]:
+    before_ids = {item.get("job_id") for item in before.get("image_jobs", [])}
+    created = []
+    for item in after.get("image_jobs", []):
+        if item.get("job_id") not in before_ids:
             created.append(item)
     return list(reversed(created))
 
@@ -302,6 +409,41 @@ def _subagent_session_delta(before: dict[str, Any], after: dict[str, Any]) -> di
             "message_count_delta": after_count - before_count,
         }
     return out
+
+
+async def _image_jobs(container, tenant_key: str) -> list[dict[str, Any]]:
+    async with container.db.acquire() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                """
+                SELECT job_id, session_key, image_id, image_ref, focus, status,
+                       external_job_id, last_error, created_at, updated_at,
+                       started_at, completed_at
+                FROM nb_image_analysis_jobs
+                WHERE tenant_key = %s
+                ORDER BY created_at DESC
+                LIMIT 100
+                """,
+                (tenant_key,),
+            )
+            rows = await cur.fetchall()
+    return [
+        {
+            "job_id": row[0],
+            "session_key": row[1],
+            "image_id": row[2],
+            "image_ref": row[3],
+            "focus": row[4],
+            "status": row[5],
+            "external_job_id": row[6],
+            "last_error": row[7],
+            "created_at": str(row[8]) if row[8] else None,
+            "updated_at": str(row[9]) if row[9] else None,
+            "started_at": str(row[10]) if row[10] else None,
+            "completed_at": str(row[11]) if row[11] else None,
+        }
+        for row in rows
+    ]
 
 
 async def _cron_jobs(container, tenant_key: str) -> list[dict[str, Any]]:

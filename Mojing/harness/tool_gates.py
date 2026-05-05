@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
+from loguru import logger
+
 from simpleclaw.harness.lifecycle import ToolGateDecision, ToolInvocationContext
 
-from Mojing.harness.readiness import CapabilityDecision, CapabilityReadinessService
+from Mojing.harness.readiness import CapabilityDecision, DeepReportReadiness, HistoricalImageReadiness
 
 _DEEP_REPORT_TOOLS = {"deep_report_chat", "deep_research"}
 _DEDUPED_REASONS = {"deep_report_running", "image_analysis_running"}
+_HISTORY_IMAGE_TOOL = "fetch_latest_image"
 
 
 class DeepReportGate:
     """Gate deep report delegation/generation behind readiness checks."""
 
-    def __init__(self, readiness: CapabilityReadinessService) -> None:
+    def __init__(self, readiness: DeepReportReadiness) -> None:
         self._readiness = readiness
 
     async def before_tool(self, ctx: ToolInvocationContext) -> ToolGateDecision | None:
@@ -21,6 +24,32 @@ class DeepReportGate:
             return None
         tenant_key = str(ctx.tenant_key or ctx.metadata.get("tenant_key") or "").strip()
         decision = await self._readiness.check_deep_report(tenant_key)
+        if decision.allowed:
+            return None
+        return _to_gate_decision(decision)
+
+
+class HistoricalImageGate:
+    """Gate historical image fetches behind objective availability checks."""
+
+    def __init__(self, readiness: HistoricalImageReadiness) -> None:
+        self._readiness = readiness
+
+    async def before_tool(self, ctx: ToolInvocationContext) -> ToolGateDecision | None:
+        if ctx.tool_name != _HISTORY_IMAGE_TOOL:
+            return None
+
+        tenant_key = str(ctx.tenant_key or ctx.metadata.get("tenant_key") or "").strip()
+        media = ctx.metadata.get("media")
+        exclude_refs = [str(ref).strip() for ref in (media or []) if str(ref or "").strip()]
+        try:
+            decision = await self._readiness.check_historical_image(
+                tenant_key,
+                exclude_refs=exclude_refs,
+            )
+        except Exception as exc:
+            logger.warning("historical image gate lookup failed: tenant={} err={}", tenant_key, exc)
+            return None
         if decision.allowed:
             return None
         return _to_gate_decision(decision)

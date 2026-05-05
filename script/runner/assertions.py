@@ -71,6 +71,11 @@ def _eval_named(name: str, expected: Any, turn: dict[str, Any]) -> CheckResult:
         matched = [t for t in created if t.get("task_type") == expected]
         return CheckResult(_fmt(name, expected), bool(matched), f"created={created}")
 
+    if name == "no_runtime_task_created":
+        created = list(turn.get("runtime_tasks_created") or [])
+        matched = [t for t in created if t.get("task_type") == expected]
+        return CheckResult(_fmt(name, expected), not matched, f"created={created}")
+
     if name == "runtime_task_succeeded":
         created = list(turn.get("runtime_tasks_created") or [])
         matched = [
@@ -89,6 +94,30 @@ def _eval_named(name: str, expected: Any, turn: dict[str, Any]) -> CheckResult:
             if t.get("task_type") == task_type and t.get("status") == status
         ]
         return CheckResult(_fmt(name, expected), bool(matched), f"created={created}")
+
+    if name == "image_job_created":
+        created = list(turn.get("image_jobs_created") or [])
+        if expected in (None, True, "*"):
+            matched = created
+        elif isinstance(expected, dict):
+            status = str(expected.get("status") or "")
+            focus = str(expected.get("focus") or "")
+            matched = [
+                job for job in created
+                if (not status or job.get("status") == status)
+                and (not focus or job.get("focus") == focus)
+            ]
+        else:
+            matched = [job for job in created if job.get("status") == expected]
+        return CheckResult(_fmt(name, expected), bool(matched), f"created={created}")
+
+    if name == "image_job_status":
+        status, source = _parse_image_job_status(expected)
+        if not status:
+            return CheckResult(_fmt(name, expected), False, "expected must include status")
+        jobs = list(turn.get("image_jobs_created") if source == "created" else turn.get("image_jobs_after") or [])
+        matched = [job for job in jobs if job.get("status") == status]
+        return CheckResult(_fmt(name, expected), bool(matched), f"jobs={jobs}")
 
     if name == "cron_job_created":
         created = list(turn.get("cron_jobs_created") or [])
@@ -184,3 +213,12 @@ def _parse_task_status(expected: Any) -> tuple[str | None, str | None]:
         task_type, status = text.split(":", 1)
         return task_type.strip(), status.strip()
     return None, None
+
+
+def _parse_image_job_status(expected: Any) -> tuple[str | None, str]:
+    if isinstance(expected, dict):
+        status = expected.get("status")
+        source = str(expected.get("source") or "after")
+        return (str(status) if status else None), source
+    text = str(expected or "").strip()
+    return text or None, "after"

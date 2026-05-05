@@ -54,6 +54,16 @@ class ToolRegistry:
     def tool_names(self) -> list[str]:
         return list(self._tools)
 
+    @property
+    def tools(self) -> list[Tool]:
+        """Return registered tool instances.
+
+        Callers may iterate this list to inject per-turn context. They should
+        not mutate returned tools unless they own this registry for a single
+        session/agent lane.
+        """
+        return list(self._tools.values())
+
     # ------------------------------------------------------------------
     # 注册
     # ------------------------------------------------------------------
