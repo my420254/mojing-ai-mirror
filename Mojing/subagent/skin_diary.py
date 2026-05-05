@@ -21,7 +21,8 @@ Prompt 结构
   Postprocess：每轮后台更新 USER.md skin / SKIN_DIARY_TODO.md / BOUNDARIES.md
   Cold path：话题追踪（topic_key=session_key）
   Memory recall：查 source="skin_diary" 的记忆表（独立于主 Agent）
-  工具：GenerateSkinDiaryTool（异步生成新版肌肤日记）
+  工具：GenerateSkinDiaryTool（异步生成新版肌肤日记）、
+       FetchLatestImageTool（按需获取历史图片）
 """
 
 from __future__ import annotations
@@ -178,35 +179,6 @@ def _format_analysis_freshness(result: dict[str, Any]) -> str:
     )
 
 
-_DISPUTE_REVIEW_KEYWORDS = (
-    "检测不准", "没检测到", "没有检测到", "检测错", "结果不对", "不满意检测",
-    "不准", "漏检", "误检", "复核", "原图",
-    "我明明有", "你们没看出来", "没看出来", "还是不对", "还是没检测",
-)
-_BROAD_REVIEW_KEYWORDS = ("重新看", "再看", "重看")
-_REVIEW_CONTEXT_KEYWORDS = (
-    "照片", "图片", "自拍", "图", "检测", "结果", "问题", "痘", "闭口",
-    "泛红", "黑头", "起皮", "下巴", "脸颊", "额头", "鼻翼", "太阳穴",
-)
-_RETAKE_WORDS = ("重拍", "补拍", "新照片", "新图", "重新拍", "再拍")
-
-
-def _looks_like_detection_dispute_or_review(message: str) -> bool:
-    text = str(message or "").strip()
-    if not text:
-        return False
-    if any(keyword in text for keyword in _DISPUTE_REVIEW_KEYWORDS):
-        return True
-    return (
-        any(keyword in text for keyword in _BROAD_REVIEW_KEYWORDS)
-        and any(keyword in text for keyword in _REVIEW_CONTEXT_KEYWORDS)
-    )
-
-
-def _mentions_retake(message: str) -> bool:
-    text = str(message or "")
-    return any(keyword in text for keyword in _RETAKE_WORDS)
-
 class SkinDiarySubagent(SubagentBase):
     """肌肤日记子 Agent 的具体实现。"""
 
@@ -288,9 +260,25 @@ class SkinDiarySubagent(SubagentBase):
         )
 
     def make_tool_registry(self, tenant_key: str) -> ToolRegistry:
+        del tenant_key
         from Mojing.tools.generate_skin_diary import GenerateSkinDiaryTool
+        from Mojing.tools.fetch_latest_image import FetchLatestImageTool
+        from simpleclaw.harness.lifecycle import ToolLifecycle
+        from Mojing.harness.readiness import HistoricalImageReadiness, SkinDiaryGenerationReadiness
+        from Mojing.harness.tool_gates import HistoricalImageGate, SkinDiaryGenerationGate
 
-        registry = ToolRegistry()
+        before_tool_hooks = [
+            SkinDiaryGenerationGate(SkinDiaryGenerationReadiness(
+                skin_profile_repo=self._skin_profile_repo,
+                skin_diary_result_repo=self._result_repo,
+                runtime_task_repo=self._runtime_task_repo,
+            )),
+        ]
+        if self._image_repo is not None:
+            before_tool_hooks.append(
+                HistoricalImageGate(HistoricalImageReadiness(image_repo=self._image_repo)),
+            )
+        registry = ToolRegistry(tool_lifecycle=ToolLifecycle(before_tool_hooks=before_tool_hooks))
         registry.register(GenerateSkinDiaryTool(
             llm=self._llm,
             document_repo=self._document_repo,
@@ -299,6 +287,8 @@ class SkinDiarySubagent(SubagentBase):
             crop_endpoint_url=self._crop_endpoint_url,
             crop_timeout_s=self._crop_timeout_s,
         ))
+        if self._image_repo is not None:
+            registry.register(FetchLatestImageTool(image_repo=self._image_repo))
         return registry
 
     # ------------------------------------------------------------------
@@ -414,76 +404,6 @@ class SkinDiarySubagent(SubagentBase):
                 lines.append(f"- 失败原因：{err[:200]}")
             lines.append("- 说明：最近一次生成失败。不要假装已生成；可以温和说明稍后重试或先基于现有日记沟通。")
         return "\n".join(lines)
-
-    async def fetch_turn_dynamic_sections(
-        self,
-        tenant_key: str,
-        *,
-        message: str = "",
-        media: list[str] | None = None,
-        report_id: str | None = None,
-    ) -> list[str]:
-        del report_id
-        sections = await self.fetch_dynamic_sections(tenant_key)
-        refs = list(media or [])
-        is_dispute_or_review = _looks_like_detection_dispute_or_review(message) or _mentions_retake(message)
-        if refs and is_dispute_or_review:
-            sections.append(
-                "【系统提示 · 肌肤日记图片顺序】\n"
-                "用户本轮真实上传了图片，可按重拍/补拍图处理。若模型输入中同时出现历史图和本轮图，"
-                "第一张是原肌肤日记/原检测图，第二张及之后是用户本轮重拍/补拍图；不要把历史图当成本轮上传。"
-            )
-            return sections
-
-        if refs or not is_dispute_or_review:
-            return sections
-        if self._image_repo is None:
-            return sections
-
-        latest_image = await self._get_original_review_image(tenant_key, exclude_refs=[])
-        if latest_image:
-            sections.append(
-                "【系统内部状态 · 历史图片复核】\n"
-                "用户本轮没有重新上传图片；为了处理检测异议，系统已把最近一张已上传皮肤照附到本轮多模态输入。\n"
-                "请把这张图当作原肌肤日记/原检测图复核，不要当作用户完成了重拍；只有本轮真实上传图片时才视为重拍/补拍。"
-            )
-        else:
-            sections.append(
-                "【系统内部状态 · 历史图片复核】\n"
-                "当前没有可附带的历史皮肤照片。若需要图片复核，请诚实说明看不到原图；不要假装已经完成看图复核。"
-            )
-        return sections
-
-    async def prepare_turn_media(
-        self,
-        tenant_key: str,
-        *,
-        message: str = "",
-        media: list[str] | None = None,
-    ) -> list[str]:
-        refs = list(media or [])
-        if self._image_repo is None:
-            return refs
-        is_dispute_or_review = _looks_like_detection_dispute_or_review(message) or _mentions_retake(message)
-        if not is_dispute_or_review:
-            return refs
-        latest_image = await self._get_original_review_image(tenant_key, exclude_refs=refs)
-        if refs:
-            if latest_image and latest_image not in refs:
-                return [latest_image, *refs]
-            return refs
-        return [latest_image] if latest_image else refs
-
-    async def _get_original_review_image(self, tenant_key: str, *, exclude_refs: list[str]) -> str | None:
-        """取用于复核的原图；重拍场景排除本轮真实上传图。"""
-        if self._image_repo is None:
-            return None
-        if exclude_refs and hasattr(self._image_repo, "get_latest_excluding"):
-            return await self._image_repo.get_latest_excluding(tenant_key, exclude_refs)  # type: ignore[attr-defined]
-        latest = await self._image_repo.get_latest(tenant_key)
-        if latest and latest not in set(exclude_refs or []):
-            return latest
-        return None
 
     async def fetch_reminder(self, tenant_key: str) -> str | None:
         """返回子 Agent 自己的话题追踪 reminder，与主 Agent 状态完全隔离。"""

@@ -6,11 +6,21 @@ from loguru import logger
 
 from simpleclaw.harness.lifecycle import ToolGateDecision, ToolInvocationContext
 
-from Mojing.harness.readiness import CapabilityDecision, DeepReportReadiness, HistoricalImageReadiness
+from Mojing.harness.readiness import (
+    CapabilityDecision,
+    DeepReportReadiness,
+    HistoricalImageReadiness,
+    SkinDiaryGenerationReadiness,
+)
 
 _DEEP_REPORT_TOOLS = {"deep_report_chat", "deep_research"}
-_DEDUPED_REASONS = {"deep_report_running", "image_analysis_running"}
+_DEDUPED_REASONS = {
+    "deep_report_running",
+    "image_analysis_running",
+    "skin_diary_generation_running",
+}
 _HISTORY_IMAGE_TOOL = "fetch_latest_image"
+_SKIN_DIARY_GENERATION_TOOL = "generate_skin_diary"
 
 
 class DeepReportGate:
@@ -50,6 +60,25 @@ class HistoricalImageGate:
         except Exception as exc:
             logger.warning("historical image gate lookup failed: tenant={} err={}", tenant_key, exc)
             return None
+        if decision.allowed:
+            return None
+        return _to_gate_decision(decision)
+
+
+class SkinDiaryGenerationGate:
+    """Gate skin diary generation behind objective readiness checks."""
+
+    def __init__(self, readiness: SkinDiaryGenerationReadiness) -> None:
+        self._readiness = readiness
+
+    async def before_tool(self, ctx: ToolInvocationContext) -> ToolGateDecision | None:
+        if ctx.tool_name != _SKIN_DIARY_GENERATION_TOOL:
+            return None
+        tenant_key = str(ctx.tenant_key or ctx.metadata.get("tenant_key") or "").strip()
+        decision = await self._readiness.check_generate_skin_diary(
+            tenant_key,
+            generation_input=ctx.params,
+        )
         if decision.allowed:
             return None
         return _to_gate_decision(decision)

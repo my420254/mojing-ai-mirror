@@ -7,8 +7,12 @@ from zoneinfo import ZoneInfo
 from simpleclaw.harness.lifecycle import ToolInvocationContext
 from simpleclaw.core.messages import ToolCall
 
-from Mojing.harness.readiness import DeepReportReadiness, HistoricalImageReadiness
-from Mojing.harness.tool_gates import DeepReportGate, HistoricalImageGate
+from Mojing.harness.readiness import (
+    DeepReportReadiness,
+    HistoricalImageReadiness,
+    SkinDiaryGenerationReadiness,
+)
+from Mojing.harness.tool_gates import DeepReportGate, HistoricalImageGate, SkinDiaryGenerationGate
 
 
 class _DocRepo:
@@ -70,6 +74,34 @@ class _ReportRepo:
     async def find_latest(self, tenant_key: str) -> dict | None:
         del tenant_key
         return self.latest
+
+
+class _SkinProfileRepo:
+    def __init__(self, profile: dict | None = None) -> None:
+        self.profile = profile
+
+    async def get_latest(self, tenant_key: str) -> dict | None:
+        del tenant_key
+        return self.profile
+
+
+class _SkinDiaryResultRepo:
+    def __init__(
+        self,
+        *,
+        has_business_date_result: bool = False,
+        has_slot_result: bool = False,
+    ) -> None:
+        self.has_business_date_result = has_business_date_result
+        self.has_slot_result = has_slot_result
+
+    async def has_result_for_business_date(self, tenant_key: str, business_date) -> bool:
+        del tenant_key, business_date
+        return self.has_business_date_result
+
+    async def has_result_for_business_date_slot(self, tenant_key: str, business_date, diary_slot: str) -> bool:
+        del tenant_key, business_date, diary_slot
+        return self.has_slot_result
 
 
 def _today_utc_naive() -> datetime:
@@ -211,6 +243,85 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(decision.allowed)
         self.assertEqual(decision.reason, "no_history_image")
         self.assertEqual(decision.action, "deferred")
+
+    async def test_skin_diary_generation_requires_profile(self) -> None:
+        service = SkinDiaryGenerationReadiness(
+            skin_profile_repo=_SkinProfileRepo(None),
+            skin_diary_result_repo=_SkinDiaryResultRepo(),
+            runtime_task_repo=_TaskRepo(),
+            now_fn=lambda: datetime(2026, 4, 28, 8, 0),
+        )
+
+        decision = await service.check_generate_skin_diary("tenant-1")
+
+        self.assertFalse(decision.allowed)
+        self.assertEqual(decision.reason, "need_skin_profile")
+
+    async def test_skin_diary_generation_dedupes_running_task(self) -> None:
+        service = SkinDiaryGenerationReadiness(
+            skin_profile_repo=_SkinProfileRepo({"profile_id": 1, "sync_status": "synced"}),
+            skin_diary_result_repo=_SkinDiaryResultRepo(),
+            runtime_task_repo=_TaskRepo({"skin_diary_generation": {"status": "triggered", "task_id": "task-1"}}),
+            now_fn=lambda: datetime(2026, 4, 28, 8, 0),
+        )
+        gate = SkinDiaryGenerationGate(service)
+        ctx = ToolInvocationContext(
+            call=ToolCall(id="1", name="generate_skin_diary", arguments={}),
+            tool=None,
+            tool_name="generate_skin_diary",
+            params={},
+            tenant_key="tenant-1",
+        )
+
+        decision = await gate.before_tool(ctx)
+
+        self.assertIsNotNone(decision)
+        assert decision is not None
+        self.assertFalse(decision.allowed)
+        self.assertEqual(decision.reason, "skin_diary_generation_running")
+        self.assertEqual(decision.action, "deduped")
+
+    async def test_skin_diary_generation_requires_refresh_reason_when_result_exists(self) -> None:
+        service = SkinDiaryGenerationReadiness(
+            skin_profile_repo=_SkinProfileRepo({"profile_id": 1, "sync_status": "synced"}),
+            skin_diary_result_repo=_SkinDiaryResultRepo(has_slot_result=True),
+            runtime_task_repo=_TaskRepo(),
+            now_fn=lambda: datetime(2026, 4, 28, 8, 0),
+        )
+
+        decision = await service.check_generate_skin_diary("tenant-1")
+
+        self.assertFalse(decision.allowed)
+        self.assertEqual(decision.reason, "existing_diary_requires_refresh_intent")
+
+    async def test_skin_diary_generation_allows_first_generation(self) -> None:
+        service = SkinDiaryGenerationReadiness(
+            skin_profile_repo=_SkinProfileRepo({"profile_id": 1, "sync_status": "synced"}),
+            skin_diary_result_repo=_SkinDiaryResultRepo(),
+            runtime_task_repo=_TaskRepo(),
+            now_fn=lambda: datetime(2026, 4, 28, 8, 0),
+        )
+
+        decision = await service.check_generate_skin_diary("tenant-1")
+
+        self.assertTrue(decision.allowed)
+        self.assertEqual(decision.reason, "ready")
+
+    async def test_skin_diary_generation_allows_refresh_when_reason_is_present(self) -> None:
+        service = SkinDiaryGenerationReadiness(
+            skin_profile_repo=_SkinProfileRepo({"profile_id": 1, "sync_status": "synced"}),
+            skin_diary_result_repo=_SkinDiaryResultRepo(has_slot_result=True),
+            runtime_task_repo=_TaskRepo(),
+            now_fn=lambda: datetime(2026, 4, 28, 8, 0),
+        )
+
+        decision = await service.check_generate_skin_diary(
+            "tenant-1",
+            generation_input={"regeneration_reason": "用户明确要求重新生成"},
+        )
+
+        self.assertTrue(decision.allowed)
+        self.assertEqual(decision.reason, "ready")
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@ from Mojing.harness.readiness.base import CapabilityDecision
 from Mojing.harness.readiness.deep_report import DeepReportReadiness
 from Mojing.harness.readiness.historical_image import HistoricalImageReadiness
 from Mojing.harness.readiness.image_analysis import ImageAnalysisReadiness, ImageAnalysisStatus
+from Mojing.harness.readiness.skin_diary import SkinDiaryGenerationReadiness
 
 if TYPE_CHECKING:
     from Mojing.storage.deep_report_repo import DeepReportRepository
@@ -68,4 +69,5 @@ __all__ = [
     "HistoricalImageReadiness",
     "ImageAnalysisReadiness",
     "ImageAnalysisStatus",
+    "SkinDiaryGenerationReadiness",
 ]

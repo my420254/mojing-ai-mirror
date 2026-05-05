@@ -1,4 +1,4 @@
-"""Regression tests for Skin Diary Markdown concern state and image order."""
+"""Regression tests for Skin Diary Markdown concern state and tools."""
 
 from __future__ import annotations
 
@@ -32,24 +32,9 @@ from Mojing.subagent.skin_diary import SkinDiarySubagent
 
 
 class _FakeImageRepo:
-    async def get_latest(self, tenant_key: str) -> str:
-        del tenant_key
-        return "original-image-url"
-
-    async def get_latest_excluding(self, tenant_key: str, exclude_refs: list[str]) -> str:
+    async def get_latest_record_excluding(self, tenant_key: str, exclude_refs: list[str] | None = None):
         del tenant_key, exclude_refs
-        return "original-image-url"
-
-
-class _FakeRetakeLatestImageRepo:
-    async def get_latest(self, tenant_key: str) -> str:
-        del tenant_key
-        return "retake-image-url"
-
-    async def get_latest_excluding(self, tenant_key: str, exclude_refs: list[str]) -> str:
-        del tenant_key
-        self.exclude_refs = exclude_refs
-        return "original-image-url"
+        return {"image_ref": "original-image-url"}
 
 
 class _FakeDocumentRepo:
@@ -84,31 +69,37 @@ class _FakeRuntimeTaskRepo:
 
 
 class SkinDiaryMarkdownStateTest(unittest.IsolatedAsyncioTestCase):
-    async def test_prepare_turn_media_orders_original_before_retake(self) -> None:
+    async def test_tool_registry_registers_fetch_latest_image_when_image_repo_exists(self) -> None:
         agent = object.__new__(SkinDiarySubagent)
+        agent._llm = None  # type: ignore[attr-defined]
+        agent._document_repo = _FakeDocumentRepo()  # type: ignore[attr-defined]
+        agent._skin_profile_repo = object()  # type: ignore[attr-defined]
+        agent._result_repo = _FakeResultRepo()  # type: ignore[attr-defined]
         agent._image_repo = _FakeImageRepo()  # type: ignore[attr-defined]
+        agent._runtime_task_repo = None  # type: ignore[attr-defined]
+        agent._crop_endpoint_url = ""  # type: ignore[attr-defined]
+        agent._crop_timeout_s = 20  # type: ignore[attr-defined]
 
-        refs = await agent.prepare_turn_media(
-            "tenant-1",
-            message="我重拍了，帮我再看下巴闭口",
-            media=["retake-image-url"],
-        )
+        registry = agent.make_tool_registry("tenant-1")
 
-        self.assertEqual(refs, ["original-image-url", "retake-image-url"])
+        self.assertIn("generate_skin_diary", registry.tool_names)
+        self.assertIn("fetch_latest_image", registry.tool_names)
 
-    async def test_prepare_turn_media_excludes_current_retake_when_latest_is_retake(self) -> None:
+    async def test_tool_registry_skips_fetch_latest_image_without_image_repo(self) -> None:
         agent = object.__new__(SkinDiarySubagent)
-        repo = _FakeRetakeLatestImageRepo()
-        agent._image_repo = repo  # type: ignore[attr-defined]
+        agent._llm = None  # type: ignore[attr-defined]
+        agent._document_repo = _FakeDocumentRepo()  # type: ignore[attr-defined]
+        agent._skin_profile_repo = object()  # type: ignore[attr-defined]
+        agent._result_repo = _FakeResultRepo()  # type: ignore[attr-defined]
+        agent._image_repo = None  # type: ignore[attr-defined]
+        agent._runtime_task_repo = None  # type: ignore[attr-defined]
+        agent._crop_endpoint_url = ""  # type: ignore[attr-defined]
+        agent._crop_timeout_s = 20  # type: ignore[attr-defined]
 
-        refs = await agent.prepare_turn_media(
-            "tenant-1",
-            message="我重拍了，帮我再看下巴闭口",
-            media=["retake-image-url"],
-        )
+        registry = agent.make_tool_registry("tenant-1")
 
-        self.assertEqual(repo.exclude_refs, ["retake-image-url"])
-        self.assertEqual(refs, ["original-image-url", "retake-image-url"])
+        self.assertIn("generate_skin_diary", registry.tool_names)
+        self.assertNotIn("fetch_latest_image", registry.tool_names)
 
     async def test_user_md_current_concerns_are_injected_from_markdown(self) -> None:
         agent = object.__new__(SkinDiarySubagent)
@@ -146,22 +137,6 @@ class SkinDiaryMarkdownStateTest(unittest.IsolatedAsyncioTestCase):
         joined = "\n".join(sections)
         self.assertIn("肌肤日记生成任务状态", joined)
         self.assertIn("skin_diary_generated", joined)
-
-    async def test_turn_dynamic_section_describes_image_order_for_retake(self) -> None:
-        agent = object.__new__(SkinDiarySubagent)
-        agent._document_repo = _FakeDocumentRepo()  # type: ignore[attr-defined]
-        agent._result_repo = _FakeResultRepo()  # type: ignore[attr-defined]
-        agent._image_repo = _FakeImageRepo()  # type: ignore[attr-defined]
-
-        sections = await agent.fetch_turn_dynamic_sections(
-            "tenant-1",
-            message="我重拍了，再看下巴闭口",
-            media=["retake-image-url"],
-        )
-
-        joined = "\n".join(sections)
-        self.assertIn("第一张是原肌肤日记/原检测图", joined)
-        self.assertIn("第二张及之后是用户本轮重拍/补拍图", joined)
 
 if __name__ == "__main__":
     unittest.main()
