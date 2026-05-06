@@ -159,6 +159,7 @@
               bindtap="previewImage"
               data-src="{{item.imageUrl}}"
             />
+            <view wx:if="{{ud.hasImage(item) && ud.userText(item)}}" class="user-bubble__hline"></view>
             <text wx:if="{{ud.userText(item)}}" class="user-bubble__text">{{ud.userText(item)}}</text>
           </view>
         </view>
@@ -175,6 +176,7 @@
             bindtap="previewImage"
             data-src="{{item.imageUrl}}"
           />
+          <view wx:if="{{ud.hasImage(item) && ud.userText(item)}}" class="user-bubble__hline"></view>
           <text wx:if="{{ud.userText(item)}}" class="user-bubble__text">{{ud.userText(item)}}</text>
         </view>
       </view>
@@ -184,6 +186,7 @@
         <view wx:if="{{item.imageUrl}}" class="analysis-photo">
           <image class="analysis-photo__img" src="{{item.imageUrl}}" mode="aspectFill" />
         </view>
+        <view wx:if="{{item.imageUrl}}" class="analysis-hline"></view>
         <view class="ai-bubble">
           <text class="ai-bubble__text">{{item.content}}</text>
         </view>
@@ -206,7 +209,12 @@
       </view>
 
     </view>
-    <view style="height: 8rpx;"></view>
+    <view
+      wx:if="{{messages.length > 0}}"
+      id="msg-list-tail-anchor"
+      class="msg-list-tail-gap"
+      style="height: {{msgListTailGapPx}}px;"
+    />
   </scroll-view>
 
   <!-- 底部输入栏 -->
@@ -229,7 +237,6 @@
     </view>
     <view class="input-card">
       <view wx:if="{{pendingImages.length > 0}}" class="pending-images">
-        <view class="pending-images__divider"></view>
         <scroll-view class="pending-images__scroll" scroll-x>
           <view class="pending-images__list">
             <view wx:for="{{pendingImages}}" wx:key="*this" class="pending-thumb">
@@ -240,6 +247,8 @@
             </view>
           </view>
         </scroll-view>
+        <!-- 粉线在缩略图与输入行之间，勿放在整块输入区顶上 -->
+        <view class="pending-images__divider"></view>
       </view>
       <view class="input-row">
         <view
@@ -276,12 +285,25 @@
               <view class="input-send-btn__stop"></view>
             </view>
           </view>
+          <!-- 粉红/灰色：依赖 inputCanSend（TS 侧 trim）；wxml 里勿用 inputValue.trim()，部分基础库不可靠 -->
           <view
             wx:else
-            class="input-send-btn {{(inputValue.trim() || pendingImages.length) ? 'input-send-btn--active' : 'input-send-btn--idle'}}"
+            class="input-send-btn {{inputCanSend ? 'input-send-btn--active' : 'input-send-btn--idle'}}"
             bindtap="onSendAction"
           >
-            <view class="input-send-btn__arrow"></view>
+            <!-- 新手期 ui Figma 1:80873 同形箭头：无内容灰描边，有内容棕粉描边 -->
+            <image
+              wx:if="{{inputCanSend}}"
+              class="input-send-btn__arrow-img"
+              src="../../assets/icons/send-arrow-active-figma-80873.svg"
+              mode="aspectFit"
+            />
+            <image
+              wx:else
+              class="input-send-btn__arrow-img"
+              src="../../assets/icons/send-arrow-idle-figma-80873.svg"
+              mode="aspectFit"
+            />
           </view>
         </view>
         <view wx:else class="input-action-btn input-action-btn--ghost"></view>
@@ -399,7 +421,6 @@
 
   <login-sheet
     visible="{{type === 'genie' && showLoginSheet}}"
-    panelHeightPx="{{loginPanelHeightPx}}"
     bind:close="onLoginSheetMaskTap"
     bind:success="onLoginSheetSuccess"
     bind:phonelogin="goPhoneLoginFromSheet"

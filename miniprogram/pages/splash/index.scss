@@ -9,10 +9,20 @@
   /* background 由 Tailwind bg-[#0B0F19] 控制 */
 }
 
+/* Figma 1:78874 全屏夜景（object-fit 由 wxml mode=aspectFill） */
+.splash-intro__photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  pointer-events: none;
+}
+
 /* ================================================================
    1. 星辰散点层
    ================================================================ */
-.star-field { pointer-events: none; }
+.star-field { pointer-events: none; position: relative; z-index: 2; }
 
 .s {
   position: absolute;
@@ -102,46 +112,45 @@
   background: #000;
 }
 
+.pav-wrap {
+  z-index: 2;
+}
+
+.main-layout {
+  z-index: 2;
+}
+
 /* ================================================================
    3. 中央魔镜层（重构：透视双扇门 + 门后视野 + Dolly-In）
    ================================================================ */
 
-/* ── 透视场景容器（为子门扇提供 perspective 3D 上下文） ── */
+/* ── 透视场景容器（Figma 1:78874 拱门约 280×510） ── */
 .arch-scene {
   position: relative;
   width: 280px;
-  height: 420px;   /* 缩短 70px，减少初始底部占用 */
+  height: 510px;
   flex-shrink: 0;
-  perspective: 700px;
+  perspective: 900px;
   perspective-origin: 50% 38%;
+  transform-style: preserve-3d;
+  /* 不写背景色：门后与整页夜景（图 + 蒙层）透出一致 */
+  background: transparent;
 }
 
-/* ── 门后视野：深邃暗色星空（与页面底色融为一体） ── */
+/* ── 门后：透明，开门后与普通首屏底色（夜景图 + 蒙层）连成一片，不另铺粉色 ── */
 .arch-bg-reveal {
   position: absolute;
   inset: 0;
   border-radius: 140px 140px 12px 12px;
   overflow: hidden;
-  background: radial-gradient(
-    ellipse at 50% 40%,
-    #121828 0%,
-    #0B0F19 55%,
-    #08090F 100%
-  );
+  background: transparent;
   z-index: 0;
-  opacity: 0;
-  animation: fade-in-bg-reveal 0.9s ease-out 2.0s forwards;
+  pointer-events: none;
 }
 
-/* 银白微光（来自远处的星光或魔法感，极度克制） */
+/* 原门后柔光已关，避免透出与夜景色底冲突的色块 */
 .bg-lab-glow {
-  position: absolute;
-  top: 15%;
-  left: 15%;
-  right: 15%;
-  height: 50%;
-  background: radial-gradient(ellipse at 50% 42%, rgba(210, 225, 255, 0.10) 0%, transparent 68%);
-  filter: blur(14px);
+  display: none;
 }
 
 /* 隐形占位（原数据卡片，已移除，保留结构防止 WXML 报错） */
@@ -157,20 +166,33 @@
   opacity: 0;
 }
 
-/* 门后刻印品牌文字（金棕色，门开时透出） */
-.arch-brand-inner {
+/* 稿中「魔镜」叠在门扇之上（1:78970 区域） */
+.arch-brand-hero {
   position: absolute;
   inset: 0;
+  z-index: 6;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  pointer-events: none;
+  opacity: 0;
+  animation: fade-in-arch-brand 0.9s ease-out 1s forwards;
+}
+
+@keyframes fade-in-arch-brand {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .title-rule-inner {
   width: 52px;
   height: 1px;
-  background: linear-gradient(to right, transparent, rgba(200, 215, 255, 0.28), transparent);
+  background: linear-gradient(to right, transparent, rgba(212, 176, 106, 0.55), transparent);
   margin: 16px 0;
 
   &--b { margin-top: 16px; margin-bottom: 0; }
@@ -178,34 +200,38 @@
 
 .brand-title-inner {
   font-family: 'Noto Serif SC', 'STKaiti', 'KaiTi', serif;
-  font-size: 38px;
-  color: rgba(210, 225, 255, 0.55);
-  font-weight: 600;
-  letter-spacing: 0.32em;
-  text-shadow: 0 0 20px rgba(180, 200, 255, 0.20);
+  font-size: 52px;
+  color: rgba(255, 255, 255, 0.96);
+  font-weight: 400;
+  letter-spacing: 0.28em;
+  line-height: 1.05;
+  text-shadow: 0 2px 24px rgba(0, 0, 0, 0.35);
 }
 
 .brand-sep-inner {
   width: 48px;
   height: 1px;
-  background: rgba(200, 215, 255, 0.20);
+  background: rgba(212, 176, 106, 0.45);
   margin: 12px 0;
 }
 
 .brand-sub-inner {
-  font-size: 8px;
-  color: rgba(180, 200, 255, 0.40);
-  letter-spacing: 0.30em;
-  font-weight: 300;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.65);
+  letter-spacing: 0.32em;
+  font-weight: 400;
+  text-transform: uppercase;
 }
 
 /* ── 门扇公共 ── */
 .door {
   position: absolute;
   top: 0;
-  width: 140px;
-  height: 100%;   /* 自适应父容器高度，门框缩短时同步收缩 */
+  width: 50%;
+  height: 100%;
   will-change: transform;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
 }
 
 /* 左门扇：以左侧边缘为旋转轴 */
@@ -226,41 +252,36 @@
   z-index: 3;
 }
 
-/* 门扇毛玻璃层（半透明夜色质感） */
+/* 门扇玻璃：不用 backdrop-filter（真机在透明底色上常会采样成色块/发粉）；仅极浅薄玻璃 */
 .door-glass {
   position: absolute;
   inset: 0;
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
 }
 
 .door-glass-left {
   border-radius: 140px 0 0 12px;
-  /* 棱彩亚克力：极薄青/蓝微光叠加，模拟琉璃折射 */
   background: linear-gradient(
-    148deg,
-    rgba(110, 231, 183, 0.028) 0%,
-    rgba(255, 255, 255, 0.055) 28%,
-    rgba(59, 130, 246, 0.018) 58%,
-    rgba(255, 255, 255, 0.022) 100%
-  );
-  border-top: 1px solid rgba(255,255,255,0.20);
-  border-left: 1px solid rgba(255,255,255,0.12);
-  border-bottom: 1px solid rgba(255,255,255,0.06);
+    94.5deg,
+    rgba(255, 255, 255, 0.06) 8%,
+    rgba(255, 255, 255, 0.02) 92%
+  ),
+    rgba(5, 10, 22, 0.18);
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+  border-left: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
 }
 
 .door-glass-right {
   border-radius: 0 140px 12px 0;
   background: linear-gradient(
-    212deg,
-    rgba(110, 231, 183, 0.028) 0%,
-    rgba(255, 255, 255, 0.055) 28%,
-    rgba(59, 130, 246, 0.018) 58%,
-    rgba(255, 255, 255, 0.022) 100%
-  );
-  border-top: 1px solid rgba(255,255,255,0.20);
-  border-right: 1px solid rgba(255,255,255,0.12);
-  border-bottom: 1px solid rgba(255,255,255,0.06);
+    265.5deg,
+    rgba(255, 255, 255, 0.06) 8%,
+    rgba(255, 255, 255, 0.02) 92%
+  ),
+    rgba(5, 10, 22, 0.18);
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+  border-right: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
 }
 
 /* 门扇顶部弧形内侧高光 */
@@ -273,11 +294,10 @@
 
 .door-arc-glow-left {
   border-radius: 140px 0 0 0;
-  /* 弧顶冷月光：冰蓝→淡青，模拟穹顶内侧折射 */
   background: linear-gradient(
     to bottom,
-    rgba(200, 230, 255, 0.14) 0%,
-    rgba(110, 231, 183, 0.05) 55%,
+    rgba(255, 255, 255, 0.12) 0%,
+    rgba(255, 255, 255, 0.03) 48%,
     transparent 100%
   );
 }
@@ -286,50 +306,39 @@
   border-radius: 0 140px 0 0;
   background: linear-gradient(
     to bottom,
-    rgba(200, 230, 255, 0.14) 0%,
-    rgba(110, 231, 183, 0.05) 55%,
+    rgba(255, 255, 255, 0.12) 0%,
+    rgba(255, 255, 255, 0.03) 48%,
     transparent 100%
   );
 }
 
-/* 琉璃把手：通透亚克力竖条，含棱镜色心 + 呼吸光晕 */
+/* 琉璃把手：稿中为半透明白条 */
 .door-handle {
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
   width: 8px;
   height: 64px;
-  border-radius: 4px;
+  border-radius: 100px;
   overflow: hidden;
-  background: linear-gradient(
-    to right,
-    rgba(120, 200, 220, 0.22) 0%,
-    rgba(204, 251, 241, 0.50) 22%,
-    rgba(255, 255, 255, 0.80) 50%,
-    rgba(204, 251, 241, 0.50) 78%,
-    rgba(120, 200, 220, 0.22) 100%
-  );
-  box-shadow:
-    0 0 10px rgba(204, 251, 241, 0.16),
-    inset 0 0 6px rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.28);
+  box-shadow: 0 10px 15px rgba(0, 0, 0, 0.1);
   opacity: 0;
   animation:
     fade-in-handles  0.5s ease-out 1.8s forwards,
     handle-breathe   3.2s ease-in-out 2.3s infinite;
 }
 
-/* 把手晶光内芯（呼吸流光） */
+/* 把手内芯：仅提亮，不带粉/金色 */
 .handle-glow-inner {
   position: absolute;
   inset: 0;
-  border-radius: 4px;
+  border-radius: 100px;
   background: linear-gradient(
     to bottom,
-    rgba(204, 251, 241, 0) 0%,
-    rgba(204, 251, 241, 0.40) 38%,
-    rgba(167, 243, 208, 0.52) 52%,
-    rgba(204, 251, 241, 0.40) 66%,
-    rgba(204, 251, 241, 0) 100%
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.35) 50%,
+    rgba(255, 255, 255, 0) 100%
   );
   animation: inner-glow-pulse 3.2s ease-in-out 2.3s infinite;
 }
@@ -337,20 +346,25 @@
 .door-handle-left-inner  { right: 11px; }
 .door-handle-right-inner { left: 11px; }
 
-/* 拱门装饰描边（极光晕边，z-index 最高） */
+/* Figma：拱门外框 + 浅色描边与金色外晕（1:78936） */
 .arch-line {
   position: absolute;
   inset: 0;
   border-radius: 140px 140px 12px 12px;
-  border: 1.5px solid rgba(230, 245, 255, 0.62);
+  border: 1.5px solid rgba(255, 255, 255, 0.1);
   pointer-events: none;
   z-index: 10;
   will-change: clip-path;
-  /* 纳米极光外晕：青→蓝→银三色叠加 */
   box-shadow:
-    0 0 10px rgba(110, 231, 183, 0.14),
-    0 0 22px rgba(59, 130, 246, 0.09),
-    inset 0 0 10px rgba(200, 230, 255, 0.06);
+    0 0 30px rgba(212, 176, 106, 0.1),
+    0 0 14px rgba(212, 176, 106, 0.07),
+    inset 0 0 20px rgba(255, 255, 255, 0.03);
+}
+
+/* 占位节点：无样式即可（门扇装饰层可按需再接稿中矢量） */
+.door-nano-grid,
+.door-prism-seam {
+  display: none;
 }
 
 /* ================================================================
@@ -362,7 +376,6 @@
      1.2s  ─ slide-up-paper    （0.9s，古建剪影带阻尼弹性升起）
      1.5s  ─ fade-in-door      （0.8s，双门扇玻璃质感浮现）
      1.8s  ─ fade-in-handles   （0.5s，把手微光浮现）
-     2.0s  ─ fade-in-bg-reveal （0.9s，门后实验室暖光预热）
      2.4s  ─ open-door-left    （0.8s，左扇 rotateY 弹簧旋开）
      2.4s  ─ open-door-right   （0.8s，右扇 rotateY 弹簧旋开）
      2.4s  ─ dolly-in          （1.2s，镜头前移 scale 1→1.08 + translateY(-16px)）
@@ -402,13 +415,6 @@
   to   { opacity: 1; }
 }
 
-/* ─ 门后背景（实验室）预热浮现 ───────────────────────────────── */
-@keyframes fade-in-bg-reveal {
-  from { opacity: 0; }
-  to   { opacity: 1; }
-}
-
-/* ─ 门把手微光浮现 ───────────────────────────────────────────── */
 @keyframes fade-in-handles {
   from { opacity: 0; }
   to   { opacity: 1; }
@@ -432,12 +438,12 @@
 
 @keyframes open-door-left {
   from { transform: rotateY(0deg);   }
-  to   { transform: rotateY(-75deg); }
+  to   { transform: rotateY(-78deg); }
 }
 
 @keyframes open-door-right {
   from { transform: rotateY(0deg);  }
-  to   { transform: rotateY(75deg); }
+  to   { transform: rotateY(78deg); }
 }
 
 /* ─ Dolly-In 镜头前移（与门扇旋开同步，1.2s 缓慢推进） ─────── */
@@ -483,14 +489,29 @@
 .splash-intro__bg {
   position: absolute;
   inset: 0;
-  background: radial-gradient(ellipse 120% 80% at 50% 18%, #1a2840 0%, #0b0f19 55%, #050a14 100%);
+  /* 稿中 Image 上纵向压暗，见 1:78876 */
+  background: linear-gradient(
+    180deg,
+    rgba(5, 10, 20, 0.25) 0%,
+    rgba(5, 10, 20, 0.4) 50%,
+    rgba(5, 10, 20, 0.85) 100%
+  );
+  z-index: 1;
+  pointer-events: none;
 }
 
 .splash-intro__bg-gradient {
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, rgba(5, 10, 20, 0.2) 0%, rgba(5, 10, 20, 0.55) 100%);
+  /* 底部再压一层，见 1:78877 */
+  background: linear-gradient(
+    0deg,
+    rgba(5, 10, 20, 0.9) 0%,
+    rgba(20, 30, 60, 0.5) 42%,
+    rgba(0, 0, 0, 0) 100%
+  );
   pointer-events: none;
+  z-index: 1;
 }
 
 /* 底部「轻触进入」：透明容器 + 白色半透明文字 + 弹跳下箭头 */

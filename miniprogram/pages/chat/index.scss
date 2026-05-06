@@ -392,30 +392,32 @@ $chat-list-row-accent: #fff6f4;
 
 /* 右下角魔镜精灵与半屏弹窗已抽离至 components/genie-chat-fab */
 
-/* ── 深度报告未解锁弹窗（Figma 1613:3265） ─────────────────────────────── */
+/* ── 深度报告未解锁弹窗：UX 规范 §10 Modal（宽约 658px@2x → 628rpx） ───── */
 .report-lock-modal-mask {
   position: fixed;
   left: 0;
   top: 0;
   right: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.36);
+  background: rgba(0, 0, 0, 0.35);
   z-index: 1200;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 0 28rpx;
+  /* 页面左右安全边距 32px → 64rpx */
+  padding: 0 64rpx;
   box-sizing: border-box;
 }
 
 .report-lock-modal {
   width: 100%;
-  max-width: 680rpx;
-  border-radius: 36rpx;
-  background: #fffaf6;
-  border: 1rpx solid rgba(212, 176, 106, 0.35);
-  box-shadow: 0 24rpx 72rpx rgba(120, 78, 34, 0.2);
-  padding: 72rpx 44rpx 40rpx;
+  max-width: 628rpx;
+  border-radius: 48rpx;
+  background: #ffffff;
+  border: 1rpx solid #f1e6e4;
+  box-shadow: 0 16rpx 48rpx rgba(120, 78, 34, 0.12);
+  /* 弹窗内容区 32px → 64rpx；顶留白为锁标腾出位置 */
+  padding: 56rpx 64rpx 64rpx;
   box-sizing: border-box;
   position: relative;
   text-align: center;
@@ -424,37 +426,38 @@ $chat-list-row-accent: #fff6f4;
 .report-lock-modal__lock-wrap {
   position: absolute;
   left: 50%;
-  top: -44rpx;
+  top: -36rpx;
   transform: translateX(-50%);
-  width: 96rpx;
-  height: 96rpx;
+  width: 80rpx;
+  height: 80rpx;
 }
 
 .report-lock-modal__lock-ring {
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background: #fff7ee;
-  border: 2rpx solid #f2dfc2;
-  box-shadow: 0 6rpx 16rpx rgba(212, 176, 106, 0.24);
+  background: #fff7f5;
+  border: 2rpx solid rgba(212, 176, 106, 0.45);
+  box-shadow: 0 6rpx 16rpx rgba(212, 176, 106, 0.2);
 }
 
 .report-lock-modal__lock-icon {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 44rpx;
-  height: 44rpx;
+  width: 36rpx;
+  height: 36rpx;
   transform: translate(-50%, -50%);
 }
 
 // Figma 1613:3267：标题 + 左右三星簇（中间星最大、金色调）
+/* UX：标题与说明间距 16px → 32rpx */
 .report-lock-modal__title-row {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8rpx;
-  margin-bottom: 18rpx;
+  margin-bottom: 32rpx;
   padding: 0 4rpx;
   box-sizing: border-box;
 }
@@ -481,61 +484,68 @@ $chat-list-row-accent: #fff6f4;
 }
 
 .report-lock-modal__spark--l {
-  font-size: 28rpx;
+  font-size: 24rpx;
   font-weight: 600;
   margin: 0 2rpx;
-  color: #c9a23a;
-  text-shadow: 0 0 10rpx rgba(212, 176, 106, 0.35);
+  color: #d4b06a;
+  text-shadow: 0 0 8rpx rgba(212, 176, 106, 0.3);
 }
 
 .report-lock-modal__spark--s {
-  font-size: 16rpx;
+  font-size: 14rpx;
   font-weight: 500;
   opacity: 0.9;
-  color: #e0b870;
-  transform: translateY(-6rpx);
+  color: #d4b06a;
+  transform: translateY(-4rpx);
 }
 
 .report-lock-modal__spark--s2 {
-  font-size: 14rpx;
+  font-size: 12rpx;
   font-weight: 500;
   opacity: 0.75;
-  color: #c9a45c;
-  transform: translateY(5rpx);
+  color: #d4b06a;
+  transform: translateY(4rpx);
 }
 
+/* UX：一级标题 34px / 行距 44px（本稿 rpx 与规范表一致） */
 .report-lock-modal__title {
   display: block;
   flex: 0 1 auto;
   min-width: 0;
   font-family: 'Noto Serif SC', 'SimSun', serif;
-  font-size: 48rpx;
-  font-weight: 600;
-  color: #2b2b2b;
-  line-height: 1.35;
-  letter-spacing: 2rpx;
-}
-
-.report-lock-modal__desc {
-  display: block;
-  font-size: 30rpx;
-  color: #696969;
-  line-height: 1.65;
-  margin-bottom: 30rpx;
-}
-
-.report-lock-modal__cta {
-  width: 100%;
-  height: 86rpx;
-  border-radius: 26rpx;
-  background: #fde9e6;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.report-lock-modal__cta-text {
   font-size: 34rpx;
   font-weight: 600;
   color: #2b2b2b;
+  line-height: 44rpx;
+  letter-spacing: 1rpx;
+}
+
+/* UX：正文 26px / 行距 36px；二级文字 #4F4F4F；说明与按钮区 32px → 64rpx */
+.report-lock-modal__desc {
+  display: block;
+  font-size: 26rpx;
+  color: #4f4f4f;
+  line-height: 36rpx;
+  margin-bottom: 64rpx;
+}
+
+/* UX §04 主按钮：高 88px、圆角 16px、主色填充 + 金光描边/微光 */
+.report-lock-modal__cta {
+  width: 100%;
+  height: 88rpx;
+  border-radius: 32rpx;
+  background: #f3cfcb;
+  border: 1rpx solid rgba(212, 176, 106, 0.65);
+  box-shadow: 0 0 24rpx rgba(212, 176, 106, 0.28);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.14s ease, opacity 0.14s ease;
+}
+
+.report-lock-modal__cta-text {
+  font-size: 32rpx;
+  font-weight: 600;
+  color: #2b2b2b;
+  line-height: 48rpx;
 }

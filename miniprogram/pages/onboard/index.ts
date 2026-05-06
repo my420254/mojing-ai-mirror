@@ -6,8 +6,6 @@ import { getAccessToken } from '../../utils/request'
 Page({
   data: {
     statusBarHeight: 0,
-    /** 底部弹层高度 = 视窗一半（px）；不用 vh，部分基础库对 vh 支持差导致高度不对 */
-    loginPanelHeightPx: 0,
     heroComposite: ONBOARD_HERO_COMPOSITE,
     profileTabIcon: TAB_BAR_PROFILE_ICON,
     showLoginSheet: false,
@@ -18,7 +16,7 @@ Page({
   },
 
   onLoad(options: Record<string, string | undefined>) {
-    this._syncLoginPanelHeight()
+    this._syncStatusBarHeight()
     const fromChat = options.from === 'chat'
     const fromProfile = options.from === 'profile'
     const forceShowLoginSheet = options.showLoginSheet === '1'
@@ -30,15 +28,13 @@ Page({
   },
 
   onShow() {
-    this._syncLoginPanelHeight()
+    this._syncStatusBarHeight()
   },
 
-  _syncLoginPanelHeight() {
+  _syncStatusBarHeight() {
     const sys = wx.getSystemInfoSync()
-    const winH = sys.windowHeight || 667
     this.setData({
       statusBarHeight: sys.statusBarHeight || 44,
-      loginPanelHeightPx: Math.round(winH / 2),
     })
   },
 

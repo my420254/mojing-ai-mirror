@@ -6,10 +6,6 @@ Component({
       type: Boolean,
       value: false,
     },
-    panelHeightPx: {
-      type: Number,
-      value: 0,
-    },
   },
 
   data: {

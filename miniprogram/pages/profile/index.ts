@@ -69,7 +69,6 @@ Page({
     showLogoutModal: false,
     /** 半屏登录弹窗 */
     showLoginSheet: false,
-    loginPanelHeightPx: 0,
     /** 退出确认弹窗插画：Figma 1613:1961，与流程失败页同源包内图 */
     logoutModalGenieSrc: FLOW_FAILURE_GENIE_ILLUSTRATION,
     /** 标题两侧金星：Figma 1613:1972 GoldSparkleIcon，与聊天导航同款包内 SVG */
@@ -123,17 +122,10 @@ Page({
   },
   /** 精灵服务未登录入口：在当前页拉起半屏登录弹窗 */
   goLogin() {
-    this._syncLoginPanelHeight()
     this.setData({ showLoginSheet: true })
     // 隐藏底部 tabBar，避免盖在半屏弹窗之上
     const tb = this.getTabBar()
     if (tb) tb.setData({ hidden: true })
-  },
-
-  _syncLoginPanelHeight() {
-    const sys = wx.getSystemInfoSync()
-    const winH = sys.windowHeight || 667
-    this.setData({ loginPanelHeightPx: Math.round(winH / 2) })
   },
 
   onLoginSheetMaskTap() {

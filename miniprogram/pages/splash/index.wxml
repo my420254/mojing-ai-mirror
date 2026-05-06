@@ -2,6 +2,12 @@
 <view class="splash-page bg-[#0B0F19] relative w-full overflow-hidden" style="min-height: 100vh;">
 
   <view class="splash-intro">
+    <!-- Figma SplashScreen 1:78874：全屏夜景底图 -->
+    <image
+      class="splash-intro__photo"
+      src="../../assets/images/splash-night-figma.jpg"
+      mode="aspectFill"
+    />
     <view class="splash-intro__bg"></view>
     <view class="splash-intro__bg-gradient"></view>
 
@@ -35,13 +41,6 @@
           <view class="bg-lab-glow"></view>
           <view class="bg-data-card bg-data-card--1"></view>
           <view class="bg-data-card bg-data-card--2"></view>
-          <view class="arch-brand-inner">
-            <view class="title-rule-inner"></view>
-            <text class="brand-title-inner">魔 镜</text>
-            <view class="brand-sep-inner"></view>
-            <text class="brand-sub-inner">MAGIC MIRROR SKIN LAB</text>
-            <view class="title-rule-inner title-rule-inner--b"></view>
-          </view>
         </view>
 
         <view class="door door-left animate-door-open-left">
@@ -62,6 +61,15 @@
           <view class="door-handle door-handle-right-inner">
             <view class="handle-glow-inner"></view>
           </view>
+        </view>
+
+        <!-- 文案叠在门上（稿 1:78970 区域），开门后仍在前景 -->
+        <view class="arch-brand-hero">
+          <view class="title-rule-inner"></view>
+          <text class="brand-title-inner">魔 镜</text>
+          <view class="brand-sep-inner"></view>
+          <text class="brand-sub-inner">MAGIC MIRROR SKIN LAB</text>
+          <view class="title-rule-inner title-rule-inner--b"></view>
         </view>
 
         <view class="arch-line animate-draw-line"></view>

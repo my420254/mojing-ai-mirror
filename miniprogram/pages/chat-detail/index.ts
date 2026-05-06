@@ -25,6 +25,7 @@ import { setGenieLastReadMessageId } from '../../utils/genie-read-state'
 import { getStoredUserDisplayName, substituteUserPlaceholders } from '../../utils/user-info'
 import { getAccessToken } from '../../utils/request'
 import { bumpChatListActivityForConversationType } from '../../utils/chat-list-activity'
+import { sseDiag } from '../../utils/sse-diagnostics'
 
 /** 与 pages/chat/index 一致，用于 /chat/history */
 const MOJING_CHAT_SESSION_STORAGE_KEY = 'mojing-chat-active-session-id'
@@ -40,14 +41,21 @@ const INPUT_ROW_PX = 48
 /** 魔镜有待传图：.input-card__pending 区块高度，与 index.scss 一致 */
 const PENDING_BLOCK_PX = 80
 const PENDING_PREVIEW_GAP_PX = 0
-/**
- * 消息区与底栏之间略留数 px，避免「顶死」在输入条上沿（与纯公式对齐相比略减 msgList 高度）
- */
-const MSG_LIST_STRIP_FUDGE_PX = 10
+/** 列表与输入条之间不再人为减高度；此前 10px 会在底栏上方露出一条页面白底 */
+const MSG_LIST_STRIP_FUDGE_PX = 0
+
+/** 最新消息与输入区/键盘间距：用列表末尾占位 height 控制（非 .msg-list 底 padding 白条） */
+const MSG_LIST_TAIL_GAP_BASE_PX = 14
+const MSG_LIST_TAIL_GAP_KEYBOARD_EXTRA_PX = 22
+
+function computeMsgListTailGapPx(keyboardBottomPx: number): number {
+  const kb = keyboardBottomPx || 0
+  return MSG_LIST_TAIL_GAP_BASE_PX + (kb > 0 ? MSG_LIST_TAIL_GAP_KEYBOARD_EXTRA_PX : 0)
+}
 
 /**
- * 根据底栏真实占用反推消息列表高度（无图：.input-bar--tight 无上白边；有图：上 12 + 上预览块 + 输入行 + safe）；
- * 与 index.wxml / index.scss 一致。
+ * 根据底栏占用反推消息列表高度（有待传图：上 12 + 预览块 + 输入行 + safe；无上白边时 top pad=0）。
+ * 列表与底栏衔接处不再预留 MSG_LIST_STRIP_FUDGE（避免露白）。
  */
 function computeMsgListHeights(
   win: WechatMiniprogram.SystemInfo,
@@ -525,7 +533,6 @@ Page({
     genieChatNeedLogin: false,
     /** 精灵服务内登录弹层（保持当前页底图） */
     showLoginSheet: false,
-    loginPanelHeightPx: 0,
     /** 深度报告：SSE 发送中，禁止重复提交 */
     reportSending: false,
     /** 深度报告：当前要解读的报告 ID（来自 onLoad URL 参数）；空 → Agent 读最新一份 */
@@ -536,9 +543,13 @@ Page({
     keyboardBottom: 0,
     /** 消息列表基准高度（键盘收起时），用于键盘弹起/收起时恢复 */
     msgListBaseHeightPx: 400,
+    /** 列表底部占位高度（px），撑开最后一条与输入框/可视区底端的距离 */
+    msgListTailGapPx: MSG_LIST_TAIL_GAP_BASE_PX,
   },
 
   onLoad(options: Record<string, string>) {
+    // 开发阶段开启 SSE 首 Token 延迟诊断（上线前可删除此行）
+    sseDiag.enable()
     const type = (options.type || 'genie') as string
     const config = chatConfig[type] || chatConfig.genie
     const win = wx.getSystemInfoSync()
@@ -587,7 +598,6 @@ Page({
       inputCanSend: false,
       reportId,
     })
-    this._syncLoginPanelHeight()
 
     // 魔镜精灵：已登录才拉历史；未登录仅展示登录引导
     if (isGenie && genieLoggedIn) {
@@ -866,7 +876,6 @@ Page({
   },
 
   onShow() {
-    this._syncLoginPanelHeight()
     if (this.data.type === 'genie') {
       const loggedIn = Boolean(getAccessToken())
       if (!loggedIn) {
@@ -912,7 +921,10 @@ Page({
     // 使输入框与键盘保持同步；键盘收起时 height=0，自动归位。
     this._keyboardHeightHandler = (res) => {
       const height = res.height
-      const updates: Record<string, number> = { keyboardBottom: height }
+      const updates: Record<string, number> = {
+        keyboardBottom: height,
+        msgListTailGapPx: computeMsgListTailGapPx(height),
+      }
       if (height === 0) {
         updates.msgListHeightPx = this.data.msgListBaseHeightPx
       }
@@ -952,14 +964,7 @@ Page({
 
   /** 跳转新版底部登录弹层入口，登录成功后返回本页 */
   goLoginForChat() {
-    this._syncLoginPanelHeight()
     this.setData({ showLoginSheet: true })
-  },
-
-  _syncLoginPanelHeight() {
-    const sys = wx.getSystemInfoSync()
-    const winH = sys.windowHeight || 667
-    this.setData({ loginPanelHeightPx: Math.round(winH / 2) })
   },
 
   onLoginSheetMaskTap() {
@@ -1018,11 +1023,14 @@ Page({
     const keyboardHeight = (e.detail as { height?: number }).height || 0
     if (keyboardHeight <= 0) return
     const newHeight = Math.max(100, this.data.msgListBaseHeightPx - keyboardHeight)
-    this.setData({ msgListHeightPx: newHeight })
+    this.setData({
+      msgListHeightPx: newHeight,
+      msgListTailGapPx: computeMsgListTailGapPx(keyboardHeight),
+    })
     const msgs = this.data.messages as { role: string }[]
     if (msgs.length) {
       setTimeout(() => {
-        this.setData({ scrollToId: `msg-${msgs.length - 1}` })
+        this.setData({ scrollToId: 'msg-list-tail-anchor' })
       }, 80)
     }
   },
@@ -1035,6 +1043,7 @@ Page({
     this.setData({
       keyboardBottom: 0,
       msgListHeightPx: this.data.msgListBaseHeightPx,
+      msgListTailGapPx: computeMsgListTailGapPx(0),
     })
   },
 
@@ -1202,6 +1211,7 @@ Page({
       return
     }
     console.log('[chat-detail] 发送消息，调用 /chat/message/send', stripped)
+    sseDiag.markSend()
     this._genieLastSendAt = Date.now()
     this._manualStopSending = false
     this.setData({ genieSending: true, inputCanSend: false })
@@ -1354,6 +1364,7 @@ Page({
     }
 
     try {
+      sseDiag.markRequestStart()
       await ChatApi.sendMessageStream(
         {
           sessionId,
@@ -1364,7 +1375,14 @@ Page({
           onData: (chunk: string) => {
             if (!gotFirstData) {
               gotFirstData = true
+              sseDiag.markFirstSseEvent()
               clearUserFailedAfterFirstChunk()
+            }
+            sseDiag.recordSseEvent('data')
+            // 检测首条包含可见文字的 SSE 数据（排除纯协议标记 [CHAT]/[TOOL] 等）
+            if (!sseDiag.hasFirstContentShown()) {
+              const visible = chunk.replace(/^\[(CHAT|TOOL|NEED_TOOL)\]\d*/g, '').trim()
+              if (visible) sseDiag.markFirstContentShown()
             }
             stream.feed(chunk)
           },
@@ -1372,6 +1390,7 @@ Page({
             this._activeSseTask = task
           },
           onDone: () => {
+            sseDiag.markDone()
             stream.flush()
             if (!gotFirstData) markUserFailed()
             console.log('[chat-detail] SSE 结束')
@@ -1391,6 +1410,7 @@ Page({
       markUserFailed()
       wx.showToast({ title: '网络异常', icon: 'none' })
     } finally {
+      sseDiag.printReport()
       this._activeSseTask = null
       this._activeAiStream = null
       this._manualStopSending = false

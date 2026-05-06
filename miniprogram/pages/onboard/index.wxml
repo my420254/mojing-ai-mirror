@@ -54,7 +54,6 @@
 
   <login-sheet
     visible="{{showLoginSheet}}"
-    panelHeightPx="{{loginPanelHeightPx}}"
     bind:close="onLoginSheetMaskTap"
     bind:success="onLoginSheetSuccess"
     bind:phonelogin="goPhoneLoginFromSheet"

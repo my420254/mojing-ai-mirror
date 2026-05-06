@@ -47,6 +47,7 @@ import request, {
   type ApiResponse,
   type RequestCustom,
 } from '../utils/request'
+import { sseDiag } from '../utils/sse-diagnostics'
 
 // ---------------------------------------------------------------------------
 // 路径（与后端 @RequestMapping + 方法映射一致）
@@ -766,7 +767,11 @@ export const ChatApi = {
         })
         onTask?.(task)
         task.onChunkReceived((res) => {
-          const chunk = utf8.decode(res.data, false)
+          // TCP 层诊断：记录原始 chunk 大小和首字节到达时间
+          const rawData = res.data as ArrayBuffer
+          sseDiag.recordRawChunk(rawData.byteLength)
+          sseDiag.markFirstRawChunk()
+          const chunk = utf8.decode(rawData, false)
           buf += chunk
           buf = parseAndEmitSse(buf, onData, onDone, onAnalysisId)
         })

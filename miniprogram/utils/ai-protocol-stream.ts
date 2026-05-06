@@ -28,7 +28,10 @@ const REDACTED_THINK_OPEN = '<redacted_thinking>'
 const REDACTED_THINK_CLOSE = '</redacted_thinking>'
 const REASONING_OPEN = '<reasoning>'
 const REASONING_CLOSE = '</reasoning>'
-const THINK_TAIL_KEEP = 24
+/** 尾部保留字符数：保留可能被截断的 <think> / <redacted_thinking> 等标签的前缀字符。
+ *  值大（如 24）会导致 first_token_llm 等短 chunk 全量被暂留，TTFT 失效。
+ *  1 是最小值：仅保留 '<' 即可在跨 chunk 时检测到补全后的完整标签。 */
+const THINK_TAIL_KEEP = 1
 
 /**
  * 流式剥离 `<think>…</think>` / `<reasoning>…</reasoning>`，处理跨 chunk 切断。
