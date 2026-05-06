@@ -198,7 +198,7 @@ class MainAgent:
           3. BOUNDARIES.md（用户红线）
           4. 当前时间提示（计算提醒 / cron 的未来时间）
           5. 自拍时距提示（引导 Agent 适时请求新照片）
-          6. 图片分析进行中提示（仅本轮有上传时；阻止 LLM 冗余调 analyze_image）
+          6. 运行状态摘要（本轮上传 / 图片分析 / 深度报告）
 
         话题追踪 reminder 不在此处——通过 fetch_reminder() 单独返回，
         由 ReactLoop.run(reminder=...) 冒泡到最后一条用户消息前。
@@ -234,14 +234,9 @@ class MainAgent:
 
         if image_just_uploaded:
             sections.append(
-                "【系统内部状态 · 仅供你参考，不要复述给用户】\n"
-                "用户本轮上传了照片，后端会自动跑肌肤分析（你不需要调 analyze_image）。\n"
-                "本轮你的回应规则：\n"
-                "- 像朋友看到她的脸一样自然说话：先说一两点真实好看的（肤色 / 轮廓 / 气质），"
-                "再温和点出 1 个想一起关照的小地方。一段自然话即可。\n"
-                "- **不要**说「分析在后台跑」、「30 秒完成」、「等下一起看」、「稍后看结果」——"
-                "这些是给你的内部信息，向用户说出来会让她出戏。\n"
-                "- **不要**在这一轮派发到任何子 Agent。本轮专属于「你看图直接回应」。"
+                "【本轮状态】用户本轮上传了图片；后端会自动处理图片分析。"
+                "不要调用 analyze_image，不要提及后台处理状态，不要在本轮派发子 Agent；"
+                "请直接基于可见图片自然回应。"
             )
 
         image_analysis_status = await self._image_analysis_status_note(tenant_key)
@@ -255,7 +250,7 @@ class MainAgent:
         return sections
 
     async def _image_analysis_status_note(self, tenant_key: str) -> str | None:
-        """给主 Agent 注入最近一次图片分析任务状态，不注入完整分析结果。"""
+        """给主 Agent 注入最近一次图片分析的短状态摘要。"""
         from Mojing.harness.readiness import ImageAnalysisReadiness
 
         image_status = await ImageAnalysisReadiness(
@@ -267,25 +262,21 @@ class MainAgent:
             facts = image_status.facts
             updated = facts.get("latest_image_updated_at") or facts.get("latest_image_at") or ""
 
-            lines = ["【图片分析状态】"]
+            prefix = f"【图片分析状态】最近一次图片分析：{status or 'unknown'}"
+            if updated:
+                prefix += f"（更新时间：{updated}）"
+            prefix += "。"
             if status in {"stored", "queued", "running", "triggered"}:
-                lines.append(f"- 最近一次图片分析仍在进行中（状态：{status}，更新时间：{updated}）。")
-                lines.append("- 如果用户询问分析结果，不要假装结构化分析已完成；可以先基于可见照片给温和的基础观察。")
-            elif status == "profile_available":
-                lines.append(f"- 最近一次图片分析画像已生成，但 Learned Skin Profile 可能仍在同步中（更新时间：{updated}）。")
-                lines.append("- 如果 USER.md 暂时还没有 `## Learned Skin Profile`，不要编造结构化分析结果；可以继续正常聊天。")
-            elif status == "user_md_synced":
-                lines.append(f"- 最近一次图片分析已同步进 USER.md（更新时间：{updated}）。")
-                lines.append("- 如果 USER.md 中有 `## Learned Skin Profile`，优先基于它回答。")
+                return prefix + "结构化画像尚未完成；不要编造分析结果。"
+            if status == "profile_available":
+                return prefix + "画像已生成，可能仍在同步 USER.md；若 USER.md 没有 Learned Skin Profile，不要编造。"
+            if status == "user_md_synced":
+                return prefix + "已同步进 USER.md；优先基于 USER.md 的 Learned Skin Profile 回答。"
             elif status == "failed":
-                lines.append(f"- 最近一次图片分析失败（更新时间：{updated}）。")
                 last_error = str(facts.get("latest_image_last_error") or "").strip()
-                if last_error:
-                    lines.append(f"- 内部失败原因：{last_error}。")
-                lines.append("- 如果用户询问照片分析结果，请说明这次照片分析暂时没有成功，并引导她重新上传清晰正脸照或稍后再试。")
-            else:
-                lines.append(f"- 最近一次图片分析状态未知（状态：{status or 'unknown'}，更新时间：{updated}）。")
-            return "\n".join(lines)
+                detail = f"内部失败原因：{last_error[:160]}。" if last_error else ""
+                return prefix + detail + "用户询问分析结果时，说明暂时没有成功并引导重新上传清晰照片。"
+            return prefix
 
         if self._runtime_task_repo is None:
             return None
@@ -301,24 +292,21 @@ class MainAgent:
         updated = latest_task.get("updated_at") or latest_task.get("created_at") or ""
         last_error = str(latest_task.get("last_error") or "").strip()
 
-        lines = ["【图片分析状态】"]
+        prefix = f"【图片分析状态】最近一次图片分析任务：{status or 'unknown'}"
+        if updated:
+            prefix += f"（更新时间：{updated}）"
+        prefix += "。"
         if status in {"queued", "running", "triggered"}:
-            lines.append(f"- 最近一次图片分析仍在进行中（状态：{status}，更新时间：{updated}）。")
-            lines.append("- 如果用户询问分析结果，不要假装结构化分析已完成；可以先基于可见照片给温和的基础观察。")
-        elif status == "failed":
-            lines.append(f"- 最近一次图片分析失败（更新时间：{updated}）。")
-            if last_error:
-                lines.append(f"- 内部失败原因：{last_error}。")
-            lines.append("- 如果用户询问照片分析结果，请说明这次照片分析暂时没有成功，并引导她重新上传清晰正脸照或稍后再试。")
-        elif status == "succeeded":
-            lines.append(f"- 最近一次图片分析已完成（更新时间：{updated}）。")
-            lines.append("- 如果 USER.md 中有 `## Learned Skin Profile`，优先基于它回答；如果没有，不要编造结构化分析结果。")
-        else:
-            lines.append(f"- 最近一次图片分析状态未知（状态：{status or 'unknown'}，更新时间：{updated}）。")
-        return "\n".join(lines)
+            return prefix + "结构化画像尚未完成；不要编造分析结果。"
+        if status == "failed":
+            detail = f"内部失败原因：{last_error[:160]}。" if last_error else ""
+            return prefix + detail + "用户询问分析结果时，说明暂时没有成功并引导重新上传清晰照片。"
+        if status == "succeeded":
+            return prefix + "若 USER.md 有 Learned Skin Profile，优先基于它回答；否则不要编造结构化分析结果。"
+        return prefix
 
     async def _deep_report_status_note(self, tenant_key: str) -> str | None:
-        """给主 Agent 一点深度报告可用性/生成状态，不注入完整报告内容。"""
+        """给主 Agent 注入深度报告可用性/生成进度的短状态摘要。"""
         latest_report = None
         if self._deep_report_repo is not None:
             latest_report = await self._deep_report_repo.find_latest(tenant_key)
@@ -333,21 +321,19 @@ class MainAgent:
         if not latest_report and not latest_task:
             return None
 
-        lines = ["【深度分析报告状态】"]
+        parts: list[str] = []
         if latest_report:
             created = latest_report.get("create_time") or "未知时间"
-            lines.append(f"- 最新报告已完成，生成时间：{created}。")
-            lines.append("- 如果用户要详细解读，优先引导她打开【深度分析报告】会话框继续聊。")
+            parts.append(f"最新报告已完成，生成时间：{created}；详细解读优先引导到【深度分析报告】会话框。")
         if latest_task:
             status = latest_task.get("status") or ""
             updated = latest_task.get("updated_at") or latest_task.get("created_at") or ""
-            if status == "triggered":
-                lines.append(f"- 最近一次报告生成任务仍在进行中（更新时间：{updated}）。")
-            elif status == "failed":
-                lines.append(f"- 最近一次报告生成任务失败（更新时间：{updated}）。")
-            elif status == "succeeded":
-                lines.append(f"- 最近一次报告生成任务已完成（更新时间：{updated}）。")
-        return "\n".join(lines)
+            if status:
+                suffix = f"（更新时间：{updated}）" if updated else ""
+                parts.append(f"最近一次报告生成任务：{status}{suffix}。")
+        if not parts:
+            return None
+        return "【深度分析报告状态】" + " ".join(parts)
 
     async def fetch_reminder(self, tenant_key: str) -> str | None:
         """返回话题追踪 reminder 文本，供 ReactLoop.run(reminder=...) 冒泡注入。
