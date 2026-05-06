@@ -87,6 +87,8 @@ class AppContainer:
     session_repo: SessionRepository
     runtime_task_repo: RuntimeTaskRepository
     image_repo: ImageRepository
+    skin_diary_result_repo: SkinDiaryResultRepository
+    deep_report_repo: DeepReportRepository
     skin_profile_repo: SkinProfileRepository
     tenant_state_repo: TenantStateRepository
     llm_cache_repo: LLMCacheRepository
@@ -446,6 +448,8 @@ async def build_container() -> AppContainer:
         session_repo=repo,
         runtime_task_repo=task_repo,
         image_repo=image_repo,
+        skin_diary_result_repo=skin_diary_result_repo,
+        deep_report_repo=deep_report_repo,
         skin_profile_repo=skin_profile_repo,
         tenant_state_repo=tenant_state_repo,
         llm_cache_repo=llm_cache_repo,

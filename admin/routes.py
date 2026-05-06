@@ -11,6 +11,7 @@ import asyncio
 import json
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -85,6 +86,71 @@ def _assemble_runtime_prompt(
     return "\n".join(lines)
 
 
+def _scenario_from_admin_payload(body: dict) -> dict:
+    """Convert Scenario Lab JSON into the runner's scenario shape."""
+    if not isinstance(body, dict):
+        raise ValueError("payload must be a JSON object")
+    agent = str(body.get("agent") or "main").strip()
+    if agent not in {"main", "skin_diary", "deep_report"}:
+        raise ValueError(f"unsupported agent: {agent!r}")
+    stage = str(body.get("initial_stage") or body.get("stage") or "novice").strip() or "novice"
+    raw_turns = body.get("turns") or []
+    if not isinstance(raw_turns, list):
+        raise ValueError("turns must be a list")
+    if len(raw_turns) > 20:
+        raise ValueError("最多支持 20 轮")
+
+    turns: list[dict] = []
+    for item in raw_turns:
+        if isinstance(item, str):
+            user = item.strip()
+            media: list[str] = []
+        elif isinstance(item, dict):
+            user = str(item.get("user") or item.get("query") or "").strip()
+            media = _normalize_media(item.get("media") or item.get("images") or [])
+        else:
+            continue
+        if not user and not media:
+            continue
+        turns.append({
+            "user": user,
+            "media": media,
+            "phase": "measured",
+            "measure": True,
+        })
+    if not turns:
+        raise ValueError("至少需要一轮 query 或图片 URL")
+
+    scenario_id = str(body.get("id") or f"admin_scenario_{datetime.now().strftime('%Y%m%d%H%M%S')}").strip()
+    scenario = {
+        "id": scenario_id,
+        "name": str(body.get("name") or scenario_id),
+        "description": str(body.get("description") or "Admin Scenario Lab run"),
+        "agent": agent,
+        "initial_stage": stage,
+        "wait_side_effects_s": float(body.get("wait_side_effects_s") or 0),
+        "turns": turns,
+    }
+    tenant_key = str(body.get("tenant_key") or "").strip()
+    if tenant_key:
+        scenario["tenant_key"] = tenant_key
+    seed = body.get("seed")
+    if isinstance(seed, dict) and seed:
+        scenario["seed"] = seed
+    return scenario
+
+
+def _normalize_media(raw: object) -> list[str]:
+    if raw is None:
+        return []
+    if isinstance(raw, str):
+        parts = raw.replace(",", "\n").splitlines()
+        return [p.strip() for p in parts if p.strip()]
+    if isinstance(raw, list):
+        return [str(item).strip() for item in raw if str(item or "").strip()]
+    return []
+
+
 def make_admin_router(
     workspace: Path,
     subagent_prompt: Path,
@@ -140,6 +206,12 @@ def make_admin_router(
         """返回 Admin UI 页面。"""
         return HTMLResponse(_get_page())
 
+    @router.get("/scenario", response_class=HTMLResponse)
+    async def scenario_lab():
+        """返回多轮对话测试台页面。"""
+        from admin.scenario_page import SCENARIO_HTML_PAGE
+        return HTMLResponse(SCENARIO_HTML_PAGE)
+
     @router.get("/prompt")
     async def get_prompt(file: str = ""):
         """读取 prompt 文件内容。"""
@@ -191,6 +263,38 @@ def make_admin_router(
 
         asyncio.create_task(_do_restart())
         return Response(status_code=202)
+
+    # ================================================================
+    # Scenario Lab
+    # ================================================================
+
+    @router.post("/scenario/run")
+    async def run_scenario_lab(request: Request):
+        """运行前端提交的多轮对话场景，返回完整观测报告。"""
+        try:
+            body = await request.json()
+        except Exception as exc:
+            return JSONResponse({"error": f"bad request: {exc}"}, status_code=400)
+
+        try:
+            scenario = _scenario_from_admin_payload(body)
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
+        try:
+            from script.runner.runner import run_scenario_dict
+            container = getattr(request.app.state, "container", None)
+            run_dir = Path("script/logs") / f"admin_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+            result = await run_scenario_dict(
+                scenario,
+                run_dir=run_dir,
+                source="admin/scenario",
+                container=container,
+            )
+            return JSONResponse(result)
+        except Exception as exc:
+            logger.exception("admin scenario run failed")
+            return JSONResponse({"error": str(exc)}, status_code=500)
 
     # ================================================================
     # 租户数据

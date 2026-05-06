@@ -7,6 +7,10 @@ session:
   reuse: true
   cold_start_ignore_turns: 1
 
+seed:
+  skin_profile:
+    image_url: "https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/user290_face_20260406.png"
+
 turns:
   - user: "你好。"
     phase: warmup
@@ -19,7 +23,7 @@ turns:
     measure: true
     hard_assertions:
       - tool_called: generate_skin_diary
+      - runtime_task_created: skin_diary_generation
       - reply_non_empty: true
     soft_checks:
       - ttft_ms_lt: 4000
-

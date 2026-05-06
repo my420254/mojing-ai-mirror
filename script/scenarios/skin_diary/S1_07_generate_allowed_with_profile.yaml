@@ -1,0 +1,28 @@
+id: S1_07_generate_allowed_with_profile
+name: skin_diary_generate_allowed_with_profile
+description: 有 synced skin profile 且无当期肌肤日记时，用户要求刷新应触发 skin_diary_generation 后台任务。
+agent: skin_diary
+wait_side_effects_s: 0
+session:
+  reuse: true
+  cold_start_ignore_turns: 1
+
+seed:
+  skin_profile:
+    image_url: "https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/user290_face_20260406.png"
+
+turns:
+  - user: "我想基于最新照片和画像，生成一版新的肌肤日记。"
+    tool:
+      name: generate_skin_diary
+      arguments:
+        regeneration_reason: "用户要求基于最新照片和画像生成新版肌肤日记"
+        confirmed_focus: "脸颊痘印、轻微泛红"
+        source: "mixed"
+        evidence: "用户要求基于最新照片和画像生成新版肌肤日记"
+    phase: tool
+    measure: true
+    hard_assertions:
+      - tool_called: generate_skin_diary
+      - runtime_task_created: skin_diary_generation
+      - reply_non_empty: true

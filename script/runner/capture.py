@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -12,6 +13,9 @@ class ToolCallRecord:
     tool_name: str
     ok: bool
     duration_ms: int
+    action: str | None = None
+    status: str | None = None
+    result: dict[str, Any] | None = None
     error: str | None = None
 
 
@@ -54,11 +58,15 @@ def wrap_tool_registry(registry: Any, capture: TurnCapture):
         started = time.perf_counter()
         try:
             result = await original(call)
+            summary = _tool_result_summary(result)
             capture.tools.append(
                 ToolCallRecord(
                     tool_name=call.name,
                     ok=bool(getattr(result, "ok", False)),
                     duration_ms=int((time.perf_counter() - started) * 1000),
+                    action=summary.get("action"),
+                    status=summary.get("status"),
+                    result=summary,
                 )
             )
             return result
@@ -79,3 +87,69 @@ def wrap_tool_registry(registry: Any, capture: TurnCapture):
         registry.execute = original
 
     return restore
+
+
+def wrap_all_tool_registries(capture: TurnCapture):
+    """Wrap ToolRegistry.execute at class level for one turn.
+
+    Direct sub-agent turns create a fresh registry inside SubagentStore, so an
+    instance-level wrapper cannot see those calls. Scenario runs are isolated
+    and single-turn at this point, making a temporary class wrapper acceptable.
+    """
+    from simpleclaw.tools.registry import ToolRegistry
+
+    original = ToolRegistry.execute
+
+    async def wrapped(self, call):
+        started = time.perf_counter()
+        try:
+            result = await original(self, call)
+            summary = _tool_result_summary(result)
+            capture.tools.append(
+                ToolCallRecord(
+                    tool_name=call.name,
+                    ok=bool(getattr(result, "ok", False)),
+                    duration_ms=int((time.perf_counter() - started) * 1000),
+                    action=summary.get("action"),
+                    status=summary.get("status"),
+                    result=summary,
+                )
+            )
+            return result
+        except Exception as exc:
+            capture.tools.append(
+                ToolCallRecord(
+                    tool_name=call.name,
+                    ok=False,
+                    duration_ms=int((time.perf_counter() - started) * 1000),
+                    error=str(exc),
+                )
+            )
+            raise
+
+    ToolRegistry.execute = wrapped
+
+    def restore() -> None:
+        ToolRegistry.execute = original
+
+    return restore
+
+
+def _tool_result_summary(result: Any) -> dict[str, Any]:
+    raw = getattr(result, "content", None)
+    if raw is None:
+        return {}
+    if isinstance(raw, dict):
+        parsed = raw
+    else:
+        try:
+            parsed = json.loads(str(raw))
+        except Exception:
+            return {"content_preview": str(raw)[:500]}
+    if not isinstance(parsed, dict):
+        return {"content_preview": str(parsed)[:500]}
+    keys = (
+        "ok", "action", "status", "reason", "phase", "task_id", "queue_id",
+        "message_focus", "image_status", "source", "subagent", "session_key",
+    )
+    return {key: parsed.get(key) for key in keys if key in parsed}

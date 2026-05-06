@@ -49,7 +49,7 @@ async def startup() -> None:
         skin_diary_subagent=container.skin_diary_subagent,
         deep_report_subagent=container.deep_report_subagent,
     ))
-    logger.info("Admin 路由已挂载：/admin/editor")
+    logger.info("Admin 路由已挂载：/admin/editor /admin/scenario")
 
 
 @app.on_event("shutdown")

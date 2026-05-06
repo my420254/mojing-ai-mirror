@@ -182,6 +182,41 @@ def _eval_named(name: str, expected: Any, turn: dict[str, Any]) -> CheckResult:
         passed = str(expected) in user_md
         return CheckResult(_fmt(name, expected), passed, f"user_md_len={len(user_md)}")
 
+    if name == "doc_contains":
+        doc_name, expected_text = _parse_doc_contains(expected)
+        if not doc_name:
+            return CheckResult(_fmt(name, expected), False, "expected must include doc")
+        docs_after = turn.get("docs_after") or {}
+        content = ((docs_after.get(doc_name) or {}).get("content") or "")
+        passed = expected_text in content
+        return CheckResult(_fmt(name, expected), passed, f"{doc_name}_len={len(content)}")
+
+    if name == "skin_diary_result_created":
+        created = list(turn.get("skin_diary_results_created") or [])
+        if expected in (None, True, "*"):
+            matched = created
+        elif isinstance(expected, dict):
+            state = str(expected.get("state") or "")
+            summary_contains = str(expected.get("summary_contains") or "")
+            matched = [
+                item for item in created
+                if (not state or item.get("state") == state)
+                and (not summary_contains or summary_contains in str(item.get("summary") or ""))
+            ]
+        else:
+            matched = [item for item in created if item.get("state") == expected]
+        return CheckResult(_fmt(name, expected), bool(matched), f"created={created}")
+
+    if name == "no_skin_diary_result_created":
+        created = list(turn.get("skin_diary_results_created") or [])
+        return CheckResult(_fmt(name, expected), not created, f"created={created}")
+
+    if name == "skin_diary_result_count_increased_by_at_least":
+        before = len(turn.get("skin_diary_results_before") or [])
+        after = len(turn.get("skin_diary_results_after") or [])
+        delta = after - before
+        return CheckResult(_fmt(name, expected), delta >= int(expected), f"delta={delta}")
+
     return CheckResult(_fmt(name, expected), False, "check not implemented in MVP runner")
 
 
@@ -222,3 +257,15 @@ def _parse_image_job_status(expected: Any) -> tuple[str | None, str]:
         return (str(status) if status else None), source
     text = str(expected or "").strip()
     return text or None, "after"
+
+
+def _parse_doc_contains(expected: Any) -> tuple[str | None, str]:
+    if isinstance(expected, dict):
+        doc = expected.get("doc") or expected.get("name")
+        text = str(expected.get("text") or expected.get("contains") or "")
+        return (str(doc) if doc else None), text
+    raw = str(expected or "")
+    if ":" in raw:
+        doc, text = raw.split(":", 1)
+        return doc.strip(), text.strip()
+    return None, raw
