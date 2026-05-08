@@ -22,6 +22,11 @@ const DIM_TABS = ['综合', '匀净度', '水油平衡', '纹理细腻', '紧致
 
 // 命中检测半径（CSS 像素）
 const HIT_RADIUS = 24
+const CHART_TIP_HALF_WIDTH = 96
+const CHART_TIP_HEIGHT = 36
+const CHART_TIP_GAP = 12
+const CHART_TIP_TOP_SAFE = 8
+const CHART_TIP_BOTTOM_SAFE = 8
 
 function scoreToStatus(score) {
   if (score >= 75) return '超棒'
@@ -214,16 +219,23 @@ Component({
       const yLevel = cc.yValues[bestIdx]
       const px = cc.padL + bestIdx * cc.xStep
       const py = cc.padT + cc.chartH - ((yLevel - 0.5) / 4) * cc.chartH
-      // 防止 tooltip 跨出 canvas 左右边缘：clamp 到 [TIP_HALF, canvasW - TIP_HALF]
-      const TIP_HALF = 80
-      const canvasW = cc.padL + cc.chartW + 16 // padR=16
-      const clampedX = Math.max(TIP_HALF, Math.min(canvasW - TIP_HALF, px))
+      // 横向收口到画布内，纵向则在“点上方 / 点下方”之间切换，避免顶部数据被裁掉。
+      const clampedX = Math.max(
+        CHART_TIP_HALF_WIDTH,
+        Math.min(cc.canvasW - CHART_TIP_HALF_WIDTH, px)
+      )
+      const preferredTipBottom = py - CHART_TIP_GAP
+      const minTipBottom = CHART_TIP_HEIGHT + CHART_TIP_TOP_SAFE
+      const maxTipBottom = cc.canvasH - CHART_TIP_BOTTOM_SAFE
+      const clampedY = preferredTipBottom >= minTipBottom
+        ? Math.min(maxTipBottom, preferredTipBottom)
+        : Math.min(maxTipBottom, py + CHART_TIP_GAP + CHART_TIP_HEIGHT)
 
       this.setData({
         tipVisible: true,
         tipIdx: bestIdx,
         tipX: clampedX,
-        tipY: py - 12, // 浮在点上方
+        tipY: clampedY,
         tipDate: date,
         tipDim: activeDim,
         tipScore: score,
@@ -328,7 +340,7 @@ Component({
         }
 
         // 命中检测所需上下文（CSS 像素）
-        this._chartCtx = { padL, padT, chartW, chartH, xStep, yValues }
+        this._chartCtx = { padL, padT, chartW, chartH, xStep, yValues, canvasW: w, canvasH: h }
 
         // 画布转临时图片：滚动期间用此 image 占位，避免原生 canvas 层脱层
         wx.canvasToTempFilePath({
