@@ -5,6 +5,7 @@
  *
  * - `[CHAT]`：切回首条 AI 气泡承载正文
  * - `[TOOL]`：新气泡或复用空气泡
+ * - `[BREAK]`：语义分段，强制新建气泡（后端按内容逻辑插入）
  * - `[NEED_TOOL]` + 数字：丢弃不展示
  * - `[TOOL_CALLED:xxx]`：回调 onToolCalled，不展示
  * - `<redacted_thinking>…</redacted_thinking>`、`<redacted_thinking>…</redacted_thinking>`、`<reasoning>…</reasoning>`：思考块不展示（支持跨 chunk）
@@ -13,9 +14,10 @@
 
 const MARK_CHAT = '[CHAT]'
 const MARK_TOOL = '[TOOL]'
+const MARK_BREAK = '[BREAK]'
 const MARK_NEED = '[NEED_TOOL]'
 const MARK_TOOL_CALLED = '[TOOL_CALLED:'
-const MARKS = [MARK_CHAT, MARK_TOOL, MARK_NEED, MARK_TOOL_CALLED]
+const MARKS = [MARK_CHAT, MARK_TOOL, MARK_BREAK, MARK_NEED, MARK_TOOL_CALLED]
 
 /** 模型思考块（与后端 n8n 流式原文一致）；若不剥离会整段出现在气泡里 */
 const THINK_OPEN = '<think>'
@@ -314,18 +316,20 @@ export function createAiProtocolStream(options: CreateAiProtocolStreamOptions): 
   function appendText(t: string) {
     if (!t || !current) return
     if (isPlaceholderContent(current.content)) {
-      // 占位内容清空，打字机也从头开始
       _resetTyping()
       current.content = ''
     }
-    // 始终对完整累积文本做 Markdown 清洗（处理跨 chunk 成对标记）
     const newTarget = stripMarkdownEmphasisForDisplay(_typingTarget + t)
     if (newTarget.length >= _typingTarget.length) {
       _typingTarget = newTarget
     } else {
-      // 极少情况：清洗后内容变短（如配对标记补全导致删除），同步修正
       _typingTarget = newTarget
       _typingShown = Math.min(_typingShown, _typingTarget.length)
+    }
+    // [DIAG] 检测到 \n 时输出日志，便于排查分段问题
+    if (t.indexOf('\n') !== -1) {
+      console.log('[ai-protocol-stream][DIAG] appendText 含换行符:', JSON.stringify(t).slice(0, 200),
+        'targetLen=', _typingTarget.length, 'shown=', _typingShown)
     }
     _startTypingTimer()
   }
@@ -381,6 +385,12 @@ export function createAiProtocolStream(options: CreateAiProtocolStreamOptions): 
         }
         pushNew()
         i += MARK_TOOL.length
+        continue
+      }
+
+      if (processable.startsWith(MARK_BREAK, i)) {
+        pushNew()
+        i += MARK_BREAK.length
         continue
       }
 
@@ -480,7 +490,7 @@ export function stripMojingAiProtocolForDisplay(raw: string): string {
   t = t.replace(/\[NEED_TOOL\]\d+/g, '')
   t = t.replace(/\[NEED_TO\s*OL\]\d+/gi, '')
   t = t.replace(/\[TOOL_CALLED:[^\]]+\]/g, '')
-  t = t.replace(/\[(CHAT|TOOL)\]/g, '')
+  t = t.replace(/\[(CHAT|TOOL|BREAK)\]/g, '')
   t = stripThinkingBlocksForDisplay(t)
   return stripMarkdownEmphasisForDisplay(t).trim()
 }

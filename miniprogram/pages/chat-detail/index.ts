@@ -1331,6 +1331,14 @@ Page({
           }
           return { ...m, showThinkingBubble: false }
         }) as ChatMessage[]
+        // [DIAG] 检查最终展示的 AI 消息内容是否含换行符
+        for (const m of display) {
+          if (m.role === 'ai' && m.content && m.content.indexOf('\n') !== -1) {
+            console.log('[chat-detail][DIAG] onChange AI 内容含 \\n, len=', m.content.length,
+              'content=', JSON.stringify(m.content).slice(0, 500))
+            break
+          }
+        }
         const displayWithTime = withTimeDividers(
           enrichAiBubbleFlags(display, { genieSending: this.data.genieSending }),
         )
@@ -1379,10 +1387,15 @@ Page({
               clearUserFailedAfterFirstChunk()
             }
             sseDiag.recordSseEvent('data')
-            // 检测首条包含可见文字的 SSE 数据（排除纯协议标记 [CHAT]/[TOOL] 等）
             if (!sseDiag.hasFirstContentShown()) {
-              const visible = chunk.replace(/^\[(CHAT|TOOL|NEED_TOOL)\]\d*/g, '').trim()
+              const visible = chunk.replace(/^\[(CHAT|TOOL|BREAK|NEED_TOOL)\]\d*/g, '').trim()
               if (visible) sseDiag.markFirstContentShown()
+            }
+            // [DIAG-v2] 每条 chunk 都打日志（发完看控制台）
+            console.log('[chat-detail][DIAG-v2] onData chunk len=' + chunk.length,
+              'preview=' + JSON.stringify(chunk).slice(0, 150))
+            if (chunk.indexOf('\n') !== -1) {
+              console.log('[chat-detail][DIAG] onData 收到含 \\n 的 chunk:', JSON.stringify(chunk).slice(0, 300))
             }
             stream.feed(chunk)
           },

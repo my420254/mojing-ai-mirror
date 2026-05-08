@@ -390,6 +390,7 @@ export function parseAndEmitSse(
   for (const part of parts) {
     const lines = part.split('\n')
     let eventName = ''
+    const dataLines: string[] = []
     for (const raw of lines) {
       const line = raw.trimEnd()
       if (!line) continue
@@ -398,20 +399,31 @@ export function parseAndEmitSse(
         continue
       }
       if (line.startsWith('data:')) {
-        const data = line.slice('data:'.length).trimStart()
-        if (data === '[DONE]' || eventName === 'done') {
-          onDone?.()
-          continue
-        }
-        if (eventName === 'analysisId') {
-          console.log('[chat/message/send SSE] analysisId event (for backend screenshot):', data)
-          onAnalysisId?.(data)
-          continue
-        }
-        tryLogSseAgentFieldsFromJsonDataLine(data, eventName)
-        onData?.(data)
+        dataLines.push(line.slice('data:'.length).trimStart())
       }
     }
+    if (dataLines.length === 0) continue
+    const joinedData = dataLines.join('\n')
+    // [DIAG] 每条 SSE 事件都打日志，确认解析器在运行
+    console.log('[chat.ts][DIAG-v2] SSE event, dataLines=', dataLines.length,
+      'joinedLen=', joinedData.length,
+      'joinedPreview=', JSON.stringify(joinedData).slice(0, 120))
+    // [DIAG] 多行 data (SSE 中的换行) 或单行含 \n 时输出日志
+    if (dataLines.length > 1) {
+      console.log('[chat.ts][DIAG] parseAndEmitSse 多行 data 拼接, 行数=', dataLines.length,
+        'joinedData=', JSON.stringify(joinedData).slice(0, 300))
+    }
+    if (joinedData === '[DONE]' || eventName === 'done') {
+      onDone?.()
+      continue
+    }
+    if (eventName === 'analysisId') {
+      console.log('[chat/message/send SSE] analysisId event (for backend screenshot):', joinedData)
+      onAnalysisId?.(joinedData)
+      continue
+    }
+    tryLogSseAgentFieldsFromJsonDataLine(joinedData, eventName)
+    onData?.(joinedData)
   }
   return tail
 }
