@@ -1,7 +1,8 @@
 // Figma: node 104-272（对话页面）
-import { SkinDiaryApi, type ChipVO, type StepVO } from '../../../api/skin-diary'
+import { SkinDiaryApi, type ChipVO, type HistoryListItem, type StepVO } from '../../../api/skin-diary'
 import { SKIN_DIARY_ICON_DIARY } from '../../../constants/ui-assets'
 import { bumpChatListActivityForConversationType } from '../../../utils/chat-list-activity'
+import { takePendingSkinDiaryHistoryChatRecord } from '../../../utils/skin-diary-history-selection'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -26,6 +27,7 @@ interface ChatMsg {
 interface PageData {
   statusBarHeight: number
   safeAreaBottom: number
+  navRightPadding: number
   chips: ChipVO[]
   morningSteps: StepVO[]
   eveningSteps: StepVO[]
@@ -77,10 +79,12 @@ const OPENING_TEXT = '你好！我是你肌肤日记助手，可以帮你记录�
 
 Page({
   _keyboardHeightHandler: null as ((res: WechatMiniprogram.OnKeyboardHeightChangeCallbackResult) => void) | null,
+  _historySourceRecord: null as HistoryListItem | null,
 
   data: {
     statusBarHeight: 0,
     safeAreaBottom: 0,
+    navRightPadding: 16,
     chips: [],
     morningSteps: [],
     eveningSteps: [],
@@ -104,14 +108,19 @@ Page({
 
   onLoad(options) {
     const sys = wx.getSystemInfoSync()
-    const { statusBarHeight, safeArea, screenHeight } = sys
+    const { statusBarHeight, safeArea, screenHeight, windowWidth } = sys
     const source = safeDecode((options?.source ?? '') as string)
     const label = safeDecode((options?.label ?? '') as string)
     const tab = safeDecode((options?.tab ?? '') as string)
+    const historyRecordId = safeDecode((options?.historyRecordId ?? '') as string)
     const safeAreaBottom = safeArea ? Math.max(screenHeight - safeArea.bottom, 0) : 0
+    const menu = wx.getMenuButtonBoundingClientRect()
+    const navRightPadding = Math.max(16, Math.round(windowWidth - menu.left + 8))
+    this._historySourceRecord = takePendingSkinDiaryHistoryChatRecord(historyRecordId)
     this.setData({
       statusBarHeight,
       safeAreaBottom,
+      navRightPadding,
       autoSource: source,
       autoLabel: label,
       autoTab: tab,
@@ -149,6 +158,7 @@ Page({
 
   async _init() {
     const hasAutoSource = Boolean(this.data.autoSource)
+    const historySourceRecord = this._historySourceRecord
     // 先展示固定开场白（init 失败时保留）
     const opening: ChatMsg = {
       id: nextId(),
@@ -163,29 +173,39 @@ Page({
     })
 
     // 并行发起 diary latest / chat init；但 source 跳转优先本地卡片，避免首屏等待+滚动抖动
-    const latestPromise = SkinDiaryApi.getLatest({ showLoading: false })
     const initPromise = SkinDiaryApi.chatInit()
 
     // (1) 加载日记数据
-    const latestResult = await latestPromise.then(
-      (value) => ({ status: 'fulfilled', value } as const),
-      (reason) => ({ status: 'rejected', reason } as const),
-    )
-    if (latestResult.status === 'fulfilled') {
-      const diary = latestResult.value.data
-      if (diary) {
-        const nextData = {
-          chips: (Array.isArray(diary.chips) ? diary.chips : []).slice().sort((a, b) => (b.isNew ? 1 : 0) - (a.isNew ? 1 : 0)),
-          morningSteps: Array.isArray(diary.morningSteps) ? diary.morningSteps : [],
-          eveningSteps: Array.isArray(diary.eveningSteps) ? diary.eveningSteps : [],
-        }
-        this.setData(nextData)
-        if (hasAutoSource) {
-          this._autoRenderCard()
-        }
+    if (historySourceRecord) {
+      this.setData({
+        chips: historySourceRecord.chips.slice().sort((a, b) => (b.isNew ? 1 : 0) - (a.isNew ? 1 : 0)),
+        morningSteps: historySourceRecord.morningSteps,
+        eveningSteps: historySourceRecord.eveningSteps,
+      })
+      if (hasAutoSource) {
+        this._autoRenderCard()
       }
     } else {
-      console.error('[skin-diary/chat] 加载日记数据失败', latestResult.reason)
+      const latestResult = await SkinDiaryApi.getLatest({ showLoading: false }).then(
+        (value) => ({ status: 'fulfilled', value } as const),
+        (reason) => ({ status: 'rejected', reason } as const),
+      )
+      if (latestResult.status === 'fulfilled') {
+        const diary = latestResult.value.data
+        if (diary) {
+          const nextData = {
+            chips: (Array.isArray(diary.chips) ? diary.chips : []).slice().sort((a, b) => (b.isNew ? 1 : 0) - (a.isNew ? 1 : 0)),
+            morningSteps: Array.isArray(diary.morningSteps) ? diary.morningSteps : [],
+            eveningSteps: Array.isArray(diary.eveningSteps) ? diary.eveningSteps : [],
+          }
+          this.setData(nextData)
+          if (hasAutoSource) {
+            this._autoRenderCard()
+          }
+        }
+      } else {
+        console.error('[skin-diary/chat] 加载日记数据失败', latestResult.reason)
+      }
     }
 
     // (2) 加载历史消息，source 跳转时不覆盖已直达的首屏卡片
@@ -477,6 +497,10 @@ Page({
 
   onBack() {
     wx.navigateBack()
+  },
+
+  onOpenHistory() {
+    wx.navigateTo({ url: '/pages/report-history/index' })
   },
 
   /** NavBar 右侧 → 按钮 → 跳转状态页（Story 2.2） */

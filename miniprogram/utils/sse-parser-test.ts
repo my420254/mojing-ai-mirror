@@ -11,6 +11,10 @@
  * 若无 ts-node，可直接复制关键函数到浏览器 console 中测试。
  */
 
+declare const process: {
+  exit(code?: number): void
+}
+
 // ══════════════════════════════════════════════════════════════════════
 // 从 api/chat.ts 复制的 parseAndEmitSse（去除外部依赖）
 // ══════════════════════════════════════════════════════════════════════
@@ -474,7 +478,6 @@ test('模拟真实后端 SSE 流：先 think 后正文', () => {
 
   // 第1个 SSE event: [CHAT] + <think>开始
   stream.feed('[CHAT]<think>')
-  const events1 = stream.getThinkEvents()
 
   // 第2个 SSE event: think 内容 (被抑制)
   stream.feed('用户问的是肤质问题，需要分析...')

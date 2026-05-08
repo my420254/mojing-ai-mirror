@@ -231,9 +231,9 @@
     </view>
     <!-- 查看完整报告入口（仅 report 模式） -->
     <view wx:if="{{type === 'report'}}" class="view-full-report-btn" bindtap="goFullReport">
-      <image class="view-full-report-btn__icon" src="../../assets/icons/nav-avatar-report.png" mode="aspectFit" />
+      <image class="view-full-report-btn__icon" src="../../assets/icons/view-full-report-doc.svg" mode="aspectFit" />
       <text class="view-full-report-btn__label">查看完整报告</text>
-      <text class="view-full-report-btn__arrow">›</text>
+      <image class="view-full-report-btn__arrow-img" src="../../assets/icons/view-full-report-chevron.svg" mode="aspectFit" />
     </view>
     <view class="input-card">
       <view wx:if="{{pendingImages.length > 0}}" class="pending-images">
@@ -285,7 +285,7 @@
               <view class="input-send-btn__stop"></view>
             </view>
           </view>
-          <!-- 粉红/灰色：依赖 inputCanSend（TS 侧 trim）；wxml 里勿用 inputValue.trim()，部分基础库不可靠 -->
+          <!-- 激活态：依赖 inputCanSend（TS 侧 trim）；wxml 里勿用 inputValue.trim()，部分基础库不可靠 -->
           <view
             wx:else
             class="input-send-btn {{inputCanSend ? 'input-send-btn--active' : 'input-send-btn--idle'}}"

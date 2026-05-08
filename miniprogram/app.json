@@ -15,6 +15,7 @@
     "pages/chat-detail/index",
     "pages/camera/index",
     "pages/report-history/index",
+    "pages/skin-diary-history-detail/index",
     "pages/profile-edit/index",
     "pages/nickname-edit/index",
     "pages/device-manage/index",
