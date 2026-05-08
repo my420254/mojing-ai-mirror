@@ -1,0 +1,32 @@
+<view class="page">
+  <view class="page__header-wrap" style="padding-top: {{statusBarHeight}}px;">
+    <view class="page__header">
+      <view bind:tap="goBack" class="nav-back">
+        <image
+          class="nav-back__icon"
+          src="../../assets/icons/nav-back-diag.svg"
+          mode="aspectFit"
+        />
+      </view>
+      <text class="page__title">历史日记</text>
+    </view>
+  </view>
+
+  <view wx:if="{{record}}" class="placeholder-card">
+    <text class="placeholder-card__eyebrow">已进入历史详情入口</text>
+    <text class="placeholder-card__title">{{record.stateLabel}}</text>
+    <text class="placeholder-card__meta">{{record.diaryDate}} · {{record.generatedTimeLabel}}</text>
+    <text class="placeholder-card__summary">{{record.summary}}</text>
+    <view class="placeholder-card__chips">
+      <view wx:for="{{record.chips}}" wx:key="index" class="placeholder-card__chip">
+        <text class="placeholder-card__chip-text">{{item.label}}</text>
+      </view>
+    </view>
+    <text class="placeholder-card__hint">完整历史详情页会在 Story 3.3 中继续完善，这里先承接真实路由和记录数据。</text>
+  </view>
+
+  <view wx:else class="empty-state">
+    <text class="empty-state__title">未拿到这条历史记录的数据</text>
+    <text class="empty-state__desc">请返回历史记录列表后重新进入。</text>
+  </view>
+</view>

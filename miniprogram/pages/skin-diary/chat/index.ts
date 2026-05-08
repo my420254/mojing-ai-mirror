@@ -479,6 +479,10 @@ Page({
     wx.navigateBack()
   },
 
+  onOpenHistory() {
+    wx.navigateTo({ url: '/pages/report-history/index' })
+  },
+
   /** NavBar 右侧 → 按钮 → 跳转状态页（Story 2.2） */
   onNavigateToStatus() {
     wx.navigateTo({ url: '/pages/skin-diary/index' })

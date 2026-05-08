@@ -32,7 +32,7 @@
 
       <!-- 右侧按钮区（Figma: node 1-4200）：⋮ 占位 -->
       <view class="navbar__right">
-        <view class="navbar__right-btn">
+        <view class="navbar__right-btn" bind:tap="onOpenHistory">
           <text class="navbar__right-btn-icon">⋮</text>
         </view>
       </view>

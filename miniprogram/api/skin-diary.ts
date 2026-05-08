@@ -60,6 +60,106 @@ export interface SkinDiaryChatInitRespVO {
   }>
 }
 
+export interface SkinDiaryHistoryQuery {
+  pageNo?: number
+  pageSize?: number
+}
+
+export interface PageResult<T> {
+  list: T[]
+  total: number
+}
+
+export interface SkinDiaryHistoryItemRespVO {
+  id: number
+  analyzedAt: string | number
+  state: SkinDiaryRespVO['state']
+  stateLabel?: string | null
+  summary?: string | null
+  chips?: ChipVO[] | null
+  morningSteps?: StepVO[] | null
+  eveningSteps?: StepVO[] | null
+}
+
+export interface HistoryListItem {
+  historyRecordId: number
+  diaryDate: string
+  generatedAt: string
+  generatedTimeLabel: string
+  skinStatus: SkinDiaryRespVO['state']
+  stateLabel: string
+  summary: string
+  chips: ChipVO[]
+  morningSteps: StepVO[]
+  eveningSteps: StepVO[]
+}
+
+const HISTORY_STATE_LABELS: Record<SkinDiaryRespVO['state'], string> = {
+  concern: '今日有情况！',
+  fluctuating: '稍有波动',
+  stable: '今日状态稳定',
+  improving: '解锁好皮肤',
+  excellent: '皮肤太棒了',
+}
+
+function parseDiaryDate(input: string | number | null | undefined): Date | null {
+  if (input === null || input === undefined || input === '') return null
+  if (typeof input === 'number') {
+    const parsed = new Date(input)
+    return Number.isNaN(parsed.getTime()) ? null : parsed
+  }
+
+  const normalized = input.includes('T') ? input : input.replace(' ', 'T')
+  const parsed = new Date(normalized)
+  if (!Number.isNaN(parsed.getTime())) {
+    return parsed
+  }
+
+  if (/^\d+$/.test(input)) {
+    const timestamp = Number(input)
+    const timestampDate = new Date(timestamp)
+    if (!Number.isNaN(timestampDate.getTime())) {
+      return timestampDate
+    }
+  }
+
+  return null
+}
+
+function pad2(value: number): string {
+  return String(value).padStart(2, '0')
+}
+
+export function toHistoryListItem(item: SkinDiaryHistoryItemRespVO): HistoryListItem | null {
+  if (!item || typeof item.id !== 'number' || !item.analyzedAt || !item.state) {
+    return null
+  }
+  if (!(item.state in HISTORY_STATE_LABELS)) {
+    return null
+  }
+
+  const parsed = parseDiaryDate(item.analyzedAt)
+  if (!parsed) {
+    return null
+  }
+
+  const diaryDate = `${parsed.getFullYear()}-${pad2(parsed.getMonth() + 1)}-${pad2(parsed.getDate())}`
+  const generatedTimeLabel = `${pad2(parsed.getHours())}:${pad2(parsed.getMinutes())}`
+
+  return {
+    historyRecordId: item.id,
+    diaryDate,
+    generatedAt: parsed.toISOString(),
+    generatedTimeLabel,
+    skinStatus: item.state,
+    stateLabel: item.stateLabel?.trim() || HISTORY_STATE_LABELS[item.state],
+    summary: item.summary?.trim() || '这次记录已生成，点击可查看详细内容。',
+    chips: Array.isArray(item.chips) ? item.chips : [],
+    morningSteps: Array.isArray(item.morningSteps) ? item.morningSteps : [],
+    eveningSteps: Array.isArray(item.eveningSteps) ? item.eveningSteps : [],
+  }
+}
+
 const defaultCustom: Partial<RequestCustom> = {
   showLoading: true,
   loadingMsg: '加载中',
@@ -72,6 +172,24 @@ export const SkinDiaryApi = {
       url: '/skin-diary/latest',
       method: 'GET',
       custom: { ...defaultCustom, ...custom },
+    })
+  },
+
+  /** GET /skin-diary/history?pageNo=&pageSize= */
+  listHistory(params: SkinDiaryHistoryQuery = {}, custom?: Partial<RequestCustom>) {
+    return request<PageResult<SkinDiaryHistoryItemRespVO>>({
+      url: '/skin-diary/history',
+      method: 'GET',
+      params: {
+        pageNo: params.pageNo ?? 1,
+        pageSize: params.pageSize ?? 100,
+      },
+      custom: {
+        showLoading: false,
+        showError: false,
+        auth: true,
+        ...custom,
+      },
     })
   },
 
