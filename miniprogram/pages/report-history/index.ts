@@ -61,6 +61,7 @@ const STATE_THEME: Record<
 interface CalendarCell {
   key: string
   day: number
+  dayLabel: string
   isCurrentMonth: boolean
   isSelected: boolean
   hasRecords: boolean
@@ -269,13 +270,15 @@ Page({
 
       const key = `${cellYear}-${pad2(cellMonth)}-${pad2(cellDay)}`
       const items = this._itemsByDate[key] ?? []
+      const isCurrentMonth = cellMonth === month
       cells.push({
         key,
         day: cellDay,
-        isCurrentMonth: cellMonth === month,
-        isSelected: key === selectedDateKey,
-        hasRecords: items.length > 0,
-        markers: items.slice(0, 3).map((item) => STATE_THEME[item.skinStatus].accent),
+        dayLabel: isCurrentMonth ? String(cellDay) : '',
+        isCurrentMonth,
+        isSelected: isCurrentMonth && key === selectedDateKey,
+        hasRecords: isCurrentMonth && items.length > 0,
+        markers: isCurrentMonth ? items.slice(0, 3).map((item) => STATE_THEME[item.skinStatus].accent) : [],
       })
     }
 
@@ -316,6 +319,8 @@ Page({
   onTapDate(e: WechatMiniprogram.TouchEvent) {
     const { dateKey } = e.currentTarget.dataset as { dateKey?: string }
     if (!dateKey) return
+    const monthPrefix = `${this.data.currentYear}-${pad2(this.data.currentMonth)}-`
+    if (!dateKey.startsWith(monthPrefix)) return
     const parsed = parseDateTime(`${dateKey}T00:00:00`)
     if (!parsed) return
     this._setCurrentMonth(parsed.getFullYear(), parsed.getMonth() + 1, dateKey)

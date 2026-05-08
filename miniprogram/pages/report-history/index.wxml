@@ -76,7 +76,7 @@
           data-date-key="{{item.key}}"
         >
           <view class="calendar-card__day {{item.isSelected ? 'calendar-card__day--selected' : ''}}">
-            <text class="calendar-card__day-text {{item.isSelected ? 'calendar-card__day-text--selected' : ''}}">{{item.day}}</text>
+            <text class="calendar-card__day-text {{item.isSelected ? 'calendar-card__day-text--selected' : ''}}">{{item.dayLabel}}</text>
           </view>
           <view wx:if="{{item.markers.length}}" class="calendar-card__markers">
             <view

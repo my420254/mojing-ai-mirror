@@ -96,10 +96,10 @@ export interface HistoryListItem {
 
 const HISTORY_STATE_LABELS: Record<SkinDiaryRespVO['state'], string> = {
   concern: '今日有情况！',
-  fluctuating: '稍有波动',
-  stable: '今日状态稳定',
-  improving: '解锁好皮肤',
-  excellent: '皮肤太棒了',
+  fluctuating: '今日出现波动～',
+  stable: '今日状态稳定！',
+  improving: '解锁好皮肤！',
+  excellent: '皮肤状态太棒啦！',
 }
 
 function parseDiaryDate(input: string | number | null | undefined): Date | null {
