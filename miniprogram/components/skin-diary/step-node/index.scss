@@ -7,8 +7,8 @@
   display: inline-flex;
   flex-direction: column;
   align-items: center;
-  min-width: 240rpx;
-  max-width: 320rpx;
+  min-width: 160rpx;
+  max-width: 178rpx;
 
   // 晨间：Figma 104-266
   &--morning {
@@ -40,16 +40,16 @@
     display: flex;
     flex-direction: row;
     align-items: flex-start;
-    gap: 8rpx;
+    gap: 4rpx;
     width: 100%;
-    border-radius: 24rpx;
-    padding: 14rpx 16rpx;
+    border-radius: 20rpx;
+    padding: 8rpx 10rpx;
     box-sizing: border-box;
-    min-height: 88rpx;
+    min-height: 40rpx;
   }
 
   &__emoji {
-    font-size: 36rpx;
+    font-size: 20rpx;
     line-height: 1;
     flex-shrink: 0;
   }
@@ -65,9 +65,9 @@
   &__title {
     font-family: "Noto Sans SC", sans-serif;
     font-weight: 700;
-    font-size: 24rpx;
+    font-size: 13rpx;
     color: #2b2b2b;
-    line-height: 30rpx;
+    line-height: 16rpx;
     white-space: normal;
     word-break: break-all;
   }
@@ -77,35 +77,35 @@
     flex-direction: row;
     align-items: center;
     flex-wrap: wrap;
-    gap: 4rpx 8rpx;
-    margin-top: 4rpx;
+    gap: 1rpx 4rpx;
+    margin-top: 0;
 
-    &--break {
+    &--stack {
       flex-direction: column;
       align-items: flex-start;
-      gap: 4rpx 0;
+      gap: 1rpx 0;
     }
   }
 
   // Figma: bg #ede9ff text #7b68d9 5px rounded-11px
   &__focus {
     background: #ede9ff;
-    border-radius: 22rpx;
-    padding: 4rpx 10rpx;
+    border-radius: 16rpx;
+    padding: 0 5rpx;
     flex-shrink: 0;
     display: flex;
     align-items: center;
     justify-content: center;
-    min-height: 28rpx;
+    min-height: 14rpx;
     max-width: 100%;
   }
 
   &__focus-text {
     font-family: "Noto Sans SC", sans-serif;
     font-weight: 500;
-    font-size: 16rpx;
+    font-size: 9rpx;
     color: #7b68d9;
-    line-height: 22rpx;
+    line-height: 12rpx;
     white-space: normal;
     word-break: break-all;
   }
@@ -114,17 +114,17 @@
   &__link {
     font-family: "Noto Sans SC", sans-serif;
     font-weight: 500;
-    font-size: 20rpx;
-    line-height: 28rpx;
+    font-size: 9rpx;
+    line-height: 12rpx;
     white-space: nowrap;
     flex-shrink: 0;
   }
 
   &__pole {
-    width: 8rpx;
-    height: 40rpx;
+    width: 5rpx;
+    height: 16rpx;
     background: #b8935a;
-    border-radius: 0 0 4rpx 4rpx;
+    border-radius: 0 0 3rpx 3rpx;
     margin: 0 auto;
   }
 }

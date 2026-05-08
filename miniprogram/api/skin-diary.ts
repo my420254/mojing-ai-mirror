@@ -102,6 +102,123 @@ const HISTORY_STATE_LABELS: Record<SkinDiaryRespVO['state'], string> = {
   excellent: '皮肤状态太棒啦！',
 }
 
+function hasText(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0
+}
+
+function normalizeStringArray(value: unknown): string[] | undefined {
+  if (Array.isArray(value)) {
+    const list = value.filter((item): item is string => hasText(item))
+    return list.length > 0 ? list : undefined
+  }
+  if (!hasText(value)) {
+    return undefined
+  }
+
+  const trimmed = value.trim()
+  if (trimmed.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(trimmed)
+      if (Array.isArray(parsed)) {
+        const list = parsed.filter((item): item is string => hasText(item))
+        return list.length > 0 ? list : undefined
+      }
+    } catch {
+      // ignore malformed JSON-ish strings and fall back to treating them as a single URL
+    }
+  }
+  return [trimmed]
+}
+
+function normalizeChip(chip: unknown): ChipVO | null {
+  if (!chip || typeof chip !== 'object') {
+    return null
+  }
+
+  const raw = chip as Record<string, unknown>
+  const label = hasText(raw.label) ? raw.label.trim() : ''
+  if (!label) {
+    return null
+  }
+  const rawIsNew = raw.isNew
+
+  const normalized: ChipVO = {
+    label,
+    isNew: rawIsNew === true || rawIsNew === 'true' || rawIsNew === 1 || rawIsNew === '1',
+  }
+
+  const imageUrls = normalizeStringArray(raw.image_urls)
+  if (imageUrls) {
+    normalized.image_urls = imageUrls
+  }
+  if (hasText(raw.analysis)) {
+    normalized.analysis = raw.analysis
+  }
+  if (hasText(raw.suggestion)) {
+    normalized.suggestion = raw.suggestion
+  }
+
+  return normalized
+}
+
+function normalizeStep(step: unknown): StepVO | null {
+  if (!step || typeof step !== 'object') {
+    return null
+  }
+
+  const raw = step as Partial<StepVO> & { order?: unknown }
+  const order =
+    typeof raw.order === 'number' ? raw.order
+    : typeof raw.order === 'string' && /^\d+$/.test(raw.order) ? Number(raw.order)
+    : NaN
+
+  if (!Number.isFinite(order) || !hasText(raw.title) || !hasText(raw.usage) || !hasText(raw.effect)) {
+    return null
+  }
+
+  return {
+    order,
+    title: raw.title.trim(),
+    usage: raw.usage.trim(),
+    effect: raw.effect.trim(),
+    ...(hasText(raw.focus_area) ? { focus_area: raw.focus_area.trim() } : {}),
+  }
+}
+
+function normalizeChips(chips: unknown): ChipVO[] {
+  return Array.isArray(chips)
+    ? chips.map((chip) => normalizeChip(chip)).filter((chip): chip is ChipVO => Boolean(chip))
+    : []
+}
+
+function normalizeSteps(steps: unknown): StepVO[] {
+  return Array.isArray(steps)
+    ? steps.map((step) => normalizeStep(step)).filter((step): step is StepVO => Boolean(step))
+    : []
+}
+
+function normalizeHistoryRespItem(item: SkinDiaryHistoryItemRespVO): SkinDiaryHistoryItemRespVO {
+  return {
+    ...item,
+    chips: normalizeChips(item.chips),
+    morningSteps: normalizeSteps(item.morningSteps),
+    eveningSteps: normalizeSteps(item.eveningSteps),
+  }
+}
+
+export function normalizeSkinDiaryResp(record: SkinDiaryRespVO | null | undefined): SkinDiaryRespVO | null {
+  if (!record) {
+    return null
+  }
+
+  return {
+    ...record,
+    chips: normalizeChips(record.chips),
+    morningSteps: normalizeSteps(record.morningSteps),
+    eveningSteps: normalizeSteps(record.eveningSteps),
+  }
+}
+
 function parseDiaryDate(input: string | number | null | undefined): Date | null {
   if (input === null || input === undefined || input === '') return null
   if (typeof input === 'number') {
@@ -154,9 +271,9 @@ export function toHistoryListItem(item: SkinDiaryHistoryItemRespVO): HistoryList
     skinStatus: item.state,
     stateLabel: item.stateLabel?.trim() || HISTORY_STATE_LABELS[item.state],
     summary: item.summary?.trim() || '这次记录已生成，点击可查看详细内容。',
-    chips: Array.isArray(item.chips) ? item.chips : [],
-    morningSteps: Array.isArray(item.morningSteps) ? item.morningSteps : [],
-    eveningSteps: Array.isArray(item.eveningSteps) ? item.eveningSteps : [],
+    chips: normalizeChips(item.chips),
+    morningSteps: normalizeSteps(item.morningSteps),
+    eveningSteps: normalizeSteps(item.eveningSteps),
   }
 }
 
@@ -172,7 +289,10 @@ export const SkinDiaryApi = {
       url: '/skin-diary/latest',
       method: 'GET',
       custom: { ...defaultCustom, ...custom },
-    })
+    }).then((resp) => ({
+      ...resp,
+      data: normalizeSkinDiaryResp(resp.data),
+    }))
   },
 
   /** GET /skin-diary/history?pageNo=&pageSize= */
@@ -190,7 +310,13 @@ export const SkinDiaryApi = {
         auth: true,
         ...custom,
       },
-    })
+    }).then((resp) => ({
+      ...resp,
+      data: resp.data ? {
+        ...resp.data,
+        list: Array.isArray(resp.data.list) ? resp.data.list.map((item) => normalizeHistoryRespItem(item)) : [],
+      } : resp.data,
+    }))
   },
 
   /** GET /skin-diary/chat/init — 初始化对话，返回 conversationId 和历史消息 */

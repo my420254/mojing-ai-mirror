@@ -3,8 +3,8 @@
   - 容器用 padding-bottom 锁定 SVG 宽高比（392.328/322.401≈121.7%）
   - 所有 overlay 元素（皇冠、step-node、箭头）均用百分比坐标，随容器等比缩放
 -->
-<view class="winding-path">
-  <image class="winding-path__bg" src="{{windingPathUrl}}" mode="aspectFill" />
+<view class="winding-path" style="padding-bottom: {{pathPaddingBottom}}%;">
+  <image class="winding-path__bg" src="{{windingPathUrl}}" mode="aspectFit" />
 
   <!-- 终点皇冠 -->
   <image wx:if="{{showCrown}}" class="winding-path__crown" src="{{crownUrl}}" mode="aspectFit" style="left: {{crownLeft}}%; top: {{crownTop}}%; z-index: 3;" />
