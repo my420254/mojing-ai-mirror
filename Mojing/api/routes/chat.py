@@ -370,8 +370,7 @@ async def _run_main_turn(
     if opener_text:
         logger.info("⏱ ttft opener.sent +{}ms chars={}", elapsed_ms(), len(opener_text))
         first_token_logged = True
-        formatter = on_first_token_text or on_text
-        await queue.put(formatter("\n\n"))
+    pending_main_prefix = "\n" if opener_text else ""
 
     tail_system_messages = []
     if opener_text:
@@ -394,7 +393,11 @@ async def _run_main_turn(
                     logger.info("⏱ ttft first_token +{}ms", elapsed_ms())
                     first_token_logged = True
                 reply_parts.append(event.token)
-                await queue.put(on_text(event.token))
+                token = event.token
+                if pending_main_prefix:
+                    token = pending_main_prefix + token
+                    pending_main_prefix = ""
+                await queue.put(on_text(token))
             elif isinstance(event, ToolResultEvent):
                 pass
             elif isinstance(event, DoneEvent):
