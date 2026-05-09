@@ -382,14 +382,14 @@
             <view class="references-group">
               <text class="references-group-title">西医循证</text>
               <view wx:for="{{signal.references.western}}" wx:key="index" wx:for-item="ref">
-                <text class="references-item">{{ref}}</text>
+                <text class="references-item">{{ref.title}}</text>
               </view>
             </view>
             <!-- 中医循证 -->
             <view class="references-group">
               <text class="references-group-title">中医循证</text>
               <view wx:for="{{signal.references.tcm}}" wx:key="index" wx:for-item="ref">
-                <text class="references-item">{{ref}}</text>
+                <text class="references-item">{{ref.title}}</text>
               </view>
             </view>
             <!-- 免责声明 -->

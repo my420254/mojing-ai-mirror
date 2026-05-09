@@ -72,6 +72,35 @@ Component({
   },
 
   methods: {
+    _normalizeReferenceList(referenceList) {
+      if (!Array.isArray(referenceList)) return []
+      return referenceList
+        .map(function(item) {
+          if (!item) return null
+          if (typeof item === 'string') {
+            const title = item.trim()
+            return title ? { title } : null
+          }
+          if (typeof item === 'object') {
+            const title = (typeof item.title === 'string' && item.title.trim())
+              || (typeof item.name === 'string' && item.name.trim())
+              || (typeof item.url === 'string' && item.url.trim())
+            return title ? Object.assign({}, item, { title }) : null
+          }
+          const title = String(item).trim()
+          return title ? { title } : null
+        })
+        .filter(Boolean)
+    },
+
+    _normalizeReferences(references) {
+      const source = references && typeof references === 'object' ? references : {}
+      return {
+        western: this._normalizeReferenceList(source.western),
+        tcm: this._normalizeReferenceList(source.tcm),
+      }
+    },
+
     _processSignals(rawSignals) {
       console.log('[skin-decode] _processSignals, count:', rawSignals ? rawSignals.length : 0)
       if (!rawSignals || rawSignals.length === 0) {
@@ -79,7 +108,7 @@ Component({
         return
       }
       console.log('[skin-decode] first signal type:', rawSignals[0].type, 'id:', rawSignals[0].signalCode)
-      const enriched = rawSignals.map(function(s) {
+      const enriched = rawSignals.map((s) => {
         const base = Object.assign({
           currentImageIndex: 0,
           isAiDetailExpanded: false,
@@ -90,6 +119,7 @@ Component({
         }, s, {
           id: s.name || '',
           type: s.type || '',
+          references: this._normalizeReferences(s.references),
         })
         // 后端 images 数组每项均带 label 字段，支持多部位图
         return base
