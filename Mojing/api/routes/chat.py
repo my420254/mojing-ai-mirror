@@ -15,6 +15,7 @@ from simpleclaw.core.events import DoneEvent, ErrorEvent, TextEvent, ToolResultE
 from simpleclaw.core.messages import AssistantMessage, UserMessage
 from simpleclaw.core.timing import elapsed_ms, mark_turn_start
 
+from Mojing.agent.capabilities import capabilities_from_device_context
 from Mojing.agent.first_token import build_first_token_user_message, join_first_token_reply
 from Mojing.api.request_utils import normalize_session_key, resolve_agent_chat_context, resolve_volcano_context
 
@@ -268,7 +269,15 @@ async def _run_main_turn(
     logger.info("⏱ ttft turn.start session={} tenant={} cold={} msg_len={}",
                 session_key, tenant_key, is_cold, len(message))
 
-    loop = await c.sessions.get_or_create(session_key, tenant_key)
+    capabilities = capabilities_from_device_context(
+        device_id=device_id,
+        device_code=device_code,
+    )
+    loop = await c.sessions.get_or_create(
+        session_key,
+        tenant_key,
+        capabilities=capabilities,
+    )
     messages_before = len(loop.messages)
     logger.info("⏱ ttft session.ready +{}ms history_n={}", elapsed_ms(), messages_before)
 
@@ -363,6 +372,7 @@ async def _run_main_turn(
                 "message_id": message_id,
                 "device_id": device_id,
                 "device_code": device_code,
+                "device_enabled": capabilities.device_enabled,
                 "origin_session_key": origin_session_key,
                 "entrypoint": "chat",
                 "image_just_uploaded": bool(media),

@@ -222,11 +222,13 @@ async def build_container() -> AppContainer:
             lambda _: CronAddCronTool(cron_repo),
             lambda _: CronListTool(cron_repo),
             lambda _: CronRemoveTool(cron_repo),
+            lambda _: DeepReportChatTool(),
+        ],
+        device_tool_factories=[
             lambda _: DeviceCommandTool(
                 api_url=_device_command_url,
                 timeout_s=_device_command_timeout_s,
             ),
-            lambda _: DeepReportChatTool(),
         ],
         staged_tool_factories=[
             (_EXPLORE_AND_ABOVE, lambda _: NotifySkinDiaryChatTool()),

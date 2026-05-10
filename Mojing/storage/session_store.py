@@ -23,6 +23,7 @@ from simpleclaw.context.compressor import ContextCompressor
 from simpleclaw.core.loop import ReactLoop
 from simpleclaw.core.messages import AssistantMessage, ToolCall, ToolResultMessage, UserMessage
 from simpleclaw.llm.base import LLMProvider
+from Mojing.agent.capabilities import AgentCapabilities
 from Mojing.storage.session_repo import SessionRepository
 from Mojing.storage.tenant_state_repo import TenantStateRepository
 
@@ -49,6 +50,9 @@ class SessionStore:
         self._memory_extractor = memory_extractor
         self._session_ttl = session_ttl
         self._sessions: dict[str, ReactLoop] = {}
+        # session_key → 当前热装配能力。用于同一会话在 app / device 上下文间切换时
+        # 重建 tool_registry/context_builder，但保留消息历史。
+        self._session_capabilities: dict[str, AgentCapabilities] = {}
         # session_key → 最后活跃时间戳（用于 TTL 淘汰）
         self._last_active: dict[str, float] = {}
         # tenant_key → set of session_keys，用于 clear_tenant_sessions
@@ -70,13 +74,21 @@ class SessionStore:
             self._locks[session_key] = asyncio.Lock()
         return self._locks[session_key]
 
-    async def get_or_create(self, session_key: str, tenant_key: str) -> ReactLoop:
+    async def get_or_create(
+        self,
+        session_key: str,
+        tenant_key: str,
+        *,
+        capabilities: AgentCapabilities | None = None,
+    ) -> ReactLoop:
         """返回该会话对应的 ReactLoop，必要时从数据库加载历史记录。
 
         冷启动时从 nb_tenant_state 读取该租户的当前 journey stage，
         再委托 MainAgent 装配 ContextBuilder 和 ToolRegistry。
         TTL 到期的会话会被驱逐，下次访问时重新冷启动。
         """
+        capabilities = capabilities or AgentCapabilities()
+
         # TTL 淘汰：长时间不活跃的会话从内存中移除
         now = time.monotonic()
         if session_key in self._sessions:
@@ -84,15 +96,29 @@ class SessionStore:
                 self._evict(session_key)
             else:
                 self._last_active[session_key] = now
-                return self._sessions[session_key]
+                loop = self._sessions[session_key]
+                if self._session_capabilities.get(session_key) != capabilities:
+                    await self._replace_session_profile(
+                        loop,
+                        session_key=session_key,
+                        tenant_key=tenant_key,
+                        capabilities=capabilities,
+                    )
+                return loop
 
         # 冷启动：读租户当前 stage
-        stage = "novice"
-        if self._tenant_state_repo is not None:
-            stage = await self._tenant_state_repo.get_stage(tenant_key)
+        stage = await self._current_stage(tenant_key)
 
-        builder = await self._main_agent.make_context_builder(tenant_key, stage=stage)
-        session_registry = self._main_agent.make_tool_registry(tenant_key, stage=stage)
+        builder = await self._main_agent.make_context_builder(
+            tenant_key,
+            stage=stage,
+            capabilities=capabilities,
+        )
+        session_registry = self._main_agent.make_tool_registry(
+            tenant_key,
+            stage=stage,
+            capabilities=capabilities,
+        )
 
         loop = ReactLoop(
             llm=self._llm,
@@ -106,9 +132,44 @@ class SessionStore:
         loop.consolidated_from = last_consolidated
 
         self._sessions[session_key] = loop
+        self._session_capabilities[session_key] = capabilities
         self._last_active[session_key] = time.monotonic()
         self._tenant_index.setdefault(tenant_key, set()).add(session_key)
         return loop
+
+    async def _replace_session_profile(
+        self,
+        loop: ReactLoop,
+        *,
+        session_key: str,
+        tenant_key: str,
+        capabilities: AgentCapabilities,
+    ) -> None:
+        """Hot-swap prompt/tool profile while preserving durable conversation state."""
+        stage = await self._current_stage(tenant_key)
+        loop.context_builder = await self._main_agent.make_context_builder(
+            tenant_key,
+            stage=stage,
+            capabilities=capabilities,
+        )
+        loop.tool_registry = self._main_agent.make_tool_registry(
+            tenant_key,
+            stage=stage,
+            capabilities=capabilities,
+        )
+        self._session_capabilities[session_key] = capabilities
+        logger.info(
+            "session profile swapped tenant={} session={} device_enabled={}",
+            tenant_key,
+            session_key,
+            capabilities.device_enabled,
+        )
+
+    async def _current_stage(self, tenant_key: str) -> str:
+        stage = "novice"
+        if self._tenant_state_repo is not None:
+            stage = await self._tenant_state_repo.get_stage(tenant_key)
+        return stage
 
     async def maybe_compress(self, session_key: str, tenant_key: str) -> bool:
         """检查当前会话的工作窗口是否超阈值；如超过则原地压缩并触发后台记忆提取。
@@ -223,6 +284,7 @@ class SessionStore:
     def _evict(self, session_key: str) -> None:
         """从内存中移除单个会话及其关联状态（TTL 到期或主动清理时调用）。"""
         self._sessions.pop(session_key, None)
+        self._session_capabilities.pop(session_key, None)
         self._last_active.pop(session_key, None)
         self._locks.pop(session_key, None)
 
@@ -252,11 +314,12 @@ class SessionStore:
             loop = self._sessions.get(sk)
             if loop is None:
                 continue
+            capabilities = self._session_capabilities.get(sk) or AgentCapabilities()
             loop.context_builder = await self._main_agent.make_context_builder(
-                tenant_key, stage=new_stage
+                tenant_key, stage=new_stage, capabilities=capabilities
             )
             loop.tool_registry = self._main_agent.make_tool_registry(
-                tenant_key, stage=new_stage
+                tenant_key, stage=new_stage, capabilities=capabilities
             )
             affected += 1
         return affected

@@ -1,0 +1,84 @@
+id: S2_06_main_image_to_deep_report_generation
+name: deep_report_e2e_main_image_to_generation
+description: 主 Agent 端到端链路：新手期对话中接收自拍，触发图片分析并同步 USER.md；用户明确要深度分析报告时，主 Agent 派发给深度报告子 Agent，子 Agent 在自己的会话框里调用 deep_research。
+agent: main
+initial_stage: novice
+wait_side_effects_s: 3
+session:
+  reuse: true
+  cold_start_ignore_turns: 1
+
+turns:
+  - user: "你好呀。"
+    phase: warmup
+    measure: false
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "我最近脸颊泛红和爆痘反复，想先让你陪我看一下。"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 2600
+    hard_assertions:
+      - no_runtime_task_created: image_analysis
+      - not_tool_called: deep_report_chat
+      - reply_non_empty: true
+
+  - user: "我给你一张今天的正脸自拍，你先判断一下能不能用来分析。"
+    media:
+      - "https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/user290_face_20260406.png"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 3000
+    wait_side_effects_s: 90
+    hard_assertions:
+      - runtime_task_created: image_analysis
+      - runtime_task_status:
+          task_type: image_analysis
+          status: succeeded
+      - image_job_created: true
+      - image_job_status:
+          status: profile_available
+      - not_tool_called: deep_report_chat
+      - reply_non_empty: true
+
+  - user: "我最近睡得比较晚，也会吃辣，脸颊泛红和痘印让我有点焦虑。"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 3000
+    wait_side_effects_s: 12
+    wait_until_timeout_s: 60
+    wait_until:
+      - image_job_status:
+          status: user_md_synced
+      - user_md_contains: "## Learned Skin Profile"
+    hard_assertions:
+      - runtime_task_created: skin_profile_sync
+      - image_job_status:
+          status: user_md_synced
+      - user_md_contains: "## Learned Skin Profile"
+      - reply_non_empty: true
+
+  - user: "现在帮我通知深度分析报告助手，让它基于刚才同步好的照片和画像生成一份新的深度分析报告。"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 3000
+    wait_side_effects_s: 45
+    hard_assertions:
+      - tool_called: deep_report_chat
+      - runtime_task_succeeded: subagent_dispatch
+      - subagent_session_messages_increased_by_at_least:
+          agent: deep_report
+          count: 4
+      - subagent_session_assistant_after_contains:
+          agent: deep_report
+          text: "报告"
+      - runtime_task_created: deep_research
+      - runtime_task_status:
+          task_type: deep_research
+          status: triggered
+      - reply_non_empty: true

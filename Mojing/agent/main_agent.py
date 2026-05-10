@@ -24,6 +24,7 @@ from simpleclaw.context.providers import (
 from simpleclaw.tools.base import Tool
 from simpleclaw.tools.registry import ToolRegistry
 
+from Mojing.agent.capabilities import AgentCapabilities
 from Mojing.config import load_stable_sections
 from Mojing.context import (
     CurrentTimeContextProvider,
@@ -65,6 +66,7 @@ class MainAgent:
         topic_repo: "TopicRepository",
         base_registry: ToolRegistry,
         tool_factories: list[Callable[[str], Tool]] | None = None,
+        device_tool_factories: list[Callable[[str], Tool]] | None = None,
         staged_tool_factories: list[tuple[frozenset[str], Callable[[str], Tool]]] | None = None,
         runtime_task_repo: "RuntimeTaskRepository | None" = None,
         deep_report_repo: "DeepReportRepository | None" = None,
@@ -77,6 +79,7 @@ class MainAgent:
         self._topic_repo = topic_repo
         self._base_registry = base_registry
         self._tool_factories = tool_factories or []
+        self._device_tool_factories = device_tool_factories or []
         self._staged_tool_factories = staged_tool_factories or []
         self._runtime_task_repo = runtime_task_repo
         self._deep_report_repo = deep_report_repo
@@ -92,11 +95,17 @@ class MainAgent:
     # 冷启动装配（SessionStore.get_or_create 调用）
     # ------------------------------------------------------------------
 
-    async def make_context_builder(self, tenant_key: str, stage: str = "novice") -> ContextBuilder:
+    async def make_context_builder(
+        self,
+        tenant_key: str,
+        stage: str = "novice",
+        capabilities: AgentCapabilities | None = None,
+    ) -> ContextBuilder:
         """为指定租户 + 阶段创建 ContextBuilder。
 
         stable_sections 从启动时预热的缓存取；记忆通过 DynamicContextProvider 注入。
         """
+        del capabilities
         stable = self._stable_cache.get(stage) or self._stable_cache["novice"]
         return ContextBuilder(
             stable_sections=stable,
@@ -153,12 +162,19 @@ class MainAgent:
             EvidenceAttentionProvider(),
         ]
 
-    def make_tool_registry(self, tenant_key: str, stage: str = "novice") -> ToolRegistry:
+    def make_tool_registry(
+        self,
+        tenant_key: str,
+        stage: str = "novice",
+        capabilities: AgentCapabilities | None = None,
+    ) -> ToolRegistry:
         """为指定租户 + 阶段组装 ToolRegistry。
 
         base_registry 的工具原样复制；tool_factories 按 tenant_key 实例化；
+        device_tool_factories 只在本轮具备设备上下文时实例化；
         staged_tool_factories 只在当前 stage 命中时实例化。
         """
+        capabilities = capabilities or AgentCapabilities()
         reg = ToolRegistry(
             runtime_services=self._base_registry.runtime_services,
             tool_lifecycle=self._make_tool_lifecycle(),
@@ -172,6 +188,9 @@ class MainAgent:
             reg.register(tool)
         for factory in self._tool_factories:
             reg.register(factory(tenant_key))
+        if capabilities.device_enabled:
+            for factory in self._device_tool_factories:
+                reg.register(factory(tenant_key))
         for allowed_stages, factory in self._staged_tool_factories:
             if stage in allowed_stages:
                 reg.register(factory(tenant_key))

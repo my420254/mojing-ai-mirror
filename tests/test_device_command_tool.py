@@ -11,7 +11,27 @@ from Mojing.api.request_utils import (
     resolve_agent_chat_context,
     resolve_volcano_context,
 )
+from Mojing.agent.capabilities import AgentCapabilities, capabilities_from_device_context
+from Mojing.agent.main_agent import MainAgent
 from Mojing.tools.device_command import DeviceCommandTool
+from simpleclaw.tools.base import Tool, ToolResult
+from simpleclaw.tools.registry import ToolRegistry
+
+
+class _NamedTool(Tool):
+    description = "test tool"
+    parameters = {"type": "object", "properties": {}}
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    async def execute(self, **kwargs) -> ToolResult:
+        return ToolResult(content="ok")
+
+
+class _MainAgentForDeviceTest(MainAgent):
+    def _make_tool_lifecycle(self):
+        return None
 
 
 class DeviceCommandToolTest(unittest.IsolatedAsyncioTestCase):
@@ -173,6 +193,41 @@ class DeviceContextParsingTest(unittest.TestCase):
             normalize_origin_session_key("", "290", session_key="skin_diary:290"),
             "main:290",
         )
+
+
+class DeviceCapabilityRegistrationTest(unittest.TestCase):
+    def _agent(self) -> MainAgent:
+        return _MainAgentForDeviceTest(
+            db=None,
+            document_repo=None,
+            image_repo=None,
+            topic_repo=None,
+            base_registry=ToolRegistry(),
+            tool_factories=[lambda _: _NamedTool("regular_tool")],
+            device_tool_factories=[lambda _: _NamedTool("device_command")],
+        )
+
+    def test_device_capability_requires_device_context(self) -> None:
+        self.assertFalse(capabilities_from_device_context().device_enabled)
+        self.assertTrue(capabilities_from_device_context(device_code="mirror-1").device_enabled)
+        self.assertTrue(capabilities_from_device_context(device_id="42").device_enabled)
+
+    def test_device_tool_is_registered_only_when_capability_enabled(self) -> None:
+        agent = self._agent()
+
+        without_device = agent.make_tool_registry(
+            "u1",
+            capabilities=AgentCapabilities(device_enabled=False),
+        )
+        with_device = agent.make_tool_registry(
+            "u1",
+            capabilities=AgentCapabilities(device_enabled=True),
+        )
+
+        self.assertIn("regular_tool", without_device.tool_names)
+        self.assertNotIn("device_command", without_device.tool_names)
+        self.assertIn("regular_tool", with_device.tool_names)
+        self.assertIn("device_command", with_device.tool_names)
 
 
 if __name__ == "__main__":
