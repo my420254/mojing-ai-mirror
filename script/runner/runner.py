@@ -1417,7 +1417,6 @@ def _compact_turn_for_report(turn: dict[str, Any]) -> dict[str, Any]:
         "tools_called": turn.get("tools_called") or [],
         "tools": [_compact_tool_call(item) for item in turn.get("tools") or []],
         "runtime_tasks_created": _compact_runtime_tasks(turn.get("runtime_tasks_created") or [], limit=50),
-        "runtime_tasks_recent": _compact_runtime_tasks(turn.get("runtime_tasks_after") or [], limit=30),
         "business_jobs": {
             "image_jobs_created": _compact_items(
                 turn.get("image_jobs_created") or [],
