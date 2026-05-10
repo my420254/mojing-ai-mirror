@@ -327,6 +327,40 @@ async def ensure_schema(db: "Database") -> None:
         )
         """,
         """
+        CREATE TABLE IF NOT EXISTS nb_agent_tool_invocations (
+            invocation_id      VARCHAR(64)  NOT NULL COMMENT '工具调用唯一ID',
+            tenant_key         VARCHAR(255) NOT NULL COMMENT '租户/用户标识',
+            session_key        VARCHAR(255) NOT NULL COMMENT '会话标识',
+            message_seq        INT          NULL COMMENT '关联 nb_session_messages.seq，可为空',
+            tool_call_id       VARCHAR(128) NULL COMMENT '模型侧 tool_call_id',
+            tool_name          VARCHAR(128) NOT NULL COMMENT '工具名',
+            tool_category      VARCHAR(32)  NOT NULL DEFAULT 'sync_read'
+                COMMENT 'sync_read/sync_write/async_task',
+            execution_mode     VARCHAR(32)  NOT NULL DEFAULT 'immediate'
+                COMMENT 'immediate/durable',
+            status             VARCHAR(32)  NOT NULL DEFAULT 'requested'
+                COMMENT 'requested/running/submitted/succeeded/failed/noop',
+            input_json         JSON         NULL COMMENT '工具入参快照',
+            output_summary     TEXT         NULL COMMENT '工具返回摘要，不存大结果全文',
+            runtime_task_id    VARCHAR(64)  NULL COMMENT '关联 nb_runtime_tasks.task_id',
+            business_ref_type  VARCHAR(64)  NULL COMMENT '业务引用类型',
+            business_ref_id    VARCHAR(128) NULL COMMENT '业务引用ID',
+            trace_id           VARCHAR(64)  NULL COMMENT '链路追踪ID',
+            last_error         TEXT         NULL COMMENT '失败原因摘要',
+            created_at         DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at         DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            completed_at       DATETIME     NULL,
+            PRIMARY KEY (invocation_id),
+            KEY idx_tool_invocations_tenant_time (tenant_key, created_at),
+            KEY idx_tool_invocations_session_time (tenant_key, session_key, created_at),
+            KEY idx_tool_invocations_tool_status (tenant_key, tool_name, status, created_at),
+            KEY idx_tool_invocations_runtime_task (runtime_task_id),
+            KEY idx_tool_invocations_business_ref (business_ref_type, business_ref_id),
+            KEY idx_tool_invocations_trace (trace_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        COMMENT='Agent 工具调用链路表'
+        """,
+        """
         CREATE TABLE IF NOT EXISTS nb_tenant_skin_profiles (
             profile_id           BIGINT NOT NULL AUTO_INCREMENT,
             tenant_key           VARCHAR(255) NOT NULL,

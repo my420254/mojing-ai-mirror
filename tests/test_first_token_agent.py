@@ -2,6 +2,7 @@ from Mojing.agent.first_token import (
     _build_shared_context,
     _infer_agent_lane,
     _prompt_path_for_lane,
+    build_first_token_user_message,
     join_first_token_reply,
 )
 from Mojing.api.routes.chat import _insert_opener_message
@@ -43,6 +44,21 @@ def test_join_first_token_reply_keeps_bubble_boundary():
     assert join_first_token_reply("我先看看", "正式回复") == "我先看看\n\n正式回复"
     assert join_first_token_reply("", "正式回复") == "正式回复"
     assert join_first_token_reply("我先看看", "") == "我先看看"
+
+
+def test_first_token_user_message_supports_pure_image_without_analysis_boundary():
+    text = build_first_token_user_message("", ["https://example.com/a.jpg"])
+
+    assert "用户本轮上传了图片" in text
+    assert "不要描述图片内容" in text
+    assert "不要判断清晰度" in text
+
+
+def test_first_token_user_message_keeps_text_and_adds_media_signal():
+    text = build_first_token_user_message("帮我看看", ["https://example.com/a.jpg"])
+
+    assert text.startswith("帮我看看")
+    assert "用户本轮上传了图片" in text
 
 
 def test_insert_opener_message_after_current_user():

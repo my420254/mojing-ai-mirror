@@ -65,7 +65,7 @@ class HistoricalImageReadiness:
                 capability="historical_image",
                 reason="ready",
                 phase="ready",
-                message_focus="历史图片可用，可以调用 fetch_latest_image。",
+                message_focus="历史图片可用，可以调用 retrieve_evidence，并指定 route=historical_image。",
                 facts=facts,
             )
 

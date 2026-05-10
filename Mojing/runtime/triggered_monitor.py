@@ -72,15 +72,15 @@ class TriggeredTaskMonitor:
 
     async def _check_deep_research(self, task: dict[str, Any]) -> None:
         payload = task.get("payload") or {}
-        tenant_key = str(task.get("tenant_key") or payload.get("user_id") or "")
-        if not tenant_key:
+        report_user_id = str(payload.get("user_id") or task.get("tenant_key") or "")
+        if not report_user_id:
             return
         created_at = task.get("created_at") or ""
         trace_id = str(payload.get("trace_id") or task.get("trace_id") or "").strip() or None
         report_id = str(payload.get("report_id") or "").strip() or None
 
         error_row = await self._deep_report_repo.find_error_since(
-            tenant_key=tenant_key,
+            tenant_key=report_user_id,
             since=created_at,
             trace_id=trace_id,
             report_id=report_id,
@@ -93,7 +93,7 @@ class TriggeredTaskMonitor:
             return
 
         if await self._deep_report_repo.has_done_since(
-            tenant_key=tenant_key,
+            tenant_key=report_user_id,
             since=created_at,
             trace_id=trace_id,
             report_id=report_id,

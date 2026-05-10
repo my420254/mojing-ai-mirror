@@ -47,7 +47,7 @@ class ImageRepository:
         image_ref: str,
         message_id: str | None = None,
         focus: str = "image_full",
-        status: str = "stored",
+        status: str = "uploaded",
     ) -> dict[str, Any]:
         """创建一条图片分析业务 job，并返回可传入 runtime payload 的关键字段。"""
         now = _now()

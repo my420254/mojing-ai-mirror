@@ -74,6 +74,9 @@ class Tool(ABC):
     needs_followup: bool = True
     execution_mode: ToolExecutionMode = "inline"
     durable_action: str = "queued"
+    tool_category: str = "sync_read"
+    business_ref_type: str | None = None
+    business_ref_id_field: str | None = None
 
     def cast_params(self, params: dict[str, Any]) -> dict[str, Any]:
         """规范化 LLM 传入的参数；默认不修改。"""

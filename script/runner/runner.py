@@ -21,14 +21,20 @@ if str(ROOT) not in sys.path:
 
 from simpleclaw.core.events import DoneEvent, ErrorEvent, TextEvent
 from simpleclaw.core.messages import ToolCall
+from simpleclaw.context import AttentionPacket
 
 from Mojing.api.container import build_container
-from Mojing.api.routes.chat import _enqueue_post_turn_tasks, _ingest_uploaded_images
+from Mojing.agent.first_token import build_first_token_user_message, join_first_token_reply
+from Mojing.api.routes.chat import (
+    _enqueue_post_turn_tasks,
+    _insert_opener_message,
+    _record_uploaded_images,
+    _resolve_opener_text,
+)
 from Mojing.storage.memory_repo import MySQLMemory
-from Mojing.tools.recall_memory import needs_memory_recall
 
 from script.runner.assertions import evaluate_checks
-from script.runner.capture import TurnCapture, wrap_all_tool_registries
+from script.runner.capture import TurnCapture, wrap_all_tool_registries, wrap_tool_registry
 from script.runner.logger import RunLogger
 from script.runner.reporter import write_report
 
@@ -131,10 +137,12 @@ async def _run_scenario_dict(
             "verdict": verdict,
             "turns": turns,
         }
-        report_path = write_report(run_dir, output)
+        report_output = _compact_report_output(output)
+        report_path = write_report(run_dir, report_output)
         output["report_path"] = str(report_path)
+        report_output["report_path"] = str(report_path)
         log.write(f"SCENARIO END {scenario_id} verdict={verdict} report={report_path}")
-        return output
+        return report_output
     finally:
         if owns_container:
             await _shutdown_container(container)
@@ -421,7 +429,7 @@ async def _run_tool_turn(
     before = await _snapshot(container, tenant_key, session_key)
 
     if media:
-        await _ingest_uploaded_images(
+        await _record_uploaded_images(
             container,
             tenant_key=tenant_key,
             session_key=session_key,
@@ -440,7 +448,7 @@ async def _run_tool_turn(
     )
 
     capture = TurnCapture()
-    restore = wrap_all_tool_registries(capture)
+    restore = wrap_tool_registry(registry, capture)
     error: str | None = None
     try:
         result = await registry.execute(
@@ -539,7 +547,7 @@ async def _run_main_turn(
     before = await _snapshot(container, tenant_key, session_key)
 
     if media:
-        await _ingest_uploaded_images(
+        await _record_uploaded_images(
             container,
             tenant_key=tenant_key,
             session_key=session_key,
@@ -552,17 +560,40 @@ async def _run_main_turn(
     await container.sessions.maybe_compress(session_key, tenant_key)
     messages_before = len(loop.messages)
 
-    dynamic_sections = await container.main_agent.fetch_dynamic_sections(
-        tenant_key,
-        image_just_uploaded=bool(media),
+    capture = TurnCapture()
+    restore = wrap_tool_registry(loop.tool_registry, capture)
+    prompt_captures: list[dict[str, Any]] = []
+    prompt_capture_chars = int(turn.get("capture_prompt_chars") or (50000 if index == 1 else 12000))
+    restore_prompt_capture = _maybe_wrap_prompt_capture(
+        loop,
+        enabled=bool(turn.get("capture_prompt", True)),
+        captures=prompt_captures,
+        max_chars=prompt_capture_chars,
     )
-    reminder = await container.main_agent.fetch_reminder(tenant_key)
-    if needs_memory_recall(message):
-        recall_hint = (
-            "【需要回忆历史】用户在询问过去发生的事。"
-            "请先用一句温暖简短的话告知用户稍等，再调用 recall_memory 工具。"
+    main_reply_parts: list[str] = []
+    error: str | None = None
+
+    opener_task: asyncio.Task | None = None
+    opener_buffer: list[str] = []
+    opener_input = build_first_token_user_message(message, media)
+    if getattr(container, "first_token_agent", None) is not None and opener_input.strip():
+        async def _on_opener_token(token: str) -> None:
+            capture.mark_first_token()
+            opener_buffer.append(token)
+
+        opener_task = asyncio.create_task(
+            container.first_token_agent.generate_stream(
+                tenant_key=tenant_key,
+                session_key=session_key,
+                user_message=opener_input,
+                history=loop.messages,
+                consolidated_from=loop.consolidated_from,
+                on_token=_on_opener_token,
+            )
         )
-        reminder = f"{reminder}\n\n{recall_hint}" if reminder else recall_hint
+
+    dynamic_context_sections = []
+    attention_packets = []
 
     container.sessions.set_turn_context(
         session_key,
@@ -571,30 +602,55 @@ async def _run_main_turn(
         media=media,
     )
 
-    capture = TurnCapture()
-    restore = wrap_all_tool_registries(capture)
-    reply_parts: list[str] = []
-    error: str | None = None
+    opener_text, opener_status, opener_detail = await _resolve_opener_text(
+        opener_task,
+        container,
+        opener_buffer,
+    )
+    if opener_text:
+        attention_packets.append(AttentionPacket(
+            content=(
+                "【本轮已经发送给用户的开场白】\n"
+                f"{opener_text}\n\n"
+                "请把它视为已经说过，不要重复这句话；从它后面继续完成真正回答。"
+            ),
+            source="first_token_opener",
+            priority=70,
+            placement="tail",
+        ))
 
     try:
         async for event in loop.run(
             message,
-            dynamic_sections=dynamic_sections,
-            reminder=reminder,
+            dynamic_context_sections=dynamic_context_sections,
             media=media,
+            attention_packets=attention_packets,
+            context_metadata={
+                "tenant_key": tenant_key,
+                "session_key": session_key,
+                "message_id": None,
+                "origin_session_key": f"main:{tenant_key}",
+                "entrypoint": "scenario_runner",
+                "image_just_uploaded": bool(media),
+                "media": media,
+            },
         ):
             if isinstance(event, TextEvent):
                 capture.mark_first_token()
-                reply_parts.append(event.token)
+                main_reply_parts.append(event.token)
             elif isinstance(event, DoneEvent):
                 capture.mark_done()
             elif isinstance(event, ErrorEvent):
                 error = event.message
                 capture.mark_done()
     finally:
+        restore_prompt_capture()
         restore()
 
-    reply = "".join(reply_parts)
+    main_reply = "".join(main_reply_parts)
+    reply = join_first_token_reply(opener_text, main_reply)
+    if opener_text:
+        _insert_opener_message(loop, messages_before, opener_text)
     await container.sessions.save_turn(session_key, tenant_key, messages_before)
     if reply and container.runtime is not None:
         await _enqueue_post_turn_tasks(
@@ -603,6 +659,8 @@ async def _run_main_turn(
             session_key=session_key,
             user_message=message,
             assistant_reply=reply,
+            first_token_reply=opener_text,
+            main_assistant_reply=main_reply,
             media=media,
         )
     wait_s = float(turn.get("wait_side_effects_s", default_wait_s) or 0)
@@ -633,17 +691,24 @@ async def _run_main_turn(
         "phase": phase,
         "measure": measure,
         "reply": reply,
+        "first_token_reply": opener_text,
+        "first_token_status": opener_status,
+        "first_token_detail": opener_detail,
+        "main_reply": main_reply,
         "error": error,
         "ttft_ms": capture.ttft_ms,
         "total_ms": capture.total_ms,
         "tools_called": capture.tools_called,
         "tools": [item.__dict__ for item in capture.tools],
+        "prompt_captures": prompt_captures,
         "runtime_tasks_created": runtime_tasks_created,
         "image_jobs_created": image_jobs_created,
         "cron_jobs_created": cron_jobs_created,
         "docs_before": before["docs"],
         "docs_after": after["docs"],
         "doc_delta": doc_delta,
+        "topic_state_before": before.get("topic_state"),
+        "topic_state_after": after.get("topic_state"),
         "runtime_tasks_after": after["runtime_tasks"],
         "image_jobs_before": before["image_jobs"],
         "image_jobs_after": after["image_jobs"],
@@ -679,6 +744,10 @@ def _build_turn_result(
         "phase": phase,
         "measure": measure,
         "reply": reply,
+        "first_token_reply": "",
+        "first_token_status": "",
+        "first_token_detail": "",
+        "main_reply": reply,
         "error": error,
         "ttft_ms": capture.ttft_ms,
         "total_ms": capture.total_ms,
@@ -690,6 +759,8 @@ def _build_turn_result(
         "docs_before": before["docs"],
         "docs_after": after["docs"],
         "doc_delta": _doc_delta(before, after),
+        "topic_state_before": before.get("topic_state"),
+        "topic_state_after": after.get("topic_state"),
         "runtime_tasks_after": after["runtime_tasks"],
         "image_jobs_before": before["image_jobs"],
         "image_jobs_after": after["image_jobs"],
@@ -723,7 +794,7 @@ async def _run_subagent_turn(
     before = await _snapshot(container, tenant_key, session_key)
 
     if media:
-        await _ingest_uploaded_images(
+        await _record_uploaded_images(
             container,
             tenant_key=tenant_key,
             session_key=session_key,
@@ -734,12 +805,35 @@ async def _run_subagent_turn(
 
     capture = TurnCapture()
     restore = wrap_all_tool_registries(capture)
+    prompt_captures: list[dict[str, Any]] = []
+    prompt_capture_chars = int(turn.get("capture_prompt_chars") or (50000 if index == 1 else 12000))
     reply_parts: list[str] = []
+    first_token_parts: list[str] = []
+    first_token_status = "disabled"
+    first_token_detail = ""
     error: str | None = None
 
     async def _on_token(token: str) -> None:
         capture.mark_first_token()
         reply_parts.append(token)
+
+    async def _on_first_token(token: str) -> None:
+        capture.mark_first_token()
+        first_token_parts.append(token)
+
+    async def _on_first_token_status(status: str, **payload: Any) -> None:
+        nonlocal first_token_status, first_token_detail
+        first_token_status = status
+        detail = payload.get("detail")
+        if detail:
+            first_token_detail = str(detail)
+
+    def _on_prompt_messages(messages: list[dict]) -> None:
+        prompt_captures.append(_summarize_prompt_messages(
+            messages,
+            call_no=len(prompt_captures) + 1,
+            max_chars=max(200, prompt_capture_chars),
+        ))
 
     try:
         reply = await container.subagent_store.run_turn(
@@ -750,6 +844,10 @@ async def _run_subagent_turn(
             media=media,
             message_id=None,
             origin_session_key=f"main:{tenant_key}",
+            first_token_agent=getattr(container, "first_token_agent", None),
+            on_first_token=_on_first_token,
+            on_first_token_status=_on_first_token_status,
+            on_prompt_messages=_on_prompt_messages if bool(turn.get("capture_prompt", True)) else None,
         )
         capture.mark_done()
     except Exception as exc:
@@ -790,17 +888,24 @@ async def _run_subagent_turn(
         "phase": phase,
         "measure": measure,
         "reply": reply,
+        "first_token_reply": "".join(first_token_parts).strip(),
+        "first_token_status": first_token_status,
+        "first_token_detail": first_token_detail,
+        "main_reply": "".join(reply_parts).strip() or reply,
         "error": error,
         "ttft_ms": capture.ttft_ms,
         "total_ms": capture.total_ms,
         "tools_called": capture.tools_called,
         "tools": [item.__dict__ for item in capture.tools],
+        "prompt_captures": prompt_captures,
         "runtime_tasks_created": runtime_tasks_created,
         "image_jobs_created": image_jobs_created,
         "cron_jobs_created": cron_jobs_created,
         "docs_before": before["docs"],
         "docs_after": after["docs"],
         "doc_delta": doc_delta,
+        "topic_state_before": before.get("topic_state"),
+        "topic_state_after": after.get("topic_state"),
         "runtime_tasks_after": after["runtime_tasks"],
         "image_jobs_before": before["image_jobs"],
         "image_jobs_after": after["image_jobs"],
@@ -865,6 +970,10 @@ def _probe_turn_result(
 ) -> dict[str, Any]:
     return {
         "reply": reply,
+        "first_token_reply": "",
+        "first_token_status": "",
+        "first_token_detail": "",
+        "main_reply": reply,
         "error": error,
         "ttft_ms": capture.ttft_ms,
         "total_ms": capture.total_ms,
@@ -876,6 +985,8 @@ def _probe_turn_result(
         "docs_before": before["docs"],
         "docs_after": after["docs"],
         "doc_delta": _doc_delta(before, after),
+        "topic_state_before": before.get("topic_state"),
+        "topic_state_after": after.get("topic_state"),
         "runtime_tasks_after": after["runtime_tasks"],
         "image_jobs_before": before["image_jobs"],
         "image_jobs_after": after["image_jobs"],
@@ -907,9 +1018,19 @@ async def _snapshot(container, tenant_key: str, session_key: str) -> dict[str, A
         tenant_key=tenant_key,
         limit=100,
     )
+    topic_state = None
+    topic_repo = getattr(container, "topic_repo", None)
+    if topic_repo is not None:
+        try:
+            topic_state = await topic_repo.get(tenant_key)
+            if topic_state is None and session_key != tenant_key:
+                topic_state = await topic_repo.get(session_key)
+        except Exception:
+            topic_state = None
     return {
         "docs": docs,
         "runtime_tasks": tasks,
+        "topic_state": topic_state,
         "image_jobs": await _image_jobs(container, tenant_key),
         "cron_jobs": await _cron_jobs(container, tenant_key),
         "skin_diary_results": await _skin_diary_results(container, tenant_key),
@@ -997,6 +1118,465 @@ def _subagent_session_delta(before: dict[str, Any], after: dict[str, Any]) -> di
             "message_count_delta": after_count - before_count,
         }
     return out
+
+
+def _maybe_wrap_prompt_capture(
+    loop,
+    *,
+    enabled: bool,
+    captures: list[dict[str, Any]],
+    max_chars: int,
+):
+    if not enabled:
+        return lambda: None
+
+    original = loop._get_messages_async
+
+    async def _capturing_get_messages_async():
+        messages = await original()
+        captures.append(_summarize_prompt_messages(
+            messages,
+            call_no=len(captures) + 1,
+            max_chars=max(200, max_chars),
+        ))
+        return messages
+
+    loop._get_messages_async = _capturing_get_messages_async
+
+    def restore() -> None:
+        loop._get_messages_async = original
+
+    return restore
+
+
+def _summarize_prompt_messages(
+    messages: list[dict[str, Any]],
+    *,
+    call_no: int,
+    max_chars: int,
+) -> dict[str, Any]:
+    rendered = [_summarize_prompt_message(idx, msg, max_chars=max_chars) for idx, msg in enumerate(messages)]
+    joined = "\n".join(item.get("text_preview") or "" for item in rendered)
+    return {
+        "call": call_no,
+        "message_count": len(messages),
+        "attention_detected": {
+            "evidence_retrieval_hint": "【需要补充证据】" in joined,
+            "topic_reminder": (
+                "【当前正在聊】" in joined
+                or "【代聊点】" in joined
+                or "当前用户状态偏【" in joined
+            ),
+            "image_upload_state": "【本轮图片状态】" in joined,
+            "first_token_opener": "【本轮已经发送给用户的开场白】" in joined,
+            "fetched_historical_image": "【系统补充的历史图片】" in joined,
+        },
+        "messages": rendered,
+    }
+
+
+def _summarize_prompt_message(idx: int, msg: dict[str, Any], *, max_chars: int) -> dict[str, Any]:
+    role = str(msg.get("role") or "")
+    content = msg.get("content")
+    text = _prompt_content_to_text(content)
+    item: dict[str, Any] = {
+        "idx": idx,
+        "role": role,
+        "content_kind": _prompt_content_kind(content),
+        "text_chars": len(text),
+        "text_preview": _truncate_debug_text(text, max_chars),
+    }
+    if role == "system":
+        stable_prefix = str(msg.get("_cache_stable_prefix") or "")
+        dynamic_tail = str(msg.get("_cache_dynamic_tail") or "")
+        item["stable_prefix_chars"] = len(stable_prefix)
+        item["dynamic_tail_chars"] = len(dynamic_tail)
+        item["stable_prefix_preview"] = _truncate_debug_text(
+            stable_prefix,
+            max_chars,
+        )
+        item["dynamic_tail_preview"] = _truncate_debug_text(
+            dynamic_tail,
+            max_chars,
+        )
+    tool_calls = msg.get("tool_calls") or []
+    if tool_calls:
+        item["tool_calls"] = [
+            {
+                "id": call.get("id"),
+                "name": ((call.get("function") or {}).get("name") or call.get("name")),
+                "arguments": ((call.get("function") or {}).get("arguments") or call.get("arguments")),
+            }
+            for call in tool_calls
+        ]
+    return item
+
+
+def _prompt_content_kind(content: Any) -> str:
+    if isinstance(content, list):
+        return "multimodal"
+    if isinstance(content, str):
+        return "text"
+    return type(content).__name__
+
+
+def _prompt_content_to_text(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for item in content:
+            if not isinstance(item, dict):
+                parts.append(str(item))
+                continue
+            item_type = str(item.get("type") or "")
+            if item_type in {"text", "input_text"}:
+                parts.append(str(item.get("text") or ""))
+                continue
+            image_url = item.get("image_url")
+            if isinstance(image_url, dict):
+                parts.append(f"[image_url] {image_url.get('url') or ''}")
+            elif image_url:
+                parts.append(f"[image_url] {image_url}")
+            elif item_type in {"image_url", "input_image"}:
+                parts.append("[image_url]")
+            else:
+                parts.append(json.dumps(item, ensure_ascii=False, default=str))
+        return "\n".join(part for part in parts if part)
+    return json.dumps(content, ensure_ascii=False, default=str)
+
+
+_ATTENTION_REPORT_SOURCES: dict[str, dict[str, Any]] = {
+    "evidence_retrieval_hint": {
+        "provider": "EvidenceAttentionProvider",
+        "placement": "before_last_user",
+        "lifetime": "one_turn",
+        "priority": 12,
+        "markers": ("【需要补充证据】",),
+    },
+    "image_upload_state": {
+        "provider": "ImageUploadAttentionProvider",
+        "placement": "after_history",
+        "lifetime": "one_turn",
+        "priority": 10,
+        "markers": ("【本轮图片状态】",),
+    },
+    "topic_reminder": {
+        "provider": "TopicAttentionProvider",
+        "placement": "before_last_user",
+        "lifetime": "until_changed",
+        "priority": 20,
+        "markers": ("【当前正在聊】", "【代聊点】", "当前用户状态偏【"),
+    },
+    "first_token_opener": {
+        "provider": "scenario_runtime",
+        "placement": "tail",
+        "lifetime": "one_turn",
+        "priority": 70,
+        "markers": ("【本轮已经发送给用户的开场白】",),
+    },
+    "fetched_historical_image": {
+        "provider": "tool_result_bridge",
+        "placement": "history",
+        "lifetime": "one_turn",
+        "priority": None,
+        "markers": ("【系统补充的历史图片】",),
+    },
+}
+
+
+def _compact_report_output(output: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "report_format": "scenario_compact_v2",
+        "scenario": output.get("scenario"),
+        "agent": output.get("agent"),
+        "tenant_key": output.get("tenant_key"),
+        "session_key": output.get("session_key"),
+        "verdict": output.get("verdict"),
+        "turns": [
+            _compact_turn_for_report(turn)
+            for turn in output.get("turns", [])
+            if isinstance(turn, dict)
+        ],
+    }
+
+
+def _compact_turn_for_report(turn: dict[str, Any]) -> dict[str, Any]:
+    topic_before = turn.get("topic_state_before")
+    topic_after = turn.get("topic_state_after")
+    return {
+        "turn": turn.get("turn"),
+        "user": turn.get("user"),
+        "phase": turn.get("phase"),
+        "measure": turn.get("measure"),
+        "verdict": turn.get("verdict"),
+        "error": turn.get("error"),
+        "timing": {
+            "ttft_ms": turn.get("ttft_ms"),
+            "total_ms": turn.get("total_ms"),
+            "first_token_status": turn.get("first_token_status"),
+            "first_token_detail": turn.get("first_token_detail"),
+        },
+        "reply_preview": _truncate_debug_text(str(turn.get("reply") or ""), 1600),
+        "first_token_reply": str(turn.get("first_token_reply") or ""),
+        "tools_called": turn.get("tools_called") or [],
+        "tools": [_compact_tool_call(item) for item in turn.get("tools") or []],
+        "runtime_tasks_created": _compact_runtime_tasks(turn.get("runtime_tasks_created") or [], limit=50),
+        "runtime_tasks_recent": _compact_runtime_tasks(turn.get("runtime_tasks_after") or [], limit=30),
+        "business_jobs": {
+            "image_jobs_created": _compact_items(
+                turn.get("image_jobs_created") or [],
+                keys=(
+                    "job_id", "session_key", "image_id", "focus", "status",
+                    "external_job_id", "last_error", "created_at", "updated_at",
+                    "started_at", "completed_at",
+                ),
+                limit=20,
+            ),
+            "cron_jobs_created": _compact_items(
+                turn.get("cron_jobs_created") or [],
+                keys=("id", "session_key", "cron_type", "interval_s", "run_at", "task", "status"),
+                limit=20,
+            ),
+            "skin_diary_results_created": _compact_items(
+                turn.get("skin_diary_results_created") or [],
+                keys=("id", "state", "summary", "analyzed_at", "create_time", "creator"),
+                limit=10,
+            ),
+        },
+        "state_changes": {
+            "docs_changed": _docs_changed(turn.get("doc_delta") or {}),
+            "topic_changed": topic_before != topic_after,
+            "topic_state_after": _compact_topic_state(topic_after),
+            "topic_reminder_after": _build_topic_reminder_preview(topic_after),
+            "session_delta": turn.get("session_delta") or {},
+            "subagent_session_delta": turn.get("subagent_session_delta") or {},
+        },
+        "prompt": _compact_prompt_captures_for_report(
+            turn.get("prompt_captures") or [],
+            full=turn.get("turn") == 1,
+        ),
+        "hard_assertions": turn.get("hard_assertions") or [],
+        "soft_checks": turn.get("soft_checks") or [],
+    }
+
+
+def _compact_tool_call(item: Any) -> dict[str, Any]:
+    if not isinstance(item, dict):
+        return {"raw": str(item)}
+    out = {
+        key: item.get(key)
+        for key in ("tool_name", "ok", "duration_ms", "action", "status", "error")
+        if item.get(key) not in (None, "", {})
+    }
+    result = item.get("result")
+    if isinstance(result, dict):
+        out["result"] = {
+            key: value
+            for key, value in result.items()
+            if value not in (None, "", {}, [])
+        }
+    elif result not in (None, ""):
+        out["result"] = result
+    return out
+
+
+def _compact_runtime_tasks(items: list[dict[str, Any]], *, limit: int) -> list[dict[str, Any]]:
+    return _compact_items(
+        items,
+        keys=(
+            "task_id", "task_type", "stream_name", "status", "attempt", "max_attempts",
+            "queue_message_id", "claimed_by", "scope_key", "last_error",
+            "created_at", "updated_at", "completed_at",
+        ),
+        limit=limit,
+    )
+
+
+def _compact_items(
+    items: list[Any],
+    *,
+    keys: tuple[str, ...],
+    limit: int,
+) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for item in items[:limit]:
+        if not isinstance(item, dict):
+            out.append({"raw": str(item)})
+            continue
+        compact = {
+            key: _compact_scalar(item.get(key))
+            for key in keys
+            if item.get(key) not in (None, "", {}, [])
+        }
+        out.append(compact)
+    return out
+
+
+def _compact_scalar(value: Any) -> Any:
+    if isinstance(value, str):
+        return _truncate_debug_text(value, 500)
+    return value
+
+
+def _docs_changed(doc_delta: dict[str, Any]) -> list[dict[str, Any]]:
+    changed: list[dict[str, Any]] = []
+    for name, info in (doc_delta.get("docs") or {}).items():
+        if not isinstance(info, dict) or not info.get("changed"):
+            continue
+        changed.append({
+            "name": name,
+            "before_chars": info.get("before_chars"),
+            "after_chars": info.get("after_chars"),
+        })
+    return changed
+
+
+def _compact_topic_state(state: Any) -> dict[str, Any] | None:
+    if not isinstance(state, dict):
+        return None
+    topics = state.get("topics") or {}
+    if not isinstance(topics, dict):
+        topics = {}
+    compact_topics: dict[str, Any] = {}
+    for label, info in topics.items():
+        if not isinstance(info, dict):
+            continue
+        compact_topics[str(label)] = {
+            key: info.get(key)
+            for key in ("status", "pending_kind", "turns", "last_turn", "first_pending_turn", "hook")
+            if info.get(key) not in (None, "", {}, [])
+        }
+    return {
+        "total_turns": state.get("total_turns"),
+        "last_reminder_turn": state.get("last_reminder_turn"),
+        "last_memory_extract_turn": state.get("last_memory_extract_turn"),
+        "mood": state.get("mood"),
+        "topics": compact_topics,
+    }
+
+
+def _build_topic_reminder_preview(state: Any) -> str:
+    if not isinstance(state, dict):
+        return ""
+    try:
+        from Mojing.agent.cold_path import build_reminder
+        return _truncate_debug_text(build_reminder(state), 1600)
+    except Exception:
+        return ""
+
+
+def _compact_prompt_captures_for_report(
+    captures: list[dict[str, Any]],
+    *,
+    full: bool,
+) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for capture in captures:
+        if not isinstance(capture, dict):
+            continue
+        messages = capture.get("messages") or []
+        if not isinstance(messages, list):
+            messages = []
+        out.append({
+            "call": capture.get("call"),
+            "message_count": capture.get("message_count"),
+            "attention_detected": capture.get("attention_detected") or {},
+            "attention_packets": _attention_packets_from_prompt(messages),
+            "messages": _compact_prompt_messages_for_report(messages, full=full),
+        })
+    return out
+
+
+def _attention_packets_from_prompt(messages: list[Any]) -> list[dict[str, Any]]:
+    joined_messages = [
+        item for item in messages
+        if isinstance(item, dict)
+    ]
+    out: list[dict[str, Any]] = []
+    for source, spec in _ATTENTION_REPORT_SOURCES.items():
+        preview = _find_attention_preview(joined_messages, spec.get("markers") or ())
+        out.append({
+            "source": source,
+            "provider": spec.get("provider"),
+            "placement": spec.get("placement"),
+            "lifetime": spec.get("lifetime"),
+            "priority": spec.get("priority"),
+            "emitted": bool(preview),
+            "content_preview": preview,
+        })
+    return out
+
+
+def _find_attention_preview(messages: list[dict[str, Any]], markers: tuple[str, ...]) -> str:
+    for item in messages:
+        text = str(item.get("text_preview") or "")
+        if any(marker in text for marker in markers):
+            return _truncate_debug_text(text, 1200)
+    return ""
+
+
+def _compact_prompt_messages_for_report(messages: list[Any], *, full: bool) -> list[dict[str, Any]]:
+    normalized = [item for item in messages if isinstance(item, dict)]
+    if full:
+        return normalized
+
+    last_user_idx = None
+    for item in normalized:
+        if item.get("role") == "user":
+            last_user_idx = item.get("idx")
+
+    compact: list[dict[str, Any]] = []
+    for item in normalized:
+        idx = item.get("idx")
+        role = item.get("role")
+        source = _attention_source_for_text(str(item.get("text_preview") or ""))
+        has_main_system_cache = bool(item.get("stable_prefix_chars") or item.get("dynamic_tail_chars"))
+        has_tool_calls = bool(item.get("tool_calls"))
+        keep = (
+            has_main_system_cache
+            or bool(source)
+            or has_tool_calls
+            or role == "tool"
+            or idx == last_user_idx
+        )
+        if not keep:
+            continue
+        compact_item: dict[str, Any] = {
+            "idx": idx,
+            "role": role,
+            "content_kind": item.get("content_kind"),
+        }
+        if has_main_system_cache:
+            compact_item["stable_prefix_chars"] = item.get("stable_prefix_chars")
+            compact_item["dynamic_tail_chars"] = item.get("dynamic_tail_chars")
+            compact_item["dynamic_tail_preview"] = item.get("dynamic_tail_preview")
+        elif source:
+            compact_item["attention_source"] = source
+            compact_item["text_preview"] = item.get("text_preview")
+        else:
+            compact_item["text_preview"] = _truncate_debug_text(
+                str(item.get("text_preview") or ""),
+                1600,
+            )
+        if has_tool_calls:
+            compact_item["tool_calls"] = item.get("tool_calls")
+        compact.append(compact_item)
+    return compact
+
+
+def _attention_source_for_text(text: str) -> str:
+    for source, spec in _ATTENTION_REPORT_SOURCES.items():
+        if any(marker in text for marker in spec.get("markers") or ()):
+            return source
+    return ""
+
+
+def _truncate_debug_text(text: str, max_chars: int) -> str:
+    text = str(text or "")
+    if len(text) <= max_chars:
+        return text
+    return text[:max_chars] + f"\n...[truncated {len(text) - max_chars} chars]"
 
 
 async def _image_jobs(container, tenant_key: str) -> list[dict[str, Any]]:

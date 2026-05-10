@@ -75,7 +75,7 @@ class DeepReportReadiness:
         facts["user_md_updated_at"] = user_meta.get("updated_at") if user_meta else None
         facts["user_md_content_hash"] = user_meta.get("content_hash") if user_meta else None
 
-        latest_report = await self._latest_deep_report(tenant_key)
+        latest_report = await self._latest_deep_report(tenant_key, deep_task)
         facts["latest_deep_report_at"] = _report_time(latest_report)
         facts["latest_deep_report_id"] = latest_report.get("report_id") if latest_report else None
         facts["user_md_updated_after_latest_report"] = is_after(
@@ -102,8 +102,22 @@ class DeepReportReadiness:
                 message_focus="当前还没有皮肤照片，请先温柔引导用户上传一张清晰正脸照，等基础分析完成后再生成深度分析报告。",
                 facts=facts,
             )
+        if image_phase in {"uploaded", "stored"}:
+            return CapabilityDecision(
+                allowed=False,
+                capability="deep_report",
+                reason="image_analysis_not_started",
+                phase="prerequisite_missing",
+                message_focus=(
+                    "用户最近上传过图片，但基础图片分析还没有开始。"
+                    "当前不要触发深度分析报告；请先让主 Agent 基于可见图片判断是否清晰、"
+                    "像用户本人/正脸自拍、且和皮肤状态相关。满足条件时先触发基础图片分析，"
+                    "不满足时引导用户重新上传清晰正脸照。"
+                ),
+                facts=facts,
+            )
         ##这里不触发的原因是因为usermd未更新，所以这里是引导用户交互图片的一些细节小问题，等到usermd更新
-        if image_phase in {"stored", "queued", "running", "triggered"}:
+        if image_phase in {"queued", "running", "triggered"}:
             return CapabilityDecision(
                 allowed=False,
                 capability="deep_report",
@@ -189,10 +203,25 @@ class DeepReportReadiness:
             return None
         return await self._document_repo.get_metadata(tenant_key, "USER.md")
 
-    async def _latest_deep_report(self, tenant_key: str) -> dict[str, Any] | None:
+    async def _latest_deep_report(
+        self,
+        tenant_key: str,
+        deep_task: dict[str, Any] | None = None,
+    ) -> dict[str, Any] | None:
         if self._deep_report_repo is None:
             return None
-        return await self._deep_report_repo.find_latest(tenant_key)
+        latest = await self._deep_report_repo.find_latest(tenant_key)
+        report_user_id = _payload_user_id(deep_task)
+        if latest is None and report_user_id and report_user_id != tenant_key:
+            latest = await self._deep_report_repo.find_latest(report_user_id)
+        return latest
+
+
+def _payload_user_id(task: dict[str, Any] | None) -> str:
+    payload = (task or {}).get("payload")
+    if not isinstance(payload, dict):
+        return ""
+    return str(payload.get("user_id") or "").strip()
 
 
 def _report_time(report: dict[str, Any] | None) -> str | None:

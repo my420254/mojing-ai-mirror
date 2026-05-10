@@ -1,0 +1,94 @@
+"""MySQL storage for Agent tool invocation tracing."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from simpleclaw.tools.invocation import ToolInvocationCompletion, ToolInvocationRecord
+from Mojing.storage.database import Database
+
+
+class ToolInvocationRepository:
+    """Persist tool invocation linkage into nb_agent_tool_invocations."""
+
+    def __init__(self, db: Database) -> None:
+        self._db = db
+
+    async def record_started(self, record: ToolInvocationRecord) -> None:
+        async with self._db.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    """
+                    INSERT INTO nb_agent_tool_invocations
+                        (invocation_id, tenant_key, session_key, tool_call_id,
+                         tool_name, tool_category, execution_mode, status,
+                         input_json, output_summary, runtime_task_id,
+                         business_ref_type, business_ref_id, trace_id, last_error)
+                    VALUES
+                        (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    ON DUPLICATE KEY UPDATE
+                        status=VALUES(status),
+                        updated_at=CURRENT_TIMESTAMP
+                    """,
+                    (
+                        record.invocation_id,
+                        record.tenant_key,
+                        record.session_key,
+                        record.tool_call_id,
+                        record.tool_name,
+                        record.tool_category,
+                        record.execution_mode,
+                        record.status,
+                        _json_dumps(record.input_json),
+                        record.output_summary,
+                        record.runtime_task_id,
+                        record.business_ref_type,
+                        record.business_ref_id,
+                        record.trace_id,
+                        record.last_error,
+                    ),
+                )
+
+    async def mark_completed(
+        self,
+        invocation_id: str,
+        completion: ToolInvocationCompletion,
+    ) -> None:
+        assignments = [
+            "status=%s",
+            "updated_at=CURRENT_TIMESTAMP",
+            "completed_at=CURRENT_TIMESTAMP",
+        ]
+        params: list[Any] = [completion.status]
+        optional_fields = {
+            "output_summary": completion.output_summary,
+            "runtime_task_id": completion.runtime_task_id,
+            "business_ref_type": completion.business_ref_type,
+            "business_ref_id": completion.business_ref_id,
+            "trace_id": completion.trace_id,
+            "last_error": completion.last_error,
+        }
+        for column, value in optional_fields.items():
+            if value is None:
+                continue
+            assignments.append(f"{column}=%s")
+            params.append(value)
+        params.append(invocation_id)
+
+        async with self._db.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    f"""
+                    UPDATE nb_agent_tool_invocations
+                    SET {', '.join(assignments)}
+                    WHERE invocation_id=%s
+                    """,
+                    tuple(params),
+                )
+
+
+def _json_dumps(value: Any) -> str | None:
+    if value is None:
+        return None
+    return json.dumps(value, ensure_ascii=False, default=str)

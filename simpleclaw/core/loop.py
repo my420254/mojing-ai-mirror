@@ -30,6 +30,7 @@ from simpleclaw.tools.registry import ToolRegistry
 if TYPE_CHECKING:
     from simpleclaw.context.builder import ContextBuilder
     from simpleclaw.context.compressor import ContextCompressor
+    from simpleclaw.context.providers import AttentionPacket, ContextSection
 
 _DEFAULT_MAX_ITERATIONS = 20
 
@@ -61,11 +62,10 @@ class ReactLoop:
         # 每轮在 run() 中设置的状态 — 单线程异步下安全
         self._current_query: str = ""
         self._current_user_input: str = ""
-        self._current_dynamic_sections: list[str] | None = None
-        self._current_reminder: str | None = None
-        self._current_append_reminder_at_end: bool = False
-        self._current_tail_system_messages: list[str] | None = None
         self._current_model_media: list[str] | None = None
+        self._current_dynamic_context_sections: list["ContextSection"] | None = None
+        self._current_attention_packets: list["AttentionPacket"] | None = None
+        self._current_context_metadata: dict | None = None
 
     # ------------------------------------------------------------------
     # 公共接口
@@ -75,39 +75,36 @@ class ReactLoop:
         self,
         user_input: str,
         *,
-        dynamic_sections: list[str] | None = None,
-        reminder: str | None = None,
         query: str | None = None,
         media: list[str] | None = None,
         model_media: list[str] | None = None,
         persist_user_input: bool = True,
-        append_reminder_at_end: bool = False,
-        tail_system_messages: list[str] | None = None,
+        dynamic_context_sections: list["ContextSection"] | None = None,
+        attention_packets: list["AttentionPacket"] | None = None,
+        context_metadata: dict | None = None,
     ) -> AsyncIterator[Event]:
         """执行一轮用户对话，持续 yield 事件直到 DoneEvent 或 ErrorEvent。
 
         Args:
             user_input:       本轮用户输入的消息。
-            dynamic_sections: 每租户的字符串（如 USER.md、自拍时距），注入系统提示。
-                              未设置 context_builder 时忽略。
-            reminder:         话题追踪 / 情绪提示，默认冒泡插入到最后一条用户消息前。
             query:            本轮检索 query；不传时默认等于 user_input。
             media:            本轮用户真实上传的图片 URL / data URI，会持久化到消息历史。
             model_media:      仅本轮模型可见的图片列表；用于系统附加历史复核图。
                               若为 None，则默认等于 media。该字段不会写入持久化历史。
             persist_user_input: 是否把 user_input 追加到可持久化历史中。
-            append_reminder_at_end: 是否把 reminder 追加到历史尾部。
-            tail_system_messages:   本轮临时系统消息，只参与本次推理，不写入历史。
+            dynamic_context_sections:
+                              本轮结构化动态上下文，供 ContextBuilder 渲染。
+            attention_packets:      本轮结构化注意力包，供 ContextBuilder 渲染。
+            context_metadata:       provider 可读的元数据，框架不解释业务含义。
         """
         if persist_user_input:
             self.messages.append(UserMessage(_build_user_content(user_input, media)))
         self._current_user_input = user_input
         self._current_query = query if query is not None else user_input
-        self._current_dynamic_sections = dynamic_sections
-        self._current_reminder = reminder
-        self._current_append_reminder_at_end = append_reminder_at_end
-        self._current_tail_system_messages = list(tail_system_messages or [])
         self._current_model_media = list(model_media) if model_media is not None else None
+        self._current_dynamic_context_sections = list(dynamic_context_sections or [])
+        self._current_attention_packets = list(attention_packets or [])
+        self._current_context_metadata = dict(context_metadata or {})
         try:
             async for event in self._react():
                 yield event
@@ -127,10 +124,9 @@ class ReactLoop:
         if self.context_builder is not None:
             result = await self.context_builder.build(
                 active,
-                dynamic_sections=self._current_dynamic_sections,
-                reminder=self._current_reminder,
-                append_reminder_at_end=self._current_append_reminder_at_end,
-                tail_system_messages=self._current_tail_system_messages,
+                dynamic_context_sections=self._current_dynamic_context_sections,
+                attention_packets=self._current_attention_packets,
+                metadata=self._current_context_metadata,
                 query=self._current_query,
             )
         else:

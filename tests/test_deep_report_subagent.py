@@ -182,12 +182,20 @@ def _make_subagent(
     document_repo: _FakeDocumentRepo | None = None,
     runtime_task_repo: _FakeRuntimeTaskRepo | None = None,
 ) -> DeepReportSubagent:
-    """绕过 __init__ 的依赖装配，只注入 fetch_dynamic_sections 需要的属性。"""
+    """绕过 __init__ 的依赖装配，只注入 fetch_dynamic_context_sections 需要的属性。"""
     sub = DeepReportSubagent.__new__(DeepReportSubagent)
     sub._report_repo = report_repo  # type: ignore[attr-defined]
     sub._document_repo = document_repo or _FakeDocumentRepo()  # type: ignore[attr-defined]
     sub._runtime_task_repo = runtime_task_repo  # type: ignore[attr-defined]
     return sub
+
+
+def _section_texts(sections) -> list[str]:
+    return [section.content for section in sections]
+
+
+def _join_sections(sections) -> str:
+    return "\n".join(_section_texts(sections))
 
 
 class DeepReportSubagentDynamicSectionsTests(unittest.IsolatedAsyncioTestCase):
@@ -198,9 +206,9 @@ class DeepReportSubagentDynamicSectionsTests(unittest.IsolatedAsyncioTestCase):
         repo = _FakeReportRepo(by_id_map={"RPT-1": report})
         sub = _make_subagent(report_repo=repo)
 
-        sections = await sub.fetch_dynamic_sections("tenant-A", report_id="RPT-1")
+        sections = await sub.fetch_dynamic_context_sections("tenant-A", report_id="RPT-1")
 
-        joined = "\n".join(sections)
+        joined = _join_sections(sections)
         self.assertIn("Overview（五维评分", joined)
         self.assertIn("Decode（信号", joined)
         self.assertIn("Secret（长期护理方案）", joined)
@@ -226,10 +234,10 @@ class DeepReportSubagentDynamicSectionsTests(unittest.IsolatedAsyncioTestCase):
         )
         sub = _make_subagent(report_repo=repo)
 
-        sections = await sub.fetch_dynamic_sections("tenant-A", report_id="RPT-OTHER")
+        sections = await sub.fetch_dynamic_context_sections("tenant-A", report_id="RPT-OTHER")
 
-        joined = "\n".join(sections)
-        self.assertIn(_REPORT_ID_NOT_FOUND_NOTICE, sections)
+        joined = _join_sections(sections)
+        self.assertIn(_REPORT_ID_NOT_FOUND_NOTICE, _section_texts(sections))
         self.assertNotIn("RPT-LATEST", joined)
         self.assertNotIn("RPT-OTHER", joined)
         self.assertEqual(repo.calls, [("by_id", "RPT-OTHER")])
@@ -241,9 +249,9 @@ class DeepReportSubagentDynamicSectionsTests(unittest.IsolatedAsyncioTestCase):
         repo = _FakeReportRepo(latest_map={"tenant-A": latest})
         sub = _make_subagent(report_repo=repo)
 
-        sections = await sub.fetch_dynamic_sections("tenant-A")  # 无 report_id
+        sections = await sub.fetch_dynamic_context_sections("tenant-A")  # 无 report_id
 
-        joined = "\n".join(sections)
+        joined = _join_sections(sections)
         self.assertIn("RPT-LATEST", joined)
         self.assertEqual(repo.calls, [("latest", None)])
 
@@ -252,10 +260,10 @@ class DeepReportSubagentDynamicSectionsTests(unittest.IsolatedAsyncioTestCase):
         repo = _FakeReportRepo()  # 两层都返回 None
         sub = _make_subagent(report_repo=repo)
 
-        sections = await sub.fetch_dynamic_sections("tenant-A")
+        sections = await sub.fetch_dynamic_context_sections("tenant-A")
 
-        self.assertIn(_NO_REPORT_NOTICE, sections)
-        self.assertNotIn("Overview", "\n".join(sections))
+        self.assertIn(_NO_REPORT_NOTICE, _section_texts(sections))
+        self.assertNotIn("Overview", _join_sections(sections))
 
     async def test_missing_explicit_report_id_returns_not_found_notice(self) -> None:
         """Given 显式 reportId 未命中 → 注入指定报告不可用，不 fallback latest。"""
@@ -264,10 +272,10 @@ class DeepReportSubagentDynamicSectionsTests(unittest.IsolatedAsyncioTestCase):
         repo = _FakeReportRepo(latest_map={"tenant-A": latest})
         sub = _make_subagent(report_repo=repo)
 
-        sections = await sub.fetch_dynamic_sections("tenant-A", report_id="X")
+        sections = await sub.fetch_dynamic_context_sections("tenant-A", report_id="X")
 
-        joined = "\n".join(sections)
-        self.assertIn(_REPORT_ID_NOT_FOUND_NOTICE, sections)
+        joined = _join_sections(sections)
+        self.assertIn(_REPORT_ID_NOT_FOUND_NOTICE, _section_texts(sections))
         self.assertNotIn("RPT-LATEST", joined)
         self.assertEqual(repo.calls, [("by_id", "X")])
 
@@ -284,13 +292,19 @@ class DeepReportSubagentDynamicSectionsTests(unittest.IsolatedAsyncioTestCase):
         )
         sub = _make_subagent(report_repo=repo, runtime_task_repo=runtime_repo)
 
-        sections = await sub.fetch_dynamic_sections("tenant-A")
+        sections = await sub.fetch_dynamic_context_sections("tenant-A")
+        packets = await sub.fetch_attention_packets("tenant-A")
 
-        joined = "\n".join(sections)
-        self.assertIn("仍在生成中", joined)
+        joined = _join_sections(sections)
+        packet_text = "\n".join(packet.content for packet in packets if isinstance(packet.content, str))
+        self.assertNotIn("仍在生成中", joined)
+        self.assertIn("仍在生成中", packet_text)
         self.assertNotIn("RPT-OLD", joined)
         self.assertEqual(repo.calls, [])
-        self.assertEqual(runtime_repo.calls, [("tenant-A", "deep_research")])
+        self.assertEqual(runtime_repo.calls, [
+            ("tenant-A", "deep_research"),
+            ("tenant-A", "deep_research"),
+        ])
 
     async def test_runtime_failed_blocks_latest_report_without_report_id(self) -> None:
         """Given 最近 runtime task 失败 → 不读取旧 latest 报告。"""
@@ -306,11 +320,14 @@ class DeepReportSubagentDynamicSectionsTests(unittest.IsolatedAsyncioTestCase):
         )
         sub = _make_subagent(report_repo=repo, runtime_task_repo=runtime_repo)
 
-        sections = await sub.fetch_dynamic_sections("tenant-A")
+        sections = await sub.fetch_dynamic_context_sections("tenant-A")
+        packets = await sub.fetch_attention_packets("tenant-A")
 
-        joined = "\n".join(sections)
-        self.assertIn("生成失败", joined)
-        self.assertIn("timeout", joined)
+        joined = _join_sections(sections)
+        packet_text = "\n".join(packet.content for packet in packets if isinstance(packet.content, str))
+        self.assertNotIn("生成失败", joined)
+        self.assertIn("生成失败", packet_text)
+        self.assertIn("timeout", packet_text)
         self.assertNotIn("RPT-OLD", joined)
         self.assertEqual(repo.calls, [])
 
@@ -322,9 +339,9 @@ class DeepReportSubagentDynamicSectionsTests(unittest.IsolatedAsyncioTestCase):
         runtime_repo = _FakeRuntimeTaskRepo({"status": "succeeded"})
         sub = _make_subagent(report_repo=repo, runtime_task_repo=runtime_repo)
 
-        sections = await sub.fetch_dynamic_sections("tenant-A")
+        sections = await sub.fetch_dynamic_context_sections("tenant-A")
 
-        self.assertIn("RPT-LATEST", "\n".join(sections))
+        self.assertIn("RPT-LATEST", _join_sections(sections))
         self.assertEqual(repo.calls, [("latest", None)])
 
     async def test_empty_report_fields_are_skipped(self) -> None:
@@ -350,9 +367,9 @@ class DeepReportSubagentDynamicSectionsTests(unittest.IsolatedAsyncioTestCase):
         repo = _FakeReportRepo(by_id_map={"RPT-EMPTY": report})
         sub = _make_subagent(report_repo=repo)
 
-        sections = await sub.fetch_dynamic_sections("tenant-A", report_id="RPT-EMPTY")
+        sections = await sub.fetch_dynamic_context_sections("tenant-A", report_id="RPT-EMPTY")
 
-        joined = "\n".join(sections)
+        joined = _join_sections(sections)
         # 没有任何 h3 子段被渲染（不依赖具体中英文 heading 文案，更不易被无关重命名误伤）
         self.assertNotIn("###", joined)
         self.assertNotIn("Overview", joined)
@@ -367,9 +384,9 @@ class DeepReportSubagentDynamicSectionsTests(unittest.IsolatedAsyncioTestCase):
         repo = _FakeReportRepo(raise_on_by_id=True, raise_on_latest=True)
         sub = _make_subagent(report_repo=repo)
 
-        sections = await sub.fetch_dynamic_sections("tenant-A")
+        sections = await sub.fetch_dynamic_context_sections("tenant-A")
 
-        self.assertIn(_NO_REPORT_NOTICE, sections)
+        self.assertIn(_NO_REPORT_NOTICE, _section_texts(sections))
 
 
 if __name__ == "__main__":

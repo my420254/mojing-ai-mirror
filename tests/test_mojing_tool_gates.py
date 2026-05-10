@@ -214,10 +214,10 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
         )
         gate = HistoricalImageGate(service)
         ctx = ToolInvocationContext(
-            call=ToolCall(id="1", name="fetch_latest_image", arguments={}),
+            call=ToolCall(id="1", name="retrieve_evidence", arguments={"route": "historical_image"}),
             tool=None,
-            tool_name="fetch_latest_image",
-            params={},
+            tool_name="retrieve_evidence",
+            params={"route": "historical_image"},
             tenant_key="tenant-1",
         )
 
@@ -229,10 +229,10 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
         service = HistoricalImageReadiness(image_repo=_ImageRepo(None))
         gate = HistoricalImageGate(service)
         ctx = ToolInvocationContext(
-            call=ToolCall(id="1", name="fetch_latest_image", arguments={}),
+            call=ToolCall(id="1", name="retrieve_evidence", arguments={"route": "historical_image"}),
             tool=None,
-            tool_name="fetch_latest_image",
-            params={},
+            tool_name="retrieve_evidence",
+            params={"route": "historical_image"},
             tenant_key="tenant-1",
         )
 
@@ -256,6 +256,20 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertFalse(decision.allowed)
         self.assertEqual(decision.reason, "need_skin_profile")
+
+    async def test_skin_diary_generation_requires_user_md_skin_profile_sync(self) -> None:
+        service = SkinDiaryGenerationReadiness(
+            document_repo=_DocRepo("## Basic Profile\n- image analysis has not synced yet"),
+            skin_profile_repo=_SkinProfileRepo({"profile_id": 1, "sync_status": "synced"}),
+            skin_diary_result_repo=_SkinDiaryResultRepo(),
+            runtime_task_repo=_TaskRepo(),
+            now_fn=lambda: datetime(2026, 4, 28, 8, 0),
+        )
+
+        decision = await service.check_generate_skin_diary("tenant-1")
+
+        self.assertFalse(decision.allowed)
+        self.assertEqual(decision.reason, "user_md_skin_profile_not_synced")
 
     async def test_skin_diary_generation_dedupes_running_task(self) -> None:
         service = SkinDiaryGenerationReadiness(

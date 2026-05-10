@@ -42,7 +42,7 @@ class ContextBuilderImageHistoryTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIs(user_messages[0]["content"], image_content)
 
-    async def test_fetch_latest_image_tool_result_injects_model_visible_image(self):
+    async def test_retrieve_evidence_image_result_injects_model_visible_image(self):
         builder = ContextBuilder(["stable"], tenant_key="tenant_a")
         payload = {
             "ok": True,
@@ -56,7 +56,7 @@ class ContextBuilderImageHistoryTests(unittest.IsolatedAsyncioTestCase):
             UserMessage("你看一下我之前那张图，痘印还明显吗？"),
             AssistantMessage(
                 "我看一下之前那张照片。",
-                [ToolCall(id="call-1", name="fetch_latest_image", arguments={})],
+                [ToolCall(id="call-1", name="retrieve_evidence", arguments={"route": "historical_image"})],
             ),
             ToolResultMessage(call_id="call-1", content=json.dumps(payload, ensure_ascii=False)),
         ]
@@ -67,7 +67,7 @@ class ContextBuilderImageHistoryTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(messages[-1]["content"], list)
         self.assertEqual(messages[-1]["content"][1]["image_url"]["url"], "https://example.com/history.png")
 
-    async def test_old_fetch_latest_image_result_does_not_reinject_image_after_new_user_turn(self):
+    async def test_old_retrieve_evidence_image_result_does_not_reinject_image_after_new_user_turn(self):
         builder = ContextBuilder(["stable"], tenant_key="tenant_a")
         payload = {
             "ok": True,
@@ -78,7 +78,7 @@ class ContextBuilderImageHistoryTests(unittest.IsolatedAsyncioTestCase):
             UserMessage("你看一下我之前那张图，痘印还明显吗？"),
             AssistantMessage(
                 "我看一下之前那张照片。",
-                [ToolCall(id="call-1", name="fetch_latest_image", arguments={})],
+                [ToolCall(id="call-1", name="retrieve_evidence", arguments={"route": "historical_image"})],
             ),
             ToolResultMessage(call_id="call-1", content=json.dumps(payload, ensure_ascii=False)),
             AssistantMessage("看到了，痘印不算突兀。"),

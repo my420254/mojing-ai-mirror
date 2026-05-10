@@ -10,14 +10,13 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from loguru import logger
 
+from simpleclaw.context import AttentionPacket
 from simpleclaw.core.events import DoneEvent, ErrorEvent, TextEvent, ToolResultEvent
 from simpleclaw.core.messages import AssistantMessage, UserMessage
 from simpleclaw.core.timing import elapsed_ms, mark_turn_start
 
-from Mojing.agent.first_token import join_first_token_reply
+from Mojing.agent.first_token import build_first_token_user_message, join_first_token_reply
 from Mojing.api.request_utils import normalize_session_key, resolve_agent_chat_context, resolve_volcano_context
-from Mojing.tools.image_tools import build_image_analysis_envelope
-from Mojing.tools.recall_memory import needs_memory_recall
 
 router = APIRouter()
 
@@ -33,10 +32,10 @@ def _get_container(request: Request):
 
 
 # ---------------------------------------------------------------------------
-# 副作用：用户上传图片时立即派发分析任务
+# 副作用：用户上传图片时只记录资产，不自动派发分析任务
 # ---------------------------------------------------------------------------
 
-async def _ingest_uploaded_images(
+async def _record_uploaded_images(
     c,
     *,
     tenant_key: str,
@@ -46,52 +45,27 @@ async def _ingest_uploaded_images(
     message_id: str | None,
     query: str,
 ) -> None:
+    del origin_session_key, query
     if not media or c.image_repo is None:
         return
     for image_ref in media:
         if not isinstance(image_ref, str) or not image_ref.strip():
             continue
-        job = None
         try:
             job = await c.image_repo.create_job(
                 tenant_key=tenant_key,
                 session_key=session_key,
                 image_ref=image_ref,
                 message_id=message_id,
+                status="uploaded",
             )
         except Exception as exc:
             logger.warning("image_repo.create_job 失败：{}", exc)
             continue
-        try:
-            envelope = build_image_analysis_envelope(
-                tenant_key=tenant_key,
-                session_key=session_key,
-                origin_session_key=origin_session_key,
-                image_ref=image_ref,
-                job_id=str(job["job_id"]),
-                image_id=str(job["image_id"]),
-                message_id=message_id,
-                query=query or "",
-                source="upload",
-            )
-            queue_id = await c.runtime.submit_task(envelope)
-            await c.image_repo.mark_queued(
-                str(job["job_id"]),
-                task_id=envelope.task_id,
-                queue_id=queue_id,
-                payload=envelope.payload,
-            )
-            logger.info(
-                "image_analysis auto-triggered on upload: tenant={} image_ref={} queue_id={}",
-                tenant_key, image_ref, queue_id,
-            )
-        except Exception as exc:
-            try:
-                if job:
-                    await c.image_repo.mark_failed(str(job["job_id"]), error=str(exc))
-            except Exception as mark_exc:
-                logger.warning("image_analysis 自动派发失败后 mark_failed 失败：{}", mark_exc)
-            logger.warning("image_analysis 自动派发失败：{}", exc)
+        logger.info(
+            "image uploaded recorded: tenant={} image_ref={} job_id={}",
+            tenant_key, image_ref, job.get("job_id"),
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -302,7 +276,8 @@ async def _run_main_turn(
 
     opener_task: asyncio.Task | None = None
     opener_buffer: list[str] = []
-    if getattr(c, "first_token_agent", None) is not None and message.strip():
+    opener_input = build_first_token_user_message(message, media)
+    if getattr(c, "first_token_agent", None) is not None and opener_input.strip():
         if on_first_token_status is not None:
             await queue.put(on_first_token_status(
                 "started",
@@ -319,7 +294,7 @@ async def _run_main_turn(
             c.first_token_agent.generate_stream(
                 tenant_key=tenant_key,
                 session_key=session_key,
-                user_message=message,
+                user_message=opener_input,
                 history=loop.messages,
                 consolidated_from=loop.consolidated_from,
                 on_token=_on_opener_token,
@@ -328,24 +303,14 @@ async def _run_main_turn(
     elif on_first_token_status is not None:
         await queue.put(on_first_token_status("disabled"))
 
-    dynamic_task = asyncio.create_task(c.main_agent.fetch_dynamic_sections(
-        tenant_key,
-        image_just_uploaded=bool(media),
-    ))
-    reminder_task = asyncio.create_task(c.main_agent.fetch_reminder(tenant_key))
-    dynamic_sections, reminder = await asyncio.gather(dynamic_task, reminder_task)
-    logger.info("⏱ ttft context.fetched +{}ms dyn_n={} dyn_bytes={} reminder_bytes={}",
-                elapsed_ms(), len(dynamic_sections),
-                sum(len(s) for s in dynamic_sections),
-                len(reminder or ""))
-
-    if needs_memory_recall(message):
-        recall_hint = (
-            "【需要回忆历史】用户在询问过去发生的事。"
-            "请先用一句温暖简短的话告知用户稍等（如「嗯，让我想想～」），"
-            "再调用 recall_memory 工具。"
-        )
-        reminder = f"{reminder}\n\n{recall_hint}" if reminder else recall_hint
+    dynamic_context_sections = []
+    attention_packets = []
+    logger.info(
+        "⏱ ttft context.providers_deferred +{}ms explicit_dyn_n={} explicit_attention_n={}",
+        elapsed_ms(),
+        len(dynamic_context_sections),
+        len(attention_packets),
+    )
 
     c.sessions.set_turn_context(
         session_key,
@@ -372,21 +337,37 @@ async def _run_main_turn(
         first_token_logged = True
     pending_main_prefix = "\n" if opener_text else ""
 
-    tail_system_messages = []
     if opener_text:
-        tail_system_messages.append(
-            "【本轮已经发送给用户的开场白】\n"
-            f"{opener_text}\n\n"
-            "请把它视为已经说过，不要重复这句话；从它后面继续完成真正回答。"
+        attention_packets.append(
+            AttentionPacket(
+                content=(
+                    "【本轮已经发送给用户的开场白】\n"
+                    f"{opener_text}\n\n"
+                    "请把它视为已经说过，不要重复这句话；从它后面继续完成真正回答。"
+                ),
+                source="first_token_opener",
+                priority=70,
+                placement="tail",
+            )
         )
 
     try:
         async for event in loop.run(
             message,
-            dynamic_sections=dynamic_sections,
-            reminder=reminder,
+            dynamic_context_sections=dynamic_context_sections,
             media=media,
-            tail_system_messages=tail_system_messages,
+            attention_packets=attention_packets,
+            context_metadata={
+                "tenant_key": tenant_key,
+                "session_key": session_key,
+                "message_id": message_id,
+                "device_id": device_id,
+                "device_code": device_code,
+                "origin_session_key": origin_session_key,
+                "entrypoint": "chat",
+                "image_just_uploaded": bool(media),
+                "media": media or [],
+            },
         ):
             if isinstance(event, TextEvent):
                 if not first_token_logged:
@@ -513,7 +494,7 @@ async def agent_chat(request: Request) -> StreamingResponse | JSONResponse:
     session_key = ctx["session_key"]
     tenant_key  = ctx["tenant_key"]
 
-    await _ingest_uploaded_images(
+    await _record_uploaded_images(
         c,
         tenant_key=tenant_key,
         session_key=session_key,
@@ -591,7 +572,7 @@ async def volcano_chat(request: Request) -> StreamingResponse:
     tenant_key  = ctx["tenant_key"]
     model_name  = ctx["model"] or "doubao-seed-2-0-pro-260215"
 
-    await _ingest_uploaded_images(
+    await _record_uploaded_images(
         c,
         tenant_key=tenant_key,
         session_key=session_key,

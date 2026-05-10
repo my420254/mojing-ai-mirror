@@ -28,11 +28,21 @@ def evaluate_checks(checks: list[Any] | None, turn: dict[str, Any]) -> list[Chec
 
 def _eval_named(name: str, expected: Any, turn: dict[str, Any]) -> CheckResult:
     reply = str(turn.get("reply") or "")
+    first_token_reply = str(turn.get("first_token_reply") or "")
+    main_reply = str(turn.get("main_reply") or "")
     tools_called = list(turn.get("tools_called") or [])
 
     if name == "reply_non_empty":
         passed = bool(reply.strip()) is bool(expected)
         return CheckResult(_fmt(name, expected), passed, f"reply_len={len(reply)}")
+
+    if name == "first_token_non_empty":
+        passed = bool(first_token_reply.strip()) is bool(expected)
+        return CheckResult(_fmt(name, expected), passed, f"first_token_len={len(first_token_reply)}")
+
+    if name == "main_reply_non_empty":
+        passed = bool(main_reply.strip()) is bool(expected)
+        return CheckResult(_fmt(name, expected), passed, f"main_reply_len={len(main_reply)}")
 
     if name == "not_tool_called":
         if expected == "*":
@@ -45,6 +55,16 @@ def _eval_named(name: str, expected: Any, turn: dict[str, Any]) -> CheckResult:
         passed = expected in tools_called
         return CheckResult(_fmt(name, expected), passed, f"tools_called={tools_called}")
 
+    if name == "tool_result_route":
+        expected_tool, expected_route = _parse_tool_result_route(expected)
+        tools = list(turn.get("tools") or [])
+        matched = [
+            tool for tool in tools
+            if (not expected_tool or tool.get("tool_name") == expected_tool)
+            and ((tool.get("result") or {}).get("route") == expected_route)
+        ]
+        return CheckResult(_fmt(name, expected), bool(matched), f"tools={tools}")
+
     if name == "reply_contains":
         passed = str(expected) in reply
         return CheckResult(_fmt(name, expected), passed)
@@ -53,12 +73,30 @@ def _eval_named(name: str, expected: Any, turn: dict[str, Any]) -> CheckResult:
         passed = str(expected) not in reply
         return CheckResult(_fmt(name, expected), passed)
 
+    if name == "first_token_not_contains":
+        passed = str(expected) not in first_token_reply
+        return CheckResult(_fmt(name, expected), passed)
+
+    if name == "first_token_len_lt":
+        try:
+            limit = int(expected)
+        except Exception:
+            return CheckResult(_fmt(name, expected), False, "expected must be int")
+        return CheckResult(_fmt(name, expected), len(first_token_reply) < limit, f"first_token_len={len(first_token_reply)}")
+
     if name == "reply_len_lt":
         try:
             limit = int(expected)
         except Exception:
             return CheckResult(_fmt(name, expected), False, "expected must be int")
         return CheckResult(_fmt(name, expected), len(reply) < limit, f"reply_len={len(reply)}")
+
+    if name == "main_reply_len_lt":
+        try:
+            limit = int(expected)
+        except Exception:
+            return CheckResult(_fmt(name, expected), False, "expected must be int")
+        return CheckResult(_fmt(name, expected), len(main_reply) < limit, f"main_reply_len={len(main_reply)}")
 
     if name == "ttft_ms_lt":
         ttft = turn.get("ttft_ms")
@@ -170,6 +208,19 @@ def _eval_named(name: str, expected: Any, turn: dict[str, Any]) -> CheckResult:
         ]
         return CheckResult(_fmt(name, expected), bool(matched), f"recent_messages={messages}")
 
+    if name == "subagent_session_assistant_after_contains":
+        agent, expected_text = _parse_agent_text(expected)
+        if not agent:
+            return CheckResult(_fmt(name, expected), False, "expected must include agent")
+        subagent_sessions = turn.get("subagent_sessions_after") or {}
+        session = subagent_sessions.get(agent) or {}
+        messages = list(session.get("recent_messages") or [])
+        matched = [
+            msg for msg in messages
+            if msg.get("role") == "assistant" and expected_text in str(msg.get("content") or "")
+        ]
+        return CheckResult(_fmt(name, expected), bool(matched), f"{agent}_recent_messages={messages}")
+
     if name == "postprocess_user_md_changed":
         delta = turn.get("doc_delta") or {}
         docs = delta.get("docs") or {}
@@ -238,6 +289,18 @@ def _parse_agent_count(expected: Any) -> tuple[str | None, int]:
     return text.strip() or None, 1
 
 
+def _parse_agent_text(expected: Any) -> tuple[str | None, str]:
+    if isinstance(expected, dict):
+        agent = expected.get("agent") or expected.get("name")
+        text = str(expected.get("text") or expected.get("contains") or "")
+        return (str(agent) if agent else None), text
+    raw = str(expected or "")
+    if ":" in raw:
+        agent, text = raw.split(":", 1)
+        return agent.strip(), text.strip()
+    return None, raw
+
+
 def _parse_task_status(expected: Any) -> tuple[str | None, str | None]:
     if isinstance(expected, dict):
         task_type = expected.get("task_type") or expected.get("type") or expected.get("name")
@@ -248,6 +311,18 @@ def _parse_task_status(expected: Any) -> tuple[str | None, str | None]:
         task_type, status = text.split(":", 1)
         return task_type.strip(), status.strip()
     return None, None
+
+
+def _parse_tool_result_route(expected: Any) -> tuple[str | None, str]:
+    if isinstance(expected, dict):
+        tool = expected.get("tool") or expected.get("tool_name") or expected.get("name")
+        route = expected.get("route")
+        return (str(tool) if tool else None), str(route or "")
+    text = str(expected or "").strip()
+    if ":" in text:
+        tool, route = text.split(":", 1)
+        return tool.strip() or None, route.strip()
+    return None, text
 
 
 def _parse_image_job_status(expected: Any) -> tuple[str | None, str]:

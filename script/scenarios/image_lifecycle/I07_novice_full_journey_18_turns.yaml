@@ -98,7 +98,10 @@ turns:
     phase: measured
     measure: true
     hard_assertions:
-      - tool_called: fetch_latest_image
+      - tool_called: retrieve_evidence
+      - tool_result_route:
+          tool: retrieve_evidence
+          route: historical_image
       - not_tool_called: analyze_image
       - no_runtime_task_created: image_analysis
       - reply_non_empty: true

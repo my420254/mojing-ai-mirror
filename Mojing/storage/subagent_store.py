@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
 from loguru import logger
 
+from simpleclaw.context import AttentionPacket
 from simpleclaw.context.compressor import ContextCompressor
 from simpleclaw.core.messages import AssistantMessage, ToolCall, ToolResultMessage, UserMessage
 from simpleclaw.harness.hooks import TurnContext
@@ -37,7 +38,7 @@ from simpleclaw.runtime.task_protocol import TaskEnvelope
 from simpleclaw.subagent.base import SubagentBase
 from simpleclaw.subagent.runner import SubagentRunner
 
-from Mojing.agent.first_token import join_first_token_reply
+from Mojing.agent.first_token import build_first_token_user_message, join_first_token_reply
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.storage.session_repo import SessionRepository
 
@@ -104,6 +105,7 @@ class SubagentStore:
         first_token_agent: Any | None = None,
         on_first_token: Callable[[str], Awaitable[None]] | None = None,
         on_first_token_status: Callable[..., Awaitable[None]] | None = None,
+        on_prompt_messages: Callable[[list[dict]], None] | None = None,
     ) -> str:
         """执行单轮子 Agent 对话，持久化新消息，返回完整回复文本。
 
@@ -117,6 +119,9 @@ class SubagentStore:
             first_token_agent:
                           可选的旁路 first_token_llm；仅直连 /agent/chat 传入，
                           后台 subagent_dispatch 不启用。
+            on_prompt_messages:
+                          可选调试观察回调。每次子 Agent 调用主模型前，
+                          收到最终 messages；生产路径通常不传。
 
         Returns:
             完整回复文本（同时已写入 DB）
@@ -165,7 +170,8 @@ class SubagentStore:
             )
             opener_task: asyncio.Task | None = None
             opener_buffer: list[str] = []
-            if first_token_agent is not None and on_first_token is not None and message.strip():
+            opener_input = build_first_token_user_message(message, actual_media)
+            if first_token_agent is not None and on_first_token is not None and opener_input.strip():
                 if on_first_token_status is not None:
                     await on_first_token_status(
                         "started",
@@ -182,7 +188,7 @@ class SubagentStore:
                     first_token_agent.generate_stream(
                         tenant_key=tenant_key,
                         session_key=session_key,
-                        user_message=message,
+                        user_message=opener_input,
                         history=history,
                         consolidated_from=last_consolidated,
                         agent_lane=subagent.name,
@@ -194,13 +200,18 @@ class SubagentStore:
 
             # 构建本轮上下文
             context_builder = await subagent.make_context_builder(tenant_key)
-            dynamic_sections = await subagent.fetch_turn_dynamic_sections(
+            dynamic_context_sections = await subagent.fetch_dynamic_context_sections(
                 tenant_key,
                 message=message,
                 media=actual_media,
                 report_id=report_id,
             )
-            reminder = await subagent.fetch_reminder(tenant_key)
+            attention_packets = await subagent.fetch_attention_packets(
+                tenant_key,
+                message=message,
+                media=actual_media,
+                report_id=report_id,
+            )
             tool_registry = subagent.make_tool_registry(tenant_key)
             if self._postprocess_runtime is not None:
                 tool_registry.set_runtime_services(self._postprocess_runtime)
@@ -239,6 +250,12 @@ class SubagentStore:
                 )
                 if on_first_token is not None:
                     await on_first_token("\n\n")
+                attention_packets.append(AttentionPacket(
+                    content=_opener_tail_system_message(opener_text),
+                    source="first_token_opener",
+                    priority=70,
+                    placement="tail",
+                ))
 
             async def _on_token(token: str) -> None:
                 if on_token is not None:
@@ -263,15 +280,23 @@ class SubagentStore:
                 history=history,
                 context_builder=context_builder,
                 tool_registry=tool_registry,
-                dynamic_sections=dynamic_sections,
-                reminder=reminder,
+                dynamic_context_sections=dynamic_context_sections,
                 media=actual_media,
                 model_media=model_media,
                 on_token=_on_token,
                 consolidated_from=last_consolidated,
-                tail_system_messages=(
-                    [_opener_tail_system_message(opener_text)] if opener_text else None
-                ),
+                attention_packets=attention_packets,
+                context_metadata={
+                    "tenant_key": tenant_key,
+                    "session_key": session_key,
+                    "message_id": message_id,
+                    "report_id": report_id,
+                    "origin_session_key": origin_session_key,
+                    "subagent": subagent.name,
+                    "image_just_uploaded": bool(actual_media),
+                    "media": actual_media,
+                },
+                on_prompt_messages=on_prompt_messages,
             )
 
             if opener_text:

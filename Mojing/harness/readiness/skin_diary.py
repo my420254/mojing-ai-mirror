@@ -18,6 +18,7 @@ from Mojing.utils.skin_diary_time import (
 )
 
 if TYPE_CHECKING:
+    from Mojing.storage.document_repo import DocumentRepository
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
     from Mojing.storage.skin_diary_result_repo import SkinDiaryResultRepository
     from Mojing.storage.skin_profile_repo import SkinProfileRepository
@@ -29,11 +30,13 @@ class SkinDiaryGenerationReadiness:
     def __init__(
         self,
         *,
+        document_repo: "DocumentRepository | None" = None,
         skin_profile_repo: "SkinProfileRepository | None" = None,
         skin_diary_result_repo: "SkinDiaryResultRepository | None" = None,
         runtime_task_repo: "RuntimeTaskRepository | None" = None,
         now_fn: Any | None = None,
     ) -> None:
+        self._document_repo = document_repo
         self._skin_profile_repo = skin_profile_repo
         self._skin_diary_result_repo = skin_diary_result_repo
         self._runtime_task_repo = runtime_task_repo
@@ -88,6 +91,21 @@ class SkinDiaryGenerationReadiness:
                 message_focus=(
                     "最新皮肤画像还没有同步完成，当前先不要生成新版肌肤日记。"
                     "请先基于已有日记或当前对话继续沟通。"
+                ),
+                facts=facts,
+            )
+
+        user_md = await self._user_md(tenant_key)
+        facts["user_md_has_learned_skin_profile"] = _has_learned_skin_profile(user_md)
+        if self._document_repo is not None and not facts["user_md_has_learned_skin_profile"]:
+            return CapabilityDecision(
+                allowed=False,
+                capability="skin_diary_generation",
+                reason="user_md_skin_profile_not_synced",
+                phase="prerequisite_missing",
+                message_focus=(
+                    "最新图片分析还没有同步进 USER.md，当前不要生成肌肤日记。"
+                    "请引导用户先继续补充当前皮肤关注，或等待基础分析同步完成后再生成。"
                 ),
                 facts=facts,
             )
@@ -172,6 +190,14 @@ class SkinDiaryGenerationReadiness:
             task_type=MojingTaskType.SKIN_DIARY_GENERATION,
         )
 
+    async def _user_md(self, tenant_key: str) -> str:
+        if self._document_repo is None:
+            return ""
+        try:
+            return await self._document_repo.get(tenant_key, "USER.md") or ""
+        except Exception:
+            return ""
+
     def _now(self) -> datetime | None:
         if self._now_fn is None:
             return None
@@ -187,3 +213,7 @@ def _already_has_relevant_result(
     if diary_slot == DIARY_SLOT_MIDDAY:
         return has_business_date_result
     return has_slot_result
+
+
+def _has_learned_skin_profile(user_md: str) -> bool:
+    return "## Learned Skin Profile" in str(user_md or "")

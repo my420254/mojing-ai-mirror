@@ -257,7 +257,7 @@ class RuntimeTaskRepository:
                     """
                     SELECT task_id, task_type, stream_name, tenant_key, session_key, scope_key,
                            status, attempt, max_attempts, queue_message_id, claimed_by,
-                           last_error, created_at, updated_at, completed_at
+                           last_error, payload_json, created_at, updated_at, completed_at
                     FROM nb_runtime_tasks
                     WHERE tenant_key=%s AND task_type=%s
                     ORDER BY created_at DESC, updated_at DESC
@@ -271,6 +271,11 @@ class RuntimeTaskRepository:
                 cols = [d[0] for d in cur.description]
 
         item = dict(zip(cols, row))
+        raw_payload = item.pop("payload_json", None)
+        try:
+            item["payload"] = json.loads(raw_payload or "{}")
+        except (TypeError, json.JSONDecodeError):
+            item["payload"] = {}
         for key in ("created_at", "updated_at", "completed_at"):
             v = item.get(key)
             if isinstance(v, datetime):

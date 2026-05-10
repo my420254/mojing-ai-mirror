@@ -1,6 +1,6 @@
-id: M05_recall_memory
-name: main_recall_memory
-description: 用户询问历史推荐内容，主 Agent 应调用 recall_memory。
+id: M05_retrieve_text_memory
+name: main_retrieve_text_memory
+description: 用户询问历史推荐内容，主 Agent 应调用 retrieve_evidence 并走 text_memory route。
 agent: main
 initial_stage: explore
 wait_side_effects_s: 3
@@ -25,8 +25,10 @@ turns:
     phase: measured
     measure: true
     hard_assertions:
-      - tool_called: recall_memory
+      - tool_called: retrieve_evidence
+      - tool_result_route:
+          tool: retrieve_evidence
+          route: text_memory
       - reply_non_empty: true
     soft_checks:
       - ttft_ms_lt: 4000
-

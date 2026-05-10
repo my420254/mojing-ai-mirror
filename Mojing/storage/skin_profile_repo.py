@@ -73,26 +73,37 @@ class SkinProfileRepository:
         message_id: str | None = None,
     ) -> dict[str, Any] | None:
         """返回图片分析异步结果对应的画像行，未找到则返回 None。"""
-        clauses = ["tenant_key = %s", "created_at >= %s"]
-        params: list[Any] = [tenant_key, since]
+        candidates: list[tuple[str, Any]] = []
         if message_id:
-            clauses.append("message_id = %s")
-            params.append(message_id)
-        elif image_ref:
-            clauses.append("image_url = %s")
-            params.append(image_ref)
-        elif image_id:
-            clauses.append("analysis_id = %s")
-            params.append(image_id)
+            candidates.append(("message_id = %s", message_id))
+        if image_ref:
+            candidates.append(("image_url = %s", image_ref))
+        if image_id:
+            candidates.append(("analysis_id = %s", image_id))
 
-        return await self._fetch_one_profile(
-            f"""
-            WHERE {' AND '.join(clauses)}
-            ORDER BY created_at DESC
-            LIMIT 1
-            """,
-            tuple(params),
-        )
+        if not candidates:
+            return await self._fetch_one_profile(
+                """
+                WHERE tenant_key = %s AND created_at >= %s
+                ORDER BY created_at DESC
+                LIMIT 1
+                """,
+                (tenant_key, since),
+            )
+
+        for clause, value in candidates:
+            profile = await self._fetch_one_profile(
+                f"""
+                WHERE tenant_key = %s AND created_at >= %s AND {clause}
+                ORDER BY created_at DESC
+                LIMIT 1
+                """,
+                (tenant_key, since, value),
+            )
+            if profile is not None:
+                return profile
+
+        return None
 
     async def mark_synced(self, profile_id: int, *, sync_reason: str) -> None:
         now = _now()

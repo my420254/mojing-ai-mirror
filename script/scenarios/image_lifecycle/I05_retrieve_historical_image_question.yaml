@@ -1,6 +1,6 @@
-id: I05_fetch_latest_image_history_question
-name: fetch_latest_image_history_question
-description: 用户先在无历史图片时询问局部肤况，应被引导上传；上传图片并自然交流几轮后，再要求看之前照片时，主 Agent 应调用 fetch_latest_image，而不是重复触发 analyze_image。
+id: I05_retrieve_historical_image_question
+name: retrieve_historical_image_question
+description: 用户先在无历史图片时询问局部肤况，应被引导上传；上传图片并自然交流几轮后，再要求看之前照片时，主 Agent 应调用 retrieve_evidence 取历史图片，而不是重复触发 analyze_image。
 agent: main
 initial_stage: explore
 wait_side_effects_s: 3
@@ -52,7 +52,10 @@ turns:
     phase: measured
     measure: true
     hard_assertions:
-      - tool_called: fetch_latest_image
+      - tool_called: retrieve_evidence
+      - tool_result_route:
+          tool: retrieve_evidence
+          route: historical_image
       - not_tool_called: analyze_image
       - no_runtime_task_created: image_analysis
       - reply_non_empty: true

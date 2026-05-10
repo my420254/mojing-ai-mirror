@@ -15,6 +15,13 @@ from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 
 from simpleclaw.context.builder import ContextBuilder
+from simpleclaw.context.providers import (
+    AttentionPacket,
+    AttentionProvider,
+    ContextSection,
+    DynamicContextProvider,
+    StablePromptProvider,
+)
 from simpleclaw.tools.registry import ToolRegistry
 
 if TYPE_CHECKING:
@@ -31,9 +38,9 @@ class SubagentBase(ABC):
     必须实现的抽象方法（5个）：name / session_key_for / matches /
     make_context_builder / make_tool_registry。
 
-    可选覆盖的方法：fetch_dynamic_sections / fetch_turn_dynamic_sections /
-    prepare_turn_media / fetch_reminder / make_postprocess_hook /
-    make_cold_path_hook / make_post_turn_effects / on_turn_completed。
+    可选覆盖的方法：fetch_dynamic_context_sections / fetch_attention_packets /
+    prepare_turn_media / make_postprocess_hook / make_cold_path_hook /
+    make_post_turn_effects / on_turn_completed。
     默认实现均为空操作，子 Agent 按需覆盖以获得完整的"mini 主 Agent"能力。
     """
 
@@ -64,9 +71,37 @@ class SubagentBase(ABC):
         """为指定租户创建 ContextBuilder（稳定前缀，适合 Anthropic cache）。
 
         只放真正稳定的内容（子 Agent prompt、工具产出快照等），
-        每轮变化的内容（USER.md 等）通过 fetch_dynamic_sections() 注入。
+        每轮变化的内容（USER.md 等）通过 fetch_dynamic_context_sections() 注入。
         """
         ...
+
+    def make_stable_prompt_providers(
+        self,
+        tenant_key: str,
+    ) -> list[StablePromptProvider]:
+        """返回通用稳定提示词 provider。
+
+        SimpleClaw 只定义 provider 协议；业务层可按场景实现并在
+        make_context_builder() 中传给 ContextBuilder。
+        """
+        del tenant_key
+        return []
+
+    def make_dynamic_context_providers(
+        self,
+        tenant_key: str,
+    ) -> list[DynamicContextProvider]:
+        """返回通用动态上下文 provider。"""
+        del tenant_key
+        return []
+
+    def make_attention_providers(
+        self,
+        tenant_key: str,
+    ) -> list[AttentionProvider]:
+        """返回通用 attention provider。"""
+        del tenant_key
+        return []
 
     @abstractmethod
     def make_tool_registry(self, tenant_key: str) -> ToolRegistry:
@@ -77,41 +112,22 @@ class SubagentBase(ABC):
     # 可选方法：默认为空操作，子 Agent 按需覆盖
     # ------------------------------------------------------------------
 
-    async def fetch_dynamic_sections(
-        self,
-        tenant_key: str,
-        *,
-        report_id: str | None = None,
-    ) -> list[str]:
-        """返回每轮动态注入系统提示的段落（如 USER.md）。
-
-        每轮调用，结果通过 ContextBuilder.build(dynamic_sections=...) 注入。
-
-        Args:
-            tenant_key: 租户标识。
-            report_id:  可选的报告 ID，仅深度报告子 Agent 使用；其他子 Agent 忽略。
-                        keyword-only 保证向后兼容（旧调用点无需修改）。
-
-        默认返回空列表。
-        """
-        del report_id
-        return []
-
-    async def fetch_turn_dynamic_sections(
+    async def fetch_dynamic_context_sections(
         self,
         tenant_key: str,
         *,
         message: str = "",
         media: list[str] | None = None,
         report_id: str | None = None,
-    ) -> list[str]:
-        """返回可感知当前轮输入的动态段落。
+    ) -> list[ContextSection]:
+        """返回本轮动态上下文段落。
 
-        默认兼容旧接口，直接返回 fetch_dynamic_sections()。子类可覆盖，
-        用于基于当前 message/media 注入按需技能、系统状态或图片复核提示。
+        这是 SimpleClaw 的通用动态上下文入口。业务层可基于当前
+        message/media/report_id 注入画像、运行状态、按需技能或图片复核提示；
+        返回值必须是结构化 ContextSection，而不是散装 prompt 字符串。
         """
-        del message, media
-        return await self.fetch_dynamic_sections(tenant_key, report_id=report_id)
+        del tenant_key, message, media, report_id
+        return []
 
     async def prepare_turn_media(
         self,
@@ -129,12 +145,21 @@ class SubagentBase(ABC):
         del tenant_key, message
         return list(media or [])
 
-    async def fetch_reminder(self, tenant_key: str) -> str | None:
-        """返回话题追踪 reminder 文本，冒泡插入到最后一条用户消息前。
+    async def fetch_attention_packets(
+        self,
+        tenant_key: str,
+        *,
+        message: str = "",
+        media: list[str] | None = None,
+        report_id: str | None = None,
+    ) -> list[AttentionPacket]:
+        """返回本轮结构化注意力包。
 
-        默认返回 None（不注入 reminder）。
+        reminder、临时用户补充、按需技能提示、执行规范提醒都应进入这里，
+        由 ContextBuilder 统一排序和放置。
         """
-        return None
+        del tenant_key, message, media, report_id
+        return []
 
     def make_postprocess_hook(self) -> "PostrunHook | None":
         """返回子 Agent 专用的 PostprocessHook 实例（单例，在 __init__ 创建）。

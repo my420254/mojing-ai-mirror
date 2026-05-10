@@ -5,6 +5,8 @@ from __future__ import annotations
 import unittest
 
 from Mojing.agent.main_agent import MainAgent
+from simpleclaw.context.builder import ContextBuilder
+from simpleclaw.core.messages import UserMessage
 
 
 class _DocRepo:
@@ -23,7 +25,7 @@ class _ImageRepo:
 
 
 class MainAgentDocumentsTest(unittest.IsolatedAsyncioTestCase):
-    async def test_fetch_dynamic_sections_injects_tenant_soul_and_boundaries(self) -> None:
+    async def test_context_builder_injects_tenant_soul_and_boundaries(self) -> None:
         agent = MainAgent.__new__(MainAgent)
         agent._document_repo = _DocRepo(
             {
@@ -36,8 +38,13 @@ class MainAgentDocumentsTest(unittest.IsolatedAsyncioTestCase):
         agent._runtime_task_repo = None
         agent._deep_report_repo = None
 
-        sections = await agent.fetch_dynamic_sections("tenant-1")
-        joined = "\n\n".join(sections)
+        builder = ContextBuilder(
+            [],
+            dynamic_context_providers=agent._base_dynamic_context_providers(),
+            tenant_key="tenant-1",
+        )
+        messages = await builder.build([UserMessage("hello")])
+        joined = messages[0]["content"]
 
         self.assertIn("## style", joined)
         self.assertIn("【用户沟通偏好 · SOUL.md】", joined)

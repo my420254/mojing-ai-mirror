@@ -73,6 +73,7 @@ class DeviceCommandTool(Tool):
         "required": ["command"],
     }
     needs_followup = True
+    tool_category = "sync_write"
 
     def __init__(self, *, api_url: str, timeout_s: float = 10.0) -> None:
         self._api_url = api_url.strip()

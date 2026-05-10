@@ -30,6 +30,7 @@ class DeepReportChatTool(Tool):
 
     needs_followup = True
     execution_mode = "durable"
+    tool_category = "async_task"
 
     def __init__(self) -> None:
         self._tenant_key = "__default__"

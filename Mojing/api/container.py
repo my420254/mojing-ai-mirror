@@ -57,8 +57,9 @@ from Mojing.storage.skin_diary_result_repo import SkinDiaryResultRepository
 from Mojing.storage.skin_profile_repo import SkinProfileRepository
 from Mojing.storage.subagent_store import SubagentStore
 from Mojing.storage.tenant_state_repo import TenantStateRepository
+from Mojing.storage.tool_invocation_repo import ToolInvocationRepository
 from Mojing.storage.topic_repo import TopicRepository
-from Mojing.tools.recall_memory import RecallMemoryTool
+from Mojing.tools.retrieve_evidence import RetrieveEvidenceTool
 
 
 @dataclass
@@ -92,6 +93,7 @@ class AppContainer:
     skin_profile_repo: SkinProfileRepository
     tenant_state_repo: TenantStateRepository
     llm_cache_repo: LLMCacheRepository
+    tool_invocation_repo: ToolInvocationRepository
 
     # 后台 Worker tasks
     worker_tasks: list[asyncio.Task] = field(default_factory=list)
@@ -126,6 +128,7 @@ async def build_container() -> AppContainer:
     deep_report_repo       = DeepReportRepository(db)
     skin_profile_repo      = SkinProfileRepository(db)
     tenant_state_repo      = TenantStateRepository(db)
+    tool_invocation_repo   = ToolInvocationRepository(db)
 
     from Mojing.agent.cron_scheduler import CronScheduler
     from Mojing.subagent.deep_report import DeepReportSubagent
@@ -139,9 +142,9 @@ async def build_container() -> AppContainer:
     )
     from Mojing.tools.deep_report_chat import DeepReportChatTool
     from Mojing.tools.device_command import DeviceCommandTool
-    from Mojing.tools.fetch_latest_image import FetchLatestImageTool
     from Mojing.tools.image_tools import AnalyzeImageTool
     from Mojing.tools.notify_skin_diary import NotifySkinDiaryChatTool
+    from Mojing.tools.runtime_status import CheckRuntimeStatusTool
 
     _image_analysis_url       = make_image_analysis_url()
     _deep_research_url        = make_deep_research_url()
@@ -195,16 +198,25 @@ async def build_container() -> AppContainer:
         runtime_task_repo=task_repo,
         deep_report_repo=deep_report_repo,
         tenant_state_repo=tenant_state_repo,
+        tool_invocation_store=tool_invocation_repo,
         tool_factories=[
-            lambda tenant_key: RecallMemoryTool(
+            lambda tenant_key: RetrieveEvidenceTool(
                 llm=llm,
                 memory=MySQLMemory(db, tenant_key=tenant_key, source="main"),
+                image_repo=image_repo,
             ),
             lambda _: AnalyzeImageTool(
                 image_repo=image_repo,
                 runtime_task_repo=task_repo,
             ),
-            lambda _: FetchLatestImageTool(image_repo=image_repo),
+            lambda _: CheckRuntimeStatusTool(
+                runtime_task_repo=task_repo,
+                image_repo=image_repo,
+                document_repo=doc_repo,
+                deep_report_repo=deep_report_repo,
+                skin_diary_result_repo=skin_diary_result_repo,
+                skin_profile_repo=skin_profile_repo,
+            ),
             lambda _: CronAddOnceTool(cron_repo),
             lambda _: CronAddIntervalTool(cron_repo),
             lambda _: CronAddCronTool(cron_repo),
@@ -453,5 +465,6 @@ async def build_container() -> AppContainer:
         skin_profile_repo=skin_profile_repo,
         tenant_state_repo=tenant_state_repo,
         llm_cache_repo=llm_cache_repo,
+        tool_invocation_repo=tool_invocation_repo,
         worker_tasks=worker_tasks,
     )

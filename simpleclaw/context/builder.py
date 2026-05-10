@@ -6,23 +6,31 @@
 ----
     builder = ContextBuilder(
         stable_sections=["# Agent\n...", "# Soul\n..."],
-        memory=mysql_memory,
+        dynamic_context_providers=[MemoryDynamicContextProvider(mysql_memory)],
         tenant_key="user_001",
     )
     messages = await builder.build(
         history=loop.messages,
-        dynamic_sections=["## User Profile\n..."],
+        dynamic_context_sections=[ContextSection(content="## User Profile\n...")],
         query="用户当前消息",
     )
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 from typing import Any
 
 from simpleclaw.core.messages import AssistantMessage, ToolResultMessage, UserMessage
-from simpleclaw.memory.base import Memory
+from simpleclaw.context.providers import (
+    AttentionPacket,
+    AttentionProvider,
+    ContextBuildContext,
+    ContextSection,
+    DynamicContextProvider,
+    StablePromptProvider,
+)
 
 _HISTORICAL_IMAGE_PLACEHOLDER = "[用户已上传图片]"
 _FETCHED_IMAGE_ACTION = "image_fetched"
@@ -37,48 +45,76 @@ class ContextBuilder:
         self,
         stable_sections: list[str],
         *,
-        memory: Memory | None = None,
+        stable_prompt_providers: list[StablePromptProvider] | None = None,
+        dynamic_context_providers: list[DynamicContextProvider] | None = None,
+        attention_providers: list[AttentionProvider] | None = None,
         tenant_key: str = "__default__",
         cache_lane: str = "agent",
         cache_session_key: str = "",
     ) -> None:
         self._stable_sections = stable_sections
-        self._memory = memory
+        self._stable_prompt_providers = list(stable_prompt_providers or [])
+        self._dynamic_context_providers = list(dynamic_context_providers or [])
+        self._attention_providers = list(attention_providers or [])
         self._tenant_key = tenant_key
         self._cache_lane = cache_lane
         self._cache_session_key = cache_session_key
+        self._attention_signatures: dict[str, str] = {}
+        self._attention_counts: dict[str, int] = {}
 
     async def build(
         self,
         history: list,
         *,
-        dynamic_sections: list[str] | None = None,
-        reminder: str | None = None,
-        append_reminder_at_end: bool = False,
-        tail_system_messages: list[str] | None = None,
+        dynamic_context_sections: list[ContextSection] | None = None,
+        attention_packets: list[AttentionPacket] | None = None,
+        metadata: dict[str, Any] | None = None,
         query: str = "",
     ) -> list[dict]:
         """构建供 LLMProvider.stream() 使用的最终消息列表。
 
         Args:
             history:          ReactLoop.messages（内部 Message 对象）
-            dynamic_sections: 额外的每租户字符串（USER.md、自拍时距等），注入系统提示
-            reminder:         冒泡提示（话题追踪 / 情绪），默认插入到最后一条用户消息前
-            append_reminder_at_end: 若为 True，则把 reminder 追加到历史尾部
-            tail_system_messages:   本轮临时系统消息，只参与本次推理，不进入历史
+            dynamic_context_sections:
+                              本轮结构化动态上下文；业务层不要直接拼系统提示。
+            attention_packets:       本轮结构化注意力包。
+            metadata:                provider 可读的调用方元数据，框架不解释其业务含义。
             query:            当前用户输入，用作记忆检索查询
         """
+        ctx = ContextBuildContext(
+            history=history,
+            query=query,
+            tenant_key=self._tenant_key,
+            cache_lane=self._cache_lane,
+            cache_session_key=self._cache_session_key,
+            metadata=metadata or {},
+        )
+
         # --- 稳定前缀 ---
         stable_parts = [s for s in self._stable_sections if s and s.strip()]
+        for provider in self._stable_prompt_providers:
+            sections = await provider.collect_stable_prompt(ctx)
+            stable_parts.extend(
+                section.content
+                for section in sections
+                if section.content and section.content.strip()
+            )
         stable_prefix = self._SEP.join(stable_parts)
 
         # --- 动态尾部 ---
-        dynamic_parts = list(dynamic_sections or [])
+        dynamic_parts = [
+            section.content
+            for section in dynamic_context_sections or []
+            if section.content and section.content.strip()
+        ]
 
-        if self._memory:
-            mem_section = await self._memory.as_section(query=query)
-            if mem_section:
-                dynamic_parts.append(mem_section)
+        for provider in self._dynamic_context_providers:
+            sections = await provider.collect_dynamic_context(ctx)
+            dynamic_parts.extend(
+                section.content
+                for section in sections
+                if section.content and section.content.strip()
+            )
 
         dynamic_parts = [s for s in dynamic_parts if s and s.strip()]
         dynamic_tail = self._SEP.join(dynamic_parts)
@@ -98,19 +134,37 @@ class ContextBuilder:
                 "_cache_session_key":   self._cache_session_key,
             })
 
-        # 找到最后一条用户消息在 history 中的索引，用于插入 reminder。
+        # 找到最后一条用户消息在 history 中的索引，用于插入 attention。
         last_user_idx: int | None = None
         for i, msg in enumerate(history):
             if isinstance(msg, UserMessage):
                 last_user_idx = i
 
+        packets = await self._collect_attention_packets(
+            ctx,
+            attention_packets=attention_packets,
+        )
+        before_last_user_packets = [
+            packet for packet in packets
+            if packet.placement == "before_last_user" and last_user_idx is not None
+        ]
+        after_history_packets = [
+            packet for packet in packets
+            if packet.placement == "after_history"
+            or (packet.placement == "before_last_user" and last_user_idx is None)
+        ]
+        tail_packets = [
+            packet for packet in packets
+            if packet.placement == "tail"
+        ]
+
         # --- 对话历史 ---
         fetched_image_contexts: list[dict] = []
         for idx, msg in enumerate(history):
             if isinstance(msg, UserMessage):
-                # reminder 冒泡：紧贴生成点，插在最后一条用户消息之前
-                if reminder and not append_reminder_at_end and idx == last_user_idx:
-                    result.append({"role": "system", "content": reminder})
+                # Attention 冒泡：紧贴生成点，插在最后一条用户消息之前
+                if idx == last_user_idx:
+                    result.extend(_render_attention_packets(before_last_user_packets))
                 content = msg.content
                 if idx != last_user_idx:
                     content = _replace_historical_images(content)
@@ -150,15 +204,71 @@ class ContextBuilder:
         for image_context in fetched_image_contexts:
             result.append(image_context)
 
-        if reminder and (append_reminder_at_end or last_user_idx is None):
-            result.append({"role": "system", "content": reminder})
-
-        for content in tail_system_messages or []:
-            text = str(content or "").strip()
-            if text:
-                result.append({"role": "system", "content": text})
+        result.extend(_render_attention_packets(after_history_packets))
+        result.extend(_render_attention_packets(tail_packets))
 
         return result
+
+    async def _collect_attention_packets(
+        self,
+        ctx: ContextBuildContext,
+        *,
+        attention_packets: list[AttentionPacket] | None,
+    ) -> list[AttentionPacket]:
+        packets: list[tuple[int, AttentionPacket]] = []
+        order = 0
+
+        def add(packet: AttentionPacket) -> None:
+            nonlocal order
+            packets.append((order, packet))
+            order += 1
+
+        for packet in attention_packets or []:
+            add(packet)
+
+        for provider in self._attention_providers:
+            for packet in await provider.collect_attention(ctx):
+                add(packet)
+
+        sorted_packets = [
+            packet
+            for _, packet in sorted(packets, key=lambda item: (item[1].priority, item[0]))
+            if _has_attention_content(packet)
+        ]
+        return [
+            packet
+            for packet in sorted_packets
+            if self._should_emit_attention_packet(packet)
+        ]
+
+    def _should_emit_attention_packet(self, packet: AttentionPacket) -> bool:
+        lifetime = packet.lifetime
+        if lifetime in {"one_turn", "always"}:
+            return True
+
+        key = _attention_packet_key(packet)
+        signature = _attention_packet_signature(packet)
+        previous = self._attention_signatures.get(key)
+
+        if lifetime == "until_changed":
+            if previous == signature:
+                return False
+            self._attention_signatures[key] = signature
+            return True
+
+        if lifetime == "periodic":
+            count = self._attention_counts.get(key, 0) + 1
+            self._attention_counts[key] = count
+            interval = _attention_packet_interval(packet)
+            changed = previous != signature
+            if changed:
+                self._attention_signatures[key] = signature
+                return True
+            if interval <= 1 or count % interval == 0:
+                return True
+            return False
+
+        return True
 
 
 def _replace_historical_images(content):
@@ -228,7 +338,7 @@ def _build_fetched_image_context(tool_content: str) -> dict | None:
     detail_text = "\n".join(details)
     text = (
         "【系统补充的历史图片】\n"
-        f"{focus or '这是一张用户之前上传的历史皮肤照，请结合当前问题看图回答。'}"
+        f"{focus or '这是一张用户之前上传的历史图片，请结合当前问题看图回答。'}"
     )
     if detail_text:
         text += "\n" + detail_text
@@ -240,6 +350,51 @@ def _build_fetched_image_context(tool_content: str) -> dict | None:
             {"type": "image_url", "image_url": {"url": image_url}},
         ],
     }
+
+
+def _has_attention_content(packet: AttentionPacket) -> bool:
+    content = packet.content
+    if isinstance(content, str):
+        return bool(content.strip())
+    return bool(content)
+
+
+def _render_attention_packets(packets: list[AttentionPacket]) -> list[dict]:
+    return [_render_attention_packet(packet) for packet in packets]
+
+
+def _render_attention_packet(packet: AttentionPacket) -> dict:
+    role = packet.role
+    if role == "system" and isinstance(packet.content, list):
+        # Multimodal content must be rendered as user content for OpenAI-style
+        # APIs. Providers can set role="user" explicitly; this keeps the
+        # default safe for image packets.
+        role = "user"
+    return {
+        "role": role,
+        "content": packet.content,
+    }
+
+
+def _attention_packet_key(packet: AttentionPacket) -> str:
+    return f"{packet.source}:{packet.placement}:{packet.role}"
+
+
+def _attention_packet_signature(packet: AttentionPacket) -> str:
+    payload = {
+        "content": packet.content,
+        "metadata": packet.metadata,
+    }
+    raw = json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _attention_packet_interval(packet: AttentionPacket) -> int:
+    raw = packet.metadata.get("interval", packet.metadata.get("period", 1))
+    try:
+        return max(1, int(raw))
+    except (TypeError, ValueError):
+        return 1
 
 
 def _parse_json_object(content: str) -> dict[str, Any] | None:

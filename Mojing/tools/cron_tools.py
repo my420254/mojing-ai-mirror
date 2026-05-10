@@ -41,6 +41,7 @@ class CronAddOnceTool(Tool):
         "required": ["task", "run_at"],
     }
     needs_followup = True
+    tool_category = "sync_write"
 
     def __init__(self, cron_repo: CronRepository) -> None:
         self._repo = cron_repo
@@ -118,6 +119,7 @@ class CronAddIntervalTool(Tool):
         "required": ["task", "interval_s"],
     }
     needs_followup = True
+    tool_category = "sync_write"
 
     def __init__(self, cron_repo: CronRepository) -> None:
         self._repo = cron_repo
@@ -178,6 +180,7 @@ class CronAddCronTool(Tool):
         "required": ["task", "cron_expr"],
     }
     needs_followup = True
+    tool_category = "sync_write"
 
     def __init__(self, cron_repo: CronRepository) -> None:
         self._repo = cron_repo
@@ -227,6 +230,7 @@ class CronListTool(Tool):
     description = "List all active scheduled tasks for the current user."
     parameters = {"type": "object", "properties": {}, "required": []}
     needs_followup = True  # Agent 需要读出列表内容告诉用户
+    tool_category = "sync_read"
 
     def __init__(self, cron_repo: CronRepository) -> None:
         self._repo = cron_repo
@@ -254,6 +258,7 @@ class CronRemoveTool(Tool):
         "required": ["job_id"],
     }
     needs_followup = True
+    tool_category = "sync_write"
 
     def __init__(self, cron_repo: CronRepository) -> None:
         self._repo = cron_repo

@@ -27,6 +27,7 @@ from Mojing.runtime.task_types import MojingTaskType
 from Mojing.runtime.tool_policies import time_window_dedupe
 from Mojing.storage.document_repo import DocumentRepository
 from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
+from Mojing.utils.external_ids import fit_external_id
 
 _MAX_USER_QUERY_CHARS = 4000
 _DEFAULT_DEDUPE_WINDOW_S = 1800
@@ -46,6 +47,7 @@ class DeepResearchTool(Tool):
 
     needs_followup = True
     execution_mode = "durable"
+    tool_category = "async_task"
     durable_action = "triggered"
 
     def __init__(
@@ -110,9 +112,10 @@ class DeepResearchTool(Tool):
             )
 
         trace_id = make_trace_id()
-        payload_session_id = self._origin_session_key or self._session_key
+        payload_user_id = fit_external_id(self._tenant_key)
+        payload_session_id = fit_external_id(self._origin_session_key or self._session_key)
         payload = {
-            "user_id":    self._tenant_key,
+            "user_id":    payload_user_id,
             "session_id": payload_session_id,
             "user_query": user_query,
             "trace_id":   trace_id,

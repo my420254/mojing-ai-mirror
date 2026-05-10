@@ -5,7 +5,7 @@
 指令跟随（每轮必跑，轻量）
   cold_path.md → LLM（max_tokens=300）→ JSON
   → 更新 nb_topic_tracking（聊点状态机 + 情绪档）
-  → 下一轮通过 dynamic_sections 注入主 Agent
+  → 下一轮通过 AttentionPacket 注入主 Agent
 
 **注意**：历史压缩已从此处移出，现由 SessionStore.maybe_compress() 同步触发
 （在主 Agent LLM 调用前），避免后台 worker 反摸主 Agent 内存。
@@ -282,7 +282,7 @@ def build_reminder(state: dict[str, Any]) -> str:
     """将聊点追踪状态转换为注入主 Agent 的提示文本。
 
     返回空字符串表示本轮没有需要注入的内容。
-    调用方将返回值追加到 dynamic_sections。
+    调用方将返回值包装成 AttentionPacket。
     """
     topics = state.get("topics", {})
     total_turns = int(state.get("total_turns") or 0)

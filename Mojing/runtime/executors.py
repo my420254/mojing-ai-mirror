@@ -395,6 +395,15 @@ def make_deep_research_executor(
                 details={"http_status": response.status_code},
             )
         body_preview = _response_body_preview(response)
+        if _is_deep_research_async_pending_response(response.status_code, body_preview):
+            logger.info(
+                "executor.deep_research pending_ok: tenant={} status={} body={}",
+                tenant_key, response.status_code, body_preview,
+            )
+            return TaskExecutionResult.triggered(
+                summary=f"deep research pending upstream result: HTTP {response.status_code}",
+                details={"http_status": response.status_code, "response_body": body_preview},
+            )
         error = f"HTTP {response.status_code}"
         if body_preview:
             error = f"{error}: {body_preview}"
@@ -409,6 +418,14 @@ def make_deep_research_executor(
         )
 
     return execute
+
+
+def _is_deep_research_async_pending_response(status_code: int, body_preview: str) -> bool:
+    """Known async edge: upstream may report slow-model row as not visible yet."""
+    if status_code != 404:
+        return False
+    body = str(body_preview or "")
+    return "SLOW_MODEL_REPORT_NOT_FOUND" in body
 
 
 def _response_body_preview(response: httpx.Response, *, limit: int = 800) -> str:

@@ -21,6 +21,7 @@ from typing import Awaitable, Callable
 from loguru import logger
 
 from simpleclaw.context.builder import ContextBuilder
+from simpleclaw.context.providers import AttentionPacket, ContextSection
 from simpleclaw.core.events import DoneEvent, ErrorEvent, TextEvent
 from simpleclaw.core.loop import ReactLoop
 from simpleclaw.core.messages import Message
@@ -41,13 +42,14 @@ class SubagentRunner:
         context_builder: ContextBuilder,
         tool_registry: ToolRegistry,
         *,
-        dynamic_sections: list[str] | None = None,
-        reminder: str | None = None,
+        dynamic_context_sections: list[ContextSection] | None = None,
         media: list[str] | None = None,
         model_media: list[str] | None = None,
         on_token: Callable[[str], Awaitable[None]] | None = None,
         consolidated_from: int = 0,
-        tail_system_messages: list[str] | None = None,
+        attention_packets: list[AttentionPacket] | None = None,
+        context_metadata: dict | None = None,
+        on_prompt_messages: Callable[[list[dict]], None] | None = None,
     ) -> tuple[list[Message], str]:
         """执行一轮子 Agent 对话。
 
@@ -56,14 +58,19 @@ class SubagentRunner:
             history:          从 DB 预加载的 Message 对象列表（调用方反序列化）。
             context_builder:  子 Agent 专用的 ContextBuilder 实例。
             tool_registry:    子 Agent 专用的 ToolRegistry 实例。
-            dynamic_sections: 每轮动态注入的字符串（如用户画像更新）。
-            reminder:         话题追踪 reminder，冒泡插入到最后一条用户消息前。
+            dynamic_context_sections:
+                              本轮结构化动态上下文。
             media:            本轮用户真实上传的图片 URL / data URI，会持久化到历史。
             model_media:      仅本轮模型可见的图片列表，可包含系统附加的历史复核图。
             on_token:         每个文本 token 的流式回调（可选，用于直连 SSE 推送）。
             consolidated_from: 工作窗口起始指针（来自 DB）。
-            tail_system_messages:
-                              冒泡到最后一条 user 前的本轮临时 system 消息。
+            attention_packets:
+                              本轮结构化注意力包。
+            context_metadata:
+                              provider 可读的元数据，SimpleClaw 不解释业务含义。
+            on_prompt_messages:
+                              可选调试观察回调。每次调用模型前，收到最终
+                              OpenAI-compatible messages；不影响执行路径。
 
         Returns:
             (updated_history, reply_text)
@@ -77,17 +84,26 @@ class SubagentRunner:
         )
         loop.messages = list(history)
         loop.consolidated_from = consolidated_from
+        if on_prompt_messages is not None:
+            original_get_messages = loop._get_messages_async
+
+            async def _observed_get_messages_async() -> list[dict]:
+                messages = await original_get_messages()
+                on_prompt_messages(messages)
+                return messages
+
+            loop._get_messages_async = _observed_get_messages_async
 
         reply_parts: list[str] = []
 
         try:
             async for event in loop.run(
                 message,
-                dynamic_sections=dynamic_sections,
-                reminder=reminder,
+                dynamic_context_sections=dynamic_context_sections,
                 media=media,
                 model_media=model_media,
-                tail_system_messages=tail_system_messages,
+                attention_packets=attention_packets,
+                context_metadata=context_metadata,
             ):
                 if isinstance(event, TextEvent):
                     reply_parts.append(event.token)

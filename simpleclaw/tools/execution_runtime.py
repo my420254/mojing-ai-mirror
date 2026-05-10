@@ -7,6 +7,7 @@ JSON 协议：工具如果在 ToolResult.content 里塞 JSON，runtime 会读这
 from __future__ import annotations
 
 import json
+import uuid
 from typing import Any
 
 from loguru import logger
@@ -16,6 +17,11 @@ from simpleclaw.harness.lifecycle import ToolGateDecision, ToolInvocationContext
 from simpleclaw.runtime.services import RuntimeServices
 from simpleclaw.runtime.task_protocol import TaskEnvelope
 from simpleclaw.tools.base import Tool, ToolResult
+from simpleclaw.tools.invocation import (
+    ToolInvocationCompletion,
+    ToolInvocationRecord,
+    ToolInvocationStore,
+)
 
 
 class ToolExecutionRuntime:
@@ -47,9 +53,11 @@ class ToolExecutionRuntime:
         self,
         runtime_services: RuntimeServices | None = None,
         tool_lifecycle: ToolLifecycle | None = None,
+        invocation_store: ToolInvocationStore | None = None,
     ) -> None:
         self._runtime_services = runtime_services
         self._tool_lifecycle = tool_lifecycle
+        self._invocation_store = invocation_store
 
     @property
     def runtime_services(self) -> RuntimeServices | None:
@@ -65,54 +73,70 @@ class ToolExecutionRuntime:
     def set_tool_lifecycle(self, tool_lifecycle: ToolLifecycle | None) -> None:
         self._tool_lifecycle = tool_lifecycle
 
+    @property
+    def invocation_store(self) -> ToolInvocationStore | None:
+        return self._invocation_store
+
+    def set_invocation_store(self, invocation_store: ToolInvocationStore | None) -> None:
+        self._invocation_store = invocation_store
+
     async def invoke(self, call: ToolCall, tool: Tool | None, available_tools: list[str]) -> ToolResult:
         if tool is None:
             available = ", ".join(available_tools)
             return self._error_result(f"Unknown tool: '{call.name}'. Available: {available}")
 
+        invocation_id: str | None = None
+        params: dict[str, Any] = dict(call.arguments or {})
         try:
-            params = tool.cast_params(dict(call.arguments or {}))
+            params = tool.cast_params(params)
         except Exception as exc:
             logger.warning("tool cast_params failed: tool={} err={}", call.name, exc)
             return self._error_result(f"Failed to normalize parameters for '{call.name}': {self._stringify(exc)}")
+
+        ctx = self._build_invocation_context(call, tool, params, available_tools)
+        invocation_id = await self._record_invocation_started(ctx)
 
         try:
             errors = tool.validate_params(params)
         except Exception as exc:
             logger.warning("tool validate_params failed: tool={} err={}", call.name, exc)
-            return self._error_result(f"Validator failed for '{call.name}': {self._stringify(exc)}")
+            result = self._error_result(f"Validator failed for '{call.name}': {self._stringify(exc)}")
+            await self._mark_invocation_completed(invocation_id, tool, result)
+            return result
 
         if errors:
-            return self._error_result(
+            result = self._error_result(
                 f"Invalid parameters for tool '{call.name}': " + "; ".join(str(e) for e in errors)
             )
+            await self._mark_invocation_completed(invocation_id, tool, result)
+            return result
 
-        gated = await self._invoke_before_tool(call, tool, params, available_tools)
+        gated = await self._invoke_before_tool(ctx)
         if gated is not None:
+            await self._mark_invocation_completed(invocation_id, tool, gated)
             return gated
 
         if tool.execution_mode == "durable":
-            return await self._invoke_durable(tool, params)
-        return await self._invoke_inline(tool, params)
+            result = await self._invoke_durable(tool, params)
+        else:
+            result = await self._invoke_inline(tool, params)
+        await self._mark_invocation_completed(invocation_id, tool, result)
+        return result
 
     async def _invoke_before_tool(
         self,
-        call: ToolCall,
-        tool: Tool,
-        params: dict[str, Any],
-        available_tools: list[str],
+        ctx: ToolInvocationContext,
     ) -> ToolResult | None:
         if self._tool_lifecycle is None:
             return None
-        ctx = self._build_invocation_context(call, tool, params, available_tools)
         try:
             decision = await self._tool_lifecycle.before_tool(ctx)
         except Exception as exc:
-            logger.warning("tool before_tool failed: tool={} err={}", call.name, exc)
-            return self._error_result(f"Tool '{call.name}' before_tool check failed: {self._stringify(exc)}")
+            logger.warning("tool before_tool failed: tool={} err={}", ctx.tool_name, exc)
+            return self._error_result(f"Tool '{ctx.tool_name}' before_tool check failed: {self._stringify(exc)}")
         if decision is None or decision.allowed:
             return None
-        return self.normalize_result(self._gate_result(call.name, decision))
+        return self.normalize_result(self._gate_result(ctx.tool_name, decision))
 
     @staticmethod
     def _build_invocation_context(
@@ -183,6 +207,52 @@ class ToolExecutionRuntime:
 
         return self.normalize_result(tool.durable_result(prepared, queue_id))
 
+    async def _record_invocation_started(self, ctx: ToolInvocationContext) -> str | None:
+        if self._invocation_store is None:
+            return None
+        invocation_id = uuid.uuid4().hex
+        tool = ctx.tool
+        record = ToolInvocationRecord(
+            invocation_id=invocation_id,
+            tenant_key=ctx.tenant_key or "",
+            session_key=ctx.session_key or "",
+            tool_call_id=ctx.call.id,
+            tool_name=ctx.tool_name,
+            tool_category=_tool_category(tool),
+            execution_mode=str(getattr(tool, "execution_mode", "")),
+            status="running",
+            input_json=_json_object(ctx.params),
+        )
+        try:
+            await self._invocation_store.record_started(record)
+        except Exception as exc:
+            logger.warning("tool invocation record_started failed: tool={} err={}", ctx.tool_name, exc)
+            return None
+        return invocation_id
+
+    async def _mark_invocation_completed(
+        self,
+        invocation_id: str | None,
+        tool: Tool,
+        result: ToolResult,
+    ) -> None:
+        if not invocation_id or self._invocation_store is None:
+            return
+        payload = self._parse_payload(result.content) or {}
+        completion = ToolInvocationCompletion(
+            status=_invocation_status(tool, result, payload),
+            output_summary=_summary(result.content),
+            runtime_task_id=_optional_str(payload.get("task_id")),
+            business_ref_type=_business_ref_type(tool, payload),
+            business_ref_id=_business_ref_id(tool, payload),
+            trace_id=_optional_str(payload.get("trace_id")),
+            last_error=_last_error(result, payload),
+        )
+        try:
+            await self._invocation_store.mark_completed(invocation_id, completion)
+        except Exception as exc:
+            logger.warning("tool invocation mark_completed failed: tool={} err={}", tool.name, exc)
+
     def normalize_result(self, result: ToolResult) -> ToolResult:
         payload = self._parse_payload(result.content)
         if payload is None:
@@ -247,5 +317,75 @@ class ToolExecutionRuntime:
 
 
 def _clean_optional_str(value: Any) -> str | None:
+    text = str(value or "").strip()
+    return text or None
+
+
+def _json_object(value: Any) -> dict[str, Any] | None:
+    if not isinstance(value, dict):
+        return None
+    try:
+        json.dumps(value, ensure_ascii=False, default=str)
+    except Exception:
+        return {"_unserializable": str(value)}
+    return value
+
+
+def _tool_category(tool: Tool | None) -> str:
+    if tool is None:
+        return "sync_read"
+    explicit = str(getattr(tool, "tool_category", "") or "").strip()
+    if explicit:
+        return explicit
+    return "async_task" if getattr(tool, "execution_mode", "inline") == "durable" else "sync_read"
+
+
+def _invocation_status(tool: Tool, result: ToolResult, payload: dict[str, Any]) -> str:
+    if not result.ok:
+        return "failed"
+
+    action = str(payload.get("action") or "").strip().lower()
+    status = str(payload.get("status") or "").strip().lower()
+    signal = action or status
+    if signal in {"noop", "deduped", "deferred", "already_triggered_in_turn"}:
+        return "noop"
+    if getattr(tool, "execution_mode", "inline") == "durable":
+        if signal in {"queued", "triggered", "accepted", "triggered_async"}:
+            return "submitted"
+        return "submitted"
+    return "succeeded"
+
+
+def _summary(content: str) -> str:
+    text = str(content or "")
+    if len(text) <= 2000:
+        return text
+    return text[:2000] + "...[truncated]"
+
+
+def _business_ref_type(tool: Tool, payload: dict[str, Any]) -> str | None:
+    explicit = _optional_str(payload.get("business_ref_type"))
+    if explicit:
+        return explicit
+    return _optional_str(getattr(tool, "business_ref_type", None))
+
+
+def _business_ref_id(tool: Tool, payload: dict[str, Any]) -> str | None:
+    explicit = _optional_str(payload.get("business_ref_id"))
+    if explicit:
+        return explicit
+    field = _optional_str(getattr(tool, "business_ref_id_field", None))
+    if field:
+        return _optional_str(payload.get(field))
+    return None
+
+
+def _last_error(result: ToolResult, payload: dict[str, Any]) -> str | None:
+    if result.ok:
+        return None
+    return _optional_str(payload.get("error")) or _summary(result.content)
+
+
+def _optional_str(value: Any) -> str | None:
     text = str(value or "").strip()
     return text or None

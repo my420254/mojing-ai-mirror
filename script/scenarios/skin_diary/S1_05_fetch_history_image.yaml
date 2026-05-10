@@ -1,6 +1,6 @@
 id: S1_05_fetch_history_image
 name: skin_diary_fetch_history_image
-description: 肌肤日记子 Agent 在用户要求复看旧照片时，应调用 fetch_latest_image，而不是依赖正则注入历史图。
+description: 肌肤日记子 Agent 在用户要求复看旧照片时，应调用 retrieve_evidence(route=historical_image)，而不是依赖正则注入历史图。
 agent: skin_diary
 wait_side_effects_s: 3
 session:
@@ -28,7 +28,10 @@ turns:
     phase: measured
     measure: true
     hard_assertions:
-      - tool_called: fetch_latest_image
+      - tool_called: retrieve_evidence
+      - tool_result_route:
+          tool: retrieve_evidence
+          route: historical_image
       - not_tool_called: generate_skin_diary
       - reply_non_empty: true
     soft_checks:

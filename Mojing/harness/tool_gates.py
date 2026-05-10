@@ -19,7 +19,7 @@ _DEDUPED_REASONS = {
     "image_analysis_running",
     "skin_diary_generation_running",
 }
-_HISTORY_IMAGE_TOOL = "fetch_latest_image"
+_EVIDENCE_TOOL = "retrieve_evidence"
 _SKIN_DIARY_GENERATION_TOOL = "generate_skin_diary"
 
 
@@ -46,7 +46,22 @@ class HistoricalImageGate:
         self._readiness = readiness
 
     async def before_tool(self, ctx: ToolInvocationContext) -> ToolGateDecision | None:
-        if ctx.tool_name != _HISTORY_IMAGE_TOOL:
+        if ctx.tool_name != _EVIDENCE_TOOL:
+            return None
+
+        route = str(ctx.params.get("route") or "auto").strip()
+        if route == "text_memory":
+            return None
+        if route == "auto":
+            from Mojing.evidence import route_evidence_query
+            media = ctx.metadata.get("media")
+            routed = route_evidence_query(
+                ctx.user_message or "",
+                has_current_media=bool(media),
+            )
+            if routed.kind != "historical_image":
+                return None
+        elif route != "historical_image":
             return None
 
         tenant_key = str(ctx.tenant_key or ctx.metadata.get("tenant_key") or "").strip()

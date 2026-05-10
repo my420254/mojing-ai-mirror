@@ -11,8 +11,8 @@ ToolExecutionRuntime 统一入队，不阻塞流式输出。
 去重：同一张图在 dedupe_window_s 秒内不重复投递。
 
 build_image_analysis_envelope（模块级辅助）：
-  上传路径（server.py 在 _image_repo.store 后立刻派发）和 LLM 主动调用
-  共用同一份 envelope 构造逻辑，保证 payload 字段一致。
+  LLM 主动调用 analyze_image 后使用这份 envelope 构造逻辑，
+  保证 payload 字段一致。上传路径只记录图片资产，不自动派发分析。
 """
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ def build_image_analysis_envelope(
     """构造图片分析任务信封；上传路径和 LLM 主动调用共用。
 
     Args:
-        source: "upload"（上传时框架自动派发）/ "current_turn"（LLM 用本轮上传图）
+        source: "current_turn"（LLM 用本轮上传图）
                 / "latest_known"（LLM 用历史最近一张）/ "explicit"
     """
     job_id = str(job_id or uuid.uuid4().hex)
@@ -82,10 +82,13 @@ def build_image_analysis_envelope(
 
 
 class AnalyzeImageTool(Tool):
-    """Re-trigger image analysis for the user's previously uploaded photo."""
+    """Trigger image analysis after the main agent judges the photo is suitable."""
 
     name = "analyze_image"
-    description = "Re-trigger image analysis for the user's previously uploaded photo."
+    description = (
+        "Trigger image analysis after you judge the user's uploaded photo is clear, "
+        "likely a face/selfie, and relevant to skin analysis."
+    )
     parameters = {
         "type": "object",
         "properties": {},
@@ -95,6 +98,9 @@ class AnalyzeImageTool(Tool):
     needs_followup = False
     execution_mode = "durable"
     durable_action = "triggered"
+    tool_category = "async_task"
+    business_ref_type = "image_analysis_job"
+    business_ref_id_field = "job_id"
 
     def __init__(
         self,
@@ -153,19 +159,22 @@ class AnalyzeImageTool(Tool):
         if deduped is not None:
             return deduped
 
-        try:
-            job = await self._image_repo.create_job(
-                tenant_key=self._tenant_key,
-                session_key=self._session_key,
-                image_ref=image_ref,
-                message_id=self._message_id,
-            )
-        except Exception as exc:
-            logger.warning("analyze_image create_job failed: tenant={} err={}", self._tenant_key, exc)
-            return ToolResult(
-                content=json.dumps({"ok": False, "error": "failed to create image analysis job"}),
-                ok=False,
-            )
+        job = await self._find_reusable_uploaded_job(image_ref)
+        if job is None:
+            try:
+                job = await self._image_repo.create_job(
+                    tenant_key=self._tenant_key,
+                    session_key=self._session_key,
+                    image_ref=image_ref,
+                    message_id=self._message_id,
+                    status="uploaded",
+                )
+            except Exception as exc:
+                logger.warning("analyze_image create_job failed: tenant={} err={}", self._tenant_key, exc)
+                return ToolResult(
+                    content=json.dumps({"ok": False, "error": "failed to create image analysis job"}),
+                    ok=False,
+                )
 
         return build_image_analysis_envelope(
             tenant_key=self._tenant_key,
@@ -224,7 +233,7 @@ class AnalyzeImageTool(Tool):
         if latest_ref != str(image_ref or "").strip():
             return None, False
         status = str(latest.get("status") or "").strip().lower()
-        if status == "failed":
+        if status in {"uploaded", "stored", "failed"}:
             return None, False
         age_s = _age_seconds(latest.get("created_at") or latest.get("updated_at"))
         if age_s is None or age_s >= self._dedupe_window_s:
@@ -238,6 +247,24 @@ class AnalyzeImageTool(Tool):
             ),
             False,
         )
+
+    async def _find_reusable_uploaded_job(self, image_ref: str) -> dict[str, Any] | None:
+        """Reuse the current uploaded asset row instead of creating a duplicate job."""
+        if not hasattr(self._image_repo, "find_latest_job"):
+            return None
+        try:
+            latest = await self._image_repo.find_latest_job(self._tenant_key)
+        except Exception as exc:
+            logger.warning("analyze_image uploaded job lookup failed: {}", exc)
+            return None
+        if not latest:
+            return None
+        if str(latest.get("image_ref") or "").strip() != str(image_ref or "").strip():
+            return None
+        status = str(latest.get("status") or "").strip().lower()
+        if status not in {"uploaded", "stored"}:
+            return None
+        return latest
 
     async def _dedupe_by_runtime_task(self) -> ToolResult | None:
         if self._runtime_task_repo is None or not hasattr(self._runtime_task_repo, "find_latest_task_for"):

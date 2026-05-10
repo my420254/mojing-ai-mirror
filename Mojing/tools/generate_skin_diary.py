@@ -106,6 +106,7 @@ class GenerateSkinDiaryTool(Tool):
 
     needs_followup = True
     execution_mode = "durable"
+    tool_category = "async_task"
     durable_action = "triggered"
 
     def __init__(

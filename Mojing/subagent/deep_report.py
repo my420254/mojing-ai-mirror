@@ -10,6 +10,12 @@ from typing import TYPE_CHECKING, Any
 from loguru import logger
 
 from simpleclaw.context.builder import ContextBuilder
+from simpleclaw.context.providers import (
+    AttentionPacket,
+    ContextBuildContext,
+    ContextSection,
+    MemoryDynamicContextProvider,
+)
 from simpleclaw.harness.hooks import PostrunHook
 from simpleclaw.subagent.base import SubagentBase
 from simpleclaw.tools.registry import ToolRegistry
@@ -20,6 +26,7 @@ from Mojing.storage.document_repo import DocumentRepository
 from Mojing.storage.memory_repo import MySQLMemory
 from Mojing.storage.session_repo import SessionRepository
 from Mojing.storage.topic_repo import TopicRepository
+from Mojing.context import TopicAttentionProvider
 
 if TYPE_CHECKING:
     from simpleclaw.llm.base import LLMProvider
@@ -43,6 +50,14 @@ _REPORT_ID_NOT_FOUND_NOTICE = (
     "不要改读其他报告来回答。"
 )
 _REPORT_PENDING_STATUSES = {"queued", "running", "triggered"}
+
+
+def _to_context_sections(sections: list[str]) -> list[ContextSection]:
+    return [
+        ContextSection(content=section, source="deep_report")
+        for section in sections
+        if section and section.strip()
+    ]
 
 
 def _load_prompt() -> str:
@@ -441,16 +456,21 @@ class DeepReportSubagent(SubagentBase):
         return session_key.startswith("deep_report:")
 
     async def make_context_builder(self, tenant_key: str) -> ContextBuilder:
-        memory = MySQLMemory(db=self._db, tenant_key=tenant_key, source="deep_report")
         stable = [self._prompt]
         if self._compliance:
             stable.append(self._compliance)
         return ContextBuilder(
             stable_sections=stable,
-            memory=memory,
+            stable_prompt_providers=self.make_stable_prompt_providers(tenant_key),
+            dynamic_context_providers=self.make_dynamic_context_providers(tenant_key),
+            attention_providers=self.make_attention_providers(tenant_key),
             tenant_key=tenant_key,
             cache_lane="deep_report",
         )
+
+    def make_dynamic_context_providers(self, tenant_key: str):
+        memory = MySQLMemory(db=self._db, tenant_key=tenant_key, source="deep_report")
+        return [MemoryDynamicContextProvider(memory)]
 
     def make_tool_registry(self, tenant_key: str) -> ToolRegistry:
         del tenant_key
@@ -482,12 +502,14 @@ class DeepReportSubagent(SubagentBase):
         )
         return registry
 
-    async def fetch_dynamic_sections(
+    async def fetch_dynamic_context_sections(
         self,
         tenant_key: str,
         *,
+        message: str = "",
+        media: list[str] | None = None,
         report_id: str | None = None,
-    ) -> list[str]:
+    ) -> list[ContextSection]:
         """每轮注入 USER.md + 三表 JOIN 后的报告 markdown。
 
         reportId 显式传入时只读指定报告；未命中不静默降级到 latest。
@@ -495,6 +517,7 @@ class DeepReportSubagent(SubagentBase):
 
         DB 异常静默降级到层 3，对话不阻断。
         """
+        del message, media
         sections: list[str] = []
         rid = (report_id or "").strip()
 
@@ -508,13 +531,12 @@ class DeepReportSubagent(SubagentBase):
         if not rid:
             task_notice = await self._runtime_task_notice(tenant_key)
             if task_notice:
-                sections.append(task_notice)
-                return sections
+                return _to_context_sections(sections)
 
         report = await self._load_report(tenant_key, report_id=rid)
         if report is None:
             sections.append(_REPORT_ID_NOT_FOUND_NOTICE if rid else _NO_REPORT_NOTICE)
-            return sections
+            return _to_context_sections(sections)
 
         try:
             sections.append(_format_deep_report_freshness(report))
@@ -522,7 +544,7 @@ class DeepReportSubagent(SubagentBase):
         except Exception as exc:
             logger.warning("deep_report render failed: tenant={} err={}", tenant_key, exc)
             sections.append(_NO_REPORT_NOTICE)
-        return sections
+        return _to_context_sections(sections)
 
     async def _load_report(
         self,
@@ -584,13 +606,40 @@ class DeepReportSubagent(SubagentBase):
             )
         return None
 
-    async def fetch_reminder(self, tenant_key: str) -> str | None:
-        from Mojing.agent.cold_path import build_reminder
-        session_key = self.session_key_for(tenant_key)
-        state = await self._topic_repo.get(session_key)
-        if not state:
-            return None
-        return build_reminder(state) or None
+    async def fetch_attention_packets(
+        self,
+        tenant_key: str,
+        *,
+        message: str = "",
+        media: list[str] | None = None,
+        report_id: str | None = None,
+    ) -> list[AttentionPacket]:
+        del message, media
+        packets: list[AttentionPacket] = []
+        ctx = ContextBuildContext(history=[], query="", tenant_key=tenant_key)
+
+        topic_repo = getattr(self, "_topic_repo", None)
+        if topic_repo is not None:
+            provider = TopicAttentionProvider(
+                topic_repo=topic_repo,
+                source="deep_report_topic_reminder",
+                placement="before_last_user",
+                session_key_for=self.session_key_for,
+            )
+            packets.extend(await provider.collect_attention(ctx))
+
+        if not (report_id or "").strip():
+            task_notice = await self._runtime_task_notice(tenant_key)
+            if task_notice:
+                packets.append(AttentionPacket(
+                    content=task_notice,
+                    source="deep_report_runtime_status",
+                    priority=35,
+                    lifetime="until_changed",
+                    placement="after_history",
+                ))
+
+        return packets
 
     def make_postprocess_hook(self) -> PostrunHook:
         return self._postprocess_hook

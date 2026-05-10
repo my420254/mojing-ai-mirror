@@ -45,6 +45,7 @@ class _FakeImageRepo:
         session_key: str,
         image_ref: str,
         message_id: str | None = None,
+        status: str = "uploaded",
     ) -> dict:
         job = {
             "job_id": "job-1",
@@ -53,6 +54,7 @@ class _FakeImageRepo:
             "message_id": message_id,
             "image_id": "image-1",
             "image_ref": image_ref,
+            "status": status,
             "created_at": _utc_naive_now(),
             "updated_at": _utc_naive_now(),
         }
@@ -123,6 +125,29 @@ class AnalyzeImageToolPayloadTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["action"], "deduped")
         self.assertEqual(payload["source"], "image_job")
         self.assertEqual(payload["job_id"], "job-existing")
+        self.assertEqual(repo.created, [])
+
+    async def test_uploaded_image_job_is_reused_not_deduped(self) -> None:
+        repo = _FakeImageRepo()
+        repo.latest_job = {
+            "job_id": "job-uploaded",
+            "image_id": "image-uploaded",
+            "image_ref": "https://example.com/face.png",
+            "status": "uploaded",
+            "created_at": _utc_naive_now() - timedelta(seconds=10),
+        }
+        tool = AnalyzeImageTool(image_repo=repo)  # type: ignore[arg-type]
+        tool.set_context(
+            tenant_key="tenant-1",
+            session_key="main:tenant-1",
+            media=["https://example.com/face.png"],
+        )
+
+        task = await tool.prepare_task()
+
+        self.assertEqual(task.payload["job_id"], "job-uploaded")
+        self.assertEqual(task.payload["image_id"], "image-uploaded")
+        self.assertEqual(task.payload["image"], "https://example.com/face.png")
         self.assertEqual(repo.created, [])
 
     async def test_dedupes_recent_runtime_task_when_no_matching_image_job(self) -> None:

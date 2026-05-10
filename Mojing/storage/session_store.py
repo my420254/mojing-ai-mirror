@@ -7,7 +7,7 @@
   - TTL 淘汰 / clear / active_sessions 等生命周期管理
 
 不负责：
-  - 稳定前缀、工具、动态段落、reminder 的装配（全部委托给 MainAgent）
+  - 稳定前缀、工具、动态上下文、attention 的装配（全部委托给 MainAgent）
   - 其他 repo 读写（由调用方注入）
 """
 
@@ -58,7 +58,7 @@ class SessionStore:
 
     @property
     def main_agent(self) -> "MainAgent":
-        """暴露持有的 MainAgent，供 CronScheduler 等需要装配动态段落的外部调用方复用。"""
+        """暴露持有的 MainAgent，供 CronScheduler 等需要装配上下文的外部调用方复用。"""
         return self._main_agent
 
     def get_lock(self, session_key: str) -> asyncio.Lock:

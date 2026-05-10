@@ -150,6 +150,6 @@ def _tool_result_summary(result: Any) -> dict[str, Any]:
         return {"content_preview": str(parsed)[:500]}
     keys = (
         "ok", "action", "status", "reason", "phase", "task_id", "queue_id",
-        "message_focus", "image_status", "source", "subagent", "session_key",
+        "route", "evidence_type", "message_focus", "image_status", "source", "subagent", "session_key",
     )
     return {key: parsed.get(key) for key in keys if key in parsed}

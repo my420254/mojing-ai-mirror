@@ -41,6 +41,7 @@ class NotifySkinDiaryChatTool(Tool):
 
     needs_followup = True  # 工具立即返回 stub，模型拿着 ack 在第 2 轮向用户说话
     execution_mode = "durable"
+    tool_category = "async_task"
 
     def __init__(self) -> None:
         self._tenant_key = "__default__"

@@ -28,6 +28,10 @@ _DEFAULT_FIRST_TOKEN_PROMPT_PATH = _FIRST_TOKEN_PROMPT_DIR / "first_token.md"
 _CACHE_EXPIRE_S = 2 * 24 * 60 * 60
 _MAX_ACTIVE_WINDOW_CHARS = 3200
 _MAX_LAST_REPLY_CHARS = 1200
+_MEDIA_OPENER_SIGNAL = (
+    "【本轮输入信号】用户本轮上传了图片。你只需要输出一句轻量开场，"
+    "不要描述图片内容，不要判断清晰度，不要做分析，不要承诺已经看完或开始处理。"
+)
 
 
 @dataclass(slots=True)
@@ -289,8 +293,24 @@ def join_first_token_reply(first_token_reply: str, assistant_reply: str) -> str:
     opener = str(first_token_reply or "").strip()
     reply = str(assistant_reply or "").lstrip()
     if opener and reply:
-        return f"{opener}\n{reply}"
+        return f"{opener}\n\n{reply}"
     return opener or reply
+
+
+def build_first_token_user_message(user_message: str, media: list[str] | None = None) -> str:
+    """Build the no-tools opener input.
+
+    The opener lane must be able to react to pure-image turns, but it should
+    never inspect or describe the actual image. The main agent owns image
+    judgment and tool decisions.
+    """
+    text = str(user_message or "").strip()
+    has_media = any(str(ref or "").strip() for ref in (media or []))
+    if not has_media:
+        return text
+    if not text:
+        return _MEDIA_OPENER_SIGNAL
+    return f"{text}\n\n{_MEDIA_OPENER_SIGNAL}"
 
 
 def _thinking_type(config: VolcengineConfig) -> str:

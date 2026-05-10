@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from simpleclaw.runtime.services import RuntimeServices
+    from simpleclaw.tools.invocation import ToolInvocationStore
 
 
 class ToolRegistry:
@@ -29,11 +30,13 @@ class ToolRegistry:
         self,
         runtime_services: "RuntimeServices | None" = None,
         tool_lifecycle: ToolLifecycle | None = None,
+        invocation_store: "ToolInvocationStore | None" = None,
     ) -> None:
         self._tools: dict[str, Tool] = {}
         self._execution_runtime = ToolExecutionRuntime(
             runtime_services=runtime_services,
             tool_lifecycle=tool_lifecycle,
+            invocation_store=invocation_store,
         )
 
     @property
@@ -49,6 +52,13 @@ class ToolRegistry:
 
     def set_tool_lifecycle(self, tool_lifecycle: ToolLifecycle | None) -> None:
         self._execution_runtime.set_tool_lifecycle(tool_lifecycle)
+
+    @property
+    def invocation_store(self) -> "ToolInvocationStore | None":
+        return self._execution_runtime.invocation_store
+
+    def set_invocation_store(self, invocation_store: "ToolInvocationStore | None") -> None:
+        self._execution_runtime.set_invocation_store(invocation_store)
 
     @property
     def tool_names(self) -> list[str]:

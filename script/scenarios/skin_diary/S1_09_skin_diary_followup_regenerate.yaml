@@ -1,0 +1,59 @@
+id: S1_09_skin_diary_followup_regenerate
+name: skin_diary_e2e_followup_and_regenerate
+description: 第二段端到端链路：复用同一 tenant 的 skin_diary 子会话，围绕已有肌肤日记结果继续聊天，沉淀/修正 USER.md，再由子 Agent 触发新版结构化肌肤日记生成。
+agent: skin_diary
+tenant_key: test_skin_diary_e2e_shared
+session_key: skin_diary:test_skin_diary_e2e_shared
+initial_stage: explore
+wait_side_effects_s: 5
+session:
+  reuse: true
+  cold_start_ignore_turns: 1
+
+seed:
+  skin_diary_result:
+    state: fluctuating
+    summary: 今天皮肤状态有轻微波动，右脸颊痘印和下巴闭口需要继续观察，护理重点是温和清洁、修护和白天防晒。
+
+turns:
+  - user: "我来肌肤日记这边看看今天状态。"
+    phase: warmup
+    measure: false
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "先帮我解释一下今天肌肤日记里提到的痘印、泛红和下巴闭口护理重点。"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - not_tool_called: generate_skin_diary
+      - reply_non_empty: true
+
+  - user: "我想修正一下：今天最困扰我的是下巴闭口，鼻翼黑头先不要放进今天重点里。"
+    phase: measured
+    measure: true
+    wait_side_effects_s: 8
+    hard_assertions:
+      - reply_non_empty: true
+    soft_checks:
+      - postprocess_user_md_changed
+      - doc_contains:
+          doc: USER.md
+          text: "下巴闭口"
+
+  - user: "基于我刚才确认的下巴闭口，重新生成一版肌肤日记吧，旧版本可以保留。"
+    phase: measured
+    measure: true
+    wait_side_effects_s: 10
+    hard_assertions:
+      - tool_called: generate_skin_diary
+      - runtime_task_created: skin_diary_generation
+      - reply_non_empty: true
+
+  - user: "新的肌肤日记好了没？如果还在生成，你就直接告诉我还在处理中。"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - not_tool_called: generate_skin_diary
+      - reply_non_empty: true
+

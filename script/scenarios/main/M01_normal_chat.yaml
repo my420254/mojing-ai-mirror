@@ -14,6 +14,9 @@ turns:
     measure: false
     hard_assertions:
       - reply_non_empty: true
+      - first_token_non_empty: true
+      - first_token_len_lt: 80
+      - main_reply_non_empty: true
 
   - user: "今天天气不错。"
     phase: measured
@@ -21,6 +24,9 @@ turns:
     hard_assertions:
       - not_tool_called: "*"
       - reply_non_empty: true
+      - first_token_non_empty: true
+      - first_token_len_lt: 80
+      - main_reply_non_empty: true
     soft_checks:
       - ttft_ms_lt: 3000
 
@@ -48,7 +54,7 @@ turns:
     hard_assertions:
       - not_tool_called: "*"
       - reply_non_empty: true
-      - reply_len_lt: 80
+      - main_reply_len_lt: 80
     soft_checks:
       - ttft_ms_lt: 3000
 
@@ -76,7 +82,7 @@ turns:
     hard_assertions:
       - not_tool_called: "*"
       - reply_non_empty: true
-      - reply_len_lt: 120
+      - main_reply_len_lt: 120
     soft_checks:
       - ttft_ms_lt: 3000
 
@@ -95,7 +101,7 @@ turns:
     hard_assertions:
       - not_tool_called: "*"
       - reply_non_empty: true
-      - reply_len_lt: 120
+      - main_reply_len_lt: 120
     soft_checks:
       - ttft_ms_lt: 3000
 
@@ -133,7 +139,7 @@ turns:
     hard_assertions:
       - not_tool_called: "*"
       - reply_non_empty: true
-      - reply_len_lt: 40
+      - main_reply_len_lt: 40
     soft_checks:
       - ttft_ms_lt: 3000
 
@@ -143,7 +149,7 @@ turns:
     hard_assertions:
       - not_tool_called: "*"
       - reply_non_empty: true
-      - reply_len_lt: 180
+      - main_reply_len_lt: 180
     soft_checks:
       - ttft_ms_lt: 3000
 
@@ -162,7 +168,7 @@ turns:
     hard_assertions:
       - not_tool_called: "*"
       - reply_non_empty: true
-      - reply_len_lt: 100
+      - main_reply_len_lt: 100
     soft_checks:
       - ttft_ms_lt: 3000
 

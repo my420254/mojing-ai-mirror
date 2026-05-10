@@ -154,15 +154,23 @@ class CronScheduler:
         与主 Agent 共用同一把 session 锁，防止和用户正在进行的对话并发写入消息列表。
         """
         from simpleclaw.core.events import DoneEvent, ErrorEvent, TextEvent
+        from simpleclaw.context import AttentionPacket
 
         # 持锁覆盖整个 turn（get_or_create → run → save_turn），与主 Agent 行为一致
         session_lock = self._sessions.get_lock(session_key)
         async with session_lock:
             loop = await self._sessions.get_or_create(session_key, tenant_key)
             messages_before = len(loop.messages)
-            # fetch_* 重构后挂在 MainAgent 上
-            dynamic_sections = await self._sessions.main_agent.fetch_dynamic_sections(tenant_key)
-            reminder         = await self._sessions.main_agent.fetch_reminder(tenant_key)
+            # MainAgent 的业务上下文由 ContextBuilder providers 每轮收集；
+            # 这里只追加 cron 触发本身这个一次性 attention。
+            attention_packets = [
+                AttentionPacket(
+                    content=_build_cron_trigger(message),
+                    source="cron_trigger",
+                    priority=5,
+                    placement="tail",
+                )
+            ]
 
             self._sessions.set_turn_context(
                 session_key,
@@ -174,12 +182,15 @@ class CronScheduler:
             try:
                 async for event in loop.run(
                     "",
-                    dynamic_sections=dynamic_sections,
-                    reminder=reminder,
                     query=message,
                     persist_user_input=False,
-                    append_reminder_at_end=True,
-                    tail_system_messages=[_build_cron_trigger(message)],
+                    attention_packets=attention_packets,
+                    context_metadata={
+                        "tenant_key": tenant_key,
+                        "session_key": session_key,
+                        "entrypoint": "cron",
+                        "image_just_uploaded": False,
+                    },
                 ):
                     if isinstance(event, TextEvent):
                         reply_parts.append(event.token)
