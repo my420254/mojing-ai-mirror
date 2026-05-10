@@ -13,6 +13,8 @@ class ToolCallRecord:
     tool_name: str
     ok: bool
     duration_ms: int
+    tool_call_id: str | None = None
+    arguments: dict[str, Any] | None = None
     action: str | None = None
     status: str | None = None
     result: dict[str, Any] | None = None
@@ -64,6 +66,8 @@ def wrap_tool_registry(registry: Any, capture: TurnCapture):
                     tool_name=call.name,
                     ok=bool(getattr(result, "ok", False)),
                     duration_ms=int((time.perf_counter() - started) * 1000),
+                    tool_call_id=getattr(call, "id", None),
+                    arguments=getattr(call, "arguments", None),
                     action=summary.get("action"),
                     status=summary.get("status"),
                     result=summary,
@@ -76,6 +80,8 @@ def wrap_tool_registry(registry: Any, capture: TurnCapture):
                     tool_name=call.name,
                     ok=False,
                     duration_ms=int((time.perf_counter() - started) * 1000),
+                    tool_call_id=getattr(call, "id", None),
+                    arguments=getattr(call, "arguments", None),
                     error=str(exc),
                 )
             )
@@ -110,6 +116,8 @@ def wrap_all_tool_registries(capture: TurnCapture):
                     tool_name=call.name,
                     ok=bool(getattr(result, "ok", False)),
                     duration_ms=int((time.perf_counter() - started) * 1000),
+                    tool_call_id=getattr(call, "id", None),
+                    arguments=getattr(call, "arguments", None),
                     action=summary.get("action"),
                     status=summary.get("status"),
                     result=summary,
@@ -122,6 +130,8 @@ def wrap_all_tool_registries(capture: TurnCapture):
                     tool_name=call.name,
                     ok=False,
                     duration_ms=int((time.perf_counter() - started) * 1000),
+                    tool_call_id=getattr(call, "id", None),
+                    arguments=getattr(call, "arguments", None),
                     error=str(exc),
                 )
             )
@@ -151,5 +161,7 @@ def _tool_result_summary(result: Any) -> dict[str, Any]:
     keys = (
         "ok", "action", "status", "reason", "phase", "task_id", "queue_id",
         "route", "evidence_type", "message_focus", "image_status", "source", "subagent", "session_key",
+        "where", "capability", "runtime_task_id", "business_ref_type", "business_ref_id",
+        "model_guidance", "user_visible_summary", "facts",
     )
     return {key: parsed.get(key) for key in keys if key in parsed}

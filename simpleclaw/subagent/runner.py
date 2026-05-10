@@ -50,6 +50,7 @@ class SubagentRunner:
         attention_packets: list[AttentionPacket] | None = None,
         context_metadata: dict | None = None,
         on_prompt_messages: Callable[[list[dict]], None] | None = None,
+        on_attention_packets: Callable[[list[AttentionPacket]], None] | None = None,
     ) -> tuple[list[Message], str]:
         """执行一轮子 Agent 对话。
 
@@ -71,6 +72,10 @@ class SubagentRunner:
             on_prompt_messages:
                               可选调试观察回调。每次调用模型前，收到最终
                               OpenAI-compatible messages；不影响执行路径。
+            on_attention_packets:
+                              可选调试观察回调。每次 ContextBuilder 完成
+                              packet 生命周期过滤后，收到本次实际注入的
+                              AttentionPacket 列表。
 
         Returns:
             (updated_history, reply_text)
@@ -84,6 +89,20 @@ class SubagentRunner:
         )
         loop.messages = list(history)
         loop.consolidated_from = consolidated_from
+        restore_attention_capture = lambda: None
+        if on_attention_packets is not None and hasattr(context_builder, "_collect_attention_packets"):
+            original_collect_attention = context_builder._collect_attention_packets
+
+            async def _observed_collect_attention_packets(ctx, *, attention_packets):
+                packets = await original_collect_attention(ctx, attention_packets=attention_packets)
+                on_attention_packets(packets)
+                return packets
+
+            context_builder._collect_attention_packets = _observed_collect_attention_packets
+
+            def restore_attention_capture() -> None:
+                context_builder._collect_attention_packets = original_collect_attention
+
         if on_prompt_messages is not None:
             original_get_messages = loop._get_messages_async
 
@@ -113,5 +132,7 @@ class SubagentRunner:
                     logger.warning("SubagentRunner error event: {}", event.message)
         except Exception as exc:
             logger.error("SubagentRunner unexpected error: {}", exc)
+        finally:
+            restore_attention_capture()
 
         return loop.messages, "".join(reply_parts)

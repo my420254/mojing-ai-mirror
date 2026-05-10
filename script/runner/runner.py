@@ -82,7 +82,7 @@ async def _run_scenario_dict(
     if owns_container:
         _isolate_task_queue_for_runner()
         container = await build_container()
-    tenant_key = scenario.get("tenant_key") or f"test_{scenario_id}_{datetime.now().strftime('%Y%m%d%H%M%S')}"
+    tenant_key = scenario.get("tenant_key") or _default_tenant_key(scenario_id)
     session_key = scenario.get("session_key") or _default_session_key(agent, tenant_key)
     stage = scenario.get("initial_stage") or "novice"
 
@@ -156,6 +156,13 @@ def _default_session_key(agent: str, tenant_key: str) -> str:
     if agent == "deep_report":
         return f"deep_report:{tenant_key}"
     return f"{agent}:{tenant_key}"
+
+
+def _default_tenant_key(scenario_id: str) -> str:
+    """Generate a short test tenant key for external-service compatibility."""
+    raw = f"{scenario_id}:{time.time_ns()}"
+    digest = hashlib.blake2b(raw.encode("utf-8"), digest_size=4).hexdigest()
+    return f"test_{digest}"
 
 
 def _isolate_task_queue_for_runner() -> None:
@@ -563,12 +570,18 @@ async def _run_main_turn(
     capture = TurnCapture()
     restore = wrap_tool_registry(loop.tool_registry, capture)
     prompt_captures: list[dict[str, Any]] = []
+    attention_captures: list[dict[str, Any]] = []
     prompt_capture_chars = int(turn.get("capture_prompt_chars") or (50000 if index == 1 else 12000))
     restore_prompt_capture = _maybe_wrap_prompt_capture(
         loop,
         enabled=bool(turn.get("capture_prompt", True)),
         captures=prompt_captures,
         max_chars=prompt_capture_chars,
+    )
+    restore_attention_capture = _maybe_wrap_attention_capture(
+        loop,
+        enabled=bool(turn.get("capture_prompt", True)),
+        captures=attention_captures,
     )
     main_reply_parts: list[str] = []
     error: str | None = None
@@ -644,6 +657,7 @@ async def _run_main_turn(
                 error = event.message
                 capture.mark_done()
     finally:
+        restore_attention_capture()
         restore_prompt_capture()
         restore()
 
@@ -701,6 +715,7 @@ async def _run_main_turn(
         "tools_called": capture.tools_called,
         "tools": [item.__dict__ for item in capture.tools],
         "prompt_captures": prompt_captures,
+        "attention_captures": attention_captures,
         "runtime_tasks_created": runtime_tasks_created,
         "image_jobs_created": image_jobs_created,
         "cron_jobs_created": cron_jobs_created,
@@ -753,6 +768,8 @@ def _build_turn_result(
         "total_ms": capture.total_ms,
         "tools_called": capture.tools_called,
         "tools": [item.__dict__ for item in capture.tools],
+        "prompt_captures": [],
+        "attention_captures": [],
         "runtime_tasks_created": _runtime_tasks_created(before, after),
         "image_jobs_created": _image_jobs_created(before, after),
         "cron_jobs_created": _cron_jobs_created(before, after),
@@ -806,6 +823,7 @@ async def _run_subagent_turn(
     capture = TurnCapture()
     restore = wrap_all_tool_registries(capture)
     prompt_captures: list[dict[str, Any]] = []
+    attention_captures: list[dict[str, Any]] = []
     prompt_capture_chars = int(turn.get("capture_prompt_chars") or (50000 if index == 1 else 12000))
     reply_parts: list[str] = []
     first_token_parts: list[str] = []
@@ -835,6 +853,12 @@ async def _run_subagent_turn(
             max_chars=max(200, prompt_capture_chars),
         ))
 
+    def _on_attention_packets(packets: list[AttentionPacket]) -> None:
+        attention_captures.append({
+            "call": len(attention_captures) + 1,
+            "packets": _summarize_attention_packets(packets),
+        })
+
     try:
         reply = await container.subagent_store.run_turn(
             session_key=session_key,
@@ -848,6 +872,7 @@ async def _run_subagent_turn(
             on_first_token=_on_first_token,
             on_first_token_status=_on_first_token_status,
             on_prompt_messages=_on_prompt_messages if bool(turn.get("capture_prompt", True)) else None,
+            on_attention_packets=_on_attention_packets if bool(turn.get("capture_prompt", True)) else None,
         )
         capture.mark_done()
     except Exception as exc:
@@ -898,6 +923,7 @@ async def _run_subagent_turn(
         "tools_called": capture.tools_called,
         "tools": [item.__dict__ for item in capture.tools],
         "prompt_captures": prompt_captures,
+        "attention_captures": attention_captures,
         "runtime_tasks_created": runtime_tasks_created,
         "image_jobs_created": image_jobs_created,
         "cron_jobs_created": cron_jobs_created,
@@ -1097,10 +1123,12 @@ def _session_delta(before: dict[str, Any], after: dict[str, Any]) -> dict[str, A
     after_session = after.get("session") or {}
     before_count = int(before_session.get("message_count") or 0)
     after_count = int(after_session.get("message_count") or 0)
+    before_last_seq = before_session.get("last_seq")
     return {
         "message_count_before": before_count,
         "message_count_after": after_count,
         "message_count_delta": after_count - before_count,
+        "new_messages": _new_session_messages(after_session, before_last_seq),
     }
 
 
@@ -1112,11 +1140,31 @@ def _subagent_session_delta(before: dict[str, Any], after: dict[str, Any]) -> di
         after_session = after_sessions.get(name) or {}
         before_count = int((before_session or {}).get("message_count") or 0)
         after_count = int(after_session.get("message_count") or 0)
+        before_last_seq = (before_session or {}).get("last_seq")
         out[name] = {
             "message_count_before": before_count,
             "message_count_after": after_count,
             "message_count_delta": after_count - before_count,
+            "new_messages": _new_session_messages(after_session, before_last_seq),
         }
+    return out
+
+
+def _new_session_messages(after_session: dict[str, Any], before_last_seq: Any) -> list[dict[str, Any]]:
+    try:
+        last_seq = int(before_last_seq) if before_last_seq is not None else -1
+    except (TypeError, ValueError):
+        last_seq = -1
+    out: list[dict[str, Any]] = []
+    for item in after_session.get("recent_messages") or []:
+        if not isinstance(item, dict):
+            continue
+        try:
+            seq = int(item.get("seq")) if item.get("seq") is not None else -1
+        except (TypeError, ValueError):
+            seq = -1
+        if seq > last_seq:
+            out.append(item)
     return out
 
 
@@ -1147,6 +1195,53 @@ def _maybe_wrap_prompt_capture(
         loop._get_messages_async = original
 
     return restore
+
+
+def _maybe_wrap_attention_capture(
+    loop,
+    *,
+    enabled: bool,
+    captures: list[dict[str, Any]],
+):
+    builder = getattr(loop, "context_builder", None)
+    if not enabled or builder is None or not hasattr(builder, "_collect_attention_packets"):
+        return lambda: None
+
+    original = builder._collect_attention_packets
+
+    async def _capturing_collect_attention_packets(ctx, *, attention_packets):
+        packets = await original(ctx, attention_packets=attention_packets)
+        captures.append({
+            "call": len(captures) + 1,
+            "packets": _summarize_attention_packets(packets),
+        })
+        return packets
+
+    builder._collect_attention_packets = _capturing_collect_attention_packets
+
+    def restore() -> None:
+        builder._collect_attention_packets = original
+
+    return restore
+
+
+def _summarize_attention_packets(packets: list[AttentionPacket]) -> list[dict[str, Any]]:
+    return [_summarize_attention_packet(packet) for packet in packets]
+
+
+def _summarize_attention_packet(packet: AttentionPacket) -> dict[str, Any]:
+    content = packet.content
+    return {
+        "source": packet.source,
+        "placement": packet.placement,
+        "lifetime": packet.lifetime,
+        "role": packet.role,
+        "priority": packet.priority,
+        "metadata": packet.metadata,
+        "content_kind": _prompt_content_kind(content),
+        "content_chars": len(_prompt_content_to_text(content)),
+        "content_preview": _truncate_debug_text(_prompt_content_to_text(content), 2000),
+    }
 
 
 def _summarize_prompt_messages(
@@ -1356,6 +1451,9 @@ def _compact_turn_for_report(turn: dict[str, Any]) -> dict[str, Any]:
             turn.get("prompt_captures") or [],
             full=turn.get("turn") == 1,
         ),
+        "attention": _compact_attention_captures_for_report(
+            turn.get("attention_captures") or [],
+        ),
         "hard_assertions": turn.get("hard_assertions") or [],
         "soft_checks": turn.get("soft_checks") or [],
     }
@@ -1366,9 +1464,12 @@ def _compact_tool_call(item: Any) -> dict[str, Any]:
         return {"raw": str(item)}
     out = {
         key: item.get(key)
-        for key in ("tool_name", "ok", "duration_ms", "action", "status", "error")
+        for key in ("tool_name", "ok", "duration_ms", "tool_call_id", "action", "status", "error")
         if item.get(key) not in (None, "", {})
     }
+    arguments = item.get("arguments")
+    if arguments not in (None, "", {}, []):
+        out["arguments"] = arguments
     result = item.get("result")
     if isinstance(result, dict):
         out["result"] = {
@@ -1484,6 +1585,37 @@ def _compact_prompt_captures_for_report(
             "attention_detected": capture.get("attention_detected") or {},
             "attention_packets": _attention_packets_from_prompt(messages),
             "messages": _compact_prompt_messages_for_report(messages, full=full),
+        })
+    return out
+
+
+def _compact_attention_captures_for_report(captures: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for capture in captures:
+        if not isinstance(capture, dict):
+            continue
+        packets = capture.get("packets") or []
+        compact_packets: list[dict[str, Any]] = []
+        for packet in packets:
+            if not isinstance(packet, dict):
+                continue
+            compact_packets.append({
+                "source": packet.get("source"),
+                "placement": packet.get("placement"),
+                "lifetime": packet.get("lifetime"),
+                "role": packet.get("role"),
+                "priority": packet.get("priority"),
+                "content_kind": packet.get("content_kind"),
+                "content_chars": packet.get("content_chars"),
+                "content_preview": _truncate_debug_text(
+                    str(packet.get("content_preview") or ""),
+                    3000,
+                ),
+                "metadata": packet.get("metadata") or {},
+            })
+        out.append({
+            "call": capture.get("call"),
+            "packets": compact_packets,
         })
     return out
 

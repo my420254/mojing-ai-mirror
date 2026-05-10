@@ -97,27 +97,7 @@ def _scenario_from_admin_payload(body: dict) -> dict:
     raw_turns = body.get("turns") or []
     if not isinstance(raw_turns, list):
         raise ValueError("turns must be a list")
-    if len(raw_turns) > 20:
-        raise ValueError("最多支持 20 轮")
-
-    turns: list[dict] = []
-    for item in raw_turns:
-        if isinstance(item, str):
-            user = item.strip()
-            media: list[str] = []
-        elif isinstance(item, dict):
-            user = str(item.get("user") or item.get("query") or "").strip()
-            media = _normalize_media(item.get("media") or item.get("images") or [])
-        else:
-            continue
-        if not user and not media:
-            continue
-        turns.append({
-            "user": user,
-            "media": media,
-            "phase": "measured",
-            "measure": True,
-        })
+    turns = _admin_turns_from_raw(raw_turns, max_turns=30)
     if not turns:
         raise ValueError("至少需要一轮 query 或图片 URL")
 
@@ -138,6 +118,97 @@ def _scenario_from_admin_payload(body: dict) -> dict:
     if isinstance(seed, dict) and seed:
         scenario["seed"] = seed
     return scenario
+
+
+def _admin_turns_from_raw(raw_turns: object, *, max_turns: int) -> list[dict]:
+    if not isinstance(raw_turns, list):
+        raise ValueError("turns must be a list")
+    if len(raw_turns) > max_turns:
+        raise ValueError(f"最多支持 {max_turns} 轮")
+
+    turns: list[dict] = []
+    for item in raw_turns:
+        if isinstance(item, str):
+            user = item.strip()
+            media: list[str] = []
+        elif isinstance(item, dict):
+            user = str(item.get("user") or item.get("query") or "").strip()
+            media = _normalize_media(item.get("media") or item.get("images") or [])
+        else:
+            continue
+        if not user and not media:
+            continue
+        turn_no = len(turns) + 1
+        turns.append({
+            "user": user,
+            "media": media,
+            "phase": "measured",
+            "measure": True,
+            "capture_prompt": True,
+            "capture_prompt_chars": 1_000_000 if turn_no == 1 else 120_000,
+        })
+    return turns
+
+
+def _scenario_suite_from_admin_payload(body: dict) -> dict:
+    if not isinstance(body, dict):
+        raise ValueError("payload must be a JSON object")
+    stage = str(body.get("initial_stage") or body.get("stage") or "novice").strip() or "novice"
+    suite_id = str(body.get("id") or f"admin_suite_{datetime.now().strftime('%Y%m%d%H%M%S')}").strip()
+    tenant_key = str(body.get("tenant_key") or _short_admin_tenant_key()).strip()
+    wait_s = float(body.get("wait_side_effects_s") or 0)
+    windows_raw = body.get("windows") or {}
+    if not isinstance(windows_raw, dict):
+        raise ValueError("windows must be an object")
+
+    windows: dict[str, dict] = {}
+    total_turns = 0
+    for agent in ("main", "skin_diary", "deep_report"):
+        raw = windows_raw.get(agent) or {}
+        if isinstance(raw, list):
+            raw_turns = raw
+        elif isinstance(raw, dict):
+            raw_turns = raw.get("turns") or []
+        else:
+            raw_turns = []
+        turns = _admin_turns_from_raw(raw_turns, max_turns=30) if raw_turns else []
+        total_turns += len(turns)
+        windows[agent] = {
+            "agent": agent,
+            "session_key": str(
+                (raw.get("session_key") if isinstance(raw, dict) else "")
+                or _default_admin_session_key(agent, tenant_key)
+            ),
+            "turns": turns,
+        }
+    if total_turns <= 0:
+        raise ValueError("至少需要在一个窗口填写一轮 query 或图片 URL")
+
+    seed = body.get("seed")
+    return {
+        "id": suite_id,
+        "name": str(body.get("name") or suite_id),
+        "tenant_key": tenant_key,
+        "initial_stage": stage,
+        "wait_side_effects_s": wait_s,
+        "seed": seed if isinstance(seed, dict) else {},
+        "windows": windows,
+    }
+
+
+def _default_admin_session_key(agent: str, tenant_key: str) -> str:
+    if agent == "main":
+        return f"main:{tenant_key}"
+    if agent == "skin_diary":
+        return f"skin_diary:{tenant_key}"
+    if agent == "deep_report":
+        return f"deep_report:{tenant_key}"
+    return f"{agent}:{tenant_key}"
+
+
+def _short_admin_tenant_key() -> str:
+    """Use short test IDs so external image/report services share exact IDs."""
+    return f"test_{datetime.now().strftime('%H%M%S%f')[:12]}"
 
 
 def _normalize_media(raw: object) -> list[str]:
@@ -294,6 +365,87 @@ def make_admin_router(
             return JSONResponse(result)
         except Exception as exc:
             logger.exception("admin scenario run failed")
+            return JSONResponse({"error": str(exc)}, status_code=500)
+
+    @router.post("/scenario/suite/run")
+    async def run_scenario_suite_lab(request: Request):
+        """运行三窗口 Agent 调试场景，返回主/子 Agent 分窗观测报告。"""
+        try:
+            body = await request.json()
+        except Exception as exc:
+            return JSONResponse({"error": f"bad request: {exc}"}, status_code=400)
+
+        try:
+            suite = _scenario_suite_from_admin_payload(body)
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
+        try:
+            from script.runner.runner import run_scenario_dict, _session_messages
+            container = getattr(request.app.state, "container", None)
+            run_dir = Path("script/logs") / f"admin_suite_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+            windows: dict[str, dict] = {}
+            seed_consumed = False
+            for agent in ("main", "skin_diary", "deep_report"):
+                window = suite["windows"][agent]
+                turns = window.get("turns") or []
+                if not turns:
+                    windows[agent] = {
+                        "agent": agent,
+                        "session_key": window["session_key"],
+                        "turns": [],
+                        "verdict": "SKIPPED",
+                    }
+                    continue
+                scenario = {
+                    "id": f"{suite['id']}_{agent}",
+                    "name": f"{suite['name']} / {agent}",
+                    "description": "Admin Scenario Suite window run",
+                    "agent": agent,
+                    "tenant_key": suite["tenant_key"],
+                    "session_key": window["session_key"],
+                    "initial_stage": suite["initial_stage"],
+                    "wait_side_effects_s": suite["wait_side_effects_s"],
+                    "turns": turns,
+                }
+                if not seed_consumed and suite.get("seed"):
+                    scenario["seed"] = suite["seed"]
+                    seed_consumed = True
+                result = await run_scenario_dict(
+                    scenario,
+                    run_dir=run_dir,
+                    source="admin/scenario-suite",
+                    container=container,
+                )
+                windows[agent] = result
+
+            sessions = {}
+            if container is not None:
+                for agent in ("main", "skin_diary", "deep_report"):
+                    session_key = suite["windows"][agent]["session_key"]
+                    sessions[agent] = await _session_messages(
+                        container,
+                        suite["tenant_key"],
+                        session_key,
+                    )
+
+            verdicts = [
+                item.get("verdict")
+                for item in windows.values()
+                if item.get("verdict") != "SKIPPED"
+            ]
+            return JSONResponse({
+                "report_format": "scenario_suite_v1",
+                "scenario": suite["id"],
+                "tenant_key": suite["tenant_key"],
+                "initial_stage": suite["initial_stage"],
+                "verdict": "PASS" if verdicts and all(v == "PASS" for v in verdicts) else "FAIL",
+                "windows": windows,
+                "sessions": sessions,
+                "run_dir": str(run_dir),
+            })
+        except Exception as exc:
+            logger.exception("admin scenario suite run failed")
             return JSONResponse({"error": str(exc)}, status_code=500)
 
     # ================================================================

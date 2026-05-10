@@ -106,6 +106,7 @@ class SubagentStore:
         on_first_token: Callable[[str], Awaitable[None]] | None = None,
         on_first_token_status: Callable[..., Awaitable[None]] | None = None,
         on_prompt_messages: Callable[[list[dict]], None] | None = None,
+        on_attention_packets: Callable[[list[Any]], None] | None = None,
     ) -> str:
         """执行单轮子 Agent 对话，持久化新消息，返回完整回复文本。
 
@@ -122,6 +123,9 @@ class SubagentStore:
             on_prompt_messages:
                           可选调试观察回调。每次子 Agent 调用主模型前，
                           收到最终 messages；生产路径通常不传。
+            on_attention_packets:
+                          可选调试观察回调。每次子 Agent 实际注入
+                          attention packets 时触发；生产路径通常不传。
 
         Returns:
             完整回复文本（同时已写入 DB）
@@ -297,6 +301,7 @@ class SubagentStore:
                     "media": actual_media,
                 },
                 on_prompt_messages=on_prompt_messages,
+                on_attention_packets=on_attention_packets,
             )
 
             if opener_text:
