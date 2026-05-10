@@ -25,7 +25,7 @@ from simpleclaw.tools.base import Tool
 from simpleclaw.tools.registry import ToolRegistry
 
 from Mojing.agent.capabilities import AgentCapabilities
-from Mojing.config import load_stable_sections
+from Mojing.config import load_device_sections, load_stable_sections
 from Mojing.context import (
     CurrentTimeContextProvider,
     DocumentContextProvider,
@@ -90,6 +90,7 @@ class MainAgent:
         self._stable_cache: dict[str, list[str]] = {
             s: load_stable_sections(stage=s) for s in self._VALID_STAGES
         }
+        self._device_stable_sections = load_device_sections()
 
     # ------------------------------------------------------------------
     # 冷启动装配（SessionStore.get_or_create 调用）
@@ -105,8 +106,10 @@ class MainAgent:
 
         stable_sections 从启动时预热的缓存取；记忆通过 DynamicContextProvider 注入。
         """
-        del capabilities
         stable = self._stable_cache.get(stage) or self._stable_cache["novice"]
+        capabilities = capabilities or AgentCapabilities()
+        if capabilities.device_enabled and self._device_stable_sections:
+            stable = [*stable, *self._device_stable_sections]
         return ContextBuilder(
             stable_sections=stable,
             stable_prompt_providers=self.make_stable_prompt_providers(tenant_key),

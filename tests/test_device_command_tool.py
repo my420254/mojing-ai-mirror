@@ -33,6 +33,14 @@ class _MainAgentForDeviceTest(MainAgent):
     def _make_tool_lifecycle(self):
         return None
 
+    def make_dynamic_context_providers(self, tenant_key: str):
+        del tenant_key
+        return []
+
+    def make_attention_providers(self, tenant_key: str):
+        del tenant_key
+        return []
+
 
 class DeviceCommandToolTest(unittest.IsolatedAsyncioTestCase):
     async def test_missing_device_returns_user_visible_failure(self) -> None:
@@ -195,7 +203,7 @@ class DeviceContextParsingTest(unittest.TestCase):
         )
 
 
-class DeviceCapabilityRegistrationTest(unittest.TestCase):
+class DeviceCapabilityRegistrationTest(unittest.IsolatedAsyncioTestCase):
     def _agent(self) -> MainAgent:
         return _MainAgentForDeviceTest(
             db=None,
@@ -228,6 +236,26 @@ class DeviceCapabilityRegistrationTest(unittest.TestCase):
         self.assertNotIn("device_command", without_device.tool_names)
         self.assertIn("regular_tool", with_device.tool_names)
         self.assertIn("device_command", with_device.tool_names)
+
+    async def test_device_prompt_is_injected_only_when_capability_enabled(self) -> None:
+        agent = self._agent()
+
+        without_device = await agent.make_context_builder(
+            "u1",
+            capabilities=AgentCapabilities(device_enabled=False),
+        )
+        with_device = await agent.make_context_builder(
+            "u1",
+            capabilities=AgentCapabilities(device_enabled=True),
+        )
+
+        without_messages = await without_device.build([], query="拍一张照片")
+        with_messages = await with_device.build([], query="拍一张照片")
+
+        without_prompt = without_messages[0]["content"]
+        with_prompt = with_messages[0]["content"]
+        self.assertNotIn("device_command", without_prompt)
+        self.assertIn("device_command", with_prompt)
 
 
 if __name__ == "__main__":

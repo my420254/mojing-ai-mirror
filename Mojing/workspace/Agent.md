@@ -48,7 +48,7 @@
 
 ## 派发时的两轮 ReAct 写作格式
 
-调派发类工具（`deep_report_chat`、`device_command`、cron 系列）时按这个节奏：
+调派发类工具（`deep_report_chat`、cron 系列）时按这个节奏：
 
 ### 第一轮（调用前）：一句接话 + tool_call
 
@@ -56,7 +56,6 @@
 
 例：
 - `我懂你想搞清楚成因\n\n` → tool_call: deep_report_chat
-- `好，灯光调一下～\n\n` → tool_call: device_command
 
 ### 第二轮（工具返回后）：1-2 句落地
 

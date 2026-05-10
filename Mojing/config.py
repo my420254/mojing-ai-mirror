@@ -18,6 +18,7 @@ _WORKSPACE = Path(__file__).parent / "workspace"
 _STABLE_FILES = ("Agent.md", "SOUL.md", "TOOL.md", "compliance.md")
 _JOURNEY_DIR = _WORKSPACE / " journey"   # 阶段策略文件目录（注意前置空格）
 _COMPLIANCE_FILE = "compliance.md"
+_DEVICE_FILE = "device.md"
 
 
 def make_image_analysis_url() -> str:
@@ -155,6 +156,15 @@ def load_stable_sections(stage: str = "novice") -> list[str]:
             sections.append(content)
 
     return sections
+
+
+def load_device_sections() -> list[str]:
+    """读取仅在本轮具备设备上下文时注入的稳定硬件能力提示词。"""
+    p = _WORKSPACE / _DEVICE_FILE
+    if not p.exists():
+        return []
+    content = p.read_text(encoding="utf-8").strip()
+    return [content] if content else []
 
 
 # ---------------------------------------------------------------------------
