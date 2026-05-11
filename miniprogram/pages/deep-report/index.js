@@ -114,6 +114,7 @@ Page({
     this._loadedReportId = reportId
     // reportId 变化时重置成长图加载标记，下次切到 Tab4 重新拉
     this._growthChartLoaded = false
+    this.setData({ chartPoints: [], chartTick: 0, dayNumber: 1, isFirstReport: true })
     this._loadReport(reportId)
   },
 
@@ -135,11 +136,17 @@ Page({
         }
         id = latest.reportId
       }
+      // 记录真实打开的报告 ID。聊天页入口不带 reportId 时，后续 Tab4 成长图
+      // 仍必须按当前报告快照拉取，不能走 /growth-chart 的全量兼容路径。
+      this._loadedReportId = id
       const report = await getReport(id)
       console.log('[report] getReport raw:', JSON.stringify(report).slice(0, 300))
       if (report && report.pageData) {
         this._distributePageData(report)
         markRead(id).catch(() => {})
+        if (this.data.activeTab === 'track' && !this._growthChartLoaded) {
+          this._loadGrowthChart()
+        }
       } else {
         console.warn('[report] report 或 pageData 为空', report)
       }
@@ -274,6 +281,7 @@ Page({
 
   async _loadGrowthChart() {
     const reqReportId = this._loadedReportId || ''
+    if (!reqReportId) return
     try {
       const { points, dayNumber, isFirstReport } = await getGrowthChart(reqReportId, 50)
       // 竞态保护：用户在 await 期间切到了别的报告，丢弃陈旧响应
