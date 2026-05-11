@@ -24,22 +24,8 @@ class CheckRuntimeStatusTool(Tool):
     """Read recent async task progress for the current user."""
 
     name = "check_runtime_status"
-    description = (
-        "查询当前用户最近异步任务的进度或结果状态。"
-        "当用户询问图片分析、深度报告、肌肤日记是否完成/失败/还要多久/在哪里看时使用。"
-        "这是只读工具，不会触发新任务。"
-    )
-    parameters = {
-        "type": "object",
-        "properties": {
-            "target": {
-                "type": "string",
-                "enum": ["image_analysis", "deep_report", "skin_diary", "all_recent"],
-                "description": "要查询的异步任务类型。",
-            }
-        },
-        "required": ["target"],
-    }
+    description = "查询当前用户最近异步任务的进度或结果状态。这是只读工具，不会触发新任务。"
+    parameters = {"type": "object", "properties": {}, "required": ["target"]}
 
     execution_mode = "inline"
     needs_followup = True
@@ -54,6 +40,7 @@ class CheckRuntimeStatusTool(Tool):
         deep_report_repo: "DeepReportRepository | None" = None,
         skin_diary_result_repo: "SkinDiaryResultRepository | None" = None,
         skin_profile_repo: "SkinProfileRepository | None" = None,
+        include_skin_diary: bool = True,
     ) -> None:
         self._runtime_task_repo = runtime_task_repo
         self._image_repo = image_repo
@@ -63,6 +50,10 @@ class CheckRuntimeStatusTool(Tool):
         self._skin_profile_repo = skin_profile_repo
         self._tenant_key = "__default__"
         self._session_key = ""
+        self._targets = _runtime_status_targets(include_skin_diary=include_skin_diary)
+        self._allowed_targets = set(self._targets)
+        self.description = _runtime_status_description(include_skin_diary=include_skin_diary)
+        self.parameters = _runtime_status_parameters(self._targets)
 
     def set_context(self, *, tenant_key: str = "", session_key: str = "", **_: Any) -> None:
         if tenant_key:
@@ -72,12 +63,21 @@ class CheckRuntimeStatusTool(Tool):
 
     def validate_params(self, params: dict[str, Any]) -> list[str]:
         target = str(params.get("target") or "").strip()
-        if target not in {"image_analysis", "deep_report", "skin_diary", "all_recent"}:
-            return ["target must be one of image_analysis/deep_report/skin_diary/all_recent"]
+        if target not in self._allowed_targets:
+            return [f"target must be one of {'/'.join(self._targets)}"]
         return []
 
     async def execute(self, target: str = "all_recent") -> ToolResult:
         tenant_key = str(self._tenant_key or "").strip()
+        target = str(target or "all_recent").strip()
+        if target not in self._allowed_targets:
+            return _json_result({
+                "ok": False,
+                "target": target,
+                "status": "unsupported_target",
+                "user_visible_summary": "我现在还不能查询这个状态。",
+                "model_guidance": "按当前阶段可见能力回答，不要编造任务结果。",
+            }, ok=False)
         if not tenant_key or tenant_key == "__default__":
             return _json_result({
                 "ok": False,
@@ -87,7 +87,6 @@ class CheckRuntimeStatusTool(Tool):
                 "model_guidance": "请简短说明暂时查不到状态，不要编造任务结果。",
             }, ok=False)
 
-        target = str(target or "all_recent").strip()
         if target == "image_analysis":
             payload = await self._image_analysis_status(tenant_key)
         elif target == "deep_report":
@@ -226,6 +225,39 @@ class CheckRuntimeStatusTool(Tool):
             tenant_key=tenant_key,
             task_type=str(task_type),
         )
+
+
+def _runtime_status_targets(*, include_skin_diary: bool) -> list[str]:
+    targets = ["image_analysis", "deep_report"]
+    if include_skin_diary:
+        targets.append("skin_diary")
+    targets.append("all_recent")
+    return targets
+
+
+def _runtime_status_description(*, include_skin_diary: bool) -> str:
+    subjects = "图片分析、深度报告"
+    if include_skin_diary:
+        subjects += "、肌肤日记"
+    return (
+        "查询当前用户最近异步任务的进度或结果状态。"
+        f"当用户询问{subjects}是否完成/失败/还要多久/在哪里看时使用。"
+        "这是只读工具，不会触发新任务。"
+    )
+
+
+def _runtime_status_parameters(targets: list[str]) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": {
+            "target": {
+                "type": "string",
+                "enum": list(targets),
+                "description": "要查询的异步任务类型。",
+            }
+        },
+        "required": ["target"],
+    }
 
 
 def _json_result(payload: dict[str, Any], *, ok: bool = True) -> ToolResult:

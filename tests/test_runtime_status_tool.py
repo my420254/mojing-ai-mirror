@@ -54,6 +54,43 @@ class _SkinDiaryRepo:
 
 
 class RuntimeStatusToolTest(unittest.IsolatedAsyncioTestCase):
+    async def test_schema_excludes_skin_diary_when_disabled(self) -> None:
+        tool = CheckRuntimeStatusTool(
+            runtime_task_repo=_RuntimeTaskRepo(),
+            include_skin_diary=False,
+        )
+
+        target_schema = tool.parameters["properties"]["target"]
+
+        self.assertNotIn("skin_diary", target_schema["enum"])
+        self.assertNotIn("肌肤日记", tool.description)
+        self.assertEqual(
+            tool.validate_params({"target": "skin_diary"}),
+            ["target must be one of image_analysis/deep_report/all_recent"],
+        )
+
+    async def test_schema_includes_skin_diary_by_default(self) -> None:
+        tool = CheckRuntimeStatusTool(runtime_task_repo=_RuntimeTaskRepo())
+
+        target_schema = tool.parameters["properties"]["target"]
+
+        self.assertIn("skin_diary", target_schema["enum"])
+        self.assertIn("肌肤日记", tool.description)
+
+    async def test_execute_rejects_skin_diary_when_disabled(self) -> None:
+        tool = CheckRuntimeStatusTool(
+            runtime_task_repo=_RuntimeTaskRepo(),
+            include_skin_diary=False,
+        )
+        tool.set_context(tenant_key="tenant-1", session_key="main:tenant-1")
+
+        result = await tool.execute(target="skin_diary")
+        payload = json.loads(result.content)
+
+        self.assertFalse(result.ok)
+        self.assertEqual(payload["status"], "unsupported_target")
+        self.assertIn("不要编造", payload["model_guidance"])
+
     async def test_image_analysis_running(self) -> None:
         tool = CheckRuntimeStatusTool(
             runtime_task_repo=_RuntimeTaskRepo(

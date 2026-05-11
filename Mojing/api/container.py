@@ -187,7 +187,19 @@ async def build_container() -> AppContainer:
     )
     subagents = [skin_diary_subagent, deep_report_subagent]
 
+    _NOVICE_ONLY = frozenset({"novice"})
     _EXPLORE_AND_ABOVE = frozenset({"explore", "mature"})
+
+    def _runtime_status_tool(*, include_skin_diary: bool) -> CheckRuntimeStatusTool:
+        return CheckRuntimeStatusTool(
+            runtime_task_repo=task_repo,
+            image_repo=image_repo,
+            document_repo=doc_repo,
+            deep_report_repo=deep_report_repo,
+            skin_diary_result_repo=skin_diary_result_repo,
+            skin_profile_repo=skin_profile_repo,
+            include_skin_diary=include_skin_diary,
+        )
 
     main_agent = MainAgent(
         db=db,
@@ -209,14 +221,6 @@ async def build_container() -> AppContainer:
                 image_repo=image_repo,
                 runtime_task_repo=task_repo,
             ),
-            lambda _: CheckRuntimeStatusTool(
-                runtime_task_repo=task_repo,
-                image_repo=image_repo,
-                document_repo=doc_repo,
-                deep_report_repo=deep_report_repo,
-                skin_diary_result_repo=skin_diary_result_repo,
-                skin_profile_repo=skin_profile_repo,
-            ),
             lambda _: CronAddOnceTool(cron_repo),
             lambda _: CronAddIntervalTool(cron_repo),
             lambda _: CronAddCronTool(cron_repo),
@@ -231,6 +235,8 @@ async def build_container() -> AppContainer:
             ),
         ],
         staged_tool_factories=[
+            (_NOVICE_ONLY, lambda _: _runtime_status_tool(include_skin_diary=False)),
+            (_EXPLORE_AND_ABOVE, lambda _: _runtime_status_tool(include_skin_diary=True)),
             (_EXPLORE_AND_ABOVE, lambda _: NotifySkinDiaryChatTool()),
         ],
     )
