@@ -14,7 +14,7 @@ import {
 } from '../../api/chat'
 import {
   createAiProtocolStream,
-  formatChatHistoryAiPlainText,
+  splitChatHistoryAiToBubbleTexts,
   type AiProtocolStreamHandle,
   type AiProtocolStreamMessage,
 } from '../../utils/ai-protocol-stream'
@@ -276,16 +276,13 @@ function applyFirstAiWelcomeNickname(messages: ChatMessage[]): ChatMessage[] {
 }
 
 function mapHistoryVosToMessages(rows: ChatMessageVO[]): ChatMessage[] {
-  return (rows || []).map((m, i) => {
+  const out: ChatMessage[] = []
+  ;(rows || []).forEach((m, i) => {
     const isUser = m.senderType === 'user'
     let content = (m.content || '').trim()
     if (!content && m.voiceText) content = m.voiceText
     if (!content && (m.imageUrl || m.messageType === 'image')) content = '[图片]'
     if (!content && m.voiceUrl) content = '[语音]'
-    // 落库 AI 文本常含魔镜协议标记；流式已剥除，历史需同样清洗（与 mojing-uniapp loadHistoryMessages 结构化分支对齐）
-    if (!isUser && content) {
-      content = formatChatHistoryAiPlainText(content, m.messageType)
-    }
 
     const base: ChatMessage = {
       role: isUser ? 'user' : 'ai',
@@ -296,20 +293,40 @@ function mapHistoryVosToMessages(rows: ChatMessageVO[]): ChatMessage[] {
     }
 
     if (isUser && (m.imageUrl || m.messageType === 'image')) {
-      return {
+      out.push({
         ...base,
         msgType: 'image',
         imageUrl: m.imageUrl || '',
         content: content || '',
-      }
+      })
+      return
     }
 
-    return {
+    if (!isUser && content) {
+      const parts = splitChatHistoryAiToBubbleTexts(m.content || '', m.messageType)
+      const idBase = String(m.messageId || `hist-${i}`)
+      if (!parts.length) {
+        out.push({ ...base, msgType: 'text', content: ' ' })
+        return
+      }
+      parts.forEach((part, j) => {
+        out.push({
+          ...base,
+          msgType: 'text',
+          msgKey: parts.length > 1 ? `${idBase}~${j}` : idBase,
+          content: part.trim() || ' ',
+        })
+      })
+      return
+    }
+
+    out.push({
       ...base,
       msgType: 'text',
       content: content || ' ',
-    }
+    })
   })
+  return out
 }
 
 /** 仅魔镜：用户条发送失败（Figma 1613:3324 点击重试） */
@@ -1057,13 +1074,23 @@ Page({
     this.setData({ [key]: !this.data.messages[idx].thinkingOpen })
   },
 
-  computeInputCanSend(nextValue?: string, pendingPhotoPathOverride?: string): boolean {
+  /**
+   * 是否可发送（有字或有待发图）。
+   * 与 pendingImages / pendingPhotoPath 同次 setData 时 `this.data` 仍是旧值，需传入 snapshot。
+   */
+  computeInputCanSend(
+    nextValue?: string,
+    pendingImagesSnapshot?: string[],
+    pendingPhotoPathSnapshot?: string | null,
+  ): boolean {
     if (this.data.type === 'genie' && this.data.genieSending) return false
     const text = (nextValue != null ? nextValue : this.data.inputValue || '').trim()
-    const hasPendingPhoto =
-      pendingPhotoPathOverride != null
-        ? Boolean(pendingPhotoPathOverride)
-        : Boolean(this.data.pendingPhotoPath) || this.data.pendingImages.length > 0
+    const imgs = pendingImagesSnapshot !== undefined ? pendingImagesSnapshot : this.data.pendingImages
+    const photoPath =
+      pendingPhotoPathSnapshot !== undefined
+        ? pendingPhotoPathSnapshot || ''
+        : this.data.pendingPhotoPath || ''
+    const hasPendingPhoto = Boolean(photoPath) || imgs.length > 0
     if (!text && !hasPendingPhoto) return false
     if (this.data.type === 'genie' && this.data.genieChatNeedLogin) return false
     return true
@@ -1125,7 +1152,7 @@ Page({
         const imagePath = this.data.pendingImages[0]
         this.setData({
           pendingImages: [],
-          inputCanSend: this.computeInputCanSend(this.data.inputValue),
+          inputCanSend: this.computeInputCanSend(this.data.inputValue, []),
           ...this._msgListHeightsDataForInputStrip(false),
         })
         void this.applySkinAnalysisFromImage(imagePath)
@@ -1591,7 +1618,7 @@ Page({
       pendingImages,
       pendingPhotoPath: '',
       showAttach: false,
-      inputCanSend: this.computeInputCanSend(this.data.inputValue),
+      inputCanSend: this.computeInputCanSend(this.data.inputValue, pendingImages, ''),
       ...this._msgListHeightsDataForInputStrip(pendingImages.length > 0),
     })
   },
@@ -1600,7 +1627,7 @@ Page({
     if (this.data.pendingImages.length > 0) {
       this.setData({
         pendingImages: [],
-        inputCanSend: this.computeInputCanSend(this.data.inputValue),
+        inputCanSend: this.computeInputCanSend(this.data.inputValue, []),
         ...this._msgListHeightsDataForInputStrip(false),
       })
       return
@@ -1608,7 +1635,7 @@ Page({
     if (!this.data.pendingPhotoPath) return
     this.setData({
       pendingPhotoPath: '',
-      inputCanSend: this.computeInputCanSend(this.data.inputValue),
+      inputCanSend: this.computeInputCanSend(this.data.inputValue, [], ''),
       ...this._msgListHeightsDataForInputStrip(false),
     })
   },
@@ -2083,7 +2110,7 @@ Page({
           const pendingImages = [...this.data.pendingImages, ...paths]
           this.setData({
             pendingImages,
-            inputCanSend: this.computeInputCanSend(this.data.inputValue),
+            inputCanSend: this.computeInputCanSend(this.data.inputValue, pendingImages),
             ...this._msgListHeightsDataForInputStrip(pendingImages.length > 0),
           })
         }
@@ -2101,7 +2128,7 @@ Page({
     const pendingImages = this.data.pendingImages.filter((_, i) => i !== idx)
     this.setData({
       pendingImages,
-      inputCanSend: this.computeInputCanSend(this.data.inputValue),
+      inputCanSend: this.computeInputCanSend(this.data.inputValue, pendingImages),
       ...this._msgListHeightsDataForInputStrip(pendingImages.length > 0),
     })
   },

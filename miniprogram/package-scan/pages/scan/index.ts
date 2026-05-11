@@ -1,6 +1,6 @@
-import { clearBindFlowDraftState } from '../../utils/bind-flow-state'
+import { clearBindFlowDraftState } from '../../../utils/bind-flow-state'
 import { decodeQrFromImagePath } from '../../utils/decode-qr-from-image'
-import { parseQrContent } from '../../utils/qr-parser'
+import { parseQrContent } from '../../../utils/qr-parser'
 
 const app = getApp<IAppOption>()
 

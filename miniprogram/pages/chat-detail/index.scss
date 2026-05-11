@@ -668,7 +668,7 @@
   display: block;
 }
 
-// Figma 8:3792 — pill card, pink border rgba(242,196,179,0.6), shadow 0 2px 6px
+// Figma 8:3792 — pill card（报告等模式）；粉边 + 浅阴影
 .input-card {
   background: #ffffff;
   border: 1.9px solid rgba(242, 196, 179, 0.6);
@@ -679,6 +679,17 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+// 魔镜精灵 — 新手期 UI（Figma 1:80814 / 输入 1:80941）：无粉色主描边、无外阴影；描边用 px 才能在真机稳定可见（1rpx+低透明度在手机上常显示不出）
+.input-card--genie {
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  box-shadow: none;
+  box-sizing: border-box;
+}
+
+.input-card--genie .pending-images__divider {
+  background: rgba(196, 145, 126, 0.3);
 }
 
 // 主输入行：[+] [textarea] [send]，多行自适应
@@ -736,9 +747,10 @@
 }
 
 .input-plus-icon {
-  font-size: 21px;
-  color: #8a8a8a;
-  line-height: 1;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  display: block;
 }
 
 // 魔镜思考中：+ 附件不可点（视觉弱化）
@@ -1251,7 +1263,7 @@
   }
 }
 
-// ── 待发图片缩略图区（对齐新手期 UI 1:80814：粉线分隔预览区与输入行，不用灰缝） ──
+// ── 待发图片缩略图区：预览与输入行之间的分隔线（默认 45% 透明度；魔镜精灵见 .input-card--genie .pending-images__divider） ──
 .pending-images {
   overflow: hidden;
   display: flex;

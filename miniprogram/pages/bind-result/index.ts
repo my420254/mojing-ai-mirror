@@ -254,7 +254,7 @@ Page({
   onBackToScan() {
     clearBindFlowDraftState()
     wx.redirectTo({
-      url: '/pages/scan/index',
+      url: '/package-scan/pages/scan/index',
       fail: () => {
         wx.showToast({ title: '无法打开扫一扫', icon: 'none' })
       },

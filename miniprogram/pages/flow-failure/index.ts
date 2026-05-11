@@ -31,7 +31,7 @@ Page({
     const { scenario } = this.data
     if (scenario === 'scan') {
       wx.redirectTo({
-        url: '/pages/scan/index',
+        url: '/package-scan/pages/scan/index',
         fail: () => wx.showToast({ title: '无法打开扫一扫', icon: 'none' }),
       })
       return
@@ -55,7 +55,7 @@ Page({
     if (scenario === 'device_connect' || scenario === 'provisioning') {
       clearBindFlowDraftState()
       wx.redirectTo({
-        url: '/pages/scan/index',
+        url: '/package-scan/pages/scan/index',
         fail: () => wx.showToast({ title: '无法打开扫一扫', icon: 'none' }),
       })
       return

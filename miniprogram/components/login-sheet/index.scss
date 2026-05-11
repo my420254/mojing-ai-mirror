@@ -5,13 +5,13 @@
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
+  overflow: hidden;
 }
 
 .login-sheet-mask {
-  flex: 1;
-  min-height: 0;
+  position: absolute;
+  inset: 0;
   background: rgba(43, 43, 43, 0.35);
-  position: relative;
   z-index: 0;
 }
 
@@ -19,32 +19,32 @@
 /* 用 px + 分列属性：部分机型上 rpx 简写 border-radius 对含原生 button 的面板整体不生效。 */
 $login-sheet-top-radius-px: 32px;
 
-/* 外层勿 overflow:hidden，否则会裁掉向上的 box-shadow；圆角由内层 __clip 承担裁剪 */
+/* panel-clip 仅作定位容器，圆角由内层 panel 自身绘制 */
 .login-sheet-panel-clip {
   position: relative;
   z-index: 2;
   width: 100%;
   flex-shrink: 0;
+  border-radius: $login-sheet-top-radius-px $login-sheet-top-radius-px 0 0;
+  overflow: hidden;
+  background-color: #fff6f4;
 }
 
+/* 已移除 box-shadow：部分机型上 border-radius + box-shadow 同层会叠出方形阴影轮廓。
+   无 overflow:hidden：此属性与 translateZ 同时存在时在部分 WebView 上会破坏 border-radius 裁剪。 */
 .login-sheet-panel {
   position: relative;
   width: 100%;
   height: auto;
-  /* 圆角 + 阴影在本层；裁剪与 max-height 在内层 __clip，避免 overflow+shadow 叠出方框轮廓 */
-  border-radius: $login-sheet-top-radius-px $login-sheet-top-radius-px 0 0;
-  transform: translateZ(0);
-  -webkit-transform: translateZ(0);
-  -webkit-backface-visibility: hidden;
-  backface-visibility: hidden;
-  background-color: #fff6f4;
+  border-radius: inherit;
+  overflow: inherit;
+  background-color: transparent;
   padding-bottom: env(safe-area-inset-bottom);
   box-sizing: border-box;
-  box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.12);
 }
 
 .login-sheet-panel__clip {
-  border-radius: $login-sheet-top-radius-px $login-sheet-top-radius-px 0 0;
+  border-radius: inherit;
   overflow: hidden;
   max-height: 50vh;
 }
@@ -161,7 +161,7 @@ button.login-sheet__btn.login-sheet__btn--wechat.btn.btn--native-phone {
 }
 
 .login-sheet__btn--outline .login-sheet__btn-label {
-  color: #8b6914;
+  color: #2b2b2b;
 }
 
 .login-sheet__agree {
@@ -211,7 +211,7 @@ button.login-sheet__btn.login-sheet__btn--wechat.btn.btn--native-phone {
 }
 
 .login-sheet__agree-link {
-  color: #8b6914;
+  color: #d77c8f;
   font-weight: 600;
   display: inline;
 }

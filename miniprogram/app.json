@@ -21,7 +21,6 @@
     "pages/device-manage/index",
     "pages/device-detail/index",
     "pages/settings/index",
-    "pages/scan/index",
     "pages/flow-failure/index",
     "pages/deep-report/index",
     "pages/deep-report-overview/index",
@@ -46,5 +45,12 @@
   },
   "style": "v2",
   "sitemapLocation": "sitemap.json",
-  "lazyCodeLoading": "requiredComponents"
+  "lazyCodeLoading": "requiredComponents",
+  "subpackages": [
+    {
+      "root": "package-scan",
+      "name": "scan",
+      "pages": ["pages/scan/index"]
+    }
+  ]
 }

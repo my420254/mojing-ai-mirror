@@ -495,12 +495,111 @@ export function stripMojingAiProtocolForDisplay(raw: string): string {
   return stripMarkdownEmphasisForDisplay(t).trim()
 }
 
+/** 与流式 createAiProtocolStream 中 [TOOL] 分支一致：空气泡不新开 */
+function historyPlaceholderBubbleContent(c: string | undefined): boolean {
+  return (
+    c === '正在思考中...' ||
+    c === '…' ||
+    c === '魔镜正在深度分析中，请稍候...' ||
+    c === '正在上传照片，请稍候...' ||
+    c === '收到你的照片啦！魔镜正在为你深度检测肤况...'
+  )
+}
+
 /**
- * GET /chat/history 里单条 AI 文本：可能是结构化 JSON（与 uniapp loadHistoryMessages 一致）或带协议前缀的纯文本。
+ * 将落库 AI 原文按 [CHAT]/[TOOL]/[BREAK] 切成多段，与流式多气泡一致（历史页曾只 strip 标记导致合成一条）。
  */
-export function formatChatHistoryAiPlainText(raw: string, messageType?: string): string {
-  if (!raw) return ''
-  if (messageType && messageType !== 'text') return raw.trim()
+function splitProtocolStringIntoBubbles(rawIn: string): string[] {
+  const raw0 = stripThinkingBlocksForDisplay(String(rawIn))
+  let skipNeedDigits = false
+  const pieces: string[] = ['']
+  let active = 0
+
+  function bubbleHasVisibleContent(): boolean {
+    const c = pieces[active] ?? ''
+    const t = c.trim()
+    if (!t) return false
+    return !historyPlaceholderBubbleContent(c)
+  }
+
+  function appendText(t: string) {
+    if (!t) return
+    pieces[active] = stripMarkdownEmphasisForDisplay((pieces[active] || '') + t)
+  }
+
+  function pushNew() {
+    pieces.push('')
+    active = pieces.length - 1
+  }
+
+  let i = 0
+  while (i < raw0.length) {
+    if (skipNeedDigits) {
+      while (i < raw0.length && /\d/.test(raw0[i])) i++
+      if (i >= raw0.length) break
+      skipNeedDigits = false
+      continue
+    }
+
+    if (raw0.startsWith(MARK_CHAT, i)) {
+      active = 0
+      i += MARK_CHAT.length
+      continue
+    }
+
+    if (raw0.startsWith(MARK_TOOL, i)) {
+      if (!bubbleHasVisibleContent()) {
+        i += MARK_TOOL.length
+        continue
+      }
+      pushNew()
+      i += MARK_TOOL.length
+      continue
+    }
+
+    if (raw0.startsWith(MARK_BREAK, i)) {
+      pushNew()
+      i += MARK_BREAK.length
+      continue
+    }
+
+    if (raw0.startsWith(MARK_NEED, i)) {
+      i += MARK_NEED.length
+      skipNeedDigits = true
+      continue
+    }
+
+    if (raw0.startsWith(MARK_TOOL_CALLED, i)) {
+      const closeIdx = raw0.indexOf(']', i + MARK_TOOL_CALLED.length)
+      if (closeIdx !== -1) {
+        i = closeIdx + 1
+        continue
+      }
+      break
+    }
+
+    const next = raw0.indexOf('[', i)
+    const end = next === -1 ? raw0.length : next
+    const text = raw0.slice(i, end)
+    if (text) appendText(text)
+    i = end
+  }
+
+  let result = pieces.map((p) => stripMojingAiProtocolForDisplay(p).trim())
+  while (result.length > 1 && !result[result.length - 1]) result.pop()
+  result = result.filter(Boolean)
+  return result
+}
+
+/**
+ * GET /chat/history 单条 AI：拆成与 {@link createAiProtocolStream} 相同语义的多条展示用纯文本（每元素一气泡）。
+ */
+export function splitChatHistoryAiToBubbleTexts(raw: string, messageType?: string): string[] {
+  if (!raw) return []
+  if (messageType && messageType !== 'text') {
+    const t = raw.trim()
+    return t ? [t] : []
+  }
   const head = raw.trimStart()
   if (head.startsWith('{')) {
     try {
@@ -510,18 +609,26 @@ export function formatChatHistoryAiPlainText(raw: string, messageType?: string):
       }
       if (o?.type === 'structured' && Array.isArray(o.segments)) {
         const skip = new Set(['TOOL_CALLED', 'THINKING', 'REASONING', 'THINK'])
-        return stripMarkdownEmphasisForDisplay(
-          o.segments
-            .filter((seg) => !skip.has((seg.type || '').toUpperCase()))
-            .map((seg) => stripThinkingBlocksForDisplay(seg.content || ''))
-            .filter(Boolean)
-            .join('\n\n')
-            .trim(),
-        )
+        return o.segments
+          .filter((seg) => !skip.has((seg.type || '').toUpperCase()))
+          .map((seg) =>
+            stripMarkdownEmphasisForDisplay(
+              stripThinkingBlocksForDisplay(seg.content || ''),
+            ).trim(),
+          )
+          .filter(Boolean)
       }
     } catch {
-      /* 非 JSON，走协议剥离 */
+      /* 非 JSON，走协议切分 */
     }
   }
-  return stripMojingAiProtocolForDisplay(raw)
+  return splitProtocolStringIntoBubbles(raw)
+}
+
+/**
+ * GET /chat/history 里单条 AI 文本：可能是结构化 JSON（与 uniapp loadHistoryMessages 一致）或带协议前缀的纯文本。
+ * 会话列表预览等单字段展示：多气泡以换行拼接。
+ */
+export function formatChatHistoryAiPlainText(raw: string, messageType?: string): string {
+  return splitChatHistoryAiToBubbleTexts(raw, messageType).join('\n\n').trim()
 }

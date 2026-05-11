@@ -1,12 +1,25 @@
 import { FIGMA_FAIRY_AVATAR } from '../../constants/figma-assets'
-import { loadGenieFabMessageList, type GenieFabMessageItem } from '../../utils/genie-fab-messages'
-import { getAccessToken } from '../../utils/request'
+import { ChatApi } from '../../api/chat'
 import DeepReportApi from '../../api/deep-report'
+import {
+  createAiProtocolStream,
+  type AiProtocolStreamHandle,
+  type AiProtocolStreamMessage,
+} from '../../utils/ai-protocol-stream'
+import {
+  type ChatMessage,
+  enrichAiBubbleFlags,
+  ensureGenieSessionId,
+  loadGenieSheetHistoryFromApi,
+  mapPatchUserByKey,
+  withTimeDividers,
+} from '../../utils/genie-sheet-chat'
+import { getAccessToken } from '../../utils/request'
+import { sseDiag } from '../../utils/sse-diagnostics'
 
 const REPORT_INLINE_CHEVRON_SRC = '/assets/images/report_inline_chevron.png'
 const FAB_POS_STORAGE_KEY = 'genie-fab-position'
 
-/** 存比例 [0,1]，避免换机/横竖屏时像素失效 */
 interface StoredFabRatios {
   xRatio: number
   yRatio: number
@@ -100,35 +113,54 @@ function clampFabPosition(
   }
 }
 
+/** 真机与开发者工具对 vh 口径常不一致，用 windowHeight 算弹层像素更稳 */
+function sheetPopupLayoutPx(whRaw: number): { panelPx: number; bodyInnerGuessPx: number } {
+  const wh = Math.max(400, Math.floor(whRaw || 640))
+  const panelPx = Math.max(360, Math.min(Math.round(wh * 0.75), Math.round(wh * 0.88)))
+  const chromePx = Math.round(Math.min(280, wh * 0.22))
+  const bodyInnerGuessPx = Math.max(200, panelPx - chromePx)
+  return { panelPx, bodyInnerGuessPx }
+}
+
+type FabThis = WechatMiniprogram.Component.TrivialInstance & {
+  data: Record<string, unknown>
+  setData: (d: Record<string, unknown>) => void
+}
+
 Component({
   data: {
     fairyAvatarSrc: FIGMA_FAIRY_AVATAR,
     reportInlineChevronSrc: REPORT_INLINE_CHEVRON_SRC,
-    messageList: [] as GenieFabMessageItem[],
-    /** 半屏 scroll-view 滚至最后一条（时间正序后最新在底部） */
-    fabScrollIntoView: '',
+    /** 半屏内与 chat-detail 同结构的会话消息 */
+    sheetMessages: [] as ChatMessage[],
+    sheetScrollIntoView: '',
+    sheetInputValue: '',
+    sheetInputCanSend: false,
+    sheetGenieSending: false,
+    sheetHistoryLoading: false,
+    /** scroll-view 内层 min-height（px）；辅以测量/兜底，避免真机 boundingClientRect 偏小留白板 */
+    sheetBodyInnerMinPx: 0,
+    /** 半屏白底高度（px），勿用 vh：真机与开发者工具差异大 */
+    sheetPanelHeightPx: 0,
+    /** 点击全屏时，先执行底部向上拓展动画 */
+    sheetExpandingToFull: false,
     showChatBottomSheet: false,
     chatBottomSheetActive: false,
     fabLeftPx: 0,
     fabTopPx: 0,
-    /** 未登录时半屏内展示登录说明，点击入口跳转激活页 */
     fabNeedLogin: false,
-    /**
-     * 深度报告生成进度（-1 = 未触发/不显示；0-100 = 生成进度百分比）。
-     * 后端当前仅在报告已生成时返回数据，故存在报告时置 100；
-     * 若后端后续提供进度字段（如 progress），直接读取即可。
-     */
     reportProgress: -1 as number,
+    sendArrowIdle: '../../assets/icons/send-arrow-idle-figma-80873.svg',
+    sendArrowActive: '../../assets/icons/send-arrow-active-figma-80873.svg',
   },
 
   lifetimes: {
-    /**
-     * 勿在 attached 里读 Storage + setData：Skyline/glass-easel 首帧尚未就绪时易触发
-     * 渲染层 getGlobalStorage / setGlobalStorage fail: too early，Tab 切换进「我的」会像错乱。
-     */
     ready() {
       this.syncFabPosition()
       this.syncFabNeedLogin()
+    },
+    detached() {
+      this.cleanupSheetStream()
     },
   },
 
@@ -137,15 +169,26 @@ Component({
       this.syncFabPosition()
       this.syncFabNeedLogin()
       if (getAccessToken()) {
-        void loadGenieFabMessageList().then((list) => this.applyFabMessageList(list))
         void this.syncReportProgress()
+        if (this.data.showChatBottomSheet) {
+          void this.loadSheetHistory()
+          setTimeout(() => this.measureSheetScrollBody(), 120)
+        }
       } else {
-        this.setData({ messageList: [], fabScrollIntoView: '', reportProgress: -1 })
+        this.setData({ sheetMessages: [], sheetScrollIntoView: '', reportProgress: -1 })
       }
     },
     hide() {
       if (this.data.showChatBottomSheet) {
-        this.setData({ chatBottomSheetActive: false, showChatBottomSheet: false })
+        this.cleanupSheetStream()
+        this.setData({
+          chatBottomSheetActive: false,
+          showChatBottomSheet: false,
+          sheetGenieSending: false,
+          sheetBodyInnerMinPx: 0,
+          sheetPanelHeightPx: 0,
+          sheetExpandingToFull: false,
+        })
         const bar = getPageTabBar()
         if (bar) bar.setData({ hidden: false })
       }
@@ -153,16 +196,144 @@ Component({
   },
 
   methods: {
+    cleanupSheetStream(this: FabThis) {
+      ;(this as unknown as { _manualStopSending?: boolean })._manualStopSending = true
+      try {
+        ;(this as unknown as { _activeSseTask?: { abort?: () => void } })._activeSseTask?.abort?.()
+      } catch {
+        /* ignore */
+      }
+      ;(this as unknown as { _activeSseTask?: unknown })._activeSseTask = null
+      ;(this as unknown as { _activeAiStream?: { destroy?: () => void } })._activeAiStream?.destroy?.()
+      ;(this as unknown as { _activeAiStream?: unknown })._activeAiStream = null
+      ;(this as unknown as { _manualStopSending?: boolean })._manualStopSending = false
+    },
+
     syncFabNeedLogin() {
       this.setData({ fabNeedLogin: !getAccessToken() })
     },
 
-    /**
-     * 查询最新深度报告状态，更新 reportProgress：
-     * - 未触发/后端无数据 → -1（隐藏报告条目）
-     * - 报告已生成      → 100（后端若新增 progress 字段可直接读取替换）
-     */
-    async syncReportProgress() {
+    computeSheetInputCanSend(this: FabThis, nextValue?: string): boolean {
+      if (this.data.sheetGenieSending) return false
+      const text = (nextValue != null ? nextValue : String(this.data.sheetInputValue || '')).trim()
+      return text.length > 0
+    },
+
+    /** 附件（拍照等）与完整输入体验一致：引导全屏会话页 */
+    onSheetAttachTap(this: FabThis) {
+      if (!getAccessToken()) {
+        wx.showToast({ title: '请先登录', icon: 'none' })
+        return
+      }
+      wx.showToast({ title: '拍照、相册请在全屏对话中使用', icon: 'none', duration: 2000 })
+      void Promise.resolve().then(() => this.openFullChatPage())
+    },
+
+    openFullChatPage(this: FabThis) {
+      if (!getAccessToken()) {
+        wx.navigateTo({ url: '/pages/activate/index?from=chat' })
+        return
+      }
+      if (this.data.sheetExpandingToFull) return
+      this.cleanupSheetStream()
+      const sys = wx.getSystemInfoSync()
+      const wh = sys.windowHeight || sys.screenHeight || 640
+      const chromePx = Math.round(Math.min(280, wh * 0.22))
+      this.setData({
+        sheetExpandingToFull: true,
+        sheetPanelHeightPx: wh,
+        sheetBodyInnerMinPx: Math.max(200, wh - chromePx),
+      })
+      const bar = getPageTabBar()
+      if (bar) bar.setData({ hidden: false })
+      setTimeout(() => {
+        wx.navigateTo({
+          url: '/pages/chat-detail/index?type=genie',
+          animationType: 'none',
+          animationDuration: 0,
+        } as WechatMiniprogram.NavigateToOption)
+      }, 260)
+    },
+
+    onSheetHandleTouchStart(this: FabThis, e: WechatMiniprogram.TouchEvent) {
+      ;(this as unknown as { _sheetHandleY0?: number })._sheetHandleY0 = e.touches[0].clientY
+      ;(this as unknown as { _sheetHandleExpandArm?: boolean })._sheetHandleExpandArm = false
+    },
+
+    onSheetHandleTouchMove(this: FabThis, e: WechatMiniprogram.TouchEvent) {
+      const y0 = (this as unknown as { _sheetHandleY0?: number })._sheetHandleY0 ?? e.touches[0].clientY
+      const dy = y0 - e.touches[0].clientY
+      if (dy > 40) {
+        ;(this as unknown as { _sheetHandleExpandArm?: boolean })._sheetHandleExpandArm = true
+      }
+    },
+
+    onSheetHandleTouchEnd(this: FabThis) {
+      const arm = (this as unknown as { _sheetHandleExpandArm?: boolean })._sheetHandleExpandArm
+      ;(this as unknown as { _sheetHandleExpandArm?: boolean })._sheetHandleExpandArm = false
+      if (arm) {
+        this.openFullChatPage()
+      }
+    },
+
+    onSheetInput(this: FabThis, e: WechatMiniprogram.TextareaInput) {
+      const next = e.detail.value || ''
+      this.setData({
+        sheetInputValue: next,
+        sheetInputCanSend: this.computeSheetInputCanSend(next),
+      })
+    },
+
+    onSheetConfirmSend(this: FabThis) {
+      this.onSheetSendAction()
+    },
+
+    onStopSheetThinking(this: FabThis) {
+      if (!this.data.sheetGenieSending) return
+      ;(this as unknown as { _manualStopSending?: boolean })._manualStopSending = true
+      this.cleanupSheetStream()
+      const msgs = (this.data.sheetMessages as ChatMessage[]).map((m) =>
+        m.role === 'ai' && m.thinkingActive ? { ...m, thinkingActive: false } : m,
+      )
+      const lastAiIdx = [...msgs].reverse().findIndex((m) => m.role === 'ai')
+      if (lastAiIdx >= 0) {
+        const idx = msgs.length - 1 - lastAiIdx
+        const target = msgs[idx]
+        msgs[idx] = {
+          ...target,
+          content: String(target.content || '').trim() || '已停止思考',
+          thinkingActive: false,
+          showImageSseLoading: false,
+        }
+      }
+      this.setData({
+        sheetMessages: enrichAiBubbleFlags(msgs, { genieSending: false }),
+        sheetGenieSending: false,
+        sheetInputCanSend: this.computeSheetInputCanSend(),
+      })
+      ;(this as unknown as { _manualStopSending?: boolean })._manualStopSending = false
+    },
+
+    onSheetSendAction(this: FabThis) {
+      if (this.data.sheetGenieSending) {
+        this.onStopSheetThinking()
+        return
+      }
+      const text = String(this.data.sheetInputValue || '').trim()
+      if (!text) return
+      void this.sendSheetTextMessage(text)
+    },
+
+    onRetrySheetUserMessage(this: FabThis, e: WechatMiniprogram.TouchEvent) {
+      const k = (e.currentTarget as { dataset?: { msgKey?: string } })?.dataset?.msgKey
+      if (!k) return
+      const raw = (this.data.sheetMessages as ChatMessage[]).filter((m) => m.role !== 'time')
+      const m = raw.find((x) => x.msgKey === k && x.role === 'user')
+      if (!m || m.sendStatus !== 'failed' || m.msgType !== 'text') return
+      void this.sendSheetTextMessage(String(m.content || ''), { retryUserMsgKey: k })
+    },
+
+    async syncReportProgress(this: FabThis) {
       if (!getAccessToken()) {
         this.setData({ reportProgress: -1 })
         return
@@ -174,7 +345,6 @@ Component({
           auth: true,
         })
         if (res.code === 0 && res.data != null) {
-          // 后端返回报告对象时视为已生成；若后续 VO 增加 progress 字段，改为 res.data.progress
           this.setData({ reportProgress: 100 })
         } else {
           this.setData({ reportProgress: -1 })
@@ -184,18 +354,82 @@ Component({
       }
     },
 
-    /** 半屏列表：时间正序后最新在底部，滚至最后一条 */
-    applyFabMessageList(list: GenieFabMessageItem[]) {
-      this.setData({ messageList: list, fabScrollIntoView: '' })
-      const n = list.length
-      if (n > 0) {
-        setTimeout(() => {
-          this.setData({ fabScrollIntoView: `fab-msg-${n - 1}` })
-        }, 80)
+    async loadSheetHistory(this: FabThis) {
+      if (!getAccessToken()) return
+      const loadStartedAt = Date.now()
+      this.setData({ sheetHistoryLoading: true })
+      try {
+        const msgs = await loadGenieSheetHistoryFromApi()
+        const lastSend = (this as unknown as { _sheetGenieLastSendAt?: number })._sheetGenieLastSendAt || 0
+        if (lastSend > loadStartedAt) {
+          this.setData({ sheetHistoryLoading: false })
+          return
+        }
+        const n = msgs.length
+        this.setData(
+          {
+            sheetMessages: msgs,
+            sheetHistoryLoading: false,
+            sheetScrollIntoView: '',
+          },
+          () => {
+            this.measureSheetScrollBody()
+            if (n > 0) {
+              setTimeout(() => {
+                this.setData({ sheetScrollIntoView: `fab-msg-${n - 1}` })
+              }, 80)
+            }
+          },
+        )
+      } catch {
+        this.setData({ sheetHistoryLoading: false })
       }
     },
 
-    syncFabPosition() {
+    _scrollSheetToEnd(this: FabThis) {
+      const msgs = this.data.sheetMessages as ChatMessage[]
+      const n = msgs.length
+      this.setData({ sheetScrollIntoView: '' })
+      if (n > 0) {
+        setTimeout(() => this.setData({ sheetScrollIntoView: `fab-msg-${n - 1}` }), 80)
+      }
+    },
+
+    measureSheetScrollBody(this: FabThis) {
+      if (!this.data.showChatBottomSheet) return
+      const sys = wx.getSystemInfoSync()
+      const wh = sys.windowHeight || sys.screenHeight || 640
+      const { bodyInnerGuessPx } = sheetPopupLayoutPx(wh)
+      const panelPx = this.data.sheetPanelHeightPx as number
+      const chromePx = Math.round(Math.min(280, wh * 0.22))
+      const fallbackInner =
+        panelPx > 0 ? Math.max(200, panelPx - chromePx) : bodyInnerGuessPx
+
+      wx.nextTick(() => {
+        this.createSelectorQuery()
+          .in(this)
+          .select('.chat-popup-sheet__body')
+          .boundingClientRect((rect) => {
+            const hRaw = rect && typeof rect.height === 'number' ? Math.round(rect.height) : 0
+            let h = hRaw
+            if (hRaw <= 1) {
+              h = fallbackInner
+            } else if (hRaw < fallbackInner * 0.92) {
+              h = fallbackInner
+            }
+            const prev = this.data.sheetBodyInnerMinPx as number
+            if (h === prev) return
+            this.setData({ sheetBodyInnerMinPx: h }, () => {
+              if ((this.data.sheetMessages as ChatMessage[]).length > 0) {
+                this._scrollSheetToEnd()
+              }
+            })
+          })
+          .exec()
+      })
+    },
+
+    syncFabPosition(this: FabThis) {
       const sys = wx.getSystemInfoSync()
       const ww = sys.windowWidth || sys.screenWidth
       const wh = sys.windowHeight || sys.screenHeight
@@ -219,7 +453,7 @@ Component({
       this.setData({ fabLeftPx: c.left, fabTopPx: c.top })
     },
 
-    persistFabRatios(left: number, top: number) {
+    persistFabRatios(this: FabThis, left: number, top: number) {
       const sys = wx.getSystemInfoSync()
       const ww = sys.windowWidth || sys.screenWidth
       const wh = sys.windowHeight || sys.screenHeight
@@ -240,85 +474,319 @@ Component({
       }
     },
 
-    onFabTouchStart(e: WechatMiniprogram.TouchEvent) {
+    onFabTouchStart(this: FabThis, e: WechatMiniprogram.TouchEvent) {
       if (this.data.showChatBottomSheet) return
       const t = e.touches[0]
-      ;(this as any)._fabDragStartX = t.clientX
-      ;(this as any)._fabDragStartY = t.clientY
-      ;(this as any)._fabDragOrigLeft = this.data.fabLeftPx
-      ;(this as any)._fabDragOrigTop = this.data.fabTopPx
-      ;(this as any)._fabDragMoved = false
+      ;(this as unknown as { _fabDragStartX?: number })._fabDragStartX = t.clientX
+      ;(this as unknown as { _fabDragStartY?: number })._fabDragStartY = t.clientY
+      ;(this as unknown as { _fabDragOrigLeft?: number })._fabDragOrigLeft = this.data.fabLeftPx as number
+      ;(this as unknown as { _fabDragOrigTop?: number })._fabDragOrigTop = this.data.fabTopPx as number
+      ;(this as unknown as { _fabDragMoved?: boolean })._fabDragMoved = false
     },
 
-    onFabTouchMove(e: WechatMiniprogram.TouchEvent) {
+    onFabTouchMove(this: FabThis, e: WechatMiniprogram.TouchEvent) {
       if (this.data.showChatBottomSheet) return
       const t = e.touches[0]
-      const sx = (this as any)._fabDragStartX as number
-      const sy = (this as any)._fabDragStartY as number
+      const sx = (this as unknown as { _fabDragStartX?: number })._fabDragStartX ?? 0
+      const sy = (this as unknown as { _fabDragStartY?: number })._fabDragStartY ?? 0
       const dx = t.clientX - sx
       const dy = t.clientY - sy
       if (Math.abs(dx) > 8 || Math.abs(dy) > 8) {
-        ;(this as any)._fabDragMoved = true
+        ;(this as unknown as { _fabDragMoved?: boolean })._fabDragMoved = true
       }
       const sys = wx.getSystemInfoSync()
       const ww = sys.windowWidth || sys.screenWidth
       const wh = sys.windowHeight || sys.screenHeight
       const fabPx = fabSizePx(ww)
-      const ol = (this as any)._fabDragOrigLeft as number
-      const ot = (this as any)._fabDragOrigTop as number
+      const ol = (this as unknown as { _fabDragOrigLeft?: number })._fabDragOrigLeft ?? 0
+      const ot = (this as unknown as { _fabDragOrigTop?: number })._fabDragOrigTop ?? 0
       const c = clampFabPosition(ol + dx, ot + dy, ww, wh, fabPx, sys)
       this.setData({ fabLeftPx: c.left, fabTopPx: c.top })
     },
 
-    onFabTouchEnd() {
+    onFabTouchEnd(this: FabThis) {
       if (this.data.showChatBottomSheet) return
-      const moved = (this as any)._fabDragMoved as boolean
+      const moved = (this as unknown as { _fabDragMoved?: boolean })._fabDragMoved
       if (moved) {
-        this.persistFabRatios(this.data.fabLeftPx, this.data.fabTopPx)
+        this.persistFabRatios(this.data.fabLeftPx as number, this.data.fabTopPx as number)
       } else {
         this.openChatBottomSheet()
       }
     },
 
-    openChatBottomSheet() {
+    openChatBottomSheet(this: FabThis) {
       if (this.data.showChatBottomSheet) return
       this.syncFabNeedLogin()
       const bar = getPageTabBar()
       if (bar) bar.setData({ hidden: true })
-      this.setData({ showChatBottomSheet: true })
+      const sys = wx.getSystemInfoSync()
+      const wh = sys.windowHeight || sys.screenHeight || 600
+      const { panelPx, bodyInnerGuessPx } = sheetPopupLayoutPx(wh)
+      this.setData({
+        showChatBottomSheet: true,
+        sheetInputCanSend: this.computeSheetInputCanSend(),
+        sheetPanelHeightPx: panelPx,
+        sheetBodyInnerMinPx: bodyInnerGuessPx,
+        sheetExpandingToFull: false,
+      })
       setTimeout(() => this.setData({ chatBottomSheetActive: true }), 50)
+      ;[80, 200, 380, 520, 720].forEach((ms) => setTimeout(() => this.measureSheetScrollBody(), ms))
       if (getAccessToken()) {
-        void loadGenieFabMessageList().then((list) => this.applyFabMessageList(list))
+        void this.loadSheetHistory()
         void this.syncReportProgress()
       }
     },
 
-    closeChatBottomSheet() {
-      this.setData({ chatBottomSheetActive: false })
+    closeChatBottomSheet(this: FabThis) {
+      if (this.data.sheetExpandingToFull) return
+      this.cleanupSheetStream()
+      this.setData({ chatBottomSheetActive: false, sheetGenieSending: false })
       setTimeout(() => {
-        this.setData({ showChatBottomSheet: false })
+        this.setData({
+          showChatBottomSheet: false,
+          sheetInputCanSend: this.computeSheetInputCanSend(),
+          sheetBodyInnerMinPx: 0,
+          sheetPanelHeightPx: 0,
+          sheetExpandingToFull: false,
+        })
         const bar = getPageTabBar()
         if (bar) bar.setData({ hidden: false })
       }, 300)
     },
 
-    goGenieChat() {
-      if (!getAccessToken()) {
-        wx.showToast({
-          title: '请先登录后使用魔镜精灵',
-          icon: 'none',
-          duration: 2200,
-        })
-        wx.navigateTo({ url: '/pages/activate/index?from=chat' })
-        return
-      }
-      this.closeChatBottomSheet()
-      wx.navigateTo({ url: '/pages/chat-detail/index?type=genie' })
+    goReportChat(this: FabThis) {
+      this.cleanupSheetStream()
+      this.setData({
+        chatBottomSheetActive: false,
+        showChatBottomSheet: false,
+        sheetBodyInnerMinPx: 0,
+        sheetPanelHeightPx: 0,
+        sheetExpandingToFull: false,
+      })
+      const bar = getPageTabBar()
+      if (bar) bar.setData({ hidden: false })
+      wx.navigateTo({ url: '/pages/chat-detail/index?type=report' })
     },
 
-    goReportChat() {
-      this.closeChatBottomSheet()
-      wx.navigateTo({ url: '/pages/chat-detail/index?type=report' })
+    async sendSheetTextMessage(this: FabThis, text: string, opt?: { retryUserMsgKey?: string }) {
+      if (!getAccessToken()) {
+        wx.showToast({ title: '请先登录后再发送', icon: 'none' })
+        return
+      }
+      const stripped = String(text || '').trim()
+      if (!stripped) {
+        this.setData({
+          sheetGenieSending: false,
+          sheetInputCanSend: this.computeSheetInputCanSend(),
+        })
+        return
+      }
+      sseDiag.markSend()
+      ;(this as unknown as { _sheetGenieLastSendAt?: number })._sheetGenieLastSendAt = Date.now()
+      ;(this as unknown as { _manualStopSending?: boolean })._manualStopSending = false
+      this.setData({ sheetGenieSending: true, sheetInputCanSend: false })
+
+      let userMsg: ChatMessage
+      let withAiPlaceholder: ChatMessage[]
+
+      if (opt?.retryUserMsgKey) {
+        const raw = (this.data.sheetMessages as ChatMessage[]).filter((m) => m.role !== 'time')
+        const uidx = raw.findIndex((m) => m.msgKey === opt.retryUserMsgKey && m.role === 'user')
+        if (uidx < 0) {
+          this.setData({ sheetGenieSending: false, sheetInputCanSend: this.computeSheetInputCanSend() })
+          return
+        }
+        const u = raw[uidx]
+        if (u.sendStatus !== 'failed' || u.msgType !== 'text') {
+          this.setData({ sheetGenieSending: false, sheetInputCanSend: this.computeSheetInputCanSend() })
+          return
+        }
+        const { sendStatus: _rs, ...uRest } = u
+        userMsg = { ...uRest, content: stripped }
+        const next = raw.map((m, i) => {
+          if (i === uidx) return userMsg
+          if (i === uidx + 1 && m.role === 'ai') {
+            return {
+              ...m,
+              msgType: 'text' as const,
+              content: '…',
+              showThinking: false,
+              thinkingOpen: false,
+              sentAtMs: Date.now(),
+              thinkingActive: false,
+              showThinkingBubble: true,
+            } as ChatMessage
+          }
+          return m
+        })
+        withAiPlaceholder = next
+        this.setData({
+          sheetMessages: withTimeDividers(enrichAiBubbleFlags(withAiPlaceholder, { genieSending: true })),
+        })
+      } else {
+        userMsg = {
+          role: 'user',
+          msgType: 'text' as const,
+          msgKey: `txt-${Date.now()}`,
+          content: stripped,
+          sentAtMs: Date.now(),
+        }
+        const baseMessages = [
+          ...(this.data.sheetMessages as ChatMessage[]).filter((m) => m.role !== 'time'),
+          userMsg,
+        ]
+        const aiMsgKeyN = `ai-${Date.now()}`
+        withAiPlaceholder = [
+          ...baseMessages,
+          {
+            role: 'ai',
+            msgType: 'text' as const,
+            msgKey: aiMsgKeyN,
+            content: '…',
+            showThinking: false,
+            thinkingOpen: false,
+            sentAtMs: Date.now(),
+            showThinkingBubble: true,
+          },
+        ]
+        const withAiDisplay0 = withTimeDividers(
+          enrichAiBubbleFlags(withAiPlaceholder, { genieSending: true }),
+        )
+        this.setData({
+          sheetMessages: withAiDisplay0,
+          sheetInputValue: '',
+          sheetInputCanSend: false,
+        })
+        this._scrollSheetToEnd()
+      }
+
+      const uIdx = withAiPlaceholder.findIndex((m) => m.msgKey === userMsg.msgKey && m.role === 'user')
+      const afterAi = uIdx >= 0 ? withAiPlaceholder[uIdx + 1] : undefined
+      const aiMsgKey: string =
+        afterAi && afterAi.role === 'ai' && afterAi.msgKey ? afterAi.msgKey : `ai-${Date.now()}`
+
+      const userMsgKey = userMsg.msgKey as string
+      const clearUserFailedAfterFirstChunk = () => {
+        this.setData({
+          sheetMessages: mapPatchUserByKey(
+            this.data.sheetMessages as ChatMessage[],
+            userMsgKey,
+            (m) => {
+              const o: ChatMessage = { ...m }
+              delete o.sendStatus
+              return o
+            },
+            { genieSending: this.data.sheetGenieSending },
+          ),
+        })
+      }
+      const markUserFailed = () => {
+        this.setData({
+          sheetMessages: mapPatchUserByKey(
+            this.data.sheetMessages as ChatMessage[],
+            userMsgKey,
+            (m) => ({ ...m, sendStatus: 'failed' as const }),
+            { genieSending: false },
+          ),
+        })
+      }
+
+      const stream = createAiProtocolStream({
+        initialMessages: withAiPlaceholder as AiProtocolStreamMessage[],
+        firstAiMsgKey: aiMsgKey,
+        onChange: (next) => {
+          const display = next.map((m) => {
+            if (m.role === 'ai' && !String(m.content || '').trim()) {
+              return { ...m, content: '…', showThinkingBubble: true }
+            }
+            return { ...m, showThinkingBubble: false }
+          }) as ChatMessage[]
+          const displayWithTime = withTimeDividers(
+            enrichAiBubbleFlags(display, { genieSending: this.data.sheetGenieSending }),
+          )
+          this.setData({ sheetMessages: displayWithTime })
+          this._scrollSheetToEnd()
+        },
+      })
+      ;(this as unknown as { _activeAiStream?: AiProtocolStreamHandle })._activeAiStream = stream
+      let gotFirstData = false
+
+      const sessionId = await ensureGenieSessionId()
+      if ((this as unknown as { _manualStopSending?: boolean })._manualStopSending) return
+      if (!sessionId) {
+        wx.showToast({ title: '无法创建或获取会话', icon: 'none' })
+        stream.destroy()
+        this.setData({
+          sheetGenieSending: false,
+          sheetInputCanSend: this.computeSheetInputCanSend(),
+          sheetMessages: mapPatchUserByKey(
+            this.data.sheetMessages as ChatMessage[],
+            userMsgKey,
+            (m) => ({ ...m, sendStatus: 'failed' as const }),
+            { genieSending: false },
+          ),
+        })
+        ;(this as unknown as { _activeAiStream?: unknown })._activeAiStream = null
+        return
+      }
+
+      try {
+        sseDiag.markRequestStart()
+        await ChatApi.sendMessageStream(
+          {
+            sessionId,
+            messageType: 'text',
+            content: stripped,
+          },
+          {
+            onData: (chunk: string) => {
+              if (!gotFirstData) {
+                gotFirstData = true
+                sseDiag.markFirstSseEvent()
+                clearUserFailedAfterFirstChunk()
+              }
+              sseDiag.recordSseEvent('data')
+              if (!sseDiag.hasFirstContentShown()) {
+                const visible = chunk.replace(/^\[(CHAT|TOOL|BREAK|NEED_TOOL)\]\d*/g, '').trim()
+                if (visible) sseDiag.markFirstContentShown()
+              }
+              stream.feed(chunk)
+            },
+            onTask: (task) => {
+              ;(this as unknown as { _activeSseTask?: unknown })._activeSseTask = task
+            },
+            onDone: () => {
+              sseDiag.markDone()
+              stream.flush()
+              if (!gotFirstData) markUserFailed()
+            },
+            onError: (err) => {
+              if ((this as unknown as { _manualStopSending?: boolean })._manualStopSending) return
+              console.error('[genie-chat-fab] SSE onError', err)
+              markUserFailed()
+              wx.showToast({ title: '回复失败，请重试', icon: 'none' })
+            },
+          },
+        )
+      } catch (e) {
+        if ((this as unknown as { _manualStopSending?: boolean })._manualStopSending) return
+        console.error('[genie-chat-fab] sendMessageStream 异常', e)
+        stream.destroy()
+        markUserFailed()
+        wx.showToast({ title: '网络异常', icon: 'none' })
+      } finally {
+        sseDiag.printReport()
+        ;(this as unknown as { _activeSseTask?: unknown })._activeSseTask = null
+        ;(this as unknown as { _activeAiStream?: unknown })._activeAiStream = null
+        ;(this as unknown as { _manualStopSending?: boolean })._manualStopSending = false
+        this.setData({
+          sheetGenieSending: false,
+          sheetInputCanSend: this.computeSheetInputCanSend(),
+          sheetMessages: enrichAiBubbleFlags(this.data.sheetMessages as ChatMessage[], {
+            genieSending: false,
+          }),
+        })
+      }
     },
   },
 })

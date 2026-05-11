@@ -278,7 +278,7 @@ Page({
     this.setData({ addBusy: true })
     try {
       wx.navigateTo({
-        url: '/pages/scan/index',
+        url: '/package-scan/pages/scan/index',
         complete: () => {
           this.setData({ addBusy: false })
         },

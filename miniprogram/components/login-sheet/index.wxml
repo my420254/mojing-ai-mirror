@@ -2,7 +2,7 @@
   <view class="login-sheet-mask" catchtouchmove="stopTap" bindtap="onMaskTap" />
   <view class="login-sheet-panel-clip">
     <view class="login-sheet-panel" catchtap="stopTap">
-      <!-- 圆角裁剪单独一层：与 box-shadow 同层时部分机型会画出「方形」阴影轮廓 -->
+      <!-- 圆角裁剪单独一层：overflow:hidden 配合 border-radius 裁剪面板内容 -->
       <view class="login-sheet-panel__clip">
         <view class="login-sheet__body">
           <text class="login-sheet__brand">魔 镜</text>

@@ -1,5 +1,4 @@
 import { TAB_BAR_PROFILE_ICON, TAB_BAR_WIKI_ICON } from '../constants/ui-assets'
-import { getBindStatusForEntry } from '../utils/device-binding'
 import { getAccessToken } from '../utils/request'
 import { isSkinDiaryTabBarUnlocked } from '../utils/skin-diary-tab'
 
@@ -34,15 +33,6 @@ Component({
       }
       this.setData(patch)
     },
-    async routeChatEntryByBindStatus() {
-      const bindStatus = await getBindStatusForEntry()
-      wx.reLaunch({
-        url: bindStatus === 'unbound' ? '/pages/provisioning-choice/index' : '/pages/chat/index',
-        success: () => {
-          this.setData({ selected: 0 })
-        },
-      })
-    },
     switchTab(e: any) {
       const data = e.currentTarget.dataset
       const index = Number(data.index)
@@ -58,9 +48,9 @@ Component({
         return
       }
       /**
-       * 「对话」Tab：不走默认 chat 列表
+       * 「对话」Tab
        * - 未登录 → 开启肌肤之旅（onboard）
-       * - 已登录 → 已绑定进对话；未绑定进绑定引导
+       * - 已登录 → 直接进入对话列表（不再按绑定状态强行 reLaunch 到 provisioning-choice）
        */
       if (path === '/pages/chat/index') {
         const loggedIn = Boolean(getAccessToken())
@@ -73,7 +63,12 @@ Component({
           })
           return
         }
-        void this.routeChatEntryByBindStatus()
+        wx.switchTab({
+          url: path,
+          success: () => {
+            this.setData({ selected: index })
+          },
+        })
         return
       }
       wx.switchTab({

@@ -13,7 +13,7 @@ Page({
 
   /** 开始连接设备 → 扫一扫配网 */
   onContinueProvisioning() {
-    wx.redirectTo({ url: '/pages/scan/index' })
+    wx.redirectTo({ url: '/package-scan/pages/scan/index' })
   },
 
   /** 稍后再说 → 主对话 Tab */

@@ -4,9 +4,8 @@
  * 用途：在 Node.js 环境验证 parseAndEmitSse + createAiProtocolStream 的正确性，
  *       排查 SSE 解析层是否有导致首 token 延迟的 bug。
  *
- * 运行方式：
- *   cd miniprogram && npx ts-node --project ../tsconfig.json utils/sse-parser-test.ts
- *   或：node utils/sse-parser-test.ts （如果已编译为 JS）
+ * 运行方式（已移出 miniprogram，避免打进小程序包）：
+ *   在仓库根目录：npx ts-node --project tsconfig.json scripts/sse-parser-test.ts
  *
  * 若无 ts-node，可直接复制关键函数到浏览器 console 中测试。
  */

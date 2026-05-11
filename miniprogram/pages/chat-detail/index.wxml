@@ -235,7 +235,7 @@
       <text class="view-full-report-btn__label">查看完整报告</text>
       <image class="view-full-report-btn__arrow-img" src="../../assets/icons/view-full-report-chevron.svg" mode="aspectFit" />
     </view>
-    <view class="input-card">
+    <view class="input-card {{type === 'genie' ? 'input-card--genie' : ''}}">
       <view wx:if="{{pendingImages.length > 0}}" class="pending-images">
         <scroll-view class="pending-images__scroll" scroll-x>
           <view class="pending-images__list">
@@ -256,7 +256,11 @@
           bindtap="toggleAttach"
           class="input-action-btn {{type === 'genie' && genieSending ? 'input-action-btn--disabled-genie' : ''}}"
         >
-          <text class="input-plus-icon">+</text>
+          <image
+            class="input-plus-icon"
+            src="../../assets/icons/genie-input-plus-figma-80942.svg"
+            mode="aspectFit"
+          />
         </view>
         <view wx:else class="input-action-btn input-action-btn--ghost"></view>
         <textarea
