@@ -55,7 +55,7 @@ Component({
   methods: {
     handleJournalCta() {
       try {
-        const mod = require('../../utils/skin-diary-tab')
+        const mod = require('../../../utils/skin-diary-tab')
         if (mod && typeof mod.unlockSkinDiaryTabBar === 'function') {
           mod.unlockSkinDiaryTabBar()
         }
@@ -66,6 +66,22 @@ Component({
           /* ignore */
         }
       }
+
+      // 触发 Agent 阶段升级（novice → explore）。幂等且非阻塞:
+      // 失败不影响页面跳转,下次再次点击 Agent 会再次尝试。
+      try {
+        const { AgentJourneyApi } = require('../../../api/agent-journey')
+        AgentJourneyApi.recordEvent('skin_diary_entered')
+          .then((resp) => {
+            console.log('[p5-service] journey event ok', resp)
+          })
+          .catch((err) => {
+            console.warn('[p5-service] journey event failed', err)
+          })
+      } catch (e) {
+        console.warn('[p5-service] journey event dispatch error', e)
+      }
+
       wx.navigateTo({ url: '/pages/skin-diary/chat/index' })
     },
 
