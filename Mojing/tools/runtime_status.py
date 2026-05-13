@@ -130,6 +130,7 @@ class CheckRuntimeStatusTool(Tool):
 
     async def _deep_report_status(self, tenant_key: str) -> dict[str, Any]:
         latest_task = await self._latest_task(tenant_key, MojingTaskType.DEEP_RESEARCH)
+        task_status = _status_of(latest_task)
         latest_report = None
         if self._deep_report_repo is not None:
             latest_report = await self._deep_report_repo.find_latest(tenant_key)
@@ -137,17 +138,20 @@ class CheckRuntimeStatusTool(Tool):
             if latest_report is None and report_user_id and report_user_id != tenant_key:
                 latest_report = await self._deep_report_repo.find_latest(report_user_id)
 
-        task_status = _status_of(latest_task)
-        if latest_report is not None:
-            status = "succeeded"
-        elif task_status in ACTIVE_STATUSES:
+        current_report_done = await self._deep_report_current_task_done(
+            latest_task=latest_task,
+            tenant_key=tenant_key,
+        )
+        if task_status in ACTIVE_STATUSES:
             status = task_status
         elif task_status == "failed":
             status = "failed"
         elif task_status == "succeeded":
-            status = "result_missing"
+            status = "succeeded" if current_report_done else "result_missing"
         elif latest_task is not None:
             status = task_status or "unknown"
+        elif latest_report is not None:
+            status = "historical_available"
         else:
             status = "not_started"
 
@@ -157,7 +161,7 @@ class CheckRuntimeStatusTool(Tool):
             "status": status,
             **_result_consistency(
                 task_status=task_status,
-                has_result=latest_report is not None,
+                has_result=current_report_done,
                 result_name="report",
             ),
             "latest_task": _task_view(latest_task),
@@ -166,23 +170,55 @@ class CheckRuntimeStatusTool(Tool):
         payload.update(_deep_report_guidance(status))
         return payload
 
+    async def _deep_report_current_task_done(
+        self,
+        *,
+        latest_task: dict[str, Any] | None,
+        tenant_key: str,
+    ) -> bool:
+        if latest_task is None or self._deep_report_repo is None:
+            return False
+        if _status_of(latest_task) != "succeeded":
+            return False
+        if not hasattr(self._deep_report_repo, "has_done_since"):
+            return False
+
+        payload = latest_task.get("payload") if isinstance(latest_task.get("payload"), dict) else {}
+        report_user_id = str(payload.get("user_id") or tenant_key or "").strip()
+        created_at = latest_task.get("created_at") or ""
+        if not report_user_id or not created_at:
+            return False
+        trace_id = str(payload.get("trace_id") or latest_task.get("trace_id") or "").strip() or None
+        report_id = str(payload.get("report_id") or "").strip() or None
+        return bool(await self._deep_report_repo.has_done_since(
+            tenant_key=report_user_id,
+            since=created_at,
+            trace_id=trace_id,
+            report_id=report_id,
+        ))
+
     async def _skin_diary_status(self, tenant_key: str) -> dict[str, Any]:
         latest_task = await self._latest_task(tenant_key, MojingTaskType.SKIN_DIARY_GENERATION)
+        task_status = _status_of(latest_task)
         latest_result = None
         if self._skin_diary_result_repo is not None:
             latest_result = await self._skin_diary_result_repo.get_latest(tenant_key)
 
-        task_status = _status_of(latest_task)
-        if latest_result is not None:
-            status = "succeeded"
-        elif task_status in ACTIVE_STATUSES:
+        current_result = await self._skin_diary_current_task_result(
+            latest_task=latest_task,
+            tenant_key=tenant_key,
+        )
+        result_for_view = current_result or latest_result
+        if task_status in ACTIVE_STATUSES:
             status = task_status
         elif task_status == "failed":
             status = "failed"
         elif task_status == "succeeded":
-            status = "result_missing"
+            status = "succeeded" if current_result is not None else "result_missing"
         elif latest_task is not None:
             status = task_status or "unknown"
+        elif latest_result is not None:
+            status = "historical_available"
         else:
             status = "not_started"
 
@@ -192,14 +228,37 @@ class CheckRuntimeStatusTool(Tool):
             "status": status,
             **_result_consistency(
                 task_status=task_status,
-                has_result=latest_result is not None,
+                has_result=current_result is not None,
                 result_name="skin_diary_result",
             ),
             "latest_task": _task_view(latest_task),
-            "latest_result": _skin_diary_view(latest_result),
+            "latest_result": _skin_diary_view(result_for_view),
         }
         payload.update(_skin_diary_guidance(status))
         return payload
+
+    async def _skin_diary_current_task_result(
+        self,
+        *,
+        latest_task: dict[str, Any] | None,
+        tenant_key: str,
+    ) -> dict[str, Any] | None:
+        if latest_task is None or self._skin_diary_result_repo is None:
+            return None
+        if _status_of(latest_task) != "succeeded":
+            return None
+        if not hasattr(self._skin_diary_result_repo, "get_latest_updated_since"):
+            return None
+
+        payload = latest_task.get("payload") if isinstance(latest_task.get("payload"), dict) else {}
+        result_tenant_key = str(payload.get("tenant_key") or tenant_key or "").strip()
+        created_at = latest_task.get("created_at") or ""
+        if not result_tenant_key or not created_at:
+            return None
+        return await self._skin_diary_result_repo.get_latest_updated_since(
+            result_tenant_key,
+            created_at,
+        )
 
     async def _all_recent_status(self, tenant_key: str) -> dict[str, Any]:
         tasks = []
@@ -332,6 +391,7 @@ def _skin_diary_view(result: dict[str, Any] | None) -> dict[str, Any] | None:
         "diary_date": result.get("diary_date"),
         "diary_slot": result.get("diary_slot"),
         "create_time": result.get("create_time"),
+        "update_time": result.get("update_time"),
         "analyzed_at": result.get("analyzed_at"),
     }
 
@@ -419,6 +479,16 @@ def _deep_report_guidance(status: str) -> dict[str, str]:
             "user_visible_summary": "深度报告已经生成。",
             "model_guidance": "引导用户去深度分析报告会话或报告页查看；只复述已知报告内容。",
         }
+    if status == "historical_available":
+        return {
+            "user_visible_summary": "当前没有查到正在生成或刚完成的新深度报告，但有历史深度报告可查看。",
+            "model_guidance": "不要说本次报告已经好了；说明当前没有新报告任务，如用户要看历史报告可引导去报告页或深度分析报告会话。",
+        }
+    if status == "result_missing":
+        return {
+            "user_visible_summary": "深度报告任务已结束，但没有查到对应的新报告结果。",
+            "model_guidance": "不要编造报告内容；说明暂时没有查到本次新报告，可引导稍后重试或去深度报告会话继续处理。",
+        }
     return {
         "user_visible_summary": "还没有查到正在生成或已完成的深度报告。",
         "model_guidance": "不要编造报告；如用户明确要报告，先判断前置条件再调用 deep_report_chat。",
@@ -440,6 +510,16 @@ def _skin_diary_guidance(status: str) -> dict[str, str]:
         return {
             "user_visible_summary": "肌肤日记已经生成。",
             "model_guidance": "引导用户去肌肤日记会话框查看；可以基于 latest_result 摘要简短说明。",
+        }
+    if status == "historical_available":
+        return {
+            "user_visible_summary": "当前没有查到正在生成或刚完成的新肌肤日记，但有历史肌肤日记可查看。",
+            "model_guidance": "不要说本次肌肤日记已经好了；说明当前没有新日记任务，如用户要看历史日记可引导去肌肤日记会话框。",
+        }
+    if status == "result_missing":
+        return {
+            "user_visible_summary": "肌肤日记任务已结束，但没有查到对应的新日记结果。",
+            "model_guidance": "不要编造日记内容；说明暂时没有查到本次新日记，可引导稍后重试或去肌肤日记会话继续处理。",
         }
     return {
         "user_visible_summary": "还没有查到正在生成或已完成的肌肤日记。",

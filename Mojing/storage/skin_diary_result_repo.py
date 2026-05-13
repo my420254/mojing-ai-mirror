@@ -40,6 +40,7 @@ def _format_row(row: Any) -> dict[str, Any]:
         "evening_steps": _parse_json(row[4]) or [],
         "analyzed_at":   str(row[5]) if row[5] else None,
         "create_time":   str(create_time) if create_time else None,
+        "update_time":   str(row[7]) if len(row) > 7 and row[7] else None,
         "diary_date":    inferred.business_date.isoformat() if inferred.business_date else None,
         "diary_slot":    inferred.diary_slot or "",
         "generation_reason": inferred.generation_reason or "",
@@ -125,13 +126,43 @@ class SkinDiaryResultRepository:
             async with conn.cursor() as cur:
                 await cur.execute(
                     """
-                    SELECT state, summary, chips, morning_steps, evening_steps, analyzed_at, create_time
+                    SELECT state, summary, chips, morning_steps, evening_steps, analyzed_at, create_time, update_time
                     FROM nb_skin_diary_results
                     WHERE tenant_key = %s AND deleted = 0
                     ORDER BY COALESCE(create_time, analyzed_at) DESC
                     LIMIT 1
                     """,
                     (tenant_key,),
+                )
+                row = await cur.fetchone()
+
+        if row is None:
+            return None
+        return _format_row(row)
+
+    async def get_latest_updated_since(
+        self,
+        tenant_key: str,
+        since: Any,
+    ) -> dict[str, Any] | None:
+        """返回指定时间后实际写入/更新的最新肌肤日记。
+
+        肌肤日记的 create_time 会按业务日期/时段落到晨间、午间或晚间代表时间，
+        不能稳定表示 runtime task 完成时间；这里用 update_time 锚定实际落库时间。
+        """
+        async with self._db.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    """
+                    SELECT state, summary, chips, morning_steps, evening_steps, analyzed_at, create_time, update_time
+                    FROM nb_skin_diary_results
+                    WHERE tenant_key = %s
+                      AND deleted = 0
+                      AND update_time >= %s
+                    ORDER BY update_time DESC
+                    LIMIT 1
+                    """,
+                    (tenant_key, since),
                 )
                 row = await cur.fetchone()
 
@@ -152,7 +183,7 @@ class SkinDiaryResultRepository:
             async with conn.cursor() as cur:
                 await cur.execute(
                     """
-                    SELECT state, summary, chips, morning_steps, evening_steps, analyzed_at, create_time
+                    SELECT state, summary, chips, morning_steps, evening_steps, analyzed_at, create_time, update_time
                     FROM nb_skin_diary_results
                     WHERE tenant_key = %s
                       AND deleted = 0

@@ -36,21 +36,33 @@ class _DocRepo:
 
 
 class _DeepReportRepo:
-    def __init__(self, latest=None) -> None:
+    def __init__(self, latest=None, current_done: bool = False) -> None:
         self.latest = latest
+        self.current_done = current_done
+        self.done_since_calls = []
 
     async def find_latest(self, tenant_key: str):
         del tenant_key
         return self.latest
 
+    async def has_done_since(self, **kwargs):
+        self.done_since_calls.append(kwargs)
+        return self.current_done
+
 
 class _SkinDiaryRepo:
-    def __init__(self, latest=None) -> None:
+    def __init__(self, latest=None, current_result=None) -> None:
         self.latest = latest
+        self.current_result = current_result
+        self.updated_since_calls = []
 
     async def get_latest(self, tenant_key: str):
         del tenant_key
         return self.latest
+
+    async def get_latest_updated_since(self, tenant_key: str, since):
+        self.updated_since_calls.append((tenant_key, since))
+        return self.current_result
 
 
 class RuntimeStatusToolTest(unittest.IsolatedAsyncioTestCase):
@@ -110,7 +122,7 @@ class RuntimeStatusToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["consistency"], "ok")
         self.assertIn("不要编造", payload["model_guidance"])
 
-    async def test_deep_report_done_prefers_report_result(self) -> None:
+    async def test_deep_report_historical_report_is_not_current_success(self) -> None:
         tool = CheckRuntimeStatusTool(
             runtime_task_repo=_RuntimeTaskRepo(),
             deep_report_repo=_DeepReportRepo({"report_id": "RPT-1", "status": "done"}),
@@ -120,11 +132,12 @@ class RuntimeStatusToolTest(unittest.IsolatedAsyncioTestCase):
         result = await tool.execute(target="deep_report")
         payload = json.loads(result.content)
 
-        self.assertEqual(payload["status"], "succeeded")
+        self.assertEqual(payload["status"], "historical_available")
         self.assertEqual(payload["consistency"], "ok")
         self.assertEqual(payload["latest_report"]["report_id"], "RPT-1")
+        self.assertIn("不要说本次报告已经好了", payload["model_guidance"])
 
-    async def test_deep_report_done_with_running_task_marks_stale_runtime(self) -> None:
+    async def test_deep_report_running_task_takes_priority_over_historical_report(self) -> None:
         tool = CheckRuntimeStatusTool(
             runtime_task_repo=_RuntimeTaskRepo(
                 by_type={"deep_research": {"status": "running", "updated_at": "2026-05-09 10:00:00"}}
@@ -136,9 +149,144 @@ class RuntimeStatusToolTest(unittest.IsolatedAsyncioTestCase):
         result = await tool.execute(target="deep_report")
         payload = json.loads(result.content)
 
+        self.assertEqual(payload["status"], "running")
+        self.assertEqual(payload["consistency"], "ok")
+        self.assertIn("不要重复触发", payload["model_guidance"])
+
+    async def test_deep_report_succeeded_task_requires_matching_report_result(self) -> None:
+        repo = _DeepReportRepo(
+            latest={"report_id": "RPT-1", "status": "done"},
+            current_done=True,
+        )
+        tool = CheckRuntimeStatusTool(
+            runtime_task_repo=_RuntimeTaskRepo(
+                by_type={
+                    "deep_research": {
+                        "status": "succeeded",
+                        "created_at": "2026-05-09 10:00:00",
+                        "payload": {"user_id": "tenant-1", "trace_id": "trace-1"},
+                    }
+                }
+            ),
+            deep_report_repo=repo,
+        )
+        tool.set_context(tenant_key="tenant-1", session_key="main:tenant-1")
+
+        result = await tool.execute(target="deep_report")
+        payload = json.loads(result.content)
+
         self.assertEqual(payload["status"], "succeeded")
-        self.assertEqual(payload["consistency"], "stale_runtime")
-        self.assertIn("以业务结果为准", payload["consistency_note"])
+        self.assertEqual(payload["consistency"], "ok")
+        self.assertEqual(repo.done_since_calls[0]["trace_id"], "trace-1")
+
+    async def test_deep_report_succeeded_task_without_matching_result_is_missing(self) -> None:
+        tool = CheckRuntimeStatusTool(
+            runtime_task_repo=_RuntimeTaskRepo(
+                by_type={
+                    "deep_research": {
+                        "status": "succeeded",
+                        "created_at": "2026-05-09 10:00:00",
+                        "payload": {"user_id": "tenant-1"},
+                    }
+                }
+            ),
+            deep_report_repo=_DeepReportRepo({"report_id": "OLD-RPT", "status": "done"}),
+        )
+        tool.set_context(tenant_key="tenant-1", session_key="main:tenant-1")
+
+        result = await tool.execute(target="deep_report")
+        payload = json.loads(result.content)
+
+        self.assertEqual(payload["status"], "result_missing")
+        self.assertEqual(payload["consistency"], "stale_business")
+        self.assertEqual(payload["latest_report"]["report_id"], "OLD-RPT")
+        self.assertIn("没有查到对应的新报告结果", payload["user_visible_summary"])
+
+    async def test_skin_diary_historical_result_is_not_current_success(self) -> None:
+        tool = CheckRuntimeStatusTool(
+            runtime_task_repo=_RuntimeTaskRepo(),
+            skin_diary_result_repo=_SkinDiaryRepo({"summary": "old diary", "state": "stable"}),
+        )
+        tool.set_context(tenant_key="tenant-1", session_key="main:tenant-1")
+
+        result = await tool.execute(target="skin_diary")
+        payload = json.loads(result.content)
+
+        self.assertEqual(payload["status"], "historical_available")
+        self.assertEqual(payload["consistency"], "ok")
+        self.assertEqual(payload["latest_result"]["summary"], "old diary")
+        self.assertIn("不要说本次肌肤日记已经好了", payload["model_guidance"])
+
+    async def test_skin_diary_running_task_takes_priority_over_historical_result(self) -> None:
+        tool = CheckRuntimeStatusTool(
+            runtime_task_repo=_RuntimeTaskRepo(
+                by_type={
+                    "skin_diary_generation": {
+                        "status": "triggered",
+                        "created_at": "2026-05-09 10:00:00",
+                    }
+                }
+            ),
+            skin_diary_result_repo=_SkinDiaryRepo({"summary": "old diary", "state": "stable"}),
+        )
+        tool.set_context(tenant_key="tenant-1", session_key="main:tenant-1")
+
+        result = await tool.execute(target="skin_diary")
+        payload = json.loads(result.content)
+
+        self.assertEqual(payload["status"], "triggered")
+        self.assertEqual(payload["consistency"], "ok")
+        self.assertIn("不要重复触发", payload["model_guidance"])
+
+    async def test_skin_diary_succeeded_task_requires_matching_result(self) -> None:
+        repo = _SkinDiaryRepo(
+            latest={"summary": "old diary", "state": "stable"},
+            current_result={"summary": "new diary", "state": "balanced", "update_time": "2026-05-09 10:00:05"},
+        )
+        tool = CheckRuntimeStatusTool(
+            runtime_task_repo=_RuntimeTaskRepo(
+                by_type={
+                    "skin_diary_generation": {
+                        "status": "succeeded",
+                        "created_at": "2026-05-09 10:00:00",
+                        "payload": {"tenant_key": "tenant-1"},
+                    }
+                }
+            ),
+            skin_diary_result_repo=repo,
+        )
+        tool.set_context(tenant_key="tenant-1", session_key="main:tenant-1")
+
+        result = await tool.execute(target="skin_diary")
+        payload = json.loads(result.content)
+
+        self.assertEqual(payload["status"], "succeeded")
+        self.assertEqual(payload["consistency"], "ok")
+        self.assertEqual(payload["latest_result"]["summary"], "new diary")
+        self.assertEqual(repo.updated_since_calls, [("tenant-1", "2026-05-09 10:00:00")])
+
+    async def test_skin_diary_succeeded_task_without_matching_result_is_missing(self) -> None:
+        tool = CheckRuntimeStatusTool(
+            runtime_task_repo=_RuntimeTaskRepo(
+                by_type={
+                    "skin_diary_generation": {
+                        "status": "succeeded",
+                        "created_at": "2026-05-09 10:00:00",
+                        "payload": {"tenant_key": "tenant-1"},
+                    }
+                }
+            ),
+            skin_diary_result_repo=_SkinDiaryRepo({"summary": "old diary", "state": "stable"}),
+        )
+        tool.set_context(tenant_key="tenant-1", session_key="main:tenant-1")
+
+        result = await tool.execute(target="skin_diary")
+        payload = json.loads(result.content)
+
+        self.assertEqual(payload["status"], "result_missing")
+        self.assertEqual(payload["consistency"], "stale_business")
+        self.assertEqual(payload["latest_result"]["summary"], "old diary")
+        self.assertIn("没有查到对应的新日记结果", payload["user_visible_summary"])
 
     async def test_all_recent_empty(self) -> None:
         tool = CheckRuntimeStatusTool(runtime_task_repo=_RuntimeTaskRepo())
