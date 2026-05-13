@@ -46,6 +46,8 @@ if TYPE_CHECKING:
 
 
 ToolExecutionMode = Literal["inline", "durable"]
+ToolRiskLevel = Literal["low", "medium", "high"]
+ToolExposureScope = Literal["global", "tenant", "session", "agent", "skill"]
 
 
 @dataclass
@@ -77,6 +79,18 @@ class Tool(ABC):
     tool_category: str = "sync_read"
     business_ref_type: str | None = None
     business_ref_id_field: str | None = None
+
+    # --- 可见性与治理元数据 ---
+    # 默认保持旧行为：未标记 deferred 的工具会暴露。业务或 MCP 重工具可显式 deferred。
+    always_load: bool = False
+    should_defer: bool = False
+    search_hint: str = ""
+    risk_level: ToolRiskLevel = "low"
+    read_only: bool = False
+    destructive: bool = False
+    concurrency_safe: bool = True
+    requires_approval: bool = False
+    exposure_scope: ToolExposureScope = "session"
 
     def cast_params(self, params: dict[str, Any]) -> dict[str, Any]:
         """规范化 LLM 传入的参数；默认不修改。"""
@@ -113,6 +127,8 @@ class Tool(ABC):
                     "ok": True,
                     "action": self.durable_action,
                     "task_id": task.task_id,
+                    "task_type": task.task_type,
+                    "trace_id": task.trace_id,
                     "queue_id": queue_id,
                 },
                 ensure_ascii=False,

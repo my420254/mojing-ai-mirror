@@ -7,6 +7,7 @@ JSON 协议：工具如果在 ToolResult.content 里塞 JSON，runtime 会读这
 from __future__ import annotations
 
 import json
+import inspect
 import uuid
 from typing import Any
 
@@ -36,12 +37,14 @@ class ToolExecutionRuntime:
         "noop",
         "deduped",
         "deferred",
+        "waiting_external",
     }
     _SUCCESS_STATUSES = {
         "executed",
         "queued",
         "triggered",
         "triggered_async",
+        "waiting_external",
         "already_triggered_in_turn",
         "accepted",
         "noop",
@@ -195,7 +198,7 @@ class ToolExecutionRuntime:
             return self._error_result(f"Tool '{tool.name}' returned invalid durable task")
 
         try:
-            queue_id = await self._runtime_services.submit_task(prepared)
+            queue_id = await self._submit_runtime_task(prepared, tool_name=tool.name)
         except Exception as exc:
             logger.warning("tool durable submit failed: tool={} err={}", tool.name, exc)
             return self._error_result(f"Tool '{tool.name}' failed to submit task: {self._stringify(exc)}")
@@ -206,6 +209,14 @@ class ToolExecutionRuntime:
             logger.warning("tool on_task_submitted failed: tool={} err={}", tool.name, exc)
 
         return self.normalize_result(tool.durable_result(prepared, queue_id))
+
+    async def _submit_runtime_task(self, task: TaskEnvelope, *, tool_name: str) -> str:
+        if self._runtime_services is None:
+            raise RuntimeError("runtime services are not configured")
+        submit_task = self._runtime_services.submit_task
+        if _call_accepts_keyword(submit_task, "tool_name"):
+            return await submit_task(task, tool_name=tool_name)
+        return await submit_task(task)
 
     async def _record_invocation_started(self, ctx: ToolInvocationContext) -> str | None:
         if self._invocation_store is None:
@@ -319,6 +330,17 @@ class ToolExecutionRuntime:
 def _clean_optional_str(value: Any) -> str | None:
     text = str(value or "").strip()
     return text or None
+
+
+def _call_accepts_keyword(func: Any, keyword: str) -> bool:
+    try:
+        signature = inspect.signature(func)
+    except (TypeError, ValueError):
+        return True
+    for param in signature.parameters.values():
+        if param.kind == inspect.Parameter.VAR_KEYWORD:
+            return True
+    return keyword in signature.parameters
 
 
 def _json_object(value: Any) -> dict[str, Any] | None:

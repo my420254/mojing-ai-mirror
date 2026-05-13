@@ -1,4 +1,4 @@
-"""后台任务协议 — TaskEnvelope 及通用任务结果定义。
+"""后台任务协议 — 队列信封、运行态任务与通用任务结果定义。
 
 设计原则：
   - 通用层，不依赖任何业务逻辑
@@ -25,7 +25,14 @@ BaseTaskStream = Literal["background", "dead-letter"]
 BACKGROUND_STREAM: BaseTaskStream = "background"
 DEAD_LETTER_STREAM: BaseTaskStream = "dead-letter"
 TaskStream = str
-TaskStatus = Literal["succeeded", "failed", "noop", "triggered"]
+TaskStatus = Literal["succeeded", "failed", "noop", "triggered", "waiting_external"]
+RuntimeTaskStatus = Literal[
+    "queued",
+    "running",
+    "waiting_external",
+    "succeeded",
+    "failed",
+]
 
 
 def _now_ms() -> int:
@@ -89,13 +96,95 @@ class TaskEnvelope:
 
 
 @dataclass(slots=True)
+class RuntimeEvidence:
+    """RuntimeTask 完成或推进时产生的轻量证明。
+
+    Evidence 是通用框架层的事实摘要，不是业务表。业务层可以把它映射
+    到 MySQL/Postgres/Redis/日志，框架默认只要求它能被 store 记录和读取。
+    """
+
+    evidence_type: str
+    task_id: str | None = None
+    trace_id: str | None = None
+    tenant_key: str | None = None
+    session_key: str | None = None
+    business_ref_type: str | None = None
+    business_ref_id: str | None = None
+    summary: str | None = None
+    payload: dict[str, Any] | None = None
+    evidence_id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    created_at_ms: int = field(default_factory=_now_ms)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(slots=True)
+class RuntimeTaskRecord:
+    """后台或可追踪执行单元的事实状态。
+
+    RuntimeTask 不控制执行流程，只描述当前已确认的事实状态。同步读工具
+    通常只需要 ToolInvocation，不需要 RuntimeTask；同步写和 durable 工具
+    可以用 RuntimeTask 表达可追踪结果。
+    """
+
+    task_id: str
+    task_type: str
+    status: RuntimeTaskStatus
+    tenant_key: str | None = None
+    session_key: str | None = None
+    trace_id: str | None = None
+    tool_name: str | None = None
+    queue_message_id: str | None = None
+    external_job_id: str | None = None
+    business_ref_type: str | None = None
+    business_ref_id: str | None = None
+    summary: str | None = None
+    error: str | None = None
+    input_json: dict[str, Any] | None = None
+    output_json: dict[str, Any] | None = None
+    created_at_ms: int = field(default_factory=_now_ms)
+    updated_at_ms: int = field(default_factory=_now_ms)
+
+    @classmethod
+    def from_envelope(
+        cls,
+        task: TaskEnvelope,
+        *,
+        status: RuntimeTaskStatus = "queued",
+        tool_name: str | None = None,
+        queue_message_id: str | None = None,
+        summary: str | None = None,
+    ) -> "RuntimeTaskRecord":
+        now = _now_ms()
+        return cls(
+            task_id=task.task_id,
+            task_type=task.task_type,
+            status=status,
+            tenant_key=task.tenant_key,
+            session_key=task.session_key,
+            trace_id=task.trace_id,
+            tool_name=tool_name,
+            queue_message_id=queue_message_id,
+            summary=summary,
+            input_json=dict(task.payload or {}),
+            created_at_ms=task.created_at_ms or now,
+            updated_at_ms=now,
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(slots=True)
 class TaskExecutionResult:
     """Executor 返回给 Worker 的结构化结果。
 
     四种状态：
       succeeded — 任务执行并产生了实际变更
       noop      — 任务执行但没有状态变更（例如 postprocess 没有变更 docs）
-      triggered — 已触发外部异步业务，但业务结果尚未落库完成
+      triggered / waiting_external
+                 — 已触发外部异步业务，但业务结果尚未确认完成
       failed    — 任务执行失败，worker 据此决定是否重试
     """
 
@@ -103,6 +192,7 @@ class TaskExecutionResult:
     summary: str | None = None
     error: str | None = None
     details: dict[str, Any] | None = None
+    evidence: RuntimeEvidence | list[RuntimeEvidence] | None = None
 
     @classmethod
     def succeeded(
@@ -110,8 +200,9 @@ class TaskExecutionResult:
         summary: str | None = None,
         *,
         details: dict[str, Any] | None = None,
+        evidence: RuntimeEvidence | list[RuntimeEvidence] | None = None,
     ) -> "TaskExecutionResult":
-        return cls(status="succeeded", summary=summary, details=details)
+        return cls(status="succeeded", summary=summary, details=details, evidence=evidence)
 
     @classmethod
     def noop(
@@ -119,8 +210,9 @@ class TaskExecutionResult:
         summary: str | None = None,
         *,
         details: dict[str, Any] | None = None,
+        evidence: RuntimeEvidence | list[RuntimeEvidence] | None = None,
     ) -> "TaskExecutionResult":
-        return cls(status="noop", summary=summary, details=details)
+        return cls(status="noop", summary=summary, details=details, evidence=evidence)
 
     @classmethod
     def triggered(
@@ -128,8 +220,24 @@ class TaskExecutionResult:
         summary: str | None = None,
         *,
         details: dict[str, Any] | None = None,
+        evidence: RuntimeEvidence | list[RuntimeEvidence] | None = None,
     ) -> "TaskExecutionResult":
-        return cls(status="triggered", summary=summary, details=details)
+        return cls(status="triggered", summary=summary, details=details, evidence=evidence)
+
+    @classmethod
+    def waiting_external(
+        cls,
+        summary: str | None = None,
+        *,
+        details: dict[str, Any] | None = None,
+        evidence: RuntimeEvidence | list[RuntimeEvidence] | None = None,
+    ) -> "TaskExecutionResult":
+        return cls(
+            status="waiting_external",
+            summary=summary,
+            details=details,
+            evidence=evidence,
+        )
 
     @classmethod
     def failed(
@@ -138,5 +246,12 @@ class TaskExecutionResult:
         summary: str | None = None,
         *,
         details: dict[str, Any] | None = None,
+        evidence: RuntimeEvidence | list[RuntimeEvidence] | None = None,
     ) -> "TaskExecutionResult":
-        return cls(status="failed", summary=summary, error=error, details=details)
+        return cls(
+            status="failed",
+            summary=summary,
+            error=error,
+            details=details,
+            evidence=evidence,
+        )
