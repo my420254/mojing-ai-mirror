@@ -1,4 +1,4 @@
-import { TAB_BAR_PROFILE_ICON, TAB_BAR_WIKI_ICON } from '../constants/ui-assets'
+import { SKIN_DIARY_ICON_DIARY, TAB_BAR_PROFILE_ICON } from '../constants/ui-assets'
 import { getAccessToken } from '../utils/request'
 import { isSkinDiaryTabBarUnlocked } from '../utils/skin-diary-tab'
 
@@ -9,8 +9,7 @@ Component({
     selected: 0,
     /** 深度报告内「唤醒肌肤日记」后才为 true，底部栏才显示第二项 */
     skinDiaryTabUnlocked: false,
-    /** 对话 Tab：用 tab-icon--chat 矢量背景，避免 <image>+本地 SVG 在真机不渲染 */
-    bookIcon: TAB_BAR_WIKI_ICON,
+    bookIcon: SKIN_DIARY_ICON_DIARY,
     userIcon: TAB_BAR_PROFILE_ICON,
   },
   lifetimes: {
