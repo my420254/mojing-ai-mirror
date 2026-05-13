@@ -138,6 +138,30 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(decision.allowed)
         self.assertEqual(decision.reason, "ready")
 
+    async def test_blocks_when_latest_image_profile_available_even_if_user_md_has_old_profile(self) -> None:
+        now = _today_utc_naive()
+        service = DeepReportReadiness(
+            document_repo=_DocRepo("## Learned Skin Profile\n- acne: mild"),
+            image_repo=_ImageRepo(
+                now,
+                latest_record={
+                    "job_id": "image-job-1",
+                    "status": "profile_available",
+                    "created_at": now,
+                    "updated_at": now,
+                },
+            ),
+            runtime_task_repo=_TaskRepo({"image_analysis": {"status": "succeeded"}}),
+            deep_report_repo=_ReportRepo(),
+        )
+
+        decision = await service.check_deep_report("tenant-1")
+
+        self.assertFalse(decision.allowed)
+        self.assertEqual(decision.reason, "profile_not_ready")
+        self.assertEqual(decision.facts["image_analysis_phase"], "profile_available")
+        self.assertEqual(decision.facts["latest_image_status"], "profile_available")
+
     async def test_allows_when_user_md_changed_after_latest_report_without_learned_profile(self) -> None:
         service = DeepReportReadiness(
             document_repo=_DocRepo(
@@ -155,9 +179,18 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(decision.reason, "ready")
 
     async def test_profile_not_ready_message_prefers_normal_chat(self) -> None:
+        now = _today_utc_naive()
         service = DeepReportReadiness(
             document_repo=_DocRepo("## Basic Profile\n- no learned skin profile yet"),
-            image_repo=_ImageRepo(_today_utc_naive()),
+            image_repo=_ImageRepo(
+                now,
+                latest_record={
+                    "job_id": "image-job-1",
+                    "status": "profile_available",
+                    "created_at": now,
+                    "updated_at": now,
+                },
+            ),
             runtime_task_repo=_TaskRepo({"image_analysis": {"status": "succeeded"}}),
             deep_report_repo=_ReportRepo(),
         )

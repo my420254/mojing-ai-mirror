@@ -92,7 +92,6 @@ class DeepReportReadiness:
                 message_focus="深度分析报告已经在生成中，请告诉用户不用重复触发，引导她稍后去报告页或深度报告会话查看。",
                 facts=facts,
             )
-        ##这里会有点生硬，引导用户上传图片
         if image_phase == "no_photo":
             return CapabilityDecision(
                 allowed=False,
@@ -116,7 +115,6 @@ class DeepReportReadiness:
                 ),
                 facts=facts,
             )
-        ##这里不触发的原因是因为usermd未更新，所以这里是引导用户交互图片的一些细节小问题，等到usermd更新
         if image_phase in {"queued", "running", "triggered"}:
             return CapabilityDecision(
                 allowed=False,
@@ -139,7 +137,7 @@ class DeepReportReadiness:
                 phase="prerequisite_missing",
                 message_focus=(
                     "基础图片分析画像已经生成，但 Learned Skin Profile 还没有同步完成。"
-                    "当前先不要触发深度分析报告；主 Agent 可以继续正常聊天，等待画像同步。"
+                    "当前先不要触发深度分析报告；主 Agent 可以继续正常陪用户聊天，等待画像同步。"
                 ),
                 facts=facts,
             )
@@ -154,16 +152,15 @@ class DeepReportReadiness:
                 facts=facts,
             )
 
-        if not facts["has_learned_skin_profile"] and not facts["user_md_updated_after_latest_report"]:
+        if image_phase != "user_md_synced":
             return CapabilityDecision(
                 allowed=False,
                 capability="deep_report",
                 reason="profile_not_ready",
                 phase="prerequisite_missing",
                 message_focus=(
-                    "当前还没有可用的 Learned Skin Profile，先不要生成深度分析报告。"
-                    "这通常表示基础图片分析或画像同步还没完成；主 Agent 可以继续正常陪用户聊天，"
-                    "不要生硬要求重新拍照，除非用户明确想生成专业报告。"
+                    "最新图片分析结果还没有完成画像同步，当前先不要生成深度分析报告。"
+                    "主 Agent 可以继续正常陪用户聊天，等待 skin_profile_sync 将最新画像写入 USER.md。"
                 ),
                 facts=facts,
             )
