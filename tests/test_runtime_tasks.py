@@ -36,6 +36,16 @@ class _RecordingTaskStateStore:
             "queue_message_id": queue_message_id,
         })
 
+    async def attach_queue_message_id(
+        self,
+        task: TaskEnvelope,
+        queue_message_id: str,
+    ) -> None:
+        for event in reversed(self.events):
+            if event["kind"] == "queued" and event["task_id"] == task.task_id:
+                event["queue_message_id"] = queue_message_id
+                return
+
     async def mark_running(
         self,
         task: TaskEnvelope,
@@ -67,14 +77,22 @@ class _RecordingTaskStateStore:
         error: str,
         *,
         claimed_by: str | None = None,
+        summary: str | None = None,
     ) -> None:
         self.events.append({
             "kind": "failed",
             "task_id": task.task_id,
             "attempt": task.attempt,
             "claimed_by": claimed_by,
+            "summary": summary,
             "error": error,
         })
+
+
+class _FailingQueue(InMemoryTaskQueue):
+    async def enqueue(self, task: TaskEnvelope) -> str:
+        del task
+        raise RuntimeError("redis unavailable")
 
 
 class RuntimeServicesTest(unittest.IsolatedAsyncioTestCase):
@@ -107,6 +125,27 @@ class RuntimeServicesTest(unittest.IsolatedAsyncioTestCase):
             "attempt": 0,
             "queue_message_id": "mem-1",
         }])
+
+    async def test_submit_task_marks_failed_when_enqueue_fails(self) -> None:
+        state_store = _RecordingTaskStateStore()
+        runtime = RuntimeServices(
+            task_queue=_FailingQueue(),
+            task_state_store=state_store,
+        )
+        task = TaskEnvelope(
+            task_type="postprocess",
+            payload={"tenant_key": "tenant-1"},
+            stream="test_stream",
+            tenant_key="tenant-1",
+            session_key="session-1",
+            service_role="test",
+        )
+
+        with self.assertRaises(RuntimeError):
+            await runtime.submit_task(task)
+
+        self.assertEqual([event["kind"] for event in state_store.events], ["queued", "failed"])
+        self.assertEqual(state_store.events[-1]["summary"], "runtime task enqueue failed")
 
 
 class TaskWorkerStatusFlowTest(unittest.IsolatedAsyncioTestCase):
@@ -146,7 +185,7 @@ class TaskWorkerStatusFlowTest(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(state_store.events[-1]["summary"], "no state changes")
 
-    async def test_worker_marks_triggered_for_async_business_task(self) -> None:
+    async def test_worker_marks_wait_external_for_async_business_task(self) -> None:
         queue = InMemoryTaskQueue()
         state_store = _RecordingTaskStateStore()
         runtime = RuntimeServices(task_queue=queue, task_state_store=state_store)
@@ -165,7 +204,7 @@ class TaskWorkerStatusFlowTest(unittest.IsolatedAsyncioTestCase):
         )
 
         async def _executor(_: TaskEnvelope) -> TaskExecutionResult:
-            return TaskExecutionResult.triggered("accepted by upstream")
+            return TaskExecutionResult.wait_external("accepted by upstream")
 
         worker = TaskWorker(
             queue,
@@ -178,7 +217,7 @@ class TaskWorkerStatusFlowTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(
             [event["kind"] for event in state_store.events],
-            ["queued", "running", "triggered"],
+            ["queued", "running", "wait_external"],
         )
         self.assertEqual(state_store.events[-1]["summary"], "accepted by upstream")
 

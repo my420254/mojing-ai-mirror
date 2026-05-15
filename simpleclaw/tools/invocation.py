@@ -18,7 +18,8 @@ ToolInvocationStatus = Literal[
     "submitted",
     "succeeded",
     "failed",
-    "noop",
+    "blocked",
+    "deduped",
 ]
 
 

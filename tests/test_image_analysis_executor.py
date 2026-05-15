@@ -10,14 +10,14 @@ from Mojing.runtime.executors import make_image_analysis_executor
 class _ImageRepo:
     def __init__(self) -> None:
         self.running: list[str] = []
-        self.triggered: list[tuple[str, str | None, object]] = []
+        self.wait_external: list[tuple[str, str | None, object]] = []
         self.failed: list[tuple[str, str]] = []
 
     async def mark_running(self, job_id: str) -> None:
         self.running.append(job_id)
 
-    async def mark_triggered(self, job_id: str, *, external_job_id=None, response=None) -> None:
-        self.triggered.append((job_id, external_job_id, response))
+    async def mark_wait_external(self, job_id: str, *, external_job_id=None, response=None) -> None:
+        self.wait_external.append((job_id, external_job_id, response))
 
     async def mark_failed(self, job_id: str, *, error: str) -> None:
         self.failed.append((job_id, error))
@@ -60,7 +60,7 @@ def _task() -> TaskEnvelope:
 
 
 class ImageAnalysisExecutorTest(unittest.IsolatedAsyncioTestCase):
-    async def test_marks_running_and_triggered_on_http_success(self) -> None:
+    async def test_marks_running_and_wait_external_on_http_success(self) -> None:
         repo = _ImageRepo()
         executor = make_image_analysis_executor("https://example.com/hook", image_repo=repo)
 
@@ -70,10 +70,10 @@ class ImageAnalysisExecutorTest(unittest.IsolatedAsyncioTestCase):
         ):
             result = await executor(_task())
 
-        self.assertEqual(result.status, "triggered")
+        self.assertEqual(result.status, "wait_external")
         self.assertEqual(repo.running, ["job-1"])
-        self.assertEqual(repo.triggered[0][0], "job-1")
-        self.assertEqual(repo.triggered[0][1], "external-1")
+        self.assertEqual(repo.wait_external[0][0], "job-1")
+        self.assertEqual(repo.wait_external[0][1], "external-1")
         self.assertEqual(repo.failed, [])
 
     async def test_marks_failed_on_http_error(self) -> None:

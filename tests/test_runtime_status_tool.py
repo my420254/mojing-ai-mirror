@@ -65,6 +65,15 @@ class _SkinDiaryRepo:
         return self.current_result
 
 
+class _SkinProfileRepo:
+    def __init__(self, latest=None) -> None:
+        self.latest = latest
+
+    async def get_latest(self, tenant_key: str):
+        del tenant_key
+        return self.latest
+
+
 class RuntimeStatusToolTest(unittest.IsolatedAsyncioTestCase):
     async def test_schema_excludes_skin_diary_when_disabled(self) -> None:
         tool = CheckRuntimeStatusTool(
@@ -122,6 +131,28 @@ class RuntimeStatusToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["consistency"], "ok")
         self.assertIn("不要编造", payload["model_guidance"])
 
+    async def test_image_analysis_profile_sync_pending_is_not_ready_success(self) -> None:
+        tool = CheckRuntimeStatusTool(
+            runtime_task_repo=_RuntimeTaskRepo(
+                by_type={"image_analysis": {"status": "succeeded", "updated_at": "2026-05-09 10:00:00"}}
+            ),
+            image_repo=_ImageRepo({"job_id": "job-1", "status": "succeeded"}),
+            document_repo=_DocRepo(),
+            skin_profile_repo=_SkinProfileRepo({"profile_id": 1, "sync_status": "pending"}),
+        )
+        tool.set_context(tenant_key="tenant-1", session_key="main:tenant-1")
+
+        result = await tool.execute(target="image_analysis")
+        payload = json.loads(result.content)
+
+        self.assertTrue(result.ok)
+        self.assertEqual(payload["status"], "profile_sync_pending")
+        self.assertEqual(payload["phase"], "profile_sync_pending")
+        self.assertEqual(payload["latest_image_job"]["status_raw"], "succeeded")
+        self.assertEqual(payload["latest_profile"]["sync_status"], "pending")
+        self.assertIn("同步到用户档案", payload["user_visible_summary"])
+        self.assertIn("不要说深度报告前置条件已经全部完成", payload["model_guidance"])
+
     async def test_deep_report_historical_report_is_not_current_success(self) -> None:
         tool = CheckRuntimeStatusTool(
             runtime_task_repo=_RuntimeTaskRepo(),
@@ -135,7 +166,44 @@ class RuntimeStatusToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["status"], "historical_available")
         self.assertEqual(payload["consistency"], "ok")
         self.assertEqual(payload["latest_report"]["report_id"], "RPT-1")
+        self.assertEqual(payload["latest_report"]["business_phase"], "available")
+        self.assertEqual(payload["latest_report"]["status_raw"], "done")
         self.assertIn("不要说本次报告已经好了", payload["model_guidance"])
+
+    async def test_deep_report_not_started_mentions_image_prerequisite_running(self) -> None:
+        tool = CheckRuntimeStatusTool(
+            runtime_task_repo=_RuntimeTaskRepo(),
+            image_repo=_ImageRepo({"job_id": "job-1", "status": "wait_external"}),
+            document_repo=_DocRepo(),
+            deep_report_repo=_DeepReportRepo(),
+        )
+        tool.set_context(tenant_key="tenant-1", session_key="main:tenant-1")
+
+        result = await tool.execute(target="deep_report")
+        payload = json.loads(result.content)
+
+        self.assertEqual(payload["status"], "not_started")
+        self.assertEqual(payload["prerequisite"]["image_analysis_phase"], "wait_external")
+        self.assertIn("基础图片分析还在前置处理中", payload["user_visible_summary"])
+        self.assertIn("再次调用 deep_report_chat", payload["model_guidance"])
+
+    async def test_deep_report_not_started_mentions_profile_sync_pending(self) -> None:
+        tool = CheckRuntimeStatusTool(
+            runtime_task_repo=_RuntimeTaskRepo(),
+            image_repo=_ImageRepo({"job_id": "job-1", "status": "succeeded"}),
+            document_repo=_DocRepo(),
+            skin_profile_repo=_SkinProfileRepo({"profile_id": 1, "sync_status": "pending"}),
+            deep_report_repo=_DeepReportRepo(),
+        )
+        tool.set_context(tenant_key="tenant-1", session_key="main:tenant-1")
+
+        result = await tool.execute(target="deep_report")
+        payload = json.loads(result.content)
+
+        self.assertEqual(payload["status"], "not_started")
+        self.assertEqual(payload["prerequisite"]["image_analysis_phase"], "profile_sync_pending")
+        self.assertIn("图片画像正在同步", payload["user_visible_summary"])
+        self.assertIn("完成后才能生成深度报告", payload["model_guidance"])
 
     async def test_deep_report_running_task_takes_priority_over_historical_report(self) -> None:
         tool = CheckRuntimeStatusTool(
@@ -215,6 +283,7 @@ class RuntimeStatusToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["status"], "historical_available")
         self.assertEqual(payload["consistency"], "ok")
         self.assertEqual(payload["latest_result"]["summary"], "old diary")
+        self.assertEqual(payload["latest_result"]["diary_state"], "stable")
         self.assertIn("不要说本次肌肤日记已经好了", payload["model_guidance"])
 
     async def test_skin_diary_running_task_takes_priority_over_historical_result(self) -> None:
@@ -222,7 +291,7 @@ class RuntimeStatusToolTest(unittest.IsolatedAsyncioTestCase):
             runtime_task_repo=_RuntimeTaskRepo(
                 by_type={
                     "skin_diary_generation": {
-                        "status": "triggered",
+                        "status": "wait_external",
                         "created_at": "2026-05-09 10:00:00",
                     }
                 }
@@ -234,7 +303,7 @@ class RuntimeStatusToolTest(unittest.IsolatedAsyncioTestCase):
         result = await tool.execute(target="skin_diary")
         payload = json.loads(result.content)
 
-        self.assertEqual(payload["status"], "triggered")
+        self.assertEqual(payload["status"], "wait_external")
         self.assertEqual(payload["consistency"], "ok")
         self.assertIn("不要重复触发", payload["model_guidance"])
 

@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from Mojing.storage.document_repo import DocumentRepository
     from Mojing.storage.image_repo import ImageRepository
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
+    from Mojing.storage.skin_profile_repo import SkinProfileRepository
 
 class DeepReportReadiness:
     """Computes business readiness for deep report tools."""
@@ -28,6 +29,7 @@ class DeepReportReadiness:
         *,
         document_repo: "DocumentRepository | None" = None,
         image_repo: "ImageRepository | None" = None,
+        skin_profile_repo: "SkinProfileRepository | None" = None,
         image_analysis_readiness: "ImageAnalysisReadiness | None" = None,
         runtime_task_repo: "RuntimeTaskRepository | None" = None,
         deep_report_repo: "DeepReportRepository | None" = None,
@@ -37,6 +39,7 @@ class DeepReportReadiness:
         self._image_analysis_readiness = image_analysis_readiness or ImageAnalysisReadiness(
             image_repo=image_repo,
             document_repo=document_repo,
+            skin_profile_repo=skin_profile_repo,
             timezone_name=timezone_name,
         )
         self._runtime_task_repo = runtime_task_repo
@@ -89,7 +92,10 @@ class DeepReportReadiness:
                 capability="deep_report",
                 reason="deep_report_running",
                 phase="in_progress",
-                message_focus="深度分析报告已经在生成中，请告诉用户不用重复触发，引导她稍后去报告页或深度报告会话查看。",
+                message_focus=(
+                    "本次 deep_report 没有重复触发，因为已有深度分析报告任务正在生成中。"
+                    "不要告诉用户新任务已经再次安排；请说明不用重复触发，稍后去报告页或深度报告会话查看。"
+                ),
                 facts=facts,
             )
         if image_phase == "no_photo":
@@ -98,46 +104,64 @@ class DeepReportReadiness:
                 capability="deep_report",
                 reason="need_photo",
                 phase="prerequisite_missing",
-                message_focus="当前还没有皮肤照片，请先温柔引导用户上传一张清晰正脸照，等基础分析完成后再生成深度分析报告。",
+                message_focus=(
+                    "本次 deep_report 没有触发，因为当前还没有皮肤照片。"
+                    "不要说已经安排或稍后会自动触发；请先温柔引导用户上传一张清晰正脸照。"
+                ),
                 facts=facts,
             )
-        if image_phase in {"uploaded", "stored"}:
+        if image_phase == "asset_available":
             return CapabilityDecision(
                 allowed=False,
                 capability="deep_report",
                 reason="image_analysis_not_started",
                 phase="prerequisite_missing",
                 message_focus=(
-                    "用户最近上传过图片，但基础图片分析还没有开始。"
-                    "当前不要触发深度分析报告；请先让主 Agent 基于可见图片判断是否清晰、"
+                    "本次 deep_report 没有触发，因为用户最近上传过图片，但基础图片分析还没有开始。"
+                    "不要说已经安排或稍后会自动触发；请先让主 Agent 基于可见图片判断是否清晰、"
                     "像用户本人/正脸自拍、且和皮肤状态相关。满足条件时先触发基础图片分析，"
-                    "不满足时引导用户重新上传清晰正脸照。"
+                    "不满足时引导用户重新上传清晰正脸照。基础分析触发并完成后，可以再次尝试 deep_report_chat。"
                 ),
                 facts=facts,
             )
-        if image_phase in {"queued", "running", "triggered"}:
+        if image_phase in ACTIVE_STATUSES:
             return CapabilityDecision(
                 allowed=False,
                 capability="deep_report",
                 reason="image_analysis_running",
                 phase="in_progress",
                 message_focus=(
-                    "用户的基础图片分析还在处理中，当前不要触发深度分析报告。"
+                    "本次 deep_report 没有触发，因为用户的基础图片分析还在处理中。"
+                    "不要告诉用户深度报告已经安排或会自动触发；"
                     "主 Agent 可以继续正常陪用户聊天、安抚情绪、基于可见照片做温和基础观察；"
-                    "只有用户追问专业报告时，再说明基础分析还在处理中。"
+                    "等基础分析完成且话题仍在延续时，可以再次尝试 deep_report_chat。"
                 ),
                 facts=facts,
             )
 
-        if image_phase == "profile_available":
+        if image_phase == "profile_sync_pending":
             return CapabilityDecision(
                 allowed=False,
                 capability="deep_report",
                 reason="profile_not_ready",
                 phase="prerequisite_missing",
                 message_focus=(
-                    "基础图片分析画像已经生成，但 Learned Skin Profile 还没有同步完成。"
-                    "当前先不要触发深度分析报告；主 Agent 可以继续正常陪用户聊天，等待画像同步。"
+                    "本次 deep_report 没有触发，因为基础图片分析画像已经生成，但 Learned Skin Profile 还没有同步完成。"
+                    "不要告诉用户深度报告已经安排或会自动触发；主 Agent 可以继续正常陪用户聊天，等待画像同步。"
+                    "画像同步完成且话题仍在延续时，可以再次尝试 deep_report_chat。"
+                ),
+                facts=facts,
+            )
+
+        if image_phase == "profile_sync_failed":
+            return CapabilityDecision(
+                allowed=False,
+                capability="deep_report",
+                reason="profile_sync_failed",
+                phase="prerequisite_failed",
+                message_focus=(
+                    "本次 deep_report 没有触发，因为最新图片画像同步到 USER.md 失败。"
+                    "不要说报告已经安排；请提示用户稍后重试，必要时重新上传清晰正脸照。"
                 ),
                 facts=facts,
             )
@@ -148,19 +172,24 @@ class DeepReportReadiness:
                 capability="deep_report",
                 reason="image_analysis_failed",
                 phase="prerequisite_failed",
-                message_focus="最近一次图片分析失败了，请引导用户重新上传一张清晰正脸照，然后再生成深度分析报告。",
+                message_focus=(
+                    "本次 deep_report 没有触发，因为最近一次图片分析失败了。"
+                    "不要说报告已经安排；请引导用户重新上传一张清晰正脸照，然后再生成深度分析报告。"
+                ),
                 facts=facts,
             )
 
-        if image_phase != "user_md_synced":
+        if image_phase != "ready":
             return CapabilityDecision(
                 allowed=False,
                 capability="deep_report",
                 reason="profile_not_ready",
                 phase="prerequisite_missing",
                 message_focus=(
-                    "最新图片分析结果还没有完成画像同步，当前先不要生成深度分析报告。"
+                    "本次 deep_report 没有触发，因为最新图片分析结果还没有完成画像同步。"
+                    "不要告诉用户深度报告已经安排或会自动触发；"
                     "主 Agent 可以继续正常陪用户聊天，等待 skin_profile_sync 将最新画像写入 USER.md。"
+                    "同步完成且话题仍在延续时，可以再次尝试 deep_report_chat。"
                 ),
                 facts=facts,
             )
@@ -171,7 +200,10 @@ class DeepReportReadiness:
                 capability="deep_report",
                 reason="need_fresh_photo",
                 phase="prerequisite_stale",
-                message_focus="今天还没有新的皮肤照片。为了保证报告有效性，请引导用户重新上传清晰正脸照后再生成深度分析报告。",
+                message_focus=(
+                    "本次 deep_report 没有触发，因为今天还没有新的皮肤照片，且当前 USER.md 没有比最新报告更新。"
+                    "不要说报告已经安排；为了保证报告有效性，请引导用户重新上传清晰正脸照后再生成深度分析报告。"
+                ),
                 facts=facts,
             )
 

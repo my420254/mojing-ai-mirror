@@ -22,6 +22,7 @@ from simpleclaw.context.providers import (
 
 from Mojing.context.providers import DocumentContextProvider, DocumentContextSpec
 from Mojing.evidence import route_evidence_query
+from Mojing.harness.readiness.base import normalize_status
 from Mojing.runtime.task_types import MojingTaskType
 
 if TYPE_CHECKING:
@@ -32,8 +33,8 @@ if TYPE_CHECKING:
 _MAX_TEXT = 900
 _MAX_LIST_ITEMS = 8
 _MAX_DEPTH = 4
-_REPORT_PENDING_STATUSES = {"queued", "running", "triggered"}
-_REPORT_BLOCKING_STATUSES = {"queued", "running", "triggered", "failed"}
+_REPORT_PENDING_STATUSES = {"queued", "running", "wait_external"}
+_REPORT_BLOCKING_STATUSES = {"queued", "running", "wait_external", "failed"}
 _STATUS_QUERY_CUES = (
     "好了没",
     "好了吗",
@@ -319,7 +320,12 @@ def _format_boundaries_document(content: str) -> str:
 def _format_deep_report_freshness(report: dict[str, Any]) -> str:
     raw = str(report.get("create_time") or report.get("update_time") or "").strip()
     if not raw:
-        return "当前已读取到一份深度分析报告。"
+        return (
+            "当前已读取到一份可用的深度分析报告。"
+            "如果用户问报告内容/解读，可以基于这份报告回答；"
+            "如果用户问生成进度、刷新或重新生成，必须以运行任务状态或工具返回为准，"
+            "不要把这份报告当成新任务完成。"
+        )
 
     parsed: datetime | None = None
     for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"):
@@ -329,22 +335,32 @@ def _format_deep_report_freshness(report: dict[str, Any]) -> str:
         except ValueError:
             continue
     if parsed is None:
-        return f"最新深度分析报告生成时间：{raw}。"
+        return (
+            f"当前可用深度分析报告生成时间：{raw}。"
+            "如果用户问报告内容/解读，可以基于这份报告回答；"
+            "如果用户问生成进度、刷新或重新生成，必须以运行任务状态或工具返回为准。"
+        )
 
     days = (datetime.now().date() - parsed.date()).days
     if days <= 0:
-        return f"最新深度分析报告：今天生成（{raw}）。请优先基于这份报告回答用户。"
+        return (
+            f"当前可用深度分析报告：今天生成（{raw}）。"
+            "如果用户问报告内容/解读，可以基于这份报告回答；"
+            "如果用户问生成进度、刷新或重新生成，必须以运行任务状态或工具返回为准，"
+            "不要把这份报告当成新任务完成。"
+        )
 
     freshness = "昨天生成" if days == 1 else f"{days}天前生成"
     return (
-        f"最新深度分析报告：{freshness}（{raw}）。请优先基于这份报告回答用户。"
-        "如果用户希望了解最新皮肤状态、或问题与这份报告记录的状态有出入，"
-        "请主动引导用户去小程序拍一张最新皮肤照，等肌肤分析完成后再生成新的深度报告。"
+        f"当前可用深度分析报告：{freshness}（{raw}）。"
+        "如果用户问报告内容/解读，可以说明这是历史报告并基于它回答；"
+        "如果用户问今天最新状态、生成进度、刷新或重新生成，不要把这份历史报告说成当前新报告，"
+        "请以运行任务状态或工具 gate 为准。"
     )
 
 
 def _format_deep_report(report: dict[str, Any]) -> str:
-    lines = ["## 最新深度分析报告"]
+    lines = ["## 当前可用深度分析报告"]
     report_id = str(report.get("report_id") or "").strip()
     if report_id:
         lines.append(f"- 报告 ID：{report_id}")
@@ -658,7 +674,7 @@ def _format_runtime_task_notice(
 
 
 def _task_status(task: dict[str, Any] | None) -> str:
-    return str((task or {}).get("status") or "").strip().lower()
+    return normalize_status((task or {}).get("status"))
 
 
 def _runtime_task_signature(task: dict[str, Any]) -> str:

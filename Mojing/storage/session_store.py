@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 
 from loguru import logger
 
-from simpleclaw.context.compressor import ContextCompressor
+from simpleclaw.context.compressor import ContextCompressionEvent, ContextCompressor
 from simpleclaw.core.loop import ReactLoop
 from simpleclaw.core.messages import AssistantMessage, ToolCall, ToolResultMessage, UserMessage
 from simpleclaw.llm.base import LLMProvider
@@ -120,16 +120,28 @@ class SessionStore:
             capabilities=capabilities,
         )
 
+        async def _on_context_compressed(event: ContextCompressionEvent) -> None:
+            await self._handle_context_compressed(
+                tenant_key=tenant_key,
+                session_key=session_key,
+                event=event,
+            )
+
         loop = ReactLoop(
             llm=self._llm,
             tool_registry=session_registry,
             context_builder=builder,
+            compressor=self._compressor,
+            on_context_compressed=_on_context_compressed,
         )
 
         # 从数据库加载已有历史记录及 consolidated 指针
         stored, last_consolidated = await self._repo.load_messages(tenant_key, session_key)
-        loop.messages = _deserialize_messages(stored)
-        loop.consolidated_from = last_consolidated
+        loaded_messages = _deserialize_messages(stored)
+        history_offset = min(max(int(last_consolidated or 0), 0), len(loaded_messages))
+        loop.history_offset = history_offset
+        loop.messages = loaded_messages[history_offset:]
+        loop.consolidated_from = 0
 
         self._sessions[session_key] = loop
         self._session_capabilities[session_key] = capabilities
@@ -188,14 +200,13 @@ class SessionStore:
         if loop is None:
             return False
 
-        active = loop.messages[loop.consolidated_from:]
-        compressed = await self._compressor.maybe_compress(active)
-        if compressed is active:
+        loop.normalize_message_window()
+        result = await self._compressor.compress_window(loop.messages)
+        if not result.changed:
             return False
 
-        dropped_count = len(active) - len(compressed)
-        dropped_messages = active[:dropped_count]
-        new_ptr = loop.consolidated_from + dropped_count
+        dropped_messages = result.dropped
+        new_ptr = loop.history_offset + result.dropped_count
 
         try:
             await self._repo.update_consolidated(tenant_key, session_key, new_ptr)
@@ -204,11 +215,13 @@ class SessionStore:
             return False
 
         # DB 落库成功后，再推进内存指针并触发 durable memory_extract。
-        loop.consolidated_from = new_ptr
+        loop.messages = result.current
+        loop.history_offset = new_ptr
+        loop.consolidated_from = 0
 
         logger.info(
             "maybe_compress tenant={} session={} dropped={} new_ptr={}",
-            tenant_key, session_key, dropped_count, new_ptr,
+            tenant_key, session_key, result.dropped_count, new_ptr,
         )
 
         # 触发 durable memory_extract（入队本身同步等待，真正提取由 worker 异步执行）
@@ -220,6 +233,29 @@ class SessionStore:
 
         return True
 
+    async def _handle_context_compressed(
+        self,
+        *,
+        tenant_key: str,
+        session_key: str,
+        event: ContextCompressionEvent,
+    ) -> None:
+        """Persist ReactLoop in-turn compression side effects."""
+        try:
+            await self._repo.update_consolidated(
+                tenant_key,
+                session_key,
+                event.history_offset_after,
+            )
+        except Exception as exc:
+            logger.warning("context_compressed: update_consolidated failed: {}", exc)
+
+        if self._memory_extractor is not None and event.dropped:
+            try:
+                await self._memory_extractor(tenant_key, event.dropped)
+            except Exception as exc:
+                logger.warning("context_compressed: memory_extract enqueue failed: {}", exc)
+
     async def save_turn(
         self,
         session_key: str,
@@ -228,7 +264,7 @@ class SessionStore:
     ) -> None:
         """将本轮新增的消息持久化到数据库。
 
-        messages_before：调用 loop.run() 前 loop.messages 的长度。
+        messages_before：调用 loop.run() 前的绝对消息序号。
         仅追加新增的尾部消息，避免重写整个历史记录。
         """
         loop = self._sessions.get(session_key)
@@ -236,12 +272,20 @@ class SessionStore:
             return
 
         all_openai = _serialize_messages(loop.messages)
-        new_msgs = all_openai[messages_before:]
+        start_seq = max(messages_before, loop.history_offset)
+        local_start = loop.local_index_for_absolute(start_seq)
+        new_msgs = all_openai[local_start:]
         if new_msgs:
             await self._repo.append_messages(
                 tenant_key, session_key, new_msgs,
-                start_seq=messages_before,
-                last_consolidated=loop.consolidated_from,
+                start_seq=start_seq,
+                last_consolidated=loop.history_offset,
+            )
+        elif loop.history_offset:
+            await self._repo.update_consolidated(
+                tenant_key,
+                session_key,
+                loop.history_offset,
             )
 
     def set_turn_context(

@@ -10,6 +10,7 @@ from simpleclaw.runtime.task_protocol import TaskEnvelope
 from simpleclaw.tools.base import Tool, ToolResult
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.runtime.task_types import MojingTaskType
+from Mojing.runtime.tool_results import tool_submitted
 
 
 class DeepReportChatTool(Tool):
@@ -18,7 +19,10 @@ class DeepReportChatTool(Tool):
     name = "deep_report_chat"
     description = (
         "把用户关于深度分析报告、报告解读、深层皮肤成因的问题转交给深度报告助手。"
+        "用户明确要求生成、刷新、重新生成、弄出一份深度分析报告时必须调用本工具，"
+        "由深度报告助手和工具 gate 基于最新前置条件判断是否真正触发生成。"
         "调用后立即返回，不等待子 Agent 完成。用户原话会被自动转发，无需你改写。"
+        "不要在未调用本工具时承诺已经安排或稍后会自动触发深度报告生成。"
         "适用场景：主 Agent 无法仅靠日常画像和通用护肤知识很好回答，"
         "需要用户进入深度分析报告会话继续聊。"
     )
@@ -84,20 +88,14 @@ class DeepReportChatTool(Tool):
         )
 
     def durable_result(self, task: TaskEnvelope, queue_id: str) -> ToolResult:
-        return ToolResult(
-            content=json.dumps(
-                {
-                    "ok": True,
-                    "action": "queued",
-                    "subagent": "deep_report",
-                    "where": "深度分析报告会话框",
-                    "message_focus": (
-                        "已把这个问题交给深度分析报告助手。"
-                        "请告诉用户去深度分析报告助手会话框中继续沟通细节。"
-                    ),
-                    "task_id": task.task_id,
-                    "queue_id": queue_id,
-                },
-                ensure_ascii=False,
-            )
+        return tool_submitted(
+            tool=self.name,
+            task_id=task.task_id,
+            queue_id=queue_id,
+            subagent="deep_report",
+            where="深度分析报告会话框",
+            message_focus=(
+                "已把这个问题交给深度分析报告助手。"
+                "请告诉用户去深度分析报告助手会话框中继续沟通细节。"
+            ),
         )

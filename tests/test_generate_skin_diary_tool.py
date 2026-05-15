@@ -114,7 +114,8 @@ class GenerateSkinDiaryToolTest(unittest.IsolatedAsyncioTestCase):
 
         result = tool.durable_result(task, "queue-1")
         payload = json.loads(result.content)
-        self.assertEqual(payload["status"], "queued")
+        self.assertEqual(payload["action"], "submitted")
+        self.assertEqual(payload["runtime_task_status"], "queued")
         self.assertEqual(payload["estimated_seconds"], 30)
 
     async def test_generates_and_persists_skin_diary_result(self) -> None:

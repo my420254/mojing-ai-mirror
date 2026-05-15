@@ -105,8 +105,16 @@ def make_task_queue():
 
     redis_url = os.getenv("REDIS_URL", "").strip()
     if redis_url:
-        return RedisTaskQueue(url=redis_url, stream_prefix="mojing:tasks")
+        return RedisTaskQueue(url=redis_url, stream_prefix=make_task_stream_prefix())
     return InMemoryTaskQueue()
+
+
+def make_task_stream_prefix() -> str:
+    return os.getenv("MOJING_TASK_STREAM_PREFIX", "mojing:tasks").strip() or "mojing:tasks"
+
+
+def make_task_consumer_group() -> str:
+    return os.getenv("MOJING_TASK_CONSUMER_GROUP", "mojing").strip() or "mojing"
 
 
 def make_db_kwargs() -> dict:

@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from simpleclaw.runtime.side_effects import PostTurnEffects
     from Mojing.storage.image_repo import ImageRepository
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
+    from Mojing.storage.skin_profile_repo import SkinProfileRepository
 
 _PROMPT_PATH = Path(__file__).parent / "prompt" / "deep_report.md"
 
@@ -62,6 +63,7 @@ class DeepReportSubagent(SubagentBase):
         endpoint_url: str = "",
         runtime_task_repo: "RuntimeTaskRepository | None" = None,
         image_repo: "ImageRepository | None" = None,
+        skin_profile_repo: "SkinProfileRepository | None" = None,
         post_turn_effects: "PostTurnEffects | None" = None,
     ) -> None:
         self._db = db
@@ -72,6 +74,7 @@ class DeepReportSubagent(SubagentBase):
         self._endpoint_url = endpoint_url
         self._runtime_task_repo = runtime_task_repo
         self._image_repo = image_repo
+        self._skin_profile_repo = skin_profile_repo
         self._runtime_status_attention_state: dict[str, object] = {}
         self._prompt = _load_prompt()
 
@@ -155,10 +158,12 @@ class DeepReportSubagent(SubagentBase):
         image_analysis_readiness = ImageAnalysisReadiness(
             image_repo=self._image_repo,
             document_repo=self._document_repo,
+            skin_profile_repo=self._skin_profile_repo,
         )
         deep_report_readiness = DeepReportReadiness(
             document_repo=self._document_repo,
             image_repo=self._image_repo,
+            skin_profile_repo=self._skin_profile_repo,
             image_analysis_readiness=image_analysis_readiness,
             runtime_task_repo=self._runtime_task_repo,
             deep_report_repo=self._report_repo,
@@ -177,6 +182,7 @@ class DeepReportSubagent(SubagentBase):
             DeepResearchTool(
                 endpoint_url=self._endpoint_url,
                 document_repo=self._document_repo,
+                image_repo=self._image_repo,
                 runtime_task_repo=self._runtime_task_repo,
             )
         )

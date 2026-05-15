@@ -6,17 +6,18 @@ LLM 调用后等待工具返回，Agent 可在第 2 轮向用户确认「报告�
 执行流程：
   1. prepare_task() 构造 durable task
   2. ToolExecutionRuntime 统一 submit_task()
-  3. 立即返回 {"ok": true, "action": "triggered"}
+  3. 立即返回 {"ok": true, "action": "submitted", "runtime_task_status": "queued"}
   4. Worker 消费 deep_research stream → 发 HTTP → 写 nb_runtime_tasks
 
 去重双层：
-  1. 同 turn 内：_triggered_this_turn 内存标志，避免一次 LLM 调用里多次触发。
-  2. 跨 turn 时间窗：time_window_dedupe，1800s 内按时间估算不重复派发。
+  1. 同 turn 内：_submitted_this_turn 内存标志，避免一次 LLM 调用里多次提交。
+  2. 跨 turn 运行中任务：time_window_dedupe，只在 RuntimeTask 仍为 active 时短路。
 """
 
 from __future__ import annotations
 
 import json
+from typing import Any
 
 from loguru import logger
 
@@ -25,7 +26,9 @@ from simpleclaw.tools.base import Tool, ToolResult
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.runtime.task_types import MojingTaskType
 from Mojing.runtime.tool_policies import time_window_dedupe
+from Mojing.runtime.tool_results import tool_deduped, tool_submitted
 from Mojing.storage.document_repo import DocumentRepository
+from Mojing.storage.image_repo import ImageRepository
 from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
 
 _MAX_USER_QUERY_CHARS = 4000
@@ -47,19 +50,21 @@ class DeepResearchTool(Tool):
     needs_followup = True
     execution_mode = "durable"
     tool_category = "async_task"
-    durable_action = "triggered"
+    durable_action = "submitted"
 
     def __init__(
         self,
         *,
         endpoint_url: str,
         document_repo: DocumentRepository,
+        image_repo: ImageRepository | None = None,
         runtime_task_repo: RuntimeTaskRepository | None = None,
         dedupe_window_s: int = _DEFAULT_DEDUPE_WINDOW_S,
         estimated_total_min: int = _DEFAULT_ESTIMATED_TOTAL_MIN,
     ) -> None:
         self._endpoint_url = endpoint_url
         self._document_repo = document_repo
+        self._image_repo = image_repo
         self._runtime_task_repo = runtime_task_repo
         self._dedupe_window_s = max(0, int(dedupe_window_s))
         self._estimated_total_min = max(1, int(estimated_total_min))
@@ -67,7 +72,7 @@ class DeepResearchTool(Tool):
         self._session_key = "cli:direct"
         self._origin_session_key = ""
         self._query = ""
-        self._triggered_this_turn = False
+        self._submitted_this_turn = False
 
     def set_context(
         self,
@@ -84,11 +89,19 @@ class DeepResearchTool(Tool):
             self._session_key = session_key
         self._origin_session_key = str(origin_session_key or "").strip()
         self._query = query
-        self._triggered_this_turn = False
+        self._submitted_this_turn = False
 
     async def prepare_task(self, **_) -> TaskEnvelope | ToolResult:
-        if self._triggered_this_turn:
-            return ToolResult(content=json.dumps({"ok": True, "action": "deduped"}))
+        if self._submitted_this_turn:
+            return tool_deduped(
+                reason="already_submitted_in_turn",
+                phase="already_submitted",
+                source="turn_memory",
+                message_focus=(
+                    "本轮已经提交过深度报告生成任务，请沿用第一次工具结果回复用户。"
+                    "不要重复触发，也不要说报告已经生成完成。"
+                ),
+            )
 
         dedupe = await self._maybe_dedupe_recent_request()
         if dedupe is not None:
@@ -111,8 +124,8 @@ class DeepResearchTool(Tool):
         )
 
         trace_id = make_trace_id()
-        payload_user_id = self._tenant_key
-        payload_session_id = self._origin_session_key or self._session_key
+        payload_user_id = str(self._tenant_key or "").strip()
+        payload_session_id = await self._resolve_payload_session_id()
         payload = {
             "user_id":    payload_user_id,
             "session_id": payload_session_id,
@@ -132,7 +145,7 @@ class DeepResearchTool(Tool):
         )
 
     async def on_task_submitted(self, task: TaskEnvelope, queue_id: str) -> None:
-        self._triggered_this_turn = True
+        self._submitted_this_turn = True
         logger.info(
             "deep_research queued: tenant={} session={} task_id={} queue_id={}",
             self._tenant_key, self._session_key, task.task_id, queue_id,
@@ -140,23 +153,17 @@ class DeepResearchTool(Tool):
 
     def durable_result(self, task: TaskEnvelope, queue_id: str) -> ToolResult:
         where = "小程序「我的报告」页面"
-        return ToolResult(
-            content=json.dumps(
-                {
-                    "ok": True,
-                    "action": self.durable_action,
-                    "estimated_minutes": self._estimated_total_min,
-                    "where": where,
-                    "message_focus": (
-                        f"深度报告已派发，预计 {self._estimated_total_min} 分钟内生成。"
-                        f"请告诉用户大概多久可以看到，以及去{where}查看。"
-                        "第一轮如果已经安抚过，这一轮不要重复安抚，重点说清楚落地信息。"
-                    ),
-                    "task_id": task.task_id,
-                    "queue_id": queue_id,
-                },
-                ensure_ascii=False,
-            )
+        return tool_submitted(
+            tool=self.name,
+            task_id=task.task_id,
+            queue_id=queue_id,
+            estimated_minutes=self._estimated_total_min,
+            where=where,
+            message_focus=(
+                f"深度报告已派发，预计 {self._estimated_total_min} 分钟内生成。"
+                f"请告诉用户大概多久可以看到，以及去{where}查看。"
+                "第一轮如果已经安抚过，这一轮不要重复安抚，重点说清楚落地信息。"
+            ),
         )
 
     async def _maybe_dedupe_recent_request(self) -> ToolResult | None:
@@ -170,11 +177,57 @@ class DeepResearchTool(Tool):
             estimated_total_min=self._estimated_total_min,
             in_progress_focus=lambda elapsed, remaining: (
                 f"用户之前（约 {elapsed} 分钟前）已经触发过深度报告，"
-                f"还在生成中，大概还要 {remaining} 分钟。请告诉用户耐心等等，"
-                "不要重复说『我帮你触发』。"
-            ),
-            likely_done_focus=lambda elapsed: (
-                f"用户之前（约 {elapsed} 分钟前）触发的报告按时间估算应该差不多好了。"
-                "请引导用户去小程序「我的报告」页面查看；如果还没显示再等几分钟。"
+                "当前任务状态仍显示在处理中。请告诉用户还在生成中，"
+                "不要说报告已经好了，也不要重复说『我帮你触发』。"
             ),
         )
+
+    async def _resolve_payload_session_id(self) -> str:
+        """Use the image-analysis business session id for the external report request.
+
+        The deep-report subagent keeps its own session_key internally, but the
+        upstream report service correlates with the image-analysis session_id.
+        """
+        image_session_id = await self._latest_image_analysis_session_id()
+        if image_session_id:
+            return image_session_id
+        return str(self._origin_session_key or self._session_key or "").strip()
+
+    async def _latest_image_analysis_session_id(self) -> str:
+        if self._image_repo is None or not self._tenant_key:
+            return ""
+        try:
+            latest = await self._image_repo.find_latest_job(self._tenant_key)
+        except Exception as exc:
+            logger.warning(
+                "deep_research resolve image session failed: tenant={} err={}",
+                self._tenant_key,
+                exc,
+            )
+            return ""
+        return _image_job_external_session_id(latest)
+
+
+def _image_job_external_session_id(job: dict[str, Any] | None) -> str:
+    if not job:
+        return ""
+    request_payload = job.get("request_payload")
+    if not isinstance(request_payload, dict):
+        request_payload = {}
+
+    nested_payload = request_payload.get("payload")
+    if not isinstance(nested_payload, dict):
+        nested_payload = {}
+
+    candidates = (
+        nested_payload.get("session_id"),
+        request_payload.get("session_id"),
+        nested_payload.get("origin_session_key"),
+        request_payload.get("origin_session_key"),
+        job.get("session_key"),
+    )
+    for candidate in candidates:
+        text = str(candidate or "").strip()
+        if text:
+            return text
+    return ""

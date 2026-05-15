@@ -45,21 +45,33 @@ class RuntimeServices:
         tool_name: str | None = None,
         summary: str | None = None,
     ) -> str:
-        """把 task 放进队列，返回 queue_message_id。
-
-        state_store 如果缺方法（AttributeError）会被吞掉——对主流程无影响。
-        """
-        queue_message_id = await self._task_queue.enqueue(task)
+        """Persist the runtime task first, then enqueue it."""
         if self._task_state_store is not None:
             try:
-                await self._task_updater.record_queued(
+                await self._task_updater.record_queued_required(
                     task,
-                    queue_message_id=queue_message_id,
                     tool_name=tool_name,
                     summary=summary,
                 )
-            except AttributeError:
-                pass  # state_store 未实现 record_queued，静默忽略
             except Exception as exc:
-                logger.warning("RuntimeServices.record_queued failed: {}", exc)
+                logger.error(
+                    "RuntimeServices.record_queued failed before enqueue: task_id={} error={}",
+                    task.task_id,
+                    exc,
+                )
+                raise
+
+        try:
+            queue_message_id = await self._task_queue.enqueue(task)
+        except Exception as exc:
+            if self._task_state_store is not None:
+                await self._task_updater.mark_failed(
+                    task,
+                    f"enqueue failed: {exc}",
+                    summary="runtime task enqueue failed",
+                )
+            raise
+
+        if self._task_state_store is not None:
+            await self._task_updater.attach_queue_message_id(task, queue_message_id)
         return queue_message_id

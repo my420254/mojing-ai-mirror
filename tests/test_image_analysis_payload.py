@@ -123,8 +123,11 @@ class AnalyzeImageToolPayloadTest(unittest.IsolatedAsyncioTestCase):
 
         payload = json.loads(result.content)
         self.assertEqual(payload["action"], "deduped")
+        self.assertEqual(payload["invocation_status"], "deduped")
+        self.assertFalse(payload["runtime_task_created"])
         self.assertEqual(payload["source"], "image_job")
         self.assertEqual(payload["job_id"], "job-existing")
+        self.assertEqual(payload["business_status"], "queued")
         self.assertEqual(repo.created, [])
 
     async def test_uploaded_image_job_is_reused_not_deduped(self) -> None:
@@ -155,7 +158,7 @@ class AnalyzeImageToolPayloadTest(unittest.IsolatedAsyncioTestCase):
         runtime_repo = _FakeRuntimeTaskRepo(
             {
                 "task_id": "task-existing",
-                "status": "triggered",
+                "status": "wait_external",
                 "created_at": _utc_naive_now() - timedelta(seconds=10),
             }
         )
@@ -173,8 +176,11 @@ class AnalyzeImageToolPayloadTest(unittest.IsolatedAsyncioTestCase):
 
         payload = json.loads(result.content)
         self.assertEqual(payload["action"], "deduped")
+        self.assertEqual(payload["invocation_status"], "deduped")
+        self.assertFalse(payload["runtime_task_created"])
         self.assertEqual(payload["source"], "runtime_task")
         self.assertEqual(payload["task_id"], "task-existing")
+        self.assertEqual(payload["runtime_task_status"], "wait_external")
         self.assertEqual(runtime_repo.last_query, ("tenant-1", "image_analysis"))
         self.assertEqual(repo.created, [])
 
@@ -189,7 +195,7 @@ class AnalyzeImageToolPayloadTest(unittest.IsolatedAsyncioTestCase):
         runtime_repo = _FakeRuntimeTaskRepo(
             {
                 "task_id": "task-existing",
-                "status": "triggered",
+                "status": "wait_external",
                 "created_at": _utc_naive_now() - timedelta(seconds=10),
             }
         )

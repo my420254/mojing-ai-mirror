@@ -1,15 +1,16 @@
-"""ContextCompressor — 当 token 预算超出时裁剪消息历史。
+"""ContextCompressor — 当 token 预算超出时裁剪消息窗口。
 
 设计说明
 --------
-- 压缩是**永久性的**：被丢弃的片段从调用方的消息列表中移除，
-  而非仅在某次 LLM 调用中隐藏。这使得进程内会话大小在任意长对话中保持有界。
+- 压缩结果明确分为 current / dropped：调用方可以直接用 current 替换
+  热态消息窗口，并把 dropped 交给业务层做记忆提取、归档或审计。
 
 - 丢弃边界始终对齐到 **UserMessage** — 我们不会在一轮中途切断
   （助手文本 + 工具结果属于同一轮，应保持完整）。
 
 - 可选的 ``on_compress`` 回调以 asyncio 后台任务的方式接收被丢弃的片段。
-  Mojing 在此处接入记忆提取；其他应用可传入 None。
+  这是兼容旧调用方的轻量扩展点；需要强一致的业务应使用返回的
+  ContextCompressionResult 自己处理 dropped。
 
 用法
 ----
@@ -20,18 +21,17 @@
         on_compress=my_memory_extraction_fn,
     )
 
-    # 在 ReactLoop._get_messages_async() 中：
-    compressed = await compressor.maybe_compress(loop.messages)
-    if compressed is not loop.messages:
-        loop.messages = compressed          # 永久丢弃
+    result = await compressor.compress_window(loop.messages)
+    if result.changed:
+        loop.messages = result.current
 """
 
 from __future__ import annotations
 
 import asyncio
-from typing import Awaitable, Callable
-
+from dataclasses import dataclass, field
 from typing import Any
+from typing import Awaitable, Callable
 
 from simpleclaw.core.messages import AssistantMessage, UserMessage
 
@@ -119,6 +119,49 @@ def _is_cjk(ch: str) -> bool:
 # 压缩器
 # ---------------------------------------------------------------------------
 
+@dataclass(slots=True)
+class ContextCompressionResult:
+    """A compression decision for one message window."""
+
+    current: list
+    dropped: list = field(default_factory=list)
+    dropped_count: int = 0
+    tokens_before: int = 0
+    tokens_after: int = 0
+    cut_index: int | None = None
+
+    @property
+    def changed(self) -> bool:
+        return self.dropped_count > 0
+
+
+@dataclass(slots=True)
+class ContextCompressionEvent:
+    """Event emitted by ReactLoop after applying a compression result."""
+
+    result: ContextCompressionResult
+    history_offset_before: int
+    history_offset_after: int
+    iteration: int
+    trigger: str = "before_llm_call"
+
+    @property
+    def dropped(self) -> list:
+        return self.result.dropped
+
+    @property
+    def dropped_count(self) -> int:
+        return self.result.dropped_count
+
+    @property
+    def tokens_before(self) -> int:
+        return self.result.tokens_before
+
+    @property
+    def tokens_after(self) -> int:
+        return self.result.tokens_after
+
+
 class ContextCompressor:
     """基于估算 token 数量管理消息历史压缩。
 
@@ -164,34 +207,49 @@ class ContextCompressor:
     # 公共 API
     # ------------------------------------------------------------------
 
-    async def maybe_compress(self, messages: list) -> list:
-        """返回一个（可能更短的）消息列表。
+    async def compress_window(self, messages: list) -> ContextCompressionResult:
+        """Return a compression result for the current message window.
 
         如果估算 token 数超过 ``max_tokens``，则丢弃最旧的完整轮次，
         直到历史大小降至 ``target_tokens``，同时遵守
         ``min_keep_tokens`` 近期消息保护机制。
-
-        不需要压缩时返回**同一列表对象**，调用方可用 ``is``
-        身份判断是否发生了变化::
-
-            compressed = await compressor.maybe_compress(loop.messages)
-            if compressed is not loop.messages:
-                loop.messages = compressed
         """
-        if self._counter(messages) <= self._max_tokens:
-            return messages
+        tokens_before = self._counter(messages)
+        if tokens_before <= self._max_tokens:
+            return ContextCompressionResult(
+                current=messages,
+                tokens_before=tokens_before,
+                tokens_after=tokens_before,
+            )
 
         cut = self._find_cut(messages)
         if cut is None:
-            return messages
+            return ContextCompressionResult(
+                current=messages,
+                tokens_before=tokens_before,
+                tokens_after=tokens_before,
+            )
 
         dropped = messages[:cut]
         remaining = messages[cut:]
+        tokens_after = self._counter(remaining)
 
         if self._on_compress and dropped:
             asyncio.create_task(self._on_compress(dropped))
 
-        return remaining
+        return ContextCompressionResult(
+            current=remaining,
+            dropped=dropped,
+            dropped_count=len(dropped),
+            tokens_before=tokens_before,
+            tokens_after=tokens_after,
+            cut_index=cut,
+        )
+
+    async def maybe_compress(self, messages: list) -> list:
+        """Backward-compatible API returning only the current window."""
+        result = await self.compress_window(messages)
+        return result.current
 
     # ------------------------------------------------------------------
     # 内部方法

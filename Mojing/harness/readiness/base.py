@@ -7,7 +7,8 @@ from datetime import datetime, timezone
 from typing import Any
 
 
-ACTIVE_STATUSES = {"queued", "running", "triggered"}
+ACTIVE_STATUSES = {"queued", "running", "wait_external"}
+ACTIVE_STATUS_ALIASES = ACTIVE_STATUSES | {"triggered", "external", "waiting_external"}
 
 
 @dataclass(slots=True)
@@ -21,7 +22,16 @@ class CapabilityDecision:
 
 
 def status_of(task: dict[str, Any] | None) -> str:
-    return str((task or {}).get("status") or "").strip().lower()
+    return normalize_status((task or {}).get("status"))
+
+
+def normalize_status(value: Any) -> str:
+    status = str(value or "").strip().lower()
+    if status in {"triggered", "external", "waiting_external"}:
+        return "wait_external"
+    if status == "noop":
+        return "succeeded"
+    return status
 
 
 def stringify_time(value: Any) -> str | None:

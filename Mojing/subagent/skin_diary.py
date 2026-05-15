@@ -125,7 +125,10 @@ class SkinDiarySubagent(SubagentBase):
         del tenant_key
         return [
             skin_diary_document_provider(self._document_repo),
-            SkinDiaryResultContextProvider(self._result_repo),
+            SkinDiaryResultContextProvider(
+                self._result_repo,
+                runtime_task_repo=getattr(self, "_runtime_task_repo", None),
+            ),
         ]
 
     def make_attention_providers(self, tenant_key: str):

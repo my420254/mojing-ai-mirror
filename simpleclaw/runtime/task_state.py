@@ -32,12 +32,27 @@ class RuntimeTaskStore(Protocol):
         summary: str | None = None,
     ) -> RuntimeTaskRecord | None: ...
 
+    async def attach_queue_message_id(
+        self,
+        task: TaskEnvelope | str,
+        queue_message_id: str,
+    ) -> RuntimeTaskRecord | None: ...
+
     async def mark_running(
         self,
         task: TaskEnvelope | str,
         *,
         claimed_by: str | None = None,
         summary: str | None = None,
+    ) -> RuntimeTaskRecord | None: ...
+
+    async def mark_wait_external(
+        self,
+        task: TaskEnvelope | str,
+        *,
+        external_job_id: str | None = None,
+        summary: str | None = None,
+        evidence: RuntimeEvidence | list[RuntimeEvidence] | None = None,
     ) -> RuntimeTaskRecord | None: ...
 
     async def mark_waiting_external(
@@ -137,6 +152,21 @@ class InMemoryRuntimeTaskStore:
             self._tasks[record.task_id] = record
             return record
 
+    async def attach_queue_message_id(
+        self,
+        task: TaskEnvelope | str,
+        queue_message_id: str,
+    ) -> RuntimeTaskRecord:
+        async with self._lock:
+            record = self._ensure_record(task)
+            record = _update_record(
+                record,
+                status=record.status,
+                queue_message_id=queue_message_id,
+            )
+            self._tasks[record.task_id] = record
+            return record
+
     async def mark_running(
         self,
         task: TaskEnvelope | str,
@@ -156,7 +186,7 @@ class InMemoryRuntimeTaskStore:
             self._tasks[record.task_id] = record
             return record
 
-    async def mark_waiting_external(
+    async def mark_wait_external(
         self,
         task: TaskEnvelope | str,
         *,
@@ -168,7 +198,7 @@ class InMemoryRuntimeTaskStore:
             record = self._ensure_record(task)
             record = _update_record(
                 record,
-                status="waiting_external",
+                status="wait_external",
                 external_job_id=external_job_id,
                 summary=summary,
                 error=None,
@@ -176,6 +206,21 @@ class InMemoryRuntimeTaskStore:
             self._tasks[record.task_id] = record
             self._record_evidence_locked(record.task_id, evidence, record)
             return record
+
+    async def mark_waiting_external(
+        self,
+        task: TaskEnvelope | str,
+        *,
+        external_job_id: str | None = None,
+        summary: str | None = None,
+        evidence: RuntimeEvidence | list[RuntimeEvidence] | None = None,
+    ) -> RuntimeTaskRecord:
+        return await self.mark_wait_external(
+            task,
+            external_job_id=external_job_id,
+            summary=summary,
+            evidence=evidence,
+        )
 
     async def mark_succeeded(
         self,
@@ -239,8 +284,8 @@ class InMemoryRuntimeTaskStore:
                 summary=result.summary,
                 evidence=result.evidence,
             )
-        if status in {"triggered", "waiting_external"}:
-            return await self.mark_waiting_external(
+        if status in {"wait_external", "triggered", "waiting_external", "external"}:
+            return await self.mark_wait_external(
                 task,
                 external_job_id=_optional_str(details.get("external_job_id")),
                 summary=result.summary,

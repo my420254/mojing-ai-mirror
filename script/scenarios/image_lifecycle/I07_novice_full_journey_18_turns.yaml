@@ -145,7 +145,7 @@ turns:
       - runtime_task_created: deep_research
       - runtime_task_status:
           task_type: deep_research
-          status: triggered
+          status: wait_external
       - reply_non_empty: true
 
   - user: "生成的时候我还能继续问你日常护理吗？"

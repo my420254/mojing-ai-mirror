@@ -160,7 +160,7 @@ class CronScheduler:
         session_lock = self._sessions.get_lock(session_key)
         async with session_lock:
             loop = await self._sessions.get_or_create(session_key, tenant_key)
-            messages_before = len(loop.messages)
+            messages_before = loop.absolute_message_count
             # MainAgent 的业务上下文由 ContextBuilder providers 每轮收集；
             # 这里只追加 cron 触发本身这个一次性 attention。
             attention_packets = [

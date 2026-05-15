@@ -16,7 +16,6 @@ from Mojing.harness.readiness import (
 _DEEP_REPORT_TOOLS = {"deep_report_chat", "deep_research"}
 _DEDUPED_REASONS = {
     "deep_report_running",
-    "image_analysis_running",
     "skin_diary_generation_running",
 }
 _EVIDENCE_TOOL = "retrieve_evidence"

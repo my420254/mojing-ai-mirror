@@ -53,19 +53,34 @@ class _FakeDocumentRepo:
 
 
 class _FakeResultRepo:
+    def __init__(
+        self,
+        latest: dict | None = None,
+        history: list[dict] | None = None,
+    ) -> None:
+        self.latest = latest
+        self.history = history or ([latest] if latest else [])
+
     async def get_latest(self, tenant_key: str):
         del tenant_key
-        return None
+        return self.latest
+
+    async def get_results_for_business_date(self, tenant_key: str, business_date):
+        del tenant_key, business_date
+        return list(self.history)
 
 
 class _FakeRuntimeTaskRepo:
+    def __init__(self, status: str = "succeeded") -> None:
+        self.status = status
+
     async def find_latest_task_for(self, *, tenant_key: str, task_type: str):
         del tenant_key, task_type
         return {
             "task_id": "task-1",
-            "status": "succeeded",
+            "status": self.status,
             "updated_at": "2026-05-01 10:00:00",
-            "completed_at": "2026-05-01 10:00:00",
+            "completed_at": "2026-05-01 10:00:00" if self.status == "succeeded" else None,
             "last_error": None,
         }
 
@@ -169,6 +184,27 @@ class SkinDiaryMarkdownStateTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("肌肤日记生成任务状态", packet_text)
         self.assertIn("skin_diary_generated", packet_text)
         self.assertTrue(any(packet.source == "skin_diary_generation_status" for packet in packets))
+
+    async def test_active_generation_marks_injected_diary_as_existing_result(self) -> None:
+        latest = {
+            "state": "stable",
+            "summary": "旧版日记摘要",
+            "analyzed_at": "2026-05-01 09:00:00",
+            "diary_date": "2026-05-01",
+            "diary_slot": "morning",
+        }
+        agent = object.__new__(SkinDiarySubagent)
+        agent._document_repo = _FakeDocumentRepo()  # type: ignore[attr-defined]
+        agent._result_repo = _FakeResultRepo(latest=latest)  # type: ignore[attr-defined]
+        agent._runtime_task_repo = _FakeRuntimeTaskRepo(status="wait_external")  # type: ignore[attr-defined]
+
+        sections = await _collect_dynamic_sections(agent)
+
+        joined = "\n".join(section.content for section in sections)
+        self.assertIn("新版肌肤日记生成任务正在进行", joined)
+        self.assertIn("不代表新版已完成", joined)
+        self.assertIn("当前可用肌肤日记分析（新版生成中）", joined)
+        self.assertNotIn("## 最新肌肤日记分析", joined)
 
     async def test_generation_status_attention_is_sparse_when_unchanged(self) -> None:
         agent = object.__new__(SkinDiarySubagent)

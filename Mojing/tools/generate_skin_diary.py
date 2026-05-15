@@ -19,6 +19,7 @@ from simpleclaw.tools.base import Tool, ToolResult
 from Mojing.agent.skin_profile_sync import extract_skin_summary
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.runtime.task_types import MojingTaskType
+from Mojing.runtime.tool_results import tool_deduped, tool_submitted
 from Mojing.storage.skin_diary_result_repo import SkinDiaryResultRepository
 from Mojing.storage.skin_profile_repo import SkinProfileRepository
 from Mojing.utils.skin_diary_time import (
@@ -107,7 +108,7 @@ class GenerateSkinDiaryTool(Tool):
     needs_followup = True
     execution_mode = "durable"
     tool_category = "async_task"
-    durable_action = "triggered"
+    durable_action = "submitted"
 
     def __init__(
         self,
@@ -128,7 +129,7 @@ class GenerateSkinDiaryTool(Tool):
         self._tenant_key = "__default__"
         self._session_key = ""
         self._query = ""
-        self._triggered_this_turn = False
+        self._submitted_this_turn = False
         self._system_prompt = _load_generation_prompt()
 
     def set_context(
@@ -144,14 +145,11 @@ class GenerateSkinDiaryTool(Tool):
         if session_key:
             self._session_key = session_key
         self._query = str(query or "")
-        self._triggered_this_turn = False
+        self._submitted_this_turn = False
 
     async def prepare_task(self, **params: Any) -> TaskEnvelope | ToolResult:
-        if self._triggered_this_turn:
-            return ToolResult(content=json.dumps(
-                _build_result(action="deduped", ok=True, status="already_triggered_in_turn"),
-                ensure_ascii=False,
-            ))
+        if self._submitted_this_turn:
+            return _same_turn_deduped_result()
 
         tenant_key = self._tenant_key.strip()
         if not tenant_key:
@@ -188,38 +186,28 @@ class GenerateSkinDiaryTool(Tool):
         )
 
     async def on_task_submitted(self, task: TaskEnvelope, queue_id: str) -> None:
-        self._triggered_this_turn = True
+        self._submitted_this_turn = True
         logger.info(
             "generate_skin_diary queued: tenant={} session={} task_id={} queue_id={}",
             self._tenant_key, self._session_key, task.task_id, queue_id,
         )
 
     def durable_result(self, task: TaskEnvelope, queue_id: str) -> ToolResult:
-        return ToolResult(
-            content=json.dumps(
-                _build_result(
-                    action=self.durable_action,
-                    ok=True,
-                    status="queued",
-                    created_new_job=True,
-                    task_id=task.task_id,
-                    queue_id=queue_id,
-                    estimated_seconds=30,
-                    message_focus=(
-                        "新版肌肤日记已开始生成，通常需要十几到三十秒。"
-                        "请告诉用户正在生成，可以先继续聊当前关注；不要说已经生成完成。"
-                    ),
-                ),
-                ensure_ascii=False,
-            )
+        return tool_submitted(
+            tool=self.name,
+            task_id=task.task_id,
+            queue_id=queue_id,
+            created_new_job=True,
+            estimated_seconds=30,
+            message_focus=(
+                "新版肌肤日记已开始生成，通常需要十几到三十秒。"
+                "请告诉用户正在生成，可以先继续聊当前关注；不要说已经生成完成。"
+            ),
         )
 
     async def execute(self, **kwargs: Any) -> ToolResult:
-        if self._triggered_this_turn:
-            return ToolResult(content=json.dumps(
-                _build_result(action="deduped", ok=True, status="already_triggered_in_turn"),
-                ensure_ascii=False,
-            ))
+        if self._submitted_this_turn:
+            return _same_turn_deduped_result()
         result = await self.generate(generation_input=_normalize_generation_input(kwargs))
         return _json_result(result)
 
@@ -299,7 +287,7 @@ class GenerateSkinDiaryTool(Tool):
             raw_output=payload["raw_output"],
             creator="generate_skin_diary",
         )
-        self._triggered_this_turn = True
+        self._submitted_this_turn = True
         return _build_result(
             action="executed",
             ok=True,
@@ -768,6 +756,18 @@ def _build_result(
         "state": state,
         "card": card,
     }
+
+
+def _same_turn_deduped_result() -> ToolResult:
+    return tool_deduped(
+        reason="already_submitted_in_turn",
+        phase="already_submitted",
+        source="turn_memory",
+        message_focus=(
+            "本轮已经提交过肌肤日记生成任务，请沿用第一次工具结果回复用户。"
+            "不要重复触发，也不要说新版肌肤日记已经生成完成。"
+        ),
+    )
 
 
 def _json_result(payload: dict[str, Any]) -> ToolResult:

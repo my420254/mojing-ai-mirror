@@ -25,11 +25,11 @@ BaseTaskStream = Literal["background", "dead-letter"]
 BACKGROUND_STREAM: BaseTaskStream = "background"
 DEAD_LETTER_STREAM: BaseTaskStream = "dead-letter"
 TaskStream = str
-TaskStatus = Literal["succeeded", "failed", "noop", "triggered", "waiting_external"]
+TaskStatus = Literal["succeeded", "failed", "noop", "wait_external"]
 RuntimeTaskStatus = Literal[
     "queued",
     "running",
-    "waiting_external",
+    "wait_external",
     "succeeded",
     "failed",
 ]
@@ -183,8 +183,8 @@ class TaskExecutionResult:
     四种状态：
       succeeded — 任务执行并产生了实际变更
       noop      — 任务执行但没有状态变更（例如 postprocess 没有变更 docs）
-      triggered / waiting_external
-                 — 已触发外部异步业务，但业务结果尚未确认完成
+      wait_external
+                — 已调用外部系统，但业务结果尚未确认完成
       failed    — 任务执行失败，worker 据此决定是否重试
     """
 
@@ -222,7 +222,17 @@ class TaskExecutionResult:
         details: dict[str, Any] | None = None,
         evidence: RuntimeEvidence | list[RuntimeEvidence] | None = None,
     ) -> "TaskExecutionResult":
-        return cls(status="triggered", summary=summary, details=details, evidence=evidence)
+        return cls(status="wait_external", summary=summary, details=details, evidence=evidence)
+
+    @classmethod
+    def wait_external(
+        cls,
+        summary: str | None = None,
+        *,
+        details: dict[str, Any] | None = None,
+        evidence: RuntimeEvidence | list[RuntimeEvidence] | None = None,
+    ) -> "TaskExecutionResult":
+        return cls(status="wait_external", summary=summary, details=details, evidence=evidence)
 
     @classmethod
     def waiting_external(
@@ -233,7 +243,7 @@ class TaskExecutionResult:
         evidence: RuntimeEvidence | list[RuntimeEvidence] | None = None,
     ) -> "TaskExecutionResult":
         return cls(
-            status="waiting_external",
+            status="wait_external",
             summary=summary,
             details=details,
             evidence=evidence,

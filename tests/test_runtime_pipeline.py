@@ -39,6 +39,17 @@ class _FakeTaskStateStore:
     ) -> None:
         self.queued.append((task.task_id, queue_message_id, task.attempt))
 
+    async def attach_queue_message_id(
+        self,
+        task: TaskEnvelope,
+        queue_message_id: str,
+    ) -> None:
+        for index in range(len(self.queued) - 1, -1, -1):
+            task_id, _, attempt = self.queued[index]
+            if task_id == task.task_id:
+                self.queued[index] = (task_id, queue_message_id, attempt)
+                return
+
     async def mark_running(
         self,
         task: TaskEnvelope,

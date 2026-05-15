@@ -7,8 +7,11 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from simpleclaw.tools.base import Tool, ToolResult
-from Mojing.harness.readiness.base import ACTIVE_STATUSES, stringify_time
-from Mojing.harness.readiness.image_analysis import ImageAnalysisReadiness
+from Mojing.harness.readiness.base import ACTIVE_STATUSES, normalize_status, stringify_time
+from Mojing.harness.readiness.image_analysis import (
+    ImageAnalysisReadiness,
+    normalize_image_analysis_phase,
+)
 from Mojing.runtime.task_types import MojingTaskType
 
 if TYPE_CHECKING:
@@ -101,6 +104,7 @@ class CheckRuntimeStatusTool(Tool):
         readiness = await ImageAnalysisReadiness(
             image_repo=self._image_repo,
             document_repo=self._document_repo,
+            skin_profile_repo=self._skin_profile_repo,
         ).get_latest_status(tenant_key)
         latest_task = await self._latest_task(tenant_key, MojingTaskType.IMAGE_ANALYSIS)
         latest_profile = None
@@ -112,7 +116,7 @@ class CheckRuntimeStatusTool(Tool):
         status = task_status if task_status in ACTIVE_STATUSES else phase
         if task_status == "failed" or phase == "failed":
             status = "failed"
-        elif phase in {"user_md_synced", "profile_available"}:
+        elif phase == "ready":
             status = "succeeded"
 
         payload = {
@@ -122,7 +126,7 @@ class CheckRuntimeStatusTool(Tool):
             "phase": phase,
             **_image_consistency(task_status=task_status, phase=phase),
             "latest_task": _task_view(latest_task),
-            "latest_image_job": _image_job_view(readiness.latest_job),
+            "latest_image_job": _image_job_view(readiness.latest_job, phase=phase),
             "latest_profile": _profile_view(latest_profile),
         }
         payload.update(_image_guidance(status=status, phase=phase))
@@ -131,6 +135,12 @@ class CheckRuntimeStatusTool(Tool):
     async def _deep_report_status(self, tenant_key: str) -> dict[str, Any]:
         latest_task = await self._latest_task(tenant_key, MojingTaskType.DEEP_RESEARCH)
         task_status = _status_of(latest_task)
+        image_readiness = await ImageAnalysisReadiness(
+            image_repo=self._image_repo,
+            document_repo=self._document_repo,
+            skin_profile_repo=self._skin_profile_repo,
+        ).get_latest_status(tenant_key)
+        image_phase = image_readiness.phase
         latest_report = None
         if self._deep_report_repo is not None:
             latest_report = await self._deep_report_repo.find_latest(tenant_key)
@@ -166,8 +176,9 @@ class CheckRuntimeStatusTool(Tool):
             ),
             "latest_task": _task_view(latest_task),
             "latest_report": _report_view(latest_report),
+            "prerequisite": _deep_report_prerequisite_view(image_readiness),
         }
-        payload.update(_deep_report_guidance(status))
+        payload.update(_deep_report_guidance(status, image_phase=image_phase))
         return payload
 
     async def _deep_report_current_task_done(
@@ -324,7 +335,7 @@ def _json_result(payload: dict[str, Any], *, ok: bool = True) -> ToolResult:
 
 
 def _status_of(task: dict[str, Any] | None) -> str:
-    return str((task or {}).get("status") or "").strip().lower()
+    return normalize_status((task or {}).get("status"))
 
 
 def _payload_user_id(task: dict[str, Any] | None) -> str:
@@ -347,12 +358,14 @@ def _task_view(task: dict[str, Any] | None) -> dict[str, Any] | None:
     }
 
 
-def _image_job_view(job: dict[str, Any] | None) -> dict[str, Any] | None:
+def _image_job_view(job: dict[str, Any] | None, *, phase: str = "") -> dict[str, Any] | None:
     if not job:
         return None
+    raw_status = str(job.get("status") or "").strip()
     return {
         "job_id": job.get("job_id"),
-        "status": job.get("status"),
+        "business_phase": phase or normalize_image_analysis_phase(raw_status),
+        "status_raw": raw_status,
         "created_at": _fmt(job.get("created_at")),
         "updated_at": _fmt(job.get("updated_at")),
         "last_error": job.get("last_error"),
@@ -373,20 +386,34 @@ def _profile_view(profile: dict[str, Any] | None) -> dict[str, Any] | None:
 def _report_view(report: dict[str, Any] | None) -> dict[str, Any] | None:
     if not report:
         return None
+    raw_status = str(report.get("status") or "").strip()
     return {
         "report_id": report.get("report_id"),
-        "status": report.get("status"),
+        "business_phase": _report_business_phase(raw_status),
+        "status_raw": raw_status,
         "create_time": _fmt(report.get("create_time")),
         "update_time": _fmt(report.get("update_time")),
         "summary": report.get("summary"),
     }
 
 
+def _deep_report_prerequisite_view(readiness: Any) -> dict[str, Any]:
+    latest_job = getattr(readiness, "latest_job", None)
+    return {
+        "image_analysis_phase": getattr(readiness, "phase", "") or "",
+        "latest_image_job": _image_job_view(latest_job, phase=getattr(readiness, "phase", "") or ""),
+        "has_fresh_image_today": bool(getattr(readiness, "has_fresh_image_today", False)),
+        "has_learned_skin_profile": bool(getattr(readiness, "has_learned_skin_profile", False)),
+    }
+
+
 def _skin_diary_view(result: dict[str, Any] | None) -> dict[str, Any] | None:
     if not result:
         return None
+    raw_state = str(result.get("state") or "").strip()
     return {
-        "state": result.get("state"),
+        "diary_state": raw_state,
+        "state_raw": raw_state,
         "summary": result.get("summary"),
         "diary_date": result.get("diary_date"),
         "diary_slot": result.get("diary_slot"),
@@ -396,9 +423,18 @@ def _skin_diary_view(result: dict[str, Any] | None) -> dict[str, Any] | None:
     }
 
 
+def _report_business_phase(status: Any) -> str:
+    raw = str(status or "").strip().lower()
+    if raw == "done":
+        return "available"
+    if raw in {"error", "failed"}:
+        return "failed"
+    return raw or "unknown"
+
+
 def _image_consistency(*, task_status: str, phase: str) -> dict[str, str]:
-    business_done = phase in {"profile_available", "user_md_synced"}
-    business_active = phase in {"queued", "running", "triggered"}
+    business_done = phase in {"profile_sync_pending", "profile_sync_failed", "ready"}
+    business_active = phase in ACTIVE_STATUSES
     if business_done and task_status in ACTIVE_STATUSES:
         return {
             "consistency": "stale_runtime",
@@ -437,10 +473,20 @@ def _result_consistency(*, task_status: str, has_result: bool, result_name: str)
 
 
 def _image_guidance(*, status: str, phase: str) -> dict[str, str]:
-    if status in ACTIVE_STATUSES or phase in {"uploaded", "stored"}:
+    if status in ACTIVE_STATUSES or phase == "asset_available":
         return {
             "user_visible_summary": "图片分析还没有完成。",
             "model_guidance": "不要编造图片分析结果；可以告诉用户还在处理中，或引导她稍后再问。",
+        }
+    if phase == "profile_sync_pending":
+        return {
+            "user_visible_summary": "基础图片分析已经出结果，画像还在同步到用户档案。",
+            "model_guidance": "可以说明基础分析已有结果但档案同步未完成；不要说深度报告前置条件已经全部完成。",
+        }
+    if phase == "profile_sync_failed":
+        return {
+            "user_visible_summary": "基础图片分析已经出结果，但画像同步到用户档案失败了。",
+            "model_guidance": "不要说深度报告前置条件已经完成；请提示稍后重试，必要时重新上传清晰正脸照。",
         }
     if status == "failed":
         return {
@@ -463,11 +509,11 @@ def _image_guidance(*, status: str, phase: str) -> dict[str, str]:
     }
 
 
-def _deep_report_guidance(status: str) -> dict[str, str]:
+def _deep_report_guidance(status: str, *, image_phase: str = "") -> dict[str, str]:
     if status in ACTIVE_STATUSES:
         return {
             "user_visible_summary": "深度报告还在生成中。",
-            "model_guidance": "告诉用户报告还在生成，不要重复触发，也不要编造报告内容。",
+            "model_guidance": "告诉用户报告还在生成，不要重复触发，也不要编造报告内容；深度报告通常需要一段时间。",
         }
     if status == "failed":
         return {
@@ -489,9 +535,42 @@ def _deep_report_guidance(status: str) -> dict[str, str]:
             "user_visible_summary": "深度报告任务已结束，但没有查到对应的新报告结果。",
             "model_guidance": "不要编造报告内容；说明暂时没有查到本次新报告，可引导稍后重试或去深度报告会话继续处理。",
         }
+    if status == "not_started":
+        if image_phase in ACTIVE_STATUSES or image_phase == "asset_available":
+            return {
+                "user_visible_summary": "深度报告还没有开始生成，基础图片分析还在前置处理中。",
+                "model_guidance": (
+                    "不要说深度报告已经安排、已经生成，或“小精灵还没出发”这种容易误解的话。"
+                    "请说明现在还在等基础图片分析完成；等图片分析和画像同步完成后，"
+                    "如果用户仍想生成报告，需要再次调用 deep_report_chat。"
+                ),
+            }
+        if image_phase == "profile_sync_pending":
+            return {
+                "user_visible_summary": "深度报告还没有开始生成，图片画像正在同步到用户档案。",
+                "model_guidance": (
+                    "不要说深度报告已经安排或已经生成；请说明基础分析已有结果，"
+                    "但画像还在同步，完成后才能生成深度报告。"
+                ),
+            }
+        if image_phase == "profile_sync_failed":
+            return {
+                "user_visible_summary": "深度报告还没有开始生成，最新图片画像同步失败了。",
+                "model_guidance": "不要编造报告；说明当前前置同步失败，可引导稍后重试或重新上传清晰正脸照。",
+            }
+        if image_phase == "failed":
+            return {
+                "user_visible_summary": "深度报告还没有开始生成，最近一次图片分析没有成功。",
+                "model_guidance": "不要编造报告；说明需要先重新上传清晰正脸照，等基础分析完成后再生成深度报告。",
+            }
+        if image_phase == "no_photo":
+            return {
+                "user_visible_summary": "深度报告还没有开始生成，因为还没有可用的皮肤照片。",
+                "model_guidance": "不要编造报告；如果用户想生成报告，请温柔引导上传一张清晰正脸照。",
+            }
     return {
         "user_visible_summary": "还没有查到正在生成或已完成的深度报告。",
-        "model_guidance": "不要编造报告；如用户明确要报告，先判断前置条件再调用 deep_report_chat。",
+        "model_guidance": "不要编造报告；如果用户是在问进度，就说明当前没有新报告任务；如果用户明确要生成报告，再调用 deep_report_chat 让 gate 判断前置条件。",
     }
 
 

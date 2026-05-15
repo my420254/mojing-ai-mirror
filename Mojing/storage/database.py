@@ -312,18 +312,26 @@ async def ensure_schema(db: "Database") -> None:
             scope_key        VARCHAR(255) NULL,
             trace_id         VARCHAR(64)  NULL,
             service_role     VARCHAR(64)  NULL,
+            tool_name        VARCHAR(128) NULL,
             status           VARCHAR(32)  NOT NULL DEFAULT 'queued',
             attempt          INT NOT NULL DEFAULT 0,
             max_attempts     INT NOT NULL DEFAULT 3,
             payload_json     MEDIUMTEXT NOT NULL,
+            output_json      MEDIUMTEXT NULL,
             queue_message_id VARCHAR(128) NULL,
+            external_job_id  VARCHAR(255) NULL,
+            business_ref_type VARCHAR(64) NULL,
+            business_ref_id  VARCHAR(128) NULL,
+            summary          TEXT NULL,
             last_error       TEXT NULL,
             claimed_by       VARCHAR(128) NULL,
             created_at       DATETIME NOT NULL,
             updated_at       DATETIME NOT NULL,
             completed_at     DATETIME NULL,
             KEY idx_status     (status),
-            KEY idx_tenant_key (tenant_key)
+            KEY idx_tenant_key (tenant_key),
+            KEY idx_runtime_task_external (external_job_id),
+            KEY idx_runtime_task_business_ref (business_ref_type, business_ref_id)
         )
         """,
         """
@@ -339,7 +347,7 @@ async def ensure_schema(db: "Database") -> None:
             execution_mode     VARCHAR(32)  NOT NULL DEFAULT 'immediate'
                 COMMENT 'immediate/durable',
             status             VARCHAR(32)  NOT NULL DEFAULT 'requested'
-                COMMENT 'requested/running/submitted/succeeded/failed/noop',
+                COMMENT 'requested/running/submitted/succeeded/failed/blocked/deduped',
             input_json         JSON         NULL COMMENT '工具入参快照',
             output_summary     TEXT         NULL COMMENT '工具返回摘要，不存大结果全文',
             runtime_task_id    VARCHAR(64)  NULL COMMENT '关联 nb_runtime_tasks.task_id',
@@ -501,23 +509,29 @@ async def ensure_schema(db: "Database") -> None:
             for sql in statements:
                 await cur.execute(sql)
 
-            # 迁移：给 nb_runtime_tasks 补 scope_key（用于展示/排障）
-            await cur.execute(
-                """
-                SELECT COUNT(*) FROM information_schema.COLUMNS
-                WHERE TABLE_SCHEMA = DATABASE()
-                  AND TABLE_NAME   = 'nb_runtime_tasks'
-                  AND COLUMN_NAME  = 'scope_key'
-                """
-            )
-            row = await cur.fetchone()
-            if row and row[0] == 0:
+            # 迁移：补齐 runtime task 生命周期可视化字段，幂等，不删除已有数据。
+            _runtime_task_columns: list[tuple[str, str]] = [
+                ("scope_key", "VARCHAR(255) NULL AFTER session_key"),
+                ("tool_name", "VARCHAR(128) NULL AFTER service_role"),
+                ("output_json", "MEDIUMTEXT NULL AFTER payload_json"),
+                ("external_job_id", "VARCHAR(255) NULL AFTER queue_message_id"),
+                ("business_ref_type", "VARCHAR(64) NULL AFTER external_job_id"),
+                ("business_ref_id", "VARCHAR(128) NULL AFTER business_ref_type"),
+                ("summary", "TEXT NULL AFTER business_ref_id"),
+            ]
+            for column, definition in _runtime_task_columns:
                 await cur.execute(
                     """
-                    ALTER TABLE nb_runtime_tasks
-                    ADD COLUMN scope_key VARCHAR(255) NULL AFTER session_key
-                    """
+                    SELECT COUNT(*) FROM information_schema.COLUMNS
+                    WHERE TABLE_SCHEMA = DATABASE()
+                      AND TABLE_NAME   = 'nb_runtime_tasks'
+                      AND COLUMN_NAME  = %s
+                    """,
+                    (column,),
                 )
+                row = await cur.fetchone()
+                if row and row[0] == 0:
+                    await cur.execute(f"ALTER TABLE nb_runtime_tasks ADD COLUMN {column} {definition}")
 
             # 迁移：兜底补齐 nb_deep_analysis_reports / nb_agent_field_reports 缺失字段
             # （沿用 nb_runtime_tasks.scope_key 同款 information_schema 检查模式，幂等）

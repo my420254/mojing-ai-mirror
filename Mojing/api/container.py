@@ -40,7 +40,9 @@ from Mojing.config import (
     make_llm_config,
     make_skin_diary_crop_timeout_s,
     make_skin_diary_crop_url,
+    make_task_consumer_group,
     make_task_queue,
+    make_task_stream_prefix,
 )
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.storage.cron_repo import CronRepository
@@ -156,9 +158,17 @@ async def build_container() -> AppContainer:
     cron_repo        = CronRepository(db)
     task_repo        = RuntimeTaskRepository(db)
     task_queue       = make_task_queue()
+    task_consumer_group = make_task_consumer_group()
+    task_stream_prefix = make_task_stream_prefix()
     runtime          = RuntimeServices(task_queue=task_queue, task_state_store=task_repo)
     task_scope_locks = ScopeLockRegistry()
     registry.set_runtime_services(runtime)
+    logger.info(
+        "TaskQueue configured: type={} stream_prefix={} consumer_group={}",
+        task_queue.__class__.__name__,
+        task_stream_prefix,
+        task_consumer_group,
+    )
 
     skin_diary_subagent = SkinDiarySubagent(
         db=db,
@@ -184,6 +194,7 @@ async def build_container() -> AppContainer:
         endpoint_url=_deep_research_url,
         runtime_task_repo=task_repo,
         image_repo=image_repo,
+        skin_profile_repo=skin_profile_repo,
     )
     subagents = [skin_diary_subagent, deep_report_subagent]
 
@@ -209,6 +220,7 @@ async def build_container() -> AppContainer:
         base_registry=registry,
         runtime_task_repo=task_repo,
         deep_report_repo=deep_report_repo,
+        skin_profile_repo=skin_profile_repo,
         tenant_state_repo=tenant_state_repo,
         tool_invocation_store=tool_invocation_repo,
         tool_factories=[
@@ -329,7 +341,7 @@ async def build_container() -> AppContainer:
         make_structured_memory_executor,
         make_subagent_dispatch_executor,
     )
-    from Mojing.runtime.triggered_monitor import TriggeredTaskMonitor
+    from Mojing.runtime.triggered_monitor import WaitExternalTaskMonitor
     from Mojing.runtime.worker import TaskWorker
 
     postprocess_executors = {
@@ -361,17 +373,18 @@ async def build_container() -> AppContainer:
         return TaskWorker(
             task_queue,
             stream,
-            consumer_group="mojing",
+            consumer_group=task_consumer_group,
             executors=executors,
             task_state_store=task_repo,
             scope_locks=task_scope_locks,
         )
 
-    triggered_task_monitor = TriggeredTaskMonitor(
+    wait_external_task_monitor = WaitExternalTaskMonitor(
         runtime_task_repo=task_repo,
         deep_report_repo=deep_report_repo,
         skin_profile_repo=skin_profile_repo,
         image_repo=image_repo,
+        runtime=runtime,
     )
 
     worker_tasks = [
@@ -443,11 +456,11 @@ async def build_container() -> AppContainer:
             ).run(),
             name="worker-background-legacy",
         ),
-        asyncio.create_task(triggered_task_monitor.run(), name="worker-triggered-monitor"),
+        asyncio.create_task(wait_external_task_monitor.run(), name="worker-wait-external-monitor"),
     ]
     logger.info(
         "TaskWorkers 已启动：postprocess / topic_tracking / image_analysis / memory_extract / "
-        "skin_diary / deep_research / subagent_dispatch / triggered-monitor / background(legacy)"
+        "skin_diary / deep_research / subagent_dispatch / wait_external-monitor / background(legacy)"
     )
 
     return AppContainer(

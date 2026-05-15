@@ -19,6 +19,7 @@ from simpleclaw.context.providers import (
 
 from Mojing.context import DocumentContextProvider, DocumentContextSpec
 from Mojing.evidence import route_evidence_query
+from Mojing.harness.readiness.base import normalize_status
 from Mojing.runtime.task_types import MojingTaskType
 from Mojing.subagent.skin_diary_postprocess import SKIN_DIARY_TODO_DOC
 from Mojing.utils.skin_diary_time import resolve_skin_diary_generation_window
@@ -28,8 +29,7 @@ if TYPE_CHECKING:
     from Mojing.storage.skin_diary_result_repo import SkinDiaryResultRepository
 
 
-_ACTIVE_GENERATION_STATUSES = {"queued", "running", "triggered"}
-_TERMINAL_GENERATION_STATUSES = {"succeeded", "failed", "noop"}
+_ACTIVE_GENERATION_STATUSES = {"queued", "running", "wait_external"}
 _STATUS_QUERY_CUES = (
     "好了没",
     "好了吗",
@@ -73,6 +73,7 @@ class SkinDiaryResultContextProvider:
     """Inject the latest skin diary result and same-day retained versions."""
 
     result_repo: "SkinDiaryResultRepository"
+    runtime_task_repo: "RuntimeTaskRepository | None" = None
     source: str = "skin_diary_result"
 
     async def collect_dynamic_context(
@@ -83,11 +84,14 @@ class SkinDiaryResultContextProvider:
         if not latest:
             return []
 
+        latest_task = await self._latest_generation_task(ctx.tenant_key)
+        generation_active = _task_status(latest_task) in _ACTIVE_GENERATION_STATUSES
+
         sections: list[str] = []
-        freshness = _format_analysis_freshness(latest)
+        freshness = _format_analysis_freshness(latest, generation_active=generation_active)
         if freshness:
             sections.append(freshness)
-        sections.append(_format_analysis(latest))
+        sections.append(_format_analysis(latest, generation_active=generation_active))
 
         history_date = _resolve_history_date(latest)
         if history_date is not None:
@@ -96,7 +100,7 @@ class SkinDiaryResultContextProvider:
                 history_date,
             )
             if len(history) > 1:
-                history_block = _format_analysis_history(history)
+                history_block = _format_analysis_history(history, generation_active=generation_active)
                 if history_block:
                     sections.append(history_block)
 
@@ -105,6 +109,17 @@ class SkinDiaryResultContextProvider:
             for section in sections
             if section and section.strip()
         ]
+
+    async def _latest_generation_task(self, tenant_key: str) -> dict[str, Any] | None:
+        if self.runtime_task_repo is None:
+            return None
+        try:
+            return await self.runtime_task_repo.find_latest_task_for(
+                tenant_key=tenant_key,
+                task_type=MojingTaskType.SKIN_DIARY_GENERATION,
+            )
+        except Exception:
+            return None
 
 
 @dataclass(slots=True)
@@ -205,7 +220,7 @@ class SkinDiaryGenerationStatusAttentionProvider:
                 content=(
                     "【肌肤日记生成状态】当前没有查到最近的肌肤日记生成任务。"
                     "如果用户是在问生成进度，请说明目前没有正在生成的新版日记；"
-                    "可以基于已注入的最新肌肤日记继续回答。"
+                    "可以基于已注入的当前可用肌肤日记继续回答。"
                 ),
                 source=self.source,
                 priority=self.priority,
@@ -313,7 +328,7 @@ def _format_skin_diary_todo_document(content: str) -> str:
     )
 
 
-def _format_analysis(result: dict[str, Any]) -> str:
+def _format_analysis(result: dict[str, Any], *, generation_active: bool = False) -> str:
     state = result.get("state", "")
     summary = result.get("summary", "")
     analyzed_at = result.get("analyzed_at", "")
@@ -324,7 +339,10 @@ def _format_analysis(result: dict[str, Any]) -> str:
     morning: list[dict] = result.get("morning_steps") or []
     evening: list[dict] = result.get("evening_steps") or []
 
-    lines = ["## 最新肌肤日记分析"]
+    title = "## 当前可用肌肤日记分析（新版生成中）" if generation_active else "## 当前可用肌肤日记分析"
+    lines = [title]
+    if generation_active:
+        lines.append("- 注入边界：这份是新版生成任务完成前的现有结果，不代表新版已经生成完成。")
     if analyzed_at:
         lines.append(f"- 生成时间：{analyzed_at}")
     if diary_date:
@@ -372,7 +390,7 @@ def _format_analysis(result: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def _format_analysis_history(results: list[dict[str, Any]]) -> str:
+def _format_analysis_history(results: list[dict[str, Any]], *, generation_active: bool = False) -> str:
     if not results:
         return ""
 
@@ -383,15 +401,27 @@ def _format_analysis_history(results: list[dict[str, Any]]) -> str:
         analyzed_at = result.get("analyzed_at") or "未知时间"
         summary = result.get("summary") or "暂无摘要"
         lines.append(f"{idx}. {diary_date} {diary_slot}｜{analyzed_at}｜{summary}")
-    lines.append(
-        "如果用户只是要求再看/再生成今日肌肤日记，必须先把这里已有的历史日记推送给她；"
-        "只有当用户看完后明确表示不满意、刷新、重新生成、再来一版时，才调用 generate_skin_diary。"
-    )
+    if generation_active:
+        lines.append(
+            "当前有新版肌肤日记生成任务在进行；这里列出的是已经存在的历史/现有日记，"
+            "不要把它们说成新版已完成。用户问进度时以生成任务状态为准。"
+        )
+    else:
+        lines.append(
+            "如果用户只是要求再看/再生成今日肌肤日记，必须先把这里已有的历史日记推送给她；"
+            "只有当用户看完后明确表示不满意、刷新、重新生成、再来一版时，才调用 generate_skin_diary。"
+        )
     return "\n".join(lines)
 
 
-def _format_analysis_freshness(result: dict[str, Any]) -> str:
+def _format_analysis_freshness(result: dict[str, Any], *, generation_active: bool = False) -> str:
     analyzed_at_raw = str(result.get("analyzed_at") or "").strip()
+    if generation_active:
+        base = "当前有新版肌肤日记生成任务正在进行；下面注入的是生成完成前已经存在的肌肤日记结果，不代表新版已完成。"
+        if analyzed_at_raw:
+            return f"{base}现有结果生成时间：{analyzed_at_raw}。用户问进度时必须以生成任务状态为准。"
+        return f"{base}用户问进度时必须以生成任务状态为准。"
+
     if not analyzed_at_raw:
         return ""
 
@@ -404,18 +434,22 @@ def _format_analysis_freshness(result: dict[str, Any]) -> str:
             continue
 
     if parsed is None:
-        return f"最新肌肤分析生成时间：{analyzed_at_raw}。如用户明确要最新判断，可考虑刷新一次分析。"
+        return (
+            f"当前可用肌肤分析生成时间：{analyzed_at_raw}。"
+            "如果用户问日记内容/护理步骤，可以基于这份分析回答；如用户明确要最新判断，可考虑刷新一次分析。"
+        )
 
     delta_days = (datetime.now().date() - parsed.date()).days
     if delta_days <= 0:
         return (
-            f"最新肌肤分析：今天生成（{analyzed_at_raw}）。"
+            f"当前可用肌肤分析：今天生成（{analyzed_at_raw}）。"
             "如果用户只是想解读当前结果，可以直接基于这份分析继续聊。"
         )
 
     freshness = "昨天生成" if delta_days == 1 else f"{delta_days}天前生成"
     return (
-        f"最新肌肤分析：{freshness}（{analyzed_at_raw}）。请优先基于这份分析回答用户。"
+        f"当前可用肌肤分析：{freshness}（{analyzed_at_raw}）。"
+        "如果用户问日记内容/护理步骤，可以说明这是历史分析并基于它回答；"
         "如果用户希望了解最新皮肤状态、或分析结论和她现在描述明显不一致，"
         "请主动引导用户去小程序拍一张最新皮肤照，新分析完成后再继续聊。"
     )
@@ -437,7 +471,7 @@ def _format_generation_task_notice(
         f"- 最近更新时间：{updated_at}",
     ]
     if latest_time:
-        lines.append(f"- 当前注入的最新肌肤日记时间：{latest_time}")
+        lines.append(f"- 当前注入的现有肌肤日记时间：{latest_time}")
 
     if status in _ACTIVE_GENERATION_STATUSES:
         lines.append(
@@ -447,11 +481,6 @@ def _format_generation_task_notice(
         lines.append(
             "- 说明：最近一次新版肌肤日记生成已完成，系统已向前端发送 skin_diary_generated 事件。"
             "前端可能会等当前输出结束后再展示卡片；不要断言用户已经看到卡片。"
-        )
-    elif status == "noop":
-        lines.append(
-            "- 说明：最近一次生成任务没有产生新版日记，常见原因是没有可用的最新皮肤画像。"
-            "如果用户想看最新状态，请引导她先去小程序拍照。"
         )
     elif status == "failed":
         err = str(task.get("last_error") or "").strip()
@@ -471,8 +500,8 @@ def _resolve_history_date(latest: dict[str, Any]):
     return resolve_skin_diary_generation_window().business_date
 
 
-def _task_status(task: dict[str, Any]) -> str:
-    return str(task.get("status") or "").strip().lower()
+def _task_status(task: dict[str, Any] | None) -> str:
+    return normalize_status((task or {}).get("status"))
 
 
 def _generation_task_signature(task: dict[str, Any]) -> str:

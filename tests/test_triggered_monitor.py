@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from Mojing.runtime.task_types import MojingTaskType
-from Mojing.runtime.triggered_monitor import TriggeredTaskMonitor
+from Mojing.runtime.triggered_monitor import WaitExternalTaskMonitor
 
 
 class _RuntimeTaskRepo:
@@ -14,7 +14,7 @@ class _RuntimeTaskRepo:
         self.succeeded: list[tuple[str, str]] = []
         self.failed: list[tuple[str, str]] = []
 
-    async def list_triggered(self, *, task_types: list[str], limit: int) -> list[dict[str, Any]]:
+    async def list_wait_external(self, *, task_types: list[str], limit: int) -> list[dict[str, Any]]:
         del limit
         allowed = {str(task_type) for task_type in task_types}
         return [task for task in self.tasks if str(task.get("task_type")) in allowed]
@@ -52,24 +52,33 @@ class _SkinProfileRepo:
 
 class _ImageRepo:
     def __init__(self) -> None:
-        self.available: list[tuple[str, Any]] = []
+        self.succeeded: list[tuple[str, Any]] = []
         self.failed: list[tuple[str, str]] = []
 
-    async def mark_profile_available(self, job_id: str, *, profile_id: Any) -> None:
-        self.available.append((job_id, profile_id))
+    async def mark_succeeded(self, job_id: str, *, profile_id: Any) -> None:
+        self.succeeded.append((job_id, profile_id))
 
-    async def mark_profile_available_for_profile(
+    async def mark_succeeded_for_profile(
         self,
         tenant_key: str,
         profile: dict[str, Any],
     ) -> None:
-        self.available.append((tenant_key, profile.get("profile_id")))
+        self.succeeded.append((tenant_key, profile.get("profile_id")))
 
     async def mark_failed(self, job_id: str, *, error: str) -> None:
         self.failed.append((job_id, error))
 
 
-class TriggeredTaskMonitorTest(unittest.IsolatedAsyncioTestCase):
+class _RuntimeServices:
+    def __init__(self) -> None:
+        self.submitted: list[Any] = []
+
+    async def submit_task(self, task, *, tool_name: str | None = None, summary: str | None = None) -> str:
+        self.submitted.append((task, tool_name, summary))
+        return "queue-1"
+
+
+class WaitExternalTaskMonitorTest(unittest.IsolatedAsyncioTestCase):
     async def test_image_profile_finalizes_runtime_task_and_image_job(self) -> None:
         task = {
             "task_id": "task-1",
@@ -86,7 +95,7 @@ class TriggeredTaskMonitorTest(unittest.IsolatedAsyncioTestCase):
         runtime_repo = _RuntimeTaskRepo([task])
         skin_repo = _SkinProfileRepo({"profile_id": 123})
         image_repo = _ImageRepo()
-        monitor = TriggeredTaskMonitor(
+        monitor = WaitExternalTaskMonitor(
             runtime_task_repo=runtime_repo,  # type: ignore[arg-type]
             deep_report_repo=_DeepReportRepo(),  # type: ignore[arg-type]
             skin_profile_repo=skin_repo,  # type: ignore[arg-type]
@@ -96,9 +105,49 @@ class TriggeredTaskMonitorTest(unittest.IsolatedAsyncioTestCase):
         await monitor.check_once()
 
         self.assertEqual(runtime_repo.succeeded, [("task-1", "image analysis profile is available")])
-        self.assertEqual(image_repo.available, [("job-1", 123)])
+        self.assertEqual(image_repo.succeeded, [("job-1", 123)])
         self.assertEqual(skin_repo.calls[0]["message_id"], "msg-1")
         self.assertEqual(skin_repo.calls[0]["image_ref"], "https://example.com/a.jpg")
+
+    async def test_image_profile_enqueues_skin_profile_sync_when_runtime_is_available(self) -> None:
+        task = {
+            "task_id": "task-1",
+            "task_type": MojingTaskType.IMAGE_ANALYSIS,
+            "tenant_key": "tenant-1",
+            "session_key": "main:tenant-1",
+            "trace_id": "trace-1",
+            "created_at": datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S"),
+            "payload": {
+                "job_id": "job-1",
+                "image_id": "image-1",
+                "image": "https://example.com/a.jpg",
+                "message_id": "msg-1",
+            },
+        }
+        runtime_repo = _RuntimeTaskRepo([task])
+        runtime = _RuntimeServices()
+        monitor = WaitExternalTaskMonitor(
+            runtime_task_repo=runtime_repo,  # type: ignore[arg-type]
+            deep_report_repo=_DeepReportRepo(),  # type: ignore[arg-type]
+            skin_profile_repo=_SkinProfileRepo({"profile_id": 123, "sync_status": "pending"}),  # type: ignore[arg-type]
+            image_repo=_ImageRepo(),  # type: ignore[arg-type]
+            runtime=runtime,  # type: ignore[arg-type]
+        )
+
+        await monitor.check_once()
+
+        self.assertEqual(len(runtime.submitted), 1)
+        submitted, tool_name, summary = runtime.submitted[0]
+        self.assertEqual(submitted.task_type, MojingTaskType.SKIN_PROFILE_SYNC)
+        self.assertEqual(submitted.stream, "postprocess")
+        self.assertEqual(submitted.tenant_key, "tenant-1")
+        self.assertEqual(submitted.session_key, "main:tenant-1")
+        self.assertEqual(submitted.scope_key, "postprocess:tenant-1:USER.md")
+        self.assertEqual(submitted.trace_id, "trace-1")
+        self.assertEqual(submitted.payload["profile_id"], 123)
+        self.assertEqual(submitted.payload["source"], "image_analysis_monitor")
+        self.assertIsNone(tool_name)
+        self.assertEqual(summary, "auto sync image analysis profile to USER.md")
 
     async def test_image_timeout_marks_runtime_task_and_image_job_failed(self) -> None:
         task = {
@@ -110,7 +159,7 @@ class TriggeredTaskMonitorTest(unittest.IsolatedAsyncioTestCase):
         }
         runtime_repo = _RuntimeTaskRepo([task])
         image_repo = _ImageRepo()
-        monitor = TriggeredTaskMonitor(
+        monitor = WaitExternalTaskMonitor(
             runtime_task_repo=runtime_repo,  # type: ignore[arg-type]
             deep_report_repo=_DeepReportRepo(),  # type: ignore[arg-type]
             skin_profile_repo=_SkinProfileRepo(),  # type: ignore[arg-type]
@@ -132,7 +181,7 @@ class TriggeredTaskMonitorTest(unittest.IsolatedAsyncioTestCase):
             "payload": {"trace_id": "trace-1", "report_id": "report-1"},
         }
         runtime_repo = _RuntimeTaskRepo([task])
-        monitor = TriggeredTaskMonitor(
+        monitor = WaitExternalTaskMonitor(
             runtime_task_repo=runtime_repo,  # type: ignore[arg-type]
             deep_report_repo=_DeepReportRepo(done=True),  # type: ignore[arg-type]
             skin_profile_repo=_SkinProfileRepo(),  # type: ignore[arg-type]

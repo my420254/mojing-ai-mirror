@@ -14,7 +14,7 @@
   deep_research                  → HTTP POST 到深度报告服务
   subagent_dispatch              → SubagentStore.run_turn()
 
-任务状态（queued / running / triggered / succeeded / noop / failed）由 TaskWorker
+任务状态（queued / running / wait_external / succeeded / failed）由 TaskWorker
 通过注入的 TaskStateStore 统一管理；executor 只返回 TaskExecutionResult，
 不直接写状态表。
 """
@@ -359,7 +359,7 @@ def make_deep_research_executor(
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
     """向深度报告服务发 HTTP 请求。
 
-    任务状态流转（queued / running / triggered / failed）统一由 TaskWorker
+    任务状态流转（queued / running / wait_external / failed）统一由 TaskWorker
     通过注入的 task_state_store 管理；executor 只返回 TaskExecutionResult。
     """
 
@@ -376,7 +376,7 @@ def make_deep_research_executor(
                 "executor.deep_research timeout_ok (async service): tenant={}",
                 tenant_key,
             )
-            return TaskExecutionResult.triggered(
+            return TaskExecutionResult.wait_external(
                 summary="deep research timed out but upstream accepted asynchronously",
             )
         except Exception as exc:
@@ -390,7 +390,7 @@ def make_deep_research_executor(
                 "executor.deep_research ok: tenant={} status={}",
                 tenant_key, response.status_code,
             )
-            return TaskExecutionResult.triggered(
+            return TaskExecutionResult.wait_external(
                 summary=f"deep research accepted: HTTP {response.status_code}",
                 details={"http_status": response.status_code},
             )
@@ -400,7 +400,7 @@ def make_deep_research_executor(
                 "executor.deep_research pending_ok: tenant={} status={} body={}",
                 tenant_key, response.status_code, body_preview,
             )
-            return TaskExecutionResult.triggered(
+            return TaskExecutionResult.wait_external(
                 summary=f"deep research pending upstream result: HTTP {response.status_code}",
                 details={"http_status": response.status_code, "response_body": body_preview},
             )
@@ -477,18 +477,18 @@ def make_image_analysis_executor(
             external_job_id = _external_job_id(response_payload)
             if image_repo is not None and job_id:
                 try:
-                    await image_repo.mark_triggered(
+                    await image_repo.mark_wait_external(
                         job_id,
                         external_job_id=external_job_id,
                         response=response_payload,
                     )
                 except Exception as exc:
-                    logger.warning("executor.image_analysis mark_triggered failed: {}", exc)
+                    logger.warning("executor.image_analysis mark_wait_external failed: {}", exc)
             logger.info(
                 "executor.image_analysis ok: tenant={} status={}",
                 tenant_key, response.status_code,
             )
-            return TaskExecutionResult.triggered(
+            return TaskExecutionResult.wait_external(
                 summary=f"image analysis accepted: HTTP {response.status_code}",
                 details={"http_status": response.status_code},
             )

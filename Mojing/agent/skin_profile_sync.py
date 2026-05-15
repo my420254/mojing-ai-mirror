@@ -138,8 +138,10 @@ class SkinProfileSyncer:
     ) -> None:
         self._skin_repo = skin_repo
         self._document_repo = document_repo
-        self._image_repo = image_repo
         self._tenant_state_repo = tenant_state_repo
+        # image job 状态只表达图片分析本身；USER.md 同步由 skin_profile_sync task
+        # 和 nb_tenant_skin_profiles.sync_status 单独表达。
+        del image_repo
 
     async def sync(self, tenant_key: str) -> SyncResult:
         row = await self._skin_repo.find_pending(tenant_key)
@@ -155,15 +157,6 @@ class SkinProfileSyncer:
                 tenant_key, profile_id,
             )
             await self._skin_repo.mark_failed(profile_id, error=str(exc))
-            if self._image_repo is not None:
-                try:
-                    await self._image_repo.mark_failed_for_profile(
-                        tenant_key,
-                        row,
-                        error=str(exc),
-                    )
-                except Exception as mark_exc:
-                    logger.warning("skin_profile_sync image job mark_failed failed: {}", mark_exc)
             return SyncResult(SyncOutcome.FAILED, profile_id=profile_id, detail=str(exc))
 
     async def _do_sync(
@@ -183,7 +176,6 @@ class SkinProfileSyncer:
             outcome = SyncOutcome.FIRST_SEED
         elif _content_hash(existing_body) == new_hash:
             await self._skin_repo.mark_skipped(profile_id, sync_reason="no_change")
-            await self._mark_image_job_synced(tenant_key, row, sync_outcome=SyncOutcome.NO_CHANGE.value)
             return SyncResult(SyncOutcome.NO_CHANGE, profile_id=profile_id)
         else:
             meta = await self._skin_repo.get_block_meta(tenant_key, _BLOCK_NAME)
@@ -196,7 +188,6 @@ class SkinProfileSyncer:
         await self._document_repo.set(tenant_key, "USER.md", updated_doc)
 
         await self._skin_repo.mark_synced(profile_id, sync_reason=outcome.value)
-        await self._mark_image_job_synced(tenant_key, row, sync_outcome=outcome.value)
         await self._skin_repo.upsert_block_meta(
             tenant_key=tenant_key,
             block_name=_BLOCK_NAME,
@@ -219,24 +210,6 @@ class SkinProfileSyncer:
             tenant_key, profile_id, outcome.value,
         )
         return SyncResult(outcome, profile_id=profile_id)
-
-    async def _mark_image_job_synced(
-        self,
-        tenant_key: str,
-        row: dict[str, Any],
-        *,
-        sync_outcome: str,
-    ) -> None:
-        if self._image_repo is None:
-            return
-        try:
-            await self._image_repo.mark_user_md_synced_for_profile(
-                tenant_key,
-                row,
-                sync_outcome=sync_outcome,
-            )
-        except Exception as exc:
-            logger.warning("skin_profile_sync image job mark_user_md_synced failed: {}", exc)
 
 
 def _parse_json_field(raw: Any) -> Any:

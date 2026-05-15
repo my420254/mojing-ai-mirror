@@ -19,9 +19,9 @@ class _Repo:
 
 
 class TimeWindowDedupeTest(unittest.IsolatedAsyncioTestCase):
-    async def test_in_progress_phase_uses_time_estimate_source(self) -> None:
+    async def test_active_task_dedupes_with_runtime_status_source(self) -> None:
         latest = {
-            "status": "succeeded",
+            "status": "wait_external",
             "created_at": (datetime.utcnow() - timedelta(minutes=3)).strftime("%Y-%m-%d %H:%M:%S"),
         }
 
@@ -32,17 +32,55 @@ class TimeWindowDedupeTest(unittest.IsolatedAsyncioTestCase):
             dedupe_window_s=1800,
             estimated_total_min=10,
             in_progress_focus=lambda elapsed, remaining: f"wait {remaining}",
-            likely_done_focus=lambda elapsed: "look",
         )
 
         self.assertIsNotNone(result)
         payload = json.loads(result.content)  # type: ignore[union-attr]
         self.assertEqual(payload["action"], "deduped")
+        self.assertEqual(payload["invocation_status"], "deduped")
+        self.assertFalse(payload["runtime_task_created"])
+        self.assertEqual(payload["reason"], "active_runtime_task")
         self.assertEqual(payload["phase"], "in_progress")
-        self.assertEqual(payload["source"], "time_estimate")
+        self.assertEqual(payload["source"], "runtime_task_status")
+        self.assertEqual(payload["runtime_task_status"], "wait_external")
         self.assertEqual(payload["estimated_remaining_minutes"], 7)
+        self.assertIn("model_guidance", payload)
 
-    async def test_likely_done_phase_after_eta(self) -> None:
+    async def test_active_task_after_window_does_not_dedupe(self) -> None:
+        latest = {
+            "status": "wait_external",
+            "created_at": (datetime.utcnow() - timedelta(minutes=31)).strftime("%Y-%m-%d %H:%M:%S"),
+        }
+
+        result = await time_window_dedupe(
+            runtime_task_repo=_Repo(latest),  # type: ignore[arg-type]
+            tenant_key="tenant-1",
+            task_type="deep_research",
+            dedupe_window_s=1800,
+            estimated_total_min=10,
+            in_progress_focus=lambda elapsed, remaining: "wait",
+        )
+
+        self.assertIsNone(result)
+
+    async def test_zero_window_disables_dedupe(self) -> None:
+        latest = {
+            "status": "running",
+            "created_at": datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S"),
+        }
+
+        result = await time_window_dedupe(
+            runtime_task_repo=_Repo(latest),  # type: ignore[arg-type]
+            tenant_key="tenant-1",
+            task_type="deep_research",
+            dedupe_window_s=0,
+            estimated_total_min=10,
+            in_progress_focus=lambda elapsed, remaining: "wait",
+        )
+
+        self.assertIsNone(result)
+
+    async def test_succeeded_recent_task_does_not_dedupe(self) -> None:
         latest = {
             "status": "succeeded",
             "created_at": (datetime.utcnow() - timedelta(minutes=12)).strftime("%Y-%m-%d %H:%M:%S"),
@@ -55,14 +93,11 @@ class TimeWindowDedupeTest(unittest.IsolatedAsyncioTestCase):
             dedupe_window_s=1800,
             estimated_total_min=10,
             in_progress_focus=lambda elapsed, remaining: "wait",
-            likely_done_focus=lambda elapsed: f"look {elapsed}",
         )
 
-        payload = json.loads(result.content)  # type: ignore[union-attr]
-        self.assertEqual(payload["phase"], "likely_done")
-        self.assertEqual(payload["source"], "time_estimate")
+        self.assertIsNone(result)
 
-    async def test_failed_or_expired_does_not_dedupe(self) -> None:
+    async def test_failed_or_expired_succeeded_does_not_dedupe(self) -> None:
         failed = {
             "status": "failed",
             "created_at": datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S"),
@@ -80,7 +115,6 @@ class TimeWindowDedupeTest(unittest.IsolatedAsyncioTestCase):
                 dedupe_window_s=1800,
                 estimated_total_min=10,
                 in_progress_focus=lambda elapsed, remaining: "wait",
-                likely_done_focus=lambda elapsed: "look",
             )
             self.assertIsNone(result)
 

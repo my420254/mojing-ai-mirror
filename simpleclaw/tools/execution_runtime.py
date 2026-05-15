@@ -31,21 +31,28 @@ class ToolExecutionRuntime:
     _ERROR_HINT = "\n\n[Analyze the error above and try a different approach.]"
     _SUCCESS_ACTIONS = {
         "executed",
+        "submitted",
         "queued",
+        "wait_external",
         "triggered",
         "accepted",
         "noop",
         "deduped",
+        "blocked",
         "deferred",
+        "external",
         "waiting_external",
     }
     _SUCCESS_STATUSES = {
         "executed",
+        "submitted",
         "queued",
+        "wait_external",
         "triggered",
         "triggered_async",
+        "external",
         "waiting_external",
-        "already_triggered_in_turn",
+        "already_submitted_in_turn",
         "accepted",
         "noop",
         "deduped",
@@ -369,10 +376,23 @@ def _invocation_status(tool: Tool, result: ToolResult, payload: dict[str, Any]) 
     action = str(payload.get("action") or "").strip().lower()
     status = str(payload.get("status") or "").strip().lower()
     signal = action or status
-    if signal in {"noop", "deduped", "deferred", "already_triggered_in_turn"}:
-        return "noop"
+    if signal in {"deduped", "already_submitted_in_turn"}:
+        return "deduped"
+    if signal in {"deferred", "blocked"}:
+        return "blocked"
+    if signal == "noop":
+        return "succeeded"
     if getattr(tool, "execution_mode", "inline") == "durable":
-        if signal in {"queued", "triggered", "accepted", "triggered_async"}:
+        if signal in {
+            "submitted",
+            "queued",
+            "wait_external",
+            "triggered",
+            "accepted",
+            "triggered_async",
+            "external",
+            "waiting_external",
+        }:
             return "submitted"
         return "submitted"
     return "succeeded"

@@ -22,6 +22,7 @@ from simpleclaw.runtime.task_protocol import TaskEnvelope
 from simpleclaw.tools.base import Tool, ToolResult
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.runtime.task_types import MojingTaskType
+from Mojing.runtime.tool_results import tool_submitted
 
 
 class NotifySkinDiaryChatTool(Tool):
@@ -106,21 +107,15 @@ class NotifySkinDiaryChatTool(Tool):
         )
 
     def durable_result(self, task: TaskEnvelope, queue_id: str) -> ToolResult:
-        return ToolResult(
-            content=json.dumps(
-                {
-                    "ok": True,
-                    "action": "queued",
-                    "subagent": "skin_diary_chat",
-                    "where": "肌肤日记会话框",
-                    "message_focus": (
-                        "已把这个皮肤相关的问题交给肌肤日记助手继续看。"
-                        "请告诉用户打开【肌肤日记】会话框查看跟进。"
-                        "不要说成主 Agent 已经完成分析，也不要复述具体肌肤结论。"
-                    ),
-                    "task_id": task.task_id,
-                    "queue_id": queue_id,
-                },
-                ensure_ascii=False,
-            )
+        return tool_submitted(
+            tool=self.name,
+            task_id=task.task_id,
+            queue_id=queue_id,
+            subagent="skin_diary_chat",
+            where="肌肤日记会话框",
+            message_focus=(
+                "已把这个皮肤相关的问题交给肌肤日记助手继续看。"
+                "请告诉用户打开【肌肤日记】会话框查看跟进。"
+                "不要说成主 Agent 已经完成分析，也不要复述具体肌肤结论。"
+            ),
         )

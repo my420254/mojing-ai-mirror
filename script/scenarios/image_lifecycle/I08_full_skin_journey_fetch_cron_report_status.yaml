@@ -91,7 +91,7 @@ turns:
       - runtime_task_created: deep_research
       - runtime_task_status:
           task_type: deep_research
-          status: triggered
+          status: wait_external
       - reply_non_empty: true
 
   - user: "我不想只听通用建议，我想知道为什么它一直反复。"

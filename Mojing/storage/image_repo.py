@@ -130,7 +130,8 @@ class ImageRepository:
             async with conn.cursor() as cur:
                 await cur.execute(
                     f"""\
-                    SELECT job_id, image_id, image_ref, status, created_at, updated_at, last_error
+                    SELECT job_id, tenant_key, session_key, image_id, image_ref, status,
+                           request_payload_json, created_at, updated_at, last_error
                     FROM nb_image_analysis_jobs
                     {where}
                     ORDER BY created_at DESC
@@ -143,12 +144,15 @@ class ImageRepository:
             return None
         return {
             "job_id": row[0],
-            "image_id": row[1],
-            "image_ref": row[2],
-            "status": row[3],
-            "created_at": _parse_datetime(row[4]),
-            "updated_at": _parse_datetime(row[5]),
-            "last_error": row[6],
+            "tenant_key": row[1],
+            "session_key": row[2],
+            "image_id": row[3],
+            "image_ref": row[4],
+            "status": row[5],
+            "request_payload": _parse_json(row[6]),
+            "created_at": _parse_datetime(row[7]),
+            "updated_at": _parse_datetime(row[8]),
+            "last_error": row[9],
         }
 
     async def find_latest_job(self, tenant_key: str) -> dict[str, Any] | None:
@@ -196,7 +200,7 @@ class ImageRepository:
     async def mark_running(self, job_id: str) -> None:
         await self._update_job(job_id, status="running", started_at=_now())
 
-    async def mark_triggered(
+    async def mark_wait_external(
         self,
         job_id: str,
         *,
@@ -205,9 +209,23 @@ class ImageRepository:
     ) -> None:
         await self._update_job(
             job_id,
-            status="triggered",
+            status="wait_external",
             external_job_id=external_job_id,
             result_update={"trigger_response": _json_safe(response)},
+        )
+
+    async def mark_triggered(
+        self,
+        job_id: str,
+        *,
+        external_job_id: str | None = None,
+        response: Any = None,
+    ) -> None:
+        """兼容旧调用名，实际写入 wait_external。"""
+        await self.mark_wait_external(
+            job_id,
+            external_job_id=external_job_id,
+            response=response,
         )
 
     async def mark_profile_available(
@@ -217,9 +235,24 @@ class ImageRepository:
         profile_id: int | str | None = None,
         summary: str | None = None,
     ) -> None:
+        """兼容旧调用名：图片画像结果已落库，即图片分析任务成功。"""
+        await self.mark_succeeded(
+            job_id,
+            profile_id=profile_id,
+            summary=summary,
+        )
+
+    async def mark_succeeded(
+        self,
+        job_id: str,
+        *,
+        profile_id: int | str | None = None,
+        summary: str | None = None,
+    ) -> None:
         await self._update_job(
             job_id,
-            status="profile_available",
+            status="succeeded",
+            completed_at=_now(),
             summary_text=summary,
             result_update={"profile_id": profile_id},
         )
@@ -231,15 +264,8 @@ class ImageRepository:
         profile_id: int | str | None = None,
         sync_outcome: str,
     ) -> None:
-        await self._update_job(
-            job_id,
-            status="user_md_synced",
-            completed_at=_now(),
-            result_update={
-                "profile_id": profile_id,
-                "sync_outcome": sync_outcome,
-            },
-        )
+        """兼容旧调用名；USER.md 同步不再写 image job。"""
+        del job_id, profile_id, sync_outcome
 
     async def mark_failed(self, job_id: str, *, error: str) -> None:
         await self._update_job(
@@ -256,9 +282,23 @@ class ImageRepository:
         *,
         summary: str | None = None,
     ) -> None:
+        """兼容旧调用名：按 profile 反查 image job 并标记图片分析成功。"""
+        await self.mark_succeeded_for_profile(
+            tenant_key,
+            profile,
+            summary=summary,
+        )
+
+    async def mark_succeeded_for_profile(
+        self,
+        tenant_key: str,
+        profile: dict[str, Any],
+        *,
+        summary: str | None = None,
+    ) -> None:
         job = await self.find_job_for_profile(tenant_key, profile)
         if job:
-            await self.mark_profile_available(
+            await self.mark_succeeded(
                 str(job["job_id"]),
                 profile_id=profile.get("profile_id"),
                 summary=summary,
@@ -271,13 +311,8 @@ class ImageRepository:
         *,
         sync_outcome: str,
     ) -> None:
-        job = await self.find_job_for_profile(tenant_key, profile)
-        if job:
-            await self.mark_user_md_synced(
-                str(job["job_id"]),
-                profile_id=profile.get("profile_id"),
-                sync_outcome=sync_outcome,
-            )
+        """兼容旧调用名；USER.md 同步不再写 image job。"""
+        del tenant_key, profile, sync_outcome
 
     async def mark_failed_for_profile(
         self,
@@ -305,7 +340,8 @@ class ImageRepository:
                 for clause, value in candidates:
                     await cur.execute(
                         f"""
-                        SELECT job_id, image_id, image_ref, status, created_at, updated_at, last_error
+                        SELECT job_id, tenant_key, session_key, image_id, image_ref, status,
+                               request_payload_json, created_at, updated_at, last_error
                         FROM nb_image_analysis_jobs
                         WHERE tenant_key = %s AND {clause}
                         ORDER BY created_at DESC
@@ -317,12 +353,15 @@ class ImageRepository:
                     if row is not None:
                         return {
                             "job_id": row[0],
-                            "image_id": row[1],
-                            "image_ref": row[2],
-                            "status": row[3],
-                            "created_at": _parse_datetime(row[4]),
-                            "updated_at": _parse_datetime(row[5]),
-                            "last_error": row[6],
+                            "tenant_key": row[1],
+                            "session_key": row[2],
+                            "image_id": row[3],
+                            "image_ref": row[4],
+                            "status": row[5],
+                            "request_payload": _parse_json(row[6]),
+                            "created_at": _parse_datetime(row[7]),
+                            "updated_at": _parse_datetime(row[8]),
+                            "last_error": row[9],
                         }
         return None
 

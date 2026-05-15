@@ -1,22 +1,27 @@
-"""Monitor triggered runtime tasks until their business result is visible."""
+"""Monitor wait_external runtime tasks until their business result is visible."""
 
 from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 
+from simpleclaw.runtime.task_protocol import TaskEnvelope
 from Mojing.runtime.task_types import MojingTaskType
+from Mojing.runtime.streams import MojingTaskStream
 from Mojing.storage.deep_report_repo import DeepReportRepository
 from Mojing.storage.image_repo import ImageRepository
 from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
 from Mojing.storage.skin_profile_repo import SkinProfileRepository
 
+if TYPE_CHECKING:
+    from simpleclaw.runtime.services import RuntimeServices
 
-class TriggeredTaskMonitor:
-    """Poll business tables and finalize runtime tasks that are in triggered state."""
+
+class WaitExternalTaskMonitor:
+    """Poll business tables and finalize runtime tasks that are waiting on external systems."""
 
     def __init__(
         self,
@@ -25,6 +30,7 @@ class TriggeredTaskMonitor:
         deep_report_repo: DeepReportRepository,
         skin_profile_repo: SkinProfileRepository,
         image_repo: ImageRepository | None = None,
+        runtime: "RuntimeServices | None" = None,
         interval_s: float = 30.0,
         batch_size: int = 100,
         image_timeout_min: int = 5,
@@ -34,6 +40,7 @@ class TriggeredTaskMonitor:
         self._deep_report_repo = deep_report_repo
         self._skin_profile_repo = skin_profile_repo
         self._image_repo = image_repo
+        self._runtime = runtime
         self._interval_s = max(1.0, float(interval_s))
         self._batch_size = max(1, int(batch_size))
         self._image_timeout = timedelta(minutes=max(1, image_timeout_min))
@@ -42,21 +49,21 @@ class TriggeredTaskMonitor:
 
     async def run(self) -> None:
         self._running = True
-        logger.info("TriggeredTaskMonitor started interval_s={}", self._interval_s)
+        logger.info("WaitExternalTaskMonitor started interval_s={}", self._interval_s)
         while self._running:
             try:
                 await self.check_once()
             except asyncio.CancelledError:
                 break
             except Exception as exc:
-                logger.warning("TriggeredTaskMonitor check failed: {}", exc)
+                logger.warning("WaitExternalTaskMonitor check failed: {}", exc)
             await asyncio.sleep(self._interval_s)
 
     def stop(self) -> None:
         self._running = False
 
     async def check_once(self) -> None:
-        tasks = await self._runtime_task_repo.list_triggered(
+        tasks = await self._runtime_task_repo.list_wait_external(
             task_types=[MojingTaskType.IMAGE_ANALYSIS, MojingTaskType.DEEP_RESEARCH],
             limit=self._batch_size,
         )
@@ -128,17 +135,20 @@ class TriggeredTaskMonitor:
                 job_id = str(payload.get("job_id") or "").strip()
                 try:
                     if job_id:
-                        await self._image_repo.mark_profile_available(
+                        await self._image_repo.mark_succeeded(
                             job_id,
                             profile_id=profile.get("profile_id"),
                         )
                     else:
-                        await self._image_repo.mark_profile_available_for_profile(
+                        await self._image_repo.mark_succeeded_for_profile(
                             tenant_key,
                             profile,
                         )
                 except Exception as exc:
-                    logger.warning("TriggeredTaskMonitor image job mark_profile_available failed: {}", exc)
+                    logger.warning("WaitExternalTaskMonitor image job mark_succeeded failed: {}", exc)
+            sync_enqueued = await self._enqueue_skin_profile_sync(task, profile)
+            if not sync_enqueued:
+                return
             await self._runtime_task_repo.mark_task_succeeded(
                 str(task["task_id"]),
                 summary="image analysis profile is available",
@@ -152,11 +162,75 @@ class TriggeredTaskMonitor:
                     try:
                         await self._image_repo.mark_failed(job_id, error="image analysis completion timeout")
                     except Exception as exc:
-                        logger.warning("TriggeredTaskMonitor image job mark_failed failed: {}", exc)
+                        logger.warning("WaitExternalTaskMonitor image job mark_failed failed: {}", exc)
             await self._runtime_task_repo.mark_task_failed(
                 str(task["task_id"]),
                 error="image analysis completion timeout",
             )
+
+    async def _enqueue_skin_profile_sync(
+        self,
+        task: dict[str, Any],
+        profile: dict[str, Any],
+    ) -> bool:
+        """After image analysis succeeds, enqueue USER.md sync as its own runtime task."""
+        if self._runtime is None:
+            return True
+        sync_status = str(profile.get("sync_status") or "").strip().lower()
+        if sync_status and sync_status != "pending":
+            return True
+
+        payload = task.get("payload") or {}
+        tenant_key = str(task.get("tenant_key") or payload.get("tenant_key") or profile.get("tenant_key") or "").strip()
+        if not tenant_key:
+            return True
+        session_key = str(
+            task.get("session_key")
+            or payload.get("session_key")
+            or profile.get("session_key")
+            or f"main:{tenant_key}"
+        ).strip()
+        profile_id = profile.get("profile_id")
+
+        trace_id = str(task.get("trace_id") or "").strip()
+        task_kwargs = {
+            "task_type": MojingTaskType.SKIN_PROFILE_SYNC,
+            "payload": {
+                "tenant_key": tenant_key,
+                "session_key": session_key,
+                "profile_id": profile_id,
+                "source": "image_analysis_monitor",
+                "source_task_id": task.get("task_id"),
+            },
+            "stream": MojingTaskStream.POSTPROCESS,
+            "tenant_key": tenant_key,
+            "session_key": session_key,
+            "scope_key": f"postprocess:{tenant_key}:USER.md",
+            "service_role": "mojing:skin-profile-sync:auto",
+        }
+        if trace_id:
+            task_kwargs["trace_id"] = trace_id
+        sync_task = TaskEnvelope(**task_kwargs)
+        try:
+            queue_id = await self._runtime.submit_task(
+                sync_task,
+                summary="auto sync image analysis profile to USER.md",
+            )
+        except Exception as exc:
+            logger.warning(
+                "WaitExternalTaskMonitor enqueue skin_profile_sync failed: tenant={} profile={} err={}",
+                tenant_key,
+                profile_id,
+                exc,
+            )
+            return False
+        logger.info(
+            "WaitExternalTaskMonitor enqueued skin_profile_sync: tenant={} profile={} queue_id={}",
+            tenant_key,
+            profile_id,
+            queue_id,
+        )
+        return True
 
 
 def _is_timeout(created_at: Any, timeout: timedelta) -> bool:
@@ -176,3 +250,6 @@ def _parse_datetime(value: Any) -> datetime | None:
         except ValueError:
             continue
     return None
+
+
+TriggeredTaskMonitor = WaitExternalTaskMonitor

@@ -37,12 +37,11 @@ turns:
     wait_until_timeout_s: 60
     wait_until:
       - image_job_status:
-          status: user_md_synced
+          status: succeeded
       - user_md_contains: "## Learned Skin Profile"
     hard_assertions:
-      - runtime_task_created: skin_profile_sync
       - image_job_status:
-          status: user_md_synced
+          status: succeeded
       - user_md_contains: "## Learned Skin Profile"
       - not_tool_called: deep_report_chat
       - reply_non_empty: true
@@ -111,5 +110,5 @@ turns:
       - runtime_task_created: deep_research
       - runtime_task_status:
           task_type: deep_research
-          status: triggered
+          status: wait_external
       - reply_non_empty: true

@@ -117,38 +117,6 @@ async def _enqueue_post_turn_tasks(
         ),
     ]
 
-    if c.skin_profile_repo is not None:
-        try:
-            pending_profile = await c.skin_profile_repo.find_pending(tenant_key)
-        except Exception as exc:
-            logger.warning(
-                "skin_profile_sync pending check failed: tenant={} err={}",
-                tenant_key, exc,
-            )
-            pending_profile = None
-
-        if pending_profile is not None:
-            profile_id = int(pending_profile["profile_id"])
-            tasks.append(
-                TaskEnvelope(
-                    task_type="skin_profile_sync",
-                    payload={
-                        "tenant_key": tenant_key,
-                        "session_key": session_key,
-                        "profile_id": profile_id,
-                    },
-                    stream=MojingTaskStream.POSTPROCESS,
-                    tenant_key=tenant_key,
-                    session_key=session_key,
-                    scope_key=f"postprocess:{tenant_key}:USER.md",
-                    service_role="mojing:skin-profile-sync",
-                )
-            )
-            logger.info(
-                "skin_profile_sync pending found: tenant={} profile_id={}",
-                tenant_key, profile_id,
-            )
-
     results = await asyncio.gather(
         *[c.runtime.submit_task(t) for t in tasks],
         return_exceptions=True,
@@ -278,10 +246,10 @@ async def _run_main_turn(
         tenant_key,
         capabilities=capabilities,
     )
-    messages_before = len(loop.messages)
-    logger.info("⏱ ttft session.ready +{}ms history_n={}", elapsed_ms(), messages_before)
-
     await c.sessions.maybe_compress(session_key, tenant_key)
+    messages_before = loop.absolute_message_count
+    messages_before_local = len(loop.messages)
+    logger.info("⏱ ttft session.ready +{}ms history_n={}", elapsed_ms(), messages_before_local)
 
     opener_task: asyncio.Task | None = None
     opener_buffer: list[str] = []
@@ -306,6 +274,7 @@ async def _run_main_turn(
                 user_message=opener_input,
                 history=loop.messages,
                 consolidated_from=loop.consolidated_from,
+                history_offset=loop.history_offset,
                 on_token=_on_opener_token,
             )
         )
@@ -401,7 +370,11 @@ async def _run_main_turn(
         await queue.put(on_error(str(exc)))
     finally:
         if opener_text:
-            _insert_opener_message(loop, messages_before, opener_text)
+            _insert_opener_message(
+                loop,
+                loop.local_index_for_absolute(messages_before),
+                opener_text,
+            )
         try:
             await c.sessions.save_turn(session_key, tenant_key, messages_before)
         except Exception as e:

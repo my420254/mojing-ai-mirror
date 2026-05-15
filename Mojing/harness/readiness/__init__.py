@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from Mojing.storage.document_repo import DocumentRepository
     from Mojing.storage.image_repo import ImageRepository
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
+    from Mojing.storage.skin_profile_repo import SkinProfileRepository
 
 
 class CapabilityReadinessService:
@@ -29,6 +30,7 @@ class CapabilityReadinessService:
         *,
         document_repo: "DocumentRepository | None" = None,
         image_repo: "ImageRepository | None" = None,
+        skin_profile_repo: "SkinProfileRepository | None" = None,
         runtime_task_repo: "RuntimeTaskRepository | None" = None,
         deep_report_repo: "DeepReportRepository | None" = None,
         timezone_name: str = "Asia/Shanghai",
@@ -39,6 +41,7 @@ class CapabilityReadinessService:
             image_analysis_readiness=ImageAnalysisReadiness(
                 image_repo=image_repo,
                 document_repo=document_repo,
+                skin_profile_repo=skin_profile_repo,
                 timezone_name=timezone_name,
             ),
             runtime_task_repo=runtime_task_repo,

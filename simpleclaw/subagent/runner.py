@@ -47,6 +47,7 @@ class SubagentRunner:
         model_media: list[str] | None = None,
         on_token: Callable[[str], Awaitable[None]] | None = None,
         consolidated_from: int = 0,
+        history_offset: int = 0,
         attention_packets: list[AttentionPacket] | None = None,
         context_metadata: dict | None = None,
         on_prompt_messages: Callable[[list[dict]], None] | None = None,
@@ -64,7 +65,8 @@ class SubagentRunner:
             media:            本轮用户真实上传的图片 URL / data URI，会持久化到历史。
             model_media:      仅本轮模型可见的图片列表，可包含系统附加的历史复核图。
             on_token:         每个文本 token 的流式回调（可选，用于直连 SSE 推送）。
-            consolidated_from: 工作窗口起始指针（来自 DB）。
+            consolidated_from: 兼容旧调用方的本地工作窗口起始指针。
+            history_offset:    当前 history[0] 对应的全局消息序号。
             attention_packets:
                               本轮结构化注意力包。
             context_metadata:
@@ -88,6 +90,7 @@ class SubagentRunner:
             context_builder=context_builder,
         )
         loop.messages = list(history)
+        loop.history_offset = history_offset
         loop.consolidated_from = consolidated_from
         restore_attention_capture = lambda: None
         if on_attention_packets is not None and hasattr(context_builder, "_collect_attention_packets"):

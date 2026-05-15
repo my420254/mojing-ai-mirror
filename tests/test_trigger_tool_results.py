@@ -30,7 +30,9 @@ class NotifySkinDiaryToolResultTest(unittest.IsolatedAsyncioTestCase):
         result = tool.durable_result(task, "queue-1")
         payload = json.loads(result.content)
 
-        self.assertEqual(payload["action"], "queued")
+        self.assertEqual(payload["action"], "submitted")
+        self.assertEqual(payload["invocation_status"], "submitted")
+        self.assertEqual(payload["runtime_task_status"], "queued")
         self.assertEqual(payload["subagent"], "skin_diary_chat")
         self.assertIn("肌肤日记", payload["where"])
         self.assertIn("message_focus", payload)
@@ -61,7 +63,9 @@ class DeepReportChatToolResultTest(unittest.IsolatedAsyncioTestCase):
         result = tool.durable_result(task, "queue-1")
         payload = json.loads(result.content)
 
-        self.assertEqual(payload["action"], "queued")
+        self.assertEqual(payload["action"], "submitted")
+        self.assertEqual(payload["invocation_status"], "submitted")
+        self.assertEqual(payload["runtime_task_status"], "queued")
         self.assertEqual(payload["subagent"], "deep_report")
         self.assertIn("深度分析报告", payload["where"])
         self.assertIn("message_focus", payload)

@@ -48,7 +48,7 @@ class _ImageRepo:
         return {
             "job_id": "image-job-1",
             "image_ref": "https://example.com/face.png",
-            "status": "user_md_synced",
+            "status": "succeeded",
             "created_at": self.latest_time,
             "updated_at": self.latest_time,
         }
@@ -129,6 +129,7 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
         service = DeepReportReadiness(
             document_repo=_DocRepo("## Learned Skin Profile\n- acne: mild"),
             image_repo=_ImageRepo(_today_utc_naive()),
+            skin_profile_repo=_SkinProfileRepo({"profile_id": 1, "sync_status": "synced"}),
             runtime_task_repo=_TaskRepo({"image_analysis": {"status": "succeeded"}}),
             deep_report_repo=_ReportRepo(),
         )
@@ -138,15 +139,16 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(decision.allowed)
         self.assertEqual(decision.reason, "ready")
 
-    async def test_blocks_when_latest_image_profile_available_even_if_user_md_has_old_profile(self) -> None:
+    async def test_blocks_when_latest_image_profile_is_not_synced_even_if_user_md_has_old_profile(self) -> None:
         now = _today_utc_naive()
         service = DeepReportReadiness(
             document_repo=_DocRepo("## Learned Skin Profile\n- acne: mild"),
+            skin_profile_repo=_SkinProfileRepo({"profile_id": 1, "sync_status": "pending"}),
             image_repo=_ImageRepo(
                 now,
                 latest_record={
                     "job_id": "image-job-1",
-                    "status": "profile_available",
+                    "status": "succeeded",
                     "created_at": now,
                     "updated_at": now,
                 },
@@ -159,8 +161,10 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertFalse(decision.allowed)
         self.assertEqual(decision.reason, "profile_not_ready")
-        self.assertEqual(decision.facts["image_analysis_phase"], "profile_available")
-        self.assertEqual(decision.facts["latest_image_status"], "profile_available")
+        self.assertEqual(decision.facts["image_analysis_phase"], "profile_sync_pending")
+        self.assertEqual(decision.facts["latest_image_status"], "profile_sync_pending")
+        self.assertEqual(decision.facts["latest_image_status_raw"], "succeeded")
+        self.assertEqual(decision.facts["latest_profile_sync_status"], "pending")
 
     async def test_allows_when_user_md_changed_after_latest_report_without_learned_profile(self) -> None:
         service = DeepReportReadiness(
@@ -169,6 +173,7 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
                 updated_at="2026-05-03 10:00:00",
             ),
             image_repo=_ImageRepo(datetime(2026, 5, 2, 10, 0, 0)),
+            skin_profile_repo=_SkinProfileRepo({"profile_id": 1, "sync_status": "synced"}),
             runtime_task_repo=_TaskRepo({"image_analysis": {"status": "succeeded"}}),
             deep_report_repo=_ReportRepo({"report_id": "r1", "create_time": "2026-05-02 10:00:00"}),
         )
@@ -186,11 +191,12 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
                 now,
                 latest_record={
                     "job_id": "image-job-1",
-                    "status": "profile_available",
+                    "status": "succeeded",
                     "created_at": now,
                     "updated_at": now,
                 },
             ),
+            skin_profile_repo=_SkinProfileRepo({"profile_id": 1, "sync_status": "pending"}),
             runtime_task_repo=_TaskRepo({"image_analysis": {"status": "succeeded"}}),
             deep_report_repo=_ReportRepo(),
         )
@@ -205,9 +211,10 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
         service = DeepReportReadiness(
             document_repo=_DocRepo("## Learned Skin Profile\n- acne: mild"),
             image_repo=_ImageRepo(_today_utc_naive()),
+            skin_profile_repo=_SkinProfileRepo({"profile_id": 1, "sync_status": "synced"}),
             runtime_task_repo=_TaskRepo({
                 "image_analysis": {"status": "succeeded"},
-                "deep_research": {"status": "triggered", "task_id": "task-1"},
+                "deep_research": {"status": "wait_external", "task_id": "task-1"},
             }),
             deep_report_repo=_ReportRepo(),
         )
@@ -227,6 +234,39 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(decision.allowed)
         self.assertEqual(decision.action, "deduped")
         self.assertEqual(decision.reason, "deep_report_running")
+
+    async def test_gate_defers_when_image_analysis_is_running(self) -> None:
+        now = _today_utc_naive()
+        service = DeepReportReadiness(
+            document_repo=_DocRepo("## Learned Skin Profile\n- acne: mild"),
+            image_repo=_ImageRepo(
+                now,
+                latest_record={
+                    "job_id": "image-job-1",
+                    "status": "wait_external",
+                    "created_at": now,
+                    "updated_at": now,
+                },
+            ),
+            runtime_task_repo=_TaskRepo({"image_analysis": {"status": "wait_external"}}),
+            deep_report_repo=_ReportRepo(),
+        )
+        gate = DeepReportGate(service)
+        ctx = ToolInvocationContext(
+            call=ToolCall(id="1", name="deep_report_chat", arguments={}),
+            tool=None,
+            tool_name="deep_report_chat",
+            params={},
+            tenant_key="tenant-1",
+        )
+
+        decision = await gate.before_tool(ctx)
+
+        self.assertIsNotNone(decision)
+        assert decision is not None
+        self.assertFalse(decision.allowed)
+        self.assertEqual(decision.action, "deferred")
+        self.assertEqual(decision.reason, "image_analysis_running")
 
     async def test_historical_image_readiness_denies_when_no_history_image_exists(self) -> None:
         image_repo = _ImageRepo(None)
@@ -290,7 +330,7 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(decision.allowed)
         self.assertEqual(decision.reason, "need_skin_profile")
 
-    async def test_skin_diary_generation_requires_user_md_skin_profile_sync(self) -> None:
+    async def test_skin_diary_generation_uses_profile_sync_status_not_user_md_text(self) -> None:
         service = SkinDiaryGenerationReadiness(
             document_repo=_DocRepo("## Basic Profile\n- image analysis has not synced yet"),
             skin_profile_repo=_SkinProfileRepo({"profile_id": 1, "sync_status": "synced"}),
@@ -301,14 +341,28 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
 
         decision = await service.check_generate_skin_diary("tenant-1")
 
+        self.assertTrue(decision.allowed)
+        self.assertEqual(decision.reason, "ready")
+
+    async def test_skin_diary_generation_blocks_unsynced_profile_status(self) -> None:
+        service = SkinDiaryGenerationReadiness(
+            document_repo=_DocRepo("## Learned Skin Profile\n- old profile"),
+            skin_profile_repo=_SkinProfileRepo({"profile_id": 1, "sync_status": "pending"}),
+            skin_diary_result_repo=_SkinDiaryResultRepo(),
+            runtime_task_repo=_TaskRepo(),
+            now_fn=lambda: datetime(2026, 4, 28, 8, 0),
+        )
+
+        decision = await service.check_generate_skin_diary("tenant-1")
+
         self.assertFalse(decision.allowed)
-        self.assertEqual(decision.reason, "user_md_skin_profile_not_synced")
+        self.assertEqual(decision.reason, "skin_profile_not_synced")
 
     async def test_skin_diary_generation_dedupes_running_task(self) -> None:
         service = SkinDiaryGenerationReadiness(
             skin_profile_repo=_SkinProfileRepo({"profile_id": 1, "sync_status": "synced"}),
             skin_diary_result_repo=_SkinDiaryResultRepo(),
-            runtime_task_repo=_TaskRepo({"skin_diary_generation": {"status": "triggered", "task_id": "task-1"}}),
+            runtime_task_repo=_TaskRepo({"skin_diary_generation": {"status": "wait_external", "task_id": "task-1"}}),
             now_fn=lambda: datetime(2026, 4, 28, 8, 0),
         )
         gate = SkinDiaryGenerationGate(service)

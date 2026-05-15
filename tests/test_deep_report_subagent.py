@@ -286,7 +286,7 @@ class DeepReportSubagentDynamicSectionsTests(unittest.IsolatedAsyncioTestCase):
         repo = _FakeReportRepo(latest_map={"tenant-A": latest})
         runtime_repo = _FakeRuntimeTaskRepo(
             {
-                "status": "triggered",
+                "status": "wait_external",
                 "updated_at": "2026-04-21 10:00:00",
             }
         )

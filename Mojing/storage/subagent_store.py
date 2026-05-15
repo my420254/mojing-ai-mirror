@@ -149,20 +149,24 @@ class SubagentStore:
                 )
             else:
                 stored, last_consolidated = await self._repo.load_messages(tenant_key, session_key)
-                history = _deserialize_messages(stored)
+                loaded_history = _deserialize_messages(stored)
+                history_offset = min(max(int(last_consolidated or 0), 0), len(loaded_history))
+                history = loaded_history[history_offset:]
+                last_consolidated = history_offset
                 logger.info(
                     "subagent session.cold: db_loaded session={} history_n={}",
                     session_key, len(history),
                 )
 
-            last_consolidated = await self._maybe_compress(
+            history, last_consolidated = await self._maybe_compress(
                 subagent=subagent,
                 tenant_key=tenant_key,
                 session_key=session_key,
                 history=history,
                 last_consolidated=last_consolidated,
             )
-            messages_before = len(history)
+            messages_before = last_consolidated + len(history)
+            messages_before_local = len(history)
 
             # actual_media 是用户本轮真实上传；model_media 允许子 Agent 在明确
             # 复核历史图时附带最近图片，但不污染 cold_path 的“本轮上传”信号。
@@ -194,7 +198,8 @@ class SubagentStore:
                         session_key=session_key,
                         user_message=opener_input,
                         history=history,
-                        consolidated_from=last_consolidated,
+                        consolidated_from=0,
+                        history_offset=last_consolidated,
                         agent_lane=subagent.name,
                         on_token=_on_opener_token,
                     )
@@ -288,7 +293,8 @@ class SubagentStore:
                 media=actual_media,
                 model_media=model_media,
                 on_token=_on_token,
-                consolidated_from=last_consolidated,
+                consolidated_from=0,
+                history_offset=last_consolidated,
                 attention_packets=attention_packets,
                 context_metadata={
                     "tenant_key": tenant_key,
@@ -305,16 +311,16 @@ class SubagentStore:
             )
 
             if opener_text:
-                _insert_opener_message(updated_history, messages_before, opener_text)
+                _insert_opener_message(updated_history, messages_before_local, opener_text)
             visible_reply = join_first_token_reply(opener_text, reply)
 
             # 持久化：只要 ReactLoop 追加了新消息就落库（哪怕只有 user message / 失败轮）。
             # ReactLoop.run() 会在入口立即追加 UserMessage，所以 new_msgs 在成功轮、
             # 空回复轮、异常轮都可能非空。
             all_serialized = _serialize_messages(updated_history)
-            new_message_objects = updated_history[messages_before:]
+            new_message_objects = updated_history[messages_before_local:]
             postprocess_hints = _extract_postprocess_hints(new_message_objects)
-            new_msgs = all_serialized[messages_before:]
+            new_msgs = all_serialized[messages_before_local:]
             if new_msgs:
                 try:
                     await self._repo.append_messages(
@@ -408,25 +414,23 @@ class SubagentStore:
         session_key: str,
         history: list,
         last_consolidated: int,
-    ) -> int:
+    ) -> tuple[list, int]:
         """对子 Agent 历史做与主 Agent 对齐的 pre-turn compression。"""
         if self._compressor is None:
-            return last_consolidated
+            return history, last_consolidated
 
-        active = history[last_consolidated:]
-        compressed = await self._compressor.maybe_compress(active)
-        if compressed is active:
-            return last_consolidated
+        result = await self._compressor.compress_window(history)
+        if not result.changed:
+            return history, last_consolidated
 
-        dropped_count = len(active) - len(compressed)
-        dropped_messages = active[:dropped_count]
-        new_ptr = last_consolidated + dropped_count
+        dropped_messages = result.dropped
+        new_ptr = last_consolidated + result.dropped_count
 
         try:
             await self._repo.update_consolidated(tenant_key, session_key, new_ptr)
         except Exception as exc:
             logger.warning("SubagentStore.update_consolidated failed: {}", exc)
-            return last_consolidated
+            return history, last_consolidated
 
         extractor = self._memory_extractors.get(subagent.memory_source())
         if extractor is not None and dropped_messages:
@@ -437,9 +441,9 @@ class SubagentStore:
 
         logger.info(
             "subagent maybe_compress: subagent={} tenant={} session={} dropped={} new_ptr={}",
-            subagent.name, tenant_key, session_key, dropped_count, new_ptr,
+            subagent.name, tenant_key, session_key, result.dropped_count, new_ptr,
         )
-        return new_ptr
+        return result.current, new_ptr
 
     async def _enqueue_post_turn_tasks(self, subagent: SubagentBase, ctx: TurnContext) -> None:
         """把子 Agent 的 post-turn 副作用入队到 runtime。"""

@@ -17,10 +17,12 @@ ReAct 模式
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, AsyncIterator
+import inspect
+from typing import TYPE_CHECKING, Any, AsyncIterator, Awaitable, Callable
 
 from loguru import logger
 
+from simpleclaw.context.compressor import ContextCompressionEvent
 from simpleclaw.core.events import DoneEvent, ErrorEvent, Event, TextEvent, ToolResultEvent
 from simpleclaw.core.messages import AssistantMessage, ToolCall, ToolResultMessage, UserMessage
 from simpleclaw.llm.base import LLMProvider
@@ -33,6 +35,7 @@ if TYPE_CHECKING:
     from simpleclaw.context.providers import AttentionPacket, ContextSection
 
 _DEFAULT_MAX_ITERATIONS = 20
+ContextCompressionCallback = Callable[[ContextCompressionEvent], Awaitable[None] | None]
 
 
 class ReactLoop:
@@ -47,6 +50,7 @@ class ReactLoop:
         system_prompt: str | None = None,
         context_builder: "ContextBuilder | None" = None,
         compressor: "ContextCompressor | None" = None,
+        on_context_compressed: ContextCompressionCallback | None = None,
     ) -> None:
         self.llm = llm
         self.tool_registry = tool_registry
@@ -54,10 +58,13 @@ class ReactLoop:
         self.system_prompt = system_prompt
         self.context_builder = context_builder
         self.compressor = compressor
+        self.on_context_compressed = on_context_compressed
         self.messages: list = []   # list[Message]，宽松类型以避免循环导入
-        # consolidated_from 是 LLM 工作窗口的起始索引。
-        # messages[:consolidated_from] 中的消息已提取到长期记忆中，
-        # 对模型不可见。只有 messages[consolidated_from:] 会被发送给 LLM。
+        # history_offset 是 messages[0] 对应的全局消息序号。
+        # messages 只保留当前热态窗口；被裁剪掉的前缀由 history_offset 记录。
+        self.history_offset: int = 0
+        # consolidated_from 作为旧调用方兼容字段保留。若外部仍设置它，
+        # ReactLoop 会在下一次模型调用前把该前缀真实裁剪到 history_offset。
         self.consolidated_from: int = 0
         # 每轮在 run() 中设置的状态 — 单线程异步下安全
         self._current_query: str = ""
@@ -111,6 +118,23 @@ class ReactLoop:
         except Exception as exc:
             yield ErrorEvent(message=str(exc))
 
+    @property
+    def absolute_message_count(self) -> int:
+        """Return the absolute sequence after the current in-memory window."""
+        return self.history_offset + len(self.messages)
+
+    def local_index_for_absolute(self, absolute_index: int) -> int:
+        """Translate an absolute message index to the current local window."""
+        return max(0, int(absolute_index or 0) - self.history_offset)
+
+    def messages_since_absolute(self, absolute_index: int) -> list:
+        """Return current in-memory messages whose absolute seq >= absolute_index."""
+        return self.messages[self.local_index_for_absolute(absolute_index):]
+
+    def normalize_message_window(self) -> None:
+        """Apply any legacy consolidated_from pointer to the hot message window."""
+        self._normalize_message_window()
+
     # ------------------------------------------------------------------
     # 内部 ReAct 循环
     # ------------------------------------------------------------------
@@ -118,9 +142,10 @@ class ReactLoop:
     async def _get_messages_async(self) -> list[dict]:
         """构建发送给 LLM 的消息列表（纯函数，无副作用）。
 
-        只发送 messages[consolidated_from:] — 即当前工作窗口。
+        只发送当前热态消息窗口。
         """
-        active = self.messages[self.consolidated_from:]
+        self._normalize_message_window()
+        active = self.messages
         if self.context_builder is not None:
             result = await self.context_builder.build(
                 active,
@@ -146,18 +171,11 @@ class ReactLoop:
         return result
 
     async def _react(self) -> AsyncIterator[Event]:
-        # 在本轮第一次调用 LLM 之前，对工作窗口执行一次压缩检查。
-        if self.compressor is not None:
-            active = self.messages[self.consolidated_from:]
-            compressed = await self.compressor.maybe_compress(active)
-            if compressed is not active:
-                dropped_count = len(active) - len(compressed)
-                self.consolidated_from += dropped_count
-
         for iteration in range(self.max_iterations):
             text_buffer = ""
             tool_calls: list[ToolCall] = []
 
+            await self._compress_before_llm_call(iteration)
             async for chunk in self.llm.stream_with_retry(
                 await self._get_messages_async(),
                 tools=self.tool_registry.schemas() or None,
@@ -211,6 +229,43 @@ class ReactLoop:
             # 回到循环顶部 → 下次 LLM 调用时工具结果已在历史中。
 
         yield ErrorEvent(message=f"ReactLoop exceeded max_iterations={self.max_iterations}")
+
+    async def _compress_before_llm_call(self, iteration: int) -> None:
+        """Physically prune the hot message window before each LLM call."""
+        self._normalize_message_window()
+        if self.compressor is None:
+            return
+
+        result = await self.compressor.compress_window(self.messages)
+        if not result.changed:
+            return
+
+        offset_before = self.history_offset
+        self.messages = result.current
+        self.history_offset += result.dropped_count
+        self.consolidated_from = 0
+
+        event = ContextCompressionEvent(
+            result=result,
+            history_offset_before=offset_before,
+            history_offset_after=self.history_offset,
+            iteration=iteration,
+        )
+        if self.on_context_compressed is not None:
+            try:
+                await _maybe_await(self.on_context_compressed(event))
+            except Exception as exc:
+                logger.warning("context compression callback failed: {}", exc)
+
+    def _normalize_message_window(self) -> None:
+        """Apply legacy consolidated_from by pruning the hidden local prefix."""
+        if self.consolidated_from <= 0:
+            return
+        cut = min(self.consolidated_from, len(self.messages))
+        if cut > 0:
+            self.messages = self.messages[cut:]
+            self.history_offset += cut
+        self.consolidated_from = 0
 
     async def _fire_decoupled(self, call: ToolCall) -> None:
         """Run a fire-and-forget tool and make failures observable."""
@@ -286,3 +341,8 @@ def _build_user_content(text: str, media: list[str] | None) -> str | list[dict]:
     for ref in refs:
         parts.append({"type": "image_url", "image_url": {"url": ref}})
     return parts
+
+
+async def _maybe_await(value: Any) -> None:
+    if inspect.isawaitable(value):
+        await value

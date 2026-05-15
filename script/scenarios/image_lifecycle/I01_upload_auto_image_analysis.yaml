@@ -24,9 +24,9 @@ turns:
       - runtime_task_created: image_analysis
       - runtime_task_status:
           task_type: image_analysis
-          status: triggered
+          status: wait_external
       - image_job_created: true
       - image_job_status:
-          status: triggered
+          status: wait_external
       - not_tool_called: deep_report_chat
       - reply_non_empty: true

@@ -29,6 +29,7 @@ from simpleclaw.runtime.task_protocol import TaskEnvelope
 from simpleclaw.tools.base import Tool, ToolResult
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.runtime.task_types import MojingTaskType
+from Mojing.runtime.tool_results import tool_deduped, tool_submitted
 from Mojing.storage.image_repo import ImageRepository
 
 
@@ -97,7 +98,7 @@ class AnalyzeImageTool(Tool):
 
     needs_followup = False
     execution_mode = "durable"
-    durable_action = "triggered"
+    durable_action = "submitted"
     tool_category = "async_task"
     business_ref_type = "image_analysis_job"
     business_ref_id_field = "job_id"
@@ -299,16 +300,17 @@ class AnalyzeImageTool(Tool):
         不进 iter 2）。保留是为了：① 满足 durable 协议；② 调试 / 日志可见；
         ③ 未来若改成 needs_followup=True 时立即生效。
         """
-        return ToolResult(
-            content=json.dumps(
-                {
-                    "ok": True,
-                    "action": "triggered",
-                    "job_id": task.payload.get("job_id"),
-                    "task_id": task.task_id,
-                },
-                ensure_ascii=False,
-            )
+        return tool_submitted(
+            tool=self.name,
+            task_id=task.task_id,
+            queue_id=queue_id,
+            job_id=task.payload.get("job_id"),
+            business_ref_type=self.business_ref_type,
+            business_ref_id=task.payload.get("job_id"),
+            message_focus=(
+                "基础图片分析任务已提交。这个工具通常不需要向用户额外说明；"
+                "如果本轮需要说明，只能说后台基础分析已开始，不能说分析完成。"
+            ),
         )
 
 
@@ -347,19 +349,24 @@ def _deduped_result(
     job_id: str = "",
     task_id: str = "",
 ) -> ToolResult:
-    payload = {
-        "ok": True,
-        "action": "deduped",
-        "source": source,
-        "status": status,
+    extra: dict[str, Any] = {
+        "business_status": status,
         "age_seconds": int(age_s),
-        "message_focus": (
+    }
+    if job_id:
+        extra["job_id"] = job_id
+        extra["business_ref_type"] = "image_analysis_job"
+        extra["business_ref_id"] = job_id
+    if task_id:
+        extra["task_id"] = task_id
+    return tool_deduped(
+        reason="recent_image_analysis_exists",
+        phase="in_progress",
+        source=source,
+        runtime_task_status=status if source == "runtime_task" else None,
+        message_focus=(
             "这张图片最近已经提交过基础图片分析，不要重复触发 analyze_image。"
             "如果用户追问专业分析结果，先正常聊天或说明基础分析仍在处理中。"
         ),
-    }
-    if job_id:
-        payload["job_id"] = job_id
-    if task_id:
-        payload["task_id"] = task_id
-    return ToolResult(content=json.dumps(payload, ensure_ascii=False))
+        **extra,
+    )

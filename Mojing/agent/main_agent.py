@@ -28,6 +28,7 @@ from Mojing.agent.capabilities import AgentCapabilities
 from Mojing.config import load_device_sections, load_stable_sections
 from Mojing.context import (
     CurrentTimeContextProvider,
+    DeepReportGateAttentionProvider,
     DocumentContextProvider,
     EvidenceAttentionProvider,
     ImageUploadAttentionProvider,
@@ -43,6 +44,7 @@ if TYPE_CHECKING:
     from Mojing.storage.deep_report_repo import DeepReportRepository
     from Mojing.storage.image_repo import ImageRepository
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
+    from Mojing.storage.skin_profile_repo import SkinProfileRepository
     from Mojing.storage.tenant_state_repo import TenantStateRepository
     from Mojing.storage.topic_repo import TopicRepository
     from simpleclaw.tools.invocation import ToolInvocationStore
@@ -70,6 +72,7 @@ class MainAgent:
         staged_tool_factories: list[tuple[frozenset[str], Callable[[str], Tool]]] | None = None,
         runtime_task_repo: "RuntimeTaskRepository | None" = None,
         deep_report_repo: "DeepReportRepository | None" = None,
+        skin_profile_repo: "SkinProfileRepository | None" = None,
         tenant_state_repo: "TenantStateRepository | None" = None,
         tool_invocation_store: "ToolInvocationStore | None" = None,
     ) -> None:
@@ -83,8 +86,10 @@ class MainAgent:
         self._staged_tool_factories = staged_tool_factories or []
         self._runtime_task_repo = runtime_task_repo
         self._deep_report_repo = deep_report_repo
+        self._skin_profile_repo = skin_profile_repo
         self._tenant_state_repo = tenant_state_repo
         self._tool_invocation_store = tool_invocation_store
+        self._deep_report_gate_attention_state: dict[str, object] = {}
 
         # 启动时预热所有合法阶段的 stable_sections（文件 I/O 只发生一次）
         self._stable_cache: dict[str, list[str]] = {
@@ -153,7 +158,7 @@ class MainAgent:
         *,
         topic_placement: AttentionPlacement = "before_last_user",
     ):
-        return [
+        providers = [
             ImageUploadAttentionProvider(),
             TopicAttentionProvider(
                 topic_repo=self._topic_repo,
@@ -164,6 +169,37 @@ class MainAgent:
             ),
             EvidenceAttentionProvider(),
         ]
+        deep_report_gate_provider = self._deep_report_gate_attention_provider()
+        if deep_report_gate_provider is not None:
+            providers.append(deep_report_gate_provider)
+        return providers
+
+    def _deep_report_gate_attention_provider(self):
+        if self._tool_invocation_store is None:
+            return None
+        if not hasattr(self._tool_invocation_store, "find_latest_for_tools"):
+            return None
+
+        from Mojing.harness.readiness import DeepReportReadiness, ImageAnalysisReadiness
+
+        image_analysis_readiness = ImageAnalysisReadiness(
+            image_repo=self._image_repo,
+            document_repo=self._document_repo,
+            skin_profile_repo=self._skin_profile_repo,
+        )
+        readiness = DeepReportReadiness(
+            document_repo=self._document_repo,
+            image_repo=self._image_repo,
+            skin_profile_repo=self._skin_profile_repo,
+            image_analysis_readiness=image_analysis_readiness,
+            runtime_task_repo=self._runtime_task_repo,
+            deep_report_repo=self._deep_report_repo,
+        )
+        return DeepReportGateAttentionProvider(
+            tool_invocation_repo=self._tool_invocation_store,
+            readiness=readiness,
+            emission_state=self._deep_report_gate_attention_state,
+        )
 
     def make_tool_registry(
         self,
@@ -207,10 +243,12 @@ class MainAgent:
         image_analysis_readiness = ImageAnalysisReadiness(
             image_repo=self._image_repo,
             document_repo=self._document_repo,
+            skin_profile_repo=self._skin_profile_repo,
         )
         deep_report_readiness = DeepReportReadiness(
             document_repo=self._document_repo,
             image_repo=self._image_repo,
+            skin_profile_repo=self._skin_profile_repo,
             image_analysis_readiness=image_analysis_readiness,
             runtime_task_repo=self._runtime_task_repo,
             deep_report_repo=self._deep_report_repo,

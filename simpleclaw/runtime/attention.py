@@ -18,7 +18,7 @@ class RuntimeTaskAttentionProvider:
     store: RuntimeTaskStore
     max_items: int = 5
     statuses: set[RuntimeTaskStatus] = field(
-        default_factory=lambda: {"waiting_external", "succeeded", "failed"}
+        default_factory=lambda: {"wait_external", "succeeded", "failed"}
     )
     source: str = "runtime_task_delta"
     priority: int = 85
@@ -74,7 +74,7 @@ def _record_line(record: RuntimeTaskRecord) -> str:
     if record.status == "failed":
         error = record.error or record.summary or "unknown error"
         return f"- {label}({task_id}) 失败：{error}"
-    if record.status == "waiting_external":
+    if record.status == "wait_external":
         external = f"，external_job_id={record.external_job_id}" if record.external_job_id else ""
         return f"- {label}({task_id}) 正在等待外部系统完成{external}。{_summary(record)}".rstrip()
     return f"- {label}({task_id}) 状态：{record.status}。{_summary(record)}".rstrip()

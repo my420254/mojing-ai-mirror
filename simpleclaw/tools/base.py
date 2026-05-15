@@ -56,8 +56,8 @@ class ToolResult:
 
     当 content 是 JSON object 时，ToolExecutionRuntime 会读取 ok / action /
     status / error / created_new_job / deduped 等字段进行结果归一化。
-    其中 queued、triggered、accepted、noop、deduped、deferred 等 action/status
-    会被视为成功；ok=False 或 error 会被视为模型可见失败。
+    其中 submitted、queued、wait_external、accepted、deduped、blocked/deferred 等 action/status
+    会被视为成功；legacy noop 会归一到 succeeded；ok=False 或 error 会被视为模型可见失败。
     """
 
     content: str          # LLM 将看到的文本（当 needs_followup=True 时）

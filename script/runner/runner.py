@@ -9,7 +9,7 @@ import json
 import os
 import sys
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -383,6 +383,15 @@ async def _run_turn(
     index: int,
     default_wait_s: float,
 ) -> dict[str, Any]:
+    if turn.get("scenario_action"):
+        return await _run_scenario_action_turn(
+            container,
+            tenant_key=tenant_key,
+            session_key=session_key,
+            turn=turn,
+            index=index,
+            default_wait_s=default_wait_s,
+        )
     if turn.get("tool"):
         return await _run_tool_turn(
             container,
@@ -410,6 +419,170 @@ async def _run_turn(
         index=index,
         default_wait_s=default_wait_s,
     )
+
+
+async def _run_scenario_action_turn(
+    container,
+    *,
+    tenant_key: str,
+    session_key: str,
+    turn: dict[str, Any],
+    index: int,
+    default_wait_s: float,
+) -> dict[str, Any]:
+    spec = turn.get("scenario_action") or {}
+    action = str(spec.get("name") if isinstance(spec, dict) else spec).strip()
+    phase = turn.get("phase") or "setup"
+    measure = bool(turn.get("measure", False))
+    before = await _snapshot(container, tenant_key, session_key)
+    capture = TurnCapture()
+    error: str | None = None
+    reply = ""
+
+    try:
+        await _apply_scenario_action(
+            container,
+            tenant_key=tenant_key,
+            session_key=session_key,
+            action=action,
+            spec=spec if isinstance(spec, dict) else {},
+        )
+        reply = f"scenario action applied: {action}"
+    except Exception as exc:
+        error = str(exc)
+    finally:
+        capture.mark_first_token()
+        capture.mark_done()
+
+    wait_s = float(turn.get("wait_side_effects_s", default_wait_s) or 0)
+    if wait_s > 0:
+        await asyncio.sleep(wait_s)
+    after = await _snapshot(container, tenant_key, session_key)
+    after = await _wait_until_checks(
+        container,
+        tenant_key=tenant_key,
+        session_key=session_key,
+        before=before,
+        after=after,
+        turn=turn,
+        reply=reply,
+        error=error,
+        capture=capture,
+    )
+
+    return _build_turn_result(
+        index=index,
+        message=str(turn.get("user") or f"[scenario_action] {action}"),
+        phase=phase,
+        measure=measure,
+        reply=reply,
+        error=error,
+        capture=capture,
+        before=before,
+        after=after,
+    )
+
+
+async def _apply_scenario_action(
+    container,
+    *,
+    tenant_key: str,
+    session_key: str,
+    action: str,
+    spec: dict[str, Any],
+) -> None:
+    if action == "mark_latest_runtime_task":
+        task_type = str(spec.get("task_type") or "").strip()
+        status = str(spec.get("status") or "succeeded").strip()
+        if not task_type:
+            raise ValueError("scenario_action.mark_latest_runtime_task requires task_type")
+        task = await container.runtime_task_repo.find_latest_task_for(
+            tenant_key=tenant_key,
+            task_type=task_type,
+        )
+        if not task:
+            return
+        task_id = str(task.get("task_id") or "")
+        if status == "succeeded":
+            await container.runtime_task_repo.mark_succeeded(
+                task_id,
+                summary=str(spec.get("summary") or "scenario action marked succeeded"),
+            )
+            return
+        if status == "failed":
+            await container.runtime_task_repo.mark_failed(
+                task_id,
+                error=str(spec.get("error") or "scenario action marked failed"),
+            )
+            return
+        if status == "wait_external":
+            await container.runtime_task_repo.mark_wait_external(
+                task_id,
+                external_job_id=str(task.get("external_job_id") or ""),
+                summary=str(spec.get("summary") or "scenario action marked wait_external"),
+            )
+            return
+        raise ValueError(f"unsupported runtime task status for scenario action: {status}")
+
+    if action == "age_latest_image_job":
+        days = int(spec.get("days") or 1)
+        if days <= 0:
+            raise ValueError("scenario_action.age_latest_image_job days must be positive")
+        await _age_latest_image_job(container, tenant_key=tenant_key, days=days)
+        return
+
+    raise ValueError(f"unsupported scenario_action: {action}")
+
+
+async def _age_latest_image_job(container, *, tenant_key: str, days: int) -> None:
+    latest = await container.image_repo.find_latest_job(tenant_key)
+    if not latest:
+        return
+    job_id = str(latest.get("job_id") or "")
+    shifted = {
+        key: _shift_mysql_time(latest.get(key), days=days)
+        for key in ("created_at", "updated_at", "started_at", "completed_at")
+    }
+    async with container.db.acquire() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                """
+                UPDATE nb_image_analysis_jobs
+                   SET created_at = %s,
+                       updated_at = %s,
+                       started_at = %s,
+                       completed_at = %s
+                 WHERE tenant_key = %s
+                   AND job_id = %s
+                """,
+                (
+                    shifted["created_at"],
+                    shifted["updated_at"],
+                    shifted["started_at"],
+                    shifted["completed_at"],
+                    tenant_key,
+                    job_id,
+                ),
+            )
+
+
+def _shift_mysql_time(value: Any, *, days: int) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return (value - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
+    text = str(value or "").strip()
+    if not text:
+        return None
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"):
+        try:
+            return (datetime.strptime(text, fmt) - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
+        except ValueError:
+            continue
+    try:
+        return (datetime.fromisoformat(text) - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return text
 
 
 async def _run_tool_turn(

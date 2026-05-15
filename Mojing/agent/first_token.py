@@ -79,6 +79,7 @@ class FirstTokenAgent:
         user_message: str,
         history: list,
         consolidated_from: int,
+        history_offset: int | None = None,
         agent_lane: str | None = None,
     ) -> FirstTokenResult | None:
         """Return a short opener and persist the new session response id."""
@@ -88,6 +89,7 @@ class FirstTokenAgent:
             user_message=user_message,
             history=history,
             consolidated_from=consolidated_from,
+            history_offset=history_offset,
             agent_lane=agent_lane,
             on_token=None,
         )
@@ -100,8 +102,9 @@ class FirstTokenAgent:
         user_message: str,
         history: list,
         consolidated_from: int,
+        history_offset: int | None = None,
         agent_lane: str | None = None,
-        on_token: Callable[[str], Awaitable[None]] | None,
+        on_token: Callable[[str], Awaitable[None]] | None = None,
     ) -> FirstTokenResult | None:
         """Stream a short opener, buffer it, then persist the session response id."""
         if not self.enabled:
@@ -113,7 +116,11 @@ class FirstTokenAgent:
         if not user_message.strip():
             return None
 
-        shared = _build_shared_context(history, consolidated_from=consolidated_from)
+        shared = _build_shared_context(
+            history,
+            consolidated_from=consolidated_from,
+            history_offset=history_offset,
+        )
         record = await self._cache_repo.get_session_cache(
             provider=self.provider,
             lane=self.lane,
@@ -188,7 +195,7 @@ class FirstTokenAgent:
                 cache_mode=self.cache_mode,
                 prompt_fingerprint=prompt_fingerprint,
                 context_version=shared.context_version,
-                main_consolidated_from=consolidated_from,
+                main_consolidated_from=shared.context_version,
                 context_fingerprint=shared.context_fingerprint,
                 response_id=response_id,
                 base_response_id=base_response_id,
@@ -321,13 +328,19 @@ def _hash(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def _build_shared_context(history: list, *, consolidated_from: int) -> _SharedContext:
+def _build_shared_context(
+    history: list,
+    *,
+    consolidated_from: int,
+    history_offset: int | None = None,
+) -> _SharedContext:
     active = history[consolidated_from:]
     active_text = _render_active_window(active)
+    context_version = history_offset if history_offset is not None else consolidated_from
     return _SharedContext(
         active_window_text=active_text,
         last_assistant_reply=_last_assistant_reply(active),
-        context_version=int(consolidated_from or 0),
+        context_version=int(context_version or 0),
         context_fingerprint=_hash(active_text),
     )
 

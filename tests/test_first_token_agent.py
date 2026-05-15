@@ -31,6 +31,18 @@ def test_shared_context_uses_latest_assistant_text_and_skips_tool_results():
     assert ctx.context_version == 0
 
 
+def test_shared_context_uses_history_offset_as_context_version():
+    messages = [
+        UserMessage("新问题"),
+        AssistantMessage("新回复"),
+    ]
+
+    ctx = _build_shared_context(messages, consolidated_from=0, history_offset=12)
+
+    assert "新问题" in ctx.active_window_text
+    assert ctx.context_version == 12
+
+
 def test_first_token_prompt_path_uses_agent_lane_files():
     assert _infer_agent_lane("main:334") == "main"
     assert _infer_agent_lane("skin_diary:334") == "skin_diary"

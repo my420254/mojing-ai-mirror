@@ -50,6 +50,33 @@ class RuntimeTaskUpdater:
             summary=summary,
         )
 
+    async def attach_queue_message_id(
+        self,
+        task: TaskEnvelope | str,
+        queue_message_id: str,
+    ) -> RuntimeTaskRecord | None:
+        return await self._call_store(
+            "attach_queue_message_id",
+            task,
+            queue_message_id,
+        )
+
+    async def record_queued_required(
+        self,
+        task: TaskEnvelope,
+        *,
+        queue_message_id: str | None = None,
+        tool_name: str | None = None,
+        summary: str | None = None,
+    ) -> RuntimeTaskRecord | None:
+        return await self._call_store_required(
+            "record_queued",
+            task,
+            queue_message_id=queue_message_id,
+            tool_name=tool_name,
+            summary=summary,
+        )
+
     async def mark_running(
         self,
         task: TaskEnvelope | str,
@@ -64,7 +91,7 @@ class RuntimeTaskUpdater:
             summary=summary,
         )
 
-    async def mark_waiting_external(
+    async def mark_wait_external(
         self,
         task: TaskEnvelope | str,
         *,
@@ -73,7 +100,22 @@ class RuntimeTaskUpdater:
         evidence: RuntimeEvidence | list[RuntimeEvidence] | None = None,
     ) -> RuntimeTaskRecord | None:
         return await self._call_store(
-            "mark_waiting_external",
+            "mark_wait_external",
+            task,
+            external_job_id=external_job_id,
+            summary=summary,
+            evidence=evidence,
+        )
+
+    async def mark_waiting_external(
+        self,
+        task: TaskEnvelope | str,
+        *,
+        external_job_id: str | None = None,
+        summary: str | None = None,
+        evidence: RuntimeEvidence | list[RuntimeEvidence] | None = None,
+    ) -> RuntimeTaskRecord | None:
+        return await self.mark_wait_external(
             task,
             external_job_id=external_job_id,
             summary=summary,
@@ -142,6 +184,20 @@ class RuntimeTaskUpdater:
         except Exception as exc:
             logger.warning("RuntimeTaskUpdater.{} failed: {}", method_name, exc)
             return None
+
+    async def _call_store_required(
+        self,
+        method_name: str,
+        *args: Any,
+        **kwargs: Any,
+    ) -> RuntimeTaskRecord | None:
+        if self._store is None:
+            return None
+        method = getattr(self._store, method_name, None)
+        if method is None:
+            raise AttributeError(f"RuntimeTaskStore missing {method_name}")
+        compatible_kwargs = _compatible_kwargs(method, kwargs)
+        return await method(*args, **compatible_kwargs)
 
 
 def _compatible_kwargs(method: Any, kwargs: dict[str, Any]) -> dict[str, Any]:

@@ -87,6 +87,45 @@ class ToolInvocationRepository:
                     tuple(params),
                 )
 
+    async def find_latest_for_tools(
+        self,
+        *,
+        tenant_key: str,
+        tool_names: tuple[str, ...],
+    ) -> dict[str, Any] | None:
+        tenant_key = str(tenant_key or "").strip()
+        names = tuple(str(name or "").strip() for name in tool_names if str(name or "").strip())
+        if not tenant_key or not names:
+            return None
+
+        placeholders = ", ".join(["%s"] * len(names))
+        async with self._db.acquire() as conn:
+            async with conn.cursor() as cur:
+                cols = (
+                    "invocation_id", "tenant_key", "session_key", "message_seq",
+                    "tool_call_id", "tool_name", "tool_category", "execution_mode",
+                    "status", "input_json", "output_summary", "runtime_task_id",
+                    "business_ref_type", "business_ref_id", "trace_id", "last_error",
+                    "created_at", "updated_at", "completed_at",
+                )
+                await cur.execute(
+                    f"""
+                    SELECT invocation_id, tenant_key, session_key, message_seq,
+                           tool_call_id, tool_name, tool_category, execution_mode,
+                           status, input_json, output_summary, runtime_task_id,
+                           business_ref_type, business_ref_id, trace_id, last_error,
+                           created_at, updated_at, completed_at
+                    FROM nb_agent_tool_invocations
+                    WHERE tenant_key=%s
+                      AND tool_name IN ({placeholders})
+                    ORDER BY created_at DESC, updated_at DESC
+                    LIMIT 1
+                    """,
+                    (tenant_key, *names),
+                )
+                row = await cur.fetchone()
+        return dict(zip(cols, row)) if row else None
+
 
 def _json_dumps(value: Any) -> str | None:
     if value is None:

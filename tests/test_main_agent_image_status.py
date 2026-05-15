@@ -60,7 +60,7 @@ class MainAgentImageStatusTest(unittest.IsolatedAsyncioTestCase):
                     "updated_at": "2026-04-29 05:00:00",
                 },
                 "deep_research": {
-                    "status": "triggered",
+                    "status": "wait_external",
                     "updated_at": "2026-04-29 05:01:00",
                 },
             }

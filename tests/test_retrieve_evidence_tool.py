@@ -41,7 +41,7 @@ class FakeImageRepo:
             "job_id": "job_1",
             "image_id": "img_1",
             "image_ref": "https://example.com/history.png",
-            "status": "user_md_synced",
+            "status": "succeeded",
             "created_at": "2026-05-01 10:00:00",
         }
 
