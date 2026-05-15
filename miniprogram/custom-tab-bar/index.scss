@@ -6,11 +6,14 @@
 
 .tab-bar {
   position: fixed;
+  /* 模拟器部分版本对 calc(rpx + env()) 解析失败会导致 bottom 整条失效；先给 px 等价回落 */
+  bottom: 68rpx;
+  bottom: calc(68rpx + constant(safe-area-inset-bottom));
   bottom: calc(68rpx + env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
 
-  // Figma: w=180.666px h=45.468px → 362rpx × 91rpx
+  // 护肤柜固定可见，最少 3 Tab → 362rpx；4 Tab 时加宽
   width: 362rpx;
   height: 91rpx;
 
@@ -30,9 +33,14 @@
   z-index: 100;
 }
 
-/* 仅「对话 + 精灵服务」两枚 Tab 时收窄胶囊宽度 */
-.tab-bar--compact {
-  width: 272rpx;
+/* 肌肤日记解锁后 4 Tab → 加宽胶囊 */
+.tab-bar--wide {
+  width: 450rpx;
+}
+
+/* 未登录仅对话 + 精灵服务 → 收窄胶囊 */
+.tab-bar--narrow {
+  width: 280rpx;
 }
 
 // ── Active tab item ───────────────────────────────────────────────────────────

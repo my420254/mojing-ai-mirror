@@ -1,8 +1,8 @@
 <!--
   Figma node 331:2404 — floating pill tab bar
-  第二项「肌肤日记」仅在 skinDiaryTabUnlocked 时出现（深度报告内唤醒后）
+  未登录：不显示护肤柜；已登录 + 肌肤日记解锁 → tab-bar--wide
 -->
-<view wx:if="{{!hidden}}" class="tab-bar {{skinDiaryTabUnlocked ? '' : 'tab-bar--compact'}}">
+<view wx:if="{{!hidden}}" class="tab-bar {{tabBarClassExtra}}">
   <!-- 对话 -->
   <view
     class="tab-item tab-item--active"
@@ -33,7 +33,7 @@
       data-path="/pages/skin-diary/index"
       data-index="1"
     >
-      <image src="{{bookIcon}}" class="tab-icon" mode="aspectFit" />
+      <image src="{{diaryIcon}}" class="tab-icon" mode="aspectFit" />
       <text class="tab-label tab-label--active">肌肤日记</text>
     </view>
     <view
@@ -43,17 +43,40 @@
       data-path="/pages/skin-diary/index"
       data-index="1"
     >
-      <image src="{{bookIcon}}" class="tab-icon tab-icon--dim" mode="aspectFit" />
+      <image src="{{diaryIcon}}" class="tab-icon tab-icon--dim" mode="aspectFit" />
     </view>
   </block>
 
-  <!-- 精灵服务（双 Tab 时 data-index 为 1，三 Tab 时为 2） -->
+  <!-- 护肤柜（仅登录后展示） -->
+  <block wx:if="{{loggedIn}}">
+    <view
+      class="tab-item tab-item--active"
+      wx:if="{{selected === cabinetTabIndex}}"
+      bindtap="switchTab"
+      data-path="/pages/skincare-cabinet/index"
+      data-index="{{cabinetTabIndex}}"
+    >
+      <image src="{{cabinetIcon}}" class="tab-icon" mode="aspectFit" />
+      <text class="tab-label tab-label--active">护肤柜</text>
+    </view>
+    <view
+      class="tab-item"
+      wx:else
+      bindtap="switchTab"
+      data-path="/pages/skincare-cabinet/index"
+      data-index="{{cabinetTabIndex}}"
+    >
+      <image src="{{cabinetIcon}}" class="tab-icon tab-icon--dim" mode="aspectFit" />
+    </view>
+  </block>
+
+  <!-- 精灵服务 -->
   <view
     class="tab-item tab-item--active"
-    wx:if="{{(skinDiaryTabUnlocked && selected === 2) || (!skinDiaryTabUnlocked && selected === 1)}}"
+    wx:if="{{selected === profileTabIndex}}"
     bindtap="switchTab"
     data-path="/pages/profile/index"
-    data-index="{{skinDiaryTabUnlocked ? 2 : 1}}"
+    data-index="{{profileTabIndex}}"
   >
     <image src="{{userIcon}}" class="tab-icon" mode="aspectFit" />
     <text class="tab-label tab-label--active">精灵服务</text>
@@ -63,7 +86,7 @@
     wx:else
     bindtap="switchTab"
     data-path="/pages/profile/index"
-    data-index="{{skinDiaryTabUnlocked ? 2 : 1}}"
+    data-index="{{profileTabIndex}}"
   >
     <image src="{{userIcon}}" class="tab-icon tab-icon--dim" mode="aspectFit" />
   </view>

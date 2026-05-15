@@ -45,6 +45,9 @@ export const SKIN_DIARY_CHAR_EXCELLENT = 'https://mojing-photo-cat.tos-cn-guangz
 /** 对话列表 / 肌肤日记对话顶栏 / Tab「肌肤日记」— Figma 肌肤日记 file node 1:2632·1:2633 */
 export const SKIN_DIARY_ICON_DIARY = '/assets/images/skin_diary_icon_diary.svg'
 
+/** 护肤柜 Tab 图标 — Figma 护肤柜1.0 node 49:8826 CabinetIcon */
+export const SKINCARE_CABINET_ICON = '/assets/images/tab_bar_skincare_cabinet_49_8826.svg'
+
 // Story 2.2：蜿蜒路径背景图（S 形曲线 + 驿站圆圈 + 皇冠，Figma 节点 104-266 导出）
 export const SKIN_DIARY_WINDING_PATH = '/assets/images/skin-diary/winding_path.svg'
 // Story 2.2：终点皇冠图标

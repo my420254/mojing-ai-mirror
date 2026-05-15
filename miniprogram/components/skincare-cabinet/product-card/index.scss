@@ -1,0 +1,255 @@
+.product-card {
+  position: relative;
+  background: #fff;
+  border-radius: 16rpx;
+  overflow: hidden;
+  box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.04);
+}
+
+/* Figma 1:4 SquareProductCard */
+.product-card.cabinet-home {
+  border: 1.498px solid #f1e6e4;
+  box-shadow: 0 4rpx 20rpx 0 rgba(107, 79, 63, 0.08);
+  border-radius: 32rpx;
+}
+
+.product-card.compact {
+  font-size: 22rpx;
+}
+
+.product-img {
+  width: 100%;
+  aspect-ratio: 1;
+  background: #f5f5f5;
+}
+
+.product-img.compact-img {
+  aspect-ratio: 0.85;
+}
+
+.product-img.cabinet-home-img {
+  aspect-ratio: 1;
+  background: #f3eee8;
+}
+
+.category-tag {
+  position: absolute;
+  top: 10rpx;
+  left: 10rpx;
+  background: rgba(139, 126, 106, 0.85);
+  padding: 4rpx 14rpx;
+  border-radius: 8rpx;
+}
+
+.category-tag--pill {
+  padding: 4rpx 14rpx;
+  border-radius: 40rpx;
+  box-shadow: 0 2rpx 4rpx rgba(0, 0, 0, 0.08);
+}
+
+.category-tag--pill.category-tag--cleanse {
+  background: #fefdf7;
+  .category-tag-text {
+    color: #c9a05a;
+  }
+}
+
+.category-tag--pill.category-tag--toner {
+  background: #fafaff;
+  .category-tag-text {
+    color: #a896d8;
+  }
+}
+
+.category-tag--pill.category-tag--eye {
+  background: #f7fefb;
+  .category-tag-text {
+    color: #72bfa0;
+  }
+}
+
+.category-tag--pill.category-tag--serum {
+  background: #f7fbff;
+  .category-tag-text {
+    color: #7aafd4;
+  }
+}
+
+.category-tag--pill.category-tag--cream {
+  background: #fffbfb;
+  .category-tag-text {
+    color: #d68fa0;
+  }
+}
+
+.category-tag--pill.category-tag--sun {
+  background: #fffcfb;
+  .category-tag-text {
+    color: #d0906e;
+  }
+}
+
+.category-tag--pill.category-tag--default {
+  background: rgba(254, 253, 247, 0.95);
+  .category-tag-text {
+    color: #9a7a56;
+  }
+}
+
+.category-tag-text {
+  font-size: 20rpx;
+  color: #fff;
+}
+
+.category-tag--pill .category-tag-text {
+  font-size: 18rpx;
+  font-weight: 700;
+  letter-spacing: 0.734rpx;
+}
+
+.info {
+  padding: 16rpx;
+}
+
+.compact-info {
+  padding: 12rpx 8rpx;
+}
+
+.cabinet-home-info {
+  padding: 12rpx 16rpx 16rpx;
+  background: #fff;
+}
+
+.brand {
+  display: block;
+  font-size: 24rpx;
+  color: #999;
+}
+
+.name {
+  display: block;
+  font-size: 28rpx;
+  font-weight: 500;
+  color: #1a1a1a;
+  margin-top: 4rpx;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cabinet-home-info .brand {
+  font-size: 19rpx;
+  font-weight: 600;
+  color: #9b7b6e;
+  line-height: 1.4;
+}
+
+.cabinet-home-info .name {
+  font-size: 22rpx;
+  font-weight: 500;
+  color: #6b4f3f;
+  margin-top: 2rpx;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+/* Figma 16:5549 全部产品 ProductCard */
+.product-card.product-list {
+  border: 1.5px solid #f1e6e4;
+  border-radius: 32rpx;
+  box-shadow: 0 2rpx 12rpx 0 rgba(107, 79, 63, 0.07);
+}
+
+.product-img.product-list-img {
+  aspect-ratio: 1;
+  background: #f5f2f0;
+}
+
+.storage-pill {
+  position: absolute;
+  left: 50%;
+  top: 12rpx;
+  transform: translateX(-50%);
+  max-width: 86%;
+  padding: 6rpx 14rpx;
+  border-radius: 999rpx;
+  background: rgba(255, 255, 255, 0.93);
+  box-shadow: 0 2rpx 12rpx 0 rgba(0, 0, 0, 0.14);
+  box-sizing: border-box;
+}
+
+.storage-pill-text {
+  font-size: 17rpx;
+  font-weight: 700;
+  color: #6d28d9;
+  line-height: 1.2;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.product-list-info {
+  padding: 12rpx 16rpx 16rpx;
+  background: #fff;
+}
+
+.product-list-info .brand {
+  font-size: 19rpx;
+  font-weight: 600;
+  color: #9b7b6e;
+  line-height: 1.4;
+}
+
+.product-list-info .name {
+  font-size: 22rpx;
+  font-weight: 500;
+  color: #6b4f3f;
+  margin-top: 2rpx;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.compact-info .brand {
+  font-size: 20rpx;
+}
+
+.compact-info .name {
+  font-size: 22rpx;
+}
+
+.spec {
+  display: block;
+  font-size: 22rpx;
+  color: #999;
+  margin-top: 4rpx;
+}
+
+.expiry {
+  display: block;
+  font-size: 22rpx;
+  color: #e8a838;
+  margin-top: 6rpx;
+}
+
+.expiry.urgent {
+  color: #e05c5c;
+  font-weight: 500;
+}
+
+.storage {
+  display: block;
+  font-size: 22rpx;
+  color: #8b7e6a;
+  margin-top: 6rpx;
+  padding: 4rpx 10rpx;
+  background: #f0ede6;
+  border-radius: 6rpx;
+  align-self: flex-start;
+}

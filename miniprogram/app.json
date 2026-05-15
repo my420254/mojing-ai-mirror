@@ -3,6 +3,9 @@
     "pages/chat/index",
     "pages/wiki/index",
     "pages/profile/index",
+    "pages/skincare-cabinet/index",
+    "pages/skincare-cabinet/recognize/index",
+    "pages/skincare-cabinet/product-list/index",
     "pages/splash/index",
     "pages/onboard/index",
     "pages/activate/index",
@@ -33,7 +36,9 @@
     "list": [
       { "pagePath": "pages/chat/index", "text": "对话" },
       { "pagePath": "pages/wiki/index", "text": "秘典" },
-      { "pagePath": "pages/profile/index", "text": "精灵服务" }
+      { "pagePath": "pages/profile/index", "text": "精灵服务" },
+      { "pagePath": "pages/skincare-cabinet/index", "text": "护肤柜" },
+      { "pagePath": "pages/skincare-cabinet/product-list/index", "text": "全部产品" }
     ]
   },
   "networkTimeout": {

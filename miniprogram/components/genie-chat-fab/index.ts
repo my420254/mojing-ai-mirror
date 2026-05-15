@@ -32,7 +32,9 @@ function getFabLayout(): 'tab' | 'stack' | 'chatDetail' {
   if (
     route === 'pages/chat/index' ||
     route === 'pages/wiki/index' ||
-    route === 'pages/profile/index'
+    route === 'pages/profile/index' ||
+    route === 'pages/skincare-cabinet/index' ||
+    route === 'pages/skincare-cabinet/product-list/index'
   ) {
     return 'tab'
   }

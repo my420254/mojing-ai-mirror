@@ -1,15 +1,19 @@
-import { SKIN_DIARY_ICON_DIARY, TAB_BAR_PROFILE_ICON } from '../constants/ui-assets'
+import { SKIN_DIARY_ICON_DIARY, TAB_BAR_PROFILE_ICON, SKINCARE_CABINET_ICON } from '../constants/ui-assets'
 import { getAccessToken } from '../utils/request'
-import { isSkinDiaryTabBarUnlocked } from '../utils/skin-diary-tab'
+import { isSkinDiaryTabBarUnlocked, tabBarMeta } from '../utils/skin-diary-tab'
 
 Component({
   data: {
-    /** 由 Tab 页通过 getTabBar().setData 控制显隐与选中态；勿用 wx.showTabBar 以免叠出原生栏 */
     hidden: false,
     selected: 0,
-    /** 深度报告内「唤醒肌肤日记」后才为 true，底部栏才显示第二项 */
     skinDiaryTabUnlocked: false,
-    bookIcon: SKIN_DIARY_ICON_DIARY,
+    /** 与 syncCustomTabBarForPage / getAccessToken 一致；未登录时不展示护肤柜 Tab */
+    loggedIn: false,
+    profileTabIndex: 1,
+    cabinetTabIndex: 1,
+    tabBarClassExtra: 'tab-bar--narrow',
+    diaryIcon: SKIN_DIARY_ICON_DIARY,
+    cabinetIcon: SKINCARE_CABINET_ICON,
     userIcon: TAB_BAR_PROFILE_ICON,
   },
   lifetimes: {
@@ -25,18 +29,27 @@ Component({
   methods: {
     refreshFromStorage() {
       const unlocked = isSkinDiaryTabBarUnlocked()
-      const sel = this.data.selected as number
-      const patch: Record<string, unknown> = { skinDiaryTabUnlocked: unlocked }
-      if (!unlocked && sel === 2) {
-        patch.selected = 1
-      }
-      this.setData(patch)
+      const loggedIn = Boolean(getAccessToken())
+      const { profileTabIndex, cabinetTabIndex, tabBarClassExtra, maxIdx } = tabBarMeta(unlocked, loggedIn)
+      let sel = Number(this.data.selected)
+      if (sel > maxIdx) sel = maxIdx
+      if (sel < 0) sel = 0
+      this.setData({
+        skinDiaryTabUnlocked: unlocked,
+        loggedIn,
+        profileTabIndex,
+        cabinetTabIndex,
+        tabBarClassExtra,
+        selected: sel,
+      })
     },
     switchTab(e: any) {
       const data = e.currentTarget.dataset
       const index = Number(data.index)
       const path = String(data.path || '')
       if (!path) return
+
+      // 肌肤日记（需解锁后才可见）
       if (path === '/pages/skin-diary/index') {
         wx.navigateTo({
           url: path,
@@ -46,11 +59,23 @@ Component({
         })
         return
       }
-      /**
-       * 「对话」Tab
-       * - 未登录 → 开启肌肤之旅（onboard）
-       * - 已登录 → 直接进入对话列表（不再按绑定状态强行 reLaunch 到 provisioning-choice）
-       */
+
+      // 护肤柜（仅登录后展示；native tab 仍存在，需拦截）
+      if (path === '/pages/skincare-cabinet/index') {
+        if (!getAccessToken()) {
+          wx.showToast({ title: '登录后可使用护肤柜', icon: 'none' })
+          return
+        }
+        wx.switchTab({
+          url: path,
+          success: () => {
+            this.setData({ selected: index })
+          },
+        })
+        return
+      }
+
+      // 对话
       if (path === '/pages/chat/index') {
         const loggedIn = Boolean(getAccessToken())
         if (!loggedIn) {
@@ -70,6 +95,8 @@ Component({
         })
         return
       }
+
+      // 精灵服务
       wx.switchTab({
         url: path,
         success: () => {

@@ -12,6 +12,7 @@ import {
   type ChatImageUploadRespVO,
   type ChatMessageVO,
 } from '../../api/chat'
+import { SKINCARE_RECOGNIZE_PENDING_IMAGE_KEY } from '../../api/skincare-cabinet'
 import {
   createAiProtocolStream,
   splitChatHistoryAiToBubbleTexts,
@@ -843,6 +844,7 @@ Page({
       if (!sessionId) {
         console.warn('[chat-detail] 无可用 sessionId，展示空会话')
         this.setData({ historyLoading: false })
+        this._tryConsumeSkincareRecognizePendingImage()
         return
       }
 
@@ -854,6 +856,7 @@ Page({
       if (histRes.code !== 0) {
         console.warn('[chat-detail] getHistory 业务码非 0', histRes.code, histRes.msg)
         this.setData({ historyLoading: false })
+        this._tryConsumeSkincareRecognizePendingImage()
         return
       }
 
@@ -861,6 +864,7 @@ Page({
       if (!list?.length) {
         console.log('[chat-detail] 历史为空')
         this.setData({ historyLoading: false })
+        this._tryConsumeSkincareRecognizePendingImage()
         return
       }
 
@@ -886,10 +890,30 @@ Page({
         historyLoading: false,
         scrollToId: messages.length ? `msg-${messages.length - 1}` : '',
       })
+      this._tryConsumeSkincareRecognizePendingImage()
     } catch (e) {
       console.error('[chat-detail] loadChatHistoryForGenie 异常', e)
       this.setData({ historyLoading: false })
+      this._tryConsumeSkincareRecognizePendingImage()
     }
+  },
+
+  /**
+   * 护肤柜「拍照识别」redirectTo 前写入的本地图片路径：历史加载结束后自动以图片发给魔镜精灵。
+   */
+  _tryConsumeSkincareRecognizePendingImage() {
+    if (this.data.type !== 'genie' || this.data.genieChatNeedLogin) return
+    if (this.data.genieSending) return
+    let path = ''
+    try {
+      const raw = wx.getStorageSync(SKINCARE_RECOGNIZE_PENDING_IMAGE_KEY)
+      path = typeof raw === 'string' ? raw : ''
+      if (!path) return
+      wx.removeStorageSync(SKINCARE_RECOGNIZE_PENDING_IMAGE_KEY)
+    } catch {
+      return
+    }
+    void this.applySkinAnalysisFromImage(path, '', undefined)
   },
 
   onShow() {

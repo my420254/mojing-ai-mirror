@@ -27,6 +27,7 @@ import {
 } from '../../utils/genie-read-state'
 import { getAccessToken } from '../../utils/request'
 import {
+  ensureCustomTabBarVisible,
   isSkinDiaryTabBarUnlocked,
   syncCustomTabBarForPage,
 } from '../../utils/skin-diary-tab'
@@ -380,6 +381,7 @@ Page({
       /* ignore */
     }
     syncCustomTabBarForPage(this, 'chat')
+    ensureCustomTabBarVisible()
     this._setCustomTabBarHidden(false)
     // 与底部栏同步：从深度报告「唤醒」返回后，首页应出现「肌肤日记」行
     const conv = (this.data.conversations as ChatRow[]) || []

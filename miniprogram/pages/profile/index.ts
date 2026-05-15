@@ -90,6 +90,10 @@ Page({
       profileUserSub: '个人资料与设备管理',
     })
     syncCustomTabBarForPage(this, 'profile')
+    if (!this.data.showLoginSheet) {
+      const tb = this.getTabBar()
+      if (tb) tb.setData({ hidden: false })
+    }
     if (loggedIn && getAccessToken()) {
       void this.refreshMemberBriefFromServer()
     }
