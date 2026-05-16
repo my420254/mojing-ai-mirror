@@ -235,6 +235,7 @@ class SubagentStore:
                         query=message,
                         media=actual_media,
                         message_id=message_id,
+                        context_builder=context_builder,
                     )
 
             opener_text, opener_status, opener_detail = await _resolve_opener_text(

@@ -29,6 +29,7 @@ class ContextBuildContext:
     cache_lane: str = "agent"
     cache_session_key: str = ""
     metadata: dict[str, Any] = field(default_factory=dict)
+    active_skills: list[str] = field(default_factory=list)
 
 
 @dataclass(slots=True)

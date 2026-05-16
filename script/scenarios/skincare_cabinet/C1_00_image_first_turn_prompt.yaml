@@ -1,0 +1,17 @@
+id: C1_00_image_first_turn_prompt
+name: skincare_cabinet_image_first_turn_prompt
+description: 仅用于抓取产品图片作为首轮输入时的完整 prompt。
+agent: main
+initial_stage: explore
+wait_side_effects_s: 1
+session:
+  reuse: false
+
+turns:
+  - user: ""
+    phase: measured
+    measure: true
+    media:
+      - "https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/20260512-172434.png"
+    hard_assertions:
+      - reply_non_empty: true

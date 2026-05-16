@@ -221,10 +221,11 @@ class ReactLoop:
             ])
             for call, result in zip(coupled, results):
                 yield ToolResultEvent(tool_name=call.name, result=result.content)
-                self.messages.append(ToolResultMessage(
-                    call_id=call.id,
-                    content=result.content,
-                ))
+                if result.persist_to_history:
+                    self.messages.append(ToolResultMessage(
+                        call_id=call.id,
+                        content=result.content,
+                    ))
 
             # 回到循环顶部 → 下次 LLM 调用时工具结果已在历史中。
 

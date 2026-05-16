@@ -29,6 +29,7 @@ from Mojing.agent.postprocess import PostprocessHook
 from Mojing.api.event_hub import EventHub
 from Mojing.config import (
     make_db_kwargs,
+    make_cabinet_import_url,
     make_deep_research_url,
     make_device_command_timeout_s,
     make_device_command_url,
@@ -53,6 +54,7 @@ from Mojing.storage.image_repo import ImageRepository
 from Mojing.storage.llm_cache_repo import LLMCacheRepository
 from Mojing.storage.memory_repo import MySQLMemory
 from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
+from Mojing.storage.skincare_cabinet_repo import SkincareCabinetRepository
 from Mojing.storage.session_repo import SessionRepository
 from Mojing.storage.session_store import SessionStore
 from Mojing.storage.skin_diary_result_repo import SkinDiaryResultRepository
@@ -90,6 +92,7 @@ class AppContainer:
     session_repo: SessionRepository
     runtime_task_repo: RuntimeTaskRepository
     image_repo: ImageRepository
+    skincare_cabinet_repo: SkincareCabinetRepository
     skin_diary_result_repo: SkinDiaryResultRepository
     deep_report_repo: DeepReportRepository
     skin_profile_repo: SkinProfileRepository
@@ -126,6 +129,7 @@ async def build_container() -> AppContainer:
     doc_repo               = DocumentRepository(db)
     topic_repo             = TopicRepository(db)
     image_repo             = ImageRepository(db)
+    skincare_cabinet_repo  = SkincareCabinetRepository(db)
     skin_diary_result_repo = SkinDiaryResultRepository(db)
     deep_report_repo       = DeepReportRepository(db)
     skin_profile_repo      = SkinProfileRepository(db)
@@ -147,8 +151,14 @@ async def build_container() -> AppContainer:
     from Mojing.tools.image_tools import AnalyzeImageTool
     from Mojing.tools.notify_skin_diary import NotifySkinDiaryChatTool
     from Mojing.tools.runtime_status import CheckRuntimeStatusTool
+    from Mojing.tools.skincare_cabinet import (
+        ConfirmSkincareCabinetRecordTool,
+        LookupSkincareCabinetProductStatusTool,
+        ResearchSkincareProductTool,
+    )
 
     _image_analysis_url       = make_image_analysis_url()
+    _cabinet_import_url       = make_cabinet_import_url()
     _deep_research_url        = make_deep_research_url()
     _skin_diary_crop_url      = make_skin_diary_crop_url()
     _skin_diary_crop_timeout_s = make_skin_diary_crop_timeout_s()
@@ -219,6 +229,7 @@ async def build_container() -> AppContainer:
         topic_repo=topic_repo,
         base_registry=registry,
         runtime_task_repo=task_repo,
+        skincare_cabinet_repo=skincare_cabinet_repo,
         deep_report_repo=deep_report_repo,
         skin_profile_repo=skin_profile_repo,
         tenant_state_repo=tenant_state_repo,
@@ -232,6 +243,16 @@ async def build_container() -> AppContainer:
             lambda _: AnalyzeImageTool(
                 image_repo=image_repo,
                 runtime_task_repo=task_repo,
+            ),
+            lambda _: ResearchSkincareProductTool(
+                image_repo=image_repo,
+            ),
+            lambda _: LookupSkincareCabinetProductStatusTool(
+                cabinet_repo=skincare_cabinet_repo,
+                runtime_task_repo=task_repo,
+            ),
+            lambda _: ConfirmSkincareCabinetRecordTool(
+                cabinet_repo=skincare_cabinet_repo,
             ),
             lambda _: CronAddOnceTool(cron_repo),
             lambda _: CronAddIntervalTool(cron_repo),
@@ -333,6 +354,7 @@ async def build_container() -> AppContainer:
     # 启动后台 Worker
     # ------------------------------------------------------------------
     from Mojing.runtime.executors import (
+        make_cabinet_product_research_executor,
         make_deep_research_executor,
         make_image_analysis_executor,
         make_skin_diary_generation_executor,
@@ -434,6 +456,18 @@ async def build_container() -> AppContainer:
         ),
         asyncio.create_task(
             _make_worker(
+                MojingTaskStream.CABINET_PRODUCT,
+                {
+                    "cabinet_product_research": make_cabinet_product_research_executor(
+                        endpoint_url=_cabinet_import_url,
+                        cabinet_repo=skincare_cabinet_repo,
+                    ),
+                },
+            ).run(),
+            name="worker-cabinet-product",
+        ),
+        asyncio.create_task(
+            _make_worker(
                 MojingTaskStream.DEEP_RESEARCH,
                 {"deep_research": make_deep_research_executor(endpoint_url=_deep_research_url)},
             ).run(),
@@ -460,7 +494,7 @@ async def build_container() -> AppContainer:
     ]
     logger.info(
         "TaskWorkers 已启动：postprocess / topic_tracking / image_analysis / memory_extract / "
-        "skin_diary / deep_research / subagent_dispatch / wait_external-monitor / background(legacy)"
+        "skin_diary / cabinet_product / deep_research / subagent_dispatch / wait_external-monitor / background(legacy)"
     )
 
     return AppContainer(
@@ -481,6 +515,7 @@ async def build_container() -> AppContainer:
         session_repo=repo,
         runtime_task_repo=task_repo,
         image_repo=image_repo,
+        skincare_cabinet_repo=skincare_cabinet_repo,
         skin_diary_result_repo=skin_diary_result_repo,
         deep_report_repo=deep_report_repo,
         skin_profile_repo=skin_profile_repo,

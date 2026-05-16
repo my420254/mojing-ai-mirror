@@ -29,6 +29,13 @@ def make_deep_research_url() -> str:
     return os.environ["MOJING_DEEP_RESEARCH_URL"]
 
 
+def make_cabinet_import_url() -> str:
+    return os.getenv(
+        "MOJING_CABINET_IMPORT_URL",
+        "http://118.145.231.103:3000/api/cabinet/products/import-by-name",
+    ).strip()
+
+
 def make_skin_diary_crop_url() -> str:
     return os.getenv("SKIN_DIARY_CROP_ENDPOINT_URL", "").strip()
 

@@ -38,7 +38,7 @@ needs_followup 标志
 from __future__ import annotations
 
 from abc import ABC
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
@@ -62,6 +62,8 @@ class ToolResult:
 
     content: str          # LLM 将看到的文本（当 needs_followup=True 时）
     ok: bool = True       # False 表示工具级错误；Loop 仍会将 content 注入对话
+    persist_to_history: bool = True
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 class Tool(ABC):

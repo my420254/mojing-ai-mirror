@@ -13,6 +13,7 @@ class MojingTaskStream(StrEnum):
     POSTPROCESS = "postprocess"
     TOPIC_TRACKING = "topic_tracking"
     IMAGE_ANALYSIS = "image_analysis"
+    CABINET_PRODUCT = "cabinet_product"
     SKIN_DIARY = "skin_diary"
     DEEP_RESEARCH = "deep_research"
     SUBAGENT_DISPATCH = "subagent_dispatch"

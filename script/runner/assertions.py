@@ -65,6 +65,16 @@ def _eval_named(name: str, expected: Any, turn: dict[str, Any]) -> CheckResult:
         ]
         return CheckResult(_fmt(name, expected), bool(matched), f"tools={tools}")
 
+    if name == "tool_result_status":
+        expected_tool, expected_status = _parse_tool_result_status(expected)
+        tools = list(turn.get("tools") or [])
+        matched = [
+            tool for tool in tools
+            if (not expected_tool or tool.get("tool_name") == expected_tool)
+            and ((tool.get("result") or {}).get("status") == expected_status)
+        ]
+        return CheckResult(_fmt(name, expected), bool(matched), f"tools={tools}")
+
     if name == "reply_contains":
         passed = str(expected) in reply
         return CheckResult(_fmt(name, expected), passed)
@@ -322,6 +332,18 @@ def _parse_tool_result_route(expected: Any) -> tuple[str | None, str]:
     if ":" in text:
         tool, route = text.split(":", 1)
         return tool.strip() or None, route.strip()
+    return None, text
+
+
+def _parse_tool_result_status(expected: Any) -> tuple[str | None, str]:
+    if isinstance(expected, dict):
+        tool = expected.get("tool") or expected.get("tool_name") or expected.get("name")
+        status = expected.get("status")
+        return (str(tool) if tool else None), str(status or "")
+    text = str(expected or "").strip()
+    if ":" in text:
+        tool, status = text.split(":", 1)
+        return tool.strip() or None, status.strip()
     return None, text
 
 

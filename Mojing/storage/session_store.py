@@ -319,6 +319,7 @@ class SessionStore:
                     message_id=message_id,
                     device_id=device_id,
                     device_code=device_code,
+                    context_builder=loop.context_builder,
                 )
 
     def get_loop(self, session_key: str) -> ReactLoop | None:

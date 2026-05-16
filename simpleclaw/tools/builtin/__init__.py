@@ -10,6 +10,7 @@
 from simpleclaw.tools.builtin.edit import EditTool
 from simpleclaw.tools.builtin.exec import ExecTool
 from simpleclaw.tools.builtin.read import ReadTool
+from simpleclaw.tools.builtin.skill import LoadSkillTool, UnloadSkillTool
 from simpleclaw.tools.builtin.tool_search import ToolSearchTool
 from simpleclaw.tools.builtin.work_item import (
     AttachEvidenceTool,
@@ -27,6 +28,8 @@ __all__ = [
     "WriteTool",
     "EditTool",
     "ExecTool",
+    "LoadSkillTool",
+    "UnloadSkillTool",
     "ToolSearchTool",
     "CreateWorkItemTool",
     "UpdateChecklistTool",
@@ -42,6 +45,8 @@ def register_builtin_tools(registry: ToolRegistry, workspace: str | None = None)
     """将全部四个内置工具注册到给定的注册表中。"""
     for tool_cls in (ReadTool, WriteTool, EditTool, ExecTool):
         registry.register(tool_cls(workspace=workspace))
+    for tool_cls in (LoadSkillTool, UnloadSkillTool):
+        registry.register(tool_cls())
 
 
 def register_tool_search(

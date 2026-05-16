@@ -1,0 +1,46 @@
+id: C1_01_first_product_not_found
+name: skincare_cabinet_first_product_not_found
+description: 首次上传产品图，确认产品后先查询历史状态，返回 not_found，再按需发起新的产品调研。
+agent: main
+initial_stage: explore
+wait_side_effects_s: 1
+session:
+  reuse: true
+  cold_start_ignore_turns: 1
+
+turns:
+  - user: "你好。"
+    phase: warmup
+    measure: false
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: ""
+    phase: measured
+    measure: true
+    media:
+      - "https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/20260512-172434.png"
+    hard_assertions:
+      - tool_called: load_skill
+      - not_tool_called: analyze_image
+      - not_tool_called: notify_skin_diary_chat
+      - not_tool_called: deep_report_chat
+      - reply_non_empty: true
+
+  - user: "对，就是这款，而且已经开封了。"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - tool_called: lookup_skincare_cabinet_product_status
+      - tool_result_status: "lookup_skincare_cabinet_product_status:not_found"
+      - not_tool_called: research_skincare_product
+      - reply_non_empty: true
+
+  - user: "那你帮我查一下吧。"
+    phase: measured
+    measure: true
+    wait_side_effects_s: 1
+    hard_assertions:
+      - tool_called: research_skincare_product
+      - runtime_task_created: cabinet_product_research
+      - reply_non_empty: true

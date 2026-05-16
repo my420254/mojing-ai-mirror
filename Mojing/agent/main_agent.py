@@ -32,13 +32,16 @@ from Mojing.context import (
     DocumentContextProvider,
     EvidenceAttentionProvider,
     ImageUploadAttentionProvider,
+    SkincareCabinetResearchRuntimeTaskAttentionProvider,
     SelfieAgeContextProvider,
     TopicAttentionProvider,
     main_agent_document_specs,
 )
+from Mojing.skills import get_skill_registry
 from Mojing.storage.memory_repo import MySQLMemory
 
 if TYPE_CHECKING:
+    from Mojing.storage.skincare_cabinet_repo import SkincareCabinetRepository
     from Mojing.storage.database import Database
     from Mojing.storage.document_repo import DocumentRepository
     from Mojing.storage.deep_report_repo import DeepReportRepository
@@ -71,6 +74,7 @@ class MainAgent:
         device_tool_factories: list[Callable[[str], Tool]] | None = None,
         staged_tool_factories: list[tuple[frozenset[str], Callable[[str], Tool]]] | None = None,
         runtime_task_repo: "RuntimeTaskRepository | None" = None,
+        skincare_cabinet_repo: "SkincareCabinetRepository | None" = None,
         deep_report_repo: "DeepReportRepository | None" = None,
         skin_profile_repo: "SkinProfileRepository | None" = None,
         tenant_state_repo: "TenantStateRepository | None" = None,
@@ -85,11 +89,14 @@ class MainAgent:
         self._device_tool_factories = device_tool_factories or []
         self._staged_tool_factories = staged_tool_factories or []
         self._runtime_task_repo = runtime_task_repo
+        self._skincare_cabinet_repo = skincare_cabinet_repo
         self._deep_report_repo = deep_report_repo
         self._skin_profile_repo = skin_profile_repo
         self._tenant_state_repo = tenant_state_repo
         self._tool_invocation_store = tool_invocation_store
         self._deep_report_gate_attention_state: dict[str, object] = {}
+        self._skincare_cabinet_task_attention_state: dict[str, object] = {}
+        self._skill_registry = get_skill_registry()
 
         # 启动时预热所有合法阶段的 stable_sections（文件 I/O 只发生一次）
         self._stable_cache: dict[str, list[str]] = {
@@ -120,6 +127,8 @@ class MainAgent:
             stable_prompt_providers=self.make_stable_prompt_providers(tenant_key),
             dynamic_context_providers=self.make_dynamic_context_providers(tenant_key),
             attention_providers=self.make_attention_providers(tenant_key),
+            skill_registry=self._skill_registry,
+            include_skill_index=True,
             tenant_key=tenant_key,
             cache_lane="main_agent",
         )
@@ -167,12 +176,24 @@ class MainAgent:
                 source="topic_reminder",
                 placement=topic_placement,
             ),
+            *self._skincare_cabinet_runtime_task_providers(),
             EvidenceAttentionProvider(),
         ]
         deep_report_gate_provider = self._deep_report_gate_attention_provider()
         if deep_report_gate_provider is not None:
             providers.append(deep_report_gate_provider)
         return providers
+
+    def _skincare_cabinet_runtime_task_providers(self):
+        if self._runtime_task_repo is None or self._skincare_cabinet_repo is None:
+            return []
+        return [
+            SkincareCabinetResearchRuntimeTaskAttentionProvider(
+                runtime_task_repo=self._runtime_task_repo,
+                cabinet_repo=self._skincare_cabinet_repo,
+                emission_state=self._skincare_cabinet_task_attention_state,
+            )
+        ]
 
     def _deep_report_gate_attention_provider(self):
         if self._tool_invocation_store is None:

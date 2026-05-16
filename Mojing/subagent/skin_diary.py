@@ -26,6 +26,7 @@ from Mojing.context.skin_diary import (
     SkinDiaryResultContextProvider,
     skin_diary_document_provider,
 )
+from Mojing.skills import get_skill_registry
 from Mojing.storage.database import Database
 from Mojing.storage.document_repo import DocumentRepository
 from Mojing.storage.memory_repo import MySQLMemory
@@ -81,6 +82,7 @@ class SkinDiarySubagent(SubagentBase):
         self._topic_repo = topic_repo
         self._generation_status_attention_state: dict[str, object] = {}
         self._prompt = _load_prompt()
+        self._skill_registry = get_skill_registry()
 
         from Mojing.config import load_compliance
         self._compliance = load_compliance()
@@ -116,6 +118,8 @@ class SkinDiarySubagent(SubagentBase):
             stable_prompt_providers=self.make_stable_prompt_providers(tenant_key),
             dynamic_context_providers=self.make_dynamic_context_providers(tenant_key),
             attention_providers=self.make_attention_providers(tenant_key),
+            skill_registry=self._skill_registry,
+            include_skill_index=True,
             tenant_key=tenant_key,
             cache_lane="skin_diary",
             cache_session_key=self.session_key_for(tenant_key),

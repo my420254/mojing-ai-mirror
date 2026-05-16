@@ -17,6 +17,7 @@ from Mojing.context.deep_report import (
     DeepReportRuntimeStatusAttentionProvider,
     deep_report_document_provider,
 )
+from Mojing.skills import get_skill_registry
 from Mojing.storage.database import Database
 from Mojing.storage.deep_report_repo import DeepReportRepository
 from Mojing.storage.document_repo import DocumentRepository
@@ -77,6 +78,7 @@ class DeepReportSubagent(SubagentBase):
         self._skin_profile_repo = skin_profile_repo
         self._runtime_status_attention_state: dict[str, object] = {}
         self._prompt = _load_prompt()
+        self._skill_registry = get_skill_registry()
 
         from Mojing.config import load_compliance
         self._compliance = load_compliance()
@@ -112,6 +114,8 @@ class DeepReportSubagent(SubagentBase):
             stable_prompt_providers=self.make_stable_prompt_providers(tenant_key),
             dynamic_context_providers=self.make_dynamic_context_providers(tenant_key),
             attention_providers=self.make_attention_providers(tenant_key),
+            skill_registry=self._skill_registry,
+            include_skill_index=True,
             tenant_key=tenant_key,
             cache_lane="deep_report",
             cache_session_key=self.session_key_for(tenant_key),

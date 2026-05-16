@@ -107,12 +107,12 @@ class ImageUploadAttentionProvider:
             return []
         return [AttentionPacket(
             content=(
-                "【本轮图片状态】用户本轮上传了图片；后端不会自动分析，必须由你先看图判断。"
-                "如果图片清晰、像用户本人/正脸自拍、且和皮肤状态相关，并且用户当前意图是在看肤况/分析皮肤/确认痘痘泛红等问题，"
-                "请先自然接住，然后同一轮调用 analyze_image 触发后台基础图片分析。"
-                "如果图片模糊、光线太差、不是用户本人、不是皮肤相关，或当前对话不需要分析，不要调用 analyze_image；"
-                "请温柔说明需要清晰正脸照，或直接围绕用户当前意图自然回应。"
-                "analyze_image 只表示开始后台基础分析，不代表分析已经完成；不要在本轮派发子 Agent，不要调用 deep_report_chat。"
+                "【本轮图片状态】用户本轮上传了图片，你必须先看图判断。"
+                "如果是清晰的用户正脸/肤况图，且用户在看肤况，请先自然接住，再调用 analyze_image。"
+                "如果是护肤品或化妆品产品图，并且你准备进入产品识别、产品调研、或护肤柜录入流程，"
+                "应先调用 load_skill 读取 skincare_cabinet skill，再按该 skill 的顺序继续。"
+                "如果图片模糊、无关，或无法判断，不要调用 analyze_image；请用户补充清晰正脸照或产品正面照。"
+                "不要把 analyze_image 当作分析已完成；不要在本轮派发子 Agent，也不要调用 deep_report_chat。"
             ),
             source=self.source,
             priority=self.priority,
@@ -420,7 +420,7 @@ async def _selfie_age_note(image_repo: "ImageRepository", tenant_key: str) -> st
     else:
         age = f"{days}天前"
 
-    return f"用户上次发送自拍：{age}"
+    return f"用户上次上传图片：{age}"
 
 
 def _current_time_note() -> str:

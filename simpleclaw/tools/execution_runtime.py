@@ -276,18 +276,33 @@ class ToolExecutionRuntime:
         if payload is None:
             if result.ok:
                 return result
-            return ToolResult(content=self._with_error_hint(result.content), ok=False)
+            return ToolResult(
+                content=self._with_error_hint(result.content),
+                ok=False,
+                persist_to_history=result.persist_to_history,
+                metadata=dict(result.metadata),
+            )
 
         ok = self._payload_indicates_success(payload)
         if ok:
-            return ToolResult(content=result.content, ok=True)
+            return ToolResult(
+                content=result.content,
+                ok=True,
+                persist_to_history=result.persist_to_history,
+                metadata=dict(result.metadata),
+            )
 
         error = payload.get("error")
         if error is not None:
             return self._error_result(str(error))
         if result.ok:
             return result
-        return ToolResult(content=self._with_error_hint(result.content), ok=False)
+        return ToolResult(
+            content=self._with_error_hint(result.content),
+            ok=False,
+            persist_to_history=result.persist_to_history,
+            metadata=dict(result.metadata),
+        )
 
     @classmethod
     def _payload_indicates_success(cls, payload: dict[str, Any]) -> bool:

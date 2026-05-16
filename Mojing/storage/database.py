@@ -159,6 +159,35 @@ async def ensure_schema(db: "Database") -> None:
         )
         """,
         """
+        CREATE TABLE IF NOT EXISTS nb_skincare_cabinet_product (
+            id                 BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '产品ID',
+            user_id            VARCHAR(255) NOT NULL COMMENT '所属用户ID/租户ID',
+            brand              VARCHAR(100) NOT NULL DEFAULT '' COMMENT '产品品牌',
+            product_name       VARCHAR(200) NOT NULL DEFAULT '' COMMENT '产品名称',
+            category           VARCHAR(50) NOT NULL DEFAULT '' COMMENT '产品类别',
+            core_efficacy      JSON NULL COMMENT '核心功效',
+            core_ingredients   JSON NULL COMMENT '核心成分',
+            risk_ingredients   JSON NULL COMMENT '风险成分',
+            commercial_image   VARCHAR(500) NOT NULL DEFAULT '' COMMENT '商业白底图URL',
+            expiration_date    DATE NULL COMMENT '未开封保质期截止日',
+            storage_conditions VARCHAR(200) NOT NULL DEFAULT '' COMMENT '储存条件',
+            specifications     VARCHAR(100) NOT NULL DEFAULT '' COMMENT '规格/容量',
+            user_photo         VARCHAR(500) NOT NULL DEFAULT '' COMMENT '用户拍摄的产品照片URL',
+            in_cabinet         TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否记入护肤柜（0否 1是）',
+            usage_status       VARCHAR(20) NOT NULL DEFAULT 'using' COMMENT '使用状态：using/unopened/finished',
+            opened_date        DATE NULL COMMENT '开封日期',
+            opened_expiry      DATE NULL COMMENT '开封后建议用完日期',
+            creator            VARCHAR(64) NOT NULL DEFAULT '' COMMENT '创建者',
+            create_time        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+            updater            VARCHAR(64) NOT NULL DEFAULT '' COMMENT '更新者',
+            update_time        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+            deleted            TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否删除',
+            PRIMARY KEY (id),
+            KEY idx_cabinet_user_status (user_id, in_cabinet, deleted, update_time),
+            KEY idx_cabinet_user_product (user_id, brand, product_name, in_cabinet, deleted)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='护肤柜-用户护肤品资产表'
+        """,
+        """
         CREATE TABLE IF NOT EXISTS nb_skin_diary_results (
             id            BIGINT NOT NULL AUTO_INCREMENT COMMENT '主键',
             tenant_key    VARCHAR(128) NOT NULL,

@@ -31,6 +31,7 @@ from simpleclaw.context.providers import (
     DynamicContextProvider,
     StablePromptProvider,
 )
+from simpleclaw.skills import SkillRegistry
 
 _HISTORICAL_IMAGE_PLACEHOLDER = "[用户已上传图片]"
 _FETCHED_IMAGE_ACTION = "image_fetched"
@@ -48,6 +49,8 @@ class ContextBuilder:
         stable_prompt_providers: list[StablePromptProvider] | None = None,
         dynamic_context_providers: list[DynamicContextProvider] | None = None,
         attention_providers: list[AttentionProvider] | None = None,
+        skill_registry: SkillRegistry | None = None,
+        include_skill_index: bool = False,
         tenant_key: str = "__default__",
         cache_lane: str = "agent",
         cache_session_key: str = "",
@@ -56,11 +59,50 @@ class ContextBuilder:
         self._stable_prompt_providers = list(stable_prompt_providers or [])
         self._dynamic_context_providers = list(dynamic_context_providers or [])
         self._attention_providers = list(attention_providers or [])
+        self._skill_registry = skill_registry
+        self._include_skill_index = include_skill_index
         self._tenant_key = tenant_key
         self._cache_lane = cache_lane
         self._cache_session_key = cache_session_key
         self._attention_signatures: dict[str, str] = {}
         self._attention_counts: dict[str, int] = {}
+        self._active_scene_skills: dict[str, str] = {}
+
+    @property
+    def skill_registry(self) -> SkillRegistry | None:
+        return self._skill_registry
+
+    @property
+    def active_skill_names(self) -> list[str]:
+        return list(self._active_scene_skills)
+
+    def activate_skill(self, name: str) -> str:
+        """Activate one scene skill for later ContextBuilder.build() calls.
+
+        Returns the skill materialization mode ("observation" or "scene").
+        Observation skills are not persisted as active scene state.
+        """
+        if self._skill_registry is None:
+            raise RuntimeError("skill registry is not configured on this ContextBuilder")
+
+        document = self._skill_registry.require(name)
+        materialization = document.descriptor.materialization
+        if materialization == "scene":
+            self._active_scene_skills[document.descriptor.name] = self._skill_registry.render_skill_body(
+                document.descriptor.name
+            )
+        return materialization
+
+    def deactivate_skill(self, name: str) -> None:
+        self._active_scene_skills.pop(str(name or "").strip(), None)
+
+    def clear_active_skills(self) -> None:
+        self._active_scene_skills.clear()
+
+    def render_skill_body(self, name: str) -> str:
+        if self._skill_registry is None:
+            raise RuntimeError("skill registry is not configured on this ContextBuilder")
+        return self._skill_registry.render_skill_body(name)
 
     async def build(
         self,
@@ -88,10 +130,15 @@ class ContextBuilder:
             cache_lane=self._cache_lane,
             cache_session_key=self._cache_session_key,
             metadata=metadata or {},
+            active_skills=self.active_skill_names,
         )
 
         # --- 稳定前缀 ---
         stable_parts = [s for s in self._stable_sections if s and s.strip()]
+        if self._include_skill_index and self._skill_registry is not None:
+            skill_index = self._skill_registry.render_index()
+            if skill_index:
+                stable_parts.append(skill_index)
         for provider in self._stable_prompt_providers:
             sections = await provider.collect_stable_prompt(ctx)
             stable_parts.extend(
@@ -115,6 +162,12 @@ class ContextBuilder:
                 for section in sections
                 if section.content and section.content.strip()
             )
+
+        dynamic_parts.extend(
+            content
+            for content in self._active_scene_skills.values()
+            if content and content.strip()
+        )
 
         dynamic_parts = [s for s in dynamic_parts if s and s.strip()]
         dynamic_tail = self._SEP.join(dynamic_parts)

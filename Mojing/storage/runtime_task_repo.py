@@ -387,6 +387,32 @@ class RuntimeTaskRepository:
                 cols = [d[0] for d in cur.description]
         return _dict_from_item(dict(zip(cols, row)))
 
+    async def find_latest_by_scope_key(
+        self,
+        *,
+        tenant_key: str,
+        task_type: str,
+        scope_key: str,
+    ) -> dict[str, Any] | None:
+        """按租户、task_type 和 scope_key 查询最近一条 runtime task。"""
+        async with self._db.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    f"""
+                    SELECT {_SELECT_COLUMNS}
+                    FROM nb_runtime_tasks
+                    WHERE tenant_key=%s AND task_type=%s AND scope_key=%s
+                    ORDER BY created_at DESC, updated_at DESC
+                    LIMIT 1
+                    """,
+                    (tenant_key, task_type, scope_key),
+                )
+                row = await cur.fetchone()
+                if row is None:
+                    return None
+                cols = [d[0] for d in cur.description]
+        return _dict_from_item(dict(zip(cols, row)))
+
     async def list_recent(
         self,
         *,

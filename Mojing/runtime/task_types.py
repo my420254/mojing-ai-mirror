@@ -10,6 +10,7 @@ class MojingTaskType(StrEnum):
     SKIN_PROFILE_SYNC = "skin_profile_sync"
     STRUCTURED_MEMORY = "structured_memory"
     IMAGE_ANALYSIS = "image_analysis"
+    CABINET_PRODUCT_RESEARCH = "cabinet_product_research"
     SKIN_DIARY_GENERATION = "skin_diary_generation"
     DEEP_RESEARCH = "deep_research"
     SUBAGENT_DISPATCH = "subagent_dispatch"

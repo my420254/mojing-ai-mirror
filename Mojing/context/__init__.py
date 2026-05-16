@@ -11,6 +11,9 @@ from Mojing.context.providers import (
     TopicAttentionProvider,
     main_agent_document_specs,
 )
+from Mojing.context.runtime_tasks import (
+    SkincareCabinetResearchRuntimeTaskAttentionProvider,
+)
 
 __all__ = [
     "CurrentTimeContextProvider",
@@ -19,6 +22,7 @@ __all__ = [
     "DocumentContextSpec",
     "EvidenceAttentionProvider",
     "ImageUploadAttentionProvider",
+    "SkincareCabinetResearchRuntimeTaskAttentionProvider",
     "SelfieAgeContextProvider",
     "TopicAttentionProvider",
     "main_agent_document_specs",
