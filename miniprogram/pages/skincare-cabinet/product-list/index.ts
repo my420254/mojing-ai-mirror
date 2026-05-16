@@ -19,6 +19,7 @@ import {
 interface PageData {
   loading: boolean
   products: SkincareProductRespVO[]
+  sortedProducts: SkincareProductRespVO[]
   categories: CategoryRespVO[]
   activeCategory: string
   totalCount: number
@@ -26,6 +27,13 @@ interface PageData {
   hasMore: boolean
   statusBarHeight: number
   headerOffset: number
+  productDetailModalVisible: boolean
+  productDetailModalProductId: number
+  selectableMode: boolean
+  selectedIds: number[]
+  selectedCount: number
+  selectedIdMap: Record<number, boolean>
+  finishedDateMap: Record<number, string>
 }
 
 const PAGE_SIZE = 20
@@ -34,6 +42,7 @@ Page({
   data: {
     loading: false,
     products: [] as SkincareProductRespVO[],
+    sortedProducts: [] as SkincareProductRespVO[],
     categories: [] as CategoryRespVO[],
     activeCategory: '',
     totalCount: 0,
@@ -41,6 +50,13 @@ Page({
     hasMore: true,
     statusBarHeight: 0,
     headerOffset: 0,
+    productDetailModalVisible: false,
+    productDetailModalProductId: 0,
+    selectableMode: false,
+    selectedIds: [] as number[],
+    selectedCount: 0,
+    selectedIdMap: {} as Record<number, boolean>,
+    finishedDateMap: {} as Record<number, string>,
   } as PageData,
 
   onLoad() {
@@ -66,6 +82,7 @@ Page({
     syncCustomTabBarForPage(this, 'cabinet')
     ensureCustomTabBarVisible()
     this.applyPendingFocusProduct()
+    this.loadProducts()
   },
 
   async loadCategories() {
@@ -96,9 +113,17 @@ Page({
       })
       const list = res.data?.list ?? []
       const total = res.data?.total ?? 0
+      const nextProducts = reset ? list : [...this.data.products, ...list]
+      const prunedMap = this.pruneFinishedDateMap(nextProducts)
+      const prunedSelected = this.pruneSelectedIds(nextProducts)
 
       this.setData({
-        products: reset ? list : [...this.data.products, ...list],
+        products: nextProducts,
+        sortedProducts: this.sortProductsByUsage(nextProducts),
+        selectedIds: prunedSelected,
+        selectedCount: prunedSelected.length,
+        selectedIdMap: this.buildSelectedIdMap(prunedSelected),
+        finishedDateMap: prunedMap,
         totalCount: total,
         pageNo,
         hasMore: list.length >= PAGE_SIZE,
@@ -113,31 +138,164 @@ Page({
   onCategoryTap(e: WechatMiniprogram.TouchEvent) {
     const category = String(e.currentTarget?.dataset?.category ?? '')
     if (category === this.data.activeCategory) return
-    this.setData({ activeCategory: category, products: [], pageNo: 1, hasMore: true })
+    this.setData({
+      activeCategory: category,
+      products: [],
+      sortedProducts: [],
+      pageNo: 1,
+      hasMore: true,
+      selectableMode: false,
+      selectedIds: [],
+      selectedCount: 0,
+      selectedIdMap: {},
+      finishedDateMap: {},
+    })
     this.loadProducts(true)
   },
 
   onCategoryAllTap() {
     if (this.data.activeCategory === '') return
-    this.setData({ activeCategory: '', products: [], pageNo: 1, hasMore: true })
+    this.setData({
+      activeCategory: '',
+      products: [],
+      sortedProducts: [],
+      pageNo: 1,
+      hasMore: true,
+      selectableMode: false,
+      selectedIds: [],
+      selectedCount: 0,
+      selectedIdMap: {},
+      finishedDateMap: {},
+    })
     this.loadProducts(true)
   },
 
   onProductTap(e: WechatMiniprogram.CustomEvent<{ product: SkincareProductRespVO }>) {
+    if (this.data.selectableMode) return
     const product = e.detail.product
-    // 详情弹窗暂用 navigateTo，后续改为组件内弹窗
-    wx.showModal({
-      title: `${product.brand} - ${product.productName}`,
-      content: `分类: ${product.category}\n状态: ${product.usageStatus}`,
-      showCancel: false,
+    this.setData({
+      productDetailModalVisible: true,
+      productDetailModalProductId: product.id,
     })
+  },
+
+  onProductLongPress(e: WechatMiniprogram.CustomEvent<{ product: SkincareProductRespVO }>) {
+    if (this.data.selectableMode) return
+    const id = Number(e.detail?.product?.id || 0)
+    const initialSelected = id ? [id] : []
+    this.setData({
+      selectableMode: true,
+      selectedIds: initialSelected,
+      selectedCount: initialSelected.length,
+      selectedIdMap: this.buildSelectedIdMap(initialSelected),
+    })
+  },
+
+  onToggleSelect(e: WechatMiniprogram.CustomEvent<{ product: SkincareProductRespVO }>) {
+    if (!this.data.selectableMode) return
+    const id = Number(e.detail?.product?.id || 0)
+    if (!id) return
+    const set = new Set(this.data.selectedIds)
+    if (set.has(id)) set.delete(id)
+    else set.add(id)
+    const ids = Array.from(set)
+    this.setData({
+      selectedIds: ids,
+      selectedCount: set.size,
+      selectedIdMap: this.buildSelectedIdMap(ids),
+    })
+  },
+
+  onExitSelectableMode() {
+    this.setData({ selectableMode: false, selectedIds: [], selectedCount: 0, selectedIdMap: {} })
+  },
+
+  async onBatchMarkFinished() {
+    const ids = this.data.selectedIds
+    if (!ids.length) {
+      wx.showToast({ title: '请先选择商品', icon: 'none' })
+      return
+    }
+    let ok = 0
+    for (const id of ids) {
+      try {
+        const res = await SkincareCabinetApi.updateProduct(id, { usageStatus: 'finished' })
+        if (res.code === 0) ok += 1
+      } catch (e) {
+        console.error('[product-list] 标记用完失败', id, e)
+      }
+    }
+    if (ok <= 0) {
+      wx.showToast({ title: '操作失败，请重试', icon: 'none' })
+      return
+    }
+    const now = this.todayText()
+    const finishedDateMap = { ...this.data.finishedDateMap }
+    ids.forEach((id) => {
+      finishedDateMap[id] = now
+    })
+    const nextProducts = this.data.products.map((p) => (
+      ids.includes(p.id)
+        ? ({ ...p, usageStatus: 'finished' as SkincareProductRespVO['usageStatus'] })
+        : p
+    ))
+    this.setData({
+      products: nextProducts,
+      sortedProducts: this.sortProductsByUsage(nextProducts),
+      finishedDateMap,
+      selectableMode: false,
+      selectedIds: [],
+      selectedCount: 0,
+      selectedIdMap: {},
+    })
+    wx.showToast({ title: '已标记用完', icon: 'success' })
+  },
+
+  onBatchDelete() {
+    const ids = this.data.selectedIds
+    if (!ids.length) {
+      wx.showToast({ title: '请先选择商品', icon: 'none' })
+      return
+    }
+    wx.showModal({
+      title: '删除商品',
+      content: `确认删除已选 ${ids.length} 个商品吗？`,
+      confirmColor: '#d94b4b',
+      success: async (r) => {
+        if (!r.confirm) return
+        let ok = 0
+        for (const id of ids) {
+          try {
+            const res = await SkincareCabinetApi.deleteProduct(id)
+            if (res.code === 0) ok += 1
+          } catch (e) {
+            console.error('[product-list] 删除失败', id, e)
+          }
+        }
+        if (ok <= 0) {
+          wx.showToast({ title: '删除失败，请重试', icon: 'none' })
+          return
+        }
+        void this.loadProducts(true)
+        this.setData({ selectableMode: false, selectedIds: [], selectedCount: 0, selectedIdMap: {} })
+        wx.showToast({ title: `已删除${ok}个`, icon: 'success' })
+      },
+    })
+  },
+
+  onProductDetailModalClose() {
+    this.setData({ productDetailModalVisible: false, productDetailModalProductId: 0 })
+  },
+
+  onProductDetailUpdated() {
+    void this.loadProducts(true)
   },
 
   onBack() {
     wx.switchTab({ url: '/pages/skincare-cabinet/index' })
   },
 
-  /** 护肤柜首页 switchTab 前写入的 focus product id，弹出与旧 navigateTo+query 一致的简介 */
+  /** switchTab 前写入 focus id → 弹出设计稿商品详情弹窗 */
   applyPendingFocusProduct() {
     let raw: string | number | undefined
     try {
@@ -149,22 +307,52 @@ Page({
     if (raw == null || raw === '') return
     const id = Number(raw)
     if (!Number.isFinite(id)) return
-    void SkincareCabinetApi.getProduct(id)
-      .then((res) => {
-        const p = res.data
-        if (!p) return
-        wx.showModal({
-          title: `${p.brand} - ${p.productName}`,
-          content: `分类: ${p.category}\n状态: ${p.usageStatus}`,
-          showCancel: false,
-        })
-      })
-      .catch(() => {
-        /* ignore */
-      })
+    this.setData({
+      productDetailModalVisible: true,
+      productDetailModalProductId: id,
+    })
   },
 
   onReachBottom() {
     this.loadProducts(false)
   },
+
+  sortProductsByUsage(list: SkincareProductRespVO[]): SkincareProductRespVO[] {
+    const rank = (usage: string): number => (usage === 'finished' ? 1 : 0)
+    return [...list].sort((a, b) => {
+      const diff = rank(String(a.usageStatus || '')) - rank(String(b.usageStatus || ''))
+      if (diff !== 0) return diff
+      return Number(b.id || 0) - Number(a.id || 0)
+    })
+  },
+
+  pruneSelectedIds(list: SkincareProductRespVO[]): number[] {
+    const idSet = new Set(list.map((p) => Number(p.id)).filter(Boolean))
+    return this.data.selectedIds.filter((id) => idSet.has(id))
+  },
+
+  buildSelectedIdMap(ids: number[]): Record<number, boolean> {
+    const map: Record<number, boolean> = {}
+    ids.forEach((id) => { map[id] = true })
+    return map
+  },
+
+  pruneFinishedDateMap(list: SkincareProductRespVO[]): Record<number, string> {
+    const idSet = new Set(list.map((p) => Number(p.id)).filter(Boolean))
+    const next: Record<number, string> = {}
+    Object.keys(this.data.finishedDateMap).forEach((k) => {
+      const id = Number(k)
+      if (idSet.has(id) && this.data.finishedDateMap[id]) next[id] = this.data.finishedDateMap[id]
+    })
+    return next
+  },
+
+  todayText(): string {
+    const d = new Date()
+    const y = d.getFullYear()
+    const m = String(d.getMonth() + 1).padStart(2, '0')
+    const day = String(d.getDate()).padStart(2, '0')
+    return `${y}.${m}.${day}`
+  },
+
 })

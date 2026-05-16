@@ -1,18 +1,28 @@
 <view
-  class="product-card {{compact ? 'compact' : ''}} {{cabinetHome ? 'cabinet-home' : ''}} {{productList ? 'product-list' : ''}}"
+  class="product-card {{compact ? 'compact' : ''}} {{cabinetHome ? 'cabinet-home' : ''}} {{productList ? 'product-list' : ''}} {{selectableMode ? 'product-card--selectable' : ''}} {{selected ? 'product-card--selected' : ''}} {{isFinished && productList ? 'product-card--finished' : ''}}"
   wx:if="{{product}}"
   bindtap="onTap"
+  bindlongpress="onLongPress"
 >
-  <!-- 产品图片 -->
-  <image
-    class="product-img {{compact ? 'compact-img' : ''}} {{cabinetHome ? 'cabinet-home-img' : ''}} {{productList ? 'product-list-img' : ''}}"
-    src="{{displayImage}}"
-    mode="aspectFill"
-  />
+  <view class="image-wrap">
+    <!-- 产品图片 -->
+    <image
+      class="product-img {{compact ? 'compact-img' : ''}} {{cabinetHome ? 'cabinet-home-img' : ''}} {{productList ? 'product-list-img' : ''}}"
+      src="{{displayImage}}"
+      mode="aspectFill"
+    />
 
-  <!-- 全部产品列表稿：图上有储存提示胶囊（无左上分类角标） -->
-  <view class="storage-pill" wx:if="{{productList && storagePillText}}">
-    <text class="storage-pill-text">{{storagePillText}}</text>
+    <view class="select-dot {{selected ? 'select-dot--on' : ''}}" wx:if="{{productList && selectableMode}}" bindtap="onSelectTap">
+      <text wx:if="{{selected}}" class="select-dot-check">✓</text>
+    </view>
+
+    <!-- 全部产品列表稿：图上有储存提示胶囊（无左上分类角标） -->
+    <view class="storage-pill" wx:if="{{productList && storagePillText}}">
+      <text class="storage-pill-text">{{storagePillText}}</text>
+    </view>
+    <view class="finished-badge" wx:if="{{productList && isFinished && finishedBadgeText}}">
+      <text class="finished-badge-text">{{finishedBadgeText}}</text>
+    </view>
   </view>
 
   <!-- 分类标签（左上）；列表稿不展示 -->

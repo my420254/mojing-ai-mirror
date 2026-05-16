@@ -6,6 +6,18 @@
   box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.04);
 }
 
+.product-card--selectable {
+  overflow: visible;
+}
+
+.product-card--selected {
+  box-shadow: 0 0 0 4rpx #e5ba63, 0 8rpx 22rpx rgba(107, 79, 63, 0.15);
+}
+
+.product-card.product-list.product-card--selected {
+  border-color: #e5ba63;
+}
+
 /* Figma 1:4 SquareProductCard */
 .product-card.cabinet-home {
   border: 1.498px solid #f1e6e4;
@@ -15,6 +27,10 @@
 
 .product-card.compact {
   font-size: 22rpx;
+}
+
+.image-wrap {
+  position: relative;
 }
 
 .product-img {
@@ -163,9 +179,47 @@
   box-shadow: 0 2rpx 12rpx 0 rgba(107, 79, 63, 0.07);
 }
 
+.product-card.product-list.product-card--finished {
+  border-color: #dfd8cf;
+  box-shadow: 0 2rpx 10rpx 0 rgba(80, 66, 56, 0.05);
+}
+
 .product-img.product-list-img {
   aspect-ratio: 1;
   background: #f5f2f0;
+}
+
+.product-card.product-list.product-card--finished .product-img.product-list-img {
+  filter: grayscale(1);
+  opacity: 0.65;
+}
+
+.select-dot {
+  position: absolute;
+  top: 14rpx;
+  right: 14rpx;
+  width: 34rpx;
+  height: 34rpx;
+  border-radius: 999rpx;
+  border: 2rpx solid #efe4d4;
+  background: #fff;
+  box-shadow: 0 4rpx 12rpx rgba(0, 0, 0, 0.14);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 8;
+}
+
+.select-dot--on {
+  border-color: #e5ba63;
+  background: #e5ba63;
+}
+
+.select-dot-check {
+  font-size: 20rpx;
+  line-height: 1;
+  color: #fff;
+  font-weight: 700;
 }
 
 .storage-pill {
@@ -192,6 +246,28 @@
   white-space: nowrap;
 }
 
+.finished-badge {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 6rpx 10rpx;
+  border-radius: 0;
+  background: rgba(107, 79, 63, 0.78);
+  box-shadow: 0 2rpx 8rpx rgba(54, 37, 27, 0.18);
+  box-sizing: border-box;
+  z-index: 7;
+}
+
+.finished-badge-text {
+  display: block;
+  color: #fff7ec;
+  font-size: 17rpx;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+}
+
 .product-list-info {
   padding: 12rpx 16rpx 16rpx;
   background: #fff;
@@ -214,6 +290,15 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
+}
+
+.product-card.product-list.product-card--finished .product-list-info {
+  background: #f7f4f1;
+}
+
+.product-card.product-list.product-card--finished .product-list-info .brand,
+.product-card.product-list.product-card--finished .product-list-info .name {
+  color: #968a80;
 }
 
 .compact-info .brand {

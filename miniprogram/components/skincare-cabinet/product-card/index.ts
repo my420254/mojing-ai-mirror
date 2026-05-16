@@ -1,4 +1,4 @@
-import type { SkincareProductRespVO } from '../../../api/skincare-cabinet'
+import { formatSkincareDateDisplay, type SkincareProductRespVO } from '../../../api/skincare-cabinet'
 
 /** 对齐 Figma 护肤柜主页 SquareProductCard 分类胶囊配色 */
 function categoryTagModFromName(cat: string): string {
@@ -45,6 +45,21 @@ Component({
       type: Boolean,
       value: false,
     },
+    /** 全部产品页长按进入批量模式 */
+    selectableMode: {
+      type: Boolean,
+      value: false,
+    },
+    /** 批量模式下是否已选中 */
+    selected: {
+      type: Boolean,
+      value: false,
+    },
+    /** 用户在列表里批量「标记用完」后由父页写入 YYYY.MM.DD；有此值时徽标显示「已用完 日期」，否则仅「已用完」 */
+    finishedDateText: {
+      type: String,
+      value: '',
+    },
   },
 
   data: {
@@ -53,10 +68,12 @@ Component({
     showExpiry: false,
     categoryTagClass: '',
     storagePillText: '',
+    isFinished: false,
+    finishedBadgeText: '',
   },
 
   observers: {
-    'product, cabinetHome, productList'() {
+    'product, cabinetHome, productList, finishedDateText'() {
       const product = this.properties.product as SkincareProductRespVO | undefined
       if (!product) return
       wx.nextTick(() => {
@@ -70,7 +87,7 @@ Component({
             : `还有${product.daysUntilExpiry}天过期`
           showExpiry = true
         } else if (product.expirationDate) {
-          expiryLabel = product.expirationDate
+          expiryLabel = formatSkincareDateDisplay(product.expirationDate)
           showExpiry = true
         }
 
@@ -86,14 +103,39 @@ Component({
           if (s) storagePillText = s.length > 8 ? `${s.slice(0, 8)}…` : s
         }
 
-        this.setData({ displayImage, expiryLabel, showExpiry, categoryTagClass, storagePillText })
+        const isFinished = String(product.usageStatus || '') === 'finished'
+        /** 仅父页「标记用完」写入的 finished-date-text 才带日期；未标记时只显示「已用完」 */
+        const markedDate = String(this.properties.finishedDateText || '').trim()
+        const finishedBadgeText = isFinished
+          ? (markedDate ? `已用完 ${markedDate}` : '已用完')
+          : ''
+
+        this.setData({
+          displayImage,
+          expiryLabel,
+          showExpiry,
+          categoryTagClass,
+          storagePillText,
+          isFinished,
+          finishedBadgeText,
+        })
       })
     },
   },
 
   methods: {
     onTap() {
+      if (this.properties.selectableMode) {
+        this.triggerEvent('toggleselect', { product: this.properties.product })
+        return
+      }
       this.triggerEvent('tap', { product: this.properties.product })
+    },
+    onLongPress() {
+      this.triggerEvent('longpress', { product: this.properties.product })
+    },
+    onSelectTap() {
+      this.triggerEvent('toggleselect', { product: this.properties.product })
     },
   },
 })

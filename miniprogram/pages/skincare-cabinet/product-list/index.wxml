@@ -55,12 +55,17 @@
 
     <view class="product-grid" wx:if="{{products.length > 0}}">
       <product-card
-        wx:for="{{products}}"
+        wx:for="{{sortedProducts}}"
         wx:key="id"
         product="{{item}}"
         compact="{{true}}"
         product-list="{{true}}"
+        selectable-mode="{{selectableMode}}"
+        selected="{{selectedIdMap[item.id]}}"
+        finished-date-text="{{finishedDateMap[item.id] || ''}}"
         bindtap="onProductTap"
+        bind:longpress="onProductLongPress"
+        bind:toggleselect="onToggleSelect"
       />
     </view>
 
@@ -72,6 +77,50 @@
       <text>加载中...</text>
     </view>
 
-    <view class="scroll-bottom-spacer" />
+    <view class="scroll-bottom-spacer {{selectableMode ? 'scroll-bottom-spacer--batch' : ''}}" />
   </scroll-view>
+
+<!--
+  批量操作底栏 — Figma node 16:7928
+  https://www.figma.com/design/lXQFzqg3oeQhqCAtGV0gQN/%E6%8A%A4%E8%82%A4%E6%9F%9C1.0?node-id=16-7928
+-->
+  <view class="batch-bar" wx:if="{{selectableMode}}">
+    <view class="batch-cancel-chip" bindtap="onExitSelectableMode" hover-class="none">
+      <image
+        class="batch-cancel-icon"
+        src="/assets/images/skincare-cabinet/batch-bar-cancel-icon.svg"
+        mode="aspectFit"
+      />
+    </view>
+    <view class="batch-status">
+      <text class="batch-status-txt">长按选择 · 已选 </text>
+      <text class="batch-status-num">{{selectedCount}}</text>
+      <text class="batch-status-txt"> 件</text>
+    </view>
+    <view class="batch-actions">
+      <view class="batch-pill batch-pill--finish" bindtap="onBatchMarkFinished" hover-class="none">
+        <image
+          class="batch-pill-icon"
+          src="/assets/images/skincare-cabinet/batch-bar-mark-finished-icon.svg"
+          mode="aspectFit"
+        />
+        <text class="batch-pill-txt batch-pill-txt--finish">标记用完</text>
+      </view>
+      <view class="batch-pill batch-pill--delete" bindtap="onBatchDelete" hover-class="none">
+        <image
+          class="batch-pill-icon"
+          src="/assets/images/skincare-cabinet/batch-bar-delete-icon.svg"
+          mode="aspectFit"
+        />
+        <text class="batch-pill-txt batch-pill-txt--delete">删除</text>
+      </view>
+    </view>
+  </view>
+
+  <product-detail-modal
+    visible="{{productDetailModalVisible}}"
+    product-id="{{productDetailModalProductId}}"
+    bind:close="onProductDetailModalClose"
+    bind:updated="onProductDetailUpdated"
+  />
 </view>

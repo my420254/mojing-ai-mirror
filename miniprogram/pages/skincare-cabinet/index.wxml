@@ -148,9 +148,96 @@
           </view>
           <image class="all-products-chevron" src="/assets/images/skincare-cabinet/row-chevron.svg" mode="aspectFit" />
         </view>
+
+        <scroll-view
+          wx:if="{{cabinetCategories.length > 0}}"
+          class="inline-all-category-bar"
+          scroll-x
+          enhanced
+          show-scrollbar="{{false}}"
+        >
+          <view
+            class="inline-all-cat-item {{activeAllCategory === '' ? 'inline-all-cat-item--on' : ''}}"
+            bindtap="onAllCategoryAllTap"
+          >
+            <text>全部</text>
+          </view>
+          <view
+            wx:for="{{cabinetCategories}}"
+            wx:key="category"
+            class="inline-all-cat-item {{activeAllCategory === item.category ? 'inline-all-cat-item--on' : ''}}"
+            data-category="{{item.category}}"
+            bindtap="onAllCategoryTap"
+          >
+            <text>{{item.category}}</text>
+          </view>
+        </scroll-view>
+
+        <view class="inline-all-grid" wx:if="{{inlineAllProducts.length > 0}}">
+          <view
+            class="inline-all-grid__cell"
+            wx:for="{{inlineAllProducts}}"
+            wx:key="id"
+          >
+            <product-card
+              product="{{item}}"
+              compact="{{true}}"
+              product-list="{{true}}"
+              selectable-mode="{{inlineSelectableMode}}"
+              selected="{{inlineSelectedIdMap[item.id]}}"
+              finished-date-text="{{inlineFinishedDateMap[item.id] || ''}}"
+              bindtap="onProductTap"
+              bind:longpress="onInlineProductLongPress"
+              bind:toggleselect="onInlineToggleSelect"
+            />
+          </view>
+        </view>
+        <view class="empty-today" wx:else>
+          <text>暂无产品，去拍照录入吧</text>
+        </view>
+      </view>
+
+      <view class="batch-bar" wx:if="{{!todayData.hasPlacement && inlineSelectableMode}}">
+        <view class="batch-cancel-chip" bindtap="onInlineExitSelectableMode" hover-class="none">
+          <image
+            class="batch-cancel-icon"
+            src="/assets/images/skincare-cabinet/batch-bar-cancel-icon.svg"
+            mode="aspectFit"
+          />
+        </view>
+        <view class="batch-status">
+          <text class="batch-status-txt">长按选择 · 已选 </text>
+          <text class="batch-status-num">{{inlineSelectedCount}}</text>
+          <text class="batch-status-txt"> 件</text>
+        </view>
+        <view class="batch-actions">
+          <view class="batch-pill batch-pill--finish" bindtap="onInlineBatchMarkFinished" hover-class="none">
+            <image
+              class="batch-pill-icon"
+              src="/assets/images/skincare-cabinet/batch-bar-mark-finished-icon.svg"
+              mode="aspectFit"
+            />
+            <text class="batch-pill-txt batch-pill-txt--finish">标记用完</text>
+          </view>
+          <view class="batch-pill batch-pill--delete" bindtap="onInlineBatchDelete" hover-class="none">
+            <image
+              class="batch-pill-icon"
+              src="/assets/images/skincare-cabinet/batch-bar-delete-icon.svg"
+              mode="aspectFit"
+            />
+            <text class="batch-pill-txt batch-pill-txt--delete">删除</text>
+          </view>
+        </view>
       </view>
 
       <view class="scroll-bottom-spacer" />
     </block>
   </scroll-view>
+
+  <product-detail-modal
+    visible="{{productDetailModalVisible}}"
+    product-id="{{productDetailModalProductId}}"
+    bind:close="onProductDetailModalClose"
+    bind:updated="onProductDetailUpdated"
+  />
 </view>

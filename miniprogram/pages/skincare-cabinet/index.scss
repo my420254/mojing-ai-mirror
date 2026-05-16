@@ -326,6 +326,153 @@ $badge-ink: #8b6914;
   opacity: 0.7;
 }
 
+.inline-all-category-bar {
+  white-space: nowrap;
+  padding: 16rpx 40rpx 0;
+  box-sizing: border-box;
+}
+
+.inline-all-cat-item {
+  display: inline-block;
+  vertical-align: middle;
+  margin-right: 16rpx;
+  padding: 10rpx 24rpx;
+  border-radius: 999rpx;
+  background: #fff0ed;
+  border: 1.5rpx solid $hairline;
+  box-sizing: border-box;
+
+  text {
+    font-size: 22rpx;
+    color: #4f4f4f;
+  }
+}
+
+.inline-all-cat-item--on {
+  background: #e7dcfa;
+  border-color: rgba(139, 92, 246, 0.4);
+
+  text {
+    color: #8b5cf6;
+    font-weight: 600;
+  }
+}
+
+.inline-all-grid {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 20rpx 40rpx 0;
+  box-sizing: border-box;
+  gap: 20rpx;
+}
+
+.inline-all-grid__cell {
+  width: calc((100% - 40rpx) / 3);
+}
+
+.batch-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 168rpx;
+  z-index: 210;
+  padding: 14rpx 24rpx calc(env(safe-area-inset-bottom) + 12rpx);
+  background: rgba(255, 255, 255, 0.98);
+  border-top: 1rpx solid #f0e7dd;
+  box-shadow: 0 -8rpx 24rpx rgba(88, 63, 39, 0.08);
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  box-sizing: border-box;
+}
+
+.batch-cancel-chip {
+  width: 72rpx;
+  height: 72rpx;
+  flex-shrink: 0;
+  border-radius: 999rpx;
+  background: #fff0ed;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.batch-cancel-icon {
+  width: 32rpx;
+  height: 32rpx;
+  display: block;
+}
+
+.batch-status {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.batch-status-txt {
+  font-size: 22rpx;
+  line-height: 1.4;
+  color: #4f4f4f;
+}
+
+.batch-status-num {
+  font-size: 22rpx;
+  line-height: 1.4;
+  font-weight: 700;
+  color: #d4b06a;
+}
+
+.batch-actions {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.batch-pill {
+  height: 72rpx;
+  border-radius: 32rpx;
+  padding: 0 22rpx 0 18rpx;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+}
+
+.batch-pill--finish {
+  background: #d7f2e6;
+}
+
+.batch-pill--delete {
+  background: #fee8e8;
+}
+
+.batch-pill-icon {
+  width: 28rpx;
+  height: 28rpx;
+  flex-shrink: 0;
+  display: block;
+}
+
+.batch-pill-txt {
+  font-size: 24rpx;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.batch-pill-txt--finish {
+  color: #065f46;
+}
+
+.batch-pill-txt--delete {
+  color: #b91c1c;
+}
+
 .loading-wrap,
 .error-wrap {
   display: flex;

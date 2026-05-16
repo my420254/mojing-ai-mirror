@@ -1,0 +1,133 @@
+<!--
+  商品详情弹窗 — Figma「护肤柜1.0」Container 7:1753 / 7:3869 / 7:4153
+-->
+<view wx:if="{{opened}}" class="pdm-mask" catchtouchmove="onCatchMove" bindtap="onMaskTap">
+  <view class="pdm-shell" catchtap="onPreventBubble">
+    <scroll-view
+      scroll-y
+      show-scrollbar="{{false}}"
+      class="pdm-scroll"
+      style="max-height: {{scrollMaxPx}}px;"
+    >
+      <block wx:if="{{loading}}">
+        <view class="state-mini">
+          <text class="state-mini-text">加载中...</text>
+        </view>
+      </block>
+
+      <block wx:elif="{{loadError}}">
+        <view class="state-mini">
+          <text class="state-mini-text">{{loadError}}</text>
+          <text class="retry-btn" bindtap="onRetry" catchtap="onPreventBubble">重试</text>
+          <text class="retry-btn retry-btn--ghost" bindtap="close" catchtap="onPreventBubble">关闭</text>
+        </view>
+      </block>
+
+      <block wx:else>
+        <view class="hero">
+          <image class="hero-img" wx:if="{{heroImage}}" src="{{heroImage}}" mode="aspectFill" />
+          <view class="hero-gradient" />
+
+          <!-- catchtap：确保点击关掉弹窗，且不参与 scroll-view/mask 的冒泡穿透 -->
+          <view class="hero-close" catchtap="close" hover-class="none">
+            <text class="hero-close-x">×</text>
+          </view>
+
+          <view class="status-pill-wrap" catchtap="onStatusPillTap">
+            <view class="status-pill {{statusPillMod}}">
+              <text class="status-pill-text">{{statusText}}</text>
+            </view>
+          </view>
+
+          <view class="hero-meta">
+            <text class="brand" wx:if="{{product.brand}}">{{product.brand}}</text>
+            <text class="pname">{{product.productName}}</text>
+            <text class="spec" wx:if="{{specLine}}">{{specLine}}</text>
+          </view>
+        </view>
+
+        <view class="sheet">
+          <view class="card">
+            <text class="card-title">📋 保质期</text>
+            <picker
+              class="expiry-picker"
+              wx:for="{{expiryRows}}"
+              wx:key="field"
+              wx:for-index="idx"
+              mode="date"
+              value="{{item.pickerValue}}"
+              data-field="{{item.field}}"
+              bindchange="onExpiryDatePickChange"
+            >
+              <view
+                class="expiry-row {{idx > 0 ? 'expiry-row--spaced' : ''}}"
+              >
+                <view class="expiry-row-left">
+                  <text class="expiry-row-icon">{{idx === 0 ? '🕐' : ''}}</text>
+                  <text class="expiry-label">{{item.label}}</text>
+                </view>
+                <view class="expiry-row-right">
+                  <text class="expiry-val" wx:if="{{item.has}}">{{item.value}}</text>
+                  <text class="expiry-placeholder" wx:else>—</text>
+                  <image
+                    class="expiry-edit-icon"
+                    src="/assets/images/skincare-cabinet/expiry-edit-icon.svg"
+                    mode="aspectFit"
+                  />
+                </view>
+              </view>
+            </picker>
+          </view>
+
+          <view class="card" wx:if="{{efficacyTags.length > 0}}">
+            <text class="card-title">🏷️ 功效标签</text>
+            <view class="tag-row">
+              <view class="tag tag--eff" wx:for="{{efficacyTags}}" wx:key="*this">
+                <text class="tag-txt tag-txt--eff">{{item}}</text>
+              </view>
+            </view>
+          </view>
+
+          <view class="card" wx:if="{{coreIngredients.length > 0}}">
+            <text class="card-title">🧪 核心成分</text>
+            <view class="tag-row tag-row--tall">
+              <view class="tag tag--core" wx:for="{{coreIngredients}}" wx:key="*this">
+                <text class="tag-txt tag-txt--core">{{item}}</text>
+              </view>
+            </view>
+          </view>
+
+          <view class="card card--risk" wx:if="{{hasRisk}}">
+            <view class="risk-head">
+              <text class="risk-ico">⚠</text>
+              <text class="risk-title">风险成分</text>
+            </view>
+            <view class="risk-item" wx:for="{{riskList}}" wx:for-index="ridx" wx:key="ridx">
+              <text class="risk-name">• {{item.name}}</text>
+              <text class="risk-desc" wx:if="{{item.desc}}">{{item.desc}}</text>
+            </view>
+          </view>
+
+          <view class="card card--safe" wx:else>
+            <text class="safe-check">✅</text>
+            <text class="safe-txt">成分温和，无明显风险成分</text>
+          </view>
+
+          <view class="bottom-pad" />
+        </view>
+      </block>
+    </scroll-view>
+
+    <view class="footer-inner" wx:if="{{!loading && !loadError}}">
+      <view
+        class="learn-more"
+        bindtap="onLearnMore"
+        hover-class="learn-more--hover"
+        catchtap="onPreventBubble"
+      >
+        <text class="learn-ico">💬</text>
+        <text class="learn-txt">了解更多</text>
+      </view>
+    </view>
+  </view>
+</view>
