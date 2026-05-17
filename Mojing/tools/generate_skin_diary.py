@@ -22,6 +22,7 @@ from Mojing.runtime.task_types import MojingTaskType
 from Mojing.runtime.tool_results import tool_deduped, tool_submitted
 from Mojing.storage.skin_diary_result_repo import SkinDiaryResultRepository
 from Mojing.storage.skin_profile_repo import SkinProfileRepository
+from Mojing.storage.skincare_cabinet_repo import SkincareCabinetRepository
 from Mojing.utils.skin_diary_time import (
     DIARY_SLOT_EVENING,
     DIARY_SLOT_MIDDAY,
@@ -117,6 +118,7 @@ class GenerateSkinDiaryTool(Tool):
         document_repo: "DocumentRepository",
         skin_profile_repo: SkinProfileRepository,
         result_repo: SkinDiaryResultRepository,
+        cabinet_repo: SkincareCabinetRepository | None = None,
         crop_endpoint_url: str = "",
         crop_timeout_s: int = 20,
     ) -> None:
@@ -124,6 +126,7 @@ class GenerateSkinDiaryTool(Tool):
         self._document_repo = document_repo
         self._skin_profile_repo = skin_profile_repo
         self._result_repo = result_repo
+        self._cabinet_repo = cabinet_repo
         self._crop_endpoint_url = str(crop_endpoint_url or "").strip()
         self._crop_timeout_s = max(1, int(crop_timeout_s))
         self._tenant_key = "__default__"
@@ -244,6 +247,7 @@ class GenerateSkinDiaryTool(Tool):
             )
 
         user_profile = await self._read_user_profile(tenant_key)
+        cabinet_products = await self._read_cabinet_products(tenant_key)
         signals = self._skin_profile_repo.parse_json_field(profile.get("signals_json")) or []
         if not isinstance(signals, list):
             signals = []
@@ -260,6 +264,7 @@ class GenerateSkinDiaryTool(Tool):
         model_payload = await self._ask_model(
             tenant_key=tenant_key,
             user_profile=user_profile,
+            cabinet_products=cabinet_products,
             profile=profile,
             issue_targets=issue_targets,
             previous_result=previous,
@@ -315,11 +320,21 @@ class GenerateSkinDiaryTool(Tool):
             logger.warning("generate_skin_diary failed to read USER.md for {}: {}", tenant_key, exc)
             return ""
 
+    async def _read_cabinet_products(self, tenant_key: str) -> list[dict[str, Any]]:
+        if self._cabinet_repo is None:
+            return []
+        try:
+            return await self._cabinet_repo.list_in_cabinet(user_id=tenant_key, limit=5)
+        except Exception as exc:
+            logger.warning("generate_skin_diary failed to read cabinet products for {}: {}", tenant_key, exc)
+            return []
+
     async def _ask_model(
         self,
         *,
         tenant_key: str,
         user_profile: str,
+        cabinet_products: list[dict[str, Any]],
         profile: dict[str, Any],
         issue_targets: list[dict[str, Any]],
         previous_result: dict[str, Any] | None,
@@ -329,6 +344,7 @@ class GenerateSkinDiaryTool(Tool):
         prompt_text = _build_user_prompt(
             tenant_key=tenant_key,
             user_profile=user_profile,
+            cabinet_products=cabinet_products,
             summary=summary,
             issue_targets=issue_targets,
             previous_result=previous_result,
@@ -574,6 +590,7 @@ def _build_user_prompt(
     *,
     tenant_key: str,
     user_profile: str,
+    cabinet_products: list[dict[str, Any]],
     summary: dict[str, Any],
     issue_targets: list[dict[str, Any]],
     previous_result: dict[str, Any] | None,
@@ -585,12 +602,23 @@ def _build_user_prompt(
     ]
     previous_block = json.dumps(previous_result, ensure_ascii=False, indent=2) if previous_result else "（无历史肌肤日记）"
     context_block = json.dumps(generation_context, ensure_ascii=False, indent=2) if generation_context else "（手动或未指定）"
+    cabinet_lines: list[str] = []
+    for item in cabinet_products[:5]:
+        ingredients = "、".join(list(item.get("core_ingredients") or [])[:4]) or "暂无"
+        efficacy = "、".join(list(item.get("core_efficacy") or [])[:4]) or "暂无"
+        category = str(item.get("category") or "护肤品").strip() or "护肤品"
+        usage_status = str(item.get("usage_status") or "using").strip() or "using"
+        cabinet_lines.append(
+            f"- {item.get('brand') or ''} {item.get('product_name') or ''}｜类型：{category}｜使用状态：{usage_status}｜核心成分：{ingredients}｜核心功效：{efficacy}"
+        )
+    cabinet_block = "\n".join(cabinet_lines) if cabinet_lines else "（暂无已入柜护肤品）"
     return (
         "请基于以下动态输入生成一份肌肤日记 JSON。输出格式、字段含义、用户关注规则和文案边界"
         "全部以系统提示词为准。\n\n"
         f"## Tenant\n{tenant_key}\n\n"
         f"## 生成上下文\n{context_block}\n\n"
         f"## 用户画像 USER.md\n{(user_profile or '（暂无）')[:3000]}\n\n"
+        f"## 已入柜护肤品\n{cabinet_block}\n\n"
         "## 最新皮肤画像摘要\n"
         f"- 肤龄阶段：{summary.get('skin_stage') or '未知'}\n"
         f"- 肤色调：{summary.get('skin_tone_type') or '未知'}\n"

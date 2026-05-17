@@ -7,6 +7,34 @@ wait_side_effects_s: 1
 session:
   reuse: true
 
+seed:
+  skin_profile:
+    image_url: "https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/user290_face_20260406.png"
+    overall_state: "肌底稳定，重点关注痘印、闭口和局部炎症。"
+    skin_attribute:
+      stage: { name: "年轻肌（1级）" }
+      toneType: { name: "暖调二白" }
+      oilType: { name: "混合性皮肤" }
+    advantages:
+      - "胶原充足"
+      - "轮廓紧致"
+    signals:
+      - name: "活跃炎性痤疮(丘疹)"
+        signalCode: "活跃炎性痤疮(丘疹)"
+        signal_code: "活跃炎性痤疮(丘疹)"
+        regions: ["额头", "左面颊", "右面颊"]
+        careSuggestions: ["局部抗炎抑菌", "避免挤压"]
+      - name: "黑头(开放性粉刺)"
+        signalCode: "黑头(开放性粉刺)"
+        signal_code: "黑头(开放性粉刺)"
+        regions: ["鼻子"]
+        careSuggestions: ["清洁毛孔", "控油"]
+      - name: "PIH黑痘印"
+        signalCode: "PIH黑痘印"
+        signal_code: "PIH黑痘印"
+        regions: ["左面颊", "右面颊"]
+        careSuggestions: ["淡斑防晒", "促进色素代谢"]
+
 turns:
   - user: "你好呀"
     phase: measured
@@ -87,8 +115,22 @@ turns:
         - 护理关注点：局部抗炎抑菌（壬二酸/过氧化苯甲酰），避免挤压、清洁毛孔+控油，防止氧化、淡斑+防晒，促进色素代谢、眼周防晒+淡斑，减少摩擦
         - 最近图片建档时间：2026-05-05
 
+        ## Cabinet Snapshot
+
+        - 已入柜产品：谷雨 光感美白修护焕能精华霜（精华霜，正在使用；核心成分：烟酰胺、光甘草定；核心功效：提亮肤色、修护屏障）
+
   - user: "好呀"
     phase: measured
     measure: true
+    wait_side_effects_s: 45
     hard_assertions:
+      - tool_called: notify_skin_diary_chat
+      - runtime_task_succeeded: subagent_dispatch
+      - runtime_task_created: skin_diary_generation
+      - subagent_session_messages_increased_by_at_least:
+          agent: skin_diary
+          count: 4
+      - subagent_session_assistant_after_contains:
+          agent: skin_diary
+          text: "生成"
       - reply_non_empty: true

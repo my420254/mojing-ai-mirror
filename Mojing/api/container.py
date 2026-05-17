@@ -195,6 +195,7 @@ async def build_container() -> AppContainer:
         crop_endpoint_url=_skin_diary_crop_url,
         crop_timeout_s=_skin_diary_crop_timeout_s,
         runtime_task_repo=task_repo,
+        skincare_cabinet_repo=skincare_cabinet_repo,
     )
     deep_report_subagent = DeepReportSubagent(
         db=db,
@@ -446,6 +447,7 @@ async def build_container() -> AppContainer:
                         document_repo=doc_repo,
                         skin_profile_repo=skin_profile_repo,
                         skin_diary_result_repo=skin_diary_result_repo,
+                        skincare_cabinet_repo=skincare_cabinet_repo,
                         publish_fn=event_hub.publish,
                         crop_endpoint_url=_skin_diary_crop_url,
                         crop_timeout_s=_skin_diary_crop_timeout_s,

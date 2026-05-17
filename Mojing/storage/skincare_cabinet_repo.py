@@ -246,6 +246,39 @@ class SkincareCabinetRepository:
                 row = await cur.fetchone()
         return _row_to_record(row)
 
+    async def list_in_cabinet(
+        self,
+        *,
+        user_id: str,
+        limit: int = 5,
+    ) -> list[dict[str, Any]]:
+        limit = max(1, min(int(limit or 5), 20))
+        async with self._db.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    f"""
+                    SELECT id, user_id, brand, product_name, category, core_efficacy,
+                           core_ingredients, risk_ingredients, commercial_image,
+                           expiration_date, storage_conditions, specifications,
+                           user_photo, in_cabinet, usage_status, opened_date,
+                           opened_expiry, create_time, update_time
+                    FROM nb_skincare_cabinet_product
+                    WHERE user_id=%s
+                      AND in_cabinet=1
+                      AND deleted=0
+                    ORDER BY update_time DESC, id DESC
+                    LIMIT {limit}
+                    """,
+                    (user_id,),
+                )
+                rows = await cur.fetchall()
+        records: list[dict[str, Any]] = []
+        for row in rows or []:
+            record = _row_to_record(row)
+            if record is not None:
+                records.append(record)
+        return records
+
 
 def _row_to_record(row: Any) -> dict[str, Any] | None:
     if row is None:

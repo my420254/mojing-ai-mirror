@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from simpleclaw.runtime.services import RuntimeServices
     from Mojing.storage.document_repo import DocumentRepository
     from Mojing.storage.image_repo import ImageRepository
+    from Mojing.storage.skincare_cabinet_repo import SkincareCabinetRepository
     from Mojing.storage.skin_diary_result_repo import SkinDiaryResultRepository
     from Mojing.storage.skin_profile_repo import SkinProfileRepository
     from Mojing.storage.subagent_store import SubagentStore
@@ -265,6 +266,7 @@ def make_skin_diary_generation_executor(
     document_repo: "DocumentRepository",
     skin_profile_repo: "SkinProfileRepository",
     skin_diary_result_repo: "SkinDiaryResultRepository",
+    skincare_cabinet_repo: "SkincareCabinetRepository | None" = None,
     publish_fn: Callable[[str, str, dict[str, Any]], Awaitable[int]] | None = None,
     crop_endpoint_url: str = "",
     crop_timeout_s: int = 20,
@@ -290,6 +292,7 @@ def make_skin_diary_generation_executor(
             document_repo=document_repo,
             skin_profile_repo=skin_profile_repo,
             result_repo=skin_diary_result_repo,
+            cabinet_repo=skincare_cabinet_repo,
             crop_endpoint_url=crop_endpoint_url,
             crop_timeout_s=crop_timeout_s,
         )
