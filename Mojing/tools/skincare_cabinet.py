@@ -33,7 +33,7 @@ def _normalize_usage_status(value: str | None) -> str | None:
 def _tenant_user_id(tenant_key: str) -> str:
     text = str(tenant_key or "").strip()
     if not text:
-        raise ValueError("tenant_key is empty")
+        raise ValueError("tenant_key is required")
     return text
 
 
@@ -46,10 +46,11 @@ class ResearchSkincareProductTool(Tool):
 
     name = "research_skincare_product"
     description = (
-        "当用户已经确认了护肤品的品牌和产品名称，并且你已经先调用过 "
-        "lookup_skincare_cabinet_product_status，确认这款产品当前是 not_found，"
+        "当某款产品的身份已经明确，并且你已经判断需要继续查这款产品资料时调用。"
+        "优先在 lookup_skincare_cabinet_product_status 返回 not_found，"
         "且用户明确表示希望继续调研这款产品时调用。"
-        "工具会异步导入该产品资料，并以未落柜状态保存，后续可再确认是否正式加入护肤柜。"
+        "如果只是确认了产品，或者用户只是回答了开封/使用状态，不要直接调用本工具。"
+        "本工具只会异步发起资料调研并以未落柜状态保存；submitted/queued/wait_external 仅表示任务已开始，不表示资料已完成，也不表示现在可以入柜。"
     )
     parameters = {
         "type": "object",
@@ -160,7 +161,7 @@ class ResearchSkincareProductTool(Tool):
             runtime_task_status="queued",
             message_focus=(
                 f"已开始调研【{brand} {product_name}】的产品资料。"
-                "请告诉用户我正在整理这款产品的信息，稍后确认后可以再决定是否加入护肤柜。"
+                "请告诉用户我正在整理这款产品的信息。当前任务只是已开始处理，不代表资料已经完成；此时不要要求补拍背面成分表，也不要进入入柜步骤。"
             ),
         )
 
@@ -170,8 +171,10 @@ class ConfirmSkincareCabinetRecordTool(Tool):
 
     name = "confirm_skincare_cabinet_record"
     description = (
-        "当用户明确同意把某个已调研产品正式加入护肤柜时调用。"
-        "它会把该产品从未落柜状态改成已落柜。"
+        "仅当产品资料已经调研完成、系统已经拿到真实 product_id、当前 in_cabinet=0，"
+        "并且用户明确同意把该产品正式加入护肤柜时调用。"
+        "不要在 research 只是 submitted/queued/running/wait_external 时调用。"
+        "不要猜测 product_id。"
     )
     parameters = {
         "type": "object",
@@ -255,10 +258,10 @@ class LookupSkincareCabinetProductStatusTool(Tool):
 
     name = "lookup_skincare_cabinet_product_status"
     description = (
-        "当用户已经确认了某款护肤品的品牌和产品名称后，应优先调用本工具。"
+        "当你已经识别出某款护肤品的候选品牌和产品名称，并需要判断这款产品之前是否已经处理过时调用。"
         "它会查询这款产品之前是否已经在护肤柜里、是否查过但未落柜、"
         "或是否已有调研任务仍在处理中。"
-        "调用本工具后，再决定是否需要发起新的 research_skincare_product。"
+        "在你决定是否发起新的 research_skincare_product 之前，应优先使用本工具判断历史状态。"
     )
     parameters = {
         "type": "object",
@@ -362,7 +365,7 @@ class LookupSkincareCabinetProductStatusTool(Tool):
                     "task_id": str(latest_task.get("task_id") or ""),
                     "message_focus": (
                         "这款产品之前已经发起过调研，而且目前还在处理中。"
-                        "请告诉用户不用重复发起，可以先说明结果还没回来。"
+                        "请告诉用户不用重复发起，可以先说明结果还没回来；此时不要进入入柜步骤。"
                     ),
                 })
             if task_status == "failed":
@@ -384,6 +387,6 @@ class LookupSkincareCabinetProductStatusTool(Tool):
             "status": "not_found",
             "message_focus": (
                 "这款产品之前还没有查到现成记录。"
-                "请按当前护肤柜场景继续：如有必要，先确认开封/使用状态，再决定是否发起新的产品调研。"
+                "请按当前护肤柜场景继续：先确认开封/使用状态，再询问用户是否需要继续调研；不要直接进入入柜步骤。"
             ),
         })

@@ -156,6 +156,7 @@ async def build_container() -> AppContainer:
         LookupSkincareCabinetProductStatusTool,
         ResearchSkincareProductTool,
     )
+    from simpleclaw.tools.builtin.skill import LoadSkillTool, UnloadSkillTool
 
     _image_analysis_url       = make_image_analysis_url()
     _cabinet_import_url       = make_cabinet_import_url()
@@ -244,6 +245,8 @@ async def build_container() -> AppContainer:
                 image_repo=image_repo,
                 runtime_task_repo=task_repo,
             ),
+            lambda _: LoadSkillTool(),
+            lambda _: UnloadSkillTool(),
             lambda _: ResearchSkincareProductTool(
                 image_repo=image_repo,
             ),

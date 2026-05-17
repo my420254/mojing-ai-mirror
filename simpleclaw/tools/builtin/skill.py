@@ -19,8 +19,8 @@ class LoadSkillTool(Tool):
 
     name = "load_skill"
     description = (
-        "Load a registered local skill by name. "
-        "Use when the current scene clearly needs the detailed guidance from a SKILL.md."
+        "当当前轮已经明显进入某个本地 scene skill 的适用场景时，先调用本工具加载对应 SKILL.md。"
+        "对于 scene skill，这通常是进入该场景的前置动作；在加载对应 skill 之前，不要直接跳到该场景的后续业务工具。"
     )
     parameters = {
         "type": "object",
@@ -83,7 +83,10 @@ class UnloadSkillTool(Tool):
     """Deactivate one previously activated scene skill."""
 
     name = "unload_skill"
-    description = "Deactivate a previously activated scene skill by name."
+    description = (
+        "当当前 scene 已完成、已不相关，或用户明显切到别的话题时，调用本工具退出已激活的 scene skill。"
+        "退出后，不要继续按该 skill 的流程推进。"
+    )
     parameters = {
         "type": "object",
         "properties": {

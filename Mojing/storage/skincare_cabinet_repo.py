@@ -252,7 +252,7 @@ def _row_to_record(row: Any) -> dict[str, Any] | None:
         return None
     return {
         "id": int(row[0]),
-        "user_id": str(row[1] or ""),
+        "user_id": str(row[1]),
         "brand": row[2] or "",
         "product_name": row[3] or "",
         "category": row[4] or "",

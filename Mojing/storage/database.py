@@ -161,7 +161,7 @@ async def ensure_schema(db: "Database") -> None:
         """
         CREATE TABLE IF NOT EXISTS nb_skincare_cabinet_product (
             id                 BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '产品ID',
-            user_id            VARCHAR(255) NOT NULL COMMENT '所属用户ID/租户ID',
+            user_id            VARCHAR(255) NOT NULL COMMENT '所属用户ID',
             brand              VARCHAR(100) NOT NULL DEFAULT '' COMMENT '产品品牌',
             product_name       VARCHAR(200) NOT NULL DEFAULT '' COMMENT '产品名称',
             category           VARCHAR(50) NOT NULL DEFAULT '' COMMENT '产品类别',
@@ -592,6 +592,28 @@ async def ensure_schema(db: "Database") -> None:
                 row = await cur.fetchone()
                 if row and row[0] == 0:
                     await cur.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+
+            # 迁移：护肤柜 user_id 从数值型切到字符串 tenant/user id，幂等。
+            await cur.execute(
+                """
+                SELECT DATA_TYPE, COLUMN_TYPE
+                FROM information_schema.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME   = 'nb_skincare_cabinet_product'
+                  AND COLUMN_NAME  = 'user_id'
+                """
+            )
+            row = await cur.fetchone()
+            if row:
+                data_type = str(row[0] or "").strip().lower()
+                column_type = str(row[1] or "").strip().lower()
+                if data_type != "varchar" or "varchar(255)" not in column_type:
+                    await cur.execute(
+                        """
+                        ALTER TABLE nb_skincare_cabinet_product
+                        MODIFY COLUMN user_id VARCHAR(255) NOT NULL COMMENT '所属用户ID'
+                        """
+                    )
 
 
 class Database:
