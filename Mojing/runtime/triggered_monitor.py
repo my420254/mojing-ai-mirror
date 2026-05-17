@@ -14,6 +14,7 @@ from Mojing.runtime.streams import MojingTaskStream
 from Mojing.storage.deep_report_repo import DeepReportRepository
 from Mojing.storage.image_repo import ImageRepository
 from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
+from Mojing.storage.skincare_cabinet_repo import SkincareCabinetRepository
 from Mojing.storage.skin_profile_repo import SkinProfileRepository
 
 if TYPE_CHECKING:
@@ -29,22 +30,26 @@ class WaitExternalTaskMonitor:
         runtime_task_repo: RuntimeTaskRepository,
         deep_report_repo: DeepReportRepository,
         skin_profile_repo: SkinProfileRepository,
+        skincare_cabinet_repo: SkincareCabinetRepository,
         image_repo: ImageRepository | None = None,
         runtime: "RuntimeServices | None" = None,
         interval_s: float = 30.0,
         batch_size: int = 100,
         image_timeout_min: int = 5,
         deep_research_timeout_min: int = 30,
+        cabinet_product_timeout_min: int = 3,
     ) -> None:
         self._runtime_task_repo = runtime_task_repo
         self._deep_report_repo = deep_report_repo
         self._skin_profile_repo = skin_profile_repo
+        self._skincare_cabinet_repo = skincare_cabinet_repo
         self._image_repo = image_repo
         self._runtime = runtime
         self._interval_s = max(1.0, float(interval_s))
         self._batch_size = max(1, int(batch_size))
         self._image_timeout = timedelta(minutes=max(1, image_timeout_min))
         self._deep_timeout = timedelta(minutes=max(1, deep_research_timeout_min))
+        self._cabinet_timeout = timedelta(minutes=max(1, cabinet_product_timeout_min))
         self._running = False
 
     async def run(self) -> None:
@@ -64,7 +69,11 @@ class WaitExternalTaskMonitor:
 
     async def check_once(self) -> None:
         tasks = await self._runtime_task_repo.list_wait_external(
-            task_types=[MojingTaskType.IMAGE_ANALYSIS, MojingTaskType.DEEP_RESEARCH],
+            task_types=[
+                MojingTaskType.IMAGE_ANALYSIS,
+                MojingTaskType.DEEP_RESEARCH,
+                MojingTaskType.CABINET_PRODUCT_RESEARCH,
+            ],
             limit=self._batch_size,
         )
         for task in tasks:
@@ -76,6 +85,8 @@ class WaitExternalTaskMonitor:
             await self._check_deep_research(task)
         elif task_type == MojingTaskType.IMAGE_ANALYSIS:
             await self._check_image_analysis(task)
+        elif task_type == MojingTaskType.CABINET_PRODUCT_RESEARCH:
+            await self._check_cabinet_product_research(task)
 
     async def _check_deep_research(self, task: dict[str, Any]) -> None:
         payload = task.get("payload") or {}
@@ -168,6 +179,42 @@ class WaitExternalTaskMonitor:
                 error="image analysis completion timeout",
             )
 
+    async def _check_cabinet_product_research(self, task: dict[str, Any]) -> None:
+        payload = task.get("payload") or {}
+        user_id = str(payload.get("userId") or task.get("tenant_key") or "").strip()
+        brand = str(payload.get("brand") or "").strip()
+        product_name = str(payload.get("productName") or "").strip()
+        created_at = task.get("created_at") or ""
+        if not user_id or not brand or not product_name:
+            return
+
+        product = await self._skincare_cabinet_repo.find_latest_by_name(
+            user_id=user_id,
+            brand=brand,
+            product_name=product_name,
+        )
+        if product is not None and _product_visible_since(product, created_at):
+            product_id = int(product.get("id") or 0)
+            await self._runtime_task_repo.mark_succeeded(
+                str(task["task_id"]),
+                summary=f"cabinet product record available product_id={product_id}",
+                business_ref_type="skincare_cabinet_product",
+                business_ref_id=str(product_id),
+                output_json={
+                    "product_id": product_id,
+                    "brand": brand,
+                    "product_name": product_name,
+                    "in_cabinet": int(product.get("in_cabinet") or 0),
+                },
+            )
+            return
+
+        if _is_timeout(created_at, self._cabinet_timeout):
+            await self._runtime_task_repo.mark_task_failed(
+                str(task["task_id"]),
+                error="cabinet product research completion timeout",
+            )
+
     async def _enqueue_skin_profile_sync(
         self,
         task: dict[str, Any],
@@ -238,6 +285,16 @@ def _is_timeout(created_at: Any, timeout: timedelta) -> bool:
     if parsed is None:
         return False
     return datetime.utcnow() - parsed > timeout
+
+
+def _product_visible_since(product: dict[str, Any], created_at: Any) -> bool:
+    task_created = _parse_datetime(created_at)
+    if task_created is None:
+        return True
+    product_updated = _parse_datetime(product.get("update_time")) or _parse_datetime(product.get("create_time"))
+    if product_updated is None:
+        return False
+    return product_updated >= task_created
 
 
 def _parse_datetime(value: Any) -> datetime | None:

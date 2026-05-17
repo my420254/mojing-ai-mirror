@@ -531,6 +531,61 @@ async def _apply_scenario_action(
         await _age_latest_image_job(container, tenant_key=tenant_key, days=days)
         return
 
+    if action == "complete_latest_cabinet_research":
+        task = await container.runtime_task_repo.find_latest_task_for(
+            tenant_key=tenant_key,
+            task_type="cabinet_product_research",
+        )
+        if not task:
+            return
+
+        payload = dict(task.get("payload") or {})
+        brand = str(spec.get("brand") or payload.get("brand") or payload.get("productName") or "").strip()
+        product_name = str(spec.get("product_name") or payload.get("productName") or "").strip()
+        usage_status = str(spec.get("usage_status") or payload.get("usage_status") or "using").strip() or "using"
+        image_url = str(spec.get("image_url") or payload.get("imageUrl") or "").strip()
+        if not brand or not product_name:
+            raise ValueError("scenario_action.complete_latest_cabinet_research requires brand and product_name")
+
+        product_id = await container.skincare_cabinet_repo.save_researched_product(
+            user_id=tenant_key,
+            brand=brand,
+            product_name=product_name,
+            usage_status=usage_status,
+            image_url=image_url,
+            category=str(spec.get("category") or "精华/面霜").strip(),
+            core_efficacy=spec.get("core_efficacy") or ["提亮", "修护"],
+            core_ingredients=spec.get("core_ingredients") or ["烟酰胺", "光甘草定"],
+            risk_ingredients=spec.get("risk_ingredients") or [],
+            commercial_image=str(spec.get("commercial_image") or image_url).strip(),
+            expiration_date=str(spec.get("expiration_date") or "").strip() or None,
+            storage_conditions=str(spec.get("storage_conditions") or "常温避光保存").strip(),
+            specifications=str(spec.get("specifications") or "30ml").strip(),
+            creator="scenario_action.complete_latest_cabinet_research",
+        )
+        await container.runtime_task_repo.mark_succeeded(
+            str(task.get("task_id") or ""),
+            summary=str(spec.get("summary") or "scenario action completed cabinet product research"),
+            business_ref_type="skincare_cabinet_product",
+            business_ref_id=str(product_id),
+            output_json={
+                "product_id": product_id,
+                "brand": brand,
+                "product_name": product_name,
+                "in_cabinet": 0,
+                "usage_status": usage_status,
+                "source": "scenario_action.complete_latest_cabinet_research",
+            },
+        )
+        return
+
+    if action == "set_user_md":
+        content = str(spec.get("content") or "").strip()
+        if not content:
+            raise ValueError("scenario_action.set_user_md requires non-empty content")
+        await container.doc_repo.set(tenant_key, "USER.md", content)
+        return
+
     raise ValueError(f"unsupported scenario_action: {action}")
 
 
@@ -796,9 +851,10 @@ async def _run_main_turn(
     if opener_text:
         attention_packets.append(AttentionPacket(
             content=(
-                "【本轮已经发送给用户的开场白】\n"
+                "【已发送给用户的接话短句】\n"
                 f"{opener_text}\n\n"
-                "请把它视为已经说过，不要重复这句话；从它后面继续完成真正回答。"
+                "它只表示已收到用户输入，不代表承诺或动作，也不要再次复述同一业务事实。"
+                "不要重复；请基于当前真实状态直接进入下一步回复。"
             ),
             source="first_token_opener",
             priority=70,
@@ -1436,7 +1492,10 @@ def _summarize_prompt_messages(
                 or "当前用户状态偏【" in joined
             ),
             "image_upload_state": "【本轮图片状态】" in joined,
-            "first_token_opener": "【本轮已经发送给用户的开场白】" in joined,
+            "first_token_opener": (
+                "【已发送给用户的接话短句】" in joined
+                or "【本轮已经发送给用户的开场白】" in joined
+            ),
             "fetched_historical_image": "【系统补充的历史图片】" in joined,
         },
         "messages": rendered,
@@ -1453,6 +1512,7 @@ def _summarize_prompt_message(idx: int, msg: dict[str, Any], *, max_chars: int) 
         "content_kind": _prompt_content_kind(content),
         "text_chars": len(text),
         "text_preview": _truncate_debug_text(text, max_chars),
+        "text_full": text,
     }
     if role == "system":
         stable_prefix = str(msg.get("_cache_stable_prefix") or "")
@@ -1463,10 +1523,12 @@ def _summarize_prompt_message(idx: int, msg: dict[str, Any], *, max_chars: int) 
             stable_prefix,
             max_chars,
         )
+        item["stable_prefix_full"] = stable_prefix
         item["dynamic_tail_preview"] = _truncate_debug_text(
             dynamic_tail,
             max_chars,
         )
+        item["dynamic_tail_full"] = dynamic_tail
     tool_calls = msg.get("tool_calls") or []
     if tool_calls:
         item["tool_calls"] = [
@@ -1541,7 +1603,7 @@ _ATTENTION_REPORT_SOURCES: dict[str, dict[str, Any]] = {
         "placement": "tail",
         "lifetime": "one_turn",
         "priority": 70,
-        "markers": ("【本轮已经发送给用户的开场白】",),
+        "markers": ("【已发送给用户的接话短句】", "【本轮已经发送给用户的开场白】"),
     },
     "fetched_historical_image": {
         "provider": "tool_result_bridge",
@@ -1855,14 +1917,19 @@ def _compact_prompt_messages_for_report(messages: list[Any], *, full: bool) -> l
             compact_item["stable_prefix_chars"] = item.get("stable_prefix_chars")
             compact_item["dynamic_tail_chars"] = item.get("dynamic_tail_chars")
             compact_item["dynamic_tail_preview"] = item.get("dynamic_tail_preview")
+            compact_item["stable_prefix_full"] = item.get("stable_prefix_full")
+            compact_item["dynamic_tail_full"] = item.get("dynamic_tail_full")
+            compact_item["text_full"] = item.get("text_full")
         elif source:
             compact_item["attention_source"] = source
             compact_item["text_preview"] = item.get("text_preview")
+            compact_item["text_full"] = item.get("text_full")
         else:
             compact_item["text_preview"] = _truncate_debug_text(
                 str(item.get("text_preview") or ""),
                 1600,
             )
+            compact_item["text_full"] = item.get("text_full")
         if has_tool_calls:
             compact_item["tool_calls"] = item.get("tool_calls")
         compact.append(compact_item)

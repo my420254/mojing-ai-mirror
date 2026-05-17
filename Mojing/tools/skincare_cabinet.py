@@ -171,8 +171,15 @@ class ConfirmSkincareCabinetRecordTool(Tool):
 
     name = "confirm_skincare_cabinet_record"
     description = (
-        "仅当产品资料已经调研完成、系统已经拿到真实 product_id、当前 in_cabinet=0，"
-        "并且用户明确同意把该产品正式加入护肤柜时调用。"
+        "这是一个真实写操作：会把产品正式加入护肤柜。"
+        "仅当同时满足以下条件时才能调用："
+        "1) 产品资料已经调研完成；"
+        "2) 系统已经拿到真实 product_id；"
+        "3) 当前 in_cabinet=0；"
+        "4) 用户在当前语境中明确表示“要加入护肤柜/帮我加入护肤柜/收进护肤柜”。"
+        "如果用户只是问“现在呢”“好了吗”“成分怎么样”，"
+        "或者你只是看到了“资料已整理完成、当前未落柜”的提示，"
+        "都不要直接调用本工具；这时应先询问用户是否要加入护肤柜。"
         "不要在 research 只是 submitted/queued/running/wait_external 时调用。"
         "不要猜测 product_id。"
     )
@@ -181,7 +188,7 @@ class ConfirmSkincareCabinetRecordTool(Tool):
         "properties": {
             "product_id": {
                 "type": "integer",
-                "description": "要正式加入护肤柜的产品ID",
+                "description": "要正式加入护肤柜的产品ID；只能使用系统已确认的真实 product_id，不要猜测。",
             },
             "usage_status": {
                 "type": "string",

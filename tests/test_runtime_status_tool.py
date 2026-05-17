@@ -366,6 +366,7 @@ class RuntimeStatusToolTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(payload["status"], "empty")
         self.assertEqual(payload["recent_tasks"], [])
+        self.assertIsNone(payload["focus_task"])
 
 
 if __name__ == "__main__":

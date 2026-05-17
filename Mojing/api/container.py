@@ -28,6 +28,7 @@ from Mojing.agent.main_agent import MainAgent
 from Mojing.agent.postprocess import PostprocessHook
 from Mojing.api.event_hub import EventHub
 from Mojing.config import (
+    make_cabinet_product_research_timeout_min,
     make_db_kwargs,
     make_cabinet_import_url,
     make_deep_research_url,
@@ -160,6 +161,7 @@ async def build_container() -> AppContainer:
 
     _image_analysis_url       = make_image_analysis_url()
     _cabinet_import_url       = make_cabinet_import_url()
+    _cabinet_product_timeout_min = make_cabinet_product_research_timeout_min()
     _deep_research_url        = make_deep_research_url()
     _skin_diary_crop_url      = make_skin_diary_crop_url()
     _skin_diary_crop_timeout_s = make_skin_diary_crop_timeout_s()
@@ -408,8 +410,10 @@ async def build_container() -> AppContainer:
         runtime_task_repo=task_repo,
         deep_report_repo=deep_report_repo,
         skin_profile_repo=skin_profile_repo,
+        skincare_cabinet_repo=skincare_cabinet_repo,
         image_repo=image_repo,
         runtime=runtime,
+        cabinet_product_timeout_min=_cabinet_product_timeout_min,
     )
 
     worker_tasks = [

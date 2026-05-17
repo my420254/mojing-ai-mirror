@@ -275,15 +275,19 @@ class CheckRuntimeStatusTool(Tool):
         tasks = []
         if self._runtime_task_repo is not None:
             tasks = await self._runtime_task_repo.list_recent(tenant_key=tenant_key, limit=8)
+        business_tasks = [_runtime_business_task_view(task) for task in tasks if _is_business_task(task)]
+        business_tasks = [task for task in business_tasks if task]
+        focus_task = business_tasks[0] if business_tasks else None
         return {
             "ok": True,
             "target": "all_recent",
-            "status": "available" if tasks else "empty",
-            "recent_tasks": [_task_view(task) for task in tasks],
-            "user_visible_summary": "我查到了最近任务。" if tasks else "我这边暂时没查到最近的后台任务。",
+            "status": "available" if business_tasks else "empty",
+            "focus_task": focus_task,
+            "recent_tasks": business_tasks[:3],
+            "user_visible_summary": _all_recent_user_summary(focus_task),
             "model_guidance": (
-                "根据 recent_tasks 选择用户真正关心的任务回答；不要逐条暴露内部 task_id。"
-                if tasks else
+                "优先根据 focus_task 回答用户当前追问的那一个任务；如果 focus_task 为空，就说明暂时没有查到相关后台任务。不要暴露内部 task_id、时间戳或无关内部任务。"
+                if business_tasks else
                 "告诉用户暂时没有查到正在处理或刚完成的任务，不要编造结果。"
             ),
         }
@@ -356,6 +360,59 @@ def _task_view(task: dict[str, Any] | None) -> dict[str, Any] | None:
         "completed_at": _fmt(task.get("completed_at")),
         "last_error": task.get("last_error"),
     }
+
+
+def _is_business_task(task: dict[str, Any] | None) -> bool:
+    if not task:
+        return False
+    task_type = str(task.get("task_type") or "").strip()
+    return task_type not in {"postprocess", "structured_memory", "memory_extract"}
+
+
+def _runtime_business_task_view(task: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not task:
+        return None
+    return {
+        "task_type": task.get("task_type"),
+        "status": task.get("status"),
+        "last_error": task.get("last_error"),
+    }
+
+
+def _all_recent_user_summary(focus_task: dict[str, Any] | None) -> str:
+    if not focus_task:
+        return "我这边暂时没查到最近的后台任务。"
+    task_type = str(focus_task.get("task_type") or "").strip()
+    status = normalize_status(focus_task.get("status"))
+    if task_type == MojingTaskType.CABINET_PRODUCT_RESEARCH:
+        if status in ACTIVE_STATUSES:
+            return "产品资料调研还在处理中。"
+        if status == "failed":
+            return "最近一次产品资料调研失败了。"
+        if status == "succeeded":
+            return "产品资料调研已经完成。"
+    if task_type == MojingTaskType.IMAGE_ANALYSIS:
+        if status in ACTIVE_STATUSES:
+            return "图片分析还在处理中。"
+        if status == "failed":
+            return "最近一次图片分析失败了。"
+        if status == "succeeded":
+            return "图片分析已经完成。"
+    if task_type == MojingTaskType.DEEP_RESEARCH:
+        if status in ACTIVE_STATUSES:
+            return "深度报告还在生成中。"
+        if status == "failed":
+            return "最近一次深度报告生成失败了。"
+        if status == "succeeded":
+            return "深度报告已经生成。"
+    if task_type == MojingTaskType.SKIN_DIARY_GENERATION:
+        if status in ACTIVE_STATUSES:
+            return "肌肤日记还在生成中。"
+        if status == "failed":
+            return "最近一次肌肤日记生成失败了。"
+        if status == "succeeded":
+            return "肌肤日记已经生成。"
+    return "我查到了最近任务。"
 
 
 def _image_job_view(job: dict[str, Any] | None, *, phase: str = "") -> dict[str, Any] | None:

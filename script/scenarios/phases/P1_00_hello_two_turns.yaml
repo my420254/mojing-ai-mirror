@@ -1,0 +1,21 @@
+id: P1_00_hello_two_turns
+name: phase1_hello_two_turns
+description: 最小两轮打招呼测试。用户两轮都只说“你好呀”，用于观察完整 prompt、provider、cold path reminder、postprocess 和工具/ gate 干扰。
+agent: main
+initial_stage: novice
+wait_side_effects_s: 1
+session:
+  reuse: true
+
+turns:
+  - user: "你好呀"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "你好呀"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true

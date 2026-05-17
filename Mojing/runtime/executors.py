@@ -426,7 +426,7 @@ def make_cabinet_product_research_executor(
     cabinet_repo,
     timeout_s: float = 10.0,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
-    """向护肤柜产品导入接口发 HTTP 请求，并把结果落为未落柜产品。"""
+    """向护肤柜产品导入接口发 HTTP 请求，并等待业务表落库后由 monitor 判成功。"""
 
     async def execute(task: TaskEnvelope) -> TaskExecutionResult:
         payload = dict(task.payload or {})
@@ -490,8 +490,8 @@ def make_cabinet_product_research_executor(
                 details={"http_status": response.status_code, "response_body": body_preview},
             )
 
-        return TaskExecutionResult.succeeded(
-            summary=f"cabinet product researched product_id={product_id}",
+        return TaskExecutionResult.wait_external(
+            summary=f"cabinet product record visible product_id={product_id}",
             details={
                 "http_status": response.status_code,
                 "product_id": product_id,

@@ -44,6 +44,10 @@ def make_skin_diary_crop_timeout_s() -> int:
     return max(1, int(os.getenv("SKIN_DIARY_CROP_TIMEOUT_S", "20")))
 
 
+def make_cabinet_product_research_timeout_min() -> int:
+    return max(1, int(os.getenv("CABINET_PRODUCT_RESEARCH_TIMEOUT_MIN", "3")))
+
+
 def make_device_command_url() -> str:
     return os.getenv(
         "DEVICE_COMMAND_API_URL",
