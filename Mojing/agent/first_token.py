@@ -25,6 +25,7 @@ from Mojing.storage.llm_cache_repo import LLMCacheRepository, SessionCacheRecord
 
 _FIRST_TOKEN_PROMPT_DIR = Path(__file__).parent.parent / "workspace"
 _DEFAULT_FIRST_TOKEN_PROMPT_PATH = _FIRST_TOKEN_PROMPT_DIR / "first_token.md"
+_DEVICE_FIRST_TOKEN_PROMPT_DIR = _FIRST_TOKEN_PROMPT_DIR / "device"
 _CACHE_EXPIRE_S = 2 * 24 * 60 * 60
 _MAX_ACTIVE_WINDOW_CHARS = 3200
 _MAX_LAST_REPLY_CHARS = 1200
@@ -81,6 +82,7 @@ class FirstTokenAgent:
         consolidated_from: int,
         history_offset: int | None = None,
         agent_lane: str | None = None,
+        prompt_surface: str = "app",
     ) -> FirstTokenResult | None:
         """Return a short opener and persist the new session response id."""
         return await self.generate_stream(
@@ -91,6 +93,7 @@ class FirstTokenAgent:
             consolidated_from=consolidated_from,
             history_offset=history_offset,
             agent_lane=agent_lane,
+            prompt_surface=prompt_surface,
             on_token=None,
         )
 
@@ -104,13 +107,15 @@ class FirstTokenAgent:
         consolidated_from: int,
         history_offset: int | None = None,
         agent_lane: str | None = None,
+        prompt_surface: str = "app",
         on_token: Callable[[str], Awaitable[None]] | None = None,
     ) -> FirstTokenResult | None:
         """Stream a short opener, buffer it, then persist the session response id."""
         if not self.enabled:
             return None
         resolved_lane = _normalize_agent_lane(agent_lane or _infer_agent_lane(session_key))
-        system_prompt, prompt_fingerprint = self._prompt_for_lane(resolved_lane)
+        resolved_surface = _normalize_prompt_surface(prompt_surface)
+        system_prompt, prompt_fingerprint = self._prompt_for_lane(resolved_lane, resolved_surface)
         if not system_prompt.strip():
             return None
         if not user_message.strip():
@@ -255,31 +260,38 @@ class FirstTokenAgent:
         items.append({"type": "message", "role": "user", "content": user_message})
         return items
 
-    def _prompt_for_lane(self, agent_lane: str) -> tuple[str, str]:
-        cached = self._prompt_cache.get(agent_lane)
+    def _prompt_for_lane(self, agent_lane: str, prompt_surface: str) -> tuple[str, str]:
+        cache_key = f"{agent_lane}:{prompt_surface}"
+        cached = self._prompt_cache.get(cache_key)
         if cached is not None:
             return cached
-        prompt = _load_prompt(agent_lane)
-        fingerprint = _hash(f"{agent_lane}\n{prompt}")
+        prompt = _load_prompt(agent_lane, prompt_surface)
+        fingerprint = _hash(f"{agent_lane}\n{prompt_surface}\n{prompt}")
         cached = (prompt, fingerprint)
-        self._prompt_cache[agent_lane] = cached
+        self._prompt_cache[cache_key] = cached
         return cached
 
 
-def _load_prompt(agent_lane: str = "main") -> str:
-    path = _prompt_path_for_lane(agent_lane)
+def _load_prompt(agent_lane: str = "main", prompt_surface: str = "app") -> str:
+    path = _prompt_path_for_lane(agent_lane, prompt_surface)
     if not path.exists():
         return ""
     return path.read_text(encoding="utf-8").strip()
 
 
-def _prompt_path_for_lane(agent_lane: str) -> Path:
+def _prompt_path_for_lane(agent_lane: str, prompt_surface: str = "app") -> Path:
     lane = _normalize_agent_lane(agent_lane)
-    if lane == "main":
-        return _DEFAULT_FIRST_TOKEN_PROMPT_PATH
-    lane_path = _FIRST_TOKEN_PROMPT_DIR / f"first_token.{lane}.md"
-    if lane_path.exists():
-        return lane_path
+    surface = _normalize_prompt_surface(prompt_surface)
+    candidates: list[Path] = []
+    if surface == "device":
+        if lane != "main":
+            candidates.append(_DEVICE_FIRST_TOKEN_PROMPT_DIR / f"first_token.{lane}.md")
+        candidates.append(_DEVICE_FIRST_TOKEN_PROMPT_DIR / "first_token.md")
+    if lane != "main":
+        candidates.append(_FIRST_TOKEN_PROMPT_DIR / f"first_token.{lane}.md")
+    for path in candidates:
+        if path.exists():
+            return path
     return _DEFAULT_FIRST_TOKEN_PROMPT_PATH
 
 
@@ -293,6 +305,13 @@ def _infer_agent_lane(session_key: str) -> str:
 def _normalize_agent_lane(agent_lane: str) -> str:
     lane = str(agent_lane or "").strip().lower().replace("-", "_")
     return lane or "main"
+
+
+def _normalize_prompt_surface(prompt_surface: str) -> str:
+    surface = str(prompt_surface or "app").strip().lower()
+    if surface not in {"app", "device"}:
+        return "app"
+    return surface
 
 
 def join_first_token_reply(first_token_reply: str, assistant_reply: str) -> str:

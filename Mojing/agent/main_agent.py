@@ -99,8 +99,10 @@ class MainAgent:
         self._skill_registry = get_skill_registry()
 
         # 启动时预热所有合法阶段的 stable_sections（文件 I/O 只发生一次）
-        self._stable_cache: dict[str, list[str]] = {
-            s: load_stable_sections(stage=s) for s in self._VALID_STAGES
+        self._stable_cache: dict[tuple[str, str], list[str]] = {
+            (s, surface): load_stable_sections(stage=s, prompt_surface=surface)
+            for s in self._VALID_STAGES
+            for surface in ("app", "device")
         }
         self._device_stable_sections = load_device_sections()
 
@@ -118,8 +120,14 @@ class MainAgent:
 
         stable_sections 从启动时预热的缓存取；记忆通过 DynamicContextProvider 注入。
         """
-        stable = self._stable_cache.get(stage) or self._stable_cache["novice"]
         capabilities = capabilities or AgentCapabilities()
+        prompt_surface = str(capabilities.prompt_surface or "app").strip().lower()
+        stable = (
+            self._stable_cache.get((stage, prompt_surface))
+            or self._stable_cache.get(("novice", prompt_surface))
+            or self._stable_cache.get((stage, "app"))
+            or self._stable_cache[("novice", "app")]
+        )
         if capabilities.device_enabled and self._device_stable_sections:
             stable = [*stable, *self._device_stable_sections]
         return ContextBuilder(

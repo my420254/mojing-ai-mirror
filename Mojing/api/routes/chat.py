@@ -154,6 +154,7 @@ async def _run_turn(
     message_id: str | None = None,
     device_id: int | str | None = None,
     device_code: str | None = None,
+    prompt_surface: str = "app",
     report_id: str | None = None,
     origin_session_key: str | None = None,
 ) -> None:
@@ -210,6 +211,7 @@ async def _run_turn(
             on_first_token_status=on_first_token_status,
             media=media, message_id=message_id,
             device_id=device_id, device_code=device_code,
+            prompt_surface=prompt_surface,
             origin_session_key=origin_session_key,
         )
 
@@ -230,6 +232,7 @@ async def _run_main_turn(
     message_id: str | None = None,
     device_id: int | str | None = None,
     device_code: str | None = None,
+    prompt_surface: str = "app",
     origin_session_key: str | None = None,
 ) -> None:
     mark_turn_start()
@@ -240,6 +243,7 @@ async def _run_main_turn(
     capabilities = capabilities_from_device_context(
         device_id=device_id,
         device_code=device_code,
+        prompt_surface=prompt_surface,
     )
     loop = await c.sessions.get_or_create(
         session_key,
@@ -275,6 +279,7 @@ async def _run_main_turn(
                 history=loop.messages,
                 consolidated_from=loop.consolidated_from,
                 history_offset=loop.history_offset,
+                prompt_surface=capabilities.prompt_surface,
                 on_token=_on_opener_token,
             )
         )
@@ -343,6 +348,7 @@ async def _run_main_turn(
                 "device_id": device_id,
                 "device_code": device_code,
                 "device_enabled": capabilities.device_enabled,
+                "prompt_surface": capabilities.prompt_surface,
                 "origin_session_key": origin_session_key,
                 "entrypoint": "chat",
                 "image_just_uploaded": bool(media),
@@ -526,6 +532,7 @@ async def agent_chat(request: Request) -> StreamingResponse | JSONResponse:
                       on_first_token_status=on_first_token_status,
                       media=ctx["media"], message_id=ctx.get("message_id"),
                       device_id=ctx.get("device_id"), device_code=ctx.get("device_code"),
+                      prompt_surface=ctx.get("prompt_surface", "app"),
                       report_id=ctx.get("report_id"),
                       origin_session_key=ctx.get("origin_session_key"))
         )
@@ -597,6 +604,7 @@ async def volcano_chat(request: Request) -> StreamingResponse:
                       on_text=on_text, on_done=on_done, on_error=on_error,
                       media=ctx["media"],
                       device_id=ctx.get("device_id"), device_code=ctx.get("device_code"),
+                      prompt_surface=ctx.get("prompt_surface", "device"),
                       origin_session_key=ctx.get("origin_session_key"))
         )
         try:

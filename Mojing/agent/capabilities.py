@@ -11,16 +11,22 @@ class AgentCapabilities:
     """Business capability switches for a single main-agent turn."""
 
     device_enabled: bool = False
+    prompt_surface: str = "app"
 
 
 def capabilities_from_device_context(
     *,
     device_id: Any = None,
     device_code: Any = None,
+    prompt_surface: str = "app",
 ) -> AgentCapabilities:
-    """Enable hardware control only when the current request carries device identity."""
+    """Build per-turn capability profile from request entry context."""
+    surface = str(prompt_surface or "app").strip().lower()
+    if surface not in {"app", "device"}:
+        surface = "app"
     return AgentCapabilities(
         device_enabled=_has_value(device_id) or _has_value(device_code),
+        prompt_surface=surface,
     )
 
 
