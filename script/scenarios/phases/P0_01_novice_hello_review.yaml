@@ -1,0 +1,16 @@
+id: P0_01_novice_hello_review
+name: novice_hello_review
+description: 新手期第一轮最小测试。用户只说“你好呀”，用于查看 first token 完整 prompt、主 Agent 完整 prompt、ttft、provider 与 postprocess。
+agent: main
+initial_stage: novice
+wait_side_effects_s: 2
+turns:
+  - user: "你好呀"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true

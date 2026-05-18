@@ -24,7 +24,14 @@ from simpleclaw.core.messages import ToolCall
 from simpleclaw.context import AttentionPacket
 
 from Mojing.api.container import build_container
-from Mojing.agent.first_token import build_first_token_user_message, join_first_token_reply
+from Mojing.agent.first_token import (
+    _build_shared_context,
+    _infer_agent_lane,
+    _normalize_agent_lane,
+    _thinking_type,
+    build_first_token_user_message,
+    join_first_token_reply,
+)
 from Mojing.api.routes.chat import (
     _enqueue_post_turn_tasks,
     _insert_opener_message,
@@ -32,6 +39,7 @@ from Mojing.api.routes.chat import (
     _resolve_opener_text,
 )
 from Mojing.storage.memory_repo import MySQLMemory
+from Mojing.tools.image_tools import build_image_analysis_envelope
 
 from script.runner.assertions import evaluate_checks
 from script.runner.capture import TurnCapture, wrap_all_tool_registries, wrap_tool_registry
@@ -137,6 +145,7 @@ async def _run_scenario_dict(
             "verdict": verdict,
             "turns": turns,
         }
+        _write_turn_artifacts(run_dir, output)
         report_output = _compact_report_output(output)
         report_path = write_report(run_dir, report_output)
         output["report_path"] = str(report_path)
@@ -586,6 +595,85 @@ async def _apply_scenario_action(
         await container.doc_repo.set(tenant_key, "USER.md", content)
         return
 
+    if action == "mock_latest_image_analysis_profile_ready":
+        task = await container.runtime_task_repo.find_latest_task_for(
+            tenant_key=tenant_key,
+            task_type="image_analysis",
+        )
+        payload = dict((task or {}).get("payload") or {})
+        image_ref = str(spec.get("image_url") or payload.get("image") or payload.get("image_ref") or "").strip()
+        image_id = str(spec.get("analysis_id") or payload.get("image_id") or "").strip()
+        message_id = str(spec.get("message_id") or payload.get("message_id") or "").strip()
+        latest_job = await container.image_repo.find_latest_job(tenant_key)
+        if not image_ref:
+            image_ref = str((latest_job or {}).get("image_ref") or "").strip()
+        if not image_id:
+            image_id = str((latest_job or {}).get("image_id") or "").strip()
+        if not message_id:
+            message_id = str((latest_job or {}).get("message_id") or "").strip()
+        if not image_ref:
+            image_ref = "https://example.test/seed-face.jpg"
+
+        job = await container.image_repo.create_job(
+            tenant_key=tenant_key,
+            session_key=session_key,
+            image_ref=image_ref,
+            message_id=message_id or None,
+            focus="image_full",
+            status="uploaded",
+        )
+        envelope = build_image_analysis_envelope(
+            tenant_key=tenant_key,
+            session_key=session_key,
+            origin_session_key=session_key,
+            image_ref=image_ref,
+            job_id=str(job.get("job_id") or ""),
+            image_id=str(image_id or job.get("image_id") or ""),
+            message_id=message_id or str(job.get("message_id") or ""),
+            query=str(spec.get("query") or payload.get("query") or ""),
+            source="scenario_mock",
+        )
+        queue_id = str(spec.get("queue_id") or "scenario-mock-image-analysis")
+        await container.runtime_task_repo.record_queued(
+            envelope,
+            queue_message_id=queue_id,
+            tool_name="analyze_image",
+            summary=str(spec.get("queued_summary") or "scenario action queued mocked image analysis"),
+        )
+        await container.image_repo.mark_queued(
+            str(job.get("job_id") or ""),
+            task_id=envelope.task_id,
+            queue_id=queue_id,
+            payload=envelope.payload,
+        )
+        await container.runtime_task_repo.mark_wait_external(
+            envelope.task_id,
+            external_job_id=str(spec.get("external_job_id") or "mock-image-analysis"),
+            summary=str(spec.get("summary") or "scenario action mocked image analysis wait_external"),
+        )
+        await container.image_repo.mark_wait_external(
+            str(job.get("job_id") or ""),
+            external_job_id=str(spec.get("external_job_id") or "mock-image-analysis"),
+            response={"source": "scenario_action.mock_latest_image_analysis_profile_ready"},
+        )
+        await _seed_skin_profile(
+            container,
+            tenant_key=tenant_key,
+            session_key=session_key,
+            spec={
+                "image_url": image_ref or "https://example.test/seed-face.jpg",
+                "analysis_id": image_id or str(job.get("image_id") or "") or hashlib.md5((image_ref or tenant_key).encode("utf-8")).hexdigest(),
+                "message_id": message_id or str(job.get("message_id") or ""),
+                "sync_status": str(spec.get("sync_status") or "pending"),
+                "sync_reason": str(spec.get("sync_reason") or ""),
+                "skin_attribute": spec.get("skin_attribute"),
+                "signals": spec.get("signals"),
+                "advantages": spec.get("advantages"),
+                "overall_state": str(spec.get("overall_state") or "整体稳定，重点关注黑眼圈与痘印。"),
+            },
+        )
+        return
+
     raise ValueError(f"unsupported scenario_action: {action}")
 
 
@@ -817,7 +905,17 @@ async def _run_main_turn(
     opener_task: asyncio.Task | None = None
     opener_buffer: list[str] = []
     opener_input = build_first_token_user_message(message, media)
+    first_token_prompt_capture: dict[str, Any] | None = None
     if getattr(container, "first_token_agent", None) is not None and opener_input.strip():
+        first_token_prompt_capture = await _capture_first_token_prompt(
+            container.first_token_agent,
+            tenant_key=tenant_key,
+            session_key=session_key,
+            user_message=opener_input,
+            history=loop.messages,
+            consolidated_from=loop.consolidated_from,
+            history_offset=getattr(loop, "history_offset", None),
+        )
         async def _on_opener_token(token: str) -> None:
             capture.mark_first_token()
             opener_buffer.append(token)
@@ -937,6 +1035,7 @@ async def _run_main_turn(
         "first_token_reply": opener_text,
         "first_token_status": opener_status,
         "first_token_detail": opener_detail,
+        "first_token_prompt_capture": first_token_prompt_capture,
         "main_reply": main_reply,
         "error": error,
         "ttft_ms": capture.ttft_ms,
@@ -1948,6 +2047,188 @@ def _truncate_debug_text(text: str, max_chars: int) -> str:
     if len(text) <= max_chars:
         return text
     return text[:max_chars] + f"\n...[truncated {len(text) - max_chars} chars]"
+
+
+async def _capture_first_token_prompt(
+    first_token_agent: Any,
+    *,
+    tenant_key: str,
+    session_key: str,
+    user_message: str,
+    history: list[Any],
+    consolidated_from: int,
+    history_offset: int | None = None,
+    agent_lane: str | None = None,
+) -> dict[str, Any] | None:
+    if not getattr(first_token_agent, "enabled", False):
+        return None
+    if not str(user_message or "").strip():
+        return None
+
+    resolved_lane = _normalize_agent_lane(agent_lane or _infer_agent_lane(session_key))
+    system_prompt, prompt_fingerprint = first_token_agent._prompt_for_lane(resolved_lane)
+    if not system_prompt.strip():
+        return None
+
+    shared = _build_shared_context(
+        history,
+        consolidated_from=consolidated_from,
+        history_offset=history_offset,
+    )
+    record = await first_token_agent._cache_repo.get_session_cache(
+        provider=first_token_agent.provider,
+        lane=first_token_agent.lane,
+        tenant_key=tenant_key,
+        session_key=session_key,
+        model=first_token_agent.config.model,
+        thinking_type=_thinking_type(first_token_agent.config),
+        cache_mode=first_token_agent.cache_mode,
+        prompt_fingerprint=prompt_fingerprint,
+        context_version=shared.context_version,
+    )
+    items = first_token_agent._build_input(record, shared, user_message, system_prompt)
+    messages = [
+        {
+            "role": str(item.get("role") or ""),
+            "content": item.get("content") or "",
+        }
+        for item in items
+        if isinstance(item, dict) and item.get("type") == "message"
+    ]
+    return {
+        "agent_lane": resolved_lane,
+        "cache_hit": bool(record),
+        "previous_response_id": (record.response_id if record else ""),
+        "context_version": shared.context_version,
+        "active_window_chars": len(shared.active_window_text),
+        "last_reply_chars": len(shared.last_assistant_reply),
+        "messages": _summarize_prompt_messages(
+            messages,
+            call_no=1,
+            max_chars=50000,
+        ),
+    }
+
+
+def _render_prompt_capture_markdown(title: str, capture: dict[str, Any]) -> str:
+    lines: list[str] = [title, ""]
+    if capture.get("agent_lane"):
+        lines.append(f"agent_lane: {capture.get('agent_lane')}")
+    if capture.get("cache_hit") is not None:
+        lines.append(f"cache_hit: {capture.get('cache_hit')}")
+    if capture.get("previous_response_id"):
+        lines.append(f"previous_response_id: {capture.get('previous_response_id')}")
+    if capture.get("context_version") is not None:
+        lines.append(f"context_version: {capture.get('context_version')}")
+    lines.append(f"message_count: {((capture.get('messages') or {}).get('message_count') if isinstance(capture.get('messages'), dict) else capture.get('message_count'))}")
+    lines.append("")
+
+    messages_block = capture.get("messages") if isinstance(capture.get("messages"), dict) else capture
+    if isinstance(messages_block, dict):
+        attention_detected = messages_block.get("attention_detected")
+        if attention_detected:
+            lines.append(f"attention_detected: {json.dumps(attention_detected, ensure_ascii=False)}")
+            lines.append("")
+        messages = messages_block.get("messages") or []
+    else:
+        messages = []
+
+    lines.append("Messages")
+    for item in messages:
+        if not isinstance(item, dict):
+            continue
+        lines.append(f"idx={item.get('idx')} role={item.get('role')}")
+        if item.get("stable_prefix_full"):
+            lines.append("stable_prefix_full")
+            lines.append(str(item.get("stable_prefix_full") or ""))
+        if item.get("dynamic_tail_full"):
+            lines.append("")
+            lines.append("dynamic_tail_full")
+            lines.append(str(item.get("dynamic_tail_full") or ""))
+        if item.get("text_full") and not item.get("stable_prefix_full"):
+            lines.append("text_full")
+            lines.append(str(item.get("text_full") or ""))
+        tool_calls = item.get("tool_calls") or []
+        if tool_calls:
+            lines.append("")
+            lines.append("tool_calls")
+            lines.append(json.dumps(tool_calls, ensure_ascii=False, indent=2))
+        lines.append("")
+    return "\n".join(lines).strip() + "\n"
+
+
+def _render_turn_review_markdown(turn: dict[str, Any]) -> str:
+    topic_after = turn.get("topic_state_after")
+    lines = [
+        f"turn: {turn.get('turn')}",
+        f"user: {turn.get('user')}",
+        f"ttft_ms: {turn.get('ttft_ms')}",
+        f"total_ms: {turn.get('total_ms')}",
+        "",
+        "first_token_reply",
+        str(turn.get("first_token_reply") or ""),
+        "",
+        "main_reply",
+        str(turn.get("main_reply") or ""),
+        "",
+        "reply",
+        str(turn.get("reply") or ""),
+        "",
+        f"tools_called: {json.dumps(turn.get('tools_called') or [], ensure_ascii=False)}",
+    ]
+    tools = turn.get("tools") or []
+    if tools:
+        lines.extend(["", "tools"])
+        for tool in tools:
+            lines.append(json.dumps(tool, ensure_ascii=False, indent=2, default=str))
+    runtime_tasks_created = turn.get("runtime_tasks_created") or []
+    if runtime_tasks_created:
+        lines.extend(["", "runtime_tasks_created"])
+        for item in runtime_tasks_created:
+            lines.append(json.dumps(item, ensure_ascii=False, indent=2, default=str))
+    doc_delta = turn.get("doc_delta") or {}
+    lines.extend(["", "postprocess_doc_delta", json.dumps(doc_delta, ensure_ascii=False, indent=2, default=str)])
+    lines.extend([
+        "",
+        "topic_state_after",
+        json.dumps(_compact_topic_state(topic_after), ensure_ascii=False, indent=2, default=str),
+        "",
+        "topic_reminder_after",
+        _build_topic_reminder_preview(topic_after),
+    ])
+    return "\n".join(lines).strip() + "\n"
+
+
+def _write_turn_artifacts(run_dir: Path, output: dict[str, Any]) -> None:
+    run_dir.mkdir(parents=True, exist_ok=True)
+    for turn in output.get("turns") or []:
+        if not isinstance(turn, dict):
+            continue
+        turn_no = int(turn.get("turn") or 0)
+        if turn_no <= 0:
+            continue
+        review_path = run_dir / f"turn{turn_no}_review.md"
+        review_path.write_text(_render_turn_review_markdown(turn), encoding="utf-8")
+
+        first_token_capture = turn.get("first_token_prompt_capture")
+        if isinstance(first_token_capture, dict):
+            first_token_path = run_dir / f"turn{turn_no}_first_token_FULL_PROMPT.md"
+            first_token_path.write_text(
+                _render_prompt_capture_markdown("First Token Prompt", first_token_capture),
+                encoding="utf-8",
+            )
+
+        for capture in turn.get("prompt_captures") or []:
+            if not isinstance(capture, dict):
+                continue
+            call_no = int(capture.get("call") or 0)
+            if call_no <= 0:
+                continue
+            prompt_path = run_dir / f"turn{turn_no}_call{call_no}_FULL_PROMPT.md"
+            prompt_path.write_text(
+                _render_prompt_capture_markdown(f"Call {call_no}", capture),
+                encoding="utf-8",
+            )
 
 
 async def _image_jobs(container, tenant_key: str) -> list[dict[str, Any]]:

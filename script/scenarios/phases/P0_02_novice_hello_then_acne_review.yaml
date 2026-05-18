@@ -1,0 +1,26 @@
+id: P0_02_novice_hello_then_acne_review
+name: novice_hello_then_acne_review
+description: 新手期前两轮最小测试。先打招呼，再表达“最近脸上长了痘痘，难过了”，用于查看 first token、主 Agent prompt、tools、postprocess 与 cold path 变化。
+agent: main
+initial_stage: novice
+wait_side_effects_s: 2
+turns:
+  - user: "你好呀"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+
+  - user: "最近脸上长了痘痘，难过了"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true

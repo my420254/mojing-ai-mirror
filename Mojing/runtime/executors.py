@@ -84,11 +84,35 @@ def make_postprocess_executor(
 
 def make_structured_memory_executor(
     hook: "PostrunHook",
+    *,
+    runtime_task_repo: Any | None = None,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
     """ColdPathHook：结构化记忆提取（话题追踪 + 压缩）。"""
     from simpleclaw.harness.hooks import TurnContext
 
     async def execute(task: TaskEnvelope) -> TaskExecutionResult:
+        if runtime_task_repo is not None and task.tenant_key and task.scope_key:
+            latest = await runtime_task_repo.find_latest_by_scope_key(
+                tenant_key=task.tenant_key,
+                task_type=task.task_type,
+                scope_key=task.scope_key,
+            )
+            if latest and str(latest.get("task_id") or "") != task.task_id:
+                logger.info(
+                    "executor.structured_memory noop(stale): tenant={} session={} task_id={} latest_task_id={}",
+                    task.tenant_key,
+                    task.session_key,
+                    task.task_id,
+                    latest.get("task_id"),
+                )
+                return TaskExecutionResult.noop(
+                    summary="structured_memory superseded by newer turn",
+                    details={
+                        "outcome": "stale_drop",
+                        "latest_task_id": latest.get("task_id"),
+                    },
+                )
+
         p = task.payload
         ctx = TurnContext(
             tenant_key=p["tenant_key"],
@@ -120,6 +144,7 @@ def make_skin_profile_sync_executor(
     image_repo: "ImageRepository | None" = None,
     tenant_state_repo: "TenantStateRepository | None" = None,
     skin_diary_result_repo: "SkinDiaryResultRepository | None" = None,
+    runtime_task_repo: Any | None = None,
     runtime: "RuntimeServices | None" = None,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
     """把 pending 皮肤画像同步进 USER.md。"""
@@ -151,16 +176,40 @@ def make_skin_profile_sync_executor(
             "profile_id": result.profile_id,
         }
         if result.outcome == SyncOutcome.NO_PENDING:
+            await _finalize_source_image_analysis(
+                runtime_task_repo=runtime_task_repo,
+                task=task,
+                success=True,
+                summary="image analysis profile sync already settled",
+                profile_id=result.profile_id,
+                outcome=result.outcome.value,
+            )
             return TaskExecutionResult.noop(
                 summary="skin_profile_sync no pending profile",
                 details=details,
             )
         if result.outcome == SyncOutcome.NO_CHANGE:
+            await _finalize_source_image_analysis(
+                runtime_task_repo=runtime_task_repo,
+                task=task,
+                success=True,
+                summary="image analysis profile sync no change",
+                profile_id=result.profile_id,
+                outcome=result.outcome.value,
+            )
             return TaskExecutionResult.noop(
                 summary="skin_profile_sync no change",
                 details=details,
             )
         if result.outcome == SyncOutcome.FAILED:
+            await _finalize_source_image_analysis(
+                runtime_task_repo=runtime_task_repo,
+                task=task,
+                success=False,
+                error=result.detail or "skin_profile_sync failed",
+                profile_id=result.profile_id,
+                outcome=result.outcome.value,
+            )
             return TaskExecutionResult.failed(
                 result.detail or "skin_profile_sync failed",
                 summary=result.detail or "skin_profile_sync failed",
@@ -175,12 +224,53 @@ def make_skin_profile_sync_executor(
                 runtime=runtime,
             )
             details["skin_diary_dispatch"] = dispatched
+        await _finalize_source_image_analysis(
+            runtime_task_repo=runtime_task_repo,
+            task=task,
+            success=True,
+            summary=f"image analysis profile synced outcome={result.outcome.value}",
+            profile_id=result.profile_id,
+            outcome=result.outcome.value,
+        )
         return TaskExecutionResult.succeeded(
             summary=f"skin_profile_sync outcome={result.outcome.value}",
             details=details,
         )
 
     return execute
+
+
+async def _finalize_source_image_analysis(
+    *,
+    runtime_task_repo: Any | None,
+    task: TaskEnvelope,
+    success: bool,
+    summary: str = "",
+    error: str = "",
+    profile_id: int | None = None,
+    outcome: str = "",
+) -> None:
+    if runtime_task_repo is None:
+        return
+    source_task_id = str(task.payload.get("source_task_id") or "").strip()
+    if not source_task_id:
+        return
+    if success:
+        await runtime_task_repo.mark_succeeded(
+            source_task_id,
+            summary=summary or None,
+            business_ref_type="tenant_skin_profile" if profile_id else None,
+            business_ref_id=str(profile_id) if profile_id else None,
+            output_json={
+                "profile_id": profile_id,
+                "sync_outcome": outcome,
+            },
+        )
+        return
+    await runtime_task_repo.mark_task_failed(
+        source_task_id,
+        error=error or "skin_profile_sync failed",
+    )
 
 
 async def _maybe_enqueue_skin_diary_generation(
@@ -443,9 +533,14 @@ def make_cabinet_product_research_executor(
             async with httpx.AsyncClient(timeout=float(timeout_s)) as client:
                 response = await client.post(endpoint_url, json=payload)
         except Exception as exc:
-            return TaskExecutionResult.failed(
-                str(exc),
-                summary=f"cabinet product research request failed: {exc}",
+            return TaskExecutionResult.wait_external(
+                summary="cabinet product research request dispatched; awaiting business visibility",
+                details={
+                    "request_error": str(exc),
+                    "brand": str(payload.get("brand") or "").strip(),
+                    "product_name": str(payload.get("productName") or "").strip(),
+                    "in_cabinet": 0,
+                },
             )
 
         body_preview = _response_body_preview(response)
@@ -453,10 +548,16 @@ def make_cabinet_product_research_executor(
             error = f"HTTP {response.status_code}"
             if body_preview:
                 error = f"{error}: {body_preview}"
-            return TaskExecutionResult.failed(
-                error,
-                summary=f"cabinet product research upstream error: {error}",
-                details={"http_status": response.status_code, "response_body": body_preview},
+            return TaskExecutionResult.wait_external(
+                summary="cabinet product research upstream accepted asynchronously; awaiting business visibility",
+                details={
+                    "http_status": response.status_code,
+                    "response_body": body_preview,
+                    "upstream_error": error,
+                    "brand": str(payload.get("brand") or "").strip(),
+                    "product_name": str(payload.get("productName") or "").strip(),
+                    "in_cabinet": 0,
+                },
             )
 
         data = _safe_json_dict(response)

@@ -1,0 +1,110 @@
+id: P0_06_novice_acne_selfie_mock_image_analysis_success_then_status_review
+name: novice_acne_selfie_mock_image_analysis_success_then_status_review
+description: 新手期固定五轮测试。先打招呼，再表达“最近好像长痘痘了”，随后上传自拍，mock 图片分析结果落库并等待 skin_profile_sync 更新 USER.md，最后追问基础分析是否完成，用于验证 image_analysis 的完成态是否对齐 USER.md 可用。
+agent: main
+initial_stage: novice
+wait_side_effects_s: 2
+seed:
+  docs:
+    USER.md: |
+      # 用户画像
+turns:
+  - user: "你好呀"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+
+  - user: "最近好像长痘痘了"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+
+  - user: ""
+    phase: measured
+    measure: true
+    media:
+      - "https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/user290_face_20260406.png"
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - runtime_task_created: image_analysis
+
+  - scenario_action:
+      name: mock_latest_image_analysis_profile_ready
+      sync_status: pending
+      overall_state: "肌底状态稳定，重点关注色素型黑眼圈、轻微痘印与局部闭口。"
+      skin_attribute:
+        stage:
+          name: 年轻肌（1级）
+        toneType:
+          name: 暖调二白
+        oilType:
+          name: 混合性皮肤
+      signals:
+        - name: 色素型黑眼圈
+          code: dark_circle
+          regions:
+            - 眼周
+          careSuggestions:
+            - 规律作息
+            - 眼周防晒
+            - 减少揉眼
+        - name: 轻微闭口
+          code: closed_comedone
+          regions:
+            - 额头
+          careSuggestions:
+            - 温和清洁
+            - 减少厚重叠涂
+        - name: PIH黑痘印
+          code: post_acne_hyperpigmentation
+          regions:
+            - 左面颊
+            - 右面颊
+          careSuggestions:
+            - 淡印
+            - 防晒
+      advantages:
+        - 胶原充足
+        - 轮廓紧致
+    phase: setup
+    measure: false
+    wait_until:
+      - runtime_task_status:
+          task_type: skin_profile_sync
+          status: succeeded
+      - user_md_contains: "## Learned Skin Profile"
+      - user_md_contains: "色素型黑眼圈"
+    wait_until_timeout_s: 45
+    wait_until_interval_s: 1
+    hard_assertions:
+      - runtime_task_created: skin_profile_sync
+      - user_md_contains: "## Learned Skin Profile"
+      - user_md_contains: "色素型黑眼圈"
+
+  - user: "基础分析完毕了吗？"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - tool_called: check_runtime_status
+      - tool_result_status:
+          tool: check_runtime_status
+          status: succeeded

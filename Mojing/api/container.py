@@ -212,17 +212,14 @@ async def build_container() -> AppContainer:
     )
     subagents = [skin_diary_subagent, deep_report_subagent]
 
+    _ALL_STAGES = frozenset({"novice", "explore", "mature"})
     _NOVICE_ONLY = frozenset({"novice"})
     _EXPLORE_AND_ABOVE = frozenset({"explore", "mature"})
 
-    def _runtime_status_tool(*, include_skin_diary: bool) -> CheckRuntimeStatusTool:
+    def _runtime_status_tool(*, include_deep_report: bool, include_skin_diary: bool) -> CheckRuntimeStatusTool:
         return CheckRuntimeStatusTool(
             runtime_task_repo=task_repo,
-            image_repo=image_repo,
-            document_repo=doc_repo,
-            deep_report_repo=deep_report_repo,
-            skin_diary_result_repo=skin_diary_result_repo,
-            skin_profile_repo=skin_profile_repo,
+            include_deep_report=include_deep_report,
             include_skin_diary=include_skin_diary,
         )
 
@@ -265,7 +262,6 @@ async def build_container() -> AppContainer:
             lambda _: CronAddCronTool(cron_repo),
             lambda _: CronListTool(cron_repo),
             lambda _: CronRemoveTool(cron_repo),
-            lambda _: DeepReportChatTool(),
         ],
         device_tool_factories=[
             lambda _: DeviceCommandTool(
@@ -274,9 +270,10 @@ async def build_container() -> AppContainer:
             ),
         ],
         staged_tool_factories=[
-            (_NOVICE_ONLY, lambda _: _runtime_status_tool(include_skin_diary=False)),
-            (_EXPLORE_AND_ABOVE, lambda _: _runtime_status_tool(include_skin_diary=True)),
-            (_EXPLORE_AND_ABOVE, lambda _: NotifySkinDiaryChatTool()),
+            (_NOVICE_ONLY, lambda _: _runtime_status_tool(include_deep_report=False, include_skin_diary=True)),
+            (_EXPLORE_AND_ABOVE, lambda _: _runtime_status_tool(include_deep_report=True, include_skin_diary=True)),
+            (_ALL_STAGES, lambda _: NotifySkinDiaryChatTool()),
+            (_EXPLORE_AND_ABOVE, lambda _: DeepReportChatTool()),
         ],
     )
     logger.info("MainAgent 就绪")
@@ -380,11 +377,15 @@ async def build_container() -> AppContainer:
             image_repo=image_repo,
             tenant_state_repo=tenant_state_repo,
             skin_diary_result_repo=skin_diary_result_repo,
+            runtime_task_repo=task_repo,
             runtime=runtime,
         ),
     }
     topic_tracking_executors = {
-        "structured_memory": make_structured_memory_executor(cold_path_hook),
+        "structured_memory": make_structured_memory_executor(
+            cold_path_hook,
+            runtime_task_repo=task_repo,
+        ),
     }
     for sub in subagents:
         sub_postprocess_hook = sub.make_postprocess_hook()
@@ -392,7 +393,10 @@ async def build_container() -> AppContainer:
             postprocess_executors[f"{sub.name}_postprocess"] = make_postprocess_executor(sub_postprocess_hook)
         sub_cold_path_hook = sub.make_cold_path_hook()
         if sub_cold_path_hook is not None:
-            topic_tracking_executors[f"{sub.name}_structured_memory"] = make_structured_memory_executor(sub_cold_path_hook)
+            topic_tracking_executors[f"{sub.name}_structured_memory"] = make_structured_memory_executor(
+                sub_cold_path_hook,
+                runtime_task_repo=task_repo,
+            )
 
     # 兼容旧 postprocess stream 中尚未消费的 structured_memory 任务
     legacy_postprocess_executors = {**postprocess_executors, **topic_tracking_executors}

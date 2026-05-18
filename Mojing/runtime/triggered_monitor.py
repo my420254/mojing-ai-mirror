@@ -142,6 +142,7 @@ class WaitExternalTaskMonitor:
             message_id=str(payload.get("message_id") or "").strip() or None,
         )
         if profile is not None:
+            sync_status = str(profile.get("sync_status") or "").strip().lower()
             if self._image_repo is not None:
                 job_id = str(payload.get("job_id") or "").strip()
                 try:
@@ -157,13 +158,21 @@ class WaitExternalTaskMonitor:
                         )
                 except Exception as exc:
                     logger.warning("WaitExternalTaskMonitor image job mark_succeeded failed: {}", exc)
+            if sync_status in {"synced", "skipped"}:
+                await self._runtime_task_repo.mark_task_succeeded(
+                    str(task["task_id"]),
+                    summary="image analysis profile synced to USER.md",
+                )
+                return
+            if sync_status == "failed":
+                await self._runtime_task_repo.mark_task_failed(
+                    str(task["task_id"]),
+                    error="skin profile sync failed",
+                )
+                return
             sync_enqueued = await self._enqueue_skin_profile_sync(task, profile)
             if not sync_enqueued:
                 return
-            await self._runtime_task_repo.mark_task_succeeded(
-                str(task["task_id"]),
-                summary="image analysis profile is available",
-            )
             return
 
         if _is_timeout(created_at, self._image_timeout):
@@ -222,7 +231,7 @@ class WaitExternalTaskMonitor:
     ) -> bool:
         """After image analysis succeeds, enqueue USER.md sync as its own runtime task."""
         if self._runtime is None:
-            return True
+            return False
         sync_status = str(profile.get("sync_status") or "").strip().lower()
         if sync_status and sync_status != "pending":
             return True
