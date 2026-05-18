@@ -19,6 +19,8 @@ _STABLE_FILES = ("Agent.md", "SOUL.md", "TOOL.md", "compliance.md")
 _JOURNEY_DIR = _WORKSPACE / " journey"   # 阶段策略文件目录（注意前置空格）
 _COMPLIANCE_FILE = "compliance.md"
 _DEVICE_FILE = "device.md"
+_DEVICE_PROMPT_DIR = _WORKSPACE / "device"
+_DEVICE_PROMPT_FILES = ("Agent.md", "TOOL.md")
 
 
 def make_image_analysis_url() -> str:
@@ -152,12 +154,13 @@ def load_compliance() -> str:
     return p.read_text(encoding="utf-8").strip()
 
 
-def load_stable_sections(stage: str = "novice") -> list[str]:
+def load_stable_sections(stage: str = "novice", prompt_surface: str = "app") -> list[str]:
     """从 workspace 目录读取稳定段落，按顺序返回字符串列表。
 
-    顺序：Agent.md → SOUL.md → TOOL.md → journey/{stage}.md
+    顺序：Agent.md → SOUL.md → TOOL.md → journey/{stage}.md → device overlay（仅硬件入口）
 
-    journey policy 追加在末尾，使主 Agent 行为规则优先于阶段策略。
+    journey policy 追加在中后段，使主 Agent 行为规则优先于阶段策略；
+    device overlay 放在最后，仅在硬件入口覆盖表面表达差异。
     """
     sections = []
     for name in _STABLE_FILES:
@@ -173,6 +176,16 @@ def load_stable_sections(stage: str = "novice") -> list[str]:
         content = journey_p.read_text(encoding="utf-8").strip()
         if content:
             sections.append(content)
+
+    surface_key = str(prompt_surface or "app").strip().lower()
+    if surface_key == "device":
+        for name in _DEVICE_PROMPT_FILES:
+            device_p = _DEVICE_PROMPT_DIR / name
+            if not device_p.exists():
+                continue
+            content = device_p.read_text(encoding="utf-8").strip()
+            if content:
+                sections.append(content)
 
     return sections
 
