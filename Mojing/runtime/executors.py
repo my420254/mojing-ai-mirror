@@ -287,9 +287,9 @@ async def _maybe_enqueue_skin_diary_generation(
         return "skipped:dependency_missing"
 
     journey = await tenant_state_repo.get_journey(tenant_key)
-    milestones = journey.get("milestones") or {}
-    if not milestones.get("skin_diary_entered"):
-        return "skipped:not_activated"
+    stage = str(journey.get("stage") or "novice").strip()
+    if stage not in {"explore", "mature"}:
+        return "skipped:not_explore_stage"
 
     window = resolve_skin_diary_generation_window(now)
     if not window.should_consider or window.business_date is None or window.diary_slot is None:

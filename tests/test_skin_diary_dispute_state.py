@@ -117,13 +117,19 @@ class SkinDiaryMarkdownStateTest(unittest.IsolatedAsyncioTestCase):
         agent._result_repo = _FakeResultRepo()  # type: ignore[attr-defined]
         agent._image_repo = _FakeImageRepo()  # type: ignore[attr-defined]
         agent._runtime_task_repo = None  # type: ignore[attr-defined]
+        agent._skincare_cabinet_repo = None  # type: ignore[attr-defined]
         agent._crop_endpoint_url = ""  # type: ignore[attr-defined]
         agent._crop_timeout_s = 20  # type: ignore[attr-defined]
 
         registry = agent.make_tool_registry("tenant-1")
 
+        self.assertIn("load_skill", registry.tool_names)
+        self.assertIn("unload_skill", registry.tool_names)
         self.assertIn("generate_skin_diary", registry.tool_names)
         self.assertIn("retrieve_evidence", registry.tool_names)
+        schema_names = [item["function"]["name"] for item in registry.schemas()]
+        self.assertIn("load_skill", schema_names)
+        self.assertIn("unload_skill", schema_names)
 
     async def test_tool_registry_skips_retrieve_evidence_without_image_repo(self) -> None:
         agent = object.__new__(SkinDiarySubagent)
@@ -134,6 +140,7 @@ class SkinDiaryMarkdownStateTest(unittest.IsolatedAsyncioTestCase):
         agent._result_repo = _FakeResultRepo()  # type: ignore[attr-defined]
         agent._image_repo = None  # type: ignore[attr-defined]
         agent._runtime_task_repo = None  # type: ignore[attr-defined]
+        agent._skincare_cabinet_repo = None  # type: ignore[attr-defined]
         agent._crop_endpoint_url = ""  # type: ignore[attr-defined]
         agent._crop_timeout_s = 20  # type: ignore[attr-defined]
 
@@ -201,8 +208,8 @@ class SkinDiaryMarkdownStateTest(unittest.IsolatedAsyncioTestCase):
         sections = await _collect_dynamic_sections(agent)
 
         joined = "\n".join(section.content for section in sections)
-        self.assertIn("新版肌肤日记生成任务正在进行", joined)
-        self.assertIn("不代表新版已完成", joined)
+        self.assertIn("这份是新版生成任务完成前的现有结果", joined)
+        self.assertIn("不代表新版已经生成完成", joined)
         self.assertIn("当前可用肌肤日记分析（新版生成中）", joined)
         self.assertNotIn("## 最新肌肤日记分析", joined)
 
@@ -220,7 +227,7 @@ class SkinDiaryMarkdownStateTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertTrue(any(packet.source == "skin_diary_generation_status" for packet in first))
         self.assertFalse(any(packet.source == "skin_diary_generation_status" for packet in second))
-        self.assertTrue(any(packet.source == "skin_diary_generation_status" for packet in third))
+        self.assertFalse(any(packet.source == "skin_diary_generation_status" for packet in third))
 
 if __name__ == "__main__":
     unittest.main()

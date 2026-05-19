@@ -196,15 +196,6 @@ class SkinProfileSyncer:
             content_hash=new_hash,
         )
 
-        if self._tenant_state_repo is not None:
-            from Mojing.journey.rules import record_journey_event
-
-            await record_journey_event(
-                self._tenant_state_repo,
-                tenant_key=tenant_key,
-                event="first_deep_analysis_completed",
-            )
-
         logger.info(
             "skin_profile_sync done: tenant={} profile={} outcome={}",
             tenant_key, profile_id, outcome.value,

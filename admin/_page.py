@@ -1614,7 +1614,7 @@ async function initSkinDiarySession(activate) {
       const r = await fetch('/journey/event', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ tenant_key: tenant, event: 'skin_diary_entered' }),
+        body: JSON.stringify({ tenant_key: tenant, event: 'explore_entered' }),
       });
       const data = await r.json();
       const stageCN = { novice: '新手期', explore: '探索期', mature: '成熟期' };

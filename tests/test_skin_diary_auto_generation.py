@@ -75,11 +75,11 @@ class SkinDiaryWindowRulesTest(unittest.TestCase):
 
 
 class _TenantStateRepo:
-    def __init__(self, *, entered: bool = True) -> None:
-        self.entered = entered
+    def __init__(self, *, stage: str = "explore") -> None:
+        self.stage = stage
 
     async def get_journey(self, _: str) -> dict:
-        return {"milestones": {"skin_diary_entered": self.entered}}
+        return {"stage": self.stage, "milestones": {}}
 
 
 class _SkinDiaryResultRepo:
@@ -109,17 +109,17 @@ class _Runtime:
 
 
 class SkinDiaryAutoDispatchTest(unittest.IsolatedAsyncioTestCase):
-    async def test_skips_when_skin_diary_not_activated(self) -> None:
+    async def test_skips_when_not_in_explore_stage(self) -> None:
         result = await _maybe_enqueue_skin_diary_generation(
             tenant_key="tenant-1",
             profile_id=1,
-            tenant_state_repo=_TenantStateRepo(entered=False),
+            tenant_state_repo=_TenantStateRepo(stage="novice"),
             skin_diary_result_repo=_SkinDiaryResultRepo(),
             runtime=_Runtime(),
             now=datetime(2026, 4, 28, 8, 0),
         )
 
-        self.assertEqual(result, "skipped:not_activated")
+        self.assertEqual(result, "skipped:not_explore_stage")
 
     async def test_skips_outside_auto_window(self) -> None:
         result = await _maybe_enqueue_skin_diary_generation(

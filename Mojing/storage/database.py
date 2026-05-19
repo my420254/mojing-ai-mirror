@@ -39,6 +39,18 @@ async def ensure_schema(db: "Database") -> None:
         )
         """,
         """
+        CREATE TABLE IF NOT EXISTS nb_tenant_action_usage (
+            tenant_key       VARCHAR(255) NOT NULL,
+            action_key       VARCHAR(128) NOT NULL,
+            submitted_count  INT UNSIGNED NOT NULL DEFAULT 0,
+            succeeded_count  INT UNSIGNED NOT NULL DEFAULT 0,
+            failed_count     INT UNSIGNED NOT NULL DEFAULT 0,
+            created_at       DATETIME NOT NULL,
+            updated_at       DATETIME NOT NULL,
+            PRIMARY KEY (tenant_key, action_key)
+        )
+        """,
+        """
         CREATE TABLE IF NOT EXISTS nb_cron_jobs (
             id          VARCHAR(64) PRIMARY KEY,
             tenant_key  VARCHAR(255) NULL,

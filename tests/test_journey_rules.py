@@ -54,13 +54,13 @@ class _Request:
 
 
 class JourneyRulesTest(unittest.IsolatedAsyncioTestCase):
-    async def test_skin_diary_entered_promotes_novice_to_explore(self) -> None:
+    async def test_explore_entered_promotes_novice_to_explore(self) -> None:
         repo = _TenantStateRepo()
 
         stage_before, stage_after = await record_journey_event(
             repo,
             "298",
-            "skin_diary_entered",
+            "explore_entered",
         )
 
         self.assertEqual(stage_before, "novice")
@@ -68,38 +68,20 @@ class JourneyRulesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(repo.saved, [
             ("298", {
                 "stage": "explore",
-                "milestones": {"skin_diary_entered": True},
+                "milestones": {"explore_entered": True},
             }),
         ])
 
-    async def test_deep_analysis_completed_does_not_promote_novice(self) -> None:
-        repo = _TenantStateRepo()
-
-        stage_before, stage_after = await record_journey_event(
-            repo,
-            "298",
-            "first_deep_analysis_completed",
-        )
-
-        self.assertEqual(stage_before, "novice")
-        self.assertEqual(stage_after, "novice")
-        self.assertEqual(repo.saved, [
-            ("298", {
-                "stage": "novice",
-                "milestones": {"first_deep_analysis_completed": True},
-            }),
-        ])
-
-    async def test_skin_diary_entered_is_idempotent_after_promotion(self) -> None:
+    async def test_explore_entered_is_idempotent_after_promotion(self) -> None:
         repo = _TenantStateRepo({
             "stage": "explore",
-            "milestones": {"skin_diary_entered": True},
+            "milestones": {"explore_entered": True},
         })
 
         stage_before, stage_after = await record_journey_event(
             repo,
             "298",
-            "skin_diary_entered",
+            "explore_entered",
         )
 
         self.assertEqual(stage_before, "explore")
@@ -111,7 +93,7 @@ class JourneyRulesTest(unittest.IsolatedAsyncioTestCase):
         sessions = _Sessions()
 
         response = await journey_event(_Request(
-            {"tenant_key": "298", "event": "skin_diary_entered"},
+            {"tenant_key": "298", "event": "explore_entered"},
             repo,
             sessions,
         ))

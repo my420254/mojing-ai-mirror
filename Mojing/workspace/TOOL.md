@@ -35,6 +35,7 @@
 - `unload_skill("skincare_cabinet")`
   - 当护肤柜场景已完成、用户明确说“不用了/先不查了/先不录了/不是这个”，或用户明显切到别的话题时调用。
   - 退出后，不要继续按护肤柜场景推进。
+- 当 provider 已明确给出某个 `skin_diary.*` skill 的路由事实时，先调用对应 `load_skill(...)`，再按该 skill 的正文执行；不要跳过 `load_skill` 直接进入 handoff 或刷新询问。
 
 ## check_runtime_status
 

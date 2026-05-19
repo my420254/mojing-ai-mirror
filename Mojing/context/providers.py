@@ -16,11 +16,14 @@ from simpleclaw.context.providers import (
     ContextBuildContext,
     ContextSection,
 )
+from Mojing.harness.readiness.base import normalize_status
+from Mojing.runtime.task_types import MojingTaskType
 
 if TYPE_CHECKING:
     from Mojing.harness.readiness.deep_report import DeepReportReadiness
     from Mojing.storage.document_repo import DocumentRepository
     from Mojing.storage.image_repo import ImageRepository
+    from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
     from Mojing.storage.tenant_state_repo import TenantStateRepository
     from Mojing.storage.topic_repo import TopicRepository
 
@@ -204,19 +207,80 @@ class EvidenceAttentionProvider:
         )]
 
 
+@dataclass(slots=True)
+class SkinDiaryCompletionAttentionProvider:
+    """Notify the main agent once when latest skin diary generation completes."""
+
+    runtime_task_repo: "RuntimeTaskRepository"
+    emission_state: dict[str, Any]
+    source: str = "skin_diary_completion_state"
+    priority: int = 19
+    placement: str = "after_history"
+
+    async def collect_attention(
+        self,
+        ctx: ContextBuildContext,
+    ) -> list[AttentionPacket]:
+        tenant_key = str(ctx.tenant_key or "").strip()
+        if not tenant_key:
+            return []
+
+        latest = await self._latest_skin_diary_generation_task(tenant_key)
+        if not latest:
+            self._clear_state(tenant_key)
+            return []
+
+        status = normalize_status(latest.get("status"))
+        if status != "succeeded":
+            self._clear_state(tenant_key)
+            return []
+
+        signature = ":".join([
+            str(latest.get("task_id") or ""),
+            status,
+            str(latest.get("completed_at") or latest.get("updated_at") or ""),
+        ])
+        if not self._should_emit(tenant_key, signature=signature):
+            return []
+
+        return [AttentionPacket(
+            content=(
+                "【肌肤日记完成状态】最近一次肌肤日记已经完成。"
+                "请自然提醒用户去【肌肤日记】会话框查看今天的护肤安排或这次更新结果。"
+            ),
+            source=self.source,
+            priority=self.priority,
+            lifetime="one_turn",
+            placement=self.placement,
+            metadata={
+                "task_id": str(latest.get("task_id") or ""),
+                "status": status,
+            },
+        )]
+
+    async def _latest_skin_diary_generation_task(self, tenant_key: str) -> dict[str, Any] | None:
+        try:
+            return await self.runtime_task_repo.find_latest_task_for(
+                tenant_key=tenant_key,
+                task_type=MojingTaskType.SKIN_DIARY_GENERATION,
+            )
+        except Exception:
+            return None
+
+    def _should_emit(self, tenant_key: str, *, signature: str) -> bool:
+        key = f"{tenant_key}:{self.source}:signature"
+        previous = self.emission_state.get(key)
+        if previous != signature:
+            self.emission_state[key] = signature
+            return True
+        return False
+
+    def _clear_state(self, tenant_key: str) -> None:
+        self.emission_state.pop(f"{tenant_key}:{self.source}:signature", None)
+
+
 _DEEP_REPORT_TOOLS = ("deep_report_chat", "deep_research")
 _DEEP_REPORT_BLOCKED_STATUSES = {"blocked", "deduped"}
-_DEEP_REPORT_SYSTEM_WAITING_REASONS = {
-    "image_analysis_not_started",
-    "image_analysis_running",
-    "profile_not_ready",
-}
-_DEEP_REPORT_USER_ACTION_REASONS = {
-    "need_photo",
-    "need_fresh_photo",
-    "image_analysis_failed",
-}
-_DEEP_REPORT_RUNNING_REASONS = {"deep_report_running"}
 
 
 @dataclass(slots=True)
@@ -264,16 +328,27 @@ class DeepReportGateAttentionProvider:
         if not self._should_emit(ctx.tenant_key, signature):
             return []
 
-        content = _format_deep_report_gate_attention(
-            previous_reason=reason,
-            previous_status=invocation_status,
-            previous_focus=str(payload.get("message_focus") or ""),
-            current_allowed=current.allowed,
-            current_reason=current.reason,
-            current_focus=current.message_focus,
+        previous_focus = str(payload.get("message_focus") or "").strip()
+        base = (
+            "【深度报告工具 gate 状态】最近一次 deep_report 工具调用没有真正触发业务任务，"
+            f"工具调用状态为 {invocation_status or 'unknown'}，阻挡原因为 {reason or 'unknown'}。"
         )
-        if not content:
-            return []
+        previous_note = f"当时 gate 提示：{previous_focus}" if previous_focus else ""
+        if current.allowed:
+            content = (
+                f"{base}{previous_note}"
+                "当前深度报告前置条件已经满足。"
+                "如果用户当前仍在延续深度报告、报告生成进度、或同一皮肤焦虑话题，"
+                "本轮应重新调用 deep_report_chat；不要只口头承诺“稍后/已经安排/会自动触发”。"
+                "如果用户已经切到无关闲聊，不要主动拉回深度报告。"
+            )
+        else:
+            current_focus = str(current.message_focus or "").strip()
+            focus = f"当前 readiness 提示：{current_focus}" if current_focus else ""
+            content = (
+                f"{base}{previous_note}{focus}"
+                "请以当前 readiness / runtime status 的事实为准，不要编造深度报告已经触发或生成。"
+            )
 
         return [AttentionPacket(
             content=content,
@@ -330,62 +405,6 @@ def _parse_invocation_payload(value: Any) -> dict[str, Any]:
     except Exception:
         return {}
     return parsed if isinstance(parsed, dict) else {}
-
-
-def _format_deep_report_gate_attention(
-    *,
-    previous_reason: str,
-    previous_status: str,
-    previous_focus: str,
-    current_allowed: bool,
-    current_reason: str,
-    current_focus: str,
-) -> str:
-    reason = str(previous_reason or "").strip()
-    current_reason = str(current_reason or "").strip()
-    previous_status = str(previous_status or "").strip()
-    base = (
-        "【深度报告工具 gate 状态】最近一次 deep_report 工具调用没有真正触发业务任务，"
-        f"工具调用状态为 {previous_status or 'unknown'}，阻挡原因为 {reason or 'unknown'}。"
-    )
-    previous_note = f"当时 gate 提示：{previous_focus}" if previous_focus else ""
-
-    if current_allowed:
-        return (
-            f"{base}{previous_note}"
-            "当前深度报告前置条件已经满足。"
-            "如果用户当前仍在延续深度报告、报告生成进度、或同一皮肤焦虑话题，"
-            "本轮应重新调用 deep_report_chat；不要只口头承诺“稍后/已经安排/会自动触发”。"
-            "如果用户已经切到无关闲聊，不要主动拉回深度报告。"
-        )
-
-    if reason in _DEEP_REPORT_RUNNING_REASONS or current_reason in _DEEP_REPORT_RUNNING_REASONS:
-        return (
-            f"{base}{previous_note}"
-            "当前仍有深度报告任务在生成中。"
-            "不要重复触发 deep_report_chat；用户问起时说明还在生成/稍后去报告页或深度报告会话查看。"
-        )
-
-    if reason in _DEEP_REPORT_USER_ACTION_REASONS or current_reason in _DEEP_REPORT_USER_ACTION_REASONS:
-        return (
-            f"{base}{previous_note}"
-            "当前阻挡属于需要用户补充动作：上传/重新上传清晰正脸照，或等待用户重新提供有效图片。"
-            "不要说报告已生成或已安排；用户仍想生成报告时，先自然引导补图。"
-        )
-
-    if reason in _DEEP_REPORT_SYSTEM_WAITING_REASONS or current_reason in _DEEP_REPORT_SYSTEM_WAITING_REASONS:
-        return (
-            f"{base}{previous_note}"
-            "当前阻挡属于系统前置等待：基础图片分析、画像同步或 USER.md 同步尚未完成。"
-            "不要告诉用户深度报告已经触发或生成；如果用户问起，只说明仍在等待前置完成。"
-            "前置完成后，如果话题仍在延续，可以再次调用 deep_report_chat。"
-        )
-
-    focus = f"当前 readiness 提示：{current_focus}" if current_focus else ""
-    return (
-        f"{base}{previous_note}{focus}"
-        "请以当前 readiness / runtime status 的事实为准，不要编造深度报告已经触发或生成。"
-    )
 
 
 def main_agent_document_specs() -> list[DocumentContextSpec]:

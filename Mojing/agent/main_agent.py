@@ -32,12 +32,14 @@ from Mojing.context import (
     DocumentContextProvider,
     EvidenceAttentionProvider,
     ImageUploadAttentionProvider,
+    SkinDiaryCompletionAttentionProvider,
+    SkinDiaryHandoffRuntimeTaskAttentionProvider,
     SkincareCabinetResearchRuntimeTaskAttentionProvider,
     SelfieAgeContextProvider,
     TopicAttentionProvider,
     main_agent_document_specs,
 )
-from Mojing.skills import get_skill_registry
+from Mojing.skills import get_main_skill_registry
 from Mojing.storage.memory_repo import MySQLMemory
 
 if TYPE_CHECKING:
@@ -47,6 +49,7 @@ if TYPE_CHECKING:
     from Mojing.storage.deep_report_repo import DeepReportRepository
     from Mojing.storage.image_repo import ImageRepository
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
+    from Mojing.storage.action_usage_repo import ActionUsageRepository
     from Mojing.storage.skin_profile_repo import SkinProfileRepository
     from Mojing.storage.tenant_state_repo import TenantStateRepository
     from Mojing.storage.topic_repo import TopicRepository
@@ -74,6 +77,7 @@ class MainAgent:
         device_tool_factories: list[Callable[[str], Tool]] | None = None,
         staged_tool_factories: list[tuple[frozenset[str], Callable[[str], Tool]]] | None = None,
         runtime_task_repo: "RuntimeTaskRepository | None" = None,
+        action_usage_repo: "ActionUsageRepository | None" = None,
         skincare_cabinet_repo: "SkincareCabinetRepository | None" = None,
         deep_report_repo: "DeepReportRepository | None" = None,
         skin_profile_repo: "SkinProfileRepository | None" = None,
@@ -89,6 +93,7 @@ class MainAgent:
         self._device_tool_factories = device_tool_factories or []
         self._staged_tool_factories = staged_tool_factories or []
         self._runtime_task_repo = runtime_task_repo
+        self._action_usage_repo = action_usage_repo
         self._skincare_cabinet_repo = skincare_cabinet_repo
         self._deep_report_repo = deep_report_repo
         self._skin_profile_repo = skin_profile_repo
@@ -96,7 +101,9 @@ class MainAgent:
         self._tool_invocation_store = tool_invocation_store
         self._deep_report_gate_attention_state: dict[str, object] = {}
         self._skincare_cabinet_task_attention_state: dict[str, object] = {}
-        self._skill_registry = get_skill_registry()
+        self._skin_diary_task_attention_state: dict[str, object] = {}
+        self._skin_diary_completion_attention_state: dict[str, object] = {}
+        self._skill_registry = get_main_skill_registry()
 
         # 启动时预热所有合法阶段的 stable_sections（文件 I/O 只发生一次）
         self._stable_cache: dict[tuple[str, str], list[str]] = {
@@ -184,6 +191,7 @@ class MainAgent:
                 source="topic_reminder",
                 placement=topic_placement,
             ),
+            *self._skin_diary_runtime_task_providers(),
             *self._skincare_cabinet_runtime_task_providers(),
             EvidenceAttentionProvider(),
         ]
@@ -201,6 +209,21 @@ class MainAgent:
                 cabinet_repo=self._skincare_cabinet_repo,
                 emission_state=self._skincare_cabinet_task_attention_state,
             )
+        ]
+
+    def _skin_diary_runtime_task_providers(self):
+        if self._runtime_task_repo is None or self._action_usage_repo is None:
+            return []
+        return [
+            SkinDiaryHandoffRuntimeTaskAttentionProvider(
+                runtime_task_repo=self._runtime_task_repo,
+                action_usage_repo=self._action_usage_repo,
+                emission_state=self._skin_diary_task_attention_state,
+            ),
+            SkinDiaryCompletionAttentionProvider(
+                runtime_task_repo=self._runtime_task_repo,
+                emission_state=self._skin_diary_completion_attention_state,
+            ),
         ]
 
     def _deep_report_gate_attention_provider(self):

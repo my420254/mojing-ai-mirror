@@ -58,6 +58,7 @@ class TaskWorker:
         batch_size: int = 4,
         task_state_store: TaskStateStore | None = None,
         scope_locks: ScopeLockRegistry | None = None,
+        action_usage_store: object | None = None,
     ) -> None:
         self._queue = task_queue
         self._stream = stream
@@ -67,6 +68,7 @@ class TaskWorker:
         self._batch_size = batch_size
         self._task_state_store = task_state_store
         self._scope_locks = scope_locks
+        self._action_usage_store = action_usage_store
         self._running = False
 
     async def run(self) -> None:
@@ -133,6 +135,7 @@ class TaskWorker:
                 return
 
             await self._mark_finished(task, result)
+            await self._record_action_succeeded(task, result)
             await self._ack(msg)
             logger.info(
                 "TaskWorker {}: type={} task_id={} tenant={} scope_key={} summary={}",
@@ -193,6 +196,7 @@ class TaskWorker:
             except Exception as enq_exc:
                 logger.error("TaskWorker retry enqueue failed: {}", enq_exc)
         else:
+            await self._record_action_failed(task)
             # 超限，写 dead-letter
             dead = TaskEnvelope(
                 task_type="dead_letter",
@@ -243,3 +247,43 @@ class TaskWorker:
             )
         except Exception as exc:
             logger.warning("TaskWorker.mark_failed failed: {}", exc)
+
+    async def _record_action_succeeded(self, task: TaskEnvelope, result: TaskExecutionResult) -> None:
+        if result.status != "succeeded":
+            return
+        store = self._action_usage_store
+        if store is None:
+            return
+        tenant_key = str(task.tenant_key or task.payload.get("tenant_key") or "").strip()
+        action_key = str(task.payload.get("action_key") or "").strip()
+        if not tenant_key or not action_key:
+            return
+        try:
+            await store.incr_succeeded(tenant_key, action_key)
+        except Exception as exc:
+            logger.warning(
+                "TaskWorker.record_action_succeeded failed: task_id={} tenant={} action={} err={}",
+                task.task_id,
+                tenant_key,
+                action_key,
+                exc,
+            )
+
+    async def _record_action_failed(self, task: TaskEnvelope) -> None:
+        store = self._action_usage_store
+        if store is None:
+            return
+        tenant_key = str(task.tenant_key or task.payload.get("tenant_key") or "").strip()
+        action_key = str(task.payload.get("action_key") or "").strip()
+        if not tenant_key or not action_key:
+            return
+        try:
+            await store.incr_failed(tenant_key, action_key)
+        except Exception as exc:
+            logger.warning(
+                "TaskWorker.record_action_failed failed: task_id={} tenant={} action={} err={}",
+                task.task_id,
+                tenant_key,
+                action_key,
+                exc,
+            )

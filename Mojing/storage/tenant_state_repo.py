@@ -7,7 +7,7 @@ journey_json 格式：
     {
         "stage": "novice" | "explore" | "mature",
         "milestones": {
-            "skin_diary_entered": true
+            "explore_entered": true
         }
     }
 """

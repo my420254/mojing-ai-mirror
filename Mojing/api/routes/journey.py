@@ -13,7 +13,7 @@ async def journey_event(request: Request) -> JSONResponse:
     """记录 journey 事件，必要时推进阶段，并无感替换 in-memory session overlay。
 
     Request body:
-        {"tenant_key": "...", "event": "skin_diary_entered"}
+        {"tenant_key": "...", "event": "explore_entered"}
 
     Response:
         {"ok": true, "stage_before": "novice", "stage_after": "explore", "promoted": true}

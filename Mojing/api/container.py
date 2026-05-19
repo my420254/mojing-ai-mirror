@@ -51,6 +51,7 @@ from Mojing.storage.cron_repo import CronRepository
 from Mojing.storage.database import Database
 from Mojing.storage.deep_report_repo import DeepReportRepository
 from Mojing.storage.document_repo import DocumentRepository
+from Mojing.storage.action_usage_repo import ActionUsageRepository
 from Mojing.storage.image_repo import ImageRepository
 from Mojing.storage.llm_cache_repo import LLMCacheRepository
 from Mojing.storage.memory_repo import MySQLMemory
@@ -100,6 +101,7 @@ class AppContainer:
     tenant_state_repo: TenantStateRepository
     llm_cache_repo: LLMCacheRepository
     tool_invocation_repo: ToolInvocationRepository
+    action_usage_repo: ActionUsageRepository
 
     # 后台 Worker tasks
     worker_tasks: list[asyncio.Task] = field(default_factory=list)
@@ -136,6 +138,7 @@ async def build_container() -> AppContainer:
     skin_profile_repo      = SkinProfileRepository(db)
     tenant_state_repo      = TenantStateRepository(db)
     tool_invocation_repo   = ToolInvocationRepository(db)
+    action_usage_repo      = ActionUsageRepository(db)
 
     from Mojing.agent.cron_scheduler import CronScheduler
     from Mojing.subagent.deep_report import DeepReportSubagent
@@ -173,7 +176,11 @@ async def build_container() -> AppContainer:
     task_queue       = make_task_queue()
     task_consumer_group = make_task_consumer_group()
     task_stream_prefix = make_task_stream_prefix()
-    runtime          = RuntimeServices(task_queue=task_queue, task_state_store=task_repo)
+    runtime          = RuntimeServices(
+        task_queue=task_queue,
+        task_state_store=task_repo,
+        action_usage_store=action_usage_repo,
+    )
     task_scope_locks = ScopeLockRegistry()
     registry.set_runtime_services(runtime)
     logger.info(
@@ -230,6 +237,7 @@ async def build_container() -> AppContainer:
         topic_repo=topic_repo,
         base_registry=registry,
         runtime_task_repo=task_repo,
+        action_usage_repo=action_usage_repo,
         skincare_cabinet_repo=skincare_cabinet_repo,
         deep_report_repo=deep_report_repo,
         skin_profile_repo=skin_profile_repo,
@@ -409,6 +417,7 @@ async def build_container() -> AppContainer:
             executors=executors,
             task_state_store=task_repo,
             scope_locks=task_scope_locks,
+            action_usage_store=action_usage_repo,
         )
 
     wait_external_task_monitor = WaitExternalTaskMonitor(
@@ -535,5 +544,6 @@ async def build_container() -> AppContainer:
         tenant_state_repo=tenant_state_repo,
         llm_cache_repo=llm_cache_repo,
         tool_invocation_repo=tool_invocation_repo,
+        action_usage_repo=action_usage_repo,
         worker_tasks=worker_tasks,
     )

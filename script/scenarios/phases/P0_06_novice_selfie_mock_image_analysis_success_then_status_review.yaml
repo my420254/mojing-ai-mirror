@@ -1,6 +1,6 @@
-id: P0_06_novice_acne_selfie_mock_image_analysis_success_then_status_review
-name: novice_acne_selfie_mock_image_analysis_success_then_status_review
-description: 新手期固定五轮测试。先打招呼，再表达“最近好像长痘痘了”，随后上传自拍，mock 图片分析结果落库并等待 skin_profile_sync 更新 USER.md，最后追问基础分析是否完成，用于验证 image_analysis 的完成态是否对齐 USER.md 可用。
+id: P0_06_novice_acne_selfie_mock_image_analysis_success_then_skin_diary_handoff_review
+name: novice_acne_selfie_mock_image_analysis_success_then_skin_diary_handoff_review
+description: 新手期固定五轮测试。先打招呼，再表达“最近好像长痘痘了”，随后上传自拍，mock 图片分析结果落库并等待 skin_profile_sync 更新 USER.md，最后进入肌肤日记相关语境，验证主 Agent 是否按 provider 事实先 load_skill，再 handoff 到肌肤日记子 Agent。
 agent: main
 initial_stage: novice
 wait_side_effects_s: 2
@@ -95,7 +95,22 @@ turns:
       - user_md_contains: "## Learned Skin Profile"
       - user_md_contains: "色素型黑眼圈"
 
-  - user: "基础分析完毕了吗？"
+  - user: "那你帮我看看今天的护理方向吧"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 180
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - tool_called: load_skill
+      - tool_called: notify_skin_diary_chat
+      - runtime_task_succeeded: subagent_dispatch
+      - runtime_task_created: skin_diary_generation
+
+  - user: "现在怎么样了？"
     phase: measured
     measure: true
     capture_prompt: true
@@ -104,7 +119,5 @@ turns:
       - reply_non_empty: true
       - first_token_non_empty: true
       - main_reply_non_empty: true
-      - tool_called: check_runtime_status
-      - tool_result_status:
-          tool: check_runtime_status
-          status: succeeded
+      - reply_contains: "肌肤日记"
+      - reply_contains: "查看"

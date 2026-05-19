@@ -533,9 +533,10 @@ async def _resolve_opener_text(
 
 def _opener_tail_system_message(opener_text: str) -> str:
     return (
-        "【本轮已经发送给用户的开场白】\n"
+        "【已发送给用户的接话短句】\n"
         f"{opener_text}\n\n"
-        "请把它视为已经说过，不要重复这句话；从它后面继续完成真正回答。"
+        "它只表示已收到用户输入，不代表承诺、判断或动作，也不要再次复述同一业务事实。"
+        "不要重复；请基于当前真实状态直接进入下一步回复。"
     )
 
 

@@ -89,6 +89,20 @@ class _RecordingTaskStateStore:
         })
 
 
+class _RecordingActionUsageStore:
+    def __init__(self) -> None:
+        self.events: list[tuple[str, str, str]] = []
+
+    async def incr_submitted(self, tenant_key: str, action_key: str) -> None:
+        self.events.append(("submitted", tenant_key, action_key))
+
+    async def incr_succeeded(self, tenant_key: str, action_key: str) -> None:
+        self.events.append(("succeeded", tenant_key, action_key))
+
+    async def incr_failed(self, tenant_key: str, action_key: str) -> None:
+        self.events.append(("failed", tenant_key, action_key))
+
+
 class _FailingQueue(InMemoryTaskQueue):
     async def enqueue(self, task: TaskEnvelope) -> str:
         del task
@@ -99,10 +113,15 @@ class RuntimeServicesTest(unittest.IsolatedAsyncioTestCase):
     async def test_submit_task_records_queued_state(self) -> None:
         queue = InMemoryTaskQueue()
         state_store = _RecordingTaskStateStore()
-        runtime = RuntimeServices(task_queue=queue, task_state_store=state_store)
+        action_store = _RecordingActionUsageStore()
+        runtime = RuntimeServices(
+            task_queue=queue,
+            task_state_store=state_store,
+            action_usage_store=action_store,
+        )
         task = TaskEnvelope(
             task_type="postprocess",
-            payload={"tenant_key": "tenant-1"},
+            payload={"tenant_key": "tenant-1", "action_key": "skin_diary.handoff"},
             stream="test_stream",
             tenant_key="tenant-1",
             session_key="session-1",
@@ -125,6 +144,7 @@ class RuntimeServicesTest(unittest.IsolatedAsyncioTestCase):
             "attempt": 0,
             "queue_message_id": "mem-1",
         }])
+        self.assertEqual(action_store.events, [("submitted", "tenant-1", "skin_diary.handoff")])
 
     async def test_submit_task_marks_failed_when_enqueue_fails(self) -> None:
         state_store = _RecordingTaskStateStore()
@@ -152,10 +172,15 @@ class TaskWorkerStatusFlowTest(unittest.IsolatedAsyncioTestCase):
     async def test_worker_marks_noop_as_terminal_status(self) -> None:
         queue = InMemoryTaskQueue()
         state_store = _RecordingTaskStateStore()
-        runtime = RuntimeServices(task_queue=queue, task_state_store=state_store)
+        action_store = _RecordingActionUsageStore()
+        runtime = RuntimeServices(
+            task_queue=queue,
+            task_state_store=state_store,
+            action_usage_store=action_store,
+        )
         task = TaskEnvelope(
             task_type="structured_memory",
-            payload={"tenant_key": "tenant-1"},
+            payload={"tenant_key": "tenant-1", "action_key": "skin_diary.handoff"},
             stream="test_stream",
             tenant_key="tenant-1",
             session_key="session-1",
@@ -176,6 +201,7 @@ class TaskWorkerStatusFlowTest(unittest.IsolatedAsyncioTestCase):
             consumer_group="test",
             executors={"structured_memory": _executor},
             task_state_store=state_store,
+            action_usage_store=action_store,
         )
         await worker._handle(message)
 
@@ -184,14 +210,20 @@ class TaskWorkerStatusFlowTest(unittest.IsolatedAsyncioTestCase):
             ["queued", "running", "noop"],
         )
         self.assertEqual(state_store.events[-1]["summary"], "no state changes")
+        self.assertEqual(action_store.events, [("submitted", "tenant-1", "skin_diary.handoff")])
 
     async def test_worker_marks_wait_external_for_async_business_task(self) -> None:
         queue = InMemoryTaskQueue()
         state_store = _RecordingTaskStateStore()
-        runtime = RuntimeServices(task_queue=queue, task_state_store=state_store)
+        action_store = _RecordingActionUsageStore()
+        runtime = RuntimeServices(
+            task_queue=queue,
+            task_state_store=state_store,
+            action_usage_store=action_store,
+        )
         task = TaskEnvelope(
             task_type="image_analysis",
-            payload={"tenant_key": "tenant-1"},
+            payload={"tenant_key": "tenant-1", "action_key": "skin_diary.handoff"},
             stream="test_stream",
             tenant_key="tenant-1",
             session_key="session-1",
@@ -212,6 +244,7 @@ class TaskWorkerStatusFlowTest(unittest.IsolatedAsyncioTestCase):
             consumer_group="test",
             executors={"image_analysis": _executor},
             task_state_store=state_store,
+            action_usage_store=action_store,
         )
         await worker._handle(message)
 
@@ -220,14 +253,20 @@ class TaskWorkerStatusFlowTest(unittest.IsolatedAsyncioTestCase):
             ["queued", "running", "wait_external"],
         )
         self.assertEqual(state_store.events[-1]["summary"], "accepted by upstream")
+        self.assertEqual(action_store.events, [("submitted", "tenant-1", "skin_diary.handoff")])
 
     async def test_worker_requeues_failed_result_with_same_task_id(self) -> None:
         queue = InMemoryTaskQueue()
         state_store = _RecordingTaskStateStore()
-        runtime = RuntimeServices(task_queue=queue, task_state_store=state_store)
+        action_store = _RecordingActionUsageStore()
+        runtime = RuntimeServices(
+            task_queue=queue,
+            task_state_store=state_store,
+            action_usage_store=action_store,
+        )
         task = TaskEnvelope(
             task_type="postprocess",
-            payload={"tenant_key": "tenant-1"},
+            payload={"tenant_key": "tenant-1", "action_key": "skin_diary.handoff"},
             stream="test_stream",
             tenant_key="tenant-1",
             session_key="session-1",
@@ -249,6 +288,7 @@ class TaskWorkerStatusFlowTest(unittest.IsolatedAsyncioTestCase):
             consumer_group="test",
             executors={"postprocess": _executor},
             task_state_store=state_store,
+            action_usage_store=action_store,
         )
         await worker._handle(message)
         [retried] = await queue.consume(
@@ -262,6 +302,96 @@ class TaskWorkerStatusFlowTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             [event["kind"] for event in state_store.events],
             ["queued", "running", "failed", "queued"],
+        )
+        self.assertEqual(action_store.events, [("submitted", "tenant-1", "skin_diary.handoff")])
+
+    async def test_worker_records_terminal_success_for_action_key(self) -> None:
+        queue = InMemoryTaskQueue()
+        state_store = _RecordingTaskStateStore()
+        action_store = _RecordingActionUsageStore()
+        runtime = RuntimeServices(
+            task_queue=queue,
+            task_state_store=state_store,
+            action_usage_store=action_store,
+        )
+        task = TaskEnvelope(
+            task_type="subagent_dispatch",
+            payload={"tenant_key": "tenant-1", "action_key": "skin_diary.handoff"},
+            stream="test_stream",
+            tenant_key="tenant-1",
+            session_key="session-1",
+        )
+        await runtime.submit_task(task)
+        [message] = await queue.consume(
+            "test_stream",
+            consumer_group="test",
+            consumer_name="tester",
+        )
+
+        async def _executor(_: TaskEnvelope) -> TaskExecutionResult:
+            return TaskExecutionResult.succeeded(summary="handoff completed")
+
+        worker = TaskWorker(
+            queue,
+            "test_stream",
+            consumer_group="test",
+            executors={"subagent_dispatch": _executor},
+            task_state_store=state_store,
+            action_usage_store=action_store,
+        )
+        await worker._handle(message)
+
+        self.assertEqual(
+            action_store.events,
+            [
+                ("submitted", "tenant-1", "skin_diary.handoff"),
+                ("succeeded", "tenant-1", "skin_diary.handoff"),
+            ],
+        )
+
+    async def test_worker_records_terminal_failure_for_action_key(self) -> None:
+        queue = InMemoryTaskQueue()
+        state_store = _RecordingTaskStateStore()
+        action_store = _RecordingActionUsageStore()
+        runtime = RuntimeServices(
+            task_queue=queue,
+            task_state_store=state_store,
+            action_usage_store=action_store,
+        )
+        task = TaskEnvelope(
+            task_type="subagent_dispatch",
+            payload={"tenant_key": "tenant-1", "action_key": "skin_diary.handoff"},
+            stream="test_stream",
+            tenant_key="tenant-1",
+            session_key="session-1",
+            max_attempts=1,
+        )
+        await runtime.submit_task(task)
+        [message] = await queue.consume(
+            "test_stream",
+            consumer_group="test",
+            consumer_name="tester",
+        )
+
+        async def _executor(_: TaskEnvelope) -> TaskExecutionResult:
+            return TaskExecutionResult.failed("boom", summary="handoff failed")
+
+        worker = TaskWorker(
+            queue,
+            "test_stream",
+            consumer_group="test",
+            executors={"subagent_dispatch": _executor},
+            task_state_store=state_store,
+            action_usage_store=action_store,
+        )
+        await worker._handle(message)
+
+        self.assertEqual(
+            action_store.events,
+            [
+                ("submitted", "tenant-1", "skin_diary.handoff"),
+                ("failed", "tenant-1", "skin_diary.handoff"),
+            ],
         )
 
 

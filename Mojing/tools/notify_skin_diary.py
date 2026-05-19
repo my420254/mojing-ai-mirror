@@ -88,6 +88,7 @@ class NotifySkinDiaryChatTool(Tool):
                 "session_key": skin_session_key,
                 "tenant_key": self._tenant_key,
                 "message": message,
+                "action_key": "skin_diary.handoff",
                 "source": "notify_skin_diary_chat",
                 "origin_session_key": self._origin_session_key,
             },

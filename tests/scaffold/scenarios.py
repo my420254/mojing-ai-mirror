@@ -212,7 +212,7 @@ class S04JourneyPromotion(ScenarioBase):
         before = await self.c.get_tenant_docs(self.uid)
         stage_before = before.get("journey_stage", "novice")
 
-        result = await self.c.journey_event(self.uid, "skin_diary_entered")
+        result = await self.c.journey_event(self.uid, "explore_entered")
         r.check("journey_event 接口返回 ok",
                 result.get("ok") is True,
                 f"result={result}")

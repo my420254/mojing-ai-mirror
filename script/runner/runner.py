@@ -865,6 +865,7 @@ async def _run_main_turn(
 ) -> dict[str, Any]:
     message = str(turn.get("user") or "")
     media = list(turn.get("media") or [])
+    prompt_surface = str(turn.get("prompt_surface") or "app").strip().lower() or "app"
     phase = turn.get("phase") or "measured"
     measure = bool(turn.get("measure", phase == "measured"))
     before = await _snapshot(container, tenant_key, session_key)
@@ -915,6 +916,7 @@ async def _run_main_turn(
             history=loop.messages,
             consolidated_from=loop.consolidated_from,
             history_offset=getattr(loop, "history_offset", None),
+            prompt_surface=prompt_surface,
         )
         async def _on_opener_token(token: str) -> None:
             capture.mark_first_token()
@@ -927,6 +929,7 @@ async def _run_main_turn(
                 user_message=opener_input,
                 history=loop.messages,
                 consolidated_from=loop.consolidated_from,
+                prompt_surface=prompt_surface,
                 on_token=_on_opener_token,
             )
         )
@@ -2059,6 +2062,7 @@ async def _capture_first_token_prompt(
     consolidated_from: int,
     history_offset: int | None = None,
     agent_lane: str | None = None,
+    prompt_surface: str = "app",
 ) -> dict[str, Any] | None:
     if not getattr(first_token_agent, "enabled", False):
         return None
@@ -2066,7 +2070,7 @@ async def _capture_first_token_prompt(
         return None
 
     resolved_lane = _normalize_agent_lane(agent_lane or _infer_agent_lane(session_key))
-    system_prompt, prompt_fingerprint = first_token_agent._prompt_for_lane(resolved_lane)
+    system_prompt, prompt_fingerprint = first_token_agent._prompt_for_lane(resolved_lane, prompt_surface)
     if not system_prompt.strip():
         return None
 

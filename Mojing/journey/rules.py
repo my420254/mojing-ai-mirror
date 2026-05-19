@@ -1,7 +1,7 @@
 """Journey 阶段跳转逻辑。
 
 规则（当前版本）：
-  - novice  → explore : 用户首次进入肌肤日记（skin_diary_entered 里程碑）
+  - novice  → explore : 前端明确触发进入探索期（explore_entered 里程碑）
   - explore → mature  : 预留，暂未实现
 
 所有跳转规则集中在此文件，不散落在 repo 或 server 里。
@@ -13,14 +13,13 @@ from Mojing.storage.tenant_state_repo import TenantStateRepository
 
 # 事件名 → 对应的里程碑 key
 _EVENT_MILESTONE_MAP: dict[str, str] = {
-    "skin_diary_entered": "skin_diary_entered",
-    "first_deep_analysis_completed": "first_deep_analysis_completed",
+    "explore_entered": "explore_entered",
 }
 
 
 def _maybe_promote(stage: str, milestones: dict) -> str:
     """根据当前里程碑判断是否需要升级阶段。"""
-    if stage == "novice" and milestones.get("skin_diary_entered"):
+    if stage == "novice" and milestones.get("explore_entered"):
         return "explore"
     return stage
 
@@ -35,7 +34,7 @@ async def record_journey_event(
     Args:
         repo:       TenantStateRepository 实例
         tenant_key: 租户标识
-        event:      事件名（如 "skin_diary_entered"）
+        event:      事件名（如 "explore_entered"）
 
     Returns:
         (stage_before, stage_after) — 调用方可用于判断是否发生跳转

@@ -25,10 +25,12 @@ class RuntimeServices:
         *,
         task_queue: "InMemoryTaskQueue | RedisTaskQueue",
         task_state_store: "RuntimeTaskStore | None" = None,
+        action_usage_store: object | None = None,
     ) -> None:
         self._task_queue = task_queue
         self._task_state_store = task_state_store
         self._task_updater = RuntimeTaskUpdater(task_state_store)
+        self._action_usage_store = action_usage_store
 
     @property
     def task_state_store(self) -> "RuntimeTaskStore | None":
@@ -74,4 +76,24 @@ class RuntimeServices:
 
         if self._task_state_store is not None:
             await self._task_updater.attach_queue_message_id(task, queue_message_id)
+        await self._record_action_submitted(task)
         return queue_message_id
+
+    async def _record_action_submitted(self, task: TaskEnvelope) -> None:
+        store = self._action_usage_store
+        if store is None:
+            return
+        tenant_key = str(task.tenant_key or task.payload.get("tenant_key") or "").strip()
+        action_key = str(task.payload.get("action_key") or "").strip()
+        if not tenant_key or not action_key:
+            return
+        try:
+            await store.incr_submitted(tenant_key, action_key)
+        except Exception as exc:
+            logger.warning(
+                "RuntimeServices.record_action_submitted failed: task_id={} tenant={} action={} err={}",
+                task.task_id,
+                tenant_key,
+                action_key,
+                exc,
+            )

@@ -20,13 +20,12 @@ from simpleclaw.tools.registry import ToolRegistry
 
 from Mojing.context import TopicAttentionProvider
 from Mojing.context.skin_diary import (
-    SkinDiaryEvidenceAttentionProvider,
     SkinDiaryGenerationStatusAttentionProvider,
     SkinDiaryImageUploadAttentionProvider,
     SkinDiaryResultContextProvider,
     skin_diary_document_provider,
 )
-from Mojing.skills import get_skill_registry
+from Mojing.skills import get_skin_diary_skill_registry
 from Mojing.storage.database import Database
 from Mojing.storage.document_repo import DocumentRepository
 from Mojing.storage.memory_repo import MySQLMemory
@@ -85,7 +84,7 @@ class SkinDiarySubagent(SubagentBase):
         self._topic_repo = topic_repo
         self._generation_status_attention_state: dict[str, object] = {}
         self._prompt = _load_prompt()
-        self._skill_registry = get_skill_registry()
+        self._skill_registry = get_skin_diary_skill_registry()
 
         from Mojing.config import load_compliance
         self._compliance = load_compliance()
@@ -148,7 +147,6 @@ class SkinDiarySubagent(SubagentBase):
                 placement="before_last_user",
                 session_key_for=self.session_key_for,
             ),
-            SkinDiaryEvidenceAttentionProvider(),
             SkinDiaryGenerationStatusAttentionProvider(
                 runtime_task_repo=self._runtime_task_repo,
                 result_repo=self._result_repo,
@@ -162,6 +160,7 @@ class SkinDiarySubagent(SubagentBase):
         from simpleclaw.harness.lifecycle import ToolLifecycle
         from Mojing.harness.readiness import HistoricalImageReadiness, SkinDiaryGenerationReadiness
         from Mojing.harness.tool_gates import HistoricalImageGate, SkinDiaryGenerationGate
+        from simpleclaw.tools.builtin.skill import LoadSkillTool, UnloadSkillTool
 
         before_tool_hooks = [
             SkinDiaryGenerationGate(SkinDiaryGenerationReadiness(
@@ -177,6 +176,8 @@ class SkinDiarySubagent(SubagentBase):
             )
 
         registry = ToolRegistry(tool_lifecycle=ToolLifecycle(before_tool_hooks=before_tool_hooks))
+        registry.register(LoadSkillTool())
+        registry.register(UnloadSkillTool())
         registry.register(GenerateSkinDiaryTool(
             llm=self._llm,
             document_repo=self._document_repo,
