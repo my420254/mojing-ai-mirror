@@ -77,7 +77,8 @@ Component({
       const product = this.properties.product as SkincareProductRespVO | undefined
       if (!product) return
       wx.nextTick(() => {
-        const displayImage = product.commercialImg || product.userPhoto || ''
+        // 微信小程序 image 在真机不再支持 HTTP，强转 HTTPS；agent 端会写入 sina 等公网 http 链接
+        const displayImage = (product.commercialImg || product.userPhoto || '').replace(/^http:\/\//i, 'https://')
         let expiryLabel = ''
         let showExpiry = false
 

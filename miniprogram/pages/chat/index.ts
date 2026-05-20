@@ -26,6 +26,7 @@ import {
   setGenieLastReadMessageId,
 } from '../../utils/genie-read-state'
 import { getAccessToken } from '../../utils/request'
+import { wsManager } from '../../utils/ws-manager'
 import {
   ensureCustomTabBarVisible,
   isSkinDiaryTabBarUnlocked,
@@ -240,6 +241,8 @@ Page({
   _baseOffset: 0,
   _swipeIdx: -1,
   _dir: '' as '' | 'h' | 'v',
+  /** WebSocket 新消息监听卸载函数 */
+  _unsubscribeWs: null as (() => void) | null,
 
   /**
    * 全量 4 行排序结果写入；同时生成 conversationsView，与底部「肌肤日记」Tab 同步解锁。
@@ -347,6 +350,98 @@ Page({
     }
   },
 
+  /**
+   * 轮询/onShow 时的静默刷新：只做字段级差异更新，数据不变时零 setData，无闪烁。
+   */
+  async silentRefreshGenieRow() {
+    try {
+      if (!getAccessToken()) return
+
+      const result = await loadGenieFabHistoryFull(true)
+      const rawDesc = result.rawListDesc
+      const conv = this.data.conversations as ChatRow[]
+      const view = this.data.conversationsView as ChatRow[]
+      const genieIdx = conv.findIndex((r) => r.type === 'genie')
+      if (genieIdx < 0) return
+      const viewIdx = view.findIndex((r) => r.type === 'genie')
+      const current = conv[genieIdx]
+
+      // 无历史时重置为初始状态
+      if (!rawDesc.length) {
+        const defaultMsg = '已将「毛孔破译」和「成分检测」任务发给专属助手 ✨'
+        if (current.time === '--' && current.unreadCount === 0 && current.message === defaultMsg) return
+        const u: Record<string, any> = {}
+        u[`conversations[${genieIdx}].message`] = defaultMsg
+        u[`conversations[${genieIdx}].time`] = '--'
+        u[`conversations[${genieIdx}].unread`] = false
+        u[`conversations[${genieIdx}].unreadCount`] = 0
+        u[`conversations[${genieIdx}].lastActivityMs`] = 0
+        if (viewIdx >= 0) {
+          u[`conversationsView[${viewIdx}].message`] = defaultMsg
+          u[`conversationsView[${viewIdx}].time`] = '--'
+          u[`conversationsView[${viewIdx}].unread`] = false
+          u[`conversationsView[${viewIdx}].unreadCount`] = 0
+          u[`conversationsView[${viewIdx}].lastActivityMs`] = 0
+        }
+        this.setData(u)
+        return
+      }
+
+      const preview = pickGenieSessionListPreview(rawDesc) || ''
+      const rawSend = pickLatestSendTimeRaw(rawDesc)
+      let genieActivityMs = parseSendTimeToMs(rawSend) ?? 0
+      let timeStr = formatChatListTime(rawSend)
+      if (!timeStr || !genieActivityMs) {
+        const fallback = await fetchGenieSessionListLastSendTime()
+        if (!timeStr) timeStr = formatChatListTime(fallback)
+        if (!genieActivityMs) genieActivityMs = parseSendTimeToMs(fallback) ?? 0
+      }
+      const lastRead = getGenieLastReadMessageId()
+      const effectiveLastRead = lastRead || (rawDesc[0]?.messageId ?? '')
+      const { unread, unreadCount } = computeGenieUnread(rawDesc, effectiveLastRead)
+
+      const newMessage = preview || current.message
+      const newTime = timeStr || '--'
+
+      // 快速短路：全部未变则零 setData
+      if (
+        current.message === newMessage &&
+        current.time === newTime &&
+        current.unread === unread &&
+        current.unreadCount === unreadCount &&
+        current.lastActivityMs === genieActivityMs
+      ) {
+        return
+      }
+
+      const u: Record<string, any> = {}
+      if (current.message !== newMessage) {
+        u[`conversations[${genieIdx}].message`] = newMessage
+        if (viewIdx >= 0) u[`conversationsView[${viewIdx}].message`] = newMessage
+      }
+      if (current.time !== newTime) {
+        u[`conversations[${genieIdx}].time`] = newTime
+        if (viewIdx >= 0) u[`conversationsView[${viewIdx}].time`] = newTime
+      }
+      if (current.unread !== unread) {
+        u[`conversations[${genieIdx}].unread`] = unread
+        if (viewIdx >= 0) u[`conversationsView[${viewIdx}].unread`] = unread
+      }
+      if (current.unreadCount !== unreadCount) {
+        u[`conversations[${genieIdx}].unreadCount`] = unreadCount
+        if (viewIdx >= 0) u[`conversationsView[${viewIdx}].unreadCount`] = unreadCount
+      }
+      if (current.lastActivityMs !== genieActivityMs) {
+        u[`conversations[${genieIdx}].lastActivityMs`] = genieActivityMs
+        if (viewIdx >= 0) u[`conversationsView[${viewIdx}].lastActivityMs`] = genieActivityMs
+        if (genieActivityMs > 0) persistChatConversationActivity(1, genieActivityMs)
+      }
+      this.setData(u)
+    } catch (e) {
+      console.error('[chat/index] silentRefreshGenieRow', e)
+    }
+  },
+
   /** 下拉刷新：重拉魔镜会话时间；报告/设备按本地最近进入时间重排；魔镜精灵始终第一条 */
   async onRefresherRefresh() {
     this.setData({ refresherTriggered: true })
@@ -391,12 +486,25 @@ Page({
         skinDiaryUnlocked: isSkinDiaryTabBarUnlocked(),
       })
     }
-    // 登录成功后再切到本 tab 时只会走 onShow，在此补拉历史；无 token 则静默跳过。
+    // 登录成功后再切到本 tab 时只会走 onShow，在此静默刷新；无 token 则静默跳过。
     if (getAccessToken()) {
       void fetchAndPromptAccountCancellationIfNeeded()
-      void this.loadChatHistoryFromApi()
+      void this.silentRefreshGenieRow()
+      // 连接 WebSocket，监听新消息推送
+      wsManager.connect()
+      this._unsubscribeWs = wsManager.onNewMessage(() => {
+        void this.silentRefreshGenieRow()
+      })
     }
     void this.syncReportEntryLockState()
+  },
+
+  onHide() {
+    // 注销 WebSocket 监听（页面隐藏时保持连接，由全局管理器重连）
+    if (this._unsubscribeWs) {
+      this._unsubscribeWs()
+      this._unsubscribeWs = null
+    }
   },
 
   async syncReportEntryLockState() {
@@ -584,6 +692,10 @@ Page({
   },
 
   onUnload() {
+    if (this._unsubscribeWs) {
+      this._unsubscribeWs()
+      this._unsubscribeWs = null
+    }
     this._setCustomTabBarHidden(false)
   },
 

@@ -27,6 +27,7 @@ import { getStoredUserDisplayName, substituteUserPlaceholders } from '../../util
 import { getAccessToken } from '../../utils/request'
 import { bumpChatListActivityForConversationType } from '../../utils/chat-list-activity'
 import { sseDiag } from '../../utils/sse-diagnostics'
+import { wsManager } from '../../utils/ws-manager'
 
 /** 与 pages/chat/index 一致，用于 /chat/history */
 const MOJING_CHAT_SESSION_STORAGE_KEY = 'mojing-chat-active-session-id'
@@ -508,6 +509,8 @@ Page({
   _manualStopSending: false,
   /** 键盘高度监听回调引用，用于 onHide 时精确注销 */
   _keyboardHeightHandler: null as ((res: WechatMiniprogram.OnKeyboardHeightChangeCallbackResult) => void) | null,
+  /** WebSocket 新消息监听卸载函数 */
+  _unsubscribeWs: null as (() => void) | null,
 
   data: {
     statusBarHeight: 0,
@@ -708,6 +711,10 @@ Page({
     if (this._keyboardHeightHandler) {
       wx.offKeyboardHeightChange(this._keyboardHeightHandler)
       this._keyboardHeightHandler = null
+    }
+    if (this._unsubscribeWs) {
+      this._unsubscribeWs()
+      this._unsubscribeWs = null
     }
   },
 
@@ -952,6 +959,15 @@ Page({
           ) {
             this.setData({ messages: next })
           }
+          // 后台切回/从其他页返回时增量刷新新消息（不在 SSE 活跃期）
+          if (!this.data.genieSending && !this._activeSseTask && !this._activeAiStream) {
+            void this.refreshMessagesIncremental()
+          }
+        } else if (!this.data.historyLoading) {
+          // 空消息且未在加载中：增量刷新（可能首次进入后有新消息）
+          if (!this.data.genieSending && !this._activeSseTask && !this._activeAiStream) {
+            void this.refreshMessagesIncremental()
+          }
         }
       }
     }
@@ -972,6 +988,18 @@ Page({
       this.setData(updates)
     }
     wx.onKeyboardHeightChange(this._keyboardHeightHandler)
+
+    // 连接 WebSocket，监听新消息推送
+    console.log('[chat-detail onShow] type=', this.data.type, 'token存在=', !!getAccessToken())
+    if (getAccessToken() && this.data.type === 'genie') {
+      console.log('[chat-detail onShow] 开始连接 WebSocket')
+      wsManager.connect()
+      this._unsubscribeWs = wsManager.onNewMessage(() => {
+        if (!this.data.genieSending && !this._activeSseTask && !this._activeAiStream) {
+          void this.refreshMessagesIncremental()
+        }
+      })
+    }
   },
 
   /** 与设备管理页同源：拉取用户设备列表供底部设备条使用 */
@@ -1053,6 +1081,85 @@ Page({
       if (id) setGenieLastReadMessageId(id)
     } catch {
       /* ignore */
+    }
+  },
+
+  /**
+   * onShow 时的增量刷新：只追加不存在的新消息，不覆盖现有消息状态，不强制滚动。
+   */
+  async refreshMessagesIncremental() {
+    if (this.data.genieSending || this._activeSseTask || this._activeAiStream) return
+    if (!getAccessToken()) return
+
+    try {
+      let sessionId = ''
+      try {
+        const s = wx.getStorageSync(MOJING_CHAT_SESSION_STORAGE_KEY)
+        if (typeof s === 'string' && s) sessionId = s
+      } catch {
+        /* ignore */
+      }
+
+      if (!sessionId) {
+        const listRes = await ChatApi.listSessions(
+          { pageNo: 1, pageSize: 10, type: 0 },
+          { showLoading: false, showError: false, auth: true },
+        )
+        if (listRes.code === 0 && listRes.data?.list?.length) {
+          const first = listRes.data.list.find((x) => x.sessionId)
+          sessionId = first?.sessionId || ''
+          if (sessionId) {
+            try {
+              wx.setStorageSync(MOJING_CHAT_SESSION_STORAGE_KEY, sessionId)
+            } catch {
+              /* ignore */
+            }
+          }
+        }
+      }
+
+      if (!sessionId) return
+
+      const histRes = await ChatApi.getHistory(
+        { sessionId, pageNo: 1, pageSize: 100 },
+        { showLoading: false, showError: false, auth: true },
+      )
+
+      if (histRes.code !== 0 || !histRes.data?.list?.length) return
+
+      const currentMessages = this.data.messages as ChatMessage[]
+      const existingKeys = new Set(
+        currentMessages
+          .filter((m) => m.role !== 'time')
+          .map((m) => m.msgKey)
+          .filter(Boolean),
+      )
+
+      // 后端返回倒序 [0] 最新；从最新开始遍历，遇到已存在的就停止，只追加真正的新消息
+      const newVos: ChatMessageVO[] = []
+      for (const vo of histRes.data.list) {
+        if (!vo.messageId || existingKeys.has(vo.messageId)) break
+        newVos.push(vo)
+      }
+      if (!newVos.length) return
+
+      const newVosChronological = [...newVos].reverse()
+      const newMessages = applyFirstAiWelcomeNickname(
+        mapHistoryVosToMessages(newVosChronological),
+      )
+
+      const currentRaw = currentMessages.filter((m) => m.role !== 'time')
+      const merged = [...currentRaw, ...newMessages]
+      const withTime = withTimeDividers(
+        enrichAiBubbleFlags(merged, { genieSending: false }),
+      )
+
+      const newest = histRes.data.list[0]
+      if (newest?.messageId) setGenieLastReadMessageId(newest.messageId)
+
+      this.setData({ messages: withTime })
+    } catch (e) {
+      console.error('[chat-detail] refreshMessagesIncremental', e)
     }
   },
 

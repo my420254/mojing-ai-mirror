@@ -38,34 +38,9 @@
     <block wx:else>
       <!-- 有今日方案：Figma TodaySection -->
       <view
-        class="today-section {{cabinetCategories.length > 0 ? 'today-section--with-cats' : ''}}"
-        wx:if="{{todayData && todayData.hasPlacement}}"
+        class="today-section"
+        wx:if="{{hasTodayPlacement}}"
       >
-        <!-- 柜内已有分类（接口 /categories，仅 count>0），筛选下方今日网格 -->
-        <scroll-view
-          wx:if="{{cabinetCategories.length > 0}}"
-          class="cabinet-category-bar"
-          scroll-x
-          enhanced
-          show-scrollbar="{{false}}"
-        >
-          <view
-            class="cabinet-cat-item {{activeTodayCategory === '' ? 'cabinet-cat-item--on' : ''}}"
-            bindtap="onTodayCategoryAllTap"
-          >
-            <text>全部</text>
-          </view>
-          <view
-            wx:for="{{cabinetCategories}}"
-            wx:key="category"
-            class="cabinet-cat-item {{activeTodayCategory === item.category ? 'cabinet-cat-item--on' : ''}}"
-            data-category="{{item.category}}"
-            bindtap="onTodayCategoryTap"
-          >
-            <text>{{item.category}}</text>
-          </view>
-        </scroll-view>
-
         <view class="today-head">
           <view class="today-head-left">
             <image class="today-head-icon" src="/assets/images/skincare-cabinet/section-today-edit.svg" mode="aspectFit" />
@@ -197,7 +172,7 @@
         </view>
       </view>
 
-      <view class="batch-bar" wx:if="{{!todayData.hasPlacement && inlineSelectableMode}}">
+      <view class="batch-bar" wx:if="{{!hasTodayPlacement && inlineSelectableMode}}">
         <view class="batch-cancel-chip" bindtap="onInlineExitSelectableMode" hover-class="none">
           <image
             class="batch-cancel-icon"

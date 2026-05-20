@@ -3,6 +3,8 @@ import { SkinDiaryApi, type ChipVO, type HistoryListItem, type StepVO } from '..
 import { SKIN_DIARY_ICON_DIARY } from '../../../constants/ui-assets'
 import { bumpChatListActivityForConversationType } from '../../../utils/chat-list-activity'
 import { takePendingSkinDiaryHistoryChatRecord } from '../../../utils/skin-diary-history-selection'
+import { wsManager } from '../../../utils/ws-manager'
+import { getAccessToken } from '../../../utils/request'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -80,6 +82,8 @@ const OPENING_TEXT = '你好！我是你肌肤日记助手，可以帮你记录�
 Page({
   _keyboardHeightHandler: null as ((res: WechatMiniprogram.OnKeyboardHeightChangeCallbackResult) => void) | null,
   _historySourceRecord: null as HistoryListItem | null,
+  /** WebSocket 新消息监听卸载函数 */
+  _unsubscribeWs: null as (() => void) | null,
 
   data: {
     statusBarHeight: 0,
@@ -148,11 +152,62 @@ Page({
     }
 
     wx.onKeyboardHeightChange(this._keyboardHeightHandler)
+
+    // 后台切回/从其他页返回时增量刷新新消息（不在流式输出中且无错误时）
+    if (!this.data.streaming && !this.data.sendError) {
+      void this.refreshMessagesIncremental()
+    }
+
+    // 连接 WebSocket，监听新消息推送
+    if (getAccessToken()) {
+      wsManager.connect()
+      this._unsubscribeWs = wsManager.onNewMessage(() => {
+        if (!this.data.streaming && !this.data.sendError) {
+          void this.refreshMessagesIncremental()
+        }
+      })
+    }
   },
 
   onHide() {
     if (this._keyboardHeightHandler) {
       wx.offKeyboardHeightChange(this._keyboardHeightHandler)
+    }
+    if (this._unsubscribeWs) {
+      this._unsubscribeWs()
+      this._unsubscribeWs = null
+    }
+  },
+
+  /**
+   * onShow 时的增量刷新：只追加新 text 消息，不覆盖卡片消息，不强制滚动。
+   */
+  async refreshMessagesIncremental() {
+    try {
+      const initRes = await SkinDiaryApi.chatInit()
+      const recent = initRes.data?.recentMessages
+      if (!Array.isArray(recent) || recent.length === 0) return
+
+      const currentMsgs = this.data.messages
+
+      // 有非 text 消息（卡片消息）时不刷新，避免覆盖用户交互状态
+      const hasNonText = currentMsgs.some((m) => m.type !== 'text')
+      if (hasNonText) return
+
+      // 数量没变则跳过
+      if (recent.length <= currentMsgs.length) return
+
+      // 全量映射并替换（当前全为 text 消息，安全）
+      const historyMsgs: ChatMsg[] = recent.map((m) => ({
+        id: nextId(),
+        role: m.role === 'user' ? 'user' : 'ai',
+        type: 'text' as MsgType,
+        text: m.content,
+      }))
+
+      this.setData({ messages: historyMsgs })
+    } catch (e) {
+      console.error('[skin-diary/chat] refreshMessagesIncremental', e)
     }
   },
 

@@ -24,6 +24,12 @@ interface PageData {
   loading: boolean
   error: string
   todayData: TodayCustomRespVO | null
+  /**
+   * 是否真正展示今日定制：hasPlacement === true 且 morning/evening 至少一项非空。
+   * 后端在用户未触发肌肤日记时也可能返回 hasPlacement=true 但列表为空，前端兜底，
+   * 避免落入"有方案空网格"的死角，确保此时也内嵌全部产品。
+   */
+  hasTodayPlacement: boolean
   activePeriod: Period
   /** 柜内已有产品涉及分类（接口实时统计，仅 count>0） */
   cabinetCategories: CategoryRespVO[]
@@ -52,6 +58,7 @@ Page({
     loading: false,
     error: '',
     todayData: null,
+    hasTodayPlacement: false,
     activePeriod: 'morning' as Period,
     cabinetCategories: [] as CategoryRespVO[],
     activeTodayCategory: '',
@@ -109,17 +116,11 @@ Page({
         .filter((c) => (c.count ?? 0) > 0 && String(c.category || '').trim() !== '')
         .sort((a, b) => String(a.category).localeCompare(String(b.category), 'zh-Hans-CN'))
 
-      let activeTodayCategory = this.data.activeTodayCategory
-      if (
-        activeTodayCategory &&
-        !cabinetCategories.some((c) => c.category === activeTodayCategory)
-      ) {
-        activeTodayCategory = ''
-      }
+      const activeTodayCategory = ''
 
       const activePeriod = this.data.activePeriod
       const baseItems = this.getTodayItemsByPeriod(todayData, activePeriod)
-      const activeTodayItems = this.filterTodayByCategory(baseItems, activeTodayCategory)
+      const activeTodayItems = baseItems
       let activeAllCategory = this.data.activeAllCategory
       if (
         activeAllCategory &&
@@ -128,6 +129,10 @@ Page({
         activeAllCategory = ''
       }
       const hasTodayPlacement = Boolean(todayData && todayData.hasPlacement)
+        && (
+          this.getTodayItemsByPeriod(todayData, 'morning').length > 0
+          || this.getTodayItemsByPeriod(todayData, 'evening').length > 0
+        )
       let inlineAllProducts: SkincareProductRespVO[] = []
       if (!hasTodayPlacement) {
         const allRes = await SkincareCabinetApi.listProducts({
@@ -141,9 +146,10 @@ Page({
 
       this.setData({
         todayData,
+        hasTodayPlacement,
         totalProductCount,
         cabinetCategories,
-        activeTodayCategory,
+        activeTodayCategory: '',
         activeTodayItems,
         activeAllCategory,
         inlineAllProducts,
@@ -164,7 +170,9 @@ Page({
 
   getTodayItemsByPeriod(data: TodayCustomRespVO | null, period: Period): TodayProductItem[] {
     if (!data) return []
-    return period === 'morning' ? data.morning : data.evening
+    const list = period === 'morning' ? data.morning : data.evening
+    /** 已用完产品不再出现在「今日定制」中，但仍保留在「全部产品」列表 */
+    return list.filter((row) => String(row.product?.usageStatus || '') !== 'finished')
   },
 
   filterTodayByCategory(items: TodayProductItem[], category: string): TodayProductItem[] {
@@ -210,7 +218,7 @@ Page({
   },
 
   async loadInlineAllProducts(category: string) {
-    if (this.data.todayData?.hasPlacement) return
+    if (this.data.hasTodayPlacement) return
     try {
       const res = await SkincareCabinetApi.listProducts({
         category: category || undefined,
