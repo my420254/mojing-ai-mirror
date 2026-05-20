@@ -102,6 +102,7 @@ class SubagentStore:
         message_id: str | None = None,
         report_id: str | None = None,
         origin_session_key: str | None = None,
+        handoff_contract: dict[str, object] | None = None,
         first_token_agent: Any | None = None,
         on_first_token: Callable[[str], Awaitable[None]] | None = None,
         on_first_token_status: Callable[..., Awaitable[None]] | None = None,
@@ -236,6 +237,7 @@ class SubagentStore:
                         media=actual_media,
                         message_id=message_id,
                         context_builder=context_builder,
+                        handoff_contract=handoff_contract,
                     )
 
             opener_text, opener_status, opener_detail = await _resolve_opener_text(
@@ -303,6 +305,7 @@ class SubagentStore:
                     "message_id": message_id,
                     "report_id": report_id,
                     "origin_session_key": origin_session_key,
+                    "handoff_contract": handoff_contract or {},
                     "subagent": subagent.name,
                     "image_just_uploaded": bool(actual_media),
                     "media": actual_media,

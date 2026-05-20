@@ -1,0 +1,4 @@
+# Novice Day 1 mock set.
+# Cheap/stable first-day closed-loop test: mock image analysis success, then verify first skin diary handoff.
+
+script/scenarios/phases/P0_06_novice_selfie_mock_image_analysis_success_then_status_review.yaml

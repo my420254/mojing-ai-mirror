@@ -79,6 +79,13 @@ def _eval_named(name: str, expected: Any, turn: dict[str, Any]) -> CheckResult:
         passed = str(expected) in reply
         return CheckResult(_fmt(name, expected), passed)
 
+    if name == "session_event_contains":
+        events = list(turn.get("session_events") or [])
+        expected_text = str(expected)
+        serialized = "\n".join(str(item) for item in events)
+        passed = expected_text in serialized
+        return CheckResult(_fmt(name, expected), passed, f"event_count={len(events)}")
+
     if name == "reply_not_contains":
         passed = str(expected) not in reply
         return CheckResult(_fmt(name, expected), passed)

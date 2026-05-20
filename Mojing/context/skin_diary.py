@@ -108,6 +108,57 @@ class SkinDiaryImageUploadAttentionProvider:
 
 
 @dataclass(slots=True)
+class SkinDiaryHandoffContractAttentionProvider:
+    """Translate structured handoff contracts into one-turn execution attention."""
+
+    source: str = "skin_diary_handoff_contract"
+    priority: int = 85
+    placement: str = "before_last_user"
+
+    async def collect_attention(
+        self,
+        ctx: ContextBuildContext,
+    ) -> list[AttentionPacket]:
+        contract = ctx.metadata.get("handoff_contract")
+        if not isinstance(contract, dict) or not contract:
+            return []
+        if str(contract.get("kind") or "").strip() != "skin_diary":
+            return []
+
+        required_tool = str(contract.get("required_tool") or "").strip()
+        if required_tool != "generate_skin_diary":
+            return []
+
+        intent = str(contract.get("intent") or "").strip() or "generate_or_refresh"
+        show_existing_first = bool(contract.get("show_existing_first"))
+        forbid_claiming = bool(contract.get("forbid_claiming_completion_without_tool"))
+
+        content = (
+            "【当前 handoff 执行要求】这是一条来自主 Agent 的结构化派发，不是普通用户闲聊。"
+            f"当前意图是 {intent}。"
+            "本轮优先目标：直接调用 `generate_skin_diary`。"
+        )
+        if not show_existing_first:
+            content += "不要先展示已有肌肤日记。"
+        content += "不要直接输出完整护理建议。"
+        if forbid_claiming:
+            content += "在未调用 `generate_skin_diary` 前，不要说新版肌肤日记已经进入生成队列，也不要说已经把新版卡片推给用户。"
+        content += "只有当工具返回 deferred/deduped/failed 时，才根据工具反馈自然回复。"
+
+        return [AttentionPacket(
+            content=content,
+            source=self.source,
+            priority=self.priority,
+            lifetime="one_turn",
+            placement=self.placement,
+            metadata={
+                "intent": intent,
+                "required_tool": required_tool,
+            },
+        )]
+
+
+@dataclass(slots=True)
 class SkinDiaryGenerationStatusAttentionProvider:
     """Sparsely inject the latest skin diary generation task status."""
 

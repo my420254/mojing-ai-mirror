@@ -1,4 +1,24 @@
 from simpleclaw.runtime.attention import RuntimeTaskAttentionProvider
+from simpleclaw.runtime.session_ingress_protocol import (
+    SessionIngressDeliveryPolicy,
+    SessionIngressDispatchResult,
+    SessionIngressItem,
+    SessionIngressMessageType,
+    SessionIngressPreemptPolicy,
+    SessionIngressPriority,
+    SessionIngressStatus,
+    SessionIngressTurnKind,
+)
+from simpleclaw.runtime.session_ingress_queue import SessionIngressQueue
+from simpleclaw.runtime.session_ingress_scheduler import (
+    IngressTerminalCallback,
+    SessionTurnExecutor,
+    SessionTurnScheduler,
+)
+from simpleclaw.runtime.session_ingress_state import (
+    InMemorySessionIngressStore,
+    SessionIngressStore,
+)
 from simpleclaw.runtime.services import RuntimeServices
 from simpleclaw.runtime.task_protocol import (
     BACKGROUND_STREAM,
@@ -20,6 +40,8 @@ from simpleclaw.runtime.task_updater import RuntimeTaskUpdater
 __all__ = [
     "BACKGROUND_STREAM",
     "DEAD_LETTER_STREAM",
+    "InMemorySessionIngressStore",
+    "IngressTerminalCallback",
     "InMemoryRuntimeTaskStore",
     "InMemoryTaskQueue",
     "RedisTaskQueue",
@@ -30,6 +52,18 @@ __all__ = [
     "RuntimeTaskStatus",
     "RuntimeTaskStore",
     "RuntimeTaskUpdater",
+    "SessionIngressDispatchResult",
+    "SessionIngressDeliveryPolicy",
+    "SessionIngressItem",
+    "SessionIngressMessageType",
+    "SessionIngressPreemptPolicy",
+    "SessionIngressPriority",
+    "SessionIngressQueue",
+    "SessionIngressStatus",
+    "SessionIngressStore",
+    "SessionIngressTurnKind",
+    "SessionTurnExecutor",
+    "SessionTurnScheduler",
     "TaskEnvelope",
     "TaskExecutionResult",
     "TaskMessage",

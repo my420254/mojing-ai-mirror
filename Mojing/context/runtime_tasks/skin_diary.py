@@ -104,8 +104,8 @@ def _build_skin_diary_route_fact(*, submitted_count: int) -> str:
         return (
             "【肌肤日记路由事实】最近一次图片分析任务已完成。"
             "当前是第一次使用肌肤日记（skin_diary.handoff.submitted_count=0）。"
-            "如果当前对话进入肌肤日记相关语境，优先使用 `skin_diary.first_entry`；"
-            "不要先询问是否进入肌肤日记，直接进入 handoff。"
+            "如果当前对话进入今日护理、护理方向、完整步骤、生成今日计划，或用户确认“好的/要/帮我生成”等首次肌肤日记语境，"
+            "优先使用 `skin_diary.first_entry`；不要先询问是否进入肌肤日记，直接进入 handoff。"
         )
     return (
         "【肌肤日记路由事实】最近一次图片分析任务已完成。"
@@ -113,4 +113,3 @@ def _build_skin_diary_route_fact(*, submitted_count: int) -> str:
         "如果当前对话进入肌肤日记相关语境，优先使用 `skin_diary.offer_refresh`；"
         "先询问是否需要更新或刷新肌肤日记。"
     )
-

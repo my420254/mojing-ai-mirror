@@ -71,15 +71,6 @@ class NotifySkinDiaryChatTool(Tool):
                 ok=False,
             )
 
-        message = (
-            f"{query}\n\n"
-            "【任务要求】\n"
-            "主 Agent 已将本轮判断为肌肤日记生成或刷新任务。"
-            "请优先调用 generate_skin_diary 工具；如果工具返回 deferred/deduped/failed，"
-            "再根据工具反馈自然回复用户。"
-            "不要在未调用工具的情况下说新版肌肤日记已经进入生成队列。"
-        )
-
         # session_key 直接派生，不需要查 DB
         skin_session_key = f"skin_diary:{self._tenant_key}"
         return TaskEnvelope(
@@ -87,10 +78,19 @@ class NotifySkinDiaryChatTool(Tool):
             payload={
                 "session_key": skin_session_key,
                 "tenant_key": self._tenant_key,
-                "message": message,
+                "message": query,
+                "user_query": query,
                 "action_key": "skin_diary.handoff",
                 "source": "notify_skin_diary_chat",
                 "origin_session_key": self._origin_session_key,
+                "handoff_contract": {
+                    "kind": "skin_diary",
+                    "intent": "generate_or_refresh",
+                    "required_tool": "generate_skin_diary",
+                    "show_existing_first": False,
+                    "allow_natural_reply_only_on": ["deferred", "deduped", "failed"],
+                    "forbid_claiming_completion_without_tool": True,
+                },
             },
             stream=MojingTaskStream.SUBAGENT_DISPATCH,
             tenant_key=self._tenant_key,

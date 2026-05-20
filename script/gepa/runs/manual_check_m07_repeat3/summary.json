@@ -1,0 +1,25 @@
+{
+  "run_count": 3,
+  "scenario_count": 1,
+  "pass_count": 3,
+  "fail_count": 0,
+  "mean_score": 1.0,
+  "min_score": 1.0,
+  "max_score": 1.0,
+  "stability": [
+    {
+      "scenario_path": "/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/scenarios/main/M07_novice_no_dispatch.yaml",
+      "scenario_id": "M07_novice_no_dispatch",
+      "status": "stable_pass",
+      "pass_count": 3,
+      "run_count": 3,
+      "mean_score": 1.0,
+      "scores": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    }
+  ],
+  "failed_scenarios": []
+}

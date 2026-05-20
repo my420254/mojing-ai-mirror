@@ -27,6 +27,7 @@ from Mojing.agent.first_token import FirstTokenAgent
 from Mojing.agent.main_agent import MainAgent
 from Mojing.agent.postprocess import PostprocessHook
 from Mojing.api.event_hub import EventHub
+from Mojing.api.session_ingress import MainSessionIngressCoordinator, UserTurnExecutionContext
 from Mojing.config import (
     make_cabinet_product_research_timeout_min,
     make_db_kwargs,
@@ -46,6 +47,7 @@ from Mojing.config import (
     make_task_queue,
     make_task_stream_prefix,
 )
+from Mojing.runtime.activations import RuntimeActivationService
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.storage.cron_repo import CronRepository
 from Mojing.storage.database import Database
@@ -79,6 +81,7 @@ class AppContainer:
 
     # Agent
     main_agent: MainAgent
+    main_session_ingress: MainSessionIngressCoordinator | None
     first_token_agent: FirstTokenAgent | None
     sessions: SessionStore
     subagent_store: SubagentStore
@@ -336,6 +339,17 @@ async def build_container() -> AppContainer:
     )
     logger.info("SubagentStore 就绪：subagents={}", [a.name for a in subagents])
 
+    app_container: AppContainer | None = None
+
+    async def _enqueue_skin_diary_activation(**kwargs):
+        if app_container is None or app_container.main_session_ingress is None:
+            raise RuntimeError("main_session_ingress is not ready")
+        return await app_container.main_session_ingress.submit_system_activation(**kwargs)
+
+    activation_service = RuntimeActivationService(
+        enqueue_fn=_enqueue_skin_diary_activation,
+    )
+
     cron_scheduler = CronScheduler(
         cron_repo=cron_repo,
         session_store=sessions,
@@ -462,6 +476,7 @@ async def build_container() -> AppContainer:
                         skin_diary_result_repo=skin_diary_result_repo,
                         skincare_cabinet_repo=skincare_cabinet_repo,
                         publish_fn=event_hub.publish,
+                        activation_service=activation_service,
                         crop_endpoint_url=_skin_diary_crop_url,
                         crop_timeout_s=_skin_diary_crop_timeout_s,
                     ),
@@ -519,13 +534,14 @@ async def build_container() -> AppContainer:
         "skin_diary / cabinet_product / deep_research / subagent_dispatch / wait_external-monitor / background(legacy)"
     )
 
-    return AppContainer(
+    app_container = AppContainer(
         db=db,
         llm=llm,
         runtime=runtime,
         event_hub=event_hub,
         task_scope_locks=task_scope_locks,
         main_agent=main_agent,
+        main_session_ingress=None,
         first_token_agent=first_token_agent,
         sessions=sessions,
         subagent_store=subagent_store,
@@ -547,3 +563,33 @@ async def build_container() -> AppContainer:
         action_usage_repo=action_usage_repo,
         worker_tasks=worker_tasks,
     )
+
+    from Mojing.api.routes.chat import _run_turn
+
+    async def _run_ctx(ctx: UserTurnExecutionContext) -> None:
+        await _run_turn(
+            app_container,
+            ctx.session_key,
+            ctx.tenant_key,
+            ctx.message,
+            ctx.queue,
+            on_text=ctx.on_text,
+            on_done=ctx.on_done,
+            on_error=ctx.on_error,
+            on_first_token_text=ctx.on_first_token_text,
+            on_first_token_status=ctx.on_first_token_status,
+            media=ctx.media,
+            message_id=ctx.message_id,
+            device_id=ctx.device_id,
+            device_code=ctx.device_code,
+            prompt_surface=ctx.prompt_surface,
+            report_id=ctx.report_id,
+            origin_session_key=ctx.origin_session_key,
+        )
+
+    app_container.main_session_ingress = MainSessionIngressCoordinator(
+        _run_ctx,
+        sessions=sessions,
+        publish_event=event_hub.publish,
+    )
+    return app_container

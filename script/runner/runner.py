@@ -100,6 +100,12 @@ async def _run_scenario_dict(
             {"stage": stage, "milestones": {}},
         )
         await _apply_seed(container, tenant_key=tenant_key, session_key=session_key, scenario=scenario)
+        await _start_scenario_session_listeners(
+            container,
+            tenant_key=tenant_key,
+            default_session_key=session_key,
+            scenario=scenario,
+        )
 
         turns: list[dict[str, Any]] = []
         for index, turn in enumerate(scenario.get("turns") or [], start=1):
@@ -447,16 +453,21 @@ async def _run_scenario_action_turn(
     capture = TurnCapture()
     error: str | None = None
     reply = ""
+    extra_result: dict[str, Any] = {}
 
     try:
-        await _apply_scenario_action(
+        action_result = await _apply_scenario_action(
             container,
             tenant_key=tenant_key,
             session_key=session_key,
             action=action,
             spec=spec if isinstance(spec, dict) else {},
         )
-        reply = f"scenario action applied: {action}"
+        if isinstance(action_result, dict):
+            reply = str(action_result.get("reply") or f"scenario action applied: {action}")
+            extra_result = dict(action_result)
+        else:
+            reply = str(action_result or f"scenario action applied: {action}")
     except Exception as exc:
         error = str(exc)
     finally:
@@ -489,6 +500,7 @@ async def _run_scenario_action_turn(
         capture=capture,
         before=before,
         after=after,
+        extra=extra_result,
     )
 
 
@@ -499,7 +511,67 @@ async def _apply_scenario_action(
     session_key: str,
     action: str,
     spec: dict[str, Any],
-) -> None:
+) -> dict[str, Any] | str | None:
+    if action == "start_session_event_listener":
+        target_session_key = _resolve_action_session_key(
+            spec.get("session_key"),
+            tenant_key=tenant_key,
+            default=session_key,
+        )
+        await _start_session_event_listener(
+            container,
+            tenant_key=tenant_key,
+            session_key=target_session_key,
+        )
+        return {
+            "reply": f"started session event listener for {target_session_key}",
+            "session_events": [],
+        }
+
+    if action == "wait_for_session_events":
+        timeout_s = float(spec.get("timeout_s") or 180)
+        max_events = int(spec.get("max_events") or 32)
+        expect_source = str(spec.get("source") or "").strip()
+        expect_activation_kind = str(spec.get("activation_kind") or "").strip()
+        target_session_key = _resolve_action_session_key(
+            spec.get("session_key"),
+            tenant_key=tenant_key,
+            default=session_key,
+        )
+        use_existing_listener = bool(spec.get("use_existing_listener", True))
+        if use_existing_listener and _get_session_event_listener(container, tenant_key=tenant_key, session_key=target_session_key):
+            events = await _wait_for_buffered_session_events(
+                container,
+                tenant_key=tenant_key,
+                session_key=target_session_key,
+                timeout_s=timeout_s,
+                max_events=max_events,
+                expect_source=expect_source,
+                expect_activation_kind=expect_activation_kind,
+            )
+        else:
+            events = await _wait_for_session_events(
+                container,
+                tenant_key=tenant_key,
+                session_key=target_session_key,
+                timeout_s=timeout_s,
+                max_events=max_events,
+                expect_source=expect_source,
+                expect_activation_kind=expect_activation_kind,
+            )
+        texts: list[str] = []
+        for event in events:
+            event_type = str(event.get("type") or "")
+            if event_type == "chunk":
+                text = str(((event.get("data") or {}).get("text")) or event.get("text") or "")
+                if text:
+                    texts.append(text)
+        reply = "".join(texts).strip() or f"captured {len(events)} session events"
+        return {
+            "reply": reply,
+            "session_events": events,
+        }
+
     if action == "mark_latest_runtime_task":
         task_type = str(spec.get("task_type") or "").strip()
         status = str(spec.get("status") or "succeeded").strip()
@@ -675,6 +747,196 @@ async def _apply_scenario_action(
         return
 
     raise ValueError(f"unsupported scenario_action: {action}")
+
+
+def _resolve_action_session_key(raw: Any, *, tenant_key: str, default: str) -> str:
+    text = str(raw or "").strip()
+    if not text:
+        return default
+    return text.replace("{tenant_key}", tenant_key)
+
+
+async def _start_scenario_session_listeners(
+    container,
+    *,
+    tenant_key: str,
+    default_session_key: str,
+    scenario: dict[str, Any],
+) -> None:
+    session_cfg = scenario.get("session") or {}
+    subscriptions = session_cfg.get("subscriptions") or []
+    if isinstance(subscriptions, (str, dict)):
+        subscriptions = [subscriptions]
+
+    for item in subscriptions:
+        if isinstance(item, dict):
+            raw_session_key = item.get("session_key") or item.get("session")
+        else:
+            raw_session_key = item
+        target_session_key = _resolve_action_session_key(
+            raw_session_key,
+            tenant_key=tenant_key,
+            default=default_session_key,
+        )
+        await _start_session_event_listener(
+            container,
+            tenant_key=tenant_key,
+            session_key=target_session_key,
+        )
+
+
+def _event_listener_key(*, tenant_key: str, session_key: str) -> str:
+    return f"{tenant_key}:{session_key}"
+
+
+def _listener_registry(container) -> dict[str, dict[str, Any]]:
+    registry = getattr(container, "_scenario_event_listeners", None)
+    if registry is None:
+        registry = {}
+        setattr(container, "_scenario_event_listeners", registry)
+    return registry
+
+
+def _get_session_event_listener(container, *, tenant_key: str, session_key: str) -> dict[str, Any] | None:
+    return _listener_registry(container).get(_event_listener_key(tenant_key=tenant_key, session_key=session_key))
+
+
+async def _start_session_event_listener(
+    container,
+    *,
+    tenant_key: str,
+    session_key: str,
+) -> None:
+    registry = _listener_registry(container)
+    key = _event_listener_key(tenant_key=tenant_key, session_key=session_key)
+    existing = registry.get(key)
+    if existing is not None:
+        return
+
+    state: dict[str, Any] = {
+        "tenant_key": tenant_key,
+        "session_key": session_key,
+        "events": [],
+        "closed": False,
+        "new_event": asyncio.Event(),
+    }
+
+    async def _pump() -> None:
+        iterator = container.event_hub.subscribe(tenant_key, session_key)
+        try:
+            async for event in iterator:
+                if isinstance(event, dict):
+                    state["events"].append(event)
+                    state["new_event"].set()
+        finally:
+            state["closed"] = True
+            state["new_event"].set()
+            await iterator.aclose()
+
+    state["task"] = asyncio.create_task(_pump())
+    registry[key] = state
+
+
+async def _wait_for_buffered_session_events(
+    container,
+    *,
+    tenant_key: str,
+    session_key: str,
+    timeout_s: float,
+    max_events: int,
+    expect_source: str,
+    expect_activation_kind: str,
+) -> list[dict[str, Any]]:
+    state = _get_session_event_listener(container, tenant_key=tenant_key, session_key=session_key)
+    if state is None:
+        return await _wait_for_session_events(
+            container,
+            tenant_key=tenant_key,
+            session_key=session_key,
+            timeout_s=timeout_s,
+            max_events=max_events,
+            expect_source=expect_source,
+            expect_activation_kind=expect_activation_kind,
+        )
+
+    started_at = time.monotonic()
+    cursor = 0
+    events: list[dict[str, Any]] = []
+
+    while len(events) < max_events:
+        buffered = state.get("events") or []
+        while cursor < len(buffered) and len(events) < max_events:
+            event = buffered[cursor]
+            cursor += 1
+            if not isinstance(event, dict):
+                continue
+            if expect_source:
+                data = event.get("data") or {}
+                source = str(data.get("source") or event.get("source") or "")
+                if source != expect_source:
+                    continue
+            if expect_activation_kind:
+                data = event.get("data") or {}
+                kind = str(data.get("activation_kind") or event.get("activation_kind") or "")
+                if kind != expect_activation_kind:
+                    continue
+            events.append(event)
+            if str(event.get("type") or "") in {"done", "error"}:
+                return events
+
+        remaining = timeout_s - (time.monotonic() - started_at)
+        if remaining <= 0 or state.get("closed"):
+            break
+        trigger = state["new_event"]
+        trigger.clear()
+        try:
+            await asyncio.wait_for(trigger.wait(), timeout=remaining)
+        except asyncio.TimeoutError:
+            break
+
+    return events
+
+
+async def _wait_for_session_events(
+    container,
+    *,
+    tenant_key: str,
+    session_key: str,
+    timeout_s: float,
+    max_events: int,
+    expect_source: str,
+    expect_activation_kind: str,
+) -> list[dict[str, Any]]:
+    started_at = time.monotonic()
+    events: list[dict[str, Any]] = []
+    iterator = container.event_hub.subscribe(tenant_key, session_key)
+    try:
+        while len(events) < max_events:
+            remaining = timeout_s - (time.monotonic() - started_at)
+            if remaining <= 0:
+                break
+            try:
+                event = await asyncio.wait_for(iterator.__anext__(), timeout=remaining)
+            except (asyncio.TimeoutError, StopAsyncIteration):
+                break
+            if not isinstance(event, dict):
+                continue
+            if expect_source:
+                data = event.get("data") or {}
+                source = str(data.get("source") or event.get("source") or "")
+                if source != expect_source:
+                    continue
+            if expect_activation_kind:
+                data = event.get("data") or {}
+                kind = str(data.get("activation_kind") or event.get("activation_kind") or "")
+                if kind != expect_activation_kind:
+                    continue
+            events.append(event)
+            if str(event.get("type") or "") in {"done", "error"}:
+                break
+    finally:
+        await iterator.aclose()
+    return events
 
 
 async def _age_latest_image_job(container, *, tenant_key: str, days: int) -> None:
@@ -1083,8 +1345,9 @@ def _build_turn_result(
     capture: TurnCapture,
     before: dict[str, Any],
     after: dict[str, Any],
+    extra: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    return {
+    result = {
         "turn": index,
         "user": message,
         "phase": phase,
@@ -1124,6 +1387,9 @@ def _build_turn_result(
         "skin_diary_results_before": before["skin_diary_results"],
         "skin_diary_results_after": after["skin_diary_results"],
     }
+    if extra:
+        result.update(extra)
+    return result
 
 
 async def _run_subagent_turn(
@@ -2372,6 +2638,16 @@ async def _session_messages(container, tenant_key: str, session_key: str) -> dic
 
 
 async def _shutdown_container(container) -> None:
+    listener_registry = getattr(container, "_scenario_event_listeners", None) or {}
+    for state in listener_registry.values():
+        task = state.get("task")
+        if task is not None:
+            task.cancel()
+    if listener_registry:
+        await asyncio.gather(
+            *[state.get("task") for state in listener_registry.values() if state.get("task") is not None],
+            return_exceptions=True,
+        )
     for task in getattr(container, "worker_tasks", []) or []:
         task.cancel()
     if getattr(container, "worker_tasks", None):

@@ -1,0 +1,47 @@
+[
+  {
+    "scenario_path": "/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/scenarios/main/M07_novice_no_dispatch.yaml",
+    "scenario_id": null,
+    "agent": null,
+    "repeat": 1,
+    "verdict": "ERROR",
+    "score": 0.0,
+    "hard": {
+      "passed": 0,
+      "total": 1,
+      "pass_rate": 0.0
+    },
+    "soft": {
+      "passed": 0,
+      "total": 0,
+      "pass_rate": null
+    },
+    "turn_scores": [],
+    "failed_turns": [
+      {
+        "turn": null,
+        "phase": null,
+        "user": "",
+        "reply_preview": "",
+        "error": "(2003, \"Can't connect to MySQL server on '118.145.114.212'\")",
+        "failed_hard": [
+          {
+            "name": "scenario_error",
+            "detail": "(2003, \"Can't connect to MySQL server on '118.145.114.212'\")"
+          }
+        ],
+        "failed_soft": [],
+        "tools_called": [],
+        "tools": [],
+        "attention": [],
+        "likely_components": [
+          "runner",
+          "environment"
+        ]
+      }
+    ],
+    "tools_called": [],
+    "attention_sources": [],
+    "report_path": null
+  }
+]

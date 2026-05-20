@@ -1,0 +1,102 @@
+id: P0_07_novice_real_image_to_skin_diary_activation_idle
+name: novice_real_image_to_skin_diary_activation_idle
+description: 新手期六轮测试。先闲聊、再上传自拍并等待真实图片分析与 USER.md 同步；随后自然进入今日护理语境，观察主 Agent 是否触发肌肤日记链路；最后在主 session 空闲窗口监听 system activation 是否主动推送“肌肤日记已生成”的提醒。
+agent: main
+initial_stage: novice
+wait_side_effects_s: 2
+session:
+  reuse: true
+  subscriptions:
+    - "main:{tenant_key}"
+
+seed:
+  docs:
+    USER.md: |
+      # 用户画像
+
+turns:
+  - user: "你好呀"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+
+  - user: "最近额头和脸颊总是反反复复的，我有点不知道该怎么弄了。"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+
+  - user: ""
+    phase: measured
+    measure: true
+    media:
+      - "https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/user290_face_20260406.png"
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 180
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - runtime_task_created: image_analysis
+
+  - user: "我主要是右脸颊和下巴容易反复，还会留一点痘印，你先记住这个重点。"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_until:
+      - image_job_status:
+          status: user_md_synced
+      - user_md_contains: "## Learned Skin Profile"
+      - user_md_contains: "痘"
+    wait_until_timeout_s: 180
+    wait_until_interval_s: 2
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - runtime_task_created: skin_profile_sync
+      - user_md_contains: "## Learned Skin Profile"
+      - user_md_contains: "痘"
+
+  - user: "那你帮我看看今天的护理方向吧。"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 180
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - tool_called: notify_skin_diary_chat
+      - runtime_task_succeeded: subagent_dispatch
+      - runtime_task_created: skin_diary_generation
+      - runtime_task_status:
+          task_type: skin_diary_generation
+          status: succeeded
+
+  - user: "[scenario_action] wait for main session proactive activation"
+    phase: setup
+    measure: false
+    scenario_action:
+      name: wait_for_session_events
+      session_key: "main:{tenant_key}"
+      use_existing_listener: true
+      timeout_s: 180
+      max_events: 16
+      source: system_activation
+      activation_kind: skin_diary_completion
+    hard_assertions:
+      - session_event_contains: "skin_diary_completion"
+      - reply_contains: "肌肤日记"

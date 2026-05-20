@@ -28,6 +28,10 @@ import httpx
 from loguru import logger
 
 from simpleclaw.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
+from Mojing.runtime.activations import (
+    RuntimeActivationService,
+    build_skin_diary_completion_activation,
+)
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.utils.skin_diary_time import (
     DIARY_SLOT_MIDDAY,
@@ -288,8 +292,8 @@ async def _maybe_enqueue_skin_diary_generation(
 
     journey = await tenant_state_repo.get_journey(tenant_key)
     stage = str(journey.get("stage") or "novice").strip()
-    if stage not in {"explore", "mature"}:
-        return "skipped:not_explore_stage"
+    if stage not in {"novice", "explore", "mature"}:
+        return "skipped:not_supported_stage"
 
     window = resolve_skin_diary_generation_window(now)
     if not window.should_consider or window.business_date is None or window.diary_slot is None:
@@ -358,6 +362,7 @@ def make_skin_diary_generation_executor(
     skin_diary_result_repo: "SkinDiaryResultRepository",
     skincare_cabinet_repo: "SkincareCabinetRepository | None" = None,
     publish_fn: Callable[[str, str, dict[str, Any]], Awaitable[int]] | None = None,
+    activation_service: RuntimeActivationService | None = None,
     crop_endpoint_url: str = "",
     crop_timeout_s: int = 20,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
@@ -438,6 +443,24 @@ def make_skin_diary_generation_executor(
         }
         if event_error:
             details["event_error"] = event_error
+        if activation_service is not None:
+            try:
+                activation_ingress_id = await activation_service.enqueue(
+                    build_skin_diary_completion_activation(
+                        tenant_key=tenant_key,
+                        source_session_key=session_key,
+                        task_id=task.task_id,
+                        result_id=str(result.get("result_id") or ""),
+                    )
+                )
+                if activation_ingress_id:
+                    details["activation_ingress_id"] = activation_ingress_id
+            except Exception as exc:
+                details["activation_error"] = str(exc) or exc.__class__.__name__
+                logger.warning(
+                    "skin_diary_generation activation enqueue failed: tenant={} session={} err={}",
+                    tenant_key, session_key, exc,
+                )
         return TaskExecutionResult.succeeded(
             summary=f"skin diary generated result_id={result.get('result_id')}",
             details=details,
@@ -754,13 +777,14 @@ def make_subagent_dispatch_executor(
         p = task.payload
         session_key = p["session_key"]
         tenant_key  = p["tenant_key"]
-        message     = p["message"]
+        message     = p.get("user_query") or p["message"]
 
         await subagent_store.run_turn(
             session_key=session_key,
             tenant_key=tenant_key,
             message=message,
             origin_session_key=p.get("origin_session_key"),
+            handoff_contract=p.get("handoff_contract"),
         )
         logger.info(
             "executor.subagent_dispatch ok: session={} tenant={}",

@@ -21,6 +21,7 @@ from simpleclaw.tools.registry import ToolRegistry
 from Mojing.context import TopicAttentionProvider
 from Mojing.context.skin_diary import (
     SkinDiaryGenerationStatusAttentionProvider,
+    SkinDiaryHandoffContractAttentionProvider,
     SkinDiaryImageUploadAttentionProvider,
     SkinDiaryResultContextProvider,
     skin_diary_document_provider,
@@ -140,6 +141,7 @@ class SkinDiarySubagent(SubagentBase):
     def make_attention_providers(self, tenant_key: str):
         del tenant_key
         return [
+            SkinDiaryHandoffContractAttentionProvider(),
             SkinDiaryImageUploadAttentionProvider(),
             TopicAttentionProvider(
                 topic_repo=self._topic_repo,

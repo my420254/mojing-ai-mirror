@@ -1,0 +1,4 @@
+# Novice Day 1 real set.
+# Expensive/slower holdout: real image analysis, skin diary generation, and main-session completion activation.
+
+script/scenarios/phases/P0_07_novice_real_image_to_skin_diary_activation_idle.yaml

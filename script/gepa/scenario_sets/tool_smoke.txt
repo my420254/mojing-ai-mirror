@@ -1,0 +1,12 @@
+# First prompt-evaluation calibration set.
+# Keep this small and tool-oriented until the scoring signal is trusted.
+
+script/scenarios/main/M01_normal_chat.yaml
+script/scenarios/main/M05_retrieve_text_memory.yaml
+script/scenarios/main/M06_dispatch_deep_report.yaml
+script/scenarios/main/M07_novice_no_dispatch.yaml
+script/scenarios/main/M08_image_no_dispatch.yaml
+script/scenarios/image_lifecycle/I01_upload_auto_image_analysis.yaml
+script/scenarios/image_lifecycle/I05_retrieve_historical_image_question.yaml
+script/scenarios/skincare_cabinet/C1_00_image_first_turn_prompt.yaml
+script/scenarios/skincare_cabinet/C1_01_first_product_not_found.yaml

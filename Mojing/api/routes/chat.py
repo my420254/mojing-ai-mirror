@@ -17,6 +17,7 @@ from simpleclaw.core.timing import elapsed_ms, mark_turn_start
 
 from Mojing.agent.capabilities import capabilities_from_device_context
 from Mojing.agent.first_token import build_first_token_user_message, join_first_token_reply
+from Mojing.api.session_ingress import MainSessionIngressCoordinator
 from Mojing.api.request_utils import normalize_session_key, resolve_agent_chat_context, resolve_volcano_context
 
 router = APIRouter()
@@ -30,6 +31,13 @@ _SSE_HEADERS = {
 
 def _get_container(request: Request):
     return request.app.state.container
+
+
+def _get_main_session_ingress(c) -> MainSessionIngressCoordinator:
+    coordinator = getattr(c, "main_session_ingress", None)
+    if coordinator is None:
+        raise RuntimeError("main_session_ingress is not initialized")
+    return coordinator
 
 
 # ---------------------------------------------------------------------------
@@ -523,19 +531,27 @@ async def agent_chat(request: Request) -> StreamingResponse | JSONResponse:
         return f"data: {data}\n\n"
 
     queue: asyncio.Queue[str | None] = asyncio.Queue(maxsize=128)
+    ingress = _get_main_session_ingress(c)
+    ingress_id = await ingress.submit_user_message(
+        session_key=session_key,
+        tenant_key=tenant_key,
+        message=message,
+        queue=queue,
+        on_text=on_text,
+        on_done=on_done,
+        on_error=on_error,
+        on_first_token_text=on_first_token_text,
+        on_first_token_status=on_first_token_status,
+        media=ctx["media"],
+        message_id=ctx.get("message_id"),
+        device_id=ctx.get("device_id"),
+        device_code=ctx.get("device_code"),
+        prompt_surface=ctx.get("prompt_surface", "app"),
+        report_id=ctx.get("report_id"),
+        origin_session_key=ctx.get("origin_session_key"),
+    )
 
     async def _event_stream():
-        task = asyncio.create_task(
-            _run_turn(c, session_key, tenant_key, message, queue,
-                      on_text=on_text, on_done=on_done, on_error=on_error,
-                      on_first_token_text=on_first_token_text,
-                      on_first_token_status=on_first_token_status,
-                      media=ctx["media"], message_id=ctx.get("message_id"),
-                      device_id=ctx.get("device_id"), device_code=ctx.get("device_code"),
-                      prompt_surface=ctx.get("prompt_surface", "app"),
-                      report_id=ctx.get("report_id"),
-                      origin_session_key=ctx.get("origin_session_key"))
-        )
         try:
             while True:
                 item = await queue.get()
@@ -543,8 +559,7 @@ async def agent_chat(request: Request) -> StreamingResponse | JSONResponse:
                     break
                 yield item.encode()
         finally:
-            if not task.done():
-                task.cancel()
+            await ingress.cancel(ingress_id)
 
     return StreamingResponse(_event_stream(), media_type="text/event-stream", headers=_SSE_HEADERS)
 
@@ -596,17 +611,24 @@ async def volcano_chat(request: Request) -> StreamingResponse:
         return _chunk({"content": f"[Error: {msg}]"}, finish_reason="stop") + "data: [DONE]\n\n"
 
     queue: asyncio.Queue[str | None] = asyncio.Queue(maxsize=128)
+    ingress = _get_main_session_ingress(c)
+    ingress_id = await ingress.submit_user_message(
+        session_key=session_key,
+        tenant_key=tenant_key,
+        message=message,
+        queue=queue,
+        on_text=on_text,
+        on_done=on_done,
+        on_error=on_error,
+        media=ctx["media"],
+        device_id=ctx.get("device_id"),
+        device_code=ctx.get("device_code"),
+        prompt_surface=ctx.get("prompt_surface", "device"),
+        origin_session_key=ctx.get("origin_session_key"),
+    )
 
     async def _event_stream():
         yield _chunk({"role": "assistant"}).encode()
-        task = asyncio.create_task(
-            _run_turn(c, session_key, tenant_key, message, queue,
-                      on_text=on_text, on_done=on_done, on_error=on_error,
-                      media=ctx["media"],
-                      device_id=ctx.get("device_id"), device_code=ctx.get("device_code"),
-                      prompt_surface=ctx.get("prompt_surface", "device"),
-                      origin_session_key=ctx.get("origin_session_key"))
-        )
         try:
             while True:
                 item = await queue.get()
@@ -614,7 +636,6 @@ async def volcano_chat(request: Request) -> StreamingResponse:
                     break
                 yield item.encode()
         finally:
-            if not task.done():
-                task.cancel()
+            await ingress.cancel(ingress_id)
 
     return StreamingResponse(_event_stream(), media_type="text/event-stream", headers=_SSE_HEADERS)
