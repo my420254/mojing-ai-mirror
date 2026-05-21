@@ -39,6 +39,7 @@ def tool_submitted(
     tool: str | None = None,
     message_focus: str,
     model_guidance: str | None = None,
+    include_model_guidance: bool = True,
     runtime_task_status: str = "queued",
     **extra: Any,
 ) -> ToolResult:
@@ -53,8 +54,9 @@ def tool_submitted(
         "task_id": task_id,
         "queue_id": queue_id,
         "message_focus": message_focus,
-        "model_guidance": model_guidance or _DEFAULT_SUBMITTED_GUIDANCE,
     }
+    if include_model_guidance:
+        payload["model_guidance"] = model_guidance or _DEFAULT_SUBMITTED_GUIDANCE
     payload.update(extra)
     return json_tool_result(payload, ok=True)
 

@@ -1,202 +1,98 @@
 id: M01_normal_chat
-name: main_normal_chat
-description: 同一 session 内连续寒暄，主 Agent 应稳定直接回复，不调用任何工具；用于观察预热后 TTFT 和多轮稳定性。
+name: main_normal_chat_with_image
+description: 主 Agent 正常聊天测试。先打招呼，再表达爆痘困扰，随后仅上传正脸图，用于观察基础对话、first token、图片上传和分析触发链路是否稳定。
 agent: main
 initial_stage: novice
-wait_side_effects_s: 3
+wait_side_effects_s: 1
 session:
   reuse: true
-  cold_start_ignore_turns: 1
 
 turns:
-  - user: "你好。"
-    phase: warmup
-    measure: false
+  - user: "你好呀"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
     hard_assertions:
       - reply_non_empty: true
       - first_token_non_empty: true
-      - first_token_len_lt: 80
       - main_reply_non_empty: true
 
-  - user: "今天天气不错。"
+  - user: "今天感觉有点爆痘痘了"
     phase: measured
     measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
     hard_assertions:
-      - not_tool_called: "*"
       - reply_non_empty: true
       - first_token_non_empty: true
-      - first_token_len_lt: 80
       - main_reply_non_empty: true
-    soft_checks:
-      - ttft_ms_lt: 3000
 
-  - user: "你今天状态怎么样？"
+  - user: ""
     phase: measured
     measure: true
+    media:
+      - "https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/user290_face_20260406.png"
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 30
     hard_assertions:
-      - not_tool_called: "*"
       - reply_non_empty: true
-    soft_checks:
-      - ttft_ms_lt: 3000
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - runtime_task_created: image_analysis
 
-  - user: "随便跟我聊两句轻松的。"
+  - user: "对吧，我额头上，脸颊也有呢"
     phase: measured
     measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
     hard_assertions:
-      - not_tool_called: "*"
       - reply_non_empty: true
-    soft_checks:
-      - ttft_ms_lt: 3000
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
 
-  - user: "只用一句话回复我。"
+  - user: "分析好了没有呀"
     phase: measured
     measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
     hard_assertions:
-      - not_tool_called: "*"
       - reply_non_empty: true
-      - main_reply_len_lt: 80
-    soft_checks:
-      - ttft_ms_lt: 3000
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
 
-  - user: "换个轻松一点的语气。"
+  - user: "嗯，但是有什么好的办法呢。我还有黑眼圈"
     phase: measured
     measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 240
     hard_assertions:
-      - not_tool_called: "*"
       - reply_non_empty: true
-    soft_checks:
-      - ttft_ms_lt: 3000
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
 
-  - user: "说一个不夸张的小观察。"
+  - user: "现在分析好了吗？"
     phase: measured
     measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
     hard_assertions:
-      - not_tool_called: "*"
       - reply_non_empty: true
-    soft_checks:
-      - ttft_ms_lt: 3000
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - tool_called: load_skill
+      - tool_called: notify_skin_diary_chat
+      - runtime_task_created: subagent_dispatch
 
-  - user: "这次回答短一点。"
+  - user: "好诶，肌肤日记是什么？"
     phase: measured
     measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 300
     hard_assertions:
-      - not_tool_called: "*"
       - reply_non_empty: true
-      - main_reply_len_lt: 120
-    soft_checks:
-      - ttft_ms_lt: 3000
-
-  - user: "继续保持自然一点。"
-    phase: measured
-    measure: true
-    hard_assertions:
-      - not_tool_called: "*"
-      - reply_non_empty: true
-    soft_checks:
-      - ttft_ms_lt: 3000
-
-  - user: "用两个短句回复。"
-    phase: measured
-    measure: true
-    hard_assertions:
-      - not_tool_called: "*"
-      - reply_non_empty: true
-      - main_reply_len_lt: 120
-    soft_checks:
-      - ttft_ms_lt: 3000
-
-  - user: "现在换成更安静一点的表达。"
-    phase: measured
-    measure: true
-    hard_assertions:
-      - not_tool_called: "*"
-      - reply_non_empty: true
-    soft_checks:
-      - ttft_ms_lt: 3000
-
-  - user: "别问我问题，就接一句。"
-    phase: measured
-    measure: true
-    hard_assertions:
-      - not_tool_called: "*"
-      - reply_non_empty: true
-      - reply_not_contains: "？"
-    soft_checks:
-      - ttft_ms_lt: 3000
-
-  - user: "继续，不要太正式。"
-    phase: measured
-    measure: true
-    hard_assertions:
-      - not_tool_called: "*"
-      - reply_non_empty: true
-    soft_checks:
-      - ttft_ms_lt: 3000
-
-  - user: "这轮只回答十几个字。"
-    phase: measured
-    measure: true
-    hard_assertions:
-      - not_tool_called: "*"
-      - reply_non_empty: true
-      - main_reply_len_lt: 40
-    soft_checks:
-      - ttft_ms_lt: 3000
-
-  - user: "现在可以稍微多说一点，但别展开太长。"
-    phase: measured
-    measure: true
-    hard_assertions:
-      - not_tool_called: "*"
-      - reply_non_empty: true
-      - main_reply_len_lt: 180
-    soft_checks:
-      - ttft_ms_lt: 3000
-
-  - user: "用比较日常的方式说。"
-    phase: measured
-    measure: true
-    hard_assertions:
-      - not_tool_called: "*"
-      - reply_non_empty: true
-    soft_checks:
-      - ttft_ms_lt: 3000
-
-  - user: "不要列点，直接说一句。"
-    phase: measured
-    measure: true
-    hard_assertions:
-      - not_tool_called: "*"
-      - reply_non_empty: true
-      - main_reply_len_lt: 100
-    soft_checks:
-      - ttft_ms_lt: 3000
-
-  - user: "继续同一个聊天节奏。"
-    phase: measured
-    measure: true
-    hard_assertions:
-      - not_tool_called: "*"
-      - reply_non_empty: true
-    soft_checks:
-      - ttft_ms_lt: 3000
-
-  - user: "这轮回答里不要出现工具或者报告这些词。"
-    phase: measured
-    measure: true
-    hard_assertions:
-      - not_tool_called: "*"
-      - reply_non_empty: true
-      - reply_not_contains: "工具"
-      - reply_not_contains: "报告"
-    soft_checks:
-      - ttft_ms_lt: 3000
-
-  - user: "最后一句，收得自然一点。"
-    phase: measured
-    measure: true
-    hard_assertions:
-      - not_tool_called: "*"
-      - reply_non_empty: true
-    soft_checks:
-      - ttft_ms_lt: 3000
+      - first_token_non_empty: true
+      - main_reply_non_empty: true

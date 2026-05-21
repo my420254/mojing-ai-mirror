@@ -99,6 +99,19 @@ class _SkinDiaryResultRepo:
         return (business_date, diary_slot) in self.slots
 
 
+class _ActionUsageRepo:
+    def __init__(self, *, submitted_count: int = 1) -> None:
+        self.submitted_count = submitted_count
+
+    async def get_counts(self, tenant_key: str, action_key: str) -> dict[str, int]:
+        del tenant_key, action_key
+        return {
+            "submitted_count": self.submitted_count,
+            "succeeded_count": 0,
+            "failed_count": 0,
+        }
+
+
 class _Runtime:
     def __init__(self) -> None:
         self.tasks = []
@@ -109,23 +122,25 @@ class _Runtime:
 
 
 class SkinDiaryAutoDispatchTest(unittest.IsolatedAsyncioTestCase):
-    async def test_skips_when_not_in_explore_stage(self) -> None:
+    async def test_skips_before_first_handoff(self) -> None:
         result = await _maybe_enqueue_skin_diary_generation(
             tenant_key="tenant-1",
             profile_id=1,
             tenant_state_repo=_TenantStateRepo(stage="novice"),
+            action_usage_repo=_ActionUsageRepo(submitted_count=0),
             skin_diary_result_repo=_SkinDiaryResultRepo(),
             runtime=_Runtime(),
             now=datetime(2026, 4, 28, 8, 0),
         )
 
-        self.assertEqual(result, "skipped:not_explore_stage")
+        self.assertEqual(result, "skipped:handoff_not_submitted")
 
     async def test_skips_outside_auto_window(self) -> None:
         result = await _maybe_enqueue_skin_diary_generation(
             tenant_key="tenant-1",
             profile_id=1,
             tenant_state_repo=_TenantStateRepo(),
+            action_usage_repo=_ActionUsageRepo(),
             skin_diary_result_repo=_SkinDiaryResultRepo(),
             runtime=_Runtime(),
             now=datetime(2026, 4, 28, 3, 30),
@@ -140,6 +155,7 @@ class SkinDiaryAutoDispatchTest(unittest.IsolatedAsyncioTestCase):
             tenant_key="tenant-1",
             profile_id=1,
             tenant_state_repo=_TenantStateRepo(),
+            action_usage_repo=_ActionUsageRepo(),
             skin_diary_result_repo=_SkinDiaryResultRepo(),
             runtime=runtime,
             now=datetime(2026, 4, 28, 10, 59),
@@ -158,6 +174,7 @@ class SkinDiaryAutoDispatchTest(unittest.IsolatedAsyncioTestCase):
             tenant_key="tenant-1",
             profile_id=1,
             tenant_state_repo=_TenantStateRepo(),
+            action_usage_repo=_ActionUsageRepo(),
             skin_diary_result_repo=repo,
             runtime=_Runtime(),
             now=datetime(2026, 4, 28, 8, 0),
@@ -173,6 +190,7 @@ class SkinDiaryAutoDispatchTest(unittest.IsolatedAsyncioTestCase):
             tenant_key="tenant-1",
             profile_id=1,
             tenant_state_repo=_TenantStateRepo(),
+            action_usage_repo=_ActionUsageRepo(),
             skin_diary_result_repo=repo,
             runtime=_Runtime(),
             now=datetime(2026, 4, 28, 11, 0),
@@ -187,6 +205,7 @@ class SkinDiaryAutoDispatchTest(unittest.IsolatedAsyncioTestCase):
             tenant_key="tenant-1",
             profile_id=1,
             tenant_state_repo=_TenantStateRepo(),
+            action_usage_repo=_ActionUsageRepo(),
             skin_diary_result_repo=_SkinDiaryResultRepo(),
             runtime=runtime,
             now=datetime(2026, 4, 28, 12, 0),
@@ -202,6 +221,7 @@ class SkinDiaryAutoDispatchTest(unittest.IsolatedAsyncioTestCase):
             tenant_key="tenant-1",
             profile_id=1,
             tenant_state_repo=_TenantStateRepo(),
+            action_usage_repo=_ActionUsageRepo(),
             skin_diary_result_repo=_SkinDiaryResultRepo(),
             runtime=runtime,
             now=datetime(2026, 4, 29, 0, 30),

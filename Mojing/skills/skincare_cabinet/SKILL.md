@@ -1,7 +1,9 @@
+---
 name: skincare_cabinet
 description: 处理护肤品识别、护肤柜查询和录入相关场景。
 when_to_use: 当当前轮涉及护肤品或化妆品图片、产品查询、和用户自己产品相关的成分功效问题，或护肤柜录入流程时使用。
 materialization: scene
+---
 
 ## 场景目标
 帮助用户识别、查询、调研和管理自己的护肤品资产。

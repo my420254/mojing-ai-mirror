@@ -9,7 +9,7 @@
 
 触发时机（主 Agent 系统提示词应声明）：
   - 用户主动询问肌肤日记或想查看皮肤分析时
-  - 图片分析完成后（由 skin_profile_sync 副作用触发后续调度）
+  - 图片分析完成后，provider 注入首次肌肤日记路由事实时
 """
 
 from __future__ import annotations

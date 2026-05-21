@@ -1,8 +1,9 @@
 """图片分析工具 — 将图片分析任务派发为 durable task。
 
-AnalyzeImageTool 是解耦工具（needs_followup=False）：
-LLM 在自然回复用户的同时触发此工具；工具声明 durable task，
-ToolExecutionRuntime 统一入队，不阻塞流式输出。
+AnalyzeImageTool 是耦合 durable 工具（needs_followup=True）：
+LLM 先判断图片是否适合分析并触发工具；工具声明 durable task，
+ToolExecutionRuntime 统一入队后，把提交成功的 ack 回灌给 LLM，
+由 LLM 用自然语言告知用户“图片分析已派发，反馈回来会告诉你”。
 
 图片解析优先级：
   1. 本轮上传的图片（media 中的最后一张）
@@ -96,7 +97,7 @@ class AnalyzeImageTool(Tool):
         "required": [],
     }
 
-    needs_followup = False
+    needs_followup = True
     execution_mode = "durable"
     durable_action = "submitted"
     tool_category = "async_task"
@@ -296,9 +297,8 @@ class AnalyzeImageTool(Tool):
     def durable_result(self, task: TaskEnvelope, queue_id: str) -> ToolResult:
         """触发型工具的标准 ack。
 
-        注：本工具 needs_followup=False，正常路径下 LLM 看不到这段（loop 直接 DoneEvent，
-        不进 iter 2）。保留是为了：① 满足 durable 协议；② 调试 / 日志可见；
-        ③ 未来若改成 needs_followup=True 时立即生效。
+        这里只表示图片分析任务派发成功，不表示图片分析已经完成。
+        LLM 会在下一轮基于 message_focus 做一句自然确认。
         """
         return tool_submitted(
             tool=self.name,
@@ -308,9 +308,11 @@ class AnalyzeImageTool(Tool):
             business_ref_type=self.business_ref_type,
             business_ref_id=task.payload.get("job_id"),
             message_focus=(
-                "基础图片分析任务已提交。这个工具通常不需要向用户额外说明；"
-                "如果本轮需要说明，只能说后台基础分析已开始，不能说分析完成。"
+                "图片分析已派发成功。请用朋友口吻告诉用户："
+                "我已经把这张照片交给图片分析啦，等反馈回来我会告诉你哦。"
+                "不要说分析已经完成。"
             ),
+            include_model_guidance=False,
         )
 
 

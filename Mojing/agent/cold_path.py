@@ -288,7 +288,7 @@ def build_reminder(state: dict[str, Any]) -> str:
     total_turns = int(state.get("total_turns") or 0)
 
     discussing_lines: list[str] = []
-    pending_lines: list[str] = []
+    pending_items: list[tuple[str, dict[str, Any], str]] = []
 
     _PENDING_KIND_LABEL = {"postponed": "用户暂缓", "derived": "本轮暴露的钩子", "journey": "新手期引导"}
 
@@ -310,16 +310,17 @@ def build_reminder(state: dict[str, Any]) -> str:
                 else ""
             )
             tail = f"：{hook}" if hook else ""
-            pending_lines.append(f"- {label}（{kind_label}{gap_note}）{tail}")
+            pending_items.append((label, info, f"- {label}（{kind_label}{gap_note}）{tail}"))
 
     lines: list[str] = []
     if discussing_lines:
         lines.append("【当前正在聊】兜住、自然延续；以下是上一轮的进度抓手：")
         lines.extend(discussing_lines)
+    pending_lines = [pending_items[0][2]] if pending_items else []
     if pending_lines:
         if lines:
             lines.append("")
-        lines.append("【代聊点】**只在当前话题自然冷下来时**捞一个引——用陈述式过渡，不要硬切：")
+        lines.append("【代聊点】只在当前话题自然冷下来时可选；不是任务。本轮最多只选一个，也可以都不选。不要打断用户正在说的具体困扰：")
         lines.extend(pending_lines)
 
     # 情绪指令（neutral 不注入）
@@ -335,7 +336,8 @@ def build_reminder(state: dict[str, Any]) -> str:
     }
     mood = state.get("mood")
     if isinstance(mood, dict):
-        directive = _MOOD_DIRECTIVES.get(str(mood.get("label") or "").strip().lower())
+        mood_label = str(mood.get("label") or "").strip().lower()
+        directive = _MOOD_DIRECTIVES.get(mood_label)
         if directive:
             if lines:
                 lines.append("")

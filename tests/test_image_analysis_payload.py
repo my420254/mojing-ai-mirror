@@ -82,6 +82,27 @@ class _FakeRuntimeTaskRepo:
 
 
 class AnalyzeImageToolPayloadTest(unittest.IsolatedAsyncioTestCase):
+    async def test_tool_followup_ack_is_model_visible_and_human_facing(self) -> None:
+        repo = _FakeImageRepo()
+        tool = AnalyzeImageTool(image_repo=repo)  # type: ignore[arg-type]
+        task = build_image_analysis_envelope(
+            tenant_key="tenant-1",
+            session_key="main:tenant-1",
+            image_ref="https://example.com/face.png",
+            job_id="job-1",
+            image_id="image-1",
+        )
+
+        result = tool.durable_result(task, "queue-1")
+        payload = json.loads(result.content)
+
+        self.assertTrue(tool.needs_followup)
+        self.assertEqual(payload["action"], "submitted")
+        self.assertIn("图片分析已派发成功", payload["message_focus"])
+        self.assertIn("等反馈回来我会告诉你", payload["message_focus"])
+        self.assertIn("不要说分析已经完成", payload["message_focus"])
+        self.assertNotIn("model_guidance", payload)
+
     async def test_tool_context_uses_origin_session_for_external_payload(self) -> None:
         repo = _FakeImageRepo()
         tool = AnalyzeImageTool(image_repo=repo)  # type: ignore[arg-type]

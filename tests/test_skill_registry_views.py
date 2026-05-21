@@ -20,6 +20,18 @@ class SkillRegistryViewsTest(unittest.TestCase):
         with self.assertRaises(KeyError):
             registry.require("skin_diary_objection_recheck")
 
+    def test_main_registry_renders_skincare_cabinet_metadata(self) -> None:
+        registry = get_main_skill_registry()
+        index = registry.render_index()
+
+        self.assertIn("name: skincare_cabinet", index)
+        self.assertIn("description: 处理护肤品识别、护肤柜查询和录入相关场景。", index)
+        self.assertIn(
+            "when_to_use: 当当前轮涉及护肤品或化妆品图片、产品查询、和用户自己产品相关的成分功效问题，或护肤柜录入流程时使用。",
+            index,
+        )
+        self.assertIn("materialization: scene", index)
+
     def test_skin_diary_registry_only_exposes_objection_skill(self) -> None:
         registry = get_skin_diary_skill_registry()
 
@@ -34,4 +46,3 @@ class SkillRegistryViewsTest(unittest.TestCase):
 
         self.assertEqual(registry.skill_names, [])
         self.assertEqual(registry.render_index(), "")
-

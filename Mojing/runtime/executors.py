@@ -147,6 +147,7 @@ def make_skin_profile_sync_executor(
     document_repo: "DocumentRepository",
     image_repo: "ImageRepository | None" = None,
     tenant_state_repo: "TenantStateRepository | None" = None,
+    action_usage_repo: Any | None = None,
     skin_diary_result_repo: "SkinDiaryResultRepository | None" = None,
     runtime_task_repo: Any | None = None,
     runtime: "RuntimeServices | None" = None,
@@ -224,6 +225,7 @@ def make_skin_profile_sync_executor(
                 tenant_key=tenant_key,
                 profile_id=result.profile_id,
                 tenant_state_repo=tenant_state_repo,
+                action_usage_repo=action_usage_repo,
                 skin_diary_result_repo=skin_diary_result_repo,
                 runtime=runtime,
             )
@@ -282,13 +284,26 @@ async def _maybe_enqueue_skin_diary_generation(
     tenant_key: str,
     profile_id: int | None,
     tenant_state_repo: "TenantStateRepository | None",
+    action_usage_repo: Any | None = None,
     skin_diary_result_repo: "SkinDiaryResultRepository | None",
     runtime: "RuntimeServices | None",
     now: datetime | None = None,
 ) -> str:
-    """在 skin_profile_sync 成功后按北京时间业务窗口派发肌肤日记生成。"""
-    if tenant_state_repo is None or skin_diary_result_repo is None or runtime is None:
+    """After opt-in, auto-refresh skin diary when profile sync completes."""
+    if (
+        tenant_state_repo is None
+        or action_usage_repo is None
+        or skin_diary_result_repo is None
+        or runtime is None
+    ):
         return "skipped:dependency_missing"
+
+    try:
+        counts = await action_usage_repo.get_counts(tenant_key, "skin_diary.handoff")
+    except Exception:
+        return "skipped:action_usage_unavailable"
+    if int(counts.get("submitted_count") or 0) <= 0:
+        return "skipped:handoff_not_submitted"
 
     journey = await tenant_state_repo.get_journey(tenant_key)
     stage = str(journey.get("stage") or "novice").strip()

@@ -44,8 +44,10 @@ class SkinDiaryRuntimeTaskProviderTest(unittest.IsolatedAsyncioTestCase):
         packets = await provider.collect_attention(ctx)
 
         self.assertEqual(len(packets), 1)
-        self.assertIn("第一次使用肌肤日记", packets[0].content)
+        self.assertIn("图片分析工具已完成", packets[0].content)
         self.assertIn("skin_diary.first_entry", packets[0].content)
+        self.assertIn("先回应用户当前问题", packets[0].content)
+        self.assertIn("不要把肌肤日记说成已经生成完成", packets[0].content)
 
     async def test_emits_refresh_fact_when_count_is_positive(self) -> None:
         provider = SkinDiaryHandoffRuntimeTaskAttentionProvider(
@@ -65,6 +67,7 @@ class SkinDiaryRuntimeTaskProviderTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(packets), 1)
         self.assertIn("已使用过肌肤日记", packets[0].content)
         self.assertIn("skin_diary.offer_refresh", packets[0].content)
+        self.assertIn("必须先回应用户当前问题", packets[0].content)
 
     async def test_does_not_emit_before_image_analysis_succeeds(self) -> None:
         provider = SkinDiaryHandoffRuntimeTaskAttentionProvider(

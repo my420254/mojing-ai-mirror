@@ -398,6 +398,7 @@ async def build_container() -> AppContainer:
             document_repo=doc_repo,
             image_repo=image_repo,
             tenant_state_repo=tenant_state_repo,
+            action_usage_repo=action_usage_repo,
             skin_diary_result_repo=skin_diary_result_repo,
             runtime_task_repo=task_repo,
             runtime=runtime,

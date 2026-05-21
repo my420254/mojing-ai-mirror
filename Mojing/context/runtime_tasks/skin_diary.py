@@ -102,14 +102,13 @@ class SkinDiaryHandoffRuntimeTaskAttentionProvider:
 def _build_skin_diary_route_fact(*, submitted_count: int) -> str:
     if submitted_count <= 0:
         return (
-            "【肌肤日记路由事实】最近一次图片分析任务已完成。"
-            "当前是第一次使用肌肤日记（skin_diary.handoff.submitted_count=0）。"
-            "如果当前对话进入今日护理、护理方向、完整步骤、生成今日计划，或用户确认“好的/要/帮我生成”等首次肌肤日记语境，"
-            "优先使用 `skin_diary.first_entry`；不要先询问是否进入肌肤日记，直接进入 handoff。"
+            "【肌肤日记路由事实】图片分析工具已完成。"
+            "当前应进入第一次肌肤日记场景：先回应用户当前问题，"
+            "再读取 `skin_diary.first_entry`。不要把肌肤日记说成已经生成完成。"
         )
     return (
-        "【肌肤日记路由事实】最近一次图片分析任务已完成。"
+        "【肌肤日记路由事实】图片分析工具已完成。"
         f"用户已使用过肌肤日记（skin_diary.handoff.submitted_count={submitted_count}）。"
-        "如果当前对话进入肌肤日记相关语境，优先使用 `skin_diary.offer_refresh`；"
-        "先询问是否需要更新或刷新肌肤日记。"
+        "如需更新肌肤日记，先使用 `skin_diary.offer_refresh`。"
+        "触发前必须先回应用户当前问题，不要跳过当前问题直接刷新。"
     )
