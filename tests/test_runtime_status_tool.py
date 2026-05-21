@@ -132,6 +132,39 @@ class RuntimeStatusToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["user_visible_summary"], "深度报告已经生成。")
         self.assertIn("深度分析报告会话", payload["model_guidance"])
 
+    async def test_image_analysis_failed(self) -> None:
+        tool = CheckRuntimeStatusTool(
+            runtime_task_repo=_RuntimeTaskRepo(
+                by_type={"image_analysis": {"task_type": "image_analysis", "status": "failed"}}
+            )
+        )
+        tool.set_context(tenant_key="tenant-1", session_key="main:tenant-1")
+
+        result = await tool.execute(target="image_analysis")
+        payload = json.loads(result.content)
+
+        self.assertEqual(payload["status"], "failed")
+        self.assertEqual(payload["user_visible_summary"], "刚刚这次图片分析没有成功，没有拿到结果。")
+        self.assertIn("图片分析断掉了", payload["model_guidance"])
+        self.assertIn("重新上传一张清晰正脸照", payload["model_guidance"])
+        self.assertIn("不要编造肤况结论", payload["model_guidance"])
+
+    async def test_deep_report_failed(self) -> None:
+        tool = CheckRuntimeStatusTool(
+            runtime_task_repo=_RuntimeTaskRepo(
+                by_type={"deep_research": {"task_type": "deep_research", "status": "failed"}}
+            )
+        )
+        tool.set_context(tenant_key="tenant-1", session_key="main:tenant-1")
+
+        result = await tool.execute(target="deep_report")
+        payload = json.loads(result.content)
+
+        self.assertEqual(payload["status"], "failed")
+        self.assertEqual(payload["user_visible_summary"], "刚刚这次深度报告生成没有成功，没有拿到结果。")
+        self.assertIn("重新生成一次", payload["model_guidance"])
+        self.assertIn("不要编造报告内容", payload["model_guidance"])
+
     async def test_skin_diary_failed(self) -> None:
         tool = CheckRuntimeStatusTool(
             runtime_task_repo=_RuntimeTaskRepo(
@@ -149,8 +182,9 @@ class RuntimeStatusToolTest(unittest.IsolatedAsyncioTestCase):
         payload = json.loads(result.content)
 
         self.assertEqual(payload["status"], "failed")
-        self.assertEqual(payload["user_visible_summary"], "最近一次肌肤日记生成失败了。")
-        self.assertIn("肌肤日记会话", payload["model_guidance"])
+        self.assertEqual(payload["user_visible_summary"], "刚刚这次肌肤日记生成没有成功，没有生成新版日记。")
+        self.assertIn("重新生成一次", payload["model_guidance"])
+        self.assertIn("不要编造日记内容", payload["model_guidance"])
 
     async def test_target_empty(self) -> None:
         tool = CheckRuntimeStatusTool(runtime_task_repo=_RuntimeTaskRepo())

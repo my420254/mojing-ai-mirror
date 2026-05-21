@@ -13,12 +13,14 @@ class SkillRegistryViewsTest(unittest.TestCase):
     def test_main_registry_hides_skin_diary_objection_skill(self) -> None:
         registry = get_main_skill_registry()
 
-        self.assertIn("skin_diary.first_entry", registry.skill_names)
         self.assertIn("skin_diary.offer_refresh", registry.skill_names)
+        self.assertNotIn("skin_diary.first_entry", registry.skill_names)
         self.assertNotIn("skin_diary_objection_recheck", registry.skill_names)
         self.assertNotIn("skin_diary_objection_recheck", registry.render_index())
         with self.assertRaises(KeyError):
             registry.require("skin_diary_objection_recheck")
+        with self.assertRaises(KeyError):
+            registry.require("skin_diary.first_entry")
 
     def test_main_registry_renders_skincare_cabinet_metadata(self) -> None:
         registry = get_main_skill_registry()
@@ -39,7 +41,7 @@ class SkillRegistryViewsTest(unittest.TestCase):
         self.assertIn("skin_diary_objection_recheck", registry.render_index())
         self.assertIsNotNone(registry.require("skin_diary_objection_recheck"))
         with self.assertRaises(KeyError):
-            registry.require("skin_diary.first_entry")
+            registry.require("skin_diary.offer_refresh")
 
     def test_deep_report_registry_is_empty(self) -> None:
         registry = get_deep_report_skill_registry()

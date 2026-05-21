@@ -100,7 +100,7 @@ class _SkinDiaryResultRepo:
 
 
 class _ActionUsageRepo:
-    def __init__(self, *, submitted_count: int = 1) -> None:
+    def __init__(self, *, submitted_count: int = 0) -> None:
         self.submitted_count = submitted_count
 
     async def get_counts(self, tenant_key: str, action_key: str) -> dict[str, int]:
@@ -122,18 +122,38 @@ class _Runtime:
 
 
 class SkinDiaryAutoDispatchTest(unittest.IsolatedAsyncioTestCase):
-    async def test_skips_before_first_handoff(self) -> None:
+    async def test_queues_first_generation_before_handoff(self) -> None:
+        runtime = _Runtime()
+
         result = await _maybe_enqueue_skin_diary_generation(
             tenant_key="tenant-1",
             profile_id=1,
             tenant_state_repo=_TenantStateRepo(stage="novice"),
             action_usage_repo=_ActionUsageRepo(submitted_count=0),
             skin_diary_result_repo=_SkinDiaryResultRepo(),
+            runtime=runtime,
+            now=datetime(2026, 4, 28, 8, 0),
+        )
+
+        self.assertEqual(result, "queued:2026-04-28:morning")
+        self.assertEqual(runtime.tasks[0].payload["action_key"], "skin_diary.handoff")
+        self.assertEqual(
+            runtime.tasks[0].payload["handoff_contract"]["intent"],
+            "first_auto_generation_after_profile_sync",
+        )
+
+    async def test_skips_after_first_handoff(self) -> None:
+        result = await _maybe_enqueue_skin_diary_generation(
+            tenant_key="tenant-1",
+            profile_id=1,
+            tenant_state_repo=_TenantStateRepo(stage="novice"),
+            action_usage_repo=_ActionUsageRepo(submitted_count=1),
+            skin_diary_result_repo=_SkinDiaryResultRepo(),
             runtime=_Runtime(),
             now=datetime(2026, 4, 28, 8, 0),
         )
 
-        self.assertEqual(result, "skipped:handoff_not_submitted")
+        self.assertEqual(result, "skipped:not_first_skin_diary")
 
     async def test_skips_outside_auto_window(self) -> None:
         result = await _maybe_enqueue_skin_diary_generation(

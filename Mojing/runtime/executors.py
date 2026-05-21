@@ -289,7 +289,7 @@ async def _maybe_enqueue_skin_diary_generation(
     runtime: "RuntimeServices | None",
     now: datetime | None = None,
 ) -> str:
-    """After opt-in, auto-refresh skin diary when profile sync completes."""
+    """Auto-generate the first skin diary after profile sync completes."""
     if (
         tenant_state_repo is None
         or action_usage_repo is None
@@ -302,8 +302,8 @@ async def _maybe_enqueue_skin_diary_generation(
         counts = await action_usage_repo.get_counts(tenant_key, "skin_diary.handoff")
     except Exception:
         return "skipped:action_usage_unavailable"
-    if int(counts.get("submitted_count") or 0) <= 0:
-        return "skipped:handoff_not_submitted"
+    if int(counts.get("submitted_count") or 0) > 0:
+        return "skipped:not_first_skin_diary"
 
     journey = await tenant_state_repo.get_journey(tenant_key)
     stage = str(journey.get("stage") or "novice").strip()
@@ -331,6 +331,7 @@ async def _maybe_enqueue_skin_diary_generation(
     business_date_text = window.business_date.isoformat()
     message = (
         "[系统通知] 用户刚完成了一次新的肌肤检测，皮肤画像已更新。\n"
+        "这是用户第一次生成肌肤日记，不需要再询问用户是否生成。\n"
         f"本次自动生成上下文：业务日期={business_date_text}，"
         f"日记时段={window.diary_slot}，生成原因={window.generation_reason}，"
         f"北京时间触发时间={window.local_time.strftime('%Y-%m-%d %H:%M:%S')}。\n"
@@ -345,11 +346,20 @@ async def _maybe_enqueue_skin_diary_generation(
             "tenant_key": tenant_key,
             "message": message,
             "source": "skin_profile_sync",
+            "action_key": "skin_diary.handoff",
             "profile_id": profile_id,
             "diary_date": business_date_text,
             "diary_slot": window.diary_slot,
             "generation_reason": window.generation_reason,
             "triggered_at_beijing": window.local_time.strftime("%Y-%m-%d %H:%M:%S"),
+            "handoff_contract": {
+                "kind": "skin_diary",
+                "intent": "first_auto_generation_after_profile_sync",
+                "required_tool": "generate_skin_diary",
+                "show_existing_first": False,
+                "allow_natural_reply_only_on": ["deferred", "deduped", "failed"],
+                "forbid_claiming_completion_without_tool": True,
+            },
         },
         stream=MojingTaskStream.SUBAGENT_DISPATCH,
         tenant_key=tenant_key,

@@ -7,7 +7,7 @@ materialization: scene
 
 # 肌肤日记刷新询问
 
-这是已经使用过肌肤日记后的子 skill。
+这是已经使用过肌肤日记后的 scene skill。
 
 ## 目标
 

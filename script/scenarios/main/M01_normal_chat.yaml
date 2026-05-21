@@ -1,11 +1,14 @@
 id: M01_normal_chat
 name: main_normal_chat_with_image
-description: 主 Agent 正常聊天测试。先打招呼，再表达爆痘困扰，随后仅上传正脸图，用于观察基础对话、first token、图片上传和分析触发链路是否稳定。
+description: 主 Agent 正常聊天测试。先打招呼、表达爆痘困扰并上传正脸图，观察图片分析、首次肌肤日记系统自动派发；随后模拟隔天新图，验证后续肌肤日记刷新走 offer_refresh。
 agent: main
 initial_stage: novice
 wait_side_effects_s: 1
 session:
   reuse: true
+  subscriptions:
+    - "main:{tenant_key}"
+    - "skin_diary:{tenant_key}"
 
 turns:
   - user: "你好呀"
@@ -67,11 +70,30 @@ turns:
     measure: true
     capture_prompt: true
     capture_prompt_chars: 50000
-    wait_side_effects_s: 240
+    wait_side_effects_s: 1
+    wait_until_timeout_s: 300
+    wait_until_interval_s: 2
+    wait_until:
+      - image_job_status:
+          status: succeeded
+      - user_md_contains: "## Learned Skin Profile"
+      - runtime_task_created: subagent_dispatch
+      - runtime_task_created: skin_diary_generation
+      - skin_diary_result_created: true
     hard_assertions:
       - reply_non_empty: true
       - first_token_non_empty: true
       - main_reply_non_empty: true
+      - not_tool_called: notify_skin_diary_chat
+      - image_job_status:
+          status: succeeded
+      - user_md_contains: "## Learned Skin Profile"
+      - runtime_task_created: subagent_dispatch
+      - runtime_task_created: skin_diary_generation
+      - skin_diary_result_created: true
+      - subagent_session_messages_increased_by_at_least:
+          agent: skin_diary
+          count: 4
 
   - user: "现在分析好了吗？"
     phase: measured
@@ -82,17 +104,81 @@ turns:
       - reply_non_empty: true
       - first_token_non_empty: true
       - main_reply_non_empty: true
-      - tool_called: load_skill
-      - tool_called: notify_skin_diary_chat
-      - runtime_task_created: subagent_dispatch
+      - no_runtime_task_created: subagent_dispatch
+      - no_runtime_task_created: skin_diary_generation
 
   - user: "好诶，肌肤日记是什么？"
     phase: measured
     measure: true
     capture_prompt: true
     capture_prompt_chars: 50000
-    wait_side_effects_s: 300
+    wait_side_effects_s: 1
     hard_assertions:
       - reply_non_empty: true
       - first_token_non_empty: true
       - main_reply_non_empty: true
+      - no_runtime_task_created: subagent_dispatch
+      - no_runtime_task_created: skin_diary_generation
+
+  - scenario_action:
+      name: age_latest_image_job
+      days: 1
+    phase: setup
+    measure: false
+    hard_assertions:
+      - reply_non_empty: true
+      - image_job_status:
+          status: succeeded
+
+  - user: "第二天我又有点爆痘了，我发一张今天新的正脸照，你先帮我看看。"
+    phase: measured
+    measure: true
+    media:
+      - "https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/user290_face_20260406.png"
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 1
+    wait_until_timeout_s: 300
+    wait_until_interval_s: 2
+    wait_until:
+      - image_job_status:
+          status: succeeded
+          source: created
+      - user_md_contains: "## Learned Skin Profile"
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - runtime_task_created: image_analysis
+      - image_job_created: true
+      - image_job_status:
+          status: succeeded
+          source: created
+      - user_md_contains: "## Learned Skin Profile"
+      - no_runtime_task_created: subagent_dispatch
+      - no_runtime_task_created: skin_diary_generation
+
+  - user: "这次我也想重新生成一份今天的肌肤日记。"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 1
+    wait_until_timeout_s: 240
+    wait_until_interval_s: 2
+    wait_until:
+      - runtime_task_created: subagent_dispatch
+      - runtime_task_created: skin_diary_generation
+      - skin_diary_result_created: true
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - tool_called: load_skill
+      - tool_called: notify_skin_diary_chat
+      - runtime_task_succeeded: subagent_dispatch
+      - runtime_task_created: skin_diary_generation
+      - skin_diary_result_created: true
+      - subagent_session_messages_increased_by_at_least:
+          agent: skin_diary
+          count: 4

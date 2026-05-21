@@ -1,6 +1,6 @@
 """CronScheduler — 后台定时任务轮询执行器。
 
-每 30 秒查询一次 nb_cron_jobs，对所有到期任务在对应 session 中发起一轮
+每 30 分钟查询一次 nb_cron_jobs，对所有到期任务在对应 session 中发起一轮
 ReactLoop.run()，结果持久化到 nb_session_messages，最终呈现在用户的
 主 Agent 会话中（与普通对话消息相同的 session_key）。
 
@@ -30,7 +30,7 @@ CronPublishFn = Callable[[str, str, dict], Awaitable[int]]
 class CronScheduler:
     """后台轮询调度器，随 FastAPI lifespan 启动/停止。"""
 
-    POLL_INTERVAL = 30  # 秒
+    POLL_INTERVAL = 30 * 60  # 秒
     CLAIM_LIMIT = 50
     STALE_RUNNING_TTL_S = 900
 

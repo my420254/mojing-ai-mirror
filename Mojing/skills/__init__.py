@@ -10,7 +10,6 @@ import yaml
 _SKILLS_ROOT = Path(__file__).parent
 
 _MAIN_AGENT_VISIBLE_SKILLS = frozenset({
-    "skin_diary.first_entry",
     "skin_diary.offer_refresh",
     "skincare_cabinet",
 })

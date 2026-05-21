@@ -35,7 +35,7 @@
 - `unload_skill("skincare_cabinet")`
   - 当护肤柜场景已完成、用户明确说“不用了/先不查了/先不录了/不是这个”，或用户明显切到别的话题时调用。
   - 退出后，不要继续按护肤柜场景推进。
-- 当 provider 已明确给出某个 `skin_diary.*` skill 的路由事实时，先调用对应 `load_skill(...)`，再按该 skill 的正文执行；不要跳过 `load_skill` 直接进入 handoff 或刷新询问。
+- 当 provider 已明确给出 `skin_diary.offer_refresh` 路由事实时，先调用 `load_skill("skin_diary.offer_refresh")`，再按该 skill 的正文执行；不要跳过 `load_skill` 直接进入 handoff 或刷新询问。
 
 ## check_runtime_status
 
@@ -116,10 +116,11 @@
 
 - **新手期起可见**。
 - **不需要填参数**：用户原话会自动转发，不要改写。
-- 当 provider 注入 `skin_diary_runtime_task`，并提示“第一次使用肌肤日记”时：
-  1. 若当前用户在问今日护理方向、完整护肤步骤、生成今日计划，或已经确认“好的/要/帮我生成”，先调用 `load_skill("skin_diary.first_entry")`
-  2. 再按该 skill 调用 `notify_skin_diary_chat`
-  3. 不要跳过 `load_skill`，不要自己输出完整晨晚步骤，不要重复调用 `analyze_image`
+- 首次肌肤日记由系统在图片分析和 USER.md 同步完成后自动生成；主 Agent 不要为了首次肌肤日记主动调用本工具。
+- 当 provider 注入 `skin_diary.offer_refresh` 路由事实时：
+  1. 先调用 `load_skill("skin_diary.offer_refresh")`
+  2. 按该 skill 先询问用户是否要基于新状态更新肌肤日记
+  3. 只有用户明确要求或明确同意刷新/更新时，才调用 `notify_skin_diary_chat`
   4. 如果已有 `skin_diary_generation` 正在 queued/running/wait_external，改用 `check_runtime_status(target="skin_diary")`，不要重复触发
 - 触发场景（工具级）：
   1. 用户明确需要完整护肤计划、晨晚步骤、当日执行顺序

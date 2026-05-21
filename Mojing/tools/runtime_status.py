@@ -257,35 +257,35 @@ def _task_status_summary(task_type: str, status: str) -> str:
         if status in ACTIVE_STATUSES:
             return "产品资料调研还在处理中。"
         if status == "failed":
-            return "最近一次产品资料调研失败了。"
+            return "刚刚这次产品资料调研没有成功，没有拿到结果。"
         if status == "succeeded":
             return "产品资料调研已经完成。"
     if task_type == MojingTaskType.IMAGE_ANALYSIS:
         if status in ACTIVE_STATUSES:
             return "图片分析还在处理中。"
         if status == "failed":
-            return "最近一次图片分析失败了。"
+            return "刚刚这次图片分析没有成功，没有拿到结果。"
         if status == "succeeded":
             return "图片分析已经完成。"
     if task_type == MojingTaskType.DEEP_RESEARCH:
         if status in ACTIVE_STATUSES:
             return "深度报告还在生成中。"
         if status == "failed":
-            return "最近一次深度报告生成失败了。"
+            return "刚刚这次深度报告生成没有成功，没有拿到结果。"
         if status == "succeeded":
             return "深度报告已经生成。"
     if task_type == MojingTaskType.SKIN_DIARY_GENERATION:
         if status in ACTIVE_STATUSES:
             return "肌肤日记还在生成中。"
         if status == "failed":
-            return "最近一次肌肤日记生成失败了。"
+            return "刚刚这次肌肤日记生成没有成功，没有生成新版日记。"
         if status == "succeeded":
             return "肌肤日记已经生成。"
     if task_type == MojingTaskType.SUBAGENT_DISPATCH:
         if status in ACTIVE_STATUSES:
             return "相关助手任务还在处理中。"
         if status == "failed":
-            return "最近一次助手任务失败了。"
+            return "刚刚这次助手处理没有成功，没有拿到结果。"
         if status == "succeeded":
             return "相关助手任务已经完成。"
     return "我查到了最近任务。"
@@ -298,14 +298,14 @@ def _task_status_guidance(task_type: str, status: str) -> str:
         return "告诉用户任务还在处理中，不要编造结果，也不要重复触发同类任务。"
     if status == "failed":
         if task_type == MojingTaskType.CABINET_PRODUCT_RESEARCH:
-            return "说明这次产品资料调研失败了；如果当前用户还想继续查这款产品，可以自然询问是否要重试。不要编造已完成结果。"
+            return "告诉用户刚刚产品资料调研没有成功，没有拿到结果；不要说还在处理中，不要编造产品结论；如果用户还想继续查这款产品，轻问是否要重新试一次。"
         if task_type == MojingTaskType.IMAGE_ANALYSIS:
-            return "说明这次图片分析没有成功；如果用户仍想看肤况，请温柔引导重新上传清晰正脸照。"
+            return "告诉用户刚刚图片分析断掉了，没有拿到结果；不要说还在分析中，不要编造肤况结论；如果她愿意，可以重新上传一张清晰正脸照再分析一次。"
         if task_type == MojingTaskType.DEEP_RESEARCH:
-            return "说明这次深度报告生成失败了；可引导稍后重试或去深度报告会话继续处理。"
+            return "告诉用户刚刚深度报告生成没有成功，没有拿到结果；不要说还在生成中，不要编造报告内容；如果用户还需要，轻问是否要重新生成一次。"
         if task_type == MojingTaskType.SKIN_DIARY_GENERATION:
-            return "说明这次肌肤日记生成失败了；可引导去肌肤日记会话继续处理。"
-        return "说明这次任务失败了，不要编造已完成结果。"
+            return "告诉用户刚刚肌肤日记生成没有成功，没有生成新版日记；不要说还在生成中，不要编造日记内容；如果用户还需要，轻问是否要重新生成一次。"
+        return "告诉用户刚刚这次处理没有成功，没有拿到结果；不要说还在进行中，不要编造结果；如果用户还需要，轻问是否要重新试一次。"
     if status == "succeeded":
         if task_type == MojingTaskType.CABINET_PRODUCT_RESEARCH:
             return "说明产品资料调研已经完成；如果当前还在聊这款产品，后续是否入柜应交给护肤柜场景流程处理。"
