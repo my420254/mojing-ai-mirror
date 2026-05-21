@@ -85,11 +85,13 @@ class RedisTaskQueue:
         stream_prefix: str = "mojing:tasks",
         block_ms: int = 5000,
         batch_size: int = 8,
+        claim_min_idle_ms: int = 60_000,
     ) -> None:
         self._url = url
         self._stream_prefix = stream_prefix.rstrip(":")
         self._block_ms = max(100, block_ms)
         self._batch_size = max(1, batch_size)
+        self._claim_min_idle_ms = max(0, int(claim_min_idle_ms or 0))
         self._client = None
 
     async def _get_client(self):
@@ -142,28 +144,87 @@ class RedisTaskQueue:
     ) -> list[TaskMessage]:
         await self._ensure_group(stream, consumer_group)
         client = await self._get_client()
+        batch_count = max(1, min(count, self._batch_size))
+
+        reclaimed = await self._consume_stale_pending(
+            stream,
+            consumer_group=consumer_group,
+            consumer_name=consumer_name,
+            count=batch_count,
+        )
+        if reclaimed:
+            return reclaimed
+
         raw = await client.xreadgroup(
             groupname=consumer_group,
             consumername=consumer_name,
             streams={self._stream_name(stream): ">"},
-            count=max(1, min(count, self._batch_size)),
+            count=batch_count,
             block=self._block_ms,
         )
-        items: list[TaskMessage] = []
         if not raw:
-            return items
+            return []
+
+        items: list[TaskMessage] = []
         for _stream_name, entries in raw:
-            for queue_id, fields in entries:
-                payload = fields.get("payload")
-                if not payload:
-                    logger.warning("task_queue.consume: empty payload, skipping")
-                    continue
-                try:
-                    task = TaskEnvelope.from_json(payload)
-                except Exception as exc:
-                    logger.error("task_queue.consume: deserialize failed: {}", exc)
-                    continue
-                items.append(TaskMessage(stream=stream, queue_id=queue_id, task=task))
+            items.extend(self._deserialize_entries(stream, entries))
+        return items
+
+    async def _consume_stale_pending(
+        self,
+        stream: TaskStream,
+        *,
+        consumer_group: str,
+        consumer_name: str,
+        count: int,
+    ) -> list[TaskMessage]:
+        if self._claim_min_idle_ms <= 0:
+            return []
+
+        client = await self._get_client()
+        try:
+            raw = await client.xautoclaim(
+                name=self._stream_name(stream),
+                groupname=consumer_group,
+                consumername=consumer_name,
+                min_idle_time=self._claim_min_idle_ms,
+                start_id="0-0",
+                count=count,
+            )
+        except Exception as exc:
+            logger.warning("task_queue.autoclaim failed: stream={} err={}", stream, exc)
+            return []
+
+        entries = _extract_xautoclaim_entries(raw)
+        if not entries:
+            return []
+
+        items = self._deserialize_entries(stream, entries)
+        logger.info(
+            "task_queue.autoclaim: stream={} consumer={} claimed={}",
+            stream,
+            consumer_name,
+            len(items),
+        )
+        return items
+
+    def _deserialize_entries(
+        self,
+        stream: TaskStream,
+        entries: list[tuple[str, dict[str, str]]],
+    ) -> list[TaskMessage]:
+        items: list[TaskMessage] = []
+        for queue_id, fields in entries:
+            payload = fields.get("payload")
+            if not payload:
+                logger.warning("task_queue.consume: empty payload, skipping")
+                continue
+            try:
+                task = TaskEnvelope.from_json(payload)
+            except Exception as exc:
+                logger.error("task_queue.consume: deserialize failed: {}", exc)
+                continue
+            items.append(TaskMessage(stream=stream, queue_id=queue_id, task=task))
         return items
 
     async def ack(self, message: TaskMessage, *, consumer_group: str) -> None:
@@ -173,3 +234,14 @@ class RedisTaskQueue:
             consumer_group,
             message.queue_id,
         )
+
+
+def _extract_xautoclaim_entries(raw) -> list[tuple[str, dict[str, str]]]:
+    if not raw:
+        return []
+    if isinstance(raw, (list, tuple)):
+        if len(raw) >= 2 and isinstance(raw[1], list):
+            return raw[1]
+        if raw and isinstance(raw[0], tuple) and len(raw[0]) == 2:
+            return list(raw)
+    return []

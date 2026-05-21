@@ -16,7 +16,7 @@ sys.modules.setdefault("loguru", types.SimpleNamespace(logger=types.SimpleNamesp
 from Mojing.runtime.worker import TaskWorker
 from simpleclaw.runtime.services import RuntimeServices
 from simpleclaw.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
-from simpleclaw.runtime.task_queue import InMemoryTaskQueue
+from simpleclaw.runtime.task_queue import InMemoryTaskQueue, RedisTaskQueue
 
 
 class _RecordingTaskStateStore:
@@ -109,6 +109,27 @@ class _FailingQueue(InMemoryTaskQueue):
         raise RuntimeError("redis unavailable")
 
 
+class _FakeRedisClient:
+    def __init__(self, *, autoclaim_response=None, readgroup_response=None) -> None:
+        self.autoclaim_response = autoclaim_response
+        self.readgroup_response = readgroup_response
+        self.group_calls: list[dict] = []
+        self.autoclaim_calls: list[dict] = []
+        self.readgroup_calls: list[dict] = []
+
+    async def xgroup_create(self, **kwargs):
+        self.group_calls.append(kwargs)
+        return True
+
+    async def xautoclaim(self, **kwargs):
+        self.autoclaim_calls.append(kwargs)
+        return self.autoclaim_response
+
+    async def xreadgroup(self, **kwargs):
+        self.readgroup_calls.append(kwargs)
+        return self.readgroup_response
+
+
 class RuntimeServicesTest(unittest.IsolatedAsyncioTestCase):
     async def test_submit_task_records_queued_state(self) -> None:
         queue = InMemoryTaskQueue()
@@ -166,6 +187,71 @@ class RuntimeServicesTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual([event["kind"] for event in state_store.events], ["queued", "failed"])
         self.assertEqual(state_store.events[-1]["summary"], "runtime task enqueue failed")
+
+
+class RedisTaskQueueReclaimTest(unittest.IsolatedAsyncioTestCase):
+    async def test_consume_reclaims_stale_pending_before_reading_new_messages(self) -> None:
+        task = TaskEnvelope(
+            task_type="postprocess",
+            payload={"tenant_key": "tenant-1"},
+            stream="test_stream",
+            tenant_key="tenant-1",
+            session_key="session-1",
+        )
+        client = _FakeRedisClient(
+            autoclaim_response=(
+                "0-0",
+                [("1700000000000-0", {"payload": task.to_json()})],
+                [],
+            ),
+            readgroup_response=[],
+        )
+        queue = RedisTaskQueue(
+            url="redis://example/0",
+            stream_prefix="test",
+            claim_min_idle_ms=1234,
+        )
+        queue._client = client
+
+        messages = await queue.consume(
+            "test_stream",
+            consumer_group="test",
+            consumer_name="tester",
+        )
+
+        self.assertEqual(len(messages), 1)
+        self.assertEqual(messages[0].task.task_id, task.task_id)
+        self.assertEqual(len(client.autoclaim_calls), 1)
+        self.assertEqual(client.autoclaim_calls[0]["min_idle_time"], 1234)
+        self.assertEqual(client.readgroup_calls, [])
+
+    async def test_consume_reads_new_messages_when_no_stale_pending_found(self) -> None:
+        task = TaskEnvelope(
+            task_type="postprocess",
+            payload={"tenant_key": "tenant-1"},
+            stream="test_stream",
+            tenant_key="tenant-1",
+            session_key="session-1",
+        )
+        client = _FakeRedisClient(
+            autoclaim_response=("0-0", [], []),
+            readgroup_response=[
+                ("test:test_stream", [("1700000000001-0", {"payload": task.to_json()})]),
+            ],
+        )
+        queue = RedisTaskQueue(url="redis://example/0", stream_prefix="test")
+        queue._client = client
+
+        messages = await queue.consume(
+            "test_stream",
+            consumer_group="test",
+            consumer_name="tester",
+        )
+
+        self.assertEqual(len(messages), 1)
+        self.assertEqual(messages[0].task.task_id, task.task_id)
+        self.assertEqual(len(client.autoclaim_calls), 1)
+        self.assertEqual(len(client.readgroup_calls), 1)
 
 
 class TaskWorkerStatusFlowTest(unittest.IsolatedAsyncioTestCase):
