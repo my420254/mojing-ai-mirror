@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 from loguru import logger
 
 from simpleclaw.runtime.task_protocol import TaskEnvelope
+from Mojing.runtime.activations import build_runtime_task_failure_activation
 from Mojing.runtime.task_types import MojingTaskType
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.storage.deep_report_repo import DeepReportRepository
@@ -18,6 +19,7 @@ from Mojing.storage.skincare_cabinet_repo import SkincareCabinetRepository
 from Mojing.storage.skin_profile_repo import SkinProfileRepository
 
 if TYPE_CHECKING:
+    from Mojing.runtime.activations import RuntimeActivationService
     from simpleclaw.runtime.services import RuntimeServices
 
 
@@ -33,6 +35,7 @@ class WaitExternalTaskMonitor:
         skincare_cabinet_repo: SkincareCabinetRepository,
         image_repo: ImageRepository | None = None,
         runtime: "RuntimeServices | None" = None,
+        activation_service: "RuntimeActivationService | None" = None,
         interval_s: float = 30.0,
         batch_size: int = 100,
         image_timeout_min: int = 5,
@@ -45,6 +48,7 @@ class WaitExternalTaskMonitor:
         self._skincare_cabinet_repo = skincare_cabinet_repo
         self._image_repo = image_repo
         self._runtime = runtime
+        self._activation_service = activation_service
         self._interval_s = max(1.0, float(interval_s))
         self._batch_size = max(1, int(batch_size))
         self._image_timeout = timedelta(minutes=max(1, image_timeout_min))
@@ -165,10 +169,9 @@ class WaitExternalTaskMonitor:
                 )
                 return
             if sync_status == "failed":
-                await self._runtime_task_repo.mark_task_failed(
-                    str(task["task_id"]),
-                    error="skin profile sync failed",
-                )
+                error = "skin profile sync failed"
+                await self._runtime_task_repo.mark_failed(str(task["task_id"]), error, summary="final_failure")
+                await self._notify_task_failed(task, error)
                 return
             sync_enqueued = await self._enqueue_skin_profile_sync(task, profile)
             if not sync_enqueued:
@@ -183,10 +186,9 @@ class WaitExternalTaskMonitor:
                         await self._image_repo.mark_failed(job_id, error="image analysis completion timeout")
                     except Exception as exc:
                         logger.warning("WaitExternalTaskMonitor image job mark_failed failed: {}", exc)
-            await self._runtime_task_repo.mark_task_failed(
-                str(task["task_id"]),
-                error="image analysis completion timeout",
-            )
+            error = "image analysis completion timeout"
+            await self._runtime_task_repo.mark_failed(str(task["task_id"]), error, summary="final_failure")
+            await self._notify_task_failed(task, error)
 
     async def _check_cabinet_product_research(self, task: dict[str, Any]) -> None:
         payload = task.get("payload") or {}
@@ -222,6 +224,30 @@ class WaitExternalTaskMonitor:
             await self._runtime_task_repo.mark_task_failed(
                 str(task["task_id"]),
                 error="cabinet product research completion timeout",
+            )
+
+    async def _notify_task_failed(self, task: dict[str, Any], error: str) -> None:
+        if self._activation_service is None:
+            return
+        request = build_runtime_task_failure_activation(
+            tenant_key=str(task.get("tenant_key") or (task.get("payload") or {}).get("tenant_key") or "").strip(),
+            source_session_key=str(task.get("session_key") or (task.get("payload") or {}).get("session_key") or ""),
+            task_id=str(task.get("task_id") or ""),
+            task_type=str(task.get("task_type") or ""),
+            error=error,
+            business_ref_type=str(task.get("business_ref_type") or "") or None,
+            business_ref_id=str(task.get("business_ref_id") or (task.get("payload") or {}).get("job_id") or "") or None,
+        )
+        if request is None:
+            return
+        try:
+            await self._activation_service.enqueue(request)
+        except Exception as exc:
+            logger.warning(
+                "WaitExternalTaskMonitor failure activation enqueue failed: type={} task_id={} err={}",
+                task.get("task_type"),
+                task.get("task_id"),
+                exc,
             )
 
     async def _enqueue_skin_profile_sync(

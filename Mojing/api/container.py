@@ -47,7 +47,7 @@ from Mojing.config import (
     make_task_queue,
     make_task_stream_prefix,
 )
-from Mojing.runtime.activations import RuntimeActivationService
+from Mojing.runtime.activations import RuntimeActivationService, build_runtime_task_failure_activation
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.storage.cron_repo import CronRepository
 from Mojing.storage.database import Database
@@ -350,6 +350,28 @@ async def build_container() -> AppContainer:
         enqueue_fn=_enqueue_skin_diary_activation,
     )
 
+    async def _enqueue_runtime_task_failure_activation(task, error: str) -> None:
+        request = build_runtime_task_failure_activation(
+            tenant_key=str(task.tenant_key or task.payload.get("tenant_key") or "").strip(),
+            source_session_key=str(task.session_key or task.payload.get("session_key") or ""),
+            task_id=str(task.task_id or ""),
+            task_type=str(task.task_type or ""),
+            error=error,
+            business_ref_type=str(task.payload.get("business_ref_type") or "") or None,
+            business_ref_id=str(task.payload.get("business_ref_id") or task.payload.get("job_id") or "") or None,
+        )
+        if request is None:
+            return
+        try:
+            await activation_service.enqueue(request)
+        except Exception as exc:
+            logger.warning(
+                "runtime task failure activation enqueue failed: type={} task_id={} err={}",
+                task.task_type,
+                task.task_id,
+                exc,
+            )
+
     cron_scheduler = CronScheduler(
         cron_repo=cron_repo,
         session_store=sessions,
@@ -433,6 +455,7 @@ async def build_container() -> AppContainer:
             task_state_store=task_repo,
             scope_locks=task_scope_locks,
             action_usage_store=action_usage_repo,
+            final_failure_handler=_enqueue_runtime_task_failure_activation,
         )
 
     wait_external_task_monitor = WaitExternalTaskMonitor(
@@ -442,6 +465,7 @@ async def build_container() -> AppContainer:
         skincare_cabinet_repo=skincare_cabinet_repo,
         image_repo=image_repo,
         runtime=runtime,
+        activation_service=activation_service,
         cabinet_product_timeout_min=_cabinet_product_timeout_min,
     )
 

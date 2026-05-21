@@ -4,7 +4,7 @@ import unittest
 
 from simpleclaw.context.providers import ContextBuildContext
 
-from Mojing.context.providers import SkinDiaryCompletionAttentionProvider
+from Mojing.context.providers import ImageAnalysisFailureAttentionProvider, SkinDiaryCompletionAttentionProvider
 
 
 class _RuntimeTaskRepo:
@@ -59,3 +59,78 @@ class SkinDiaryCompletionAttentionProviderTest(unittest.IsolatedAsyncioTestCase)
         packets = await provider.collect_attention(ctx)
 
         self.assertEqual(packets, [])
+
+    async def test_emits_once_when_generation_fails(self) -> None:
+        provider = SkinDiaryCompletionAttentionProvider(
+            runtime_task_repo=_RuntimeTaskRepo({
+                "task_id": "g1",
+                "status": "failed",
+                "summary": "final_failure",
+                "updated_at": "2026-05-19 15:00:00",
+                "last_error": "model timeout",
+            }),
+            emission_state={},
+        )
+        ctx = ContextBuildContext(
+            tenant_key="tenant-1",
+            history=[],
+            query="",
+            metadata={},
+        )
+
+        first = await provider.collect_attention(ctx)
+        second = await provider.collect_attention(ctx)
+
+        self.assertEqual(len(first), 1)
+        self.assertIn("肌肤日记没有生成成功", first[0].content)
+        self.assertIn("重新生成", first[0].content)
+        self.assertEqual(second, [])
+
+    async def test_does_not_emit_for_retryable_generation_failure(self) -> None:
+        provider = SkinDiaryCompletionAttentionProvider(
+            runtime_task_repo=_RuntimeTaskRepo({
+                "task_id": "g1",
+                "status": "failed",
+                "attempt": 0,
+                "max_attempts": 3,
+                "updated_at": "2026-05-19 15:00:00",
+                "last_error": "temporary timeout",
+            }),
+            emission_state={},
+        )
+        ctx = ContextBuildContext(
+            tenant_key="tenant-1",
+            history=[],
+            query="",
+            metadata={},
+        )
+
+        packets = await provider.collect_attention(ctx)
+
+        self.assertEqual(packets, [])
+
+    async def test_emits_once_when_image_analysis_fails(self) -> None:
+        provider = ImageAnalysisFailureAttentionProvider(
+            runtime_task_repo=_RuntimeTaskRepo({
+                "task_id": "img1",
+                "status": "failed",
+                "summary": "final_failure",
+                "updated_at": "2026-05-19 15:00:00",
+                "last_error": "completion timeout",
+            }),
+            emission_state={},
+        )
+        ctx = ContextBuildContext(
+            tenant_key="tenant-1",
+            history=[],
+            query="",
+            metadata={},
+        )
+
+        first = await provider.collect_attention(ctx)
+        second = await provider.collect_attention(ctx)
+
+        self.assertEqual(len(first), 1)
+        self.assertIn("图片分析断掉了", first[0].content)
+        self.assertIn("重新上传", first[0].content)
+        self.assertEqual(second, [])

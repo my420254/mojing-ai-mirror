@@ -31,6 +31,7 @@ from Mojing.context import (
     DeepReportGateAttentionProvider,
     DocumentContextProvider,
     EvidenceAttentionProvider,
+    ImageAnalysisFailureAttentionProvider,
     ImageUploadAttentionProvider,
     SkinDiaryCompletionAttentionProvider,
     SkinDiaryHandoffRuntimeTaskAttentionProvider,
@@ -103,6 +104,7 @@ class MainAgent:
         self._skincare_cabinet_task_attention_state: dict[str, object] = {}
         self._skin_diary_task_attention_state: dict[str, object] = {}
         self._skin_diary_completion_attention_state: dict[str, object] = {}
+        self._image_analysis_failure_attention_state: dict[str, object] = {}
         self._skill_registry = get_main_skill_registry()
 
         # 启动时预热所有合法阶段的 stable_sections（文件 I/O 只发生一次）
@@ -223,6 +225,10 @@ class MainAgent:
             SkinDiaryCompletionAttentionProvider(
                 runtime_task_repo=self._runtime_task_repo,
                 emission_state=self._skin_diary_completion_attention_state,
+            ),
+            ImageAnalysisFailureAttentionProvider(
+                runtime_task_repo=self._runtime_task_repo,
+                emission_state=self._image_analysis_failure_attention_state,
             ),
         ]
 

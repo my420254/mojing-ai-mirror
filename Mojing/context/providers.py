@@ -209,7 +209,7 @@ class EvidenceAttentionProvider:
 
 @dataclass(slots=True)
 class SkinDiaryCompletionAttentionProvider:
-    """Notify the main agent once when latest skin diary generation completes."""
+    """Notify the main agent once when latest skin diary generation reaches an outcome."""
 
     runtime_task_repo: "RuntimeTaskRepository"
     emission_state: dict[str, Any]
@@ -231,7 +231,7 @@ class SkinDiaryCompletionAttentionProvider:
             return []
 
         status = normalize_status(latest.get("status"))
-        if status != "succeeded":
+        if status != "succeeded" and not _is_final_failed_outcome(latest, status):
             self._clear_state(tenant_key)
             return []
 
@@ -244,10 +244,7 @@ class SkinDiaryCompletionAttentionProvider:
             return []
 
         return [AttentionPacket(
-            content=(
-                "【肌肤日记完成状态】最近一次肌肤日记已经完成。"
-                "请自然提醒用户去【肌肤日记】会话框查看今天的护肤安排或这次更新结果。"
-            ),
+            content=_skin_diary_outcome_content(latest, status),
             source=self.source,
             priority=self.priority,
             lifetime="one_turn",
@@ -277,6 +274,114 @@ class SkinDiaryCompletionAttentionProvider:
 
     def _clear_state(self, tenant_key: str) -> None:
         self.emission_state.pop(f"{tenant_key}:{self.source}:signature", None)
+
+
+@dataclass(slots=True)
+class ImageAnalysisFailureAttentionProvider:
+    """Notify the main agent once when latest image analysis finally fails."""
+
+    runtime_task_repo: "RuntimeTaskRepository"
+    emission_state: dict[str, Any]
+    source: str = "image_analysis_failure_state"
+    priority: int = 19
+    placement: str = "after_history"
+
+    async def collect_attention(
+        self,
+        ctx: ContextBuildContext,
+    ) -> list[AttentionPacket]:
+        tenant_key = str(ctx.tenant_key or "").strip()
+        if not tenant_key:
+            return []
+
+        latest = await self._latest_image_analysis_task(tenant_key)
+        if not latest:
+            self._clear_state(tenant_key)
+            return []
+
+        status = normalize_status(latest.get("status"))
+        if not _is_final_failed_outcome(latest, status):
+            self._clear_state(tenant_key)
+            return []
+
+        signature = ":".join([
+            str(latest.get("task_id") or ""),
+            status,
+            str(latest.get("completed_at") or latest.get("updated_at") or ""),
+            str(latest.get("last_error") or "")[:120],
+        ])
+        if not self._should_emit(tenant_key, signature=signature):
+            return []
+
+        return [AttentionPacket(
+            content=_image_analysis_failure_content(latest),
+            source=self.source,
+            priority=self.priority,
+            lifetime="one_turn",
+            placement=self.placement,
+            metadata={
+                "task_id": str(latest.get("task_id") or ""),
+                "status": status,
+            },
+        )]
+
+    async def _latest_image_analysis_task(self, tenant_key: str) -> dict[str, Any] | None:
+        try:
+            return await self.runtime_task_repo.find_latest_task_for(
+                tenant_key=tenant_key,
+                task_type=MojingTaskType.IMAGE_ANALYSIS,
+            )
+        except Exception:
+            return None
+
+    def _should_emit(self, tenant_key: str, *, signature: str) -> bool:
+        key = f"{tenant_key}:{self.source}:signature"
+        previous = self.emission_state.get(key)
+        if previous != signature:
+            self.emission_state[key] = signature
+            return True
+        return False
+
+    def _clear_state(self, tenant_key: str) -> None:
+        self.emission_state.pop(f"{tenant_key}:{self.source}:signature", None)
+
+
+def _skin_diary_outcome_content(task: dict[str, Any], status: str) -> str:
+    if status == "failed":
+        error = str(task.get("last_error") or "").strip()
+        suffix = f"失败原因：{error[:120]}。" if error else ""
+        return (
+            "【肌肤日记失败状态】最近一次肌肤日记没有生成成功。"
+            f"{suffix}"
+            "请自然告诉用户这次没有生成出来，并询问是否需要重新生成一版；不要说已经完成。"
+        )
+    return (
+        "【肌肤日记完成状态】最近一次肌肤日记已经完成。"
+        "请自然提醒用户去【肌肤日记】会话框查看今天的护肤安排或这次更新结果。"
+    )
+
+
+def _image_analysis_failure_content(task: dict[str, Any]) -> str:
+    error = str(task.get("last_error") or "").strip()
+    suffix = f"失败原因：{error[:120]}。" if error else ""
+    return (
+        "【图片分析失败状态】刚刚这次图片分析断掉了，没有拿到结果。"
+        f"{suffix}"
+        "请自然告诉用户，并询问是否愿意重新上传一张清晰正脸照再分析一次；不要说还在分析中。"
+    )
+
+
+def _is_final_failed_outcome(task: dict[str, Any], status: str) -> bool:
+    if status != "failed":
+        return False
+    if str(task.get("summary") or "").strip() == "final_failure":
+        return True
+    try:
+        attempt = int(task.get("attempt") or 0)
+        max_attempts = int(task.get("max_attempts") or 0)
+    except (TypeError, ValueError):
+        return False
+    return max_attempts > 0 and attempt + 1 >= max_attempts
 
 
 _DEEP_REPORT_TOOLS = ("deep_report_chat", "deep_research")

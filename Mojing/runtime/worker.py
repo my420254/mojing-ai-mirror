@@ -43,6 +43,7 @@ from simpleclaw.runtime.scope_lock import ScopeLockRegistry
 from simpleclaw.runtime.task_state import TaskStateStore
 
 TaskExecutor = Callable[[TaskEnvelope], Awaitable[TaskExecutionResult | None]]
+FinalFailureHandler = Callable[[TaskEnvelope, str], Awaitable[None]]
 
 
 class TaskWorker:
@@ -59,6 +60,7 @@ class TaskWorker:
         task_state_store: TaskStateStore | None = None,
         scope_locks: ScopeLockRegistry | None = None,
         action_usage_store: object | None = None,
+        final_failure_handler: FinalFailureHandler | None = None,
     ) -> None:
         self._queue = task_queue
         self._stream = stream
@@ -69,6 +71,7 @@ class TaskWorker:
         self._task_state_store = task_state_store
         self._scope_locks = scope_locks
         self._action_usage_store = action_usage_store
+        self._final_failure_handler = final_failure_handler
         self._running = False
 
     async def run(self) -> None:
@@ -197,6 +200,8 @@ class TaskWorker:
                 logger.error("TaskWorker retry enqueue failed: {}", enq_exc)
         else:
             await self._record_action_failed(task)
+            await self._mark_failed(task, error_text, summary="final_failure")
+            await self._notify_final_failure(task, error_text)
             # 超限，写 dead-letter
             dead = TaskEnvelope(
                 task_type="dead_letter",
@@ -236,7 +241,7 @@ class TaskWorker:
         except Exception as exc:
             logger.warning("TaskWorker.mark_finished failed: {}", exc)
 
-    async def _mark_failed(self, task: TaskEnvelope, error: str) -> None:
+    async def _mark_failed(self, task: TaskEnvelope, error: str, *, summary: str | None = None) -> None:
         if self._task_state_store is None:
             return
         try:
@@ -244,6 +249,7 @@ class TaskWorker:
                 task,
                 error,
                 claimed_by=self._name,
+                summary=summary,
             )
         except Exception as exc:
             logger.warning("TaskWorker.mark_failed failed: {}", exc)
@@ -285,5 +291,18 @@ class TaskWorker:
                 task.task_id,
                 tenant_key,
                 action_key,
+                exc,
+            )
+
+    async def _notify_final_failure(self, task: TaskEnvelope, error: str) -> None:
+        if self._final_failure_handler is None:
+            return
+        try:
+            await self._final_failure_handler(task, error)
+        except Exception as exc:
+            logger.warning(
+                "TaskWorker.final_failure_handler failed: type={} task_id={} err={}",
+                task.task_type,
+                task.task_id,
                 exc,
             )
