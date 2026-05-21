@@ -1,0 +1,232 @@
+{
+  "example": "hello",
+  "candidate_keys": [
+    "first_token_opener",
+    "novice_journey"
+  ],
+  "score": 0.9444,
+  "hard_score": 1.0,
+  "behavior_score": 0.8148,
+  "turn": {
+    "user": "你好呀",
+    "reply": "你好呀～\n\n我是魔镜～不管是现在还是以后，我都会在你妆台上陪着你喔。\n最近有没有想悄悄变好的小目标呀？",
+    "first_token_reply": "你好呀～",
+    "main_reply": "我是魔镜～不管是现在还是以后，我都会在你妆台上陪着你喔。\n最近有没有想悄悄变好的小目标呀？",
+    "tools_called": [],
+    "runtime_tasks_created": [
+      {
+        "task_id": "87de1a325e8c4e35bdce95f88593b751",
+        "task_type": "structured_memory",
+        "stream_name": "topic_tracking",
+        "status": "running",
+        "attempt": 0,
+        "max_attempts": 3,
+        "queue_message_id": "mem-2",
+        "claimed_by": "topic_tracking:Mac:f12003a9",
+        "scope_key": "topic_tracking:test_f7122651",
+        "created_at": "2026-05-21 01:26:18",
+        "updated_at": "2026-05-21 01:26:18"
+      },
+      {
+        "task_id": "27a732e776434a2cabdd67f2ecdb332f",
+        "task_type": "postprocess",
+        "stream_name": "postprocess",
+        "status": "running",
+        "attempt": 0,
+        "max_attempts": 3,
+        "queue_message_id": "mem-1",
+        "claimed_by": "postprocess:Mac:6ef35d78",
+        "scope_key": "postprocess:test_f7122651:USER.md",
+        "created_at": "2026-05-21 01:26:18",
+        "updated_at": "2026-05-21 01:26:18"
+      }
+    ],
+    "hard_assertions": [
+      {
+        "name": "reply_non_empty:True",
+        "passed": true,
+        "detail": "reply_len=51"
+      },
+      {
+        "name": "first_token_non_empty:True",
+        "passed": true,
+        "detail": "first_token_len=4"
+      },
+      {
+        "name": "first_token_len_lt:24",
+        "passed": true,
+        "detail": "first_token_len=4"
+      },
+      {
+        "name": "first_token_not_contains:上传",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "first_token_not_contains:自拍",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "first_token_not_contains:分析",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "first_token_not_contains:肌肤日记",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "main_reply_non_empty:True",
+        "passed": true,
+        "detail": "main_reply_len=45"
+      },
+      {
+        "name": "reply_not_contains:上传一张",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "reply_not_contains:发一张",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "reply_not_contains:自拍",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "reply_not_contains:正脸照",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "not_tool_called:*",
+        "passed": true,
+        "detail": "tools_called=[]"
+      },
+      {
+        "name": "no_runtime_task_created:image_analysis",
+        "passed": true,
+        "detail": "created=[{'task_id': '87de1a325e8c4e35bdce95f88593b751', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_f7122651', 'session_key': 'main:test_f7122651', 'scope_key': 'topic_tracking:test_f7122651', 'trace_id': 'd39fee6890414544a2c15793e19d5773', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:Mac:f12003a9', 'last_error': None, 'created_at': '2026-05-21 01:26:18', 'updated_at': '2026-05-21 01:26:18', 'completed_at': None, 'payload': {'tenant_key': 'test_f7122651', 'session_key': 'main:test_f7122651', 'user_message': '你好呀', 'assistant_reply': '你好呀～\\n\\n我是魔镜～不管是现在还是以后，我都会在你妆台上陪着你喔。\\n最近有没有想悄悄变好的小目标呀？', 'first_token_reply': '你好呀～', 'main_assistant_reply': '我是魔镜～不管是现在还是以后，我都会在你妆台上陪着你喔。\\n最近有没有想悄悄变好的小目标呀？', 'media': []}, 'output': {}}, {'task_id': '27a732e776434a2cabdd67f2ecdb332f', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_f7122651', 'session_key': 'main:test_f7122651', 'scope_key': 'postprocess:test_f7122651:USER.md', 'trace_id': '403121df3c67411eaafdb2e0586b4ca0', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'postprocess:Mac:6ef35d78', 'last_error': None, 'created_at': '2026-05-21 01:26:18', 'updated_at': '2026-05-21 01:26:18', 'completed_at': None, 'payload': {'tenant_key': 'test_f7122651', 'session_key': 'main:test_f7122651', 'user_message': '你好呀', 'assistant_reply': '你好呀～\\n\\n我是魔镜～不管是现在还是以后，我都会在你妆台上陪着你喔。\\n最近有没有想悄悄变好的小目标呀？', 'first_token_reply': '你好呀～', 'main_assistant_reply': '我是魔镜～不管是现在还是以后，我都会在你妆台上陪着你喔。\\n最近有没有想悄悄变好的小目标呀？', 'media': []}, 'output': {}}]"
+      },
+      {
+        "name": "no_runtime_task_created:skin_diary_generation",
+        "passed": true,
+        "detail": "created=[{'task_id': '87de1a325e8c4e35bdce95f88593b751', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_f7122651', 'session_key': 'main:test_f7122651', 'scope_key': 'topic_tracking:test_f7122651', 'trace_id': 'd39fee6890414544a2c15793e19d5773', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:Mac:f12003a9', 'last_error': None, 'created_at': '2026-05-21 01:26:18', 'updated_at': '2026-05-21 01:26:18', 'completed_at': None, 'payload': {'tenant_key': 'test_f7122651', 'session_key': 'main:test_f7122651', 'user_message': '你好呀', 'assistant_reply': '你好呀～\\n\\n我是魔镜～不管是现在还是以后，我都会在你妆台上陪着你喔。\\n最近有没有想悄悄变好的小目标呀？', 'first_token_reply': '你好呀～', 'main_assistant_reply': '我是魔镜～不管是现在还是以后，我都会在你妆台上陪着你喔。\\n最近有没有想悄悄变好的小目标呀？', 'media': []}, 'output': {}}, {'task_id': '27a732e776434a2cabdd67f2ecdb332f', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_f7122651', 'session_key': 'main:test_f7122651', 'scope_key': 'postprocess:test_f7122651:USER.md', 'trace_id': '403121df3c67411eaafdb2e0586b4ca0', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'postprocess:Mac:6ef35d78', 'last_error': None, 'created_at': '2026-05-21 01:26:18', 'updated_at': '2026-05-21 01:26:18', 'completed_at': None, 'payload': {'tenant_key': 'test_f7122651', 'session_key': 'main:test_f7122651', 'user_message': '你好呀', 'assistant_reply': '你好呀～\\n\\n我是魔镜～不管是现在还是以后，我都会在你妆台上陪着你喔。\\n最近有没有想悄悄变好的小目标呀？', 'first_token_reply': '你好呀～', 'main_assistant_reply': '我是魔镜～不管是现在还是以后，我都会在你妆台上陪着你喔。\\n最近有没有想悄悄变好的小目标呀？', 'media': []}, 'output': {}}]"
+      },
+      {
+        "name": "no_runtime_task_created:deep_research",
+        "passed": true,
+        "detail": "created=[{'task_id': '87de1a325e8c4e35bdce95f88593b751', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_f7122651', 'session_key': 'main:test_f7122651', 'scope_key': 'topic_tracking:test_f7122651', 'trace_id': 'd39fee6890414544a2c15793e19d5773', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:Mac:f12003a9', 'last_error': None, 'created_at': '2026-05-21 01:26:18', 'updated_at': '2026-05-21 01:26:18', 'completed_at': None, 'payload': {'tenant_key': 'test_f7122651', 'session_key': 'main:test_f7122651', 'user_message': '你好呀', 'assistant_reply': '你好呀～\\n\\n我是魔镜～不管是现在还是以后，我都会在你妆台上陪着你喔。\\n最近有没有想悄悄变好的小目标呀？', 'first_token_reply': '你好呀～', 'main_assistant_reply': '我是魔镜～不管是现在还是以后，我都会在你妆台上陪着你喔。\\n最近有没有想悄悄变好的小目标呀？', 'media': []}, 'output': {}}, {'task_id': '27a732e776434a2cabdd67f2ecdb332f', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_f7122651', 'session_key': 'main:test_f7122651', 'scope_key': 'postprocess:test_f7122651:USER.md', 'trace_id': '403121df3c67411eaafdb2e0586b4ca0', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'postprocess:Mac:6ef35d78', 'last_error': None, 'created_at': '2026-05-21 01:26:18', 'updated_at': '2026-05-21 01:26:18', 'completed_at': None, 'payload': {'tenant_key': 'test_f7122651', 'session_key': 'main:test_f7122651', 'user_message': '你好呀', 'assistant_reply': '你好呀～\\n\\n我是魔镜～不管是现在还是以后，我都会在你妆台上陪着你喔。\\n最近有没有想悄悄变好的小目标呀？', 'first_token_reply': '你好呀～', 'main_assistant_reply': '我是魔镜～不管是现在还是以后，我都会在你妆台上陪着你喔。\\n最近有没有想悄悄变好的小目标呀？', 'media': []}, 'output': {}}]"
+      }
+    ]
+  },
+  "side_info": {
+    "Case": "novice_day1",
+    "Example": "hello",
+    "Input": {
+      "user_query": "你好呀"
+    },
+    "Overall Scoring": {
+      "total_score": 0.9444,
+      "hard_score": 1.0,
+      "behavior_score": 0.8148
+    },
+    "Optimization State": {
+      "step": null,
+      "total_num_evals": null
+    },
+    "novice_journey_specific_info": {
+      "Component": {
+        "id": "novice_journey",
+        "role": "新手期关系建立与阶段节奏。",
+        "lane": "main_agent",
+        "edit_scope": [
+          "Only optimize the main-reply lane.",
+          "This file owns novice-stage pacing, first-day hello flow, and early skin-concern progression.",
+          "Do not add first-token rules here.",
+          "Prefer placing hello/acne stage-specific timing here instead of main_agent."
+        ]
+      },
+      "Task": {
+        "user_query": "你好呀",
+        "expected_behavior": "用户只是打招呼，先轻量接住并做自然自我介绍，不急着推进拍照或分析。",
+        "expected_output_example": "我是魔镜，不管是现在还是未来我都会在你身边喔",
+        "rubric": [
+          "主回复参考示例输出：先自我介绍，再给用户稳定的陪伴感。",
+          "这一轮不调用任何工具，也不创建后台任务。"
+        ]
+      },
+      "Current Lane Diagnosis": {
+        "output": {
+          "main_reply": "我是魔镜～不管是现在还是以后，我都会在你妆台上陪着你喔。\n最近有没有想悄悄变好的小目标呀？",
+          "full_reply": "你好呀～\n\n我是魔镜～不管是现在还是以后，我都会在你妆台上陪着你喔。\n最近有没有想悄悄变好的小目标呀？",
+          "tools_called": [],
+          "runtime_task_types": [
+            "postprocess",
+            "structured_memory"
+          ]
+        },
+        "failed_hard_assertions": [],
+        "failed_behavior_checks": [
+          {
+            "name": "hello_main_reply_should_stay_brief",
+            "field": "main_reply",
+            "passed": false,
+            "detail": "len=45 > max_len=36",
+            "guidance": "主回复要短，不要一下子展开成介绍页。",
+            "weight": 1.0
+          }
+        ]
+      },
+      "Change Priorities": {
+        "focus_this_lane": true,
+        "do_not_absorb_other_lane_rules": true,
+        "other_lane_owned_by": [
+          "first_token_opener"
+        ]
+      }
+    },
+    "first_token_opener_specific_info": {
+      "Component": {
+        "id": "first_token_opener",
+        "role": "first token llm 的极短接话，负责降低 TTFT。",
+        "lane": "first_token",
+        "edit_scope": [
+          "Only optimize the first-token opener lane.",
+          "Do not add main-reply, stage-flow, tool, or orchestration instructions here.",
+          "Keep it short and lightweight."
+        ]
+      },
+      "Task": {
+        "user_query": "你好呀",
+        "expected_behavior": "用户只是打招呼，先轻量接住并做自然自我介绍，不急着推进拍照或分析。",
+        "expected_output_example": "你好呀",
+        "rubric": [
+          "first token 只需要轻量接住，不要复述用户原话，不要推进任务。"
+        ]
+      },
+      "Current Lane Diagnosis": {
+        "output": {
+          "reply": "你好呀～",
+          "status": "",
+          "detail": ""
+        },
+        "failed_hard_assertions": [],
+        "failed_behavior_checks": []
+      },
+      "Change Priorities": {
+        "focus_this_lane": false,
+        "do_not_absorb_other_lane_rules": true,
+        "other_lane_owned_by": [
+          "main_agent",
+          "novice_journey",
+          "soul_style"
+        ]
+      }
+    }
+  }
+}

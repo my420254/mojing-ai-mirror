@@ -1,90 +1,113 @@
 # SimpleClaw GEPA Harness
 
-This folder is the prompt optimization experiment harness.
+这套目录只做一件事：把 `SimpleClaw` 的真实 Agent 运行接到 GEPA 的 `optimize_anything`。
 
-Phase 1 does not mutate prompts. It only runs scenario YAML files, scores the
-current prompt behavior, and writes reviewable artifacts:
+当前范围故意收窄，只保留新手期的两个单轮样本：
 
-- `summary.json`: run-level pass/fail/stability summary
-- `scenario_scores.json`: per-scenario scores and compact traces
-- `failed_cases.json`: high-signal failure records for prompt reflection
-- `traces/*.json`: compact runner output for each scenario run
+1. `你好呀`
+2. `最近感觉有点爆痘痘了`
 
-Run a small calibration set:
+## 当前设计
+
+- `cases/novice_day1.yaml`
+  - 定义 prompt 候选、样本、成功标准、行为检查。
+- `evaluation.py`
+  - 用真实 `script.runner.runner.run_scenario_dict()` 跑 Agent。
+  - 评分由两部分组成：
+    - `hard_assertions`：工具、任务、长度、禁词等确定性检查
+    - `behavior_checks`：自我介绍、陪伴感、不要高压推拍照等局部规则
+- `overrides.py`
+  - 只做内存级 prompt override，不改正式 prompt 文件。
+- `run_baseline.py`
+  - 用当前正式 prompt 跑这两个样本，得到基线。
+- `run_optimize.py`
+  - 把这两个样本作为 GEPA 的 dataset，输出候选到 run 目录。
+
+## 为什么写在 SimpleClaw 侧
+
+这是 GEPA 的正常接法。
+
+GEPA 是优化器，不知道 `SimpleClaw` 如何拼 prompt、如何跑工具、如何注入 provider。
+所以正确做法不是改 GEPA 源码，而是在业务侧写 evaluator，把：
+
+- 候选 prompt
+- 真实运行
+- 成功标准
+- 反馈信息
+
+接给 `optimize_anything`。
+
+## 运行方式
+
+先跑当前基线：
 
 ```bash
 cd /Users/raofenghao/Documents/develop/Agent/SimpleClaw
-source .env
-python -m script.gepa.evaluate_baseline --set script/gepa/scenario_sets/tool_smoke.txt --repeat 3
+python -m script.gepa.run_baseline --case script/gepa/cases/novice_day1.yaml
 ```
 
-Run selected scenarios:
+只做结构检查，不真正调用 GEPA：
 
 ```bash
-python -m script.gepa.evaluate_baseline \
-  script/scenarios/main/M07_novice_no_dispatch.yaml \
-  script/scenarios/skincare_cabinet/C1_00_image_first_turn_prompt.yaml \
-  --repeat 3
+cd /Users/raofenghao/Documents/develop/Agent/SimpleClaw
+python -m script.gepa.run_optimize \
+  --case script/gepa/cases/novice_day1.yaml \
+  --dry-run
 ```
 
-Only after the baseline output is stable should we add the real GEPA adapter.
-
-## Novice Day 1
-
-For the first formal prompt-optimization target, use a GEPA case file instead
-of reusing old runner scenarios. The case file is the human-facing source of
-truth:
-
-- `user_query`: what the user says in this turn
-- `intent`: why this turn exists
-- `expected_behavior`: what the Agent should do
-- `success`: hard assertions / waits that decide pass or fail
-- `prompt_candidates`: prompt surfaces GEPA may modify later
-
-Default case:
-
-```text
-script/gepa/cases/novice_day1_mock.yaml
-```
-
-Inspect the case:
+正式跑 GEPA：
 
 ```bash
-python -m script.gepa.evaluate_novice_day1 --print-plan
+cd /Users/raofenghao/Documents/develop/Agent/SimpleClaw
+python -m script.gepa.run_optimize \
+  --case script/gepa/cases/novice_day1.yaml \
+  --reflection-provider kimi \
+  --module-selector all \
+  --max-metric-calls 40 \
+  --max-candidate-proposals 12
 ```
 
-Compile it to the runner scenario without executing:
+推荐直接用环境变量配置 Kimi。只要存在 `KIMI_API_KEY`，脚本默认会按 Kimi 处理 reflection model：
 
 ```bash
-python -m script.gepa.evaluate_novice_day1 --dry-run
+export GEPA_REFLECTION_PROVIDER=kimi
+export KIMI_API_KEY="你的 key"
+export KIMI_API_BASE="https://api.moonshot.cn/v1"
+export KIMI_MODEL="kimi-k2.5"
+export GEPA_REFLECTION_TIMEOUT_S="90"
+python -m script.gepa.run_optimize --case script/gepa/cases/novice_day1.yaml
 ```
 
-Run it once:
+如果你想手动覆盖默认模型，也可以显式传：
 
 ```bash
-python -m script.gepa.evaluate_novice_day1 --repeat 1
+python -m script.gepa.run_optimize \
+  --case script/gepa/cases/novice_day1.yaml \
+  --reflection-provider kimi \
+  --reflection-model kimi-k2.5
 ```
 
-Run the real image-analysis path:
+如果你不是用 Kimi，而是别的 OpenAI-compatible provider，可以把额外参数用 JSON 传进去：
 
 ```bash
-python -m script.gepa.evaluate_novice_day1 script/gepa/cases/novice_day1_real.yaml --repeat 1
+export GEPA_REFLECTION_LM_KWARGS_JSON='{"api_base":"https://your-base/v1","api_key":"your-key"}'
 ```
 
-Run it multiple times for stability:
+## 输出约束
 
-```bash
-python -m script.gepa.evaluate_novice_day1 --repeat 3
-```
+- 正式 prompt 文件不会被自动覆盖。
+- 每次 run 的候选 prompt 会写到：
+  - `script/gepa/runs/<run_id>/seed_candidate/`
+  - `script/gepa/runs/<run_id>/best_candidate/`
+- 审查通过后，再人工决定是否替换正式 prompt。
 
-The evaluator writes:
+## 当前边界
 
-- `cases.json`: raw GEPA case definitions used in the run
-- `compiled_scenarios.json`: runner input generated from the case
-- `case_scores.json`: per-run scores and compact traces
-- `failed_cases.json`: high-signal failures for prompt reflection
-- `summary.json`: stable pass/fail/flaky summary
+这版先不处理：
 
-The mock case is the controlled prompt-routing test. The real case is the
-end-to-end acceptance test and can fail because of image-analysis latency,
-network, DB state, or prompt behavior.
+- provider 注入优化
+- cold path / postprocess / memory compressor
+- 多轮闭环
+- 图片分析真实链路
+
+先把第一轮文本入口打磨稳，再继续往后加样本。

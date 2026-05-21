@@ -1,0 +1,104 @@
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_tenants' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Integer display width is deprecated and will be removed in a future release.
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_tenant_state' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_tenant_action_usage' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_cron_jobs' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_sessions' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_session_messages' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_tenant_documents' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_tenant_document_versions' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_image_analysis_jobs' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_skincare_cabinet_product' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_skin_diary_results' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_skin_diary_sessions' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_slow_model_reports' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_deep_analysis_reports' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_agent_field_reports' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_topic_tracking' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_memory_entries' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_runtime_tasks' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_agent_tool_invocations' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_tenant_skin_profiles' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_tenant_profile_block_meta' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_tenant_memory_events' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_llm_prefix_caches' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_llm_session_caches' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: 'VALUES function' is deprecated and will be removed in a future release. Please use an alias (INSERT INTO ... VALUES (...) AS alias) and replace VALUES(col) in the ON DUPLICATE KEY UPDATE clause with alias.col instead
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: 'VALUES function' is deprecated and will be removed in a future release. Please use an alias (INSERT INTO ... VALUES (...) AS alias) and replace VALUES(col) in the ON DUPLICATE KEY UPDATE clause with alias.col instead
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_tenants' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Integer display width is deprecated and will be removed in a future release.
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_tenant_state' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_tenant_action_usage' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_cron_jobs' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_sessions' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_session_messages' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_tenant_documents' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_tenant_document_versions' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_image_analysis_jobs' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_skincare_cabinet_product' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_skin_diary_results' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_skin_diary_sessions' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_slow_model_reports' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_deep_analysis_reports' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_agent_field_reports' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_topic_tracking' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_memory_entries' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_runtime_tasks' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_agent_tool_invocations' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_tenant_skin_profiles' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_tenant_profile_block_meta' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_tenant_memory_events' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_llm_prefix_caches' already exists
+  await self._query(query)
+/Users/raofenghao/anaconda3/lib/python3.13/site-packages/aiomysql/cursors.py:239: Warning: Table 'nb_llm_session_caches' already exists
+  await self._query(query)
