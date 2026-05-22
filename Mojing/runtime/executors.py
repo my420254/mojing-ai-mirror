@@ -30,6 +30,7 @@ from loguru import logger
 from simpleclaw.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
 from Mojing.runtime.activations import (
     RuntimeActivationService,
+    build_image_analysis_completion_activation,
     build_skin_diary_completion_activation,
 )
 from Mojing.runtime.streams import MojingTaskStream
@@ -151,6 +152,7 @@ def make_skin_profile_sync_executor(
     skin_diary_result_repo: "SkinDiaryResultRepository | None" = None,
     runtime_task_repo: Any | None = None,
     runtime: "RuntimeServices | None" = None,
+    activation_service: RuntimeActivationService | None = None,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
     """把 pending 皮肤画像同步进 USER.md。"""
     from Mojing.agent.skin_profile_sync import SkinProfileSyncer, SyncOutcome
@@ -183,6 +185,7 @@ def make_skin_profile_sync_executor(
         if result.outcome == SyncOutcome.NO_PENDING:
             await _finalize_source_image_analysis(
                 runtime_task_repo=runtime_task_repo,
+                activation_service=activation_service,
                 task=task,
                 success=True,
                 summary="image analysis profile sync already settled",
@@ -196,6 +199,7 @@ def make_skin_profile_sync_executor(
         if result.outcome == SyncOutcome.NO_CHANGE:
             await _finalize_source_image_analysis(
                 runtime_task_repo=runtime_task_repo,
+                activation_service=activation_service,
                 task=task,
                 success=True,
                 summary="image analysis profile sync no change",
@@ -209,6 +213,7 @@ def make_skin_profile_sync_executor(
         if result.outcome == SyncOutcome.FAILED:
             await _finalize_source_image_analysis(
                 runtime_task_repo=runtime_task_repo,
+                activation_service=activation_service,
                 task=task,
                 success=False,
                 error=result.detail or "skin_profile_sync failed",
@@ -232,6 +237,7 @@ def make_skin_profile_sync_executor(
             details["skin_diary_dispatch"] = dispatched
         await _finalize_source_image_analysis(
             runtime_task_repo=runtime_task_repo,
+            activation_service=activation_service,
             task=task,
             success=True,
             summary=f"image analysis profile synced outcome={result.outcome.value}",
@@ -249,6 +255,7 @@ def make_skin_profile_sync_executor(
 async def _finalize_source_image_analysis(
     *,
     runtime_task_repo: Any | None,
+    activation_service: RuntimeActivationService | None = None,
     task: TaskEnvelope,
     success: bool,
     summary: str = "",
@@ -272,11 +279,48 @@ async def _finalize_source_image_analysis(
                 "sync_outcome": outcome,
             },
         )
+        await _notify_image_analysis_succeeded(
+            activation_service=activation_service,
+            task=task,
+            source_task_id=source_task_id,
+            profile_id=profile_id,
+        )
         return
     await runtime_task_repo.mark_task_failed(
         source_task_id,
         error=error or "skin_profile_sync failed",
     )
+
+
+async def _notify_image_analysis_succeeded(
+    *,
+    activation_service: RuntimeActivationService | None,
+    task: TaskEnvelope,
+    source_task_id: str,
+    profile_id: int | None = None,
+) -> None:
+    if activation_service is None:
+        return
+    tenant_key = str(task.payload.get("tenant_key") or task.tenant_key or "").strip()
+    if not tenant_key:
+        return
+    request = build_image_analysis_completion_activation(
+        tenant_key=tenant_key,
+        source_session_key=str(task.payload.get("session_key") or task.session_key or ""),
+        task_id=source_task_id,
+        profile_id=str(profile_id or ""),
+    )
+    if request is None:
+        return
+    try:
+        await activation_service.enqueue(request)
+    except Exception as exc:
+        logger.warning(
+            "image_analysis completion activation enqueue failed: tenant={} task_id={} err={}",
+            tenant_key,
+            source_task_id,
+            exc,
+        )
 
 
 async def _maybe_enqueue_skin_diary_generation(

@@ -3,6 +3,7 @@
 from Mojing.context.providers import (
     CurrentTimeContextProvider,
     DeepReportGateAttentionProvider,
+    DeepReportOutcomeAttentionProvider,
     DocumentContextProvider,
     DocumentContextSpec,
     EvidenceAttentionProvider,
@@ -21,6 +22,7 @@ from Mojing.context.runtime_tasks import (
 __all__ = [
     "CurrentTimeContextProvider",
     "DeepReportGateAttentionProvider",
+    "DeepReportOutcomeAttentionProvider",
     "DocumentContextProvider",
     "DocumentContextSpec",
     "EvidenceAttentionProvider",

@@ -424,6 +424,7 @@ async def build_container() -> AppContainer:
             skin_diary_result_repo=skin_diary_result_repo,
             runtime_task_repo=task_repo,
             runtime=runtime,
+            activation_service=activation_service,
         ),
     }
     topic_tracking_executors = {

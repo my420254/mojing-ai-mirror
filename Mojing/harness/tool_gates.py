@@ -100,13 +100,11 @@ class SkinDiaryGenerationGate:
 
 def _to_gate_decision(decision: CapabilityDecision) -> ToolGateDecision:
     action = "deduped" if decision.reason in _DEDUPED_REASONS else "deferred"
-    facts = dict(decision.facts)
-    facts["capability"] = decision.capability
     return ToolGateDecision.deny(
         action=action,
         reason=decision.reason,
         phase=decision.phase,
         message_focus=decision.message_focus,
-        facts=facts,
+        facts={"capability": decision.capability},
         ok=True,
     )

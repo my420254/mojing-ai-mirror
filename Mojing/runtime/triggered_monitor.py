@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import asyncio
+import socket
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 
 from simpleclaw.runtime.task_protocol import TaskEnvelope
-from Mojing.runtime.activations import build_runtime_task_failure_activation
+from Mojing.runtime.activations import (
+    build_deep_report_completion_activation,
+    build_image_analysis_completion_activation,
+    build_runtime_task_failure_activation,
+)
 from Mojing.runtime.task_types import MojingTaskType
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.storage.deep_report_repo import DeepReportRepository
@@ -41,6 +46,7 @@ class WaitExternalTaskMonitor:
         image_timeout_min: int = 5,
         deep_research_timeout_min: int = 30,
         cabinet_product_timeout_min: int = 3,
+        claimed_by_hosts: tuple[str, ...] | list[str] | None = None,
     ) -> None:
         self._runtime_task_repo = runtime_task_repo
         self._deep_report_repo = deep_report_repo
@@ -54,11 +60,19 @@ class WaitExternalTaskMonitor:
         self._image_timeout = timedelta(minutes=max(1, image_timeout_min))
         self._deep_timeout = timedelta(minutes=max(1, deep_research_timeout_min))
         self._cabinet_timeout = timedelta(minutes=max(1, cabinet_product_timeout_min))
+        self._claimed_by_hosts = tuple(
+            host for host in (claimed_by_hosts or (socket.gethostname(),))
+            if str(host or "").strip()
+        )
         self._running = False
 
     async def run(self) -> None:
         self._running = True
-        logger.info("WaitExternalTaskMonitor started interval_s={}", self._interval_s)
+        logger.info(
+            "WaitExternalTaskMonitor started interval_s={} claimed_by_hosts={}",
+            self._interval_s,
+            list(self._claimed_by_hosts),
+        )
         while self._running:
             try:
                 await self.check_once()
@@ -79,6 +93,7 @@ class WaitExternalTaskMonitor:
                 MojingTaskType.CABINET_PRODUCT_RESEARCH,
             ],
             limit=self._batch_size,
+            claimed_by_hosts=self._claimed_by_hosts,
         )
         for task in tasks:
             await self._check_task(task)
@@ -108,10 +123,9 @@ class WaitExternalTaskMonitor:
             report_id=report_id,
         )
         if error_row is not None:
-            await self._runtime_task_repo.mark_task_failed(
-                str(task["task_id"]),
-                error="deep research business status=error",
-            )
+            error = "deep research business status=error"
+            await self._runtime_task_repo.mark_failed(str(task["task_id"]), error, summary="final_failure")
+            await self._notify_task_failed(task, error)
             return
 
         if await self._deep_report_repo.has_done_since(
@@ -120,17 +134,19 @@ class WaitExternalTaskMonitor:
             trace_id=trace_id,
             report_id=report_id,
         ):
-            await self._runtime_task_repo.mark_task_succeeded(
+            await self._runtime_task_repo.mark_succeeded(
                 str(task["task_id"]),
                 summary="deep research report is available",
+                business_ref_type="deep_report",
+                business_ref_id=report_id,
             )
+            await self._notify_deep_report_succeeded(task, report_id=report_id or "")
             return
 
         if _is_timeout(created_at, self._deep_timeout):
-            await self._runtime_task_repo.mark_task_failed(
-                str(task["task_id"]),
-                error="deep research completion timeout",
-            )
+            error = "deep research completion timeout"
+            await self._runtime_task_repo.mark_failed(str(task["task_id"]), error, summary="final_failure")
+            await self._notify_task_failed(task, error)
 
     async def _check_image_analysis(self, task: dict[str, Any]) -> None:
         payload = task.get("payload") or {}
@@ -167,6 +183,7 @@ class WaitExternalTaskMonitor:
                     str(task["task_id"]),
                     summary="image analysis profile synced to USER.md",
                 )
+                await self._notify_image_analysis_succeeded(task, profile)
                 return
             if sync_status == "failed":
                 error = "skin profile sync failed"
@@ -246,6 +263,51 @@ class WaitExternalTaskMonitor:
             logger.warning(
                 "WaitExternalTaskMonitor failure activation enqueue failed: type={} task_id={} err={}",
                 task.get("task_type"),
+                task.get("task_id"),
+                exc,
+            )
+
+    async def _notify_deep_report_succeeded(self, task: dict[str, Any], *, report_id: str) -> None:
+        if self._activation_service is None:
+            return
+        request = build_deep_report_completion_activation(
+            tenant_key=str(task.get("tenant_key") or (task.get("payload") or {}).get("user_id") or "").strip(),
+            source_session_key=str(task.get("session_key") or ""),
+            task_id=str(task.get("task_id") or ""),
+            report_id=report_id,
+        )
+        if request is None:
+            return
+        try:
+            await self._activation_service.enqueue(request)
+        except Exception as exc:
+            logger.warning(
+                "WaitExternalTaskMonitor deep report completion activation enqueue failed: task_id={} err={}",
+                task.get("task_id"),
+                exc,
+            )
+
+    async def _notify_image_analysis_succeeded(
+        self,
+        task: dict[str, Any],
+        profile: dict[str, Any],
+    ) -> None:
+        if self._activation_service is None:
+            return
+        payload = task.get("payload") or {}
+        request = build_image_analysis_completion_activation(
+            tenant_key=str(task.get("tenant_key") or payload.get("tenant_key") or "").strip(),
+            source_session_key=str(task.get("session_key") or payload.get("session_key") or ""),
+            task_id=str(task.get("task_id") or ""),
+            profile_id=str(profile.get("profile_id") or ""),
+        )
+        if request is None:
+            return
+        try:
+            await self._activation_service.enqueue(request)
+        except Exception as exc:
+            logger.warning(
+                "WaitExternalTaskMonitor image analysis completion activation enqueue failed: task_id={} err={}",
                 task.get("task_id"),
                 exc,
             )

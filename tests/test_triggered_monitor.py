@@ -13,8 +13,20 @@ class _RuntimeTaskRepo:
         self.tasks = tasks
         self.succeeded: list[tuple[str, str]] = []
         self.failed: list[tuple[str, str]] = []
+        self.list_wait_external_calls: list[dict[str, Any]] = []
 
-    async def list_wait_external(self, *, task_types: list[str], limit: int) -> list[dict[str, Any]]:
+    async def list_wait_external(
+        self,
+        *,
+        task_types: list[str],
+        limit: int,
+        claimed_by_hosts=None,
+    ) -> list[dict[str, Any]]:
+        self.list_wait_external_calls.append({
+            "task_types": list(task_types),
+            "limit": limit,
+            "claimed_by_hosts": tuple(claimed_by_hosts or ()),
+        })
         del limit
         allowed = {str(task_type) for task_type in task_types}
         return [task for task in self.tasks if str(task.get("task_type")) in allowed]
@@ -23,6 +35,21 @@ class _RuntimeTaskRepo:
         self.succeeded.append((task_id, summary))
 
     async def mark_task_failed(self, task_id: str, *, error: str = "") -> None:
+        self.failed.append((task_id, error))
+
+    async def mark_succeeded(
+        self,
+        task_id: str,
+        *,
+        summary: str = "",
+        business_ref_type: str | None = None,
+        business_ref_id: str | None = None,
+    ) -> None:
+        del business_ref_type, business_ref_id
+        self.succeeded.append((task_id, summary))
+
+    async def mark_failed(self, task_id: str, error: str, *, summary: str | None = None) -> None:
+        del summary
         self.failed.append((task_id, error))
 
 
@@ -78,6 +105,15 @@ class _RuntimeServices:
         return "queue-1"
 
 
+class _ActivationService:
+    def __init__(self) -> None:
+        self.requests: list[Any] = []
+
+    async def enqueue(self, request) -> str:
+        self.requests.append(request)
+        return "activation-1"
+
+
 class _SkincareCabinetRepo:
     async def find_latest_by_name(self, **kwargs):
         del kwargs
@@ -101,20 +137,26 @@ class WaitExternalTaskMonitorTest(unittest.IsolatedAsyncioTestCase):
         runtime_repo = _RuntimeTaskRepo([task])
         skin_repo = _SkinProfileRepo({"profile_id": 123, "sync_status": "synced"})
         image_repo = _ImageRepo()
+        activation_service = _ActivationService()
         monitor = WaitExternalTaskMonitor(
             runtime_task_repo=runtime_repo,  # type: ignore[arg-type]
             deep_report_repo=_DeepReportRepo(),  # type: ignore[arg-type]
             skin_profile_repo=skin_repo,  # type: ignore[arg-type]
             skincare_cabinet_repo=_SkincareCabinetRepo(),  # type: ignore[arg-type]
             image_repo=image_repo,  # type: ignore[arg-type]
+            activation_service=activation_service,  # type: ignore[arg-type]
         )
 
         await monitor.check_once()
 
+        self.assertTrue(runtime_repo.list_wait_external_calls[0]["claimed_by_hosts"])
         self.assertEqual(runtime_repo.succeeded, [("task-1", "image analysis profile synced to USER.md")])
         self.assertEqual(image_repo.succeeded, [("job-1", 123)])
         self.assertEqual(skin_repo.calls[0]["message_id"], "msg-1")
         self.assertEqual(skin_repo.calls[0]["image_ref"], "https://example.com/a.jpg")
+        self.assertEqual(len(activation_service.requests), 1)
+        self.assertEqual(activation_service.requests[0].activation_kind, "image_analysis_completion")
+        self.assertEqual(activation_service.requests[0].business_ref_id, "123")
 
     async def test_image_profile_enqueues_skin_profile_sync_when_runtime_is_available(self) -> None:
         task = {
@@ -221,17 +263,47 @@ class WaitExternalTaskMonitorTest(unittest.IsolatedAsyncioTestCase):
             "payload": {"trace_id": "trace-1", "report_id": "report-1"},
         }
         runtime_repo = _RuntimeTaskRepo([task])
+        activation_service = _ActivationService()
         monitor = WaitExternalTaskMonitor(
             runtime_task_repo=runtime_repo,  # type: ignore[arg-type]
             deep_report_repo=_DeepReportRepo(done=True),  # type: ignore[arg-type]
             skin_profile_repo=_SkinProfileRepo(),  # type: ignore[arg-type]
             skincare_cabinet_repo=_SkincareCabinetRepo(),  # type: ignore[arg-type]
             image_repo=None,
+            activation_service=activation_service,  # type: ignore[arg-type]
         )
 
         await monitor.check_once()
 
         self.assertEqual(runtime_repo.succeeded, [("task-2", "deep research report is available")])
+        self.assertEqual(len(activation_service.requests), 1)
+        self.assertEqual(activation_service.requests[0].activation_kind, "deep_report_completion")
+        self.assertEqual(activation_service.requests[0].business_ref_id, "report-1")
+
+    async def test_deep_report_error_marks_failed_and_enqueues_activation(self) -> None:
+        task = {
+            "task_id": "task-3",
+            "task_type": MojingTaskType.DEEP_RESEARCH,
+            "tenant_key": "tenant-1",
+            "created_at": datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S"),
+            "payload": {"trace_id": "trace-1", "report_id": "report-1"},
+        }
+        runtime_repo = _RuntimeTaskRepo([task])
+        activation_service = _ActivationService()
+        monitor = WaitExternalTaskMonitor(
+            runtime_task_repo=runtime_repo,  # type: ignore[arg-type]
+            deep_report_repo=_DeepReportRepo(error={"status": "error"}),  # type: ignore[arg-type]
+            skin_profile_repo=_SkinProfileRepo(),  # type: ignore[arg-type]
+            skincare_cabinet_repo=_SkincareCabinetRepo(),  # type: ignore[arg-type]
+            image_repo=None,
+            activation_service=activation_service,  # type: ignore[arg-type]
+        )
+
+        await monitor.check_once()
+
+        self.assertEqual(runtime_repo.failed, [("task-3", "deep research business status=error")])
+        self.assertEqual(len(activation_service.requests), 1)
+        self.assertEqual(activation_service.requests[0].activation_kind, "deep_research_failure")
 
 
 if __name__ == "__main__":

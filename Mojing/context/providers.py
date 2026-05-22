@@ -21,6 +21,7 @@ from Mojing.runtime.task_types import MojingTaskType
 
 if TYPE_CHECKING:
     from Mojing.harness.readiness.deep_report import DeepReportReadiness
+    from Mojing.storage.deep_report_repo import DeepReportRepository
     from Mojing.storage.document_repo import DocumentRepository
     from Mojing.storage.image_repo import ImageRepository
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
@@ -346,6 +347,86 @@ class ImageAnalysisFailureAttentionProvider:
         self.emission_state.pop(f"{tenant_key}:{self.source}:signature", None)
 
 
+@dataclass(slots=True)
+class DeepReportOutcomeAttentionProvider:
+    """Notify the main agent once when latest deep report generation reaches an outcome."""
+
+    runtime_task_repo: "RuntimeTaskRepository"
+    emission_state: dict[str, Any]
+    report_repo: "DeepReportRepository | None" = None
+    source: str = "deep_report_outcome_state"
+    priority: int = 19
+    placement: str = "after_history"
+
+    async def collect_attention(
+        self,
+        ctx: ContextBuildContext,
+    ) -> list[AttentionPacket]:
+        tenant_key = str(ctx.tenant_key or "").strip()
+        if not tenant_key:
+            return []
+
+        latest = await self._latest_deep_report_task(tenant_key)
+        if not latest:
+            self._clear_state(tenant_key)
+            return []
+
+        status = normalize_status(latest.get("status"))
+        if status != "succeeded" and not _is_final_failed_outcome(latest, status):
+            self._clear_state(tenant_key)
+            return []
+
+        signature = ":".join([
+            str(latest.get("task_id") or ""),
+            status,
+            str(latest.get("completed_at") or latest.get("updated_at") or ""),
+            str(latest.get("last_error") or "")[:120],
+        ])
+        if not self._should_emit(tenant_key, signature=signature):
+            return []
+
+        latest_report = await self._latest_report(tenant_key) if status == "succeeded" else None
+        return [AttentionPacket(
+            content=_deep_report_outcome_content(latest, status, latest_report=latest_report),
+            source=self.source,
+            priority=self.priority,
+            lifetime="one_turn",
+            placement=self.placement,
+            metadata={
+                "task_id": str(latest.get("task_id") or ""),
+                "status": status,
+            },
+        )]
+
+    async def _latest_deep_report_task(self, tenant_key: str) -> dict[str, Any] | None:
+        try:
+            return await self.runtime_task_repo.find_latest_task_for(
+                tenant_key=tenant_key,
+                task_type=MojingTaskType.DEEP_RESEARCH,
+            )
+        except Exception:
+            return None
+
+    async def _latest_report(self, tenant_key: str) -> dict[str, Any] | None:
+        if self.report_repo is None:
+            return None
+        try:
+            return await self.report_repo.find_latest(tenant_key)
+        except Exception:
+            return None
+
+    def _should_emit(self, tenant_key: str, *, signature: str) -> bool:
+        key = f"{tenant_key}:{self.source}:signature"
+        previous = self.emission_state.get(key)
+        if previous != signature:
+            self.emission_state[key] = signature
+            return True
+        return False
+
+    def _clear_state(self, tenant_key: str) -> None:
+        self.emission_state.pop(f"{tenant_key}:{self.source}:signature", None)
+
+
 def _skin_diary_outcome_content(task: dict[str, Any], status: str) -> str:
     if status == "failed":
         error = str(task.get("last_error") or "").strip()
@@ -368,6 +449,31 @@ def _image_analysis_failure_content(task: dict[str, Any]) -> str:
         "【图片分析失败状态】刚刚这次图片分析断掉了，没有拿到结果。"
         f"{suffix}"
         "请自然告诉用户，并询问是否愿意重新上传一张清晰正脸照再分析一次；不要说还在分析中。"
+    )
+
+
+def _deep_report_outcome_content(
+    task: dict[str, Any],
+    status: str,
+    *,
+    latest_report: dict[str, Any] | None,
+) -> str:
+    if status == "failed":
+        error = str(task.get("last_error") or "").strip()
+        suffix = f"失败原因：{error[:120]}。" if error else ""
+        return (
+            "【深度分析报告失败状态】最近一次深度分析报告没有生成成功。"
+            f"{suffix}"
+            "请自然告诉用户这次没有生成出来，并询问是否需要重新生成一次；不要说还在生成中，也不要编造报告内容。"
+        )
+    report_time = ""
+    if latest_report:
+        raw_time = str(latest_report.get("create_time") or latest_report.get("update_time") or "").strip()
+        report_time = f"最近报告时间：{raw_time}。" if raw_time else ""
+    return (
+        "【深度分析报告完成状态】最近一次深度分析报告已经生成完成。"
+        f"{report_time}"
+        "请自然提醒用户去小程序「我的报告」页面或【深度分析报告】会话查看结果；不要重复触发生成。"
     )
 
 
@@ -435,24 +541,24 @@ class DeepReportGateAttentionProvider:
 
         previous_focus = str(payload.get("message_focus") or "").strip()
         base = (
-            "【深度报告工具 gate 状态】最近一次 deep_report 工具调用没有真正触发业务任务，"
-            f"工具调用状态为 {invocation_status or 'unknown'}，阻挡原因为 {reason or 'unknown'}。"
+            "【深度报告工具状态】上一次 deep_report_chat 没有真正触发业务任务，"
+            f"原因是 {reason or 'unknown'}。"
         )
-        previous_note = f"当时 gate 提示：{previous_focus}" if previous_focus else ""
         if current.allowed:
             content = (
-                f"{base}{previous_note}"
-                "当前深度报告前置条件已经满足。"
-                "如果用户当前仍在延续深度报告、报告生成进度、或同一皮肤焦虑话题，"
-                "本轮应重新调用 deep_report_chat；不要只口头承诺“稍后/已经安排/会自动触发”。"
+                f"{base}"
+                "现在前置条件已满足。"
+                "如果用户仍在延续深度报告、报告进度或同一皮肤焦虑话题，本轮应重新调用 deep_report_chat；"
+                "不要只口头承诺“稍后/已经安排/会自动触发”。"
                 "如果用户已经切到无关闲聊，不要主动拉回深度报告。"
             )
         else:
             current_focus = str(current.message_focus or "").strip()
-            focus = f"当前 readiness 提示：{current_focus}" if current_focus else ""
+            focus = current_focus or previous_focus
             content = (
-                f"{base}{previous_note}{focus}"
-                "请以当前 readiness / runtime status 的事实为准，不要编造深度报告已经触发或生成。"
+                f"{base}"
+                f"{focus}"
+                "请按当前状态自然说明，不要编造深度报告已经触发或生成。"
             )
 
         return [AttentionPacket(

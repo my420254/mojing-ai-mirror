@@ -8,7 +8,12 @@ from typing import Any
 
 
 ACTIVE_STATUSES = {"queued", "running", "wait_external"}
-ACTIVE_STATUS_ALIASES = ACTIVE_STATUSES | {"triggered", "external", "waiting_external"}
+ACTIVE_STATUS_ALIASES = ACTIVE_STATUSES | {
+    "wait_external_owned",
+    "triggered",
+    "external",
+    "waiting_external",
+}
 
 
 @dataclass(slots=True)
@@ -27,7 +32,7 @@ def status_of(task: dict[str, Any] | None) -> str:
 
 def normalize_status(value: Any) -> str:
     status = str(value or "").strip().lower()
-    if status in {"triggered", "external", "waiting_external"}:
+    if status in ACTIVE_STATUS_ALIASES - ACTIVE_STATUSES:
         return "wait_external"
     if status == "noop":
         return "succeeded"

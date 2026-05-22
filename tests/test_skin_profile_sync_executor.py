@@ -80,6 +80,15 @@ class _RuntimeTaskRepo:
         self.failed.append({"task_id": task_id, "error": error})
 
 
+class _ActivationService:
+    def __init__(self) -> None:
+        self.requests: list[object] = []
+
+    async def enqueue(self, request):
+        self.requests.append(request)
+        return "activation-1"
+
+
 def _task() -> TaskEnvelope:
     return TaskEnvelope(
         task_type="skin_profile_sync",
@@ -124,6 +133,37 @@ class SkinProfileSyncExecutorTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(finalized["business_ref_type"], "tenant_skin_profile")
         self.assertEqual(finalized["business_ref_id"], "123")
         self.assertEqual(finalized["output_json"]["profile_id"], 123)
+
+    async def test_success_enqueues_image_analysis_completion_activation(self) -> None:
+        row = {
+            "profile_id": 123,
+            "skin_attribute_json": {
+                "stage": {"name": "年轻肌（1级）"},
+                "toneType": {"name": "暖调二白"},
+                "oilType": {"name": "混合性皮肤"},
+            },
+            "signals_json": [],
+            "advantages_json": [],
+            "overall_state": "状态稳定",
+            "created_at": "2026-05-18 10:00:00",
+        }
+        activation_service = _ActivationService()
+        executor = make_skin_profile_sync_executor(
+            skin_repo=_SkinRepo(row),  # type: ignore[arg-type]
+            document_repo=_DocumentRepo(),  # type: ignore[arg-type]
+            runtime_task_repo=_RuntimeTaskRepo(),  # type: ignore[arg-type]
+            activation_service=activation_service,  # type: ignore[arg-type]
+        )
+
+        result = await executor(_task())
+
+        self.assertEqual(result.status, "succeeded")
+        self.assertEqual(len(activation_service.requests), 1)
+        request = activation_service.requests[0]
+        self.assertEqual(request.activation_kind, "image_analysis_completion")
+        self.assertEqual(request.task_id, "image-task-1")
+        self.assertEqual(request.business_ref_type, "tenant_skin_profile")
+        self.assertEqual(request.business_ref_id, "123")
 
     async def test_no_pending_still_finalizes_source_image_analysis(self) -> None:
         runtime_task_repo = _RuntimeTaskRepo()

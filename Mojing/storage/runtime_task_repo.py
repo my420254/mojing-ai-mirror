@@ -8,6 +8,8 @@ RuntimeTask 只描述后台/外部业务任务的事实状态：
   succeeded → monitor / executor 已确认业务结果完成
   failed    → 本地失败、外部失败或 monitor 超时
 
+DB 内部会把新 wait_external 写成 wait_external_owned，避免旧部署实例的全局 monitor
+误扫本实例任务；读写边界统一归一为 wait_external。
 旧数据里的 triggered / external / waiting_external 会在读写边界归一为 wait_external；
 旧 executor 返回 noop 时会归一为 succeeded，并把 outcome 记录到 output_json。
 """
@@ -34,6 +36,14 @@ _SELECT_COLUMNS = """
     business_ref_type, business_ref_id, summary, claimed_by,
     last_error, created_at, updated_at, completed_at
 """
+_WAIT_EXTERNAL_DB_STATUS = "wait_external_owned"
+_WAIT_EXTERNAL_ALIASES = {
+    "wait_external",
+    _WAIT_EXTERNAL_DB_STATUS,
+    "triggered",
+    "external",
+    "waiting_external",
+}
 
 
 def _now() -> str:
@@ -172,7 +182,7 @@ class RuntimeTaskRepository:
                 await cur.execute(
                     """
                     UPDATE nb_runtime_tasks
-                    SET status='wait_external',
+                    SET status=%s,
                         external_job_id=COALESCE(%s, external_job_id),
                         summary=COALESCE(%s, summary),
                         last_error=NULL,
@@ -180,7 +190,7 @@ class RuntimeTaskRepository:
                         completed_at=NULL
                     WHERE task_id=%s
                     """,
-                    (external_job_id, summary, now, task_id),
+                    (_WAIT_EXTERNAL_DB_STATUS, external_job_id, summary, now, task_id),
                 )
         return await self.get(task_id)
 
@@ -328,12 +338,14 @@ class RuntimeTaskRepository:
         *,
         task_types: list[str] | tuple[str, ...],
         limit: int = 100,
+        claimed_by_hosts: list[str] | tuple[str, ...] | None = None,
     ) -> list[dict[str, Any]]:
         """列出仍处于 wait_external 的任务，兼容旧 triggered / external / waiting_external 数据。"""
         return await self._list_by_statuses(
-            statuses=("wait_external", "triggered", "external", "waiting_external"),
+            statuses=tuple(_WAIT_EXTERNAL_ALIASES),
             task_types=task_types,
             limit=limit,
+            claimed_by_hosts=claimed_by_hosts,
         )
 
     async def list_triggered(
@@ -341,9 +353,14 @@ class RuntimeTaskRepository:
         *,
         task_types: list[str] | tuple[str, ...],
         limit: int = 100,
+        claimed_by_hosts: list[str] | tuple[str, ...] | None = None,
     ) -> list[dict[str, Any]]:
         """兼容旧 monitor 调用名。"""
-        return await self.list_wait_external(task_types=task_types, limit=limit)
+        return await self.list_wait_external(
+            task_types=task_types,
+            limit=limit,
+            claimed_by_hosts=claimed_by_hosts,
+        )
 
     async def get(self, task_id: str) -> RuntimeTaskRecord | None:
         async with self._db.acquire() as conn:
@@ -491,6 +508,7 @@ class RuntimeTaskRepository:
         statuses: tuple[str, ...],
         task_types: list[str] | tuple[str, ...],
         limit: int,
+        claimed_by_hosts: list[str] | tuple[str, ...] | None = None,
     ) -> list[dict[str, Any]]:
         types = [str(t) for t in task_types if str(t)]
         if not types:
@@ -498,16 +516,23 @@ class RuntimeTaskRepository:
         limit = max(1, min(int(limit or 100), 500))
         type_placeholders = ",".join(["%s"] * len(types))
         status_placeholders = ",".join(["%s"] * len(statuses))
+        claimed_by_patterns = _claimed_by_host_patterns(claimed_by_hosts)
+        claimed_by_clause = ""
+        claimed_by_params: tuple[Any, ...] = ()
+        if claimed_by_patterns:
+            claimed_by_clause = " AND (" + " OR ".join(["claimed_by LIKE %s"] * len(claimed_by_patterns)) + ")"
+            claimed_by_params = tuple(claimed_by_patterns)
         sql = f"""
             SELECT {_SELECT_COLUMNS}
             FROM nb_runtime_tasks
             WHERE status IN ({status_placeholders}) AND task_type IN ({type_placeholders})
+            {claimed_by_clause}
             ORDER BY created_at ASC
             LIMIT %s
         """
         async with self._db.acquire() as conn:
             async with conn.cursor() as cur:
-                await cur.execute(sql, tuple(statuses) + tuple(types) + (limit,))
+                await cur.execute(sql, tuple(statuses) + tuple(types) + claimed_by_params + (limit,))
                 rows = await cur.fetchall()
                 cols = [d[0] for d in cur.description]
         return [_dict_from_item(dict(zip(cols, row))) for row in rows]
@@ -519,7 +544,7 @@ def _task_id(task: TaskEnvelope | str) -> str:
 
 def _normalize_status(value: Any) -> str:
     status = str(value or "").strip().lower()
-    if status in {"triggered", "external", "waiting_external"}:
+    if status in _WAIT_EXTERNAL_ALIASES:
         return "wait_external"
     if status == "noop":
         return "succeeded"
@@ -530,6 +555,15 @@ def _json_or_none(value: dict[str, Any] | None) -> str | None:
     if value is None:
         return None
     return json.dumps(value, ensure_ascii=False, default=str)
+
+
+def _claimed_by_host_patterns(hosts: list[str] | tuple[str, ...] | None) -> list[str]:
+    patterns: list[str] = []
+    for host in hosts or ():
+        text = str(host or "").strip()
+        if text:
+            patterns.append(f"%:{text}:%")
+    return patterns
 
 
 def _parse_json(value: Any) -> dict[str, Any]:

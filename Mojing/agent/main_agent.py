@@ -29,6 +29,7 @@ from Mojing.config import load_device_sections, load_stable_sections
 from Mojing.context import (
     CurrentTimeContextProvider,
     DeepReportGateAttentionProvider,
+    DeepReportOutcomeAttentionProvider,
     DocumentContextProvider,
     EvidenceAttentionProvider,
     ImageAnalysisFailureAttentionProvider,
@@ -101,6 +102,7 @@ class MainAgent:
         self._tenant_state_repo = tenant_state_repo
         self._tool_invocation_store = tool_invocation_store
         self._deep_report_gate_attention_state: dict[str, object] = {}
+        self._deep_report_outcome_attention_state: dict[str, object] = {}
         self._skincare_cabinet_task_attention_state: dict[str, object] = {}
         self._skin_diary_task_attention_state: dict[str, object] = {}
         self._skin_diary_completion_attention_state: dict[str, object] = {}
@@ -193,7 +195,7 @@ class MainAgent:
                 source="topic_reminder",
                 placement=topic_placement,
             ),
-            *self._skin_diary_runtime_task_providers(),
+            *self._runtime_task_attention_providers(),
             *self._skincare_cabinet_runtime_task_providers(),
             EvidenceAttentionProvider(),
         ]
@@ -213,15 +215,19 @@ class MainAgent:
             )
         ]
 
-    def _skin_diary_runtime_task_providers(self):
-        if self._runtime_task_repo is None or self._action_usage_repo is None:
+    def _runtime_task_attention_providers(self):
+        if self._runtime_task_repo is None:
             return []
-        return [
-            SkinDiaryHandoffRuntimeTaskAttentionProvider(
-                runtime_task_repo=self._runtime_task_repo,
-                action_usage_repo=self._action_usage_repo,
-                emission_state=self._skin_diary_task_attention_state,
-            ),
+        providers = []
+        if self._action_usage_repo is not None:
+            providers.append(
+                SkinDiaryHandoffRuntimeTaskAttentionProvider(
+                    runtime_task_repo=self._runtime_task_repo,
+                    action_usage_repo=self._action_usage_repo,
+                    emission_state=self._skin_diary_task_attention_state,
+                )
+            )
+        providers.extend([
             SkinDiaryCompletionAttentionProvider(
                 runtime_task_repo=self._runtime_task_repo,
                 emission_state=self._skin_diary_completion_attention_state,
@@ -230,7 +236,13 @@ class MainAgent:
                 runtime_task_repo=self._runtime_task_repo,
                 emission_state=self._image_analysis_failure_attention_state,
             ),
-        ]
+            DeepReportOutcomeAttentionProvider(
+                runtime_task_repo=self._runtime_task_repo,
+                report_repo=self._deep_report_repo,
+                emission_state=self._deep_report_outcome_attention_state,
+            ),
+        ])
+        return providers
 
     def _deep_report_gate_attention_provider(self):
         if self._tool_invocation_store is None:

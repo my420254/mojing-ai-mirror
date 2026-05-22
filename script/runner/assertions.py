@@ -75,6 +75,29 @@ def _eval_named(name: str, expected: Any, turn: dict[str, Any]) -> CheckResult:
         ]
         return CheckResult(_fmt(name, expected), bool(matched), f"tools={tools}")
 
+    if name == "tool_result_action":
+        expected_tool, expected_action = _parse_tool_result_status(expected)
+        tools = list(turn.get("tools") or [])
+        matched = [
+            tool for tool in tools
+            if (not expected_tool or tool.get("tool_name") == expected_tool)
+            and (
+                tool.get("action") == expected_action
+                or (tool.get("result") or {}).get("action") == expected_action
+            )
+        ]
+        return CheckResult(_fmt(name, expected), bool(matched), f"tools={tools}")
+
+    if name == "tool_result_reason":
+        expected_tool, expected_reason = _parse_tool_result_status(expected)
+        tools = list(turn.get("tools") or [])
+        matched = [
+            tool for tool in tools
+            if (not expected_tool or tool.get("tool_name") == expected_tool)
+            and ((tool.get("result") or {}).get("reason") == expected_reason)
+        ]
+        return CheckResult(_fmt(name, expected), bool(matched), f"tools={tools}")
+
     if name == "reply_contains":
         passed = str(expected) in reply
         return CheckResult(_fmt(name, expected), passed)

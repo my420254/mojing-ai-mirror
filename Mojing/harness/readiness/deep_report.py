@@ -201,8 +201,8 @@ class DeepReportReadiness:
                 reason="need_fresh_photo",
                 phase="prerequisite_stale",
                 message_focus=(
-                    "本次 deep_report 没有触发，因为今天还没有新的皮肤照片，且当前 USER.md 没有比最新报告更新。"
-                    "不要说报告已经安排；为了保证报告有效性，请引导用户重新上传清晰正脸照后再生成深度分析报告。"
+                    "深度报告这次还不能生成：今天没有新的皮肤照片，USER.md 也没有比上次报告更新。"
+                    "不要说报告已经安排；请自然告诉用户需要先上传一张清晰正脸照，再生成新的深度分析报告。"
                 ),
                 facts=facts,
             )
