@@ -81,7 +81,7 @@
           <view class="chat-item__meta">
             <text class="chat-item__time">{{item.time}}</text>
             <image
-              wx:if="{{item.type === 'report' && !reportEntryUnlocked}}"
+              wx:if="{{(item.type === 'report' && !reportEntryUnlocked) || (item.type === 'skin-diary' && !skinDiaryUnlocked)}}"
               src="{{assets.reportLockIcon}}"
               class="chat-item__report-lock"
               mode="aspectFit"
@@ -126,7 +126,6 @@
         <view class="report-lock-modal__lock-ring"></view>
         <image class="report-lock-modal__lock-icon" src="{{assets.reportLockIcon}}" mode="aspectFit" />
       </view>
-      <!-- 标题行：Figma 1613-3267 — 开启深度报告 + 左右星芒簇 -->
       <view class="report-lock-modal__title-row">
         <view class="report-lock-modal__sparkle-cluster report-lock-modal__sparkle-cluster--left">
           <text class="report-lock-modal__spark report-lock-modal__spark--s">✦</text>
@@ -144,6 +143,34 @@
         请先进入魔镜精灵激活拍照功能，完成拍照后即可进行深度分析，并为你生成专属报告
       </text>
       <view class="report-lock-modal__cta" bindtap="onReportLockedPrimary">
+        <text class="report-lock-modal__cta-text">返回魔镜精灵</text>
+      </view>
+    </view>
+  </view>
+
+  <view wx:if="{{showSkinDiaryLockedModal}}" class="report-lock-modal-mask" catchtap="closeSkinDiaryLockedModal">
+    <view class="report-lock-modal" catchtap="noop">
+      <view class="report-lock-modal__lock-wrap">
+        <view class="report-lock-modal__lock-ring"></view>
+        <image class="report-lock-modal__lock-icon" src="{{assets.reportLockIcon}}" mode="aspectFit" />
+      </view>
+      <view class="report-lock-modal__title-row">
+        <view class="report-lock-modal__sparkle-cluster report-lock-modal__sparkle-cluster--left">
+          <text class="report-lock-modal__spark report-lock-modal__spark--s">✦</text>
+          <text class="report-lock-modal__spark report-lock-modal__spark--l">✦</text>
+          <text class="report-lock-modal__spark report-lock-modal__spark--s2">✦</text>
+        </view>
+        <text class="report-lock-modal__title">开启肌肤日记</text>
+        <view class="report-lock-modal__sparkle-cluster report-lock-modal__sparkle-cluster--right">
+          <text class="report-lock-modal__spark report-lock-modal__spark--s2">✦</text>
+          <text class="report-lock-modal__spark report-lock-modal__spark--l">✦</text>
+          <text class="report-lock-modal__spark report-lock-modal__spark--s">✦</text>
+        </view>
+      </view>
+      <text class="report-lock-modal__desc">
+        请先进入魔镜精灵激活拍照功能，完成拍照后即可为你生成专属肌肤日记
+      </text>
+      <view class="report-lock-modal__cta" bindtap="onSkinDiaryLockedPrimary">
         <text class="report-lock-modal__cta-text">返回魔镜精灵</text>
       </view>
     </view>

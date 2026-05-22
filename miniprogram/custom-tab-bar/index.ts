@@ -1,6 +1,10 @@
 import { SKIN_DIARY_ICON_DIARY, TAB_BAR_PROFILE_ICON, SKINCARE_CABINET_ICON } from '../constants/ui-assets'
 import { getAccessToken } from '../utils/request'
-import { isSkinDiaryTabBarUnlocked, tabBarMeta } from '../utils/skin-diary-tab'
+import {
+  ensureSkinDiaryTabBarUnlockedByHistory,
+  isSkinDiaryTabBarUnlocked,
+  tabBarMeta,
+} from '../utils/skin-diary-tab'
 
 Component({
   data: {
@@ -42,6 +46,11 @@ Component({
         tabBarClassExtra,
         selected: sel,
       })
+    },
+    async refreshUnlockStateByHistory() {
+      const unlocked = await ensureSkinDiaryTabBarUnlockedByHistory()
+      if (!unlocked) return
+      this.refreshFromStorage()
     },
     switchTab(e: any) {
       const data = e.currentTarget.dataset

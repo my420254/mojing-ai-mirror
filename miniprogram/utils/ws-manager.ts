@@ -32,6 +32,13 @@ class WsManager {
   /** 是否已手动关闭（手动关闭后不自动重连） */
   private manuallyClosed = false
 
+  /** 连接成功时间戳，用于判断快速断开（疑似认证失败） */
+  private lastConnectAt = 0
+
+  /** 连续疑似认证失败次数 */
+  private authFailStreak = 0
+  private readonly maxAuthFailStreak = 3
+
   /** 获取 WebSocket 连接 URL */
   private getWsUrl(): string | null {
     const token = getAccessToken()
@@ -42,6 +49,9 @@ class WsManager {
       return null
     }
 
+    // 与 HTTP Authorization 头保持一致：统一加 Bearer 前缀
+    const bearerToken = token.startsWith('Bearer ') ? token : `Bearer ${token}`
+
     // 生产环境 wss
     const isDev = /ngrok|localhost|127\.0\.0\.1/.test(
       (wx.getAccountInfoSync()?.miniProgram?.envVersion) || '',
@@ -49,7 +59,7 @@ class WsManager {
     const protocol = isDev ? 'ws' : 'wss'
     const host = isDev ? 'kolby-palaeontologic-fuzzily.ngrok-free.dev' : 'www.onrunlab.com'
     const pathPrefix = isDev ? '' : '/mojing'
-    return `${protocol}://${host}${pathPrefix}/ws/chat/${userId}?token=${encodeURIComponent(token)}`
+    return `${protocol}://${host}${pathPrefix}/ws/chat/${userId}?token=${encodeURIComponent(bearerToken)}`
   }
 
   /** 连接 WebSocket */
@@ -58,6 +68,8 @@ class WsManager {
     if (this.socket) {
       this.cleanup()
     }
+    // 外部主动调用 connect 时重置认证失败计数，允许重新尝试
+    this.authFailStreak = 0
     const url = this.getWsUrl()
     if (!url) {
       console.log('[WsManager] 无 token 或 userId，跳过连接')
@@ -73,6 +85,8 @@ class WsManager {
       console.log('[WsManager] 连接成功')
       this.connected = true
       this.reconnectAttempts = 0
+      this.authFailStreak = 0
+      this.lastConnectAt = Date.now()
       this.startHeartbeat()
     })
 
@@ -94,9 +108,19 @@ class WsManager {
     })
 
     this.socket.onClose(() => {
-      console.log('[WsManager] 连接断开')
+      const connectedMs = this.lastConnectAt ? Date.now() - this.lastConnectAt : 0
+      const quickClose = this.connected && connectedMs < 2000
+      console.log('[WsManager] 连接断开', quickClose ? `（存活 ${connectedMs}ms，疑似认证失败）` : '')
       this.cleanup()
       if (!this.manuallyClosed) {
+        if (quickClose) {
+          this.authFailStreak++
+          console.warn(`[WsManager] 疑似认证失败 ${this.authFailStreak}/${this.maxAuthFailStreak}`)
+          if (this.authFailStreak >= this.maxAuthFailStreak) {
+            console.error('[WsManager] 连续认证失败，暂停自动重连。请检查 token 与 userId 是否匹配。')
+            return
+          }
+        }
         this.scheduleReconnect()
       }
     })

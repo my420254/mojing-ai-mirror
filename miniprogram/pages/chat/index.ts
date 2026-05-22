@@ -31,6 +31,7 @@ import {
   ensureCustomTabBarVisible,
   isSkinDiaryTabBarUnlocked,
   syncCustomTabBarForPage,
+  unlockSkinDiaryTabBar,
 } from '../../utils/skin-diary-tab'
 import { fetchAndPromptAccountCancellationIfNeeded } from '../../utils/account-cancel-guard'
 import {
@@ -38,6 +39,7 @@ import {
   readChatConversationActivityMap,
 } from '../../utils/chat-list-activity'
 import DeepReportApi from '../../api/deep-report'
+import SkinDiaryApi from '../../api/skin-diary'
 
 let actionWidth = 130
 /** 仅「置顶」一项时（魔镜精灵无删除）左滑露出宽度，对应 130rpx */
@@ -94,10 +96,10 @@ function hydrateRowsActivityFromStorage(rows: ChatRow[]): ChatRow[] {
 }
 
 /** 魔镜精灵永远第 1 条；其下先置顶、后未置顶；各组内按 lastActivityMs 倒序（越新越靠上），相同时报告优先于设备 */
-/** 与 custom-tab-bar 一致：深度报告内「唤醒肌肤日记」后才在首页出现「肌肤日记」行 */
-function applySkinDiaryRowFilter(rows: ChatRow[]): ChatRow[] {
-  if (isSkinDiaryTabBarUnlocked()) return rows
-  return rows.filter((r) => r.type !== 'skin-diary')
+/** 肌肤日记始终可见（未解锁时显示锁图标）；深度报告仅在已触发后在列表中出现 */
+function filterHiddenRows(rows: ChatRow[], reportUnlocked: boolean): ChatRow[] {
+  if (reportUnlocked) return rows
+  return rows.filter((r) => r.type !== 'report')
 }
 
 function readBaseChatRowsFromStore(): ChatRow[] {
@@ -234,6 +236,7 @@ Page({
     chatScrollHeightPx: 400,
     reportEntryUnlocked: false,
     showReportLockedModal: false,
+    showSkinDiaryLockedModal: false,
   } as Record<string, any>,
 
   _startX: 0,
@@ -250,7 +253,7 @@ Page({
   commitConversationsSorted(sorted: ChatRow[]) {
     this.setData({
       conversations: sorted,
-      conversationsView: applySkinDiaryRowFilter(sorted),
+      conversationsView: filterHiddenRows(sorted, this.data.reportEntryUnlocked as boolean),
       skinDiaryUnlocked: isSkinDiaryTabBarUnlocked(),
     })
     persistPins(sorted)
@@ -282,6 +285,8 @@ Page({
   async loadChatHistoryFromApi() {
     try {
       if (!getAccessToken()) return
+
+      void this.autoUnlockSkinDiaryIfHasRecords()
 
       /** bustCache：避免与发消息前发起的 getHistory 请求去重，导致列表仍无最新一条、sendTime 为空 → 显示 -- */
       const result = await loadGenieFabHistoryFull(true)
@@ -478,11 +483,12 @@ Page({
     syncCustomTabBarForPage(this, 'chat')
     ensureCustomTabBarVisible()
     this._setCustomTabBarHidden(false)
-    // 与底部栏同步：从深度报告「唤醒」返回后，首页应出现「肌肤日记」行
+    void this.autoUnlockSkinDiaryIfHasRecords()
+    // 与底部栏同步：从深度报告「唤醒」返回后，首页应出现「肌肤日记」行；有记录时自动解锁
     const conv = (this.data.conversations as ChatRow[]) || []
     if (conv.length) {
       this.setData({
-        conversationsView: applySkinDiaryRowFilter(conv),
+        conversationsView: filterHiddenRows(conv, this.data.reportEntryUnlocked as boolean),
         skinDiaryUnlocked: isSkinDiaryTabBarUnlocked(),
       })
     }
@@ -518,9 +524,41 @@ Page({
         showError: false,
         showSuccess: false,
       })
-      this.setData({ reportEntryUnlocked: res.code === 0 && !!res.data?.length })
+      const unlocked = res.code === 0 && !!res.data?.length
+      if (this.data.reportEntryUnlocked !== unlocked) {
+        const conv = (this.data.conversations as ChatRow[]) || []
+        this.setData({
+          reportEntryUnlocked: unlocked,
+          ...(conv.length ? { conversationsView: filterHiddenRows(conv, unlocked) } : {}),
+        })
+      }
     } catch {
       this.setData({ reportEntryUnlocked: false })
+    }
+  },
+
+  /** 如果后端已有肌肤日记记录，自动解锁（无需从深度报告 P5 手动点击"唤醒肌肤日记"） */
+  async autoUnlockSkinDiaryIfHasRecords() {
+    if (isSkinDiaryTabBarUnlocked()) return
+    if (!getAccessToken()) return
+    try {
+      const res = await SkinDiaryApi.getLatest({
+        showLoading: false,
+        showError: false,
+        showSuccess: false,
+      })
+      if (res.code === 0 && res.data) {
+        unlockSkinDiaryTabBar()
+        const conv = (this.data.conversations as ChatRow[]) || []
+        if (conv.length) {
+          this.setData({
+            conversationsView: filterHiddenRows(conv, this.data.reportEntryUnlocked as boolean),
+            skinDiaryUnlocked: true,
+          })
+        }
+      }
+    } catch {
+      /* 静默失败，用户仍可通过深度报告 P5 手动解锁 */
     }
   },
 
@@ -614,6 +652,10 @@ Page({
       return
     }
     if (type === 'skin-diary') {
+      if (!isSkinDiaryTabBarUnlocked()) {
+        this.setData({ showSkinDiaryLockedModal: true })
+        return
+      }
       wx.navigateTo({ url: '/pages/skin-diary/chat/index' })
       return
     }
@@ -635,6 +677,19 @@ Page({
 
   onReportLockedPrimary() {
     this.setData({ showReportLockedModal: false })
+    if (!getAccessToken()) {
+      wx.navigateTo({ url: '/pages/activate/index?from=chat' })
+      return
+    }
+    wx.navigateTo({ url: '/pages/chat-detail/index?type=genie' })
+  },
+
+  closeSkinDiaryLockedModal() {
+    this.setData({ showSkinDiaryLockedModal: false })
+  },
+
+  onSkinDiaryLockedPrimary() {
+    this.setData({ showSkinDiaryLockedModal: false })
     if (!getAccessToken()) {
       wx.navigateTo({ url: '/pages/activate/index?from=chat' })
       return

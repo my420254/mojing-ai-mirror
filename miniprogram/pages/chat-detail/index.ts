@@ -16,6 +16,7 @@ import { SKINCARE_RECOGNIZE_PENDING_IMAGE_KEY } from '../../api/skincare-cabinet
 import {
   createAiProtocolStream,
   splitChatHistoryAiToBubbleTexts,
+  stripMojingAiProtocolForDisplay,
   type AiProtocolStreamHandle,
   type AiProtocolStreamMessage,
 } from '../../utils/ai-protocol-stream'
@@ -511,6 +512,10 @@ Page({
   _keyboardHeightHandler: null as ((res: WechatMiniprogram.OnKeyboardHeightChangeCallbackResult) => void) | null,
   /** WebSocket 新消息监听卸载函数 */
   _unsubscribeWs: null as (() => void) | null,
+  /** 当前会话 ID，用于分页加载历史 */
+  _historySessionId: '',
+  /** 上滑加载锁，防止并发 */
+  _loadingMoreLock: false,
 
   data: {
     statusBarHeight: 0,
@@ -566,6 +571,12 @@ Page({
     msgListBaseHeightPx: 400,
     /** 列表底部占位高度（px），撑开最后一条与输入框/可视区底端的距离 */
     msgListTailGapPx: MSG_LIST_TAIL_GAP_BASE_PX,
+    /** 历史分页：当前页码 */
+    historyPageNo: 1,
+    /** 是否还有更早的历史记录 */
+    hasMoreHistory: false,
+    /** 正在加载更早的历史 */
+    loadingMoreHistory: false,
   },
 
   onLoad(options: Record<string, string>) {
@@ -855,22 +866,25 @@ Page({
         return
       }
 
+      this._historySessionId = sessionId
+
       const histRes = await ChatApi.getHistory(
-        { sessionId, pageNo: 1, pageSize: 100 },
+        { sessionId, pageNo: 1, pageSize: 40 },
         { showLoading: false, showError: false, auth: true },
       )
 
       if (histRes.code !== 0) {
         console.warn('[chat-detail] getHistory 业务码非 0', histRes.code, histRes.msg)
-        this.setData({ historyLoading: false })
+        this.setData({ historyLoading: false, hasMoreHistory: false })
         this._tryConsumeSkincareRecognizePendingImage()
         return
       }
 
       const list = histRes.data?.list
+      const total = histRes.data?.total ?? 0
       if (!list?.length) {
         console.log('[chat-detail] 历史为空')
-        this.setData({ historyLoading: false })
+        this.setData({ historyLoading: false, hasMoreHistory: false })
         this._tryConsumeSkincareRecognizePendingImage()
         return
       }
@@ -892,9 +906,12 @@ Page({
       if (newest?.messageId) {
         setGenieLastReadMessageId(newest.messageId)
       }
+      const hasMore = 1 * 40 < total
       this.setData({
         messages,
         historyLoading: false,
+        historyPageNo: 1,
+        hasMoreHistory: hasMore,
         scrollToId: messages.length ? `msg-${messages.length - 1}` : '',
       })
       this._tryConsumeSkincareRecognizePendingImage()
@@ -902,6 +919,56 @@ Page({
       console.error('[chat-detail] loadChatHistoryForGenie 异常', e)
       this.setData({ historyLoading: false })
       this._tryConsumeSkincareRecognizePendingImage()
+    }
+  },
+
+  /** 上滑到顶部时加载更早的历史消息 */
+  async onScrollToUpper() {
+    if (this.data.type !== 'genie') return
+    if (!this.data.hasMoreHistory) return
+    if (this._loadingMoreLock) return
+    const sessionId = this._historySessionId
+    if (!sessionId) return
+
+    this._loadingMoreLock = true
+    const nextPage = this.data.historyPageNo + 1
+    this.setData({ loadingMoreHistory: true })
+
+    try {
+      const histRes = await ChatApi.getHistory(
+        { sessionId, pageNo: nextPage, pageSize: 40 },
+        { showLoading: false, showError: false, auth: true },
+      )
+
+      if (histRes.code !== 0 || !histRes.data?.list?.length) {
+        this.setData({ hasMoreHistory: false, loadingMoreHistory: false })
+        this._loadingMoreLock = false
+        return
+      }
+
+      const list = histRes.data.list
+      const total = histRes.data?.total ?? 0
+      const chronological = [...list].reverse()
+      const rawMessages = applyFirstAiWelcomeNickname(mapHistoryVosToMessages(chronological))
+      const olderMessages = withTimeDividers(enrichAiBubbleFlags(rawMessages, { genieSending: false }))
+
+      const currentMessages = this.data.messages as ChatMessage[]
+      // 合并：旧消息在前，当前消息在后
+      const merged = [...olderMessages, ...currentMessages]
+
+      const hasMore = nextPage * 40 < total
+      this.setData({
+        messages: merged,
+        historyPageNo: nextPage,
+        hasMoreHistory: hasMore,
+        loadingMoreHistory: false,
+        scrollToId: currentMessages.length ? `msg-${olderMessages.length}` : '',
+      })
+    } catch (e) {
+      console.error('[chat-detail] onScrollToUpper 异常', e)
+      this.setData({ loadingMoreHistory: false })
+    } finally {
+      this._loadingMoreLock = false
     }
   },
 
@@ -1128,17 +1195,46 @@ Page({
       if (histRes.code !== 0 || !histRes.data?.list?.length) return
 
       const currentMessages = this.data.messages as ChatMessage[]
-      const existingKeys = new Set(
-        currentMessages
-          .filter((m) => m.role !== 'time')
-          .map((m) => m.msgKey)
-          .filter(Boolean),
-      )
+
+      // 已有的 messageId / msgKey 集合。
+      // 关键：历史 AI 消息被 [BREAK] 拆分时 msgKey 为 msgId~0、msgId~1，
+      // 必须同时记录基础 msgId，否则 refreshMessagesIncremental 会误判整段历史为新消息，
+      // 导致「内容在下方复制粘贴一份」。
+      const existingKeys = new Set<string>()
+      // SSE 临时 AI 消息（msgKey = ai-${timestamp}）：用清洗后 content 与历史对齐
+      const sseAiTempByContent = new Map<string, string>()
+
+      currentMessages.forEach((m) => {
+        if (m.role === 'time') return
+        const key = m.msgKey || ''
+        existingKeys.add(key)
+        if (key.includes('~')) {
+          existingKeys.add(key.split('~')[0])
+        }
+        if (m.role === 'ai' && key.startsWith('ai-')) {
+          const c = stripMojingAiProtocolForDisplay(String(m.content || ''))
+          if (c) sseAiTempByContent.set(c, key)
+        }
+      })
 
       // 后端返回倒序 [0] 最新；从最新开始遍历，遇到已存在的就停止，只追加真正的新消息
       const newVos: ChatMessageVO[] = []
+      let hitExisting = false
       for (const vo of histRes.data.list) {
-        if (!vo.messageId || existingKeys.has(vo.messageId)) break
+        const msgId = vo.messageId
+        if (!msgId) continue
+        if (existingKeys.has(msgId)) {
+          hitExisting = true
+          break
+        }
+        // AI 消息：检查是否是 SSE 临时消息（content 匹配）
+        if (vo.senderType !== 'user') {
+          const c = stripMojingAiProtocolForDisplay(vo.content || '')
+          if (c && sseAiTempByContent.has(c)) {
+            hitExisting = true
+            break
+          }
+        }
         newVos.push(vo)
       }
       if (!newVos.length) return

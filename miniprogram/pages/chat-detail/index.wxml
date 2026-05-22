@@ -65,6 +65,8 @@
     wx:else
     scroll-y
     scroll-into-view="{{scrollToId}}"
+    bindscrolltoupper="onScrollToUpper"
+    upper-threshold="80"
     class="msg-list"
     style="height: {{msgListHeightPx}}px;"
   >
@@ -73,6 +75,13 @@
       class="history-empty"
     >
       <text class="history-empty__text">暂无消息，在下方输入开始对话</text>
+    </view>
+    <!-- 上滑加载历史指示器 -->
+    <view wx:if="{{loadingMoreHistory}}" class="history-loading-more">
+      <text class="history-loading-more__text">加载更早的消息…</text>
+    </view>
+    <view wx:elif="{{!hasMoreHistory && messages.length > 0 && type === 'genie'}}" class="history-loading-more">
+      <text class="history-loading-more__text">—— 已经到最早的对话啦 ——</text>
     </view>
     <view wx:for="{{messages}}" wx:key="msgKey" id="msg-{{index}}">
       <view wx:if="{{item.role === 'time'}}" class="msg-time-divider">

@@ -42,7 +42,7 @@ export const SKIN_DIARY_ICON_FLUCTUATING = '/assets/images/skin-diary/icon_fluct
 export const SKIN_DIARY_ICON_STABLE = '/assets/images/skin-diary/icon_stable.svg'
 export const SKIN_DIARY_CHAR_IMPROVING = 'https://mojing-photo-cat.tos-cn-guangzhou.volces.com/skin-diary/char_improving.png'
 export const SKIN_DIARY_CHAR_EXCELLENT = 'https://mojing-photo-cat.tos-cn-guangzhou.volces.com/skin-diary/char_excellent.png'
-/** 对话列表 / 肌肤日记对话顶栏 / Tab「肌肤日记」— Figma 肌肤日记 file node 1:2632·1:2633 */
+/** 对话列表 / 肌肤日记对话顶栏 / Tab「肌肤日记」— Figma 护肤柜1.0 node 49:8822 BookIcon */
 export const SKIN_DIARY_ICON_DIARY = '/assets/images/skin_diary_icon_diary.svg'
 
 /** 护肤柜 Tab 图标 — Figma 护肤柜1.0 node 49:8826 CabinetIcon */

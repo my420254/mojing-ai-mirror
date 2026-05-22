@@ -1,9 +1,13 @@
 /**
- * 肌肤日记：仅在深度报告 P5 等流程中点击「唤醒肌肤日记」后解锁（本地 `skin_diary_tab_unlocked`）。
+ * 肌肤日记：本地 `skin_diary_tab_unlocked` 置位后解锁。
+ * 置位来源：
+ * 1) 深度报告 P5 等流程中点击「唤醒肌肤日记」；
+ * 2) 已存在肌肤日记记录时自动置位（见 ensureSkinDiaryTabBarUnlockedByHistory）。
  * 与 custom-tab-bar 第二项、首页对话列表中「肌肤日记」行（pages/chat）共用 isSkinDiaryTabBarUnlocked()。
  * 未解锁时底部无「肌肤日记」项，仍有「对话」…「精灵服务」。
  * 未登录时底部不展示「护肤柜」（仅对话 + 可选肌肤日记 + 精灵服务）。
  */
+import SkinDiaryApi from '../api/skin-diary'
 import { getAccessToken } from './request'
 
 const STORAGE_KEY = 'skin_diary_tab_unlocked'
@@ -24,6 +28,29 @@ export function isSkinDiaryTabBarUnlocked(): boolean {
   } catch {
     return false
   }
+}
+
+/**
+ * 当用户已经产生肌肤日记记录时，自动解锁肌肤日记入口。
+ * 返回 true 表示本次调用后处于“已解锁”状态（可能原本就已解锁）。
+ */
+export async function ensureSkinDiaryTabBarUnlockedByHistory(): Promise<boolean> {
+  if (isSkinDiaryTabBarUnlocked()) return true
+  if (!getAccessToken()) return false
+  try {
+    const res = await SkinDiaryApi.listHistory(
+      { pageNo: 1, pageSize: 1 },
+      { showLoading: false, showError: false, showSuccess: false },
+    )
+    const hasRecord = res.code === 0 && Array.isArray(res.data?.list) && res.data.list.length > 0
+    if (hasRecord) {
+      unlockSkinDiaryTabBar()
+      return true
+    }
+  } catch {
+    /* ignore */
+  }
+  return isSkinDiaryTabBarUnlocked()
 }
 
 export type TabBarRouteKey = 'chat' | 'profile' | 'wiki' | 'cabinet'

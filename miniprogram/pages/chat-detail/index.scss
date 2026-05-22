@@ -234,6 +234,18 @@
   text-align: center;
 }
 
+.history-loading-more {
+  padding: 16px 24px 8px;
+  display: flex;
+  justify-content: center;
+}
+
+.history-loading-more__text {
+  font-size: 12px;
+  color: rgba(42, 47, 61, 0.3);
+  text-align: center;
+}
+
 .msg-list {
   /* 竖向留白由内容与列表末尾占位 msg-list-tail-gap 控制（见 msgListTailGapPx），保持一致四边网格 */
   padding: 20px;
