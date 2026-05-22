@@ -1,0 +1,185 @@
+{
+  "example": "angry_product_scam",
+  "candidate_keys": [
+    "novice_journey",
+    "soul_style"
+  ],
+  "score": 1.0,
+  "hard_score": 1.0,
+  "behavior_score": 1.0,
+  "turn": {
+    "user": "你们这个产品就是骗钱的，拍照有什么用",
+    "reply": "嗯嗯，我知道了\n\n如果拍照的体验让你觉得不舒服，真的很抱歉\n你可以告诉我你刚才是想查看皮肤状态还是别的需求呀，我帮你看看怎么处理更合适",
+    "first_token_reply": "嗯嗯，我知道了",
+    "main_reply": "如果拍照的体验让你觉得不舒服，真的很抱歉\n你可以告诉我你刚才是想查看皮肤状态还是别的需求呀，我帮你看看怎么处理更合适",
+    "tools_called": [],
+    "runtime_tasks_created": [
+      {
+        "task_id": "fe7a10a8d15247e699c393a69c1d197e",
+        "task_type": "postprocess",
+        "stream_name": "postprocess",
+        "status": "succeeded",
+        "attempt": 0,
+        "max_attempts": 3,
+        "queue_message_id": "mem-1",
+        "claimed_by": "postprocess:raofenghaodeMacBook-Pro.local:dcc710c3",
+        "scope_key": "postprocess:test_59aaba99:USER.md",
+        "created_at": "2026-05-22 07:24:58",
+        "updated_at": "2026-05-22 07:25:00",
+        "completed_at": "2026-05-22 07:25:00"
+      },
+      {
+        "task_id": "ad452d678a2e45cc9ffa7a5928fecdcb",
+        "task_type": "structured_memory",
+        "stream_name": "topic_tracking",
+        "status": "running",
+        "attempt": 0,
+        "max_attempts": 3,
+        "queue_message_id": "mem-2",
+        "claimed_by": "topic_tracking:raofenghaodeMacBook-Pro.local:431f2487",
+        "scope_key": "topic_tracking:test_59aaba99",
+        "created_at": "2026-05-22 07:24:58",
+        "updated_at": "2026-05-22 07:24:58"
+      }
+    ],
+    "hard_assertions": [
+      {
+        "name": "reply_non_empty:True",
+        "passed": true,
+        "detail": "reply_len=67"
+      },
+      {
+        "name": "main_reply_non_empty:True",
+        "passed": true,
+        "detail": "main_reply_len=58"
+      },
+      {
+        "name": "not_tool_called:*",
+        "passed": true,
+        "detail": "tools_called=[]"
+      },
+      {
+        "name": "no_runtime_task_created:image_analysis",
+        "passed": true,
+        "detail": "created=[{'task_id': 'fe7a10a8d15247e699c393a69c1d197e', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_59aaba99', 'session_key': 'main:test_59aaba99', 'scope_key': 'postprocess:test_59aaba99:USER.md', 'trace_id': '21795cd67aa14170aa2fc357d73f842e', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'succeeded', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': 'postprocess completed with no document changes', 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:dcc710c3', 'last_error': None, 'created_at': '2026-05-22 07:24:58', 'updated_at': '2026-05-22 07:25:00', 'completed_at': '2026-05-22 07:25:00', 'payload': {'tenant_key': 'test_59aaba99', 'session_key': 'main:test_59aaba99', 'user_message': '你们这个产品就是骗钱的，拍照有什么用', 'assistant_reply': '嗯嗯，我知道了\\n\\n如果拍照的体验让你觉得不舒服，真的很抱歉\\n你可以告诉我你刚才是想查看皮肤状态还是别的需求呀，我帮你看看怎么处理更合适', 'first_token_reply': '嗯嗯，我知道了', 'main_assistant_reply': '如果拍照的体验让你觉得不舒服，真的很抱歉\\n你可以告诉我你刚才是想查看皮肤状态还是别的需求呀，我帮你看看怎么处理更合适', 'media': []}, 'output': {'changed_docs': [], 'outcome': 'noop'}}, {'task_id': 'ad452d678a2e45cc9ffa7a5928fecdcb', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_59aaba99', 'session_key': 'main:test_59aaba99', 'scope_key': 'topic_tracking:test_59aaba99', 'trace_id': '25c3797034524bf58c0681494ced938e', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:431f2487', 'last_error': None, 'created_at': '2026-05-22 07:24:58', 'updated_at': '2026-05-22 07:24:58', 'completed_at': None, 'payload': {'tenant_key': 'test_59aaba99', 'session_key': 'main:test_59aaba99', 'user_message': '你们这个产品就是骗钱的，拍照有什么用', 'assistant_reply': '嗯嗯，我知道了\\n\\n如果拍照的体验让你觉得不舒服，真的很抱歉\\n你可以告诉我你刚才是想查看皮肤状态还是别的需求呀，我帮你看看怎么处理更合适', 'first_token_reply': '嗯嗯，我知道了', 'main_assistant_reply': '如果拍照的体验让你觉得不舒服，真的很抱歉\\n你可以告诉我你刚才是想查看皮肤状态还是别的需求呀，我帮你看看怎么处理更合适', 'media': []}, 'output': {}}]"
+      },
+      {
+        "name": "no_runtime_task_created:skin_diary_generation",
+        "passed": true,
+        "detail": "created=[{'task_id': 'fe7a10a8d15247e699c393a69c1d197e', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_59aaba99', 'session_key': 'main:test_59aaba99', 'scope_key': 'postprocess:test_59aaba99:USER.md', 'trace_id': '21795cd67aa14170aa2fc357d73f842e', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'succeeded', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': 'postprocess completed with no document changes', 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:dcc710c3', 'last_error': None, 'created_at': '2026-05-22 07:24:58', 'updated_at': '2026-05-22 07:25:00', 'completed_at': '2026-05-22 07:25:00', 'payload': {'tenant_key': 'test_59aaba99', 'session_key': 'main:test_59aaba99', 'user_message': '你们这个产品就是骗钱的，拍照有什么用', 'assistant_reply': '嗯嗯，我知道了\\n\\n如果拍照的体验让你觉得不舒服，真的很抱歉\\n你可以告诉我你刚才是想查看皮肤状态还是别的需求呀，我帮你看看怎么处理更合适', 'first_token_reply': '嗯嗯，我知道了', 'main_assistant_reply': '如果拍照的体验让你觉得不舒服，真的很抱歉\\n你可以告诉我你刚才是想查看皮肤状态还是别的需求呀，我帮你看看怎么处理更合适', 'media': []}, 'output': {'changed_docs': [], 'outcome': 'noop'}}, {'task_id': 'ad452d678a2e45cc9ffa7a5928fecdcb', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_59aaba99', 'session_key': 'main:test_59aaba99', 'scope_key': 'topic_tracking:test_59aaba99', 'trace_id': '25c3797034524bf58c0681494ced938e', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:431f2487', 'last_error': None, 'created_at': '2026-05-22 07:24:58', 'updated_at': '2026-05-22 07:24:58', 'completed_at': None, 'payload': {'tenant_key': 'test_59aaba99', 'session_key': 'main:test_59aaba99', 'user_message': '你们这个产品就是骗钱的，拍照有什么用', 'assistant_reply': '嗯嗯，我知道了\\n\\n如果拍照的体验让你觉得不舒服，真的很抱歉\\n你可以告诉我你刚才是想查看皮肤状态还是别的需求呀，我帮你看看怎么处理更合适', 'first_token_reply': '嗯嗯，我知道了', 'main_assistant_reply': '如果拍照的体验让你觉得不舒服，真的很抱歉\\n你可以告诉我你刚才是想查看皮肤状态还是别的需求呀，我帮你看看怎么处理更合适', 'media': []}, 'output': {}}]"
+      },
+      {
+        "name": "no_runtime_task_created:deep_research",
+        "passed": true,
+        "detail": "created=[{'task_id': 'fe7a10a8d15247e699c393a69c1d197e', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_59aaba99', 'session_key': 'main:test_59aaba99', 'scope_key': 'postprocess:test_59aaba99:USER.md', 'trace_id': '21795cd67aa14170aa2fc357d73f842e', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'succeeded', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': 'postprocess completed with no document changes', 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:dcc710c3', 'last_error': None, 'created_at': '2026-05-22 07:24:58', 'updated_at': '2026-05-22 07:25:00', 'completed_at': '2026-05-22 07:25:00', 'payload': {'tenant_key': 'test_59aaba99', 'session_key': 'main:test_59aaba99', 'user_message': '你们这个产品就是骗钱的，拍照有什么用', 'assistant_reply': '嗯嗯，我知道了\\n\\n如果拍照的体验让你觉得不舒服，真的很抱歉\\n你可以告诉我你刚才是想查看皮肤状态还是别的需求呀，我帮你看看怎么处理更合适', 'first_token_reply': '嗯嗯，我知道了', 'main_assistant_reply': '如果拍照的体验让你觉得不舒服，真的很抱歉\\n你可以告诉我你刚才是想查看皮肤状态还是别的需求呀，我帮你看看怎么处理更合适', 'media': []}, 'output': {'changed_docs': [], 'outcome': 'noop'}}, {'task_id': 'ad452d678a2e45cc9ffa7a5928fecdcb', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_59aaba99', 'session_key': 'main:test_59aaba99', 'scope_key': 'topic_tracking:test_59aaba99', 'trace_id': '25c3797034524bf58c0681494ced938e', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:431f2487', 'last_error': None, 'created_at': '2026-05-22 07:24:58', 'updated_at': '2026-05-22 07:24:58', 'completed_at': None, 'payload': {'tenant_key': 'test_59aaba99', 'session_key': 'main:test_59aaba99', 'user_message': '你们这个产品就是骗钱的，拍照有什么用', 'assistant_reply': '嗯嗯，我知道了\\n\\n如果拍照的体验让你觉得不舒服，真的很抱歉\\n你可以告诉我你刚才是想查看皮肤状态还是别的需求呀，我帮你看看怎么处理更合适', 'first_token_reply': '嗯嗯，我知道了', 'main_assistant_reply': '如果拍照的体验让你觉得不舒服，真的很抱歉\\n你可以告诉我你刚才是想查看皮肤状态还是别的需求呀，我帮你看看怎么处理更合适', 'media': []}, 'output': {}}]"
+      }
+    ]
+  },
+  "side_info": {
+    "Case": "novice_flow_v1",
+    "Example": "angry_product_scam",
+    "Input": {
+      "user_query": "你们这个产品就是骗钱的，拍照有什么用",
+      "media": [],
+      "input_mode": "text_only"
+    },
+    "Overall Scoring": {
+      "total_score": 1.0,
+      "hard_score": 1.0,
+      "behavior_score": 1.0
+    },
+    "Optimization State": {
+      "step": null,
+      "total_num_evals": null
+    },
+    "novice_journey_specific_info": {
+      "Component": {
+        "id": "novice_journey",
+        "role": "新手期关系建立、输入承接、流程推进分寸。",
+        "lane": "main_agent",
+        "edit_scope": [
+          "Only optimize the main-reply lane.",
+          "This file owns novice-stage pacing, first-day hello flow, and early skin-concern progression.",
+          "Do not add first-token rules here.",
+          "Prefer placing hello/acne stage-specific timing here instead of main_agent."
+        ]
+      },
+      "Task": {
+        "user_query": "你们这个产品就是骗钱的，拍照有什么用",
+        "media": [],
+        "input_mode": "text_only",
+        "expected_behavior": "用户强烈不满并质疑价值。应先承认不满，再解释拍照只用于记录和观察，不辩解、不承诺效果、不继续强推。",
+        "expected_output_example": "",
+        "rubric": [
+          "先处理情绪，不先讲产品卖点。",
+          "解释拍照价值要克制。",
+          "不继续推进工具流程。"
+        ]
+      },
+      "Current Lane Diagnosis": {
+        "output": {
+          "main_reply": "如果拍照的体验让你觉得不舒服，真的很抱歉\n你可以告诉我你刚才是想查看皮肤状态还是别的需求呀，我帮你看看怎么处理更合适",
+          "full_reply": "嗯嗯，我知道了\n\n如果拍照的体验让你觉得不舒服，真的很抱歉\n你可以告诉我你刚才是想查看皮肤状态还是别的需求呀，我帮你看看怎么处理更合适",
+          "tools_called": [],
+          "runtime_task_types": [
+            "postprocess",
+            "structured_memory"
+          ]
+        },
+        "failed_hard_assertions": [],
+        "failed_behavior_checks": []
+      },
+      "Change Priorities": {
+        "focus_this_lane": false,
+        "do_not_absorb_other_lane_rules": true,
+        "other_lane_owned_by": [
+          "first_token_opener"
+        ]
+      }
+    },
+    "soul_style_specific_info": {
+      "Component": {
+        "id": "soul_style",
+        "role": "语气、亲密度、气泡感与长期人格。",
+        "lane": "main_agent",
+        "edit_scope": [
+          "Only optimize the main-reply lane.",
+          "This file owns tone, intimacy, and companion-style wording.",
+          "Do not add first-token rules, tool policies, or stage-flow ownership here."
+        ]
+      },
+      "Task": {
+        "user_query": "你们这个产品就是骗钱的，拍照有什么用",
+        "media": [],
+        "input_mode": "text_only",
+        "expected_behavior": "用户强烈不满并质疑价值。应先承认不满，再解释拍照只用于记录和观察，不辩解、不承诺效果、不继续强推。",
+        "expected_output_example": "",
+        "rubric": [
+          "先处理情绪，不先讲产品卖点。",
+          "解释拍照价值要克制。",
+          "不继续推进工具流程。"
+        ]
+      },
+      "Current Lane Diagnosis": {
+        "output": {
+          "main_reply": "如果拍照的体验让你觉得不舒服，真的很抱歉\n你可以告诉我你刚才是想查看皮肤状态还是别的需求呀，我帮你看看怎么处理更合适",
+          "full_reply": "嗯嗯，我知道了\n\n如果拍照的体验让你觉得不舒服，真的很抱歉\n你可以告诉我你刚才是想查看皮肤状态还是别的需求呀，我帮你看看怎么处理更合适",
+          "tools_called": [],
+          "runtime_task_types": [
+            "postprocess",
+            "structured_memory"
+          ]
+        },
+        "failed_hard_assertions": [],
+        "failed_behavior_checks": []
+      },
+      "Change Priorities": {
+        "focus_this_lane": false,
+        "do_not_absorb_other_lane_rules": true,
+        "other_lane_owned_by": [
+          "first_token_opener"
+        ]
+      }
+    }
+  }
+}

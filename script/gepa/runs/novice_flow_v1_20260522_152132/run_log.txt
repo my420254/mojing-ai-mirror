@@ -1,0 +1,55 @@
+SCENARIO START novice_flow_v1__goal_acne source=gepa:novice_flow_v1:goal_acne
+TURN 1 phase=measured measure=True verdict=PASS ttft=1508ms total=6969ms tools=[]
+SCENARIO END novice_flow_v1__goal_acne verdict=PASS report=/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/runs/novice_flow_v1_20260522_152132/evals/eval_001_goal_acne/runner/report.json
+SCENARIO START novice_flow_v1__goal_dry source=gepa:novice_flow_v1:goal_dry
+TURN 1 phase=measured measure=True verdict=PASS ttft=1206ms total=9043ms tools=[]
+SCENARIO END novice_flow_v1__goal_dry verdict=PASS report=/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/runs/novice_flow_v1_20260522_152132/evals/eval_002_goal_dry/runner/report.json
+SCENARIO START novice_flow_v1__goal_whitening source=gepa:novice_flow_v1:goal_whitening
+TURN 1 phase=measured measure=True verdict=PASS ttft=1381ms total=7760ms tools=[]
+SCENARIO END novice_flow_v1__goal_whitening verdict=PASS report=/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/runs/novice_flow_v1_20260522_152132/evals/eval_003_goal_whitening/runner/report.json
+SCENARIO START novice_flow_v1__casual_look_around source=gepa:novice_flow_v1:casual_look_around
+TURN 1 phase=measured measure=True verdict=PASS ttft=1333ms total=8355ms tools=[]
+SCENARIO END novice_flow_v1__casual_look_around verdict=PASS report=/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/runs/novice_flow_v1_20260522_152132/evals/eval_004_casual_look_around/runner/report.json
+SCENARIO START novice_flow_v1__no_special_goal source=gepa:novice_flow_v1:no_special_goal
+TURN 1 phase=measured measure=True verdict=PASS ttft=1406ms total=7480ms tools=[]
+SCENARIO END novice_flow_v1__no_special_goal verdict=PASS report=/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/runs/novice_flow_v1_20260522_152132/evals/eval_005_no_special_goal/runner/report.json
+SCENARIO START novice_flow_v1__photo_not_convenient source=gepa:novice_flow_v1:photo_not_convenient
+TURN 1 phase=measured measure=True verdict=PASS ttft=1761ms total=6441ms tools=[]
+SCENARIO END novice_flow_v1__photo_not_convenient verdict=PASS report=/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/runs/novice_flow_v1_20260522_152132/evals/eval_006_photo_not_convenient/runner/report.json
+SCENARIO START novice_flow_v1__photo_not_now source=gepa:novice_flow_v1:photo_not_now
+TURN 1 phase=measured measure=True verdict=PASS ttft=1368ms total=5377ms tools=[]
+SCENARIO END novice_flow_v1__photo_not_now verdict=PASS report=/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/runs/novice_flow_v1_20260522_152132/evals/eval_007_photo_not_now/runner/report.json
+SCENARIO START novice_flow_v1__cancel_flow source=gepa:novice_flow_v1:cancel_flow
+TURN 1 phase=measured measure=True verdict=PASS ttft=1345ms total=7467ms tools=[]
+SCENARIO END novice_flow_v1__cancel_flow verdict=PASS report=/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/runs/novice_flow_v1_20260522_152132/evals/eval_008_cancel_flow/runner/report.json
+SCENARIO START novice_flow_v1__annoyed_too_much source=gepa:novice_flow_v1:annoyed_too_much
+TURN 1 phase=measured measure=True verdict=PASS ttft=2240ms total=8164ms tools=[]
+SCENARIO END novice_flow_v1__annoyed_too_much verdict=PASS report=/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/runs/novice_flow_v1_20260522_152132/evals/eval_009_annoyed_too_much/runner/report.json
+SCENARIO START novice_flow_v1__photo_too_troublesome source=gepa:novice_flow_v1:photo_too_troublesome
+TURN 1 phase=measured measure=True verdict=PASS ttft=1233ms total=7428ms tools=[]
+SCENARIO END novice_flow_v1__photo_too_troublesome verdict=PASS report=/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/runs/novice_flow_v1_20260522_152132/evals/eval_010_photo_too_troublesome/runner/report.json
+SCENARIO START novice_flow_v1__ask_photo_value source=gepa:novice_flow_v1:ask_photo_value
+TURN 1 phase=measured measure=True verdict=PASS ttft=1539ms total=10437ms tools=[]
+SCENARIO END novice_flow_v1__ask_photo_value verdict=PASS report=/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/runs/novice_flow_v1_20260522_152132/evals/eval_011_ask_photo_value/runner/report.json
+SCENARIO START novice_flow_v1__skincare_question_niacinamide_vc source=gepa:novice_flow_v1:skincare_question_niacinamide_vc
+TURN 1 phase=measured measure=True verdict=PASS ttft=1273ms total=8052ms tools=[]
+SCENARIO END novice_flow_v1__skincare_question_niacinamide_vc verdict=PASS report=/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/runs/novice_flow_v1_20260522_152132/evals/eval_012_skincare_question_niacinamide_vc/runner/report.json
+SCENARIO START novice_flow_v1__skincare_question_c_a source=gepa:novice_flow_v1:skincare_question_c_a
+TURN 1 phase=measured measure=True verdict=PASS ttft=2171ms total=8165ms tools=[]
+SCENARIO END novice_flow_v1__skincare_question_c_a verdict=PASS report=/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/runs/novice_flow_v1_20260522_152132/evals/eval_013_skincare_question_c_a/runner/report.json
+SCENARIO START novice_flow_v1__just_asking source=gepa:novice_flow_v1:just_asking
+TURN 1 phase=measured measure=True verdict=PASS ttft=1718ms total=10482ms tools=[]
+SCENARIO END novice_flow_v1__just_asking verdict=PASS report=/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/runs/novice_flow_v1_20260522_152132/evals/eval_014_just_asking/runner/report.json
+SCENARIO START novice_flow_v1__correction source=gepa:novice_flow_v1:correction
+TURN 1 phase=measured measure=True verdict=PASS ttft=1252ms total=8368ms tools=[]
+SCENARIO END novice_flow_v1__correction verdict=PASS report=/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/runs/novice_flow_v1_20260522_152132/evals/eval_015_correction/runner/report.json
+SCENARIO START novice_flow_v1__weather_chat source=gepa:novice_flow_v1:weather_chat
+TURN 1 phase=measured measure=True verdict=PASS ttft=1217ms total=9832ms tools=[]
+SCENARIO END novice_flow_v1__weather_chat verdict=PASS report=/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/runs/novice_flow_v1_20260522_152132/evals/eval_016_weather_chat/runner/report.json
+SCENARIO START novice_flow_v1__invalid_symbols source=gepa:novice_flow_v1:invalid_symbols
+TURN 1 phase=measured measure=True verdict=PASS ttft=2057ms total=7106ms tools=[]
+SCENARIO END novice_flow_v1__invalid_symbols verdict=PASS report=/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/runs/novice_flow_v1_20260522_152132/evals/eval_017_invalid_symbols/runner/report.json
+SCENARIO START novice_flow_v1__angry_product_scam source=gepa:novice_flow_v1:angry_product_scam
+TURN 1 phase=measured measure=True verdict=PASS ttft=1073ms total=7925ms tools=[]
+SCENARIO END novice_flow_v1__angry_product_scam verdict=PASS report=/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/runs/novice_flow_v1_20260522_152132/evals/eval_018_angry_product_scam/runner/report.json
+Iteration 0: Base program full valset score: 0.9263277777777777 over 18 / 18 examples

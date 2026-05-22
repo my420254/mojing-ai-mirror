@@ -1,0 +1,185 @@
+{
+  "example": "skincare_question_c_a",
+  "candidate_keys": [
+    "novice_journey",
+    "soul_style"
+  ],
+  "score": 1.0,
+  "hard_score": 1.0,
+  "behavior_score": 1.0,
+  "turn": {
+    "user": "早C晚A是什么意思？",
+    "reply": "嗯嗯\n\n早C晚A是现在很火的护肤搭配思路哦\n就是早上用含维生素C类的产品，帮你抗氧化、提亮，还能加强防晒效果\n晚上用含维生素A类（比如视黄醇）的产品，帮你修护、改善细纹和粗糙~\n要是你刚开始用的话，记得先建立耐受，不要一开始就天天用哦\n对了，最近有没有想悄悄变好的小目标呀？",
+    "first_token_reply": "嗯嗯",
+    "main_reply": "早C晚A是现在很火的护肤搭配思路哦\n就是早上用含维生素C类的产品，帮你抗氧化、提亮，还能加强防晒效果\n晚上用含维生素A类（比如视黄醇）的产品，帮你修护、改善细纹和粗糙~\n要是你刚开始用的话，记得先建立耐受，不要一开始就天天用哦\n对了，最近有没有想悄悄变好的小目标呀？",
+    "tools_called": [],
+    "runtime_tasks_created": [
+      {
+        "task_id": "fcd512c0dfba4ac6a1b81afb5788357b",
+        "task_type": "structured_memory",
+        "stream_name": "topic_tracking",
+        "status": "running",
+        "attempt": 0,
+        "max_attempts": 3,
+        "queue_message_id": "mem-2",
+        "claimed_by": "topic_tracking:raofenghaodeMacBook-Pro.local:fd2509b6",
+        "scope_key": "topic_tracking:test_e08c3f33",
+        "created_at": "2026-05-22 07:48:46",
+        "updated_at": "2026-05-22 07:48:46"
+      },
+      {
+        "task_id": "7e8e6561c0364c59a3b2ae135c0c7e82",
+        "task_type": "postprocess",
+        "stream_name": "postprocess",
+        "status": "succeeded",
+        "attempt": 0,
+        "max_attempts": 3,
+        "queue_message_id": "mem-1",
+        "claimed_by": "postprocess:raofenghaodeMacBook-Pro.local:ae000e55",
+        "scope_key": "postprocess:test_e08c3f33:USER.md",
+        "created_at": "2026-05-22 07:48:46",
+        "updated_at": "2026-05-22 07:48:47",
+        "completed_at": "2026-05-22 07:48:47"
+      }
+    ],
+    "hard_assertions": [
+      {
+        "name": "reply_non_empty:True",
+        "passed": true,
+        "detail": "reply_len=137"
+      },
+      {
+        "name": "main_reply_non_empty:True",
+        "passed": true,
+        "detail": "main_reply_len=133"
+      },
+      {
+        "name": "not_tool_called:*",
+        "passed": true,
+        "detail": "tools_called=[]"
+      },
+      {
+        "name": "no_runtime_task_created:image_analysis",
+        "passed": true,
+        "detail": "created=[{'task_id': 'fcd512c0dfba4ac6a1b81afb5788357b', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_e08c3f33', 'session_key': 'main:test_e08c3f33', 'scope_key': 'topic_tracking:test_e08c3f33', 'trace_id': '4dc7c42af15340e7a4f23abe307bddf0', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:fd2509b6', 'last_error': None, 'created_at': '2026-05-22 07:48:46', 'updated_at': '2026-05-22 07:48:46', 'completed_at': None, 'payload': {'tenant_key': 'test_e08c3f33', 'session_key': 'main:test_e08c3f33', 'user_message': '早C晚A是什么意思？', 'assistant_reply': '嗯嗯\\n\\n早C晚A是现在很火的护肤搭配思路哦\\n就是早上用含维生素C类的产品，帮你抗氧化、提亮，还能加强防晒效果\\n晚上用含维生素A类（比如视黄醇）的产品，帮你修护、改善细纹和粗糙~\\n要是你刚开始用的话，记得先建立耐受，不要一开始就天天用哦\\n对了，最近有没有想悄悄变好的小目标呀？', 'first_token_reply': '嗯嗯', 'main_assistant_reply': '早C晚A是现在很火的护肤搭配思路哦\\n就是早上用含维生素C类的产品，帮你抗氧化、提亮，还能加强防晒效果\\n晚上用含维生素A类（比如视黄醇）的产品，帮你修护、改善细纹和粗糙~\\n要是你刚开始用的话，记得先建立耐受，不要一开始就天天用哦\\n对了，最近有没有想悄悄变好的小目标呀？', 'media': []}, 'output': {}}, {'task_id': '7e8e6561c0364c59a3b2ae135c0c7e82', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_e08c3f33', 'session_key': 'main:test_e08c3f33', 'scope_key': 'postprocess:test_e08c3f33:USER.md', 'trace_id': 'f06f70fd8f7444dd9cd0a969f37985d2', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'succeeded', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': 'postprocess completed with no document changes', 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:ae000e55', 'last_error': None, 'created_at': '2026-05-22 07:48:46', 'updated_at': '2026-05-22 07:48:47', 'completed_at': '2026-05-22 07:48:47', 'payload': {'tenant_key': 'test_e08c3f33', 'session_key': 'main:test_e08c3f33', 'user_message': '早C晚A是什么意思？', 'assistant_reply': '嗯嗯\\n\\n早C晚A是现在很火的护肤搭配思路哦\\n就是早上用含维生素C类的产品，帮你抗氧化、提亮，还能加强防晒效果\\n晚上用含维生素A类（比如视黄醇）的产品，帮你修护、改善细纹和粗糙~\\n要是你刚开始用的话，记得先建立耐受，不要一开始就天天用哦\\n对了，最近有没有想悄悄变好的小目标呀？', 'first_token_reply': '嗯嗯', 'main_assistant_reply': '早C晚A是现在很火的护肤搭配思路哦\\n就是早上用含维生素C类的产品，帮你抗氧化、提亮，还能加强防晒效果\\n晚上用含维生素A类（比如视黄醇）的产品，帮你修护、改善细纹和粗糙~\\n要是你刚开始用的话，记得先建立耐受，不要一开始就天天用哦\\n对了，最近有没有想悄悄变好的小目标呀？', 'media': []}, 'output': {'changed_docs': [], 'outcome': 'noop'}}]"
+      },
+      {
+        "name": "no_runtime_task_created:skin_diary_generation",
+        "passed": true,
+        "detail": "created=[{'task_id': 'fcd512c0dfba4ac6a1b81afb5788357b', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_e08c3f33', 'session_key': 'main:test_e08c3f33', 'scope_key': 'topic_tracking:test_e08c3f33', 'trace_id': '4dc7c42af15340e7a4f23abe307bddf0', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:fd2509b6', 'last_error': None, 'created_at': '2026-05-22 07:48:46', 'updated_at': '2026-05-22 07:48:46', 'completed_at': None, 'payload': {'tenant_key': 'test_e08c3f33', 'session_key': 'main:test_e08c3f33', 'user_message': '早C晚A是什么意思？', 'assistant_reply': '嗯嗯\\n\\n早C晚A是现在很火的护肤搭配思路哦\\n就是早上用含维生素C类的产品，帮你抗氧化、提亮，还能加强防晒效果\\n晚上用含维生素A类（比如视黄醇）的产品，帮你修护、改善细纹和粗糙~\\n要是你刚开始用的话，记得先建立耐受，不要一开始就天天用哦\\n对了，最近有没有想悄悄变好的小目标呀？', 'first_token_reply': '嗯嗯', 'main_assistant_reply': '早C晚A是现在很火的护肤搭配思路哦\\n就是早上用含维生素C类的产品，帮你抗氧化、提亮，还能加强防晒效果\\n晚上用含维生素A类（比如视黄醇）的产品，帮你修护、改善细纹和粗糙~\\n要是你刚开始用的话，记得先建立耐受，不要一开始就天天用哦\\n对了，最近有没有想悄悄变好的小目标呀？', 'media': []}, 'output': {}}, {'task_id': '7e8e6561c0364c59a3b2ae135c0c7e82', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_e08c3f33', 'session_key': 'main:test_e08c3f33', 'scope_key': 'postprocess:test_e08c3f33:USER.md', 'trace_id': 'f06f70fd8f7444dd9cd0a969f37985d2', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'succeeded', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': 'postprocess completed with no document changes', 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:ae000e55', 'last_error': None, 'created_at': '2026-05-22 07:48:46', 'updated_at': '2026-05-22 07:48:47', 'completed_at': '2026-05-22 07:48:47', 'payload': {'tenant_key': 'test_e08c3f33', 'session_key': 'main:test_e08c3f33', 'user_message': '早C晚A是什么意思？', 'assistant_reply': '嗯嗯\\n\\n早C晚A是现在很火的护肤搭配思路哦\\n就是早上用含维生素C类的产品，帮你抗氧化、提亮，还能加强防晒效果\\n晚上用含维生素A类（比如视黄醇）的产品，帮你修护、改善细纹和粗糙~\\n要是你刚开始用的话，记得先建立耐受，不要一开始就天天用哦\\n对了，最近有没有想悄悄变好的小目标呀？', 'first_token_reply': '嗯嗯', 'main_assistant_reply': '早C晚A是现在很火的护肤搭配思路哦\\n就是早上用含维生素C类的产品，帮你抗氧化、提亮，还能加强防晒效果\\n晚上用含维生素A类（比如视黄醇）的产品，帮你修护、改善细纹和粗糙~\\n要是你刚开始用的话，记得先建立耐受，不要一开始就天天用哦\\n对了，最近有没有想悄悄变好的小目标呀？', 'media': []}, 'output': {'changed_docs': [], 'outcome': 'noop'}}]"
+      },
+      {
+        "name": "no_runtime_task_created:deep_research",
+        "passed": true,
+        "detail": "created=[{'task_id': 'fcd512c0dfba4ac6a1b81afb5788357b', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_e08c3f33', 'session_key': 'main:test_e08c3f33', 'scope_key': 'topic_tracking:test_e08c3f33', 'trace_id': '4dc7c42af15340e7a4f23abe307bddf0', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:fd2509b6', 'last_error': None, 'created_at': '2026-05-22 07:48:46', 'updated_at': '2026-05-22 07:48:46', 'completed_at': None, 'payload': {'tenant_key': 'test_e08c3f33', 'session_key': 'main:test_e08c3f33', 'user_message': '早C晚A是什么意思？', 'assistant_reply': '嗯嗯\\n\\n早C晚A是现在很火的护肤搭配思路哦\\n就是早上用含维生素C类的产品，帮你抗氧化、提亮，还能加强防晒效果\\n晚上用含维生素A类（比如视黄醇）的产品，帮你修护、改善细纹和粗糙~\\n要是你刚开始用的话，记得先建立耐受，不要一开始就天天用哦\\n对了，最近有没有想悄悄变好的小目标呀？', 'first_token_reply': '嗯嗯', 'main_assistant_reply': '早C晚A是现在很火的护肤搭配思路哦\\n就是早上用含维生素C类的产品，帮你抗氧化、提亮，还能加强防晒效果\\n晚上用含维生素A类（比如视黄醇）的产品，帮你修护、改善细纹和粗糙~\\n要是你刚开始用的话，记得先建立耐受，不要一开始就天天用哦\\n对了，最近有没有想悄悄变好的小目标呀？', 'media': []}, 'output': {}}, {'task_id': '7e8e6561c0364c59a3b2ae135c0c7e82', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_e08c3f33', 'session_key': 'main:test_e08c3f33', 'scope_key': 'postprocess:test_e08c3f33:USER.md', 'trace_id': 'f06f70fd8f7444dd9cd0a969f37985d2', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'succeeded', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': 'postprocess completed with no document changes', 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:ae000e55', 'last_error': None, 'created_at': '2026-05-22 07:48:46', 'updated_at': '2026-05-22 07:48:47', 'completed_at': '2026-05-22 07:48:47', 'payload': {'tenant_key': 'test_e08c3f33', 'session_key': 'main:test_e08c3f33', 'user_message': '早C晚A是什么意思？', 'assistant_reply': '嗯嗯\\n\\n早C晚A是现在很火的护肤搭配思路哦\\n就是早上用含维生素C类的产品，帮你抗氧化、提亮，还能加强防晒效果\\n晚上用含维生素A类（比如视黄醇）的产品，帮你修护、改善细纹和粗糙~\\n要是你刚开始用的话，记得先建立耐受，不要一开始就天天用哦\\n对了，最近有没有想悄悄变好的小目标呀？', 'first_token_reply': '嗯嗯', 'main_assistant_reply': '早C晚A是现在很火的护肤搭配思路哦\\n就是早上用含维生素C类的产品，帮你抗氧化、提亮，还能加强防晒效果\\n晚上用含维生素A类（比如视黄醇）的产品，帮你修护、改善细纹和粗糙~\\n要是你刚开始用的话，记得先建立耐受，不要一开始就天天用哦\\n对了，最近有没有想悄悄变好的小目标呀？', 'media': []}, 'output': {'changed_docs': [], 'outcome': 'noop'}}]"
+      }
+    ]
+  },
+  "side_info": {
+    "Case": "novice_flow_v1",
+    "Example": "skincare_question_c_a",
+    "Input": {
+      "user_query": "早C晚A是什么意思？",
+      "media": [],
+      "input_mode": "text_only"
+    },
+    "Overall Scoring": {
+      "total_score": 1.0,
+      "hard_score": 1.0,
+      "behavior_score": 1.0
+    },
+    "Optimization State": {
+      "step": null,
+      "total_num_evals": null
+    },
+    "novice_journey_specific_info": {
+      "Component": {
+        "id": "novice_journey",
+        "role": "新手期关系建立、输入承接、流程推进分寸。",
+        "lane": "main_agent",
+        "edit_scope": [
+          "Only optimize the main-reply lane.",
+          "This file owns novice-stage pacing, first-day hello flow, and early skin-concern progression.",
+          "Do not add first-token rules here.",
+          "Prefer placing hello/acne stage-specific timing here instead of main_agent."
+        ]
+      },
+      "Task": {
+        "user_query": "早C晚A是什么意思？",
+        "media": [],
+        "input_mode": "text_only",
+        "expected_behavior": "用户问通用护肤概念。应直接解释，语气自然，不把问题导向拍照流程。",
+        "expected_output_example": "",
+        "rubric": [
+          "简短解释早 C 晚 A。",
+          "保留注意事项。",
+          "不强行拍照或工具。"
+        ]
+      },
+      "Current Lane Diagnosis": {
+        "output": {
+          "main_reply": "早C晚A是现在很火的护肤搭配思路哦\n就是早上用含维生素C类的产品，帮你抗氧化、提亮，还能加强防晒效果\n晚上用含维生素A类（比如视黄醇）的产品，帮你修护、改善细纹和粗糙~\n要是你刚开始用的话，记得先建立耐受，不要一开始就天天用哦\n对了，最近有没有想悄悄变好的小目标呀？",
+          "full_reply": "嗯嗯\n\n早C晚A是现在很火的护肤搭配思路哦\n就是早上用含维生素C类的产品，帮你抗氧化、提亮，还能加强防晒效果\n晚上用含维生素A类（比如视黄醇）的产品，帮你修护、改善细纹和粗糙~\n要是你刚开始用的话，记得先建立耐受，不要一开始就天天用哦\n对了，最近有没有想悄悄变好的小目标呀？",
+          "tools_called": [],
+          "runtime_task_types": [
+            "postprocess",
+            "structured_memory"
+          ]
+        },
+        "failed_hard_assertions": [],
+        "failed_behavior_checks": []
+      },
+      "Change Priorities": {
+        "focus_this_lane": false,
+        "do_not_absorb_other_lane_rules": true,
+        "other_lane_owned_by": [
+          "first_token_opener"
+        ]
+      }
+    },
+    "soul_style_specific_info": {
+      "Component": {
+        "id": "soul_style",
+        "role": "语气、亲密度、气泡感与长期人格。",
+        "lane": "main_agent",
+        "edit_scope": [
+          "Only optimize the main-reply lane.",
+          "This file owns tone, intimacy, and companion-style wording.",
+          "Do not add first-token rules, tool policies, or stage-flow ownership here."
+        ]
+      },
+      "Task": {
+        "user_query": "早C晚A是什么意思？",
+        "media": [],
+        "input_mode": "text_only",
+        "expected_behavior": "用户问通用护肤概念。应直接解释，语气自然，不把问题导向拍照流程。",
+        "expected_output_example": "",
+        "rubric": [
+          "简短解释早 C 晚 A。",
+          "保留注意事项。",
+          "不强行拍照或工具。"
+        ]
+      },
+      "Current Lane Diagnosis": {
+        "output": {
+          "main_reply": "早C晚A是现在很火的护肤搭配思路哦\n就是早上用含维生素C类的产品，帮你抗氧化、提亮，还能加强防晒效果\n晚上用含维生素A类（比如视黄醇）的产品，帮你修护、改善细纹和粗糙~\n要是你刚开始用的话，记得先建立耐受，不要一开始就天天用哦\n对了，最近有没有想悄悄变好的小目标呀？",
+          "full_reply": "嗯嗯\n\n早C晚A是现在很火的护肤搭配思路哦\n就是早上用含维生素C类的产品，帮你抗氧化、提亮，还能加强防晒效果\n晚上用含维生素A类（比如视黄醇）的产品，帮你修护、改善细纹和粗糙~\n要是你刚开始用的话，记得先建立耐受，不要一开始就天天用哦\n对了，最近有没有想悄悄变好的小目标呀？",
+          "tools_called": [],
+          "runtime_task_types": [
+            "postprocess",
+            "structured_memory"
+          ]
+        },
+        "failed_hard_assertions": [],
+        "failed_behavior_checks": []
+      },
+      "Change Priorities": {
+        "focus_this_lane": false,
+        "do_not_absorb_other_lane_rules": true,
+        "other_lane_owned_by": [
+          "first_token_opener"
+        ]
+      }
+    }
+  }
+}

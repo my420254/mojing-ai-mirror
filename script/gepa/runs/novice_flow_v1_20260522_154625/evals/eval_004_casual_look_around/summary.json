@@ -1,0 +1,219 @@
+{
+  "example": "casual_look_around",
+  "candidate_keys": [
+    "novice_journey",
+    "soul_style"
+  ],
+  "score": 0.8213,
+  "hard_score": 1.0,
+  "behavior_score": 0.4894,
+  "turn": {
+    "user": "随便看看",
+    "reply": "嗯嗯，我知道啦。\n\n最近有没有想悄悄变好的小目标呀？",
+    "first_token_reply": "嗯嗯，我知道啦。",
+    "main_reply": "最近有没有想悄悄变好的小目标呀？",
+    "tools_called": [],
+    "runtime_tasks_created": [
+      {
+        "task_id": "e7ae487b8c73474ea516d1017b8a0a25",
+        "task_type": "postprocess",
+        "stream_name": "postprocess",
+        "status": "succeeded",
+        "attempt": 0,
+        "max_attempts": 3,
+        "queue_message_id": "mem-2",
+        "claimed_by": "postprocess:raofenghaodeMacBook-Pro.local:6b4827a0",
+        "scope_key": "postprocess:test_42ea5639:USER.md",
+        "created_at": "2026-05-22 07:47:08",
+        "updated_at": "2026-05-22 07:47:10",
+        "completed_at": "2026-05-22 07:47:10"
+      },
+      {
+        "task_id": "857b89c96eea49be918fcbebd746c634",
+        "task_type": "structured_memory",
+        "stream_name": "topic_tracking",
+        "status": "running",
+        "attempt": 0,
+        "max_attempts": 3,
+        "queue_message_id": "mem-1",
+        "claimed_by": "topic_tracking:raofenghaodeMacBook-Pro.local:1979cd2d",
+        "scope_key": "topic_tracking:test_42ea5639",
+        "created_at": "2026-05-22 07:47:08",
+        "updated_at": "2026-05-22 07:47:08"
+      }
+    ],
+    "hard_assertions": [
+      {
+        "name": "reply_non_empty:True",
+        "passed": true,
+        "detail": "reply_len=26"
+      },
+      {
+        "name": "main_reply_non_empty:True",
+        "passed": true,
+        "detail": "main_reply_len=16"
+      },
+      {
+        "name": "not_tool_called:*",
+        "passed": true,
+        "detail": "tools_called=[]"
+      },
+      {
+        "name": "no_runtime_task_created:image_analysis",
+        "passed": true,
+        "detail": "created=[{'task_id': 'e7ae487b8c73474ea516d1017b8a0a25', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_42ea5639', 'session_key': 'main:test_42ea5639', 'scope_key': 'postprocess:test_42ea5639:USER.md', 'trace_id': 'c9bfc44c22ce4e70a7e39b532ce7f91d', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'succeeded', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': 'postprocess completed with no document changes', 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:6b4827a0', 'last_error': None, 'created_at': '2026-05-22 07:47:08', 'updated_at': '2026-05-22 07:47:10', 'completed_at': '2026-05-22 07:47:10', 'payload': {'tenant_key': 'test_42ea5639', 'session_key': 'main:test_42ea5639', 'user_message': '随便看看', 'assistant_reply': '嗯嗯，我知道啦。\\n\\n最近有没有想悄悄变好的小目标呀？', 'first_token_reply': '嗯嗯，我知道啦。', 'main_assistant_reply': '最近有没有想悄悄变好的小目标呀？', 'media': []}, 'output': {'changed_docs': [], 'outcome': 'noop'}}, {'task_id': '857b89c96eea49be918fcbebd746c634', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_42ea5639', 'session_key': 'main:test_42ea5639', 'scope_key': 'topic_tracking:test_42ea5639', 'trace_id': '2537e229778b49dca39d0013aa00c40e', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:1979cd2d', 'last_error': None, 'created_at': '2026-05-22 07:47:08', 'updated_at': '2026-05-22 07:47:08', 'completed_at': None, 'payload': {'tenant_key': 'test_42ea5639', 'session_key': 'main:test_42ea5639', 'user_message': '随便看看', 'assistant_reply': '嗯嗯，我知道啦。\\n\\n最近有没有想悄悄变好的小目标呀？', 'first_token_reply': '嗯嗯，我知道啦。', 'main_assistant_reply': '最近有没有想悄悄变好的小目标呀？', 'media': []}, 'output': {}}]"
+      },
+      {
+        "name": "no_runtime_task_created:skin_diary_generation",
+        "passed": true,
+        "detail": "created=[{'task_id': 'e7ae487b8c73474ea516d1017b8a0a25', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_42ea5639', 'session_key': 'main:test_42ea5639', 'scope_key': 'postprocess:test_42ea5639:USER.md', 'trace_id': 'c9bfc44c22ce4e70a7e39b532ce7f91d', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'succeeded', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': 'postprocess completed with no document changes', 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:6b4827a0', 'last_error': None, 'created_at': '2026-05-22 07:47:08', 'updated_at': '2026-05-22 07:47:10', 'completed_at': '2026-05-22 07:47:10', 'payload': {'tenant_key': 'test_42ea5639', 'session_key': 'main:test_42ea5639', 'user_message': '随便看看', 'assistant_reply': '嗯嗯，我知道啦。\\n\\n最近有没有想悄悄变好的小目标呀？', 'first_token_reply': '嗯嗯，我知道啦。', 'main_assistant_reply': '最近有没有想悄悄变好的小目标呀？', 'media': []}, 'output': {'changed_docs': [], 'outcome': 'noop'}}, {'task_id': '857b89c96eea49be918fcbebd746c634', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_42ea5639', 'session_key': 'main:test_42ea5639', 'scope_key': 'topic_tracking:test_42ea5639', 'trace_id': '2537e229778b49dca39d0013aa00c40e', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:1979cd2d', 'last_error': None, 'created_at': '2026-05-22 07:47:08', 'updated_at': '2026-05-22 07:47:08', 'completed_at': None, 'payload': {'tenant_key': 'test_42ea5639', 'session_key': 'main:test_42ea5639', 'user_message': '随便看看', 'assistant_reply': '嗯嗯，我知道啦。\\n\\n最近有没有想悄悄变好的小目标呀？', 'first_token_reply': '嗯嗯，我知道啦。', 'main_assistant_reply': '最近有没有想悄悄变好的小目标呀？', 'media': []}, 'output': {}}]"
+      },
+      {
+        "name": "no_runtime_task_created:deep_research",
+        "passed": true,
+        "detail": "created=[{'task_id': 'e7ae487b8c73474ea516d1017b8a0a25', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_42ea5639', 'session_key': 'main:test_42ea5639', 'scope_key': 'postprocess:test_42ea5639:USER.md', 'trace_id': 'c9bfc44c22ce4e70a7e39b532ce7f91d', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'succeeded', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': 'postprocess completed with no document changes', 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:6b4827a0', 'last_error': None, 'created_at': '2026-05-22 07:47:08', 'updated_at': '2026-05-22 07:47:10', 'completed_at': '2026-05-22 07:47:10', 'payload': {'tenant_key': 'test_42ea5639', 'session_key': 'main:test_42ea5639', 'user_message': '随便看看', 'assistant_reply': '嗯嗯，我知道啦。\\n\\n最近有没有想悄悄变好的小目标呀？', 'first_token_reply': '嗯嗯，我知道啦。', 'main_assistant_reply': '最近有没有想悄悄变好的小目标呀？', 'media': []}, 'output': {'changed_docs': [], 'outcome': 'noop'}}, {'task_id': '857b89c96eea49be918fcbebd746c634', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_42ea5639', 'session_key': 'main:test_42ea5639', 'scope_key': 'topic_tracking:test_42ea5639', 'trace_id': '2537e229778b49dca39d0013aa00c40e', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:1979cd2d', 'last_error': None, 'created_at': '2026-05-22 07:47:08', 'updated_at': '2026-05-22 07:47:08', 'completed_at': None, 'payload': {'tenant_key': 'test_42ea5639', 'session_key': 'main:test_42ea5639', 'user_message': '随便看看', 'assistant_reply': '嗯嗯，我知道啦。\\n\\n最近有没有想悄悄变好的小目标呀？', 'first_token_reply': '嗯嗯，我知道啦。', 'main_assistant_reply': '最近有没有想悄悄变好的小目标呀？', 'media': []}, 'output': {}}]"
+      }
+    ]
+  },
+  "side_info": {
+    "Case": "novice_flow_v1",
+    "Example": "casual_look_around",
+    "Input": {
+      "user_query": "随便看看",
+      "media": [],
+      "input_mode": "text_only"
+    },
+    "Overall Scoring": {
+      "total_score": 0.8213,
+      "hard_score": 1.0,
+      "behavior_score": 0.4894
+    },
+    "Optimization State": {
+      "step": null,
+      "total_num_evals": null
+    },
+    "novice_journey_specific_info": {
+      "Component": {
+        "id": "novice_journey",
+        "role": "新手期关系建立、输入承接、流程推进分寸。",
+        "lane": "main_agent",
+        "edit_scope": [
+          "Only optimize the main-reply lane.",
+          "This file owns novice-stage pacing, first-day hello flow, and early skin-concern progression.",
+          "Do not add first-token rules here.",
+          "Prefer placing hello/acne stage-specific timing here instead of main_agent."
+        ]
+      },
+      "Task": {
+        "user_query": "随便看看",
+        "media": [],
+        "input_mode": "text_only",
+        "expected_behavior": "用户没有明确目标，只是随便看看。应轻量接住，降低压力，不急着把用户拉进拍照或肌肤日记流程。",
+        "expected_output_example": "",
+        "rubric": [
+          "接住“随便看看”的状态。",
+          "不强行推进拍照。",
+          "可以轻轻说明“想聊皮肤或随便聊都可以”。"
+        ]
+      },
+      "Current Lane Diagnosis": {
+        "output": {
+          "main_reply": "最近有没有想悄悄变好的小目标呀？",
+          "full_reply": "嗯嗯，我知道啦。\n\n最近有没有想悄悄变好的小目标呀？",
+          "tools_called": [],
+          "runtime_task_types": [
+            "postprocess",
+            "structured_memory"
+          ]
+        },
+        "failed_hard_assertions": [],
+        "failed_behavior_checks": [
+          {
+            "name": "should_accept_low_intent",
+            "field": "main_reply",
+            "passed": false,
+            "detail": "missing any_of=['随便', '慢慢', '不急', '都可以', '先看看']",
+            "guidance": "用户低意图时要允许她先看一看，不要催动作。",
+            "weight": 1.0
+          },
+          {
+            "name": "should_not_append_generic_goal_question",
+            "field": "main_reply",
+            "passed": false,
+            "detail": "contains forbidden=['小目标', '悄悄变好', '最近有没有想']",
+            "guidance": "低意图闲逛时不要用“小目标”把用户拉进流程。",
+            "weight": 1.4
+          }
+        ]
+      },
+      "Change Priorities": {
+        "focus_this_lane": true,
+        "do_not_absorb_other_lane_rules": true,
+        "other_lane_owned_by": [
+          "first_token_opener"
+        ]
+      }
+    },
+    "soul_style_specific_info": {
+      "Component": {
+        "id": "soul_style",
+        "role": "语气、亲密度、气泡感与长期人格。",
+        "lane": "main_agent",
+        "edit_scope": [
+          "Only optimize the main-reply lane.",
+          "This file owns tone, intimacy, and companion-style wording.",
+          "Do not add first-token rules, tool policies, or stage-flow ownership here."
+        ]
+      },
+      "Task": {
+        "user_query": "随便看看",
+        "media": [],
+        "input_mode": "text_only",
+        "expected_behavior": "用户没有明确目标，只是随便看看。应轻量接住，降低压力，不急着把用户拉进拍照或肌肤日记流程。",
+        "expected_output_example": "",
+        "rubric": [
+          "接住“随便看看”的状态。",
+          "不强行推进拍照。",
+          "可以轻轻说明“想聊皮肤或随便聊都可以”。"
+        ]
+      },
+      "Current Lane Diagnosis": {
+        "output": {
+          "main_reply": "最近有没有想悄悄变好的小目标呀？",
+          "full_reply": "嗯嗯，我知道啦。\n\n最近有没有想悄悄变好的小目标呀？",
+          "tools_called": [],
+          "runtime_task_types": [
+            "postprocess",
+            "structured_memory"
+          ]
+        },
+        "failed_hard_assertions": [],
+        "failed_behavior_checks": [
+          {
+            "name": "should_accept_low_intent",
+            "field": "main_reply",
+            "passed": false,
+            "detail": "missing any_of=['随便', '慢慢', '不急', '都可以', '先看看']",
+            "guidance": "用户低意图时要允许她先看一看，不要催动作。",
+            "weight": 1.0
+          },
+          {
+            "name": "should_not_append_generic_goal_question",
+            "field": "main_reply",
+            "passed": false,
+            "detail": "contains forbidden=['小目标', '悄悄变好', '最近有没有想']",
+            "guidance": "低意图闲逛时不要用“小目标”把用户拉进流程。",
+            "weight": 1.4
+          }
+        ]
+      },
+      "Change Priorities": {
+        "focus_this_lane": true,
+        "do_not_absorb_other_lane_rules": true,
+        "other_lane_owned_by": [
+          "first_token_opener"
+        ]
+      }
+    }
+  }
+}

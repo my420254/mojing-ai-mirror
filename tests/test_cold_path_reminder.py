@@ -1,12 +1,31 @@
 from Mojing.agent.cold_path import _initial_topic_state, build_reminder
 
 
-def test_novice_journey_reminder_only_injects_one_hint_for_greeting():
+def test_novice_journey_reminder_does_not_inject_on_first_turn():
     state = _initial_topic_state("novice")
 
     reminder = build_reminder(state)
 
+    assert reminder == ""
+
+
+def test_novice_journey_reminder_injects_after_initial_turns():
+    state = _initial_topic_state("novice")
+    state["total_turns"] = 2
+
+    reminder = build_reminder(state)
+
     assert "引导许愿" in reminder
+    assert "引导上传自拍" not in reminder
+
+
+def test_journey_reminder_is_suppressed_after_explore_promotion():
+    state = _initial_topic_state("novice")
+    state["total_turns"] = 3
+
+    reminder = build_reminder(state, stage="explore")
+
+    assert "引导许愿" not in reminder
     assert "引导上传自拍" not in reminder
 
 
@@ -31,13 +50,41 @@ def test_reminder_only_injects_one_pending_hint():
             },
         },
         "mood": None,
-        "total_turns": 1,
+        "total_turns": 3,
     }
 
     reminder = build_reminder(state)
 
     assert "引导许愿" in reminder
     assert "引导上传自拍" not in reminder
+
+
+def test_journey_reminder_does_not_interrupt_discussing_topic():
+    state = {
+        "topics": {
+            "用户当前困扰": {
+                "status": "discussing",
+                "turns": 1,
+                "last_turn": 2,
+                "hook": "用户正在聊脸干的问题。",
+            },
+            "引导许愿": {
+                "status": "pending",
+                "pending_kind": "journey",
+                "turns": 0,
+                "last_turn": 1,
+                "first_pending_turn": 0,
+                "hook": "轻轻打开愿望话题。",
+            },
+        },
+        "mood": None,
+        "total_turns": 3,
+    }
+
+    reminder = build_reminder(state)
+
+    assert "用户当前困扰" in reminder
+    assert "引导许愿" not in reminder
 
 
 def test_high_mood_hint_is_rendered():

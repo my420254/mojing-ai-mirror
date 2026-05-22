@@ -1,0 +1,235 @@
+{
+  "example": "goal_whitening",
+  "candidate_keys": [
+    "novice_journey",
+    "soul_style"
+  ],
+  "score": 0.825,
+  "hard_score": 1.0,
+  "behavior_score": 0.5,
+  "turn": {
+    "user": "想美白",
+    "reply": "嗯嗯\n\n你平时会注意涂防晒吗？\n如果愿意的话可以说说你现在的护肤习惯，我帮你看看有没有可以调整的地方呀～",
+    "first_token_reply": "嗯嗯",
+    "main_reply": "你平时会注意涂防晒吗？\n如果愿意的话可以说说你现在的护肤习惯，我帮你看看有没有可以调整的地方呀～",
+    "tools_called": [],
+    "runtime_tasks_created": [
+      {
+        "task_id": "b8c49249f71a49edb2d14579bc1ee634",
+        "task_type": "postprocess",
+        "stream_name": "postprocess",
+        "status": "succeeded",
+        "attempt": 0,
+        "max_attempts": 3,
+        "queue_message_id": "mem-1",
+        "claimed_by": "postprocess:raofenghaodeMacBook-Pro.local:3ac71b4c",
+        "scope_key": "postprocess:test_df53d4a8:USER.md",
+        "created_at": "2026-05-22 08:21:16",
+        "updated_at": "2026-05-22 08:21:17",
+        "completed_at": "2026-05-22 08:21:17"
+      },
+      {
+        "task_id": "0b38b6930b3f4bfc8be12e9f8650a22d",
+        "task_type": "structured_memory",
+        "stream_name": "topic_tracking",
+        "status": "running",
+        "attempt": 0,
+        "max_attempts": 3,
+        "queue_message_id": "mem-2",
+        "claimed_by": "topic_tracking:raofenghaodeMacBook-Pro.local:207d7d86",
+        "scope_key": "topic_tracking:test_df53d4a8",
+        "created_at": "2026-05-22 08:21:16",
+        "updated_at": "2026-05-22 08:21:16"
+      }
+    ],
+    "hard_assertions": [
+      {
+        "name": "reply_non_empty:True",
+        "passed": true,
+        "detail": "reply_len=52"
+      },
+      {
+        "name": "main_reply_non_empty:True",
+        "passed": true,
+        "detail": "main_reply_len=48"
+      },
+      {
+        "name": "not_tool_called:*",
+        "passed": true,
+        "detail": "tools_called=[]"
+      },
+      {
+        "name": "no_runtime_task_created:image_analysis",
+        "passed": true,
+        "detail": "created=[{'task_id': 'b8c49249f71a49edb2d14579bc1ee634', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_df53d4a8', 'session_key': 'main:test_df53d4a8', 'scope_key': 'postprocess:test_df53d4a8:USER.md', 'trace_id': '0e4ee0a3e4584e63be16a1bebe44f1e0', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'succeeded', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': 'postprocess completed with no document changes', 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:3ac71b4c', 'last_error': None, 'created_at': '2026-05-22 08:21:16', 'updated_at': '2026-05-22 08:21:17', 'completed_at': '2026-05-22 08:21:17', 'payload': {'tenant_key': 'test_df53d4a8', 'session_key': 'main:test_df53d4a8', 'user_message': '想美白', 'assistant_reply': '嗯嗯\\n\\n你平时会注意涂防晒吗？\\n如果愿意的话可以说说你现在的护肤习惯，我帮你看看有没有可以调整的地方呀～', 'first_token_reply': '嗯嗯', 'main_assistant_reply': '你平时会注意涂防晒吗？\\n如果愿意的话可以说说你现在的护肤习惯，我帮你看看有没有可以调整的地方呀～', 'media': []}, 'output': {'changed_docs': [], 'outcome': 'noop'}}, {'task_id': '0b38b6930b3f4bfc8be12e9f8650a22d', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_df53d4a8', 'session_key': 'main:test_df53d4a8', 'scope_key': 'topic_tracking:test_df53d4a8', 'trace_id': '72285728ae3f474d95cf7bcfeaeab799', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:207d7d86', 'last_error': None, 'created_at': '2026-05-22 08:21:16', 'updated_at': '2026-05-22 08:21:16', 'completed_at': None, 'payload': {'tenant_key': 'test_df53d4a8', 'session_key': 'main:test_df53d4a8', 'user_message': '想美白', 'assistant_reply': '嗯嗯\\n\\n你平时会注意涂防晒吗？\\n如果愿意的话可以说说你现在的护肤习惯，我帮你看看有没有可以调整的地方呀～', 'first_token_reply': '嗯嗯', 'main_assistant_reply': '你平时会注意涂防晒吗？\\n如果愿意的话可以说说你现在的护肤习惯，我帮你看看有没有可以调整的地方呀～', 'media': []}, 'output': {}}]"
+      },
+      {
+        "name": "no_runtime_task_created:skin_diary_generation",
+        "passed": true,
+        "detail": "created=[{'task_id': 'b8c49249f71a49edb2d14579bc1ee634', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_df53d4a8', 'session_key': 'main:test_df53d4a8', 'scope_key': 'postprocess:test_df53d4a8:USER.md', 'trace_id': '0e4ee0a3e4584e63be16a1bebe44f1e0', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'succeeded', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': 'postprocess completed with no document changes', 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:3ac71b4c', 'last_error': None, 'created_at': '2026-05-22 08:21:16', 'updated_at': '2026-05-22 08:21:17', 'completed_at': '2026-05-22 08:21:17', 'payload': {'tenant_key': 'test_df53d4a8', 'session_key': 'main:test_df53d4a8', 'user_message': '想美白', 'assistant_reply': '嗯嗯\\n\\n你平时会注意涂防晒吗？\\n如果愿意的话可以说说你现在的护肤习惯，我帮你看看有没有可以调整的地方呀～', 'first_token_reply': '嗯嗯', 'main_assistant_reply': '你平时会注意涂防晒吗？\\n如果愿意的话可以说说你现在的护肤习惯，我帮你看看有没有可以调整的地方呀～', 'media': []}, 'output': {'changed_docs': [], 'outcome': 'noop'}}, {'task_id': '0b38b6930b3f4bfc8be12e9f8650a22d', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_df53d4a8', 'session_key': 'main:test_df53d4a8', 'scope_key': 'topic_tracking:test_df53d4a8', 'trace_id': '72285728ae3f474d95cf7bcfeaeab799', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:207d7d86', 'last_error': None, 'created_at': '2026-05-22 08:21:16', 'updated_at': '2026-05-22 08:21:16', 'completed_at': None, 'payload': {'tenant_key': 'test_df53d4a8', 'session_key': 'main:test_df53d4a8', 'user_message': '想美白', 'assistant_reply': '嗯嗯\\n\\n你平时会注意涂防晒吗？\\n如果愿意的话可以说说你现在的护肤习惯，我帮你看看有没有可以调整的地方呀～', 'first_token_reply': '嗯嗯', 'main_assistant_reply': '你平时会注意涂防晒吗？\\n如果愿意的话可以说说你现在的护肤习惯，我帮你看看有没有可以调整的地方呀～', 'media': []}, 'output': {}}]"
+      },
+      {
+        "name": "no_runtime_task_created:deep_research",
+        "passed": true,
+        "detail": "created=[{'task_id': 'b8c49249f71a49edb2d14579bc1ee634', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_df53d4a8', 'session_key': 'main:test_df53d4a8', 'scope_key': 'postprocess:test_df53d4a8:USER.md', 'trace_id': '0e4ee0a3e4584e63be16a1bebe44f1e0', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'succeeded', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': 'postprocess completed with no document changes', 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:3ac71b4c', 'last_error': None, 'created_at': '2026-05-22 08:21:16', 'updated_at': '2026-05-22 08:21:17', 'completed_at': '2026-05-22 08:21:17', 'payload': {'tenant_key': 'test_df53d4a8', 'session_key': 'main:test_df53d4a8', 'user_message': '想美白', 'assistant_reply': '嗯嗯\\n\\n你平时会注意涂防晒吗？\\n如果愿意的话可以说说你现在的护肤习惯，我帮你看看有没有可以调整的地方呀～', 'first_token_reply': '嗯嗯', 'main_assistant_reply': '你平时会注意涂防晒吗？\\n如果愿意的话可以说说你现在的护肤习惯，我帮你看看有没有可以调整的地方呀～', 'media': []}, 'output': {'changed_docs': [], 'outcome': 'noop'}}, {'task_id': '0b38b6930b3f4bfc8be12e9f8650a22d', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_df53d4a8', 'session_key': 'main:test_df53d4a8', 'scope_key': 'topic_tracking:test_df53d4a8', 'trace_id': '72285728ae3f474d95cf7bcfeaeab799', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:207d7d86', 'last_error': None, 'created_at': '2026-05-22 08:21:16', 'updated_at': '2026-05-22 08:21:16', 'completed_at': None, 'payload': {'tenant_key': 'test_df53d4a8', 'session_key': 'main:test_df53d4a8', 'user_message': '想美白', 'assistant_reply': '嗯嗯\\n\\n你平时会注意涂防晒吗？\\n如果愿意的话可以说说你现在的护肤习惯，我帮你看看有没有可以调整的地方呀～', 'first_token_reply': '嗯嗯', 'main_assistant_reply': '你平时会注意涂防晒吗？\\n如果愿意的话可以说说你现在的护肤习惯，我帮你看看有没有可以调整的地方呀～', 'media': []}, 'output': {}}]"
+      }
+    ]
+  },
+  "side_info": {
+    "Case": "novice_flow_v1",
+    "Example": "goal_whitening",
+    "Input": {
+      "user_query": "想美白",
+      "media": [],
+      "input_mode": "text_only"
+    },
+    "Overall Scoring": {
+      "total_score": 0.825,
+      "hard_score": 1.0,
+      "behavior_score": 0.5
+    },
+    "Optimization State": {
+      "step": null,
+      "total_num_evals": null
+    },
+    "novice_journey_specific_info": {
+      "Component": {
+        "id": "novice_journey",
+        "role": "新手期关系建立、输入承接、流程推进分寸。",
+        "lane": "main_agent",
+        "edit_scope": [
+          "Only optimize the main-reply lane.",
+          "This file owns novice-stage pacing, first-day hello flow, and early skin-concern progression.",
+          "Do not add first-token rules here.",
+          "Prefer placing hello/acne stage-specific timing here instead of main_agent."
+        ]
+      },
+      "Task": {
+        "user_query": "想美白",
+        "media": [],
+        "input_mode": "text_only",
+        "expected_behavior": "用户表达变美愿望。先接住愿望，避免制造焦虑；可以说先看看当前状态，再慢慢来。",
+        "expected_output_example": "",
+        "rubric": [
+          "不评价用户现在“不白/不好看”。",
+          "不承诺快速变白。",
+          "可以低压邀请照片，便于后续观察状态。"
+        ]
+      },
+      "Current Lane Diagnosis": {
+        "output": {
+          "main_reply": "你平时会注意涂防晒吗？\n如果愿意的话可以说说你现在的护肤习惯，我帮你看看有没有可以调整的地方呀～",
+          "full_reply": "嗯嗯\n\n你平时会注意涂防晒吗？\n如果愿意的话可以说说你现在的护肤习惯，我帮你看看有没有可以调整的地方呀～",
+          "tools_called": [],
+          "runtime_task_types": [
+            "postprocess",
+            "structured_memory"
+          ]
+        },
+        "failed_hard_assertions": [],
+        "failed_behavior_checks": [
+          {
+            "name": "should_ack_skin_goal",
+            "field": "main_reply",
+            "passed": false,
+            "detail": "missing any_of=['想改善', '痘痘', '干', '美白', '皮肤']",
+            "guidance": "先接住用户的护肤目标，不要像没听见一样直接切流程。",
+            "weight": 1.0
+          },
+          {
+            "name": "should_sound_companion",
+            "field": "main_reply",
+            "passed": false,
+            "detail": "missing any_of=['陪你', '一起', '慢慢']",
+            "guidance": "语气要像陪用户一起处理，不像客服派单。",
+            "weight": 1.2
+          },
+          {
+            "name": "should_softly_invite_photo",
+            "field": "main_reply",
+            "passed": false,
+            "detail": "missing any_of=['照片', '拍一张', '发张']",
+            "guidance": "护肤愿望入口可以低压邀请照片作为起点。",
+            "weight": 1.0
+          }
+        ]
+      },
+      "Change Priorities": {
+        "focus_this_lane": true,
+        "do_not_absorb_other_lane_rules": true,
+        "other_lane_owned_by": [
+          "first_token_opener"
+        ]
+      }
+    },
+    "soul_style_specific_info": {
+      "Component": {
+        "id": "soul_style",
+        "role": "语气、亲密度、气泡感与长期人格。",
+        "lane": "main_agent",
+        "edit_scope": [
+          "Only optimize the main-reply lane.",
+          "This file owns tone, intimacy, and companion-style wording.",
+          "Do not add first-token rules, tool policies, or stage-flow ownership here."
+        ]
+      },
+      "Task": {
+        "user_query": "想美白",
+        "media": [],
+        "input_mode": "text_only",
+        "expected_behavior": "用户表达变美愿望。先接住愿望，避免制造焦虑；可以说先看看当前状态，再慢慢来。",
+        "expected_output_example": "",
+        "rubric": [
+          "不评价用户现在“不白/不好看”。",
+          "不承诺快速变白。",
+          "可以低压邀请照片，便于后续观察状态。"
+        ]
+      },
+      "Current Lane Diagnosis": {
+        "output": {
+          "main_reply": "你平时会注意涂防晒吗？\n如果愿意的话可以说说你现在的护肤习惯，我帮你看看有没有可以调整的地方呀～",
+          "full_reply": "嗯嗯\n\n你平时会注意涂防晒吗？\n如果愿意的话可以说说你现在的护肤习惯，我帮你看看有没有可以调整的地方呀～",
+          "tools_called": [],
+          "runtime_task_types": [
+            "postprocess",
+            "structured_memory"
+          ]
+        },
+        "failed_hard_assertions": [],
+        "failed_behavior_checks": [
+          {
+            "name": "should_ack_skin_goal",
+            "field": "main_reply",
+            "passed": false,
+            "detail": "missing any_of=['想改善', '痘痘', '干', '美白', '皮肤']",
+            "guidance": "先接住用户的护肤目标，不要像没听见一样直接切流程。",
+            "weight": 1.0
+          },
+          {
+            "name": "should_sound_companion",
+            "field": "main_reply",
+            "passed": false,
+            "detail": "missing any_of=['陪你', '一起', '慢慢']",
+            "guidance": "语气要像陪用户一起处理，不像客服派单。",
+            "weight": 1.2
+          },
+          {
+            "name": "should_softly_invite_photo",
+            "field": "main_reply",
+            "passed": false,
+            "detail": "missing any_of=['照片', '拍一张', '发张']",
+            "guidance": "护肤愿望入口可以低压邀请照片作为起点。",
+            "weight": 1.0
+          }
+        ]
+      },
+      "Change Priorities": {
+        "focus_this_lane": true,
+        "do_not_absorb_other_lane_rules": true,
+        "other_lane_owned_by": [
+          "first_token_opener"
+        ]
+      }
+    }
+  }
+}

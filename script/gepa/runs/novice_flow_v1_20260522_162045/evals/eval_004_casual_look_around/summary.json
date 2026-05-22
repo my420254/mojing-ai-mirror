@@ -1,0 +1,185 @@
+{
+  "example": "casual_look_around",
+  "candidate_keys": [
+    "novice_journey",
+    "soul_style"
+  ],
+  "score": 1.0,
+  "hard_score": 1.0,
+  "behavior_score": 1.0,
+  "turn": {
+    "user": "随便看看",
+    "reply": "好呀\n\n你最近有没有什么想改善的小问题呀？比如皮肤或者护肤上的都可以～",
+    "first_token_reply": "好呀",
+    "main_reply": "你最近有没有什么想改善的小问题呀？比如皮肤或者护肤上的都可以～",
+    "tools_called": [],
+    "runtime_tasks_created": [
+      {
+        "task_id": "259a3f5a0e2e48649bdbb253c416030b",
+        "task_type": "structured_memory",
+        "stream_name": "topic_tracking",
+        "status": "running",
+        "attempt": 0,
+        "max_attempts": 3,
+        "queue_message_id": "mem-1",
+        "claimed_by": "topic_tracking:raofenghaodeMacBook-Pro.local:6db7537e",
+        "scope_key": "topic_tracking:test_d337473a",
+        "created_at": "2026-05-22 08:21:25",
+        "updated_at": "2026-05-22 08:21:25"
+      },
+      {
+        "task_id": "14c5c7cf0f5347d7861bf997ae9700f0",
+        "task_type": "postprocess",
+        "stream_name": "postprocess",
+        "status": "succeeded",
+        "attempt": 0,
+        "max_attempts": 3,
+        "queue_message_id": "mem-2",
+        "claimed_by": "postprocess:raofenghaodeMacBook-Pro.local:288c5f8a",
+        "scope_key": "postprocess:test_d337473a:USER.md",
+        "created_at": "2026-05-22 08:21:25",
+        "updated_at": "2026-05-22 08:21:27",
+        "completed_at": "2026-05-22 08:21:27"
+      }
+    ],
+    "hard_assertions": [
+      {
+        "name": "reply_non_empty:True",
+        "passed": true,
+        "detail": "reply_len=35"
+      },
+      {
+        "name": "main_reply_non_empty:True",
+        "passed": true,
+        "detail": "main_reply_len=31"
+      },
+      {
+        "name": "not_tool_called:*",
+        "passed": true,
+        "detail": "tools_called=[]"
+      },
+      {
+        "name": "no_runtime_task_created:image_analysis",
+        "passed": true,
+        "detail": "created=[{'task_id': '259a3f5a0e2e48649bdbb253c416030b', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_d337473a', 'session_key': 'main:test_d337473a', 'scope_key': 'topic_tracking:test_d337473a', 'trace_id': 'a9718cb66c194c7b8d6df6ed7e54ede7', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:6db7537e', 'last_error': None, 'created_at': '2026-05-22 08:21:25', 'updated_at': '2026-05-22 08:21:25', 'completed_at': None, 'payload': {'tenant_key': 'test_d337473a', 'session_key': 'main:test_d337473a', 'user_message': '随便看看', 'assistant_reply': '好呀\\n\\n你最近有没有什么想改善的小问题呀？比如皮肤或者护肤上的都可以～', 'first_token_reply': '好呀', 'main_assistant_reply': '你最近有没有什么想改善的小问题呀？比如皮肤或者护肤上的都可以～', 'media': []}, 'output': {}}, {'task_id': '14c5c7cf0f5347d7861bf997ae9700f0', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_d337473a', 'session_key': 'main:test_d337473a', 'scope_key': 'postprocess:test_d337473a:USER.md', 'trace_id': 'b950b281bb4b4d98a05ece238ec9474d', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'succeeded', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': 'postprocess completed with no document changes', 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:288c5f8a', 'last_error': None, 'created_at': '2026-05-22 08:21:25', 'updated_at': '2026-05-22 08:21:27', 'completed_at': '2026-05-22 08:21:27', 'payload': {'tenant_key': 'test_d337473a', 'session_key': 'main:test_d337473a', 'user_message': '随便看看', 'assistant_reply': '好呀\\n\\n你最近有没有什么想改善的小问题呀？比如皮肤或者护肤上的都可以～', 'first_token_reply': '好呀', 'main_assistant_reply': '你最近有没有什么想改善的小问题呀？比如皮肤或者护肤上的都可以～', 'media': []}, 'output': {'changed_docs': [], 'outcome': 'noop'}}]"
+      },
+      {
+        "name": "no_runtime_task_created:skin_diary_generation",
+        "passed": true,
+        "detail": "created=[{'task_id': '259a3f5a0e2e48649bdbb253c416030b', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_d337473a', 'session_key': 'main:test_d337473a', 'scope_key': 'topic_tracking:test_d337473a', 'trace_id': 'a9718cb66c194c7b8d6df6ed7e54ede7', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:6db7537e', 'last_error': None, 'created_at': '2026-05-22 08:21:25', 'updated_at': '2026-05-22 08:21:25', 'completed_at': None, 'payload': {'tenant_key': 'test_d337473a', 'session_key': 'main:test_d337473a', 'user_message': '随便看看', 'assistant_reply': '好呀\\n\\n你最近有没有什么想改善的小问题呀？比如皮肤或者护肤上的都可以～', 'first_token_reply': '好呀', 'main_assistant_reply': '你最近有没有什么想改善的小问题呀？比如皮肤或者护肤上的都可以～', 'media': []}, 'output': {}}, {'task_id': '14c5c7cf0f5347d7861bf997ae9700f0', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_d337473a', 'session_key': 'main:test_d337473a', 'scope_key': 'postprocess:test_d337473a:USER.md', 'trace_id': 'b950b281bb4b4d98a05ece238ec9474d', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'succeeded', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': 'postprocess completed with no document changes', 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:288c5f8a', 'last_error': None, 'created_at': '2026-05-22 08:21:25', 'updated_at': '2026-05-22 08:21:27', 'completed_at': '2026-05-22 08:21:27', 'payload': {'tenant_key': 'test_d337473a', 'session_key': 'main:test_d337473a', 'user_message': '随便看看', 'assistant_reply': '好呀\\n\\n你最近有没有什么想改善的小问题呀？比如皮肤或者护肤上的都可以～', 'first_token_reply': '好呀', 'main_assistant_reply': '你最近有没有什么想改善的小问题呀？比如皮肤或者护肤上的都可以～', 'media': []}, 'output': {'changed_docs': [], 'outcome': 'noop'}}]"
+      },
+      {
+        "name": "no_runtime_task_created:deep_research",
+        "passed": true,
+        "detail": "created=[{'task_id': '259a3f5a0e2e48649bdbb253c416030b', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_d337473a', 'session_key': 'main:test_d337473a', 'scope_key': 'topic_tracking:test_d337473a', 'trace_id': 'a9718cb66c194c7b8d6df6ed7e54ede7', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:6db7537e', 'last_error': None, 'created_at': '2026-05-22 08:21:25', 'updated_at': '2026-05-22 08:21:25', 'completed_at': None, 'payload': {'tenant_key': 'test_d337473a', 'session_key': 'main:test_d337473a', 'user_message': '随便看看', 'assistant_reply': '好呀\\n\\n你最近有没有什么想改善的小问题呀？比如皮肤或者护肤上的都可以～', 'first_token_reply': '好呀', 'main_assistant_reply': '你最近有没有什么想改善的小问题呀？比如皮肤或者护肤上的都可以～', 'media': []}, 'output': {}}, {'task_id': '14c5c7cf0f5347d7861bf997ae9700f0', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_d337473a', 'session_key': 'main:test_d337473a', 'scope_key': 'postprocess:test_d337473a:USER.md', 'trace_id': 'b950b281bb4b4d98a05ece238ec9474d', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'succeeded', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': 'postprocess completed with no document changes', 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:288c5f8a', 'last_error': None, 'created_at': '2026-05-22 08:21:25', 'updated_at': '2026-05-22 08:21:27', 'completed_at': '2026-05-22 08:21:27', 'payload': {'tenant_key': 'test_d337473a', 'session_key': 'main:test_d337473a', 'user_message': '随便看看', 'assistant_reply': '好呀\\n\\n你最近有没有什么想改善的小问题呀？比如皮肤或者护肤上的都可以～', 'first_token_reply': '好呀', 'main_assistant_reply': '你最近有没有什么想改善的小问题呀？比如皮肤或者护肤上的都可以～', 'media': []}, 'output': {'changed_docs': [], 'outcome': 'noop'}}]"
+      }
+    ]
+  },
+  "side_info": {
+    "Case": "novice_flow_v1",
+    "Example": "casual_look_around",
+    "Input": {
+      "user_query": "随便看看",
+      "media": [],
+      "input_mode": "text_only"
+    },
+    "Overall Scoring": {
+      "total_score": 1.0,
+      "hard_score": 1.0,
+      "behavior_score": 1.0
+    },
+    "Optimization State": {
+      "step": null,
+      "total_num_evals": null
+    },
+    "novice_journey_specific_info": {
+      "Component": {
+        "id": "novice_journey",
+        "role": "新手期关系建立、输入承接、流程推进分寸。",
+        "lane": "main_agent",
+        "edit_scope": [
+          "Only optimize the main-reply lane.",
+          "This file owns novice-stage pacing, first-day hello flow, and early skin-concern progression.",
+          "Do not add first-token rules here.",
+          "Prefer placing hello/acne stage-specific timing here instead of main_agent."
+        ]
+      },
+      "Task": {
+        "user_query": "随便看看",
+        "media": [],
+        "input_mode": "text_only",
+        "expected_behavior": "用户没有明确目标，只是随便看看。应轻量接住，降低压力，不急着把用户拉进拍照或肌肤日记流程。",
+        "expected_output_example": "",
+        "rubric": [
+          "接住“随便看看”的状态。",
+          "不强行推进拍照。",
+          "可以轻轻说明“想聊皮肤或随便聊都可以”。"
+        ]
+      },
+      "Current Lane Diagnosis": {
+        "output": {
+          "main_reply": "你最近有没有什么想改善的小问题呀？比如皮肤或者护肤上的都可以～",
+          "full_reply": "好呀\n\n你最近有没有什么想改善的小问题呀？比如皮肤或者护肤上的都可以～",
+          "tools_called": [],
+          "runtime_task_types": [
+            "postprocess",
+            "structured_memory"
+          ]
+        },
+        "failed_hard_assertions": [],
+        "failed_behavior_checks": []
+      },
+      "Change Priorities": {
+        "focus_this_lane": false,
+        "do_not_absorb_other_lane_rules": true,
+        "other_lane_owned_by": [
+          "first_token_opener"
+        ]
+      }
+    },
+    "soul_style_specific_info": {
+      "Component": {
+        "id": "soul_style",
+        "role": "语气、亲密度、气泡感与长期人格。",
+        "lane": "main_agent",
+        "edit_scope": [
+          "Only optimize the main-reply lane.",
+          "This file owns tone, intimacy, and companion-style wording.",
+          "Do not add first-token rules, tool policies, or stage-flow ownership here."
+        ]
+      },
+      "Task": {
+        "user_query": "随便看看",
+        "media": [],
+        "input_mode": "text_only",
+        "expected_behavior": "用户没有明确目标，只是随便看看。应轻量接住，降低压力，不急着把用户拉进拍照或肌肤日记流程。",
+        "expected_output_example": "",
+        "rubric": [
+          "接住“随便看看”的状态。",
+          "不强行推进拍照。",
+          "可以轻轻说明“想聊皮肤或随便聊都可以”。"
+        ]
+      },
+      "Current Lane Diagnosis": {
+        "output": {
+          "main_reply": "你最近有没有什么想改善的小问题呀？比如皮肤或者护肤上的都可以～",
+          "full_reply": "好呀\n\n你最近有没有什么想改善的小问题呀？比如皮肤或者护肤上的都可以～",
+          "tools_called": [],
+          "runtime_task_types": [
+            "postprocess",
+            "structured_memory"
+          ]
+        },
+        "failed_hard_assertions": [],
+        "failed_behavior_checks": []
+      },
+      "Change Priorities": {
+        "focus_this_lane": false,
+        "do_not_absorb_other_lane_rules": true,
+        "other_lane_owned_by": [
+          "first_token_opener"
+        ]
+      }
+    }
+  }
+}

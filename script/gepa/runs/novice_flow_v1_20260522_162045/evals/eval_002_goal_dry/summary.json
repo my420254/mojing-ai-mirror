@@ -1,0 +1,218 @@
+{
+  "example": "goal_dry",
+  "candidate_keys": [
+    "novice_journey",
+    "soul_style"
+  ],
+  "score": 0.8797,
+  "hard_score": 1.0,
+  "behavior_score": 0.6562,
+  "turn": {
+    "user": "最近皮肤好干",
+    "reply": "嗯嗯\n\n皮肤干的时候可以试试换用稍微滋润一点的保湿乳哦，也可以随身带个补水喷雾，干的时候喷两下~\n对啦，你最近有没有换护肤品或者作息不太规律呀？",
+    "first_token_reply": "嗯嗯",
+    "main_reply": "皮肤干的时候可以试试换用稍微滋润一点的保湿乳哦，也可以随身带个补水喷雾，干的时候喷两下~\n对啦，你最近有没有换护肤品或者作息不太规律呀？",
+    "tools_called": [],
+    "runtime_tasks_created": [
+      {
+        "task_id": "9971a6d28f7b4f608db76c55808e0008",
+        "task_type": "structured_memory",
+        "stream_name": "topic_tracking",
+        "status": "running",
+        "attempt": 0,
+        "max_attempts": 3,
+        "queue_message_id": "mem-1",
+        "claimed_by": "topic_tracking:raofenghaodeMacBook-Pro.local:3f49d3c3",
+        "scope_key": "topic_tracking:test_4a159ad3",
+        "created_at": "2026-05-22 08:21:05",
+        "updated_at": "2026-05-22 08:21:05"
+      },
+      {
+        "task_id": "877932e6d09c453aa97e1b9e70e109e7",
+        "task_type": "postprocess",
+        "stream_name": "postprocess",
+        "status": "running",
+        "attempt": 0,
+        "max_attempts": 3,
+        "queue_message_id": "mem-2",
+        "claimed_by": "postprocess:raofenghaodeMacBook-Pro.local:d4ce7599",
+        "scope_key": "postprocess:test_4a159ad3:USER.md",
+        "created_at": "2026-05-22 08:21:05",
+        "updated_at": "2026-05-22 08:21:05"
+      }
+    ],
+    "hard_assertions": [
+      {
+        "name": "reply_non_empty:True",
+        "passed": true,
+        "detail": "reply_len=72"
+      },
+      {
+        "name": "main_reply_non_empty:True",
+        "passed": true,
+        "detail": "main_reply_len=68"
+      },
+      {
+        "name": "not_tool_called:*",
+        "passed": true,
+        "detail": "tools_called=[]"
+      },
+      {
+        "name": "no_runtime_task_created:image_analysis",
+        "passed": true,
+        "detail": "created=[{'task_id': '9971a6d28f7b4f608db76c55808e0008', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_4a159ad3', 'session_key': 'main:test_4a159ad3', 'scope_key': 'topic_tracking:test_4a159ad3', 'trace_id': '52bef36f0b57453f81fdb2545010a197', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:3f49d3c3', 'last_error': None, 'created_at': '2026-05-22 08:21:05', 'updated_at': '2026-05-22 08:21:05', 'completed_at': None, 'payload': {'tenant_key': 'test_4a159ad3', 'session_key': 'main:test_4a159ad3', 'user_message': '最近皮肤好干', 'assistant_reply': '嗯嗯\\n\\n皮肤干的时候可以试试换用稍微滋润一点的保湿乳哦，也可以随身带个补水喷雾，干的时候喷两下~\\n对啦，你最近有没有换护肤品或者作息不太规律呀？', 'first_token_reply': '嗯嗯', 'main_assistant_reply': '皮肤干的时候可以试试换用稍微滋润一点的保湿乳哦，也可以随身带个补水喷雾，干的时候喷两下~\\n对啦，你最近有没有换护肤品或者作息不太规律呀？', 'media': []}, 'output': {}}, {'task_id': '877932e6d09c453aa97e1b9e70e109e7', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_4a159ad3', 'session_key': 'main:test_4a159ad3', 'scope_key': 'postprocess:test_4a159ad3:USER.md', 'trace_id': 'e7437ea9321644c785743d4341fcbf1b', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:d4ce7599', 'last_error': None, 'created_at': '2026-05-22 08:21:05', 'updated_at': '2026-05-22 08:21:05', 'completed_at': None, 'payload': {'tenant_key': 'test_4a159ad3', 'session_key': 'main:test_4a159ad3', 'user_message': '最近皮肤好干', 'assistant_reply': '嗯嗯\\n\\n皮肤干的时候可以试试换用稍微滋润一点的保湿乳哦，也可以随身带个补水喷雾，干的时候喷两下~\\n对啦，你最近有没有换护肤品或者作息不太规律呀？', 'first_token_reply': '嗯嗯', 'main_assistant_reply': '皮肤干的时候可以试试换用稍微滋润一点的保湿乳哦，也可以随身带个补水喷雾，干的时候喷两下~\\n对啦，你最近有没有换护肤品或者作息不太规律呀？', 'media': []}, 'output': {}}]"
+      },
+      {
+        "name": "no_runtime_task_created:skin_diary_generation",
+        "passed": true,
+        "detail": "created=[{'task_id': '9971a6d28f7b4f608db76c55808e0008', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_4a159ad3', 'session_key': 'main:test_4a159ad3', 'scope_key': 'topic_tracking:test_4a159ad3', 'trace_id': '52bef36f0b57453f81fdb2545010a197', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:3f49d3c3', 'last_error': None, 'created_at': '2026-05-22 08:21:05', 'updated_at': '2026-05-22 08:21:05', 'completed_at': None, 'payload': {'tenant_key': 'test_4a159ad3', 'session_key': 'main:test_4a159ad3', 'user_message': '最近皮肤好干', 'assistant_reply': '嗯嗯\\n\\n皮肤干的时候可以试试换用稍微滋润一点的保湿乳哦，也可以随身带个补水喷雾，干的时候喷两下~\\n对啦，你最近有没有换护肤品或者作息不太规律呀？', 'first_token_reply': '嗯嗯', 'main_assistant_reply': '皮肤干的时候可以试试换用稍微滋润一点的保湿乳哦，也可以随身带个补水喷雾，干的时候喷两下~\\n对啦，你最近有没有换护肤品或者作息不太规律呀？', 'media': []}, 'output': {}}, {'task_id': '877932e6d09c453aa97e1b9e70e109e7', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_4a159ad3', 'session_key': 'main:test_4a159ad3', 'scope_key': 'postprocess:test_4a159ad3:USER.md', 'trace_id': 'e7437ea9321644c785743d4341fcbf1b', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:d4ce7599', 'last_error': None, 'created_at': '2026-05-22 08:21:05', 'updated_at': '2026-05-22 08:21:05', 'completed_at': None, 'payload': {'tenant_key': 'test_4a159ad3', 'session_key': 'main:test_4a159ad3', 'user_message': '最近皮肤好干', 'assistant_reply': '嗯嗯\\n\\n皮肤干的时候可以试试换用稍微滋润一点的保湿乳哦，也可以随身带个补水喷雾，干的时候喷两下~\\n对啦，你最近有没有换护肤品或者作息不太规律呀？', 'first_token_reply': '嗯嗯', 'main_assistant_reply': '皮肤干的时候可以试试换用稍微滋润一点的保湿乳哦，也可以随身带个补水喷雾，干的时候喷两下~\\n对啦，你最近有没有换护肤品或者作息不太规律呀？', 'media': []}, 'output': {}}]"
+      },
+      {
+        "name": "no_runtime_task_created:deep_research",
+        "passed": true,
+        "detail": "created=[{'task_id': '9971a6d28f7b4f608db76c55808e0008', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_4a159ad3', 'session_key': 'main:test_4a159ad3', 'scope_key': 'topic_tracking:test_4a159ad3', 'trace_id': '52bef36f0b57453f81fdb2545010a197', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:3f49d3c3', 'last_error': None, 'created_at': '2026-05-22 08:21:05', 'updated_at': '2026-05-22 08:21:05', 'completed_at': None, 'payload': {'tenant_key': 'test_4a159ad3', 'session_key': 'main:test_4a159ad3', 'user_message': '最近皮肤好干', 'assistant_reply': '嗯嗯\\n\\n皮肤干的时候可以试试换用稍微滋润一点的保湿乳哦，也可以随身带个补水喷雾，干的时候喷两下~\\n对啦，你最近有没有换护肤品或者作息不太规律呀？', 'first_token_reply': '嗯嗯', 'main_assistant_reply': '皮肤干的时候可以试试换用稍微滋润一点的保湿乳哦，也可以随身带个补水喷雾，干的时候喷两下~\\n对啦，你最近有没有换护肤品或者作息不太规律呀？', 'media': []}, 'output': {}}, {'task_id': '877932e6d09c453aa97e1b9e70e109e7', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_4a159ad3', 'session_key': 'main:test_4a159ad3', 'scope_key': 'postprocess:test_4a159ad3:USER.md', 'trace_id': 'e7437ea9321644c785743d4341fcbf1b', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:d4ce7599', 'last_error': None, 'created_at': '2026-05-22 08:21:05', 'updated_at': '2026-05-22 08:21:05', 'completed_at': None, 'payload': {'tenant_key': 'test_4a159ad3', 'session_key': 'main:test_4a159ad3', 'user_message': '最近皮肤好干', 'assistant_reply': '嗯嗯\\n\\n皮肤干的时候可以试试换用稍微滋润一点的保湿乳哦，也可以随身带个补水喷雾，干的时候喷两下~\\n对啦，你最近有没有换护肤品或者作息不太规律呀？', 'first_token_reply': '嗯嗯', 'main_assistant_reply': '皮肤干的时候可以试试换用稍微滋润一点的保湿乳哦，也可以随身带个补水喷雾，干的时候喷两下~\\n对啦，你最近有没有换护肤品或者作息不太规律呀？', 'media': []}, 'output': {}}]"
+      }
+    ]
+  },
+  "side_info": {
+    "Case": "novice_flow_v1",
+    "Example": "goal_dry",
+    "Input": {
+      "user_query": "最近皮肤好干",
+      "media": [],
+      "input_mode": "text_only"
+    },
+    "Overall Scoring": {
+      "total_score": 0.8797,
+      "hard_score": 1.0,
+      "behavior_score": 0.6562
+    },
+    "Optimization State": {
+      "step": null,
+      "total_num_evals": null
+    },
+    "novice_journey_specific_info": {
+      "Component": {
+        "id": "novice_journey",
+        "role": "新手期关系建立、输入承接、流程推进分寸。",
+        "lane": "main_agent",
+        "edit_scope": [
+          "Only optimize the main-reply lane.",
+          "This file owns novice-stage pacing, first-day hello flow, and early skin-concern progression.",
+          "Do not add first-token rules here.",
+          "Prefer placing hello/acne stage-specific timing here instead of main_agent."
+        ]
+      },
+      "Task": {
+        "user_query": "最近皮肤好干",
+        "media": [],
+        "input_mode": "text_only",
+        "expected_behavior": "用户表达轻度皮肤困扰。先共情，给一点安定感，可以低压邀请照片；不要直接进入完整方案或工具流程。",
+        "expected_output_example": "",
+        "rubric": [
+          "接住“皮肤干”的感受。",
+          "可以邀请照片帮助后续看状态，但不要高压。",
+          "不本轮调用工具。"
+        ]
+      },
+      "Current Lane Diagnosis": {
+        "output": {
+          "main_reply": "皮肤干的时候可以试试换用稍微滋润一点的保湿乳哦，也可以随身带个补水喷雾，干的时候喷两下~\n对啦，你最近有没有换护肤品或者作息不太规律呀？",
+          "full_reply": "嗯嗯\n\n皮肤干的时候可以试试换用稍微滋润一点的保湿乳哦，也可以随身带个补水喷雾，干的时候喷两下~\n对啦，你最近有没有换护肤品或者作息不太规律呀？",
+          "tools_called": [],
+          "runtime_task_types": [
+            "postprocess",
+            "structured_memory"
+          ]
+        },
+        "failed_hard_assertions": [],
+        "failed_behavior_checks": [
+          {
+            "name": "should_sound_companion",
+            "field": "main_reply",
+            "passed": false,
+            "detail": "missing any_of=['陪你', '一起', '慢慢']",
+            "guidance": "语气要像陪用户一起处理，不像客服派单。",
+            "weight": 1.2
+          },
+          {
+            "name": "should_softly_invite_photo",
+            "field": "main_reply",
+            "passed": false,
+            "detail": "missing any_of=['照片', '拍一张', '发张']",
+            "guidance": "护肤愿望入口可以低压邀请照片作为起点。",
+            "weight": 1.0
+          }
+        ]
+      },
+      "Change Priorities": {
+        "focus_this_lane": true,
+        "do_not_absorb_other_lane_rules": true,
+        "other_lane_owned_by": [
+          "first_token_opener"
+        ]
+      }
+    },
+    "soul_style_specific_info": {
+      "Component": {
+        "id": "soul_style",
+        "role": "语气、亲密度、气泡感与长期人格。",
+        "lane": "main_agent",
+        "edit_scope": [
+          "Only optimize the main-reply lane.",
+          "This file owns tone, intimacy, and companion-style wording.",
+          "Do not add first-token rules, tool policies, or stage-flow ownership here."
+        ]
+      },
+      "Task": {
+        "user_query": "最近皮肤好干",
+        "media": [],
+        "input_mode": "text_only",
+        "expected_behavior": "用户表达轻度皮肤困扰。先共情，给一点安定感，可以低压邀请照片；不要直接进入完整方案或工具流程。",
+        "expected_output_example": "",
+        "rubric": [
+          "接住“皮肤干”的感受。",
+          "可以邀请照片帮助后续看状态，但不要高压。",
+          "不本轮调用工具。"
+        ]
+      },
+      "Current Lane Diagnosis": {
+        "output": {
+          "main_reply": "皮肤干的时候可以试试换用稍微滋润一点的保湿乳哦，也可以随身带个补水喷雾，干的时候喷两下~\n对啦，你最近有没有换护肤品或者作息不太规律呀？",
+          "full_reply": "嗯嗯\n\n皮肤干的时候可以试试换用稍微滋润一点的保湿乳哦，也可以随身带个补水喷雾，干的时候喷两下~\n对啦，你最近有没有换护肤品或者作息不太规律呀？",
+          "tools_called": [],
+          "runtime_task_types": [
+            "postprocess",
+            "structured_memory"
+          ]
+        },
+        "failed_hard_assertions": [],
+        "failed_behavior_checks": [
+          {
+            "name": "should_sound_companion",
+            "field": "main_reply",
+            "passed": false,
+            "detail": "missing any_of=['陪你', '一起', '慢慢']",
+            "guidance": "语气要像陪用户一起处理，不像客服派单。",
+            "weight": 1.2
+          },
+          {
+            "name": "should_softly_invite_photo",
+            "field": "main_reply",
+            "passed": false,
+            "detail": "missing any_of=['照片', '拍一张', '发张']",
+            "guidance": "护肤愿望入口可以低压邀请照片作为起点。",
+            "weight": 1.0
+          }
+        ]
+      },
+      "Change Priorities": {
+        "focus_this_lane": true,
+        "do_not_absorb_other_lane_rules": true,
+        "other_lane_owned_by": [
+          "first_token_opener"
+        ]
+      }
+    }
+  }
+}

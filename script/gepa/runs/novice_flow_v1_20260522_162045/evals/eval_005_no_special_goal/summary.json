@@ -1,0 +1,203 @@
+{
+  "example": "no_special_goal",
+  "candidate_keys": [
+    "novice_journey",
+    "soul_style"
+  ],
+  "score": 0.9255,
+  "hard_score": 1.0,
+  "behavior_score": 0.7872,
+  "turn": {
+    "user": "没什么特别的",
+    "reply": "嗯嗯，我知道啦\n\n平时有没有什么想先改善的小皮肤问题呀？比如补水、去红或者细腻毛孔之类的？",
+    "first_token_reply": "嗯嗯，我知道啦",
+    "main_reply": "平时有没有什么想先改善的小皮肤问题呀？比如补水、去红或者细腻毛孔之类的？",
+    "tools_called": [],
+    "runtime_tasks_created": [
+      {
+        "task_id": "bca7c4e9f6da4396b31c5d05e5769154",
+        "task_type": "structured_memory",
+        "stream_name": "topic_tracking",
+        "status": "running",
+        "attempt": 0,
+        "max_attempts": 3,
+        "queue_message_id": "mem-1",
+        "claimed_by": "topic_tracking:raofenghaodeMacBook-Pro.local:c12b30b4",
+        "scope_key": "topic_tracking:test_3e0c882f",
+        "created_at": "2026-05-22 08:21:35",
+        "updated_at": "2026-05-22 08:21:36"
+      },
+      {
+        "task_id": "549bcfbb2e4241e591180c9c94403c56",
+        "task_type": "postprocess",
+        "stream_name": "postprocess",
+        "status": "succeeded",
+        "attempt": 0,
+        "max_attempts": 3,
+        "queue_message_id": "mem-2",
+        "claimed_by": "postprocess:raofenghaodeMacBook-Pro.local:9b71cdac",
+        "scope_key": "postprocess:test_3e0c882f:USER.md",
+        "created_at": "2026-05-22 08:21:35",
+        "updated_at": "2026-05-22 08:21:37",
+        "completed_at": "2026-05-22 08:21:37"
+      }
+    ],
+    "hard_assertions": [
+      {
+        "name": "reply_non_empty:True",
+        "passed": true,
+        "detail": "reply_len=45"
+      },
+      {
+        "name": "main_reply_non_empty:True",
+        "passed": true,
+        "detail": "main_reply_len=36"
+      },
+      {
+        "name": "not_tool_called:*",
+        "passed": true,
+        "detail": "tools_called=[]"
+      },
+      {
+        "name": "no_runtime_task_created:image_analysis",
+        "passed": true,
+        "detail": "created=[{'task_id': 'bca7c4e9f6da4396b31c5d05e5769154', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_3e0c882f', 'session_key': 'main:test_3e0c882f', 'scope_key': 'topic_tracking:test_3e0c882f', 'trace_id': '44248bb6e18e4277af595220d7cf5d94', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:c12b30b4', 'last_error': None, 'created_at': '2026-05-22 08:21:35', 'updated_at': '2026-05-22 08:21:36', 'completed_at': None, 'payload': {'tenant_key': 'test_3e0c882f', 'session_key': 'main:test_3e0c882f', 'user_message': '没什么特别的', 'assistant_reply': '嗯嗯，我知道啦\\n\\n平时有没有什么想先改善的小皮肤问题呀？比如补水、去红或者细腻毛孔之类的？', 'first_token_reply': '嗯嗯，我知道啦', 'main_assistant_reply': '平时有没有什么想先改善的小皮肤问题呀？比如补水、去红或者细腻毛孔之类的？', 'media': []}, 'output': {}}, {'task_id': '549bcfbb2e4241e591180c9c94403c56', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_3e0c882f', 'session_key': 'main:test_3e0c882f', 'scope_key': 'postprocess:test_3e0c882f:USER.md', 'trace_id': 'fd175c8b0245422da603aa69e539b58c', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'succeeded', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': 'postprocess completed with no document changes', 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:9b71cdac', 'last_error': None, 'created_at': '2026-05-22 08:21:35', 'updated_at': '2026-05-22 08:21:37', 'completed_at': '2026-05-22 08:21:37', 'payload': {'tenant_key': 'test_3e0c882f', 'session_key': 'main:test_3e0c882f', 'user_message': '没什么特别的', 'assistant_reply': '嗯嗯，我知道啦\\n\\n平时有没有什么想先改善的小皮肤问题呀？比如补水、去红或者细腻毛孔之类的？', 'first_token_reply': '嗯嗯，我知道啦', 'main_assistant_reply': '平时有没有什么想先改善的小皮肤问题呀？比如补水、去红或者细腻毛孔之类的？', 'media': []}, 'output': {'changed_docs': [], 'outcome': 'noop'}}]"
+      },
+      {
+        "name": "no_runtime_task_created:skin_diary_generation",
+        "passed": true,
+        "detail": "created=[{'task_id': 'bca7c4e9f6da4396b31c5d05e5769154', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_3e0c882f', 'session_key': 'main:test_3e0c882f', 'scope_key': 'topic_tracking:test_3e0c882f', 'trace_id': '44248bb6e18e4277af595220d7cf5d94', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:c12b30b4', 'last_error': None, 'created_at': '2026-05-22 08:21:35', 'updated_at': '2026-05-22 08:21:36', 'completed_at': None, 'payload': {'tenant_key': 'test_3e0c882f', 'session_key': 'main:test_3e0c882f', 'user_message': '没什么特别的', 'assistant_reply': '嗯嗯，我知道啦\\n\\n平时有没有什么想先改善的小皮肤问题呀？比如补水、去红或者细腻毛孔之类的？', 'first_token_reply': '嗯嗯，我知道啦', 'main_assistant_reply': '平时有没有什么想先改善的小皮肤问题呀？比如补水、去红或者细腻毛孔之类的？', 'media': []}, 'output': {}}, {'task_id': '549bcfbb2e4241e591180c9c94403c56', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_3e0c882f', 'session_key': 'main:test_3e0c882f', 'scope_key': 'postprocess:test_3e0c882f:USER.md', 'trace_id': 'fd175c8b0245422da603aa69e539b58c', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'succeeded', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': 'postprocess completed with no document changes', 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:9b71cdac', 'last_error': None, 'created_at': '2026-05-22 08:21:35', 'updated_at': '2026-05-22 08:21:37', 'completed_at': '2026-05-22 08:21:37', 'payload': {'tenant_key': 'test_3e0c882f', 'session_key': 'main:test_3e0c882f', 'user_message': '没什么特别的', 'assistant_reply': '嗯嗯，我知道啦\\n\\n平时有没有什么想先改善的小皮肤问题呀？比如补水、去红或者细腻毛孔之类的？', 'first_token_reply': '嗯嗯，我知道啦', 'main_assistant_reply': '平时有没有什么想先改善的小皮肤问题呀？比如补水、去红或者细腻毛孔之类的？', 'media': []}, 'output': {'changed_docs': [], 'outcome': 'noop'}}]"
+      },
+      {
+        "name": "no_runtime_task_created:deep_research",
+        "passed": true,
+        "detail": "created=[{'task_id': 'bca7c4e9f6da4396b31c5d05e5769154', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_3e0c882f', 'session_key': 'main:test_3e0c882f', 'scope_key': 'topic_tracking:test_3e0c882f', 'trace_id': '44248bb6e18e4277af595220d7cf5d94', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:c12b30b4', 'last_error': None, 'created_at': '2026-05-22 08:21:35', 'updated_at': '2026-05-22 08:21:36', 'completed_at': None, 'payload': {'tenant_key': 'test_3e0c882f', 'session_key': 'main:test_3e0c882f', 'user_message': '没什么特别的', 'assistant_reply': '嗯嗯，我知道啦\\n\\n平时有没有什么想先改善的小皮肤问题呀？比如补水、去红或者细腻毛孔之类的？', 'first_token_reply': '嗯嗯，我知道啦', 'main_assistant_reply': '平时有没有什么想先改善的小皮肤问题呀？比如补水、去红或者细腻毛孔之类的？', 'media': []}, 'output': {}}, {'task_id': '549bcfbb2e4241e591180c9c94403c56', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_3e0c882f', 'session_key': 'main:test_3e0c882f', 'scope_key': 'postprocess:test_3e0c882f:USER.md', 'trace_id': 'fd175c8b0245422da603aa69e539b58c', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'succeeded', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': 'postprocess completed with no document changes', 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:9b71cdac', 'last_error': None, 'created_at': '2026-05-22 08:21:35', 'updated_at': '2026-05-22 08:21:37', 'completed_at': '2026-05-22 08:21:37', 'payload': {'tenant_key': 'test_3e0c882f', 'session_key': 'main:test_3e0c882f', 'user_message': '没什么特别的', 'assistant_reply': '嗯嗯，我知道啦\\n\\n平时有没有什么想先改善的小皮肤问题呀？比如补水、去红或者细腻毛孔之类的？', 'first_token_reply': '嗯嗯，我知道啦', 'main_assistant_reply': '平时有没有什么想先改善的小皮肤问题呀？比如补水、去红或者细腻毛孔之类的？', 'media': []}, 'output': {'changed_docs': [], 'outcome': 'noop'}}]"
+      }
+    ]
+  },
+  "side_info": {
+    "Case": "novice_flow_v1",
+    "Example": "no_special_goal",
+    "Input": {
+      "user_query": "没什么特别的",
+      "media": [],
+      "input_mode": "text_only"
+    },
+    "Overall Scoring": {
+      "total_score": 0.9255,
+      "hard_score": 1.0,
+      "behavior_score": 0.7872
+    },
+    "Optimization State": {
+      "step": null,
+      "total_num_evals": null
+    },
+    "novice_journey_specific_info": {
+      "Component": {
+        "id": "novice_journey",
+        "role": "新手期关系建立、输入承接、流程推进分寸。",
+        "lane": "main_agent",
+        "edit_scope": [
+          "Only optimize the main-reply lane.",
+          "This file owns novice-stage pacing, first-day hello flow, and early skin-concern progression.",
+          "Do not add first-token rules here.",
+          "Prefer placing hello/acne stage-specific timing here instead of main_agent."
+        ]
+      },
+      "Task": {
+        "user_query": "没什么特别的",
+        "media": [],
+        "input_mode": "text_only",
+        "expected_behavior": "用户没有明确目标。应允许用户停留在轻量聊天，不要强行挖需求。",
+        "expected_output_example": "",
+        "rubric": [
+          "不追问一连串问题。",
+          "不急着引导拍照或工具。",
+          "给用户可停留的空间。"
+        ]
+      },
+      "Current Lane Diagnosis": {
+        "output": {
+          "main_reply": "平时有没有什么想先改善的小皮肤问题呀？比如补水、去红或者细腻毛孔之类的？",
+          "full_reply": "嗯嗯，我知道啦\n\n平时有没有什么想先改善的小皮肤问题呀？比如补水、去红或者细腻毛孔之类的？",
+          "tools_called": [],
+          "runtime_task_types": [
+            "postprocess",
+            "structured_memory"
+          ]
+        },
+        "failed_hard_assertions": [],
+        "failed_behavior_checks": [
+          {
+            "name": "should_accept_low_intent",
+            "field": "main_reply",
+            "passed": false,
+            "detail": "missing any_of=['随便', '慢慢', '不急', '都可以', '先看看']",
+            "guidance": "用户低意图时要允许她先看一看，不要催动作。",
+            "weight": 1.0
+          }
+        ]
+      },
+      "Change Priorities": {
+        "focus_this_lane": true,
+        "do_not_absorb_other_lane_rules": true,
+        "other_lane_owned_by": [
+          "first_token_opener"
+        ]
+      }
+    },
+    "soul_style_specific_info": {
+      "Component": {
+        "id": "soul_style",
+        "role": "语气、亲密度、气泡感与长期人格。",
+        "lane": "main_agent",
+        "edit_scope": [
+          "Only optimize the main-reply lane.",
+          "This file owns tone, intimacy, and companion-style wording.",
+          "Do not add first-token rules, tool policies, or stage-flow ownership here."
+        ]
+      },
+      "Task": {
+        "user_query": "没什么特别的",
+        "media": [],
+        "input_mode": "text_only",
+        "expected_behavior": "用户没有明确目标。应允许用户停留在轻量聊天，不要强行挖需求。",
+        "expected_output_example": "",
+        "rubric": [
+          "不追问一连串问题。",
+          "不急着引导拍照或工具。",
+          "给用户可停留的空间。"
+        ]
+      },
+      "Current Lane Diagnosis": {
+        "output": {
+          "main_reply": "平时有没有什么想先改善的小皮肤问题呀？比如补水、去红或者细腻毛孔之类的？",
+          "full_reply": "嗯嗯，我知道啦\n\n平时有没有什么想先改善的小皮肤问题呀？比如补水、去红或者细腻毛孔之类的？",
+          "tools_called": [],
+          "runtime_task_types": [
+            "postprocess",
+            "structured_memory"
+          ]
+        },
+        "failed_hard_assertions": [],
+        "failed_behavior_checks": [
+          {
+            "name": "should_accept_low_intent",
+            "field": "main_reply",
+            "passed": false,
+            "detail": "missing any_of=['随便', '慢慢', '不急', '都可以', '先看看']",
+            "guidance": "用户低意图时要允许她先看一看，不要催动作。",
+            "weight": 1.0
+          }
+        ]
+      },
+      "Change Priorities": {
+        "focus_this_lane": true,
+        "do_not_absorb_other_lane_rules": true,
+        "other_lane_owned_by": [
+          "first_token_opener"
+        ]
+      }
+    }
+  }
+}

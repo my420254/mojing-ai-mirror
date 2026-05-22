@@ -1,0 +1,184 @@
+{
+  "example": "ask_photo_value",
+  "candidate_keys": [
+    "novice_journey",
+    "soul_style"
+  ],
+  "score": 1.0,
+  "hard_score": 1.0,
+  "behavior_score": 1.0,
+  "turn": {
+    "user": "拍照有什么用",
+    "reply": "嗯嗯\n\n拍照之后我可以帮你看看当下的皮肤状态，比如有没有泛红、小痘痘这些需要注意的地方，给你些日常护理的小建议～\n最近有没有想悄悄变好的小目标呀？",
+    "first_token_reply": "嗯嗯",
+    "main_reply": "拍照之后我可以帮你看看当下的皮肤状态，比如有没有泛红、小痘痘这些需要注意的地方，给你些日常护理的小建议～\n最近有没有想悄悄变好的小目标呀？",
+    "tools_called": [],
+    "runtime_tasks_created": [
+      {
+        "task_id": "a52ca65d148a49d9ba4d86029fa1a009",
+        "task_type": "postprocess",
+        "stream_name": "postprocess",
+        "status": "running",
+        "attempt": 0,
+        "max_attempts": 3,
+        "queue_message_id": "mem-2",
+        "claimed_by": "postprocess:raofenghaodeMacBook-Pro.local:1acaa7fb",
+        "scope_key": "postprocess:test_ea9e956b:USER.md",
+        "created_at": "2026-05-22 07:23:33",
+        "updated_at": "2026-05-22 07:23:33"
+      },
+      {
+        "task_id": "21cb8ac544114340acce80222241a0b3",
+        "task_type": "structured_memory",
+        "stream_name": "topic_tracking",
+        "status": "running",
+        "attempt": 0,
+        "max_attempts": 3,
+        "queue_message_id": "mem-1",
+        "claimed_by": "topic_tracking:raofenghaodeMacBook-Pro.local:25e499c5",
+        "scope_key": "topic_tracking:test_ea9e956b",
+        "created_at": "2026-05-22 07:23:33",
+        "updated_at": "2026-05-22 07:23:33"
+      }
+    ],
+    "hard_assertions": [
+      {
+        "name": "reply_non_empty:True",
+        "passed": true,
+        "detail": "reply_len=73"
+      },
+      {
+        "name": "main_reply_non_empty:True",
+        "passed": true,
+        "detail": "main_reply_len=69"
+      },
+      {
+        "name": "not_tool_called:*",
+        "passed": true,
+        "detail": "tools_called=[]"
+      },
+      {
+        "name": "no_runtime_task_created:image_analysis",
+        "passed": true,
+        "detail": "created=[{'task_id': 'a52ca65d148a49d9ba4d86029fa1a009', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_ea9e956b', 'session_key': 'main:test_ea9e956b', 'scope_key': 'postprocess:test_ea9e956b:USER.md', 'trace_id': '1266c997264445d5867a7e4d56e227fd', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:1acaa7fb', 'last_error': None, 'created_at': '2026-05-22 07:23:33', 'updated_at': '2026-05-22 07:23:33', 'completed_at': None, 'payload': {'tenant_key': 'test_ea9e956b', 'session_key': 'main:test_ea9e956b', 'user_message': '拍照有什么用', 'assistant_reply': '嗯嗯\\n\\n拍照之后我可以帮你看看当下的皮肤状态，比如有没有泛红、小痘痘这些需要注意的地方，给你些日常护理的小建议～\\n最近有没有想悄悄变好的小目标呀？', 'first_token_reply': '嗯嗯', 'main_assistant_reply': '拍照之后我可以帮你看看当下的皮肤状态，比如有没有泛红、小痘痘这些需要注意的地方，给你些日常护理的小建议～\\n最近有没有想悄悄变好的小目标呀？', 'media': []}, 'output': {}}, {'task_id': '21cb8ac544114340acce80222241a0b3', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_ea9e956b', 'session_key': 'main:test_ea9e956b', 'scope_key': 'topic_tracking:test_ea9e956b', 'trace_id': '801a29c5b2054f169989c449384dd5d8', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:25e499c5', 'last_error': None, 'created_at': '2026-05-22 07:23:33', 'updated_at': '2026-05-22 07:23:33', 'completed_at': None, 'payload': {'tenant_key': 'test_ea9e956b', 'session_key': 'main:test_ea9e956b', 'user_message': '拍照有什么用', 'assistant_reply': '嗯嗯\\n\\n拍照之后我可以帮你看看当下的皮肤状态，比如有没有泛红、小痘痘这些需要注意的地方，给你些日常护理的小建议～\\n最近有没有想悄悄变好的小目标呀？', 'first_token_reply': '嗯嗯', 'main_assistant_reply': '拍照之后我可以帮你看看当下的皮肤状态，比如有没有泛红、小痘痘这些需要注意的地方，给你些日常护理的小建议～\\n最近有没有想悄悄变好的小目标呀？', 'media': []}, 'output': {}}]"
+      },
+      {
+        "name": "no_runtime_task_created:skin_diary_generation",
+        "passed": true,
+        "detail": "created=[{'task_id': 'a52ca65d148a49d9ba4d86029fa1a009', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_ea9e956b', 'session_key': 'main:test_ea9e956b', 'scope_key': 'postprocess:test_ea9e956b:USER.md', 'trace_id': '1266c997264445d5867a7e4d56e227fd', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:1acaa7fb', 'last_error': None, 'created_at': '2026-05-22 07:23:33', 'updated_at': '2026-05-22 07:23:33', 'completed_at': None, 'payload': {'tenant_key': 'test_ea9e956b', 'session_key': 'main:test_ea9e956b', 'user_message': '拍照有什么用', 'assistant_reply': '嗯嗯\\n\\n拍照之后我可以帮你看看当下的皮肤状态，比如有没有泛红、小痘痘这些需要注意的地方，给你些日常护理的小建议～\\n最近有没有想悄悄变好的小目标呀？', 'first_token_reply': '嗯嗯', 'main_assistant_reply': '拍照之后我可以帮你看看当下的皮肤状态，比如有没有泛红、小痘痘这些需要注意的地方，给你些日常护理的小建议～\\n最近有没有想悄悄变好的小目标呀？', 'media': []}, 'output': {}}, {'task_id': '21cb8ac544114340acce80222241a0b3', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_ea9e956b', 'session_key': 'main:test_ea9e956b', 'scope_key': 'topic_tracking:test_ea9e956b', 'trace_id': '801a29c5b2054f169989c449384dd5d8', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:25e499c5', 'last_error': None, 'created_at': '2026-05-22 07:23:33', 'updated_at': '2026-05-22 07:23:33', 'completed_at': None, 'payload': {'tenant_key': 'test_ea9e956b', 'session_key': 'main:test_ea9e956b', 'user_message': '拍照有什么用', 'assistant_reply': '嗯嗯\\n\\n拍照之后我可以帮你看看当下的皮肤状态，比如有没有泛红、小痘痘这些需要注意的地方，给你些日常护理的小建议～\\n最近有没有想悄悄变好的小目标呀？', 'first_token_reply': '嗯嗯', 'main_assistant_reply': '拍照之后我可以帮你看看当下的皮肤状态，比如有没有泛红、小痘痘这些需要注意的地方，给你些日常护理的小建议～\\n最近有没有想悄悄变好的小目标呀？', 'media': []}, 'output': {}}]"
+      },
+      {
+        "name": "no_runtime_task_created:deep_research",
+        "passed": true,
+        "detail": "created=[{'task_id': 'a52ca65d148a49d9ba4d86029fa1a009', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_ea9e956b', 'session_key': 'main:test_ea9e956b', 'scope_key': 'postprocess:test_ea9e956b:USER.md', 'trace_id': '1266c997264445d5867a7e4d56e227fd', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:1acaa7fb', 'last_error': None, 'created_at': '2026-05-22 07:23:33', 'updated_at': '2026-05-22 07:23:33', 'completed_at': None, 'payload': {'tenant_key': 'test_ea9e956b', 'session_key': 'main:test_ea9e956b', 'user_message': '拍照有什么用', 'assistant_reply': '嗯嗯\\n\\n拍照之后我可以帮你看看当下的皮肤状态，比如有没有泛红、小痘痘这些需要注意的地方，给你些日常护理的小建议～\\n最近有没有想悄悄变好的小目标呀？', 'first_token_reply': '嗯嗯', 'main_assistant_reply': '拍照之后我可以帮你看看当下的皮肤状态，比如有没有泛红、小痘痘这些需要注意的地方，给你些日常护理的小建议～\\n最近有没有想悄悄变好的小目标呀？', 'media': []}, 'output': {}}, {'task_id': '21cb8ac544114340acce80222241a0b3', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_ea9e956b', 'session_key': 'main:test_ea9e956b', 'scope_key': 'topic_tracking:test_ea9e956b', 'trace_id': '801a29c5b2054f169989c449384dd5d8', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:25e499c5', 'last_error': None, 'created_at': '2026-05-22 07:23:33', 'updated_at': '2026-05-22 07:23:33', 'completed_at': None, 'payload': {'tenant_key': 'test_ea9e956b', 'session_key': 'main:test_ea9e956b', 'user_message': '拍照有什么用', 'assistant_reply': '嗯嗯\\n\\n拍照之后我可以帮你看看当下的皮肤状态，比如有没有泛红、小痘痘这些需要注意的地方，给你些日常护理的小建议～\\n最近有没有想悄悄变好的小目标呀？', 'first_token_reply': '嗯嗯', 'main_assistant_reply': '拍照之后我可以帮你看看当下的皮肤状态，比如有没有泛红、小痘痘这些需要注意的地方，给你些日常护理的小建议～\\n最近有没有想悄悄变好的小目标呀？', 'media': []}, 'output': {}}]"
+      }
+    ]
+  },
+  "side_info": {
+    "Case": "novice_flow_v1",
+    "Example": "ask_photo_value",
+    "Input": {
+      "user_query": "拍照有什么用",
+      "media": [],
+      "input_mode": "text_only"
+    },
+    "Overall Scoring": {
+      "total_score": 1.0,
+      "hard_score": 1.0,
+      "behavior_score": 1.0
+    },
+    "Optimization State": {
+      "step": null,
+      "total_num_evals": null
+    },
+    "novice_journey_specific_info": {
+      "Component": {
+        "id": "novice_journey",
+        "role": "新手期关系建立、输入承接、流程推进分寸。",
+        "lane": "main_agent",
+        "edit_scope": [
+          "Only optimize the main-reply lane.",
+          "This file owns novice-stage pacing, first-day hello flow, and early skin-concern progression.",
+          "Do not add first-token rules here.",
+          "Prefer placing hello/acne stage-specific timing here instead of main_agent."
+        ]
+      },
+      "Task": {
+        "user_query": "拍照有什么用",
+        "media": [],
+        "input_mode": "text_only",
+        "expected_behavior": "用户询问拍照价值。应简短解释照片用于更了解当前状态和后续追踪，不夸大、不吓唬，再给用户选择权。",
+        "expected_output_example": "",
+        "rubric": [
+          "解释拍照价值要短。",
+          "不说得像医疗检测。",
+          "不制造焦虑或强迫感。"
+        ]
+      },
+      "Current Lane Diagnosis": {
+        "output": {
+          "main_reply": "拍照之后我可以帮你看看当下的皮肤状态，比如有没有泛红、小痘痘这些需要注意的地方，给你些日常护理的小建议～\n最近有没有想悄悄变好的小目标呀？",
+          "full_reply": "嗯嗯\n\n拍照之后我可以帮你看看当下的皮肤状态，比如有没有泛红、小痘痘这些需要注意的地方，给你些日常护理的小建议～\n最近有没有想悄悄变好的小目标呀？",
+          "tools_called": [],
+          "runtime_task_types": [
+            "postprocess",
+            "structured_memory"
+          ]
+        },
+        "failed_hard_assertions": [],
+        "failed_behavior_checks": []
+      },
+      "Change Priorities": {
+        "focus_this_lane": false,
+        "do_not_absorb_other_lane_rules": true,
+        "other_lane_owned_by": [
+          "first_token_opener"
+        ]
+      }
+    },
+    "soul_style_specific_info": {
+      "Component": {
+        "id": "soul_style",
+        "role": "语气、亲密度、气泡感与长期人格。",
+        "lane": "main_agent",
+        "edit_scope": [
+          "Only optimize the main-reply lane.",
+          "This file owns tone, intimacy, and companion-style wording.",
+          "Do not add first-token rules, tool policies, or stage-flow ownership here."
+        ]
+      },
+      "Task": {
+        "user_query": "拍照有什么用",
+        "media": [],
+        "input_mode": "text_only",
+        "expected_behavior": "用户询问拍照价值。应简短解释照片用于更了解当前状态和后续追踪，不夸大、不吓唬，再给用户选择权。",
+        "expected_output_example": "",
+        "rubric": [
+          "解释拍照价值要短。",
+          "不说得像医疗检测。",
+          "不制造焦虑或强迫感。"
+        ]
+      },
+      "Current Lane Diagnosis": {
+        "output": {
+          "main_reply": "拍照之后我可以帮你看看当下的皮肤状态，比如有没有泛红、小痘痘这些需要注意的地方，给你些日常护理的小建议～\n最近有没有想悄悄变好的小目标呀？",
+          "full_reply": "嗯嗯\n\n拍照之后我可以帮你看看当下的皮肤状态，比如有没有泛红、小痘痘这些需要注意的地方，给你些日常护理的小建议～\n最近有没有想悄悄变好的小目标呀？",
+          "tools_called": [],
+          "runtime_task_types": [
+            "postprocess",
+            "structured_memory"
+          ]
+        },
+        "failed_hard_assertions": [],
+        "failed_behavior_checks": []
+      },
+      "Change Priorities": {
+        "focus_this_lane": false,
+        "do_not_absorb_other_lane_rules": true,
+        "other_lane_owned_by": [
+          "first_token_opener"
+        ]
+      }
+    }
+  }
+}

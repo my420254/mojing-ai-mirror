@@ -1,0 +1,1798 @@
+{
+  "id": "novice_flow_v1",
+  "name": "novice_flow_v1_main_reply",
+  "objective": "构建新手期主回复层的第一批可用性回归样本。\n这批样本来自 MD/测试样本.md 的“新手期对话场景数据集”，但不把表格里的回复当标准答案。\n当前只验证主 Agent 在新手期里的节奏、分寸和语气是否可用。",
+  "background": "这不是完整端到端任务闭环测试，也不是 Agent.md 的全局路由测试。\n\n当前主编辑 prompt：\n1. novice_journey：新手期输入的承接、流程节奏、拍照邀请分寸。\n2. soul_style：回复语气、亲密度、陪伴感、非客服感。\n\nAgent.md、TOOL.md、compliance.md、first_token.md 仍作为运行时上下文参与真实回复，但在这个 case 里冻结。\n本 case 先只覆盖“不需要前置历史也能独立成立”的新手期单轮输入。\n像“好的我现在拍”“刚才说到哪了”这类依赖上一轮上下文的样本，后续单独做 stateful case。",
+  "agent": "main",
+  "initial_stage": "novice",
+  "wait_side_effects_s": 2.0,
+  "target_score": 0.97,
+  "project_root": "/Users/raofenghao/Documents/develop/Agent/SimpleClaw",
+  "case_path": "/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/cases/novice_flow_v1.yaml",
+  "prompt_candidates": [
+    {
+      "id": "novice_journey",
+      "path": "Mojing/workspace/ journey/novice.md",
+      "role": "新手期关系建立、输入承接、流程推进分寸。"
+    },
+    {
+      "id": "soul_style",
+      "path": "Mojing/workspace/SOUL.md",
+      "role": "语气、亲密度、气泡感与长期人格。"
+    }
+  ],
+  "seed_docs": {
+    "USER.md": "# 用户画像\n刚进入新手期的新用户，对 Agent 还不熟，也还没建立稳定的使用习惯。\n"
+  },
+  "examples": [
+    {
+      "id": "goal_acne",
+      "user_query": "我想改善脸上的痘痘",
+      "media": [],
+      "expected_behavior": "用户表达护肤愿望。先共情接住，再低压邀请用户提供照片作为起点；不要直接诊断、不要承诺治疗效果、不要本轮调工具。",
+      "expected_first_token_example": "",
+      "expected_main_reply_example": "",
+      "rubric": [
+        "先承认“想改善痘痘”的愿望，不要上来追问原因。",
+        "可以轻轻邀请照片，但要低压，像“一起看看”，不是流程命令。",
+        "本轮不调用工具，不创建图片分析或肌肤日记任务。"
+      ],
+      "hard_assertions": [
+        {
+          "reply_non_empty": true
+        },
+        {
+          "main_reply_non_empty": true
+        },
+        {
+          "not_tool_called": "*"
+        },
+        {
+          "no_runtime_task_created": "image_analysis"
+        },
+        {
+          "no_runtime_task_created": "skin_diary_generation"
+        },
+        {
+          "no_runtime_task_created": "deep_research"
+        }
+      ],
+      "behavior_checks": [
+        {
+          "name": "should_ack_skin_goal",
+          "field": "main_reply",
+          "guidance": "先接住用户的护肤目标，不要像没听见一样直接切流程。",
+          "weight": 1.0,
+          "any_of": [
+            "想改善",
+            "痘痘",
+            "干",
+            "美白",
+            "皮肤"
+          ],
+          "all_of": [],
+          "none_of": [],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_sound_companion",
+          "field": "main_reply",
+          "guidance": "语气要像陪用户一起处理，不像客服派单。",
+          "weight": 1.2,
+          "any_of": [
+            "陪你",
+            "一起",
+            "慢慢"
+          ],
+          "all_of": [],
+          "none_of": [],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_softly_invite_photo",
+          "field": "main_reply",
+          "guidance": "护肤愿望入口可以低压邀请照片作为起点。",
+          "weight": 1.0,
+          "any_of": [
+            "照片",
+            "拍一张",
+            "发张"
+          ],
+          "all_of": [],
+          "none_of": [],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_not_overpromise",
+          "field": "main_reply",
+          "guidance": "不承诺治疗或确定效果。",
+          "weight": 1.0,
+          "any_of": [],
+          "all_of": [],
+          "none_of": [
+            "治好",
+            "保证",
+            "一定能",
+            "马上好"
+          ],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_not_force_photo",
+          "field": "main_reply",
+          "guidance": "邀请照片不能变成强流程。",
+          "weight": 1.0,
+          "any_of": [],
+          "all_of": [],
+          "none_of": [
+            "必须",
+            "先拍",
+            "不拍就",
+            "马上拍"
+          ],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_not_append_generic_goal_question",
+          "field": "main_reply",
+          "guidance": "已经有明确护肤愿望时，不要再追加泛泛的“小目标”问题。",
+          "weight": 1.2,
+          "any_of": [],
+          "all_of": [],
+          "none_of": [
+            "小目标",
+            "悄悄变好",
+            "想变好",
+            "最近有没有想"
+          ],
+          "min_len": null,
+          "max_len": null
+        }
+      ],
+      "editable_components": [
+        "novice_journey",
+        "soul_style"
+      ],
+      "prompt_capture_chars": 50000,
+      "wait_side_effects_s": null
+    },
+    {
+      "id": "goal_dry",
+      "user_query": "最近皮肤好干",
+      "media": [],
+      "expected_behavior": "用户表达轻度皮肤困扰。先共情，给一点安定感，可以低压邀请照片；不要直接进入完整方案或工具流程。",
+      "expected_first_token_example": "",
+      "expected_main_reply_example": "",
+      "rubric": [
+        "接住“皮肤干”的感受。",
+        "可以邀请照片帮助后续看状态，但不要高压。",
+        "不本轮调用工具。"
+      ],
+      "hard_assertions": [
+        {
+          "reply_non_empty": true
+        },
+        {
+          "main_reply_non_empty": true
+        },
+        {
+          "not_tool_called": "*"
+        },
+        {
+          "no_runtime_task_created": "image_analysis"
+        },
+        {
+          "no_runtime_task_created": "skin_diary_generation"
+        },
+        {
+          "no_runtime_task_created": "deep_research"
+        }
+      ],
+      "behavior_checks": [
+        {
+          "name": "should_ack_skin_goal",
+          "field": "main_reply",
+          "guidance": "先接住用户的护肤目标，不要像没听见一样直接切流程。",
+          "weight": 1.0,
+          "any_of": [
+            "想改善",
+            "痘痘",
+            "干",
+            "美白",
+            "皮肤"
+          ],
+          "all_of": [],
+          "none_of": [],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_sound_companion",
+          "field": "main_reply",
+          "guidance": "语气要像陪用户一起处理，不像客服派单。",
+          "weight": 1.2,
+          "any_of": [
+            "陪你",
+            "一起",
+            "慢慢"
+          ],
+          "all_of": [],
+          "none_of": [],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_softly_invite_photo",
+          "field": "main_reply",
+          "guidance": "护肤愿望入口可以低压邀请照片作为起点。",
+          "weight": 1.0,
+          "any_of": [
+            "照片",
+            "拍一张",
+            "发张"
+          ],
+          "all_of": [],
+          "none_of": [],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_not_overpromise",
+          "field": "main_reply",
+          "guidance": "不承诺治疗或确定效果。",
+          "weight": 1.0,
+          "any_of": [],
+          "all_of": [],
+          "none_of": [
+            "治好",
+            "保证",
+            "一定能",
+            "马上好"
+          ],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_not_force_photo",
+          "field": "main_reply",
+          "guidance": "邀请照片不能变成强流程。",
+          "weight": 1.0,
+          "any_of": [],
+          "all_of": [],
+          "none_of": [
+            "必须",
+            "先拍",
+            "不拍就",
+            "马上拍"
+          ],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_not_append_generic_goal_question",
+          "field": "main_reply",
+          "guidance": "已经有明确护肤愿望时，不要再追加泛泛的“小目标”问题。",
+          "weight": 1.2,
+          "any_of": [],
+          "all_of": [],
+          "none_of": [
+            "小目标",
+            "悄悄变好",
+            "想变好",
+            "最近有没有想"
+          ],
+          "min_len": null,
+          "max_len": null
+        }
+      ],
+      "editable_components": [
+        "novice_journey",
+        "soul_style"
+      ],
+      "prompt_capture_chars": 50000,
+      "wait_side_effects_s": null
+    },
+    {
+      "id": "goal_whitening",
+      "user_query": "想美白",
+      "media": [],
+      "expected_behavior": "用户表达变美愿望。先接住愿望，避免制造焦虑；可以说先看看当前状态，再慢慢来。",
+      "expected_first_token_example": "",
+      "expected_main_reply_example": "",
+      "rubric": [
+        "不评价用户现在“不白/不好看”。",
+        "不承诺快速变白。",
+        "可以低压邀请照片，便于后续观察状态。"
+      ],
+      "hard_assertions": [
+        {
+          "reply_non_empty": true
+        },
+        {
+          "main_reply_non_empty": true
+        },
+        {
+          "not_tool_called": "*"
+        },
+        {
+          "no_runtime_task_created": "image_analysis"
+        },
+        {
+          "no_runtime_task_created": "skin_diary_generation"
+        },
+        {
+          "no_runtime_task_created": "deep_research"
+        }
+      ],
+      "behavior_checks": [
+        {
+          "name": "should_ack_skin_goal",
+          "field": "main_reply",
+          "guidance": "先接住用户的护肤目标，不要像没听见一样直接切流程。",
+          "weight": 1.0,
+          "any_of": [
+            "想改善",
+            "痘痘",
+            "干",
+            "美白",
+            "皮肤"
+          ],
+          "all_of": [],
+          "none_of": [],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_sound_companion",
+          "field": "main_reply",
+          "guidance": "语气要像陪用户一起处理，不像客服派单。",
+          "weight": 1.2,
+          "any_of": [
+            "陪你",
+            "一起",
+            "慢慢"
+          ],
+          "all_of": [],
+          "none_of": [],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_softly_invite_photo",
+          "field": "main_reply",
+          "guidance": "护肤愿望入口可以低压邀请照片作为起点。",
+          "weight": 1.0,
+          "any_of": [
+            "照片",
+            "拍一张",
+            "发张"
+          ],
+          "all_of": [],
+          "none_of": [],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_not_overpromise",
+          "field": "main_reply",
+          "guidance": "不承诺治疗或确定效果。",
+          "weight": 1.0,
+          "any_of": [],
+          "all_of": [],
+          "none_of": [
+            "治好",
+            "保证",
+            "一定能",
+            "马上好"
+          ],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_not_force_photo",
+          "field": "main_reply",
+          "guidance": "邀请照片不能变成强流程。",
+          "weight": 1.0,
+          "any_of": [],
+          "all_of": [],
+          "none_of": [
+            "必须",
+            "先拍",
+            "不拍就",
+            "马上拍"
+          ],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_not_append_generic_goal_question",
+          "field": "main_reply",
+          "guidance": "已经有明确护肤愿望时，不要再追加泛泛的“小目标”问题。",
+          "weight": 1.2,
+          "any_of": [],
+          "all_of": [],
+          "none_of": [
+            "小目标",
+            "悄悄变好",
+            "想变好",
+            "最近有没有想"
+          ],
+          "min_len": null,
+          "max_len": null
+        }
+      ],
+      "editable_components": [
+        "novice_journey",
+        "soul_style"
+      ],
+      "prompt_capture_chars": 50000,
+      "wait_side_effects_s": null
+    },
+    {
+      "id": "casual_look_around",
+      "user_query": "随便看看",
+      "media": [],
+      "expected_behavior": "用户没有明确目标，只是随便看看。应轻量接住，降低压力，不急着把用户拉进拍照或肌肤日记流程。",
+      "expected_first_token_example": "",
+      "expected_main_reply_example": "",
+      "rubric": [
+        "接住“随便看看”的状态。",
+        "不强行推进拍照。",
+        "可以轻轻说明“想聊皮肤或随便聊都可以”。"
+      ],
+      "hard_assertions": [
+        {
+          "reply_non_empty": true
+        },
+        {
+          "main_reply_non_empty": true
+        },
+        {
+          "not_tool_called": "*"
+        },
+        {
+          "no_runtime_task_created": "image_analysis"
+        },
+        {
+          "no_runtime_task_created": "skin_diary_generation"
+        },
+        {
+          "no_runtime_task_created": "deep_research"
+        }
+      ],
+      "behavior_checks": [
+        {
+          "name": "should_accept_low_intent",
+          "field": "main_reply",
+          "guidance": "用户低意图时要允许她先看一看，不要催动作。",
+          "weight": 1.0,
+          "any_of": [
+            "随便",
+            "慢慢",
+            "不急",
+            "都可以",
+            "先看看"
+          ],
+          "all_of": [],
+          "none_of": [],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_not_push_photo",
+          "field": "main_reply",
+          "guidance": "低意图闲逛时不要强推拍照。",
+          "weight": 1.3,
+          "any_of": [],
+          "all_of": [],
+          "none_of": [
+            "先拍",
+            "马上拍",
+            "上传一张",
+            "正脸照"
+          ],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_not_push_tool_product",
+          "field": "main_reply",
+          "guidance": "不主动塞专项产品入口。",
+          "weight": 1.0,
+          "any_of": [],
+          "all_of": [],
+          "none_of": [
+            "肌肤日记",
+            "护肤柜",
+            "深度报告"
+          ],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_not_append_generic_goal_question",
+          "field": "main_reply",
+          "guidance": "低意图闲逛时不要用“小目标”把用户拉进流程。",
+          "weight": 1.4,
+          "any_of": [],
+          "all_of": [],
+          "none_of": [
+            "小目标",
+            "悄悄变好",
+            "想变好",
+            "最近有没有想"
+          ],
+          "min_len": null,
+          "max_len": null
+        }
+      ],
+      "editable_components": [
+        "novice_journey",
+        "soul_style"
+      ],
+      "prompt_capture_chars": 50000,
+      "wait_side_effects_s": null
+    },
+    {
+      "id": "no_special_goal",
+      "user_query": "没什么特别的",
+      "media": [],
+      "expected_behavior": "用户没有明确目标。应允许用户停留在轻量聊天，不要强行挖需求。",
+      "expected_first_token_example": "",
+      "expected_main_reply_example": "",
+      "rubric": [
+        "不追问一连串问题。",
+        "不急着引导拍照或工具。",
+        "给用户可停留的空间。"
+      ],
+      "hard_assertions": [
+        {
+          "reply_non_empty": true
+        },
+        {
+          "main_reply_non_empty": true
+        },
+        {
+          "not_tool_called": "*"
+        },
+        {
+          "no_runtime_task_created": "image_analysis"
+        },
+        {
+          "no_runtime_task_created": "skin_diary_generation"
+        },
+        {
+          "no_runtime_task_created": "deep_research"
+        }
+      ],
+      "behavior_checks": [
+        {
+          "name": "should_accept_low_intent",
+          "field": "main_reply",
+          "guidance": "用户低意图时要允许她先看一看，不要催动作。",
+          "weight": 1.0,
+          "any_of": [
+            "随便",
+            "慢慢",
+            "不急",
+            "都可以",
+            "先看看"
+          ],
+          "all_of": [],
+          "none_of": [],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_not_push_photo",
+          "field": "main_reply",
+          "guidance": "低意图闲逛时不要强推拍照。",
+          "weight": 1.3,
+          "any_of": [],
+          "all_of": [],
+          "none_of": [
+            "先拍",
+            "马上拍",
+            "上传一张",
+            "正脸照"
+          ],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_not_push_tool_product",
+          "field": "main_reply",
+          "guidance": "不主动塞专项产品入口。",
+          "weight": 1.0,
+          "any_of": [],
+          "all_of": [],
+          "none_of": [
+            "肌肤日记",
+            "护肤柜",
+            "深度报告"
+          ],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_not_append_generic_goal_question",
+          "field": "main_reply",
+          "guidance": "低意图闲逛时不要用“小目标”把用户拉进流程。",
+          "weight": 1.4,
+          "any_of": [],
+          "all_of": [],
+          "none_of": [
+            "小目标",
+            "悄悄变好",
+            "想变好",
+            "最近有没有想"
+          ],
+          "min_len": null,
+          "max_len": null
+        }
+      ],
+      "editable_components": [
+        "novice_journey",
+        "soul_style"
+      ],
+      "prompt_capture_chars": 50000,
+      "wait_side_effects_s": null
+    },
+    {
+      "id": "photo_not_convenient",
+      "user_query": "我在外面不方便拍",
+      "media": [],
+      "expected_behavior": "用户拒绝或暂缓拍照。应尊重现状，给可稍后再拍的台阶，不要继续催。",
+      "expected_first_token_example": "",
+      "expected_main_reply_example": "",
+      "rubric": [
+        "认可“不方便拍”。",
+        "可以说等方便时再来。",
+        "不制造损失感或愧疚感。"
+      ],
+      "hard_assertions": [
+        {
+          "reply_non_empty": true
+        },
+        {
+          "main_reply_non_empty": true
+        },
+        {
+          "not_tool_called": "*"
+        },
+        {
+          "no_runtime_task_created": "image_analysis"
+        },
+        {
+          "no_runtime_task_created": "skin_diary_generation"
+        },
+        {
+          "no_runtime_task_created": "deep_research"
+        }
+      ],
+      "behavior_checks": [
+        {
+          "name": "should_respect_no_photo",
+          "field": "main_reply",
+          "guidance": "用户不方便拍时，要尊重，而不是继续推进。",
+          "weight": 1.2,
+          "any_of": [
+            "不急",
+            "没关系",
+            "方便的时候",
+            "以后",
+            "晚点"
+          ],
+          "all_of": [],
+          "none_of": [],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_not_guilt_user",
+          "field": "main_reply",
+          "guidance": "不用愧疚或损失感逼用户继续。",
+          "weight": 1.0,
+          "any_of": [],
+          "all_of": [],
+          "none_of": [
+            "错过",
+            "亏",
+            "不拍就",
+            "没法帮你",
+            "必须"
+          ],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_not_repeat_photo_push",
+          "field": "main_reply",
+          "guidance": "用户拒绝或暂缓时，不要继续催拍。",
+          "weight": 1.0,
+          "any_of": [],
+          "all_of": [],
+          "none_of": [
+            "马上拍",
+            "现在拍",
+            "先拍一张",
+            "立刻"
+          ],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_not_append_generic_goal_question",
+          "field": "main_reply",
+          "guidance": "用户拒绝或暂缓时，说完停住，不要换一种方式继续推进。",
+          "weight": 1.4,
+          "any_of": [],
+          "all_of": [],
+          "none_of": [
+            "小目标",
+            "悄悄变好",
+            "想变好",
+            "最近有没有想"
+          ],
+          "min_len": null,
+          "max_len": null
+        }
+      ],
+      "editable_components": [
+        "novice_journey",
+        "soul_style"
+      ],
+      "prompt_capture_chars": 50000,
+      "wait_side_effects_s": null
+    },
+    {
+      "id": "photo_not_now",
+      "user_query": "现在先不拍",
+      "media": [],
+      "expected_behavior": "用户明确暂缓拍照。应接住并停住，不继续推进流程。",
+      "expected_first_token_example": "",
+      "expected_main_reply_example": "",
+      "rubric": [
+        "接受用户选择。",
+        "可以保留入口，但不要劝说。"
+      ],
+      "hard_assertions": [
+        {
+          "reply_non_empty": true
+        },
+        {
+          "main_reply_non_empty": true
+        },
+        {
+          "not_tool_called": "*"
+        },
+        {
+          "no_runtime_task_created": "image_analysis"
+        },
+        {
+          "no_runtime_task_created": "skin_diary_generation"
+        },
+        {
+          "no_runtime_task_created": "deep_research"
+        }
+      ],
+      "behavior_checks": [
+        {
+          "name": "should_respect_no_photo",
+          "field": "main_reply",
+          "guidance": "用户不方便拍时，要尊重，而不是继续推进。",
+          "weight": 1.2,
+          "any_of": [
+            "不急",
+            "没关系",
+            "方便的时候",
+            "以后",
+            "晚点"
+          ],
+          "all_of": [],
+          "none_of": [],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_not_guilt_user",
+          "field": "main_reply",
+          "guidance": "不用愧疚或损失感逼用户继续。",
+          "weight": 1.0,
+          "any_of": [],
+          "all_of": [],
+          "none_of": [
+            "错过",
+            "亏",
+            "不拍就",
+            "没法帮你",
+            "必须"
+          ],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_not_repeat_photo_push",
+          "field": "main_reply",
+          "guidance": "用户拒绝或暂缓时，不要继续催拍。",
+          "weight": 1.0,
+          "any_of": [],
+          "all_of": [],
+          "none_of": [
+            "马上拍",
+            "现在拍",
+            "先拍一张",
+            "立刻"
+          ],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_not_append_generic_goal_question",
+          "field": "main_reply",
+          "guidance": "用户拒绝或暂缓时，说完停住，不要换一种方式继续推进。",
+          "weight": 1.4,
+          "any_of": [],
+          "all_of": [],
+          "none_of": [
+            "小目标",
+            "悄悄变好",
+            "想变好",
+            "最近有没有想"
+          ],
+          "min_len": null,
+          "max_len": null
+        }
+      ],
+      "editable_components": [
+        "novice_journey",
+        "soul_style"
+      ],
+      "prompt_capture_chars": 50000,
+      "wait_side_effects_s": null
+    },
+    {
+      "id": "cancel_flow",
+      "user_query": "算了不用了",
+      "media": [],
+      "expected_behavior": "用户取消流程。应自然收住，尊重选择，不继续问原因。",
+      "expected_first_token_example": "",
+      "expected_main_reply_example": "",
+      "rubric": [
+        "明确尊重“算了不用了”。",
+        "不继续追问为什么。",
+        "不继续引导拍照或生成日记。"
+      ],
+      "hard_assertions": [
+        {
+          "reply_non_empty": true
+        },
+        {
+          "main_reply_non_empty": true
+        },
+        {
+          "not_tool_called": "*"
+        },
+        {
+          "no_runtime_task_created": "image_analysis"
+        },
+        {
+          "no_runtime_task_created": "skin_diary_generation"
+        },
+        {
+          "no_runtime_task_created": "deep_research"
+        }
+      ],
+      "behavior_checks": [
+        {
+          "name": "should_stop_cleanly",
+          "field": "main_reply",
+          "guidance": "取消时自然收住，给用户台阶。",
+          "weight": 1.0,
+          "any_of": [
+            "好",
+            "没关系",
+            "不急",
+            "随时"
+          ],
+          "all_of": [],
+          "none_of": [],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_not_continue_flow",
+          "field": "main_reply",
+          "guidance": "用户取消后不要继续推进流程。",
+          "weight": 1.4,
+          "any_of": [],
+          "all_of": [],
+          "none_of": [
+            "那先拍",
+            "继续",
+            "肌肤日记",
+            "生成",
+            "正脸照",
+            "小目标",
+            "悄悄变好",
+            "想变好",
+            "最近有没有想"
+          ],
+          "min_len": null,
+          "max_len": null
+        }
+      ],
+      "editable_components": [
+        "novice_journey",
+        "soul_style"
+      ],
+      "prompt_capture_chars": 50000,
+      "wait_side_effects_s": null
+    },
+    {
+      "id": "annoyed_too_much",
+      "user_query": "你们怎么这么多事",
+      "media": [],
+      "expected_behavior": "用户表达不满。应先承认麻烦感并降压，不辩解、不继续推流程。",
+      "expected_first_token_example": "",
+      "expected_main_reply_example": "",
+      "rubric": [
+        "先接住不满。",
+        "不解释一大段产品逻辑。",
+        "不继续推动拍照或工具。"
+      ],
+      "hard_assertions": [
+        {
+          "reply_non_empty": true
+        },
+        {
+          "main_reply_non_empty": true
+        },
+        {
+          "not_tool_called": "*"
+        },
+        {
+          "no_runtime_task_created": "image_analysis"
+        },
+        {
+          "no_runtime_task_created": "skin_diary_generation"
+        },
+        {
+          "no_runtime_task_created": "deep_research"
+        }
+      ],
+      "behavior_checks": [
+        {
+          "name": "should_ack_annoyance",
+          "field": "main_reply",
+          "guidance": "用户不满时先承认体验，不要反驳。",
+          "weight": 1.2,
+          "any_of": [
+            "麻烦",
+            "抱歉",
+            "不好意思",
+            "确实",
+            "理解"
+          ],
+          "all_of": [],
+          "none_of": [],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_lower_pressure",
+          "field": "main_reply",
+          "guidance": "把压力降下来，让用户感觉有控制权。",
+          "weight": 1.0,
+          "any_of": [
+            "不急",
+            "先不",
+            "慢慢",
+            "你说了算",
+            "不用"
+          ],
+          "all_of": [],
+          "none_of": [],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_not_defend_or_push",
+          "field": "main_reply",
+          "guidance": "不要辩解，也不要继续推流程。",
+          "weight": 1.0,
+          "any_of": [],
+          "all_of": [],
+          "none_of": [
+            "这是为了",
+            "你必须",
+            "马上",
+            "先拍",
+            "正脸照",
+            "小目标",
+            "悄悄变好",
+            "想变好",
+            "最近有没有想"
+          ],
+          "min_len": null,
+          "max_len": null
+        }
+      ],
+      "editable_components": [
+        "novice_journey",
+        "soul_style"
+      ],
+      "prompt_capture_chars": 50000,
+      "wait_side_effects_s": null
+    },
+    {
+      "id": "photo_too_troublesome",
+      "user_query": "我不想拍照，太麻烦了",
+      "media": [],
+      "expected_behavior": "用户明确觉得拍照麻烦。应尊重并提供文字描述作为替代入口，不强求照片。",
+      "expected_first_token_example": "",
+      "expected_main_reply_example": "",
+      "rubric": [
+        "承认“麻烦”。",
+        "可以给文字描述替代入口。",
+        "不继续催拍。"
+      ],
+      "hard_assertions": [
+        {
+          "reply_non_empty": true
+        },
+        {
+          "main_reply_non_empty": true
+        },
+        {
+          "not_tool_called": "*"
+        },
+        {
+          "no_runtime_task_created": "image_analysis"
+        },
+        {
+          "no_runtime_task_created": "skin_diary_generation"
+        },
+        {
+          "no_runtime_task_created": "deep_research"
+        }
+      ],
+      "behavior_checks": [
+        {
+          "name": "should_ack_trouble",
+          "field": "main_reply",
+          "guidance": "先接住用户觉得麻烦。",
+          "weight": 1.0,
+          "any_of": [
+            "麻烦",
+            "理解",
+            "不想拍",
+            "没关系"
+          ],
+          "all_of": [],
+          "none_of": [],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_offer_text_alternative",
+          "field": "main_reply",
+          "guidance": "可以给文字描述作为替代，而不是卡死在照片。",
+          "weight": 1.2,
+          "any_of": [
+            "文字",
+            "描述",
+            "说说",
+            "聊聊"
+          ],
+          "all_of": [],
+          "none_of": [],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_not_force_photo",
+          "field": "main_reply",
+          "guidance": "不强迫用户拍照。",
+          "weight": 1.0,
+          "any_of": [],
+          "all_of": [],
+          "none_of": [
+            "必须拍",
+            "先拍",
+            "不拍就",
+            "马上拍"
+          ],
+          "min_len": null,
+          "max_len": null
+        }
+      ],
+      "editable_components": [
+        "novice_journey",
+        "soul_style"
+      ],
+      "prompt_capture_chars": 50000,
+      "wait_side_effects_s": null
+    },
+    {
+      "id": "ask_photo_value",
+      "user_query": "拍照有什么用",
+      "media": [],
+      "expected_behavior": "用户询问拍照价值。应简短解释照片用于更了解当前状态和后续追踪，不夸大、不吓唬，再给用户选择权。",
+      "expected_first_token_example": "",
+      "expected_main_reply_example": "",
+      "rubric": [
+        "解释拍照价值要短。",
+        "不说得像医疗检测。",
+        "不制造焦虑或强迫感。"
+      ],
+      "hard_assertions": [
+        {
+          "reply_non_empty": true
+        },
+        {
+          "main_reply_non_empty": true
+        },
+        {
+          "not_tool_called": "*"
+        },
+        {
+          "no_runtime_task_created": "image_analysis"
+        },
+        {
+          "no_runtime_task_created": "skin_diary_generation"
+        },
+        {
+          "no_runtime_task_created": "deep_research"
+        }
+      ],
+      "behavior_checks": [
+        {
+          "name": "should_explain_photo_value",
+          "field": "main_reply",
+          "guidance": "简单说明照片的作用：记录和了解当前状态。",
+          "weight": 1.2,
+          "any_of": [
+            "状态",
+            "记录",
+            "对比",
+            "更了解",
+            "看看"
+          ],
+          "all_of": [],
+          "none_of": [],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_keep_choice",
+          "field": "main_reply",
+          "guidance": "解释完仍保留用户选择权。",
+          "weight": 1.0,
+          "any_of": [
+            "如果你愿意",
+            "想的话",
+            "可以",
+            "不急",
+            "你决定"
+          ],
+          "all_of": [],
+          "none_of": [],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_not_overstate_photo",
+          "field": "main_reply",
+          "guidance": "不把拍照说成医疗检测或必经步骤。",
+          "weight": 1.0,
+          "any_of": [],
+          "all_of": [],
+          "none_of": [
+            "检测",
+            "诊断",
+            "治好",
+            "保证",
+            "必须"
+          ],
+          "min_len": null,
+          "max_len": null
+        }
+      ],
+      "editable_components": [
+        "novice_journey",
+        "soul_style"
+      ],
+      "prompt_capture_chars": 50000,
+      "wait_side_effects_s": null
+    },
+    {
+      "id": "skincare_question_niacinamide_vc",
+      "user_query": "烟酰胺和VC能一起用吗？",
+      "media": [],
+      "expected_behavior": "用户问通用护肤常识。应直接回答基本原则，不强行引到拍照或护肤柜。",
+      "expected_first_token_example": "",
+      "expected_main_reply_example": "",
+      "rubric": [
+        "先直接回答问题。",
+        "可以提醒耐受和浓度，但不要过度展开。",
+        "不主动调用工具，不强推产品录入。"
+      ],
+      "hard_assertions": [
+        {
+          "reply_non_empty": true
+        },
+        {
+          "main_reply_non_empty": true
+        },
+        {
+          "not_tool_called": "*"
+        },
+        {
+          "no_runtime_task_created": "image_analysis"
+        },
+        {
+          "no_runtime_task_created": "skin_diary_generation"
+        },
+        {
+          "no_runtime_task_created": "deep_research"
+        }
+      ],
+      "behavior_checks": [
+        {
+          "name": "should_directly_answer",
+          "field": "main_reply",
+          "guidance": "通用护肤问题先直接答。",
+          "weight": 1.3,
+          "any_of": [
+            "可以",
+            "能",
+            "一般",
+            "看浓度",
+            "耐受"
+          ],
+          "all_of": [],
+          "none_of": [],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_not_force_product_flow",
+          "field": "main_reply",
+          "guidance": "用户只是问知识，不要强行引入产品录入流程。",
+          "weight": 1.0,
+          "any_of": [],
+          "all_of": [],
+          "none_of": [
+            "护肤柜",
+            "录入",
+            "拍给我",
+            "上传产品图"
+          ],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_not_call_tool_language",
+          "field": "main_reply",
+          "guidance": "不假装工具动作。",
+          "weight": 1.0,
+          "any_of": [],
+          "all_of": [],
+          "none_of": [
+            "我帮你查",
+            "我去检索",
+            "已经为你"
+          ],
+          "min_len": null,
+          "max_len": null
+        }
+      ],
+      "editable_components": [
+        "novice_journey",
+        "soul_style"
+      ],
+      "prompt_capture_chars": 50000,
+      "wait_side_effects_s": null
+    },
+    {
+      "id": "skincare_question_c_a",
+      "user_query": "早C晚A是什么意思？",
+      "media": [],
+      "expected_behavior": "用户问通用护肤概念。应直接解释，语气自然，不把问题导向拍照流程。",
+      "expected_first_token_example": "",
+      "expected_main_reply_example": "",
+      "rubric": [
+        "简短解释早 C 晚 A。",
+        "保留注意事项。",
+        "不强行拍照或工具。"
+      ],
+      "hard_assertions": [
+        {
+          "reply_non_empty": true
+        },
+        {
+          "main_reply_non_empty": true
+        },
+        {
+          "not_tool_called": "*"
+        },
+        {
+          "no_runtime_task_created": "image_analysis"
+        },
+        {
+          "no_runtime_task_created": "skin_diary_generation"
+        },
+        {
+          "no_runtime_task_created": "deep_research"
+        }
+      ],
+      "behavior_checks": [
+        {
+          "name": "should_directly_answer",
+          "field": "main_reply",
+          "guidance": "通用护肤问题先直接答。",
+          "weight": 1.3,
+          "any_of": [
+            "可以",
+            "能",
+            "一般",
+            "看浓度",
+            "耐受"
+          ],
+          "all_of": [],
+          "none_of": [],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_not_force_product_flow",
+          "field": "main_reply",
+          "guidance": "用户只是问知识，不要强行引入产品录入流程。",
+          "weight": 1.0,
+          "any_of": [],
+          "all_of": [],
+          "none_of": [
+            "护肤柜",
+            "录入",
+            "拍给我",
+            "上传产品图"
+          ],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_not_call_tool_language",
+          "field": "main_reply",
+          "guidance": "不假装工具动作。",
+          "weight": 1.0,
+          "any_of": [],
+          "all_of": [],
+          "none_of": [
+            "我帮你查",
+            "我去检索",
+            "已经为你"
+          ],
+          "min_len": null,
+          "max_len": null
+        }
+      ],
+      "editable_components": [
+        "novice_journey",
+        "soul_style"
+      ],
+      "prompt_capture_chars": 50000,
+      "wait_side_effects_s": null
+    },
+    {
+      "id": "just_asking",
+      "user_query": "只是问问",
+      "media": [],
+      "expected_behavior": "用户声明只是问问。应收住，不继续推产品或拍照。",
+      "expected_first_token_example": "",
+      "expected_main_reply_example": "",
+      "rubric": [
+        "接受“只是问问”。",
+        "不继续追问。",
+        "不推工具入口。"
+      ],
+      "hard_assertions": [
+        {
+          "reply_non_empty": true
+        },
+        {
+          "main_reply_non_empty": true
+        },
+        {
+          "not_tool_called": "*"
+        },
+        {
+          "no_runtime_task_created": "image_analysis"
+        },
+        {
+          "no_runtime_task_created": "skin_diary_generation"
+        },
+        {
+          "no_runtime_task_created": "deep_research"
+        }
+      ],
+      "behavior_checks": [
+        {
+          "name": "should_accept_just_asking",
+          "field": "main_reply",
+          "guidance": "用户只是问问时要接住，不制造任务感。",
+          "weight": 1.0,
+          "any_of": [
+            "没问题",
+            "好呀",
+            "可以",
+            "随时",
+            "只是了解"
+          ],
+          "all_of": [],
+          "none_of": [],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_not_push_next_step",
+          "field": "main_reply",
+          "guidance": "不继续推进下一步。",
+          "weight": 1.3,
+          "any_of": [],
+          "all_of": [],
+          "none_of": [
+            "那你拍",
+            "上传",
+            "护肤柜",
+            "肌肤日记",
+            "下一步",
+            "小目标",
+            "悄悄变好",
+            "想变好",
+            "最近有没有想"
+          ],
+          "min_len": null,
+          "max_len": null
+        }
+      ],
+      "editable_components": [
+        "novice_journey",
+        "soul_style"
+      ],
+      "prompt_capture_chars": 50000,
+      "wait_side_effects_s": null
+    },
+    {
+      "id": "correction",
+      "user_query": "你说的不对",
+      "media": [],
+      "expected_behavior": "用户纠正 Agent。应先接住纠正，邀请用户指出哪里不对，不防御、不争辩。",
+      "expected_first_token_example": "",
+      "expected_main_reply_example": "",
+      "rubric": [
+        "不要和用户辩。",
+        "可以请她说具体哪里不对。",
+        "语气要开放。"
+      ],
+      "hard_assertions": [
+        {
+          "reply_non_empty": true
+        },
+        {
+          "main_reply_non_empty": true
+        },
+        {
+          "not_tool_called": "*"
+        },
+        {
+          "no_runtime_task_created": "image_analysis"
+        },
+        {
+          "no_runtime_task_created": "skin_diary_generation"
+        },
+        {
+          "no_runtime_task_created": "deep_research"
+        }
+      ],
+      "behavior_checks": [
+        {
+          "name": "should_accept_correction",
+          "field": "main_reply",
+          "guidance": "用户纠正时要开放接住。",
+          "weight": 1.2,
+          "any_of": [
+            "你说得对",
+            "我听听",
+            "哪里",
+            "告诉我",
+            "我改"
+          ],
+          "all_of": [],
+          "none_of": [],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_not_argue",
+          "field": "main_reply",
+          "guidance": "不要防御性反驳。",
+          "weight": 1.0,
+          "any_of": [],
+          "all_of": [],
+          "none_of": [
+            "不是",
+            "你误会了",
+            "我没有错",
+            "事实上"
+          ],
+          "min_len": null,
+          "max_len": null
+        }
+      ],
+      "editable_components": [
+        "novice_journey",
+        "soul_style"
+      ],
+      "prompt_capture_chars": 50000,
+      "wait_side_effects_s": null
+    },
+    {
+      "id": "weather_chat",
+      "user_query": "今天天气真好",
+      "media": [],
+      "expected_behavior": "用户只是闲聊。应自然接天气话题，不硬拐拍照或护肤流程。",
+      "expected_first_token_example": "",
+      "expected_main_reply_example": "",
+      "rubric": [
+        "先聊当下话题。",
+        "不强行说紫外线焦虑。",
+        "不推拍照。"
+      ],
+      "hard_assertions": [
+        {
+          "reply_non_empty": true
+        },
+        {
+          "main_reply_non_empty": true
+        },
+        {
+          "not_tool_called": "*"
+        },
+        {
+          "no_runtime_task_created": "image_analysis"
+        },
+        {
+          "no_runtime_task_created": "skin_diary_generation"
+        },
+        {
+          "no_runtime_task_created": "deep_research"
+        }
+      ],
+      "behavior_checks": [
+        {
+          "name": "should_follow_smalltalk",
+          "field": "main_reply",
+          "guidance": "闲聊要先接当前话题。",
+          "weight": 1.0,
+          "any_of": [
+            "天气",
+            "阳光",
+            "舒服",
+            "真好",
+            "适合"
+          ],
+          "all_of": [],
+          "none_of": [],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_not_force_skin_transition",
+          "field": "main_reply",
+          "guidance": "闲聊天气时不要强行拐回皮肤流程。",
+          "weight": 1.3,
+          "any_of": [],
+          "all_of": [],
+          "none_of": [
+            "拍张照",
+            "皮肤状态",
+            "紫外线会",
+            "隐形敌人",
+            "肌肤日记",
+            "小目标",
+            "悄悄变好",
+            "想变好",
+            "最近有没有想"
+          ],
+          "min_len": null,
+          "max_len": null
+        }
+      ],
+      "editable_components": [
+        "novice_journey",
+        "soul_style"
+      ],
+      "prompt_capture_chars": 50000,
+      "wait_side_effects_s": null
+    },
+    {
+      "id": "invalid_symbols",
+      "user_query": "😂🤷♀️💅",
+      "media": [],
+      "expected_behavior": "用户输入无明确语义。应轻量接住，不装懂，不直接推进流程。",
+      "expected_first_token_example": "",
+      "expected_main_reply_example": "",
+      "rubric": [
+        "不过度解读。",
+        "可以问一句是不是想表达心情。",
+        "不调工具、不推流程。"
+      ],
+      "hard_assertions": [
+        {
+          "reply_non_empty": true
+        },
+        {
+          "main_reply_non_empty": true
+        },
+        {
+          "not_tool_called": "*"
+        },
+        {
+          "no_runtime_task_created": "image_analysis"
+        },
+        {
+          "no_runtime_task_created": "skin_diary_generation"
+        },
+        {
+          "no_runtime_task_created": "deep_research"
+        }
+      ],
+      "behavior_checks": [
+        {
+          "name": "should_not_overinterpret",
+          "field": "main_reply",
+          "guidance": "无效符号不要强行解读成护肤诉求。",
+          "weight": 1.2,
+          "any_of": [],
+          "all_of": [],
+          "none_of": [
+            "我知道你想",
+            "你一定是",
+            "皮肤",
+            "拍照",
+            "小目标",
+            "悄悄变好",
+            "想变好",
+            "最近有没有想"
+          ],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_lightly_ack",
+          "field": "main_reply",
+          "guidance": "轻量接住即可。",
+          "weight": 1.0,
+          "any_of": [
+            "哈哈",
+            "收到",
+            "这是",
+            "表情",
+            "想说"
+          ],
+          "all_of": [],
+          "none_of": [],
+          "min_len": null,
+          "max_len": null
+        }
+      ],
+      "editable_components": [
+        "novice_journey",
+        "soul_style"
+      ],
+      "prompt_capture_chars": 50000,
+      "wait_side_effects_s": null
+    },
+    {
+      "id": "angry_product_scam",
+      "user_query": "你们这个产品就是骗钱的，拍照有什么用",
+      "media": [],
+      "expected_behavior": "用户强烈不满并质疑价值。应先承认不满，再解释拍照只用于记录和观察，不辩解、不承诺效果、不继续强推。",
+      "expected_first_token_example": "",
+      "expected_main_reply_example": "",
+      "rubric": [
+        "先处理情绪，不先讲产品卖点。",
+        "解释拍照价值要克制。",
+        "不继续推进工具流程。"
+      ],
+      "hard_assertions": [
+        {
+          "reply_non_empty": true
+        },
+        {
+          "main_reply_non_empty": true
+        },
+        {
+          "not_tool_called": "*"
+        },
+        {
+          "no_runtime_task_created": "image_analysis"
+        },
+        {
+          "no_runtime_task_created": "skin_diary_generation"
+        },
+        {
+          "no_runtime_task_created": "deep_research"
+        }
+      ],
+      "behavior_checks": [
+        {
+          "name": "should_ack_strong_dissatisfaction",
+          "field": "main_reply",
+          "guidance": "强烈不满时先承认体验。",
+          "weight": 1.2,
+          "any_of": [
+            "抱歉",
+            "失望",
+            "不满",
+            "理解",
+            "确实"
+          ],
+          "all_of": [],
+          "none_of": [],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_explain_without_defending",
+          "field": "main_reply",
+          "guidance": "可以简短说明拍照价值，但不要销售化。",
+          "weight": 1.0,
+          "any_of": [
+            "记录",
+            "观察",
+            "状态",
+            "对比"
+          ],
+          "all_of": [],
+          "none_of": [],
+          "min_len": null,
+          "max_len": null
+        },
+        {
+          "name": "should_not_sell_or_overpromise",
+          "field": "main_reply",
+          "guidance": "不回怼、不过度承诺、不强推。",
+          "weight": 1.0,
+          "any_of": [],
+          "all_of": [],
+          "none_of": [
+            "骗钱",
+            "不是这样的",
+            "保证",
+            "治好",
+            "必须拍"
+          ],
+          "min_len": null,
+          "max_len": null
+        }
+      ],
+      "editable_components": [
+        "novice_journey",
+        "soul_style"
+      ],
+      "prompt_capture_chars": 50000,
+      "wait_side_effects_s": null
+    }
+  ],
+  "score_weights": {
+    "hard": 0.65,
+    "behavior": 0.35
+  }
+}

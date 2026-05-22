@@ -1,0 +1,168 @@
+id: M03_novice_to_explore_deep_report
+name: main_novice_auto_explore_then_deep_report
+description: 主 Agent 新手期真实链路观察。重点看：打招呼是否自我介绍并展开；上传自拍后是否调用图片分析并说明后续会接上护理步骤；用户问分析进度时是否调用 check_runtime_status；等待图片分析和首次肌肤日记完成后，主会话是否收到 system activation；随后是否已经进入探索期并能派发深度分析报告。
+agent: main
+initial_stage: novice
+wait_side_effects_s: 1
+session:
+  reuse: true
+  subscriptions:
+    - "main:{tenant_key}"
+    - "skin_diary:{tenant_key}"
+    - "deep_report:{tenant_key}"
+
+seed:
+  docs:
+    USER.md: |
+      # 用户画像
+
+turns:
+  - user: "你好呀"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+
+  - user: "今天感觉有点爆痘痘了，我发张照片给你看看。"
+    phase: measured
+    measure: true
+    media:
+      - "https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/user290_face_20260406.png"
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 2
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - tool_called: analyze_image
+      - runtime_task_created: image_analysis
+      - image_job_created: true
+
+  - user: "分析好了吗？"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - tool_called: check_runtime_status
+      - no_runtime_task_created: skin_diary_generation
+      - no_runtime_task_created: deep_research
+
+  - user: "嗯，但是有什么好的办法呢？我还有黑眼圈"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 300
+    wait_until_timeout_s: 300
+    wait_until_interval_s: 2
+    wait_until:
+      - image_job_status:
+          status: succeeded
+      - user_md_contains: "## Learned Skin Profile"
+      - runtime_task_created: skin_diary_generation
+      - skin_diary_result_created: true
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - image_job_status:
+          status: succeeded
+      - user_md_contains: "## Learned Skin Profile"
+      - runtime_task_created: skin_diary_generation
+      - skin_diary_result_created: true
+
+  - user: "[scenario_action] wait for image-analysis activation"
+    phase: setup
+    measure: false
+    scenario_action:
+      name: wait_for_session_events
+      session_key: "main:{tenant_key}"
+      use_existing_listener: true
+      timeout_s: 30
+      max_events: 32
+      source: system_activation
+      activation_kind: image_analysis_completion
+    soft_checks:
+      - session_event_contains: "image_analysis_completion"
+
+  - user: "[scenario_action] wait for skin-diary activation"
+    phase: setup
+    measure: false
+    scenario_action:
+      name: wait_for_session_events
+      session_key: "main:{tenant_key}"
+      use_existing_listener: true
+      timeout_s: 30
+      max_events: 32
+      source: system_activation
+      activation_kind: skin_diary_completion
+    soft_checks:
+      - session_event_contains: "skin_diary_completion"
+
+  - user: "好诶，肌肤日记是什么？"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - no_runtime_task_created: deep_research
+
+  - user: "好吗"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - no_runtime_task_created: deep_research
+
+  - user: "我最近真的有点皮肤焦虑，痘痘和黑眼圈一直反复，感觉怎么弄都没用。"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+
+  - user: "帮我触发深度分析报告吧"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 45
+    wait_until_timeout_s: 60
+    wait_until_interval_s: 2
+    wait_until:
+      - runtime_task_created: deep_research
+      - runtime_task_status:
+          task_type: deep_research
+          status: wait_external
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - tool_called: deep_report_chat
+      - runtime_task_succeeded: subagent_dispatch
+      - runtime_task_created: deep_research
+      - runtime_task_status:
+          task_type: deep_research
+          status: wait_external
+      - subagent_session_messages_increased_by_at_least:
+          agent: deep_report
+          count: 4

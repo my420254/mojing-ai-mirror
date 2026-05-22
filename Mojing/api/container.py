@@ -503,6 +503,8 @@ async def build_container() -> AppContainer:
                         skincare_cabinet_repo=skincare_cabinet_repo,
                         publish_fn=event_hub.publish,
                         activation_service=activation_service,
+                        tenant_state_repo=tenant_state_repo,
+                        sessions=sessions,
                         crop_endpoint_url=_skin_diary_crop_url,
                         crop_timeout_s=_skin_diary_crop_timeout_s,
                     ),

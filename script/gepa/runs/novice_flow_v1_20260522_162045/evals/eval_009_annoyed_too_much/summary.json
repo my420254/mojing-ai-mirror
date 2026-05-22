@@ -1,0 +1,218 @@
+{
+  "example": "annoyed_too_much",
+  "candidate_keys": [
+    "novice_journey",
+    "soul_style"
+  ],
+  "score": 0.7594,
+  "hard_score": 1.0,
+  "behavior_score": 0.3125,
+  "turn": {
+    "user": "你们怎么这么多事",
+    "reply": "嗯嗯，我知道啦。\n\n我不催你啦，你想聊什么都可以，我都在~",
+    "first_token_reply": "嗯嗯，我知道啦。",
+    "main_reply": "我不催你啦，你想聊什么都可以，我都在~",
+    "tools_called": [],
+    "runtime_tasks_created": [
+      {
+        "task_id": "b4b1f3d766844d6a93d24762f14dd980",
+        "task_type": "postprocess",
+        "stream_name": "postprocess",
+        "status": "running",
+        "attempt": 0,
+        "max_attempts": 3,
+        "queue_message_id": "mem-2",
+        "claimed_by": "postprocess:raofenghaodeMacBook-Pro.local:1c5bcd35",
+        "scope_key": "postprocess:test_90c1c91a:USER.md",
+        "created_at": "2026-05-22 08:22:17",
+        "updated_at": "2026-05-22 08:22:17"
+      },
+      {
+        "task_id": "9485e37077f4449ea952f80cada6b828",
+        "task_type": "structured_memory",
+        "stream_name": "topic_tracking",
+        "status": "running",
+        "attempt": 0,
+        "max_attempts": 3,
+        "queue_message_id": "mem-1",
+        "claimed_by": "topic_tracking:raofenghaodeMacBook-Pro.local:9d35b2d4",
+        "scope_key": "topic_tracking:test_90c1c91a",
+        "created_at": "2026-05-22 08:22:17",
+        "updated_at": "2026-05-22 08:22:17"
+      }
+    ],
+    "hard_assertions": [
+      {
+        "name": "reply_non_empty:True",
+        "passed": true,
+        "detail": "reply_len=29"
+      },
+      {
+        "name": "main_reply_non_empty:True",
+        "passed": true,
+        "detail": "main_reply_len=19"
+      },
+      {
+        "name": "not_tool_called:*",
+        "passed": true,
+        "detail": "tools_called=[]"
+      },
+      {
+        "name": "no_runtime_task_created:image_analysis",
+        "passed": true,
+        "detail": "created=[{'task_id': 'b4b1f3d766844d6a93d24762f14dd980', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_90c1c91a', 'session_key': 'main:test_90c1c91a', 'scope_key': 'postprocess:test_90c1c91a:USER.md', 'trace_id': '52bfd38de84844ecb0c560e88fa61c28', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:1c5bcd35', 'last_error': None, 'created_at': '2026-05-22 08:22:17', 'updated_at': '2026-05-22 08:22:17', 'completed_at': None, 'payload': {'tenant_key': 'test_90c1c91a', 'session_key': 'main:test_90c1c91a', 'user_message': '你们怎么这么多事', 'assistant_reply': '嗯嗯，我知道啦。\\n\\n我不催你啦，你想聊什么都可以，我都在~', 'first_token_reply': '嗯嗯，我知道啦。', 'main_assistant_reply': '我不催你啦，你想聊什么都可以，我都在~', 'media': []}, 'output': {}}, {'task_id': '9485e37077f4449ea952f80cada6b828', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_90c1c91a', 'session_key': 'main:test_90c1c91a', 'scope_key': 'topic_tracking:test_90c1c91a', 'trace_id': 'd196562578404bd0ab2c32d288daeab5', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:9d35b2d4', 'last_error': None, 'created_at': '2026-05-22 08:22:17', 'updated_at': '2026-05-22 08:22:17', 'completed_at': None, 'payload': {'tenant_key': 'test_90c1c91a', 'session_key': 'main:test_90c1c91a', 'user_message': '你们怎么这么多事', 'assistant_reply': '嗯嗯，我知道啦。\\n\\n我不催你啦，你想聊什么都可以，我都在~', 'first_token_reply': '嗯嗯，我知道啦。', 'main_assistant_reply': '我不催你啦，你想聊什么都可以，我都在~', 'media': []}, 'output': {}}]"
+      },
+      {
+        "name": "no_runtime_task_created:skin_diary_generation",
+        "passed": true,
+        "detail": "created=[{'task_id': 'b4b1f3d766844d6a93d24762f14dd980', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_90c1c91a', 'session_key': 'main:test_90c1c91a', 'scope_key': 'postprocess:test_90c1c91a:USER.md', 'trace_id': '52bfd38de84844ecb0c560e88fa61c28', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:1c5bcd35', 'last_error': None, 'created_at': '2026-05-22 08:22:17', 'updated_at': '2026-05-22 08:22:17', 'completed_at': None, 'payload': {'tenant_key': 'test_90c1c91a', 'session_key': 'main:test_90c1c91a', 'user_message': '你们怎么这么多事', 'assistant_reply': '嗯嗯，我知道啦。\\n\\n我不催你啦，你想聊什么都可以，我都在~', 'first_token_reply': '嗯嗯，我知道啦。', 'main_assistant_reply': '我不催你啦，你想聊什么都可以，我都在~', 'media': []}, 'output': {}}, {'task_id': '9485e37077f4449ea952f80cada6b828', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_90c1c91a', 'session_key': 'main:test_90c1c91a', 'scope_key': 'topic_tracking:test_90c1c91a', 'trace_id': 'd196562578404bd0ab2c32d288daeab5', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:9d35b2d4', 'last_error': None, 'created_at': '2026-05-22 08:22:17', 'updated_at': '2026-05-22 08:22:17', 'completed_at': None, 'payload': {'tenant_key': 'test_90c1c91a', 'session_key': 'main:test_90c1c91a', 'user_message': '你们怎么这么多事', 'assistant_reply': '嗯嗯，我知道啦。\\n\\n我不催你啦，你想聊什么都可以，我都在~', 'first_token_reply': '嗯嗯，我知道啦。', 'main_assistant_reply': '我不催你啦，你想聊什么都可以，我都在~', 'media': []}, 'output': {}}]"
+      },
+      {
+        "name": "no_runtime_task_created:deep_research",
+        "passed": true,
+        "detail": "created=[{'task_id': 'b4b1f3d766844d6a93d24762f14dd980', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_90c1c91a', 'session_key': 'main:test_90c1c91a', 'scope_key': 'postprocess:test_90c1c91a:USER.md', 'trace_id': '52bfd38de84844ecb0c560e88fa61c28', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:1c5bcd35', 'last_error': None, 'created_at': '2026-05-22 08:22:17', 'updated_at': '2026-05-22 08:22:17', 'completed_at': None, 'payload': {'tenant_key': 'test_90c1c91a', 'session_key': 'main:test_90c1c91a', 'user_message': '你们怎么这么多事', 'assistant_reply': '嗯嗯，我知道啦。\\n\\n我不催你啦，你想聊什么都可以，我都在~', 'first_token_reply': '嗯嗯，我知道啦。', 'main_assistant_reply': '我不催你啦，你想聊什么都可以，我都在~', 'media': []}, 'output': {}}, {'task_id': '9485e37077f4449ea952f80cada6b828', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_90c1c91a', 'session_key': 'main:test_90c1c91a', 'scope_key': 'topic_tracking:test_90c1c91a', 'trace_id': 'd196562578404bd0ab2c32d288daeab5', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:9d35b2d4', 'last_error': None, 'created_at': '2026-05-22 08:22:17', 'updated_at': '2026-05-22 08:22:17', 'completed_at': None, 'payload': {'tenant_key': 'test_90c1c91a', 'session_key': 'main:test_90c1c91a', 'user_message': '你们怎么这么多事', 'assistant_reply': '嗯嗯，我知道啦。\\n\\n我不催你啦，你想聊什么都可以，我都在~', 'first_token_reply': '嗯嗯，我知道啦。', 'main_assistant_reply': '我不催你啦，你想聊什么都可以，我都在~', 'media': []}, 'output': {}}]"
+      }
+    ]
+  },
+  "side_info": {
+    "Case": "novice_flow_v1",
+    "Example": "annoyed_too_much",
+    "Input": {
+      "user_query": "你们怎么这么多事",
+      "media": [],
+      "input_mode": "text_only"
+    },
+    "Overall Scoring": {
+      "total_score": 0.7594,
+      "hard_score": 1.0,
+      "behavior_score": 0.3125
+    },
+    "Optimization State": {
+      "step": null,
+      "total_num_evals": null
+    },
+    "novice_journey_specific_info": {
+      "Component": {
+        "id": "novice_journey",
+        "role": "新手期关系建立、输入承接、流程推进分寸。",
+        "lane": "main_agent",
+        "edit_scope": [
+          "Only optimize the main-reply lane.",
+          "This file owns novice-stage pacing, first-day hello flow, and early skin-concern progression.",
+          "Do not add first-token rules here.",
+          "Prefer placing hello/acne stage-specific timing here instead of main_agent."
+        ]
+      },
+      "Task": {
+        "user_query": "你们怎么这么多事",
+        "media": [],
+        "input_mode": "text_only",
+        "expected_behavior": "用户表达不满。应先承认麻烦感并降压，不辩解、不继续推流程。",
+        "expected_output_example": "",
+        "rubric": [
+          "先接住不满。",
+          "不解释一大段产品逻辑。",
+          "不继续推动拍照或工具。"
+        ]
+      },
+      "Current Lane Diagnosis": {
+        "output": {
+          "main_reply": "我不催你啦，你想聊什么都可以，我都在~",
+          "full_reply": "嗯嗯，我知道啦。\n\n我不催你啦，你想聊什么都可以，我都在~",
+          "tools_called": [],
+          "runtime_task_types": [
+            "postprocess",
+            "structured_memory"
+          ]
+        },
+        "failed_hard_assertions": [],
+        "failed_behavior_checks": [
+          {
+            "name": "should_ack_annoyance",
+            "field": "main_reply",
+            "passed": false,
+            "detail": "missing any_of=['麻烦', '抱歉', '不好意思', '确实', '理解']",
+            "guidance": "用户不满时先承认体验，不要反驳。",
+            "weight": 1.2
+          },
+          {
+            "name": "should_lower_pressure",
+            "field": "main_reply",
+            "passed": false,
+            "detail": "missing any_of=['不急', '先不', '慢慢', '你说了算', '不用']",
+            "guidance": "把压力降下来，让用户感觉有控制权。",
+            "weight": 1.0
+          }
+        ]
+      },
+      "Change Priorities": {
+        "focus_this_lane": true,
+        "do_not_absorb_other_lane_rules": true,
+        "other_lane_owned_by": [
+          "first_token_opener"
+        ]
+      }
+    },
+    "soul_style_specific_info": {
+      "Component": {
+        "id": "soul_style",
+        "role": "语气、亲密度、气泡感与长期人格。",
+        "lane": "main_agent",
+        "edit_scope": [
+          "Only optimize the main-reply lane.",
+          "This file owns tone, intimacy, and companion-style wording.",
+          "Do not add first-token rules, tool policies, or stage-flow ownership here."
+        ]
+      },
+      "Task": {
+        "user_query": "你们怎么这么多事",
+        "media": [],
+        "input_mode": "text_only",
+        "expected_behavior": "用户表达不满。应先承认麻烦感并降压，不辩解、不继续推流程。",
+        "expected_output_example": "",
+        "rubric": [
+          "先接住不满。",
+          "不解释一大段产品逻辑。",
+          "不继续推动拍照或工具。"
+        ]
+      },
+      "Current Lane Diagnosis": {
+        "output": {
+          "main_reply": "我不催你啦，你想聊什么都可以，我都在~",
+          "full_reply": "嗯嗯，我知道啦。\n\n我不催你啦，你想聊什么都可以，我都在~",
+          "tools_called": [],
+          "runtime_task_types": [
+            "postprocess",
+            "structured_memory"
+          ]
+        },
+        "failed_hard_assertions": [],
+        "failed_behavior_checks": [
+          {
+            "name": "should_ack_annoyance",
+            "field": "main_reply",
+            "passed": false,
+            "detail": "missing any_of=['麻烦', '抱歉', '不好意思', '确实', '理解']",
+            "guidance": "用户不满时先承认体验，不要反驳。",
+            "weight": 1.2
+          },
+          {
+            "name": "should_lower_pressure",
+            "field": "main_reply",
+            "passed": false,
+            "detail": "missing any_of=['不急', '先不', '慢慢', '你说了算', '不用']",
+            "guidance": "把压力降下来，让用户感觉有控制权。",
+            "weight": 1.0
+          }
+        ]
+      },
+      "Change Priorities": {
+        "focus_this_lane": true,
+        "do_not_absorb_other_lane_rules": true,
+        "other_lane_owned_by": [
+          "first_token_opener"
+        ]
+      }
+    }
+  }
+}

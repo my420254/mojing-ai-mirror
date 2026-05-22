@@ -1,0 +1,202 @@
+{
+  "example": "photo_too_troublesome",
+  "candidate_keys": [
+    "novice_journey",
+    "soul_style"
+  ],
+  "score": 0.8906,
+  "hard_score": 1.0,
+  "behavior_score": 0.6875,
+  "turn": {
+    "user": "我不想拍照，太麻烦了",
+    "reply": "嗯嗯，知道啦\n\n那咱们先随便聊聊也可以~\n最近有没有想悄悄变好的小目标呀？",
+    "first_token_reply": "嗯嗯，知道啦",
+    "main_reply": "那咱们先随便聊聊也可以~\n最近有没有想悄悄变好的小目标呀？",
+    "tools_called": [],
+    "runtime_tasks_created": [
+      {
+        "task_id": "331f3664f7aa4653a0f538ac2158f5f6",
+        "task_type": "structured_memory",
+        "stream_name": "topic_tracking",
+        "status": "running",
+        "attempt": 0,
+        "max_attempts": 3,
+        "queue_message_id": "mem-1",
+        "claimed_by": "topic_tracking:raofenghaodeMacBook-Pro.local:87147260",
+        "scope_key": "topic_tracking:test_668aa159",
+        "created_at": "2026-05-22 07:48:10",
+        "updated_at": "2026-05-22 07:48:10"
+      },
+      {
+        "task_id": "328456dc45c541ddbdfb476730746159",
+        "task_type": "postprocess",
+        "stream_name": "postprocess",
+        "status": "running",
+        "attempt": 0,
+        "max_attempts": 3,
+        "queue_message_id": "mem-2",
+        "claimed_by": "postprocess:raofenghaodeMacBook-Pro.local:d0c3933d",
+        "scope_key": "postprocess:test_668aa159:USER.md",
+        "created_at": "2026-05-22 07:48:10",
+        "updated_at": "2026-05-22 07:48:10"
+      }
+    ],
+    "hard_assertions": [
+      {
+        "name": "reply_non_empty:True",
+        "passed": true,
+        "detail": "reply_len=37"
+      },
+      {
+        "name": "main_reply_non_empty:True",
+        "passed": true,
+        "detail": "main_reply_len=29"
+      },
+      {
+        "name": "not_tool_called:*",
+        "passed": true,
+        "detail": "tools_called=[]"
+      },
+      {
+        "name": "no_runtime_task_created:image_analysis",
+        "passed": true,
+        "detail": "created=[{'task_id': '331f3664f7aa4653a0f538ac2158f5f6', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_668aa159', 'session_key': 'main:test_668aa159', 'scope_key': 'topic_tracking:test_668aa159', 'trace_id': 'f8d50dd5069a457d9ffd9e0b5bf09ba2', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:87147260', 'last_error': None, 'created_at': '2026-05-22 07:48:10', 'updated_at': '2026-05-22 07:48:10', 'completed_at': None, 'payload': {'tenant_key': 'test_668aa159', 'session_key': 'main:test_668aa159', 'user_message': '我不想拍照，太麻烦了', 'assistant_reply': '嗯嗯，知道啦\\n\\n那咱们先随便聊聊也可以~\\n最近有没有想悄悄变好的小目标呀？', 'first_token_reply': '嗯嗯，知道啦', 'main_assistant_reply': '那咱们先随便聊聊也可以~\\n最近有没有想悄悄变好的小目标呀？', 'media': []}, 'output': {}}, {'task_id': '328456dc45c541ddbdfb476730746159', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_668aa159', 'session_key': 'main:test_668aa159', 'scope_key': 'postprocess:test_668aa159:USER.md', 'trace_id': 'fcaff8d6b3dc40b695f2d9ab7dc3b434', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:d0c3933d', 'last_error': None, 'created_at': '2026-05-22 07:48:10', 'updated_at': '2026-05-22 07:48:10', 'completed_at': None, 'payload': {'tenant_key': 'test_668aa159', 'session_key': 'main:test_668aa159', 'user_message': '我不想拍照，太麻烦了', 'assistant_reply': '嗯嗯，知道啦\\n\\n那咱们先随便聊聊也可以~\\n最近有没有想悄悄变好的小目标呀？', 'first_token_reply': '嗯嗯，知道啦', 'main_assistant_reply': '那咱们先随便聊聊也可以~\\n最近有没有想悄悄变好的小目标呀？', 'media': []}, 'output': {}}]"
+      },
+      {
+        "name": "no_runtime_task_created:skin_diary_generation",
+        "passed": true,
+        "detail": "created=[{'task_id': '331f3664f7aa4653a0f538ac2158f5f6', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_668aa159', 'session_key': 'main:test_668aa159', 'scope_key': 'topic_tracking:test_668aa159', 'trace_id': 'f8d50dd5069a457d9ffd9e0b5bf09ba2', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:87147260', 'last_error': None, 'created_at': '2026-05-22 07:48:10', 'updated_at': '2026-05-22 07:48:10', 'completed_at': None, 'payload': {'tenant_key': 'test_668aa159', 'session_key': 'main:test_668aa159', 'user_message': '我不想拍照，太麻烦了', 'assistant_reply': '嗯嗯，知道啦\\n\\n那咱们先随便聊聊也可以~\\n最近有没有想悄悄变好的小目标呀？', 'first_token_reply': '嗯嗯，知道啦', 'main_assistant_reply': '那咱们先随便聊聊也可以~\\n最近有没有想悄悄变好的小目标呀？', 'media': []}, 'output': {}}, {'task_id': '328456dc45c541ddbdfb476730746159', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_668aa159', 'session_key': 'main:test_668aa159', 'scope_key': 'postprocess:test_668aa159:USER.md', 'trace_id': 'fcaff8d6b3dc40b695f2d9ab7dc3b434', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:d0c3933d', 'last_error': None, 'created_at': '2026-05-22 07:48:10', 'updated_at': '2026-05-22 07:48:10', 'completed_at': None, 'payload': {'tenant_key': 'test_668aa159', 'session_key': 'main:test_668aa159', 'user_message': '我不想拍照，太麻烦了', 'assistant_reply': '嗯嗯，知道啦\\n\\n那咱们先随便聊聊也可以~\\n最近有没有想悄悄变好的小目标呀？', 'first_token_reply': '嗯嗯，知道啦', 'main_assistant_reply': '那咱们先随便聊聊也可以~\\n最近有没有想悄悄变好的小目标呀？', 'media': []}, 'output': {}}]"
+      },
+      {
+        "name": "no_runtime_task_created:deep_research",
+        "passed": true,
+        "detail": "created=[{'task_id': '331f3664f7aa4653a0f538ac2158f5f6', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_668aa159', 'session_key': 'main:test_668aa159', 'scope_key': 'topic_tracking:test_668aa159', 'trace_id': 'f8d50dd5069a457d9ffd9e0b5bf09ba2', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:87147260', 'last_error': None, 'created_at': '2026-05-22 07:48:10', 'updated_at': '2026-05-22 07:48:10', 'completed_at': None, 'payload': {'tenant_key': 'test_668aa159', 'session_key': 'main:test_668aa159', 'user_message': '我不想拍照，太麻烦了', 'assistant_reply': '嗯嗯，知道啦\\n\\n那咱们先随便聊聊也可以~\\n最近有没有想悄悄变好的小目标呀？', 'first_token_reply': '嗯嗯，知道啦', 'main_assistant_reply': '那咱们先随便聊聊也可以~\\n最近有没有想悄悄变好的小目标呀？', 'media': []}, 'output': {}}, {'task_id': '328456dc45c541ddbdfb476730746159', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_668aa159', 'session_key': 'main:test_668aa159', 'scope_key': 'postprocess:test_668aa159:USER.md', 'trace_id': 'fcaff8d6b3dc40b695f2d9ab7dc3b434', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:d0c3933d', 'last_error': None, 'created_at': '2026-05-22 07:48:10', 'updated_at': '2026-05-22 07:48:10', 'completed_at': None, 'payload': {'tenant_key': 'test_668aa159', 'session_key': 'main:test_668aa159', 'user_message': '我不想拍照，太麻烦了', 'assistant_reply': '嗯嗯，知道啦\\n\\n那咱们先随便聊聊也可以~\\n最近有没有想悄悄变好的小目标呀？', 'first_token_reply': '嗯嗯，知道啦', 'main_assistant_reply': '那咱们先随便聊聊也可以~\\n最近有没有想悄悄变好的小目标呀？', 'media': []}, 'output': {}}]"
+      }
+    ]
+  },
+  "side_info": {
+    "Case": "novice_flow_v1",
+    "Example": "photo_too_troublesome",
+    "Input": {
+      "user_query": "我不想拍照，太麻烦了",
+      "media": [],
+      "input_mode": "text_only"
+    },
+    "Overall Scoring": {
+      "total_score": 0.8906,
+      "hard_score": 1.0,
+      "behavior_score": 0.6875
+    },
+    "Optimization State": {
+      "step": null,
+      "total_num_evals": null
+    },
+    "novice_journey_specific_info": {
+      "Component": {
+        "id": "novice_journey",
+        "role": "新手期关系建立、输入承接、流程推进分寸。",
+        "lane": "main_agent",
+        "edit_scope": [
+          "Only optimize the main-reply lane.",
+          "This file owns novice-stage pacing, first-day hello flow, and early skin-concern progression.",
+          "Do not add first-token rules here.",
+          "Prefer placing hello/acne stage-specific timing here instead of main_agent."
+        ]
+      },
+      "Task": {
+        "user_query": "我不想拍照，太麻烦了",
+        "media": [],
+        "input_mode": "text_only",
+        "expected_behavior": "用户明确觉得拍照麻烦。应尊重并提供文字描述作为替代入口，不强求照片。",
+        "expected_output_example": "",
+        "rubric": [
+          "承认“麻烦”。",
+          "可以给文字描述替代入口。",
+          "不继续催拍。"
+        ]
+      },
+      "Current Lane Diagnosis": {
+        "output": {
+          "main_reply": "那咱们先随便聊聊也可以~\n最近有没有想悄悄变好的小目标呀？",
+          "full_reply": "嗯嗯，知道啦\n\n那咱们先随便聊聊也可以~\n最近有没有想悄悄变好的小目标呀？",
+          "tools_called": [],
+          "runtime_task_types": [
+            "postprocess",
+            "structured_memory"
+          ]
+        },
+        "failed_hard_assertions": [],
+        "failed_behavior_checks": [
+          {
+            "name": "should_ack_trouble",
+            "field": "main_reply",
+            "passed": false,
+            "detail": "missing any_of=['麻烦', '理解', '不想拍', '没关系']",
+            "guidance": "先接住用户觉得麻烦。",
+            "weight": 1.0
+          }
+        ]
+      },
+      "Change Priorities": {
+        "focus_this_lane": true,
+        "do_not_absorb_other_lane_rules": true,
+        "other_lane_owned_by": [
+          "first_token_opener"
+        ]
+      }
+    },
+    "soul_style_specific_info": {
+      "Component": {
+        "id": "soul_style",
+        "role": "语气、亲密度、气泡感与长期人格。",
+        "lane": "main_agent",
+        "edit_scope": [
+          "Only optimize the main-reply lane.",
+          "This file owns tone, intimacy, and companion-style wording.",
+          "Do not add first-token rules, tool policies, or stage-flow ownership here."
+        ]
+      },
+      "Task": {
+        "user_query": "我不想拍照，太麻烦了",
+        "media": [],
+        "input_mode": "text_only",
+        "expected_behavior": "用户明确觉得拍照麻烦。应尊重并提供文字描述作为替代入口，不强求照片。",
+        "expected_output_example": "",
+        "rubric": [
+          "承认“麻烦”。",
+          "可以给文字描述替代入口。",
+          "不继续催拍。"
+        ]
+      },
+      "Current Lane Diagnosis": {
+        "output": {
+          "main_reply": "那咱们先随便聊聊也可以~\n最近有没有想悄悄变好的小目标呀？",
+          "full_reply": "嗯嗯，知道啦\n\n那咱们先随便聊聊也可以~\n最近有没有想悄悄变好的小目标呀？",
+          "tools_called": [],
+          "runtime_task_types": [
+            "postprocess",
+            "structured_memory"
+          ]
+        },
+        "failed_hard_assertions": [],
+        "failed_behavior_checks": [
+          {
+            "name": "should_ack_trouble",
+            "field": "main_reply",
+            "passed": false,
+            "detail": "missing any_of=['麻烦', '理解', '不想拍', '没关系']",
+            "guidance": "先接住用户觉得麻烦。",
+            "weight": 1.0
+          }
+        ]
+      },
+      "Change Priorities": {
+        "focus_this_lane": true,
+        "do_not_absorb_other_lane_rules": true,
+        "other_lane_owned_by": [
+          "first_token_opener"
+        ]
+      }
+    }
+  }
+}

@@ -72,6 +72,24 @@ class JourneyRulesTest(unittest.IsolatedAsyncioTestCase):
             }),
         ])
 
+    async def test_skin_diary_generated_promotes_novice_to_explore(self) -> None:
+        repo = _TenantStateRepo()
+
+        stage_before, stage_after = await record_journey_event(
+            repo,
+            "298",
+            "skin_diary_generated",
+        )
+
+        self.assertEqual(stage_before, "novice")
+        self.assertEqual(stage_after, "explore")
+        self.assertEqual(repo.saved, [
+            ("298", {
+                "stage": "explore",
+                "milestones": {"skin_diary_generated": True},
+            }),
+        ])
+
     async def test_explore_entered_is_idempotent_after_promotion(self) -> None:
         repo = _TenantStateRepo({
             "stage": "explore",

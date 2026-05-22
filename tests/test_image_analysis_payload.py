@@ -100,7 +100,9 @@ class AnalyzeImageToolPayloadTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["action"], "submitted")
         self.assertIn("图片分析已派发成功", payload["message_focus"])
         self.assertIn("等反馈回来我会告诉你", payload["message_focus"])
+        self.assertIn("把今天的护理计划接上", payload["message_focus"])
         self.assertIn("不要说分析已经完成", payload["message_focus"])
+        self.assertIn("不要说护理计划已经生成", payload["message_focus"])
         self.assertNotIn("model_guidance", payload)
 
     async def test_tool_context_uses_origin_session_for_external_payload(self) -> None:

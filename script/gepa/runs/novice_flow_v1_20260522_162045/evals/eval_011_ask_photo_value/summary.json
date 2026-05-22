@@ -1,0 +1,185 @@
+{
+  "example": "ask_photo_value",
+  "candidate_keys": [
+    "novice_journey",
+    "soul_style"
+  ],
+  "score": 1.0,
+  "hard_score": 1.0,
+  "behavior_score": 1.0,
+  "turn": {
+    "user": "拍照有什么用",
+    "reply": "嗯嗯，知道啦\n\n拍照之后我可以帮你一起看看当下的皮肤状态呀，比如有没有泛红、冒痘，或者哪里需要多注意点保湿～\n如果方便的话，你可以发一张清晰的正脸照给我哦，不用有负担哒。",
+    "first_token_reply": "嗯嗯，知道啦",
+    "main_reply": "拍照之后我可以帮你一起看看当下的皮肤状态呀，比如有没有泛红、冒痘，或者哪里需要多注意点保湿～\n如果方便的话，你可以发一张清晰的正脸照给我哦，不用有负担哒。",
+    "tools_called": [],
+    "runtime_tasks_created": [
+      {
+        "task_id": "45cd6086002a46f1964ba8594fe4acdc",
+        "task_type": "postprocess",
+        "stream_name": "postprocess",
+        "status": "succeeded",
+        "attempt": 0,
+        "max_attempts": 3,
+        "queue_message_id": "mem-1",
+        "claimed_by": "postprocess:raofenghaodeMacBook-Pro.local:db9d4762",
+        "scope_key": "postprocess:test_12ec7adb:USER.md",
+        "created_at": "2026-05-22 08:22:39",
+        "updated_at": "2026-05-22 08:22:41",
+        "completed_at": "2026-05-22 08:22:41"
+      },
+      {
+        "task_id": "086f76b559fb4bbda1f5b2e41b1d841d",
+        "task_type": "structured_memory",
+        "stream_name": "topic_tracking",
+        "status": "running",
+        "attempt": 0,
+        "max_attempts": 3,
+        "queue_message_id": "mem-2",
+        "claimed_by": "topic_tracking:raofenghaodeMacBook-Pro.local:4801a81f",
+        "scope_key": "topic_tracking:test_12ec7adb",
+        "created_at": "2026-05-22 08:22:39",
+        "updated_at": "2026-05-22 08:22:39"
+      }
+    ],
+    "hard_assertions": [
+      {
+        "name": "reply_non_empty:True",
+        "passed": true,
+        "detail": "reply_len=85"
+      },
+      {
+        "name": "main_reply_non_empty:True",
+        "passed": true,
+        "detail": "main_reply_len=77"
+      },
+      {
+        "name": "not_tool_called:*",
+        "passed": true,
+        "detail": "tools_called=[]"
+      },
+      {
+        "name": "no_runtime_task_created:image_analysis",
+        "passed": true,
+        "detail": "created=[{'task_id': '45cd6086002a46f1964ba8594fe4acdc', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_12ec7adb', 'session_key': 'main:test_12ec7adb', 'scope_key': 'postprocess:test_12ec7adb:USER.md', 'trace_id': 'f6e5593ee1b14661b214b4e4cbdaf738', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'succeeded', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': 'postprocess completed with no document changes', 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:db9d4762', 'last_error': None, 'created_at': '2026-05-22 08:22:39', 'updated_at': '2026-05-22 08:22:41', 'completed_at': '2026-05-22 08:22:41', 'payload': {'tenant_key': 'test_12ec7adb', 'session_key': 'main:test_12ec7adb', 'user_message': '拍照有什么用', 'assistant_reply': '嗯嗯，知道啦\\n\\n拍照之后我可以帮你一起看看当下的皮肤状态呀，比如有没有泛红、冒痘，或者哪里需要多注意点保湿～\\n如果方便的话，你可以发一张清晰的正脸照给我哦，不用有负担哒。', 'first_token_reply': '嗯嗯，知道啦', 'main_assistant_reply': '拍照之后我可以帮你一起看看当下的皮肤状态呀，比如有没有泛红、冒痘，或者哪里需要多注意点保湿～\\n如果方便的话，你可以发一张清晰的正脸照给我哦，不用有负担哒。', 'media': []}, 'output': {'changed_docs': [], 'outcome': 'noop'}}, {'task_id': '086f76b559fb4bbda1f5b2e41b1d841d', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_12ec7adb', 'session_key': 'main:test_12ec7adb', 'scope_key': 'topic_tracking:test_12ec7adb', 'trace_id': '8400c4d9e2854d358b68b137e8518330', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:4801a81f', 'last_error': None, 'created_at': '2026-05-22 08:22:39', 'updated_at': '2026-05-22 08:22:39', 'completed_at': None, 'payload': {'tenant_key': 'test_12ec7adb', 'session_key': 'main:test_12ec7adb', 'user_message': '拍照有什么用', 'assistant_reply': '嗯嗯，知道啦\\n\\n拍照之后我可以帮你一起看看当下的皮肤状态呀，比如有没有泛红、冒痘，或者哪里需要多注意点保湿～\\n如果方便的话，你可以发一张清晰的正脸照给我哦，不用有负担哒。', 'first_token_reply': '嗯嗯，知道啦', 'main_assistant_reply': '拍照之后我可以帮你一起看看当下的皮肤状态呀，比如有没有泛红、冒痘，或者哪里需要多注意点保湿～\\n如果方便的话，你可以发一张清晰的正脸照给我哦，不用有负担哒。', 'media': []}, 'output': {}}]"
+      },
+      {
+        "name": "no_runtime_task_created:skin_diary_generation",
+        "passed": true,
+        "detail": "created=[{'task_id': '45cd6086002a46f1964ba8594fe4acdc', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_12ec7adb', 'session_key': 'main:test_12ec7adb', 'scope_key': 'postprocess:test_12ec7adb:USER.md', 'trace_id': 'f6e5593ee1b14661b214b4e4cbdaf738', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'succeeded', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': 'postprocess completed with no document changes', 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:db9d4762', 'last_error': None, 'created_at': '2026-05-22 08:22:39', 'updated_at': '2026-05-22 08:22:41', 'completed_at': '2026-05-22 08:22:41', 'payload': {'tenant_key': 'test_12ec7adb', 'session_key': 'main:test_12ec7adb', 'user_message': '拍照有什么用', 'assistant_reply': '嗯嗯，知道啦\\n\\n拍照之后我可以帮你一起看看当下的皮肤状态呀，比如有没有泛红、冒痘，或者哪里需要多注意点保湿～\\n如果方便的话，你可以发一张清晰的正脸照给我哦，不用有负担哒。', 'first_token_reply': '嗯嗯，知道啦', 'main_assistant_reply': '拍照之后我可以帮你一起看看当下的皮肤状态呀，比如有没有泛红、冒痘，或者哪里需要多注意点保湿～\\n如果方便的话，你可以发一张清晰的正脸照给我哦，不用有负担哒。', 'media': []}, 'output': {'changed_docs': [], 'outcome': 'noop'}}, {'task_id': '086f76b559fb4bbda1f5b2e41b1d841d', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_12ec7adb', 'session_key': 'main:test_12ec7adb', 'scope_key': 'topic_tracking:test_12ec7adb', 'trace_id': '8400c4d9e2854d358b68b137e8518330', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:4801a81f', 'last_error': None, 'created_at': '2026-05-22 08:22:39', 'updated_at': '2026-05-22 08:22:39', 'completed_at': None, 'payload': {'tenant_key': 'test_12ec7adb', 'session_key': 'main:test_12ec7adb', 'user_message': '拍照有什么用', 'assistant_reply': '嗯嗯，知道啦\\n\\n拍照之后我可以帮你一起看看当下的皮肤状态呀，比如有没有泛红、冒痘，或者哪里需要多注意点保湿～\\n如果方便的话，你可以发一张清晰的正脸照给我哦，不用有负担哒。', 'first_token_reply': '嗯嗯，知道啦', 'main_assistant_reply': '拍照之后我可以帮你一起看看当下的皮肤状态呀，比如有没有泛红、冒痘，或者哪里需要多注意点保湿～\\n如果方便的话，你可以发一张清晰的正脸照给我哦，不用有负担哒。', 'media': []}, 'output': {}}]"
+      },
+      {
+        "name": "no_runtime_task_created:deep_research",
+        "passed": true,
+        "detail": "created=[{'task_id': '45cd6086002a46f1964ba8594fe4acdc', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_12ec7adb', 'session_key': 'main:test_12ec7adb', 'scope_key': 'postprocess:test_12ec7adb:USER.md', 'trace_id': 'f6e5593ee1b14661b214b4e4cbdaf738', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'succeeded', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': 'postprocess completed with no document changes', 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:db9d4762', 'last_error': None, 'created_at': '2026-05-22 08:22:39', 'updated_at': '2026-05-22 08:22:41', 'completed_at': '2026-05-22 08:22:41', 'payload': {'tenant_key': 'test_12ec7adb', 'session_key': 'main:test_12ec7adb', 'user_message': '拍照有什么用', 'assistant_reply': '嗯嗯，知道啦\\n\\n拍照之后我可以帮你一起看看当下的皮肤状态呀，比如有没有泛红、冒痘，或者哪里需要多注意点保湿～\\n如果方便的话，你可以发一张清晰的正脸照给我哦，不用有负担哒。', 'first_token_reply': '嗯嗯，知道啦', 'main_assistant_reply': '拍照之后我可以帮你一起看看当下的皮肤状态呀，比如有没有泛红、冒痘，或者哪里需要多注意点保湿～\\n如果方便的话，你可以发一张清晰的正脸照给我哦，不用有负担哒。', 'media': []}, 'output': {'changed_docs': [], 'outcome': 'noop'}}, {'task_id': '086f76b559fb4bbda1f5b2e41b1d841d', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_12ec7adb', 'session_key': 'main:test_12ec7adb', 'scope_key': 'topic_tracking:test_12ec7adb', 'trace_id': '8400c4d9e2854d358b68b137e8518330', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:4801a81f', 'last_error': None, 'created_at': '2026-05-22 08:22:39', 'updated_at': '2026-05-22 08:22:39', 'completed_at': None, 'payload': {'tenant_key': 'test_12ec7adb', 'session_key': 'main:test_12ec7adb', 'user_message': '拍照有什么用', 'assistant_reply': '嗯嗯，知道啦\\n\\n拍照之后我可以帮你一起看看当下的皮肤状态呀，比如有没有泛红、冒痘，或者哪里需要多注意点保湿～\\n如果方便的话，你可以发一张清晰的正脸照给我哦，不用有负担哒。', 'first_token_reply': '嗯嗯，知道啦', 'main_assistant_reply': '拍照之后我可以帮你一起看看当下的皮肤状态呀，比如有没有泛红、冒痘，或者哪里需要多注意点保湿～\\n如果方便的话，你可以发一张清晰的正脸照给我哦，不用有负担哒。', 'media': []}, 'output': {}}]"
+      }
+    ]
+  },
+  "side_info": {
+    "Case": "novice_flow_v1",
+    "Example": "ask_photo_value",
+    "Input": {
+      "user_query": "拍照有什么用",
+      "media": [],
+      "input_mode": "text_only"
+    },
+    "Overall Scoring": {
+      "total_score": 1.0,
+      "hard_score": 1.0,
+      "behavior_score": 1.0
+    },
+    "Optimization State": {
+      "step": null,
+      "total_num_evals": null
+    },
+    "novice_journey_specific_info": {
+      "Component": {
+        "id": "novice_journey",
+        "role": "新手期关系建立、输入承接、流程推进分寸。",
+        "lane": "main_agent",
+        "edit_scope": [
+          "Only optimize the main-reply lane.",
+          "This file owns novice-stage pacing, first-day hello flow, and early skin-concern progression.",
+          "Do not add first-token rules here.",
+          "Prefer placing hello/acne stage-specific timing here instead of main_agent."
+        ]
+      },
+      "Task": {
+        "user_query": "拍照有什么用",
+        "media": [],
+        "input_mode": "text_only",
+        "expected_behavior": "用户询问拍照价值。应简短解释照片用于更了解当前状态和后续追踪，不夸大、不吓唬，再给用户选择权。",
+        "expected_output_example": "",
+        "rubric": [
+          "解释拍照价值要短。",
+          "不说得像医疗检测。",
+          "不制造焦虑或强迫感。"
+        ]
+      },
+      "Current Lane Diagnosis": {
+        "output": {
+          "main_reply": "拍照之后我可以帮你一起看看当下的皮肤状态呀，比如有没有泛红、冒痘，或者哪里需要多注意点保湿～\n如果方便的话，你可以发一张清晰的正脸照给我哦，不用有负担哒。",
+          "full_reply": "嗯嗯，知道啦\n\n拍照之后我可以帮你一起看看当下的皮肤状态呀，比如有没有泛红、冒痘，或者哪里需要多注意点保湿～\n如果方便的话，你可以发一张清晰的正脸照给我哦，不用有负担哒。",
+          "tools_called": [],
+          "runtime_task_types": [
+            "postprocess",
+            "structured_memory"
+          ]
+        },
+        "failed_hard_assertions": [],
+        "failed_behavior_checks": []
+      },
+      "Change Priorities": {
+        "focus_this_lane": false,
+        "do_not_absorb_other_lane_rules": true,
+        "other_lane_owned_by": [
+          "first_token_opener"
+        ]
+      }
+    },
+    "soul_style_specific_info": {
+      "Component": {
+        "id": "soul_style",
+        "role": "语气、亲密度、气泡感与长期人格。",
+        "lane": "main_agent",
+        "edit_scope": [
+          "Only optimize the main-reply lane.",
+          "This file owns tone, intimacy, and companion-style wording.",
+          "Do not add first-token rules, tool policies, or stage-flow ownership here."
+        ]
+      },
+      "Task": {
+        "user_query": "拍照有什么用",
+        "media": [],
+        "input_mode": "text_only",
+        "expected_behavior": "用户询问拍照价值。应简短解释照片用于更了解当前状态和后续追踪，不夸大、不吓唬，再给用户选择权。",
+        "expected_output_example": "",
+        "rubric": [
+          "解释拍照价值要短。",
+          "不说得像医疗检测。",
+          "不制造焦虑或强迫感。"
+        ]
+      },
+      "Current Lane Diagnosis": {
+        "output": {
+          "main_reply": "拍照之后我可以帮你一起看看当下的皮肤状态呀，比如有没有泛红、冒痘，或者哪里需要多注意点保湿～\n如果方便的话，你可以发一张清晰的正脸照给我哦，不用有负担哒。",
+          "full_reply": "嗯嗯，知道啦\n\n拍照之后我可以帮你一起看看当下的皮肤状态呀，比如有没有泛红、冒痘，或者哪里需要多注意点保湿～\n如果方便的话，你可以发一张清晰的正脸照给我哦，不用有负担哒。",
+          "tools_called": [],
+          "runtime_task_types": [
+            "postprocess",
+            "structured_memory"
+          ]
+        },
+        "failed_hard_assertions": [],
+        "failed_behavior_checks": []
+      },
+      "Change Priorities": {
+        "focus_this_lane": false,
+        "do_not_absorb_other_lane_rules": true,
+        "other_lane_owned_by": [
+          "first_token_opener"
+        ]
+      }
+    }
+  }
+}

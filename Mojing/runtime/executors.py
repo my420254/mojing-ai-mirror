@@ -432,6 +432,8 @@ def make_skin_diary_generation_executor(
     skincare_cabinet_repo: "SkincareCabinetRepository | None" = None,
     publish_fn: Callable[[str, str, dict[str, Any]], Awaitable[int]] | None = None,
     activation_service: RuntimeActivationService | None = None,
+    tenant_state_repo: "TenantStateRepository | None" = None,
+    sessions: Any | None = None,
     crop_endpoint_url: str = "",
     crop_timeout_s: int = 20,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
@@ -512,6 +514,31 @@ def make_skin_diary_generation_executor(
         }
         if event_error:
             details["event_error"] = event_error
+        if tenant_state_repo is not None:
+            try:
+                from Mojing.journey.rules import record_journey_event
+
+                stage_before, stage_after = await record_journey_event(
+                    tenant_state_repo,
+                    tenant_key,
+                    "skin_diary_generated",
+                )
+                details["journey_stage_before"] = stage_before
+                details["journey_stage_after"] = stage_after
+                details["journey_promoted"] = stage_after != stage_before
+                if stage_after != stage_before and sessions is not None:
+                    swapped = await sessions.swap_tenant_overlay(tenant_key, stage_after)
+                    details["journey_overlay_swapped"] = swapped
+                logger.info(
+                    "skin_diary_generation journey event: tenant={} {} -> {} promoted={}",
+                    tenant_key, stage_before, stage_after, stage_after != stage_before,
+                )
+            except Exception as exc:
+                details["journey_promotion_error"] = str(exc) or exc.__class__.__name__
+                logger.warning(
+                    "skin_diary_generation journey promotion failed: tenant={} session={} err={}",
+                    tenant_key, session_key, exc,
+                )
         if activation_service is not None:
             try:
                 activation_ingress_id = await activation_service.enqueue(

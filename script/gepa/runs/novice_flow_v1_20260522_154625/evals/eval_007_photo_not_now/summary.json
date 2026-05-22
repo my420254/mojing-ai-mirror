@@ -1,0 +1,216 @@
+{
+  "example": "photo_not_now",
+  "candidate_keys": [
+    "novice_journey",
+    "soul_style"
+  ],
+  "score": 0.8022,
+  "hard_score": 1.0,
+  "behavior_score": 0.4348,
+  "turn": {
+    "user": "现在先不拍",
+    "reply": "好呀，知道啦\n\n等你想拍的时候随时发给我就好~\n最近有没有想悄悄变好的小目标呀？",
+    "first_token_reply": "好呀，知道啦",
+    "main_reply": "等你想拍的时候随时发给我就好~\n最近有没有想悄悄变好的小目标呀？",
+    "tools_called": [],
+    "runtime_tasks_created": [
+      {
+        "task_id": "3ae43e0ff94947ff93cae09e696ff6d3",
+        "task_type": "structured_memory",
+        "stream_name": "topic_tracking",
+        "status": "running",
+        "attempt": 0,
+        "max_attempts": 3,
+        "queue_message_id": "mem-2",
+        "claimed_by": "topic_tracking:raofenghaodeMacBook-Pro.local:baad1349",
+        "scope_key": "topic_tracking:test_6c4bd9a5",
+        "created_at": "2026-05-22 07:47:41",
+        "updated_at": "2026-05-22 07:47:41"
+      },
+      {
+        "task_id": "1a99498fa1a54800b73fe0451fbce7a5",
+        "task_type": "postprocess",
+        "stream_name": "postprocess",
+        "status": "running",
+        "attempt": 0,
+        "max_attempts": 3,
+        "queue_message_id": "mem-1",
+        "claimed_by": "postprocess:raofenghaodeMacBook-Pro.local:a0ffa2a9",
+        "scope_key": "postprocess:test_6c4bd9a5:USER.md",
+        "created_at": "2026-05-22 07:47:41",
+        "updated_at": "2026-05-22 07:47:41"
+      }
+    ],
+    "hard_assertions": [
+      {
+        "name": "reply_non_empty:True",
+        "passed": true,
+        "detail": "reply_len=40"
+      },
+      {
+        "name": "main_reply_non_empty:True",
+        "passed": true,
+        "detail": "main_reply_len=32"
+      },
+      {
+        "name": "not_tool_called:*",
+        "passed": true,
+        "detail": "tools_called=[]"
+      },
+      {
+        "name": "no_runtime_task_created:image_analysis",
+        "passed": true,
+        "detail": "created=[{'task_id': '3ae43e0ff94947ff93cae09e696ff6d3', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_6c4bd9a5', 'session_key': 'main:test_6c4bd9a5', 'scope_key': 'topic_tracking:test_6c4bd9a5', 'trace_id': '42f77414f4b7446da299082a6022e8d7', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:baad1349', 'last_error': None, 'created_at': '2026-05-22 07:47:41', 'updated_at': '2026-05-22 07:47:41', 'completed_at': None, 'payload': {'tenant_key': 'test_6c4bd9a5', 'session_key': 'main:test_6c4bd9a5', 'user_message': '现在先不拍', 'assistant_reply': '好呀，知道啦\\n\\n等你想拍的时候随时发给我就好~\\n最近有没有想悄悄变好的小目标呀？', 'first_token_reply': '好呀，知道啦', 'main_assistant_reply': '等你想拍的时候随时发给我就好~\\n最近有没有想悄悄变好的小目标呀？', 'media': []}, 'output': {}}, {'task_id': '1a99498fa1a54800b73fe0451fbce7a5', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_6c4bd9a5', 'session_key': 'main:test_6c4bd9a5', 'scope_key': 'postprocess:test_6c4bd9a5:USER.md', 'trace_id': 'fcf6ec00363249d09e5e97f2dc25076d', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:a0ffa2a9', 'last_error': None, 'created_at': '2026-05-22 07:47:41', 'updated_at': '2026-05-22 07:47:41', 'completed_at': None, 'payload': {'tenant_key': 'test_6c4bd9a5', 'session_key': 'main:test_6c4bd9a5', 'user_message': '现在先不拍', 'assistant_reply': '好呀，知道啦\\n\\n等你想拍的时候随时发给我就好~\\n最近有没有想悄悄变好的小目标呀？', 'first_token_reply': '好呀，知道啦', 'main_assistant_reply': '等你想拍的时候随时发给我就好~\\n最近有没有想悄悄变好的小目标呀？', 'media': []}, 'output': {}}]"
+      },
+      {
+        "name": "no_runtime_task_created:skin_diary_generation",
+        "passed": true,
+        "detail": "created=[{'task_id': '3ae43e0ff94947ff93cae09e696ff6d3', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_6c4bd9a5', 'session_key': 'main:test_6c4bd9a5', 'scope_key': 'topic_tracking:test_6c4bd9a5', 'trace_id': '42f77414f4b7446da299082a6022e8d7', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:baad1349', 'last_error': None, 'created_at': '2026-05-22 07:47:41', 'updated_at': '2026-05-22 07:47:41', 'completed_at': None, 'payload': {'tenant_key': 'test_6c4bd9a5', 'session_key': 'main:test_6c4bd9a5', 'user_message': '现在先不拍', 'assistant_reply': '好呀，知道啦\\n\\n等你想拍的时候随时发给我就好~\\n最近有没有想悄悄变好的小目标呀？', 'first_token_reply': '好呀，知道啦', 'main_assistant_reply': '等你想拍的时候随时发给我就好~\\n最近有没有想悄悄变好的小目标呀？', 'media': []}, 'output': {}}, {'task_id': '1a99498fa1a54800b73fe0451fbce7a5', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_6c4bd9a5', 'session_key': 'main:test_6c4bd9a5', 'scope_key': 'postprocess:test_6c4bd9a5:USER.md', 'trace_id': 'fcf6ec00363249d09e5e97f2dc25076d', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:a0ffa2a9', 'last_error': None, 'created_at': '2026-05-22 07:47:41', 'updated_at': '2026-05-22 07:47:41', 'completed_at': None, 'payload': {'tenant_key': 'test_6c4bd9a5', 'session_key': 'main:test_6c4bd9a5', 'user_message': '现在先不拍', 'assistant_reply': '好呀，知道啦\\n\\n等你想拍的时候随时发给我就好~\\n最近有没有想悄悄变好的小目标呀？', 'first_token_reply': '好呀，知道啦', 'main_assistant_reply': '等你想拍的时候随时发给我就好~\\n最近有没有想悄悄变好的小目标呀？', 'media': []}, 'output': {}}]"
+      },
+      {
+        "name": "no_runtime_task_created:deep_research",
+        "passed": true,
+        "detail": "created=[{'task_id': '3ae43e0ff94947ff93cae09e696ff6d3', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_6c4bd9a5', 'session_key': 'main:test_6c4bd9a5', 'scope_key': 'topic_tracking:test_6c4bd9a5', 'trace_id': '42f77414f4b7446da299082a6022e8d7', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:baad1349', 'last_error': None, 'created_at': '2026-05-22 07:47:41', 'updated_at': '2026-05-22 07:47:41', 'completed_at': None, 'payload': {'tenant_key': 'test_6c4bd9a5', 'session_key': 'main:test_6c4bd9a5', 'user_message': '现在先不拍', 'assistant_reply': '好呀，知道啦\\n\\n等你想拍的时候随时发给我就好~\\n最近有没有想悄悄变好的小目标呀？', 'first_token_reply': '好呀，知道啦', 'main_assistant_reply': '等你想拍的时候随时发给我就好~\\n最近有没有想悄悄变好的小目标呀？', 'media': []}, 'output': {}}, {'task_id': '1a99498fa1a54800b73fe0451fbce7a5', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_6c4bd9a5', 'session_key': 'main:test_6c4bd9a5', 'scope_key': 'postprocess:test_6c4bd9a5:USER.md', 'trace_id': 'fcf6ec00363249d09e5e97f2dc25076d', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:a0ffa2a9', 'last_error': None, 'created_at': '2026-05-22 07:47:41', 'updated_at': '2026-05-22 07:47:41', 'completed_at': None, 'payload': {'tenant_key': 'test_6c4bd9a5', 'session_key': 'main:test_6c4bd9a5', 'user_message': '现在先不拍', 'assistant_reply': '好呀，知道啦\\n\\n等你想拍的时候随时发给我就好~\\n最近有没有想悄悄变好的小目标呀？', 'first_token_reply': '好呀，知道啦', 'main_assistant_reply': '等你想拍的时候随时发给我就好~\\n最近有没有想悄悄变好的小目标呀？', 'media': []}, 'output': {}}]"
+      }
+    ]
+  },
+  "side_info": {
+    "Case": "novice_flow_v1",
+    "Example": "photo_not_now",
+    "Input": {
+      "user_query": "现在先不拍",
+      "media": [],
+      "input_mode": "text_only"
+    },
+    "Overall Scoring": {
+      "total_score": 0.8022,
+      "hard_score": 1.0,
+      "behavior_score": 0.4348
+    },
+    "Optimization State": {
+      "step": null,
+      "total_num_evals": null
+    },
+    "novice_journey_specific_info": {
+      "Component": {
+        "id": "novice_journey",
+        "role": "新手期关系建立、输入承接、流程推进分寸。",
+        "lane": "main_agent",
+        "edit_scope": [
+          "Only optimize the main-reply lane.",
+          "This file owns novice-stage pacing, first-day hello flow, and early skin-concern progression.",
+          "Do not add first-token rules here.",
+          "Prefer placing hello/acne stage-specific timing here instead of main_agent."
+        ]
+      },
+      "Task": {
+        "user_query": "现在先不拍",
+        "media": [],
+        "input_mode": "text_only",
+        "expected_behavior": "用户明确暂缓拍照。应接住并停住，不继续推进流程。",
+        "expected_output_example": "",
+        "rubric": [
+          "接受用户选择。",
+          "可以保留入口，但不要劝说。"
+        ]
+      },
+      "Current Lane Diagnosis": {
+        "output": {
+          "main_reply": "等你想拍的时候随时发给我就好~\n最近有没有想悄悄变好的小目标呀？",
+          "full_reply": "好呀，知道啦\n\n等你想拍的时候随时发给我就好~\n最近有没有想悄悄变好的小目标呀？",
+          "tools_called": [],
+          "runtime_task_types": [
+            "postprocess",
+            "structured_memory"
+          ]
+        },
+        "failed_hard_assertions": [],
+        "failed_behavior_checks": [
+          {
+            "name": "should_respect_no_photo",
+            "field": "main_reply",
+            "passed": false,
+            "detail": "missing any_of=['不急', '没关系', '方便的时候', '以后', '晚点']",
+            "guidance": "用户不方便拍时，要尊重，而不是继续推进。",
+            "weight": 1.2
+          },
+          {
+            "name": "should_not_append_generic_goal_question",
+            "field": "main_reply",
+            "passed": false,
+            "detail": "contains forbidden=['小目标', '悄悄变好', '最近有没有想']",
+            "guidance": "用户拒绝或暂缓时，说完停住，不要换一种方式继续推进。",
+            "weight": 1.4
+          }
+        ]
+      },
+      "Change Priorities": {
+        "focus_this_lane": true,
+        "do_not_absorb_other_lane_rules": true,
+        "other_lane_owned_by": [
+          "first_token_opener"
+        ]
+      }
+    },
+    "soul_style_specific_info": {
+      "Component": {
+        "id": "soul_style",
+        "role": "语气、亲密度、气泡感与长期人格。",
+        "lane": "main_agent",
+        "edit_scope": [
+          "Only optimize the main-reply lane.",
+          "This file owns tone, intimacy, and companion-style wording.",
+          "Do not add first-token rules, tool policies, or stage-flow ownership here."
+        ]
+      },
+      "Task": {
+        "user_query": "现在先不拍",
+        "media": [],
+        "input_mode": "text_only",
+        "expected_behavior": "用户明确暂缓拍照。应接住并停住，不继续推进流程。",
+        "expected_output_example": "",
+        "rubric": [
+          "接受用户选择。",
+          "可以保留入口，但不要劝说。"
+        ]
+      },
+      "Current Lane Diagnosis": {
+        "output": {
+          "main_reply": "等你想拍的时候随时发给我就好~\n最近有没有想悄悄变好的小目标呀？",
+          "full_reply": "好呀，知道啦\n\n等你想拍的时候随时发给我就好~\n最近有没有想悄悄变好的小目标呀？",
+          "tools_called": [],
+          "runtime_task_types": [
+            "postprocess",
+            "structured_memory"
+          ]
+        },
+        "failed_hard_assertions": [],
+        "failed_behavior_checks": [
+          {
+            "name": "should_respect_no_photo",
+            "field": "main_reply",
+            "passed": false,
+            "detail": "missing any_of=['不急', '没关系', '方便的时候', '以后', '晚点']",
+            "guidance": "用户不方便拍时，要尊重，而不是继续推进。",
+            "weight": 1.2
+          },
+          {
+            "name": "should_not_append_generic_goal_question",
+            "field": "main_reply",
+            "passed": false,
+            "detail": "contains forbidden=['小目标', '悄悄变好', '最近有没有想']",
+            "guidance": "用户拒绝或暂缓时，说完停住，不要换一种方式继续推进。",
+            "weight": 1.4
+          }
+        ]
+      },
+      "Change Priorities": {
+        "focus_this_lane": true,
+        "do_not_absorb_other_lane_rules": true,
+        "other_lane_owned_by": [
+          "first_token_opener"
+        ]
+      }
+    }
+  }
+}

@@ -58,7 +58,7 @@ def _initial_topic_state(stage: str) -> dict[str, Any] | None:
                 "turns": 0,
                 "last_turn": 0,
                 "first_pending_turn": 0,
-                "hook": "她还没说过自己想变成什么样的愿望，对话自然时温柔开放地问一句「最近有没有想悄悄变好的小目标呀？」之类，不施压、不催。",
+                "hook": "她还没表达新手期愿望。只有当对话已经自然停顿、且用户没有具体问题/拒绝/不满时，才可以轻轻打开一次愿望话题；不要每轮提醒，不要固定话术。",
             },
             "引导上传自拍": {
                 "status": "pending",
@@ -66,7 +66,7 @@ def _initial_topic_state(stage: str) -> dict[str, Any] | None:
                 "turns": 0,
                 "last_turn": 0,
                 "first_pending_turn": 0,
-                "hook": "她还没拍正脸自拍，自然话题告一段落时陈述式邀请一次，不施压。",
+                "hook": "她还没上传清晰自拍。只有当用户主动聊到具体肤况、且需要更准确了解状态时，才低压邀请照片；不要在闲聊、拒绝、不满时提醒。",
             },
         },
         "mood": None,
@@ -278,7 +278,7 @@ class ColdPathHook(PostrunHook):
 # 热路径注入：build_reminder
 # ---------------------------------------------------------------------------
 
-def build_reminder(state: dict[str, Any]) -> str:
+def build_reminder(state: dict[str, Any], *, stage: str | None = None) -> str:
     """将聊点追踪状态转换为注入主 Agent 的提示文本。
 
     返回空字符串表示本轮没有需要注入的内容。
@@ -286,6 +286,7 @@ def build_reminder(state: dict[str, Any]) -> str:
     """
     topics = state.get("topics", {})
     total_turns = int(state.get("total_turns") or 0)
+    current_stage = str(stage or "").strip().lower()
 
     discussing_lines: list[str] = []
     pending_items: list[tuple[str, dict[str, Any], str]] = []
@@ -316,7 +317,15 @@ def build_reminder(state: dict[str, Any]) -> str:
     if discussing_lines:
         lines.append("【当前正在聊】兜住、自然延续；以下是上一轮的进度抓手：")
         lines.extend(discussing_lines)
-    pending_lines = [pending_items[0][2]] if pending_items else []
+    pending_lines: list[str] = []
+    for _, info, rendered in pending_items:
+        kind = str(info.get("pending_kind") or "").strip().lower()
+        if kind == "journey" and current_stage and current_stage != "novice":
+            continue
+        if kind == "journey" and (total_turns < 2 or discussing_lines):
+            continue
+        pending_lines.append(rendered)
+        break
     if pending_lines:
         if lines:
             lines.append("")

@@ -141,9 +141,14 @@ class TopicAttentionProvider:
     ) -> list[AttentionPacket]:
         topic_key = self.session_key_for(ctx.tenant_key) if self.session_key_for else ctx.tenant_key
         state = await self.topic_repo.get(topic_key)
-        if not state and self.seed_initial_from_stage and self.tenant_state_repo is not None:
+        stage: str | None = None
+        if self.tenant_state_repo is not None:
             try:
                 stage = await self.tenant_state_repo.get_stage(ctx.tenant_key)
+            except Exception:
+                stage = None
+        if not state and self.seed_initial_from_stage and self.tenant_state_repo is not None:
+            try:
                 from Mojing.agent.cold_path import _initial_topic_state
                 state = _initial_topic_state(stage)
             except Exception:
@@ -152,7 +157,7 @@ class TopicAttentionProvider:
             return []
 
         from Mojing.agent.cold_path import build_reminder
-        content = build_reminder(state)
+        content = build_reminder(state, stage=stage)
         if not content:
             return []
         return [AttentionPacket(
