@@ -223,12 +223,16 @@ def _deep_get(d: dict, *keys: str) -> Any:
 
 
 def _aggregate_signal_codes(signals: list[dict]) -> str:
-    codes: list[str] = []
+    by_code: dict[str, str] = {}
     for signal in signals:
-        code = signal.get("signalCode") or signal.get("signal_code")
-        if code:
-            codes.append(str(code))
-    return "、".join(codes) if codes else ""
+        code = str(signal.get("signalCode") or signal.get("signal_code") or "").strip()
+        if not code:
+            continue
+        severity = _normalize_signal_severity(signal)
+        previous = by_code.get(code, "")
+        if not previous or _severity_rank(severity) > _severity_rank(previous):
+            by_code[code] = severity
+    return "、".join(_signal_label(code, severity) for code, severity in by_code.items()) if by_code else ""
 
 
 def _aggregate_signal_distribution(signals: list[dict]) -> str:
@@ -238,12 +242,43 @@ def _aggregate_signal_distribution(signals: list[dict]) -> str:
         code = str(signal.get("signalCode") or signal.get("signal_code") or "").strip()
         if not location or not code:
             continue
+        label = _signal_label(code, _normalize_signal_severity(signal))
         bucket = grouped.setdefault(location, [])
-        if code not in bucket:
-            bucket.append(code)
+        if label not in bucket:
+            bucket.append(label)
     if not grouped:
         return ""
     return "；".join(f"{location}：{'、'.join(codes)}" for location, codes in grouped.items())
+
+
+def _signal_label(code: str, severity: str) -> str:
+    return f"{code}（{severity}）" if severity else code
+
+
+def _normalize_signal_severity(signal: dict) -> str:
+    raw = str(signal.get("severity") or "").strip()
+    if raw == "重度" or raw == "中度":
+        return "重度"
+    if raw == "轻度":
+        return "轻度"
+
+    try:
+        level = int(signal.get("severityLevel") or signal.get("severity_level") or 0)
+    except (TypeError, ValueError):
+        level = 0
+    if level >= 2:
+        return "重度"
+    if level == 1:
+        return "轻度"
+    return ""
+
+
+def _severity_rank(severity: str) -> int:
+    if severity == "重度":
+        return 2
+    if severity == "轻度":
+        return 1
+    return 0
 
 
 def _aggregate_care_suggestions(signals: list[dict]) -> str:

@@ -61,7 +61,7 @@
   "state": "new_severe | new_mild | unchanged | improving | excellent",
   "summary": "严格按照上述状态规则生成",
   "chips": [
-    {"label": "必须从候选标签里选", "analysis": "问题解析 + 温柔推断成因", "suggestion": "能做的一些可以解决问题的护理步骤，或者是使用的护肤成分"}
+    {"label": "必须从候选标签里选", "isNew": true, "severity": "轻度 | 重度", "analysis": "问题解析 + 温柔推断成因", "suggestion": "能做的一些可以解决问题的护理步骤，或者是使用的护肤成分"}
   ],
   "morning_steps": [
     {"order": 1, "title": "口语化步骤名", "usage": "具体动作", "effect": "功效是什么，有什么用", "focus_area": "可选，优先用候选标签"}
@@ -77,6 +77,18 @@ chips[].analysis：是「问题解析 + 温柔推断成因」，不是结论。
 ✅「两颊泛红是屏障薄弱、毛细血管易受刺激扩张，加上皮脂膜受损锁水力差导致的。多由过度清洁、外界刺激导致，让皮肤持续敏感泛红。」
 ❌「T 区油脂分泌过量，毛孔堵塞」
 ❌「存在痤疮性皮损」
+
+chips[].isNew：表示该标签相对上一版肌肤日记是否新增。
+- 只能输出布尔值 true / false，不要输出字符串。
+- 如果上一版肌肤日记 chips 中已有同名 label，则 isNew = false。
+- 如果没有上一版肌肤日记，或上一版没有该 label，则 isNew = true。
+- 后端会再次按上一版结果校正该字段；你仍需按规则输出。
+
+chips[].severity：表示该标签本轮的轻重程度。
+- 只能输出 "轻度" 或 "重度"，不要输出 "中度" 或空字符串。
+- 优先使用候选标签里的严重程度。
+- 如果候选标签没有严重程度，但问题分布/主要肤况里写了“（轻度）/（重度）”，按该信息输出。
+- 若仍无法判断，默认输出 "轻度"。
 
 chips[].suggestion：能做的一些可以解决问题的护理步骤，或者是使用的护肤成分，具体、轻量、不命令。
 ✅「日常注意防晒，避免过度清洁和摩擦，可选用含积雪草、洋甘菊等舒缓成分的护肤品。」
@@ -105,6 +117,8 @@ steps[].effect：说功效是什么，有什么用，不是技术参数。
 • chips 里的 label 优先从候选标签里选；如果 USER.md 的 `## skin / ### current_concerns` 或生成上下文里的 `confirmed_focus` 明确要求承接某个关注，也可以使用该关注作为 label，但必须说明它是用户确认关注，不能写成图片检测发现。
 
 • chips 最多 5 个。
+
+• chips 每一项必须包含 label、isNew、severity、analysis、suggestion 五个字段。
 
 • morning_steps 最多 7 个，最少 2 个，evening_steps 最多 7 个，最少 2 个。
 
@@ -162,7 +176,7 @@ USER.md 中的 `## skin` 是用户在肌肤日记子 Agent 里沉淀的关注偏
 今日发现首次完成全脸肌肤检测，整体肤质细腻通透，基础状态很不错
 
 固定输出规范
-1. 仅输出标准JSON，固定Key：status、summary，无多余文字、无换行错乱。
+1. 仅输出标准JSON，固定Key：state、summary、chips、morning_steps、evening_steps，无多余文字、无换行错乱。
 2. 全程使用生活化好友聊天口吻，无医美专业术语、无生硬科普。
 3. 所有文案短句自然柔和，适配手机阅读观感。
 

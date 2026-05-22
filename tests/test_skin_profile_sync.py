@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import unittest
 
-from Mojing.agent.skin_profile_sync import extract_existing_block, merge_skin_section
+from Mojing.agent.skin_profile_sync import (
+    extract_existing_block,
+    extract_skin_summary,
+    merge_skin_section,
+    render_skin_block,
+)
 
 
 class SkinProfileSyncSectionTest(unittest.TestCase):
@@ -28,6 +33,55 @@ class SkinProfileSyncSectionTest(unittest.TestCase):
 ## Learned Skin Profile"""
 
         self.assertEqual(extract_existing_block(existing), "")
+
+    def test_extract_skin_summary_includes_signal_severity(self) -> None:
+        row = {
+            "skin_attribute_json": {
+                "stage": {"name": "年轻肌"},
+                "toneType": {"name": "暖调二白"},
+                "oilType": {"name": "混合性皮肤"},
+            },
+            "signals_json": [
+                {
+                    "signalCode": "丘疹",
+                    "severity": "轻度",
+                    "locationText": "额头",
+                    "careSuggestion": "局部抗炎抑菌",
+                },
+                {
+                    "signalCode": "PIH黑痘印",
+                    "severity": "重度",
+                    "locationText": "额头·左面颊·右面颊",
+                    "careSuggestion": "防晒+淡印",
+                },
+            ],
+            "advantages_json": ["胶原充足"],
+            "overall_state": "年轻底子好，重点控油淡印",
+            "created_at": "2026-05-22 12:00:00",
+        }
+
+        summary = extract_skin_summary(row, parse_json=lambda raw: raw)
+        block = render_skin_block(summary)
+
+        self.assertIn("- 主要肤况：丘疹（轻度）、PIH黑痘印（重度）", block)
+        self.assertIn("- 问题分布：额头：丘疹（轻度）；额头·左面颊·右面颊：PIH黑痘印（重度）", block)
+
+    def test_extract_skin_summary_uses_highest_severity_for_duplicate_signal(self) -> None:
+        row = {
+            "skin_attribute_json": {},
+            "signals_json": [
+                {"signalCode": "黑头", "severity": "轻度", "locationText": "鼻子"},
+                {"signalCode": "黑头", "severityLevel": 2, "locationText": "额头"},
+            ],
+            "advantages_json": [],
+            "overall_state": "",
+            "created_at": None,
+        }
+
+        summary = extract_skin_summary(row, parse_json=lambda raw: raw)
+
+        self.assertEqual(summary["skin_concern"], "黑头（重度）")
+        self.assertEqual(summary["skin_concern_distribution"], "鼻子：黑头（轻度）；额头：黑头（重度）")
 
 
 if __name__ == "__main__":

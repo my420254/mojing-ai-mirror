@@ -78,6 +78,7 @@ def _profile_row() -> dict[str, Any]:
             {
                 "signalCode": "黑头",
                 "locationText": "鼻部",
+                "severity": "重度",
                 "careSuggestion": "温和清洁，减少摩擦",
             }
         ],
@@ -162,6 +163,8 @@ class GenerateSkinDiaryToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result_repo.created["tenant_key"], "tenant-1")
         self.assertEqual(result_repo.created["state"], "stable")
         self.assertEqual(result_repo.created["chips"][0]["label"], "黑头")
+        self.assertEqual(result_repo.created["chips"][0]["isNew"], True)
+        self.assertEqual(result_repo.created["chips"][0]["severity"], "重度")
         self.assertEqual(result_repo.created["create_time"], datetime(2026, 5, 1, 9, 45))
 
     async def test_missing_profile_returns_user_visible_failure(self) -> None:
@@ -253,6 +256,7 @@ class GenerateSkinDiaryToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(labels, ["下巴闭口"])
         raw_targets = result_repo.created["raw_output"]["issue_targets"]
         self.assertEqual([item["label"] for item in raw_targets], ["黑头"])
+        self.assertEqual(raw_targets[0]["severity"], "重度")
         self.assertEqual(result_repo.created["raw_output"]["generation_context"]["confirmed_focus"], "下巴闭口")
         self.assertNotIn("focus_overrides", result_repo.created["raw_output"]["generation_context"])
         prompt_text = llm.messages[1]["content"][0]["text"]
@@ -260,6 +264,7 @@ class GenerateSkinDiaryToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("生成上下文", prompt_text)
         self.assertIn("下巴闭口", prompt_text)
         self.assertIn("黑头", prompt_text)
+        self.assertIn("严重程度：重度", prompt_text)
 
 
 if __name__ == "__main__":

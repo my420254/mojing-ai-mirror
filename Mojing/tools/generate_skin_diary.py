@@ -414,6 +414,10 @@ class GenerateSkinDiaryTool(Tool):
                     chips.append({
                         "label": label,
                         "isNew": label not in previous_labels,
+                        "severity": _normalize_chip_severity(
+                            item.get("severity"),
+                            fallback=target.get("severity"),
+                        ),
                         "image_urls": list(target.get("image_urls") or []),
                         "analysis": str(item.get("analysis") or fallback_analysis).strip(),
                         "suggestion": str(item.get("suggestion") or fallback_suggestion).strip(),
@@ -427,6 +431,7 @@ class GenerateSkinDiaryTool(Tool):
                 chips.append({
                     "label": label,
                     "isNew": label not in previous_labels,
+                    "severity": _normalize_chip_severity(target.get("severity")),
                     "image_urls": list(target["image_urls"]),
                     "analysis": fallback_analysis,
                     "suggestion": fallback_suggestion,
@@ -534,7 +539,14 @@ class GenerateSkinDiaryTool(Tool):
                 "regions": [],
                 "care_suggestions": [],
                 "image_urls": [],
+                "severity": "",
             })
+            severity = _normalize_chip_severity(
+                signal.get("severity"),
+                fallback=signal.get("severityLevel") or signal.get("severity_level"),
+            )
+            if _severity_rank(severity) > _severity_rank(str(bucket.get("severity") or "")):
+                bucket["severity"] = severity
             for region in cls._split_regions(signal.get("locationText") or signal.get("location_text") or ""):
                 if region not in bucket["regions"]:
                     bucket["regions"].append(region)
@@ -597,7 +609,11 @@ def _build_user_prompt(
     generation_context: dict[str, Any],
 ) -> str:
     issue_lines = [
-        f"- {item['label']}｜部位：{'、'.join(item['regions']) or '未标注'}｜护理建议：{'、'.join(item['care_suggestions']) or '暂无'}"
+        (
+            f"- {item['label']}｜严重程度：{item.get('severity') or '未标注'}"
+            f"｜部位：{'、'.join(item['regions']) or '未标注'}"
+            f"｜护理建议：{'、'.join(item['care_suggestions']) or '暂无'}"
+        )
         for item in issue_targets
     ]
     previous_block = json.dumps(previous_result, ensure_ascii=False, indent=2) if previous_result else "（无历史肌肤日记）"
@@ -645,6 +661,33 @@ def _parse_json(content: str | None) -> dict[str, Any] | None:
     except Exception:
         logger.warning("generate_skin_diary failed to parse JSON: {}", text[:200])
         return None
+
+
+def _normalize_chip_severity(raw: Any, *, fallback: Any = None) -> str:
+    for value in (raw, fallback):
+        text = str(value or "").strip()
+        if not text:
+            continue
+        if text == "重度" or text == "中度":
+            return "重度"
+        if text == "轻度":
+            return "轻度"
+        try:
+            if int(text) >= 2:
+                return "重度"
+            if int(text) == 1:
+                return "轻度"
+        except (TypeError, ValueError):
+            pass
+    return "轻度"
+
+
+def _severity_rank(severity: str) -> int:
+    if severity == "重度":
+        return 2
+    if severity == "轻度":
+        return 1
+    return 0
 
 
 def _normalize_steps(

@@ -1214,10 +1214,12 @@ async def _run_main_turn(
     if opener_text:
         attention_packets.append(AttentionPacket(
             content=(
-                "【已发送给用户的接话短句】\n"
+                "【本轮你已经发送给用户的第一句回复】\n"
                 f"{opener_text}\n\n"
-                "它只表示已收到用户输入，不代表承诺或动作，也不要再次复述同一业务事实。"
-                "不要重复；请基于当前真实状态直接进入下一步回复。"
+                "请把这句话视为你本轮回复的开场句。接下来直接续写新增内容："
+                "回答、追问或调用工具；不要重新接话、不要重复共情，"
+                "不要再说“收到/知道/我懂/确实难受”等开场。"
+                "这句话不代表用户意图已经完成，也不代表任何工具或任务已经执行。"
             ),
             source="first_token_opener",
             priority=70,
@@ -1861,7 +1863,8 @@ def _summarize_prompt_messages(
             ),
             "image_upload_state": "【本轮图片状态】" in joined,
             "first_token_opener": (
-                "【已发送给用户的接话短句】" in joined
+                "【本轮你已经发送给用户的第一句回复】" in joined
+                or "【已发送给用户的接话短句】" in joined
                 or "【本轮已经发送给用户的开场白】" in joined
             ),
             "fetched_historical_image": "【系统补充的历史图片】" in joined,
@@ -1971,7 +1974,11 @@ _ATTENTION_REPORT_SOURCES: dict[str, dict[str, Any]] = {
         "placement": "tail",
         "lifetime": "one_turn",
         "priority": 70,
-        "markers": ("【已发送给用户的接话短句】", "【本轮已经发送给用户的开场白】"),
+        "markers": (
+            "【本轮你已经发送给用户的第一句回复】",
+            "【已发送给用户的接话短句】",
+            "【本轮已经发送给用户的开场白】",
+        ),
     },
     "fetched_historical_image": {
         "provider": "tool_result_bridge",
