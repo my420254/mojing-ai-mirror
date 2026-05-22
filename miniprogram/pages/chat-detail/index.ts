@@ -537,6 +537,7 @@ Page({
   _activeSseTask: null as WechatMiniprogram.RequestTask | null,
   _activeAiStream: null as AiProtocolStreamHandle | null,
   _manualStopSending: false,
+  _isUnloading: false,
   /** 键盘高度监听回调引用，用于 onHide 时精确注销 */
   _keyboardHeightHandler: null as ((res: WechatMiniprogram.OnKeyboardHeightChangeCallbackResult) => void) | null,
   /** WebSocket 新消息监听卸载函数 */
@@ -750,15 +751,8 @@ Page({
   },
 
   onUnload() {
+    this._isUnloading = true
     wx.hideToast()
-    try {
-      this._activeSseTask?.abort()
-    } catch {
-      /* ignore */
-    }
-    this._activeSseTask = null
-    this._activeAiStream?.destroy()
-    this._activeAiStream = null
     try {
       if (this._voiceRecordStarted && this._recorderManager) {
         this._recorderManager.stop()
@@ -1733,10 +1727,11 @@ Page({
           onDone: () => {
             sseDiag.markDone()
             stream.flush()
-            if (!gotFirstData) markUserFailed()
+            if (!gotFirstData && !this._isUnloading) markUserFailed()
             console.log('[chat-detail] SSE 结束')
           },
           onError: (err) => {
+            if (this._isUnloading) return
             if (this._manualStopSending) return
             console.error('[chat-detail] SSE onError', err)
             markUserFailed()
@@ -1745,6 +1740,7 @@ Page({
         },
       )
     } catch (e) {
+      if (this._isUnloading) return
       if (this._manualStopSending) return
       console.error('[chat-detail] sendMessageStream 异常', e)
       stream.destroy()  // 异常时立即停止打字机，避免显示残留内容
@@ -1755,11 +1751,13 @@ Page({
       this._activeSseTask = null
       this._activeAiStream = null
       this._manualStopSending = false
-      this.setData({
-        genieSending: false,
-        inputCanSend: this.computeInputCanSend(this.data.inputValue),
-        messages: enrichAiBubbleFlags(this.data.messages as ChatMessage[], { genieSending: false }),
-      })
+      if (!this._isUnloading) {
+        this.setData({
+          genieSending: false,
+          inputCanSend: this.computeInputCanSend(this.data.inputValue),
+          messages: enrichAiBubbleFlags(this.data.messages as ChatMessage[], { genieSending: false }),
+        })
+      }
       // 不要在 SSE 刚结束立刻拉历史：后端此时可能尚未把本轮 AI 回复落库，getHistory 仍是旧数据，
       // 会把界面覆盖成「最后一条还是旧乱码」。退出再进由 onLoad 拉取即可；若需对齐 msgId 可改延迟刷新。
     }

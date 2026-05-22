@@ -1,5 +1,5 @@
 import { ChatApi, type ChatMessageVO } from '../api/chat'
-import { formatChatHistoryAiPlainText } from './ai-protocol-stream'
+import { formatChatHistoryAiPlainText, splitChatHistoryAiToBubbleTexts } from './ai-protocol-stream'
 import { getAccessToken } from './request'
 
 /** 与 chat-detail / chat 首页一致 */
@@ -25,9 +25,22 @@ export interface GenieFabHistoryResult {
 export function pickGenieSessionListPreview(rawDesc: ChatMessageVO[]): string {
   const list = rawDesc || []
   if (!list.length) return ''
+
+  // 取最新一条 AI 消息的最后一个气泡文本作为预览
+  const latestAi = list.find((m) => m.senderType === 'ai')
+  if (latestAi) {
+    const bubbles = splitChatHistoryAiToBubbleTexts(latestAi.content || '', latestAi.messageType)
+    if (bubbles.length > 0) {
+      const lastBubble = bubbles[bubbles.length - 1]
+      if (lastBubble.length > 36) return `${lastBubble.slice(0, 36)}…`
+      return lastBubble
+    }
+  }
+
+  // 兜底：无 AI 消息时取最新一条任意消息
   const items = mapHistoryToMessageList(list)
-  const firstAi = items.find((it) => it.role === 'ai')
-  const pick = firstAi || items[0]
+  const pick = items[0]
+  if (!pick) return ''
   const text = (pick.content || '').trim()
   if (!text) return ''
   if (text.length > 36) return `${text.slice(0, 36)}…`

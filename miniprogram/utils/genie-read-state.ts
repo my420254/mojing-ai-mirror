@@ -1,4 +1,5 @@
 import type { ChatMessageVO } from '../api/chat'
+import { splitChatHistoryAiToBubbleTexts } from './ai-protocol-stream'
 
 function isUserMessage(m: ChatMessageVO): boolean {
   return (m.senderType || '') === 'user'
@@ -39,20 +40,27 @@ export function computeGenieUnread(
     return { unread: false, unreadCount: 0 }
   }
 
-  const countAi = (rows: ChatMessageVO[]) =>
-    Math.min(99, rows.filter((m) => !isUserMessage(m)).length)
+  const countAiBubbles = (rows: ChatMessageVO[]) => {
+    let total = 0
+    for (const m of rows) {
+      if (isUserMessage(m)) continue
+      const bubbles = splitChatHistoryAiToBubbleTexts(m.content || '', m.messageType)
+      total += bubbles.length || 1
+    }
+    return Math.min(99, total)
+  }
 
   if (!lastReadId) {
-    const n = countAi(list)
+    const n = countAiBubbles(list)
     return { unread: n > 0, unreadCount: n }
   }
 
   const k = list.findIndex((m) => m.messageId === lastReadId)
   if (k < 0) {
-    const n = countAi(list)
+    const n = countAiBubbles(list)
     return { unread: n > 0, unreadCount: n }
   }
   const newerThanRead = list.slice(0, k)
-  const unreadCount = countAi(newerThanRead)
+  const unreadCount = countAiBubbles(newerThanRead)
   return { unread: unreadCount > 0, unreadCount }
 }
