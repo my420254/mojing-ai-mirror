@@ -41,6 +41,8 @@ const INPUT_BAR_TOP_PAD_WITH_PENDING_PX = 12
 const INPUT_BAR_TOP_PAD_TIGHT_PX = 0
 /** 单行「问问魔镜精灵」+ +/发送 行高（.input-card--single-row / .input-card__row） */
 const INPUT_ROW_PX = 48
+/** 魔镜精灵：输入框上方双生成进度胶囊（Figma 253:5029）高度 + 与输入框间距 */
+const GENIE_GENERATION_PROGRESS_STRIP_PX = 41
 /** 魔镜有待传图：.input-card__pending 区块高度，与 index.scss 一致 */
 const PENDING_BLOCK_PX = 80
 const PENDING_PREVIEW_GAP_PX = 0
@@ -65,6 +67,7 @@ function computeMsgListHeights(
   safeAreaBottom: number,
   hasPendingPhoto: boolean,
   pageType: string,
+  hasGenerationProgress: boolean,
 ): { msgListHeightPx: number; msgListBaseHeightPx: number } {
   const { statusBarHeight, screenHeight, windowHeight } = win
   const safeB = Math.max(safeAreaBottom, 8)
@@ -76,8 +79,10 @@ function computeMsgListHeights(
     pageType === 'genie' && hasPendingPhoto
       ? INPUT_BAR_TOP_PAD_WITH_PENDING_PX
       : INPUT_BAR_TOP_PAD_TIGHT_PX
+  const generationProgressPx =
+    pageType === 'genie' && hasGenerationProgress ? GENIE_GENERATION_PROGRESS_STRIP_PX : 0
   const inputStripPx =
-    inputBarTopPadPx + cardInnerPx + safeB + MSG_LIST_STRIP_FUDGE_PX
+    inputBarTopPadPx + generationProgressPx + cardInnerPx + safeB + MSG_LIST_STRIP_FUDGE_PX
   const screenH = screenHeight || windowHeight || 667
   const statusH = statusBarHeight || 0
   const msgListHeightPx = Math.max(
@@ -366,6 +371,30 @@ interface ChatMessage {
   mirrorThinkingUi?: boolean
 }
 
+type GenerationProgressKind = 'deep-report' | 'skin-diary'
+
+interface GenerationProgressCard {
+  kind: GenerationProgressKind
+  title: string
+  progress: number
+  tone: 'deep' | 'diary'
+}
+
+const GENIE_GENERATION_PROGRESS_CARDS: GenerationProgressCard[] = [
+  {
+    kind: 'deep-report',
+    title: '深度报告',
+    progress: 42,
+    tone: 'deep',
+  },
+  {
+    kind: 'skin-diary',
+    title: '肌肤日记',
+    progress: 52,
+    tone: 'diary',
+  },
+]
+
 /** 魔镜精灵头像：包内 PNG（见 `constants/figma-assets`） */
 const FAIRY_AVATAR_SRC = FIGMA_FAIRY_AVATAR
 
@@ -557,6 +586,8 @@ Page({
     historyLoading: false,
     /** 魔镜精灵：未登录时展示登录引导，禁止发消息 */
     genieChatNeedLogin: false,
+    /** 魔镜精灵：输入框上方前端临时生成任务进度入口；不写入聊天消息 */
+    generationProgressCards: [] as GenerationProgressCard[],
     /** 精灵服务内登录弹层（保持当前页底图） */
     showLoginSheet: false,
     /** 深度报告：SSE 发送中，禁止重复提交 */
@@ -595,16 +626,20 @@ Page({
       Math.round(windowWidth - menu.left + 8),
     )
 
+    const isGenie = type === 'genie'
+    const genieLoggedIn = Boolean(getAccessToken())
+    const genieChatNeedLogin = isGenie && !genieLoggedIn
+    const generationProgressCards = isGenie && genieLoggedIn
+      ? GENIE_GENERATION_PROGRESS_CARDS
+      : []
     const { msgListHeightPx, msgListBaseHeightPx: initialMsgListBase } = computeMsgListHeights(
       win,
       Math.max(safeAreaBottom, 8),
       false,
       type,
+      generationProgressCards.length > 0,
     )
 
-    const isGenie = type === 'genie'
-    const genieLoggedIn = Boolean(getAccessToken())
-    const genieChatNeedLogin = isGenie && !genieLoggedIn
     const messages = isGenie
       ? []
       : (config.messages || []).map((m, i) => ({
@@ -626,6 +661,7 @@ Page({
       messages,
       genieChatNeedLogin,
       historyLoading: isGenie && genieLoggedIn,
+      generationProgressCards,
       deviceList: [],
       inputCanSend: false,
       reportId,
@@ -679,18 +715,32 @@ Page({
 
   },
 
+  shouldShowGenerationProgressStrip(): boolean {
+    return (
+      this.data.type === 'genie' &&
+      !this.data.genieChatNeedLogin &&
+      (this.data.generationProgressCards || []).length > 0
+    )
+  },
+
   /**
    * 待传图条显隐时重算消息区高度，使列表底部与底栏上沿对齐；键盘弹起时仍按新基准减去 keyboardBottom。
    */
   _msgListHeightsDataForInputStrip(
     hasPendingPhoto: boolean,
+    hasGenerationProgressOverride?: boolean,
   ): { msgListHeightPx: number; msgListBaseHeightPx: number } {
+    const hasGenerationProgress =
+      hasGenerationProgressOverride !== undefined
+        ? hasGenerationProgressOverride
+        : this.shouldShowGenerationProgressStrip()
     const win = wx.getSystemInfoSync()
     const { msgListHeightPx: base, msgListBaseHeightPx: baseH } = computeMsgListHeights(
       win,
       this.data.safeAreaBottom,
       hasPendingPhoto,
       this.data.type,
+      hasGenerationProgress,
     )
     const kb = this.data.keyboardBottom || 0
     return {
@@ -1004,11 +1054,16 @@ Page({
           showAttach: false,
           pendingPhotoPath: '',
           pendingImages: [],
-          ...this._msgListHeightsDataForInputStrip(false),
+          generationProgressCards: [],
+          ...this._msgListHeightsDataForInputStrip(false, false),
         })
       } else {
         const wasNeedLogin = this.data.genieChatNeedLogin
-        this.setData({ genieChatNeedLogin: false })
+        this.setData({
+          genieChatNeedLogin: false,
+          generationProgressCards: GENIE_GENERATION_PROGRESS_CARDS,
+          ...this._msgListHeightsDataForInputStrip(this.data.pendingImages.length > 0, true),
+        })
         if (wasNeedLogin) {
           this.setData({ historyLoading: true })
           void this.loadChatHistoryForGenie()
@@ -1112,6 +1167,8 @@ Page({
       showLoginSheet: false,
       genieChatNeedLogin: false,
       historyLoading: true,
+      generationProgressCards: GENIE_GENERATION_PROGRESS_CARDS,
+      ...this._msgListHeightsDataForInputStrip(false, true),
     })
     void this.loadChatHistoryForGenie()
   },
@@ -1295,6 +1352,18 @@ Page({
     wx.navigateBack()
   },
 
+  onGenerationProgressTap(e: WechatMiniprogram.TouchEvent) {
+    const kind = String(e.currentTarget.dataset.kind || '') as GenerationProgressKind
+    if (kind !== 'deep-report' && kind !== 'skin-diary') return
+    this.setData({ showAttach: false })
+    wx.navigateTo({
+      url: `/pages/generation-progress/index?kind=${kind}`,
+      fail: () => {
+        wx.showToast({ title: '暂时无法打开进度页', icon: 'none' })
+      },
+    })
+  },
+
   toggleThinking(e: WechatMiniprogram.TouchEvent) {
     const idx = e.currentTarget.dataset.idx as number
     const key = `messages[${idx}].thinkingOpen`
@@ -1456,7 +1525,12 @@ Page({
   ) {
     if (!getAccessToken()) {
       wx.showToast({ title: '请先登录后再发送', icon: 'none' })
-      this.setData({ genieChatNeedLogin: true, messages: [] })
+      this.setData({
+        genieChatNeedLogin: true,
+        generationProgressCards: [],
+        messages: [],
+        ...this._msgListHeightsDataForInputStrip(false, false),
+      })
       return
     }
     const stripped = String(text || '').trim()

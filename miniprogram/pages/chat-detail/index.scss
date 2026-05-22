@@ -680,6 +680,118 @@
   display: block;
 }
 
+// 魔镜精灵输入框上方双生成进度入口（Figma 新手期 ui 253:5029）
+.generation-progress-strip {
+  height: 41px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+.generation-progress-hit {
+  width: 140px;
+  height: 41px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+.generation-progress-hit--pressed {
+  opacity: 0.72;
+}
+
+.generation-progress-pill {
+  width: 140px;
+  height: 28px;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  border-radius: 9999px;
+  border: 1px solid #f3cfcb;
+  background: #fff7f5;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px 0 10px;
+  overflow: hidden;
+}
+
+.generation-progress-pill__ring {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 2px solid #dd927f;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #fff7f5;
+}
+
+.generation-progress-pill--diary .generation-progress-pill__ring {
+  border-color: #d77c8f;
+}
+
+.generation-progress-pill__ring-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #dd927f;
+}
+
+.generation-progress-pill--diary .generation-progress-pill__ring-dot {
+  background: #d77c8f;
+}
+
+.generation-progress-pill__body {
+  width: 86px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.generation-progress-pill__label {
+  display: block;
+  height: 14px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 14px;
+  color: #7a4030;
+  white-space: nowrap;
+}
+
+.generation-progress-pill__track {
+  width: 86px;
+  height: 4px;
+  border-radius: 9999px;
+  background: #f0e6e0;
+  overflow: hidden;
+}
+
+.generation-progress-pill__bar {
+  height: 4px;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #ffc5b8 0%, #f3cfcb 100%);
+}
+
+.generation-progress-pill--diary .generation-progress-pill__bar {
+  background: linear-gradient(90deg, #ffb2c2 0%, #f3cfcb 100%);
+}
+
+.generation-progress-pill__chevron {
+  width: 12px;
+  flex-shrink: 0;
+  color: #c4917e;
+  font-size: 14px;
+  line-height: 1;
+  text-align: center;
+  transform: translateY(-1px);
+}
+
 // Figma 8:3792 — pill card（报告等模式）；粉边 + 浅阴影
 .input-card {
   background: #ffffff;
@@ -866,6 +978,10 @@
   padding: 8px 0;
   box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.08);
   z-index: 110;
+}
+
+.attach-panel--with-generation-progress {
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 109px);
 }
 
 .attach-item {

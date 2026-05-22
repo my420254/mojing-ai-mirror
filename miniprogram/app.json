@@ -16,6 +16,7 @@
     "pages/wifi-setup/index",
     "pages/bind-result/index",
     "pages/chat-detail/index",
+    "pages/generation-progress/index",
     "pages/camera/index",
     "pages/report-history/index",
     "pages/skin-diary-history-detail/index",
