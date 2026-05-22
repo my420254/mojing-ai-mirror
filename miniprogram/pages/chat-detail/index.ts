@@ -21,7 +21,7 @@ import {
   type AiProtocolStreamMessage,
 } from '../../utils/ai-protocol-stream'
 import DeviceApi from '../../api/device'
-import { DeepReportChatApi } from '../../api/deep-report'
+import DeepReportApi, { DeepReportChatApi, type DeepReportProgressRespVO } from '../../api/deep-report'
 import { mapDeviceListToSheetItems } from '../../utils/device-display-names'
 import { setGenieLastReadMessageId } from '../../utils/genie-read-state'
 import { getStoredUserDisplayName, substituteUserPlaceholders } from '../../utils/user-info'
@@ -378,22 +378,45 @@ interface GenerationProgressCard {
   title: string
   progress: number
   tone: 'deep' | 'diary'
+  status?: string
+  reportId?: string
 }
 
-const GENIE_GENERATION_PROGRESS_CARDS: GenerationProgressCard[] = [
-  {
-    kind: 'deep-report',
-    title: '深度报告',
-    progress: 42,
-    tone: 'deep',
-  },
-  {
+const SKIN_DIARY_GENERATION_PROGRESS_CARD: GenerationProgressCard = {
     kind: 'skin-diary',
     title: '肌肤日记',
     progress: 52,
     tone: 'diary',
-  },
-]
+}
+
+function buildGenerationProgressCards(
+  deepProgress?: DeepReportProgressRespVO | null,
+): GenerationProgressCard[] {
+  const cards: GenerationProgressCard[] = []
+  const deepPercent = normalizePercent(
+    deepProgress?.progressPercent ?? deepProgress?.progress,
+  )
+  const shouldShowDeep =
+    !!deepProgress &&
+    Boolean(deepProgress.taskId || deepProgress.reportId || deepProgress.resultId)
+  if (shouldShowDeep) {
+    cards.push({
+      kind: 'deep-report',
+      title: deepProgress.title || '深度报告',
+      progress: deepPercent,
+      tone: 'deep',
+      status: deepProgress.status,
+      reportId: deepProgress.reportId || deepProgress.resultId,
+    })
+  }
+  cards.push({ ...SKIN_DIARY_GENERATION_PROGRESS_CARD })
+  return cards
+}
+
+function normalizePercent(raw: unknown): number {
+  const value = typeof raw === 'number' && Number.isFinite(raw) ? raw : 0
+  return Math.max(0, Math.min(100, Math.round(value)))
+}
 
 /** 魔镜精灵头像：包内 PNG（见 `constants/figma-assets`） */
 const FAIRY_AVATAR_SRC = FIGMA_FAIRY_AVATAR
@@ -546,6 +569,8 @@ Page({
   _historySessionId: '',
   /** 上滑加载锁，防止并发 */
   _loadingMoreLock: false,
+  _generationProgressTimer: 0,
+  _generationProgressRequestSeq: 0,
 
   data: {
     statusBarHeight: 0,
@@ -631,7 +656,7 @@ Page({
     const genieLoggedIn = Boolean(getAccessToken())
     const genieChatNeedLogin = isGenie && !genieLoggedIn
     const generationProgressCards = isGenie && genieLoggedIn
-      ? GENIE_GENERATION_PROGRESS_CARDS
+      ? buildGenerationProgressCards(null)
       : []
     const { msgListHeightPx, msgListBaseHeightPx: initialMsgListBase } = computeMsgListHeights(
       win,
@@ -670,6 +695,7 @@ Page({
 
     // 魔镜精灵：已登录才拉历史；未登录仅展示登录引导
     if (isGenie && genieLoggedIn) {
+      this.startGenerationProgressPolling()
       void this.loadChatHistoryForGenie()
     }
     // 深度报告：加载历史对话
@@ -750,8 +776,44 @@ Page({
     }
   },
 
+  startGenerationProgressPolling() {
+    this.stopGenerationProgressPolling()
+    if (this.data.type !== 'genie' || this.data.genieChatNeedLogin || !getAccessToken()) return
+    void this.refreshGenerationProgressCards()
+    this._generationProgressTimer = setInterval(() => {
+      void this.refreshGenerationProgressCards()
+    }, 30000) as unknown as number
+  },
+
+  stopGenerationProgressPolling() {
+    if (this._generationProgressTimer) {
+      clearInterval(this._generationProgressTimer)
+      this._generationProgressTimer = 0
+    }
+    this._generationProgressRequestSeq += 1
+  },
+
+  async refreshGenerationProgressCards() {
+    if (this.data.type !== 'genie' || this.data.genieChatNeedLogin || !getAccessToken()) return
+    const seq = ++this._generationProgressRequestSeq
+    try {
+      const res = await DeepReportApi.getProgress({ showLoading: false, showError: false })
+      if (seq !== this._generationProgressRequestSeq) return
+      if (this.data.type !== 'genie' || this.data.genieChatNeedLogin || !getAccessToken()) return
+      const deepProgress = res.code === 0 ? res.data : null
+      const cards = buildGenerationProgressCards(deepProgress || null)
+      this.setData({
+        generationProgressCards: cards,
+        ...this._msgListHeightsDataForInputStrip(this.data.pendingImages.length > 0, cards.length > 0),
+      })
+    } catch (err) {
+      console.warn('[chat-detail][generation-progress] refresh failed', err)
+    }
+  },
+
   onUnload() {
     this._isUnloading = true
+    this.stopGenerationProgressPolling()
     wx.hideToast()
     try {
       if (this._voiceRecordStarted && this._recorderManager) {
@@ -1038,6 +1100,7 @@ Page({
     if (this.data.type === 'genie') {
       const loggedIn = Boolean(getAccessToken())
       if (!loggedIn) {
+        this.stopGenerationProgressPolling()
         this.setData({
           genieChatNeedLogin: true,
           historyLoading: false,
@@ -1053,11 +1116,13 @@ Page({
         })
       } else {
         const wasNeedLogin = this.data.genieChatNeedLogin
+        const generationProgressCards = buildGenerationProgressCards(null)
         this.setData({
           genieChatNeedLogin: false,
-          generationProgressCards: GENIE_GENERATION_PROGRESS_CARDS,
-          ...this._msgListHeightsDataForInputStrip(this.data.pendingImages.length > 0, true),
+          generationProgressCards,
+          ...this._msgListHeightsDataForInputStrip(this.data.pendingImages.length > 0, generationProgressCards.length > 0),
         })
+        this.startGenerationProgressPolling()
         if (wasNeedLogin) {
           this.setData({ historyLoading: true })
           void this.loadChatHistoryForGenie()
@@ -1137,6 +1202,7 @@ Page({
    * （进入时已在 loadChatHistoryForGenie 写入；此处覆盖用户停留期间产生的新消息。）
    */
   onHide() {
+    this.stopGenerationProgressPolling()
     // 页面隐藏时注销键盘监听，防止在其他页面误触发
     if (this._keyboardHeightHandler) {
       wx.offKeyboardHeightChange(this._keyboardHeightHandler)
@@ -1157,13 +1223,15 @@ Page({
   },
 
   onLoginSheetSuccess() {
+    const generationProgressCards = buildGenerationProgressCards(null)
     this.setData({
       showLoginSheet: false,
       genieChatNeedLogin: false,
       historyLoading: true,
-      generationProgressCards: GENIE_GENERATION_PROGRESS_CARDS,
-      ...this._msgListHeightsDataForInputStrip(false, true),
+      generationProgressCards,
+      ...this._msgListHeightsDataForInputStrip(false, generationProgressCards.length > 0),
     })
+    this.startGenerationProgressPolling()
     void this.loadChatHistoryForGenie()
   },
 
@@ -1350,8 +1418,21 @@ Page({
     const kind = String(e.currentTarget.dataset.kind || '') as GenerationProgressKind
     if (kind !== 'deep-report' && kind !== 'skin-diary') return
     this.setData({ showAttach: false })
+    const card = (this.data.generationProgressCards || []).find((item) => item.kind === kind)
+    if (kind === 'deep-report' && card?.status === 'completed' && card.reportId) {
+      wx.navigateTo({
+        url: `/pages/deep-report/index?reportId=${encodeURIComponent(card.reportId)}`,
+        fail: () => {
+          wx.showToast({ title: '暂时无法打开报告', icon: 'none' })
+        },
+      })
+      return
+    }
+    const reportIdQuery = kind === 'deep-report' && card?.reportId
+      ? `&reportId=${encodeURIComponent(card.reportId)}`
+      : ''
     wx.navigateTo({
-      url: `/pages/generation-progress/index?kind=${kind}`,
+      url: `/pages/generation-progress/index?kind=${kind}${reportIdQuery}`,
       fail: () => {
         wx.showToast({ title: '暂时无法打开进度页', icon: 'none' })
       },

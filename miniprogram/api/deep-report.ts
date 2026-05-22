@@ -40,6 +40,37 @@ export interface DeepReportRespVO {
   createTime?: string
 }
 
+export interface DeepReportProgressStepVO {
+  stageCode: string
+  label: string
+  state: 'done' | 'active' | 'pending'
+  statusText?: string
+}
+
+export interface DeepReportProgressRespVO {
+  taskId?: string
+  taskType?: string
+  status?: 'running' | 'completed' | 'failed' | string
+  stageCode?: string
+  stageName?: string
+  progress?: number
+  progressPercent?: number
+  estimatedSeconds?: number
+  remainingSeconds?: number
+  reportId?: string
+  resultId?: string
+  errorCode?: string
+  errorMessage?: string
+  title?: string
+  statusLabel?: string
+  currentTitle?: string
+  eta?: string
+  tipLines?: string[]
+  steps?: DeepReportProgressStepVO[]
+  createdAt?: string
+  updatedAt?: string
+}
+
 const defaultCustom: Partial<RequestCustom> = {
   showLoading: true,
   loadingMsg: '加载中',
@@ -93,6 +124,23 @@ export const DeepReportApi = {
         showSuccess: false,
         showError: false,
         ...custom,
+      },
+    })
+  },
+
+  /** GET /report/progress — 当前用户最新深度报告生成进度 */
+  getProgress(reportIdOrCustom?: string | Partial<RequestCustom>, custom?: Partial<RequestCustom>) {
+    const reportId = typeof reportIdOrCustom === 'string' ? reportIdOrCustom.trim() : ''
+    const customOptions = typeof reportIdOrCustom === 'string' ? custom : reportIdOrCustom
+    return request<DeepReportProgressRespVO | null>({
+      url: '/report/progress',
+      method: 'GET',
+      params: reportId ? { reportId } : undefined,
+      custom: {
+        showLoading: false,
+        showSuccess: false,
+        showError: false,
+        ...customOptions,
       },
     })
   },

@@ -1,4 +1,8 @@
 import { SKIN_DIARY_SPRITE_ELF } from '../../constants/ui-assets'
+import DeepReportApi, {
+  type DeepReportProgressRespVO,
+  type DeepReportProgressStepVO,
+} from '../../api/deep-report'
 
 type GenerationKind = 'deep-report' | 'skin-diary'
 type GenerationStatus = 'progress' | 'done'
@@ -28,6 +32,7 @@ interface PageData extends ProgressConfig {
   statusBarHeight: number
   isDone: boolean
   doneImageSrc: string
+  reportId: string
 }
 
 const DEEP_REPORT_STEPS: GenerationStep[] = [
@@ -52,15 +57,15 @@ const MOCK_PROGRESS_CONFIG: Record<GenerationKind, ProgressConfig> = {
     kind: 'deep-report',
     theme: 'deep',
     title: '深度报告',
-    progress: 69,
+    progress: 0,
     statusLabel: '生成中',
-    currentTitle: '深层内容生成',
-    eta: '约 4 分钟',
+    currentTitle: '加载中',
+    eta: '',
     tipLines: [
       '报告生成大约需要 10 分钟，你可以先去做别的事',
       '完成后结果会帮你保留，随时可以回来查看',
     ],
-    steps: DEEP_REPORT_STEPS,
+    steps: DEEP_REPORT_STEPS.map((step) => ({ ...step, state: 'pending', statusText: '' })),
     doneTitle: '深度报告已生成完成',
   },
   'skin-diary': {
@@ -100,11 +105,58 @@ function markAllStepsDone(steps: GenerationStep[]): GenerationStep[] {
   }))
 }
 
+function normalizePercent(raw: unknown): number {
+  const value = typeof raw === 'number' && Number.isFinite(raw) ? raw : 0
+  return Math.max(0, Math.min(100, Math.round(value)))
+}
+
+function normalizeSteps(raw: DeepReportProgressStepVO[] | undefined): GenerationStep[] {
+  if (!raw || !raw.length) return cloneSteps(DEEP_REPORT_STEPS)
+  return raw.map((step) => ({
+    label: step.label,
+    state: step.state === 'done' || step.state === 'active' || step.state === 'pending'
+      ? step.state
+      : 'pending',
+    statusText: step.statusText || '',
+  }))
+}
+
+function etaFromSeconds(seconds: number | undefined): string {
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds)) return '约 4 分钟'
+  if (seconds <= 0) return '已完成'
+  return `约 ${Math.max(1, Math.ceil(seconds / 60))} 分钟`
+}
+
+function configFromDeepProgress(progress: DeepReportProgressRespVO): ProgressConfig {
+  const percent = normalizePercent(progress.progressPercent ?? progress.progress)
+  const isDone = progress.status === 'completed' || percent >= 100
+  const steps = normalizeSteps(progress.steps)
+  return {
+    kind: 'deep-report',
+    theme: 'deep',
+    title: progress.title || '深度报告',
+    progress: percent,
+    statusLabel: progress.statusLabel || (isDone ? '已完成' : '生成中'),
+    currentTitle: progress.currentTitle || progress.stageName || '深层内容生成',
+    eta: progress.eta || etaFromSeconds(progress.remainingSeconds),
+    tipLines: progress.tipLines?.length
+      ? progress.tipLines
+      : MOCK_PROGRESS_CONFIG['deep-report'].tipLines,
+    steps: isDone ? markAllStepsDone(steps) : steps,
+    doneTitle: '深度报告已生成完成',
+  }
+}
+
 Page({
+  _progressTimer: 0,
+  _kind: 'skin-diary' as GenerationKind,
+  _reportId: '',
+
   data: {
     statusBarHeight: 0,
     isDone: false,
     doneImageSrc: SKIN_DIARY_SPRITE_ELF,
+    reportId: '',
     ...MOCK_PROGRESS_CONFIG['skin-diary'],
     steps: cloneSteps(MOCK_PROGRESS_CONFIG['skin-diary'].steps),
   } as PageData,
@@ -113,6 +165,8 @@ Page({
     const sys = wx.getSystemInfoSync()
     const kind = normalizeKind(options.kind)
     const status = normalizeStatus(options.status)
+    this._kind = kind
+    this._reportId = String(options.reportId || '').trim()
     const config = MOCK_PROGRESS_CONFIG[kind]
     const isDone = status === 'done' || config.progress >= 100
     this.setData({
@@ -121,7 +175,97 @@ Page({
       ...config,
       steps: isDone ? markAllStepsDone(config.steps) : cloneSteps(config.steps),
       doneImageSrc: SKIN_DIARY_SPRITE_ELF,
+      reportId: this._reportId,
     })
+    if (kind === 'deep-report') {
+      void this.refreshDeepReportProgress()
+      this.startDeepReportPolling()
+    }
+  },
+
+  onUnload() {
+    this.stopDeepReportPolling()
+  },
+
+  startDeepReportPolling() {
+    this.stopDeepReportPolling()
+    this._progressTimer = setInterval(() => {
+      void this.refreshDeepReportProgress()
+    }, 10000) as unknown as number
+  },
+
+  stopDeepReportPolling() {
+    if (this._progressTimer) {
+      clearInterval(this._progressTimer)
+      this._progressTimer = 0
+    }
+  },
+
+  async refreshDeepReportProgress() {
+    if (this._kind !== 'deep-report') return
+    try {
+      const res = await DeepReportApi.getProgress(this._reportId, { showLoading: false, showError: false })
+      if (res.code !== 0 || !res.data) {
+        this.setData({
+          progress: 0,
+          statusLabel: '暂无任务',
+          currentTitle: '暂无生成任务',
+          eta: '',
+          steps: cloneSteps(DEEP_REPORT_STEPS).map((step) => ({
+            ...step,
+            state: 'pending',
+            statusText: '',
+          })),
+          tipLines: ['当前没有正在生成的深度报告', '你可以回到魔镜精灵继续触发生成'],
+          isDone: false,
+        })
+        this.stopDeepReportPolling()
+        return
+      }
+      if (this._reportId && res.data.reportId && res.data.reportId !== this._reportId) {
+        this.setData({
+          progress: 0,
+          statusLabel: '暂无任务',
+          currentTitle: '暂无生成任务',
+          eta: '',
+          steps: cloneSteps(DEEP_REPORT_STEPS).map((step) => ({
+            ...step,
+            state: 'pending',
+            statusText: '',
+          })),
+          tipLines: ['当前报告暂无生成进度', '你可以回到魔镜精灵查看最新任务'],
+          isDone: false,
+        })
+        this.stopDeepReportPolling()
+        return
+      }
+      const config = configFromDeepProgress(res.data)
+      const isDone = res.data.status === 'completed' || config.progress >= 100
+      this.setData({
+        ...config,
+        isDone,
+        steps: isDone ? markAllStepsDone(config.steps) : config.steps,
+        reportId: res.data.reportId || res.data.resultId || this._reportId,
+      })
+      if (isDone || res.data.status === 'failed') {
+        this.stopDeepReportPolling()
+      }
+    } catch (err) {
+      console.warn('[generation-progress] refresh deep report failed', err)
+      this.setData({
+        progress: 0,
+        statusLabel: '暂时无法获取',
+        currentTitle: '进度加载失败',
+        eta: '',
+        steps: cloneSteps(DEEP_REPORT_STEPS).map((step) => ({
+          ...step,
+          state: 'pending',
+          statusText: '',
+        })),
+        tipLines: ['当前网络不稳定，稍后回来会继续同步结果'],
+        isDone: false,
+      })
+    }
   },
 
   goBack() {
