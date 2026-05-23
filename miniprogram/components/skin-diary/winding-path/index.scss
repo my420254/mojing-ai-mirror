@@ -50,10 +50,11 @@
 
 .winding-path__crown {
   position: absolute;
-  width: 72rpx;
-  height: 62rpx;
+  width: 90rpx;
+  height: 78rpx;
   z-index: 0;
   transform: translate(-50%, -100%);
+  filter: drop-shadow(0 2rpx 6rpx rgba(180, 140, 60, 0.35));
 }
 
 .winding-path__node {

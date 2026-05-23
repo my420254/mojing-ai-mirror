@@ -4,6 +4,7 @@ import { SKIN_DIARY_ICON_DIARY } from '../../../constants/ui-assets'
 import { bumpChatListActivityForConversationType } from '../../../utils/chat-list-activity'
 import { takePendingSkinDiaryHistoryChatRecord } from '../../../utils/skin-diary-history-selection'
 import { wsManager } from '../../../utils/ws-manager'
+import { eventHubManager, EventHubSession } from '../../../utils/event-hub-manager'
 import { getAccessToken } from '../../../utils/request'
 
 // ---------------------------------------------------------------------------
@@ -102,6 +103,8 @@ Page({
   _historySourceRecord: null as HistoryListItem | null,
   /** WebSocket 新消息监听卸载函数 */
   _unsubscribeWs: null as (() => void) | null,
+  /** Event Hub SSE 监听卸载函数 */
+  _unsubscribeEventHub: null as (() => void) | null,
 
   data: {
     statusBarHeight: 0,
@@ -187,6 +190,14 @@ Page({
         }
       })
     }
+    // 连接 Event Hub SSE，监听肌肤日记 Agent 主动推送
+    if (getAccessToken()) {
+      this._unsubscribeEventHub = eventHubManager.subscribe(EventHubSession.skinDiary(), () => {
+        if (!this.data.streaming && !this.data.sendError) {
+          void this.refreshMessagesIncremental()
+        }
+      })
+    }
   },
 
   onHide() {
@@ -196,6 +207,10 @@ Page({
     if (this._unsubscribeWs) {
       this._unsubscribeWs()
       this._unsubscribeWs = null
+    }
+    if (this._unsubscribeEventHub) {
+      this._unsubscribeEventHub()
+      this._unsubscribeEventHub = null
     }
   },
 

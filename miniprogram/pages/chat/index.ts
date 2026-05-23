@@ -27,6 +27,7 @@ import {
 } from '../../utils/genie-read-state'
 import { getAccessToken } from '../../utils/request'
 import { wsManager } from '../../utils/ws-manager'
+import { eventHubManager, EventHubSession } from '../../utils/event-hub-manager'
 import {
   ensureCustomTabBarVisible,
   isSkinDiaryTabBarUnlocked,
@@ -246,6 +247,8 @@ Page({
   _dir: '' as '' | 'h' | 'v',
   /** WebSocket 新消息监听卸载函数 */
   _unsubscribeWs: null as (() => void) | null,
+  /** Event Hub SSE 监听卸载函数 */
+  _unsubscribeEventHub: null as (() => void) | null,
 
   /**
    * 全量 4 行排序结果写入；同时生成 conversationsView，与底部「肌肤日记」Tab 同步解锁。
@@ -503,6 +506,18 @@ Page({
         void this.syncReportEntryLockState()
         void this.autoUnlockSkinDiaryIfHasRecords()
       })
+      // 连接 Event Hub SSE，监听 Agent 主动推送事件
+      const unsubs: (() => void)[] = []
+      unsubs.push(eventHubManager.subscribe(EventHubSession.main(), () => {
+        void this.silentRefreshGenieRow()
+      }))
+      unsubs.push(eventHubManager.subscribe(EventHubSession.deepReport(), () => {
+        void this.syncReportEntryLockState()
+      }))
+      unsubs.push(eventHubManager.subscribe(EventHubSession.skinDiary(), () => {
+        void this.autoUnlockSkinDiaryIfHasRecords()
+      }))
+      this._unsubscribeEventHub = () => { unsubs.forEach((fn) => fn()) }
     }
     void this.syncReportEntryLockState()
   },
@@ -512,6 +527,10 @@ Page({
     if (this._unsubscribeWs) {
       this._unsubscribeWs()
       this._unsubscribeWs = null
+    }
+    if (this._unsubscribeEventHub) {
+      this._unsubscribeEventHub()
+      this._unsubscribeEventHub = null
     }
   },
 
@@ -752,6 +771,10 @@ Page({
     if (this._unsubscribeWs) {
       this._unsubscribeWs()
       this._unsubscribeWs = null
+    }
+    if (this._unsubscribeEventHub) {
+      this._unsubscribeEventHub()
+      this._unsubscribeEventHub = null
     }
     this._setCustomTabBarHidden(false)
   },

@@ -30,6 +30,7 @@ import { getAccessToken } from '../../utils/request'
 import { bumpChatListActivityForConversationType } from '../../utils/chat-list-activity'
 import { sseDiag } from '../../utils/sse-diagnostics'
 import { wsManager } from '../../utils/ws-manager'
+import { eventHubManager, EventHubSession } from '../../utils/event-hub-manager'
 
 /** 与 pages/chat/index 一致，用于 /chat/history */
 const MOJING_CHAT_SESSION_STORAGE_KEY = 'mojing-chat-active-session-id'
@@ -614,6 +615,8 @@ Page({
   _keyboardHeightHandler: null as ((res: WechatMiniprogram.OnKeyboardHeightChangeCallbackResult) => void) | null,
   /** WebSocket 新消息监听卸载函数 */
   _unsubscribeWs: null as (() => void) | null,
+  /** Event Hub SSE 监听卸载函数 */
+  _unsubscribeEventHub: null as (() => void) | null,
   /** 当前会话 ID，用于分页加载历史 */
   _historySessionId: '',
   /** 上滑加载锁，防止并发 */
@@ -966,6 +969,10 @@ Page({
       this._unsubscribeWs()
       this._unsubscribeWs = null
     }
+    if (this._unsubscribeEventHub) {
+      this._unsubscribeEventHub()
+      this._unsubscribeEventHub = null
+    }
   },
 
   _onRecorderManagerStop(res: { tempFilePath: string; duration: number; fileSize?: number }) {
@@ -1313,6 +1320,24 @@ Page({
           void this.refreshMessagesIncremental()
         }
       })
+    }
+    // 连接 Event Hub SSE，按类型订阅对应 session
+    if (getAccessToken()) {
+      const unsubs: (() => void)[] = []
+      if (this.data.type === 'genie') {
+        unsubs.push(eventHubManager.subscribe(EventHubSession.main(), () => {
+          if (!this.data.genieSending && !this._activeSseTask && !this._activeAiStream) {
+            void this.refreshMessagesIncremental()
+          }
+        }))
+      } else if (this.data.type === 'report') {
+        unsubs.push(eventHubManager.subscribe(EventHubSession.deepReport(), () => {
+          void this.loadDeepReportHistory()
+        }))
+      }
+      if (unsubs.length) {
+        this._unsubscribeEventHub = () => { unsubs.forEach((fn) => fn()) }
+      }
     }
   },
 
