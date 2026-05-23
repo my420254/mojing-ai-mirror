@@ -165,6 +165,49 @@ class RuntimeTaskRepository:
                 )
         return await self.get(task_id)
 
+    async def mark_progress(
+        self,
+        task: TaskEnvelope | str,
+        *,
+        stage_code: str,
+        progress_percent: int,
+        current_title: str,
+        summary: str | None = None,
+        stage_name: str | None = None,
+    ) -> RuntimeTaskRecord | None:
+        """Merge display progress into output_json without changing lifecycle status."""
+        now = _now()
+        task_id = _task_id(task)
+        async with self._db.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    "SELECT output_json FROM nb_runtime_tasks WHERE task_id=%s",
+                    (task_id,),
+                )
+                row = await cur.fetchone()
+                output = _parse_json(row[0] if row else None)
+                percent = max(0, min(100, int(progress_percent)))
+                output.update({
+                    "stageCode": str(stage_code or "").strip(),
+                    "progress": percent,
+                    "progressPercent": percent,
+                    "currentTitle": str(current_title or "").strip(),
+                    "progressUpdatedAt": now,
+                })
+                if stage_name:
+                    output["stageName"] = str(stage_name).strip()
+                await cur.execute(
+                    """
+                    UPDATE nb_runtime_tasks
+                    SET output_json=%s,
+                        summary=COALESCE(%s, summary),
+                        updated_at=%s
+                    WHERE task_id=%s AND status NOT IN ('succeeded', 'failed')
+                    """,
+                    (_json_or_none(output), summary, now, task_id),
+                )
+        return await self.get(task_id)
+
     async def mark_wait_external(
         self,
         task: TaskEnvelope | str,

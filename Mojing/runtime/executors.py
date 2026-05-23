@@ -420,6 +420,7 @@ def make_skin_diary_generation_executor(
     skin_profile_repo: "SkinProfileRepository",
     skin_diary_result_repo: "SkinDiaryResultRepository",
     skincare_cabinet_repo: "SkincareCabinetRepository | None" = None,
+    runtime_task_repo: Any | None = None,
     publish_fn: Callable[[str, str, dict[str, Any]], Awaitable[int]] | None = None,
     activation_service: RuntimeActivationService | None = None,
     tenant_state_repo: "TenantStateRepository | None" = None,
@@ -443,6 +444,28 @@ def make_skin_diary_generation_executor(
         if not session_key:
             session_key = f"skin_diary:{tenant_key}"
 
+        async def publish_progress(stage_code: str, progress_percent: int, current_title: str) -> None:
+            if runtime_task_repo is None:
+                return
+            try:
+                await runtime_task_repo.mark_progress(
+                    task,
+                    stage_code=stage_code,
+                    progress_percent=progress_percent,
+                    current_title=current_title,
+                    summary=f"skin diary generation {current_title}",
+                    stage_name=current_title,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "skin_diary_generation progress write failed: tenant={} task_id={} stage={} err={}",
+                    tenant_key,
+                    task.task_id,
+                    stage_code,
+                    exc,
+                )
+
+        await publish_progress("task_created", 5, "任务创建")
         tool = GenerateSkinDiaryTool(
             llm=llm,
             document_repo=document_repo,
@@ -457,12 +480,16 @@ def make_skin_diary_generation_executor(
             session_key=session_key,
             query=str(payload.get("query") or ""),
             generation_input=dict(payload.get("generation_input") or {}),
+            progress_callback=publish_progress,
         )
         if not result.get("ok"):
             status = str(result.get("status") or "error")
             summary = f"skin diary generation {status}"
             if status == "missing_skin_profile":
-                return TaskExecutionResult.noop(summary=summary, details=result)
+                return TaskExecutionResult.noop(
+                    summary=summary,
+                    details=result,
+                )
             return TaskExecutionResult.failed(
                 str(result.get("error") or summary),
                 summary=summary,
@@ -500,7 +527,14 @@ def make_skin_diary_generation_executor(
         )
         details: dict[str, Any] = {
             "result_id": result.get("result_id"),
+            "business_ref_type": "skin_diary_result",
+            "business_ref_id": str(result.get("result_id") or ""),
             "event_delivered": delivered,
+            "stageCode": "completed",
+            "stageName": "生成完成",
+            "progress": 100,
+            "progressPercent": 100,
+            "currentTitle": "生成完成",
         }
         if event_error:
             details["event_error"] = event_error

@@ -3,9 +3,19 @@
 from __future__ import annotations
 
 import json
+import sys
+import types
 import unittest
 from datetime import datetime
 from typing import Any
+
+sys.modules.setdefault("loguru", types.SimpleNamespace(logger=types.SimpleNamespace(
+    info=lambda *_, **__: None,
+    debug=lambda *_, **__: None,
+    warning=lambda *_, **__: None,
+    error=lambda *_, **__: None,
+)))
+sys.modules.setdefault("json_repair", types.SimpleNamespace(loads=json.loads))
 
 from simpleclaw.runtime.task_protocol import TaskEnvelope
 from simpleclaw.llm.chunks import TextChunk
@@ -121,6 +131,7 @@ class GenerateSkinDiaryToolTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_generates_and_persists_skin_diary_result(self) -> None:
         result_repo = _FakeResultRepo()
+        progress_events: list[tuple[str, int, str]] = []
         tool = GenerateSkinDiaryTool(
             llm=_FakeLLM({
                 "state": "stable",
@@ -152,12 +163,23 @@ class GenerateSkinDiaryToolTest(unittest.IsolatedAsyncioTestCase):
             ),
         )
 
-        result = await tool.execute()
-        payload = json.loads(result.content)
+        async def record_progress(stage_code: str, progress_percent: int, current_title: str) -> None:
+            progress_events.append((stage_code, progress_percent, current_title))
 
-        self.assertTrue(result.ok)
+        payload = await tool.generate(progress_callback=record_progress)
+
+        self.assertTrue(payload["ok"])
         self.assertEqual(payload["status"], "generated")
         self.assertEqual(payload["result_id"], 42)
+        self.assertEqual(
+            progress_events,
+            [
+                ("diary_analysis", 25, "当日状态分析"),
+                ("focus_summary", 45, "关注点整理"),
+                ("routine_generation", 70, "护肤路径生成"),
+                ("content_finalize", 90, "日记内容整理"),
+            ],
+        )
         self.assertIsNotNone(result_repo.created)
         assert result_repo.created is not None
         self.assertEqual(result_repo.created["tenant_key"], "tenant-1")
