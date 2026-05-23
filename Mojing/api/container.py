@@ -501,6 +501,7 @@ async def build_container() -> AppContainer:
                         skin_profile_repo=skin_profile_repo,
                         skin_diary_result_repo=skin_diary_result_repo,
                         skincare_cabinet_repo=skincare_cabinet_repo,
+                        runtime_task_repo=task_repo,
                         publish_fn=event_hub.publish,
                         activation_service=activation_service,
                         tenant_state_repo=tenant_state_repo,

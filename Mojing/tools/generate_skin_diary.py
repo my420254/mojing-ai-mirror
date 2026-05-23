@@ -7,7 +7,7 @@ import json
 import re
 from datetime import date, datetime, time
 from pathlib import Path
-from typing import Any, TYPE_CHECKING
+from typing import Any, Awaitable, Callable, TYPE_CHECKING
 
 import httpx
 import json_repair
@@ -221,7 +221,21 @@ class GenerateSkinDiaryTool(Tool):
         session_key: str = "",
         query: str = "",
         generation_input: dict[str, Any] | None = None,
+        progress_callback: Callable[[str, int, str], Awaitable[None]] | None = None,
     ) -> dict[str, Any]:
+        async def emit_progress(stage_code: str, progress_percent: int, current_title: str) -> None:
+            if progress_callback is None:
+                return
+            try:
+                await progress_callback(stage_code, progress_percent, current_title)
+            except Exception as exc:
+                logger.warning(
+                    "generate_skin_diary progress callback failed tenant={} stage={} error={}",
+                    tenant_key or self._tenant_key,
+                    stage_code,
+                    exc,
+                )
+
         if tenant_key:
             self._tenant_key = tenant_key
         if session_key:
@@ -246,6 +260,7 @@ class GenerateSkinDiaryTool(Tool):
                 error="No skin profile is available for skin diary generation.",
             )
 
+        await emit_progress("diary_analysis", 25, "当日状态分析")
         user_profile = await self._read_user_profile(tenant_key)
         cabinet_products = await self._read_cabinet_products(tenant_key)
         signals = self._skin_profile_repo.parse_json_field(profile.get("signals_json")) or []
@@ -261,6 +276,8 @@ class GenerateSkinDiaryTool(Tool):
         )
         previous = await self._result_repo.get_latest(tenant_key)
 
+        await emit_progress("focus_summary", 45, "关注点整理")
+        await emit_progress("routine_generation", 70, "护肤路径生成")
         model_payload = await self._ask_model(
             tenant_key=tenant_key,
             user_profile=user_profile,
@@ -278,6 +295,7 @@ class GenerateSkinDiaryTool(Tool):
             generation_context=generation_context,
         )
 
+        await emit_progress("content_finalize", 90, "日记内容整理")
         analyzed_at = _coerce_datetime(profile.get("created_at")) or datetime.now()
         create_time = _resolve_create_time(generation_context) or datetime.now()
         result_id = await self._result_repo.create_result(
