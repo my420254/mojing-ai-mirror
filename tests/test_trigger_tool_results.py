@@ -50,6 +50,24 @@ class NotifySkinDiaryToolResultTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(task, TaskEnvelope)
         self.assertEqual(task.session_key, "skin_diary:334")
         self.assertEqual(task.payload["origin_session_key"], "main:session_334_1777472228080_CknLvH")
+        self.assertEqual(task.payload["handoff_contract"]["intent"], "chat")
+        self.assertNotIn("required_tool", task.payload["handoff_contract"])
+
+    async def test_handoff_intent_requires_skin_diary_generation_tool(self) -> None:
+        tool = NotifySkinDiaryChatTool()
+        tool.set_context(
+            tenant_key="334",
+            session_key="main:334",
+            query="帮我刷新今天的肌肤日记",
+        )
+
+        task = await tool.prepare_task(intent="handoff")
+
+        self.assertIsInstance(task, TaskEnvelope)
+        contract = task.payload["handoff_contract"]
+        self.assertEqual(contract["intent"], "handoff")
+        self.assertEqual(contract["required_tool"], "generate_skin_diary")
+        self.assertFalse(contract["show_existing_first"])
 
 
 class DeepReportChatToolResultTest(unittest.IsolatedAsyncioTestCase):

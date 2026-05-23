@@ -45,6 +45,7 @@ class SubagentRunner:
         dynamic_context_sections: list[ContextSection] | None = None,
         media: list[str] | None = None,
         model_media: list[str] | None = None,
+        persist_user_input: bool = True,
         on_token: Callable[[str], Awaitable[None]] | None = None,
         consolidated_from: int = 0,
         history_offset: int = 0,
@@ -121,6 +122,7 @@ class SubagentRunner:
         try:
             async for event in loop.run(
                 message,
+                persist_user_input=persist_user_input,
                 dynamic_context_sections=dynamic_context_sections,
                 media=media,
                 model_media=model_media,

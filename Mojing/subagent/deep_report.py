@@ -43,7 +43,7 @@ class DeepReportSubagent(SubagentBase):
     """深度报告子 Agent。
 
     组装层只声明五组能力：
-      - Stable prompt: deep_report.md + compliance.md
+      - Stable prompt: deep_report.md + workspace/SOUL.md + compliance.md
       - Dynamic context: USER/SOUL/BOUNDARIES + 当前/指定深度报告
       - Attention: topic reminder / evidence hint / runtime status
       - Tools: deep_research / retrieve_evidence
@@ -80,7 +80,8 @@ class DeepReportSubagent(SubagentBase):
         self._prompt = _load_prompt()
         self._skill_registry = get_deep_report_skill_registry()
 
-        from Mojing.config import load_compliance
+        from Mojing.config import load_compliance, load_workspace_section
+        self._workspace_soul = load_workspace_section("SOUL.md")
         self._compliance = load_compliance()
 
         from Mojing.agent.cold_path import ColdPathHook
@@ -107,6 +108,8 @@ class DeepReportSubagent(SubagentBase):
 
     async def make_context_builder(self, tenant_key: str) -> ContextBuilder:
         stable = [self._prompt]
+        if self._workspace_soul:
+            stable.append(self._workspace_soul)
         if self._compliance:
             stable.append(self._compliance)
         return ContextBuilder(

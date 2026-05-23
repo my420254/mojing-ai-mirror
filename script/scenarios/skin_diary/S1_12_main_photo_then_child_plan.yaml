@@ -1,0 +1,64 @@
+id: S1_12_main_photo_then_child_plan
+name: skin_diary_main_photo_then_child_plan
+description: 真实链路测试：用户先在主 Agent 打招呼并上传自拍，等待图片分析、USER.md 同步和首次肌肤日记生成完成；随后进入肌肤日记子 Agent，验证子 Agent 能基于已生成的肌肤日记回答今日护肤计划，而不是重新生成。
+agent: main
+initial_stage: novice
+wait_side_effects_s: 1
+session:
+  reuse: false
+  subscriptions:
+    - "main:{tenant_key}"
+    - "skin_diary:{tenant_key}"
+
+seed:
+  docs:
+    USER.md: |
+      # 用户画像
+
+turns:
+  - user: "早上好呀"
+    phase: warmup
+    measure: false
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+
+  - user: ""
+    media:
+      - "https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/user290_face_20260406.png"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 0
+    wait_until_timeout_s: 240
+    wait_until_interval_s: 2
+    wait_until:
+      - runtime_task_created: image_analysis
+      - user_md_contains: "## Learned Skin Profile"
+      - runtime_task_created: skin_diary_generation
+      - skin_diary_result_created: true
+    hard_assertions:
+      - reply_non_empty: true
+      - tool_called: analyze_image
+      - runtime_task_created: image_analysis
+      - user_md_contains: "## Learned Skin Profile"
+      - runtime_task_created: skin_diary_generation
+      - skin_diary_result_created: true
+      - no_runtime_task_created: subagent_dispatch
+
+  - user: "我今天的护肤计划是什么样呀"
+    agent: skin_diary
+    session_key: "skin_diary:{tenant_key}"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 2
+    hard_assertions:
+      - reply_non_empty: true
+      - not_tool_called: generate_skin_diary
+      - no_runtime_task_created: skin_diary_generation

@@ -1,9 +1,9 @@
 """SkinDiarySubagent — 肌肤日记子 Agent 的业务装配层。
 
 它和主 Agent 使用同一套收口协议：
-  - Stable prompt: skin_diary.md + compliance.md
+  - Stable prompt: skin_diary.md + workspace/SOUL.md + compliance.md
   - Dynamic context: USER/SOUL/BOUNDARIES/SKIN_DIARY_TODO + 最新日记事实
-  - Attention: cold-path topic、图片上传、证据召回提示、生成任务状态
+  - Attention: cold-path topic、图片上传、证据召回提示、handoff 执行要求
   - Tools: generate_skin_diary / retrieve_evidence
   - Post-turn: skin_diary_postprocess / cold_path
 """
@@ -20,7 +20,6 @@ from simpleclaw.tools.registry import ToolRegistry
 
 from Mojing.context import TopicAttentionProvider
 from Mojing.context.skin_diary import (
-    SkinDiaryGenerationStatusAttentionProvider,
     SkinDiaryHandoffContractAttentionProvider,
     SkinDiaryImageUploadAttentionProvider,
     SkinDiaryResultContextProvider,
@@ -83,11 +82,11 @@ class SkinDiarySubagent(SubagentBase):
         self._crop_timeout_s = max(1, int(crop_timeout_s))
         self._runtime_task_repo = runtime_task_repo
         self._topic_repo = topic_repo
-        self._generation_status_attention_state: dict[str, object] = {}
         self._prompt = _load_prompt()
         self._skill_registry = get_skin_diary_skill_registry()
 
-        from Mojing.config import load_compliance
+        from Mojing.config import load_compliance, load_workspace_section
+        self._workspace_soul = load_workspace_section("SOUL.md")
         self._compliance = load_compliance()
 
         from Mojing.agent.cold_path import ColdPathHook
@@ -114,6 +113,8 @@ class SkinDiarySubagent(SubagentBase):
 
     async def make_context_builder(self, tenant_key: str) -> ContextBuilder:
         stable = [self._prompt]
+        if self._workspace_soul:
+            stable.append(self._workspace_soul)
         if self._compliance:
             stable.append(self._compliance)
         return ContextBuilder(
@@ -148,11 +149,6 @@ class SkinDiarySubagent(SubagentBase):
                 source="skin_diary_topic_reminder",
                 placement="before_last_user",
                 session_key_for=self.session_key_for,
-            ),
-            SkinDiaryGenerationStatusAttentionProvider(
-                runtime_task_repo=self._runtime_task_repo,
-                result_repo=self._result_repo,
-                emission_state=self._generation_status_attention_state,
             ),
         ]
 

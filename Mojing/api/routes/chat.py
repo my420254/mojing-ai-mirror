@@ -13,10 +13,15 @@ from loguru import logger
 from simpleclaw.context import AttentionPacket
 from simpleclaw.core.events import DoneEvent, ErrorEvent, TextEvent, ToolResultEvent
 from simpleclaw.core.messages import AssistantMessage, UserMessage
+from simpleclaw.core.loop import _build_user_content
 from simpleclaw.core.timing import elapsed_ms, mark_turn_start
 
 from Mojing.agent.capabilities import capabilities_from_device_context
-from Mojing.agent.first_token import build_first_token_user_message, join_first_token_reply
+from Mojing.agent.first_token import (
+    build_first_token_continuation_instruction,
+    build_first_token_user_message,
+    join_first_token_reply,
+)
 from Mojing.api.session_ingress import MainSessionIngressCoordinator
 from Mojing.api.request_utils import normalize_session_key, resolve_agent_chat_context, resolve_volcano_context
 
@@ -329,25 +334,23 @@ async def _run_main_turn(
     pending_main_prefix = "\n" if opener_text else ""
 
     if opener_text:
-        attention_packets.append(
-            AttentionPacket(
-                content=(
-                    "【本轮你已经发送给用户的第一句回复】\n"
-                    f"{opener_text}\n\n"
-                    "请把这句话视为你本轮回复的开场句。接下来直接续写新增内容："
-                    "回答、追问或调用工具；不要重新接话、不要重复共情，"
-                    "不要再说“收到/知道/我懂/确实难受”等开场。"
-                    "这句话不代表用户意图已经完成，也不代表任何工具或任务已经执行。"
-                ),
-                source="first_token_opener",
-                priority=70,
+        loop.messages.append(UserMessage(_build_user_content(message, media)))
+        loop.messages.append(AssistantMessage(opener_text))
+        continuation = build_first_token_continuation_instruction(opener_text)
+        if continuation:
+            attention_packets.append(AttentionPacket(
+                content=continuation,
+                source="first_token_continuation",
+                priority=1000,
+                lifetime="one_turn",
+                role="system",
                 placement="tail",
-            )
-        )
+            ))
 
     try:
         async for event in loop.run(
             message,
+            persist_user_input=not bool(opener_text),
             dynamic_context_sections=dynamic_context_sections,
             media=media,
             attention_packets=attention_packets,
@@ -386,12 +389,6 @@ async def _run_main_turn(
     except Exception as exc:
         await queue.put(on_error(str(exc)))
     finally:
-        if opener_text:
-            _insert_opener_message(
-                loop,
-                loop.local_index_for_absolute(messages_before),
-                opener_text,
-            )
         try:
             await c.sessions.save_turn(session_key, tenant_key, messages_before)
         except Exception as e:

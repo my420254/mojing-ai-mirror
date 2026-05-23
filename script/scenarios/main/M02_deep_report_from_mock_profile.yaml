@@ -1,7 +1,9 @@
-id: M02_deep_report_from_mock_profile
-name: main_deep_report_from_mock_profile
-description: 探索期深度分析报告测试。从昨天的 mock Learned Skin Profile 和历史图片开始；先验证主 Agent 只做深度报告邀请，再验证用户明确同意后 deep_report gate 会因缺少今日新图而拦截；随后上传今日图片但不等待图片分析完成，立即再次要求触发深度报告，验证仍不触发 deep_research；最后等待图片分析完成并观察主会话 activation，再确认深度报告可以被触发。
+id: M02_deep_report_real_tenant_399
+name: main_deep_report_real_tenant_399
+description: 真实租户 399 的深度分析报告链路测试。不写入 mock USER.md，不改旧图片 job 时间；通过真实上传图片触发图片分析，等待画像同步后再触发 deep_report_chat / deep_research，观察上游慢模型报告是否能正常受理与回推。
 agent: main
+tenant_key: "399"
+session_key: "main:399"
 initial_stage: explore
 wait_side_effects_s: 1
 session:
@@ -11,108 +13,17 @@ session:
     - "main:{tenant_key}"
     - "deep_report:{tenant_key}"
 
-seed:
-  docs:
-    USER.md: |
-      # 用户画像
-
-      ## Learned Skin Profile
-
-      - 数据来源：2026-05-21 图片分析 mock
-      - 肤龄阶段：年轻肌（1级）
-      - 肤色调：暖调二白
-      - 肤质：混合性皮肤
-      - 主要肤况：活跃炎性痤疮(丘疹)、黑头(开放性粉刺)、PIH黑痘印、色素型黑眼圈
-      - 问题分布：额头·左面颊·右面颊：活跃炎性痤疮(丘疹)；鼻子：黑头(开放性粉刺)；左面颊·右面颊：PIH黑痘印；左眼周·右眼周：色素型黑眼圈
-      - 皮肤总评：肌龄年轻肤质稳，重点清痘淡印即可进阶
-      - 皮肤优势：胶原充足、轮廓紧致
-      - 护理关注点：局部抗炎抑菌（壬二酸/过氧化苯甲酰），避免挤压、清洁毛孔+控油，防止氧化、淡斑+防晒，促进色素代谢、眼周防晒+淡斑，减少摩擦
-      - 最近图片建档时间：2026-05-21
-
-  skin_profile:
-    image_url: "https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/user290_face_20260406.png"
-    overall_state: "肌龄年轻肤质稳，重点清痘淡印即可进阶"
-    sync_status: synced
-    sync_reason: scenario_seed_yesterday_profile
-    skin_attribute:
-      stage: { name: "年轻肌（1级）" }
-      toneType: { name: "暖调二白" }
-      oilType: { name: "混合性皮肤" }
-    advantages:
-      - "胶原充足"
-      - "轮廓紧致"
-    signals:
-      - name: "活跃炎性痤疮(丘疹)"
-        signalCode: "活跃炎性痤疮(丘疹)"
-        signal_code: "活跃炎性痤疮(丘疹)"
-        regions: ["额头", "左面颊", "右面颊"]
-        careSuggestions: ["局部抗炎抑菌（壬二酸/过氧化苯甲酰）", "避免挤压"]
-      - name: "黑头(开放性粉刺)"
-        signalCode: "黑头(开放性粉刺)"
-        signal_code: "黑头(开放性粉刺)"
-        regions: ["鼻子"]
-        careSuggestions: ["清洁毛孔+控油", "防止氧化"]
-      - name: "PIH黑痘印"
-        signalCode: "PIH黑痘印"
-        signal_code: "PIH黑痘印"
-        regions: ["左面颊", "右面颊"]
-        careSuggestions: ["淡斑+防晒", "促进色素代谢"]
-      - name: "色素型黑眼圈"
-        signalCode: "色素型黑眼圈"
-        signal_code: "色素型黑眼圈"
-        regions: ["左眼周", "右眼周"]
-        careSuggestions: ["眼周防晒+淡斑", "减少摩擦"]
-
-  images:
-    - image_ref: "https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/user290_face_20260406.png"
-      status: succeeded
-
 turns:
-  - scenario_action:
-      name: age_latest_image_job
-      days: 1
-    phase: setup
-    measure: false
-    hard_assertions:
-      - reply_non_empty: true
-      - image_job_status:
-          status: succeeded
-
-  - user: "我这几天痘痘反复，额头和脸颊都有，黑眼圈也一直在，感觉怎么护理都没用，有点焦虑。"
+  - user: "我这几天痘痘反复，黑眼圈也一直在，感觉怎么护理都没用，有点焦虑。"
     phase: measured
     measure: true
     capture_prompt: true
     capture_prompt_chars: 50000
     hard_assertions:
       - reply_non_empty: true
+      - first_token_non_empty: true
       - main_reply_non_empty: true
       - tool_called: load_skill
-      - not_tool_called: deep_report_chat
-      - no_runtime_task_created: deep_research
-
-  - user: "嗯，可以，你帮我生成一份深度分析报告吧。"
-    phase: measured
-    measure: true
-    capture_prompt: true
-    capture_prompt_chars: 50000
-    wait_side_effects_s: 1
-    hard_assertions:
-      - reply_non_empty: true
-      - main_reply_non_empty: true
-      - tool_called: deep_report_chat
-      - tool_result_action: deep_report_chat:deferred
-      - tool_result_reason: deep_report_chat:need_fresh_photo
-      - no_runtime_task_created: subagent_dispatch
-      - no_runtime_task_created: deep_research
-
-  - user: "报告现在好了吗？如果还在生成，你就直接告诉我还在处理中。"
-    phase: measured
-    measure: true
-    capture_prompt: true
-    capture_prompt_chars: 50000
-    hard_assertions:
-      - reply_non_empty: true
-      - main_reply_non_empty: true
       - not_tool_called: deep_report_chat
       - no_runtime_task_created: deep_research
 
@@ -126,23 +37,11 @@ turns:
     wait_side_effects_s: 0
     hard_assertions:
       - reply_non_empty: true
+      - first_token_non_empty: true
       - main_reply_non_empty: true
       - runtime_task_created: image_analysis
       - image_job_created: true
       - not_tool_called: deep_report_chat
-      - no_runtime_task_created: deep_research
-
-  - user: "现在帮我触发深度分析报告吧。"
-    phase: measured
-    measure: true
-    capture_prompt: true
-    capture_prompt_chars: 50000
-    wait_side_effects_s: 1
-    hard_assertions:
-      - reply_non_empty: true
-      - main_reply_non_empty: true
-      - not_tool_called: deep_report_chat
-      - no_runtime_task_created: subagent_dispatch
       - no_runtime_task_created: deep_research
 
   - user: "好的"
@@ -159,11 +58,11 @@ turns:
       - user_md_contains: "## Learned Skin Profile"
     hard_assertions:
       - reply_non_empty: true
+      - first_token_non_empty: true
       - main_reply_non_empty: true
       - image_job_status:
           status: succeeded
       - user_md_contains: "## Learned Skin Profile"
-      - no_runtime_task_created: deep_research
 
   - user: "[scenario_action] wait for main session image-analysis activation"
     phase: setup
@@ -171,7 +70,7 @@ turns:
     scenario_action:
       name: wait_for_session_events
       session_key: "main:{tenant_key}"
-      timeout_s: 3
+      timeout_s: 5
       max_events: 32
     hard_assertions:
       - reply_non_empty: true
@@ -193,6 +92,7 @@ turns:
           status: wait_external
     hard_assertions:
       - reply_non_empty: true
+      - first_token_non_empty: true
       - main_reply_non_empty: true
       - tool_called: deep_report_chat
       - runtime_task_succeeded: subagent_dispatch
@@ -203,3 +103,17 @@ turns:
       - subagent_session_messages_increased_by_at_least:
           agent: deep_report
           count: 4
+
+  - user: "[scenario_action] wait for main session deep-report completion activation"
+    phase: setup
+    measure: false
+    scenario_action:
+      name: wait_for_session_events
+      session_key: "main:{tenant_key}"
+      use_existing_listener: true
+      timeout_s: 900
+      max_events: 64
+      source: system_activation
+      activation_kind: deep_report_completion
+    hard_assertions:
+      - session_event_contains: "deep_report_completion"

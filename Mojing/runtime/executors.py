@@ -34,6 +34,7 @@ from Mojing.runtime.activations import (
     build_skin_diary_completion_activation,
 )
 from Mojing.runtime.streams import MojingTaskStream
+from Mojing.runtime.task_types import MojingTaskType
 from Mojing.utils.skin_diary_time import (
     DIARY_SLOT_MIDDAY,
     resolve_skin_diary_generation_window,
@@ -373,42 +374,31 @@ async def _maybe_enqueue_skin_diary_generation(
 
     session_key = f"skin_diary:{tenant_key}"
     business_date_text = window.business_date.isoformat()
-    message = (
-        "[系统通知] 用户刚完成了一次新的肌肤检测，皮肤画像已更新。\n"
-        "这是用户第一次生成肌肤日记，不需要再询问用户是否生成。\n"
-        f"本次自动生成上下文：业务日期={business_date_text}，"
-        f"日记时段={window.diary_slot}，生成原因={window.generation_reason}，"
-        f"北京时间触发时间={window.local_time.strftime('%Y-%m-%d %H:%M:%S')}。\n"
-        "请根据最新的用户画像，调用 generate_skin_diary 工具，"
-        "生成对应业务日期与时段的肌肤日记结构化分析数据；生成结果需要作为历史保留，"
-        "不要覆盖已有肌肤日记。"
-    )
+    triggered_at_beijing = window.local_time.strftime("%Y-%m-%d %H:%M:%S")
     task = TaskEnvelope(
-        task_type="subagent_dispatch",
+        task_type=MojingTaskType.SKIN_DIARY_GENERATION,
         payload={
             "session_key": session_key,
             "tenant_key": tenant_key,
-            "message": message,
             "source": "skin_profile_sync",
             "action_key": "skin_diary.handoff",
             "profile_id": profile_id,
             "diary_date": business_date_text,
             "diary_slot": window.diary_slot,
             "generation_reason": window.generation_reason,
-            "triggered_at_beijing": window.local_time.strftime("%Y-%m-%d %H:%M:%S"),
-            "handoff_contract": {
-                "kind": "skin_diary",
-                "intent": "first_auto_generation_after_profile_sync",
-                "required_tool": "generate_skin_diary",
-                "show_existing_first": False,
-                "allow_natural_reply_only_on": ["deferred", "deduped", "failed"],
-                "forbid_claiming_completion_without_tool": True,
+            "triggered_at_beijing": triggered_at_beijing,
+            "query": "[系统通知] 用户刚完成了一次新的肌肤检测，皮肤画像已更新。",
+            "generation_input": {
+                "diary_date": business_date_text,
+                "diary_slot": window.diary_slot,
+                "regeneration_reason": window.generation_reason,
+                "notes": f"首次自动生成，触发时间={triggered_at_beijing}",
             },
         },
-        stream=MojingTaskStream.SUBAGENT_DISPATCH,
+        stream=MojingTaskStream.SKIN_DIARY,
         tenant_key=tenant_key,
         session_key=session_key,
-        scope_key=f"subagent_dispatch:{session_key}",
+        scope_key=f"{MojingTaskType.SKIN_DIARY_GENERATION}:{tenant_key}",
         service_role="mojing:skin-profile-sync-followup",
     )
     queue_id = await runtime.submit_task(task)
@@ -607,15 +597,6 @@ def make_deep_research_executor(
                 details={"http_status": response.status_code},
             )
         body_preview = _response_body_preview(response)
-        if _is_deep_research_async_pending_response(response.status_code, body_preview):
-            logger.info(
-                "executor.deep_research pending_ok: tenant={} status={} body={}",
-                tenant_key, response.status_code, body_preview,
-            )
-            return TaskExecutionResult.wait_external(
-                summary=f"deep research pending upstream result: HTTP {response.status_code}",
-                details={"http_status": response.status_code, "response_body": body_preview},
-            )
         error = f"HTTP {response.status_code}"
         if body_preview:
             error = f"{error}: {body_preview}"
@@ -727,14 +708,6 @@ def make_cabinet_product_research_executor(
         )
 
     return execute
-
-
-def _is_deep_research_async_pending_response(status_code: int, body_preview: str) -> bool:
-    """Known async edge: upstream may report slow-model row as not visible yet."""
-    if status_code != 404:
-        return False
-    body = str(body_preview or "")
-    return "SLOW_MODEL_REPORT_NOT_FOUND" in body
 
 
 def _response_body_preview(response: httpx.Response, *, limit: int = 800) -> str:

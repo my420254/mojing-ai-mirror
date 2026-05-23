@@ -26,9 +26,9 @@ materialization: scene
   - 刷新今天的护理方案
   - 重新生成今天的护理步骤
   - 查看基于最新状态更新后的肌肤日记
-  那么可以直接调用 `notify_skin_diary_chat`。
+  那么可以直接调用 `notify_skin_diary_chat(intent="handoff")`。
 - 如果你已经发出询问，且用户明确同意刷新或更新：
-  - 调用 `notify_skin_diary_chat`。
+  - 调用 `notify_skin_diary_chat(intent="handoff")`。
 - 工具返回后，可以明确告诉用户：
   - 我已经帮你触发了这次更新
   - 等肌肤日记梳理完成后，我会提醒你去【肌肤日记】会话框查看
@@ -51,7 +51,7 @@ materialization: scene
 如果用户已经明确要求，或已在你的询问后明确同意：
 
 - 一句短接话。
-- 立刻 tool call：`notify_skin_diary_chat`
+- 立刻 tool call：`notify_skin_diary_chat(intent="handoff")`
 
 工具返回后：
 

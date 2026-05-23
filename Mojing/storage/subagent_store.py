@@ -31,6 +31,7 @@ from loguru import logger
 
 from simpleclaw.context import AttentionPacket
 from simpleclaw.context.compressor import ContextCompressor
+from simpleclaw.core.loop import _build_user_content
 from simpleclaw.core.messages import AssistantMessage, ToolCall, ToolResultMessage, UserMessage
 from simpleclaw.harness.hooks import TurnContext
 from simpleclaw.llm.base import LLMProvider
@@ -38,7 +39,11 @@ from simpleclaw.runtime.task_protocol import TaskEnvelope
 from simpleclaw.subagent.base import SubagentBase
 from simpleclaw.subagent.runner import SubagentRunner
 
-from Mojing.agent.first_token import build_first_token_user_message, join_first_token_reply
+from Mojing.agent.first_token import (
+    build_first_token_continuation_instruction,
+    build_first_token_user_message,
+    join_first_token_reply,
+)
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.storage.session_repo import SessionRepository
 
@@ -262,12 +267,18 @@ class SubagentStore:
                 )
                 if on_first_token is not None:
                     await on_first_token("\n\n")
-                attention_packets.append(AttentionPacket(
-                    content=_opener_tail_system_message(opener_text),
-                    source="first_token_opener",
-                    priority=70,
-                    placement="tail",
-                ))
+                history.append(UserMessage(_build_user_content(message, actual_media)))
+                history.append(AssistantMessage(opener_text))
+                continuation = build_first_token_continuation_instruction(opener_text)
+                if continuation:
+                    attention_packets.append(AttentionPacket(
+                        content=continuation,
+                        source="first_token_continuation",
+                        priority=1000,
+                        lifetime="one_turn",
+                        role="system",
+                        placement="tail",
+                    ))
 
             async def _on_token(token: str) -> None:
                 if on_token is not None:
@@ -295,6 +306,7 @@ class SubagentStore:
                 dynamic_context_sections=dynamic_context_sections,
                 media=actual_media,
                 model_media=model_media,
+                persist_user_input=not bool(opener_text),
                 on_token=_on_token,
                 consolidated_from=0,
                 history_offset=last_consolidated,
@@ -314,8 +326,6 @@ class SubagentStore:
                 on_attention_packets=on_attention_packets,
             )
 
-            if opener_text:
-                _insert_opener_message(updated_history, messages_before_local, opener_text)
             visible_reply = join_first_token_reply(opener_text, reply)
 
             # 持久化：只要 ReactLoop 追加了新消息就落库（哪怕只有 user message / 失败轮）。
@@ -532,33 +542,6 @@ async def _resolve_opener_text(
         return "".join(opener_buffer).strip(), "failed", str(exc)
     text = str(getattr(result, "text", "") or "").strip() if result is not None else ""
     return text, "done" if text else "empty", ""
-
-
-def _opener_tail_system_message(opener_text: str) -> str:
-    return (
-        "【本轮你已经发送给用户的第一句回复】\n"
-        f"{opener_text}\n\n"
-        "请把这句话视为你本轮回复的开场句。接下来直接续写新增内容："
-        "回答、追问或调用工具；不要重新接话、不要重复共情，"
-        "不要再说“收到/知道/我懂/确实难受”等开场。"
-        "这句话不代表用户意图已经完成，也不代表任何工具或任务已经执行。"
-    )
-
-
-def _insert_opener_message(messages: list, messages_before: int, opener_text: str) -> None:
-    """Persist the user-visible opener as part of the subagent transcript."""
-    if not opener_text.strip():
-        return
-    if len(messages) <= messages_before:
-        return
-    if not isinstance(messages[messages_before], UserMessage):
-        return
-    insert_at = min(messages_before + 1, len(messages))
-    if insert_at < len(messages):
-        existing = messages[insert_at]
-        if isinstance(existing, AssistantMessage) and existing.content == opener_text:
-            return
-    messages.insert(insert_at, AssistantMessage(opener_text))
 
 
 # ------------------------------------------------------------------

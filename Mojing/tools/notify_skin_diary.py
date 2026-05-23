@@ -32,11 +32,21 @@ class NotifySkinDiaryChatTool(Tool):
     description = (
         "把用户关于肌肤日记、皮肤状态、皮肤分析结果的问题转交给肌肤日记助手。"
         "调用后立即返回，不等待子 Agent 完成。用户原话会被自动转发，无需你改写。"
-        "适用场景：用户想查看最新皮肤日记、皮肤分析完成后的自动汇报。"
+        "适用场景：用户想查看、解释、继续聊或刷新肌肤日记。"
     )
     parameters = {
         "type": "object",
-        "properties": {},
+        "properties": {
+            "intent": {
+                "type": "string",
+                "enum": ["chat", "handoff"],
+                "description": (
+                    "chat=转交肌肤日记助手基于已有日记继续回答；"
+                    "handoff=主 Agent 明确派肌肤日记助手触发生成、刷新、更新或重生成。"
+                ),
+                "default": "chat",
+            },
+        },
         "required": [],
     }
 
@@ -71,8 +81,21 @@ class NotifySkinDiaryChatTool(Tool):
                 ok=False,
             )
 
+        intent = _normalize_intent(params.get("intent"))
+
         # session_key 直接派生，不需要查 DB
         skin_session_key = f"skin_diary:{self._tenant_key}"
+        handoff_contract: dict[str, object] = {
+            "kind": "skin_diary",
+            "intent": intent,
+        }
+        if intent == "handoff":
+            handoff_contract.update({
+                "required_tool": "generate_skin_diary",
+                "show_existing_first": False,
+                "allow_natural_reply_only_on": ["deferred", "deduped", "failed"],
+                "forbid_claiming_completion_without_tool": True,
+            })
         return TaskEnvelope(
             task_type=MojingTaskType.SUBAGENT_DISPATCH,
             payload={
@@ -83,14 +106,7 @@ class NotifySkinDiaryChatTool(Tool):
                 "action_key": "skin_diary.handoff",
                 "source": "notify_skin_diary_chat",
                 "origin_session_key": self._origin_session_key,
-                "handoff_contract": {
-                    "kind": "skin_diary",
-                    "intent": "generate_or_refresh",
-                    "required_tool": "generate_skin_diary",
-                    "show_existing_first": False,
-                    "allow_natural_reply_only_on": ["deferred", "deduped", "failed"],
-                    "forbid_claiming_completion_without_tool": True,
-                },
+                "handoff_contract": handoff_contract,
             },
             stream=MojingTaskStream.SUBAGENT_DISPATCH,
             tenant_key=self._tenant_key,
@@ -108,15 +124,32 @@ class NotifySkinDiaryChatTool(Tool):
         )
 
     def durable_result(self, task: TaskEnvelope, queue_id: str) -> ToolResult:
+        contract = task.payload.get("handoff_contract") if isinstance(task.payload, dict) else {}
+        intent = str((contract or {}).get("intent") or "chat")
+        if intent == "handoff":
+            message_focus = (
+                "已把生成或刷新肌肤日记的请求交给肌肤日记助手。"
+                "请告诉用户后续去【肌肤日记】会话框查看生成进度或结果。"
+                "不要说成主 Agent 已经完成分析，也不要复述具体肌肤结论。"
+            )
+        else:
+            message_focus = (
+                "已把这个肌肤日记相关问题交给肌肤日记助手继续看。"
+                "请告诉用户去【肌肤日记】会话框继续看具体解释或护理安排。"
+                "不要说成主 Agent 已经完成分析，也不要复述具体肌肤结论。"
+            )
         return tool_submitted(
             tool=self.name,
             task_id=task.task_id,
             queue_id=queue_id,
             subagent="skin_diary_chat",
             where="肌肤日记会话框",
-            message_focus=(
-                "已把这个皮肤相关的问题交给肌肤日记助手继续看。"
-                "请告诉用户等肌肤日记梳理完成后，你会提醒她去【肌肤日记】会话框查看。"
-                "不要说成主 Agent 已经完成分析，也不要复述具体肌肤结论。"
-            ),
+            message_focus=message_focus,
         )
+
+
+def _normalize_intent(value: object) -> str:
+    text = str(value or "").strip()
+    if text == "handoff":
+        return "handoff"
+    return "chat"

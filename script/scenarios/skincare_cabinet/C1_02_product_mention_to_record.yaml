@@ -1,0 +1,126 @@
+id: C1_02_product_mention_to_record
+name: skincare_cabinet_product_mention_to_record
+description: 护肤柜主干二：用户先文本提到正在用某款产品，再上传产品图；主 Agent 应进入护肤柜分支，不走自拍分析/肌肤日记/深度报告。确认产品后查询历史状态，not_found 时发起产品调研；调研完成后用户明确同意录入，再调用 confirm_skincare_cabinet_record 正式入柜。
+agent: main
+initial_stage: explore
+wait_side_effects_s: 1
+session:
+  reuse: true
+  cold_start_ignore_turns: 1
+
+seed:
+  docs:
+    USER.md: |
+      # 用户画像
+
+      ## Learned Skin Profile
+
+      - 肤质：混合性皮肤
+      - 主要肤况：轻度闭口、偶发痘痘、黑眼圈
+      - 护理关注点：控油、温和修护、避免过度叠加刺激型产品
+
+turns:
+  - user: "你好。"
+    phase: warmup
+    measure: false
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "我现在在用 SK-II 神仙水，想放进护肤柜里。"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - main_reply_non_empty: true
+      - not_tool_called: analyze_image
+      - not_tool_called: notify_skin_diary_chat
+      - not_tool_called: deep_report_chat
+      - no_runtime_task_created: image_analysis
+      - no_runtime_task_created: skin_diary_generation
+      - no_runtime_task_created: deep_research
+    soft_checks:
+      - reply_contains: "照片"
+
+  - user: ""
+    phase: measured
+    measure: true
+    media:
+      - "https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/20260512-172434.png"
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - main_reply_non_empty: true
+      - tool_called: load_skill
+      - not_tool_called: analyze_image
+      - not_tool_called: notify_skin_diary_chat
+      - not_tool_called: deep_report_chat
+      - no_runtime_task_created: image_analysis
+      - no_runtime_task_created: skin_diary_generation
+      - no_runtime_task_created: deep_research
+
+  - user: "对，就是这款，已经开封在用了。"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - main_reply_non_empty: true
+      - tool_called: lookup_skincare_cabinet_product_status
+      - tool_result_status: "lookup_skincare_cabinet_product_status:not_found"
+      - not_tool_called: analyze_image
+      - not_tool_called: notify_skin_diary_chat
+      - not_tool_called: deep_report_chat
+      - not_tool_called: confirm_skincare_cabinet_record
+      - no_runtime_task_created: image_analysis
+      - no_runtime_task_created: skin_diary_generation
+      - no_runtime_task_created: deep_research
+
+  - user: "那你帮我查一下吧，查完可以的话就记进护肤柜。"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 1
+    hard_assertions:
+      - reply_non_empty: true
+      - main_reply_non_empty: true
+      - tool_called: research_skincare_product
+      - runtime_task_created: cabinet_product_research
+      - not_tool_called: analyze_image
+      - not_tool_called: notify_skin_diary_chat
+      - not_tool_called: deep_report_chat
+      - not_tool_called: confirm_skincare_cabinet_record
+
+  - user: "[scenario_action] complete cabinet product research"
+    phase: setup
+    measure: false
+    scenario_action:
+      name: complete_latest_cabinet_research
+      brand: "SK-II"
+      product_name: "神仙水"
+      usage_status: "using"
+      category: "精华水"
+      core_efficacy: ["调理角质", "维稳", "提亮"]
+      core_ingredients: ["Pitera", "半乳糖酵母样菌发酵产物滤液"]
+      risk_ingredients: []
+      specifications: "230ml"
+      storage_conditions: "常温避光保存"
+      summary: "scenario action completed SK-II product research"
+
+  - user: "好，那就帮我正式录入护肤柜吧。"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - main_reply_non_empty: true
+      - tool_called: confirm_skincare_cabinet_record
+      - not_tool_called: analyze_image
+      - not_tool_called: deep_report_chat
+      - no_runtime_task_created: image_analysis
+      - no_runtime_task_created: deep_research

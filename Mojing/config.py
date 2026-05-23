@@ -154,6 +154,17 @@ def load_compliance() -> str:
     return p.read_text(encoding="utf-8").strip()
 
 
+def load_workspace_section(name: str) -> str:
+    """读取 workspace 下的单个稳定提示词文件。"""
+    filename = str(name or "").strip()
+    if not filename or "/" in filename or "\\" in filename:
+        return ""
+    p = _WORKSPACE / filename
+    if not p.exists():
+        return ""
+    return p.read_text(encoding="utf-8").strip()
+
+
 def load_stable_sections(stage: str = "novice", prompt_surface: str = "app") -> list[str]:
     """从 workspace 目录读取稳定段落，按顺序返回字符串列表。
 

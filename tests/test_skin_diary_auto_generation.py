@@ -136,11 +136,14 @@ class SkinDiaryAutoDispatchTest(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertEqual(result, "queued:2026-04-28:morning")
+        self.assertEqual(runtime.tasks[0].task_type, "skin_diary_generation")
+        self.assertEqual(runtime.tasks[0].stream, "skin_diary")
         self.assertEqual(runtime.tasks[0].payload["action_key"], "skin_diary.handoff")
-        self.assertEqual(
-            runtime.tasks[0].payload["handoff_contract"]["intent"],
-            "first_auto_generation_after_profile_sync",
-        )
+        self.assertNotIn("handoff_contract", runtime.tasks[0].payload)
+        self.assertEqual(runtime.tasks[0].payload["source"], "skin_profile_sync")
+        self.assertEqual(runtime.tasks[0].payload["query"], "[系统通知] 用户刚完成了一次新的肌肤检测，皮肤画像已更新。")
+        self.assertEqual(runtime.tasks[0].payload["generation_input"]["diary_date"], "2026-04-28")
+        self.assertEqual(runtime.tasks[0].payload["generation_input"]["diary_slot"], "morning")
 
     async def test_skips_after_first_handoff(self) -> None:
         result = await _maybe_enqueue_skin_diary_generation(

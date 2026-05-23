@@ -29,6 +29,7 @@ except ModuleNotFoundError:
     )
 
 from simpleclaw.context.providers import ContextBuildContext
+from Mojing.context.skin_diary import SkinDiaryHandoffContractAttentionProvider
 from Mojing.subagent.skin_diary import SkinDiarySubagent
 
 
@@ -174,23 +175,39 @@ class SkinDiaryMarkdownStateTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("用户皮肤任务", joined)
         self.assertIn("观察下巴闭口", joined)
 
-    async def test_generation_runtime_task_status_is_attention(self) -> None:
+    async def test_first_generation_without_result_injects_no_diary_result(self) -> None:
         agent = object.__new__(SkinDiarySubagent)
         agent._document_repo = _FakeDocumentRepo()  # type: ignore[attr-defined]
         agent._result_repo = _FakeResultRepo()  # type: ignore[attr-defined]
-        agent._runtime_task_repo = _FakeRuntimeTaskRepo()  # type: ignore[attr-defined]
-        agent._topic_repo = _FakeTopicRepo()  # type: ignore[attr-defined]
-        agent._generation_status_attention_state = {}  # type: ignore[attr-defined]
+        agent._runtime_task_repo = _FakeRuntimeTaskRepo(status="wait_external")  # type: ignore[attr-defined]
 
         sections = await _collect_dynamic_sections(agent)
-        packets = await _collect_attention_packets(agent)
 
         joined = "\n".join(section.content for section in sections)
         self.assertNotIn("肌肤日记生成任务状态", joined)
-        packet_text = "\n".join(packet.content for packet in packets if isinstance(packet.content, str))
-        self.assertIn("肌肤日记生成任务状态", packet_text)
-        self.assertIn("skin_diary_generated", packet_text)
-        self.assertTrue(any(packet.source == "skin_diary_generation_status" for packet in packets))
+        self.assertNotIn("当前可用肌肤日记分析", joined)
+
+    async def test_completed_generation_injects_latest_diary_result(self) -> None:
+        latest = {
+            "state": "stable",
+            "summary": "新版日记摘要",
+            "analyzed_at": "2026-05-02 09:00:00",
+            "diary_date": "2026-05-02",
+            "diary_slot": "morning",
+            "morning_steps": [{"order": 1, "title": "清洁", "usage": "温和洁面", "effect": "减少刺激"}],
+        }
+        agent = object.__new__(SkinDiarySubagent)
+        agent._document_repo = _FakeDocumentRepo()  # type: ignore[attr-defined]
+        agent._result_repo = _FakeResultRepo(latest=latest)  # type: ignore[attr-defined]
+        agent._runtime_task_repo = _FakeRuntimeTaskRepo(status="succeeded")  # type: ignore[attr-defined]
+
+        sections = await _collect_dynamic_sections(agent)
+
+        joined = "\n".join(section.content for section in sections)
+        self.assertIn("当前可用肌肤日记分析", joined)
+        self.assertIn("新版日记摘要", joined)
+        self.assertIn("晨间护肤步骤", joined)
+        self.assertNotIn("新版生成中", joined)
 
     async def test_active_generation_marks_injected_diary_as_existing_result(self) -> None:
         latest = {
@@ -213,21 +230,49 @@ class SkinDiaryMarkdownStateTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("当前可用肌肤日记分析（新版生成中）", joined)
         self.assertNotIn("## 最新肌肤日记分析", joined)
 
-    async def test_generation_status_attention_is_sparse_when_unchanged(self) -> None:
-        agent = object.__new__(SkinDiarySubagent)
-        agent._runtime_task_repo = _FakeRuntimeTaskRepo()  # type: ignore[attr-defined]
-        agent._result_repo = _FakeResultRepo()  # type: ignore[attr-defined]
-        agent._document_repo = _FakeDocumentRepo()  # type: ignore[attr-defined]
-        agent._topic_repo = _FakeTopicRepo()  # type: ignore[attr-defined]
-        agent._generation_status_attention_state = {}  # type: ignore[attr-defined]
+    async def test_handoff_chat_intent_does_not_force_generation_tool(self) -> None:
+        provider = SkinDiaryHandoffContractAttentionProvider()
+        ctx = ContextBuildContext(
+            history=[],
+            query="帮我解释一下今天的肌肤日记",
+            tenant_key="tenant-1",
+            metadata={
+                "handoff_contract": {
+                    "kind": "skin_diary",
+                    "intent": "chat",
+                },
+            },
+        )
 
-        first = await _collect_attention_packets(agent)
-        second = await _collect_attention_packets(agent)
-        third = await _collect_attention_packets(agent, query="我的肌肤日记出来了吗？")
+        packets = await provider.collect_attention(ctx)
 
-        self.assertTrue(any(packet.source == "skin_diary_generation_status" for packet in first))
-        self.assertFalse(any(packet.source == "skin_diary_generation_status" for packet in second))
-        self.assertFalse(any(packet.source == "skin_diary_generation_status" for packet in third))
+        self.assertEqual(len(packets), 1)
+        self.assertIn("肌肤日记转交", packets[0].content)
+        self.assertIn("不要主动调用 `generate_skin_diary`", packets[0].content)
+        self.assertNotIn("本轮优先目标：直接调用 `generate_skin_diary`", packets[0].content)
+
+    async def test_handoff_generate_intent_forces_generation_tool(self) -> None:
+        provider = SkinDiaryHandoffContractAttentionProvider()
+        ctx = ContextBuildContext(
+            history=[],
+            query="帮我刷新今天的肌肤日记",
+            tenant_key="tenant-1",
+            metadata={
+                "handoff_contract": {
+                    "kind": "skin_diary",
+                    "intent": "handoff",
+                    "required_tool": "generate_skin_diary",
+                    "show_existing_first": False,
+                    "forbid_claiming_completion_without_tool": True,
+                },
+            },
+        )
+
+        packets = await provider.collect_attention(ctx)
+
+        self.assertEqual(len(packets), 1)
+        self.assertIn("本轮优先目标：直接调用 `generate_skin_diary`", packets[0].content)
+        self.assertIn("不要先展示已有肌肤日记", packets[0].content)
 
 if __name__ == "__main__":
     unittest.main()

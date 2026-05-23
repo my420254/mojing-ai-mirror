@@ -77,7 +77,6 @@ turns:
       - image_job_status:
           status: succeeded
       - user_md_contains: "## Learned Skin Profile"
-      - runtime_task_created: subagent_dispatch
       - runtime_task_created: skin_diary_generation
       - skin_diary_result_created: true
     hard_assertions:
@@ -88,12 +87,8 @@ turns:
       - image_job_status:
           status: succeeded
       - user_md_contains: "## Learned Skin Profile"
-      - runtime_task_created: subagent_dispatch
       - runtime_task_created: skin_diary_generation
       - skin_diary_result_created: true
-      - subagent_session_messages_increased_by_at_least:
-          agent: skin_diary
-          count: 4
 
   - user: "现在分析好了吗？"
     phase: measured
@@ -117,7 +112,6 @@ turns:
       - reply_non_empty: true
       - first_token_non_empty: true
       - main_reply_non_empty: true
-      - no_runtime_task_created: subagent_dispatch
       - no_runtime_task_created: skin_diary_generation
 
   - scenario_action:

@@ -20,7 +20,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from simpleclaw.core.events import DoneEvent, ErrorEvent, TextEvent
-from simpleclaw.core.messages import ToolCall
+from simpleclaw.core.loop import _build_user_content
+from simpleclaw.core.messages import AssistantMessage, ToolCall, UserMessage
 from simpleclaw.context import AttentionPacket
 
 from Mojing.api.container import build_container
@@ -29,12 +30,12 @@ from Mojing.agent.first_token import (
     _infer_agent_lane,
     _normalize_agent_lane,
     _thinking_type,
+    build_first_token_continuation_instruction,
     build_first_token_user_message,
     join_first_token_reply,
 )
 from Mojing.api.routes.chat import (
     _enqueue_post_turn_tasks,
-    _insert_opener_message,
     _record_uploaded_images,
     _resolve_opener_text,
 )
@@ -109,15 +110,26 @@ async def _run_scenario_dict(
 
         turns: list[dict[str, Any]] = []
         for index, turn in enumerate(scenario.get("turns") or [], start=1):
+            turn_agent = str(turn.get("agent") or agent).strip()
+            if turn_agent not in {"main", "skin_diary", "deep_report"}:
+                raise NotImplementedError(f"Scenario runner does not support turn agent={turn_agent!r}")
+            turn_session_key = _resolve_turn_session_key(
+                turn.get("session_key"),
+                agent=turn_agent,
+                tenant_key=tenant_key,
+                default=session_key if turn_agent == agent else None,
+            )
             result = await _run_turn(
                 container,
-                agent=agent,
+                agent=turn_agent,
                 tenant_key=tenant_key,
-                session_key=session_key,
+                session_key=turn_session_key,
                 turn=turn,
                 index=index,
                 default_wait_s=float(scenario.get("wait_side_effects_s") or 0),
             )
+            result.setdefault("agent", turn_agent)
+            result.setdefault("session_key", turn_session_key)
             hard = evaluate_checks(turn.get("hard_assertions"), result)
             soft = evaluate_checks(turn.get("soft_checks"), result)
             result["hard_assertions"] = [r.__dict__ for r in hard]
@@ -178,6 +190,18 @@ def _default_tenant_key(scenario_id: str) -> str:
     raw = f"{scenario_id}:{time.time_ns()}"
     digest = hashlib.blake2b(raw.encode("utf-8"), digest_size=4).hexdigest()
     return f"test_{digest}"
+
+
+def _resolve_turn_session_key(
+    raw: Any,
+    *,
+    agent: str,
+    tenant_key: str,
+    default: str | None = None,
+) -> str:
+    if raw:
+        return str(raw).replace("{tenant_key}", str(tenant_key))
+    return default or _default_session_key(agent, tenant_key)
 
 
 def _isolate_task_queue_for_runner() -> None:
@@ -1212,23 +1236,23 @@ async def _run_main_turn(
         opener_buffer,
     )
     if opener_text:
-        attention_packets.append(AttentionPacket(
-            content=(
-                "【本轮你已经发送给用户的第一句回复】\n"
-                f"{opener_text}\n\n"
-                "请把这句话视为你本轮回复的开场句。接下来直接续写新增内容："
-                "回答、追问或调用工具；不要重新接话、不要重复共情，"
-                "不要再说“收到/知道/我懂/确实难受”等开场。"
-                "这句话不代表用户意图已经完成，也不代表任何工具或任务已经执行。"
-            ),
-            source="first_token_opener",
-            priority=70,
-            placement="tail",
-        ))
+        loop.messages.append(UserMessage(_build_user_content(message, media)))
+        loop.messages.append(AssistantMessage(opener_text))
+        continuation = build_first_token_continuation_instruction(opener_text)
+        if continuation:
+            attention_packets.append(AttentionPacket(
+                content=continuation,
+                source="first_token_continuation",
+                priority=1000,
+                lifetime="one_turn",
+                role="system",
+                placement="tail",
+            ))
 
     try:
         async for event in loop.run(
             message,
+            persist_user_input=not bool(opener_text),
             dynamic_context_sections=dynamic_context_sections,
             media=media,
             attention_packets=attention_packets,
@@ -1257,8 +1281,6 @@ async def _run_main_turn(
 
     main_reply = "".join(main_reply_parts)
     reply = join_first_token_reply(opener_text, main_reply)
-    if opener_text:
-        _insert_opener_message(loop, messages_before, opener_text)
     await container.sessions.save_turn(session_key, tenant_key, messages_before)
     if reply and container.runtime is not None:
         await _enqueue_post_turn_tasks(

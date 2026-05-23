@@ -7,7 +7,6 @@ import unittest
 from datetime import datetime, timedelta
 
 from Mojing.runtime.task_types import MojingTaskType
-from Mojing.runtime.executors import _is_deep_research_async_pending_response
 from Mojing.tools.deep_research import DeepResearchTool
 from simpleclaw.runtime.task_protocol import TaskEnvelope
 from simpleclaw.tools.base import ToolResult
@@ -168,21 +167,6 @@ class DeepResearchToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["estimated_minutes"], 10)
         self.assertIn("我的报告", payload["where"])
         self.assertIn("message_focus", payload)
-
-    async def test_known_upstream_not_found_is_async_pending(self) -> None:
-        self.assertTrue(
-            _is_deep_research_async_pending_response(
-                404,
-                '{"code":"SLOW_MODEL_REPORT_NOT_FOUND","message":"未找到对应慢模型报告"}',
-            )
-        )
-        self.assertFalse(
-            _is_deep_research_async_pending_response(
-                422,
-                '{"code":"VALIDATION_ERROR"}',
-            )
-        )
-
 
 if __name__ == "__main__":
     unittest.main()
