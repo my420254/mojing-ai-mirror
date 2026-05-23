@@ -8,6 +8,7 @@ Component({
   properties: {
     label: { type: String, value: '' },
     isNew: { type: Boolean, value: false },
+    severity: { type: String, value: '' },
   },
 
   methods: {

@@ -1,4 +1,5 @@
 import type { ChipVO, HistoryListItem, StepVO } from '../../api/skin-diary'
+import { extractZoneLabel } from '../../api/skin-diary'
 import {
   SKIN_DIARY_ICON_CONCERN,
   SKIN_DIARY_ICON_FLUCTUATING,
@@ -62,6 +63,23 @@ type ViewState = 'loading' | 'success' | 'missing-params' | 'missing-record' | '
 interface FocusChipView {
   label: string
   isNew: boolean
+  severity: string
+}
+
+interface ChipImageItem {
+  url: string
+  zone: string
+}
+
+interface ChipDetail {
+  label: string
+  isNew: boolean
+  analysis: string
+  suggestion: string
+  images: ChipImageItem[]
+  imageUrls: string[]
+  zoneLabels: string[]
+  previewTexts: string[]
 }
 
 interface PageData {
@@ -74,6 +92,8 @@ interface PageData {
   stateDesc: string
   previewImages: string[]
   previewCurrent: number
+  previewCaptions: string[]
+  previewCaptionTexts: string[]
   showImagePreview: boolean
   cardBg: string
   innerCardBg: string
@@ -84,8 +104,12 @@ interface PageData {
   spriteElfUrl: string
   thumbUrl: string
   thumbImages: string[]
+  thumbZoneLabels: string[]
+  thumbCaptionTexts: string[]
   thumbBadgeCount: number
   displayChips: FocusChipView[]
+  chipDetails: ChipDetail[]
+  hasChipDetails: boolean
   timestampLabel: string
   activeTab: TabKey
   activeSteps: StepVO[]
@@ -176,13 +200,42 @@ function buildTimestampLabel(record: HistoryListItem): string {
   return `${parsed.getFullYear()}.${parsed.getMonth() + 1}.${parsed.getDate()} ${pad2(parsed.getHours())}:${pad2(parsed.getMinutes())}`
 }
 
-function buildThumbImages(record: HistoryListItem): string[] {
-  return record.chips.reduce<string[]>((allImages, chip) => {
-    if (Array.isArray(chip.image_urls)) {
-      allImages.push(...chip.image_urls.filter((image) => hasText(image)))
+function buildThumbData(record: HistoryListItem): {
+  images: string[]
+  zoneLabels: string[]
+  captionTexts: string[]
+} {
+  const zoneMap = new Map<string, { url: string; labels: string[] }>()
+
+  for (const chip of record.chips) {
+    if (!Array.isArray(chip.image_urls)) continue
+    for (const url of chip.image_urls) {
+      if (!hasText(url)) continue
+      const zone = extractZoneLabel(url)
+      if (!zone) continue
+
+      const existing = zoneMap.get(zone)
+      if (existing) {
+        if (!existing.labels.includes(chip.label)) {
+          existing.labels.push(chip.label)
+        }
+      } else {
+        zoneMap.set(zone, { url, labels: [chip.label] })
+      }
     }
-    return allImages
-  }, [])
+  }
+
+  const images: string[] = []
+  const zoneLabels: string[] = []
+  const captionTexts: string[] = []
+
+  for (const [zone, item] of zoneMap) {
+    images.push(item.url)
+    zoneLabels.push(zone)
+    captionTexts.push(item.labels.join('、'))
+  }
+
+  return { images, zoneLabels, captionTexts }
 }
 
 function buildDisplayChips(record: HistoryListItem): FocusChipView[] {
@@ -190,8 +243,35 @@ function buildDisplayChips(record: HistoryListItem): FocusChipView[] {
     .map((chip) => ({
       label: chip.label,
       isNew: chip.isNew,
+      severity: chip.severity || '',
     }))
     .sort((left, right) => Number(right.isNew) - Number(left.isNew))
+}
+
+function buildChipDetails(record: HistoryListItem): ChipDetail[] {
+  return record.chips
+    .filter((chip) => (chip.image_urls?.length ?? 0) > 0 || hasText(chip.analysis) || hasText(chip.suggestion))
+    .map((chip) => {
+      const images: ChipImageItem[] = (chip.image_urls ?? [])
+        .filter((url) => hasText(url))
+        .map((url) => ({ url, zone: extractZoneLabel(url) }))
+
+      const imageUrls = images.map((img) => img.url)
+      const zoneLabels = images.map((img) => img.zone)
+      const bodyText = (chip.care_suggestions?.length ? chip.care_suggestions.join('；') : '') || chip.analysis?.trim() || chip.suggestion?.trim() || ''
+      const previewTexts = imageUrls.map(() => bodyText)
+
+      return {
+        label: chip.label,
+        isNew: chip.isNew,
+        analysis: hasText(chip.analysis) ? chip.analysis!.trim() : '',
+        suggestion: hasText(chip.suggestion) ? chip.suggestion!.trim() : '',
+        images,
+        imageUrls,
+        zoneLabels,
+        previewTexts,
+      }
+    })
 }
 
 function resolveActiveTab(record: HistoryListItem, preferred?: TabKey): TabKey {
@@ -217,6 +297,8 @@ Page({
     stateDesc: '',
     previewImages: [],
     previewCurrent: 0,
+    previewCaptions: [],
+    previewCaptionTexts: [],
     showImagePreview: false,
     cardBg: STATE_CONFIG.concern.cardBg,
     innerCardBg: STATE_CONFIG.concern.innerCardBg,
@@ -227,8 +309,12 @@ Page({
     spriteElfUrl: SKIN_DIARY_SPRITE_ELF,
     thumbUrl: '',
     thumbImages: [],
+    thumbZoneLabels: [],
+    thumbCaptionTexts: [],
     thumbBadgeCount: 0,
     displayChips: [],
+    chipDetails: [],
+    hasChipDetails: false,
     timestampLabel: '',
     activeTab: 'morning',
     activeSteps: [],
@@ -311,14 +397,20 @@ Page({
       stateDesc: message.desc,
       thumbUrl: '',
       thumbImages: [],
+      thumbZoneLabels: [],
+      thumbCaptionTexts: [],
       thumbBadgeCount: 0,
       displayChips: [],
+      chipDetails: [],
+      hasChipDetails: false,
       timestampLabel: '',
       activeSteps: [],
       hasSteps: false,
       showImagePreview: false,
       previewImages: [],
       previewCurrent: 0,
+      previewCaptions: [],
+      previewCaptionTexts: [],
     })
   },
 
@@ -343,9 +435,11 @@ Page({
     const config = STATE_CONFIG[stateKey]
     const activeTab = resolveActiveTab(record)
     const activeSteps = activeTab === 'morning' ? record.morningSteps : record.eveningSteps
-    const thumbImages = buildThumbImages(record)
+    const thumbData = buildThumbData(record)
+    const thumbImages = thumbData.images
     const thumbUrl = thumbImages[0] ?? ''
     const displayChips = buildDisplayChips(record)
+    const chipDetails = buildChipDetails(record)
 
     this.setData({
       viewState: 'success',
@@ -360,8 +454,12 @@ Page({
       characterImageUrl: config.characterImageUrl,
       thumbUrl,
       thumbImages,
+      thumbZoneLabels: thumbData.zoneLabels,
+      thumbCaptionTexts: thumbData.captionTexts,
       thumbBadgeCount: thumbImages.length > 1 ? thumbImages.length : 0,
       displayChips,
+      chipDetails,
+      hasChipDetails: chipDetails.length > 0,
       timestampLabel: buildTimestampLabel(record),
       activeTab,
       activeSteps,
@@ -419,11 +517,18 @@ Page({
   },
 
   onImageTap(e: WechatMiniprogram.TouchEvent) {
-    const { images, index } = e.currentTarget.dataset as { images: string[]; index: number }
-    if (!Array.isArray(images) || images.length === 0) return
+    const ds = e.currentTarget.dataset as {
+      images: string[]
+      index: number
+      captions?: string[]
+      captionTexts?: string[]
+    }
+    if (!Array.isArray(ds.images) || ds.images.length === 0) return
     this.setData({
-      previewImages: images,
-      previewCurrent: Number(index) || 0,
+      previewImages: ds.images,
+      previewCurrent: Number(ds.index) || 0,
+      previewCaptions: ds.captions ?? [],
+      previewCaptionTexts: ds.captionTexts ?? [],
       showImagePreview: true,
     })
   },
@@ -433,6 +538,8 @@ Page({
       showImagePreview: false,
       previewImages: [],
       previewCurrent: 0,
+      previewCaptions: [],
+      previewCaptionTexts: [],
     })
   },
 

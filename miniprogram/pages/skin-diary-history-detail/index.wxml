@@ -63,7 +63,7 @@
                 mode="aspectFit"
               />
               <view wx:else class="page__summary-icon-bg">
-                <text class="page__summary-icon-text">🌿</text>
+                <image class="page__summary-icon-svg" src="../../assets/icons/concern-icon.svg" mode="aspectFit" />
               </view>
             </view>
 
@@ -77,6 +77,8 @@
               bind:tap="onImageTap"
               data-images="{{thumbImages}}"
               data-index="{{0}}"
+              data-captions="{{thumbZoneLabels}}"
+              data-caption-texts="{{thumbCaptionTexts}}"
             >
               <view class="page__thumb-frame">
                 <image class="page__thumb" src="{{thumbUrl}}" mode="aspectFill" />
@@ -91,21 +93,19 @@
 
           <view wx:if="{{!characterImageUrl && displayChips.length}}" class="page__focus-row">
             <view class="page__focus-head">
-              <text class="page__focus-icon">📍</text>
+              <image class="page__focus-icon-svg" src="../../assets/icons/focus-icon.svg" mode="aspectFit" />
               <text class="page__focus-title">当前关注：</text>
             </view>
             <scroll-view class="page__focus-tags-scroll" scroll-x enhanced show-scrollbar="{{false}}">
               <view class="page__focus-tags">
-                <view
+                <focus-chip
                   wx:for="{{displayChips}}"
                   wx:key="index"
-                  class="page__focus-tag {{item.isNew ? 'page__focus-tag--new' : 'page__focus-tag--normal'}}"
+                  label="{{item.label}}"
+                  is-new="{{item.isNew}}"
+                  severity="{{item.severity}}"
                   bind:tap="onChipTap"
-                  data-label="{{item.label}}"
-                >
-                  <text wx:if="{{item.isNew}}" class="page__focus-tag-badge">新</text>
-                  <text class="page__focus-tag-text">{{item.label}}</text>
-                </view>
+                />
               </view>
             </scroll-view>
           </view>
@@ -115,6 +115,60 @@
           <view class="page__wonder-btn" bind:tap="onWonderTap">
             <text class="page__wonder-icon">💬</text>
             <text class="page__wonder-text">有疑惑？</text>
+          </view>
+        </view>
+
+        <!-- Chip detail cards -->
+        <view wx:if="{{hasChipDetails}}" class="chip-detail-list">
+          <view wx:for="{{chipDetails}}" wx:key="label" class="chip-detail-card">
+            <view class="chip-detail-card__header">
+              <text class="chip-detail-card__emoji">{{item.isNew ? '🔴' : '🟠'}}</text>
+              <text class="chip-detail-card__label">{{item.label}}</text>
+              <view wx:if="{{item.isNew}}" class="chip-detail-card__badge">
+                <text class="chip-detail-card__badge-text">新</text>
+              </view>
+            </view>
+
+            <scroll-view
+              wx:if="{{item.images.length > 0}}"
+              class="chip-detail-card__imgs"
+              scroll-x
+              enhanced
+              show-scrollbar="{{false}}"
+            >
+              <view class="chip-detail-card__imgs-row">
+                <view
+                  wx:for="{{item.images}}"
+                  wx:for-item="img"
+                  wx:key="url"
+                  class="chip-detail-card__img-wrap"
+                >
+                  <image
+                    class="chip-detail-card__img"
+                    src="{{img.url}}"
+                    mode="aspectFill"
+                    bind:tap="onImageTap"
+                    data-images="{{item.imageUrls}}"
+                    data-index="{{index}}"
+                    data-captions="{{item.zoneLabels}}"
+                    data-caption-texts="{{item.previewTexts}}"
+                  />
+                  <view wx:if="{{img.zone}}" class="chip-detail-card__img-zone">
+                    <text class="chip-detail-card__img-zone-text">{{img.zone}}</text>
+                  </view>
+                </view>
+              </view>
+            </scroll-view>
+
+            <view wx:if="{{item.analysis}}" class="chip-detail-card__section">
+              <text class="chip-detail-card__section-title">📋 问题解析</text>
+              <text class="chip-detail-card__section-body">{{item.analysis}}</text>
+            </view>
+
+            <view wx:if="{{item.suggestion}}" class="chip-detail-card__section">
+              <text class="chip-detail-card__section-title">💡 护理建议</text>
+              <text class="chip-detail-card__section-body">{{item.suggestion}}</text>
+            </view>
           </view>
         </view>
 
@@ -141,6 +195,8 @@
     wx:if="{{showImagePreview}}"
     images="{{previewImages}}"
     current="{{previewCurrent}}"
+    captions="{{previewCaptions}}"
+    caption-texts="{{previewCaptionTexts}}"
     bind:close="onPreviewClose"
     bind:change="onPreviewChange"
   />

@@ -1,5 +1,5 @@
 // Figma: node 104-272（对话页面）
-import { SkinDiaryApi, type ChipVO, type HistoryListItem, type StepVO } from '../../../api/skin-diary'
+import { SkinDiaryApi, extractZoneLabel, type ChipVO, type HistoryListItem, type StepVO } from '../../../api/skin-diary'
 import { SKIN_DIARY_ICON_DIARY } from '../../../constants/ui-assets'
 import { bumpChatListActivityForConversationType } from '../../../utils/chat-list-activity'
 import { takePendingSkinDiaryHistoryChatRecord } from '../../../utils/skin-diary-history-selection'
@@ -49,6 +49,8 @@ interface PageData {
   /** 图片预览 */
   previewImages: string[]
   previewCurrent: number
+  previewCaptions: string[]
+  previewCaptionTexts: string[]
   showImagePreview: boolean
   keyboardHeight: number
   bottomHeightPx: number
@@ -71,6 +73,17 @@ function safeDecode(value: string): string {
   } catch {
     return value
   }
+}
+
+function enrichChipZoneLabels(chip: ChipVO): ChipVO {
+  if (!chip.image_urls?.length) return chip
+  const zoneLabels = chip.image_urls.map((url) => extractZoneLabel(url))
+  const previewTexts = chip.image_urls.map(() => chip.label || '')
+  return { ...chip, _zoneLabels: zoneLabels, _previewTexts: previewTexts }
+}
+
+function enrichChipsZoneLabels(chips: ChipVO[]): ChipVO[] {
+  return chips.map((chip) => enrichChipZoneLabels(chip))
 }
 
 const OPENING_TEXT = '你好！我是你肌肤日记助手，可以帮你记录每天的皮肤状态和护肤步骤，追踪肌肤变化趋势。快来告诉我你今天的护肤情况吧！'
@@ -104,6 +117,8 @@ Page({
     autoTab: '',
     previewImages: [],
     previewCurrent: 0,
+    previewCaptions: [],
+    previewCaptionTexts: [],
     showImagePreview: false,
     keyboardHeight: 0,
     bottomHeightPx: 0,
@@ -233,7 +248,7 @@ Page({
     // (1) 加载日记数据
     if (historySourceRecord) {
       this.setData({
-        chips: historySourceRecord.chips.slice().sort((a, b) => (b.isNew ? 1 : 0) - (a.isNew ? 1 : 0)),
+        chips: enrichChipsZoneLabels(historySourceRecord.chips.slice().sort((a, b) => (b.isNew ? 1 : 0) - (a.isNew ? 1 : 0))),
         morningSteps: historySourceRecord.morningSteps,
         eveningSteps: historySourceRecord.eveningSteps,
       })
@@ -249,7 +264,7 @@ Page({
         const diary = latestResult.value.data
         if (diary) {
           const nextData = {
-            chips: (Array.isArray(diary.chips) ? diary.chips : []).slice().sort((a, b) => (b.isNew ? 1 : 0) - (a.isNew ? 1 : 0)),
+            chips: enrichChipsZoneLabels((Array.isArray(diary.chips) ? diary.chips : []).slice().sort((a, b) => (b.isNew ? 1 : 0) - (a.isNew ? 1 : 0))),
             morningSteps: Array.isArray(diary.morningSteps) ? diary.morningSteps : [],
             eveningSteps: Array.isArray(diary.eveningSteps) ? diary.eveningSteps : [],
           }
@@ -527,12 +542,29 @@ Page({
   },
 
   onImageTap(e: WechatMiniprogram.TouchEvent) {
-    const { images, index } = e.currentTarget.dataset as { images: string[]; index: number }
-    this.setData({ previewImages: images, previewCurrent: index, showImagePreview: true })
+    const ds = e.currentTarget.dataset as {
+      images: string[]
+      index: number
+      captions?: string[]
+      captionTexts?: string[]
+    }
+    this.setData({
+      previewImages: ds.images,
+      previewCurrent: Number(ds.index) || 0,
+      previewCaptions: ds.captions ?? [],
+      previewCaptionTexts: ds.captionTexts ?? [],
+      showImagePreview: true,
+    })
   },
 
   onPreviewClose() {
-    this.setData({ showImagePreview: false, previewImages: [], previewCurrent: 0 })
+    this.setData({
+      showImagePreview: false,
+      previewImages: [],
+      previewCurrent: 0,
+      previewCaptions: [],
+      previewCaptionTexts: [],
+    })
   },
 
   onPreviewChange(e: WechatMiniprogram.CustomEvent<{ current: number }>) {

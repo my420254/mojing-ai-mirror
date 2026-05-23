@@ -34,9 +34,11 @@ export interface StepVO {
 export interface ChipVO {
   label: string
   isNew: boolean
+  severity?: string
   image_urls?: string[]
   analysis?: string
   suggestion?: string
+  care_suggestions?: string[]
 }
 
 export interface SkinDiaryRespVO {
@@ -102,6 +104,24 @@ const HISTORY_STATE_LABELS: Record<SkinDiaryRespVO['state'], string> = {
   excellent: '皮肤状态太棒啦！',
 }
 
+const ZONE_NAMES = [
+  '左面颊', '右面颊', '左眼周', '右眼周',
+  '鼻子', '额头', '下巴', '眼周', '唇周',
+  '全脸', '鼻部', '鼻翼', '鼻头', '发际线', '眼下', '脸颊', '嘴角',
+] as const
+
+type ZoneName = (typeof ZONE_NAMES)[number]
+
+/** 从图片 URL 文件名中提取分区标签，如 "xxx_左面颊.jpg" → "左面颊" */
+export function extractZoneLabel(url: string): string {
+  if (!url) return ''
+  const filename = url.replace(/[?#].*$/, '').split('/').pop() ?? ''
+  const match = filename.match(/_([^_.]+)\.\w+$/)
+  if (!match) return ''
+  const candidate = match[1]
+  return ZONE_NAMES.includes(candidate as ZoneName) ? candidate : ''
+}
+
 function hasText(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0
 }
@@ -145,6 +165,7 @@ function normalizeChip(chip: unknown): ChipVO | null {
   const normalized: ChipVO = {
     label,
     isNew: rawIsNew === true || rawIsNew === 'true' || rawIsNew === 1 || rawIsNew === '1',
+    ...(hasText(raw.severity) ? { severity: raw.severity.trim() } : {}),
   }
 
   const imageUrls = normalizeStringArray(raw.image_urls)
@@ -156,6 +177,10 @@ function normalizeChip(chip: unknown): ChipVO | null {
   }
   if (hasText(raw.suggestion)) {
     normalized.suggestion = raw.suggestion
+  }
+  const careSuggestions = normalizeStringArray(raw.care_suggestions)
+  if (careSuggestions) {
+    normalized.care_suggestions = careSuggestions
   }
 
   return normalized

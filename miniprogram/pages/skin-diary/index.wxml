@@ -116,6 +116,7 @@
                 wx:key="index"
                 label="{{item.label}}"
                 is-new="{{item.isNew}}"
+                severity="{{item.severity}}"
                 bind:tap="onChipTap"
               />
             </view>

@@ -50,6 +50,7 @@
             wx:key="label"
             label="{{item.label}}"
             is-new="{{item.isNew}}"
+            severity="{{item.severity}}"
             bind:tap="onChipTap"
           />
         </view>
@@ -110,18 +111,27 @@
                 show-scrollbar="{{false}}"
               >
                 <view class="concern-card__imgs-row">
-                  <image
+                  <view
                     wx:for="{{item.chip.image_urls}}"
                     wx:for-item="imgUrl"
                     wx:for-index="imgIndex"
                     wx:key="imgIndex"
-                    class="concern-card__img"
-                    src="{{imgUrl}}"
-                    mode="aspectFill"
-                    bind:tap="onImageTap"
-                    data-images="{{item.chip.image_urls}}"
-                    data-index="{{imgIndex}}"
-                  />
+                    class="concern-card__img-wrap"
+                  >
+                    <image
+                      class="concern-card__img"
+                      src="{{imgUrl}}"
+                      mode="aspectFill"
+                      bind:tap="onImageTap"
+                      data-images="{{item.chip.image_urls}}"
+                      data-index="{{imgIndex}}"
+                      data-captions="{{item.chip._zoneLabels}}"
+                      data-caption-texts="{{item.chip._previewTexts}}"
+                    />
+                    <view wx:if="{{item.chip._zoneLabels && item.chip._zoneLabels[imgIndex]}}" class="concern-card__img-zone">
+                      <text class="concern-card__img-zone-text">{{item.chip._zoneLabels[imgIndex]}}</text>
+                    </view>
+                  </view>
                 </view>
               </scroll-view>
               <!-- 问题解析 -->
@@ -163,18 +173,27 @@
                   show-scrollbar="{{false}}"
                 >
                   <view class="all-concerns-card__imgs-row">
-                    <image
+                    <view
                       wx:for="{{chip.image_urls}}"
                       wx:for-item="imgUrl"
                       wx:for-index="imgIndex"
                       wx:key="imgIndex"
-                      class="all-concerns-card__img"
-                      src="{{imgUrl}}"
-                      mode="aspectFill"
-                      bind:tap="onImageTap"
-                      data-images="{{chip.image_urls}}"
-                      data-index="{{imgIndex}}"
-                    />
+                      class="all-concerns-card__img-wrap"
+                    >
+                      <image
+                        class="all-concerns-card__img"
+                        src="{{imgUrl}}"
+                        mode="aspectFill"
+                        bind:tap="onImageTap"
+                        data-images="{{chip.image_urls}}"
+                        data-index="{{imgIndex}}"
+                        data-captions="{{chip._zoneLabels}}"
+                        data-caption-texts="{{chip._previewTexts}}"
+                      />
+                      <view wx:if="{{chip._zoneLabels && chip._zoneLabels[imgIndex]}}" class="all-concerns-card__img-zone">
+                        <text class="all-concerns-card__img-zone-text">{{chip._zoneLabels[imgIndex]}}</text>
+                      </view>
+                    </view>
                   </view>
                 </scroll-view>
                 <view wx:if="{{chip.analysis}}" class="all-concerns-card__section">
@@ -267,6 +286,8 @@
     wx:if="{{showImagePreview}}"
     images="{{previewImages}}"
     current="{{previewCurrent}}"
+    captions="{{previewCaptions}}"
+    caption-texts="{{previewCaptionTexts}}"
     bind:close="onPreviewClose"
     bind:change="onPreviewChange"
   />
