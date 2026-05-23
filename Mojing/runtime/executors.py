@@ -496,8 +496,7 @@ def make_skin_diary_generation_executor(
             status = str(result.get("status") or "error")
             summary = f"skin diary generation {status}"
             if status == "missing_skin_profile":
-                return TaskExecutionResult.failed(
-                    str(result.get("error") or "missing skin profile"),
+                return TaskExecutionResult.noop(
                     summary=summary,
                     details=result,
                 )

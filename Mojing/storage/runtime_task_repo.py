@@ -192,7 +192,7 @@ class RuntimeTaskRepository:
                     "progress": percent,
                     "progressPercent": percent,
                     "currentTitle": str(current_title or "").strip(),
-                    "progressUpdatedAt": now.isoformat(),
+                    "progressUpdatedAt": now,
                 })
                 if stage_name:
                     output["stageName"] = str(stage_name).strip()
