@@ -1,4 +1,4 @@
-import { SkinDiaryApi, type SkinDiaryRespVO, type StepVO } from '../../api/skin-diary'
+import { SkinDiaryApi, type SkinDiaryRespVO, type StepVO, type ChipVO, extractZoneLabel } from '../../api/skin-diary'
 import {
   SKIN_DIARY_ICON_CONCERN,
   SKIN_DIARY_ICON_FLUCTUATING,
@@ -7,6 +7,7 @@ import {
   SKIN_DIARY_CHAR_EXCELLENT,
   SKIN_DIARY_SPRITE_ELF,
 } from '../../constants/ui-assets'
+import { syncCustomTabBarForPage } from '../../utils/skin-diary-tab'
 
 // ---------------------------------------------------------------------------
 // 状态配置（Figma 节点 104-266 / 104-267 / 1-290 / 1-2 / 104-268 / 104-269 /
@@ -63,6 +64,12 @@ const STATE_CONFIG = {
 type StateKey = keyof typeof STATE_CONFIG
 type TabKey = 'morning' | 'evening'
 
+interface FocusChipView {
+  label: string
+  isNew: boolean
+  severity: string
+}
+
 interface PageData {
   diary: SkinDiaryRespVO | null
   loading: boolean
@@ -78,6 +85,13 @@ interface PageData {
   characterImageUrl: string
   spriteElfUrl: string
   thumbUrl: string
+  thumbImages: string[]
+  thumbZoneLabels: string[]
+  thumbCaptionTexts: string[]
+  thumbBadgeCount: number
+  displayChips: FocusChipView[]
+  previewCaptions: string[]
+  previewCaptionTexts: string[]
   statusBarHeight: number
   headerOffset: number
   truncatedSummary: string
@@ -85,6 +99,48 @@ interface PageData {
   activeTab: TabKey
   activeSteps: StepVO[]
   hasSteps: boolean
+}
+
+function hasText(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0
+}
+
+function buildThumbData(chips: ChipVO[]): {
+  images: string[]
+  zoneLabels: string[]
+  captionTexts: string[]
+} {
+  const zoneMap = new Map<string, { url: string; labels: string[] }>()
+
+  for (const chip of chips) {
+    if (!Array.isArray(chip.image_urls)) continue
+    for (const url of chip.image_urls) {
+      if (!hasText(url)) continue
+      const zone = extractZoneLabel(url)
+      if (!zone) continue
+
+      const existing = zoneMap.get(zone)
+      if (existing) {
+        if (!existing.labels.includes(chip.label)) {
+          existing.labels.push(chip.label)
+        }
+      } else {
+        zoneMap.set(zone, { url, labels: [chip.label] })
+      }
+    }
+  }
+
+  const images: string[] = []
+  const zoneLabels: string[] = []
+  const captionTexts: string[] = []
+
+  for (const [zone, item] of zoneMap) {
+    images.push(item.url)
+    zoneLabels.push(zone)
+    captionTexts.push(item.labels.join('、'))
+  }
+
+  return { images, zoneLabels, captionTexts }
 }
 
 Page({
@@ -103,6 +159,13 @@ Page({
     characterImageUrl: '',
     spriteElfUrl: SKIN_DIARY_SPRITE_ELF,
     thumbUrl: '',
+    thumbImages: [],
+    thumbZoneLabels: [],
+    thumbCaptionTexts: [],
+    thumbBadgeCount: 0,
+    displayChips: [],
+    previewCaptions: [],
+    previewCaptionTexts: [],
     statusBarHeight: 0,
     headerOffset: 0,
     truncatedSummary: '',
@@ -121,6 +184,14 @@ Page({
     const headerOffset = statusBarHeight + navBarHeight
     this.setData({ statusBarHeight, headerOffset, loading: true })
     this._loadDiary()
+  },
+
+  onShow() {
+    syncCustomTabBarForPage(this, 'skindiary')
+    if (!this.data.diary && !this.data.loading) {
+      this.setData({ loading: true })
+      this._loadDiary()
+    }
   },
 
   async _loadDiary() {
@@ -171,13 +242,18 @@ Page({
       }
       const activeSteps = activeTab === 'morning' ? morningSteps : eveningSteps
 
-      // chips：isNew 优先排前，再取第一张有图的作缩略图
-      if (Array.isArray(diary.chips)) {
-        diary.chips = [...diary.chips].sort((a, b) => (b.isNew ? 1 : 0) - (a.isNew ? 1 : 0))
-      }
-      const chips = Array.isArray(diary.chips) ? diary.chips : []
-      const thumbChip = chips.find((c) => c.image_urls?.length) ?? null
-      const thumbUrl = thumbChip?.image_urls?.[0] ?? ''
+      // chips：isNew 优先排前
+      const chips = Array.isArray(diary.chips)
+        ? [...diary.chips].sort((a, b) => (b.isNew ? 1 : 0) - (a.isNew ? 1 : 0))
+        : []
+      const thumbData = buildThumbData(chips)
+      const thumbImages = thumbData.images
+      const thumbUrl = thumbImages[0] ?? ''
+      const displayChips: FocusChipView[] = chips.map((chip) => ({
+        label: chip.label,
+        isNew: chip.isNew,
+        severity: chip.severity || '',
+      }))
 
       this.setData({
         diary,
@@ -190,6 +266,11 @@ Page({
         stateIconUrl: cfg.stateIconUrl,
         characterImageUrl: cfg.characterImageUrl,
         thumbUrl,
+        thumbImages,
+        thumbZoneLabels: thumbData.zoneLabels,
+        thumbCaptionTexts: thumbData.captionTexts,
+        thumbBadgeCount: thumbImages.length > 1 ? thumbImages.length : 0,
+        displayChips,
         truncatedSummary,
         timestampLabel,
         activeTab,
@@ -264,16 +345,30 @@ Page({
   },
 
   onImageTap(e: WechatMiniprogram.TouchEvent) {
-    const { images, index } = e.currentTarget.dataset as { images: string[]; index: number }
+    const ds = e.currentTarget.dataset as {
+      images: string[]
+      index: number
+      captions?: string[]
+      captionTexts?: string[]
+    }
+    if (!Array.isArray(ds.images) || ds.images.length === 0) return
     this.setData({
-      previewImages: images,
-      previewCurrent: index,
+      previewImages: ds.images,
+      previewCurrent: Number(ds.index) || 0,
+      previewCaptions: ds.captions ?? [],
+      previewCaptionTexts: ds.captionTexts ?? [],
       showImagePreview: true,
     })
   },
 
   onPreviewClose() {
-    this.setData({ showImagePreview: false, previewImages: [], previewCurrent: 0 })
+    this.setData({
+      showImagePreview: false,
+      previewImages: [],
+      previewCurrent: 0,
+      previewCaptions: [],
+      previewCaptionTexts: [],
+    })
   },
 
   onPreviewChange(e: WechatMiniprogram.CustomEvent<{ current: number }>) {

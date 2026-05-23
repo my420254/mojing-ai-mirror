@@ -53,11 +53,12 @@ export async function ensureSkinDiaryTabBarUnlockedByHistory(): Promise<boolean>
   return isSkinDiaryTabBarUnlocked()
 }
 
-export type TabBarRouteKey = 'chat' | 'profile' | 'wiki' | 'cabinet'
+export type TabBarRouteKey = 'chat' | 'profile' | 'wiki' | 'cabinet' | 'skindiary'
 
 /** 从页面 route 推断 TabBarRouteKey（用于 notify 等） */
 export function tabBarRouteFromPageRoute(route: string): TabBarRouteKey {
   const r = route || ''
+  if (r.startsWith('pages/skin-diary/')) return 'skindiary'
   if (r.startsWith('pages/profile/')) return 'profile'
   if (r.startsWith('pages/wiki/')) return 'wiki'
   if (r.startsWith('pages/skincare-cabinet/')) return 'cabinet'
@@ -97,6 +98,7 @@ export function computeTabBarSelected(
   loggedIn: boolean,
 ): number {
   if (route === 'chat' || route === 'wiki') return 0
+  if (route === 'skindiary') return unlocked ? 1 : 0
   if (route === 'cabinet') {
     if (!loggedIn) return 0
     return unlocked ? 2 : 1

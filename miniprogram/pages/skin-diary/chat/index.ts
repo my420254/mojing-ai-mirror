@@ -592,6 +592,6 @@ Page({
 
   /** NavBar 右侧 → 按钮 → 跳转状态页（Story 2.2） */
   onNavigateToStatus() {
-    wx.navigateTo({ url: '/pages/skin-diary/index' })
+    wx.switchTab({ url: '/pages/skin-diary/index' })
   },
 })

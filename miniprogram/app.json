@@ -36,6 +36,7 @@
     "custom": true,
     "list": [
       { "pagePath": "pages/chat/index", "text": "对话" },
+      { "pagePath": "pages/skin-diary/index", "text": "肌肤日记" },
       { "pagePath": "pages/wiki/index", "text": "秘典" },
       { "pagePath": "pages/profile/index", "text": "精灵服务" },
       { "pagePath": "pages/skincare-cabinet/index", "text": "护肤柜" },

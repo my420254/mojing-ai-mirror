@@ -368,7 +368,7 @@ Page({
 
   /** 点击完整方案 → 跳转肌肤日记 */
   onFullPlanTap() {
-    wx.navigateTo({ url: '/pages/skin-diary/index' })
+    wx.switchTab({ url: '/pages/skin-diary/index' })
   },
 
   /** 点击全部产品（与护肤柜同为 tab，switchTab 保留底栏） */

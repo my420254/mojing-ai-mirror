@@ -137,7 +137,7 @@ $card-border: #f1e6e4;
   padding: 20rpx 20rpx 24rpx;
   position: relative;
   overflow: visible;
-  margin-bottom: 24rpx;
+  margin-bottom: 0;
   display: flex;
   flex-direction: column;
 }
@@ -206,64 +206,125 @@ $card-border: #f1e6e4;
 
 // Skin thumbnail
 .page__thumb-wrap {
+  position: relative;
   flex-shrink: 0;
-  width: 90rpx;
-  height: 86rpx;
+  width: 92rpx;
+  height: 88rpx;
+  overflow: visible;
+  border: 0;
+  box-shadow: none;
+}
+
+.page__thumb-frame {
+  width: 100%;
+  height: 100%;
   border-radius: 28rpx;
   overflow: hidden;
   border: 1.5rpx solid rgba(255, 200, 120, 0.3);
   box-shadow: 0 4rpx 12rpx rgba(0, 0, 0, 0.1);
+  background: #d6aa7d;
+  box-sizing: border-box;
 }
 
 .page__thumb {
+  display: block;
   width: 100%;
   height: 100%;
+}
+
+.page__thumb-badge {
+  position: absolute;
+  top: -10rpx;
+  right: -12rpx;
+  min-width: 42rpx;
+  height: 34rpx;
+  padding: 0 10rpx;
+  border-radius: 999rpx;
+  background: linear-gradient(138deg, #ff6b6b 0%, #ff4444 100%);
+  box-shadow: 0 2rpx 6rpx rgba(255, 68, 68, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  z-index: 2;
+}
+
+.page__thumb-badge-text {
+  font-family: "Noto Sans SC", sans-serif;
+  font-size: 20rpx;
+  font-weight: 700;
+  color: #fff;
+  line-height: 1;
 }
 
 // Inner divider
 .page__inner-divider {
   height: 1.5rpx;
   background: $card-border;
-  margin-bottom: 20rpx;
+  margin-bottom: 16rpx;
 }
 
-// Chips header label（仅 concern/fluctuating/stable 显示）
-.page__chips-header {
-  font-size: 22rpx;
-  color: rgba(0, 0, 0, 0.45);
-  line-height: 48rpx;
-  white-space: nowrap;
+// Focus row（当前关注）
+.page__focus-row {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  min-width: 0;
+}
+
+.page__focus-head {
+  display: inline-flex;
+  align-items: center;
   flex-shrink: 0;
 }
 
-// Chips row
-.page__chips-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 16rpx;
-  margin-bottom: 20rpx;
-  flex-wrap: wrap;
+.page__focus-icon-svg {
+  width: 28rpx;
+  height: 26rpx;
+  flex-shrink: 0;
 }
 
+.page__focus-title {
+  font-family: "Noto Sans SC", sans-serif;
+  font-size: 22rpx;
+  font-weight: 700;
+  color: #6b4f3f;
+  line-height: 34rpx;
+  white-space: nowrap;
+}
 
-.page__chips-list {
-  display: flex;
-  flex-wrap: wrap;
+.page__focus-tags-scroll {
   flex: 1;
+  min-width: 0;
+  white-space: nowrap;
 }
 
-// Wonder button（Figma: 位于当前关注行右下角，文档流布局避免遮盖 chips）
+.page__focus-tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 8rpx;
+  padding-right: 12rpx;
+}
+
+// Wonder row
+.page__wonder-row {
+  display: flex;
+  justify-content: flex-end;
+  margin: -6rpx 8rpx 12rpx 0;
+  position: relative;
+  z-index: 2;
+}
+
+// Wonder button
 .page__wonder-btn {
-  align-self: flex-end;
-  margin-top: 12rpx;
   display: flex;
   align-items: center;
   gap: 8rpx;
   background: #fff;
   border: 4rpx solid #f3cfcb;
   border-radius: 9999rpx;
-  padding: 12rpx 24rpx;
-  box-shadow: 0 4rpx 12rpx rgba(0, 0, 0, 0.1);
+  padding: 14rpx 24rpx;
+  box-shadow: 0 6rpx 18rpx rgba(180, 100, 120, 0.18);
 }
 
 .page__wonder-icon {
@@ -285,7 +346,7 @@ $card-border: #f1e6e4;
 .page__timestamp {
   display: flex;
   justify-content: flex-start;
-  margin-top: 8rpx;
+  margin-top: 2rpx;
 }
 
 .page__timestamp-text {
@@ -293,6 +354,150 @@ $card-border: #f1e6e4;
   font-size: 22rpx;
   color: rgba(0, 0, 0, 0.31);
   line-height: 30rpx;
+}
+
+// Steps empty
+.history-detail__steps-empty {
+  padding: 24rpx 0 12rpx;
+  display: flex;
+  justify-content: center;
+}
+
+.history-detail__steps-empty-text {
+  font-family: "Noto Sans SC", sans-serif;
+  font-size: 22rpx;
+  color: rgba(0, 0, 0, 0.4);
+  line-height: 34rpx;
+}
+
+// Chip detail cards
+.chip-detail-list {
+  display: flex;
+  flex-direction: column;
+  gap: 24rpx;
+  margin-top: 20rpx;
+  margin-bottom: 24rpx;
+}
+
+.chip-detail-card {
+  background: #fff6f4;
+  border-radius: 24rpx;
+  border: 1.5rpx solid #f1e6e4;
+  padding: 24rpx 20rpx 20rpx;
+  box-shadow: 0 16rpx 48rpx rgba(43, 43, 43, 0.08);
+
+  &__header {
+    display: flex;
+    align-items: center;
+    gap: 8rpx;
+    margin-bottom: 16rpx;
+  }
+
+  &__emoji {
+    font-size: 24rpx;
+    line-height: 1;
+  }
+
+  &__label {
+    font-family: "Noto Sans SC", sans-serif;
+    font-size: 24rpx;
+    font-weight: 700;
+    color: #2b2b2b;
+    line-height: 36rpx;
+  }
+
+  &__badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 36rpx;
+    height: 32rpx;
+    padding: 0 8rpx;
+    border-radius: 6rpx;
+    background: #ff5a5a;
+  }
+
+  &__badge-text {
+    font-family: "Noto Sans SC", sans-serif;
+    font-size: 18rpx;
+    font-weight: 700;
+    color: #fff;
+    line-height: 1;
+  }
+
+  &__imgs {
+    width: 100%;
+    white-space: nowrap;
+    margin-bottom: 20rpx;
+  }
+
+  &__imgs-row {
+    display: inline-flex;
+    gap: 12rpx;
+    padding-right: 12rpx;
+  }
+
+  &__img-wrap {
+    position: relative;
+    width: 172rpx;
+    height: 172rpx;
+    flex-shrink: 0;
+    border-radius: 16rpx;
+    overflow: hidden;
+    border: 0;
+    background: transparent;
+  }
+
+  &__img {
+    width: 100%;
+    height: 100%;
+    display: block;
+    border: 0;
+  }
+
+  &__img-zone {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    background: linear-gradient(0deg, rgba(0,0,0,0.5) 0%, rgba(0,0,0,0) 100%);
+    padding: 14rpx 12rpx 6rpx;
+    display: flex;
+    justify-content: center;
+  }
+
+  &__img-zone-text {
+    font-family: "Noto Sans SC", sans-serif;
+    font-size: 20rpx;
+    font-weight: 600;
+    color: #fff;
+    line-height: 28rpx;
+    white-space: nowrap;
+  }
+
+  &__section {
+    margin-bottom: 14rpx;
+    padding: 14rpx 18rpx;
+    background: rgba(255, 255, 255, 0.6);
+    border-radius: 12rpx;
+  }
+
+  &__section-title {
+    display: block;
+    font-family: "Noto Sans SC", sans-serif;
+    font-size: 22rpx;
+    font-weight: 600;
+    color: #6b4f3f;
+    line-height: 34rpx;
+    margin-bottom: 6rpx;
+  }
+
+  &__section-body {
+    font-family: "Noto Sans SC", sans-serif;
+    font-size: 22rpx;
+    color: #4a3b34;
+    line-height: 34rpx;
+  }
 }
 
 // Loading

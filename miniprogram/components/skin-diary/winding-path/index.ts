@@ -21,14 +21,14 @@ interface StepLayoutPreset {
 // - crown: 皇冠底部中心
 const STEP_LAYOUTS: Record<number, StepLayoutPreset> = {
   1: {
-    paddingBottom: 107.12,
+    paddingBottom: 118,
     nodes: [
       { left: 65.88, top: 19.62 },
     ],
     crown: { left: 86.8, top: 72.0 },
   },
   2: {
-    paddingBottom: 107.12,
+    paddingBottom: 118,
     nodes: [
       { left: 65.88, top: 19.62 },
       { left: 37.29, top: 47.24 },
@@ -36,7 +36,7 @@ const STEP_LAYOUTS: Record<number, StepLayoutPreset> = {
     crown: { left: 86.8, top: 72.0 },
   },
   3: {
-    paddingBottom: 112.66,
+    paddingBottom: 124,
     nodes: [
       { left: 74.64, top: 18.68 },
       { left: 38.78, top: 33.28 },
@@ -45,7 +45,7 @@ const STEP_LAYOUTS: Record<number, StepLayoutPreset> = {
     crown: { left: 87.8, top: 73.5 },
   },
   4: {
-    paddingBottom: 120.93,
+    paddingBottom: 133,
     nodes: [
       { left: 55.02, top: 10.71 },
       { left: 72.31, top: 29.34 },
@@ -55,7 +55,7 @@ const STEP_LAYOUTS: Record<number, StepLayoutPreset> = {
     crown: { left: 88.8, top: 74.0 },
   },
   5: {
-    paddingBottom: 125.25,
+    paddingBottom: 138,
     nodes: [
       { left: 54.09, top: 10.34 },
       { left: 78.67, top: 23.35 },
@@ -66,7 +66,7 @@ const STEP_LAYOUTS: Record<number, StepLayoutPreset> = {
     crown: { left: 89.2, top: 75.0 },
   },
   6: {
-    paddingBottom: 125.71,
+    paddingBottom: 138,
     nodes: [
       { left: 49.59, top: 10.3 },
       { left: 74.69, top: 19.03 },
@@ -78,7 +78,7 @@ const STEP_LAYOUTS: Record<number, StepLayoutPreset> = {
     crown: { left: 89.8, top: 76.5 },
   },
   7: {
-    paddingBottom: 123.88,
+    paddingBottom: 136,
     nodes: [
       { left: 57.28, top: 10.46 },
       { left: 78.74, top: 19.92 },

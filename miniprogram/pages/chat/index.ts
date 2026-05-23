@@ -500,6 +500,8 @@ Page({
       wsManager.connect()
       this._unsubscribeWs = wsManager.onNewMessage(() => {
         void this.silentRefreshGenieRow()
+        void this.syncReportEntryLockState()
+        void this.autoUnlockSkinDiaryIfHasRecords()
       })
     }
     void this.syncReportEntryLockState()

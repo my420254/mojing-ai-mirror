@@ -60,7 +60,7 @@ Component({
 
       // 肌肤日记（需解锁后才可见）
       if (path === '/pages/skin-diary/index') {
-        wx.navigateTo({
+        wx.switchTab({
           url: path,
           success: () => {
             this.setData({ selected: 1 })

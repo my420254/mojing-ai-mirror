@@ -97,10 +97,17 @@
               wx:if="{{!characterImageUrl && thumbUrl}}"
               class="page__thumb-wrap"
               bind:tap="onImageTap"
-              data-images="{{[thumbUrl]}}"
+              data-images="{{thumbImages}}"
               data-index="{{0}}"
+              data-captions="{{thumbZoneLabels}}"
+              data-caption-texts="{{thumbCaptionTexts}}"
             >
-              <image class="page__thumb" src="{{thumbUrl}}" mode="aspectFill" />
+              <view class="page__thumb-frame">
+                <image class="page__thumb" src="{{thumbUrl}}" mode="aspectFill" />
+              </view>
+              <view wx:if="{{thumbBadgeCount > 0}}" class="page__thumb-badge">
+                <text class="page__thumb-badge-text">+{{thumbBadgeCount}}</text>
+              </view>
             </view>
           </view>
 
@@ -108,21 +115,28 @@
           <view class="page__inner-divider" />
 
           <!-- 当前关注标签行 -->
-          <view class="page__chips-row">
-            <text wx:if="{{!characterImageUrl && diary.chips && diary.chips.length}}" class="page__chips-header">当前关注：</text>
-            <view class="page__chips-list">
-              <focus-chip
-                wx:for="{{diary.chips}}"
-                wx:key="index"
-                label="{{item.label}}"
-                is-new="{{item.isNew}}"
-                severity="{{item.severity}}"
-                bind:tap="onChipTap"
-              />
+          <view wx:if="{{!characterImageUrl && displayChips.length}}" class="page__focus-row">
+            <view class="page__focus-head">
+              <image class="page__focus-icon-svg" src="../../assets/icons/focus-icon.svg" mode="aspectFit" />
+              <text class="page__focus-title">当前关注：</text>
             </view>
+            <scroll-view class="page__focus-tags-scroll" scroll-x enhanced show-scrollbar="{{false}}">
+              <view class="page__focus-tags">
+                <focus-chip
+                  wx:for="{{displayChips}}"
+                  wx:key="index"
+                  label="{{item.label}}"
+                  is-new="{{item.isNew}}"
+                  severity="{{item.severity}}"
+                  bind:tap="onChipTap"
+                />
+              </view>
+            </scroll-view>
           </view>
+        </view>
 
-          <!-- 有疑惑按钮 -->
+        <!-- 有疑惑按钮 -->
+        <view class="page__wonder-row">
           <view class="page__wonder-btn" bind:tap="onWonderTap">
             <text class="page__wonder-icon">💬</text>
             <text class="page__wonder-text">有疑惑？</text>
@@ -152,6 +166,8 @@
     wx:if="{{showImagePreview}}"
     images="{{previewImages}}"
     current="{{previewCurrent}}"
+    captions="{{previewCaptions}}"
+    caption-texts="{{previewCaptionTexts}}"
     bind:close="onPreviewClose"
     bind:change="onPreviewChange"
   />

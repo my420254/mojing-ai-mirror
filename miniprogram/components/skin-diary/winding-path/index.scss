@@ -23,8 +23,8 @@
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
-  width: 80rpx;
-  height: 80rpx;
+  width: 100rpx;
+  height: 100rpx;
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.2);
   display: flex;
@@ -33,16 +33,16 @@
   z-index: 10;
 
   &--left {
-    left: -20rpx;
+    left: -28rpx;
   }
 
   &--right {
-    right: -20rpx;
+    right: -28rpx;
   }
 }
 
 .winding-path__arrow-icon {
-  font-size: 40rpx;
+  font-size: 50rpx;
   color: #7a6b5c;
   line-height: 1;
   font-weight: 300;
@@ -50,8 +50,8 @@
 
 .winding-path__crown {
   position: absolute;
-  width: 56rpx;
-  height: 48rpx;
+  width: 72rpx;
+  height: 62rpx;
   z-index: 0;
   transform: translate(-50%, -100%);
 }
