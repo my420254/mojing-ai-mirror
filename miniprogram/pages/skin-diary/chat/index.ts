@@ -12,6 +12,11 @@ import { getAccessToken } from '../../../utils/request'
 
 type MsgType = 'text' | 'allConcerns' | 'singleConcern' | 'morningSteps' | 'eveningSteps'
 
+type ChatChipVO = ChipVO & {
+  _zoneLabels?: string[]
+  _previewTexts?: string[]
+}
+
 interface ChatMsg {
   id: string
   role: 'user' | 'ai'
@@ -19,9 +24,9 @@ interface ChatMsg {
   /** type=text */
   text?: string
   /** type=singleConcern */
-  chip?: ChipVO
+  chip?: ChatChipVO
   /** type=allConcerns */
-  chips?: ChipVO[]
+  chips?: ChatChipVO[]
   /** type=morningSteps | eveningSteps */
   steps?: StepVO[]
 }
@@ -30,7 +35,7 @@ interface PageData {
   statusBarHeight: number
   safeAreaBottom: number
   navRightPadding: number
-  chips: ChipVO[]
+  chips: ChatChipVO[]
   morningSteps: StepVO[]
   eveningSteps: StepVO[]
   messages: ChatMsg[]
@@ -75,14 +80,14 @@ function safeDecode(value: string): string {
   }
 }
 
-function enrichChipZoneLabels(chip: ChipVO): ChipVO {
+function enrichChipZoneLabels(chip: ChipVO): ChatChipVO {
   if (!chip.image_urls?.length) return chip
   const zoneLabels = chip.image_urls.map((url) => extractZoneLabel(url))
   const previewTexts = chip.image_urls.map(() => chip.label || '')
   return { ...chip, _zoneLabels: zoneLabels, _previewTexts: previewTexts }
 }
 
-function enrichChipsZoneLabels(chips: ChipVO[]): ChipVO[] {
+function enrichChipsZoneLabels(chips: ChipVO[]): ChatChipVO[] {
   return chips.map((chip) => enrichChipZoneLabels(chip))
 }
 
