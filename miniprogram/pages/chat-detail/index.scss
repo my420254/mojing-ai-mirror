@@ -731,6 +731,10 @@
   background: #fff7f5;
 }
 
+.generation-progress-pill--deep .generation-progress-pill__ring {
+  animation: generation-pill-pulse 1.8s ease-in-out infinite;
+}
+
 .generation-progress-pill--diary .generation-progress-pill__ring {
   border-color: #d77c8f;
 }
@@ -740,6 +744,10 @@
   height: 4px;
   border-radius: 50%;
   background: #dd927f;
+}
+
+.generation-progress-pill--deep .generation-progress-pill__ring-dot {
+  animation: generation-pill-dot 1.8s ease-in-out infinite;
 }
 
 .generation-progress-pill--diary .generation-progress-pill__ring-dot {
@@ -776,6 +784,7 @@
   height: 4px;
   border-radius: 9999px;
   background: linear-gradient(90deg, #ffc5b8 0%, #f3cfcb 100%);
+  transition: width 0.42s ease;
 }
 
 .generation-progress-pill--diary .generation-progress-pill__bar {
@@ -790,6 +799,26 @@
   line-height: 1;
   text-align: center;
   transform: translateY(-1px);
+}
+
+@keyframes generation-pill-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 rgba(221, 146, 127, 0);
+  }
+  50% {
+    box-shadow: 0 0 8px rgba(221, 146, 127, 0.36);
+  }
+}
+
+@keyframes generation-pill-dot {
+  0%, 100% {
+    transform: scale(0.82);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scale(1.18);
+    opacity: 1;
+  }
 }
 
 // Figma 8:3792 — pill card（报告等模式）；粉边 + 浅阴影

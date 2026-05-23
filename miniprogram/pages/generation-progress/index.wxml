@@ -22,6 +22,7 @@
 
     <block wx:else>
       <view class="generation-ring">
+        <view class="generation-ring__orbit"></view>
         <text class="generation-ring__percent">{{progress}}%</text>
         <text class="generation-ring__status">{{statusLabel}}</text>
       </view>

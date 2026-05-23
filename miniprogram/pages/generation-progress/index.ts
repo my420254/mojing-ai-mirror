@@ -3,6 +3,10 @@ import DeepReportApi, {
   type DeepReportProgressRespVO,
   type DeepReportProgressStepVO,
 } from '../../api/deep-report'
+import SkinDiaryApi, {
+  type SkinDiaryProgressRespVO,
+  type SkinDiaryProgressStepVO,
+} from '../../api/skin-diary'
 
 type GenerationKind = 'deep-report' | 'skin-diary'
 type GenerationStatus = 'progress' | 'done'
@@ -35,6 +39,20 @@ interface PageData extends ProgressConfig {
   reportId: string
 }
 
+interface DeepProgressBounds {
+  min: number
+  max: number
+}
+
+const DEEP_PROGRESS_BOUNDS: Record<string, DeepProgressBounds> = {
+  task_created: { min: 0, max: 5 },
+  image_analysis: { min: 5, max: 25 },
+  profile_merge: { min: 25, max: 45 },
+  deep_content: { min: 45, max: 75 },
+  care_plan: { min: 75, max: 90 },
+  formatting: { min: 90, max: 94 },
+}
+
 const DEEP_REPORT_STEPS: GenerationStep[] = [
   { label: '任务创建', state: 'done', statusText: '已完成' },
   { label: '肌肤图片分析', state: 'done', statusText: '已完成' },
@@ -52,7 +70,7 @@ const SKIN_DIARY_STEPS: GenerationStep[] = [
   { label: '日记内容整理', state: 'pending', statusText: '' },
 ]
 
-const MOCK_PROGRESS_CONFIG: Record<GenerationKind, ProgressConfig> = {
+const DEFAULT_PROGRESS_CONFIG: Record<GenerationKind, ProgressConfig> = {
   'deep-report': {
     kind: 'deep-report',
     theme: 'deep',
@@ -72,10 +90,10 @@ const MOCK_PROGRESS_CONFIG: Record<GenerationKind, ProgressConfig> = {
     kind: 'skin-diary',
     theme: 'diary',
     title: '今日肌肤日记',
-    progress: 39,
+    progress: 0,
     statusLabel: '生成中',
-    currentTitle: '关注点整理',
-    eta: '约 2 分钟',
+    currentTitle: '加载中',
+    eta: '',
     tipLines: [
       '今天的日记正在生成，只需几分钟',
       '你可以先去做别的事，完成后可以随时回来查看',
@@ -110,8 +128,44 @@ function normalizePercent(raw: unknown): number {
   return Math.max(0, Math.min(100, Math.round(value)))
 }
 
+function deepProgressBounds(stageCode: string | undefined): DeepProgressBounds {
+  return DEEP_PROGRESS_BOUNDS[stageCode || ''] || DEEP_PROGRESS_BOUNDS.deep_content
+}
+
+function deepProgressCap(stageCode: string | undefined): number {
+  return deepProgressBounds(stageCode).max
+}
+
+function displayStartPercent(
+  current: number,
+  target: number,
+  stageCode: string | undefined,
+  previousStageCode: string,
+): number {
+  const bounds = deepProgressBounds(stageCode)
+  if (target >= 100) return 100
+  if (current > 0 && previousStageCode === stageCode) {
+    return Math.min(Math.max(current, bounds.min), bounds.max)
+  }
+  if (current > 0 && current >= bounds.min && current <= bounds.max) {
+    return current
+  }
+  return Math.min(Math.max(bounds.min, Math.min(target, bounds.min + 1)), bounds.max)
+}
+
 function normalizeSteps(raw: DeepReportProgressStepVO[] | undefined): GenerationStep[] {
   if (!raw || !raw.length) return cloneSteps(DEEP_REPORT_STEPS)
+  return raw.map((step) => ({
+    label: step.label,
+    state: step.state === 'done' || step.state === 'active' || step.state === 'pending'
+      ? step.state
+      : 'pending',
+    statusText: step.statusText || '',
+  }))
+}
+
+function normalizeSkinSteps(raw: SkinDiaryProgressStepVO[] | undefined): GenerationStep[] {
+  if (!raw || !raw.length) return cloneSteps(SKIN_DIARY_STEPS)
   return raw.map((step) => ({
     label: step.label,
     state: step.state === 'done' || step.state === 'active' || step.state === 'pending'
@@ -141,24 +195,49 @@ function configFromDeepProgress(progress: DeepReportProgressRespVO): ProgressCon
     eta: progress.eta || etaFromSeconds(progress.remainingSeconds),
     tipLines: progress.tipLines?.length
       ? progress.tipLines
-      : MOCK_PROGRESS_CONFIG['deep-report'].tipLines,
+      : DEFAULT_PROGRESS_CONFIG['deep-report'].tipLines,
     steps: isDone ? markAllStepsDone(steps) : steps,
     doneTitle: '深度报告已生成完成',
   }
 }
 
+function configFromSkinProgress(progress: SkinDiaryProgressRespVO): ProgressConfig {
+  const percent = normalizePercent(progress.progressPercent ?? progress.progress)
+  const isDone = progress.status === 'completed'
+  const isFailed = progress.status === 'failed'
+  const steps = normalizeSkinSteps(progress.steps)
+  return {
+    kind: 'skin-diary',
+    theme: 'diary',
+    title: progress.title || '今日肌肤日记',
+    progress: isDone ? 100 : Math.min(percent, 99),
+    statusLabel: progress.statusLabel || (isDone ? '已完成' : isFailed ? '生成失败' : '生成中'),
+    currentTitle: progress.currentTitle || progress.stageName || (isFailed ? '生成失败' : '当日状态分析'),
+    eta: progress.eta || (isFailed ? '' : etaFromSeconds(progress.remainingSeconds)),
+    tipLines: progress.tipLines?.length
+      ? progress.tipLines
+      : DEFAULT_PROGRESS_CONFIG['skin-diary'].tipLines,
+    steps: isDone ? markAllStepsDone(steps) : steps,
+    doneTitle: '今日肌肤日记已生成完成',
+  }
+}
+
 Page({
   _progressTimer: 0,
+  _displayProgressTimer: 0,
   _kind: 'skin-diary' as GenerationKind,
   _reportId: '',
+  _deepDisplayStageCode: '',
+  _deepDisplayCap: 0,
+  _skinEmptyProgressPollCount: 0,
 
   data: {
     statusBarHeight: 0,
     isDone: false,
     doneImageSrc: SKIN_DIARY_SPRITE_ELF,
     reportId: '',
-    ...MOCK_PROGRESS_CONFIG['skin-diary'],
-    steps: cloneSteps(MOCK_PROGRESS_CONFIG['skin-diary'].steps),
+    ...DEFAULT_PROGRESS_CONFIG['skin-diary'],
+    steps: cloneSteps(DEFAULT_PROGRESS_CONFIG['skin-diary'].steps),
   } as PageData,
 
   onLoad(options: Record<string, string | undefined>) {
@@ -167,7 +246,7 @@ Page({
     const status = normalizeStatus(options.status)
     this._kind = kind
     this._reportId = String(options.reportId || '').trim()
-    const config = MOCK_PROGRESS_CONFIG[kind]
+    const config = DEFAULT_PROGRESS_CONFIG[kind]
     const isDone = status === 'done' || config.progress >= 100
     this.setData({
       statusBarHeight: sys.statusBarHeight || 0,
@@ -180,11 +259,16 @@ Page({
     if (kind === 'deep-report') {
       void this.refreshDeepReportProgress()
       this.startDeepReportPolling()
+    } else {
+      this._skinEmptyProgressPollCount = 0
+      void this.refreshSkinDiaryProgress()
+      this.startSkinDiaryPolling()
     }
   },
 
   onUnload() {
     this.stopDeepReportPolling()
+    this.stopDeepReportDisplayTicker()
   },
 
   startDeepReportPolling() {
@@ -201,11 +285,42 @@ Page({
     }
   },
 
+  startSkinDiaryPolling() {
+    this.stopDeepReportPolling()
+    this._progressTimer = setInterval(() => {
+      void this.refreshSkinDiaryProgress()
+    }, 10000) as unknown as number
+  },
+
+  startDeepReportDisplayTicker() {
+    if (this._displayProgressTimer) return
+    this._displayProgressTimer = setInterval(() => {
+      if (this._kind !== 'deep-report' || this.data.isDone) {
+        this.stopDeepReportDisplayTicker()
+        return
+      }
+      const cap = this._deepDisplayCap || deepProgressCap(this._deepDisplayStageCode)
+      const current = normalizePercent(this.data.progress)
+      if (current >= cap) return
+      this.setData({ progress: Math.min(cap, current + 1) })
+    }, 5000) as unknown as number
+  },
+
+  stopDeepReportDisplayTicker() {
+    if (this._displayProgressTimer) {
+      clearInterval(this._displayProgressTimer)
+      this._displayProgressTimer = 0
+    }
+  },
+
   async refreshDeepReportProgress() {
     if (this._kind !== 'deep-report') return
     try {
       const res = await DeepReportApi.getProgress(this._reportId, { showLoading: false, showError: false })
       if (res.code !== 0 || !res.data) {
+        this.stopDeepReportDisplayTicker()
+        this._deepDisplayStageCode = ''
+        this._deepDisplayCap = 0
         this.setData({
           progress: 0,
           statusLabel: '暂无任务',
@@ -223,6 +338,9 @@ Page({
         return
       }
       if (this._reportId && res.data.reportId && res.data.reportId !== this._reportId) {
+        this.stopDeepReportDisplayTicker()
+        this._deepDisplayStageCode = ''
+        this._deepDisplayCap = 0
         this.setData({
           progress: 0,
           statusLabel: '暂无任务',
@@ -241,23 +359,93 @@ Page({
       }
       const config = configFromDeepProgress(res.data)
       const isDone = res.data.status === 'completed' || config.progress >= 100
+      const stageCode = res.data.stageCode || ''
+      const displayProgress = isDone
+        ? 100
+        : displayStartPercent(
+          normalizePercent(this.data.progress),
+          config.progress,
+          stageCode,
+          this._deepDisplayStageCode,
+        )
+      this._deepDisplayStageCode = stageCode
+      this._deepDisplayCap = isDone ? 100 : deepProgressCap(stageCode)
       this.setData({
         ...config,
+        progress: displayProgress,
         isDone,
         steps: isDone ? markAllStepsDone(config.steps) : config.steps,
         reportId: res.data.reportId || res.data.resultId || this._reportId,
       })
       if (isDone || res.data.status === 'failed') {
         this.stopDeepReportPolling()
+        this.stopDeepReportDisplayTicker()
+      } else {
+        this.startDeepReportDisplayTicker()
       }
     } catch (err) {
       console.warn('[generation-progress] refresh deep report failed', err)
+      this.stopDeepReportDisplayTicker()
       this.setData({
         progress: 0,
         statusLabel: '暂时无法获取',
         currentTitle: '进度加载失败',
         eta: '',
         steps: cloneSteps(DEEP_REPORT_STEPS).map((step) => ({
+          ...step,
+          state: 'pending',
+          statusText: '',
+        })),
+        tipLines: ['当前网络不稳定，稍后回来会继续同步结果'],
+        isDone: false,
+      })
+    }
+  },
+
+  async refreshSkinDiaryProgress() {
+    if (this._kind !== 'skin-diary') return
+    try {
+      const res = await SkinDiaryApi.getProgress({ showLoading: false, showError: false })
+      if (res.code !== 0 || !res.data) {
+        this._skinEmptyProgressPollCount += 1
+        this.setData({
+          progress: 0,
+          statusLabel: '暂无任务',
+          currentTitle: '暂无生成任务',
+          eta: '',
+          steps: cloneSteps(SKIN_DIARY_STEPS).map((step) => ({
+            ...step,
+            state: 'pending',
+            statusText: '',
+          })),
+          tipLines: ['当前没有正在生成的肌肤日记', '你可以回到魔镜精灵继续触发生成'],
+          isDone: false,
+        })
+        if (this._skinEmptyProgressPollCount >= 3) {
+          this.stopDeepReportPolling()
+        }
+        return
+      }
+
+      this._skinEmptyProgressPollCount = 0
+      const config = configFromSkinProgress(res.data)
+      const isDone = res.data.status === 'completed'
+      this.setData({
+        ...config,
+        isDone,
+        steps: isDone ? markAllStepsDone(config.steps) : config.steps,
+      })
+      if (isDone || res.data.status === 'failed') {
+        this.stopDeepReportPolling()
+      }
+    } catch (err) {
+      console.warn('[generation-progress] refresh skin diary failed', err)
+      this.setData({
+        progress: 0,
+        statusLabel: '暂时无法获取',
+        currentTitle: '进度加载失败',
+        eta: '',
+        steps: cloneSteps(SKIN_DIARY_STEPS).map((step) => ({
           ...step,
           state: 'pending',
           statusText: '',

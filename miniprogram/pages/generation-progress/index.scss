@@ -61,6 +61,7 @@
 }
 
 .generation-ring {
+  position: relative;
   width: 140px;
   height: 140px;
   border-radius: 50%;
@@ -72,6 +73,25 @@
   justify-content: center;
   gap: 2px;
   background: #fff6f4;
+  animation: generation-ring-breathe 2.4s ease-in-out infinite;
+}
+
+.generation-ring__orbit {
+  position: absolute;
+  left: -10px;
+  top: -10px;
+  width: 140px;
+  height: 140px;
+  border-radius: 50%;
+  border: 10px solid transparent;
+  border-top-color: rgba(221, 146, 127, 0.45);
+  box-sizing: border-box;
+  animation: generation-ring-orbit 2.6s linear infinite;
+  pointer-events: none;
+}
+
+.generation-page--diary .generation-ring__orbit {
+  border-top-color: rgba(215, 124, 143, 0.42);
 }
 
 .generation-page--diary .generation-ring {
@@ -79,6 +99,8 @@
 }
 
 .generation-ring__percent {
+  position: relative;
+  z-index: 1;
   font-size: 30px;
   line-height: 36px;
   font-weight: 700;
@@ -86,6 +108,8 @@
 }
 
 .generation-ring__status {
+  position: relative;
+  z-index: 1;
   font-size: 11px;
   line-height: 17px;
   color: #c4917e;
@@ -93,6 +117,24 @@
 
 .generation-page--diary .generation-ring__status {
   color: #d77c8f;
+}
+
+@keyframes generation-ring-orbit {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes generation-ring-breathe {
+  0%, 100% {
+    box-shadow: 0 0 0 rgba(247, 198, 190, 0);
+  }
+  50% {
+    box-shadow: 0 0 18px rgba(247, 198, 190, 0.42);
+  }
 }
 
 .generation-current {

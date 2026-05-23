@@ -116,8 +116,6 @@ Page({
         .filter((c) => (c.count ?? 0) > 0 && String(c.category || '').trim() !== '')
         .sort((a, b) => String(a.category).localeCompare(String(b.category), 'zh-Hans-CN'))
 
-      const activeTodayCategory = ''
-
       const activePeriod = this.data.activePeriod
       const baseItems = this.getTodayItemsByPeriod(todayData, activePeriod)
       const activeTodayItems = baseItems

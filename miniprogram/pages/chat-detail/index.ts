@@ -22,6 +22,7 @@ import {
 } from '../../utils/ai-protocol-stream'
 import DeviceApi from '../../api/device'
 import DeepReportApi, { DeepReportChatApi, type DeepReportProgressRespVO } from '../../api/deep-report'
+import SkinDiaryApi, { type SkinDiaryProgressRespVO } from '../../api/skin-diary'
 import { mapDeviceListToSheetItems } from '../../utils/device-display-names'
 import { setGenieLastReadMessageId } from '../../utils/genie-read-state'
 import { getStoredUserDisplayName, substituteUserPlaceholders } from '../../utils/user-info'
@@ -380,21 +381,31 @@ interface GenerationProgressCard {
   tone: 'deep' | 'diary'
   status?: string
   reportId?: string
+  resultId?: string
 }
 
-const SKIN_DIARY_GENERATION_PROGRESS_CARD: GenerationProgressCard = {
-    kind: 'skin-diary',
-    title: '肌肤日记',
-    progress: 52,
-    tone: 'diary',
+interface DeepProgressBounds {
+  min: number
+  max: number
+}
+
+const DEEP_PROGRESS_BOUNDS: Record<string, DeepProgressBounds> = {
+  task_created: { min: 0, max: 5 },
+  image_analysis: { min: 5, max: 25 },
+  profile_merge: { min: 25, max: 45 },
+  deep_content: { min: 45, max: 75 },
+  care_plan: { min: 75, max: 90 },
+  formatting: { min: 90, max: 94 },
 }
 
 function buildGenerationProgressCards(
   deepProgress?: DeepReportProgressRespVO | null,
+  deepDisplayPercent?: number,
+  skinProgress?: SkinDiaryProgressRespVO | null,
 ): GenerationProgressCard[] {
   const cards: GenerationProgressCard[] = []
   const deepPercent = normalizePercent(
-    deepProgress?.progressPercent ?? deepProgress?.progress,
+    deepDisplayPercent ?? deepProgress?.progressPercent ?? deepProgress?.progress,
   )
   const shouldShowDeep =
     !!deepProgress &&
@@ -409,13 +420,51 @@ function buildGenerationProgressCards(
       reportId: deepProgress.reportId || deepProgress.resultId,
     })
   }
-  cards.push({ ...SKIN_DIARY_GENERATION_PROGRESS_CARD })
+  const skinPercent = normalizePercent(skinProgress?.progressPercent ?? skinProgress?.progress)
+  const shouldShowSkin =
+    !!skinProgress &&
+    Boolean(skinProgress.taskId || skinProgress.resultId)
+  if (shouldShowSkin) {
+    cards.push({
+      kind: 'skin-diary',
+      title: skinProgress.title || '肌肤日记',
+      progress: skinProgress.status === 'completed' ? 100 : Math.min(skinPercent, 99),
+      tone: 'diary',
+      status: skinProgress.status,
+      resultId: skinProgress.resultId,
+    })
+  }
   return cards
 }
 
 function normalizePercent(raw: unknown): number {
   const value = typeof raw === 'number' && Number.isFinite(raw) ? raw : 0
   return Math.max(0, Math.min(100, Math.round(value)))
+}
+
+function deepProgressBounds(stageCode: string | undefined): DeepProgressBounds {
+  return DEEP_PROGRESS_BOUNDS[stageCode || ''] || DEEP_PROGRESS_BOUNDS.deep_content
+}
+
+function deepProgressCap(stageCode: string | undefined): number {
+  return deepProgressBounds(stageCode).max
+}
+
+function deepDisplayStartPercent(
+  current: number,
+  target: number,
+  stageCode: string | undefined,
+  previousStageCode: string,
+): number {
+  const bounds = deepProgressBounds(stageCode)
+  if (target >= 100) return 100
+  if (current > 0 && previousStageCode === stageCode) {
+    return Math.min(Math.max(current, bounds.min), bounds.max)
+  }
+  if (current > 0 && current >= bounds.min && current <= bounds.max) {
+    return current
+  }
+  return Math.min(Math.max(bounds.min, Math.min(target, bounds.min + 1)), bounds.max)
 }
 
 /** 魔镜精灵头像：包内 PNG（见 `constants/figma-assets`） */
@@ -570,7 +619,10 @@ Page({
   /** 上滑加载锁，防止并发 */
   _loadingMoreLock: false,
   _generationProgressTimer: 0,
+  _generationProgressAnimateTimer: 0,
   _generationProgressRequestSeq: 0,
+  _deepGenerationProgressStageCode: '',
+  _deepGenerationProgressCap: 0,
 
   data: {
     statusBarHeight: 0,
@@ -790,22 +842,103 @@ Page({
       clearInterval(this._generationProgressTimer)
       this._generationProgressTimer = 0
     }
+    this.stopGenerationProgressAnimation()
     this._generationProgressRequestSeq += 1
+  },
+
+  startGenerationProgressAnimation() {
+    if (this._generationProgressAnimateTimer) return
+    this._generationProgressAnimateTimer = setInterval(() => {
+      const cards = this.data.generationProgressCards || []
+      const idx = cards.findIndex((item) => item.kind === 'deep-report')
+      if (idx < 0) {
+        this.stopGenerationProgressAnimation()
+        return
+      }
+      const card = cards[idx]
+      if (card.status === 'completed') {
+        this.stopGenerationProgressAnimation()
+        return
+      }
+      const current = normalizePercent(card.progress)
+      const cap = this._deepGenerationProgressCap || deepProgressCap(this._deepGenerationProgressStageCode)
+      if (current >= cap) return
+      this.setData({ [`generationProgressCards[${idx}].progress`]: Math.min(cap, current + 1) })
+    }, 7000) as unknown as number
+  },
+
+  stopGenerationProgressAnimation() {
+    if (this._generationProgressAnimateTimer) {
+      clearInterval(this._generationProgressAnimateTimer)
+      this._generationProgressAnimateTimer = 0
+    }
   },
 
   async refreshGenerationProgressCards() {
     if (this.data.type !== 'genie' || this.data.genieChatNeedLogin || !getAccessToken()) return
     const seq = ++this._generationProgressRequestSeq
     try {
-      const res = await DeepReportApi.getProgress({ showLoading: false, showError: false })
+      const [deepResult, skinResult] = await Promise.all([
+        DeepReportApi.getProgress({ showLoading: false, showError: false })
+          .then((res) => ({ ok: true as const, res }))
+          .catch((err) => ({ ok: false as const, err })),
+        SkinDiaryApi.getProgress({ showLoading: false, showError: false })
+          .then((res) => ({ ok: true as const, res }))
+          .catch((err) => ({ ok: false as const, err })),
+      ])
       if (seq !== this._generationProgressRequestSeq) return
       if (this.data.type !== 'genie' || this.data.genieChatNeedLogin || !getAccessToken()) return
-      const deepProgress = res.code === 0 ? res.data : null
-      const cards = buildGenerationProgressCards(deepProgress || null)
+      if (!deepResult.ok) {
+        console.warn('[chat-detail][generation-progress] refresh deep report failed', deepResult.err)
+      }
+      if (!skinResult.ok) {
+        console.warn('[chat-detail][generation-progress] refresh skin diary failed', skinResult.err)
+      }
+      const deepProgress = deepResult.ok && deepResult.res.code === 0 ? deepResult.res.data : null
+      const skinProgress = skinResult.ok && skinResult.res.code === 0 ? skinResult.res.data : null
+      const rawDeepPercent = normalizePercent(
+        deepProgress?.progressPercent ?? deepProgress?.progress,
+      )
+      const currentDeepCard = (this.data.generationProgressCards || [])
+        .find((item) => item.kind === 'deep-report')
+      const deepDone = deepProgress?.status === 'completed' || rawDeepPercent >= 100
+      const deepTerminal = deepDone || deepProgress?.status === 'failed'
+      const deepDisplayPercent = deepProgress
+        ? deepDisplayStartPercent(
+          normalizePercent(currentDeepCard?.progress),
+          rawDeepPercent,
+          deepProgress.stageCode,
+          this._deepGenerationProgressStageCode,
+        )
+        : undefined
+      const cards = buildGenerationProgressCards(
+        deepProgress || null,
+        deepDone ? 100 : deepDisplayPercent,
+        skinProgress || null,
+      )
+      if (!skinResult.ok && !cards.some((item) => item.kind === 'skin-diary')) {
+        const existingSkinCard = (this.data.generationProgressCards || [])
+          .find((item) => item.kind === 'skin-diary')
+        if (existingSkinCard) {
+          cards.push(existingSkinCard)
+        }
+      }
+      if (deepProgress && !deepTerminal) {
+        this._deepGenerationProgressStageCode = deepProgress.stageCode || ''
+        this._deepGenerationProgressCap = deepProgressCap(deepProgress.stageCode)
+      } else {
+        this._deepGenerationProgressStageCode = ''
+        this._deepGenerationProgressCap = 0
+      }
       this.setData({
         generationProgressCards: cards,
         ...this._msgListHeightsDataForInputStrip(this.data.pendingImages.length > 0, cards.length > 0),
       })
+      if (deepProgress && !deepTerminal) {
+        this.startGenerationProgressAnimation()
+      } else {
+        this.stopGenerationProgressAnimation()
+      }
     } catch (err) {
       console.warn('[chat-detail][generation-progress] refresh failed', err)
     }
@@ -1338,19 +1471,16 @@ Page({
 
       // 后端返回倒序 [0] 最新；从最新开始遍历，遇到已存在的就停止，只追加真正的新消息
       const newVos: ChatMessageVO[] = []
-      let hitExisting = false
       for (const vo of histRes.data.list) {
         const msgId = vo.messageId
         if (!msgId) continue
         if (existingKeys.has(msgId)) {
-          hitExisting = true
           break
         }
         // AI 消息：检查是否是 SSE 临时消息（content 匹配）
         if (vo.senderType !== 'user') {
           const c = stripMojingAiProtocolForDisplay(vo.content || '')
           if (c && sseAiTempByContent.has(c)) {
-            hitExisting = true
             break
           }
         }
@@ -1424,6 +1554,15 @@ Page({
         url: `/pages/deep-report/index?reportId=${encodeURIComponent(card.reportId)}`,
         fail: () => {
           wx.showToast({ title: '暂时无法打开报告', icon: 'none' })
+        },
+      })
+      return
+    }
+    if (kind === 'skin-diary' && card?.status === 'completed') {
+      wx.navigateTo({
+        url: '/pages/skin-diary/index',
+        fail: () => {
+          wx.showToast({ title: '暂时无法打开肌肤日记', icon: 'none' })
         },
       })
       return

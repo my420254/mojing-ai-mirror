@@ -96,6 +96,36 @@ export interface HistoryListItem {
   eveningSteps: StepVO[]
 }
 
+export interface SkinDiaryProgressStepVO {
+  stageCode: string
+  label: string
+  state: 'done' | 'active' | 'pending'
+  statusText?: string
+}
+
+export interface SkinDiaryProgressRespVO {
+  taskId?: string
+  taskType?: string
+  status?: 'running' | 'completed' | 'failed' | string
+  stageCode?: string
+  stageName?: string
+  progress?: number
+  progressPercent?: number
+  estimatedSeconds?: number
+  remainingSeconds?: number
+  resultId?: string
+  errorCode?: string
+  errorMessage?: string
+  title?: string
+  statusLabel?: string
+  currentTitle?: string
+  eta?: string
+  tipLines?: string[]
+  steps?: SkinDiaryProgressStepVO[]
+  createdAt?: string
+  updatedAt?: string
+}
+
 const HISTORY_STATE_LABELS: Record<SkinDiaryRespVO['state'], string> = {
   concern: '今日有情况！',
   fluctuating: '今日出现波动～',
@@ -318,6 +348,21 @@ export const SkinDiaryApi = {
       ...resp,
       data: normalizeSkinDiaryResp(resp.data),
     }))
+  },
+
+  /** GET /skin-diary/progress — 当前用户最新肌肤日记生成进度 */
+  getProgress(custom?: Partial<RequestCustom>) {
+    return request<SkinDiaryProgressRespVO | null>({
+      url: '/skin-diary/progress',
+      method: 'GET',
+      custom: {
+        showLoading: false,
+        showSuccess: false,
+        showError: false,
+        auth: true,
+        ...custom,
+      },
+    })
   },
 
   /** GET /skin-diary/history?pageNo=&pageSize= */
