@@ -18,7 +18,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Run the current prompt baseline for a GEPA case.")
     parser.add_argument(
         "--case",
-        default="script/gepa/cases/novice_day1.yaml",
+        default="script/gepa/cases/novice_flow_v2.yaml",
         help="Path to the GEPA case yaml, relative to the SimpleClaw repo.",
     )
     args = parser.parse_args()
@@ -38,6 +38,7 @@ def main() -> None:
         per_example.append(
             {
                 "example_id": example.id,
+                "split": example.split,
                 "score": score,
                 "side_info": side_info,
             }

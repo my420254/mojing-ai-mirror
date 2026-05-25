@@ -115,12 +115,14 @@ class WaitExternalTaskMonitor:
         created_at = task.get("created_at") or ""
         trace_id = str(payload.get("trace_id") or task.get("trace_id") or "").strip() or None
         report_id = str(payload.get("report_id") or "").strip() or None
+        session_id = str(payload.get("session_id") or task.get("session_key") or "").strip() or None
 
         error_row = await self._deep_report_repo.find_error_since(
             tenant_key=report_user_id,
             since=created_at,
             trace_id=trace_id,
             report_id=report_id,
+            session_id=session_id,
         )
         if error_row is not None:
             error = "deep research business status=error"
@@ -128,19 +130,22 @@ class WaitExternalTaskMonitor:
             await self._notify_task_failed(task, error)
             return
 
-        if await self._deep_report_repo.has_done_since(
+        done_row = await self._deep_report_repo.find_done_since(
             tenant_key=report_user_id,
             since=created_at,
             trace_id=trace_id,
             report_id=report_id,
-        ):
+            session_id=session_id,
+        )
+        if done_row is not None:
+            resolved_report_id = str(done_row.get("report_id") or report_id or "").strip()
             await self._runtime_task_repo.mark_succeeded(
                 str(task["task_id"]),
                 summary="deep research report is available",
                 business_ref_type="deep_report",
-                business_ref_id=report_id,
+                business_ref_id=resolved_report_id or None,
             )
-            await self._notify_deep_report_succeeded(task, report_id=report_id or "")
+            await self._notify_deep_report_succeeded(task, report_id=resolved_report_id)
             return
 
         if _is_timeout(created_at, self._deep_timeout):

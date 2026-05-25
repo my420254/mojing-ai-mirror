@@ -25,6 +25,7 @@ from simpleclaw.core.messages import AssistantMessage, ToolCall, UserMessage
 from simpleclaw.context import AttentionPacket
 
 from Mojing.api.container import build_container
+from Mojing.agent.capabilities import capabilities_from_device_context
 from Mojing.agent.first_token import (
     _build_shared_context,
     _infer_agent_lane,
@@ -94,6 +95,9 @@ async def _run_scenario_dict(
     tenant_key = scenario.get("tenant_key") or _default_tenant_key(scenario_id)
     session_key = scenario.get("session_key") or _default_session_key(agent, tenant_key)
     stage = scenario.get("initial_stage") or "novice"
+    default_prompt_surface = str(scenario.get("prompt_surface") or "app").strip().lower() or "app"
+    default_device_id = scenario.get("device_id") or scenario.get("deviceId")
+    default_device_code = scenario.get("device_code") or scenario.get("deviceCode")
 
     try:
         await container.tenant_state_repo.save_journey(
@@ -127,6 +131,9 @@ async def _run_scenario_dict(
                 turn=turn,
                 index=index,
                 default_wait_s=float(scenario.get("wait_side_effects_s") or 0),
+                default_prompt_surface=default_prompt_surface,
+                default_device_id=default_device_id,
+                default_device_code=default_device_code,
             )
             result.setdefault("agent", turn_agent)
             result.setdefault("session_key", turn_session_key)
@@ -421,6 +428,9 @@ async def _run_turn(
     turn: dict[str, Any],
     index: int,
     default_wait_s: float,
+    default_prompt_surface: str = "app",
+    default_device_id: Any = None,
+    default_device_code: Any = None,
 ) -> dict[str, Any]:
     if turn.get("scenario_action"):
         return await _run_scenario_action_turn(
@@ -449,6 +459,9 @@ async def _run_turn(
             turn=turn,
             index=index,
             default_wait_s=default_wait_s,
+            default_prompt_surface=default_prompt_surface,
+            default_device_id=default_device_id,
+            default_device_code=default_device_code,
         )
     return await _run_subagent_turn(
         container,
@@ -1148,10 +1161,15 @@ async def _run_main_turn(
     turn: dict[str, Any],
     index: int,
     default_wait_s: float,
+    default_prompt_surface: str = "app",
+    default_device_id: Any = None,
+    default_device_code: Any = None,
 ) -> dict[str, Any]:
     message = str(turn.get("user") or "")
     media = list(turn.get("media") or [])
-    prompt_surface = str(turn.get("prompt_surface") or "app").strip().lower() or "app"
+    prompt_surface = str(turn.get("prompt_surface") or default_prompt_surface or "app").strip().lower() or "app"
+    device_id = turn.get("device_id") or turn.get("deviceId") or default_device_id
+    device_code = turn.get("device_code") or turn.get("deviceCode") or default_device_code
     phase = turn.get("phase") or "measured"
     measure = bool(turn.get("measure", phase == "measured"))
     before = await _snapshot(container, tenant_key, session_key)
@@ -1166,7 +1184,16 @@ async def _run_main_turn(
             query=message,
         )
 
-    loop = await container.sessions.get_or_create(session_key, tenant_key)
+    capabilities = capabilities_from_device_context(
+        device_id=device_id,
+        device_code=device_code,
+        prompt_surface=prompt_surface,
+    )
+    loop = await container.sessions.get_or_create(
+        session_key,
+        tenant_key,
+        capabilities=capabilities,
+    )
     await container.sessions.maybe_compress(session_key, tenant_key)
     messages_before = len(loop.messages)
 
@@ -1228,6 +1255,9 @@ async def _run_main_turn(
         tenant_key=tenant_key,
         query=message,
         media=media,
+        device_id=device_id,
+        device_code=device_code,
+        origin_session_key=f"main:{tenant_key}",
     )
 
     opener_text, opener_status, opener_detail = await _resolve_opener_text(
@@ -1260,6 +1290,10 @@ async def _run_main_turn(
                 "tenant_key": tenant_key,
                 "session_key": session_key,
                 "message_id": None,
+                "device_id": device_id,
+                "device_code": device_code,
+                "device_enabled": capabilities.device_enabled,
+                "prompt_surface": capabilities.prompt_surface,
                 "origin_session_key": f"main:{tenant_key}",
                 "entrypoint": "scenario_runner",
                 "image_just_uploaded": bool(media),

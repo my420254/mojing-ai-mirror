@@ -25,7 +25,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Run GEPA optimize_anything for SimpleClaw prompts.")
     parser.add_argument(
         "--case",
-        default="script/gepa/cases/novice_day1.yaml",
+        default="script/gepa/cases/novice_flow_v2.yaml",
         help="Path to the GEPA case yaml, relative to the SimpleClaw repo.",
     )
     parser.add_argument(
@@ -40,22 +40,34 @@ def main() -> None:
         default=os.getenv("GEPA_REFLECTION_LM_KWARGS_JSON", "").strip(),
         help="JSON object forwarded to LiteLLM when reflection_model is a string.",
     )
-    parser.add_argument("--module-selector", default="all", choices=["all", "round_robin"])
-    parser.add_argument("--reflection-minibatch-size", type=int, default=2)
-    parser.add_argument("--max-metric-calls", type=int, default=40)
-    parser.add_argument("--max-candidate-proposals", type=int, default=12)
+    parser.add_argument("--module-selector", default="round_robin", choices=["all", "round_robin"])
+    parser.add_argument("--reflection-minibatch-size", type=int, default=3)
+    parser.add_argument("--max-metric-calls", type=int, default=80)
+    parser.add_argument("--max-candidate-proposals", type=int, default=16)
     parser.add_argument("--target-score", type=float, default=None)
     parser.add_argument("--max-stale-iterations", type=int, default=0)
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
     case = load_case_file(args.case)
+    train_examples = list(case.train_examples())
+    val_examples = list(case.val_examples())
+    holdout_examples = list(case.holdout_examples())
+    if not train_examples:
+        raise SystemExit("Case must include at least one example with split: dfeedback.")
+    if not val_examples:
+        raise SystemExit("Case must include at least one example with split: dpareto.")
     reflection_provider, reflection_model, reflection_kwargs = _resolve_reflection_lm(args)
     target_score = case.target_score if args.target_score is None else float(args.target_score)
 
     if args.dry_run:
         payload = {
             "case": case.to_dict(),
+            "split_counts": {
+                "dfeedback": len(train_examples),
+                "dpareto": len(val_examples),
+                "regression_or_test": len(holdout_examples),
+            },
             "reflection_provider": reflection_provider,
             "reflection_model": reflection_model,
             "reflection_lm_kwargs": _redact_sensitive_mapping(reflection_kwargs),
@@ -92,7 +104,8 @@ def main() -> None:
     result = optimize_anything(
         seed_candidate=seed_candidate,
         evaluator=evaluator.evaluate,
-        dataset=list(case.examples),
+        dataset=train_examples,
+        valset=val_examples,
         objective=case.objective,
         background=case.background,
         config=GEPAConfig(
@@ -127,6 +140,11 @@ def main() -> None:
         "num_candidates": result.num_candidates,
         "total_metric_calls": result.total_metric_calls,
         "target_score": target_score,
+        "split_counts": {
+            "dfeedback": len(train_examples),
+            "dpareto": len(val_examples),
+            "regression_or_test": len(holdout_examples),
+        },
     }
     (run_dir / "summary.json").write_text(
         json.dumps(summary, ensure_ascii=False, indent=2),

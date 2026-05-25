@@ -13,8 +13,6 @@ from simpleclaw.tools.registry import ToolRegistry
 from Mojing.context import TopicAttentionProvider
 from Mojing.context.deep_report import (
     DeepReportContextProvider,
-    DeepReportEvidenceAttentionProvider,
-    DeepReportRuntimeStatusAttentionProvider,
     deep_report_document_provider,
 )
 from Mojing.skills import get_deep_report_skill_registry
@@ -45,8 +43,8 @@ class DeepReportSubagent(SubagentBase):
     组装层只声明五组能力：
       - Stable prompt: deep_report.md + workspace/SOUL.md + compliance.md
       - Dynamic context: USER/SOUL/BOUNDARIES + 当前/指定深度报告
-      - Attention: topic reminder / evidence hint / runtime status
-      - Tools: deep_research / retrieve_evidence
+      - Attention: topic reminder
+      - Tools: deep_research / check_runtime_status / retrieve_evidence
       - Post-turn: deep_report_postprocess / cold_path
     """
 
@@ -76,7 +74,6 @@ class DeepReportSubagent(SubagentBase):
         self._runtime_task_repo = runtime_task_repo
         self._image_repo = image_repo
         self._skin_profile_repo = skin_profile_repo
-        self._runtime_status_attention_state: dict[str, object] = {}
         self._prompt = _load_prompt()
         self._skill_registry = get_deep_report_skill_registry()
 
@@ -143,12 +140,6 @@ class DeepReportSubagent(SubagentBase):
                 placement="before_last_user",
                 session_key_for=self.session_key_for,
             ),
-            DeepReportEvidenceAttentionProvider(),
-            DeepReportRuntimeStatusAttentionProvider(
-                runtime_task_repo=self._runtime_task_repo,
-                report_repo=self._report_repo,
-                emission_state=self._runtime_status_attention_state,
-            ),
         ]
 
     def make_tool_registry(self, tenant_key: str) -> ToolRegistry:
@@ -160,6 +151,7 @@ class DeepReportSubagent(SubagentBase):
         from Mojing.harness.tool_gates import DeepReportGate, HistoricalImageGate
         from Mojing.tools.deep_research import DeepResearchTool
         from Mojing.tools.retrieve_evidence import RetrieveEvidenceTool
+        from Mojing.tools.runtime_status import CheckRuntimeStatusTool
         from simpleclaw.harness.lifecycle import ToolLifecycle
 
         image_analysis_readiness = ImageAnalysisReadiness(
@@ -193,6 +185,12 @@ class DeepReportSubagent(SubagentBase):
                 runtime_task_repo=self._runtime_task_repo,
             )
         )
+        if self._runtime_task_repo is not None:
+            registry.register(CheckRuntimeStatusTool(
+                runtime_task_repo=self._runtime_task_repo,
+                include_deep_report=True,
+                include_skin_diary=False,
+            ))
         if self._image_repo is not None:
             registry.register(RetrieveEvidenceTool(
                 llm=self._llm,

@@ -15,13 +15,11 @@ from typing import TYPE_CHECKING, Any
 from loguru import logger
 
 from simpleclaw.context.providers import (
-    AttentionPacket,
     ContextBuildContext,
     ContextSection,
 )
 
 from Mojing.context.providers import DocumentContextProvider, DocumentContextSpec
-from Mojing.evidence import route_evidence_query
 from Mojing.harness.readiness.base import normalize_status
 from Mojing.runtime.task_types import MojingTaskType
 
@@ -33,34 +31,7 @@ if TYPE_CHECKING:
 _MAX_TEXT = 900
 _MAX_LIST_ITEMS = 8
 _MAX_DEPTH = 4
-_REPORT_PENDING_STATUSES = {"queued", "running", "wait_external"}
 _REPORT_BLOCKING_STATUSES = {"queued", "running", "wait_external", "failed"}
-_STATUS_QUERY_CUES = (
-    "好了没",
-    "好了吗",
-    "生成了吗",
-    "生成好",
-    "出来了吗",
-    "出来没",
-    "还要多久",
-    "完成了吗",
-    "失败了吗",
-    "深度报告",
-    "深度分析",
-    "报告",
-)
-
-_NO_REPORT_NOTICE = (
-    "【系统状态】当前没有可用的深度分析报告。"
-    "如果用户询问报告内容，请诚实说明暂时还没有报告，不要编造；"
-    "可以引导她去小程序拍一张最新皮肤照，等肌肤分析完成后再生成新的深度报告。"
-)
-_REPORT_ID_NOT_FOUND_NOTICE = (
-    "【系统状态】当前指定的深度分析报告不可用。"
-    "如果用户询问这份报告，请说明这份报告暂时没有找到、尚未完成，或不属于当前用户；"
-    "不要改读其他报告来回答。"
-)
-
 
 def deep_report_document_provider(document_repo) -> DocumentContextProvider:
     """Dynamic tenant documents used by the deep report sub-agent."""
@@ -98,10 +69,10 @@ class DeepReportContextProvider:
 
         report = await self._load_report(ctx.tenant_key, report_id=report_id)
         if report is None:
-            notice = _REPORT_ID_NOT_FOUND_NOTICE if report_id else _NO_REPORT_NOTICE
-            return [ContextSection(content=notice, source=self.source)]
+            return []
 
         sections = [
+            _format_deep_report_session_state(report),
             _format_deep_report_freshness(report),
             _format_deep_report(report),
         ]
@@ -146,156 +117,6 @@ class DeepReportContextProvider:
             return None
 
 
-@dataclass(slots=True)
-class DeepReportEvidenceAttentionProvider:
-    """Hint the deep report agent to retrieve evidence only when needed."""
-
-    source: str = "deep_report_evidence_hint"
-    priority: int = 12
-    placement: str = "before_last_user"
-
-    async def collect_attention(
-        self,
-        ctx: ContextBuildContext,
-    ) -> list[AttentionPacket]:
-        route = route_evidence_query(
-            ctx.query,
-            has_current_media=bool(ctx.metadata.get("image_just_uploaded")),
-        )
-        if route.kind == "none":
-            return []
-
-        if route.kind == "historical_image":
-            content = (
-                "【需要补充历史图片证据】用户在深度报告会话里询问之前/历史照片里的肤况。"
-                "请先简短接住，然后调用 retrieve_evidence(route=historical_image)。"
-                "工具返回历史图片后再结合报告内容回答；不要凭记忆判断，也不要把本轮新图说成历史图。"
-            )
-        else:
-            content = (
-                "【需要补充历史文字证据】用户在深度报告会话里询问之前聊过、建议过或记录过的内容。"
-                "请先简短接住，然后调用 retrieve_evidence(route=text_memory)。"
-                "工具返回后结合深度报告和召回内容回答；内容为空或不相关时要诚实说明。"
-            )
-
-        return [AttentionPacket(
-            content=content,
-            source=self.source,
-            priority=self.priority,
-            lifetime="one_turn",
-            placement=self.placement,
-            metadata={"route": route.kind, "reason": route.reason},
-        )]
-
-
-@dataclass(slots=True)
-class DeepReportRuntimeStatusAttentionProvider:
-    """Sparsely inject the latest deep-report generation task status."""
-
-    runtime_task_repo: "RuntimeTaskRepository | None"
-    report_repo: "DeepReportRepository"
-    emission_state: dict[str, Any]
-    source: str = "deep_report_runtime_status"
-    priority: int = 35
-    placement: str = "after_history"
-    active_periodic_interval: int = 5
-
-    async def collect_attention(
-        self,
-        ctx: ContextBuildContext,
-    ) -> list[AttentionPacket]:
-        if str(ctx.metadata.get("report_id") or "").strip():
-            return []
-
-        asks_status = is_deep_report_status_query(ctx.query)
-        task = await self._latest_task(ctx.tenant_key)
-        latest_report = await self._latest_report(ctx.tenant_key)
-
-        if not task:
-            if not asks_status:
-                return []
-            return [AttentionPacket(
-                content=_format_no_task_notice(latest_report),
-                source=self.source,
-                priority=self.priority,
-                lifetime="one_turn",
-                placement=self.placement,
-                metadata={"status": "not_found"},
-            )]
-
-        if not self._should_emit(ctx.tenant_key, task, asks_status=asks_status):
-            return []
-
-        return [AttentionPacket(
-            content=_format_runtime_task_notice(task, latest_report),
-            source=self.source,
-            priority=self.priority,
-            lifetime="one_turn",
-            placement=self.placement,
-            metadata={
-                "task_id": str(task.get("task_id") or ""),
-                "status": str(task.get("status") or ""),
-                "emitted_by_status_query": asks_status,
-            },
-        )]
-
-    async def _latest_task(self, tenant_key: str) -> dict[str, Any] | None:
-        if self.runtime_task_repo is None:
-            return None
-        try:
-            return await self.runtime_task_repo.find_latest_task_for(
-                tenant_key=tenant_key,
-                task_type=MojingTaskType.DEEP_RESEARCH,
-            )
-        except Exception as exc:
-            logger.warning("deep_report status fetch runtime task failed: tenant={} err={}", tenant_key, exc)
-            return None
-
-    async def _latest_report(self, tenant_key: str) -> dict[str, Any] | None:
-        try:
-            return await self.report_repo.find_latest(tenant_key)
-        except Exception:
-            return None
-
-    def _should_emit(
-        self,
-        tenant_key: str,
-        task: dict[str, Any],
-        *,
-        asks_status: bool,
-    ) -> bool:
-        key = f"{tenant_key}:{self.source}"
-        status = _task_status(task)
-        signature = _runtime_task_signature(task)
-        previous = self.emission_state.get(f"{key}:signature")
-
-        count = int(self.emission_state.get(f"{key}:seen_count") or 0) + 1
-        self.emission_state[f"{key}:seen_count"] = count
-
-        if previous != signature:
-            self.emission_state[f"{key}:signature"] = signature
-            self.emission_state[f"{key}:seen_count"] = 0
-            return True
-
-        if asks_status:
-            return True
-
-        if status in _REPORT_PENDING_STATUSES:
-            interval = max(1, int(self.active_periodic_interval or 1))
-            return count % interval == 0
-
-        return False
-
-
-def is_deep_report_status_query(query: str) -> bool:
-    text = str(query or "")
-    if not text:
-        return False
-    if "报告" not in text and "深度" not in text and "分析" not in text:
-        return False
-    return any(cue in text for cue in _STATUS_QUERY_CUES)
-
-
 def _plain_document(content: str) -> str:
     return content.strip()
 
@@ -314,6 +135,17 @@ def _format_boundaries_document(content: str) -> str:
         "以下话题用户已明确拒绝，本轮不要主动提起：\n\n"
         + content.strip()
         + "\n\n如果她自己重新起头其中某条，可以接；不要绕回劝说。"
+    )
+
+
+def _format_deep_report_session_state(report: dict[str, Any]) -> str:
+    report_id = str(report.get("report_id") or "").strip()
+    suffix = f"报告 ID：{report_id}。" if report_id else ""
+    return (
+        "【深度报告会话状态】报告已完成，当前会话应解读这份报告。"
+        f"{suffix}"
+        "如果用户问报告里的问题，直接基于报告回答；"
+        "不要再说正在安排、生成、调取报告，也不要主动收集生成前信息。"
     )
 
 
@@ -360,51 +192,173 @@ def _format_deep_report_freshness(report: dict[str, Any]) -> str:
 
 
 def _format_deep_report(report: dict[str, Any]) -> str:
-    lines = ["## 当前可用深度分析报告"]
+    lines = ["【当前可用深度分析报告】"]
     report_id = str(report.get("report_id") or "").strip()
     if report_id:
-        lines.append(f"- 报告 ID：{report_id}")
+        lines.append(f"报告 ID：{report_id}")
     if report.get("create_time"):
-        lines.append(f"- 生成时间：{report['create_time']}")
-    if report.get("strategy_version"):
-        lines.append(f"- 策略版本：{report['strategy_version']}")
-    if report.get("summary"):
-        lines.append(f"- 摘要：{_clip(str(report['summary']))}")
+        lines.append(f"生成时间：{report['create_time']}")
 
     overview = _merge_overview(
         slow=report.get("slow_overview"),
         agent=report.get("agent_overview"),
     )
-    if not _is_empty(overview):
-        lines.append("\n### Overview（五维评分 + 肤质分型）")
-        lines.extend(_render_value(overview))
-
     decode = _merge_decode(
         slow=report.get("slow_decode"),
         deep=report.get("deep_decode"),
         agent=report.get("agent_decode"),
     )
-    if not _is_empty(decode):
-        lines.append("\n### Decode（信号 + 区域 + 成因 + AI 解读）")
-        lines.extend(_render_value(decode))
-
     secret = _merge_secret(
         deep=report.get("deep_secret"),
         agent=report.get("agent_secret"),
     )
-    if not _is_empty(secret):
-        lines.append("\n### Secret（长期护理方案）")
-        lines.extend(_render_value(secret))
 
-    track = _merge_track(
-        slow=report.get("slow_track"),
-        agent=report.get("agent_track"),
-    )
-    if not _is_empty(track):
-        lines.append("\n### Track（成长趋势）")
-        lines.extend(_render_value(track))
+    radar_lines = _format_report_radar(overview)
+    if radar_lines:
+        lines.append("\n【五维状态】")
+        lines.extend(radar_lines)
+
+    skin_line = _format_report_skin_attribute(overview)
+    if skin_line:
+        lines.append("\n【肤质画像】")
+        lines.append(skin_line)
+
+    signal_lines = _format_report_signals(decode)
+    if signal_lines:
+        lines.append("\n【重点信号】")
+        lines.extend(signal_lines)
+
+    care_lines = _format_report_care_directions(secret)
+    if care_lines:
+        lines.append("\n【长期护理方向】")
+        lines.extend(care_lines)
 
     return "\n".join(lines)
+
+
+def _format_report_radar(overview: dict[str, Any]) -> list[str]:
+    items = overview.get("radarDimensions")
+    if not isinstance(items, list):
+        return []
+
+    lines: list[str] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        name = _short_text(item.get("name") or item.get("dimensionName") or item.get("dimensionCode"), limit=12)
+        if not name:
+            continue
+        level = _short_text(
+            item.get("status") or item.get("level") or item.get("score") or item.get("statusType"),
+            limit=12,
+        )
+        image_desc = _short_text(item.get("imageDesc") or item.get("desc"), limit=28)
+        parts = [part for part in (level, image_desc) if part]
+        lines.append(f"- {name}：{'，'.join(parts)}" if parts else f"- {name}")
+    return lines
+
+
+def _format_report_skin_attribute(overview: dict[str, Any]) -> str:
+    skin_attr = _coerce_dict(overview.get("skinAttribute"))
+    if not skin_attr:
+        return ""
+
+    parts = [
+        _short_attr(skin_attr.get("stage")),
+        _short_attr(skin_attr.get("toneType") or skin_attr.get("tone")),
+        _short_attr(skin_attr.get("oilType")),
+        _short_text(skin_attr.get("oilDesc") or skin_attr.get("desc"), limit=28),
+    ]
+    parts = [part for part in parts if part]
+    return f"- {'，'.join(parts)}" if parts else ""
+
+
+def _format_report_signals(decode: dict[str, Any]) -> list[str]:
+    items = decode.get("signals")
+    if not isinstance(items, list):
+        return []
+
+    lines: list[str] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        label = _short_text(item.get("name") or item.get("signalCode") or item.get("label"), limit=12)
+        if not label:
+            continue
+        location = _short_text(
+            item.get("locationText") or _join_list_text(item.get("areas"), sep="、"),
+            limit=32,
+        )
+        detail, care = _signal_detail_and_care(item)
+        parts = [part for part in (location, detail, care) if part]
+        lines.append(f"- {label}：{'；'.join(parts)}" if parts else f"- {label}")
+    return lines
+
+
+def _format_report_care_directions(secret: dict[str, Any]) -> list[str]:
+    mapping = (
+        ("早上", secret.get("morningTitle")),
+        ("晚上", secret.get("eveningTitle")),
+        ("内调", secret.get("internalTitle")),
+    )
+    lines = []
+    for label, value in mapping:
+        text = _short_text(value, limit=36)
+        if text:
+            lines.append(f"- {label}：{text}")
+    return lines
+
+
+def _signal_detail_and_care(item: dict[str, Any]) -> tuple[str, str]:
+    detail = _short_text(
+        item.get("imageDesc")
+        or item.get("aiLevelDetail")
+        or item.get("levelDetail")
+        or item.get("desc"),
+        limit=30,
+    )
+    care = _short_text(
+        item.get("careSuggestion")
+        or item.get("care_suggestion")
+        or item.get("suggestion")
+        or item.get("care"),
+        limit=22,
+    )
+
+    if detail and "；" in detail:
+        left, _, right = detail.partition("；")
+        detail = _short_text(left, limit=30)
+        care = care or _short_text(right, limit=22)
+    return detail, care
+
+
+def _short_attr(value: Any) -> str:
+    if isinstance(value, dict):
+        return _short_text(value.get("name") or value.get("label") or value.get("value"), limit=16)
+    return _short_text(value, limit=16)
+
+
+def _join_list_text(value: Any, *, sep: str) -> str:
+    if not isinstance(value, list):
+        return ""
+    texts = []
+    for item in value:
+        if isinstance(item, dict):
+            text = item.get("label") or item.get("name") or item.get("area")
+        else:
+            text = item
+        text = _short_text(text, limit=16)
+        if text:
+            texts.append(text)
+    return sep.join(texts)
+
+
+def _short_text(value: Any, *, limit: int) -> str:
+    text = " ".join(str(value or "").split()).strip()
+    if not text:
+        return ""
+    text = text.replace("✨", "").replace("～", "").strip()
+    return text if len(text) <= limit else text[:limit]
 
 
 def _merge_overview(*, slow: Any, agent: Any) -> dict[str, Any]:
@@ -621,68 +575,8 @@ def _render_value(value: Any, *, depth: int = 0) -> list[str]:
     return [f"- {_clip(str(value))}"]
 
 
-def _format_no_task_notice(latest_report: dict[str, Any] | None) -> str:
-    if latest_report:
-        created = str(latest_report.get("create_time") or latest_report.get("update_time") or "").strip()
-        return (
-            "【深度分析报告状态】当前没有查到正在生成的深度分析报告任务。"
-            f"系统里有一份历史报告{f'（生成时间：{created}）' if created else ''}；"
-            "如果用户问的是进度，请说明当前没有新报告在跑；如果用户问报告内容，可以基于已注入的报告回答。"
-        )
-    return (
-        "【深度分析报告状态】当前没有查到正在生成的深度分析报告任务，也没有可用报告。"
-        "如果用户问进度，请说明现在没有正在生成的报告；如她想生成，需要先满足拍照/基础分析/画像条件。"
-    )
-
-
-def _format_runtime_task_notice(
-    task: dict[str, Any],
-    latest_report: dict[str, Any] | None,
-) -> str:
-    status = _task_status(task)
-    updated_at = task.get("completed_at") or task.get("updated_at") or task.get("created_at") or "未知时间"
-    latest_time = ""
-    if latest_report:
-        latest_time = str(latest_report.get("create_time") or latest_report.get("update_time") or "").strip()
-
-    lines = [
-        "## 深度分析报告生成任务状态",
-        f"- 最近任务状态：{status or 'unknown'}",
-        f"- 最近更新时间：{updated_at}",
-    ]
-    if latest_time:
-        lines.append(f"- 当前可用的最近报告时间：{latest_time}")
-
-    if status in _REPORT_PENDING_STATUSES:
-        lines.append(
-            "- 说明：新版深度分析报告仍在生成中。不要声称已经生成完成；可以告诉用户正在处理，预计需要几分钟。"
-        )
-    elif status == "succeeded":
-        lines.append(
-            "- 说明：最近一次深度分析报告生成已完成。用户问进度时，可以引导她去小程序「我的报告」页面查看，或直接基于已注入报告继续解读。"
-        )
-    elif status == "failed":
-        err = str(task.get("last_error") or "").strip()
-        if err:
-            lines.append(f"- 失败原因：{err[:200]}")
-        lines.append(
-            "- 说明：最近一次报告生成失败。不要假装已生成；可以温和说明这次没有生成成功，并根据工具 gate/状态引导重试。"
-        )
-    else:
-        lines.append("- 说明：按当前状态正常回答；不要编造不存在的新报告。")
-    return "\n".join(lines)
-
-
 def _task_status(task: dict[str, Any] | None) -> str:
     return normalize_status((task or {}).get("status"))
-
-
-def _runtime_task_signature(task: dict[str, Any]) -> str:
-    status = _task_status(task)
-    task_id = str(task.get("task_id") or "")
-    updated = str(task.get("completed_at") or task.get("updated_at") or task.get("created_at") or "")
-    error = str(task.get("last_error") or "")
-    return f"{task_id}:{status}:{updated}:{error[:120]}"
 
 
 def _label(key: Any) -> str:

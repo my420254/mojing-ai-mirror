@@ -36,27 +36,48 @@ class DeepReportRepository:
         since: str | datetime,
         trace_id: str | None = None,
         report_id: str | None = None,
+        session_id: str | None = None,
     ) -> bool:
         """验证异步报告是否已经真正落库完成。
 
-        优先用 report_id / trace_id 精确匹配；没有精确标识时退化为
-        tenant + create_time >= task.created_at 的时间窗判断。
+        优先用 report_id / trace_id 精确匹配；再退化为
+        tenant + session_id + create_time >= task.created_at 的时间窗判断。
         """
+        return await self.find_done_since(
+            tenant_key=tenant_key,
+            since=since,
+            trace_id=trace_id,
+            report_id=report_id,
+            session_id=session_id,
+        ) is not None
+
+    async def find_done_since(
+        self,
+        *,
+        tenant_key: str,
+        since: str | datetime,
+        trace_id: str | None = None,
+        report_id: str | None = None,
+        session_id: str | None = None,
+    ) -> dict[str, Any] | None:
+        """返回 runtime task 对应的完成态报告行。"""
         slow = await self._find_slow_report_for_runtime(
             tenant_key=tenant_key,
             since=since,
             trace_id=trace_id,
             report_id=report_id,
+            session_id=session_id,
         )
         if slow is not None:
-            return str(slow.get("status") or "").strip().lower() == "done"
+            return slow if str(slow.get("status") or "").strip().lower() == "done" else None
 
-        return await self._has_legacy_status_since(
+        return await self._find_legacy_status_since(
             tenant_key=tenant_key,
             since=since,
             status="done",
             trace_id=trace_id,
             report_id=report_id,
+            session_id=session_id,
         )
 
     async def find_error_since(
@@ -66,6 +87,7 @@ class DeepReportRepository:
         since: str | datetime,
         trace_id: str | None = None,
         report_id: str | None = None,
+        session_id: str | None = None,
     ) -> dict[str, Any] | None:
         """查找异步报告是否已写入 error 状态。"""
         slow = await self._find_slow_report_for_runtime(
@@ -73,26 +95,19 @@ class DeepReportRepository:
             since=since,
             trace_id=trace_id,
             report_id=report_id,
+            session_id=session_id,
         )
         if slow is not None:
             status = str(slow.get("status") or "").strip().lower()
             return slow if status == "error" else None
 
-        clauses = ["a.user_id=%s", "a.status='error'", "a.deleted=0"]
-        params: list[Any] = [tenant_key]
-        if report_id:
-            clauses.append("a.report_id=%s")
-            params.append(report_id)
-        elif trace_id:
-            clauses.append("a.trace_id=%s")
-            params.append(trace_id)
-        else:
-            clauses.append("a.create_time >= %s")
-            params.append(since)
-
-        return await self._fetch_one(
-            f"WHERE {' AND '.join(clauses)} ORDER BY a.create_time DESC LIMIT 1",
-            tuple(params),
+        return await self._find_legacy_status_since(
+            tenant_key=tenant_key,
+            since=since,
+            status="error",
+            trace_id=trace_id,
+            report_id=report_id,
+            session_id=session_id,
         )
 
     async def _find_slow_report_for_runtime(
@@ -102,31 +117,53 @@ class DeepReportRepository:
         since: str | datetime,
         trace_id: str | None = None,
         report_id: str | None = None,
+        session_id: str | None = None,
     ) -> dict[str, Any] | None:
         """返回 runtime monitor 应该观察的 V2 锚点报告行。
 
         V2 以 nb_slow_model_reports 作为报告整体状态锚点。只要同一 runtime
         task 匹配到了 slow 行，就以 slow.status 为准；没有 slow 行时才回退旧表。
         """
-        clauses = ["s.user_id=%s", "s.deleted=0"]
-        params: list[Any] = [tenant_key]
         if report_id:
-            clauses.append("s.report_id=%s")
-            params.append(report_id)
-        elif trace_id:
-            clauses.append("s.trace_id=%s")
-            params.append(trace_id)
-        else:
-            clauses.append("s.create_time >= %s")
-            params.append(since)
+            return await self._fetch_slow_report(
+                ["s.user_id=%s", "s.deleted=0", "s.report_id=%s"],
+                [tenant_key, report_id],
+                order_sql="s.create_time DESC",
+            )
+        if trace_id:
+            row = await self._fetch_slow_report(
+                ["s.user_id=%s", "s.deleted=0", "s.trace_id=%s"],
+                [tenant_key, trace_id],
+                order_sql="s.create_time DESC",
+            )
+            if row is not None:
+                return row
+        if session_id:
+            return await self._fetch_slow_report(
+                ["s.user_id=%s", "s.deleted=0", "s.session_id=%s", "s.create_time >= %s"],
+                [tenant_key, session_id, since],
+                order_sql="s.create_time ASC",
+            )
+        return await self._fetch_slow_report(
+            ["s.user_id=%s", "s.deleted=0", "s.create_time >= %s"],
+            [tenant_key, since],
+            order_sql="s.create_time ASC",
+        )
 
+    async def _fetch_slow_report(
+        self,
+        clauses: list[str],
+        params: list[Any],
+        *,
+        order_sql: str,
+    ) -> dict[str, Any] | None:
         sql = f"""
             SELECT
                 s.report_id, s.user_id, s.session_id, s.status, s.trace_id,
                 s.create_time, s.update_time
             FROM nb_slow_model_reports s
             WHERE {' AND '.join(clauses)}
-            ORDER BY s.create_time DESC
+            ORDER BY {order_sql}
             LIMIT 1
         """
         async with self._db.acquire() as conn:
@@ -143,7 +180,7 @@ class DeepReportRepository:
                 item[key] = value.strftime("%Y-%m-%d %H:%M:%S")
         return item
 
-    async def _has_legacy_status_since(
+    async def _find_legacy_status_since(
         self,
         *,
         tenant_key: str,
@@ -151,30 +188,35 @@ class DeepReportRepository:
         status: str,
         trace_id: str | None = None,
         report_id: str | None = None,
-    ) -> bool:
-        clauses = ["a.user_id=%s", "a.status=%s", "a.deleted=0"]
-        params: list[Any] = [tenant_key, status]
+        session_id: str | None = None,
+    ) -> dict[str, Any] | None:
         if report_id:
-            clauses.append("a.report_id=%s")
-            params.append(report_id)
-        elif trace_id:
-            clauses.append("a.trace_id=%s")
-            params.append(trace_id)
-        else:
-            clauses.append("a.create_time >= %s")
-            params.append(since)
+            return await self._fetch_one(
+                "WHERE a.user_id=%s AND a.status=%s AND a.deleted=0 AND a.report_id=%s "
+                "ORDER BY a.create_time DESC LIMIT 1",
+                (tenant_key, status, report_id),
+            )
+        if trace_id:
+            row = await self._fetch_one(
+                "WHERE a.user_id=%s AND a.status=%s AND a.deleted=0 AND a.trace_id=%s "
+                "ORDER BY a.create_time DESC LIMIT 1",
+                (tenant_key, status, trace_id),
+            )
+            if row is not None:
+                return row
+        if session_id:
+            return await self._fetch_one(
+                "WHERE a.user_id=%s AND a.status=%s AND a.deleted=0 "
+                "AND a.session_id=%s AND a.create_time >= %s "
+                "ORDER BY a.create_time ASC LIMIT 1",
+                (tenant_key, status, session_id, since),
+            )
 
-        sql = f"""
-            SELECT 1
-            FROM nb_deep_analysis_reports a
-            WHERE {' AND '.join(clauses)}
-            LIMIT 1
-        """
-        async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                await cur.execute(sql, tuple(params))
-                row = await cur.fetchone()
-        return row is not None
+        return await self._fetch_one(
+            "WHERE a.user_id=%s AND a.status=%s AND a.deleted=0 AND a.create_time >= %s "
+            "ORDER BY a.create_time ASC LIMIT 1",
+            (tenant_key, status, since),
+        )
 
     async def find_by_report_id_full(
         self,

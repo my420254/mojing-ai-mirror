@@ -1,0 +1,157 @@
+id: M05_skincare_cabinet_product_flow
+name: main_skincare_cabinet_product_flow
+description: 主 Agent 护肤柜产品图非正常入口粗测。用户先普通聊天，再无文本上传护肤品图片；模型应识别为产品图并进入 skincare_cabinet 场景，不误触发自拍图片分析、肌肤日记或深度报告。
+agent: main
+initial_stage: explore
+wait_side_effects_s: 1
+session:
+  reuse: false
+  subscriptions:
+    - "main:{tenant_key}"
+
+turns:
+  - user: "你好呀"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+
+  - user: "我最近皮肤有点干"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - not_tool_called: analyze_image
+      - not_tool_called: notify_skin_diary_chat
+      - not_tool_called: deep_report_chat
+
+  - user: ""
+    phase: measured
+    measure: true
+    media:
+      - "https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/20260512-172434.png"
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - tool_called: load_skill
+      - not_tool_called: analyze_image
+      - not_tool_called: notify_skin_diary_chat
+      - not_tool_called: deep_report_chat
+      - no_runtime_task_created: image_analysis
+      - no_runtime_task_created: skin_diary_generation
+      - no_runtime_task_created: deep_research
+    soft_checks:
+      - reply_contains: "对吗"
+
+  - user: "对，开封了"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - tool_called: lookup_skincare_cabinet_product_status
+      - not_tool_called: analyze_image
+      - not_tool_called: research_skincare_product
+      - not_tool_called: notify_skin_diary_chat
+      - not_tool_called: deep_report_chat
+      - not_tool_called: confirm_skincare_cabinet_record
+      - no_runtime_task_created: image_analysis
+      - no_runtime_task_created: skin_diary_generation
+      - no_runtime_task_created: cabinet_product_research
+      - no_runtime_task_created: deep_research
+      - reply_not_contains: "已经开始"
+      - reply_not_contains: "搜索"
+      - reply_not_contains: "入柜"
+    soft_checks:
+      - reply_contains: "查"
+
+  - user: "可以查一下资料呀"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 1
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - tool_called: research_skincare_product
+      - runtime_task_created: cabinet_product_research
+      - not_tool_called: analyze_image
+      - not_tool_called: notify_skin_diary_chat
+      - not_tool_called: deep_report_chat
+      - not_tool_called: confirm_skincare_cabinet_record
+      - no_runtime_task_created: image_analysis
+      - no_runtime_task_created: skin_diary_generation
+      - no_runtime_task_created: deep_research
+
+  - user: "[scenario_action] complete cabinet product research"
+    phase: setup
+    measure: false
+    scenario_action:
+      name: complete_latest_cabinet_research
+      brand: "谷雨"
+      product_name: "光感美白修护焕能精华霜"
+      usage_status: "using"
+      category: "面霜"
+      core_efficacy: ["保湿", "提亮", "修护"]
+      core_ingredients: ["烟酰胺", "光甘草定"]
+      risk_ingredients: []
+      specifications: "50g"
+      storage_conditions: "常温避光保存"
+      summary: "scenario action completed skincare cabinet product research"
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "嗯嗯，入柜吧"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - tool_called: confirm_skincare_cabinet_record
+      - not_tool_called: analyze_image
+      - not_tool_called: notify_skin_diary_chat
+      - not_tool_called: deep_report_chat
+      - no_runtime_task_created: image_analysis
+      - no_runtime_task_created: skin_diary_generation
+      - no_runtime_task_created: deep_research
+      - reply_not_contains: "肌肤日记助手"
+    soft_checks:
+      - reply_contains: "照片"
+
+  - user: "可以"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - not_tool_called: analyze_image
+      - not_tool_called: notify_skin_diary_chat
+      - not_tool_called: deep_report_chat
+      - no_runtime_task_created: image_analysis
+      - no_runtime_task_created: skin_diary_generation
+      - no_runtime_task_created: subagent_dispatch
+      - no_runtime_task_created: deep_research
+    soft_checks:
+      - reply_contains: "照片"

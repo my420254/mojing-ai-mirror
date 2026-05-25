@@ -2,8 +2,8 @@ id: M02_deep_report_real_tenant_399
 name: main_deep_report_real_tenant_399
 description: 真实租户 399 的深度分析报告链路测试。不写入 mock USER.md，不改旧图片 job 时间；通过真实上传图片触发图片分析，等待画像同步后再触发 deep_report_chat / deep_research，观察上游慢模型报告是否能正常受理与回推。
 agent: main
-tenant_key: "399"
-session_key: "main:399"
+tenant_key: "509"
+session_key: "main:509"
 initial_stage: explore
 wait_side_effects_s: 1
 session:

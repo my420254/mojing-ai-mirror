@@ -237,9 +237,8 @@ class HistoricalImageRetriever:
             "source": source,
             "excluded_current_turn": excluded_current_turn,
             "message_focus": (
-                "这是一张用户之前上传的皮肤照，不是本轮新拍结论。"
-                "请基于图片回答用户当前问题；如果本轮用户也上传了新图，"
-                "你可以把这张历史图作为对比参考。不要说用户刚刚上传了这张历史图。"
+                "已取到一张历史皮肤照；可基于它回答当前问题，"
+                "但不要说成本轮新拍或新检测结论。"
             ),
         }
 

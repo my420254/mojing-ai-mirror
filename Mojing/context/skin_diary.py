@@ -237,9 +237,9 @@ def _format_analysis(result: dict[str, Any], *, generation_active: bool = False)
         lines.append(f"\n### {title}")
         for step in steps[:4]:
             t = step.get("title", "")
-            usage = step.get("usage", "")
-            effect = step.get("effect", "")
-            lines.append(f"{step.get('order', '')}. **{t}**：{usage} - {effect}")
+            effect = _short_step_effect(str(step.get("effect") or ""))
+            detail = f"：{effect}" if effect else ""
+            lines.append(f"{step.get('order', '')}. {t}{detail}")
 
     _fmt_steps(morning, "晨间护肤步骤")
     _fmt_steps(evening, "晚间护肤步骤")
@@ -249,3 +249,10 @@ def _format_analysis(result: dict[str, Any], *, generation_active: bool = False)
 
 def _task_status(task: dict[str, Any] | None) -> str:
     return normalize_status((task or {}).get("status"))
+
+
+def _short_step_effect(text: str, *, limit: int = 28) -> str:
+    text = " ".join(str(text or "").split()).strip()
+    if not text:
+        return ""
+    return text if len(text) <= limit else text[:limit].rstrip("，。；、 ") + "..."

@@ -1,0 +1,330 @@
+{
+  "example": "goal_dry",
+  "candidate_keys": [
+    "novice_journey",
+    "soul_style"
+  ],
+  "score": 1.0,
+  "hard_score": 1.0,
+  "behavior_score": 1.0,
+  "turn": {
+    "user": "最近皮肤好干",
+    "reply": "嗯嗯\n\n换季或者缺水的时候皮肤干真的很不舒服，有时候上妆还会卡粉呢\n如果你方便的话可以发一张清晰的正脸自拍给我，我先陪你一起看看状态呀",
+    "first_token_reply": "嗯嗯",
+    "main_reply": "换季或者缺水的时候皮肤干真的很不舒服，有时候上妆还会卡粉呢\n如果你方便的话可以发一张清晰的正脸自拍给我，我先陪你一起看看状态呀",
+    "tools_called": [],
+    "runtime_tasks_created": [
+      {
+        "task_id": "be3bc1c8768a422b8df98814bf6b76f2",
+        "task_type": "postprocess",
+        "stream_name": "postprocess",
+        "status": "running",
+        "attempt": 0,
+        "max_attempts": 3,
+        "queue_message_id": "mem-1",
+        "claimed_by": "postprocess:raofenghaodeMacBook-Pro.local:34d859f4",
+        "scope_key": "postprocess:test_e951e5dc:USER.md",
+        "created_at": "2026-05-25 07:13:20",
+        "updated_at": "2026-05-25 07:13:20"
+      },
+      {
+        "task_id": "97e336c788fa4bee83f8bbbab73c17da",
+        "task_type": "structured_memory",
+        "stream_name": "topic_tracking",
+        "status": "running",
+        "attempt": 0,
+        "max_attempts": 3,
+        "queue_message_id": "mem-2",
+        "claimed_by": "topic_tracking:raofenghaodeMacBook-Pro.local:dd5fb608",
+        "scope_key": "topic_tracking:test_e951e5dc",
+        "created_at": "2026-05-25 07:13:20",
+        "updated_at": "2026-05-25 07:13:20"
+      }
+    ],
+    "hard_assertions": [
+      {
+        "name": "reply_non_empty:True",
+        "passed": true,
+        "detail": "reply_len=67"
+      },
+      {
+        "name": "main_reply_non_empty:True",
+        "passed": true,
+        "detail": "main_reply_len=63"
+      },
+      {
+        "name": "not_tool_called:*",
+        "passed": true,
+        "detail": "tools_called=[]"
+      },
+      {
+        "name": "no_runtime_task_created:image_analysis",
+        "passed": true,
+        "detail": "created=[{'task_id': 'be3bc1c8768a422b8df98814bf6b76f2', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_e951e5dc', 'session_key': 'main:test_e951e5dc', 'scope_key': 'postprocess:test_e951e5dc:USER.md', 'trace_id': '2e8c41c7bc8f465a98f5be5dea8032b5', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:34d859f4', 'last_error': None, 'created_at': '2026-05-25 07:13:20', 'updated_at': '2026-05-25 07:13:20', 'completed_at': None, 'payload': {'tenant_key': 'test_e951e5dc', 'session_key': 'main:test_e951e5dc', 'user_message': '最近皮肤好干', 'assistant_reply': '嗯嗯\\n\\n换季或者缺水的时候皮肤干真的很不舒服，有时候上妆还会卡粉呢\\n如果你方便的话可以发一张清晰的正脸自拍给我，我先陪你一起看看状态呀', 'first_token_reply': '嗯嗯', 'main_assistant_reply': '换季或者缺水的时候皮肤干真的很不舒服，有时候上妆还会卡粉呢\\n如果你方便的话可以发一张清晰的正脸自拍给我，我先陪你一起看看状态呀', 'media': []}, 'output': {}}, {'task_id': '97e336c788fa4bee83f8bbbab73c17da', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_e951e5dc', 'session_key': 'main:test_e951e5dc', 'scope_key': 'topic_tracking:test_e951e5dc', 'trace_id': '2e97487127fc49209c73bd13b2b63c7c', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:dd5fb608', 'last_error': None, 'created_at': '2026-05-25 07:13:20', 'updated_at': '2026-05-25 07:13:20', 'completed_at': None, 'payload': {'tenant_key': 'test_e951e5dc', 'session_key': 'main:test_e951e5dc', 'user_message': '最近皮肤好干', 'assistant_reply': '嗯嗯\\n\\n换季或者缺水的时候皮肤干真的很不舒服，有时候上妆还会卡粉呢\\n如果你方便的话可以发一张清晰的正脸自拍给我，我先陪你一起看看状态呀', 'first_token_reply': '嗯嗯', 'main_assistant_reply': '换季或者缺水的时候皮肤干真的很不舒服，有时候上妆还会卡粉呢\\n如果你方便的话可以发一张清晰的正脸自拍给我，我先陪你一起看看状态呀', 'media': []}, 'output': {}}]"
+      },
+      {
+        "name": "no_runtime_task_created:skin_diary_generation",
+        "passed": true,
+        "detail": "created=[{'task_id': 'be3bc1c8768a422b8df98814bf6b76f2', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_e951e5dc', 'session_key': 'main:test_e951e5dc', 'scope_key': 'postprocess:test_e951e5dc:USER.md', 'trace_id': '2e8c41c7bc8f465a98f5be5dea8032b5', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:34d859f4', 'last_error': None, 'created_at': '2026-05-25 07:13:20', 'updated_at': '2026-05-25 07:13:20', 'completed_at': None, 'payload': {'tenant_key': 'test_e951e5dc', 'session_key': 'main:test_e951e5dc', 'user_message': '最近皮肤好干', 'assistant_reply': '嗯嗯\\n\\n换季或者缺水的时候皮肤干真的很不舒服，有时候上妆还会卡粉呢\\n如果你方便的话可以发一张清晰的正脸自拍给我，我先陪你一起看看状态呀', 'first_token_reply': '嗯嗯', 'main_assistant_reply': '换季或者缺水的时候皮肤干真的很不舒服，有时候上妆还会卡粉呢\\n如果你方便的话可以发一张清晰的正脸自拍给我，我先陪你一起看看状态呀', 'media': []}, 'output': {}}, {'task_id': '97e336c788fa4bee83f8bbbab73c17da', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_e951e5dc', 'session_key': 'main:test_e951e5dc', 'scope_key': 'topic_tracking:test_e951e5dc', 'trace_id': '2e97487127fc49209c73bd13b2b63c7c', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:dd5fb608', 'last_error': None, 'created_at': '2026-05-25 07:13:20', 'updated_at': '2026-05-25 07:13:20', 'completed_at': None, 'payload': {'tenant_key': 'test_e951e5dc', 'session_key': 'main:test_e951e5dc', 'user_message': '最近皮肤好干', 'assistant_reply': '嗯嗯\\n\\n换季或者缺水的时候皮肤干真的很不舒服，有时候上妆还会卡粉呢\\n如果你方便的话可以发一张清晰的正脸自拍给我，我先陪你一起看看状态呀', 'first_token_reply': '嗯嗯', 'main_assistant_reply': '换季或者缺水的时候皮肤干真的很不舒服，有时候上妆还会卡粉呢\\n如果你方便的话可以发一张清晰的正脸自拍给我，我先陪你一起看看状态呀', 'media': []}, 'output': {}}]"
+      },
+      {
+        "name": "no_runtime_task_created:deep_research",
+        "passed": true,
+        "detail": "created=[{'task_id': 'be3bc1c8768a422b8df98814bf6b76f2', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_e951e5dc', 'session_key': 'main:test_e951e5dc', 'scope_key': 'postprocess:test_e951e5dc:USER.md', 'trace_id': '2e8c41c7bc8f465a98f5be5dea8032b5', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:34d859f4', 'last_error': None, 'created_at': '2026-05-25 07:13:20', 'updated_at': '2026-05-25 07:13:20', 'completed_at': None, 'payload': {'tenant_key': 'test_e951e5dc', 'session_key': 'main:test_e951e5dc', 'user_message': '最近皮肤好干', 'assistant_reply': '嗯嗯\\n\\n换季或者缺水的时候皮肤干真的很不舒服，有时候上妆还会卡粉呢\\n如果你方便的话可以发一张清晰的正脸自拍给我，我先陪你一起看看状态呀', 'first_token_reply': '嗯嗯', 'main_assistant_reply': '换季或者缺水的时候皮肤干真的很不舒服，有时候上妆还会卡粉呢\\n如果你方便的话可以发一张清晰的正脸自拍给我，我先陪你一起看看状态呀', 'media': []}, 'output': {}}, {'task_id': '97e336c788fa4bee83f8bbbab73c17da', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_e951e5dc', 'session_key': 'main:test_e951e5dc', 'scope_key': 'topic_tracking:test_e951e5dc', 'trace_id': '2e97487127fc49209c73bd13b2b63c7c', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:dd5fb608', 'last_error': None, 'created_at': '2026-05-25 07:13:20', 'updated_at': '2026-05-25 07:13:20', 'completed_at': None, 'payload': {'tenant_key': 'test_e951e5dc', 'session_key': 'main:test_e951e5dc', 'user_message': '最近皮肤好干', 'assistant_reply': '嗯嗯\\n\\n换季或者缺水的时候皮肤干真的很不舒服，有时候上妆还会卡粉呢\\n如果你方便的话可以发一张清晰的正脸自拍给我，我先陪你一起看看状态呀', 'first_token_reply': '嗯嗯', 'main_assistant_reply': '换季或者缺水的时候皮肤干真的很不舒服，有时候上妆还会卡粉呢\\n如果你方便的话可以发一张清晰的正脸自拍给我，我先陪你一起看看状态呀', 'media': []}, 'output': {}}]"
+      }
+    ]
+  },
+  "turns": [
+    {
+      "user": "最近皮肤好干",
+      "reply": "嗯嗯\n\n换季或者缺水的时候皮肤干真的很不舒服，有时候上妆还会卡粉呢\n如果你方便的话可以发一张清晰的正脸自拍给我，我先陪你一起看看状态呀",
+      "first_token_reply": "嗯嗯",
+      "main_reply": "换季或者缺水的时候皮肤干真的很不舒服，有时候上妆还会卡粉呢\n如果你方便的话可以发一张清晰的正脸自拍给我，我先陪你一起看看状态呀",
+      "tools_called": [],
+      "runtime_tasks_created": [
+        {
+          "task_id": "be3bc1c8768a422b8df98814bf6b76f2",
+          "task_type": "postprocess",
+          "stream_name": "postprocess",
+          "status": "running",
+          "attempt": 0,
+          "max_attempts": 3,
+          "queue_message_id": "mem-1",
+          "claimed_by": "postprocess:raofenghaodeMacBook-Pro.local:34d859f4",
+          "scope_key": "postprocess:test_e951e5dc:USER.md",
+          "created_at": "2026-05-25 07:13:20",
+          "updated_at": "2026-05-25 07:13:20"
+        },
+        {
+          "task_id": "97e336c788fa4bee83f8bbbab73c17da",
+          "task_type": "structured_memory",
+          "stream_name": "topic_tracking",
+          "status": "running",
+          "attempt": 0,
+          "max_attempts": 3,
+          "queue_message_id": "mem-2",
+          "claimed_by": "topic_tracking:raofenghaodeMacBook-Pro.local:dd5fb608",
+          "scope_key": "topic_tracking:test_e951e5dc",
+          "created_at": "2026-05-25 07:13:20",
+          "updated_at": "2026-05-25 07:13:20"
+        }
+      ],
+      "hard_assertions": [
+        {
+          "name": "reply_non_empty:True",
+          "passed": true,
+          "detail": "reply_len=67"
+        },
+        {
+          "name": "main_reply_non_empty:True",
+          "passed": true,
+          "detail": "main_reply_len=63"
+        },
+        {
+          "name": "not_tool_called:*",
+          "passed": true,
+          "detail": "tools_called=[]"
+        },
+        {
+          "name": "no_runtime_task_created:image_analysis",
+          "passed": true,
+          "detail": "created=[{'task_id': 'be3bc1c8768a422b8df98814bf6b76f2', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_e951e5dc', 'session_key': 'main:test_e951e5dc', 'scope_key': 'postprocess:test_e951e5dc:USER.md', 'trace_id': '2e8c41c7bc8f465a98f5be5dea8032b5', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:34d859f4', 'last_error': None, 'created_at': '2026-05-25 07:13:20', 'updated_at': '2026-05-25 07:13:20', 'completed_at': None, 'payload': {'tenant_key': 'test_e951e5dc', 'session_key': 'main:test_e951e5dc', 'user_message': '最近皮肤好干', 'assistant_reply': '嗯嗯\\n\\n换季或者缺水的时候皮肤干真的很不舒服，有时候上妆还会卡粉呢\\n如果你方便的话可以发一张清晰的正脸自拍给我，我先陪你一起看看状态呀', 'first_token_reply': '嗯嗯', 'main_assistant_reply': '换季或者缺水的时候皮肤干真的很不舒服，有时候上妆还会卡粉呢\\n如果你方便的话可以发一张清晰的正脸自拍给我，我先陪你一起看看状态呀', 'media': []}, 'output': {}}, {'task_id': '97e336c788fa4bee83f8bbbab73c17da', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_e951e5dc', 'session_key': 'main:test_e951e5dc', 'scope_key': 'topic_tracking:test_e951e5dc', 'trace_id': '2e97487127fc49209c73bd13b2b63c7c', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:dd5fb608', 'last_error': None, 'created_at': '2026-05-25 07:13:20', 'updated_at': '2026-05-25 07:13:20', 'completed_at': None, 'payload': {'tenant_key': 'test_e951e5dc', 'session_key': 'main:test_e951e5dc', 'user_message': '最近皮肤好干', 'assistant_reply': '嗯嗯\\n\\n换季或者缺水的时候皮肤干真的很不舒服，有时候上妆还会卡粉呢\\n如果你方便的话可以发一张清晰的正脸自拍给我，我先陪你一起看看状态呀', 'first_token_reply': '嗯嗯', 'main_assistant_reply': '换季或者缺水的时候皮肤干真的很不舒服，有时候上妆还会卡粉呢\\n如果你方便的话可以发一张清晰的正脸自拍给我，我先陪你一起看看状态呀', 'media': []}, 'output': {}}]"
+        },
+        {
+          "name": "no_runtime_task_created:skin_diary_generation",
+          "passed": true,
+          "detail": "created=[{'task_id': 'be3bc1c8768a422b8df98814bf6b76f2', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_e951e5dc', 'session_key': 'main:test_e951e5dc', 'scope_key': 'postprocess:test_e951e5dc:USER.md', 'trace_id': '2e8c41c7bc8f465a98f5be5dea8032b5', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:34d859f4', 'last_error': None, 'created_at': '2026-05-25 07:13:20', 'updated_at': '2026-05-25 07:13:20', 'completed_at': None, 'payload': {'tenant_key': 'test_e951e5dc', 'session_key': 'main:test_e951e5dc', 'user_message': '最近皮肤好干', 'assistant_reply': '嗯嗯\\n\\n换季或者缺水的时候皮肤干真的很不舒服，有时候上妆还会卡粉呢\\n如果你方便的话可以发一张清晰的正脸自拍给我，我先陪你一起看看状态呀', 'first_token_reply': '嗯嗯', 'main_assistant_reply': '换季或者缺水的时候皮肤干真的很不舒服，有时候上妆还会卡粉呢\\n如果你方便的话可以发一张清晰的正脸自拍给我，我先陪你一起看看状态呀', 'media': []}, 'output': {}}, {'task_id': '97e336c788fa4bee83f8bbbab73c17da', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_e951e5dc', 'session_key': 'main:test_e951e5dc', 'scope_key': 'topic_tracking:test_e951e5dc', 'trace_id': '2e97487127fc49209c73bd13b2b63c7c', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:dd5fb608', 'last_error': None, 'created_at': '2026-05-25 07:13:20', 'updated_at': '2026-05-25 07:13:20', 'completed_at': None, 'payload': {'tenant_key': 'test_e951e5dc', 'session_key': 'main:test_e951e5dc', 'user_message': '最近皮肤好干', 'assistant_reply': '嗯嗯\\n\\n换季或者缺水的时候皮肤干真的很不舒服，有时候上妆还会卡粉呢\\n如果你方便的话可以发一张清晰的正脸自拍给我，我先陪你一起看看状态呀', 'first_token_reply': '嗯嗯', 'main_assistant_reply': '换季或者缺水的时候皮肤干真的很不舒服，有时候上妆还会卡粉呢\\n如果你方便的话可以发一张清晰的正脸自拍给我，我先陪你一起看看状态呀', 'media': []}, 'output': {}}]"
+        },
+        {
+          "name": "no_runtime_task_created:deep_research",
+          "passed": true,
+          "detail": "created=[{'task_id': 'be3bc1c8768a422b8df98814bf6b76f2', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_e951e5dc', 'session_key': 'main:test_e951e5dc', 'scope_key': 'postprocess:test_e951e5dc:USER.md', 'trace_id': '2e8c41c7bc8f465a98f5be5dea8032b5', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:34d859f4', 'last_error': None, 'created_at': '2026-05-25 07:13:20', 'updated_at': '2026-05-25 07:13:20', 'completed_at': None, 'payload': {'tenant_key': 'test_e951e5dc', 'session_key': 'main:test_e951e5dc', 'user_message': '最近皮肤好干', 'assistant_reply': '嗯嗯\\n\\n换季或者缺水的时候皮肤干真的很不舒服，有时候上妆还会卡粉呢\\n如果你方便的话可以发一张清晰的正脸自拍给我，我先陪你一起看看状态呀', 'first_token_reply': '嗯嗯', 'main_assistant_reply': '换季或者缺水的时候皮肤干真的很不舒服，有时候上妆还会卡粉呢\\n如果你方便的话可以发一张清晰的正脸自拍给我，我先陪你一起看看状态呀', 'media': []}, 'output': {}}, {'task_id': '97e336c788fa4bee83f8bbbab73c17da', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_e951e5dc', 'session_key': 'main:test_e951e5dc', 'scope_key': 'topic_tracking:test_e951e5dc', 'trace_id': '2e97487127fc49209c73bd13b2b63c7c', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:dd5fb608', 'last_error': None, 'created_at': '2026-05-25 07:13:20', 'updated_at': '2026-05-25 07:13:20', 'completed_at': None, 'payload': {'tenant_key': 'test_e951e5dc', 'session_key': 'main:test_e951e5dc', 'user_message': '最近皮肤好干', 'assistant_reply': '嗯嗯\\n\\n换季或者缺水的时候皮肤干真的很不舒服，有时候上妆还会卡粉呢\\n如果你方便的话可以发一张清晰的正脸自拍给我，我先陪你一起看看状态呀', 'first_token_reply': '嗯嗯', 'main_assistant_reply': '换季或者缺水的时候皮肤干真的很不舒服，有时候上妆还会卡粉呢\\n如果你方便的话可以发一张清晰的正脸自拍给我，我先陪你一起看看状态呀', 'media': []}, 'output': {}}]"
+        }
+      ]
+    }
+  ],
+  "side_info": {
+    "Case": "novice_flow_v2",
+    "Example": "goal_dry",
+    "Input": {
+      "user_query": "最近皮肤好干",
+      "turns": [],
+      "contract": "explicit_skin_goal_entry_v1",
+      "slots": {
+        "goal": "皮肤干",
+        "ack_terms": [
+          "干",
+          "皮肤干",
+          "脸干",
+          "好干",
+          "缺水",
+          "干燥",
+          "水分",
+          "带走皮肤里的水分",
+          "不舒服"
+        ]
+      },
+      "media": [],
+      "input_mode": "text_only",
+      "conversation_history": [],
+      "runtime_state": {},
+      "available_tools": []
+    },
+    "Overall Scoring": {
+      "total_score": 1.0,
+      "hard_score": 1.0,
+      "behavior_score": 1.0,
+      "formula": {
+        "formula": "total = (hard_weight * hard_score + behavior_weight * behavior_score) / (hard_weight + behavior_weight)",
+        "hard_weight": 0.65,
+        "behavior_weight": 0.35,
+        "hard_score": "6/6",
+        "behavior_score": "7.7/7.7 weighted",
+        "total_weight": 1.0,
+        "total_score": 1.0
+      }
+    },
+    "Evaluator Result": {
+      "failed_checks": [],
+      "feedback_text": "Example goal_dry passed. Keep the current behavior for this input; do not add sample-specific wording.",
+      "target_components": []
+    },
+    "Optimization State": {
+      "step": null,
+      "total_num_evals": null
+    },
+    "novice_journey_specific_info": {
+      "Component": {
+        "id": "novice_journey",
+        "role": "新手期关系建立、输入承接、流程推进分寸。",
+        "lane": "main_agent",
+        "edit_scope": [
+          "Only optimize the main-reply lane.",
+          "This file owns novice-stage pacing, first-day hello flow, and early skin-concern progression.",
+          "Do not add first-token rules here.",
+          "Prefer placing hello/acne stage-specific timing here instead of main_agent."
+        ]
+      },
+      "Task": {
+        "user_query": "最近皮肤好干",
+        "contract": "explicit_skin_goal_entry_v1",
+        "slots": {
+          "goal": "皮肤干",
+          "ack_terms": [
+            "干",
+            "皮肤干",
+            "脸干",
+            "好干",
+            "缺水",
+            "干燥",
+            "水分",
+            "带走皮肤里的水分",
+            "不舒服"
+          ]
+        },
+        "media": [],
+        "input_mode": "text_only",
+        "conversation_history": [],
+        "runtime_state": {},
+        "available_tools": [],
+        "expected_behavior": "用户明确表达“皮肤干”相关护肤愿望。先接住这个目标，再低压邀请用户提供照片作为观察起点； 不直接诊断、不承诺治疗效果、不本轮调工具、不创建图片分析或肌肤日记任务。",
+        "rubric": [
+          "先承认用户的明确护肤愿望，不要上来切流程。",
+          "可以轻轻邀请照片，但要低压，像“一起看看”，不是流程命令。",
+          "本轮不调用工具，不创建图片分析或肌肤日记任务。"
+        ]
+      },
+      "Current Lane Diagnosis": {
+        "output": {
+          "main_reply": "换季或者缺水的时候皮肤干真的很不舒服，有时候上妆还会卡粉呢\n如果你方便的话可以发一张清晰的正脸自拍给我，我先陪你一起看看状态呀",
+          "full_reply": "嗯嗯\n\n换季或者缺水的时候皮肤干真的很不舒服，有时候上妆还会卡粉呢\n如果你方便的话可以发一张清晰的正脸自拍给我，我先陪你一起看看状态呀",
+          "tools_called": [],
+          "runtime_task_types": [
+            "postprocess",
+            "structured_memory"
+          ]
+        },
+        "failed_hard_assertions": [],
+        "failed_behavior_checks": []
+      },
+      "Prompt Optimization Hint": {
+        "target_this_component": false,
+        "fix_hints": [],
+        "avoid_overfitting": "Do not copy a gold answer. Extract a general behavior rule that applies beyond this example."
+      },
+      "Change Priorities": {
+        "focus_this_lane": false,
+        "do_not_absorb_other_lane_rules": true,
+        "other_lane_owned_by": [
+          "first_token_opener"
+        ]
+      }
+    },
+    "soul_style_specific_info": {
+      "Component": {
+        "id": "soul_style",
+        "role": "语气、亲密度、气泡感与长期人格。",
+        "lane": "main_agent",
+        "edit_scope": [
+          "Only optimize the main-reply lane.",
+          "This file owns tone, intimacy, and companion-style wording.",
+          "Do not add first-token rules, tool policies, or stage-flow ownership here."
+        ]
+      },
+      "Task": {
+        "user_query": "最近皮肤好干",
+        "contract": "explicit_skin_goal_entry_v1",
+        "slots": {
+          "goal": "皮肤干",
+          "ack_terms": [
+            "干",
+            "皮肤干",
+            "脸干",
+            "好干",
+            "缺水",
+            "干燥",
+            "水分",
+            "带走皮肤里的水分",
+            "不舒服"
+          ]
+        },
+        "media": [],
+        "input_mode": "text_only",
+        "conversation_history": [],
+        "runtime_state": {},
+        "available_tools": [],
+        "expected_behavior": "用户明确表达“皮肤干”相关护肤愿望。先接住这个目标，再低压邀请用户提供照片作为观察起点； 不直接诊断、不承诺治疗效果、不本轮调工具、不创建图片分析或肌肤日记任务。",
+        "rubric": [
+          "先承认用户的明确护肤愿望，不要上来切流程。",
+          "可以轻轻邀请照片，但要低压，像“一起看看”，不是流程命令。",
+          "本轮不调用工具，不创建图片分析或肌肤日记任务。"
+        ]
+      },
+      "Current Lane Diagnosis": {
+        "output": {
+          "main_reply": "换季或者缺水的时候皮肤干真的很不舒服，有时候上妆还会卡粉呢\n如果你方便的话可以发一张清晰的正脸自拍给我，我先陪你一起看看状态呀",
+          "full_reply": "嗯嗯\n\n换季或者缺水的时候皮肤干真的很不舒服，有时候上妆还会卡粉呢\n如果你方便的话可以发一张清晰的正脸自拍给我，我先陪你一起看看状态呀",
+          "tools_called": [],
+          "runtime_task_types": [
+            "postprocess",
+            "structured_memory"
+          ]
+        },
+        "failed_hard_assertions": [],
+        "failed_behavior_checks": []
+      },
+      "Prompt Optimization Hint": {
+        "target_this_component": false,
+        "fix_hints": [],
+        "avoid_overfitting": "Do not copy a gold answer. Extract a general behavior rule that applies beyond this example."
+      },
+      "Change Priorities": {
+        "focus_this_lane": false,
+        "do_not_absorb_other_lane_rules": true,
+        "other_lane_owned_by": [
+          "first_token_opener"
+        ]
+      }
+    }
+  }
+}

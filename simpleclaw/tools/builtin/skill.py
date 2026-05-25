@@ -21,6 +21,8 @@ class LoadSkillTool(Tool):
     description = (
         "当当前轮已经明显进入某个本地 scene skill 的适用场景时，先调用本工具加载对应 SKILL.md。"
         "对于 scene skill，这通常是进入该场景的前置动作；在加载对应 skill 之前，不要直接跳到该场景的后续业务工具。"
+        "调用本工具的同一轮 assistant content 只能是极短过渡句；"
+        "不要在 load_skill 前输出该 skill 的正式邀请、结论、步骤或完整话术，正式回复等 skill 加载后的下一轮再说。"
     )
     parameters = {
         "type": "object",

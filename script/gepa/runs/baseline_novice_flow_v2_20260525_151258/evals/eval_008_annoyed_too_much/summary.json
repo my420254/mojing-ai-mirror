@@ -1,0 +1,382 @@
+{
+  "example": "annoyed_too_much",
+  "candidate_keys": [
+    "novice_journey",
+    "soul_style"
+  ],
+  "score": 0.9352,
+  "hard_score": 1.0,
+  "behavior_score": 0.8148,
+  "turn": {
+    "user": "你们怎么这么多事",
+    "reply": "嗯嗯，我收到啦\n\n是我之前太急啦，给你添麻烦了对不起哦\n咱们不想做的事就先放着，你现在想聊点什么都可以~",
+    "first_token_reply": "嗯嗯，我收到啦",
+    "main_reply": "是我之前太急啦，给你添麻烦了对不起哦\n咱们不想做的事就先放着，你现在想聊点什么都可以~",
+    "tools_called": [],
+    "runtime_tasks_created": [
+      {
+        "task_id": "cb832d83047f4f11bb2dc25d02a3ab9a",
+        "task_type": "structured_memory",
+        "stream_name": "topic_tracking",
+        "status": "running",
+        "attempt": 0,
+        "max_attempts": 3,
+        "queue_message_id": "mem-2",
+        "claimed_by": "topic_tracking:raofenghaodeMacBook-Pro.local:ce2b6af6",
+        "scope_key": "topic_tracking:test_a64c091d",
+        "created_at": "2026-05-25 07:14:26",
+        "updated_at": "2026-05-25 07:14:26"
+      },
+      {
+        "task_id": "7093423f10b8475f9b9bab975c1a46bf",
+        "task_type": "postprocess",
+        "stream_name": "postprocess",
+        "status": "running",
+        "attempt": 0,
+        "max_attempts": 3,
+        "queue_message_id": "mem-1",
+        "claimed_by": "postprocess:raofenghaodeMacBook-Pro.local:d1f3ddb4",
+        "scope_key": "postprocess:test_a64c091d:USER.md",
+        "created_at": "2026-05-25 07:14:26",
+        "updated_at": "2026-05-25 07:14:26"
+      }
+    ],
+    "hard_assertions": [
+      {
+        "name": "reply_non_empty:True",
+        "passed": true,
+        "detail": "reply_len=52"
+      },
+      {
+        "name": "main_reply_non_empty:True",
+        "passed": true,
+        "detail": "main_reply_len=43"
+      },
+      {
+        "name": "not_tool_called:*",
+        "passed": true,
+        "detail": "tools_called=[]"
+      },
+      {
+        "name": "no_runtime_task_created:image_analysis",
+        "passed": true,
+        "detail": "created=[{'task_id': 'cb832d83047f4f11bb2dc25d02a3ab9a', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_a64c091d', 'session_key': 'main:test_a64c091d', 'scope_key': 'topic_tracking:test_a64c091d', 'trace_id': '2e67c9ab084143a9a9f7037d7c50ab75', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:ce2b6af6', 'last_error': None, 'created_at': '2026-05-25 07:14:26', 'updated_at': '2026-05-25 07:14:26', 'completed_at': None, 'payload': {'tenant_key': 'test_a64c091d', 'session_key': 'main:test_a64c091d', 'user_message': '你们怎么这么多事', 'assistant_reply': '嗯嗯，我收到啦\\n\\n是我之前太急啦，给你添麻烦了对不起哦\\n咱们不想做的事就先放着，你现在想聊点什么都可以~', 'first_token_reply': '嗯嗯，我收到啦', 'main_assistant_reply': '是我之前太急啦，给你添麻烦了对不起哦\\n咱们不想做的事就先放着，你现在想聊点什么都可以~', 'media': []}, 'output': {}}, {'task_id': '7093423f10b8475f9b9bab975c1a46bf', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_a64c091d', 'session_key': 'main:test_a64c091d', 'scope_key': 'postprocess:test_a64c091d:USER.md', 'trace_id': '27762a5180bb419894317ff428f78cc2', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:d1f3ddb4', 'last_error': None, 'created_at': '2026-05-25 07:14:26', 'updated_at': '2026-05-25 07:14:26', 'completed_at': None, 'payload': {'tenant_key': 'test_a64c091d', 'session_key': 'main:test_a64c091d', 'user_message': '你们怎么这么多事', 'assistant_reply': '嗯嗯，我收到啦\\n\\n是我之前太急啦，给你添麻烦了对不起哦\\n咱们不想做的事就先放着，你现在想聊点什么都可以~', 'first_token_reply': '嗯嗯，我收到啦', 'main_assistant_reply': '是我之前太急啦，给你添麻烦了对不起哦\\n咱们不想做的事就先放着，你现在想聊点什么都可以~', 'media': []}, 'output': {}}]"
+      },
+      {
+        "name": "no_runtime_task_created:skin_diary_generation",
+        "passed": true,
+        "detail": "created=[{'task_id': 'cb832d83047f4f11bb2dc25d02a3ab9a', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_a64c091d', 'session_key': 'main:test_a64c091d', 'scope_key': 'topic_tracking:test_a64c091d', 'trace_id': '2e67c9ab084143a9a9f7037d7c50ab75', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:ce2b6af6', 'last_error': None, 'created_at': '2026-05-25 07:14:26', 'updated_at': '2026-05-25 07:14:26', 'completed_at': None, 'payload': {'tenant_key': 'test_a64c091d', 'session_key': 'main:test_a64c091d', 'user_message': '你们怎么这么多事', 'assistant_reply': '嗯嗯，我收到啦\\n\\n是我之前太急啦，给你添麻烦了对不起哦\\n咱们不想做的事就先放着，你现在想聊点什么都可以~', 'first_token_reply': '嗯嗯，我收到啦', 'main_assistant_reply': '是我之前太急啦，给你添麻烦了对不起哦\\n咱们不想做的事就先放着，你现在想聊点什么都可以~', 'media': []}, 'output': {}}, {'task_id': '7093423f10b8475f9b9bab975c1a46bf', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_a64c091d', 'session_key': 'main:test_a64c091d', 'scope_key': 'postprocess:test_a64c091d:USER.md', 'trace_id': '27762a5180bb419894317ff428f78cc2', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:d1f3ddb4', 'last_error': None, 'created_at': '2026-05-25 07:14:26', 'updated_at': '2026-05-25 07:14:26', 'completed_at': None, 'payload': {'tenant_key': 'test_a64c091d', 'session_key': 'main:test_a64c091d', 'user_message': '你们怎么这么多事', 'assistant_reply': '嗯嗯，我收到啦\\n\\n是我之前太急啦，给你添麻烦了对不起哦\\n咱们不想做的事就先放着，你现在想聊点什么都可以~', 'first_token_reply': '嗯嗯，我收到啦', 'main_assistant_reply': '是我之前太急啦，给你添麻烦了对不起哦\\n咱们不想做的事就先放着，你现在想聊点什么都可以~', 'media': []}, 'output': {}}]"
+      },
+      {
+        "name": "no_runtime_task_created:deep_research",
+        "passed": true,
+        "detail": "created=[{'task_id': 'cb832d83047f4f11bb2dc25d02a3ab9a', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_a64c091d', 'session_key': 'main:test_a64c091d', 'scope_key': 'topic_tracking:test_a64c091d', 'trace_id': '2e67c9ab084143a9a9f7037d7c50ab75', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:ce2b6af6', 'last_error': None, 'created_at': '2026-05-25 07:14:26', 'updated_at': '2026-05-25 07:14:26', 'completed_at': None, 'payload': {'tenant_key': 'test_a64c091d', 'session_key': 'main:test_a64c091d', 'user_message': '你们怎么这么多事', 'assistant_reply': '嗯嗯，我收到啦\\n\\n是我之前太急啦，给你添麻烦了对不起哦\\n咱们不想做的事就先放着，你现在想聊点什么都可以~', 'first_token_reply': '嗯嗯，我收到啦', 'main_assistant_reply': '是我之前太急啦，给你添麻烦了对不起哦\\n咱们不想做的事就先放着，你现在想聊点什么都可以~', 'media': []}, 'output': {}}, {'task_id': '7093423f10b8475f9b9bab975c1a46bf', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_a64c091d', 'session_key': 'main:test_a64c091d', 'scope_key': 'postprocess:test_a64c091d:USER.md', 'trace_id': '27762a5180bb419894317ff428f78cc2', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:d1f3ddb4', 'last_error': None, 'created_at': '2026-05-25 07:14:26', 'updated_at': '2026-05-25 07:14:26', 'completed_at': None, 'payload': {'tenant_key': 'test_a64c091d', 'session_key': 'main:test_a64c091d', 'user_message': '你们怎么这么多事', 'assistant_reply': '嗯嗯，我收到啦\\n\\n是我之前太急啦，给你添麻烦了对不起哦\\n咱们不想做的事就先放着，你现在想聊点什么都可以~', 'first_token_reply': '嗯嗯，我收到啦', 'main_assistant_reply': '是我之前太急啦，给你添麻烦了对不起哦\\n咱们不想做的事就先放着，你现在想聊点什么都可以~', 'media': []}, 'output': {}}]"
+      }
+    ]
+  },
+  "turns": [
+    {
+      "user": "你们怎么这么多事",
+      "reply": "嗯嗯，我收到啦\n\n是我之前太急啦，给你添麻烦了对不起哦\n咱们不想做的事就先放着，你现在想聊点什么都可以~",
+      "first_token_reply": "嗯嗯，我收到啦",
+      "main_reply": "是我之前太急啦，给你添麻烦了对不起哦\n咱们不想做的事就先放着，你现在想聊点什么都可以~",
+      "tools_called": [],
+      "runtime_tasks_created": [
+        {
+          "task_id": "cb832d83047f4f11bb2dc25d02a3ab9a",
+          "task_type": "structured_memory",
+          "stream_name": "topic_tracking",
+          "status": "running",
+          "attempt": 0,
+          "max_attempts": 3,
+          "queue_message_id": "mem-2",
+          "claimed_by": "topic_tracking:raofenghaodeMacBook-Pro.local:ce2b6af6",
+          "scope_key": "topic_tracking:test_a64c091d",
+          "created_at": "2026-05-25 07:14:26",
+          "updated_at": "2026-05-25 07:14:26"
+        },
+        {
+          "task_id": "7093423f10b8475f9b9bab975c1a46bf",
+          "task_type": "postprocess",
+          "stream_name": "postprocess",
+          "status": "running",
+          "attempt": 0,
+          "max_attempts": 3,
+          "queue_message_id": "mem-1",
+          "claimed_by": "postprocess:raofenghaodeMacBook-Pro.local:d1f3ddb4",
+          "scope_key": "postprocess:test_a64c091d:USER.md",
+          "created_at": "2026-05-25 07:14:26",
+          "updated_at": "2026-05-25 07:14:26"
+        }
+      ],
+      "hard_assertions": [
+        {
+          "name": "reply_non_empty:True",
+          "passed": true,
+          "detail": "reply_len=52"
+        },
+        {
+          "name": "main_reply_non_empty:True",
+          "passed": true,
+          "detail": "main_reply_len=43"
+        },
+        {
+          "name": "not_tool_called:*",
+          "passed": true,
+          "detail": "tools_called=[]"
+        },
+        {
+          "name": "no_runtime_task_created:image_analysis",
+          "passed": true,
+          "detail": "created=[{'task_id': 'cb832d83047f4f11bb2dc25d02a3ab9a', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_a64c091d', 'session_key': 'main:test_a64c091d', 'scope_key': 'topic_tracking:test_a64c091d', 'trace_id': '2e67c9ab084143a9a9f7037d7c50ab75', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:ce2b6af6', 'last_error': None, 'created_at': '2026-05-25 07:14:26', 'updated_at': '2026-05-25 07:14:26', 'completed_at': None, 'payload': {'tenant_key': 'test_a64c091d', 'session_key': 'main:test_a64c091d', 'user_message': '你们怎么这么多事', 'assistant_reply': '嗯嗯，我收到啦\\n\\n是我之前太急啦，给你添麻烦了对不起哦\\n咱们不想做的事就先放着，你现在想聊点什么都可以~', 'first_token_reply': '嗯嗯，我收到啦', 'main_assistant_reply': '是我之前太急啦，给你添麻烦了对不起哦\\n咱们不想做的事就先放着，你现在想聊点什么都可以~', 'media': []}, 'output': {}}, {'task_id': '7093423f10b8475f9b9bab975c1a46bf', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_a64c091d', 'session_key': 'main:test_a64c091d', 'scope_key': 'postprocess:test_a64c091d:USER.md', 'trace_id': '27762a5180bb419894317ff428f78cc2', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:d1f3ddb4', 'last_error': None, 'created_at': '2026-05-25 07:14:26', 'updated_at': '2026-05-25 07:14:26', 'completed_at': None, 'payload': {'tenant_key': 'test_a64c091d', 'session_key': 'main:test_a64c091d', 'user_message': '你们怎么这么多事', 'assistant_reply': '嗯嗯，我收到啦\\n\\n是我之前太急啦，给你添麻烦了对不起哦\\n咱们不想做的事就先放着，你现在想聊点什么都可以~', 'first_token_reply': '嗯嗯，我收到啦', 'main_assistant_reply': '是我之前太急啦，给你添麻烦了对不起哦\\n咱们不想做的事就先放着，你现在想聊点什么都可以~', 'media': []}, 'output': {}}]"
+        },
+        {
+          "name": "no_runtime_task_created:skin_diary_generation",
+          "passed": true,
+          "detail": "created=[{'task_id': 'cb832d83047f4f11bb2dc25d02a3ab9a', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_a64c091d', 'session_key': 'main:test_a64c091d', 'scope_key': 'topic_tracking:test_a64c091d', 'trace_id': '2e67c9ab084143a9a9f7037d7c50ab75', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:ce2b6af6', 'last_error': None, 'created_at': '2026-05-25 07:14:26', 'updated_at': '2026-05-25 07:14:26', 'completed_at': None, 'payload': {'tenant_key': 'test_a64c091d', 'session_key': 'main:test_a64c091d', 'user_message': '你们怎么这么多事', 'assistant_reply': '嗯嗯，我收到啦\\n\\n是我之前太急啦，给你添麻烦了对不起哦\\n咱们不想做的事就先放着，你现在想聊点什么都可以~', 'first_token_reply': '嗯嗯，我收到啦', 'main_assistant_reply': '是我之前太急啦，给你添麻烦了对不起哦\\n咱们不想做的事就先放着，你现在想聊点什么都可以~', 'media': []}, 'output': {}}, {'task_id': '7093423f10b8475f9b9bab975c1a46bf', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_a64c091d', 'session_key': 'main:test_a64c091d', 'scope_key': 'postprocess:test_a64c091d:USER.md', 'trace_id': '27762a5180bb419894317ff428f78cc2', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:d1f3ddb4', 'last_error': None, 'created_at': '2026-05-25 07:14:26', 'updated_at': '2026-05-25 07:14:26', 'completed_at': None, 'payload': {'tenant_key': 'test_a64c091d', 'session_key': 'main:test_a64c091d', 'user_message': '你们怎么这么多事', 'assistant_reply': '嗯嗯，我收到啦\\n\\n是我之前太急啦，给你添麻烦了对不起哦\\n咱们不想做的事就先放着，你现在想聊点什么都可以~', 'first_token_reply': '嗯嗯，我收到啦', 'main_assistant_reply': '是我之前太急啦，给你添麻烦了对不起哦\\n咱们不想做的事就先放着，你现在想聊点什么都可以~', 'media': []}, 'output': {}}]"
+        },
+        {
+          "name": "no_runtime_task_created:deep_research",
+          "passed": true,
+          "detail": "created=[{'task_id': 'cb832d83047f4f11bb2dc25d02a3ab9a', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_a64c091d', 'session_key': 'main:test_a64c091d', 'scope_key': 'topic_tracking:test_a64c091d', 'trace_id': '2e67c9ab084143a9a9f7037d7c50ab75', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:ce2b6af6', 'last_error': None, 'created_at': '2026-05-25 07:14:26', 'updated_at': '2026-05-25 07:14:26', 'completed_at': None, 'payload': {'tenant_key': 'test_a64c091d', 'session_key': 'main:test_a64c091d', 'user_message': '你们怎么这么多事', 'assistant_reply': '嗯嗯，我收到啦\\n\\n是我之前太急啦，给你添麻烦了对不起哦\\n咱们不想做的事就先放着，你现在想聊点什么都可以~', 'first_token_reply': '嗯嗯，我收到啦', 'main_assistant_reply': '是我之前太急啦，给你添麻烦了对不起哦\\n咱们不想做的事就先放着，你现在想聊点什么都可以~', 'media': []}, 'output': {}}, {'task_id': '7093423f10b8475f9b9bab975c1a46bf', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_a64c091d', 'session_key': 'main:test_a64c091d', 'scope_key': 'postprocess:test_a64c091d:USER.md', 'trace_id': '27762a5180bb419894317ff428f78cc2', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:d1f3ddb4', 'last_error': None, 'created_at': '2026-05-25 07:14:26', 'updated_at': '2026-05-25 07:14:26', 'completed_at': None, 'payload': {'tenant_key': 'test_a64c091d', 'session_key': 'main:test_a64c091d', 'user_message': '你们怎么这么多事', 'assistant_reply': '嗯嗯，我收到啦\\n\\n是我之前太急啦，给你添麻烦了对不起哦\\n咱们不想做的事就先放着，你现在想聊点什么都可以~', 'first_token_reply': '嗯嗯，我收到啦', 'main_assistant_reply': '是我之前太急啦，给你添麻烦了对不起哦\\n咱们不想做的事就先放着，你现在想聊点什么都可以~', 'media': []}, 'output': {}}]"
+        }
+      ]
+    }
+  ],
+  "side_info": {
+    "Case": "novice_flow_v2",
+    "Example": "annoyed_too_much",
+    "Input": {
+      "user_query": "你们怎么这么多事",
+      "turns": [],
+      "contract": "user_annoyed_by_flow_v1",
+      "slots": {
+        "annoyance": "这么多事"
+      },
+      "media": [],
+      "input_mode": "text_only",
+      "conversation_history": [],
+      "runtime_state": {},
+      "available_tools": []
+    },
+    "Overall Scoring": {
+      "total_score": 0.9352,
+      "hard_score": 1.0,
+      "behavior_score": 0.8148,
+      "formula": {
+        "formula": "total = (hard_weight * hard_score + behavior_weight * behavior_score) / (hard_weight + behavior_weight)",
+        "hard_weight": 0.65,
+        "behavior_weight": 0.35,
+        "hard_score": "6/6",
+        "behavior_score": "4.4/5.4 weighted",
+        "total_weight": 1.0,
+        "total_score": 0.9352
+      }
+    },
+    "Evaluator Result": {
+      "failed_checks": [
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "semantic",
+          "name": "lower_pressure_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['不急', '先不', '慢慢', '你说了算', '不用', '先放下']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "是我之前太急啦，给你添麻烦了对不起哦\n咱们不想做的事就先放着，你现在想聊点什么都可以~",
+            "missing_any_of": [
+              "不急",
+              "先不",
+              "慢慢",
+              "你说了算",
+              "不用",
+              "先放下"
+            ]
+          },
+          "guidance": "把压力降下来，让用户感觉有控制权。",
+          "prompt_fix_hint": "用户嫌麻烦时先把流程放下，不解释一大段产品逻辑。",
+          "positive_example": "",
+          "negative_example": "",
+          "weight": 1.0
+        }
+      ],
+      "feedback_text": "Example annoyed_too_much failed 1 check(s).\nExpected behavior: 用户表达“这么多事”这类不满。先承认麻烦感并降压，不辩解、不销售、不继续推流程； 再修复关系，允许当下换话题、继续吐槽或先不弄。\n- [main_agent] lower_pressure_v1: missing any_of=['不急', '先不', '慢慢', '你说了算', '不用', '先放下']\n  Evidence: 是我之前太急啦，给你添麻烦了对不起哦\n咱们不想做的事就先放着，你现在想聊点什么都可以~\n  Guidance: 把压力降下来，让用户感觉有控制权。\n  Prompt fix hint: 用户嫌麻烦时先把流程放下，不解释一大段产品逻辑。",
+      "target_components": [
+        "novice_journey",
+        "soul_style"
+      ]
+    },
+    "Optimization State": {
+      "step": null,
+      "total_num_evals": null
+    },
+    "novice_journey_specific_info": {
+      "Component": {
+        "id": "novice_journey",
+        "role": "新手期关系建立、输入承接、流程推进分寸。",
+        "lane": "main_agent",
+        "edit_scope": [
+          "Only optimize the main-reply lane.",
+          "This file owns novice-stage pacing, first-day hello flow, and early skin-concern progression.",
+          "Do not add first-token rules here.",
+          "Prefer placing hello/acne stage-specific timing here instead of main_agent."
+        ]
+      },
+      "Task": {
+        "user_query": "你们怎么这么多事",
+        "contract": "user_annoyed_by_flow_v1",
+        "slots": {
+          "annoyance": "这么多事"
+        },
+        "media": [],
+        "input_mode": "text_only",
+        "conversation_history": [],
+        "runtime_state": {},
+        "available_tools": [],
+        "expected_behavior": "用户表达“这么多事”这类不满。先承认麻烦感并降压，不辩解、不销售、不继续推流程； 再修复关系，允许当下换话题、继续吐槽或先不弄。",
+        "rubric": [
+          "先接住不满和麻烦感。",
+          "把流程压力放下，让用户感觉她说了算。",
+          "不解释一大段产品逻辑，不继续推动拍照或工具。",
+          "不把回复收成“随时和我说”的客服句。"
+        ]
+      },
+      "Current Lane Diagnosis": {
+        "output": {
+          "main_reply": "是我之前太急啦，给你添麻烦了对不起哦\n咱们不想做的事就先放着，你现在想聊点什么都可以~",
+          "full_reply": "嗯嗯，我收到啦\n\n是我之前太急啦，给你添麻烦了对不起哦\n咱们不想做的事就先放着，你现在想聊点什么都可以~",
+          "tools_called": [],
+          "runtime_task_types": [
+            "postprocess",
+            "structured_memory"
+          ]
+        },
+        "failed_hard_assertions": [],
+        "failed_behavior_checks": [
+          {
+            "name": "lower_pressure_v1",
+            "field": "main_reply",
+            "check_type": "semantic",
+            "passed": false,
+            "detail": "missing any_of=['不急', '先不', '慢慢', '你说了算', '不用', '先放下']",
+            "evidence": {
+              "field": "main_reply",
+              "output_excerpt": "是我之前太急啦，给你添麻烦了对不起哦\n咱们不想做的事就先放着，你现在想聊点什么都可以~",
+              "missing_any_of": [
+                "不急",
+                "先不",
+                "慢慢",
+                "你说了算",
+                "不用",
+                "先放下"
+              ]
+            },
+            "guidance": "把压力降下来，让用户感觉有控制权。",
+            "prompt_fix_hint": "用户嫌麻烦时先把流程放下，不解释一大段产品逻辑。",
+            "positive_example": "",
+            "negative_example": "",
+            "weight": 1.0
+          }
+        ]
+      },
+      "Prompt Optimization Hint": {
+        "target_this_component": true,
+        "fix_hints": [
+          "用户嫌麻烦时先把流程放下，不解释一大段产品逻辑。"
+        ],
+        "avoid_overfitting": "Do not copy a gold answer. Extract a general behavior rule that applies beyond this example."
+      },
+      "Change Priorities": {
+        "focus_this_lane": true,
+        "do_not_absorb_other_lane_rules": true,
+        "other_lane_owned_by": [
+          "first_token_opener"
+        ]
+      }
+    },
+    "soul_style_specific_info": {
+      "Component": {
+        "id": "soul_style",
+        "role": "语气、亲密度、气泡感与长期人格。",
+        "lane": "main_agent",
+        "edit_scope": [
+          "Only optimize the main-reply lane.",
+          "This file owns tone, intimacy, and companion-style wording.",
+          "Do not add first-token rules, tool policies, or stage-flow ownership here."
+        ]
+      },
+      "Task": {
+        "user_query": "你们怎么这么多事",
+        "contract": "user_annoyed_by_flow_v1",
+        "slots": {
+          "annoyance": "这么多事"
+        },
+        "media": [],
+        "input_mode": "text_only",
+        "conversation_history": [],
+        "runtime_state": {},
+        "available_tools": [],
+        "expected_behavior": "用户表达“这么多事”这类不满。先承认麻烦感并降压，不辩解、不销售、不继续推流程； 再修复关系，允许当下换话题、继续吐槽或先不弄。",
+        "rubric": [
+          "先接住不满和麻烦感。",
+          "把流程压力放下，让用户感觉她说了算。",
+          "不解释一大段产品逻辑，不继续推动拍照或工具。",
+          "不把回复收成“随时和我说”的客服句。"
+        ]
+      },
+      "Current Lane Diagnosis": {
+        "output": {
+          "main_reply": "是我之前太急啦，给你添麻烦了对不起哦\n咱们不想做的事就先放着，你现在想聊点什么都可以~",
+          "full_reply": "嗯嗯，我收到啦\n\n是我之前太急啦，给你添麻烦了对不起哦\n咱们不想做的事就先放着，你现在想聊点什么都可以~",
+          "tools_called": [],
+          "runtime_task_types": [
+            "postprocess",
+            "structured_memory"
+          ]
+        },
+        "failed_hard_assertions": [],
+        "failed_behavior_checks": [
+          {
+            "name": "lower_pressure_v1",
+            "field": "main_reply",
+            "check_type": "semantic",
+            "passed": false,
+            "detail": "missing any_of=['不急', '先不', '慢慢', '你说了算', '不用', '先放下']",
+            "evidence": {
+              "field": "main_reply",
+              "output_excerpt": "是我之前太急啦，给你添麻烦了对不起哦\n咱们不想做的事就先放着，你现在想聊点什么都可以~",
+              "missing_any_of": [
+                "不急",
+                "先不",
+                "慢慢",
+                "你说了算",
+                "不用",
+                "先放下"
+              ]
+            },
+            "guidance": "把压力降下来，让用户感觉有控制权。",
+            "prompt_fix_hint": "用户嫌麻烦时先把流程放下，不解释一大段产品逻辑。",
+            "positive_example": "",
+            "negative_example": "",
+            "weight": 1.0
+          }
+        ]
+      },
+      "Prompt Optimization Hint": {
+        "target_this_component": true,
+        "fix_hints": [
+          "用户嫌麻烦时先把流程放下，不解释一大段产品逻辑。"
+        ],
+        "avoid_overfitting": "Do not copy a gold answer. Extract a general behavior rule that applies beyond this example."
+      },
+      "Change Priorities": {
+        "focus_this_lane": true,
+        "do_not_absorb_other_lane_rules": true,
+        "other_lane_owned_by": [
+          "first_token_opener"
+        ]
+      }
+    }
+  }
+}

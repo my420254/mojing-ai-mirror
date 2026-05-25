@@ -54,17 +54,23 @@ class _RuntimeTaskRepo:
 
 
 class _DeepReportRepo:
-    def __init__(self, *, done: bool = False, error: dict[str, Any] | None = None) -> None:
-        self.done = done
+    def __init__(self, *, done: dict[str, Any] | bool | None = None, error: dict[str, Any] | None = None) -> None:
+        self.done = {"status": "done"} if done is True else done
         self.error = error
+        self.find_done_calls: list[dict[str, Any]] = []
+        self.find_error_calls: list[dict[str, Any]] = []
 
     async def find_error_since(self, **kwargs):
-        del kwargs
+        self.find_error_calls.append(kwargs)
         return self.error
+
+    async def find_done_since(self, **kwargs):
+        self.find_done_calls.append(kwargs)
+        return self.done
 
     async def has_done_since(self, **kwargs) -> bool:
         del kwargs
-        return self.done
+        return self.done is not None
 
 
 class _SkinProfileRepo:
@@ -260,13 +266,14 @@ class WaitExternalTaskMonitorTest(unittest.IsolatedAsyncioTestCase):
             "task_type": MojingTaskType.DEEP_RESEARCH,
             "tenant_key": "tenant-1",
             "created_at": datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S"),
-            "payload": {"trace_id": "trace-1", "report_id": "report-1"},
+            "payload": {"trace_id": "trace-1", "session_id": "main:tenant-1"},
         }
         runtime_repo = _RuntimeTaskRepo([task])
+        deep_report_repo = _DeepReportRepo(done={"status": "done", "report_id": "report-2"})
         activation_service = _ActivationService()
         monitor = WaitExternalTaskMonitor(
             runtime_task_repo=runtime_repo,  # type: ignore[arg-type]
-            deep_report_repo=_DeepReportRepo(done=True),  # type: ignore[arg-type]
+            deep_report_repo=deep_report_repo,  # type: ignore[arg-type]
             skin_profile_repo=_SkinProfileRepo(),  # type: ignore[arg-type]
             skincare_cabinet_repo=_SkincareCabinetRepo(),  # type: ignore[arg-type]
             image_repo=None,
@@ -278,7 +285,8 @@ class WaitExternalTaskMonitorTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(runtime_repo.succeeded, [("task-2", "deep research report is available")])
         self.assertEqual(len(activation_service.requests), 1)
         self.assertEqual(activation_service.requests[0].activation_kind, "deep_report_completion")
-        self.assertEqual(activation_service.requests[0].business_ref_id, "report-1")
+        self.assertEqual(activation_service.requests[0].business_ref_id, "report-2")
+        self.assertEqual(deep_report_repo.find_done_calls[0]["session_id"], "main:tenant-1")
 
     async def test_deep_report_error_marks_failed_and_enqueues_activation(self) -> None:
         task = {

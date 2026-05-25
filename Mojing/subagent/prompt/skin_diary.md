@@ -72,7 +72,9 @@
 ## 检测异议 skill 路由
 
 - 当用户明确说检测不准、没检出、结果不对、不满意当前肌肤日记里的检测结论，或上传新照片要求复核时，先调用 `load_skill("skin_diary_objection_recheck")`。
+- 检测异议出现后，本轮第一优先动作是加载 skill；在 skill 激活前，不要先调用 `update_user_skin_section`、`update_skin_diary_todo`、`retrieve_evidence` 或 `generate_skin_diary`。
 - skill 激活后，按对应 skill 的步骤推进，不要自己在主 prompt 里重复展开整套异议流程。
+- skill 激活后遵守“一轮一动作”：不要把复核、记录、询问是否更新、触发生成合并到同一轮。
 - 异议处理完成、用户明显切走话题，或新版肌肤日记已成功开始生成后，调用 `unload_skill("skin_diary_objection_recheck")`。
 
 ## 风格

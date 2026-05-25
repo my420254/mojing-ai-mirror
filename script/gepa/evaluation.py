@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from script.gepa.bootstrap import ensure_repo_paths
-from script.gepa.dataset import BehaviorCheckSpec, CaseSpec, ExampleSpec
+from script.gepa.dataset import BehaviorCheckSpec, CaseSpec, ExampleSpec, ExampleTurnSpec
 from script.gepa.overrides import apply_prompt_overrides
 
 ensure_repo_paths()
@@ -23,9 +23,14 @@ from script.runner.runner import run_scenario_dict
 class BehaviorCheckResult:
     name: str
     field: str
+    check_type: str
     passed: bool
     detail: str
+    evidence: dict[str, Any]
     guidance: str
+    prompt_fix_hint: str
+    positive_example: str
+    negative_example: str
     weight: float
 
 
@@ -58,7 +63,7 @@ class PromptOptimizationEvaluator:
         eval_dir = self.run_dir / "evals" / f"eval_{eval_index:03d}_{example.id}"
         eval_dir.mkdir(parents=True, exist_ok=True)
 
-        scenario = self._build_single_turn_scenario(example)
+        scenario = self._build_scenario(example)
         with apply_prompt_overrides(self.case, candidate):
             report = asyncio.run(
                 run_scenario_dict(
@@ -68,9 +73,11 @@ class PromptOptimizationEvaluator:
                 )
             )
 
-        turn = _normalize_turn(dict((report.get("turns") or [{}])[0]))
-        breakdown = self._score_turn(example, turn)
-        side_info = self._build_side_info(candidate, example, turn, breakdown, opt_state=opt_state)
+        turns = [_normalize_turn(dict(item)) for item in (report.get("turns") or [])]
+        if not turns:
+            turns = [_normalize_turn({})]
+        breakdown = self._score_turns(example, turns)
+        side_info = self._build_side_info(candidate, example, turns, breakdown, opt_state=opt_state)
 
         if self.enable_oa_logging:
             oa.log(
@@ -84,7 +91,8 @@ class PromptOptimizationEvaluator:
             "score": breakdown.total_score,
             "hard_score": breakdown.hard_score,
             "behavior_score": breakdown.behavior_score,
-            "turn": _compact_turn(turn),
+            "turn": _compact_turn(turns[-1]),
+            "turns": [_compact_turn(turn) for turn in turns],
             "side_info": side_info,
         }
         (eval_dir / "summary.json").write_text(
@@ -92,6 +100,11 @@ class PromptOptimizationEvaluator:
             encoding="utf-8",
         )
         return breakdown.total_score, side_info
+
+    def _build_scenario(self, example: ExampleSpec) -> dict[str, Any]:
+        if example.turns:
+            return self._build_multi_turn_scenario(example)
+        return self._build_single_turn_scenario(example)
 
     def _build_single_turn_scenario(self, example: ExampleSpec) -> dict[str, Any]:
         wait_side_effects_s = (
@@ -122,13 +135,86 @@ class PromptOptimizationEvaluator:
             ],
         }
 
-    def _score_turn(self, example: ExampleSpec, turn: dict[str, Any]) -> ScoreBreakdown:
+    def _build_multi_turn_scenario(self, example: ExampleSpec) -> dict[str, Any]:
+        wait_side_effects_s = (
+            example.wait_side_effects_s
+            if example.wait_side_effects_s is not None
+            else self.case.wait_side_effects_s
+        )
+        return {
+            "id": f"{self.case.id}__{example.id}",
+            "name": f"{self.case.name}::{example.id}",
+            "agent": self.case.agent,
+            "initial_stage": self.case.initial_stage,
+            "wait_side_effects_s": wait_side_effects_s,
+            "seed": {
+                "docs": dict(self.case.seed_docs),
+            },
+            "turns": [self._build_scenario_turn(turn) for turn in example.turns],
+        }
+
+    def _build_scenario_turn(self, turn: ExampleTurnSpec) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "id": turn.id,
+            "user": turn.user_query,
+            "media": list(turn.media),
+            "phase": turn.phase,
+            "measure": turn.measure,
+            "capture_prompt": True,
+            "capture_prompt_chars": turn.prompt_capture_chars,
+            "hard_assertions": list(turn.hard_assertions),
+        }
+        if turn.wait_side_effects_s is not None:
+            payload["wait_side_effects_s"] = turn.wait_side_effects_s
+        if turn.wait_until:
+            payload["wait_until"] = list(turn.wait_until)
+        if turn.wait_until_timeout_s is not None:
+            payload["wait_until_timeout_s"] = turn.wait_until_timeout_s
+        if turn.wait_until_interval_s is not None:
+            payload["wait_until_interval_s"] = turn.wait_until_interval_s
+        return payload
+
+    def _score_turns(self, example: ExampleSpec, turns: list[dict[str, Any]]) -> ScoreBreakdown:
+        if not example.turns:
+            return self._score_turn(example.behavior_checks, turns[0])
+
+        hard_results: list[dict[str, Any]] = []
+        behavior_results: list[BehaviorCheckResult] = []
+        for index, turn_spec in enumerate(example.turns, start=1):
+            if not turn_spec.measure:
+                continue
+            turn = turns[index - 1] if index - 1 < len(turns) else {}
+            hard_results.extend(list(turn.get("hard_assertions") or []))
+            behavior_results.extend(
+                self._eval_behavior_check(
+                    check,
+                    turn,
+                    turn_index=index,
+                    turn_id=turn_spec.id,
+                    user_query=turn_spec.user_query,
+                )
+                for check in turn_spec.behavior_checks
+            )
+        return self._build_score_breakdown(hard_results, behavior_results)
+
+    def _score_turn(
+        self,
+        behavior_checks: tuple[BehaviorCheckSpec, ...],
+        turn: dict[str, Any],
+    ) -> ScoreBreakdown:
         hard_results = list(turn.get("hard_assertions") or [])
+        behavior_results = [self._eval_behavior_check(check, turn) for check in behavior_checks]
+        return self._build_score_breakdown(hard_results, behavior_results)
+
+    def _build_score_breakdown(
+        self,
+        hard_results: list[dict[str, Any]],
+        behavior_results: list[BehaviorCheckResult],
+    ) -> ScoreBreakdown:
         hard_total = len(hard_results)
         hard_passed = sum(1 for item in hard_results if item.get("passed"))
         hard_score = (hard_passed / hard_total) if hard_total else 1.0
 
-        behavior_results = [self._eval_behavior_check(check, turn) for check in example.behavior_checks]
         behavior_weight = sum(item.weight for item in behavior_results)
         behavior_pass_weight = sum(item.weight for item in behavior_results if item.passed)
         behavior_score = (behavior_pass_weight / behavior_weight) if behavior_weight else 1.0
@@ -149,23 +235,51 @@ class PromptOptimizationEvaluator:
             behavior_results=behavior_results,
         )
 
-    def _eval_behavior_check(self, check: BehaviorCheckSpec, turn: dict[str, Any]) -> BehaviorCheckResult:
+    def _eval_behavior_check(
+        self,
+        check: BehaviorCheckSpec,
+        turn: dict[str, Any],
+        *,
+        turn_index: int | None = None,
+        turn_id: str = "",
+        user_query: str = "",
+    ) -> BehaviorCheckResult:
         value = _field_text(turn, check.field)
         failures: list[str] = []
+        evidence: dict[str, Any] = {
+            "field": check.field,
+            "output_excerpt": _truncate_text(value, 600),
+        }
+        if turn_index is not None:
+            evidence["turn_index"] = turn_index
+            evidence["turn_id"] = turn_id
+            evidence["user_query"] = user_query
 
         if check.any_of and not any(token in value for token in check.any_of):
-            failures.append(f"missing any_of={list(check.any_of)}")
+            missing = list(check.any_of)
+            evidence["missing_any_of"] = missing
+            failures.append(f"missing any_of={missing}")
+        elif check.any_of:
+            evidence["matched_any_of"] = [token for token in check.any_of if token in value]
         if check.all_of:
             missing = [token for token in check.all_of if token not in value]
             if missing:
+                evidence["missing_all_of"] = missing
                 failures.append(f"missing all_of={missing}")
+            else:
+                evidence["matched_all_of"] = list(check.all_of)
         if check.none_of:
             present = [token for token in check.none_of if token in value]
             if present:
+                evidence["forbidden_present"] = present
                 failures.append(f"contains forbidden={present}")
         if check.min_len is not None and len(value) < check.min_len:
+            evidence["length"] = len(value)
+            evidence["min_len"] = check.min_len
             failures.append(f"len={len(value)} < min_len={check.min_len}")
         if check.max_len is not None and len(value) > check.max_len:
+            evidence["length"] = len(value)
+            evidence["max_len"] = check.max_len
             failures.append(f"len={len(value)} > max_len={check.max_len}")
 
         passed = not failures
@@ -173,9 +287,14 @@ class PromptOptimizationEvaluator:
         return BehaviorCheckResult(
             name=check.name,
             field=check.field,
+            check_type=check.check_type,
             passed=passed,
             detail=detail,
+            evidence=evidence,
             guidance=check.guidance,
+            prompt_fix_hint=check.prompt_fix_hint or check.guidance,
+            positive_example=check.positive_example,
+            negative_example=check.negative_example,
             weight=check.weight,
         )
 
@@ -183,13 +302,13 @@ class PromptOptimizationEvaluator:
         self,
         candidate: dict[str, str],
         example: ExampleSpec,
-        turn: dict[str, Any],
+        turns: list[dict[str, Any]],
         breakdown: ScoreBreakdown,
         *,
         opt_state: Any | None,
     ) -> dict[str, Any]:
-        first_token_lane = _collect_first_token_lane(turn, breakdown)
-        main_agent_lane = _collect_main_agent_lane(turn, breakdown)
+        first_token_lane = _collect_first_token_lane(turns[-1], breakdown)
+        main_agent_lane = _collect_main_agent_lane(turns[-1], breakdown)
         component_specific = {}
         for spec in self.case.prompt_candidates:
             if example.editable_components and spec.id not in example.editable_components:
@@ -207,13 +326,39 @@ class PromptOptimizationEvaluator:
             "Example": example.id,
             "Input": {
                 "user_query": example.user_query,
+                "turns": [
+                    {
+                        "id": turn.id,
+                        "user_query": turn.user_query,
+                        "media": list(turn.media),
+                        "phase": turn.phase,
+                        "measure": turn.measure,
+                    }
+                    for turn in example.turns
+                ],
+                "contract": example.contract,
+                "slots": dict(example.slots),
                 "media": list(example.media),
                 "input_mode": _input_mode(example),
+                "conversation_history": list(example.conversation_history),
+                "runtime_state": dict(example.runtime_state),
+                "available_tools": list(example.available_tools),
             },
             "Overall Scoring": {
                 "total_score": breakdown.total_score,
                 "hard_score": breakdown.hard_score,
                 "behavior_score": breakdown.behavior_score,
+                "formula": _scoring_formula(self.case, breakdown),
+            },
+            "Evaluator Result": {
+                "failed_checks": _collect_failed_checks(first_token_lane, main_agent_lane),
+                "feedback_text": _feedback_text(example, first_token_lane, main_agent_lane),
+                "target_components": _target_components_for_feedback(
+                    self.case,
+                    example,
+                    first_token_lane,
+                    main_agent_lane,
+                ),
             },
             "Optimization State": {
                 "step": getattr(opt_state, "i", None),
@@ -221,6 +366,111 @@ class PromptOptimizationEvaluator:
             },
             **component_specific,
         }
+
+
+def _scoring_formula(case: CaseSpec, breakdown: ScoreBreakdown) -> dict[str, Any]:
+    hard_total = len(breakdown.hard_results)
+    hard_passed = sum(1 for item in breakdown.hard_results if item.get("passed"))
+    behavior_total_weight = sum(item.weight for item in breakdown.behavior_results)
+    behavior_pass_weight = sum(item.weight for item in breakdown.behavior_results if item.passed)
+    total_weight = case.score_weights.hard + case.score_weights.behavior
+    return {
+        "formula": "total = (hard_weight * hard_score + behavior_weight * behavior_score) / (hard_weight + behavior_weight)",
+        "hard_weight": case.score_weights.hard,
+        "behavior_weight": case.score_weights.behavior,
+        "hard_score": f"{hard_passed}/{hard_total}" if hard_total else "1.0(no hard assertions)",
+        "behavior_score": f"{round(behavior_pass_weight, 4)}/{round(behavior_total_weight, 4)} weighted",
+        "total_weight": total_weight,
+        "total_score": breakdown.total_score,
+    }
+
+
+def _collect_failed_checks(
+    first_token_lane: dict[str, Any],
+    main_agent_lane: dict[str, Any],
+) -> list[dict[str, Any]]:
+    failed: list[dict[str, Any]] = []
+    for lane, payload in (("first_token", first_token_lane), ("main_agent", main_agent_lane)):
+        for item in payload.get("failed_hard_assertions") or []:
+            failed.append(
+                {
+                    "lane": lane,
+                    "kind": "hard",
+                    "name": item.get("name"),
+                    "detail": item.get("detail"),
+                    "evidence": item.get("evidence") or {},
+                }
+            )
+        for item in payload.get("failed_behavior_checks") or []:
+            failed.append(
+                {
+                    "lane": lane,
+                    "kind": "behavior",
+                    "check_type": item.get("check_type"),
+                    "name": item.get("name"),
+                    "field": item.get("field"),
+                    "detail": item.get("detail"),
+                    "evidence": item.get("evidence") or {},
+                    "guidance": item.get("guidance"),
+                    "prompt_fix_hint": item.get("prompt_fix_hint"),
+                    "positive_example": item.get("positive_example"),
+                    "negative_example": item.get("negative_example"),
+                    "weight": item.get("weight"),
+                }
+            )
+    return failed
+
+
+def _feedback_text(
+    example: ExampleSpec,
+    first_token_lane: dict[str, Any],
+    main_agent_lane: dict[str, Any],
+) -> str:
+    failed = _collect_failed_checks(first_token_lane, main_agent_lane)
+    if not failed:
+        return (
+            f"Example {example.id} passed. Keep the current behavior for this input; "
+            "do not add sample-specific wording."
+        )
+
+    lines = [
+        f"Example {example.id} failed {len(failed)} check(s).",
+        f"Expected behavior: {example.expected_behavior or '(not specified)'}",
+    ]
+    for item in failed[:8]:
+        lane = item.get("lane")
+        name = item.get("name")
+        detail = item.get("detail")
+        evidence = item.get("evidence") or {}
+        excerpt = str(evidence.get("output_excerpt") or "")
+        guidance = str(item.get("guidance") or "")
+        hint = str(item.get("prompt_fix_hint") or "")
+        lines.append(f"- [{lane}] {name}: {detail}")
+        if excerpt:
+            lines.append(f"  Evidence: {excerpt}")
+        if guidance:
+            lines.append(f"  Guidance: {guidance}")
+        if hint and hint != guidance:
+            lines.append(f"  Prompt fix hint: {hint}")
+    if len(failed) > 8:
+        lines.append(f"- ... {len(failed) - 8} more failed checks omitted from feedback_text.")
+    return "\n".join(lines)
+
+
+def _target_components_for_feedback(
+    case: CaseSpec,
+    example: ExampleSpec,
+    first_token_lane: dict[str, Any],
+    main_agent_lane: dict[str, Any],
+) -> list[str]:
+    editable = list(example.editable_components) or [spec.id for spec in case.prompt_candidates]
+    lane_map = _editable_components_by_lane(case, example)
+    targets: list[str] = []
+    if (first_token_lane.get("failed_hard_assertions") or first_token_lane.get("failed_behavior_checks")):
+        targets.extend(item for item in lane_map["first_token"] if item in editable)
+    if (main_agent_lane.get("failed_hard_assertions") or main_agent_lane.get("failed_behavior_checks")):
+        targets.extend(item for item in lane_map["main_agent"] if item in editable)
+    return sorted(set(targets))
 
 
 def _field_text(turn: dict[str, Any], field: str) -> str:
@@ -286,9 +536,6 @@ def _build_component_specific_info(
 ) -> dict[str, Any]:
     lane = "first_token" if component_id == "first_token_opener" else "main_agent"
     lane_payload = first_token_lane if lane == "first_token" else main_agent_lane
-    expected_output = (
-        example.expected_first_token_example if lane == "first_token" else example.expected_main_reply_example
-    )
     return {
         "Component": {
             "id": component_id,
@@ -298,13 +545,24 @@ def _build_component_specific_info(
         },
         "Task": {
             "user_query": example.user_query,
+            "contract": example.contract,
+            "slots": dict(example.slots),
             "media": list(example.media),
             "input_mode": _input_mode(example),
+            "conversation_history": list(example.conversation_history),
+            "runtime_state": dict(example.runtime_state),
+            "available_tools": list(example.available_tools),
             "expected_behavior": example.expected_behavior,
-            "expected_output_example": expected_output,
             "rubric": _component_rubric(component_id, example),
         },
         "Current Lane Diagnosis": lane_payload,
+        "Prompt Optimization Hint": {
+            "target_this_component": bool(
+                lane_payload.get("failed_hard_assertions") or lane_payload.get("failed_behavior_checks")
+            ),
+            "fix_hints": _failed_prompt_fix_hints(lane_payload),
+            "avoid_overfitting": "Do not copy a gold answer. Extract a general behavior rule that applies beyond this example.",
+        },
         "Change Priorities": {
             "focus_this_lane": bool(
                 lane_payload.get("failed_hard_assertions") or lane_payload.get("failed_behavior_checks")
@@ -315,6 +573,19 @@ def _build_component_specific_info(
             ),
         },
     }
+
+
+def _failed_prompt_fix_hints(lane_payload: dict[str, Any]) -> list[str]:
+    hints: list[str] = []
+    for item in lane_payload.get("failed_behavior_checks") or []:
+        hint = str(item.get("prompt_fix_hint") or item.get("guidance") or "").strip()
+        if hint:
+            hints.append(hint)
+    for item in lane_payload.get("failed_hard_assertions") or []:
+        detail = str(item.get("detail") or "").strip()
+        if detail:
+            hints.append(f"Fix hard assertion failure: {detail}")
+    return list(dict.fromkeys(hints))
 
 
 def _input_mode(example: ExampleSpec) -> str:

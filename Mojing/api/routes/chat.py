@@ -321,6 +321,7 @@ async def _run_main_turn(
 
     reply_parts: list[str] = []
     first_token_logged = False
+    main_completed = False
     opener_text, opener_status, opener_detail = await _resolve_opener_text(opener_task, c, opener_buffer)
     if on_first_token_status is not None and opener_task is not None:
         await queue.put(on_first_token_status(
@@ -381,6 +382,7 @@ async def _run_main_turn(
             elif isinstance(event, ToolResultEvent):
                 pass
             elif isinstance(event, DoneEvent):
+                main_completed = True
                 logger.info("⏱ ttft stream.done +{}ms reply_chars={}",
                             elapsed_ms(), sum(len(p) for p in reply_parts))
                 await queue.put(on_done())
@@ -389,12 +391,15 @@ async def _run_main_turn(
     except Exception as exc:
         await queue.put(on_error(str(exc)))
     finally:
+        main_reply = "".join(reply_parts)
+        if not main_completed and main_reply:
+            loop.messages.append(AssistantMessage(main_reply))
+
         try:
             await c.sessions.save_turn(session_key, tenant_key, messages_before)
         except Exception as e:
             logger.warning("save_turn 失败：{}", e)
 
-        main_reply = "".join(reply_parts)
         visible_reply = join_first_token_reply(opener_text, main_reply)
         if visible_reply and c.runtime is not None:
             await _enqueue_post_turn_tasks(

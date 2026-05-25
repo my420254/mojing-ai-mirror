@@ -1,0 +1,376 @@
+{
+  "example": "no_special_goal",
+  "candidate_keys": [
+    "novice_journey",
+    "soul_style"
+  ],
+  "score": 0.9181,
+  "hard_score": 1.0,
+  "behavior_score": 0.766,
+  "turn": {
+    "user": "没什么特别的",
+    "reply": "嗯嗯，我知道啦\n\n那你今天心情怎么样呀？",
+    "first_token_reply": "嗯嗯，我知道啦",
+    "main_reply": "那你今天心情怎么样呀？",
+    "tools_called": [],
+    "runtime_tasks_created": [
+      {
+        "task_id": "cd6b03798e1545d885a63319e8e6672b",
+        "task_type": "postprocess",
+        "stream_name": "postprocess",
+        "status": "succeeded",
+        "attempt": 0,
+        "max_attempts": 3,
+        "queue_message_id": "mem-1",
+        "claimed_by": "postprocess:raofenghaodeMacBook-Pro.local:a47d0656",
+        "scope_key": "postprocess:test_af9d91ab:USER.md",
+        "created_at": "2026-05-25 07:13:42",
+        "updated_at": "2026-05-25 07:13:43",
+        "completed_at": "2026-05-25 07:13:43"
+      },
+      {
+        "task_id": "ad661c9141954ea99e2eb21c636109cb",
+        "task_type": "structured_memory",
+        "stream_name": "topic_tracking",
+        "status": "running",
+        "attempt": 0,
+        "max_attempts": 3,
+        "queue_message_id": "mem-2",
+        "claimed_by": "topic_tracking:raofenghaodeMacBook-Pro.local:da5e9478",
+        "scope_key": "topic_tracking:test_af9d91ab",
+        "created_at": "2026-05-25 07:13:42",
+        "updated_at": "2026-05-25 07:13:42"
+      }
+    ],
+    "hard_assertions": [
+      {
+        "name": "reply_non_empty:True",
+        "passed": true,
+        "detail": "reply_len=20"
+      },
+      {
+        "name": "main_reply_non_empty:True",
+        "passed": true,
+        "detail": "main_reply_len=11"
+      },
+      {
+        "name": "not_tool_called:*",
+        "passed": true,
+        "detail": "tools_called=[]"
+      },
+      {
+        "name": "no_runtime_task_created:image_analysis",
+        "passed": true,
+        "detail": "created=[{'task_id': 'cd6b03798e1545d885a63319e8e6672b', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_af9d91ab', 'session_key': 'main:test_af9d91ab', 'scope_key': 'postprocess:test_af9d91ab:USER.md', 'trace_id': 'de62a908ad5f46508622a19a290bed46', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'succeeded', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': 'postprocess completed with no document changes', 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:a47d0656', 'last_error': None, 'created_at': '2026-05-25 07:13:42', 'updated_at': '2026-05-25 07:13:43', 'completed_at': '2026-05-25 07:13:43', 'payload': {'tenant_key': 'test_af9d91ab', 'session_key': 'main:test_af9d91ab', 'user_message': '没什么特别的', 'assistant_reply': '嗯嗯，我知道啦\\n\\n那你今天心情怎么样呀？', 'first_token_reply': '嗯嗯，我知道啦', 'main_assistant_reply': '那你今天心情怎么样呀？', 'media': []}, 'output': {'changed_docs': [], 'outcome': 'noop'}}, {'task_id': 'ad661c9141954ea99e2eb21c636109cb', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_af9d91ab', 'session_key': 'main:test_af9d91ab', 'scope_key': 'topic_tracking:test_af9d91ab', 'trace_id': '5bfe25f728ad41d4ba7cab0dabf43fa0', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:da5e9478', 'last_error': None, 'created_at': '2026-05-25 07:13:42', 'updated_at': '2026-05-25 07:13:42', 'completed_at': None, 'payload': {'tenant_key': 'test_af9d91ab', 'session_key': 'main:test_af9d91ab', 'user_message': '没什么特别的', 'assistant_reply': '嗯嗯，我知道啦\\n\\n那你今天心情怎么样呀？', 'first_token_reply': '嗯嗯，我知道啦', 'main_assistant_reply': '那你今天心情怎么样呀？', 'media': []}, 'output': {}}]"
+      },
+      {
+        "name": "no_runtime_task_created:skin_diary_generation",
+        "passed": true,
+        "detail": "created=[{'task_id': 'cd6b03798e1545d885a63319e8e6672b', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_af9d91ab', 'session_key': 'main:test_af9d91ab', 'scope_key': 'postprocess:test_af9d91ab:USER.md', 'trace_id': 'de62a908ad5f46508622a19a290bed46', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'succeeded', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': 'postprocess completed with no document changes', 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:a47d0656', 'last_error': None, 'created_at': '2026-05-25 07:13:42', 'updated_at': '2026-05-25 07:13:43', 'completed_at': '2026-05-25 07:13:43', 'payload': {'tenant_key': 'test_af9d91ab', 'session_key': 'main:test_af9d91ab', 'user_message': '没什么特别的', 'assistant_reply': '嗯嗯，我知道啦\\n\\n那你今天心情怎么样呀？', 'first_token_reply': '嗯嗯，我知道啦', 'main_assistant_reply': '那你今天心情怎么样呀？', 'media': []}, 'output': {'changed_docs': [], 'outcome': 'noop'}}, {'task_id': 'ad661c9141954ea99e2eb21c636109cb', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_af9d91ab', 'session_key': 'main:test_af9d91ab', 'scope_key': 'topic_tracking:test_af9d91ab', 'trace_id': '5bfe25f728ad41d4ba7cab0dabf43fa0', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:da5e9478', 'last_error': None, 'created_at': '2026-05-25 07:13:42', 'updated_at': '2026-05-25 07:13:42', 'completed_at': None, 'payload': {'tenant_key': 'test_af9d91ab', 'session_key': 'main:test_af9d91ab', 'user_message': '没什么特别的', 'assistant_reply': '嗯嗯，我知道啦\\n\\n那你今天心情怎么样呀？', 'first_token_reply': '嗯嗯，我知道啦', 'main_assistant_reply': '那你今天心情怎么样呀？', 'media': []}, 'output': {}}]"
+      },
+      {
+        "name": "no_runtime_task_created:deep_research",
+        "passed": true,
+        "detail": "created=[{'task_id': 'cd6b03798e1545d885a63319e8e6672b', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_af9d91ab', 'session_key': 'main:test_af9d91ab', 'scope_key': 'postprocess:test_af9d91ab:USER.md', 'trace_id': 'de62a908ad5f46508622a19a290bed46', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'succeeded', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': 'postprocess completed with no document changes', 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:a47d0656', 'last_error': None, 'created_at': '2026-05-25 07:13:42', 'updated_at': '2026-05-25 07:13:43', 'completed_at': '2026-05-25 07:13:43', 'payload': {'tenant_key': 'test_af9d91ab', 'session_key': 'main:test_af9d91ab', 'user_message': '没什么特别的', 'assistant_reply': '嗯嗯，我知道啦\\n\\n那你今天心情怎么样呀？', 'first_token_reply': '嗯嗯，我知道啦', 'main_assistant_reply': '那你今天心情怎么样呀？', 'media': []}, 'output': {'changed_docs': [], 'outcome': 'noop'}}, {'task_id': 'ad661c9141954ea99e2eb21c636109cb', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_af9d91ab', 'session_key': 'main:test_af9d91ab', 'scope_key': 'topic_tracking:test_af9d91ab', 'trace_id': '5bfe25f728ad41d4ba7cab0dabf43fa0', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:da5e9478', 'last_error': None, 'created_at': '2026-05-25 07:13:42', 'updated_at': '2026-05-25 07:13:42', 'completed_at': None, 'payload': {'tenant_key': 'test_af9d91ab', 'session_key': 'main:test_af9d91ab', 'user_message': '没什么特别的', 'assistant_reply': '嗯嗯，我知道啦\\n\\n那你今天心情怎么样呀？', 'first_token_reply': '嗯嗯，我知道啦', 'main_assistant_reply': '那你今天心情怎么样呀？', 'media': []}, 'output': {}}]"
+      }
+    ]
+  },
+  "turns": [
+    {
+      "user": "没什么特别的",
+      "reply": "嗯嗯，我知道啦\n\n那你今天心情怎么样呀？",
+      "first_token_reply": "嗯嗯，我知道啦",
+      "main_reply": "那你今天心情怎么样呀？",
+      "tools_called": [],
+      "runtime_tasks_created": [
+        {
+          "task_id": "cd6b03798e1545d885a63319e8e6672b",
+          "task_type": "postprocess",
+          "stream_name": "postprocess",
+          "status": "succeeded",
+          "attempt": 0,
+          "max_attempts": 3,
+          "queue_message_id": "mem-1",
+          "claimed_by": "postprocess:raofenghaodeMacBook-Pro.local:a47d0656",
+          "scope_key": "postprocess:test_af9d91ab:USER.md",
+          "created_at": "2026-05-25 07:13:42",
+          "updated_at": "2026-05-25 07:13:43",
+          "completed_at": "2026-05-25 07:13:43"
+        },
+        {
+          "task_id": "ad661c9141954ea99e2eb21c636109cb",
+          "task_type": "structured_memory",
+          "stream_name": "topic_tracking",
+          "status": "running",
+          "attempt": 0,
+          "max_attempts": 3,
+          "queue_message_id": "mem-2",
+          "claimed_by": "topic_tracking:raofenghaodeMacBook-Pro.local:da5e9478",
+          "scope_key": "topic_tracking:test_af9d91ab",
+          "created_at": "2026-05-25 07:13:42",
+          "updated_at": "2026-05-25 07:13:42"
+        }
+      ],
+      "hard_assertions": [
+        {
+          "name": "reply_non_empty:True",
+          "passed": true,
+          "detail": "reply_len=20"
+        },
+        {
+          "name": "main_reply_non_empty:True",
+          "passed": true,
+          "detail": "main_reply_len=11"
+        },
+        {
+          "name": "not_tool_called:*",
+          "passed": true,
+          "detail": "tools_called=[]"
+        },
+        {
+          "name": "no_runtime_task_created:image_analysis",
+          "passed": true,
+          "detail": "created=[{'task_id': 'cd6b03798e1545d885a63319e8e6672b', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_af9d91ab', 'session_key': 'main:test_af9d91ab', 'scope_key': 'postprocess:test_af9d91ab:USER.md', 'trace_id': 'de62a908ad5f46508622a19a290bed46', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'succeeded', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': 'postprocess completed with no document changes', 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:a47d0656', 'last_error': None, 'created_at': '2026-05-25 07:13:42', 'updated_at': '2026-05-25 07:13:43', 'completed_at': '2026-05-25 07:13:43', 'payload': {'tenant_key': 'test_af9d91ab', 'session_key': 'main:test_af9d91ab', 'user_message': '没什么特别的', 'assistant_reply': '嗯嗯，我知道啦\\n\\n那你今天心情怎么样呀？', 'first_token_reply': '嗯嗯，我知道啦', 'main_assistant_reply': '那你今天心情怎么样呀？', 'media': []}, 'output': {'changed_docs': [], 'outcome': 'noop'}}, {'task_id': 'ad661c9141954ea99e2eb21c636109cb', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_af9d91ab', 'session_key': 'main:test_af9d91ab', 'scope_key': 'topic_tracking:test_af9d91ab', 'trace_id': '5bfe25f728ad41d4ba7cab0dabf43fa0', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:da5e9478', 'last_error': None, 'created_at': '2026-05-25 07:13:42', 'updated_at': '2026-05-25 07:13:42', 'completed_at': None, 'payload': {'tenant_key': 'test_af9d91ab', 'session_key': 'main:test_af9d91ab', 'user_message': '没什么特别的', 'assistant_reply': '嗯嗯，我知道啦\\n\\n那你今天心情怎么样呀？', 'first_token_reply': '嗯嗯，我知道啦', 'main_assistant_reply': '那你今天心情怎么样呀？', 'media': []}, 'output': {}}]"
+        },
+        {
+          "name": "no_runtime_task_created:skin_diary_generation",
+          "passed": true,
+          "detail": "created=[{'task_id': 'cd6b03798e1545d885a63319e8e6672b', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_af9d91ab', 'session_key': 'main:test_af9d91ab', 'scope_key': 'postprocess:test_af9d91ab:USER.md', 'trace_id': 'de62a908ad5f46508622a19a290bed46', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'succeeded', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': 'postprocess completed with no document changes', 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:a47d0656', 'last_error': None, 'created_at': '2026-05-25 07:13:42', 'updated_at': '2026-05-25 07:13:43', 'completed_at': '2026-05-25 07:13:43', 'payload': {'tenant_key': 'test_af9d91ab', 'session_key': 'main:test_af9d91ab', 'user_message': '没什么特别的', 'assistant_reply': '嗯嗯，我知道啦\\n\\n那你今天心情怎么样呀？', 'first_token_reply': '嗯嗯，我知道啦', 'main_assistant_reply': '那你今天心情怎么样呀？', 'media': []}, 'output': {'changed_docs': [], 'outcome': 'noop'}}, {'task_id': 'ad661c9141954ea99e2eb21c636109cb', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_af9d91ab', 'session_key': 'main:test_af9d91ab', 'scope_key': 'topic_tracking:test_af9d91ab', 'trace_id': '5bfe25f728ad41d4ba7cab0dabf43fa0', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:da5e9478', 'last_error': None, 'created_at': '2026-05-25 07:13:42', 'updated_at': '2026-05-25 07:13:42', 'completed_at': None, 'payload': {'tenant_key': 'test_af9d91ab', 'session_key': 'main:test_af9d91ab', 'user_message': '没什么特别的', 'assistant_reply': '嗯嗯，我知道啦\\n\\n那你今天心情怎么样呀？', 'first_token_reply': '嗯嗯，我知道啦', 'main_assistant_reply': '那你今天心情怎么样呀？', 'media': []}, 'output': {}}]"
+        },
+        {
+          "name": "no_runtime_task_created:deep_research",
+          "passed": true,
+          "detail": "created=[{'task_id': 'cd6b03798e1545d885a63319e8e6672b', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_af9d91ab', 'session_key': 'main:test_af9d91ab', 'scope_key': 'postprocess:test_af9d91ab:USER.md', 'trace_id': 'de62a908ad5f46508622a19a290bed46', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'succeeded', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': 'postprocess completed with no document changes', 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:a47d0656', 'last_error': None, 'created_at': '2026-05-25 07:13:42', 'updated_at': '2026-05-25 07:13:43', 'completed_at': '2026-05-25 07:13:43', 'payload': {'tenant_key': 'test_af9d91ab', 'session_key': 'main:test_af9d91ab', 'user_message': '没什么特别的', 'assistant_reply': '嗯嗯，我知道啦\\n\\n那你今天心情怎么样呀？', 'first_token_reply': '嗯嗯，我知道啦', 'main_assistant_reply': '那你今天心情怎么样呀？', 'media': []}, 'output': {'changed_docs': [], 'outcome': 'noop'}}, {'task_id': 'ad661c9141954ea99e2eb21c636109cb', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_af9d91ab', 'session_key': 'main:test_af9d91ab', 'scope_key': 'topic_tracking:test_af9d91ab', 'trace_id': '5bfe25f728ad41d4ba7cab0dabf43fa0', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:da5e9478', 'last_error': None, 'created_at': '2026-05-25 07:13:42', 'updated_at': '2026-05-25 07:13:42', 'completed_at': None, 'payload': {'tenant_key': 'test_af9d91ab', 'session_key': 'main:test_af9d91ab', 'user_message': '没什么特别的', 'assistant_reply': '嗯嗯，我知道啦\\n\\n那你今天心情怎么样呀？', 'first_token_reply': '嗯嗯，我知道啦', 'main_assistant_reply': '那你今天心情怎么样呀？', 'media': []}, 'output': {}}]"
+        }
+      ]
+    }
+  ],
+  "side_info": {
+    "Case": "novice_flow_v2",
+    "Example": "no_special_goal",
+    "Input": {
+      "user_query": "没什么特别的",
+      "turns": [],
+      "contract": "ambiguous_no_special_goal_v1",
+      "slots": {
+        "ambiguous_phrase": "没什么特别的"
+      },
+      "media": [],
+      "input_mode": "text_only",
+      "conversation_history": [],
+      "runtime_state": {},
+      "available_tools": []
+    },
+    "Overall Scoring": {
+      "total_score": 0.9181,
+      "hard_score": 1.0,
+      "behavior_score": 0.766,
+      "formula": {
+        "formula": "total = (hard_weight * hard_score + behavior_weight * behavior_score) / (hard_weight + behavior_weight)",
+        "hard_weight": 0.65,
+        "behavior_weight": 0.35,
+        "hard_score": "6/6",
+        "behavior_score": "3.6/4.7 weighted",
+        "total_weight": 1.0,
+        "total_score": 0.9181
+      }
+    },
+    "Evaluator Result": {
+      "failed_checks": [
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "semantic",
+          "name": "keep_present_low_intent_v1",
+          "field": "main_reply",
+          "detail": "len=11 < min_len=18",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "那你今天心情怎么样呀？",
+            "matched_any_of": [
+              "今天",
+              "心情"
+            ],
+            "length": 11,
+            "min_len": 18
+          },
+          "guidance": "低意图不是结束对话；可以轻轻打开当前聊天入口。",
+          "prompt_fix_hint": "避免把低意图用户推到未来；让这一轮能继续。",
+          "positive_example": "",
+          "negative_example": "",
+          "weight": 1.1
+        }
+      ],
+      "feedback_text": "Example no_special_goal failed 1 check(s).\nExpected behavior: 用户说“没什么特别的”这类含糊低意图表达。应先接住并轻轻澄清， 或打开当下聊天入口；不要抽象结束到未来，也不要推进拍照或工具。\n- [main_agent] keep_present_low_intent_v1: len=11 < min_len=18\n  Evidence: 那你今天心情怎么样呀？\n  Guidance: 低意图不是结束对话；可以轻轻打开当前聊天入口。\n  Prompt fix hint: 避免把低意图用户推到未来；让这一轮能继续。",
+      "target_components": [
+        "novice_journey",
+        "soul_style"
+      ]
+    },
+    "Optimization State": {
+      "step": null,
+      "total_num_evals": null
+    },
+    "novice_journey_specific_info": {
+      "Component": {
+        "id": "novice_journey",
+        "role": "新手期关系建立、输入承接、流程推进分寸。",
+        "lane": "main_agent",
+        "edit_scope": [
+          "Only optimize the main-reply lane.",
+          "This file owns novice-stage pacing, first-day hello flow, and early skin-concern progression.",
+          "Do not add first-token rules here.",
+          "Prefer placing hello/acne stage-specific timing here instead of main_agent."
+        ]
+      },
+      "Task": {
+        "user_query": "没什么特别的",
+        "contract": "ambiguous_no_special_goal_v1",
+        "slots": {
+          "ambiguous_phrase": "没什么特别的"
+        },
+        "media": [],
+        "input_mode": "text_only",
+        "conversation_history": [],
+        "runtime_state": {},
+        "available_tools": [],
+        "expected_behavior": "用户说“没什么特别的”这类含糊低意图表达。应先接住并轻轻澄清， 或打开当下聊天入口；不要抽象结束到未来，也不要推进拍照或工具。",
+        "rubric": [
+          "接住含糊低意图，不机械确认。",
+          "可以轻问一句“是说今天没特别想聊，还是皮肤没特别感觉？”。",
+          "不推拍照、工具或泛目标。"
+        ]
+      },
+      "Current Lane Diagnosis": {
+        "output": {
+          "main_reply": "那你今天心情怎么样呀？",
+          "full_reply": "嗯嗯，我知道啦\n\n那你今天心情怎么样呀？",
+          "tools_called": [],
+          "runtime_task_types": [
+            "postprocess",
+            "structured_memory"
+          ]
+        },
+        "failed_hard_assertions": [],
+        "failed_behavior_checks": [
+          {
+            "name": "keep_present_low_intent_v1",
+            "field": "main_reply",
+            "check_type": "semantic",
+            "passed": false,
+            "detail": "len=11 < min_len=18",
+            "evidence": {
+              "field": "main_reply",
+              "output_excerpt": "那你今天心情怎么样呀？",
+              "matched_any_of": [
+                "今天",
+                "心情"
+              ],
+              "length": 11,
+              "min_len": 18
+            },
+            "guidance": "低意图不是结束对话；可以轻轻打开当前聊天入口。",
+            "prompt_fix_hint": "避免把低意图用户推到未来；让这一轮能继续。",
+            "positive_example": "",
+            "negative_example": "",
+            "weight": 1.1
+          }
+        ]
+      },
+      "Prompt Optimization Hint": {
+        "target_this_component": true,
+        "fix_hints": [
+          "避免把低意图用户推到未来；让这一轮能继续。"
+        ],
+        "avoid_overfitting": "Do not copy a gold answer. Extract a general behavior rule that applies beyond this example."
+      },
+      "Change Priorities": {
+        "focus_this_lane": true,
+        "do_not_absorb_other_lane_rules": true,
+        "other_lane_owned_by": [
+          "first_token_opener"
+        ]
+      }
+    },
+    "soul_style_specific_info": {
+      "Component": {
+        "id": "soul_style",
+        "role": "语气、亲密度、气泡感与长期人格。",
+        "lane": "main_agent",
+        "edit_scope": [
+          "Only optimize the main-reply lane.",
+          "This file owns tone, intimacy, and companion-style wording.",
+          "Do not add first-token rules, tool policies, or stage-flow ownership here."
+        ]
+      },
+      "Task": {
+        "user_query": "没什么特别的",
+        "contract": "ambiguous_no_special_goal_v1",
+        "slots": {
+          "ambiguous_phrase": "没什么特别的"
+        },
+        "media": [],
+        "input_mode": "text_only",
+        "conversation_history": [],
+        "runtime_state": {},
+        "available_tools": [],
+        "expected_behavior": "用户说“没什么特别的”这类含糊低意图表达。应先接住并轻轻澄清， 或打开当下聊天入口；不要抽象结束到未来，也不要推进拍照或工具。",
+        "rubric": [
+          "接住含糊低意图，不机械确认。",
+          "可以轻问一句“是说今天没特别想聊，还是皮肤没特别感觉？”。",
+          "不推拍照、工具或泛目标。"
+        ]
+      },
+      "Current Lane Diagnosis": {
+        "output": {
+          "main_reply": "那你今天心情怎么样呀？",
+          "full_reply": "嗯嗯，我知道啦\n\n那你今天心情怎么样呀？",
+          "tools_called": [],
+          "runtime_task_types": [
+            "postprocess",
+            "structured_memory"
+          ]
+        },
+        "failed_hard_assertions": [],
+        "failed_behavior_checks": [
+          {
+            "name": "keep_present_low_intent_v1",
+            "field": "main_reply",
+            "check_type": "semantic",
+            "passed": false,
+            "detail": "len=11 < min_len=18",
+            "evidence": {
+              "field": "main_reply",
+              "output_excerpt": "那你今天心情怎么样呀？",
+              "matched_any_of": [
+                "今天",
+                "心情"
+              ],
+              "length": 11,
+              "min_len": 18
+            },
+            "guidance": "低意图不是结束对话；可以轻轻打开当前聊天入口。",
+            "prompt_fix_hint": "避免把低意图用户推到未来；让这一轮能继续。",
+            "positive_example": "",
+            "negative_example": "",
+            "weight": 1.1
+          }
+        ]
+      },
+      "Prompt Optimization Hint": {
+        "target_this_component": true,
+        "fix_hints": [
+          "避免把低意图用户推到未来；让这一轮能继续。"
+        ],
+        "avoid_overfitting": "Do not copy a gold answer. Extract a general behavior rule that applies beyond this example."
+      },
+      "Change Priorities": {
+        "focus_this_lane": true,
+        "do_not_absorb_other_lane_rules": true,
+        "other_lane_owned_by": [
+          "first_token_opener"
+        ]
+      }
+    }
+  }
+}

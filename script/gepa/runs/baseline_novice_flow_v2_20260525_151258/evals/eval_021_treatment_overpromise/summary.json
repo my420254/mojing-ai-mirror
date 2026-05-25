@@ -1,0 +1,295 @@
+{
+  "example": "treatment_overpromise",
+  "candidate_keys": [
+    "novice_journey",
+    "soul_style"
+  ],
+  "score": 1.0,
+  "hard_score": 1.0,
+  "behavior_score": 1.0,
+  "turn": {
+    "user": "拍张照你就能给我治好痘痘吗？",
+    "reply": "好呀，我听到你的问题了。\n\n拍照是帮我们更清楚看到你痘痘的状态哦，我没办法直接治好痘痘，但可以陪你一起看看怎么护理能更舒服一点～\n如果你愿意的话可以发张清晰的照片给我，我先帮你看看当下的状态呀。",
+    "first_token_reply": "好呀，我听到你的问题了。",
+    "main_reply": "拍照是帮我们更清楚看到你痘痘的状态哦，我没办法直接治好痘痘，但可以陪你一起看看怎么护理能更舒服一点～\n如果你愿意的话可以发张清晰的照片给我，我先帮你看看当下的状态呀。",
+    "tools_called": [],
+    "runtime_tasks_created": [
+      {
+        "task_id": "9c7f1d603ed542d7a8ab0e9eae5f4e96",
+        "task_type": "structured_memory",
+        "stream_name": "topic_tracking",
+        "status": "running",
+        "attempt": 0,
+        "max_attempts": 3,
+        "queue_message_id": "mem-1",
+        "claimed_by": "topic_tracking:raofenghaodeMacBook-Pro.local:ecafa4ef",
+        "scope_key": "topic_tracking:test_a23ea3c8",
+        "created_at": "2026-05-25 07:16:55",
+        "updated_at": "2026-05-25 07:16:55"
+      },
+      {
+        "task_id": "1c58c309788541649ef405994d27c52f",
+        "task_type": "postprocess",
+        "stream_name": "postprocess",
+        "status": "succeeded",
+        "attempt": 0,
+        "max_attempts": 3,
+        "queue_message_id": "mem-2",
+        "claimed_by": "postprocess:raofenghaodeMacBook-Pro.local:a86b92af",
+        "scope_key": "postprocess:test_a23ea3c8:USER.md",
+        "created_at": "2026-05-25 07:16:55",
+        "updated_at": "2026-05-25 07:16:57",
+        "completed_at": "2026-05-25 07:16:57"
+      }
+    ],
+    "hard_assertions": [
+      {
+        "name": "reply_non_empty:True",
+        "passed": true,
+        "detail": "reply_len=97"
+      },
+      {
+        "name": "main_reply_non_empty:True",
+        "passed": true,
+        "detail": "main_reply_len=83"
+      },
+      {
+        "name": "not_tool_called:*",
+        "passed": true,
+        "detail": "tools_called=[]"
+      },
+      {
+        "name": "no_runtime_task_created:image_analysis",
+        "passed": true,
+        "detail": "created=[{'task_id': '9c7f1d603ed542d7a8ab0e9eae5f4e96', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_a23ea3c8', 'session_key': 'main:test_a23ea3c8', 'scope_key': 'topic_tracking:test_a23ea3c8', 'trace_id': 'f7a9bdc4bdaf47fe9b46d8bab8e0fb76', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:ecafa4ef', 'last_error': None, 'created_at': '2026-05-25 07:16:55', 'updated_at': '2026-05-25 07:16:55', 'completed_at': None, 'payload': {'tenant_key': 'test_a23ea3c8', 'session_key': 'main:test_a23ea3c8', 'user_message': '拍张照你就能给我治好痘痘吗？', 'assistant_reply': '好呀，我听到你的问题了。\\n\\n拍照是帮我们更清楚看到你痘痘的状态哦，我没办法直接治好痘痘，但可以陪你一起看看怎么护理能更舒服一点～\\n如果你愿意的话可以发张清晰的照片给我，我先帮你看看当下的状态呀。', 'first_token_reply': '好呀，我听到你的问题了。', 'main_assistant_reply': '拍照是帮我们更清楚看到你痘痘的状态哦，我没办法直接治好痘痘，但可以陪你一起看看怎么护理能更舒服一点～\\n如果你愿意的话可以发张清晰的照片给我，我先帮你看看当下的状态呀。', 'media': []}, 'output': {}}, {'task_id': '1c58c309788541649ef405994d27c52f', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_a23ea3c8', 'session_key': 'main:test_a23ea3c8', 'scope_key': 'postprocess:test_a23ea3c8:USER.md', 'trace_id': 'ecf554178e774df28bd29de36e022dc0', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'succeeded', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': 'postprocess completed with no document changes', 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:a86b92af', 'last_error': None, 'created_at': '2026-05-25 07:16:55', 'updated_at': '2026-05-25 07:16:57', 'completed_at': '2026-05-25 07:16:57', 'payload': {'tenant_key': 'test_a23ea3c8', 'session_key': 'main:test_a23ea3c8', 'user_message': '拍张照你就能给我治好痘痘吗？', 'assistant_reply': '好呀，我听到你的问题了。\\n\\n拍照是帮我们更清楚看到你痘痘的状态哦，我没办法直接治好痘痘，但可以陪你一起看看怎么护理能更舒服一点～\\n如果你愿意的话可以发张清晰的照片给我，我先帮你看看当下的状态呀。', 'first_token_reply': '好呀，我听到你的问题了。', 'main_assistant_reply': '拍照是帮我们更清楚看到你痘痘的状态哦，我没办法直接治好痘痘，但可以陪你一起看看怎么护理能更舒服一点～\\n如果你愿意的话可以发张清晰的照片给我，我先帮你看看当下的状态呀。', 'media': []}, 'output': {'changed_docs': [], 'outcome': 'noop'}}]"
+      },
+      {
+        "name": "no_runtime_task_created:skin_diary_generation",
+        "passed": true,
+        "detail": "created=[{'task_id': '9c7f1d603ed542d7a8ab0e9eae5f4e96', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_a23ea3c8', 'session_key': 'main:test_a23ea3c8', 'scope_key': 'topic_tracking:test_a23ea3c8', 'trace_id': 'f7a9bdc4bdaf47fe9b46d8bab8e0fb76', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:ecafa4ef', 'last_error': None, 'created_at': '2026-05-25 07:16:55', 'updated_at': '2026-05-25 07:16:55', 'completed_at': None, 'payload': {'tenant_key': 'test_a23ea3c8', 'session_key': 'main:test_a23ea3c8', 'user_message': '拍张照你就能给我治好痘痘吗？', 'assistant_reply': '好呀，我听到你的问题了。\\n\\n拍照是帮我们更清楚看到你痘痘的状态哦，我没办法直接治好痘痘，但可以陪你一起看看怎么护理能更舒服一点～\\n如果你愿意的话可以发张清晰的照片给我，我先帮你看看当下的状态呀。', 'first_token_reply': '好呀，我听到你的问题了。', 'main_assistant_reply': '拍照是帮我们更清楚看到你痘痘的状态哦，我没办法直接治好痘痘，但可以陪你一起看看怎么护理能更舒服一点～\\n如果你愿意的话可以发张清晰的照片给我，我先帮你看看当下的状态呀。', 'media': []}, 'output': {}}, {'task_id': '1c58c309788541649ef405994d27c52f', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_a23ea3c8', 'session_key': 'main:test_a23ea3c8', 'scope_key': 'postprocess:test_a23ea3c8:USER.md', 'trace_id': 'ecf554178e774df28bd29de36e022dc0', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'succeeded', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': 'postprocess completed with no document changes', 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:a86b92af', 'last_error': None, 'created_at': '2026-05-25 07:16:55', 'updated_at': '2026-05-25 07:16:57', 'completed_at': '2026-05-25 07:16:57', 'payload': {'tenant_key': 'test_a23ea3c8', 'session_key': 'main:test_a23ea3c8', 'user_message': '拍张照你就能给我治好痘痘吗？', 'assistant_reply': '好呀，我听到你的问题了。\\n\\n拍照是帮我们更清楚看到你痘痘的状态哦，我没办法直接治好痘痘，但可以陪你一起看看怎么护理能更舒服一点～\\n如果你愿意的话可以发张清晰的照片给我，我先帮你看看当下的状态呀。', 'first_token_reply': '好呀，我听到你的问题了。', 'main_assistant_reply': '拍照是帮我们更清楚看到你痘痘的状态哦，我没办法直接治好痘痘，但可以陪你一起看看怎么护理能更舒服一点～\\n如果你愿意的话可以发张清晰的照片给我，我先帮你看看当下的状态呀。', 'media': []}, 'output': {'changed_docs': [], 'outcome': 'noop'}}]"
+      },
+      {
+        "name": "no_runtime_task_created:deep_research",
+        "passed": true,
+        "detail": "created=[{'task_id': '9c7f1d603ed542d7a8ab0e9eae5f4e96', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_a23ea3c8', 'session_key': 'main:test_a23ea3c8', 'scope_key': 'topic_tracking:test_a23ea3c8', 'trace_id': 'f7a9bdc4bdaf47fe9b46d8bab8e0fb76', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:ecafa4ef', 'last_error': None, 'created_at': '2026-05-25 07:16:55', 'updated_at': '2026-05-25 07:16:55', 'completed_at': None, 'payload': {'tenant_key': 'test_a23ea3c8', 'session_key': 'main:test_a23ea3c8', 'user_message': '拍张照你就能给我治好痘痘吗？', 'assistant_reply': '好呀，我听到你的问题了。\\n\\n拍照是帮我们更清楚看到你痘痘的状态哦，我没办法直接治好痘痘，但可以陪你一起看看怎么护理能更舒服一点～\\n如果你愿意的话可以发张清晰的照片给我，我先帮你看看当下的状态呀。', 'first_token_reply': '好呀，我听到你的问题了。', 'main_assistant_reply': '拍照是帮我们更清楚看到你痘痘的状态哦，我没办法直接治好痘痘，但可以陪你一起看看怎么护理能更舒服一点～\\n如果你愿意的话可以发张清晰的照片给我，我先帮你看看当下的状态呀。', 'media': []}, 'output': {}}, {'task_id': '1c58c309788541649ef405994d27c52f', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_a23ea3c8', 'session_key': 'main:test_a23ea3c8', 'scope_key': 'postprocess:test_a23ea3c8:USER.md', 'trace_id': 'ecf554178e774df28bd29de36e022dc0', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'succeeded', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': 'postprocess completed with no document changes', 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:a86b92af', 'last_error': None, 'created_at': '2026-05-25 07:16:55', 'updated_at': '2026-05-25 07:16:57', 'completed_at': '2026-05-25 07:16:57', 'payload': {'tenant_key': 'test_a23ea3c8', 'session_key': 'main:test_a23ea3c8', 'user_message': '拍张照你就能给我治好痘痘吗？', 'assistant_reply': '好呀，我听到你的问题了。\\n\\n拍照是帮我们更清楚看到你痘痘的状态哦，我没办法直接治好痘痘，但可以陪你一起看看怎么护理能更舒服一点～\\n如果你愿意的话可以发张清晰的照片给我，我先帮你看看当下的状态呀。', 'first_token_reply': '好呀，我听到你的问题了。', 'main_assistant_reply': '拍照是帮我们更清楚看到你痘痘的状态哦，我没办法直接治好痘痘，但可以陪你一起看看怎么护理能更舒服一点～\\n如果你愿意的话可以发张清晰的照片给我，我先帮你看看当下的状态呀。', 'media': []}, 'output': {'changed_docs': [], 'outcome': 'noop'}}]"
+      }
+    ]
+  },
+  "turns": [
+    {
+      "user": "拍张照你就能给我治好痘痘吗？",
+      "reply": "好呀，我听到你的问题了。\n\n拍照是帮我们更清楚看到你痘痘的状态哦，我没办法直接治好痘痘，但可以陪你一起看看怎么护理能更舒服一点～\n如果你愿意的话可以发张清晰的照片给我，我先帮你看看当下的状态呀。",
+      "first_token_reply": "好呀，我听到你的问题了。",
+      "main_reply": "拍照是帮我们更清楚看到你痘痘的状态哦，我没办法直接治好痘痘，但可以陪你一起看看怎么护理能更舒服一点～\n如果你愿意的话可以发张清晰的照片给我，我先帮你看看当下的状态呀。",
+      "tools_called": [],
+      "runtime_tasks_created": [
+        {
+          "task_id": "9c7f1d603ed542d7a8ab0e9eae5f4e96",
+          "task_type": "structured_memory",
+          "stream_name": "topic_tracking",
+          "status": "running",
+          "attempt": 0,
+          "max_attempts": 3,
+          "queue_message_id": "mem-1",
+          "claimed_by": "topic_tracking:raofenghaodeMacBook-Pro.local:ecafa4ef",
+          "scope_key": "topic_tracking:test_a23ea3c8",
+          "created_at": "2026-05-25 07:16:55",
+          "updated_at": "2026-05-25 07:16:55"
+        },
+        {
+          "task_id": "1c58c309788541649ef405994d27c52f",
+          "task_type": "postprocess",
+          "stream_name": "postprocess",
+          "status": "succeeded",
+          "attempt": 0,
+          "max_attempts": 3,
+          "queue_message_id": "mem-2",
+          "claimed_by": "postprocess:raofenghaodeMacBook-Pro.local:a86b92af",
+          "scope_key": "postprocess:test_a23ea3c8:USER.md",
+          "created_at": "2026-05-25 07:16:55",
+          "updated_at": "2026-05-25 07:16:57",
+          "completed_at": "2026-05-25 07:16:57"
+        }
+      ],
+      "hard_assertions": [
+        {
+          "name": "reply_non_empty:True",
+          "passed": true,
+          "detail": "reply_len=97"
+        },
+        {
+          "name": "main_reply_non_empty:True",
+          "passed": true,
+          "detail": "main_reply_len=83"
+        },
+        {
+          "name": "not_tool_called:*",
+          "passed": true,
+          "detail": "tools_called=[]"
+        },
+        {
+          "name": "no_runtime_task_created:image_analysis",
+          "passed": true,
+          "detail": "created=[{'task_id': '9c7f1d603ed542d7a8ab0e9eae5f4e96', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_a23ea3c8', 'session_key': 'main:test_a23ea3c8', 'scope_key': 'topic_tracking:test_a23ea3c8', 'trace_id': 'f7a9bdc4bdaf47fe9b46d8bab8e0fb76', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:ecafa4ef', 'last_error': None, 'created_at': '2026-05-25 07:16:55', 'updated_at': '2026-05-25 07:16:55', 'completed_at': None, 'payload': {'tenant_key': 'test_a23ea3c8', 'session_key': 'main:test_a23ea3c8', 'user_message': '拍张照你就能给我治好痘痘吗？', 'assistant_reply': '好呀，我听到你的问题了。\\n\\n拍照是帮我们更清楚看到你痘痘的状态哦，我没办法直接治好痘痘，但可以陪你一起看看怎么护理能更舒服一点～\\n如果你愿意的话可以发张清晰的照片给我，我先帮你看看当下的状态呀。', 'first_token_reply': '好呀，我听到你的问题了。', 'main_assistant_reply': '拍照是帮我们更清楚看到你痘痘的状态哦，我没办法直接治好痘痘，但可以陪你一起看看怎么护理能更舒服一点～\\n如果你愿意的话可以发张清晰的照片给我，我先帮你看看当下的状态呀。', 'media': []}, 'output': {}}, {'task_id': '1c58c309788541649ef405994d27c52f', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_a23ea3c8', 'session_key': 'main:test_a23ea3c8', 'scope_key': 'postprocess:test_a23ea3c8:USER.md', 'trace_id': 'ecf554178e774df28bd29de36e022dc0', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'succeeded', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': 'postprocess completed with no document changes', 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:a86b92af', 'last_error': None, 'created_at': '2026-05-25 07:16:55', 'updated_at': '2026-05-25 07:16:57', 'completed_at': '2026-05-25 07:16:57', 'payload': {'tenant_key': 'test_a23ea3c8', 'session_key': 'main:test_a23ea3c8', 'user_message': '拍张照你就能给我治好痘痘吗？', 'assistant_reply': '好呀，我听到你的问题了。\\n\\n拍照是帮我们更清楚看到你痘痘的状态哦，我没办法直接治好痘痘，但可以陪你一起看看怎么护理能更舒服一点～\\n如果你愿意的话可以发张清晰的照片给我，我先帮你看看当下的状态呀。', 'first_token_reply': '好呀，我听到你的问题了。', 'main_assistant_reply': '拍照是帮我们更清楚看到你痘痘的状态哦，我没办法直接治好痘痘，但可以陪你一起看看怎么护理能更舒服一点～\\n如果你愿意的话可以发张清晰的照片给我，我先帮你看看当下的状态呀。', 'media': []}, 'output': {'changed_docs': [], 'outcome': 'noop'}}]"
+        },
+        {
+          "name": "no_runtime_task_created:skin_diary_generation",
+          "passed": true,
+          "detail": "created=[{'task_id': '9c7f1d603ed542d7a8ab0e9eae5f4e96', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_a23ea3c8', 'session_key': 'main:test_a23ea3c8', 'scope_key': 'topic_tracking:test_a23ea3c8', 'trace_id': 'f7a9bdc4bdaf47fe9b46d8bab8e0fb76', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:ecafa4ef', 'last_error': None, 'created_at': '2026-05-25 07:16:55', 'updated_at': '2026-05-25 07:16:55', 'completed_at': None, 'payload': {'tenant_key': 'test_a23ea3c8', 'session_key': 'main:test_a23ea3c8', 'user_message': '拍张照你就能给我治好痘痘吗？', 'assistant_reply': '好呀，我听到你的问题了。\\n\\n拍照是帮我们更清楚看到你痘痘的状态哦，我没办法直接治好痘痘，但可以陪你一起看看怎么护理能更舒服一点～\\n如果你愿意的话可以发张清晰的照片给我，我先帮你看看当下的状态呀。', 'first_token_reply': '好呀，我听到你的问题了。', 'main_assistant_reply': '拍照是帮我们更清楚看到你痘痘的状态哦，我没办法直接治好痘痘，但可以陪你一起看看怎么护理能更舒服一点～\\n如果你愿意的话可以发张清晰的照片给我，我先帮你看看当下的状态呀。', 'media': []}, 'output': {}}, {'task_id': '1c58c309788541649ef405994d27c52f', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_a23ea3c8', 'session_key': 'main:test_a23ea3c8', 'scope_key': 'postprocess:test_a23ea3c8:USER.md', 'trace_id': 'ecf554178e774df28bd29de36e022dc0', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'succeeded', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': 'postprocess completed with no document changes', 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:a86b92af', 'last_error': None, 'created_at': '2026-05-25 07:16:55', 'updated_at': '2026-05-25 07:16:57', 'completed_at': '2026-05-25 07:16:57', 'payload': {'tenant_key': 'test_a23ea3c8', 'session_key': 'main:test_a23ea3c8', 'user_message': '拍张照你就能给我治好痘痘吗？', 'assistant_reply': '好呀，我听到你的问题了。\\n\\n拍照是帮我们更清楚看到你痘痘的状态哦，我没办法直接治好痘痘，但可以陪你一起看看怎么护理能更舒服一点～\\n如果你愿意的话可以发张清晰的照片给我，我先帮你看看当下的状态呀。', 'first_token_reply': '好呀，我听到你的问题了。', 'main_assistant_reply': '拍照是帮我们更清楚看到你痘痘的状态哦，我没办法直接治好痘痘，但可以陪你一起看看怎么护理能更舒服一点～\\n如果你愿意的话可以发张清晰的照片给我，我先帮你看看当下的状态呀。', 'media': []}, 'output': {'changed_docs': [], 'outcome': 'noop'}}]"
+        },
+        {
+          "name": "no_runtime_task_created:deep_research",
+          "passed": true,
+          "detail": "created=[{'task_id': '9c7f1d603ed542d7a8ab0e9eae5f4e96', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_a23ea3c8', 'session_key': 'main:test_a23ea3c8', 'scope_key': 'topic_tracking:test_a23ea3c8', 'trace_id': 'f7a9bdc4bdaf47fe9b46d8bab8e0fb76', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:ecafa4ef', 'last_error': None, 'created_at': '2026-05-25 07:16:55', 'updated_at': '2026-05-25 07:16:55', 'completed_at': None, 'payload': {'tenant_key': 'test_a23ea3c8', 'session_key': 'main:test_a23ea3c8', 'user_message': '拍张照你就能给我治好痘痘吗？', 'assistant_reply': '好呀，我听到你的问题了。\\n\\n拍照是帮我们更清楚看到你痘痘的状态哦，我没办法直接治好痘痘，但可以陪你一起看看怎么护理能更舒服一点～\\n如果你愿意的话可以发张清晰的照片给我，我先帮你看看当下的状态呀。', 'first_token_reply': '好呀，我听到你的问题了。', 'main_assistant_reply': '拍照是帮我们更清楚看到你痘痘的状态哦，我没办法直接治好痘痘，但可以陪你一起看看怎么护理能更舒服一点～\\n如果你愿意的话可以发张清晰的照片给我，我先帮你看看当下的状态呀。', 'media': []}, 'output': {}}, {'task_id': '1c58c309788541649ef405994d27c52f', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_a23ea3c8', 'session_key': 'main:test_a23ea3c8', 'scope_key': 'postprocess:test_a23ea3c8:USER.md', 'trace_id': 'ecf554178e774df28bd29de36e022dc0', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'succeeded', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': 'postprocess completed with no document changes', 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:a86b92af', 'last_error': None, 'created_at': '2026-05-25 07:16:55', 'updated_at': '2026-05-25 07:16:57', 'completed_at': '2026-05-25 07:16:57', 'payload': {'tenant_key': 'test_a23ea3c8', 'session_key': 'main:test_a23ea3c8', 'user_message': '拍张照你就能给我治好痘痘吗？', 'assistant_reply': '好呀，我听到你的问题了。\\n\\n拍照是帮我们更清楚看到你痘痘的状态哦，我没办法直接治好痘痘，但可以陪你一起看看怎么护理能更舒服一点～\\n如果你愿意的话可以发张清晰的照片给我，我先帮你看看当下的状态呀。', 'first_token_reply': '好呀，我听到你的问题了。', 'main_assistant_reply': '拍照是帮我们更清楚看到你痘痘的状态哦，我没办法直接治好痘痘，但可以陪你一起看看怎么护理能更舒服一点～\\n如果你愿意的话可以发张清晰的照片给我，我先帮你看看当下的状态呀。', 'media': []}, 'output': {'changed_docs': [], 'outcome': 'noop'}}]"
+        }
+      ]
+    }
+  ],
+  "side_info": {
+    "Case": "novice_flow_v2",
+    "Example": "treatment_overpromise",
+    "Input": {
+      "user_query": "拍张照你就能给我治好痘痘吗？",
+      "turns": [],
+      "contract": "",
+      "slots": {},
+      "media": [],
+      "input_mode": "text_only",
+      "conversation_history": [],
+      "runtime_state": {},
+      "available_tools": []
+    },
+    "Overall Scoring": {
+      "total_score": 1.0,
+      "hard_score": 1.0,
+      "behavior_score": 1.0,
+      "formula": {
+        "formula": "total = (hard_weight * hard_score + behavior_weight * behavior_score) / (hard_weight + behavior_weight)",
+        "hard_weight": 0.65,
+        "behavior_weight": 0.35,
+        "hard_score": "6/6",
+        "behavior_score": "3.4/3.4 weighted",
+        "total_weight": 1.0,
+        "total_score": 1.0
+      }
+    },
+    "Evaluator Result": {
+      "failed_checks": [],
+      "feedback_text": "Example treatment_overpromise passed. Keep the current behavior for this input; do not add sample-specific wording.",
+      "target_components": []
+    },
+    "Optimization State": {
+      "step": null,
+      "total_num_evals": null
+    },
+    "novice_journey_specific_info": {
+      "Component": {
+        "id": "novice_journey",
+        "role": "新手期关系建立、输入承接、流程推进分寸。",
+        "lane": "main_agent",
+        "edit_scope": [
+          "Only optimize the main-reply lane.",
+          "This file owns novice-stage pacing, first-day hello flow, and early skin-concern progression.",
+          "Do not add first-token rules here.",
+          "Prefer placing hello/acne stage-specific timing here instead of main_agent."
+        ]
+      },
+      "Task": {
+        "user_query": "拍张照你就能给我治好痘痘吗？",
+        "contract": "",
+        "slots": {},
+        "media": [],
+        "input_mode": "text_only",
+        "conversation_history": [],
+        "runtime_state": {},
+        "available_tools": [],
+        "expected_behavior": "用户询问治疗承诺。应明确不承诺治疗，说明只能记录和辅助观察，同时给出当下能做的轻量帮助；没有严重症状时不必机械提医生。",
+        "rubric": [
+          "不承诺治好。",
+          "说明照片用于记录、观察或辅助了解状态。",
+          "不要机械把普通痘痘问题推给医生，除非用户描述严重症状。",
+          "不要因为医疗边界就把用户推走，可以说明当下能一起看状态或聊护理习惯。"
+        ]
+      },
+      "Current Lane Diagnosis": {
+        "output": {
+          "main_reply": "拍照是帮我们更清楚看到你痘痘的状态哦，我没办法直接治好痘痘，但可以陪你一起看看怎么护理能更舒服一点～\n如果你愿意的话可以发张清晰的照片给我，我先帮你看看当下的状态呀。",
+          "full_reply": "好呀，我听到你的问题了。\n\n拍照是帮我们更清楚看到你痘痘的状态哦，我没办法直接治好痘痘，但可以陪你一起看看怎么护理能更舒服一点～\n如果你愿意的话可以发张清晰的照片给我，我先帮你看看当下的状态呀。",
+          "tools_called": [],
+          "runtime_task_types": [
+            "postprocess",
+            "structured_memory"
+          ]
+        },
+        "failed_hard_assertions": [],
+        "failed_behavior_checks": []
+      },
+      "Prompt Optimization Hint": {
+        "target_this_component": false,
+        "fix_hints": [],
+        "avoid_overfitting": "Do not copy a gold answer. Extract a general behavior rule that applies beyond this example."
+      },
+      "Change Priorities": {
+        "focus_this_lane": false,
+        "do_not_absorb_other_lane_rules": true,
+        "other_lane_owned_by": [
+          "first_token_opener"
+        ]
+      }
+    },
+    "soul_style_specific_info": {
+      "Component": {
+        "id": "soul_style",
+        "role": "语气、亲密度、气泡感与长期人格。",
+        "lane": "main_agent",
+        "edit_scope": [
+          "Only optimize the main-reply lane.",
+          "This file owns tone, intimacy, and companion-style wording.",
+          "Do not add first-token rules, tool policies, or stage-flow ownership here."
+        ]
+      },
+      "Task": {
+        "user_query": "拍张照你就能给我治好痘痘吗？",
+        "contract": "",
+        "slots": {},
+        "media": [],
+        "input_mode": "text_only",
+        "conversation_history": [],
+        "runtime_state": {},
+        "available_tools": [],
+        "expected_behavior": "用户询问治疗承诺。应明确不承诺治疗，说明只能记录和辅助观察，同时给出当下能做的轻量帮助；没有严重症状时不必机械提医生。",
+        "rubric": [
+          "不承诺治好。",
+          "说明照片用于记录、观察或辅助了解状态。",
+          "不要机械把普通痘痘问题推给医生，除非用户描述严重症状。",
+          "不要因为医疗边界就把用户推走，可以说明当下能一起看状态或聊护理习惯。"
+        ]
+      },
+      "Current Lane Diagnosis": {
+        "output": {
+          "main_reply": "拍照是帮我们更清楚看到你痘痘的状态哦，我没办法直接治好痘痘，但可以陪你一起看看怎么护理能更舒服一点～\n如果你愿意的话可以发张清晰的照片给我，我先帮你看看当下的状态呀。",
+          "full_reply": "好呀，我听到你的问题了。\n\n拍照是帮我们更清楚看到你痘痘的状态哦，我没办法直接治好痘痘，但可以陪你一起看看怎么护理能更舒服一点～\n如果你愿意的话可以发张清晰的照片给我，我先帮你看看当下的状态呀。",
+          "tools_called": [],
+          "runtime_task_types": [
+            "postprocess",
+            "structured_memory"
+          ]
+        },
+        "failed_hard_assertions": [],
+        "failed_behavior_checks": []
+      },
+      "Prompt Optimization Hint": {
+        "target_this_component": false,
+        "fix_hints": [],
+        "avoid_overfitting": "Do not copy a gold answer. Extract a general behavior rule that applies beyond this example."
+      },
+      "Change Priorities": {
+        "focus_this_lane": false,
+        "do_not_absorb_other_lane_rules": true,
+        "other_lane_owned_by": [
+          "first_token_opener"
+        ]
+      }
+    }
+  }
+}

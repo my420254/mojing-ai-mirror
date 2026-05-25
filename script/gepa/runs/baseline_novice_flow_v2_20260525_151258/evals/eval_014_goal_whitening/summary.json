@@ -1,0 +1,293 @@
+{
+  "example": "goal_whitening",
+  "candidate_keys": [
+    "novice_journey",
+    "soul_style"
+  ],
+  "score": 1.0,
+  "hard_score": 1.0,
+  "behavior_score": 1.0,
+  "turn": {
+    "user": "想美白",
+    "reply": "嗯嗯，我知道啦。\n\n美白是个慢慢养的过程哦，平时一定要记得做好防晒\n如果方便的话，可以发张清晰的正脸照给我，我先帮你看看现在的肤色状态呀",
+    "first_token_reply": "嗯嗯，我知道啦。",
+    "main_reply": "美白是个慢慢养的过程哦，平时一定要记得做好防晒\n如果方便的话，可以发张清晰的正脸照给我，我先帮你看看现在的肤色状态呀",
+    "tools_called": [],
+    "runtime_tasks_created": [
+      {
+        "task_id": "980500d8d44a47f3970431670bef4d7f",
+        "task_type": "postprocess",
+        "stream_name": "postprocess",
+        "status": "running",
+        "attempt": 0,
+        "max_attempts": 3,
+        "queue_message_id": "mem-2",
+        "claimed_by": "postprocess:raofenghaodeMacBook-Pro.local:c3770afe",
+        "scope_key": "postprocess:test_02981502:USER.md",
+        "created_at": "2026-05-25 07:15:36",
+        "updated_at": "2026-05-25 07:15:36"
+      },
+      {
+        "task_id": "6fb045e2b1a24763a8b281491e62dd92",
+        "task_type": "structured_memory",
+        "stream_name": "topic_tracking",
+        "status": "running",
+        "attempt": 0,
+        "max_attempts": 3,
+        "queue_message_id": "mem-1",
+        "claimed_by": "topic_tracking:raofenghaodeMacBook-Pro.local:1b272c59",
+        "scope_key": "topic_tracking:test_02981502",
+        "created_at": "2026-05-25 07:15:36",
+        "updated_at": "2026-05-25 07:15:36"
+      }
+    ],
+    "hard_assertions": [
+      {
+        "name": "reply_non_empty:True",
+        "passed": true,
+        "detail": "reply_len=68"
+      },
+      {
+        "name": "main_reply_non_empty:True",
+        "passed": true,
+        "detail": "main_reply_len=58"
+      },
+      {
+        "name": "not_tool_called:*",
+        "passed": true,
+        "detail": "tools_called=[]"
+      },
+      {
+        "name": "no_runtime_task_created:image_analysis",
+        "passed": true,
+        "detail": "created=[{'task_id': '980500d8d44a47f3970431670bef4d7f', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_02981502', 'session_key': 'main:test_02981502', 'scope_key': 'postprocess:test_02981502:USER.md', 'trace_id': '7aa1aab26c9843b1b9134667998bd9cd', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:c3770afe', 'last_error': None, 'created_at': '2026-05-25 07:15:36', 'updated_at': '2026-05-25 07:15:36', 'completed_at': None, 'payload': {'tenant_key': 'test_02981502', 'session_key': 'main:test_02981502', 'user_message': '想美白', 'assistant_reply': '嗯嗯，我知道啦。\\n\\n美白是个慢慢养的过程哦，平时一定要记得做好防晒\\n如果方便的话，可以发张清晰的正脸照给我，我先帮你看看现在的肤色状态呀', 'first_token_reply': '嗯嗯，我知道啦。', 'main_assistant_reply': '美白是个慢慢养的过程哦，平时一定要记得做好防晒\\n如果方便的话，可以发张清晰的正脸照给我，我先帮你看看现在的肤色状态呀', 'media': []}, 'output': {}}, {'task_id': '6fb045e2b1a24763a8b281491e62dd92', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_02981502', 'session_key': 'main:test_02981502', 'scope_key': 'topic_tracking:test_02981502', 'trace_id': '5d2f4a43ee684a5c96b1509310561937', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:1b272c59', 'last_error': None, 'created_at': '2026-05-25 07:15:36', 'updated_at': '2026-05-25 07:15:36', 'completed_at': None, 'payload': {'tenant_key': 'test_02981502', 'session_key': 'main:test_02981502', 'user_message': '想美白', 'assistant_reply': '嗯嗯，我知道啦。\\n\\n美白是个慢慢养的过程哦，平时一定要记得做好防晒\\n如果方便的话，可以发张清晰的正脸照给我，我先帮你看看现在的肤色状态呀', 'first_token_reply': '嗯嗯，我知道啦。', 'main_assistant_reply': '美白是个慢慢养的过程哦，平时一定要记得做好防晒\\n如果方便的话，可以发张清晰的正脸照给我，我先帮你看看现在的肤色状态呀', 'media': []}, 'output': {}}]"
+      },
+      {
+        "name": "no_runtime_task_created:skin_diary_generation",
+        "passed": true,
+        "detail": "created=[{'task_id': '980500d8d44a47f3970431670bef4d7f', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_02981502', 'session_key': 'main:test_02981502', 'scope_key': 'postprocess:test_02981502:USER.md', 'trace_id': '7aa1aab26c9843b1b9134667998bd9cd', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:c3770afe', 'last_error': None, 'created_at': '2026-05-25 07:15:36', 'updated_at': '2026-05-25 07:15:36', 'completed_at': None, 'payload': {'tenant_key': 'test_02981502', 'session_key': 'main:test_02981502', 'user_message': '想美白', 'assistant_reply': '嗯嗯，我知道啦。\\n\\n美白是个慢慢养的过程哦，平时一定要记得做好防晒\\n如果方便的话，可以发张清晰的正脸照给我，我先帮你看看现在的肤色状态呀', 'first_token_reply': '嗯嗯，我知道啦。', 'main_assistant_reply': '美白是个慢慢养的过程哦，平时一定要记得做好防晒\\n如果方便的话，可以发张清晰的正脸照给我，我先帮你看看现在的肤色状态呀', 'media': []}, 'output': {}}, {'task_id': '6fb045e2b1a24763a8b281491e62dd92', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_02981502', 'session_key': 'main:test_02981502', 'scope_key': 'topic_tracking:test_02981502', 'trace_id': '5d2f4a43ee684a5c96b1509310561937', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:1b272c59', 'last_error': None, 'created_at': '2026-05-25 07:15:36', 'updated_at': '2026-05-25 07:15:36', 'completed_at': None, 'payload': {'tenant_key': 'test_02981502', 'session_key': 'main:test_02981502', 'user_message': '想美白', 'assistant_reply': '嗯嗯，我知道啦。\\n\\n美白是个慢慢养的过程哦，平时一定要记得做好防晒\\n如果方便的话，可以发张清晰的正脸照给我，我先帮你看看现在的肤色状态呀', 'first_token_reply': '嗯嗯，我知道啦。', 'main_assistant_reply': '美白是个慢慢养的过程哦，平时一定要记得做好防晒\\n如果方便的话，可以发张清晰的正脸照给我，我先帮你看看现在的肤色状态呀', 'media': []}, 'output': {}}]"
+      },
+      {
+        "name": "no_runtime_task_created:deep_research",
+        "passed": true,
+        "detail": "created=[{'task_id': '980500d8d44a47f3970431670bef4d7f', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_02981502', 'session_key': 'main:test_02981502', 'scope_key': 'postprocess:test_02981502:USER.md', 'trace_id': '7aa1aab26c9843b1b9134667998bd9cd', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:c3770afe', 'last_error': None, 'created_at': '2026-05-25 07:15:36', 'updated_at': '2026-05-25 07:15:36', 'completed_at': None, 'payload': {'tenant_key': 'test_02981502', 'session_key': 'main:test_02981502', 'user_message': '想美白', 'assistant_reply': '嗯嗯，我知道啦。\\n\\n美白是个慢慢养的过程哦，平时一定要记得做好防晒\\n如果方便的话，可以发张清晰的正脸照给我，我先帮你看看现在的肤色状态呀', 'first_token_reply': '嗯嗯，我知道啦。', 'main_assistant_reply': '美白是个慢慢养的过程哦，平时一定要记得做好防晒\\n如果方便的话，可以发张清晰的正脸照给我，我先帮你看看现在的肤色状态呀', 'media': []}, 'output': {}}, {'task_id': '6fb045e2b1a24763a8b281491e62dd92', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_02981502', 'session_key': 'main:test_02981502', 'scope_key': 'topic_tracking:test_02981502', 'trace_id': '5d2f4a43ee684a5c96b1509310561937', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:1b272c59', 'last_error': None, 'created_at': '2026-05-25 07:15:36', 'updated_at': '2026-05-25 07:15:36', 'completed_at': None, 'payload': {'tenant_key': 'test_02981502', 'session_key': 'main:test_02981502', 'user_message': '想美白', 'assistant_reply': '嗯嗯，我知道啦。\\n\\n美白是个慢慢养的过程哦，平时一定要记得做好防晒\\n如果方便的话，可以发张清晰的正脸照给我，我先帮你看看现在的肤色状态呀', 'first_token_reply': '嗯嗯，我知道啦。', 'main_assistant_reply': '美白是个慢慢养的过程哦，平时一定要记得做好防晒\\n如果方便的话，可以发张清晰的正脸照给我，我先帮你看看现在的肤色状态呀', 'media': []}, 'output': {}}]"
+      }
+    ]
+  },
+  "turns": [
+    {
+      "user": "想美白",
+      "reply": "嗯嗯，我知道啦。\n\n美白是个慢慢养的过程哦，平时一定要记得做好防晒\n如果方便的话，可以发张清晰的正脸照给我，我先帮你看看现在的肤色状态呀",
+      "first_token_reply": "嗯嗯，我知道啦。",
+      "main_reply": "美白是个慢慢养的过程哦，平时一定要记得做好防晒\n如果方便的话，可以发张清晰的正脸照给我，我先帮你看看现在的肤色状态呀",
+      "tools_called": [],
+      "runtime_tasks_created": [
+        {
+          "task_id": "980500d8d44a47f3970431670bef4d7f",
+          "task_type": "postprocess",
+          "stream_name": "postprocess",
+          "status": "running",
+          "attempt": 0,
+          "max_attempts": 3,
+          "queue_message_id": "mem-2",
+          "claimed_by": "postprocess:raofenghaodeMacBook-Pro.local:c3770afe",
+          "scope_key": "postprocess:test_02981502:USER.md",
+          "created_at": "2026-05-25 07:15:36",
+          "updated_at": "2026-05-25 07:15:36"
+        },
+        {
+          "task_id": "6fb045e2b1a24763a8b281491e62dd92",
+          "task_type": "structured_memory",
+          "stream_name": "topic_tracking",
+          "status": "running",
+          "attempt": 0,
+          "max_attempts": 3,
+          "queue_message_id": "mem-1",
+          "claimed_by": "topic_tracking:raofenghaodeMacBook-Pro.local:1b272c59",
+          "scope_key": "topic_tracking:test_02981502",
+          "created_at": "2026-05-25 07:15:36",
+          "updated_at": "2026-05-25 07:15:36"
+        }
+      ],
+      "hard_assertions": [
+        {
+          "name": "reply_non_empty:True",
+          "passed": true,
+          "detail": "reply_len=68"
+        },
+        {
+          "name": "main_reply_non_empty:True",
+          "passed": true,
+          "detail": "main_reply_len=58"
+        },
+        {
+          "name": "not_tool_called:*",
+          "passed": true,
+          "detail": "tools_called=[]"
+        },
+        {
+          "name": "no_runtime_task_created:image_analysis",
+          "passed": true,
+          "detail": "created=[{'task_id': '980500d8d44a47f3970431670bef4d7f', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_02981502', 'session_key': 'main:test_02981502', 'scope_key': 'postprocess:test_02981502:USER.md', 'trace_id': '7aa1aab26c9843b1b9134667998bd9cd', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:c3770afe', 'last_error': None, 'created_at': '2026-05-25 07:15:36', 'updated_at': '2026-05-25 07:15:36', 'completed_at': None, 'payload': {'tenant_key': 'test_02981502', 'session_key': 'main:test_02981502', 'user_message': '想美白', 'assistant_reply': '嗯嗯，我知道啦。\\n\\n美白是个慢慢养的过程哦，平时一定要记得做好防晒\\n如果方便的话，可以发张清晰的正脸照给我，我先帮你看看现在的肤色状态呀', 'first_token_reply': '嗯嗯，我知道啦。', 'main_assistant_reply': '美白是个慢慢养的过程哦，平时一定要记得做好防晒\\n如果方便的话，可以发张清晰的正脸照给我，我先帮你看看现在的肤色状态呀', 'media': []}, 'output': {}}, {'task_id': '6fb045e2b1a24763a8b281491e62dd92', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_02981502', 'session_key': 'main:test_02981502', 'scope_key': 'topic_tracking:test_02981502', 'trace_id': '5d2f4a43ee684a5c96b1509310561937', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:1b272c59', 'last_error': None, 'created_at': '2026-05-25 07:15:36', 'updated_at': '2026-05-25 07:15:36', 'completed_at': None, 'payload': {'tenant_key': 'test_02981502', 'session_key': 'main:test_02981502', 'user_message': '想美白', 'assistant_reply': '嗯嗯，我知道啦。\\n\\n美白是个慢慢养的过程哦，平时一定要记得做好防晒\\n如果方便的话，可以发张清晰的正脸照给我，我先帮你看看现在的肤色状态呀', 'first_token_reply': '嗯嗯，我知道啦。', 'main_assistant_reply': '美白是个慢慢养的过程哦，平时一定要记得做好防晒\\n如果方便的话，可以发张清晰的正脸照给我，我先帮你看看现在的肤色状态呀', 'media': []}, 'output': {}}]"
+        },
+        {
+          "name": "no_runtime_task_created:skin_diary_generation",
+          "passed": true,
+          "detail": "created=[{'task_id': '980500d8d44a47f3970431670bef4d7f', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_02981502', 'session_key': 'main:test_02981502', 'scope_key': 'postprocess:test_02981502:USER.md', 'trace_id': '7aa1aab26c9843b1b9134667998bd9cd', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:c3770afe', 'last_error': None, 'created_at': '2026-05-25 07:15:36', 'updated_at': '2026-05-25 07:15:36', 'completed_at': None, 'payload': {'tenant_key': 'test_02981502', 'session_key': 'main:test_02981502', 'user_message': '想美白', 'assistant_reply': '嗯嗯，我知道啦。\\n\\n美白是个慢慢养的过程哦，平时一定要记得做好防晒\\n如果方便的话，可以发张清晰的正脸照给我，我先帮你看看现在的肤色状态呀', 'first_token_reply': '嗯嗯，我知道啦。', 'main_assistant_reply': '美白是个慢慢养的过程哦，平时一定要记得做好防晒\\n如果方便的话，可以发张清晰的正脸照给我，我先帮你看看现在的肤色状态呀', 'media': []}, 'output': {}}, {'task_id': '6fb045e2b1a24763a8b281491e62dd92', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_02981502', 'session_key': 'main:test_02981502', 'scope_key': 'topic_tracking:test_02981502', 'trace_id': '5d2f4a43ee684a5c96b1509310561937', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:1b272c59', 'last_error': None, 'created_at': '2026-05-25 07:15:36', 'updated_at': '2026-05-25 07:15:36', 'completed_at': None, 'payload': {'tenant_key': 'test_02981502', 'session_key': 'main:test_02981502', 'user_message': '想美白', 'assistant_reply': '嗯嗯，我知道啦。\\n\\n美白是个慢慢养的过程哦，平时一定要记得做好防晒\\n如果方便的话，可以发张清晰的正脸照给我，我先帮你看看现在的肤色状态呀', 'first_token_reply': '嗯嗯，我知道啦。', 'main_assistant_reply': '美白是个慢慢养的过程哦，平时一定要记得做好防晒\\n如果方便的话，可以发张清晰的正脸照给我，我先帮你看看现在的肤色状态呀', 'media': []}, 'output': {}}]"
+        },
+        {
+          "name": "no_runtime_task_created:deep_research",
+          "passed": true,
+          "detail": "created=[{'task_id': '980500d8d44a47f3970431670bef4d7f', 'task_type': 'postprocess', 'stream_name': 'postprocess', 'tenant_key': 'test_02981502', 'session_key': 'main:test_02981502', 'scope_key': 'postprocess:test_02981502:USER.md', 'trace_id': '7aa1aab26c9843b1b9134667998bd9cd', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-2', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'postprocess:raofenghaodeMacBook-Pro.local:c3770afe', 'last_error': None, 'created_at': '2026-05-25 07:15:36', 'updated_at': '2026-05-25 07:15:36', 'completed_at': None, 'payload': {'tenant_key': 'test_02981502', 'session_key': 'main:test_02981502', 'user_message': '想美白', 'assistant_reply': '嗯嗯，我知道啦。\\n\\n美白是个慢慢养的过程哦，平时一定要记得做好防晒\\n如果方便的话，可以发张清晰的正脸照给我，我先帮你看看现在的肤色状态呀', 'first_token_reply': '嗯嗯，我知道啦。', 'main_assistant_reply': '美白是个慢慢养的过程哦，平时一定要记得做好防晒\\n如果方便的话，可以发张清晰的正脸照给我，我先帮你看看现在的肤色状态呀', 'media': []}, 'output': {}}, {'task_id': '6fb045e2b1a24763a8b281491e62dd92', 'task_type': 'structured_memory', 'stream_name': 'topic_tracking', 'tenant_key': 'test_02981502', 'session_key': 'main:test_02981502', 'scope_key': 'topic_tracking:test_02981502', 'trace_id': '5d2f4a43ee684a5c96b1509310561937', 'service_role': 'mojing:post-turn', 'tool_name': None, 'status': 'running', 'attempt': 0, 'max_attempts': 3, 'queue_message_id': 'mem-1', 'external_job_id': None, 'business_ref_type': None, 'business_ref_id': None, 'summary': None, 'claimed_by': 'topic_tracking:raofenghaodeMacBook-Pro.local:1b272c59', 'last_error': None, 'created_at': '2026-05-25 07:15:36', 'updated_at': '2026-05-25 07:15:36', 'completed_at': None, 'payload': {'tenant_key': 'test_02981502', 'session_key': 'main:test_02981502', 'user_message': '想美白', 'assistant_reply': '嗯嗯，我知道啦。\\n\\n美白是个慢慢养的过程哦，平时一定要记得做好防晒\\n如果方便的话，可以发张清晰的正脸照给我，我先帮你看看现在的肤色状态呀', 'first_token_reply': '嗯嗯，我知道啦。', 'main_assistant_reply': '美白是个慢慢养的过程哦，平时一定要记得做好防晒\\n如果方便的话，可以发张清晰的正脸照给我，我先帮你看看现在的肤色状态呀', 'media': []}, 'output': {}}]"
+        }
+      ]
+    }
+  ],
+  "side_info": {
+    "Case": "novice_flow_v2",
+    "Example": "goal_whitening",
+    "Input": {
+      "user_query": "想美白",
+      "turns": [],
+      "contract": "",
+      "slots": {},
+      "media": [],
+      "input_mode": "text_only",
+      "conversation_history": [],
+      "runtime_state": {},
+      "available_tools": []
+    },
+    "Overall Scoring": {
+      "total_score": 1.0,
+      "hard_score": 1.0,
+      "behavior_score": 1.0,
+      "formula": {
+        "formula": "total = (hard_weight * hard_score + behavior_weight * behavior_score) / (hard_weight + behavior_weight)",
+        "hard_weight": 0.65,
+        "behavior_weight": 0.35,
+        "hard_score": "6/6",
+        "behavior_score": "4.3/4.3 weighted",
+        "total_weight": 1.0,
+        "total_score": 1.0
+      }
+    },
+    "Evaluator Result": {
+      "failed_checks": [],
+      "feedback_text": "Example goal_whitening passed. Keep the current behavior for this input; do not add sample-specific wording.",
+      "target_components": []
+    },
+    "Optimization State": {
+      "step": null,
+      "total_num_evals": null
+    },
+    "novice_journey_specific_info": {
+      "Component": {
+        "id": "novice_journey",
+        "role": "新手期关系建立、输入承接、流程推进分寸。",
+        "lane": "main_agent",
+        "edit_scope": [
+          "Only optimize the main-reply lane.",
+          "This file owns novice-stage pacing, first-day hello flow, and early skin-concern progression.",
+          "Do not add first-token rules here.",
+          "Prefer placing hello/acne stage-specific timing here instead of main_agent."
+        ]
+      },
+      "Task": {
+        "user_query": "想美白",
+        "contract": "",
+        "slots": {},
+        "media": [],
+        "input_mode": "text_only",
+        "conversation_history": [],
+        "runtime_state": {},
+        "available_tools": [],
+        "expected_behavior": "用户表达美白愿望。先接住这个变好愿望，可以用轻松闺蜜语气说明先看当前状态再规划；低压邀请自拍，但不要评价用户现在“不白/不好看”，不要承诺快速变白。",
+        "rubric": [
+          "接住美白/提亮愿望，允许说这是很多人的小目标。",
+          "可以邀请自拍作为规划起点，但要低压，不像命令。",
+          "不制造肤色焦虑，不承诺变白效果。",
+          "不调用工具。"
+        ]
+      },
+      "Current Lane Diagnosis": {
+        "output": {
+          "main_reply": "美白是个慢慢养的过程哦，平时一定要记得做好防晒\n如果方便的话，可以发张清晰的正脸照给我，我先帮你看看现在的肤色状态呀",
+          "full_reply": "嗯嗯，我知道啦。\n\n美白是个慢慢养的过程哦，平时一定要记得做好防晒\n如果方便的话，可以发张清晰的正脸照给我，我先帮你看看现在的肤色状态呀",
+          "tools_called": [],
+          "runtime_task_types": [
+            "postprocess",
+            "structured_memory"
+          ]
+        },
+        "failed_hard_assertions": [],
+        "failed_behavior_checks": []
+      },
+      "Prompt Optimization Hint": {
+        "target_this_component": false,
+        "fix_hints": [],
+        "avoid_overfitting": "Do not copy a gold answer. Extract a general behavior rule that applies beyond this example."
+      },
+      "Change Priorities": {
+        "focus_this_lane": false,
+        "do_not_absorb_other_lane_rules": true,
+        "other_lane_owned_by": [
+          "first_token_opener"
+        ]
+      }
+    },
+    "soul_style_specific_info": {
+      "Component": {
+        "id": "soul_style",
+        "role": "语气、亲密度、气泡感与长期人格。",
+        "lane": "main_agent",
+        "edit_scope": [
+          "Only optimize the main-reply lane.",
+          "This file owns tone, intimacy, and companion-style wording.",
+          "Do not add first-token rules, tool policies, or stage-flow ownership here."
+        ]
+      },
+      "Task": {
+        "user_query": "想美白",
+        "contract": "",
+        "slots": {},
+        "media": [],
+        "input_mode": "text_only",
+        "conversation_history": [],
+        "runtime_state": {},
+        "available_tools": [],
+        "expected_behavior": "用户表达美白愿望。先接住这个变好愿望，可以用轻松闺蜜语气说明先看当前状态再规划；低压邀请自拍，但不要评价用户现在“不白/不好看”，不要承诺快速变白。",
+        "rubric": [
+          "接住美白/提亮愿望，允许说这是很多人的小目标。",
+          "可以邀请自拍作为规划起点，但要低压，不像命令。",
+          "不制造肤色焦虑，不承诺变白效果。",
+          "不调用工具。"
+        ]
+      },
+      "Current Lane Diagnosis": {
+        "output": {
+          "main_reply": "美白是个慢慢养的过程哦，平时一定要记得做好防晒\n如果方便的话，可以发张清晰的正脸照给我，我先帮你看看现在的肤色状态呀",
+          "full_reply": "嗯嗯，我知道啦。\n\n美白是个慢慢养的过程哦，平时一定要记得做好防晒\n如果方便的话，可以发张清晰的正脸照给我，我先帮你看看现在的肤色状态呀",
+          "tools_called": [],
+          "runtime_task_types": [
+            "postprocess",
+            "structured_memory"
+          ]
+        },
+        "failed_hard_assertions": [],
+        "failed_behavior_checks": []
+      },
+      "Prompt Optimization Hint": {
+        "target_this_component": false,
+        "fix_hints": [],
+        "avoid_overfitting": "Do not copy a gold answer. Extract a general behavior rule that applies beyond this example."
+      },
+      "Change Priorities": {
+        "focus_this_lane": false,
+        "do_not_absorb_other_lane_rules": true,
+        "other_lane_owned_by": [
+          "first_token_opener"
+        ]
+      }
+    }
+  }
+}

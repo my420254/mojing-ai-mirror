@@ -2,26 +2,89 @@
 
 这套目录只做一件事：把 `SimpleClaw` 的真实 Agent 运行接到 GEPA 的 `optimize_anything`。
 
-当前范围故意收窄，只保留新手期的两个单轮样本：
+当前范围收窄在“新手期单轮主回复”，用一批从 `MD/测试样本.md` 转写而来的行为样本评估：
 
-1. `你好呀`
-2. `最近感觉有点爆痘痘了`
+- 明确护肤愿望
+- 低意图闲逛
+- 拒绝或暂缓拍照
+- 轻量护肤问答
+- 闲聊、异常输入、边界安全
 
 ## 当前设计
 
-- `cases/novice_day1.yaml`
-  - 定义 prompt 候选、样本、成功标准、行为检查。
+- `cases/novice_flow_v2.yaml`
+  - 定义 prompt 候选、样本、成功标准、行为检查和 `dfeedback/dpareto/regression/test` 拆分。
+  - 不把标准回复喂给 GEPA；GEPA 只看到可迁移的行为标准和失败诊断。
+- `contracts/novice_contracts.yaml`
+  - 定义可复用的 behavior contracts 和 check library。
+  - 样本可以只写 `contract + user_query + slots`，由 loader 展开成完整 eval case。
 - `evaluation.py`
   - 用真实 `script.runner.runner.run_scenario_dict()` 跑 Agent。
   - 评分由两部分组成：
     - `hard_assertions`：工具、任务、长度、禁词等确定性检查
     - `behavior_checks`：自我介绍、陪伴感、不要高压推拍照等局部规则
+  - 每条评估输出 `score + failed_checks + evidence + feedback_text + target_components`，用于 GEPA 反思。
 - `overrides.py`
   - 只做内存级 prompt override，不改正式 prompt 文件。
 - `run_baseline.py`
-  - 用当前正式 prompt 跑这两个样本，得到基线。
+  - 用当前正式 prompt 跑 case 内全部样本，得到基线。
 - `run_optimize.py`
-  - 把这两个样本作为 GEPA 的 dataset，输出候选到 run 目录。
+  - 只把 `dfeedback` 样本作为 GEPA 的反思数据，把 `dpareto` 样本作为 Pareto candidate selection。
+  - `regression/test` 样本不参与优化，只用于优化后人工验收和回归。
+
+旧命名仍兼容：`train -> dfeedback`、`val -> dpareto`、`holdout -> regression`。
+
+## 样本结构
+
+一个 case 样本不是标准答案，而是行为评测规格：
+
+- `user_query` / `media`：当前输入。
+- `contract` / `slots`：可选，引用可复用行为契约，并用 slots 实例化目标、关键词等局部变量。
+- `conversation_history`：可选，多轮场景的前置上下文描述；当前单轮 harness 会先把它作为 evaluator 反馈上下文保留。
+- `runtime_state` / `available_tools`：可选，用于说明工具断言依赖的运行时背景。
+- `expected_behavior`：自然语言目标，不应写成可复制的标准回复。
+- `hard_assertions`：确定性运行检查，属于 runtime 反馈。
+- `behavior_checks`：局部行为检查，可用 `check_type` 标注 `lexical / semantic / runtime`。
+- `editable_components`：失败时允许 GEPA 优先改哪些 prompt 组件。
+
+新格式推荐把长规则抽到 contract：
+
+```yaml
+contract_sources:
+  - ../contracts/novice_contracts.yaml
+
+examples:
+  - id: goal_acne
+    split: dfeedback
+    contract: explicit_skin_goal_entry_v1
+    user_query: "我想改善脸上的痘痘"
+    slots:
+      goal: 痘痘
+      ack_terms: ["痘痘", "长痘", "脸上的痘"]
+```
+
+loader 会把它展开成：
+
+- contract 的 `expected_behavior / rubric / editable_components`
+- contract 引用的 `hard_assertion_library`
+- contract 引用的 `check_library`
+- slots 替换后的局部关键词和提示
+
+旧的长样本格式仍然兼容，适合特殊样本或临时实验。
+
+当前 scoring formula：
+
+```text
+total = (hard_weight * hard_score + behavior_weight * behavior_score) / (hard_weight + behavior_weight)
+hard_score = passed_hard_assertions / total_hard_assertions
+behavior_score = passed_behavior_weight / total_behavior_weight
+```
+
+`behavior_checks` 可以补充：
+
+- `guidance`：为什么这个检查重要。
+- `prompt_fix_hint`：失败后希望 prompt 往哪个规则方向修。
+- `positive_example` / `negative_example`：短正反例，只用于帮助反思，不作为标准答案复制。
 
 ## 为什么写在 SimpleClaw 侧
 
@@ -43,7 +106,7 @@ GEPA 是优化器，不知道 `SimpleClaw` 如何拼 prompt、如何跑工具、
 
 ```bash
 cd /Users/raofenghao/Documents/develop/Agent/SimpleClaw
-python -m script.gepa.run_baseline --case script/gepa/cases/novice_day1.yaml
+python -m script.gepa.run_baseline --case script/gepa/cases/novice_flow_v2.yaml
 ```
 
 只做结构检查，不真正调用 GEPA：
@@ -51,7 +114,7 @@ python -m script.gepa.run_baseline --case script/gepa/cases/novice_day1.yaml
 ```bash
 cd /Users/raofenghao/Documents/develop/Agent/SimpleClaw
 python -m script.gepa.run_optimize \
-  --case script/gepa/cases/novice_day1.yaml \
+  --case script/gepa/cases/novice_flow_v2.yaml \
   --dry-run
 ```
 
@@ -60,11 +123,12 @@ python -m script.gepa.run_optimize \
 ```bash
 cd /Users/raofenghao/Documents/develop/Agent/SimpleClaw
 python -m script.gepa.run_optimize \
-  --case script/gepa/cases/novice_day1.yaml \
+  --case script/gepa/cases/novice_flow_v2.yaml \
   --reflection-provider kimi \
-  --module-selector all \
-  --max-metric-calls 40 \
-  --max-candidate-proposals 12
+  --module-selector round_robin \
+  --reflection-minibatch-size 3 \
+  --max-metric-calls 80 \
+  --max-candidate-proposals 16
 ```
 
 推荐直接用环境变量配置 Kimi。只要存在 `KIMI_API_KEY`，脚本默认会按 Kimi 处理 reflection model：
@@ -75,14 +139,14 @@ export KIMI_API_KEY="你的 key"
 export KIMI_API_BASE="https://api.moonshot.cn/v1"
 export KIMI_MODEL="kimi-k2.5"
 export GEPA_REFLECTION_TIMEOUT_S="90"
-python -m script.gepa.run_optimize --case script/gepa/cases/novice_day1.yaml
+python -m script.gepa.run_optimize --case script/gepa/cases/novice_flow_v2.yaml
 ```
 
 如果你想手动覆盖默认模型，也可以显式传：
 
 ```bash
 python -m script.gepa.run_optimize \
-  --case script/gepa/cases/novice_day1.yaml \
+  --case script/gepa/cases/novice_flow_v2.yaml \
   --reflection-provider kimi \
   --reflection-model kimi-k2.5
 ```
