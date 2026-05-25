@@ -261,7 +261,7 @@
             <view class="generation-progress-pill__ring-dot"></view>
           </view>
           <view class="generation-progress-pill__body">
-            <text class="generation-progress-pill__label">{{item.title}} · {{item.progress}}%</text>
+            <text class="generation-progress-pill__label">{{item.label}}</text>
             <view class="generation-progress-pill__track">
               <view class="generation-progress-pill__bar" style="width: {{item.progress}}%;"></view>
             </view>

@@ -7,6 +7,11 @@ import SkinDiaryApi, {
   type SkinDiaryProgressRespVO,
   type SkinDiaryProgressStepVO,
 } from '../../api/skin-diary'
+import {
+  getDeepReportDisplayStorageKey,
+  readDeepReportDisplayProgress,
+  saveDeepReportDisplayProgress,
+} from '../../utils/generation-progress-display'
 
 type GenerationKind = 'deep-report' | 'skin-diary'
 type GenerationStatus = 'progress' | 'done'
@@ -229,6 +234,7 @@ Page({
   _reportId: '',
   _deepDisplayStageCode: '',
   _deepDisplayCap: 0,
+  _deepDisplayStorageKey: '',
   _skinEmptyProgressPollCount: 0,
 
   data: {
@@ -302,7 +308,12 @@ Page({
       const cap = this._deepDisplayCap || deepProgressCap(this._deepDisplayStageCode)
       const current = normalizePercent(this.data.progress)
       if (current >= cap) return
-      this.setData({ progress: Math.min(cap, current + 1) })
+      const nextProgress = saveDeepReportDisplayProgress(
+        this._deepDisplayStorageKey,
+        Math.min(cap, current + 1),
+        cap,
+      )
+      this.setData({ progress: nextProgress })
     }, 5000) as unknown as number
   },
 
@@ -321,6 +332,7 @@ Page({
         this.stopDeepReportDisplayTicker()
         this._deepDisplayStageCode = ''
         this._deepDisplayCap = 0
+        this._deepDisplayStorageKey = ''
         this.setData({
           progress: 0,
           statusLabel: '暂无任务',
@@ -341,6 +353,7 @@ Page({
         this.stopDeepReportDisplayTicker()
         this._deepDisplayStageCode = ''
         this._deepDisplayCap = 0
+        this._deepDisplayStorageKey = ''
         this.setData({
           progress: 0,
           statusLabel: '暂无任务',
@@ -360,19 +373,32 @@ Page({
       const config = configFromDeepProgress(res.data)
       const isDone = res.data.status === 'completed' || config.progress >= 100
       const stageCode = res.data.stageCode || ''
+      const displayStorageKey = getDeepReportDisplayStorageKey({
+        taskId: res.data.taskId,
+        reportId: res.data.reportId || this._reportId,
+        resultId: res.data.resultId,
+        stageCode,
+      })
+      const cap = isDone ? 100 : deepProgressCap(stageCode)
+      const storedProgress = Math.min(cap, readDeepReportDisplayProgress(displayStorageKey))
+      const currentProgress = this._deepDisplayStageCode === stageCode
+        ? normalizePercent(this.data.progress)
+        : 0
       const displayProgress = isDone
         ? 100
         : displayStartPercent(
-          normalizePercent(this.data.progress),
+          Math.max(currentProgress, storedProgress),
           config.progress,
           stageCode,
           this._deepDisplayStageCode,
         )
+      const persistedDisplayProgress = saveDeepReportDisplayProgress(displayStorageKey, displayProgress, cap)
       this._deepDisplayStageCode = stageCode
-      this._deepDisplayCap = isDone ? 100 : deepProgressCap(stageCode)
+      this._deepDisplayCap = cap
+      this._deepDisplayStorageKey = displayStorageKey
       this.setData({
         ...config,
-        progress: displayProgress,
+        progress: persistedDisplayProgress,
         isDone,
         steps: isDone ? markAllStepsDone(config.steps) : config.steps,
         reportId: res.data.reportId || res.data.resultId || this._reportId,
@@ -386,6 +412,7 @@ Page({
     } catch (err) {
       console.warn('[generation-progress] refresh deep report failed', err)
       this.stopDeepReportDisplayTicker()
+      this._deepDisplayStorageKey = ''
       this.setData({
         progress: 0,
         statusLabel: '暂时无法获取',

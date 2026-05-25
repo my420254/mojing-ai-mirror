@@ -691,7 +691,7 @@
 }
 
 .generation-progress-hit {
-  width: 140px;
+  width: 150px;
   height: 41px;
   flex-shrink: 0;
   display: flex;
@@ -704,7 +704,7 @@
 }
 
 .generation-progress-pill {
-  width: 140px;
+  width: 150px;
   height: 28px;
   flex-shrink: 0;
   box-sizing: border-box;
@@ -713,8 +713,8 @@
   background: #fff7f5;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 8px 0 10px;
+  gap: 5px;
+  padding: 0 6px 0 9px;
   overflow: hidden;
 }
 
@@ -755,7 +755,7 @@
 }
 
 .generation-progress-pill__body {
-  width: 86px;
+  flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -773,7 +773,7 @@
 }
 
 .generation-progress-pill__track {
-  width: 86px;
+  width: 100%;
   height: 4px;
   border-radius: 9999px;
   background: #f0e6e0;
@@ -792,10 +792,10 @@
 }
 
 .generation-progress-pill__chevron {
-  width: 12px;
+  width: 8px;
   flex-shrink: 0;
   color: #c4917e;
-  font-size: 14px;
+  font-size: 12px;
   line-height: 1;
   text-align: center;
   transform: translateY(-1px);
