@@ -233,7 +233,7 @@
   <view class="input-bar" style="bottom: {{keyboardBottom}}px; padding-bottom: {{keyboardBottom > 0 ? 12 : safeAreaBottom}}px;">
     <view wx:if="{{voiceRecording}}" class="voice-recording-tip">正在录音，松开发送</view>
     <view
-      wx:if="{{type === 'genie' && !genieChatNeedLogin && genieSending}}"
+      wx:if="{{type === 'genie' && !genieChatNeedLogin && genieAwaitingFirstVisibleToken}}"
       class="genie-thinking-hint"
     >
       <text class="genie-thinking-hint__text">魔镜正在思考，暂时无法输入</text>
@@ -300,7 +300,7 @@
         <view wx:else class="input-action-btn input-action-btn--ghost"></view>
         <textarea
           class="input-field"
-          placeholder="{{type === 'genie' && genieSending ? '魔镜正在思考，请稍候…' : (type === 'genie' && genieChatNeedLogin ? '登录后即可对话' : placeholder)}}"
+          placeholder="{{type === 'genie' && genieSending ? (genieAwaitingFirstVisibleToken ? '魔镜正在思考，请稍候…' : '魔镜正在回复，请稍候…') : (type === 'genie' && genieChatNeedLogin ? '登录后即可对话' : placeholder)}}"
           placeholder-class="input-placeholder"
           value="{{inputValue}}"
           bindinput="onInput"

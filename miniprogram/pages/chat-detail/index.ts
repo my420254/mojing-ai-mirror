@@ -22,7 +22,7 @@ import {
 } from '../../utils/ai-protocol-stream'
 import DeviceApi from '../../api/device'
 import DeepReportApi, { DeepReportChatApi, type DeepReportProgressRespVO } from '../../api/deep-report'
-import SkinDiaryApi, { type SkinDiaryProgressRespVO } from '../../api/skin-diary'
+import SkinDiaryApi, { type SkinDiaryProgressRespVO, type SkinDiaryRespVO } from '../../api/skin-diary'
 import { mapDeviceListToSheetItems } from '../../utils/device-display-names'
 import { setGenieLastReadMessageId } from '../../utils/genie-read-state'
 import { getStoredUserDisplayName, substituteUserPlaceholders } from '../../utils/user-info'
@@ -407,7 +407,6 @@ const DEEP_PROGRESS_BOUNDS: Record<string, DeepProgressBounds> = {
 
 const SKIN_DIARY_PROGRESS_BOOST_INTERVAL_MS = 3000
 const SKIN_DIARY_PROGRESS_BOOST_DURATION_MS = 90000
-const SKIN_DIARY_COMPLETED_RECENT_WINDOW_MS = 30 * 60 * 1000
 
 function buildGenerationProgressCards(
   deepProgress?: DeepReportProgressRespVO | null,
@@ -441,12 +440,11 @@ function buildGenerationProgressCards(
     const skinCompleted = skinProgress.status === 'completed'
     const skinFailed = skinProgress.status === 'failed'
     const skinDisplayProgress = skinCompleted ? 100 : Math.min(skinPercent, 99)
-    const skinJustUpdated = skinCompleted && isRecentBackendUtcTime(skinProgress.updatedAt)
     cards.push({
       kind: 'skin-diary',
       title: skinTitle,
       label: skinCompleted
-        ? `${skinTitle} · ${skinJustUpdated ? '刚刚更新' : '已完成'}`
+        ? `${skinTitle} · 100%`
         : skinFailed
           ? `${skinTitle} · 生成失败`
           : `${skinTitle} · ${skinDisplayProgress}%`,
@@ -459,6 +457,29 @@ function buildGenerationProgressCards(
   return cards
 }
 
+function buildCompletedSkinProgressFromLatest(
+  latest?: SkinDiaryRespVO | null,
+): SkinDiaryProgressRespVO | null {
+  if (!latest || latest.isYesterday || latest.id === undefined || latest.id === null) {
+    return null
+  }
+  return {
+    taskType: 'skin_diary',
+    status: 'completed',
+    stageCode: 'completed',
+    stageName: '生成完成',
+    progress: 100,
+    progressPercent: 100,
+    remainingSeconds: 0,
+    resultId: String(latest.id),
+    title: '今日肌肤日记',
+    statusLabel: '已完成',
+    currentTitle: '生成完成',
+    eta: '已完成',
+    updatedAt: latest.analyzedAt,
+  }
+}
+
 function normalizePercent(raw: unknown): number {
   const value = typeof raw === 'number' && Number.isFinite(raw) ? raw : 0
   return Math.max(0, Math.min(100, Math.round(value)))
@@ -468,25 +489,6 @@ function isSkinDiaryGenerationIntent(text: string): boolean {
   const normalized = String(text || '').replace(/\s+/g, '')
   if (!normalized.includes('肌肤日记')) return false
   return /(重新生成|重生成|再生成|生成一份|生成新版|刷新|更新|再来一版)/.test(normalized)
-}
-
-function isRecentBackendUtcTime(value?: string): boolean {
-  const text = String(value || '').trim()
-  if (!text) return true
-  const match = text.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/)
-  const ms = match
-    ? Date.UTC(
-      Number(match[1]),
-      Number(match[2]) - 1,
-      Number(match[3]),
-      Number(match[4]),
-      Number(match[5]),
-      Number(match[6]),
-    )
-    : Date.parse(text)
-  if (!Number.isFinite(ms) || ms <= 0) return true
-  const ageMs = Date.now() - ms
-  return ageMs >= 0 && ageMs <= SKIN_DIARY_COMPLETED_RECENT_WINDOW_MS
 }
 
 function deepProgressBounds(stageCode: string | undefined): DeepProgressBounds {
@@ -563,12 +565,33 @@ function minuteBucket(ms: number): number {
   return Math.floor(ms / 60000)
 }
 
+function normalizeMessageTextForDedupe(value: unknown): string {
+  return stripMojingAiProtocolForDisplay(String(value || ''))
+    .replace(/\s+/g, '')
+    .trim()
+}
+
+function isTempUserMessageKey(key: string | undefined): boolean {
+  return String(key || '').startsWith('txt-')
+}
+
+function isTempAiMessageKey(key: string | undefined): boolean {
+  const text = String(key || '')
+  return text.startsWith('ai-') || text.startsWith('ai-proto-')
+}
+
+function isVisibleAiStreamContent(value: unknown): boolean {
+  const text = String(value || '').trim()
+  return Boolean(text && text !== '…' && text !== '正在思考中...')
+}
+
 /** 流式展示用：仅在本轮仍「等待流式 / 回复」且占位为 … 时显示「魔镜正在思考」；失败态（genieSending 已为 false 或传入 false）不显示 */
 function enrichAiBubbleFlags(
   messages: ChatMessage[],
-  opts?: { genieSending?: boolean },
+  opts?: { genieSending?: boolean; awaitingFirstVisibleToken?: boolean },
 ): ChatMessage[] {
   const g = opts?.genieSending ?? false
+  const awaitingFirstVisibleToken = opts?.awaitingFirstVisibleToken ?? g
   return messages.map((m) => {
     if (m.role !== 'ai') return m
     const mm = { ...m }
@@ -576,7 +599,7 @@ function enrichAiBubbleFlags(
       !mm.showImageSseLoading &&
       (!!mm.thinkingActive ||
         mm.content === '正在思考中...' ||
-        (mm.content === '…' && g))
+        (mm.content === '…' && g && awaitingFirstVisibleToken))
     return { ...mm, mirrorThinkingUi }
   })
 }
@@ -710,6 +733,8 @@ Page({
     deviceList: [] as DeviceSheetItem[],
     /** 魔镜精灵：正在请求 SSE，防止重复发送 */
     genieSending: false,
+    /** 魔镜精灵：SSE 已发送但还没有任何可见 token 到达；只在这个阶段显示“正在思考” */
+    genieAwaitingFirstVisibleToken: false,
     /** 待发图片临时路径列表（用户选图后暂存，点发送时一并发出） */
     pendingImages: [] as string[],
     /** 魔镜精灵：正在拉取 /chat/history，首屏不展示 chatConfig 占位假数据 */
@@ -976,6 +1001,20 @@ Page({
       }
       const deepProgress = deepResult.ok && deepResult.res.code === 0 ? deepResult.res.data : null
       const skinProgress = skinResult.ok && skinResult.res.code === 0 ? skinResult.res.data : null
+      let skinLatest: SkinDiaryRespVO | null = null
+      let skinLatestFailed = false
+      if (!skinProgress) {
+        try {
+          const skinLatestResp = await SkinDiaryApi.getLatest({ showLoading: false, showError: false })
+          if (seq !== this._generationProgressRequestSeq) return
+          if (this.data.type !== 'genie' || this.data.genieChatNeedLogin || !getAccessToken()) return
+          skinLatest = skinLatestResp.code === 0 ? skinLatestResp.data : null
+        } catch (err) {
+          skinLatestFailed = true
+          console.warn('[chat-detail][generation-progress] refresh skin diary latest failed', err)
+        }
+      }
+      const effectiveSkinProgress = skinProgress || buildCompletedSkinProgressFromLatest(skinLatest)
       const rawDeepPercent = normalizePercent(
         deepProgress?.progressPercent ?? deepProgress?.progress,
       )
@@ -1011,9 +1050,9 @@ Page({
       const cards = buildGenerationProgressCards(
         deepProgress || null,
         effectiveDeepDisplayPercent,
-        skinProgress || null,
+        effectiveSkinProgress || null,
       )
-      if (!skinResult.ok && !cards.some((item) => item.kind === 'skin-diary')) {
+      if ((!skinResult.ok || skinLatestFailed) && !cards.some((item) => item.kind === 'skin-diary')) {
         const existingSkinCard = (this.data.generationProgressCards || [])
           .find((item) => item.kind === 'skin-diary')
         if (existingSkinCard) {
@@ -1342,6 +1381,7 @@ Page({
           historyLoading: false,
           messages: [],
           genieSending: false,
+          genieAwaitingFirstVisibleToken: false,
           inputValue: '',
           inputCanSend: false,
           showAttach: false,
@@ -1409,6 +1449,10 @@ Page({
     // 连接 WebSocket，监听新消息推送
     console.log('[chat-detail onShow] type=', this.data.type, 'token存在=', !!getAccessToken())
     if (getAccessToken() && this.data.type === 'genie') {
+      if (this._unsubscribeWs) {
+        this._unsubscribeWs()
+        this._unsubscribeWs = null
+      }
       console.log('[chat-detail onShow] 开始连接 WebSocket')
       wsManager.connect()
       this._unsubscribeWs = wsManager.onNewMessage(() => {
@@ -1419,6 +1463,10 @@ Page({
     }
     // 连接 Event Hub SSE，按类型订阅对应 session
     if (getAccessToken()) {
+      if (this._unsubscribeEventHub) {
+        this._unsubscribeEventHub()
+        this._unsubscribeEventHub = null
+      }
       const unsubs: (() => void)[] = []
       if (this.data.type === 'genie') {
         unsubs.push(eventHubManager.subscribe(EventHubSession.main(), () => {
@@ -1574,8 +1622,10 @@ Page({
       // 必须同时记录基础 msgId，否则 refreshMessagesIncremental 会误判整段历史为新消息，
       // 导致「内容在下方复制粘贴一份」。
       const existingKeys = new Set<string>()
-      // SSE 临时 AI 消息（msgKey = ai-${timestamp}）：用清洗后 content 与历史对齐
-      const sseAiTempByContent = new Map<string, string>()
+      // 本地临时用户消息（msgKey = txt-${timestamp}）：用内容 + 时间与服务端消息对齐。
+      const tempUserMessages: Array<{ content: string; sentAtMs: number }> = []
+      // SSE 临时 AI 消息（msgKey = ai-* / ai-proto-*）：用拆分后的气泡内容与历史结构化消息对齐。
+      const sseAiTempContents = new Set<string>()
 
       currentMessages.forEach((m) => {
         if (m.role === 'time') return
@@ -1584,9 +1634,15 @@ Page({
         if (key.includes('~')) {
           existingKeys.add(key.split('~')[0])
         }
-        if (m.role === 'ai' && key.startsWith('ai-')) {
-          const c = stripMojingAiProtocolForDisplay(String(m.content || ''))
-          if (c) sseAiTempByContent.set(c, key)
+        if (m.role === 'user' && isTempUserMessageKey(key)) {
+          const content = normalizeMessageTextForDedupe(m.content)
+          if (content) {
+            tempUserMessages.push({ content, sentAtMs: m.sentAtMs || 0 })
+          }
+        }
+        if (m.role === 'ai' && isTempAiMessageKey(key)) {
+          const c = normalizeMessageTextForDedupe(m.content)
+          if (c) sseAiTempContents.add(c)
         }
       })
 
@@ -1598,10 +1654,26 @@ Page({
         if (existingKeys.has(msgId)) {
           break
         }
+        // 用户消息：本地已乐观展示，历史刷新回来时不要再追加一条相同内容。
+        if (vo.senderType === 'user') {
+          const c = normalizeMessageTextForDedupe(vo.content || vo.voiceText || '')
+          const sendMs = parseSendTimeMs(vo.sendTime)
+          const matchedTempUser = Boolean(c) && tempUserMessages.some((item) =>
+            item.content === c &&
+            (!item.sentAtMs || !sendMs || Math.abs(item.sentAtMs - sendMs) <= 2 * 60 * 1000),
+          )
+          if (matchedTempUser) {
+            break
+          }
+        }
         // AI 消息：检查是否是 SSE 临时消息（content 匹配）
         if (vo.senderType !== 'user') {
-          const c = stripMojingAiProtocolForDisplay(vo.content || '')
-          if (c && sseAiTempByContent.has(c)) {
+          const parts = splitChatHistoryAiToBubbleTexts(vo.content || '', vo.messageType)
+          const matchedTempAi = parts.length > 0 && parts.every((part) => {
+            const c = normalizeMessageTextForDedupe(part)
+            return Boolean(c && sseAiTempContents.has(c))
+          })
+          if (matchedTempAi) {
             break
           }
         }
@@ -1765,6 +1837,7 @@ Page({
     this.setData({
       messages: enrichAiBubbleFlags(msgs, { genieSending: false }),
       genieSending: false,
+      genieAwaitingFirstVisibleToken: false,
       inputCanSend: this.computeInputCanSend(this.data.inputValue),
     })
   },
@@ -1870,7 +1943,11 @@ Page({
     }
     const stripped = String(text || '').trim()
     if (!stripped) {
-      this.setData({ genieSending: false, inputCanSend: this.computeInputCanSend(this.data.inputValue) })
+      this.setData({
+        genieSending: false,
+        genieAwaitingFirstVisibleToken: false,
+        inputCanSend: this.computeInputCanSend(this.data.inputValue),
+      })
       return
     }
     console.log('[chat-detail] 发送消息，调用 /chat/message/send', stripped)
@@ -1881,7 +1958,11 @@ Page({
     sseDiag.markSend()
     this._genieLastSendAt = Date.now()
     this._manualStopSending = false
-    this.setData({ genieSending: true, inputCanSend: false })
+    this.setData({
+      genieSending: true,
+      genieAwaitingFirstVisibleToken: true,
+      inputCanSend: false,
+    })
 
     let userMsg: ChatMessage
     let withAiPlaceholder: ChatMessage[]
@@ -1890,12 +1971,20 @@ Page({
       const raw = (this.data.messages as ChatMessage[]).filter((m) => m.role !== 'time')
       const uidx = raw.findIndex((m) => m.msgKey === opt.retryUserMsgKey && m.role === 'user')
       if (uidx < 0) {
-        this.setData({ genieSending: false, inputCanSend: this.computeInputCanSend(this.data.inputValue) })
+        this.setData({
+          genieSending: false,
+          genieAwaitingFirstVisibleToken: false,
+          inputCanSend: this.computeInputCanSend(this.data.inputValue),
+        })
         return
       }
       const u = raw[uidx]
       if (u.sendStatus !== 'failed' || u.msgType !== 'text') {
-        this.setData({ genieSending: false, inputCanSend: this.computeInputCanSend(this.data.inputValue) })
+        this.setData({
+          genieSending: false,
+          genieAwaitingFirstVisibleToken: false,
+          inputCanSend: this.computeInputCanSend(this.data.inputValue),
+        })
         return
       }
       const { sendStatus: _rs, ...uRest } = u
@@ -1917,7 +2006,10 @@ Page({
       })
       withAiPlaceholder = next
       this.setData({
-        messages: withTimeDividers(enrichAiBubbleFlags(withAiPlaceholder, { genieSending: true })),
+        messages: withTimeDividers(enrichAiBubbleFlags(withAiPlaceholder, {
+          genieSending: true,
+          awaitingFirstVisibleToken: true,
+        })),
       })
     } else {
       userMsg = {
@@ -1945,7 +2037,10 @@ Page({
         },
       ]
       const withAiDisplay0 = withTimeDividers(
-        enrichAiBubbleFlags(withAiPlaceholder, { genieSending: true }),
+        enrichAiBubbleFlags(withAiPlaceholder, {
+          genieSending: true,
+          awaitingFirstVisibleToken: true,
+        }),
       )
       const lastIdx0 = withAiDisplay0.length - 1
       this.setData({
@@ -1979,6 +2074,7 @@ Page({
     }
     const markUserFailed = () => {
       this.setData({
+        genieAwaitingFirstVisibleToken: false,
         messages: mapPatchUserByKey(
           this.data.messages as ChatMessage[],
           userMsgKey,
@@ -1988,16 +2084,23 @@ Page({
       })
     }
 
+    let hasVisibleStreamOutput = false
     const stream = createAiProtocolStream({
       initialMessages: withAiPlaceholder as AiProtocolStreamMessage[],
       firstAiMsgKey: aiMsgKey,
       onChange: (next) => {
+        const nextHasVisibleOutput =
+          hasVisibleStreamOutput ||
+          next.some((m) => m.role === 'ai' && isVisibleAiStreamContent(m.content))
+        hasVisibleStreamOutput = nextHasVisibleOutput
         const display = next.map((m) => {
           if (m.role === 'ai' && !String(m.content || '').trim()) {
-            return { ...m, content: '…', showThinkingBubble: true }
+            return { ...m, content: '…', showThinkingBubble: !nextHasVisibleOutput }
           }
           return { ...m, showThinkingBubble: false }
-        }) as ChatMessage[]
+        }).filter((m) =>
+          !(m.role === 'ai' && nextHasVisibleOutput && !isVisibleAiStreamContent(m.content)),
+        ) as ChatMessage[]
         // [DIAG] 检查最终展示的 AI 消息内容是否含换行符
         for (const m of display) {
           if (m.role === 'ai' && m.content && m.content.indexOf('\n') !== -1) {
@@ -2007,11 +2110,15 @@ Page({
           }
         }
         const displayWithTime = withTimeDividers(
-          enrichAiBubbleFlags(display, { genieSending: this.data.genieSending }),
+          enrichAiBubbleFlags(display, {
+            genieSending: this.data.genieSending,
+            awaitingFirstVisibleToken: !nextHasVisibleOutput,
+          }),
         )
         const lastIdx = displayWithTime.length - 1
         this.setData({
           messages: displayWithTime,
+          genieAwaitingFirstVisibleToken: !nextHasVisibleOutput,
           scrollToId: lastIdx >= 0 ? `msg-${lastIdx}` : '',
         })
       },
@@ -2026,6 +2133,7 @@ Page({
       stream.destroy()
       this.setData({
         genieSending: false,
+        genieAwaitingFirstVisibleToken: false,
         inputCanSend: this.computeInputCanSend(this.data.inputValue),
         messages: mapPatchUserByKey(
           this.data.messages as ChatMessage[],
@@ -2099,6 +2207,7 @@ Page({
       if (!this._isUnloading) {
         this.setData({
           genieSending: false,
+          genieAwaitingFirstVisibleToken: false,
           inputCanSend: this.computeInputCanSend(this.data.inputValue),
           messages: enrichAiBubbleFlags(this.data.messages as ChatMessage[], { genieSending: false }),
         })
@@ -2706,6 +2815,7 @@ Page({
       this._manualStopSending = false
       this.setData({
         genieSending: false,
+        genieAwaitingFirstVisibleToken: false,
         inputCanSend: this.computeInputCanSend(this.data.inputValue),
         messages: enrichAiBubbleFlags(this.data.messages as ChatMessage[], { genieSending: false }),
       })
@@ -2781,7 +2891,7 @@ Page({
   },
 
   onStopSend() {
-    this.setData({ genieSending: false })
+    this.setData({ genieSending: false, genieAwaitingFirstVisibleToken: false })
   },
 
   closeDeviceList() {
