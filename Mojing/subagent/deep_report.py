@@ -6,11 +6,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from simpleclaw.context.builder import ContextBuilder
+from simpleclaw.context.providers import ContextBuildContext, ContextSection
 from simpleclaw.harness.hooks import PostrunHook
 from simpleclaw.subagent.base import SubagentBase
 from simpleclaw.tools.registry import ToolRegistry
 
-from Mojing.context import TopicAttentionProvider
 from Mojing.context.deep_report import (
     DeepReportContextProvider,
     deep_report_document_provider,
@@ -20,8 +20,8 @@ from Mojing.storage.database import Database
 from Mojing.storage.deep_report_repo import DeepReportRepository
 from Mojing.storage.document_repo import DocumentRepository
 from Mojing.storage.memory_repo import MySQLMemory
+from Mojing.storage.obligation_repo import ObligationRepository
 from Mojing.storage.session_repo import SessionRepository
-from Mojing.storage.topic_repo import TopicRepository
 
 if TYPE_CHECKING:
     from simpleclaw.llm.base import LLMProvider
@@ -43,7 +43,7 @@ class DeepReportSubagent(SubagentBase):
     组装层只声明五组能力：
       - Stable prompt: deep_report.md + workspace/SOUL.md + compliance.md
       - Dynamic context: USER/SOUL/BOUNDARIES + 当前/指定深度报告
-      - Attention: topic reminder
+      - Attention: evidence and runtime state providers
       - Tools: deep_research / check_runtime_status / retrieve_evidence
       - Post-turn: deep_report_postprocess / cold_path
     """
@@ -56,7 +56,7 @@ class DeepReportSubagent(SubagentBase):
         document_repo: DocumentRepository,
         llm: "LLMProvider",
         hook_llm: "LLMProvider",
-        topic_repo: TopicRepository,
+        obligation_repo: ObligationRepository,
         session_repo: SessionRepository,
         llm_cache_repo: object | None = None,
         endpoint_url: str = "",
@@ -69,7 +69,6 @@ class DeepReportSubagent(SubagentBase):
         self._document_repo = document_repo
         self._llm = llm
         self._report_repo = DeepReportRepository(db)
-        self._topic_repo = topic_repo
         self._endpoint_url = endpoint_url
         self._runtime_task_repo = runtime_task_repo
         self._image_repo = image_repo
@@ -90,9 +89,8 @@ class DeepReportSubagent(SubagentBase):
         )
         self._cold_path_hook: PostrunHook = ColdPathHook(
             llm=hook_llm,
-            topic_repo=topic_repo,
+            obligation_repo=obligation_repo,
             cache_repo=llm_cache_repo,
-            topic_key_fn=lambda ctx: ctx.session_key,
         )
         self._post_turn_effects = post_turn_effects
         del session_repo
@@ -112,7 +110,7 @@ class DeepReportSubagent(SubagentBase):
         return ContextBuilder(
             stable_sections=stable,
             stable_prompt_providers=self.make_stable_prompt_providers(tenant_key),
-            dynamic_context_providers=self.make_dynamic_context_providers(tenant_key),
+            dynamic_context_providers=[],
             attention_providers=self.make_attention_providers(tenant_key),
             skill_registry=self._skill_registry,
             include_skill_index=True,
@@ -131,16 +129,33 @@ class DeepReportSubagent(SubagentBase):
             ),
         ]
 
+    async def fetch_dynamic_context_sections(
+        self,
+        tenant_key: str,
+        *,
+        message: str = "",
+        media: list[str] | None = None,
+        report_id: str | None = None,
+    ) -> list[ContextSection]:
+        ctx = ContextBuildContext(
+            history=[],
+            query=message,
+            tenant_key=tenant_key,
+            cache_lane="deep_report",
+            cache_session_key=self.session_key_for(tenant_key),
+            metadata={
+                "report_id": report_id or "",
+                "media": media or [],
+            },
+        )
+        sections: list[ContextSection] = []
+        for provider in self.make_dynamic_context_providers(tenant_key):
+            sections.extend(await provider.collect_dynamic_context(ctx))
+        return sections
+
     def make_attention_providers(self, tenant_key: str):
         del tenant_key
-        return [
-            TopicAttentionProvider(
-                topic_repo=self._topic_repo,
-                source="deep_report_topic_reminder",
-                placement="before_last_user",
-                session_key_for=self.session_key_for,
-            ),
-        ]
+        return []
 
     def make_tool_registry(self, tenant_key: str) -> ToolRegistry:
         from Mojing.harness.readiness import (
@@ -157,6 +172,7 @@ class DeepReportSubagent(SubagentBase):
         image_analysis_readiness = ImageAnalysisReadiness(
             image_repo=self._image_repo,
             document_repo=self._document_repo,
+            runtime_task_repo=self._runtime_task_repo,
             skin_profile_repo=self._skin_profile_repo,
         )
         deep_report_readiness = DeepReportReadiness(

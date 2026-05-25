@@ -209,7 +209,6 @@ class DeviceCapabilityRegistrationTest(unittest.IsolatedAsyncioTestCase):
             db=None,
             document_repo=None,
             image_repo=None,
-            topic_repo=None,
             base_registry=ToolRegistry(),
             tool_factories=[lambda _: _NamedTool("regular_tool")],
             device_tool_factories=[lambda _: _NamedTool("device_command")],

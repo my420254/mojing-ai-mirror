@@ -71,7 +71,9 @@ class _FakeTaskStateStore:
         error: str,
         *,
         claimed_by: str | None = None,
+        summary: str | None = None,
     ) -> None:
+        del summary
         self.failed.append((task.task_id, error, claimed_by))
 
 

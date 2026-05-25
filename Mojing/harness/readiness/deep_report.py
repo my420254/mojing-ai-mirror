@@ -8,6 +8,7 @@ from Mojing.harness.readiness.base import (
     ACTIVE_STATUSES,
     CapabilityDecision,
     is_after,
+    normalize_status,
     status_of,
     stringify_time,
 )
@@ -20,6 +21,10 @@ if TYPE_CHECKING:
     from Mojing.storage.image_repo import ImageRepository
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
     from Mojing.storage.skin_profile_repo import SkinProfileRepository
+
+
+_REPORT_READY_IMAGE_PHASE = "ready"
+
 
 class DeepReportReadiness:
     """Computes business readiness for deep report tools."""
@@ -39,6 +44,7 @@ class DeepReportReadiness:
         self._image_analysis_readiness = image_analysis_readiness or ImageAnalysisReadiness(
             image_repo=image_repo,
             document_repo=document_repo,
+            runtime_task_repo=runtime_task_repo,
             skin_profile_repo=skin_profile_repo,
             timezone_name=timezone_name,
         )
@@ -58,19 +64,24 @@ class DeepReportReadiness:
 
         facts: dict[str, Any] = {"tenant_key": tenant_key}
         image_analysis_status = await self._latest_image_analysis_status(tenant_key)
-        image_phase = image_analysis_status.phase if image_analysis_status is not None else ""
         if image_analysis_status is not None:
             facts.update(image_analysis_status.facts)
-            facts["image_analysis_phase"] = image_phase
 
         latest_image_at = (image_analysis_status.latest_job or {}).get("created_at")
         facts["latest_image_at"] = stringify_time(latest_image_at)
         facts["has_fresh_image_today"] = image_analysis_status.has_fresh_image_today
+        image_phase = _deep_report_image_phase(image_analysis_status)
+        facts["image_analysis_phase"] = image_phase
+        facts["latest_image_status"] = image_phase
 
         deep_task = await self._latest_task(tenant_key, MojingTaskType.DEEP_RESEARCH)
         deep_status = status_of(deep_task)
         facts["deep_report_task_status"] = deep_status
         facts["deep_report_task_id"] = deep_task.get("task_id") if deep_task else None
+        dispatch_task = await self._latest_deep_report_dispatch(tenant_key)
+        dispatch_status = status_of(dispatch_task)
+        facts["deep_report_dispatch_status"] = dispatch_status
+        facts["deep_report_dispatch_task_id"] = dispatch_task.get("task_id") if dispatch_task else None
 
         facts["has_learned_skin_profile"] = image_analysis_status.has_learned_skin_profile
 
@@ -86,41 +97,16 @@ class DeepReportReadiness:
             facts.get("latest_deep_report_at"),
         )
 
-        if deep_status in ACTIVE_STATUSES:
+        active_report_status = deep_status if deep_status in ACTIVE_STATUSES else dispatch_status
+        if active_report_status in ACTIVE_STATUSES:
             return CapabilityDecision(
                 allowed=False,
                 capability="deep_report",
                 reason="deep_report_running",
-                phase="in_progress",
+                phase=active_report_status,
                 message_focus=(
-                    "本次 deep_report 没有重复触发，因为已有深度分析报告任务正在生成中。"
-                    "不要告诉用户新任务已经再次安排；请说明不用重复触发，稍后去报告页或深度报告会话查看。"
-                ),
-                facts=facts,
-            )
-        if image_phase == "no_photo":
-            return CapabilityDecision(
-                allowed=False,
-                capability="deep_report",
-                reason="need_photo",
-                phase="prerequisite_missing",
-                message_focus=(
-                    "本次 deep_report 没有触发，因为当前还没有皮肤照片。"
-                    "不要说已经安排或稍后会自动触发；请先温柔引导用户上传一张清晰正脸照。"
-                ),
-                facts=facts,
-            )
-        if image_phase == "asset_available":
-            return CapabilityDecision(
-                allowed=False,
-                capability="deep_report",
-                reason="image_analysis_not_started",
-                phase="prerequisite_missing",
-                message_focus=(
-                    "本次 deep_report 没有触发，因为用户最近上传过图片，但基础图片分析还没有开始。"
-                    "不要说已经安排或稍后会自动触发；请先让主 Agent 基于可见图片判断是否清晰、"
-                    "像用户本人/正脸自拍、且和皮肤状态相关。满足条件时先触发基础图片分析，"
-                    "不满足时引导用户重新上传清晰正脸照。基础分析触发并完成后，可以再次尝试 deep_report_chat。"
+                    "已有深度分析报告任务正在处理中，不要重复触发。"
+                    "请告诉用户报告还在处理，稍后去报告页或深度报告会话查看。"
                 ),
                 facts=facts,
             )
@@ -129,80 +115,27 @@ class DeepReportReadiness:
                 allowed=False,
                 capability="deep_report",
                 reason="image_analysis_running",
-                phase="in_progress",
+                phase=image_phase,
                 message_focus=(
-                    "本次 deep_report 没有触发，因为用户的基础图片分析还在处理中。"
-                    "不要告诉用户深度报告已经安排或会自动触发；"
-                    "主 Agent 可以继续正常陪用户聊天、安抚情绪、基于可见照片做温和基础观察；"
-                    "等基础分析完成且话题仍在延续时，可以再次尝试 deep_report_chat。"
+                    "基础图片分析还在处理中，暂时不能生成深度报告。"
+                    "先回应用户当前问题，再简短说明当前情况；"
+                    "如果已答应生成，就说等分析完成后继续处理。"
                 ),
                 facts=facts,
             )
 
-        if image_phase == "profile_sync_pending":
-            return CapabilityDecision(
-                allowed=False,
-                capability="deep_report",
-                reason="profile_not_ready",
-                phase="prerequisite_missing",
-                message_focus=(
-                    "本次 deep_report 没有触发，因为基础图片分析画像已经生成，但 Learned Skin Profile 还没有同步完成。"
-                    "不要告诉用户深度报告已经安排或会自动触发；主 Agent 可以继续正常陪用户聊天，等待画像同步。"
-                    "画像同步完成且话题仍在延续时，可以再次尝试 deep_report_chat。"
-                ),
-                facts=facts,
-            )
-
-        if image_phase == "profile_sync_failed":
-            return CapabilityDecision(
-                allowed=False,
-                capability="deep_report",
-                reason="profile_sync_failed",
-                phase="prerequisite_failed",
-                message_focus=(
-                    "本次 deep_report 没有触发，因为最新图片画像同步到 USER.md 失败。"
-                    "不要说报告已经安排；请提示用户稍后重试，必要时重新上传清晰正脸照。"
-                ),
-                facts=facts,
-            )
-
-        if image_phase == "failed":
-            return CapabilityDecision(
-                allowed=False,
-                capability="deep_report",
-                reason="image_analysis_failed",
-                phase="prerequisite_failed",
-                message_focus=(
-                    "本次 deep_report 没有触发，因为最近一次图片分析失败了。"
-                    "不要说报告已经安排；请引导用户重新上传一张清晰正脸照，然后再生成深度分析报告。"
-                ),
-                facts=facts,
-            )
-
-        if image_phase != "ready":
-            return CapabilityDecision(
-                allowed=False,
-                capability="deep_report",
-                reason="profile_not_ready",
-                phase="prerequisite_missing",
-                message_focus=(
-                    "本次 deep_report 没有触发，因为最新图片分析结果还没有完成画像同步。"
-                    "不要告诉用户深度报告已经安排或会自动触发；"
-                    "主 Agent 可以继续正常陪用户聊天，等待 skin_profile_sync 将最新画像写入 USER.md。"
-                    "同步完成且话题仍在延续时，可以再次尝试 deep_report_chat。"
-                ),
-                facts=facts,
-            )
-
-        if not facts["has_fresh_image_today"] and not facts["user_md_updated_after_latest_report"]:
+        if image_phase != _REPORT_READY_IMAGE_PHASE or (
+            not facts["has_fresh_image_today"] and not facts["user_md_updated_after_latest_report"]
+        ):
             return CapabilityDecision(
                 allowed=False,
                 capability="deep_report",
                 reason="need_fresh_photo",
-                phase="prerequisite_stale",
+                phase="stale" if image_phase == _REPORT_READY_IMAGE_PHASE else image_phase,
                 message_focus=(
-                    "深度报告这次还不能生成：今天没有新的皮肤照片，USER.md 也没有比上次报告更新。"
-                    "不要说报告已经安排；请自然告诉用户需要先上传一张清晰正脸照，再生成新的深度分析报告。"
+                    "深度报告这次还不能生成：需要先有一张今天可用的清晰正脸自拍。"
+                    "不要说报告已经安排；请自然告诉用户先上传或重拍一张清晰正脸照，"
+                    "等基础分析可用后再生成新的深度分析报告。"
                 ),
                 facts=facts,
             )
@@ -225,6 +158,16 @@ class DeepReportReadiness:
         return await self._runtime_task_repo.find_latest_task_for(
             tenant_key=tenant_key,
             task_type=str(task_type),
+        )
+
+    async def _latest_deep_report_dispatch(self, tenant_key: str) -> dict[str, Any] | None:
+        if self._runtime_task_repo is None or not hasattr(self._runtime_task_repo, "find_latest_by_scope_key"):
+            return None
+        session_key = f"deep_report:{tenant_key}"
+        return await self._runtime_task_repo.find_latest_by_scope_key(
+            tenant_key=tenant_key,
+            task_type=str(MojingTaskType.SUBAGENT_DISPATCH),
+            scope_key=f"{MojingTaskType.SUBAGENT_DISPATCH}:{session_key}",
         )
 
     async def _user_md_metadata(self, tenant_key: str) -> dict[str, Any] | None:
@@ -257,3 +200,26 @@ def _report_time(report: dict[str, Any] | None) -> str | None:
     if not report:
         return None
     return stringify_time(report.get("create_time") or report.get("update_time"))
+
+
+def _deep_report_image_phase(status: Any) -> str:
+    if status is None:
+        return "no_photo"
+    if not getattr(status, "has_image", False):
+        return "no_photo"
+    phase = normalize_status(getattr(status, "phase", ""))
+    if phase in ACTIVE_STATUSES or phase in {"ready", "asset_available", "failed", "no_photo"}:
+        return phase
+    if phase in {"profile_available", "succeeded", "user_md_synced", "profile_sync_pending", "profile_sync_failed"}:
+        return _REPORT_READY_IMAGE_PHASE
+    latest_job = getattr(status, "latest_job", None) or {}
+    raw = normalize_status(latest_job.get("status") or "stored") or "stored"
+    if raw in ACTIVE_STATUSES:
+        return raw
+    if raw in {"succeeded", "profile_available", "user_md_synced"}:
+        return _REPORT_READY_IMAGE_PHASE
+    if raw in {"uploaded", "stored", "asset_available", "", "unknown"}:
+        return "asset_available"
+    if raw == "failed":
+        return "failed"
+    return raw

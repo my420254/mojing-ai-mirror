@@ -41,6 +41,7 @@ class CapabilityReadinessService:
             image_analysis_readiness=ImageAnalysisReadiness(
                 image_repo=image_repo,
                 document_repo=document_repo,
+                runtime_task_repo=runtime_task_repo,
                 skin_profile_repo=skin_profile_repo,
                 timezone_name=timezone_name,
             ),

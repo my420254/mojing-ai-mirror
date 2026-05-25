@@ -17,10 +17,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Callable
 
 from simpleclaw.context.builder import ContextBuilder
-from simpleclaw.context.providers import (
-    AttentionPlacement,
-    MemoryDynamicContextProvider,
-)
+from simpleclaw.context.providers import MemoryDynamicContextProvider
 from simpleclaw.tools.base import Tool
 from simpleclaw.tools.registry import ToolRegistry
 
@@ -38,7 +35,6 @@ from Mojing.context import (
     SkinDiaryHandoffRuntimeTaskAttentionProvider,
     SkincareCabinetResearchRuntimeTaskAttentionProvider,
     SelfieAgeContextProvider,
-    TopicAttentionProvider,
     main_agent_document_specs,
 )
 from Mojing.skills import get_main_skill_registry
@@ -54,7 +50,6 @@ if TYPE_CHECKING:
     from Mojing.storage.action_usage_repo import ActionUsageRepository
     from Mojing.storage.skin_profile_repo import SkinProfileRepository
     from Mojing.storage.tenant_state_repo import TenantStateRepository
-    from Mojing.storage.topic_repo import TopicRepository
     from simpleclaw.tools.invocation import ToolInvocationStore
 
 
@@ -73,7 +68,6 @@ class MainAgent:
         db: "Database",
         document_repo: "DocumentRepository",
         image_repo: "ImageRepository",
-        topic_repo: "TopicRepository",
         base_registry: ToolRegistry,
         tool_factories: list[Callable[[str], Tool]] | None = None,
         device_tool_factories: list[Callable[[str], Tool]] | None = None,
@@ -89,7 +83,6 @@ class MainAgent:
         self._db = db
         self._document_repo = document_repo
         self._image_repo = image_repo
-        self._topic_repo = topic_repo
         self._base_registry = base_registry
         self._tool_factories = tool_factories or []
         self._device_tool_factories = device_tool_factories or []
@@ -181,20 +174,9 @@ class MainAgent:
             ),
         ]
 
-    def _attention_providers(
-        self,
-        *,
-        topic_placement: AttentionPlacement = "before_last_user",
-    ):
+    def _attention_providers(self):
         providers = [
             ImageUploadAttentionProvider(),
-            TopicAttentionProvider(
-                topic_repo=self._topic_repo,
-                tenant_state_repo=self._tenant_state_repo,
-                seed_initial_from_stage=True,
-                source="topic_reminder",
-                placement=topic_placement,
-            ),
             *self._runtime_task_attention_providers(),
             *self._skincare_cabinet_runtime_task_providers(),
             EvidenceAttentionProvider(),
@@ -255,6 +237,7 @@ class MainAgent:
         image_analysis_readiness = ImageAnalysisReadiness(
             image_repo=self._image_repo,
             document_repo=self._document_repo,
+            runtime_task_repo=self._runtime_task_repo,
             skin_profile_repo=self._skin_profile_repo,
         )
         readiness = DeepReportReadiness(
@@ -313,6 +296,7 @@ class MainAgent:
         image_analysis_readiness = ImageAnalysisReadiness(
             image_repo=self._image_repo,
             document_repo=self._document_repo,
+            runtime_task_repo=self._runtime_task_repo,
             skin_profile_repo=self._skin_profile_repo,
         )
         deep_report_readiness = DeepReportReadiness(

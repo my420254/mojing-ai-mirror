@@ -9,7 +9,6 @@ from Mojing.harness.readiness.base import (
     ACTIVE_STATUSES,
     CapabilityDecision,
     status_of,
-    stringify_time,
 )
 from Mojing.runtime.task_types import MojingTaskType
 from Mojing.utils.skin_diary_time import (
@@ -36,8 +35,8 @@ class SkinDiaryGenerationReadiness:
         runtime_task_repo: "RuntimeTaskRepository | None" = None,
         now_fn: Any | None = None,
     ) -> None:
-        self._document_repo = document_repo
-        self._skin_profile_repo = skin_profile_repo
+        # Profile readiness is owned by the image-analysis/sync pipeline.
+        del document_repo, skin_profile_repo
         self._skin_diary_result_repo = skin_diary_result_repo
         self._runtime_task_repo = runtime_task_repo
         self._now_fn = now_fn
@@ -63,36 +62,6 @@ class SkinDiaryGenerationReadiness:
                 reason="missing_context",
                 phase="blocked",
                 message_focus="当前缺少用户上下文，先不要生成新版肌肤日记。",
-                facts=facts,
-            )
-
-        profile = await self._latest_profile(tenant_key)
-        facts["latest_profile_id"] = profile.get("profile_id") if profile else None
-        facts["latest_profile_sync_status"] = str((profile or {}).get("sync_status") or "").strip().lower()
-        facts["latest_profile_synced_to_user_doc_at"] = stringify_time((profile or {}).get("synced_to_user_doc_at"))
-        facts["latest_profile_created_at"] = stringify_time((profile or {}).get("created_at"))
-        if not profile:
-            return CapabilityDecision(
-                allowed=False,
-                capability="skin_diary_generation",
-                reason="need_skin_profile",
-                phase="prerequisite_missing",
-                message_focus=(
-                    "当前还没有可用于生成肌肤日记的皮肤画像。"
-                    "请先引导用户上传清晰皮肤照，等基础分析完成后再生成。"
-                ),
-                facts=facts,
-            )
-        if facts["latest_profile_sync_status"] and facts["latest_profile_sync_status"] not in {"synced", "skipped"}:
-            return CapabilityDecision(
-                allowed=False,
-                capability="skin_diary_generation",
-                reason="skin_profile_not_synced",
-                phase="in_progress",
-                message_focus=(
-                    "最新皮肤画像还没有同步完成，当前先不要生成新版肌肤日记。"
-                    "请先基于已有日记或当前对话继续沟通。"
-                ),
                 facts=facts,
             )
 
@@ -162,11 +131,6 @@ class SkinDiaryGenerationReadiness:
             message_focus="肌肤日记生成前置条件已满足，可以触发。",
             facts=facts,
         )
-
-    async def _latest_profile(self, tenant_key: str) -> dict[str, Any] | None:
-        if self._skin_profile_repo is None:
-            return None
-        return await self._skin_profile_repo.get_latest(tenant_key)
 
     async def _latest_task(self, tenant_key: str) -> dict[str, Any] | None:
         if self._runtime_task_repo is None:

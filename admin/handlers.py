@@ -118,25 +118,25 @@ async def admin_preview_postprocess(request: Request) -> JSONResponse:
 
 
 async def admin_preview_cold_path(request: Request) -> JSONResponse:
-    """POST /admin/preview/cold_path — path 1: topic tracking prompt (no memory actions)."""
+    """POST /admin/preview/cold_path — obligation extraction prompt."""
     try:
         body = await request.json()
     except Exception as exc:
         return JSONResponse({"error": f"bad request: {exc}"}, status_code=400)
     try:
-        from nanobot.memory.prompts.cold_path import build_cold_path_prompt
-
-        current_topics = body.get("current_topics") or {}
-        if isinstance(current_topics, str):
-            current_topics = json.loads(current_topics)
-        prompt = build_cold_path_prompt(
-            current_topics=current_topics,
-            memory_index=[],
-            archivable_labels=[],
-            origin_user_message=str(body.get("user_message") or ""),
-            assistant_reply=str(body.get("assistant_reply") or ""),
-            include_memory_actions=False,
+        from Mojing.agent.cold_path import (
+            _COLD_PATH_PROMPT_PATH,
+            _fill_user_template,
+            _load_split_prompt,
         )
+
+        system_prompt, user_template = _load_split_prompt(_COLD_PATH_PROMPT_PATH)
+        user_prompt = _fill_user_template(
+            template=user_template,
+            user_message=str(body.get("user_message") or ""),
+            assistant_reply=str(body.get("assistant_reply") or ""),
+        )
+        prompt = f"[SYSTEM]\n{system_prompt}\n\n{'─' * 60}\n\n[USER]\n{user_prompt}"
         return JSONResponse({"prompt": prompt})
     except Exception as exc:
         logger.exception("admin_preview_cold_path error")

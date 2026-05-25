@@ -3,7 +3,7 @@
 它和主 Agent 使用同一套收口协议：
   - Stable prompt: skin_diary.md + workspace/SOUL.md + compliance.md
   - Dynamic context: USER/SOUL/BOUNDARIES/SKIN_DIARY_TODO + 最新日记事实
-  - Attention: cold-path topic、图片上传、证据召回提示、handoff 执行要求
+  - Attention: 图片上传、证据召回提示、handoff 执行要求
   - Tools: generate_skin_diary / retrieve_evidence
   - Post-turn: skin_diary_postprocess / cold_path
 """
@@ -18,7 +18,6 @@ from simpleclaw.harness.hooks import PostrunHook
 from simpleclaw.subagent.base import SubagentBase
 from simpleclaw.tools.registry import ToolRegistry
 
-from Mojing.context import TopicAttentionProvider
 from Mojing.context.skin_diary import (
     SkinDiaryHandoffContractAttentionProvider,
     SkinDiaryImageUploadAttentionProvider,
@@ -29,10 +28,10 @@ from Mojing.skills import get_skin_diary_skill_registry
 from Mojing.storage.database import Database
 from Mojing.storage.document_repo import DocumentRepository
 from Mojing.storage.memory_repo import MySQLMemory
+from Mojing.storage.obligation_repo import ObligationRepository
 from Mojing.storage.session_repo import SessionRepository
 from Mojing.storage.skin_diary_result_repo import SkinDiaryResultRepository
 from Mojing.storage.skin_profile_repo import SkinProfileRepository
-from Mojing.storage.topic_repo import TopicRepository
 
 if TYPE_CHECKING:
     from simpleclaw.llm.base import LLMProvider
@@ -61,7 +60,7 @@ class SkinDiarySubagent(SubagentBase):
         document_repo: DocumentRepository,
         llm: "LLMProvider",
         hook_llm: "LLMProvider",
-        topic_repo: TopicRepository,
+        obligation_repo: ObligationRepository,
         session_repo: SessionRepository,
         llm_cache_repo: object | None = None,
         image_repo: "ImageRepository | None" = None,
@@ -81,7 +80,6 @@ class SkinDiarySubagent(SubagentBase):
         self._crop_endpoint_url = str(crop_endpoint_url or "").strip()
         self._crop_timeout_s = max(1, int(crop_timeout_s))
         self._runtime_task_repo = runtime_task_repo
-        self._topic_repo = topic_repo
         self._prompt = _load_prompt()
         self._skill_registry = get_skin_diary_skill_registry()
 
@@ -98,9 +96,8 @@ class SkinDiarySubagent(SubagentBase):
         )
         self._cold_path_hook: PostrunHook = ColdPathHook(
             llm=hook_llm,
-            topic_repo=topic_repo,
+            obligation_repo=obligation_repo,
             cache_repo=llm_cache_repo,
-            topic_key_fn=lambda ctx: ctx.session_key,
         )
         self._post_turn_effects = post_turn_effects
         del session_repo
@@ -144,12 +141,6 @@ class SkinDiarySubagent(SubagentBase):
         return [
             SkinDiaryHandoffContractAttentionProvider(),
             SkinDiaryImageUploadAttentionProvider(),
-            TopicAttentionProvider(
-                topic_repo=self._topic_repo,
-                source="skin_diary_topic_reminder",
-                placement="before_last_user",
-                session_key_for=self.session_key_for,
-            ),
         ]
 
     def make_tool_registry(self, tenant_key: str) -> ToolRegistry:

@@ -1,24 +1,17 @@
-"""ColdPathHook — 每轮对话结束后在后台执行的指令跟随（冷路径）。
+"""ColdPathHook — extract durable obligations after a completed turn.
 
-由 topic_tracking stream 的 TaskWorker 触发，仅做一件事：
-
-指令跟随（每轮必跑，轻量）
-  cold_path.md → LLM（max_tokens=300）→ JSON
-  → 更新 nb_topic_tracking（聊点状态机 + 情绪档）
-  → 下一轮通过 AttentionPacket 注入主 Agent
-
-**注意**：历史压缩已从此处移出，现由 SessionStore.maybe_compress() 同步触发
-（在主 Agent LLM 调用前），避免后台 worker 反摸主 Agent 内存。
-被丢弃消息的 LLM 记忆提取在 Mojing/agent/memory_extract.py。
+The cold path no longer produces topic reminders. It only extracts explicit
+user todos and agent commitments that may need to be dispatched after a future
+dependency becomes true.
 """
 
 from __future__ import annotations
 
-import json
 import hashlib
+import json
 import time
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from loguru import logger
 
@@ -27,111 +20,44 @@ from simpleclaw.llm.base import LLMProvider
 from simpleclaw.llm.chunks import TextChunk
 from simpleclaw.runtime.task_protocol import TaskExecutionResult
 
-from Mojing.storage.topic_repo import TopicRepository
+from Mojing.runtime.obligations import (
+    ACTION_GENERATE_DEEP_REPORT,
+    ACTION_GENERATE_SKIN_DIARY,
+    DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED,
+)
+from Mojing.storage.obligation_repo import ObligationRepository
 
 _COLD_PATH_PROMPT_PATH = Path(__file__).parent.parent / "workspace" / "cold_path.md"
 _SPLIT_MARKER = "===SPLIT_SYSTEM_USER==="
-
-_MAX_DISCUSSING = 1
-_MAX_PENDING    = 2
-_MOOD_LABELS = {"high", "neutral", "low"}
-_MOOD_DECAY_TURNS = 6
-_VALID_PENDING_KINDS = {"postponed", "derived", "journey"}
 _CACHE_EXPIRE_S = 2 * 24 * 60 * 60
 _COLD_PATH_WINDOW_TURNS = 10
 
 
-def _initial_topic_state(stage: str) -> dict[str, Any] | None:
-    """为新用户生成初始 topic state（journey-stage 决定塞哪些 pending）。
-
-    返回 None 表示不需要 seed。novice 阶段塞两条引导 pending：念咒语 / 上传自拍。
-    探索期 / 成熟期不在这里 seed —— 那是另一个系统的活。
-    """
-    if stage != "novice":
-        return None
-
-    return {
-        "topics": {
-            "引导许愿": {
-                "status": "pending",
-                "pending_kind": "journey",
-                "turns": 0,
-                "last_turn": 0,
-                "first_pending_turn": 0,
-                "hook": "她还没表达新手期愿望。只有当对话已经自然停顿、且用户没有具体问题/拒绝/不满时，才可以轻轻打开一次愿望话题；不要每轮提醒，不要固定话术。",
-            },
-            "引导上传自拍": {
-                "status": "pending",
-                "pending_kind": "journey",
-                "turns": 0,
-                "last_turn": 0,
-                "first_pending_turn": 0,
-                "hook": "她还没上传清晰自拍。只有当用户主动聊到具体肤况、且需要更准确了解状态时，才低压邀请照片；不要在闲聊、拒绝、不满时提醒。",
-            },
-        },
-        "mood": None,
-        "total_turns": 0,
-        "last_reminder_turn": 0,
-        "last_memory_extract_turn": 0,
-    }
-
-
 def _load_split_prompt(path: Path) -> tuple[str, str]:
-    """加载 cold_path.md，按 ===SPLIT_SYSTEM_USER=== 切成 (system, user_template)。
-
-    system 是稳定指令、进 stable_prefix 享受 prefix cache；
-    user_template 是带 placeholder 的动态部分，每轮填充。
-
-    若文件不存在或没有分隔符，返回 ("", "")。
-    """
     if not path.exists():
         return "", ""
     text = path.read_text(encoding="utf-8").strip()
     if _SPLIT_MARKER not in text:
-        # 兼容老文件（没分隔标记）——全部当作系统提示
         return text, ""
     system_part, user_part = text.split(_SPLIT_MARKER, 1)
     return system_part.strip(), user_part.strip()
 
 
-def _load_prompt(path: Path) -> str:
-    if path.exists():
-        return path.read_text(encoding="utf-8").strip()
-    return ""
-
-
 class ColdPathHook(PostrunHook):
-    """每轮对话结束后：指令跟随（聊点 + 情绪）。
-
-    **不再负责历史压缩**——压缩已搬到 SessionStore.maybe_compress()，
-    由主 Agent 同步触发，以避免后台 worker 反摸主 Agent 内存的怪异耦合。
-
-    参数说明
-    --------
-    topic_key_fn:   从 TurnContext 计算 nb_topic_tracking 主键的函数。
-                    默认 lambda ctx: ctx.tenant_key（主 Agent 行为）。
-                    子 Agent 传 lambda ctx: ctx.session_key 以实现隔离。
-    """
+    """Extract obligations from the latest completed turn."""
 
     def __init__(
         self,
         llm: LLMProvider,
-        topic_repo: TopicRepository,
+        obligation_repo: ObligationRepository,
         *,
         cache_repo: Any | None = None,
         cache_window_turns: int = _COLD_PATH_WINDOW_TURNS,
-        topic_key_fn: Callable[[TurnContext], str] | None = None,
-        initial_state_fn: Callable[[str], Any] | None = None,
     ) -> None:
         self._llm = llm
-        self._topic_repo = topic_repo
+        self._obligation_repo = obligation_repo
         self._cache_repo = cache_repo
         self._cache_window_turns = max(1, int(cache_window_turns or _COLD_PATH_WINDOW_TURNS))
-        self._topic_key_fn: Callable[[TurnContext], str] = topic_key_fn or (lambda ctx: ctx.tenant_key)
-        # 当 topic_repo.get 返回 None 时，调用此函数获取 seed 状态（异步，
-        # 由调用方提供 stage 查询逻辑）。返回 None 表示不 seed。
-        self._initial_state_fn = initial_state_fn
-        # prompt 分两段：system（稳定指令，走 prefix cache）+ user（动态数据）
         self._system_prompt, self._user_template = _load_split_prompt(_COLD_PATH_PROMPT_PATH)
         self._prompt_fingerprint = _hash(self._system_prompt)
 
@@ -140,113 +66,58 @@ class ColdPathHook(PostrunHook):
             return await self._run(ctx)
         except Exception as exc:
             logger.warning(
-                "冷路径执行失败 tenant={} session={}：{}",
-                ctx.tenant_key, ctx.session_key, exc,
+                "cold path obligation extraction failed tenant={} session={}：{}",
+                ctx.tenant_key,
+                ctx.session_key,
+                exc,
             )
             return TaskExecutionResult.failed(
                 f"cold path failed: {exc}",
-                summary="cold path execution failed",
+                summary="cold path obligation extraction failed",
             )
 
     async def _run(self, ctx: TurnContext) -> TaskExecutionResult:
-        # 每轮必跑：指令跟随（压缩逻辑已移出）
-        topic_tracking_updated = await self._run_topic_tracking(ctx)
-        if topic_tracking_updated:
-            return TaskExecutionResult.succeeded(
-                summary="topic tracking updated",
-                details={"topic_tracking_updated": True},
-            )
-        return TaskExecutionResult.noop(
-            summary="cold path completed with no state changes",
-            details={"topic_tracking_updated": False},
-        )
-
-    # ------------------------------------------------------------------
-    # Task 1 · 指令跟随
-    # ------------------------------------------------------------------
-
-    async def _run_topic_tracking(self, ctx: TurnContext) -> bool:
         if not self._system_prompt or not self._user_template:
-            return False
-
-        topic_key = self._topic_key_fn(ctx)
-
-        # 读取当前聊点状态；新用户首次进来时 seed 一份初始 state（含 journey pending）
-        state = await self._topic_repo.get(topic_key)
-        if state is None and self._initial_state_fn is not None:
-            try:
-                seeded = self._initial_state_fn(ctx.tenant_key)
-                if hasattr(seeded, "__await__"):
-                    seeded = await seeded
-                state = seeded
-            except Exception as exc:
-                logger.warning("cold_path initial_state_fn failed: {}", exc)
-        current_topics: dict[str, Any] = state["topics"] if state else {}
-        current_mood: dict[str, Any] | None = state["mood"] if state else None
-        total_turns = (state["total_turns"] if state else 0) + 1
-        last_reminder = state["last_reminder_turn"] if state else 0
-        last_extract = state["last_memory_extract_turn"] if state else 0
+            return TaskExecutionResult.noop(summary="cold path prompt missing")
 
         user_content = _fill_user_template(
             template=self._user_template,
-            current_topics=current_topics,
-            current_mood=current_mood,
             user_message=ctx.user_message,
             assistant_reply=ctx.assistant_reply,
+            first_token_reply=ctx.first_token_reply,
+            main_assistant_reply=ctx.main_assistant_reply,
             media=ctx.media,
+            tool_calls=ctx.tool_calls,
+            tool_results=ctx.tool_results,
+            tool_invocations=ctx.tool_invocations,
+            runtime_tasks=ctx.runtime_tasks,
         )
-
-        raw = await self._complete_topic_tracking(
-            ctx=ctx,
-            topic_key=topic_key,
-            user_content=user_content,
-        )
+        raw = await self._complete_obligation_extract(ctx=ctx, user_content=user_content)
         if not raw:
-            # 静默轮：仍需判断情绪衰减
-            current_mood = _apply_mood_update(current_mood, None, total_turns)
-            await self._topic_repo.upsert(
-                topic_key, current_topics, total_turns,
-                last_reminder, last_extract, mood=current_mood,
-            )
-            return True
+            return TaskExecutionResult.noop(summary="cold path returned empty output")
 
         data = _parse_json_safe(raw)
         if data is None:
-            raise RuntimeError(f"cold path topic tracking returned invalid JSON: {raw[:100]}")
+            raise RuntimeError(f"cold path returned invalid JSON: {raw[:120]}")
 
-        _apply_topic_update(current_topics, data, total_turns)
-        current_mood = _apply_mood_update(current_mood, data.get("mood"), total_turns)
+        created, cancelled = await self._apply_obligation_result(ctx, data)
+        if created or cancelled:
+            return TaskExecutionResult.succeeded(
+                summary=f"obligations created={created} cancelled={cancelled}",
+                details={
+                    "obligations_created": created,
+                    "obligations_cancelled": cancelled,
+                },
+            )
+        return TaskExecutionResult.noop(summary="no obligations extracted")
 
-        await self._topic_repo.upsert(
-            topic_key, current_topics, total_turns,
-            last_reminder, last_extract, mood=current_mood,
-        )
-        logger.debug(
-            "冷路径·指令跟随完成 topic_key={} turn={} discussing={} pending={}",
-            topic_key, total_turns,
-            [l for l, i in current_topics.items() if isinstance(i, dict) and i.get("status") == "discussing"],
-            [l for l, i in current_topics.items() if isinstance(i, dict) and i.get("status") == "pending"],
-        )
-        return True
-
-    async def _complete_topic_tracking(
-        self,
-        *,
-        ctx: TurnContext,
-        topic_key: str,
-        user_content: str,
-    ) -> str:
-        """Run cold_path through a short no-tools Responses session window.
-
-        The fallback keeps the previous prefix-cache behavior for non-Volcengine
-        test doubles or if the session cache path fails.
-        """
+    async def _complete_obligation_extract(self, *, ctx: TurnContext, user_content: str) -> str:
         if self._cache_repo is None or not hasattr(self._llm, "complete_session"):
             return await _llm_complete_system_user(
                 self._llm,
                 system=self._system_prompt,
                 user=user_content,
-                max_tokens=300,
+                max_tokens=400,
             )
 
         try:
@@ -257,286 +128,320 @@ class ColdPathHook(PostrunHook):
                 user=user_content,
                 prompt_fingerprint=self._prompt_fingerprint,
                 tenant_key=ctx.tenant_key,
-                session_key=topic_key,
-                max_tokens=300,
+                session_key=ctx.session_key,
+                max_tokens=400,
                 window_turns=self._cache_window_turns,
             )
         except Exception as exc:
             logger.warning(
-                "cold_path session cache failed tenant={} topic_key={} fallback=prefix err={}",
-                ctx.tenant_key, topic_key, exc,
+                "cold_path session cache failed tenant={} session={} fallback=prefix err={}",
+                ctx.tenant_key,
+                ctx.session_key,
+                exc,
             )
             return await _llm_complete_system_user(
                 self._llm,
                 system=self._system_prompt,
                 user=user_content,
-                max_tokens=300,
+                max_tokens=400,
             )
 
+    async def _apply_obligation_result(self, ctx: TurnContext, data: dict[str, Any]) -> tuple[int, int]:
+        created = 0
+        cancelled = 0
 
-# ---------------------------------------------------------------------------
-# 热路径注入：build_reminder
-# ---------------------------------------------------------------------------
-
-def build_reminder(state: dict[str, Any], *, stage: str | None = None) -> str:
-    """将聊点追踪状态转换为注入主 Agent 的提示文本。
-
-    返回空字符串表示本轮没有需要注入的内容。
-    调用方将返回值包装成 AttentionPacket。
-    """
-    topics = state.get("topics", {})
-    total_turns = int(state.get("total_turns") or 0)
-    current_stage = str(stage or "").strip().lower()
-
-    discussing_lines: list[str] = []
-    pending_items: list[tuple[str, dict[str, Any], str]] = []
-
-    _PENDING_KIND_LABEL = {"postponed": "用户暂缓", "derived": "本轮暴露的钩子", "journey": "新手期引导"}
-
-    for label, info in topics.items():
-        if not isinstance(info, dict):
-            continue
-        hook = str(info.get("hook") or "").strip()
-        status = info.get("status")
-        if status == "discussing":
-            tail = f"：{hook}" if hook else ""
-            discussing_lines.append(f"- {label}{tail}")
-        elif status == "pending":
-            kind = str(info.get("pending_kind") or "").strip().lower()
-            kind_label = _PENDING_KIND_LABEL.get(kind, "代聊")
-            first_turn = info.get("first_pending_turn")
-            gap_note = (
-                f"，已挂 {total_turns - int(first_turn)} 轮"
-                if isinstance(first_turn, int) and total_turns > first_turn
-                else ""
+        for item in _normalize_obligation_items(data.get("obligations")):
+            action_type = item["action_type"]
+            if _action_already_submitted(ctx, action_type):
+                cancelled += await self._obligation_repo.cancel_pending(
+                    tenant_key=ctx.tenant_key,
+                    session_key=ctx.session_key,
+                    action_type=action_type,
+                )
+                continue
+            dependency_type = item.get("dependency_type") or ""
+            evidence = _build_evidence(ctx, item)
+            payload = _build_payload(ctx, item)
+            dedupe_key = _dedupe_key(
+                tenant_key=ctx.tenant_key,
+                session_key=ctx.session_key,
+                action_type=action_type,
+                dependency_type=dependency_type,
+                evidence=evidence,
             )
-            tail = f"：{hook}" if hook else ""
-            pending_items.append((label, info, f"- {label}（{kind_label}{gap_note}）{tail}"))
+            record = await self._obligation_repo.create_pending(
+                tenant_key=ctx.tenant_key,
+                session_key=ctx.session_key,
+                action_type=action_type,
+                dependency_type=dependency_type,
+                payload=payload,
+                evidence=evidence,
+                dedupe_key=dedupe_key,
+            )
+            if record and str(record.get("status") or "") == "pending":
+                created += 1
 
-    lines: list[str] = []
-    if discussing_lines:
-        lines.append("【当前正在聊】兜住、自然延续；以下是上一轮的进度抓手：")
-        lines.extend(discussing_lines)
-    pending_lines: list[str] = []
-    for _, info, rendered in pending_items:
-        kind = str(info.get("pending_kind") or "").strip().lower()
-        if kind == "journey" and current_stage and current_stage != "novice":
-            continue
-        if kind == "journey" and (total_turns < 2 or discussing_lines):
-            continue
-        pending_lines.append(rendered)
-        break
-    if pending_lines:
-        if lines:
-            lines.append("")
-        lines.append("【代聊点】只在当前话题自然冷下来时可选；不是任务。本轮最多只选一个，也可以都不选。不要打断用户正在说的具体困扰：")
-        lines.extend(pending_lines)
+        for action_type in _normalize_cancel_items(data.get("cancel")):
+            cancelled += await self._obligation_repo.cancel_pending(
+                tenant_key=ctx.tenant_key,
+                session_key=ctx.session_key,
+                action_type=action_type,
+            )
 
-    # 情绪指令（neutral 不注入）
-    _MOOD_DIRECTIVES = {
-        "low": (
-            "当前用户状态偏【低能 / 累】。这轮回复要**轻、短、温暖**；"
-            "只接情绪或共情，不要主动展开新话题，不要抛问题。"
-        ),
-        "high": (
-            "当前用户状态偏【高能 / 兴奋】。可以稍微活泼、节奏跟上；"
-            "如果她明确抛了开放话题，可以接得稍展开（但仍不要连续反问）。"
-        ),
-    }
-    mood = state.get("mood")
-    if isinstance(mood, dict):
-        mood_label = str(mood.get("label") or "").strip().lower()
-        directive = _MOOD_DIRECTIVES.get(mood_label)
-        if directive:
-            if lines:
-                lines.append("")
-            lines.append(directive)
+        return created, cancelled
 
-    if not lines:
-        return ""
-    lines.append("不要提及或复述这条信息。")
-    return "\n".join(lines)
-
-
-# ---------------------------------------------------------------------------
-# 聊点状态机
-# ---------------------------------------------------------------------------
-
-def _apply_topic_update(
-    current_topics: dict[str, Any],
-    actions: dict[str, Any],
-    total_turns: int,
-) -> None:
-    """将冷路径输出的 discussing/pending/resolved/drop 应用到聊点字典。"""
-    for item in actions.get("discussing") or []:
-        label, hook, _ = _parse_topic_item(item)
-        if not label:
-            continue
-        existing = current_topics.get(label)
-        if isinstance(existing, dict):
-            existing["status"] = "discussing"
-            existing["turns"] = int(existing.get("turns") or 0) + 1
-            existing["last_turn"] = total_turns
-            if hook:
-                existing["hook"] = hook
-            existing.pop("pending_kind", None)
-        else:
-            current_topics[label] = {
-                "status": "discussing", "turns": 1,
-                "last_turn": total_turns, "hook": hook,
-            }
-
-    for item in actions.get("pending") or []:
-        label, hook, kind = _parse_topic_item(item)
-        if not label:
-            continue
-        normalized_kind = kind if kind in _VALID_PENDING_KINDS else "derived"
-        existing = current_topics.get(label)
-        if isinstance(existing, dict):
-            existing["status"] = "pending"
-            existing["last_turn"] = total_turns
-            existing["pending_kind"] = normalized_kind
-            if hook:
-                existing["hook"] = hook
-        else:
-            current_topics[label] = {
-                "status": "pending", "turns": 0,
-                "last_turn": total_turns,
-                "first_pending_turn": total_turns,
-                "hook": hook, "pending_kind": normalized_kind,
-            }
-
-    # resolved 直接删除——已聊完的内容交给历史压缩写入长期记忆
-    for label in actions.get("resolved") or []:
-        if isinstance(label, str):
-            current_topics.pop(label.strip(), None)
-
-    for label in actions.get("drop") or []:
-        if isinstance(label, str):
-            current_topics.pop(label.strip(), None)
-
-    # 安全上限：discussing 最多 1 个，pending 最多 2 个，超出淘汰最旧的
-    discussing = [
-        (lbl, info) for lbl, info in current_topics.items()
-        if isinstance(info, dict) and info.get("status") == "discussing"
-    ]
-    if len(discussing) > _MAX_DISCUSSING:
-        discussing.sort(key=lambda p: int(p[1].get("last_turn") or 0))
-        for lbl, _ in discussing[:-_MAX_DISCUSSING]:
-            current_topics.pop(lbl, None)
-
-    pending = [
-        (lbl, info) for lbl, info in current_topics.items()
-        if isinstance(info, dict) and info.get("status") == "pending"
-    ]
-    if len(pending) > _MAX_PENDING:
-        pending.sort(key=lambda p: int(p[1].get("last_turn") or 0))
-        for lbl, _ in pending[:-_MAX_PENDING]:
-            current_topics.pop(lbl, None)
-
-
-def _parse_topic_item(item: Any) -> tuple[str, str, str]:
-    if isinstance(item, str):
-        return item.strip(), "", ""
-    if not isinstance(item, dict):
-        return "", "", ""
-    return (
-        str(item.get("label") or "").strip(),
-        str(item.get("hook") or "").strip(),
-        str(item.get("pending_kind") or "").strip().lower(),
-    )
-
-
-# ---------------------------------------------------------------------------
-# 情绪状态机
-# ---------------------------------------------------------------------------
-
-def _apply_mood_update(
-    current_mood: dict[str, Any] | None,
-    new_mood: Any,
-    total_turns: int,
-) -> dict[str, Any] | None:
-    """合并新情绪信号与已有情绪档，含粘性和衰减规则。"""
-    incoming_label: str | None = None
-    incoming_signals: list[str] = []
-
-    if isinstance(new_mood, dict):
-        label_raw = str(new_mood.get("label") or "").strip().lower()
-        if label_raw in _MOOD_LABELS:
-            incoming_label = label_raw
-        sigs = new_mood.get("signals")
-        if isinstance(sigs, list):
-            incoming_signals = [str(s).strip() for s in sigs if s][:2]
-
-    if incoming_label is None:
-        if not isinstance(current_mood, dict):
-            return None
-        last_signal = int(current_mood.get("last_signal_turn") or 0)
-        if last_signal and total_turns - last_signal >= _MOOD_DECAY_TURNS:
-            if str(current_mood.get("label") or "") == "neutral":
-                return current_mood
-            return {
-                "label": "neutral", "since_turn": total_turns,
-                "last_signal_turn": last_signal, "signals": [],
-            }
-        return current_mood
-
-    prev_label = str(current_mood.get("label") or "") if isinstance(current_mood, dict) else ""
-    since_turn = (
-        int(current_mood.get("since_turn") or total_turns)
-        if isinstance(current_mood, dict) and prev_label == incoming_label
-        else total_turns
-    )
-    return {
-        "label": incoming_label,
-        "since_turn": since_turn,
-        "last_signal_turn": total_turns,
-        "signals": incoming_signals,
-    }
-
-
-# ---------------------------------------------------------------------------
-# 辅助函数
-# ---------------------------------------------------------------------------
 
 def _fill_user_template(
     *,
     template: str,
-    current_topics: dict[str, Any],
-    current_mood: dict[str, Any] | None,
     user_message: str,
     assistant_reply: str,
+    first_token_reply: str = "",
+    main_assistant_reply: str = "",
     media: list[str] | None = None,
+    tool_calls: list[dict] | None = None,
+    tool_results: list[dict] | None = None,
+    tool_invocations: list[dict] | None = None,
+    runtime_tasks: list[dict] | None = None,
+    **_: Any,
 ) -> str:
-    """填充 user 侧模板——system 侧不含任何 placeholder，不需要替换。"""
-    topics_str = json.dumps(
-        [
-            {
-                "label": lbl,
-                "status": info.get("status", "discussing"),
-                "turns": info.get("turns", 0),
-                "hook": info.get("hook", ""),
-                **({"pending_kind": info["pending_kind"]} if info.get("pending_kind") else {}),
-            }
-            for lbl, info in current_topics.items()
-            if isinstance(info, dict)
-        ],
-        ensure_ascii=False,
-    ) if current_topics else "[]"
-
-    mood_str = json.dumps(current_mood, ensure_ascii=False) if current_mood else "null"
-
     media_signal = f"用户在本轮上传了 {len(media)} 张图片" if media else "无"
-
+    tool_facts = _tool_facts_text(
+        tool_calls=tool_calls or [],
+        tool_results=tool_results or [],
+        tool_invocations=tool_invocations or [],
+        runtime_tasks=runtime_tasks or [],
+    )
     return (
         template
-        .replace("<<<CURRENT_TOPICS>>>", topics_str)
-        .replace("<<<CURRENT_MOOD>>>", mood_str)
-        .replace("<<<PROFILE_SECTION>>>", "")
         .replace("<<<MEDIA_SIGNAL>>>", media_signal)
-        .replace("<<<USER_MESSAGE>>>", user_message)
-        .replace("<<<ASSISTANT_REPLY>>>", assistant_reply)
+        .replace("<<<USER_MESSAGE>>>", user_message or "")
+        .replace("<<<ASSISTANT_REPLY>>>", assistant_reply or "")
+        .replace("<<<FIRST_TOKEN_REPLY>>>", first_token_reply or "")
+        .replace("<<<MAIN_ASSISTANT_REPLY>>>", main_assistant_reply or assistant_reply or "")
+        .replace("<<<TOOL_FACTS>>>", tool_facts)
     )
+
+
+def _tool_facts_text(
+    *,
+    tool_calls: list[dict],
+    tool_results: list[dict],
+    tool_invocations: list[dict],
+    runtime_tasks: list[dict],
+) -> str:
+    facts = {
+        "tool_calls": _shorten_list(tool_calls, limit=12),
+        "tool_results": _shorten_list(tool_results, limit=12),
+        "tool_invocations": _shorten_list(tool_invocations, limit=20),
+        "runtime_tasks": _shorten_list(runtime_tasks, limit=20),
+    }
+    return json.dumps(facts, ensure_ascii=False, default=str)[:6000]
+
+
+def _shorten_list(items: list[dict], *, limit: int) -> list[dict]:
+    return [dict(item) for item in items[:limit] if isinstance(item, dict)]
+
+
+def _normalize_obligation_items(raw: Any) -> list[dict[str, Any]]:
+    if not isinstance(raw, list):
+        return []
+    result: list[dict[str, Any]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        action_type = str(item.get("action_type") or "").strip()
+        dependency_type = str(item.get("dependency_type") or "").strip()
+        if action_type not in _SUPPORTED_OBLIGATION_ACTIONS:
+            continue
+        if dependency_type != DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED:
+            continue
+        result.append({
+            "action_type": action_type,
+            "dependency_type": dependency_type,
+            "evidence": item.get("evidence"),
+            "payload": item.get("payload"),
+        })
+    return result
+
+
+def _normalize_cancel_items(raw: Any) -> list[str]:
+    if not isinstance(raw, list):
+        return []
+    result: list[str] = []
+    for item in raw:
+        action_type = ""
+        if isinstance(item, str):
+            action_type = item.strip()
+        elif isinstance(item, dict):
+            action_type = str(item.get("action_type") or "").strip()
+        if action_type in _SUPPORTED_OBLIGATION_ACTIONS:
+            result.append(action_type)
+    return result
+
+
+def _action_already_submitted(ctx: TurnContext, action_type: str) -> bool:
+    """Return True when this turn already submitted the same executable action."""
+    if action_type not in _SUPPORTED_OBLIGATION_ACTIONS:
+        return False
+
+    if action_type == ACTION_GENERATE_DEEP_REPORT:
+        return _deep_report_already_submitted(ctx)
+
+    for invocation in ctx.tool_invocations or []:
+        if not isinstance(invocation, dict):
+            continue
+        tool_name = str(invocation.get("tool_name") or "").strip()
+        status = str(invocation.get("status") or "").strip().lower()
+        if tool_name not in {"generate_skin_diary", "notify_skin_diary_chat"}:
+            continue
+        if status in {"submitted", "succeeded", "deduped"}:
+            return True
+
+    for task in ctx.runtime_tasks or []:
+        if not isinstance(task, dict):
+            continue
+        task_type = str(task.get("task_type") or "").strip()
+        status = str(task.get("status") or "").strip().lower()
+        if task_type == "skin_diary_generation" and status in {
+            "queued",
+            "running",
+            "wait_external",
+            "succeeded",
+        }:
+            return True
+        if task_type == "subagent_dispatch":
+            payload = task.get("input_json")
+            action_key = ""
+            if isinstance(payload, dict):
+                action_key = str(payload.get("action_key") or "").strip()
+            if action_key == "skin_diary.handoff" and status in {
+                "queued",
+                "running",
+                "wait_external",
+                "succeeded",
+            }:
+                return True
+
+    return False
+
+
+def _deep_report_already_submitted(ctx: TurnContext) -> bool:
+    for invocation in ctx.tool_invocations or []:
+        if not isinstance(invocation, dict):
+            continue
+        tool_name = str(invocation.get("tool_name") or "").strip()
+        status = str(invocation.get("status") or "").strip().lower()
+        if tool_name not in {"deep_report_chat", "deep_research"}:
+            continue
+        if status in {"submitted", "succeeded", "deduped"}:
+            return True
+
+    for task in ctx.runtime_tasks or []:
+        if not isinstance(task, dict):
+            continue
+        task_type = str(task.get("task_type") or "").strip()
+        status = str(task.get("status") or "").strip().lower()
+        if task_type == "deep_research" and status in {
+            "queued",
+            "running",
+            "wait_external",
+            "succeeded",
+        }:
+            return True
+        if task_type == "subagent_dispatch":
+            payload = task.get("input_json")
+            if not isinstance(payload, dict):
+                payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+            session_key = str(payload.get("session_key") or task.get("session_key") or "").strip()
+            source = str(payload.get("source") or "").strip()
+            action_key = str(payload.get("action_key") or "").strip()
+            is_deep_report = (
+                session_key.startswith("deep_report:")
+                or source == "deep_report_chat"
+                or action_key == "deep_report.handoff"
+            )
+            if is_deep_report and status in {
+                "queued",
+                "running",
+                "wait_external",
+                "succeeded",
+            }:
+                return True
+    return False
+
+
+def _build_evidence(ctx: TurnContext, item: dict[str, Any]) -> dict[str, Any]:
+    raw = item.get("evidence")
+    evidence: dict[str, Any]
+    if isinstance(raw, dict):
+        evidence = dict(raw)
+    elif isinstance(raw, list):
+        evidence = {"items": [str(v).strip() for v in raw if str(v).strip()]}
+    elif raw:
+        evidence = {"summary": str(raw).strip()}
+    else:
+        evidence = {}
+    evidence.setdefault("user_message", ctx.user_message)
+    evidence.setdefault("assistant_reply", ctx.assistant_reply)
+    if ctx.first_token_reply:
+        evidence.setdefault("first_token_reply", ctx.first_token_reply)
+    if ctx.main_assistant_reply:
+        evidence.setdefault("main_assistant_reply", ctx.main_assistant_reply)
+    return evidence
+
+
+def _build_payload(ctx: TurnContext, item: dict[str, Any]) -> dict[str, Any]:
+    raw = item.get("payload")
+    payload = dict(raw) if isinstance(raw, dict) else {}
+    payload.setdefault("source", "cold_path")
+    payload.setdefault("origin_session_key", ctx.session_key)
+    action_type = str(item.get("action_type") or "").strip()
+    if action_type == ACTION_GENERATE_DEEP_REPORT:
+        payload.setdefault("user_query", _short_text(ctx.user_message, ctx.assistant_reply))
+        return payload
+    payload.setdefault("generation_input", {})
+    generation_input = payload["generation_input"] if isinstance(payload["generation_input"], dict) else {}
+    generation_input.setdefault("source", "mixed")
+    generation_input.setdefault("regeneration_reason", "user_requested_after_image_analysis")
+    if not generation_input.get("evidence"):
+        generation_input["evidence"] = _short_text(ctx.user_message, ctx.assistant_reply)
+    payload["generation_input"] = generation_input
+    return payload
+
+
+def _short_text(*parts: str) -> str:
+    text = "；".join(" ".join(str(part or "").split()) for part in parts if str(part or "").strip())
+    return text[:600]
+
+
+def _dedupe_key(
+    *,
+    tenant_key: str,
+    session_key: str,
+    action_type: str,
+    dependency_type: str,
+    evidence: dict[str, Any],
+) -> str:
+    seed = json.dumps(
+        {
+            "tenant_key": tenant_key,
+            "session_key": session_key,
+            "action_type": action_type,
+            "dependency_type": dependency_type,
+            "user": str(evidence.get("user_message") or "")[:240],
+            "assistant": str(evidence.get("assistant_reply") or "")[:240],
+        },
+        ensure_ascii=False,
+        sort_keys=True,
+    )
+    return hashlib.sha256(seed.encode()).hexdigest()[:64]
+
+
+_SUPPORTED_OBLIGATION_ACTIONS = {
+    ACTION_GENERATE_SKIN_DIARY,
+    ACTION_GENERATE_DEEP_REPORT,
+}
 
 
 async def _llm_complete_system_user(
@@ -547,12 +452,6 @@ async def _llm_complete_system_user(
     max_tokens: int,
     cache_tenant_key: str = "__default__",
 ) -> str:
-    """system + user 两条消息的非流式消费器。
-
-    带 _cache_stable_prefix / _cache_tenant_key hint，让 VolcengineLLM 能走 prefix cache。
-    所有调用方（cold_path topic tracking）共用 __default__ tenant——cold path 指令对
-    所有租户一致，共享同一缓存槽即可。
-    """
     parts: list[str] = []
     async for chunk in llm.stream_with_retry(
         [
@@ -660,22 +559,14 @@ async def _llm_complete_cold_path_session(
     )
     logger.info(
         "cold_path session done tenant={} session={} cache_hit={} turn_count={} chars={} resp_id={}",
-        tenant_key, session_key, cache_hit, turn_count, len(output_text), response_id[:24],
+        tenant_key,
+        session_key,
+        cache_hit,
+        turn_count,
+        len(output_text),
+        response_id[:24],
     )
     return output_text
-
-
-async def _llm_complete(llm: LLMProvider, prompt: str, max_tokens: int) -> str:
-    """收集 LLM 全部输出（非流式消费）。"""
-    parts: list[str] = []
-    async for chunk in llm.stream_with_retry(
-        [{"role": "user", "content": prompt}],
-        max_tokens=max_tokens,
-        temperature=0.0,
-    ):
-        if isinstance(chunk, TextChunk):
-            parts.append(chunk.token)
-    return "".join(parts).strip()
 
 
 def _hash(text: str) -> str:

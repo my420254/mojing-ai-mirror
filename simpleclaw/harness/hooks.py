@@ -36,6 +36,10 @@ class TurnContext:
     first_token_reply: str = ""  # first_token_llm 输出的短开场（可空）
     main_assistant_reply: str = ""  # 正式 Agent 输出，不含 first_token_reply（可空）
     postprocess_hints: list[dict] = field(default_factory=list)  # 工具给后台沉淀的结构化提示
+    tool_calls: list[dict] = field(default_factory=list)  # 本轮消息历史中的工具调用事实
+    tool_results: list[dict] = field(default_factory=list)  # 本轮工具结果事实
+    tool_invocations: list[dict] = field(default_factory=list)  # 工具调用落库事实
+    runtime_tasks: list[dict] = field(default_factory=list)  # 本轮 runtime task 状态事实
 
 
 class PostrunHook(ABC):

@@ -10,6 +10,7 @@ from simpleclaw.core.messages import ToolCall
 from Mojing.harness.readiness import (
     DeepReportReadiness,
     HistoricalImageReadiness,
+    ImageAnalysisReadiness,
     SkinDiaryGenerationReadiness,
 )
 from Mojing.harness.tool_gates import DeepReportGate, HistoricalImageGate, SkinDiaryGenerationGate
@@ -66,6 +67,19 @@ class _TaskRepo:
         del tenant_key
         return self.tasks.get(task_type)
 
+    async def find_latest_by_scope_key(
+        self,
+        *,
+        tenant_key: str,
+        task_type: str,
+        scope_key: str,
+    ) -> dict | None:
+        del tenant_key
+        task = self.tasks.get(f"{task_type}:{scope_key}")
+        if task is not None:
+            return task
+        return self.tasks.get(task_type)
+
 
 class _ReportRepo:
     def __init__(self, latest: dict | None = None) -> None:
@@ -111,8 +125,66 @@ def _today_utc_naive() -> datetime:
     return local.astimezone(timezone.utc).replace(tzinfo=None)
 
 
+class ImageAnalysisReadinessTest(unittest.IsolatedAsyncioTestCase):
+    async def test_succeeded_image_job_is_ready_without_profile_sync(self) -> None:
+        now = _today_utc_naive()
+        service = ImageAnalysisReadiness(
+            document_repo=_DocRepo("## Learned Skin Profile\n- acne: mild"),
+            image_repo=_ImageRepo(
+                now,
+                latest_record={
+                    "job_id": "image-job-1",
+                    "image_id": "image-1",
+                    "image_ref": "https://example.com/face.png",
+                    "status": "succeeded",
+                    "created_at": now,
+                    "updated_at": now,
+                },
+            ),
+            runtime_task_repo=_TaskRepo({"image_analysis": {"status": "wait_external", "task_id": "task-1"}}),
+            skin_profile_repo=_SkinProfileRepo({"profile_id": 1, "sync_status": "pending"}),
+        )
+
+        status = await service.get_latest_status("tenant-1")
+
+        self.assertEqual(status.phase, "ready")
+        self.assertEqual(status.facts["latest_image_status"], "ready")
+        self.assertEqual(status.facts["latest_image_status_raw"], "succeeded")
+        self.assertEqual(status.facts["image_analysis_task_status"], "wait_external")
+        self.assertEqual(status.facts["latest_profile_sync_status"], "pending")
+
+    async def test_runtime_active_status_overrides_uploaded_job(self) -> None:
+        now = _today_utc_naive()
+        service = ImageAnalysisReadiness(
+            image_repo=_ImageRepo(
+                now,
+                latest_record={
+                    "job_id": "image-job-1",
+                    "image_id": "image-1",
+                    "image_ref": "https://example.com/face.png",
+                    "status": "uploaded",
+                    "created_at": now,
+                    "updated_at": now,
+                },
+            ),
+            runtime_task_repo=_TaskRepo({
+                "image_analysis": {
+                    "status": "wait_external",
+                    "task_id": "task-1",
+                    "payload": {"job_id": "image-job-1"},
+                },
+            }),
+        )
+
+        status = await service.get_latest_status("tenant-1")
+
+        self.assertEqual(status.phase, "wait_external")
+        self.assertEqual(status.facts["image_analysis_task_status"], "wait_external")
+        self.assertTrue(status.facts["image_analysis_task_matches_latest_job"])
+
+
 class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
-    async def test_requires_photo_when_no_image_exists(self) -> None:
+    async def test_no_photo_does_not_use_removed_need_photo_reason(self) -> None:
         service = DeepReportReadiness(
             document_repo=_DocRepo("## Learned Skin Profile\n- acne: mild"),
             image_repo=_ImageRepo(None),
@@ -123,7 +195,8 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
         decision = await service.check_deep_report("tenant-1")
 
         self.assertFalse(decision.allowed)
-        self.assertEqual(decision.reason, "need_photo")
+        self.assertEqual(decision.reason, "need_fresh_photo")
+        self.assertEqual(decision.phase, "no_photo")
 
     async def test_allows_when_fresh_image_and_profile_are_ready(self) -> None:
         service = DeepReportReadiness(
@@ -139,7 +212,7 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(decision.allowed)
         self.assertEqual(decision.reason, "ready")
 
-    async def test_blocks_when_latest_image_profile_is_not_synced_even_if_user_md_has_old_profile(self) -> None:
+    async def test_allows_when_latest_image_analysis_succeeded_even_if_profile_sync_pending(self) -> None:
         now = _today_utc_naive()
         service = DeepReportReadiness(
             document_repo=_DocRepo("## Learned Skin Profile\n- acne: mild"),
@@ -159,10 +232,10 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
 
         decision = await service.check_deep_report("tenant-1")
 
-        self.assertFalse(decision.allowed)
-        self.assertEqual(decision.reason, "profile_not_ready")
-        self.assertEqual(decision.facts["image_analysis_phase"], "profile_sync_pending")
-        self.assertEqual(decision.facts["latest_image_status"], "profile_sync_pending")
+        self.assertTrue(decision.allowed)
+        self.assertEqual(decision.reason, "ready")
+        self.assertEqual(decision.facts["image_analysis_phase"], "ready")
+        self.assertEqual(decision.facts["latest_image_status"], "ready")
         self.assertEqual(decision.facts["latest_image_status_raw"], "succeeded")
         self.assertEqual(decision.facts["latest_profile_sync_status"], "pending")
 
@@ -183,10 +256,10 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(decision.allowed)
         self.assertEqual(decision.reason, "ready")
 
-    async def test_profile_not_ready_message_prefers_normal_chat(self) -> None:
+    async def test_gate_dedupes_when_deep_report_dispatch_is_running(self) -> None:
         now = _today_utc_naive()
         service = DeepReportReadiness(
-            document_repo=_DocRepo("## Basic Profile\n- no learned skin profile yet"),
+            document_repo=_DocRepo("## Learned Skin Profile\n- acne: mild"),
             image_repo=_ImageRepo(
                 now,
                 latest_record={
@@ -197,15 +270,31 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
                 },
             ),
             skin_profile_repo=_SkinProfileRepo({"profile_id": 1, "sync_status": "pending"}),
-            runtime_task_repo=_TaskRepo({"image_analysis": {"status": "succeeded"}}),
+            runtime_task_repo=_TaskRepo({
+                "subagent_dispatch:subagent_dispatch:deep_report:tenant-1": {
+                    "status": "queued",
+                    "task_id": "dispatch-1",
+                }
+            }),
             deep_report_repo=_ReportRepo(),
         )
+        gate = DeepReportGate(service)
+        ctx = ToolInvocationContext(
+            call=ToolCall(id="1", name="deep_report_chat", arguments={}),
+            tool=None,
+            tool_name="deep_report_chat",
+            params={},
+            tenant_key="tenant-1",
+        )
 
-        decision = await service.check_deep_report("tenant-1")
+        decision = await gate.before_tool(ctx)
 
+        self.assertIsNotNone(decision)
+        assert decision is not None
         self.assertFalse(decision.allowed)
-        self.assertEqual(decision.reason, "profile_not_ready")
-        self.assertIn("正常陪用户聊天", decision.message_focus)
+        self.assertEqual(decision.action, "deduped")
+        self.assertEqual(decision.reason, "deep_report_running")
+        self.assertEqual(decision.phase, "queued")
 
     async def test_gate_dedupes_when_report_is_running(self) -> None:
         service = DeepReportReadiness(
@@ -234,6 +323,7 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(decision.allowed)
         self.assertEqual(decision.action, "deduped")
         self.assertEqual(decision.reason, "deep_report_running")
+        self.assertEqual(decision.phase, "wait_external")
 
     async def test_gate_defers_when_image_analysis_is_running(self) -> None:
         now = _today_utc_naive()
@@ -267,6 +357,7 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(decision.allowed)
         self.assertEqual(decision.action, "deferred")
         self.assertEqual(decision.reason, "image_analysis_running")
+        self.assertEqual(decision.phase, "wait_external")
 
     async def test_historical_image_readiness_denies_when_no_history_image_exists(self) -> None:
         image_repo = _ImageRepo(None)
@@ -317,7 +408,7 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(decision.reason, "no_history_image")
         self.assertEqual(decision.action, "deferred")
 
-    async def test_skin_diary_generation_requires_profile(self) -> None:
+    async def test_skin_diary_generation_does_not_gate_on_missing_profile(self) -> None:
         service = SkinDiaryGenerationReadiness(
             skin_profile_repo=_SkinProfileRepo(None),
             skin_diary_result_repo=_SkinDiaryResultRepo(),
@@ -327,10 +418,10 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
 
         decision = await service.check_generate_skin_diary("tenant-1")
 
-        self.assertFalse(decision.allowed)
-        self.assertEqual(decision.reason, "need_skin_profile")
+        self.assertTrue(decision.allowed)
+        self.assertEqual(decision.reason, "ready")
 
-    async def test_skin_diary_generation_uses_profile_sync_status_not_user_md_text(self) -> None:
+    async def test_skin_diary_generation_ignores_user_md_text(self) -> None:
         service = SkinDiaryGenerationReadiness(
             document_repo=_DocRepo("## Basic Profile\n- image analysis has not synced yet"),
             skin_profile_repo=_SkinProfileRepo({"profile_id": 1, "sync_status": "synced"}),
@@ -344,7 +435,7 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(decision.allowed)
         self.assertEqual(decision.reason, "ready")
 
-    async def test_skin_diary_generation_blocks_unsynced_profile_status(self) -> None:
+    async def test_skin_diary_generation_does_not_gate_on_profile_sync_status(self) -> None:
         service = SkinDiaryGenerationReadiness(
             document_repo=_DocRepo("## Learned Skin Profile\n- old profile"),
             skin_profile_repo=_SkinProfileRepo({"profile_id": 1, "sync_status": "pending"}),
@@ -355,8 +446,8 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
 
         decision = await service.check_generate_skin_diary("tenant-1")
 
-        self.assertFalse(decision.allowed)
-        self.assertEqual(decision.reason, "skin_profile_not_synced")
+        self.assertTrue(decision.allowed)
+        self.assertEqual(decision.reason, "ready")
 
     async def test_skin_diary_generation_dedupes_running_task(self) -> None:
         service = SkinDiaryGenerationReadiness(

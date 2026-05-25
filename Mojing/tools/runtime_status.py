@@ -199,7 +199,7 @@ def _is_business_task(task: dict[str, Any] | None) -> bool:
     if not task:
         return False
     task_type = str(task.get("task_type") or "").strip()
-    return task_type not in {"postprocess", "structured_memory", "memory_extract"}
+    return task_type not in {"postprocess", "structured_memory", "obligation_extract", "memory_extract"}
 
 
 def _runtime_business_task_view(task: dict[str, Any] | None) -> dict[str, Any] | None:

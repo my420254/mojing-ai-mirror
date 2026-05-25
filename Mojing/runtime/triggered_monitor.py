@@ -26,6 +26,7 @@ from Mojing.storage.skin_profile_repo import SkinProfileRepository
 if TYPE_CHECKING:
     from Mojing.runtime.activations import RuntimeActivationService
     from simpleclaw.runtime.services import RuntimeServices
+    from Mojing.storage.obligation_repo import ObligationRepository
 
 
 class WaitExternalTaskMonitor:
@@ -41,6 +42,7 @@ class WaitExternalTaskMonitor:
         image_repo: ImageRepository | None = None,
         runtime: "RuntimeServices | None" = None,
         activation_service: "RuntimeActivationService | None" = None,
+        obligation_repo: "ObligationRepository | None" = None,
         interval_s: float = 30.0,
         batch_size: int = 100,
         image_timeout_min: int = 5,
@@ -55,6 +57,7 @@ class WaitExternalTaskMonitor:
         self._image_repo = image_repo
         self._runtime = runtime
         self._activation_service = activation_service
+        self._obligation_repo = obligation_repo
         self._interval_s = max(1.0, float(interval_s))
         self._batch_size = max(1, int(batch_size))
         self._image_timeout = timedelta(minutes=max(1, image_timeout_min))
@@ -188,6 +191,7 @@ class WaitExternalTaskMonitor:
                     str(task["task_id"]),
                     summary="image analysis profile synced to USER.md",
                 )
+                await self._dispatch_image_analysis_obligations(task, profile)
                 await self._notify_image_analysis_succeeded(task, profile)
                 return
             if sync_status == "failed":
@@ -313,6 +317,37 @@ class WaitExternalTaskMonitor:
         except Exception as exc:
             logger.warning(
                 "WaitExternalTaskMonitor image analysis completion activation enqueue failed: task_id={} err={}",
+                task.get("task_id"),
+                exc,
+            )
+
+    async def _dispatch_image_analysis_obligations(
+        self,
+        task: dict[str, Any],
+        profile: dict[str, Any],
+    ) -> None:
+        from Mojing.runtime.obligations import (
+            DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED,
+            dispatch_obligations_for_dependency,
+        )
+
+        payload = task.get("payload") or {}
+        tenant_key = str(task.get("tenant_key") or payload.get("tenant_key") or "").strip()
+        if not tenant_key:
+            return
+        try:
+            await dispatch_obligations_for_dependency(
+                obligation_repo=self._obligation_repo,
+                runtime=self._runtime,
+                tenant_key=tenant_key,
+                dependency_type=DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED,
+                source_session_key=str(task.get("session_key") or payload.get("session_key") or ""),
+                profile_id=profile.get("profile_id"),
+                source_task_id=str(task.get("task_id") or ""),
+            )
+        except Exception as exc:
+            logger.warning(
+                "WaitExternalTaskMonitor obligation dispatch failed: task_id={} err={}",
                 task.get("task_id"),
                 exc,
             )

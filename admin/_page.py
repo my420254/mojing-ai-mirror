@@ -430,17 +430,17 @@ label { font-size: 12px; color: #7070a0; display: block; margin-bottom: 4px; }
         <div class="field-group" style="flex-direction:row;align-items:center;gap:8px;">
           <input id="cp-tenant" type="text" list="tenant-list" placeholder="tenant_key"
             style="flex:1;background:#1a1a22;color:#e8e8ec;border:1px solid #2d2d3a;border-radius:6px;padding:6px 10px;font-size:12px;outline:none;">
-          <button class="btn-blue" onclick="loadTenantDocsForCp()" style="flex-shrink:0;padding:6px 12px;font-size:12px;">从 DB 加载</button>
+          <button class="btn-blue" onclick="loadTenantDocsForCp()" style="flex-shrink:0;padding:6px 12px;font-size:12px;">检查状态</button>
         </div>
         <div id="cp-load-status" style="font-size:11px;color:#6060a0;min-height:14px;"></div>
       </div>
       <!-- scrollable body with path sections -->
       <div style="overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:12px;padding:2px 0;">
 
-        <!-- Path 1: 话题追踪 -->
+        <!-- Path 1: obligation extraction -->
         <div style="border:1px solid #2d2d3a;border-radius:6px;overflow:hidden;flex-shrink:0;">
           <div style="background:#1a1a22;padding:7px 12px;font-size:12px;font-weight:600;color:#7dd3fc;">
-            路径一 · 话题追踪（每轮触发）
+            路径一 · obligation 抽取（每轮触发）
           </div>
           <div style="padding:10px;display:flex;flex-direction:column;gap:8px;">
             <div class="field-group">
@@ -450,10 +450,6 @@ label { font-size: 12px; color: #7070a0; display: block; margin-bottom: 4px; }
             <div class="field-group">
               <label>主 Agent 回复</label>
               <textarea id="cp-agent-reply" class="mono" style="height:55px;" placeholder="主 Agent 回复内容…"></textarea>
-            </div>
-            <div class="field-group">
-              <label>当前话题 JSON（current_topics）</label>
-              <textarea id="cp-topics" class="mono" style="height:65px;" placeholder='{"防晒话题":{"status":"discussing","turns":2,"hook":""}}'></textarea>
             </div>
             <div style="display:flex;gap:6px;flex-shrink:0;">
               <button class="btn-purple" onclick="runColdPathLLM()" style="flex:1;">▶ 实际运行 LLM</button>
@@ -473,11 +469,11 @@ label { font-size: 12px; color: #7070a0; display: block; margin-bottom: 4px; }
         <!-- Path 2: 连续执行 -->
         <div style="border:1px solid #3a2d5a;border-radius:6px;overflow:hidden;flex-shrink:0;">
           <div style="background:#1e1428;padding:7px 12px;font-size:12px;font-weight:600;color:#c8b4f8;">
-            路径一 · 连续执行（多轮状态积累）
+            路径一 · 连续执行（多轮 obligation 抽取）
           </div>
           <div style="padding:10px;display:flex;flex-direction:column;gap:8px;">
             <div style="font-size:11px;color:#6060a0;line-height:1.6;">
-              粘入多轮对话，系统自动把每轮输出作为下一轮的 current_topics 输入，观察话题状态如何积累。
+              粘入多轮对话，观察每轮是否抽取出明确用户待办或 agent 承诺。
             </div>
             <div class="field-group">
               <label>多轮对话 JSON（数组）</label>
@@ -1224,8 +1220,6 @@ async function refreshDynamicState() {
     }
     let injHtml = '';
     if (data.reminder_text) {
-      // admin 展示时剥掉给 LLM 的元指令"不要提及或复述这条信息。"
-      // （build_reminder 总是追加这句让 LLM 隐藏 reminder 的存在；调试视图里它是噪音）
       const displayContent = data.reminder_text
         .replace(/\n*不要提及或复述这条信息。\s*$/, '')
         .trim();
@@ -1498,13 +1492,7 @@ async function loadTenantDocsForCp() {
   try {
     const r = await fetch('/admin/tenant/dynamic_state?tenant_key=' + encodeURIComponent(tenant));
     const data = await r.json();
-    if (data.topic_state) {
-      document.getElementById('cp-topics').value = JSON.stringify(data.topic_state.topics || {}, null, 2);
-      status.textContent = '话题状态 ✓  共 ' + Object.keys(data.topic_state.topics || {}).length + ' 条';
-    } else {
-      document.getElementById('cp-topics').value = '{}';
-      status.textContent = '（DB 中暂无话题数据）';
-    }
+    status.textContent = data.message || 'topic reminder 已停用，cold path 只抽取 obligations';
     if (data.error) status.textContent += '  ⚠ ' + data.error;
   } catch(e) { status.textContent = '加载失败: ' + e.message; }
 }
@@ -1517,12 +1505,9 @@ async function runColdPathLLM() {
   statusEl.textContent = '运行中…';
   sectionEl.style.display = 'flex';
   rawEl.textContent = ''; parsedEl.textContent = '';
-  let current_topics = {};
-  try { current_topics = JSON.parse(document.getElementById('cp-topics').value || '{}'); } catch(_) {}
   const body = {
     user_message: document.getElementById('cp-user-msg').value,
     assistant_reply: document.getElementById('cp-agent-reply').value,
-    current_topics,
   };
   try {
     const r = await fetch('/admin/run/cold_path', {
@@ -1537,10 +1522,9 @@ async function runColdPathLLM() {
 }
 
 const _CHAIN_EXAMPLE = [
-  {"user_message": "我最近开始用新的防晒，感觉皮肤没以前那么干了", "assistant_reply": "好消息！防晒换对了真的影响很大，你用的是什么类型的，物理还是化学防晒？"},
-  {"user_message": "化学防晒，安耐晒那个蓝瓶，但我发现额头还是会出油", "assistant_reply": "额头出油算是混合肌的常见问题，和防晒关系不大，可能是控油这块还没配合好。"},
-  {"user_message": "早上就是洗脸水乳防晒，晚上懒的时候只洗脸就睡了", "assistant_reply": "晚上跳过水乳会让皮肤修复效率低一些，话说你最近睡眠咋样？"},
-  {"user_message": "好累啊，今天聊了好多哈哈", "assistant_reply": "哈哈对！总结一下：防晒选对了，睡眠那块我记着了，痘印烟酰胺先试起来。"}
+  {"user_message": "等图片分析好了，也给我同步一下今天的护肤计划吧", "assistant_reply": "好，等图片分析完成后，我会帮你同步今天的护肤计划。"},
+  {"user_message": "只是问问肌肤日记是什么", "assistant_reply": "肌肤日记会把当天肤况和护理建议记录下来，方便你之后回看变化。"},
+  {"user_message": "刚刚那个护肤计划不用生成了", "assistant_reply": "好，那我先不生成今日护肤计划。"}
 ];
 
 function fillChainExample() {
@@ -1568,35 +1552,23 @@ async function runColdPathChain() {
     });
     const data = await r.json();
     if (data.error) { statusEl.textContent = '错误: ' + data.error; return; }
-    statusEl.textContent = '完成 ' + data.trace.length + ' 轮 | 最终话题: ' + Object.keys(data.final_topics || {}).length + ' 条';
+    statusEl.textContent = '完成 ' + data.trace.length + ' 轮';
     outputEl.style.display = 'flex';
     for (const t of data.trace) {
       const roundEl = document.createElement('div');
       roundEl.style.cssText = 'border:1px solid #2a2a3a;border-radius:5px;overflow:hidden;flex-shrink:0;';
-      const topicsAfterCount = Object.keys(t.topics_after || {}).length;
       roundEl.innerHTML = '<div style="background:#1a1422;padding:6px 10px;font-size:11px;font-weight:600;color:#c8b4f8;display:flex;align-items:center;gap:8px;cursor:pointer;"'
         + ' onclick="this.nextElementSibling.style.display=this.nextElementSibling.style.display===\'none\'?\'flex\':\'none\'">'
         + '<span>第 ' + t.round + ' 轮</span>'
         + '<span style="color:#6060a0;font-weight:400;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">用户：' + escHtml(t.user_message.substring(0, 40)) + (t.user_message.length > 40 ? '…' : '') + '</span>'
-        + '<span style="color:#4a4a6a;font-size:10px;">话题 ' + Object.keys(t.topics_before || {}).length + '→' + topicsAfterCount + '</span>'
         + '</div>'
         + '<div style="display:flex;flex-direction:column;gap:6px;padding:8px 10px;">'
         + (t.error ? '<div style="color:#f87171;font-size:11px;">错误: ' + escHtml(t.error) + '</div>' : '')
-        + '<div style="display:flex;gap:8px;">'
-        + '<div style="flex:1;display:flex;flex-direction:column;gap:3px;"><span style="font-size:10px;color:#6060a0;">输入话题</span><div class="output-box" style="min-height:30px;max-height:80px;font-size:10px;font-family:monospace;white-space:pre;">' + escHtml(JSON.stringify(t.topics_before, null, 2)) + '</div></div>'
-        + '<div style="flex:1;display:flex;flex-direction:column;gap:3px;"><span style="font-size:10px;color:#6060a0;">输出话题</span><div class="output-box" style="min-height:30px;max-height:80px;font-size:10px;font-family:monospace;white-space:pre;">' + escHtml(JSON.stringify(t.topics_after, null, 2)) + '</div></div>'
-        + '</div>'
         + '<div style="display:flex;flex-direction:column;gap:3px;"><span style="font-size:10px;color:#6060a0;">LLM 原始输出</span><div class="output-box" style="min-height:20px;max-height:60px;font-size:10px;">' + escHtml(t.raw || '（无）') + '</div></div>'
         + (t.parsed ? '<div style="display:flex;flex-direction:column;gap:3px;"><span style="font-size:10px;color:#6060a0;">解析结构</span><div class="output-box" style="min-height:20px;max-height:100px;font-size:10px;font-family:monospace;white-space:pre;">' + escHtml(JSON.stringify(t.parsed, null, 2)) + '</div></div>' : '')
         + '</div>';
       outputEl.appendChild(roundEl);
     }
-    const finalEl = document.createElement('div');
-    finalEl.style.cssText = 'border:1px solid #2a4a2a;border-radius:5px;padding:8px 10px;background:#0f180f;';
-    const moodLabel = data.final_mood ? (data.final_mood.label || data.final_mood) : '(无)';
-    finalEl.innerHTML = '<div style="font-size:11px;font-weight:600;color:#6ee7b7;margin-bottom:6px;">最终状态 | 情绪: ' + moodLabel + '</div>'
-      + '<div class="output-box" style="min-height:40px;max-height:200px;font-size:10px;font-family:monospace;white-space:pre;">' + escHtml(JSON.stringify(data.final_topics, null, 2)) + '</div>';
-    outputEl.appendChild(finalEl);
   } catch(e) { statusEl.textContent = '请求失败: ' + e.message; }
 }
 

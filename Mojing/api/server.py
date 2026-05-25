@@ -40,7 +40,6 @@ async def startup() -> None:
         subagent_prompt=_subagent_prompt_dir,
         db=container.db,
         document_repo=container.doc_repo,
-        topic_repo=container.topic_repo,
         session_repo=container.session_repo,
         tenant_state_repo=container.tenant_state_repo,
         runtime_task_repo=container.runtime_task_repo,

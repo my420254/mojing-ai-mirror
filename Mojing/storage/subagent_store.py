@@ -484,16 +484,9 @@ class SubagentStore:
                 scope_key=f"postprocess:{ctx.tenant_key}:USER.md",
                 service_role="mojing:subagent-post-turn",
             ))
-        if subagent.make_cold_path_hook() is not None:
-            tasks.append(TaskEnvelope(
-                task_type=f"{subagent.name}_structured_memory",
-                payload=payload,
-                stream=MojingTaskStream.TOPIC_TRACKING,
-                tenant_key=ctx.tenant_key,
-                session_key=ctx.session_key,
-                scope_key=f"topic_tracking:{ctx.session_key}",
-                service_role="mojing:subagent-post-turn",
-            ))
+        # 子 Agent 的输出是执行事实，不再独立写全局 obligation ledger。
+        # 全局待办由主会话 cold path 统一维护，避免子会话把“正在生成中”
+        # 这类通知文本再次解释成新的待办。
         if not tasks:
             return
 

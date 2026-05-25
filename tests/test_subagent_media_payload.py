@@ -90,9 +90,10 @@ class SubagentMediaPayloadTest(unittest.IsolatedAsyncioTestCase):
             ),
         )
 
-        self.assertEqual(len(runtime.tasks), 2)
+        self.assertEqual(len(runtime.tasks), 1)
         for task in runtime.tasks:
             self.assertEqual(task.payload["media"], ["image-url-1"])
+        self.assertEqual(runtime.tasks[0].task_type, "fake_subagent_postprocess")
 
 
 if __name__ == "__main__":

@@ -317,17 +317,6 @@ async def ensure_schema(db: "Database") -> None:
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Agent 业务字段报告（UI 展示字段）'
         """,
         """
-        CREATE TABLE IF NOT EXISTS nb_topic_tracking (
-            tenant_key               VARCHAR(128) PRIMARY KEY,
-            topics                   JSON NOT NULL,
-            mood                     JSON NULL,
-            total_turns              INT NOT NULL DEFAULT 0,
-            last_reminder_turn       INT NOT NULL DEFAULT 0,
-            last_memory_extract_turn INT NOT NULL DEFAULT 0,
-            updated_at               DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-        )
-        """,
-        """
         CREATE TABLE IF NOT EXISTS nb_memory_entries (
             id                 BIGINT AUTO_INCREMENT PRIMARY KEY,
             tenant_key         VARCHAR(128) NOT NULL,
@@ -341,6 +330,26 @@ async def ensure_schema(db: "Database") -> None:
             updated_at         DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
             UNIQUE KEY uk_tenant_source_topic (tenant_key, source, topic),
             KEY idx_tenant_source (tenant_key, source)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS nb_agent_obligations (
+            obligation_id      VARCHAR(64) PRIMARY KEY,
+            tenant_key         VARCHAR(128) NOT NULL,
+            session_key        VARCHAR(256) NULL,
+            status             VARCHAR(32) NOT NULL DEFAULT 'pending'
+                COMMENT 'pending/dispatched/cancelled',
+            action_type        VARCHAR(64) NOT NULL,
+            dependency_type    VARCHAR(64) NULL,
+            payload_json       JSON NULL,
+            evidence_json      JSON NULL,
+            dispatched_task_id VARCHAR(64) NULL,
+            dedupe_key         VARCHAR(128) NULL,
+            created_at         DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at         DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            UNIQUE KEY uk_obligation_dedupe (tenant_key, dedupe_key),
+            KEY idx_obligation_pending (tenant_key, status, dependency_type),
+            KEY idx_obligation_dispatched_task (dispatched_task_id)
         )
         """,
         """

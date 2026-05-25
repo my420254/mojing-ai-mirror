@@ -123,7 +123,7 @@ async def cleanup(base_url: str, user_id: str) -> None:
         print(_info(f"user_id={user_id!r} 非 test_ 前缀，跳过清理"))
         return
     print(_info(f"清理测试数据 user_id={user_id}（需要 DB 直连，当前暂跳过）"))
-    # TODO: 直连 DB 删除 nb_session_messages / nb_topic_tracking / nb_tenant_documents 中 tenant_key=user_id 的行
+    # TODO: 直连 DB 删除 nb_session_messages / nb_agent_obligations / nb_tenant_documents 中 tenant_key=user_id 的行
 
 
 def main() -> None:

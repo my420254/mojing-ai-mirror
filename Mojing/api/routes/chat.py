@@ -24,6 +24,8 @@ from Mojing.agent.first_token import (
 )
 from Mojing.api.session_ingress import MainSessionIngressCoordinator
 from Mojing.api.request_utils import normalize_session_key, resolve_agent_chat_context, resolve_volcano_context
+from Mojing.runtime.post_turn import enqueue_post_turn_tasks
+from Mojing.runtime.turn_facts import collect_turn_facts
 
 router = APIRouter()
 
@@ -80,72 +82,6 @@ async def _record_uploaded_images(
             "image uploaded recorded: tenant={} image_ref={} job_id={}",
             tenant_key, image_ref, job.get("job_id"),
         )
-
-
-# ---------------------------------------------------------------------------
-# 副作用：主轮结束后将 postprocess / structured_memory 入队
-# ---------------------------------------------------------------------------
-
-async def _enqueue_post_turn_tasks(
-    c,
-    *,
-    tenant_key: str,
-    session_key: str,
-    user_message: str,
-    assistant_reply: str,
-    first_token_reply: str = "",
-    main_assistant_reply: str = "",
-    media: list[str] | None = None,
-) -> None:
-    from simpleclaw.runtime.task_protocol import TaskEnvelope
-    from Mojing.runtime.streams import MojingTaskStream
-
-    payload = {
-        "tenant_key":      tenant_key,
-        "session_key":     session_key,
-        "user_message":    user_message,
-        "assistant_reply": assistant_reply,
-        "first_token_reply": first_token_reply,
-        "main_assistant_reply": main_assistant_reply or assistant_reply,
-        "media":           list(media or []),
-    }
-    tasks = [
-        TaskEnvelope(
-            task_type="postprocess",
-            payload=payload,
-            stream=MojingTaskStream.POSTPROCESS,
-            tenant_key=tenant_key,
-            session_key=session_key,
-            scope_key=f"postprocess:{tenant_key}:USER.md",
-            service_role="mojing:post-turn",
-        ),
-        TaskEnvelope(
-            task_type="structured_memory",
-            payload=payload,
-            stream=MojingTaskStream.TOPIC_TRACKING,
-            tenant_key=tenant_key,
-            session_key=session_key,
-            scope_key=f"topic_tracking:{tenant_key}",
-            service_role="mojing:post-turn",
-        ),
-    ]
-
-    results = await asyncio.gather(
-        *[c.runtime.submit_task(t) for t in tasks],
-        return_exceptions=True,
-    )
-    for task, result in zip(tasks, results):
-        if isinstance(result, Exception):
-            logger.warning(
-                "post-turn enqueue failed: type={} tenant={} session={} err={}",
-                task.task_type, tenant_key, session_key, result,
-            )
-        else:
-            logger.info(
-                "post-turn queued: type={} tenant={} session={} queue_id={}",
-                task.task_type, tenant_key, session_key, result,
-            )
-
 
 # ---------------------------------------------------------------------------
 # 核心：运行 ReactLoop 并保存到数据库
@@ -249,6 +185,7 @@ async def _run_main_turn(
     origin_session_key: str | None = None,
 ) -> None:
     mark_turn_start()
+    turn_started_ms = int(time.time() * 1000)
     is_cold = session_key not in c.sessions.active_sessions
     logger.info("⏱ ttft turn.start session={} tenant={} cold={} msg_len={}",
                 session_key, tenant_key, is_cold, len(message))
@@ -320,6 +257,7 @@ async def _run_main_turn(
     )
 
     reply_parts: list[str] = []
+    tool_result_events: list[dict] = []
     first_token_logged = False
     main_completed = False
     opener_text, opener_status, opener_detail = await _resolve_opener_text(opener_task, c, opener_buffer)
@@ -380,7 +318,11 @@ async def _run_main_turn(
                     pending_main_prefix = ""
                 await queue.put(on_text(token))
             elif isinstance(event, ToolResultEvent):
-                pass
+                tool_result_events.append({
+                    "tool_name": event.tool_name,
+                    "result": event.result,
+                    "source": "react_loop_event",
+                })
             elif isinstance(event, DoneEvent):
                 main_completed = True
                 logger.info("⏱ ttft stream.done +{}ms reply_chars={}",
@@ -402,7 +344,16 @@ async def _run_main_turn(
 
         visible_reply = join_first_token_reply(opener_text, main_reply)
         if visible_reply and c.runtime is not None:
-            await _enqueue_post_turn_tasks(
+            recent_messages = loop.messages_since_absolute(messages_before)
+            turn_facts = await collect_turn_facts(
+                c,
+                tenant_key=tenant_key,
+                session_key=session_key,
+                since_ms=turn_started_ms,
+                messages=recent_messages,
+                tool_result_events=tool_result_events,
+            )
+            await enqueue_post_turn_tasks(
                 c,
                 tenant_key=tenant_key,
                 session_key=session_key,
@@ -411,6 +362,7 @@ async def _run_main_turn(
                 first_token_reply=opener_text,
                 main_assistant_reply=main_reply,
                 media=media,
+                **turn_facts,
             )
 
         await queue.put(None)

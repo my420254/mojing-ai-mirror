@@ -21,12 +21,6 @@ class _RuntimeTaskRepo:
         return self.latest
 
 
-class _TopicRepo:
-    async def get(self, tenant_key: str):
-        del tenant_key
-        return None
-
-
 class _DocRepo:
     async def get(self, tenant_key: str, doc_name: str) -> str | None:
         del tenant_key, doc_name
@@ -51,7 +45,6 @@ class MainAgentImageStatusTest(unittest.IsolatedAsyncioTestCase):
         agent = MainAgent.__new__(MainAgent)
         agent._document_repo = _DocRepo()
         agent._image_repo = _ImageRepo()
-        agent._topic_repo = _TopicRepo()
         agent._tenant_state_repo = None
         agent._runtime_task_repo = _RuntimeTaskRepo(
             by_type={
@@ -65,6 +58,17 @@ class MainAgentImageStatusTest(unittest.IsolatedAsyncioTestCase):
                 },
             }
         )
+        agent._action_usage_repo = None
+        agent._skincare_cabinet_repo = None
+        agent._deep_report_repo = None
+        agent._skin_profile_repo = None
+        agent._tool_invocation_store = None
+        agent._deep_report_gate_attention_state = {}
+        agent._deep_report_outcome_attention_state = {}
+        agent._skincare_cabinet_task_attention_state = {}
+        agent._skin_diary_task_attention_state = {}
+        agent._skin_diary_completion_attention_state = {}
+        agent._image_analysis_failure_attention_state = {}
 
         builder = ContextBuilder(
             ["stable"],
@@ -80,7 +84,7 @@ class MainAgentImageStatusTest(unittest.IsolatedAsyncioTestCase):
         rendered_text = "\n\n".join(str(message.get("content") or "") for message in messages)
 
         self.assertIn("本轮上传了图片", rendered_text)
-        self.assertIn("同一轮调用 analyze_image", rendered_text)
+        self.assertIn("必要时调用 analyze_image", rendered_text)
         self.assertIn("模糊", rendered_text)
         self.assertNotIn("图片分析状态", rendered_text)
         self.assertNotIn("深度分析报告状态", rendered_text)

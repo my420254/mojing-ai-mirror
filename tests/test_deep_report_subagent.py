@@ -207,16 +207,14 @@ class DeepReportSubagentDynamicSectionsTests(unittest.IsolatedAsyncioTestCase):
         sections = await sub.fetch_dynamic_context_sections("tenant-A", report_id="RPT-1")
 
         joined = _join_sections(sections)
-        self.assertIn("Overview（五维评分", joined)
-        self.assertIn("Decode（信号", joined)
-        self.assertIn("Secret（长期护理方案）", joined)
-        self.assertIn("Track（成长趋势）", joined)
-        self.assertIn("38", joined)  # agent score
+        self.assertIn("【当前可用深度分析报告】", joined)
+        self.assertIn("【五维状态】", joined)
+        self.assertIn("【重点信号】", joined)
+        self.assertIn("【长期护理方向】", joined)
         self.assertIn("匀净度", joined)  # slow 骨架字段保留
         self.assertIn("左面颊", joined)
-        self.assertIn("肝气郁结", joined)  # deep chineseAnalysis 复述
-        self.assertIn("温和洁面", joined)  # deep morningSteps
-        self.assertIn("Day 3", joined)  # agent dayProgress
+        self.assertIn("晨间轻护维稳", joined)
+        self.assertIn("晚间专属修复时光", joined)
         self.assertEqual(repo.calls, [("by_id", "RPT-1")])  # 命中后不再 fallback
 
     async def test_cross_tenant_report_id_does_not_fall_back_to_latest(self) -> None:

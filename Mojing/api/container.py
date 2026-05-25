@@ -57,6 +57,7 @@ from Mojing.storage.action_usage_repo import ActionUsageRepository
 from Mojing.storage.image_repo import ImageRepository
 from Mojing.storage.llm_cache_repo import LLMCacheRepository
 from Mojing.storage.memory_repo import MySQLMemory
+from Mojing.storage.obligation_repo import ObligationRepository
 from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
 from Mojing.storage.skincare_cabinet_repo import SkincareCabinetRepository
 from Mojing.storage.session_repo import SessionRepository
@@ -66,7 +67,6 @@ from Mojing.storage.skin_profile_repo import SkinProfileRepository
 from Mojing.storage.subagent_store import SubagentStore
 from Mojing.storage.tenant_state_repo import TenantStateRepository
 from Mojing.storage.tool_invocation_repo import ToolInvocationRepository
-from Mojing.storage.topic_repo import TopicRepository
 from Mojing.tools.retrieve_evidence import RetrieveEvidenceTool
 
 
@@ -93,7 +93,7 @@ class AppContainer:
 
     # Repos（admin 路由 + 测试需要）
     doc_repo: DocumentRepository
-    topic_repo: TopicRepository
+    obligation_repo: ObligationRepository
     session_repo: SessionRepository
     runtime_task_repo: RuntimeTaskRepository
     image_repo: ImageRepository
@@ -133,7 +133,7 @@ async def build_container() -> AppContainer:
         prefix_cache_lane="hook",
     )
     doc_repo               = DocumentRepository(db)
-    topic_repo             = TopicRepository(db)
+    obligation_repo        = ObligationRepository(db)
     image_repo             = ImageRepository(db)
     skincare_cabinet_repo  = SkincareCabinetRepository(db)
     skin_diary_result_repo = SkinDiaryResultRepository(db)
@@ -198,7 +198,7 @@ async def build_container() -> AppContainer:
         document_repo=doc_repo,
         llm=llm,
         hook_llm=hook_llm,
-        topic_repo=topic_repo,
+        obligation_repo=obligation_repo,
         session_repo=repo,
         llm_cache_repo=llm_cache_repo,
         image_repo=image_repo,
@@ -212,7 +212,7 @@ async def build_container() -> AppContainer:
         document_repo=doc_repo,
         llm=llm,
         hook_llm=hook_llm,
-        topic_repo=topic_repo,
+        obligation_repo=obligation_repo,
         session_repo=repo,
         llm_cache_repo=llm_cache_repo,
         endpoint_url=_deep_research_url,
@@ -237,7 +237,6 @@ async def build_container() -> AppContainer:
         db=db,
         document_repo=doc_repo,
         image_repo=image_repo,
-        topic_repo=topic_repo,
         base_registry=registry,
         runtime_task_repo=task_repo,
         action_usage_repo=action_usage_repo,
@@ -381,21 +380,12 @@ async def build_container() -> AppContainer:
 
     postprocess_hook = PostprocessHook(llm=hook_llm, document_repo=doc_repo)
 
-    async def _seed_main_topic_state(tnk: str):
-        from Mojing.agent.cold_path import _initial_topic_state
-        try:
-            stage = await tenant_state_repo.get_stage(tnk)
-        except Exception:
-            stage = "novice"
-        return _initial_topic_state(stage)
-
     cold_path_hook = ColdPathHook(
         llm=hook_llm,
-        topic_repo=topic_repo,
+        obligation_repo=obligation_repo,
         cache_repo=llm_cache_repo,
-        initial_state_fn=_seed_main_topic_state,
     )
-    logger.info("PostrunHooks 初始化完成（postprocess / structured_memory 已转为队列驱动）")
+    logger.info("PostrunHooks 初始化完成（postprocess / obligation_extract 已转为队列驱动）")
 
     # ------------------------------------------------------------------
     # 启动后台 Worker
@@ -407,6 +397,7 @@ async def build_container() -> AppContainer:
         make_skin_diary_generation_executor,
         make_postprocess_executor,
         make_skin_profile_sync_executor,
+        make_obligation_extract_executor,
         make_structured_memory_executor,
         make_subagent_dispatch_executor,
     )
@@ -425,27 +416,33 @@ async def build_container() -> AppContainer:
             runtime_task_repo=task_repo,
             runtime=runtime,
             activation_service=activation_service,
+            obligation_repo=obligation_repo,
         ),
     }
-    topic_tracking_executors = {
+    obligation_extract_executors = {
+        "obligation_extract": make_obligation_extract_executor(
+            cold_path_hook,
+            runtime_task_repo=task_repo,
+            obligation_repo=obligation_repo,
+            runtime=runtime,
+            skin_profile_repo=skin_profile_repo,
+        ),
+        # 兼容旧队列中尚未消费的 structured_memory 任务。
         "structured_memory": make_structured_memory_executor(
             cold_path_hook,
             runtime_task_repo=task_repo,
+            obligation_repo=obligation_repo,
+            runtime=runtime,
+            skin_profile_repo=skin_profile_repo,
         ),
     }
     for sub in subagents:
         sub_postprocess_hook = sub.make_postprocess_hook()
         if sub_postprocess_hook is not None:
             postprocess_executors[f"{sub.name}_postprocess"] = make_postprocess_executor(sub_postprocess_hook)
-        sub_cold_path_hook = sub.make_cold_path_hook()
-        if sub_cold_path_hook is not None:
-            topic_tracking_executors[f"{sub.name}_structured_memory"] = make_structured_memory_executor(
-                sub_cold_path_hook,
-                runtime_task_repo=task_repo,
-            )
 
     # 兼容旧 postprocess stream 中尚未消费的 structured_memory 任务
-    legacy_postprocess_executors = {**postprocess_executors, **topic_tracking_executors}
+    legacy_postprocess_executors = {**postprocess_executors, **obligation_extract_executors}
 
     def _make_worker(stream, executors):
         return TaskWorker(
@@ -467,6 +464,7 @@ async def build_container() -> AppContainer:
         image_repo=image_repo,
         runtime=runtime,
         activation_service=activation_service,
+        obligation_repo=obligation_repo,
         cabinet_product_timeout_min=_cabinet_product_timeout_min,
     )
 
@@ -476,8 +474,8 @@ async def build_container() -> AppContainer:
             name="worker-postprocess",
         ),
         asyncio.create_task(
-            _make_worker(MojingTaskStream.TOPIC_TRACKING, topic_tracking_executors).run(),
-            name="worker-topic-tracking",
+            _make_worker(MojingTaskStream.OBLIGATION_EXTRACT, obligation_extract_executors).run(),
+            name="worker-obligation-extract",
         ),
         asyncio.create_task(
             _make_worker(
@@ -559,7 +557,7 @@ async def build_container() -> AppContainer:
         asyncio.create_task(wait_external_task_monitor.run(), name="worker-wait-external-monitor"),
     ]
     logger.info(
-        "TaskWorkers 已启动：postprocess / topic_tracking / image_analysis / memory_extract / "
+        "TaskWorkers 已启动：postprocess / obligation_extract / image_analysis / memory_extract / "
         "skin_diary / cabinet_product / deep_research / subagent_dispatch / wait_external-monitor / background(legacy)"
     )
 
@@ -578,7 +576,7 @@ async def build_container() -> AppContainer:
         skin_diary_subagent=skin_diary_subagent,
         deep_report_subagent=deep_report_subagent,
         doc_repo=doc_repo,
-        topic_repo=topic_repo,
+        obligation_repo=obligation_repo,
         session_repo=repo,
         runtime_task_repo=task_repo,
         image_repo=image_repo,

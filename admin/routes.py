@@ -28,7 +28,6 @@ if TYPE_CHECKING:
     from Mojing.storage.memory_repo import MySQLMemory
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
     from Mojing.storage.session_repo import SessionRepository
-    from Mojing.storage.topic_repo import TopicRepository
     from Mojing.storage.tenant_state_repo import TenantStateRepository
     from Mojing.storage.database import Database
 
@@ -48,7 +47,7 @@ def _assemble_runtime_prompt(
     布局：
       ── STATIC（system 主体，享 prefix cache）
       ── DYNAMIC（每轮变 —— USER.md / 时间 / 自拍时距 等，附在 system 末尾）
-      ── SYSTEM REMINDER（运行时冒泡到最后一条 user 消息前）
+      ── SYSTEM ACTIVATION / REMINDER（如有）
       ── TOOLS（registry.schemas() —— 通过 tools= 字段下发给 LLM）
     """
     lines: list[str] = []
@@ -69,7 +68,7 @@ def _assemble_runtime_prompt(
 
     lines.append("")
     lines.append(_PREVIEW_DIVIDER)
-    lines.append("SYSTEM REMINDER  ·  冒泡注入到最后一条 user 消息前")
+    lines.append("SYSTEM ACTIVATION / REMINDER")
     lines.append(_PREVIEW_DIVIDER)
     lines.append(reminder.strip() if reminder else "(无)")
 
@@ -228,7 +227,6 @@ def make_admin_router(
     *,
     db=None,
     document_repo=None,
-    topic_repo=None,
     runtime_task_repo=None,
     session_repo=None,
     tenant_state_repo=None,
@@ -244,12 +242,11 @@ def make_admin_router(
         subagent_prompt:      Mojing/subagent/prompt/ 目录
         db:                   Database 实例（用于 MySQLMemory）
         document_repo:        DocumentRepository（USER.md 读写）
-        topic_repo:           TopicRepository（话题追踪状态）
         runtime_task_repo:    RuntimeTaskRepository（后台任务状态）
         session_repo:         SessionRepository（历史消息）
         tenant_state_repo:    TenantStateRepository（Journey stage）
         llm:                  LLMProvider（冷链路 / postprocess LLM 调用）
-        main_agent:           MainAgent 实例（preview 用 fetch_dynamic_sections / fetch_reminder / make_tool_registry）
+        main_agent:           MainAgent 实例（preview 用 make_tool_registry）
         skin_diary_subagent:  SkinDiarySubagent 实例（同上，肌肤日记视角）
         deep_report_subagent: DeepReportSubagent 实例（同上，深度报告视角）
     """
@@ -546,10 +543,10 @@ def make_admin_router(
 
     @router.get("/tenant/dynamic_state")
     async def dynamic_state(tenant_key: str = "", topic_key: str = ""):
-        """返回话题追踪状态 + reminder 文本。
+        """返回已停用的 topic reminder 调试状态。
 
-        topic_key 默认等于 tenant_key（主 Agent 视角）；子 Agent 调用时传
-        session_key 来读自己 namespace 下的话题状态。
+        cold path 已改为 obligation ledger，不再向主 Agent 注入 topic reminder。
+        该接口保留给旧调试页，避免调用方报错。
         """
         if not tenant_key:
             return JSONResponse({"error": "missing tenant_key"}, status_code=400)
@@ -559,21 +556,9 @@ def make_admin_router(
             "topic_key":  actual_topic_key,
             "topic_state": None,
             "reminder_text": "",
+            "disabled": True,
+            "message": "topic reminder has been disabled; cold path now extracts obligations only.",
         }
-        if topic_repo is not None:
-            try:
-                state = await topic_repo.get(actual_topic_key)
-                if state:
-                    result["topic_state"] = {
-                        "topics":     state.get("topics", {}),
-                        "mood":       state.get("mood"),
-                        "total_turns": state.get("total_turns", 0),
-                    }
-                    from Mojing.agent.cold_path import build_reminder
-                    result["reminder_text"] = build_reminder(state) or ""
-            except Exception as exc:
-                logger.warning("admin dynamic_state: {}", exc)
-                result["error"] = str(exc)
         return JSONResponse(result)
 
     @router.get("/runtime/tasks")
@@ -600,7 +585,7 @@ def make_admin_router(
 
     @router.post("/preview/main_agent")
     async def preview_main_agent(request: Request):
-        """预览主 Agent 运行时完整 Prompt：static + dynamic + sys reminder + tools。"""
+        """预览主 Agent 运行时完整 Prompt：static + dynamic + tools。"""
         try:
             body = await request.json()
         except Exception:
@@ -617,8 +602,7 @@ def make_admin_router(
             tool_schemas: list[dict] = []
 
             if tenant_key and main_agent is not None:
-                dynamic_parts = await main_agent.fetch_dynamic_sections(tenant_key)
-                reminder_text = (await main_agent.fetch_reminder(tenant_key)) or ""
+                dynamic_parts = []
                 tool_schemas = main_agent.make_tool_registry(tenant_key, stage).schemas()
             elif tenant_key and document_repo is not None:
                 # main_agent 未注入时的退化：至少把 USER.md 拿出来
@@ -646,7 +630,7 @@ def make_admin_router(
 
     @router.post("/preview/skin_diary_agent")
     async def preview_skin_diary_agent(request: Request):
-        """预览肌肤日记子 Agent 运行时完整 Prompt：static + dynamic + sys reminder + tools。"""
+        """预览肌肤日记子 Agent 运行时完整 Prompt：static + dynamic + tools。"""
         try:
             body = await request.json()
         except Exception:
@@ -662,8 +646,7 @@ def make_admin_router(
                 # 子 Agent 的 stable section 就是 skin_diary.md（其 ContextBuilder 用 [self._prompt]）
                 stable_parts = [skin_diary_subagent._prompt] if skin_diary_subagent._prompt else []
                 if tenant_key:
-                    dynamic_parts = await skin_diary_subagent.fetch_dynamic_sections(tenant_key)
-                    reminder_text = (await skin_diary_subagent.fetch_reminder(tenant_key)) or ""
+                    dynamic_parts = []
                     tool_schemas = skin_diary_subagent.make_tool_registry(tenant_key).schemas()
             else:
                 # 退化路径：从文件读 prompt
@@ -691,7 +674,7 @@ def make_admin_router(
 
     @router.post("/preview/deep_report_agent")
     async def preview_deep_report_agent(request: Request):
-        """预览深度报告子 Agent 运行时完整 Prompt：static + dynamic + reminder + tools。
+        """预览深度报告子 Agent 运行时完整 Prompt：static + dynamic + tools。
 
         可选 body.report_id 走 V2 三层 fallback（命中 → 注入对应报告；不命中 → latest）。
         """
@@ -710,10 +693,7 @@ def make_admin_router(
             if deep_report_subagent is not None:
                 stable_parts = [deep_report_subagent._prompt] if deep_report_subagent._prompt else []
                 if tenant_key:
-                    dynamic_parts = await deep_report_subagent.fetch_dynamic_sections(
-                        tenant_key, report_id=report_id,
-                    )
-                    reminder_text = (await deep_report_subagent.fetch_reminder(tenant_key)) or ""
+                    dynamic_parts = []
                     tool_schemas = deep_report_subagent.make_tool_registry(tenant_key).schemas()
             else:
                 deep_report_entry = _prompt_map.get("deep_report")
@@ -744,7 +724,7 @@ def make_admin_router(
 
     @router.post("/run/cold_path")
     async def run_cold_path(request: Request):
-        """实际调用冷链路 LLM（单轮话题追踪）。"""
+        """实际调用冷链路 LLM（单轮 obligation 抽取）。"""
         if llm is None:
             return JSONResponse({"error": "llm not configured"}, status_code=503)
         try:
@@ -754,8 +734,6 @@ def make_admin_router(
 
         user_message = str(body.get("user_message") or "")
         assistant_reply = str(body.get("assistant_reply") or "")
-        current_topics = body.get("current_topics") or {}
-        current_mood = body.get("current_mood") or None
 
         try:
             from Mojing.agent.cold_path import (
@@ -768,8 +746,6 @@ def make_admin_router(
 
             user_content = _fill_user_template(
                 template=user_template,
-                current_topics=current_topics,
-                current_mood=current_mood,
                 user_message=user_message,
                 assistant_reply=assistant_reply,
             )
@@ -789,7 +765,7 @@ def make_admin_router(
 
     @router.post("/run/cold_path_chain")
     async def run_cold_path_chain(request: Request):
-        """多轮顺序执行冷链路，内部维护 topics/mood 状态。"""
+        """多轮顺序执行冷链路 obligation 抽取。"""
         if llm is None:
             return JSONResponse({"error": "llm not configured"}, status_code=503)
         try:
@@ -801,15 +777,11 @@ def make_admin_router(
         if not isinstance(rounds, list) or not rounds:
             return JSONResponse({"error": "rounds must be a non-empty list"}, status_code=400)
 
-        initial_topics: dict = body.get("initial_topics") or {}
-        current_topics: dict = dict(initial_topics)
-        current_mood = None
         trace = []
 
         try:
             from Mojing.agent.cold_path import (
                 _fill_user_template, _llm_complete_system_user, _parse_json_safe,
-                _apply_topic_update, _apply_mood_update,
                 _load_split_prompt, _COLD_PATH_PROMPT_PATH,
             )
             system_prompt, user_template = _load_split_prompt(_COLD_PATH_PROMPT_PATH)
@@ -819,11 +791,8 @@ def make_admin_router(
         for i, rd in enumerate(rounds):
             user_msg = str(rd.get("user_message") or "")
             asst_reply = str(rd.get("assistant_reply") or "")
-            topics_before = dict(current_topics)
             user_content = _fill_user_template(
                 template=user_template,
-                current_topics=current_topics,
-                current_mood=current_mood,
                 user_message=user_msg,
                 assistant_reply=asst_reply,
             )
@@ -831,20 +800,14 @@ def make_admin_router(
                 llm, system=system_prompt, user=user_content, max_tokens=400,
             )
             parsed = _parse_json_safe(raw) if raw else None
-            if parsed:
-                _apply_topic_update(current_topics, parsed, i + 1)
-                current_mood = _apply_mood_update(current_mood, parsed.get("mood"), i + 1)
             trace.append({
                 "round": i + 1,
                 "user_message":  user_msg,
-                "topics_before": topics_before,
                 "raw":    raw,
                 "parsed": parsed,
-                "topics_after": dict(current_topics),
-                "mood":   current_mood,
             })
 
-        return JSONResponse({"trace": trace, "final_topics": current_topics, "final_mood": current_mood})
+        return JSONResponse({"trace": trace})
 
     @router.post("/run/postprocess")
     async def run_postprocess(request: Request):

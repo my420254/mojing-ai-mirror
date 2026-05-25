@@ -6,8 +6,8 @@
 任务类型对应关系：
   postprocess                    → PostprocessHook.on_turn_end()（主 Agent）
   skin_diary_postprocess         → PostprocessHook.on_turn_end()（子 Agent）
-  structured_memory              → ColdPathHook.on_turn_end()（主 Agent）
-  skin_diary_structured_memory   → ColdPathHook.on_turn_end()（子 Agent）
+  obligation_extract             → ColdPathHook.on_turn_end()（主 Agent）
+  structured_memory              → ColdPathHook.on_turn_end()（legacy alias）
   skin_profile_sync              → 将 pending 皮肤画像同步进 USER.md
   image_analysis                 → HTTP POST 到图片分析服务
   skin_diary_generation          → 生成新版肌肤日记并推送前端事件
@@ -74,6 +74,10 @@ def make_postprocess_executor(
             first_token_reply=p.get("first_token_reply", ""),
             main_assistant_reply=p.get("main_assistant_reply", ""),
             postprocess_hints=list(p.get("postprocess_hints") or []),
+            tool_calls=list(p.get("tool_calls") or []),
+            tool_results=list(p.get("tool_results") or []),
+            tool_invocations=list(p.get("tool_invocations") or []),
+            runtime_tasks=list(p.get("runtime_tasks") or []),
         )
         result = await hook.on_turn_end(ctx)
         logger.info(
@@ -88,37 +92,22 @@ def make_postprocess_executor(
     return execute
 
 
-def make_structured_memory_executor(
+def make_obligation_extract_executor(
     hook: "PostrunHook",
     *,
     runtime_task_repo: Any | None = None,
+    obligation_repo: Any | None = None,
+    runtime: "RuntimeServices | None" = None,
+    skin_profile_repo: Any | None = None,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
-    """ColdPathHook：结构化记忆提取（话题追踪 + 压缩）。"""
+    """ColdPathHook：逐轮提取用户待办 / agent 承诺。
+
+    runtime_task_repo 参数保留给旧调用点兼容；这里不能做 latest-wins，
+    因为旧轮可能包含用户明确交代的后续动作。
+    """
     from simpleclaw.harness.hooks import TurnContext
 
     async def execute(task: TaskEnvelope) -> TaskExecutionResult:
-        if runtime_task_repo is not None and task.tenant_key and task.scope_key:
-            latest = await runtime_task_repo.find_latest_by_scope_key(
-                tenant_key=task.tenant_key,
-                task_type=task.task_type,
-                scope_key=task.scope_key,
-            )
-            if latest and str(latest.get("task_id") or "") != task.task_id:
-                logger.info(
-                    "executor.structured_memory noop(stale): tenant={} session={} task_id={} latest_task_id={}",
-                    task.tenant_key,
-                    task.session_key,
-                    task.task_id,
-                    latest.get("task_id"),
-                )
-                return TaskExecutionResult.noop(
-                    summary="structured_memory superseded by newer turn",
-                    details={
-                        "outcome": "stale_drop",
-                        "latest_task_id": latest.get("task_id"),
-                    },
-                )
-
         p = task.payload
         ctx = TurnContext(
             tenant_key=p["tenant_key"],
@@ -129,10 +118,31 @@ def make_structured_memory_executor(
             first_token_reply=p.get("first_token_reply", ""),
             main_assistant_reply=p.get("main_assistant_reply", ""),
             postprocess_hints=list(p.get("postprocess_hints") or []),
+            tool_calls=list(p.get("tool_calls") or []),
+            tool_results=list(p.get("tool_results") or []),
+            tool_invocations=list(p.get("tool_invocations") or []),
+            runtime_tasks=list(p.get("runtime_tasks") or []),
         )
         result = await hook.on_turn_end(ctx)
+        if result.status == "succeeded":
+            try:
+                await _dispatch_ready_image_obligations(
+                    runtime_task_repo=runtime_task_repo,
+                    obligation_repo=obligation_repo,
+                    runtime=runtime,
+                    skin_profile_repo=skin_profile_repo,
+                    tenant_key=p["tenant_key"],
+                    source_session_key=p["session_key"],
+                )
+            except Exception as exc:
+                logger.warning(
+                    "obligation_extract dependency compensation failed: tenant={} session={} err={}",
+                    p["tenant_key"],
+                    p["session_key"],
+                    exc,
+                )
         logger.info(
-            "executor.structured_memory {}: tenant={} session={} summary={}",
+            "executor.obligation_extract {}: tenant={} session={} summary={}",
             result.status,
             p["tenant_key"],
             p["session_key"],
@@ -141,6 +151,73 @@ def make_structured_memory_executor(
         return result
 
     return execute
+
+
+def make_structured_memory_executor(
+    hook: "PostrunHook",
+    *,
+    runtime_task_repo: Any | None = None,
+    obligation_repo: Any | None = None,
+    runtime: "RuntimeServices | None" = None,
+    skin_profile_repo: Any | None = None,
+) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
+    """Legacy alias for queued structured_memory tasks."""
+    return make_obligation_extract_executor(
+        hook,
+        runtime_task_repo=runtime_task_repo,
+        obligation_repo=obligation_repo,
+        runtime=runtime,
+        skin_profile_repo=skin_profile_repo,
+    )
+
+
+async def _dispatch_ready_image_obligations(
+    *,
+    runtime_task_repo: Any | None,
+    obligation_repo: Any | None,
+    runtime: "RuntimeServices | None",
+    skin_profile_repo: Any | None,
+    tenant_key: str,
+    source_session_key: str,
+) -> list[dict[str, Any]]:
+    """Dispatch newly extracted obligations when the dependency is already true."""
+    tenant_key = str(tenant_key or "").strip()
+    if (
+        not tenant_key
+        or runtime_task_repo is None
+        or obligation_repo is None
+        or runtime is None
+    ):
+        return []
+
+    latest = await runtime_task_repo.find_latest_task_for(
+        tenant_key=tenant_key,
+        task_type=MojingTaskType.IMAGE_ANALYSIS,
+    )
+    if str((latest or {}).get("status") or "").strip().lower() != "succeeded":
+        return []
+
+    profile_id = None
+    if str((latest or {}).get("business_ref_type") or "") == "tenant_skin_profile":
+        profile_id = (latest or {}).get("business_ref_id")
+    if not profile_id and skin_profile_repo is not None:
+        profile = await skin_profile_repo.get_latest(tenant_key)
+        profile_id = (profile or {}).get("profile_id")
+
+    from Mojing.runtime.obligations import (
+        DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED,
+        dispatch_obligations_for_dependency,
+    )
+
+    return await dispatch_obligations_for_dependency(
+        obligation_repo=obligation_repo,
+        runtime=runtime,
+        tenant_key=tenant_key,
+        dependency_type=DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED,
+        source_session_key=str((latest or {}).get("session_key") or source_session_key or ""),
+        profile_id=profile_id,
+        source_task_id=str((latest or {}).get("task_id") or ""),
+    )
 
 
 def make_skin_profile_sync_executor(
@@ -154,6 +231,7 @@ def make_skin_profile_sync_executor(
     runtime_task_repo: Any | None = None,
     runtime: "RuntimeServices | None" = None,
     activation_service: RuntimeActivationService | None = None,
+    obligation_repo: Any | None = None,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
     """把 pending 皮肤画像同步进 USER.md。"""
     from Mojing.agent.skin_profile_sync import SkinProfileSyncer, SyncOutcome
@@ -192,6 +270,8 @@ def make_skin_profile_sync_executor(
                 summary="image analysis profile sync already settled",
                 profile_id=result.profile_id,
                 outcome=result.outcome.value,
+                obligation_repo=obligation_repo,
+                runtime=runtime,
             )
             return TaskExecutionResult.noop(
                 summary="skin_profile_sync no pending profile",
@@ -206,6 +286,8 @@ def make_skin_profile_sync_executor(
                 summary="image analysis profile sync no change",
                 profile_id=result.profile_id,
                 outcome=result.outcome.value,
+                obligation_repo=obligation_repo,
+                runtime=runtime,
             )
             return TaskExecutionResult.noop(
                 summary="skin_profile_sync no change",
@@ -244,6 +326,8 @@ def make_skin_profile_sync_executor(
             summary=f"image analysis profile synced outcome={result.outcome.value}",
             profile_id=result.profile_id,
             outcome=result.outcome.value,
+            obligation_repo=obligation_repo,
+            runtime=runtime,
         )
         return TaskExecutionResult.succeeded(
             summary=f"skin_profile_sync outcome={result.outcome.value}",
@@ -263,6 +347,8 @@ async def _finalize_source_image_analysis(
     error: str = "",
     profile_id: int | None = None,
     outcome: str = "",
+    obligation_repo: Any | None = None,
+    runtime: "RuntimeServices | None" = None,
 ) -> None:
     if runtime_task_repo is None:
         return
@@ -285,6 +371,8 @@ async def _finalize_source_image_analysis(
             task=task,
             source_task_id=source_task_id,
             profile_id=profile_id,
+            obligation_repo=obligation_repo,
+            runtime=runtime,
         )
         return
     await runtime_task_repo.mark_task_failed(
@@ -299,10 +387,35 @@ async def _notify_image_analysis_succeeded(
     task: TaskEnvelope,
     source_task_id: str,
     profile_id: int | None = None,
+    obligation_repo: Any | None = None,
+    runtime: "RuntimeServices | None" = None,
 ) -> None:
+    tenant_key = str(task.payload.get("tenant_key") or task.tenant_key or "").strip()
+    if tenant_key:
+        from Mojing.runtime.obligations import (
+            DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED,
+            dispatch_obligations_for_dependency,
+        )
+
+        try:
+            await dispatch_obligations_for_dependency(
+                obligation_repo=obligation_repo,
+                runtime=runtime,
+                tenant_key=tenant_key,
+                dependency_type=DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED,
+                source_session_key=str(task.payload.get("session_key") or task.session_key or ""),
+                profile_id=profile_id,
+                source_task_id=source_task_id,
+            )
+        except Exception as exc:
+            logger.warning(
+                "skin_profile_sync obligation dispatch failed: tenant={} source_task_id={} err={}",
+                tenant_key,
+                source_task_id,
+                exc,
+            )
     if activation_service is None:
         return
-    tenant_key = str(task.payload.get("tenant_key") or task.tenant_key or "").strip()
     if not tenant_key:
         return
     request = build_image_analysis_completion_activation(

@@ -26,12 +26,9 @@ if TYPE_CHECKING:
     from Mojing.storage.image_repo import ImageRepository
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
     from Mojing.storage.tenant_state_repo import TenantStateRepository
-    from Mojing.storage.topic_repo import TopicRepository
 
 
 DocumentFormatter = Callable[[str], str]
-SessionKeyFactory = Callable[[str], str]
-
 
 @dataclass(frozen=True, slots=True)
 class DocumentContextSpec:
@@ -119,52 +116,6 @@ class ImageUploadAttentionProvider:
             source=self.source,
             priority=self.priority,
             lifetime="one_turn",
-            placement=self.placement,
-        )]
-
-
-@dataclass(slots=True)
-class TopicAttentionProvider:
-    """Renders cold-path topic state as a current attention reminder."""
-
-    topic_repo: "TopicRepository"
-    source: str = "topic_reminder"
-    priority: int = 20
-    placement: str = "before_last_user"
-    tenant_state_repo: "TenantStateRepository | None" = None
-    session_key_for: SessionKeyFactory | None = None
-    seed_initial_from_stage: bool = False
-
-    async def collect_attention(
-        self,
-        ctx: ContextBuildContext,
-    ) -> list[AttentionPacket]:
-        topic_key = self.session_key_for(ctx.tenant_key) if self.session_key_for else ctx.tenant_key
-        state = await self.topic_repo.get(topic_key)
-        stage: str | None = None
-        if self.tenant_state_repo is not None:
-            try:
-                stage = await self.tenant_state_repo.get_stage(ctx.tenant_key)
-            except Exception:
-                stage = None
-        if not state and self.seed_initial_from_stage and self.tenant_state_repo is not None:
-            try:
-                from Mojing.agent.cold_path import _initial_topic_state
-                state = _initial_topic_state(stage)
-            except Exception:
-                state = None
-        if not state:
-            return []
-
-        from Mojing.agent.cold_path import build_reminder
-        content = build_reminder(state, stage=stage)
-        if not content:
-            return []
-        return [AttentionPacket(
-            content=content,
-            source=self.source,
-            priority=self.priority,
-            lifetime="until_changed",
             placement=self.placement,
         )]
 

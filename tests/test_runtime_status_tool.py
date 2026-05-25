@@ -213,6 +213,7 @@ class RuntimeStatusToolTest(unittest.IsolatedAsyncioTestCase):
             runtime_task_repo=_RuntimeTaskRepo(
                 recent=[
                     {"task_type": "structured_memory", "status": "succeeded"},
+                    {"task_type": "obligation_extract", "status": "succeeded"},
                     {"task_type": "cabinet_product_research", "status": "wait_external"},
                     {"task_type": "postprocess", "status": "succeeded"},
                     {"task_type": "deep_research", "status": "failed"},
