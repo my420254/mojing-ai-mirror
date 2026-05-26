@@ -402,25 +402,12 @@ Page({
   },
 
   _returnToGenieChatAfterProgress() {
-    const openGenieChat = () => {
-      wx.navigateTo({
-        url: '/pages/chat-detail/index?type=genie',
-        fail: () => {
-          wx.reLaunch({ url: '/pages/chat-detail/index?type=genie' })
-        },
-      })
-    }
-    wx.switchTab({
-      url: '/pages/chat/index',
-      success: () => {
-        if (typeof wx.nextTick === 'function') {
-          wx.nextTick(openGenieChat)
-        } else {
-          setTimeout(openGenieChat, 0)
-        }
-      },
+    wx.redirectTo({
+      url: '/pages/chat-detail/index?type=genie',
       fail: () => {
-        wx.reLaunch({ url: '/pages/chat-detail/index?type=genie' })
+        wx.reLaunch({
+          url: '/pages/chat-detail/index?type=genie',
+        })
       },
     })
   },
