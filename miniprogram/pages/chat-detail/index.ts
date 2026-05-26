@@ -23,8 +23,6 @@ import {
 import DeviceApi from '../../api/device'
 import DeepReportApi, { DeepReportChatApi, type DeepReportProgressRespVO } from '../../api/deep-report'
 import SkinDiaryApi, {
-  toHistoryListItem,
-  type HistoryListItem,
   type SkinDiaryProgressRespVO,
   type SkinDiaryRespVO,
 } from '../../api/skin-diary'
@@ -41,7 +39,13 @@ import {
   readDeepReportDisplayProgress,
   saveDeepReportDisplayProgress,
 } from '../../utils/generation-progress-display'
-import { setPendingSkinDiaryHistoryRecord } from '../../utils/skin-diary-history-selection'
+import {
+  buildCompletedProgressViewKeys,
+  hasViewedCompletedProgress,
+  markCompletedProgressViewed,
+  requestPendingSkinDiaryProgressView,
+} from '../../utils/generation-progress-viewed'
+import { unlockSkinDiaryTabBar } from '../../utils/skin-diary-tab'
 
 /** 与 pages/chat/index 一致，用于 /chat/history */
 const MOJING_CHAT_SESSION_STORAGE_KEY = 'mojing-chat-active-session-id'
@@ -393,6 +397,7 @@ interface GenerationProgressCard {
   progress: number
   tone: 'deep' | 'diary'
   status?: string
+  taskId?: string
   reportId?: string
   resultId?: string
 }
@@ -414,6 +419,28 @@ const DEEP_PROGRESS_BOUNDS: Record<string, DeepProgressBounds> = {
 const SKIN_DIARY_PROGRESS_BOOST_INTERVAL_MS = 3000
 const SKIN_DIARY_PROGRESS_BOOST_DURATION_MS = 90000
 
+function isCompletedGenerationProgressCard(card?: GenerationProgressCard | null): boolean {
+  if (!card) return false
+  return card.status === 'completed'
+}
+
+function completedGenerationProgressViewKeys(card?: GenerationProgressCard | null): string[] {
+  if (!card) return []
+  if (!isCompletedGenerationProgressCard(card)) return []
+  return buildCompletedProgressViewKeys(card.kind, {
+    taskId: card.taskId,
+    reportId: card.reportId,
+    resultId: card.resultId,
+  })
+}
+
+function filterViewedCompletedProgressCards(cards: GenerationProgressCard[]): GenerationProgressCard[] {
+  return cards.filter((card) => {
+    const keys = completedGenerationProgressViewKeys(card)
+    return !keys.length || !hasViewedCompletedProgress(keys)
+  })
+}
+
 function buildGenerationProgressCards(
   deepProgress?: DeepReportProgressRespVO | null,
   deepDisplayPercent?: number,
@@ -434,7 +461,9 @@ function buildGenerationProgressCards(
       progress: deepPercent,
       tone: 'deep',
       status: deepProgress.status,
+      taskId: deepProgress.taskId,
       reportId: deepProgress.reportId || deepProgress.resultId,
+      resultId: deepProgress.resultId,
     })
   }
   const skinPercent = normalizePercent(skinProgress?.progressPercent ?? skinProgress?.progress)
@@ -457,6 +486,7 @@ function buildGenerationProgressCards(
       progress: skinDisplayProgress,
       tone: 'diary',
       status: skinProgress.status,
+      taskId: skinProgress.taskId,
       resultId: skinProgress.resultId,
     })
   }
@@ -1106,15 +1136,18 @@ Page({
       const effectiveDeepDisplayPercent = deepProgress
         ? saveDeepReportDisplayProgress(deepStorageKey, deepDone ? 100 : deepDisplayPercent || rawDeepPercent, deepCap)
         : undefined
-      const cards = buildGenerationProgressCards(
+      const cards = filterViewedCompletedProgressCards(buildGenerationProgressCards(
         deepProgress || null,
         effectiveDeepDisplayPercent,
         effectiveSkinProgress || null,
-      )
+      ))
       if ((!skinResult.ok || skinLatestFailed) && !cards.some((item) => item.kind === 'skin-diary')) {
         const existingSkinCard = (this.data.generationProgressCards || [])
           .find((item) => item.kind === 'skin-diary')
-        if (existingSkinCard) {
+        if (
+          existingSkinCard &&
+          !hasViewedCompletedProgress(completedGenerationProgressViewKeys(existingSkinCard))
+        ) {
           cards.push(existingSkinCard)
         }
       }
@@ -1821,19 +1854,12 @@ Page({
     wx.navigateBack()
   },
 
-  buildSkinDiaryHistoryItemFromLatest(diary: SkinDiaryRespVO | null | undefined): HistoryListItem | null {
-    if (!diary || diary.id === undefined || diary.id === null) return null
-    const id = Number(diary.id)
-    if (!Number.isFinite(id)) return null
-    return toHistoryListItem({
-      id,
-      analyzedAt: diary.analyzedAt,
-      state: diary.state,
-      stateLabel: diary.stateLabel,
-      summary: diary.summary,
-      chips: diary.chips,
-      morningSteps: diary.morningSteps,
-      eveningSteps: diary.eveningSteps,
+  hideCompletedProgressCardAfterView(card?: GenerationProgressCard) {
+    markCompletedProgressViewed(completedGenerationProgressViewKeys(card))
+    const cards = filterViewedCompletedProgressCards(this.data.generationProgressCards || [])
+    this.setData({
+      generationProgressCards: cards,
+      ...this._msgListHeightsDataForInputStrip(this.data.pendingImages.length > 0, cards.length > 0),
     })
   },
 
@@ -1841,50 +1867,19 @@ Page({
     const resetNavigationLock = () => {
       this._generationProgressNavigating = false
     }
-    const resultId = String(card?.resultId || '')
+    const viewKeys = completedGenerationProgressViewKeys(card)
 
     wx.showLoading({ title: '打开中', mask: false })
     try {
-      let record: HistoryListItem | null = null
-      const latestResp = await SkinDiaryApi.getLatest({ showLoading: false, showError: false })
-      const latest = latestResp.code === 0 ? latestResp.data : null
-      const latestId = latest?.id === undefined || latest?.id === null ? '' : String(latest.id)
-
-      if (latest && (!resultId || latestId === resultId)) {
-        record = this.buildSkinDiaryHistoryItemFromLatest(latest)
-      }
-
-      if (!record && resultId) {
-        const historyResp = await SkinDiaryApi.listHistory(
-          { pageNo: 1, pageSize: 100 },
-          { showLoading: false, showError: false },
-        )
-        const matched = historyResp.code === 0
-          ? historyResp.data?.list?.find((item) => String(item.id) === resultId)
-          : null
-        record = matched ? toHistoryListItem(matched) : null
-      }
-
-      wx.hideLoading()
-      if (record) {
-        setPendingSkinDiaryHistoryRecord(record)
-        wx.navigateTo({
-          url: `/pages/skin-diary-history-detail/index?historyRecordId=${record.historyRecordId}`,
-          success: (res) => {
-            res.eventChannel?.emit?.('history-record:selected', { record })
-          },
-          fail: (err) => {
-            resetNavigationLock()
-            console.error('[chat-detail][generation-progress] open skin diary detail failed', err)
-            wx.showToast({ title: '暂时无法打开肌肤日记', icon: 'none' })
-          },
-        })
-        return
-      }
-
+      unlockSkinDiaryTabBar()
+      requestPendingSkinDiaryProgressView(viewKeys, card?.resultId)
       wx.switchTab({
         url: '/pages/skin-diary/index',
+        success: () => {
+          wx.hideLoading()
+        },
         fail: (err) => {
+          wx.hideLoading()
           resetNavigationLock()
           console.error('[chat-detail][generation-progress] switch skin diary tab failed', err)
           wx.showToast({ title: '暂时无法打开肌肤日记', icon: 'none' })
@@ -1911,6 +1906,9 @@ Page({
     if (kind === 'deep-report' && card?.status === 'completed' && card.reportId) {
       wx.navigateTo({
         url: `/pages/deep-report/index?reportId=${encodeURIComponent(card.reportId)}`,
+        success: () => {
+          this.hideCompletedProgressCardAfterView(card)
+        },
         fail: () => {
           resetNavigationLock()
           wx.showToast({ title: '暂时无法打开报告', icon: 'none' })

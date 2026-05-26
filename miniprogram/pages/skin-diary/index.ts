@@ -8,6 +8,11 @@ import {
   SKIN_DIARY_SPRITE_ELF,
 } from '../../constants/ui-assets'
 import { syncCustomTabBarForPage } from '../../utils/skin-diary-tab'
+import {
+  clearPendingSkinDiaryProgressView,
+  markCompletedProgressViewed,
+  readPendingSkinDiaryProgressView,
+} from '../../utils/generation-progress-viewed'
 
 // ---------------------------------------------------------------------------
 // 状态配置（Figma 节点 104-266 / 104-267 / 1-290 / 1-2 / 104-268 / 104-269 /
@@ -188,10 +193,26 @@ Page({
 
   onShow() {
     syncCustomTabBarForPage(this, 'skindiary')
+    const pendingProgressView = readPendingSkinDiaryProgressView()
+    if (pendingProgressView && !this.data.loading) {
+      this.setData({ loading: true, error: '' })
+      this._loadDiary()
+      return
+    }
     if (!this.data.diary && !this.data.loading) {
       this.setData({ loading: true })
       this._loadDiary()
     }
+  },
+
+  _confirmPendingProgressView(diary: SkinDiaryRespVO | null) {
+    if (!diary) return
+    const pendingProgressView = readPendingSkinDiaryProgressView()
+    if (!pendingProgressView) return
+    const diaryId = diary.id === undefined || diary.id === null ? '' : String(diary.id)
+    if (pendingProgressView.resultId && pendingProgressView.resultId !== diaryId) return
+    markCompletedProgressViewed(pendingProgressView.viewKeys)
+    clearPendingSkinDiaryProgressView()
   },
 
   async _loadDiary() {
@@ -277,6 +298,7 @@ Page({
         activeSteps,
         hasSteps,
       })
+      this._confirmPendingProgressView(diary)
     } catch (e) {
       console.error('[skin-diary] 加载失败', e)
       this.setData({
