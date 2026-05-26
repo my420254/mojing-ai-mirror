@@ -44,6 +44,7 @@ import request, {
   getAccessToken,
   getNgrokInterstitialBypassHeaders,
   getTenantId,
+  refreshAccessTokenForRequest,
   type ApiResponse,
   type RequestCustom,
 } from '../utils/request'
@@ -347,6 +348,8 @@ export interface SseStreamHandlers {
   onData?: (chunk: string) => void
   onDone?: () => void
   onError?: (err: unknown) => void
+  /** 收到任意原始 SSE chunk，表示后端流式连接已经真正开始返回数据 */
+  onFirstChunk?: () => void
   /** 暴露 request task，供上层在“停止思考”时调用 abort() */
   onTask?: (task: WechatMiniprogram.RequestTask) => void
   /** 登录会话流可能携带 analysisId 事件 */
@@ -539,6 +542,21 @@ function emitPlainTextFallback(
   return true
 }
 
+function tryParseCommonResultText(text: string): ApiResponse | null {
+  const trimmed = String(text || '').trim()
+  if (!trimmed || !trimmed.startsWith('{') || !trimmed.endsWith('}')) return null
+  try {
+    const body = JSON.parse(trimmed) as ApiResponse
+    return typeof body.code === 'number' ? body : null
+  } catch {
+    return null
+  }
+}
+
+function createSseApiError(body: ApiResponse): Error {
+  return new Error(body.msg || `业务错误（code=${body.code}）`)
+}
+
 // ---------------------------------------------------------------------------
 // 已登录用户 — ChatApi
 // ---------------------------------------------------------------------------
@@ -724,14 +742,53 @@ export const ChatApi = {
    * 尽量走 HTTP/1.1；仍失败时请在本机反代上对 `/chat/message/send` 关闭 HTTP/2 或 `proxy_buffering off`。
    */
   sendMessageStream(payload: ChatAgentMessageSendReqVO, handlers: SseStreamHandlers = {}): Promise<void> {
-    const { onData, onDone, onError, onTask, onAnalysisId } = handlers
+    const { onData, onDone, onError, onFirstChunk, onTask, onAnalysisId } = handlers
     const url = buildApiUrl(CHAT_MESSAGE_SEND_PATH)
-    const headers = buildSseOrUploadHeaders({ includeAuth: true })
+    let firstChunkNotified = false
+    let doneEmitted = false
+    const notifyFirstChunk = () => {
+      if (firstChunkNotified) return
+      firstChunkNotified = true
+      onFirstChunk?.()
+    }
+    const emitDoneOnce = () => {
+      if (doneEmitted) return
+      doneEmitted = true
+      onDone?.()
+    }
 
-    return new Promise((resolve, reject) => {
+    const requestOnce = (allowAuthRetry: boolean): Promise<void> => new Promise((resolve, reject) => {
       try {
         const utf8 = createUtf8StreamDecoder()
         let buf = ''
+        const headers = buildSseOrUploadHeaders({ includeAuth: true })
+        const rejectWithError = (err: unknown) => {
+          onError?.(err)
+          reject(err)
+        }
+        const refreshAndRetry = (err: unknown) => {
+          refreshAccessTokenForRequest()
+            .then((ok) => {
+              if (!ok) {
+                rejectWithError(err)
+                return
+              }
+              requestOnce(false).then(resolve).catch(reject)
+            })
+            .catch(() => {
+              rejectWithError(err)
+            })
+        }
+        const handleApiErrorBody = (body: ApiResponse): boolean => {
+          if (body.code === 0) return false
+          const err = createSseApiError(body)
+          if (body.code === 401 && allowAuthRetry) {
+            refreshAndRetry(err)
+            return true
+          }
+          rejectWithError(err)
+          return true
+        }
         const task = wx.request({
           url,
           method: 'POST',
@@ -747,51 +804,64 @@ export const ChatApi = {
             try {
               if (res && typeof res.statusCode === 'number' && res.statusCode >= 400) {
                 const err = new Error(`HTTP ${res.statusCode}`)
-                onError?.(err)
-                reject(err)
+                if (res.statusCode === 401 && allowAuthRetry) {
+                  refreshAndRetry(err)
+                  return
+                }
+                rejectWithError(err)
                 return
               }
               if (res?.data) {
                 const all =
                   typeof res.data === 'string' ? res.data : utf8.decode(res.data as ArrayBuffer, true)
+                const body = tryParseCommonResultText(buf + all)
+                if (body && handleApiErrorBody(body)) return
+                notifyFirstChunk()
                 buf += all
                 const before = buf
-                buf = parseAndEmitSse(buf, onData, onDone, onAnalysisId)
+                buf = parseAndEmitSse(buf, onData, emitDoneOnce, onAnalysisId)
                 if (before === buf) {
-                  emitPlainTextFallback(buf, onData, onDone)
+                  emitPlainTextFallback(buf, onData, emitDoneOnce)
                 }
               }
               const rest = utf8.decode(undefined, true)
               if (rest) {
                 buf += rest
-                buf = parseAndEmitSse(buf, onData, onDone, onAnalysisId)
+                buf = parseAndEmitSse(buf, onData, emitDoneOnce, onAnalysisId)
+              }
+              const body = tryParseCommonResultText(buf)
+              if (body && handleApiErrorBody(body)) {
+                return
               }
             } catch (e) {
-              onError?.(e)
+              rejectWithError(e)
+              return
             }
-            onDone?.()
+            emitDoneOnce()
             resolve()
           },
           fail(err) {
-            onError?.(err)
-            reject(err)
+            rejectWithError(err)
           },
         })
         onTask?.(task)
         task.onChunkReceived((res) => {
           // TCP 层诊断：记录原始 chunk 大小和首字节到达时间
           const rawData = res.data as ArrayBuffer
+          notifyFirstChunk()
           sseDiag.recordRawChunk(rawData.byteLength)
           sseDiag.markFirstRawChunk()
           const chunk = utf8.decode(rawData, false)
           buf += chunk
-          buf = parseAndEmitSse(buf, onData, onDone, onAnalysisId)
+          buf = parseAndEmitSse(buf, onData, emitDoneOnce, onAnalysisId)
         })
       } catch (e) {
         onError?.(e)
         reject(e)
       }
     })
+
+    return requestOnce(true)
   },
 }
 
@@ -849,6 +919,16 @@ export const GuestChatApi = {
       try {
         const utf8 = createUtf8StreamDecoder()
         let buf = ''
+        let doneEmitted = false
+        const emitDoneOnce = () => {
+          if (doneEmitted) return
+          doneEmitted = true
+          onDone?.()
+        }
+        const rejectWithError = (err: unknown) => {
+          onError?.(err)
+          reject(err)
+        }
         const task = wx.request({
           url,
           method: 'POST',
@@ -863,35 +943,44 @@ export const GuestChatApi = {
             try {
               if (res && typeof res.statusCode === 'number' && res.statusCode >= 400) {
                 const err = new Error(`HTTP ${res.statusCode}`)
-                onError?.(err)
-                reject(err)
+                rejectWithError(err)
                 return
               }
               if (res?.data) {
                 const all =
                   typeof res.data === 'string' ? res.data : utf8.decode(res.data as ArrayBuffer, true)
+                const body = tryParseCommonResultText(buf + all)
+                if (body && body.code !== 0) {
+                  rejectWithError(createSseApiError(body))
+                  return
+                }
                 buf += all
                 const before = buf
-                buf = parseAndEmitSse(buf, onData, onDone, undefined)
+                buf = parseAndEmitSse(buf, onData, emitDoneOnce, undefined)
                 if (before === buf && buf) {
                   onData?.(String(buf))
                 }
               }
+              const body = tryParseCommonResultText(buf)
+              if (body && body.code !== 0) {
+                rejectWithError(createSseApiError(body))
+                return
+              }
             } catch (e) {
-              onError?.(e)
+              rejectWithError(e)
+              return
             }
-            onDone?.()
+            emitDoneOnce()
             resolve()
           },
           fail(err) {
-            onError?.(err)
-            reject(err)
+            rejectWithError(err)
           },
         })
         task.onChunkReceived((res) => {
           const chunk = utf8.decode(res.data, false)
           buf += chunk
-          buf = parseAndEmitSse(buf, onData, onDone, undefined)
+          buf = parseAndEmitSse(buf, onData, emitDoneOnce, undefined)
         })
       } catch (e) {
         onError?.(e)

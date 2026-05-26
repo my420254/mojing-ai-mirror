@@ -6,6 +6,9 @@ import {
   tabBarMeta,
 } from '../utils/skin-diary-tab'
 
+let refreshTimer = 0
+const TAB_BAR_STORAGE_REFRESH_DELAY_MS = 250
+
 Component({
   data: {
     hidden: false,
@@ -22,15 +25,34 @@ Component({
   },
   lifetimes: {
     attached() {
-      this.refreshFromStorage()
+      this.scheduleRefreshFromStorage()
+    },
+    detached() {
+      if (refreshTimer) {
+        clearTimeout(refreshTimer)
+        refreshTimer = 0
+      }
     },
   },
   pageLifetimes: {
     show() {
-      this.refreshFromStorage()
+      this.scheduleRefreshFromStorage()
     },
   },
   methods: {
+    scheduleRefreshFromStorage() {
+      if (refreshTimer) {
+        clearTimeout(refreshTimer)
+      }
+      refreshTimer = setTimeout(() => {
+        refreshTimer = 0
+        if (typeof wx.nextTick === 'function') {
+          wx.nextTick(() => this.refreshFromStorage())
+          return
+        }
+        this.refreshFromStorage()
+      }, TAB_BAR_STORAGE_REFRESH_DELAY_MS) as unknown as number
+    },
     refreshFromStorage() {
       const unlocked = isSkinDiaryTabBarUnlocked()
       const loggedIn = Boolean(getAccessToken())
@@ -38,14 +60,25 @@ Component({
       let sel = Number(this.data.selected)
       if (sel > maxIdx) sel = maxIdx
       if (sel < 0) sel = 0
-      this.setData({
+      const next = {
         skinDiaryTabUnlocked: unlocked,
         loggedIn,
         profileTabIndex,
         cabinetTabIndex,
         tabBarClassExtra,
         selected: sel,
-      })
+      }
+      if (
+        this.data.skinDiaryTabUnlocked === next.skinDiaryTabUnlocked &&
+        this.data.loggedIn === next.loggedIn &&
+        this.data.profileTabIndex === next.profileTabIndex &&
+        this.data.cabinetTabIndex === next.cabinetTabIndex &&
+        this.data.tabBarClassExtra === next.tabBarClassExtra &&
+        this.data.selected === next.selected
+      ) {
+        return
+      }
+      this.setData(next)
     },
     async refreshUnlockStateByHistory() {
       const unlocked = await ensureSkinDiaryTabBarUnlockedByHistory()

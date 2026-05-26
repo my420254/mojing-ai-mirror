@@ -134,6 +134,7 @@ const SSE_TIMEOUT_MS = 600_000 // 10 min, wx.request 上限
 
 class EventHubManager {
   private sessions = new Map<string, SessionState>()
+  private pauseDepth = 0
 
   /** 订阅指定 session_key 的事件流，返回取消订阅函数 */
   subscribe(sessionKey: string, callback: EventHubCallback): () => void {
@@ -162,6 +163,35 @@ class EventHubManager {
     }
   }
 
+  /**
+   * 聊天发送、上传等关键请求期间临时释放 Event Hub 长连接，避免小程序请求并发槽被 SSE 占住。
+   * 返回的 release 可重复调用；所有暂停释放后，会自动恢复仍有监听者的连接。
+   */
+  pauseConnections(): () => void {
+    this.pauseDepth += 1
+    for (const [, s] of this.sessions) {
+      if (s.reconnectTimer) {
+        clearTimeout(s.reconnectTimer)
+        s.reconnectTimer = null
+      }
+      if (s.task) {
+        try { s.task.abort() } catch { /* ignore */ }
+        s.task = null
+      }
+      s.connected = false
+    }
+
+    let released = false
+    return () => {
+      if (released) return
+      released = true
+      this.pauseDepth = Math.max(0, this.pauseDepth - 1)
+      if (this.pauseDepth === 0) {
+        this._resumeConnections()
+      }
+    }
+  }
+
   // -----------------------------------------------------------------------
   // Internal
   // -----------------------------------------------------------------------
@@ -169,6 +199,7 @@ class EventHubManager {
   private _startConnection(sessionKey: string) {
     const s = this.sessions.get(sessionKey)
     if (!s || s.connected || s.task) return
+    if (this.pauseDepth > 0) return
     if (!getAccessToken()) return
 
     const url = buildUrl(sessionKey)
@@ -254,6 +285,8 @@ class EventHubManager {
     s.connected = false
     s.task = null
 
+    if (this.pauseDepth > 0) return
+
     if (s.listeners.size > 0 && getAccessToken()) {
       const delay = Math.min(
         BASE_RECONNECT_DELAY_MS * Math.pow(2, s.reconnectAttempts),
@@ -282,6 +315,15 @@ class EventHubManager {
     s.connected = false
     s.reconnectAttempts = 0
     this.sessions.delete(sessionKey)
+  }
+
+  private _resumeConnections() {
+    if (!getAccessToken()) return
+    for (const [key, s] of this.sessions) {
+      if (s.listeners.size > 0) {
+        this._startConnection(key)
+      }
+    }
   }
 }
 

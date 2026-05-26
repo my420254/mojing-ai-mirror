@@ -236,6 +236,8 @@ Page({
   _deepDisplayCap: 0,
   _deepDisplayStorageKey: '',
   _skinEmptyProgressPollCount: 0,
+  _hasShownOnce: false,
+  _isPageActive: false,
 
   data: {
     statusBarHeight: 0,
@@ -250,6 +252,7 @@ Page({
     const sys = wx.getSystemInfoSync()
     const kind = normalizeKind(options.kind)
     const status = normalizeStatus(options.status)
+    this._isPageActive = true
     this._kind = kind
     this._reportId = String(options.reportId || '').trim()
     const config = DEFAULT_PROGRESS_CONFIG[kind]
@@ -272,9 +275,39 @@ Page({
     }
   },
 
+  onShow() {
+    this._isPageActive = true
+    if (!this._hasShownOnce) {
+      this._hasShownOnce = true
+      return
+    }
+    this.resumeProgressPolling()
+  },
+
+  onHide() {
+    this._isPageActive = false
+    this.pauseProgressPolling()
+  },
+
   onUnload() {
+    this._isPageActive = false
+    this.pauseProgressPolling()
+  },
+
+  pauseProgressPolling() {
     this.stopDeepReportPolling()
     this.stopDeepReportDisplayTicker()
+  },
+
+  resumeProgressPolling() {
+    if (this.data.isDone) return
+    if (this._kind === 'deep-report') {
+      void this.refreshDeepReportProgress()
+      this.startDeepReportPolling()
+      return
+    }
+    void this.refreshSkinDiaryProgress()
+    this.startSkinDiaryPolling()
   },
 
   startDeepReportPolling() {
@@ -301,7 +334,7 @@ Page({
   startDeepReportDisplayTicker() {
     if (this._displayProgressTimer) return
     this._displayProgressTimer = setInterval(() => {
-      if (this._kind !== 'deep-report' || this.data.isDone) {
+      if (!this._isPageActive || this._kind !== 'deep-report' || this.data.isDone) {
         this.stopDeepReportDisplayTicker()
         return
       }
@@ -325,9 +358,10 @@ Page({
   },
 
   async refreshDeepReportProgress() {
-    if (this._kind !== 'deep-report') return
+    if (this._kind !== 'deep-report' || !this._isPageActive) return
     try {
       const res = await DeepReportApi.getProgress(this._reportId, { showLoading: false, showError: false })
+      if (!this._isPageActive) return
       if (res.code !== 0 || !res.data) {
         this.stopDeepReportDisplayTicker()
         this._deepDisplayStageCode = ''
@@ -410,6 +444,7 @@ Page({
         this.startDeepReportDisplayTicker()
       }
     } catch (err) {
+      if (!this._isPageActive) return
       console.warn('[generation-progress] refresh deep report failed', err)
       this.stopDeepReportDisplayTicker()
       this._deepDisplayStorageKey = ''
@@ -430,9 +465,10 @@ Page({
   },
 
   async refreshSkinDiaryProgress() {
-    if (this._kind !== 'skin-diary') return
+    if (this._kind !== 'skin-diary' || !this._isPageActive) return
     try {
       const res = await SkinDiaryApi.getProgress({ showLoading: false, showError: false })
+      if (!this._isPageActive) return
       if (res.code !== 0 || !res.data) {
         this._skinEmptyProgressPollCount += 1
         this.setData({
@@ -466,6 +502,7 @@ Page({
         this.stopDeepReportPolling()
       }
     } catch (err) {
+      if (!this._isPageActive) return
       console.warn('[generation-progress] refresh skin diary failed', err)
       this.setData({
         progress: 0,

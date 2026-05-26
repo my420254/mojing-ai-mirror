@@ -30,10 +30,31 @@ const REDACTED_THINK_OPEN = '<redacted_thinking>'
 const REDACTED_THINK_CLOSE = '</redacted_thinking>'
 const REASONING_OPEN = '<reasoning>'
 const REASONING_CLOSE = '</reasoning>'
-/** 尾部保留字符数：保留可能被截断的 <think> / <redacted_thinking> 等标签的前缀字符。
- *  值大（如 24）会导致 first_token_llm 等短 chunk 全量被暂留，TTFT 失效。
- *  1 是最小值：仅保留 '<' 即可在跨 chunk 时检测到补全后的完整标签。 */
-const THINK_TAIL_KEEP = 1
+const THINK_OPEN_MARKS = [
+  THINK_OPEN_BT,
+  THINK_OPEN,
+  REDACTED_THINK_OPEN,
+  REASONING_OPEN,
+].map((s) => s.toLowerCase())
+
+function calcThinkOpenPrefixKeepLen(s: string): number {
+  const low = s.toLowerCase()
+  const maxCheck = Math.min(
+    Math.max(...THINK_OPEN_MARKS.map((mark) => mark.length - 1)),
+    low.length,
+  )
+  let keep = 0
+  for (const mark of THINK_OPEN_MARKS) {
+    const maxPrefix = Math.min(mark.length - 1, maxCheck)
+    for (let l = maxPrefix; l >= 1; l--) {
+      if (low.endsWith(mark.slice(0, l))) {
+        keep = Math.max(keep, l)
+        break
+      }
+    }
+  }
+  return keep
+}
 
 /**
  * 流式剥离 `<think>…</think>` / `<reasoning>…</reasoning>`，处理跨 chunk 切断。
@@ -73,8 +94,10 @@ function createIncrementalThinkStripper() {
         }
 
         if (openIdx === -1) {
-          if (!final && buf.length > THINK_TAIL_KEEP) {
-            const emitLen = buf.length - THINK_TAIL_KEEP
+          if (!final) {
+            const keepLen = calcThinkOpenPrefixKeepLen(buf)
+            const emitLen = buf.length - keepLen
+            if (emitLen <= 0) break
             out += buf.slice(0, emitLen)
             buf = buf.slice(emitLen)
           } else if (final) {
@@ -217,6 +240,15 @@ function calcKeepSuffixLen(s: string): number {
   return keep
 }
 
+function countVisibleChars(s: string): number {
+  return Array.from(s || '').length
+}
+
+function sliceVisibleChars(s: string, count: number): string {
+  if (!s || count <= 0) return ''
+  return Array.from(s).slice(0, count).join('')
+}
+
 export function createAiProtocolStream(options: CreateAiProtocolStreamOptions): AiProtocolStreamHandle {
   const { initialMessages, firstAiMsgKey, onChange, onToolCalled } = options
   const messages: AiProtocolStreamMessage[] = initialMessages.map((m) => ({ ...m }))
@@ -239,26 +271,24 @@ export function createAiProtocolStream(options: CreateAiProtocolStreamOptions): 
   let _typingShown = 0
   let _typingTimer: ReturnType<typeof setInterval> | null = null
 
-  /** 每帧展示的字符数（自适应：队列短时慢、队列长时快，避免等待太久）*/
+  /** 每帧展示的字符数：严格一字一吐，避免把后端单字/双字 chunk 合并成一组显示。*/
   function _charsPerTick(): number {
-    const pending = _typingTarget.length - _typingShown
-    if (pending > 200) return 12
-    if (pending > 80) return 6
-    return 3
+    return 1
   }
 
   function _startTypingTimer() {
     if (_typingTimer !== null) return
     _typingTimer = setInterval(() => {
       if (!current) return
-      const pending = _typingTarget.length - _typingShown
+      const targetLen = countVisibleChars(_typingTarget)
+      const pending = targetLen - _typingShown
       if (pending <= 0) {
         clearInterval(_typingTimer!)
         _typingTimer = null
         return
       }
-      _typingShown = Math.min(_typingShown + _charsPerTick(), _typingTarget.length)
-      current.content = _typingTarget.slice(0, _typingShown)
+      _typingShown = Math.min(_typingShown + _charsPerTick(), targetLen)
+      current.content = sliceVisibleChars(_typingTarget, _typingShown)
       onChange(messages.map((m) => ({ ...m })))
     }, 30)
   }
@@ -270,7 +300,7 @@ export function createAiProtocolStream(options: CreateAiProtocolStreamOptions): 
       _typingTimer = null
     }
     if (current && _typingTarget) {
-      _typingShown = _typingTarget.length
+      _typingShown = countVisibleChars(_typingTarget)
       current.content = _typingTarget
     }
   }
@@ -324,7 +354,7 @@ export function createAiProtocolStream(options: CreateAiProtocolStreamOptions): 
       _typingTarget = newTarget
     } else {
       _typingTarget = newTarget
-      _typingShown = Math.min(_typingShown, _typingTarget.length)
+      _typingShown = Math.min(_typingShown, countVisibleChars(_typingTarget))
     }
     // [DIAG] 检测到 \n 时输出日志，便于排查分段问题
     if (t.indexOf('\n') !== -1) {
@@ -437,7 +467,7 @@ export function createAiProtocolStream(options: CreateAiProtocolStreamOptions): 
       if (m?.role !== 'ai') break
       const c = String(m?.content || '').trim()
       // 当前消息还有待打字内容时不删除（_typingShown < _typingTarget.length）
-      const hasPendingTyping = m === current && _typingTarget.length > _typingShown
+      const hasPendingTyping = m === current && countVisibleChars(_typingTarget) > _typingShown
       if (c || hasPendingTyping) break
       if (m === firstMsg) break
       messages.splice(idx, 1)

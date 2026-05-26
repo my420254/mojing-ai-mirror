@@ -103,9 +103,10 @@ function filterHiddenRows(rows: ChatRow[], reportUnlocked: boolean): ChatRow[] {
   return rows.filter((r) => r.type !== 'report')
 }
 
-function readBaseChatRowsFromStore(): ChatRow[] {
-  const pins = readStoredPins()
-  const act = readChatConversationActivityMap()
+function buildBaseChatRows(
+  pins: Record<string, boolean> = {},
+  act: Record<string, number> = {},
+): ChatRow[] {
   const genieStoredMs = act['1']
   const reportMs = act['2']
   const deviceMs = act['3']
@@ -164,6 +165,10 @@ function readBaseChatRowsFromStore(): ChatRow[] {
       lastActivityMs: skinDiaryMs ?? 0,
     },
   ]
+}
+
+function readBaseChatRowsFromStore(): ChatRow[] {
+  return buildBaseChatRows(readStoredPins(), readChatConversationActivityMap())
 }
 
 function sortConversationsByPinAndTime(items: ChatRow[]): ChatRow[] {
@@ -249,17 +254,20 @@ Page({
   _unsubscribeWs: null as (() => void) | null,
   /** Event Hub SSE 监听卸载函数 */
   _unsubscribeEventHub: null as (() => void) | null,
+  _lastAccountGuardAt: 0,
+  _pageVisible: false,
+  _onShowSetupTimer: 0,
 
   /**
    * 全量 4 行排序结果写入；同时生成 conversationsView，与底部「肌肤日记」Tab 同步解锁。
    */
-  commitConversationsSorted(sorted: ChatRow[]) {
+  commitConversationsSorted(sorted: ChatRow[], options?: { persistPins?: boolean }) {
     this.setData({
       conversations: sorted,
       conversationsView: filterHiddenRows(sorted, this.data.reportEntryUnlocked as boolean),
       skinDiaryUnlocked: isSkinDiaryTabBarUnlocked(),
     })
-    persistPins(sorted)
+    if (options?.persistPins) persistPins(sorted)
   },
 
   onLoad() {
@@ -273,7 +281,7 @@ Page({
     actionWidth = Math.round((260 / 750) * sys.screenWidth)
     actionWidthSingle = Math.round((130 / 750) * sys.screenWidth)
 
-    const base = readBaseChatRowsFromStore()
+    const base = buildBaseChatRows()
     const sorted = sortConversationsByPinAndTime(base)
     this.commitConversationsSorted(sorted)
 
@@ -477,6 +485,18 @@ Page({
   },
 
   onShow() {
+    this._pageVisible = true
+    if (this._onShowSetupTimer) {
+      clearTimeout(this._onShowSetupTimer)
+    }
+    this._onShowSetupTimer = setTimeout(() => {
+      this._onShowSetupTimer = 0
+      if (!this._pageVisible) return
+      this._runOnShowSetup()
+    }, 250) as unknown as number
+  },
+
+  _runOnShowSetup() {
     try {
       const sys = wx.getSystemInfoSync()
       this.setData({ chatScrollHeightPx: computeChatScrollHeightPx(sys) })
@@ -494,35 +514,50 @@ Page({
         conversationsView: filterHiddenRows(conv, this.data.reportEntryUnlocked as boolean),
         skinDiaryUnlocked: isSkinDiaryTabBarUnlocked(),
       })
+    } else {
+      this.commitConversationsSorted(sortConversationsByPinAndTime(readBaseChatRowsFromStore()))
     }
     // 登录成功后再切到本 tab 时只会走 onShow，在此静默刷新；无 token 则静默跳过。
     if (getAccessToken()) {
-      void fetchAndPromptAccountCancellationIfNeeded()
+      const now = Date.now()
+      if (now - this._lastAccountGuardAt > 60000) {
+        this._lastAccountGuardAt = now
+        void fetchAndPromptAccountCancellationIfNeeded()
+      }
       void this.silentRefreshGenieRow()
       // 连接 WebSocket，监听新消息推送
       wsManager.connect()
-      this._unsubscribeWs = wsManager.onNewMessage(() => {
-        void this.silentRefreshGenieRow()
-        void this.syncReportEntryLockState()
-        void this.autoUnlockSkinDiaryIfHasRecords()
-      })
+      if (!this._unsubscribeWs) {
+        this._unsubscribeWs = wsManager.onNewMessage(() => {
+          void this.silentRefreshGenieRow()
+          void this.syncReportEntryLockState()
+          void this.autoUnlockSkinDiaryIfHasRecords()
+        })
+      }
       // 连接 Event Hub SSE，监听 Agent 主动推送事件
-      const unsubs: (() => void)[] = []
-      unsubs.push(eventHubManager.subscribe(EventHubSession.main(), () => {
-        void this.silentRefreshGenieRow()
-      }))
-      unsubs.push(eventHubManager.subscribe(EventHubSession.deepReport(), () => {
-        void this.syncReportEntryLockState()
-      }))
-      unsubs.push(eventHubManager.subscribe(EventHubSession.skinDiary(), () => {
-        void this.autoUnlockSkinDiaryIfHasRecords()
-      }))
-      this._unsubscribeEventHub = () => { unsubs.forEach((fn) => fn()) }
+      if (!this._unsubscribeEventHub) {
+        const unsubs: (() => void)[] = []
+        unsubs.push(eventHubManager.subscribe(EventHubSession.main(), () => {
+          void this.silentRefreshGenieRow()
+        }))
+        unsubs.push(eventHubManager.subscribe(EventHubSession.deepReport(), () => {
+          void this.syncReportEntryLockState()
+        }))
+        unsubs.push(eventHubManager.subscribe(EventHubSession.skinDiary(), () => {
+          void this.autoUnlockSkinDiaryIfHasRecords()
+        }))
+        this._unsubscribeEventHub = () => { unsubs.forEach((fn) => fn()) }
+      }
     }
     void this.syncReportEntryLockState()
   },
 
   onHide() {
+    this._pageVisible = false
+    if (this._onShowSetupTimer) {
+      clearTimeout(this._onShowSetupTimer)
+      this._onShowSetupTimer = 0
+    }
     // 注销 WebSocket 监听（页面隐藏时保持连接，由全局管理器重连）
     if (this._unsubscribeWs) {
       this._unsubscribeWs()
@@ -588,10 +623,19 @@ Page({
    * 切勿调用 wx.showTabBar：会重新拉出原生 tabBar，与 custom-tab-bar 叠成双栏。
    */
   _setCustomTabBarHidden(hidden: boolean) {
-    if (typeof this.getTabBar === 'function') {
-      const bar = this.getTabBar()
-      if (bar) bar.setData({ hidden })
+    const run = () => {
+      if (typeof this.getTabBar === 'function') {
+        const bar = this.getTabBar()
+        if (bar) bar.setData({ hidden })
+      }
     }
+    setTimeout(() => {
+      if (typeof wx.nextTick === 'function') {
+        wx.nextTick(run)
+        return
+      }
+      run()
+    }, 120)
   },
 
   /* ---- 左滑手势 ---- */
@@ -738,7 +782,7 @@ Page({
     const nextPinned = !item.pinned
     item.pinned = nextPinned
     const sorted = sortConversationsByPinAndTime(list)
-    this.commitConversationsSorted(sorted)
+    this.commitConversationsSorted(sorted, { persistPins: true })
     wx.showToast({ title: nextPinned ? '已置顶' : '已取消置顶', icon: 'success' })
   },
 

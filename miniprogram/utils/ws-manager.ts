@@ -19,6 +19,7 @@ export type OnNewMessageCallback = (msg: WsMessage) => void
 class WsManager {
   private socket: WechatMiniprogram.SocketTask | null = null
   private connected = false
+  private connecting = false
   private reconnectTimer: number | null = null
   private heartbeatTimer: number | null = null
   private reconnectAttempts = 0
@@ -64,7 +65,7 @@ class WsManager {
 
   /** 连接 WebSocket */
   connect() {
-    if (this.connected) return
+    if (this.connected || this.connecting) return
     if (this.socket) {
       this.cleanup()
     }
@@ -77,6 +78,7 @@ class WsManager {
     }
 
     this.manuallyClosed = false
+    this.connecting = true
     console.log('[WsManager] 连接中...', url.replace(/token=[^&]+/, 'token=***'))
 
     this.socket = wx.connectSocket({ url })
@@ -84,6 +86,7 @@ class WsManager {
     this.socket.onOpen(() => {
       console.log('[WsManager] 连接成功')
       this.connected = true
+      this.connecting = false
       this.reconnectAttempts = 0
       this.authFailStreak = 0
       this.lastConnectAt = Date.now()
@@ -178,6 +181,7 @@ class WsManager {
   /** 清理连接状态 */
   private cleanup() {
     this.connected = false
+    this.connecting = false
     this.stopHeartbeat()
     if (this.socket) {
       try {
@@ -202,6 +206,11 @@ class WsManager {
       this.reconnectTimer = null
       this.connect()
     }, delay) as unknown as number
+  }
+
+  /** 是否已有可复用连接或正在握手 */
+  isActive(): boolean {
+    return this.connected || this.connecting
   }
 }
 

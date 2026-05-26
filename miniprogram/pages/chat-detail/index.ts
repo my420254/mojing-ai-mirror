@@ -22,7 +22,12 @@ import {
 } from '../../utils/ai-protocol-stream'
 import DeviceApi from '../../api/device'
 import DeepReportApi, { DeepReportChatApi, type DeepReportProgressRespVO } from '../../api/deep-report'
-import SkinDiaryApi, { type SkinDiaryProgressRespVO, type SkinDiaryRespVO } from '../../api/skin-diary'
+import SkinDiaryApi, {
+  toHistoryListItem,
+  type HistoryListItem,
+  type SkinDiaryProgressRespVO,
+  type SkinDiaryRespVO,
+} from '../../api/skin-diary'
 import { mapDeviceListToSheetItems } from '../../utils/device-display-names'
 import { setGenieLastReadMessageId } from '../../utils/genie-read-state'
 import { getStoredUserDisplayName, substituteUserPlaceholders } from '../../utils/user-info'
@@ -36,6 +41,7 @@ import {
   readDeepReportDisplayProgress,
   saveDeepReportDisplayProgress,
 } from '../../utils/generation-progress-display'
+import { setPendingSkinDiaryHistoryRecord } from '../../utils/skin-diary-history-selection'
 
 /** 与 pages/chat/index 一致，用于 /chat/history */
 const MOJING_CHAT_SESSION_STORAGE_KEY = 'mojing-chat-active-session-id'
@@ -585,6 +591,51 @@ function isVisibleAiStreamContent(value: unknown): boolean {
   return Boolean(text && text !== '…' && text !== '正在思考中...')
 }
 
+let localAiMsgSeq = 0
+
+function nextLocalAiMsgKey(): string {
+  localAiMsgSeq += 1
+  return `ai-${Date.now()}-${localAiMsgSeq}`
+}
+
+function resetAiReplyPlaceholder(
+  existing: ChatMessage | undefined,
+  content: string,
+  patch?: Partial<ChatMessage>,
+): ChatMessage {
+  return {
+    ...(existing || {}),
+    role: 'ai',
+    msgKey: existing?.msgKey || nextLocalAiMsgKey(),
+    content,
+    showThinking: false,
+    thinkingOpen: false,
+    sentAtMs: Date.now(),
+    ...patch,
+  }
+}
+
+function ensureAiMessageAfterUser(
+  messages: ChatMessage[],
+  userMsgKey: string | undefined,
+  buildAiMessage: (existing?: ChatMessage) => ChatMessage,
+): { messages: ChatMessage[]; aiMsgKey: string } {
+  const userIndex = messages.findIndex((m) => m.role === 'user' && m.msgKey === userMsgKey)
+  if (userIndex < 0) {
+    return { messages, aiMsgKey: '' }
+  }
+  const next = [...messages]
+  const maybeAi = next[userIndex + 1]
+  if (maybeAi?.role === 'ai') {
+    const patched = buildAiMessage(maybeAi)
+    next[userIndex + 1] = patched
+    return { messages: next, aiMsgKey: String(patched.msgKey || maybeAi.msgKey || '') }
+  }
+  const inserted = buildAiMessage()
+  next.splice(userIndex + 1, 0, inserted)
+  return { messages: next, aiMsgKey: String(inserted.msgKey || '') }
+}
+
 /** 流式展示用：仅在本轮仍「等待流式 / 回复」且占位为 … 时显示「魔镜正在思考」；失败态（genieSending 已为 false 或传入 false）不显示 */
 function enrichAiBubbleFlags(
   messages: ChatMessage[],
@@ -686,6 +737,10 @@ Page({
   _unsubscribeWs: null as (() => void) | null,
   /** Event Hub SSE 监听卸载函数 */
   _unsubscribeEventHub: null as (() => void) | null,
+  /** 页面可见态；开发者工具/快速返回时 onShow 可能连发，用它避免重复注册监听 */
+  _pageVisible: false,
+  _onShowSetupTimer: 0,
+  _lastDeviceSheetRefreshAt: 0,
   /** 当前会话 ID，用于分页加载历史 */
   _historySessionId: '',
   /** 上滑加载锁，防止并发 */
@@ -698,6 +753,7 @@ Page({
   _deepGenerationProgressStageCode: '',
   _deepGenerationProgressCap: 0,
   _deepGenerationProgressStorageKey: '',
+  _generationProgressNavigating: false,
 
   data: {
     statusBarHeight: 0,
@@ -733,6 +789,8 @@ Page({
     deviceList: [] as DeviceSheetItem[],
     /** 魔镜精灵：正在请求 SSE，防止重复发送 */
     genieSending: false,
+    /** 魔镜精灵：正在获取/恢复会话或刷新登录态，尚未进入后端 SSE 思考阶段 */
+    geniePreparingRequest: false,
     /** 魔镜精灵：SSE 已发送但还没有任何可见 token 到达；只在这个阶段显示“正在思考” */
     genieAwaitingFirstVisibleToken: false,
     /** 待发图片临时路径列表（用户选图后暂存，点发送时一并发出） */
@@ -906,7 +964,7 @@ Page({
   },
 
   startGenerationProgressPolling() {
-    this.stopGenerationProgressPolling()
+    if (this._generationProgressTimer) return
     if (this.data.type !== 'genie' || this.data.genieChatNeedLogin || !getAccessToken()) return
     void this.refreshGenerationProgressCards()
     this._generationProgressTimer = setInterval(() => {
@@ -981,6 +1039,7 @@ Page({
 
   async refreshGenerationProgressCards() {
     if (this.data.type !== 'genie' || this.data.genieChatNeedLogin || !getAccessToken()) return
+    if (this.data.genieSending || this._activeSseTask || this._activeAiStream) return
     const seq = ++this._generationProgressRequestSeq
     try {
       const [deepResult, skinResult] = await Promise.all([
@@ -1100,14 +1159,7 @@ Page({
       wx.offKeyboardHeightChange(this._keyboardHeightHandler)
       this._keyboardHeightHandler = null
     }
-    if (this._unsubscribeWs) {
-      this._unsubscribeWs()
-      this._unsubscribeWs = null
-    }
-    if (this._unsubscribeEventHub) {
-      this._unsubscribeEventHub()
-      this._unsubscribeEventHub = null
-    }
+    this._teardownRealtimeListeners()
   },
 
   _onRecorderManagerStop(res: { tempFilePath: string; duration: number; fileSize?: number }) {
@@ -1372,6 +1424,21 @@ Page({
   },
 
   onShow() {
+    const alreadyVisible = this._pageVisible
+    this._pageVisible = true
+    this._isUnloading = false
+    this._generationProgressNavigating = false
+    if (this._onShowSetupTimer) {
+      clearTimeout(this._onShowSetupTimer)
+    }
+    this._onShowSetupTimer = setTimeout(() => {
+      this._onShowSetupTimer = 0
+      if (!this._pageVisible || this._isUnloading) return
+      this._runOnShowSetup(alreadyVisible)
+    }, 250) as unknown as number
+  },
+
+  _runOnShowSetup(alreadyVisible: boolean) {
     if (this.data.type === 'genie') {
       const loggedIn = Boolean(getAccessToken())
       if (!loggedIn) {
@@ -1392,11 +1459,10 @@ Page({
         })
       } else {
         const wasNeedLogin = this.data.genieChatNeedLogin
-        const generationProgressCards = buildGenerationProgressCards(null)
+        const hasGenerationProgress = (this.data.generationProgressCards || []).length > 0
         this.setData({
           genieChatNeedLogin: false,
-          generationProgressCards,
-          ...this._msgListHeightsDataForInputStrip(this.data.pendingImages.length > 0, generationProgressCards.length > 0),
+          ...this._msgListHeightsDataForInputStrip(this.data.pendingImages.length > 0, hasGenerationProgress),
         })
         this.startGenerationProgressPolling()
         if (wasNeedLogin) {
@@ -1417,23 +1483,32 @@ Page({
             this.setData({ messages: next })
           }
           // 后台切回/从其他页返回时增量刷新新消息（不在 SSE 活跃期）
-          if (!this.data.genieSending && !this._activeSseTask && !this._activeAiStream) {
+          if (!alreadyVisible && !this.data.genieSending && !this._activeSseTask && !this._activeAiStream) {
             void this.refreshMessagesIncremental()
           }
         } else if (!this.data.historyLoading) {
           // 空消息且未在加载中：增量刷新（可能首次进入后有新消息）
-          if (!this.data.genieSending && !this._activeSseTask && !this._activeAiStream) {
+          if (!alreadyVisible && !this.data.genieSending && !this._activeSseTask && !this._activeAiStream) {
             void this.refreshMessagesIncremental()
           }
         }
       }
     }
-    void this.refreshDeviceSheetList()
+    const now = Date.now()
+    if (now - this._lastDeviceSheetRefreshAt > 10000) {
+      this._lastDeviceSheetRefreshAt = now
+      void this.refreshDeviceSheetList()
+    }
 
     // 实时监听键盘高度变化，在键盘动画过程中同步上移 input-bar，消除 bindfocus 的弹出延迟。
     // onKeyboardHeightChange 会在整个动画期间持续回调（高度从 0 → 最终值），
     // 使输入框与键盘保持同步；键盘收起时 height=0，自动归位。
+    if (this._keyboardHeightHandler) {
+      wx.offKeyboardHeightChange(this._keyboardHeightHandler)
+      this._keyboardHeightHandler = null
+    }
     this._keyboardHeightHandler = (res) => {
+      if (!this._pageVisible) return
       const height = res.height
       const updates: Record<string, number> = {
         keyboardBottom: height,
@@ -1449,32 +1524,23 @@ Page({
     // 连接 WebSocket，监听新消息推送
     console.log('[chat-detail onShow] type=', this.data.type, 'token存在=', !!getAccessToken())
     if (getAccessToken() && this.data.type === 'genie') {
-      if (this._unsubscribeWs) {
-        this._unsubscribeWs()
-        this._unsubscribeWs = null
-      }
-      console.log('[chat-detail onShow] 开始连接 WebSocket')
-      wsManager.connect()
-      this._unsubscribeWs = wsManager.onNewMessage(() => {
-        if (!this.data.genieSending && !this._activeSseTask && !this._activeAiStream) {
-          void this.refreshMessagesIncremental()
+      if (!this._unsubscribeWs) {
+        if (!wsManager.isActive()) {
+          console.log('[chat-detail onShow] 开始连接 WebSocket')
         }
-      })
-    }
-    // 连接 Event Hub SSE，按类型订阅对应 session
-    if (getAccessToken()) {
-      if (this._unsubscribeEventHub) {
-        this._unsubscribeEventHub()
-        this._unsubscribeEventHub = null
-      }
-      const unsubs: (() => void)[] = []
-      if (this.data.type === 'genie') {
-        unsubs.push(eventHubManager.subscribe(EventHubSession.main(), () => {
+        this._unsubscribeWs = wsManager.onNewMessage(() => {
           if (!this.data.genieSending && !this._activeSseTask && !this._activeAiStream) {
             void this.refreshMessagesIncremental()
           }
-        }))
-      } else if (this.data.type === 'report') {
+        })
+      }
+      wsManager.connect()
+    }
+    // 连接 Event Hub SSE，按类型订阅对应 session
+    if (getAccessToken() && !this._unsubscribeEventHub) {
+      const unsubs: (() => void)[] = []
+      // 普通聊天的回复主通道是 /chat/message/send SSE，详情页只保留报告页所需的 Event Hub。
+      if (this.data.type === 'report') {
         unsubs.push(eventHubManager.subscribe(EventHubSession.deepReport(), () => {
           void this.loadDeepReportHistory()
         }))
@@ -1503,14 +1569,32 @@ Page({
    * 离开会话页时把「已读到最新」同步到本地，避免首页未读角标不消；
    * （进入时已在 loadChatHistoryForGenie 写入；此处覆盖用户停留期间产生的新消息。）
    */
+  _teardownRealtimeListeners() {
+    if (this._unsubscribeWs) {
+      this._unsubscribeWs()
+      this._unsubscribeWs = null
+    }
+    if (this._unsubscribeEventHub) {
+      this._unsubscribeEventHub()
+      this._unsubscribeEventHub = null
+    }
+  },
+
   onHide() {
+    const leavingForGenerationProgress = this._generationProgressNavigating
+    this._pageVisible = false
+    if (this._onShowSetupTimer) {
+      clearTimeout(this._onShowSetupTimer)
+      this._onShowSetupTimer = 0
+    }
     this.stopGenerationProgressPolling()
     // 页面隐藏时注销键盘监听，防止在其他页面误触发
     if (this._keyboardHeightHandler) {
       wx.offKeyboardHeightChange(this._keyboardHeightHandler)
       this._keyboardHeightHandler = null
     }
-    if (this.data.type === 'genie' && getAccessToken()) {
+    this._teardownRealtimeListeners()
+    if (!leavingForGenerationProgress && this.data.type === 'genie' && getAccessToken()) {
       void this.syncGenieLastReadFromServer()
     }
   },
@@ -1737,27 +1821,105 @@ Page({
     wx.navigateBack()
   },
 
+  buildSkinDiaryHistoryItemFromLatest(diary: SkinDiaryRespVO | null | undefined): HistoryListItem | null {
+    if (!diary || diary.id === undefined || diary.id === null) return null
+    const id = Number(diary.id)
+    if (!Number.isFinite(id)) return null
+    return toHistoryListItem({
+      id,
+      analyzedAt: diary.analyzedAt,
+      state: diary.state,
+      stateLabel: diary.stateLabel,
+      summary: diary.summary,
+      chips: diary.chips,
+      morningSteps: diary.morningSteps,
+      eveningSteps: diary.eveningSteps,
+    })
+  },
+
+  async openCompletedSkinDiary(card?: GenerationProgressCard) {
+    const resetNavigationLock = () => {
+      this._generationProgressNavigating = false
+    }
+    const resultId = String(card?.resultId || '')
+
+    wx.showLoading({ title: '打开中', mask: false })
+    try {
+      let record: HistoryListItem | null = null
+      const latestResp = await SkinDiaryApi.getLatest({ showLoading: false, showError: false })
+      const latest = latestResp.code === 0 ? latestResp.data : null
+      const latestId = latest?.id === undefined || latest?.id === null ? '' : String(latest.id)
+
+      if (latest && (!resultId || latestId === resultId)) {
+        record = this.buildSkinDiaryHistoryItemFromLatest(latest)
+      }
+
+      if (!record && resultId) {
+        const historyResp = await SkinDiaryApi.listHistory(
+          { pageNo: 1, pageSize: 100 },
+          { showLoading: false, showError: false },
+        )
+        const matched = historyResp.code === 0
+          ? historyResp.data?.list?.find((item) => String(item.id) === resultId)
+          : null
+        record = matched ? toHistoryListItem(matched) : null
+      }
+
+      wx.hideLoading()
+      if (record) {
+        setPendingSkinDiaryHistoryRecord(record)
+        wx.navigateTo({
+          url: `/pages/skin-diary-history-detail/index?historyRecordId=${record.historyRecordId}`,
+          success: (res) => {
+            res.eventChannel?.emit?.('history-record:selected', { record })
+          },
+          fail: (err) => {
+            resetNavigationLock()
+            console.error('[chat-detail][generation-progress] open skin diary detail failed', err)
+            wx.showToast({ title: '暂时无法打开肌肤日记', icon: 'none' })
+          },
+        })
+        return
+      }
+
+      wx.switchTab({
+        url: '/pages/skin-diary/index',
+        fail: (err) => {
+          resetNavigationLock()
+          console.error('[chat-detail][generation-progress] switch skin diary tab failed', err)
+          wx.showToast({ title: '暂时无法打开肌肤日记', icon: 'none' })
+        },
+      })
+    } catch (err) {
+      wx.hideLoading()
+      resetNavigationLock()
+      console.error('[chat-detail][generation-progress] open completed skin diary failed', err)
+      wx.showToast({ title: '暂时无法打开肌肤日记', icon: 'none' })
+    }
+  },
+
   onGenerationProgressTap(e: WechatMiniprogram.TouchEvent) {
     const kind = String(e.currentTarget.dataset.kind || '') as GenerationProgressKind
     if (kind !== 'deep-report' && kind !== 'skin-diary') return
+    if (this._generationProgressNavigating) return
+    this._generationProgressNavigating = true
+    const resetNavigationLock = () => {
+      this._generationProgressNavigating = false
+    }
     this.setData({ showAttach: false })
     const card = (this.data.generationProgressCards || []).find((item) => item.kind === kind)
     if (kind === 'deep-report' && card?.status === 'completed' && card.reportId) {
       wx.navigateTo({
         url: `/pages/deep-report/index?reportId=${encodeURIComponent(card.reportId)}`,
         fail: () => {
+          resetNavigationLock()
           wx.showToast({ title: '暂时无法打开报告', icon: 'none' })
         },
       })
       return
     }
     if (kind === 'skin-diary' && card?.status === 'completed') {
-      wx.navigateTo({
-        url: '/pages/skin-diary-entry/index',
-        fail: () => {
-          wx.showToast({ title: '暂时无法打开肌肤日记', icon: 'none' })
-        },
-      })
+      void this.openCompletedSkinDiary(card)
       return
     }
     const reportIdQuery = kind === 'deep-report' && card?.reportId
@@ -1766,6 +1928,7 @@ Page({
     wx.navigateTo({
       url: `/pages/generation-progress/index?kind=${kind}${reportIdQuery}`,
       fail: () => {
+        resetNavigationLock()
         wx.showToast({ title: '暂时无法打开进度页', icon: 'none' })
       },
     })
@@ -1837,6 +2000,7 @@ Page({
     this.setData({
       messages: enrichAiBubbleFlags(msgs, { genieSending: false }),
       genieSending: false,
+      geniePreparingRequest: false,
       genieAwaitingFirstVisibleToken: false,
       inputCanSend: this.computeInputCanSend(this.data.inputValue),
     })
@@ -1913,6 +2077,7 @@ Page({
     const ds = (e.currentTarget as { dataset?: { msgKey?: string } })?.dataset
     const k = ds?.msgKey
     if (!k || this.data.type !== 'genie') return
+    if (this.data.genieSending || this._activeSseTask || this._activeAiStream) return
     const raw = (this.data.messages as ChatMessage[]).filter((m) => m.role !== 'time')
     const m = raw.find((x) => x.msgKey === k && x.role === 'user')
     if (!m || m.sendStatus !== 'failed') return
@@ -1952,20 +2117,19 @@ Page({
     }
     console.log('[chat-detail] 发送消息，调用 /chat/message/send', stripped)
     const shouldBoostSkinDiaryProgress = isSkinDiaryGenerationIntent(stripped)
-    if (shouldBoostSkinDiaryProgress) {
-      this.startGenerationProgressBoostPolling()
-    }
     sseDiag.markSend()
     this._genieLastSendAt = Date.now()
     this._manualStopSending = false
     this.setData({
       genieSending: true,
-      genieAwaitingFirstVisibleToken: true,
+      geniePreparingRequest: true,
+      genieAwaitingFirstVisibleToken: false,
       inputCanSend: false,
     })
 
     let userMsg: ChatMessage
     let withAiPlaceholder: ChatMessage[]
+    let aiMsgKey = ''
 
     if (opt?.retryUserMsgKey) {
       const raw = (this.data.messages as ChatMessage[]).filter((m) => m.role !== 'time')
@@ -1973,6 +2137,7 @@ Page({
       if (uidx < 0) {
         this.setData({
           genieSending: false,
+          geniePreparingRequest: false,
           genieAwaitingFirstVisibleToken: false,
           inputCanSend: this.computeInputCanSend(this.data.inputValue),
         })
@@ -1982,6 +2147,7 @@ Page({
       if (u.sendStatus !== 'failed' || u.msgType !== 'text') {
         this.setData({
           genieSending: false,
+          geniePreparingRequest: false,
           genieAwaitingFirstVisibleToken: false,
           inputCanSend: this.computeInputCanSend(this.data.inputValue),
         })
@@ -1989,22 +2155,17 @@ Page({
       }
       const { sendStatus: _rs, ...uRest } = u
       userMsg = { ...uRest, content: stripped }
-      const next = raw.map((m, i) => {
-        if (i === uidx) return userMsg
-        if (i === uidx + 1 && m.role === 'ai') {
-          return {
-            ...m,
-            content: '…',
-            showThinking: false,
-            thinkingOpen: false,
-            sentAtMs: Date.now(),
-            thinkingActive: false,
-            showThinkingBubble: true,
-          } as ChatMessage
-        }
-        return m
-      })
-      withAiPlaceholder = next
+      const base = raw.map((m, i) => (i === uidx ? userMsg : m))
+      const ensured = ensureAiMessageAfterUser(
+        base,
+        userMsg.msgKey,
+        (existing) => resetAiReplyPlaceholder(existing, '…', {
+          thinkingActive: false,
+          showThinkingBubble: true,
+        }),
+      )
+      withAiPlaceholder = ensured.messages
+      aiMsgKey = ensured.aiMsgKey
       this.setData({
         messages: withTimeDividers(enrichAiBubbleFlags(withAiPlaceholder, {
           genieSending: true,
@@ -2023,7 +2184,8 @@ Page({
         ...(this.data.messages as ChatMessage[]).filter((m) => m.role !== 'time'),
         userMsg,
       ]
-      const aiMsgKeyN = `ai-${Date.now()}`
+      const aiMsgKeyN = nextLocalAiMsgKey()
+      aiMsgKey = aiMsgKeyN
       withAiPlaceholder = [
         ...baseMessages,
         {
@@ -2051,10 +2213,18 @@ Page({
       })
     }
 
-    const uIdx = withAiPlaceholder.findIndex((m) => m.msgKey === userMsg.msgKey && m.role === 'user')
-    const afterAi = uIdx >= 0 ? withAiPlaceholder[uIdx + 1] : undefined
-    const aiMsgKey: string =
-      afterAi && afterAi.role === 'ai' && afterAi.msgKey ? afterAi.msgKey : `ai-${Date.now()}`
+    if (!aiMsgKey || !withAiPlaceholder.some((m) => m.role === 'ai' && m.msgKey === aiMsgKey)) {
+      const ensured = ensureAiMessageAfterUser(
+        withAiPlaceholder,
+        userMsg.msgKey,
+        (existing) => resetAiReplyPlaceholder(existing, '…', {
+          thinkingActive: false,
+          showThinkingBubble: true,
+        }),
+      )
+      withAiPlaceholder = ensured.messages
+      aiMsgKey = ensured.aiMsgKey
+    }
 
     const userMsgKey = userMsg.msgKey as string
     /** 首包到达：去掉用户失败态（发送已成功） */
@@ -2125,28 +2295,52 @@ Page({
     })
     this._activeAiStream = stream
     let gotFirstData = false
-
-    const sessionId = await this.ensureGenieSessionId()
-    if (this._manualStopSending) return
-    if (!sessionId) {
-      wx.showToast({ title: '无法创建或获取会话', icon: 'none' })
-      stream.destroy()
+    let releaseEventHubConnections: (() => void) | null = null
+    let streamConnected = false
+    const markStreamConnected = () => {
+      if (streamConnected || this._isUnloading || this._manualStopSending) return
+      streamConnected = true
       this.setData({
-        genieSending: false,
-        genieAwaitingFirstVisibleToken: false,
-        inputCanSend: this.computeInputCanSend(this.data.inputValue),
-        messages: mapPatchUserByKey(
-          this.data.messages as ChatMessage[],
-          userMsgKey,
-          (m) => ({ ...m, sendStatus: 'failed' as const }),
-          { genieSending: false },
-        ),
+        geniePreparingRequest: false,
+        genieAwaitingFirstVisibleToken: true,
+        messages: enrichAiBubbleFlags(this.data.messages as ChatMessage[], {
+          genieSending: true,
+          awaitingFirstVisibleToken: true,
+        }),
       })
-      this._activeAiStream = null
-      return
     }
 
     try {
+      releaseEventHubConnections = eventHubManager.pauseConnections()
+      const sessionId = await this.ensureGenieSessionId()
+      if (this._manualStopSending) return
+      if (!sessionId) {
+        wx.showToast({ title: '无法创建或获取会话', icon: 'none' })
+        stream.destroy()
+        this.setData({
+          genieSending: false,
+          geniePreparingRequest: false,
+          genieAwaitingFirstVisibleToken: false,
+          inputCanSend: this.computeInputCanSend(this.data.inputValue),
+          messages: mapPatchUserByKey(
+            this.data.messages as ChatMessage[],
+            userMsgKey,
+            (m) => ({ ...m, sendStatus: 'failed' as const }),
+            { genieSending: false },
+          ),
+        })
+        this._activeAiStream = null
+        return
+      }
+
+      this.setData({
+        geniePreparingRequest: false,
+        genieAwaitingFirstVisibleToken: true,
+        messages: enrichAiBubbleFlags(this.data.messages as ChatMessage[], {
+          genieSending: true,
+          awaitingFirstVisibleToken: true,
+        }),
+      })
       sseDiag.markRequestStart()
       await ChatApi.sendMessageStream(
         {
@@ -2155,7 +2349,11 @@ Page({
           content: stripped,
         },
         {
+          onFirstChunk: () => {
+            markStreamConnected()
+          },
           onData: (chunk: string) => {
+            markStreamConnected()
             if (!gotFirstData) {
               gotFirstData = true
               sseDiag.markFirstSseEvent()
@@ -2195,7 +2393,7 @@ Page({
     } catch (e) {
       if (this._isUnloading) return
       if (this._manualStopSending) return
-      console.error('[chat-detail] sendMessageStream 异常', e)
+      console.error('[chat-detail] sendGenieTextMessage 异常', e)
       stream.destroy()  // 异常时立即停止打字机，避免显示残留内容
       markUserFailed()
       wx.showToast({ title: '网络异常', icon: 'none' })
@@ -2204,9 +2402,11 @@ Page({
       this._activeSseTask = null
       this._activeAiStream = null
       this._manualStopSending = false
+      releaseEventHubConnections?.()
       if (!this._isUnloading) {
         this.setData({
           genieSending: false,
+          geniePreparingRequest: false,
           genieAwaitingFirstVisibleToken: false,
           inputCanSend: this.computeInputCanSend(this.data.inputValue),
           messages: enrichAiBubbleFlags(this.data.messages as ChatMessage[], { genieSending: false }),
@@ -2215,7 +2415,7 @@ Page({
       // 不要在 SSE 刚结束立刻拉历史：后端此时可能尚未把本轮 AI 回复落库，getHistory 仍是旧数据，
       // 会把界面覆盖成「最后一条还是旧乱码」。退出再进由 onLoad 拉取即可；若需对齐 msgId 可改延迟刷新。
       if (shouldBoostSkinDiaryProgress) {
-        void this.refreshGenerationProgressCards()
+        this.startGenerationProgressBoostPolling()
       }
     }
   },
@@ -2505,7 +2705,12 @@ Page({
 
     this._genieLastSendAt = Date.now()
     this._manualStopSending = false
-    this.setData({ genieSending: true, inputCanSend: false })
+    this.setData({
+      genieSending: true,
+      geniePreparingRequest: true,
+      genieAwaitingFirstVisibleToken: false,
+      inputCanSend: false,
+    })
 
     const queryText = queryTextOverride != null ? String(queryTextOverride).trim() : this.data.inputValue.trim()
     /** 压缩 + upload 完成前 */
@@ -2517,6 +2722,7 @@ Page({
     let fileToUpload: string
     let userMsg: ChatMessage
     let withAiPlaceholder: ChatMessage[]
+    let aiMsgKey = ''
 
     if (opt?.retryUserMsgKey) {
       const raw0 = (this.data.messages as ChatMessage[]).filter((m) => m.role !== 'time')
@@ -2524,12 +2730,22 @@ Page({
         (m) => m.msgKey === opt.retryUserMsgKey && m.role === 'user',
       )
       if (uix < 0) {
-        this.setData({ genieSending: false, inputCanSend: this.computeInputCanSend(this.data.inputValue) })
+        this.setData({
+          genieSending: false,
+          geniePreparingRequest: false,
+          genieAwaitingFirstVisibleToken: false,
+          inputCanSend: this.computeInputCanSend(this.data.inputValue),
+        })
         return
       }
       const u0 = raw0[uix]
       if (u0.sendStatus !== 'failed' || u0.msgType !== 'image' || !u0.imageUrl) {
-        this.setData({ genieSending: false, inputCanSend: this.computeInputCanSend(this.data.inputValue) })
+        this.setData({
+          genieSending: false,
+          geniePreparingRequest: false,
+          genieAwaitingFirstVisibleToken: false,
+          inputCanSend: this.computeInputCanSend(this.data.inputValue),
+        })
         return
       }
       fileToUpload = u0.imageUrl
@@ -2541,20 +2757,16 @@ Page({
       if (this._manualStopSending) return
       const { sendStatus: _s1, ...u0Rest } = u0
       userMsg = { ...u0Rest, imageUrl: fileToUpload, content: queryText || u0.content }
-      withAiPlaceholder = raw0.map((m, i) => {
-        if (i === uix) return userMsg
-        if (i === uix + 1 && m.role === 'ai') {
-          return {
-            ...m,
-            content: IMAGE_PRE_UPLOAD,
-            showImageSseLoading: false,
-            showThinking: false,
-            thinkingOpen: false,
-            sentAtMs: Date.now(),
-          } as ChatMessage
-        }
-        return m
-      })
+      const base = raw0.map((m, i) => (i === uix ? userMsg : m))
+      const ensured = ensureAiMessageAfterUser(
+        base,
+        userMsg.msgKey,
+        (existing) => resetAiReplyPlaceholder(existing, IMAGE_PRE_UPLOAD, {
+          showImageSseLoading: false,
+        }),
+      )
+      withAiPlaceholder = ensured.messages
+      aiMsgKey = ensured.aiMsgKey
       this.setData({
         messages: withTimeDividers(enrichAiBubbleFlags(withAiPlaceholder, { genieSending: true })),
       })
@@ -2579,7 +2791,8 @@ Page({
         ...(this.data.messages as ChatMessage[]).filter((m) => m.role !== 'time'),
         userMsg,
       ]
-      const newAiKey = `ai-${Date.now()}`
+      const newAiKey = nextLocalAiMsgKey()
+      aiMsgKey = newAiKey
       withAiPlaceholder = [
         ...baseMessages,
         {
@@ -2603,14 +2816,17 @@ Page({
       })
     }
 
-    const uIndex = withAiPlaceholder.findIndex(
-      (m) => m.msgKey === userMsg.msgKey && m.role === 'user',
-    )
-    const afterUser = uIndex >= 0 ? withAiPlaceholder[uIndex + 1] : undefined
-    const aiMsgKey: string =
-      afterUser && afterUser.role === 'ai' && afterUser.msgKey
-        ? afterUser.msgKey
-        : `ai-${Date.now()}`
+    if (!aiMsgKey || !withAiPlaceholder.some((m) => m.role === 'ai' && m.msgKey === aiMsgKey)) {
+      const ensured = ensureAiMessageAfterUser(
+        withAiPlaceholder,
+        userMsg.msgKey,
+        (existing) => resetAiReplyPlaceholder(existing, IMAGE_PRE_UPLOAD, {
+          showImageSseLoading: false,
+        }),
+      )
+      withAiPlaceholder = ensured.messages
+      aiMsgKey = ensured.aiMsgKey
+    }
 
     const userKey = userMsg.msgKey as string
     const markUserImageFailed = () => {
@@ -2666,6 +2882,7 @@ Page({
 
     const GENERIC_BUBBLE = '发送失败，请重试'
     const UPLOAD_FAIL_TOAST = '图片上传失败，请稍后再试'
+    let releaseEventHubConnections: (() => void) | null = null
 
     const setAiBubble = (text: string) => {
       this.setData({
@@ -2692,6 +2909,7 @@ Page({
     }
 
     try {
+      releaseEventHubConnections = eventHubManager.pauseConnections()
       const sessionId = await this.ensureGenieSessionId()
       if (this._manualStopSending) return
       if (!sessionId) {
@@ -2745,6 +2963,10 @@ Page({
         content: IMAGE_SSE_BRIDGE,
         showImageSseLoading: true,
       })
+      this.setData({
+        geniePreparingRequest: false,
+        genieAwaitingFirstVisibleToken: true,
+      })
 
       const delay = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
@@ -2753,10 +2975,20 @@ Page({
         let sseFirstData = true
         try {
           await ChatApi.sendMessageStream(sendPayload, {
+            onFirstChunk: () => {
+              this.setData({
+                geniePreparingRequest: false,
+                genieAwaitingFirstVisibleToken: true,
+              })
+            },
             onData: (chunk: string) => {
               receivedChunk = true
               if (sseFirstData) {
                 sseFirstData = false
+                this.setData({
+                  geniePreparingRequest: false,
+                  genieAwaitingFirstVisibleToken: false,
+                })
                 clearUserImageAfterSse()
                 patchAiImageUi({ showImageSseLoading: false })
               }
@@ -2813,8 +3045,10 @@ Page({
       this._activeSseTask = null
       this._activeAiStream = null
       this._manualStopSending = false
+      releaseEventHubConnections?.()
       this.setData({
         genieSending: false,
+        geniePreparingRequest: false,
         genieAwaitingFirstVisibleToken: false,
         inputCanSend: this.computeInputCanSend(this.data.inputValue),
         messages: enrichAiBubbleFlags(this.data.messages as ChatMessage[], { genieSending: false }),

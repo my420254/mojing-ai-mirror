@@ -11,6 +11,8 @@ import SkinDiaryApi from '../api/skin-diary'
 import { getAccessToken } from './request'
 
 const STORAGE_KEY = 'skin_diary_tab_unlocked'
+const TAB_BAR_SYNC_DELAY_MS = 120
+const tabBarSyncTimers = new WeakMap<object, number>()
 
 export function unlockSkinDiaryTabBar(): void {
   try {
@@ -114,6 +116,24 @@ export function syncCustomTabBarForPage(
   page: WechatMiniprogram.Page.Instance<WechatMiniprogram.IAnyObject, WechatMiniprogram.IAnyObject>,
   route: TabBarRouteKey,
 ): void {
+  const key = page as unknown as object
+  const oldTimer = tabBarSyncTimers.get(key)
+  if (oldTimer) clearTimeout(oldTimer)
+  const timer = setTimeout(() => {
+    tabBarSyncTimers.delete(key)
+    if (typeof wx.nextTick === 'function') {
+      wx.nextTick(() => syncCustomTabBarForPageNow(page, route))
+      return
+    }
+    syncCustomTabBarForPageNow(page, route)
+  }, TAB_BAR_SYNC_DELAY_MS) as unknown as number
+  tabBarSyncTimers.set(key, timer)
+}
+
+function syncCustomTabBarForPageNow(
+  page: WechatMiniprogram.Page.Instance<WechatMiniprogram.IAnyObject, WechatMiniprogram.IAnyObject>,
+  route: TabBarRouteKey,
+): void {
   if (typeof page.getTabBar !== 'function') return
   const bar = page.getTabBar() as WechatMiniprogram.Component.TrivialInstance | undefined
   if (!bar || typeof bar.setData !== 'function') return
@@ -136,6 +156,16 @@ export function syncCustomTabBarForPage(
  * 从栈里找到仍持有 getTabBar 的 Tab 页并强制显示。
  */
 export function ensureCustomTabBarVisible(): void {
+  setTimeout(() => {
+    if (typeof wx.nextTick === 'function') {
+      wx.nextTick(() => ensureCustomTabBarVisibleNow())
+      return
+    }
+    ensureCustomTabBarVisibleNow()
+  }, TAB_BAR_SYNC_DELAY_MS)
+}
+
+function ensureCustomTabBarVisibleNow(): void {
   const pages = getCurrentPages()
   for (let i = pages.length - 1; i >= 0; i--) {
     const p = pages[i] as WechatMiniprogram.Page.Instance<

@@ -467,6 +467,38 @@ async function callRefreshTokenApi(refreshTokenValue: string): Promise<ApiRespon
   });
 }
 
+/**
+ * 供无法走 JSON request() 封装的接口使用，例如 SSE / upload。
+ * 成功后会把新的 accessToken 写入 storage；若已有 JSON 请求正在刷新，则等待它完成。
+ */
+export async function refreshAccessTokenForRequest(): Promise<boolean> {
+  if (isRefreshToken) {
+    await new Promise<void>((resolve) => {
+      requestList.push(resolve);
+    });
+    return Boolean(getAccessToken());
+  }
+
+  const rt = getRefreshToken();
+  if (!rt) {
+    return false;
+  }
+
+  isRefreshToken = true;
+  try {
+    const refreshTokenResult = await callRefreshTokenApi(rt);
+    return refreshTokenResult.code === 0 && Boolean(getAccessToken());
+  } catch {
+    return false;
+  } finally {
+    requestList.forEach((cb) => {
+      cb();
+    });
+    requestList = [];
+    isRefreshToken = false;
+  }
+}
+
 async function refreshTokenAndReplay<T>(options: RequestOptions): Promise<ApiResponse<T>> {
   if (options.url.indexOf('/member/auth/refresh-token') >= 0) {
     return Promise.reject('error');

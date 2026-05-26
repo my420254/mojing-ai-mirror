@@ -3,6 +3,14 @@ import { resolveHttpBaseUrl } from './config/api'
 import { fetchAndPromptAccountCancellationIfNeeded } from './utils/account-cancel-guard'
 import { clearAuthSessionStorage } from './utils/session-cleanup'
 
+const ACCOUNT_GUARD_SKIP_ROUTES = new Set([
+  'pages/splash/index',
+  'pages/onboard/index',
+  'pages/activate/index',
+  'pages/phone-login/index',
+  'pages/legal/index',
+])
+
 function relaunchSplashIfNeeded() {
   try {
     const pages = getCurrentPages()
@@ -44,6 +52,15 @@ App<IAppOption>({
   },
   onShow() {
     // 从后台切回与冷启动后都会走 onShow；不再在此处 reLaunch splash
-    void fetchAndPromptAccountCancellationIfNeeded()
+    setTimeout(() => {
+      try {
+        const pages = getCurrentPages()
+        const cur = pages[pages.length - 1]
+        if (!cur?.route || ACCOUNT_GUARD_SKIP_ROUTES.has(cur.route)) return
+      } catch {
+        return
+      }
+      void fetchAndPromptAccountCancellationIfNeeded()
+    }, 800)
   },
 })

@@ -2,8 +2,8 @@
  * SSE 首 Token 延迟诊断工具
  *
  * 三层埋点，精确定位延迟来源：
- *   TCP 层 (onChunkReceived)  → 首字节到达时间
- *   SSE 层 (parseAndEmitSse)   → 首个 SSE 事件解析完成时间
+ *   TCP 层 (onChunkReceived)  → 首字节到达时间（可能只是 Java heartbeat）
+ *   SSE 层 (parseAndEmitSse)   → 首个 data 事件解析完成时间
  *   内容层 (onChange/onData)   → 首条可见文字时间
  *
  * 诊断输出示例：
@@ -14,8 +14,8 @@
  *   [SSE-Diag] ⏱ === 总耗时: send → firstContentShown === |  2458ms
  *
  *   [SSE-Diag] 📦 首 TCP chunk: 512 bytes | SSE events: 1 total
- *   [SSE-Diag] ⚠️ requestStart→firstRawChunk > 2s — 后端响应慢，非前端问题
- *   [SSE-Diag] ⚠️ firstRawChunk→firstSseEvent > 100ms — 后端攒了大量数据才发第一个 \n\n
+ *   [SSE-Diag] ⚠️ requestStart→firstRawChunk > 2s — 请求建连/后端响应慢，非前端渲染问题
+ *   [SSE-Diag] ⚠️ firstRawChunk→firstSseEvent > 100ms — 若首 chunk 很小，通常是后端 heartbeat 到 agent 首 token 的时间
  */
 
 interface TimingMark {
@@ -88,6 +88,10 @@ export const sseDiag = {
 
   /** 用户点击发送 */
   markSend() {
+    _marks = []
+    _stats = resetStats()
+    _firstContentShown = false
+    _firstRawChunkMarked = false
     mark('send')
     log('📤 用户发送消息')
   },
@@ -169,8 +173,8 @@ export const sseDiag = {
     // 时间段分析
     const pairs: Array<{ from: string; to: string; desc: string; critical: boolean }> = [
       { from: 'send', to: 'requestStart', desc: 'ensureSessionId + Stream 初始化', critical: false },
-      { from: 'requestStart', to: 'firstRawChunk', desc: 'TCP 首字节：网络 + 后端处理', critical: true },
-      { from: 'firstRawChunk', to: 'firstSseEvent', desc: 'TCP→SSE：后端攒数据不 flush 的延迟', critical: true },
+      { from: 'requestStart', to: 'firstRawChunk', desc: 'TCP 首字节：网络 + 后端处理（可能是 heartbeat）', critical: true },
+      { from: 'firstRawChunk', to: 'firstSseEvent', desc: '首字节→首个 data 事件（heartbeat 后等待 agent 首 token）', critical: true },
       { from: 'firstSseEvent', to: 'firstContentShown', desc: 'SSE→可见文字（含 think 剥离 + 打字机）', critical: false },
       { from: 'send', to: 'firstContentShown', desc: '⭐ 总计：用户发送 → 首字显示', critical: true },
     ]
@@ -222,14 +226,20 @@ export const sseDiag = {
       log(`   🟢 TCP 首字节耗时 ${reqToRaw}ms — 后端响应正常`)
     }
 
+    const firstChunkLooksLikeHeartbeat = _stats.firstRawChunkBytes > 0 && _stats.firstRawChunkBytes <= 32
     if (rawToSse > 500) {
-      warn(`   🔴 TCP 首字节 → 首个 SSE 事件 间隔 ${rawToSse}ms (>500ms)`)
-      warn('      数据已到达前端，但迟迟没有完整的 SSE 事件。')
-      warn('      后端可能在攒数据不 flush：')
-      warn('        - Java: 检查 OutputStream.flush() / response.flushBuffer() 是否在每次 write 后调用')
-      warn('        - n8n:  检查 Webhook Response 节点是否配置了 buffering')
-      warn('        - Nginx: 检查 proxy_buffering 是否开启，应设为 off 或添加 X-Accel-Buffering: no')
-      warn(`        - 首个 TCP chunk 大小 ${_stats.firstRawChunkBytes} bytes — 如果远超 1KB，说明后端在攒包`)
+      warn(`   🔴 首字节 → 首个 data 事件间隔 ${rawToSse}ms (>500ms)`)
+      if (firstChunkLooksLikeHeartbeat) {
+        warn(`      首 chunk 只有 ${_stats.firstRawChunkBytes} bytes，基本是后端 heartbeat（如 ": connected\\n\\n"）。`)
+        warn('      这段时间通常不是前端解析慢，而是 Java 已建连后在等待 Agent 第一条真实文本。')
+        warn('      请对照后端 [SSE 心跳已发送] → [agent text raw] 的时间差。')
+      } else {
+        warn('      数据已到达前端，但迟迟没有完整的 SSE data 事件。')
+        warn('      后端/网关可能在攒数据不 flush：')
+        warn('        - Java: 检查 OutputStream.flush() / response.flushBuffer() 是否在每次 write 后调用')
+        warn('        - Nginx: 检查 proxy_buffering 是否开启，应设为 off 或添加 X-Accel-Buffering: no')
+        warn(`        - 首个 TCP chunk 大小 ${_stats.firstRawChunkBytes} bytes — 如果远超 1KB，说明后端在攒包`)
+      }
     } else if (rawToSse > 100) {
       warn(`   🟡 TCP→SSE 间隔 ${rawToSse}ms — 轻微积压`)
     } else if (rawToSse >= 0) {

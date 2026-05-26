@@ -1,12 +1,12 @@
 {
   "pages": [
+    "pages/splash/index",
     "pages/chat/index",
     "pages/wiki/index",
     "pages/profile/index",
     "pages/skincare-cabinet/index",
     "pages/skincare-cabinet/recognize/index",
     "pages/skincare-cabinet/product-list/index",
-    "pages/splash/index",
     "pages/onboard/index",
     "pages/activate/index",
     "pages/phone-login/index",
