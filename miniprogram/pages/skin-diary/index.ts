@@ -180,6 +180,8 @@ Page({
     hasSteps: false,
   } as PageData,
 
+  _openedFromProgressCapsule: false,
+
   onLoad() {
     console.log('[skin-diary/index] onLoad fired')
     const sys = wx.getSystemInfoSync()
@@ -195,6 +197,7 @@ Page({
     syncCustomTabBarForPage(this, 'skindiary')
     const pendingProgressView = readPendingSkinDiaryProgressView()
     if (pendingProgressView && !this.data.loading) {
+      this._openedFromProgressCapsule = true
       this.setData({ loading: true, error: '' })
       this._loadDiary()
       return
@@ -209,6 +212,7 @@ Page({
     if (!diary) return
     const pendingProgressView = readPendingSkinDiaryProgressView()
     if (!pendingProgressView) return
+    this._openedFromProgressCapsule = true
     const diaryId = diary.id === undefined || diary.id === null ? '' : String(diary.id)
     if (pendingProgressView.resultId && pendingProgressView.resultId !== diaryId) return
     markCompletedProgressViewed(pendingProgressView.viewKeys)
@@ -398,6 +402,21 @@ Page({
   },
 
   onBack() {
+    const pendingProgressView = readPendingSkinDiaryProgressView()
+    if (this._openedFromProgressCapsule || pendingProgressView) {
+      if (pendingProgressView && this.data.diary) {
+        markCompletedProgressViewed(pendingProgressView.viewKeys)
+      }
+      clearPendingSkinDiaryProgressView()
+      this._openedFromProgressCapsule = false
+      wx.navigateTo({
+        url: '/pages/chat-detail/index?type=genie',
+        fail: () => {
+          wx.switchTab({ url: '/pages/chat/index' })
+        },
+      })
+      return
+    }
     wx.navigateBack()
   },
 })

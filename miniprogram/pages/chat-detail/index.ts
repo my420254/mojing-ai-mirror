@@ -785,7 +785,6 @@ Page({
   _deepGenerationProgressCap: 0,
   _deepGenerationProgressStorageKey: '',
   _generationProgressNavigating: false,
-  _pendingCompletedProgressViewKeysOnReturn: [] as string[],
 
   data: {
     statusBarHeight: 0,
@@ -1458,25 +1457,11 @@ Page({
     void this.applySkinAnalysisFromImage(path, '', undefined)
   },
 
-  confirmCompletedProgressViewOnReturn() {
-    const keys = this._pendingCompletedProgressViewKeysOnReturn
-    if (!keys.length) return
-    this._pendingCompletedProgressViewKeysOnReturn = []
-    markCompletedProgressViewed(keys)
-    clearPendingSkinDiaryProgressView()
-    const cards = filterViewedCompletedProgressCards(this.data.generationProgressCards || [])
-    this.setData({
-      generationProgressCards: cards,
-      ...this._msgListHeightsDataForInputStrip(this.data.pendingImages.length > 0, cards.length > 0),
-    })
-  },
-
   onShow() {
     const alreadyVisible = this._pageVisible
     this._pageVisible = true
     this._isUnloading = false
     this._generationProgressNavigating = false
-    this.confirmCompletedProgressViewOnReturn()
     if (this._onShowSetupTimer) {
       clearTimeout(this._onShowSetupTimer)
     }
@@ -1889,17 +1874,16 @@ Page({
     try {
       unlockSkinDiaryTabBar()
       requestPendingSkinDiaryProgressView(viewKeys, card?.resultId)
-      wx.navigateTo({
-        url: '/pages/skin-diary-entry/index',
+      wx.switchTab({
+        url: '/pages/skin-diary/index',
         success: () => {
-          this._pendingCompletedProgressViewKeysOnReturn = viewKeys
           wx.hideLoading()
         },
         fail: (err) => {
           clearPendingSkinDiaryProgressView()
           wx.hideLoading()
           resetNavigationLock()
-          console.error('[chat-detail][generation-progress] open skin diary entry failed', err)
+          console.error('[chat-detail][generation-progress] switch skin diary tab failed', err)
           wx.showToast({ title: '暂时无法打开肌肤日记', icon: 'none' })
         },
       })
