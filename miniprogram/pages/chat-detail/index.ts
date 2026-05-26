@@ -1852,7 +1852,11 @@ Page({
   },
 
   goBack() {
-    wx.navigateBack()
+    wx.navigateBack({
+      fail: () => {
+        wx.switchTab({ url: '/pages/chat/index' })
+      },
+    })
   },
 
   hideCompletedProgressCardAfterView(card?: GenerationProgressCard) {

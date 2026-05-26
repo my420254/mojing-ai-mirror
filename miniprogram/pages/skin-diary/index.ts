@@ -401,20 +401,39 @@ Page({
     this.setData({ previewCurrent: e.detail.current })
   },
 
+  _returnToGenieChatAfterProgress() {
+    const openGenieChat = () => {
+      wx.navigateTo({
+        url: '/pages/chat-detail/index?type=genie',
+        fail: () => {
+          wx.reLaunch({ url: '/pages/chat-detail/index?type=genie' })
+        },
+      })
+    }
+    wx.switchTab({
+      url: '/pages/chat/index',
+      success: () => {
+        if (typeof wx.nextTick === 'function') {
+          wx.nextTick(openGenieChat)
+        } else {
+          setTimeout(openGenieChat, 0)
+        }
+      },
+      fail: () => {
+        wx.reLaunch({ url: '/pages/chat-detail/index?type=genie' })
+      },
+    })
+  },
+
   onBack() {
     const pendingProgressView = readPendingSkinDiaryProgressView()
     if (this._openedFromProgressCapsule || pendingProgressView) {
-      if (pendingProgressView && this.data.diary) {
+      if (pendingProgressView) {
         markCompletedProgressViewed(pendingProgressView.viewKeys)
       }
       clearPendingSkinDiaryProgressView()
       this._openedFromProgressCapsule = false
-      wx.navigateTo({
-        url: '/pages/chat-detail/index?type=genie',
-        fail: () => {
-          wx.switchTab({ url: '/pages/chat/index' })
-        },
-      })
+      this._returnToGenieChatAfterProgress()
       return
     }
     wx.navigateBack()
