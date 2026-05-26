@@ -160,6 +160,14 @@ class ColdPathHook(PostrunHook):
                 )
                 continue
             dependency_type = item.get("dependency_type") or ""
+            existing = await self._obligation_repo.find_pending_action(
+                tenant_key=ctx.tenant_key,
+                session_key=ctx.session_key,
+                action_type=action_type,
+                dependency_type=dependency_type,
+            )
+            if existing:
+                continue
             evidence = _build_evidence(ctx, item)
             payload = _build_payload(ctx, item)
             dedupe_key = _dedupe_key(
