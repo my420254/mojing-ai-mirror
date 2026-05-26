@@ -41,6 +41,7 @@ import {
 } from '../../utils/generation-progress-display'
 import {
   buildCompletedProgressViewKeys,
+  clearPendingSkinDiaryProgressView,
   hasViewedCompletedProgress,
   markCompletedProgressViewed,
   requestPendingSkinDiaryProgressView,
@@ -1873,15 +1874,16 @@ Page({
     try {
       unlockSkinDiaryTabBar()
       requestPendingSkinDiaryProgressView(viewKeys, card?.resultId)
-      wx.switchTab({
-        url: '/pages/skin-diary/index',
+      wx.navigateTo({
+        url: '/pages/skin-diary-entry/index',
         success: () => {
           wx.hideLoading()
         },
         fail: (err) => {
+          clearPendingSkinDiaryProgressView()
           wx.hideLoading()
           resetNavigationLock()
-          console.error('[chat-detail][generation-progress] switch skin diary tab failed', err)
+          console.error('[chat-detail][generation-progress] open skin diary entry failed', err)
           wx.showToast({ title: '暂时无法打开肌肤日记', icon: 'none' })
         },
       })
