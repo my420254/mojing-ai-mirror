@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 from typing import Awaitable, Callable
 
+from loguru import logger
+
 from simpleclaw.runtime.scope_lock import ScopeLockRegistry
 from simpleclaw.runtime.session_ingress_protocol import (
     SessionIngressDispatchResult,
@@ -66,14 +68,25 @@ class SessionTurnScheduler:
 
     async def drain(self, session_key: str) -> int:
         delivered = 0
+        logger.info("session_scheduler.drain.enter session={}", session_key)
         async with self._drain_locks.hold(f"session_ingress:{session_key}"):
+            logger.info("session_scheduler.drain.locked session={}", session_key)
             while True:
                 if await self.is_busy(session_key):
+                    logger.info("session_scheduler.drain.busy session={} delivered={}", session_key, delivered)
                     return delivered
 
                 item = await self._queue.get_next_queued(session_key)
                 if item is None:
+                    logger.info("session_scheduler.drain.empty session={} delivered={}", session_key, delivered)
                     return delivered
+                logger.info(
+                    "session_scheduler.drain.item session={} ingress={} type={} status={}",
+                    session_key,
+                    item.ingress_id,
+                    item.message_type,
+                    item.status,
+                )
 
                 if item.is_expired():
                     await self._queue.store.mark_expired(
@@ -103,6 +116,7 @@ class SessionTurnScheduler:
                     item.ingress_id,
                     summary="dispatching session turn",
                 )
+                logger.info("session_scheduler.drain.dispatching session={} ingress={}", session_key, item.ingress_id)
                 await self._set_busy(session_key, True)
                 try:
                     result = await self._execute_turn(item)

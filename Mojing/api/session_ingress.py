@@ -27,12 +27,15 @@ from simpleclaw.runtime import (
 )
 
 if TYPE_CHECKING:
+    from Mojing.storage.completion_event_repo import CompletionEventRepository
     from Mojing.storage.session_store import SessionStore
 
 
 TextFormatter = Callable[[str], str]
 StatusFormatter = Callable[..., str]
 PublishEvent = Callable[[str, str, dict[str, Any]], Awaitable[int]]
+PromptMessagesCallback = Callable[[list[dict[str, Any]]], None]
+AttentionPacketsCallback = Callable[[list[AttentionPacket]], None]
 
 
 @dataclass(slots=True)
@@ -56,6 +59,8 @@ class UserTurnExecutionContext:
     prompt_surface: str = "app"
     report_id: str | None = None
     origin_session_key: str | None = None
+    on_prompt_messages: PromptMessagesCallback | None = None
+    on_attention_packets: AttentionPacketsCallback | None = None
     cancelled: bool = False
     run_task: asyncio.Task[None] | None = None
 
@@ -87,6 +92,7 @@ class MainSessionIngressCoordinator:
         *,
         sessions: "SessionStore | None" = None,
         publish_event: PublishEvent | None = None,
+        completion_event_repo: "CompletionEventRepository | None" = None,
     ) -> None:
         self._store = InMemorySessionIngressStore()
         self._queue = SessionIngressQueue(self._store)
@@ -100,6 +106,7 @@ class MainSessionIngressCoordinator:
         self._run_turn = run_turn
         self._sessions = sessions
         self._publish_event = publish_event
+        self._completion_event_repo = completion_event_repo
 
     @property
     def scheduler(self) -> SessionTurnScheduler:
@@ -128,6 +135,8 @@ class MainSessionIngressCoordinator:
         prompt_surface: str = "app",
         report_id: str | None = None,
         origin_session_key: str | None = None,
+        on_prompt_messages: PromptMessagesCallback | None = None,
+        on_attention_packets: AttentionPacketsCallback | None = None,
     ) -> str:
         item = SessionIngressItem.user_message(
             session_key=session_key,
@@ -163,10 +172,18 @@ class MainSessionIngressCoordinator:
             prompt_surface=prompt_surface,
             report_id=report_id,
             origin_session_key=origin_session_key,
+            on_prompt_messages=on_prompt_messages,
+            on_attention_packets=on_attention_packets,
         )
         async with self._contexts_lock:
             self._contexts[stored.ingress_id] = ctx
 
+        logger.info(
+            "session_ingress.submit_user_message queued ingress={} session={} tenant={}",
+            stored.ingress_id,
+            session_key,
+            tenant_key,
+        )
         asyncio.create_task(self._drain(stored.ingress_id, session_key))
         return stored.ingress_id
 
@@ -201,9 +218,29 @@ class MainSessionIngressCoordinator:
                 "target_session_key": session_key,
                 "business_ref_type": business_ref_type,
                 "business_ref_id": business_ref_id,
+                "dedupe_key": dedupe_key,
             },
         )
         stored = await self._queue.enqueue(item)
+        if self._completion_event_repo is not None:
+            from Mojing.runtime.activations.models import ActivationRequest
+
+            await self._completion_event_repo.upsert_from_activation(
+                ActivationRequest(
+                    session_key=session_key,
+                    tenant_key=tenant_key,
+                    activation_kind=activation_kind,
+                    task_id=task_id,
+                    summary=summary,
+                    reminder_text=reminder_text,
+                    source_session_key=source_session_key,
+                    business_ref_type=business_ref_type,
+                    business_ref_id=business_ref_id,
+                    expires_at_ms=expires_at_ms,
+                    dedupe_key=dedupe_key,
+                ),
+                ingress_id=stored.ingress_id,
+            )
         ctx = SystemActivationExecutionContext(
             ingress_id=stored.ingress_id,
             session_key=session_key,
@@ -216,10 +253,25 @@ class MainSessionIngressCoordinator:
         async with self._contexts_lock:
             self._contexts[stored.ingress_id] = ctx
 
+        logger.info(
+            "session_ingress.submit_system_activation queued ingress={} session={} tenant={} kind={} task_id={}",
+            stored.ingress_id,
+            session_key,
+            tenant_key,
+            activation_kind,
+            task_id,
+        )
         drop_summary = await self._scheduler.should_drop_on_enqueue(stored)
         if drop_summary is not None:
             await self._store.mark_dropped(stored.ingress_id, summary=drop_summary)
             await self._cleanup_context(stored.ingress_id)
+            logger.info(
+                "session_ingress.submit_system_activation dropped ingress={} session={} kind={} reason={}",
+                stored.ingress_id,
+                session_key,
+                activation_kind,
+                drop_summary,
+            )
             return stored.ingress_id
 
         asyncio.create_task(self._drain(stored.ingress_id, session_key))
@@ -238,6 +290,12 @@ class MainSessionIngressCoordinator:
         self,
         item: SessionIngressItem,
     ) -> SessionIngressDispatchResult:
+        logger.info(
+            "session_ingress.execute_turn.start ingress={} session={} type={}",
+            item.ingress_id,
+            item.session_key,
+            item.message_type,
+        )
         async with self._contexts_lock:
             ctx = self._contexts.get(item.ingress_id)
         if ctx is None:
@@ -250,8 +308,18 @@ class MainSessionIngressCoordinator:
                 "request cancelled before dispatch",
             )
         if isinstance(ctx, UserTurnExecutionContext):
+            logger.info(
+                "session_ingress.execute_turn.run_user ingress={} session={}",
+                item.ingress_id,
+                item.session_key,
+            )
             ctx.run_task = asyncio.create_task(self._run_turn(ctx))
         else:
+            logger.info(
+                "session_ingress.execute_turn.run_activation ingress={} session={}",
+                item.ingress_id,
+                item.session_key,
+            )
             ctx.run_task = asyncio.create_task(self._run_system_activation(ctx))
         try:
             await ctx.run_task
@@ -259,6 +327,17 @@ class MainSessionIngressCoordinator:
             return SessionIngressDispatchResult.dropped(
                 "request cancelled during dispatch",
             )
+        except Exception as exc:
+            if isinstance(ctx, UserTurnExecutionContext):
+                try:
+                    await ctx.queue.put(ctx.on_error(str(exc) or exc.__class__.__name__))
+                    await ctx.queue.put(None)
+                except Exception:
+                    logger.exception(
+                        "session_ingress failed to emit user turn error ingress={}",
+                        item.ingress_id,
+                    )
+            raise
         finally:
             await self._cleanup_context(item.ingress_id)
         return SessionIngressDispatchResult.delivered(
@@ -345,6 +424,12 @@ class MainSessionIngressCoordinator:
                                 },
                             },
                         )
+                        if self._completion_event_repo is not None:
+                            await self._completion_event_repo.mark_consumed_by_activation(
+                                tenant_key=ctx.tenant_key,
+                                dedupe_key=str(ctx.payload_json.get("dedupe_key") or "") or None,
+                                ingress_id=ctx.ingress_id,
+                            )
                         break
                     elif isinstance(event, ErrorEvent):
                         await self._publish_event(
@@ -369,7 +454,9 @@ class MainSessionIngressCoordinator:
 
     async def _drain(self, ingress_id: str, session_key: str) -> None:
         try:
+            logger.info("session_ingress.drain.start ingress={} session={}", ingress_id, session_key)
             await self._scheduler.drain(session_key)
+            logger.info("session_ingress.drain.done ingress={} session={}", ingress_id, session_key)
         except Exception as exc:
             logger.exception("session ingress drain failed: session={} err={}", session_key, exc)
             await self._store.mark_failed(

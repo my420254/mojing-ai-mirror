@@ -129,13 +129,13 @@ class NotifySkinDiaryChatTool(Tool):
         if intent == "handoff":
             message_focus = (
                 "已把生成或刷新肌肤日记的请求交给肌肤日记助手。"
-                "请告诉用户后续去【肌肤日记】会话框查看生成进度或结果。"
+                "请告诉用户后续去【肌肤日记】页面查看生成进度或结果。"
                 "不要说成主 Agent 已经完成分析，也不要复述具体肌肤结论。"
             )
         else:
             message_focus = (
                 "已把这个肌肤日记相关问题交给肌肤日记助手继续看。"
-                "请告诉用户去【肌肤日记】会话框继续看具体解释或护理安排。"
+                "请告诉用户去【肌肤日记】页面继续看具体解释或护理安排。"
                 "不要说成主 Agent 已经完成分析，也不要复述具体肌肤结论。"
             )
         return tool_submitted(
@@ -143,7 +143,7 @@ class NotifySkinDiaryChatTool(Tool):
             task_id=task.task_id,
             queue_id=queue_id,
             subagent="skin_diary_chat",
-            where="肌肤日记会话框",
+            where="肌肤日记页面",
             message_focus=message_focus,
         )
 

@@ -5,6 +5,7 @@ import asyncio
 import json
 import time
 import uuid
+from typing import Callable
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -106,6 +107,8 @@ async def _run_turn(
     prompt_surface: str = "app",
     report_id: str | None = None,
     origin_session_key: str | None = None,
+    on_prompt_messages: Callable[[list[dict]], None] | None = None,
+    on_attention_packets: Callable[[list[AttentionPacket]], None] | None = None,
 ) -> None:
     if c.subagent_store is not None and c.subagent_store.find_subagent(session_key) is not None:
         try:
@@ -162,6 +165,8 @@ async def _run_turn(
             device_id=device_id, device_code=device_code,
             prompt_surface=prompt_surface,
             origin_session_key=origin_session_key,
+            on_prompt_messages=on_prompt_messages,
+            on_attention_packets=on_attention_packets,
         )
 
 
@@ -183,6 +188,8 @@ async def _run_main_turn(
     device_code: str | None = None,
     prompt_surface: str = "app",
     origin_session_key: str | None = None,
+    on_prompt_messages: Callable[[list[dict]], None] | None = None,
+    on_attention_packets: Callable[[list[AttentionPacket]], None] | None = None,
 ) -> None:
     mark_turn_start()
     turn_started_ms = int(time.time() * 1000)
@@ -204,6 +211,22 @@ async def _run_main_turn(
     messages_before = loop.absolute_message_count
     messages_before_local = len(loop.messages)
     logger.info("⏱ ttft session.ready +{}ms history_n={}", elapsed_ms(), messages_before_local)
+    restore_prompt_debug = _maybe_wrap_prompt_debug(loop, on_prompt_messages)
+    provider_completion_event_ids: list[str] = []
+
+    def _observe_attention_packets(packets: list[AttentionPacket]) -> None:
+        if on_attention_packets is not None:
+            on_attention_packets(packets)
+        for packet in packets:
+            source = str(getattr(packet, "source", "") or "")
+            if not source.endswith("_state"):
+                continue
+            metadata = getattr(packet, "metadata", None) or {}
+            event_id = str(metadata.get("event_id") or "").strip()
+            if event_id and event_id not in provider_completion_event_ids:
+                provider_completion_event_ids.append(event_id)
+
+    restore_attention_debug = _maybe_wrap_attention_debug(loop, _observe_attention_packets)
 
     opener_task: asyncio.Task | None = None
     opener_buffer: list[str] = []
@@ -333,6 +356,8 @@ async def _run_main_turn(
     except Exception as exc:
         await queue.put(on_error(str(exc)))
     finally:
+        restore_attention_debug()
+        restore_prompt_debug()
         main_reply = "".join(reply_parts)
         if not main_completed and main_reply:
             loop.messages.append(AssistantMessage(main_reply))
@@ -343,6 +368,13 @@ async def _run_main_turn(
             logger.warning("save_turn 失败：{}", e)
 
         visible_reply = join_first_token_reply(opener_text, main_reply)
+        if main_reply.strip() and provider_completion_event_ids and getattr(c, "completion_event_repo", None) is not None:
+            for event_id in provider_completion_event_ids:
+                try:
+                    await c.completion_event_repo.mark_consumed_by_provider(event_id=event_id)
+                except Exception as exc:
+                    logger.warning("completion event provider consume failed: event_id={} err={}", event_id, exc)
+
         if visible_reply and c.runtime is not None:
             recent_messages = loop.messages_since_absolute(messages_before)
             turn_facts = await collect_turn_facts(
@@ -366,6 +398,43 @@ async def _run_main_turn(
             )
 
         await queue.put(None)
+
+
+def _maybe_wrap_prompt_debug(loop, callback):
+    if callback is None:
+        return lambda: None
+    original = loop._get_messages_async
+
+    async def _debug_get_messages_async():
+        messages = await original()
+        callback(messages)
+        return messages
+
+    loop._get_messages_async = _debug_get_messages_async
+
+    def restore() -> None:
+        loop._get_messages_async = original
+
+    return restore
+
+
+def _maybe_wrap_attention_debug(loop, callback):
+    builder = getattr(loop, "context_builder", None)
+    if callback is None or builder is None or not hasattr(builder, "_collect_attention_packets"):
+        return lambda: None
+    original = builder._collect_attention_packets
+
+    async def _debug_collect_attention_packets(ctx, *, attention_packets):
+        packets = await original(ctx, attention_packets=attention_packets)
+        callback(packets)
+        return packets
+
+    builder._collect_attention_packets = _debug_collect_attention_packets
+
+    def restore() -> None:
+        builder._collect_attention_packets = original
+
+    return restore
 
 
 async def _resolve_opener_text(

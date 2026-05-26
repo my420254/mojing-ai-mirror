@@ -98,12 +98,74 @@ class AnalyzeImageToolPayloadTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertTrue(tool.needs_followup)
         self.assertEqual(payload["action"], "submitted")
-        self.assertIn("图片分析已派发成功", payload["message_focus"])
-        self.assertIn("等反馈回来我会告诉你", payload["message_focus"])
-        self.assertIn("把今天的护理计划接上", payload["message_focus"])
-        self.assertIn("不要说分析已经完成", payload["message_focus"])
-        self.assertIn("不要说护理计划已经生成", payload["message_focus"])
-        self.assertNotIn("model_guidance", payload)
+        self.assertIn("图片分析已提交", payload["message_focus"])
+        self.assertIn("反馈回来会告诉用户", payload["message_focus"])
+        self.assertNotIn("我已经把这张照片交给图片分析啦", payload["message_focus"])
+        self.assertIn("不要说分析或肌肤日记已经完成", payload["model_guidance"])
+
+    async def test_tool_followup_ack_allows_first_successful_analysis_intro(self) -> None:
+        repo = _FakeImageRepo()
+        runtime_repo = _FakeRuntimeTaskRepo(latest=None)
+        tool = AnalyzeImageTool(  # type: ignore[arg-type]
+            image_repo=repo,
+            runtime_task_repo=runtime_repo,
+        )
+        tool.set_context(
+            tenant_key="tenant-1",
+            session_key="main:tenant-1",
+            media=["https://example.com/face.png"],
+        )
+
+        task = await tool.prepare_task()
+        result = tool.durable_result(task, "queue-1")
+        payload = json.loads(result.content)
+
+        self.assertIn("selfie_context=first_selfie", payload["message_focus"])
+        self.assertIn("首次自拍", payload["message_focus"])
+        self.assertIn("继续整理护肤安排", payload["message_focus"])
+        self.assertNotIn("继续陪你把今天的护理计划接上", payload["message_focus"])
+
+    async def test_tool_followup_ack_offers_plan_after_existing_successful_analysis(self) -> None:
+        repo = _FakeImageRepo()
+        runtime_repo = _FakeRuntimeTaskRepo(latest={"status": "succeeded"})
+        tool = AnalyzeImageTool(  # type: ignore[arg-type]
+            image_repo=repo,
+            runtime_task_repo=runtime_repo,
+        )
+        tool.set_context(
+            tenant_key="tenant-1",
+            session_key="main:tenant-1",
+            media=["https://example.com/face.png"],
+        )
+
+        task = await tool.prepare_task()
+        result = tool.durable_result(task, "queue-1")
+        payload = json.loads(result.content)
+
+        self.assertIn("selfie_context=repeat_selfie", payload["message_focus"])
+        self.assertIn("默认不承诺更新肌肤日记", payload["message_focus"])
+        self.assertIn("若用户已明确要求", payload["message_focus"])
+        self.assertNotIn("我又帮你把这张照片交给图片分析啦", payload["message_focus"])
+        self.assertNotIn("顺手帮用户整理一份今天的护肤安排", payload["message_focus"])
+
+    async def test_failed_previous_analysis_still_uses_first_successful_analysis_intro(self) -> None:
+        repo = _FakeImageRepo()
+        runtime_repo = _FakeRuntimeTaskRepo(latest={"status": "failed"})
+        tool = AnalyzeImageTool(  # type: ignore[arg-type]
+            image_repo=repo,
+            runtime_task_repo=runtime_repo,
+        )
+        tool.set_context(
+            tenant_key="tenant-1",
+            session_key="main:tenant-1",
+            media=["https://example.com/face.png"],
+        )
+
+        task = await tool.prepare_task()
+        result = tool.durable_result(task, "queue-1")
+        payload = json.loads(result.content)
+
+        self.assertIn("selfie_context=first_selfie", payload["message_focus"])
 
     async def test_tool_context_uses_origin_session_for_external_payload(self) -> None:
         repo = _FakeImageRepo()
@@ -236,7 +298,7 @@ class AnalyzeImageToolPayloadTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(task.payload["image"], "https://example.com/face.png")
         self.assertEqual(task.payload["job_id"], "job-1")
-        self.assertFalse(hasattr(runtime_repo, "last_query"))
+        self.assertEqual(runtime_repo.last_query, ("tenant-1", "image_analysis"))
         self.assertEqual(len(repo.created), 1)
 
 

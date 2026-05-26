@@ -32,6 +32,7 @@ from Mojing.config import (
     make_cabinet_product_research_timeout_min,
     make_db_kwargs,
     make_cabinet_import_url,
+    make_deep_research_timeout_min,
     make_deep_research_url,
     make_device_command_timeout_s,
     make_device_command_url,
@@ -50,6 +51,7 @@ from Mojing.config import (
 from Mojing.runtime.activations import RuntimeActivationService, build_runtime_task_failure_activation
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.storage.cron_repo import CronRepository
+from Mojing.storage.completion_event_repo import CompletionEventRepository
 from Mojing.storage.database import Database
 from Mojing.storage.deep_report_repo import DeepReportRepository
 from Mojing.storage.document_repo import DocumentRepository
@@ -105,6 +107,7 @@ class AppContainer:
     llm_cache_repo: LLMCacheRepository
     tool_invocation_repo: ToolInvocationRepository
     action_usage_repo: ActionUsageRepository
+    completion_event_repo: CompletionEventRepository
 
     # 后台 Worker tasks
     worker_tasks: list[asyncio.Task] = field(default_factory=list)
@@ -168,6 +171,7 @@ async def build_container() -> AppContainer:
     _image_analysis_url       = make_image_analysis_url()
     _cabinet_import_url       = make_cabinet_import_url()
     _cabinet_product_timeout_min = make_cabinet_product_research_timeout_min()
+    _deep_research_timeout_min = make_deep_research_timeout_min()
     _deep_research_url        = make_deep_research_url()
     _skin_diary_crop_url      = make_skin_diary_crop_url()
     _skin_diary_crop_timeout_s = make_skin_diary_crop_timeout_s()
@@ -176,6 +180,7 @@ async def build_container() -> AppContainer:
 
     cron_repo        = CronRepository(db)
     task_repo        = RuntimeTaskRepository(db)
+    completion_event_repo = CompletionEventRepository(db)
     task_queue       = make_task_queue()
     task_consumer_group = make_task_consumer_group()
     task_stream_prefix = make_task_stream_prefix()
@@ -240,6 +245,7 @@ async def build_container() -> AppContainer:
         base_registry=registry,
         runtime_task_repo=task_repo,
         action_usage_repo=action_usage_repo,
+        completion_event_repo=completion_event_repo,
         skincare_cabinet_repo=skincare_cabinet_repo,
         deep_report_repo=deep_report_repo,
         skin_profile_repo=skin_profile_repo,
@@ -466,6 +472,7 @@ async def build_container() -> AppContainer:
         activation_service=activation_service,
         obligation_repo=obligation_repo,
         cabinet_product_timeout_min=_cabinet_product_timeout_min,
+        deep_research_timeout_min=_deep_research_timeout_min,
     )
 
     worker_tasks = [
@@ -588,6 +595,7 @@ async def build_container() -> AppContainer:
         llm_cache_repo=llm_cache_repo,
         tool_invocation_repo=tool_invocation_repo,
         action_usage_repo=action_usage_repo,
+        completion_event_repo=completion_event_repo,
         worker_tasks=worker_tasks,
     )
 
@@ -612,11 +620,14 @@ async def build_container() -> AppContainer:
             prompt_surface=ctx.prompt_surface,
             report_id=ctx.report_id,
             origin_session_key=ctx.origin_session_key,
+            on_prompt_messages=ctx.on_prompt_messages,
+            on_attention_packets=ctx.on_attention_packets,
         )
 
     app_container.main_session_ingress = MainSessionIngressCoordinator(
         _run_ctx,
         sessions=sessions,
         publish_event=event_hub.publish,
+        completion_event_repo=completion_event_repo,
     )
     return app_container

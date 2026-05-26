@@ -314,7 +314,7 @@ def _task_status_guidance(task_type: str, status: str) -> str:
         if task_type == MojingTaskType.DEEP_RESEARCH:
             return "说明深度报告已经生成；可引导用户去深度分析报告会话或报告页查看。"
         if task_type == MojingTaskType.SKIN_DIARY_GENERATION:
-            return "说明肌肤日记已经生成；可引导用户去肌肤日记会话框查看。"
+            return "说明肌肤日记已经生成；可引导用户去肌肤日记页面查看。"
         if task_type == MojingTaskType.SUBAGENT_DISPATCH:
             return "说明相关助手任务已经完成；根据当前语境自然衔接下一步，不要编造未发生的业务动作。"
         return "根据任务已完成的事实简短回答，不要暴露内部字段。"

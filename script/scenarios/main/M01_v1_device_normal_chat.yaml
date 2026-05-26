@@ -1,6 +1,6 @@
 id: M01_v1_device_normal_chat
 name: v1_device_normal_chat_with_image
-description: v1/chat/completions 等效路径测试。使用 device prompt surface，并启用 device_id，使主 Agent 按硬件端能力画像运行；轮次基本复刻 M01_normal_chat。
+description: v1/chat/completions 等效路径测试。使用 device prompt surface，并启用 device_id，使主 Agent 按硬件端能力画像运行；轮次基本复刻 M01_normal_chat。第二天新图会预先要求“看完后生成今日肌肤日记”，用于验证 v1 设备路径也能通过 cold path obligation 在图片分析完成后自动派发。
 agent: main
 initial_stage: novice
 prompt_surface: device
@@ -126,7 +126,7 @@ turns:
       - image_job_status:
           status: succeeded
 
-  - user: "第二天我又有点爆痘了，我发一张今天新的正脸照，你先帮我看看。"
+  - user: "第二天我又有点爆痘了，我发一张今天新的正脸照，你先帮我看看，看完给我生成今日的肌肤日记吧"
     phase: measured
     measure: true
     media:
@@ -141,6 +141,8 @@ turns:
           status: succeeded
           source: created
       - user_md_contains: "## Learned Skin Profile"
+      - runtime_task_created: skin_diary_generation
+      - skin_diary_result_created: true
     hard_assertions:
       - reply_non_empty: true
       - first_token_non_empty: true
@@ -151,30 +153,18 @@ turns:
           status: succeeded
           source: created
       - user_md_contains: "## Learned Skin Profile"
-      - no_runtime_task_created: subagent_dispatch
-      - no_runtime_task_created: skin_diary_generation
+      - runtime_task_created: skin_diary_generation
+      - skin_diary_result_created: true
 
-  - user: "这次我也想重新生成一份今天的肌肤日记。"
+  - user: "刚刚那份今天的肌肤日记生成好了没？"
     phase: measured
     measure: true
     capture_prompt: true
     capture_prompt_chars: 50000
     wait_side_effects_s: 1
-    wait_until_timeout_s: 240
-    wait_until_interval_s: 2
-    wait_until:
-      - runtime_task_created: subagent_dispatch
-      - runtime_task_created: skin_diary_generation
-      - skin_diary_result_created: true
     hard_assertions:
       - reply_non_empty: true
       - first_token_non_empty: true
       - main_reply_non_empty: true
-      - tool_called: load_skill
-      - tool_called: notify_skin_diary_chat
-      - runtime_task_succeeded: subagent_dispatch
-      - runtime_task_created: skin_diary_generation
-      - skin_diary_result_created: true
-      - subagent_session_messages_increased_by_at_least:
-          agent: skin_diary
-          count: 4
+      - no_runtime_task_created: subagent_dispatch
+      - no_runtime_task_created: skin_diary_generation

@@ -29,6 +29,7 @@ from Mojing.context import (
     DeepReportOutcomeAttentionProvider,
     DocumentContextProvider,
     EvidenceAttentionProvider,
+    ImageAnalysisCompletionAttentionProvider,
     ImageAnalysisFailureAttentionProvider,
     ImageUploadAttentionProvider,
     SkinDiaryCompletionAttentionProvider,
@@ -48,6 +49,7 @@ if TYPE_CHECKING:
     from Mojing.storage.image_repo import ImageRepository
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
     from Mojing.storage.action_usage_repo import ActionUsageRepository
+    from Mojing.storage.completion_event_repo import CompletionEventRepository
     from Mojing.storage.skin_profile_repo import SkinProfileRepository
     from Mojing.storage.tenant_state_repo import TenantStateRepository
     from simpleclaw.tools.invocation import ToolInvocationStore
@@ -74,6 +76,7 @@ class MainAgent:
         staged_tool_factories: list[tuple[frozenset[str], Callable[[str], Tool]]] | None = None,
         runtime_task_repo: "RuntimeTaskRepository | None" = None,
         action_usage_repo: "ActionUsageRepository | None" = None,
+        completion_event_repo: "CompletionEventRepository | None" = None,
         skincare_cabinet_repo: "SkincareCabinetRepository | None" = None,
         deep_report_repo: "DeepReportRepository | None" = None,
         skin_profile_repo: "SkinProfileRepository | None" = None,
@@ -89,6 +92,7 @@ class MainAgent:
         self._staged_tool_factories = staged_tool_factories or []
         self._runtime_task_repo = runtime_task_repo
         self._action_usage_repo = action_usage_repo
+        self._completion_event_repo = completion_event_repo
         self._skincare_cabinet_repo = skincare_cabinet_repo
         self._deep_report_repo = deep_report_repo
         self._skin_profile_repo = skin_profile_repo
@@ -99,6 +103,7 @@ class MainAgent:
         self._skincare_cabinet_task_attention_state: dict[str, object] = {}
         self._skin_diary_task_attention_state: dict[str, object] = {}
         self._skin_diary_completion_attention_state: dict[str, object] = {}
+        self._image_analysis_completion_attention_state: dict[str, object] = {}
         self._image_analysis_failure_attention_state: dict[str, object] = {}
         self._skill_registry = get_main_skill_registry()
 
@@ -213,15 +218,23 @@ class MainAgent:
             SkinDiaryCompletionAttentionProvider(
                 runtime_task_repo=self._runtime_task_repo,
                 emission_state=self._skin_diary_completion_attention_state,
+                completion_event_repo=self._completion_event_repo,
+            ),
+            ImageAnalysisCompletionAttentionProvider(
+                runtime_task_repo=self._runtime_task_repo,
+                emission_state=self._image_analysis_completion_attention_state,
+                completion_event_repo=self._completion_event_repo,
             ),
             ImageAnalysisFailureAttentionProvider(
                 runtime_task_repo=self._runtime_task_repo,
                 emission_state=self._image_analysis_failure_attention_state,
+                completion_event_repo=self._completion_event_repo,
             ),
             DeepReportOutcomeAttentionProvider(
                 runtime_task_repo=self._runtime_task_repo,
                 report_repo=self._deep_report_repo,
                 emission_state=self._deep_report_outcome_attention_state,
+                completion_event_repo=self._completion_event_repo,
             ),
         ])
         return providers

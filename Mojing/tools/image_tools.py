@@ -121,6 +121,7 @@ class AnalyzeImageTool(Tool):
         self._query = ""
         self._media: list[str] = []
         self._message_id: str | None = None
+        self._has_succeeded_image_analysis: bool = False
 
     def set_context(
         self,
@@ -142,6 +143,7 @@ class AnalyzeImageTool(Tool):
         self._query = query
         self._media = list(media or [])
         self._message_id = message_id
+        self._has_succeeded_image_analysis = False
 
     async def prepare_task(self, **_) -> TaskEnvelope | ToolResult:
         # 解析图片：本轮上传 → 最近存库
@@ -178,6 +180,7 @@ class AnalyzeImageTool(Tool):
                     ok=False,
                 )
 
+        await self._load_image_analysis_history()
         return build_image_analysis_envelope(
             tenant_key=self._tenant_key,
             session_key=self._session_key,
@@ -189,6 +192,21 @@ class AnalyzeImageTool(Tool):
             query=self._query,
             source=source,
         )
+
+    async def _load_image_analysis_history(self) -> None:
+        self._has_succeeded_image_analysis = False
+        if self._runtime_task_repo is None or not hasattr(self._runtime_task_repo, "find_latest_task_for"):
+            return
+        try:
+            latest = await self._runtime_task_repo.find_latest_task_for(
+                tenant_key=self._tenant_key,
+                task_type=MojingTaskType.IMAGE_ANALYSIS,
+            )
+        except Exception as exc:
+            logger.warning("analyze_image history lookup failed: tenant={} err={}", self._tenant_key, exc)
+            return
+        status = str((latest or {}).get("status") or "").strip().lower()
+        self._has_succeeded_image_analysis = status == "succeeded"
 
     async def on_task_submitted(self, task: TaskEnvelope, queue_id: str) -> None:
         try:
@@ -307,14 +325,30 @@ class AnalyzeImageTool(Tool):
             job_id=task.payload.get("job_id"),
             business_ref_type=self.business_ref_type,
             business_ref_id=task.payload.get("job_id"),
-            message_focus=(
-                "图片分析已派发成功。请用朋友口吻告诉用户："
-                "我已经把这张照片交给图片分析啦，等反馈回来我会告诉你哦。"
-                "等基础分析回来后，我也会继续陪你把今天的护理计划接上。"
-                "如果上一轮已经对图片或肤况做过自然回应，本轮只补充这句提交确认，"
-                "不要说分析已经完成，也不要说护理计划已经生成。"
+            message_focus=self._submitted_message_focus(),
+            model_guidance=(
+                "只表示图片分析已提交；不要说分析或肌肤日记已经完成。"
+                "如果已回应过图片，本轮只补提交确认。"
             ),
-            include_model_guidance=False,
+        )
+
+    def _submitted_message_focus(self) -> str:
+        if not self._has_succeeded_image_analysis:
+            selfie_context = "first_selfie"
+            plan_policy = (
+                "首次自拍可说结果回来后会继续整理护肤安排；"
+                "若用户已明确要肌肤日记，别再反问。"
+            )
+        else:
+            selfie_context = "repeat_selfie"
+            plan_policy = (
+                "重复自拍默认不承诺更新肌肤日记；"
+                "若用户已明确要求，就确认结果回来后接着生成或更新。"
+            )
+        return (
+            f"图片分析已提交，selfie_context={selfie_context}。"
+            "自然确认已提交，反馈回来会告诉用户。"
+            f"{plan_policy}"
         )
 
 
