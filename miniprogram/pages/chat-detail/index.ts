@@ -451,8 +451,10 @@ function buildGenerationProgressCards(
   const deepPercent = normalizePercent(
     deepDisplayPercent ?? deepProgress?.progressPercent ?? deepProgress?.progress,
   )
+  const deepFailed = deepProgress?.status === 'failed'
   const shouldShowDeep =
     !!deepProgress &&
+    !deepFailed &&
     Boolean(deepProgress.taskId || deepProgress.reportId || deepProgress.resultId)
   if (shouldShowDeep) {
     cards.push({
