@@ -60,22 +60,6 @@
   border-radius: 32rpx;
 }
 
-/* 图片内底部标签胶囊 */
-.viewer-img-label {
-  position: absolute;
-  left: 24rpx;
-  bottom: 24rpx;
-  background: rgba(255, 255, 255, 0.2);
-  border: 1.5rpx solid rgba(255, 255, 255, 0.15);
-  border-radius: 9999rpx;
-  padding: 8rpx 24rpx;
-}
-
-.viewer-img-label-text {
-  font-size: 22rpx;
-  color: #fff;
-}
-
 /* 分页圆点 */
 .viewer-dots {
   display: flex;

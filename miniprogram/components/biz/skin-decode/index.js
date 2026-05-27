@@ -221,11 +221,14 @@ Component({
     handleImageViewerOpen(e) {
       const { signalIndex } = e.currentTarget.dataset
       const signal = this.data.viewSignals[signalIndex]
+      const currentImageIndex = Number.isFinite(Number(signal.currentImageIndex))
+        ? Math.max(0, Math.floor(Number(signal.currentImageIndex)))
+        : 0
       console.log('[skin-decode] viewer images:', JSON.stringify((signal.images || []).map(function(img) { return img.label })))
       this.setData({
         imageViewerVisible: true,
         imageViewerImages: signal.images,
-        imageViewerIndex: 0,
+        imageViewerIndex: currentImageIndex,
         imageViewerDesc: signal.imageDesc || '',
         // 用图片自身的 label 作为切换 tab，与实际图片数量和顺序对应
         imageViewerLocationTabs: (signal.images || []).map(function(img) { return img.label }),

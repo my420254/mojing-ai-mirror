@@ -21,10 +21,6 @@
             src="{{img.url}}"
             mode="aspectFill"
           />
-          <!-- 图片内底部标签胶囊 -->
-          <view class="viewer-img-label" wx:if="{{img.label}}">
-            <text class="viewer-img-label-text">{{img.label}}</text>
-          </view>
         </view>
       </swiper-item>
     </swiper>
