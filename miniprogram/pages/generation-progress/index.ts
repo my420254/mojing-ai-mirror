@@ -8,7 +8,7 @@ import SkinDiaryApi, {
   type SkinDiaryProgressStepVO,
 } from '../../api/skin-diary'
 import {
-  getDeepReportDisplayStorageKey,
+  getGenerationProgressDisplayStorageKey,
   readDeepReportDisplayProgress,
   saveDeepReportDisplayProgress,
 } from '../../utils/generation-progress-display'
@@ -40,22 +40,38 @@ interface ProgressConfig {
 interface PageData extends ProgressConfig {
   statusBarHeight: number
   isDone: boolean
+  isLoading: boolean
   doneImageSrc: string
   reportId: string
 }
 
-interface DeepProgressBounds {
+interface ProgressStageBounds {
+  label: string
   min: number
   max: number
 }
 
-const DEEP_PROGRESS_BOUNDS: Record<string, DeepProgressBounds> = {
-  task_created: { min: 0, max: 5 },
-  image_analysis: { min: 5, max: 25 },
-  profile_merge: { min: 25, max: 45 },
-  deep_content: { min: 45, max: 75 },
-  care_plan: { min: 75, max: 90 },
-  formatting: { min: 90, max: 94 },
+const DISPLAY_INITIAL_PROGRESS = 2
+const DISPLAY_CHASE_INTERVAL_MS = 1000
+const DISPLAY_CHASE_STEP = 3
+const DISPLAY_STORAGE_STAGE_CODE = 'overall'
+const DISPLAY_STORAGE_SURFACE = 'page'
+
+const DEEP_PROGRESS_BOUNDS: Record<string, ProgressStageBounds> = {
+  task_created: { label: '任务创建', min: 0, max: 5 },
+  image_analysis: { label: '肌肤图片分析', min: 5, max: 25 },
+  profile_merge: { label: '用户画像整合', min: 25, max: 45 },
+  deep_content: { label: '深层内容生成', min: 45, max: 75 },
+  care_plan: { label: '护理方案生成', min: 75, max: 90 },
+  formatting: { label: '报告排版完成', min: 90, max: 94 },
+}
+
+const SKIN_PROGRESS_BOUNDS: Record<string, ProgressStageBounds> = {
+  task_created: { label: '任务创建', min: 0, max: 5 },
+  diary_analysis: { label: '当日状态分析', min: 5, max: 25 },
+  focus_summary: { label: '关注点整理', min: 25, max: 45 },
+  routine_generation: { label: '护肤路径生成', min: 45, max: 70 },
+  content_finalize: { label: '日记内容整理', min: 70, max: 99 },
 }
 
 const DEEP_REPORT_STEPS: GenerationStep[] = [
@@ -85,8 +101,8 @@ const DEFAULT_PROGRESS_CONFIG: Record<GenerationKind, ProgressConfig> = {
     currentTitle: '加载中',
     eta: '',
     tipLines: [
-      '报告生成大约需要 10 分钟，你可以先去做别的事',
       '完成后结果会帮你保留，随时可以回来查看',
+      '生成过程中可以离开，结果会继续为你保留',
     ],
     steps: DEEP_REPORT_STEPS.map((step) => ({ ...step, state: 'pending', statusText: '' })),
     doneTitle: '深度报告已生成完成',
@@ -100,8 +116,8 @@ const DEFAULT_PROGRESS_CONFIG: Record<GenerationKind, ProgressConfig> = {
     currentTitle: '加载中',
     eta: '',
     tipLines: [
-      '今天的日记正在生成，只需几分钟',
-      '你可以先去做别的事，完成后可以随时回来查看',
+      '完成后可以随时回来查看',
+      '今天的肌肤记录会继续帮你保留',
     ],
     steps: SKIN_DIARY_STEPS,
     doneTitle: '今日肌肤日记已生成完成',
@@ -133,29 +149,76 @@ function normalizePercent(raw: unknown): number {
   return Math.max(0, Math.min(100, Math.round(value)))
 }
 
-function deepProgressBounds(stageCode: string | undefined): DeepProgressBounds {
-  return DEEP_PROGRESS_BOUNDS[stageCode || ''] || DEEP_PROGRESS_BOUNDS.deep_content
+function progressBoundsList(kind: GenerationKind): ProgressStageBounds[] {
+  const source = kind === 'deep-report' ? DEEP_PROGRESS_BOUNDS : SKIN_PROGRESS_BOUNDS
+  return Object.keys(source).map((key) => source[key])
 }
 
-function deepProgressCap(stageCode: string | undefined): number {
-  return deepProgressBounds(stageCode).max
+function stageIndexForDisplay(kind: GenerationKind, progress: number): number {
+  const stages = progressBoundsList(kind)
+  const value = normalizePercent(progress)
+  for (let i = stages.length - 1; i >= 0; i -= 1) {
+    if (value >= stages[i].min) return i
+  }
+  return 0
 }
 
-function displayStartPercent(
-  current: number,
-  target: number,
-  stageCode: string | undefined,
-  previousStageCode: string,
-): number {
-  const bounds = deepProgressBounds(stageCode)
+function stageForDisplay(kind: GenerationKind, progress: number): ProgressStageBounds {
+  const stages = progressBoundsList(kind)
+  return stages[stageIndexForDisplay(kind, progress)] || stages[0]
+}
+
+function stepsForDisplayProgress(
+  kind: GenerationKind,
+  steps: GenerationStep[],
+  progress: number,
+): GenerationStep[] {
+  const currentIndex = stageIndexForDisplay(kind, progress)
+  return cloneSteps(steps).map((step, index) => {
+    if (index < currentIndex) {
+      return { ...step, state: 'done', statusText: '已完成' }
+    }
+    if (index === currentIndex) {
+      return { ...step, state: 'active', statusText: '进行中' }
+    }
+    return { ...step, state: 'pending', statusText: '' }
+  })
+}
+
+function displayConfigForProgress(config: ProgressConfig, displayProgress: number): ProgressConfig {
+  if (config.statusLabel === '生成失败') return config
+  const progress = normalizePercent(displayProgress)
+  const stage = stageForDisplay(config.kind, progress)
+  return {
+    ...config,
+    progress,
+    currentTitle: stage.label,
+    steps: stepsForDisplayProgress(config.kind, config.steps, progress),
+  }
+}
+
+function displayStartPercent(current: number, target: number): number {
   if (target >= 100) return 100
-  if (current > 0 && previousStageCode === stageCode) {
-    return Math.min(Math.max(current, bounds.min), bounds.max)
-  }
-  if (current > 0 && current >= bounds.min && current <= bounds.max) {
-    return current
-  }
-  return Math.min(Math.max(bounds.min, Math.min(target, bounds.min + 1)), bounds.max)
+  const cap = Math.max(DISPLAY_INITIAL_PROGRESS, Math.min(normalizePercent(target), 99))
+  const existing = normalizePercent(current)
+  if (existing > 0) return Math.min(Math.max(existing, DISPLAY_INITIAL_PROGRESS), cap)
+  return Math.min(DISPLAY_INITIAL_PROGRESS, cap)
+}
+
+function displayTargetPercent(target: number): number {
+  return Math.max(DISPLAY_INITIAL_PROGRESS, Math.min(normalizePercent(target), 99))
+}
+
+function isTimeHintLine(line: string): boolean {
+  return /(约\s*\d+\s*分钟|大约|预计|只需|几分钟|\d+\s*分钟)/.test(line)
+}
+
+function sanitizeTipLines(raw: string[] | undefined, fallback: string[]): string[] {
+  const source = raw && raw.length ? raw : fallback
+  const sanitized = source
+    .map((line) => String(line || '').trim())
+    .filter((line) => line && !isTimeHintLine(line))
+  return sanitized.length ? sanitized : fallback
 }
 
 function normalizeSteps(raw: DeepReportProgressStepVO[] | undefined): GenerationStep[] {
@@ -180,12 +243,6 @@ function normalizeSkinSteps(raw: SkinDiaryProgressStepVO[] | undefined): Generat
   }))
 }
 
-function etaFromSeconds(seconds: number | undefined): string {
-  if (typeof seconds !== 'number' || !Number.isFinite(seconds)) return '约 4 分钟'
-  if (seconds <= 0) return '已完成'
-  return `约 ${Math.max(1, Math.ceil(seconds / 60))} 分钟`
-}
-
 function configFromDeepProgress(progress: DeepReportProgressRespVO): ProgressConfig {
   const percent = normalizePercent(progress.progressPercent ?? progress.progress)
   const isDone = progress.status === 'completed' || percent >= 100
@@ -197,10 +254,8 @@ function configFromDeepProgress(progress: DeepReportProgressRespVO): ProgressCon
     progress: percent,
     statusLabel: progress.statusLabel || (isDone ? '已完成' : '生成中'),
     currentTitle: progress.currentTitle || progress.stageName || '深层内容生成',
-    eta: progress.eta || etaFromSeconds(progress.remainingSeconds),
-    tipLines: progress.tipLines?.length
-      ? progress.tipLines
-      : DEFAULT_PROGRESS_CONFIG['deep-report'].tipLines,
+    eta: '',
+    tipLines: sanitizeTipLines(progress.tipLines, DEFAULT_PROGRESS_CONFIG['deep-report'].tipLines),
     steps: isDone ? markAllStepsDone(steps) : steps,
     doneTitle: '深度报告已生成完成',
   }
@@ -218,10 +273,8 @@ function configFromSkinProgress(progress: SkinDiaryProgressRespVO): ProgressConf
     progress: isDone ? 100 : Math.min(percent, 99),
     statusLabel: progress.statusLabel || (isDone ? '已完成' : isFailed ? '生成失败' : '生成中'),
     currentTitle: progress.currentTitle || progress.stageName || (isFailed ? '生成失败' : '当日状态分析'),
-    eta: progress.eta || (isFailed ? '' : etaFromSeconds(progress.remainingSeconds)),
-    tipLines: progress.tipLines?.length
-      ? progress.tipLines
-      : DEFAULT_PROGRESS_CONFIG['skin-diary'].tipLines,
+    eta: '',
+    tipLines: sanitizeTipLines(progress.tipLines, DEFAULT_PROGRESS_CONFIG['skin-diary'].tipLines),
     steps: isDone ? markAllStepsDone(steps) : steps,
     doneTitle: '今日肌肤日记已生成完成',
   }
@@ -232,9 +285,8 @@ Page({
   _displayProgressTimer: 0,
   _kind: 'skin-diary' as GenerationKind,
   _reportId: '',
-  _deepDisplayStageCode: '',
-  _deepDisplayCap: 0,
-  _deepDisplayStorageKey: '',
+  _displayTargetProgress: 0,
+  _displayStorageKey: '',
   _skinEmptyProgressPollCount: 0,
   _hasShownOnce: false,
   _isPageActive: false,
@@ -242,6 +294,7 @@ Page({
   data: {
     statusBarHeight: 0,
     isDone: false,
+    isLoading: false,
     doneImageSrc: SKIN_DIARY_SPRITE_ELF,
     reportId: '',
     ...DEFAULT_PROGRESS_CONFIG['skin-diary'],
@@ -260,6 +313,7 @@ Page({
     this.setData({
       statusBarHeight: sys.statusBarHeight || 0,
       isDone,
+      isLoading: !isDone,
       ...config,
       steps: isDone ? markAllStepsDone(config.steps) : cloneSteps(config.steps),
       doneImageSrc: SKIN_DIARY_SPRITE_ELF,
@@ -334,20 +388,29 @@ Page({
   startDeepReportDisplayTicker() {
     if (this._displayProgressTimer) return
     this._displayProgressTimer = setInterval(() => {
-      if (!this._isPageActive || this._kind !== 'deep-report' || this.data.isDone) {
+      if (!this._isPageActive || this.data.isDone) {
         this.stopDeepReportDisplayTicker()
         return
       }
-      const cap = this._deepDisplayCap || deepProgressCap(this._deepDisplayStageCode)
+      const cap = this._displayTargetProgress || 99
+      if (!this._displayStorageKey) {
+        this.stopDeepReportDisplayTicker()
+        return
+      }
       const current = normalizePercent(this.data.progress)
       if (current >= cap) return
       const nextProgress = saveDeepReportDisplayProgress(
-        this._deepDisplayStorageKey,
-        Math.min(cap, current + 1),
+        this._displayStorageKey,
+        Math.min(cap, current + DISPLAY_CHASE_STEP),
         cap,
       )
-      this.setData({ progress: nextProgress })
-    }, 5000) as unknown as number
+      const displayConfig = displayConfigForProgress(this.data, nextProgress)
+      this.setData({
+        progress: nextProgress,
+        currentTitle: displayConfig.currentTitle,
+        steps: displayConfig.steps,
+      })
+    }, DISPLAY_CHASE_INTERVAL_MS) as unknown as number
   },
 
   stopDeepReportDisplayTicker() {
@@ -364,9 +427,8 @@ Page({
       if (!this._isPageActive) return
       if (res.code !== 0 || !res.data) {
         this.stopDeepReportDisplayTicker()
-        this._deepDisplayStageCode = ''
-        this._deepDisplayCap = 0
-        this._deepDisplayStorageKey = ''
+        this._displayTargetProgress = 0
+        this._displayStorageKey = ''
         this.setData({
           progress: 0,
           statusLabel: '暂无任务',
@@ -379,15 +441,15 @@ Page({
           })),
           tipLines: ['当前没有正在生成的深度报告', '你可以回到魔镜精灵继续触发生成'],
           isDone: false,
+          isLoading: false,
         })
         this.stopDeepReportPolling()
         return
       }
       if (this._reportId && res.data.reportId && res.data.reportId !== this._reportId) {
         this.stopDeepReportDisplayTicker()
-        this._deepDisplayStageCode = ''
-        this._deepDisplayCap = 0
-        this._deepDisplayStorageKey = ''
+        this._displayTargetProgress = 0
+        this._displayStorageKey = ''
         this.setData({
           progress: 0,
           statusLabel: '暂无任务',
@@ -400,54 +462,75 @@ Page({
           })),
           tipLines: ['当前报告暂无生成进度', '你可以回到魔镜精灵查看最新任务'],
           isDone: false,
+          isLoading: false,
         })
         this.stopDeepReportPolling()
         return
       }
       const config = configFromDeepProgress(res.data)
       const isDone = res.data.status === 'completed' || config.progress >= 100
-      const stageCode = res.data.stageCode || ''
-      const displayStorageKey = getDeepReportDisplayStorageKey({
+      const isFailed = res.data.status === 'failed'
+      if (isDone || isFailed) {
+        this._displayTargetProgress = 0
+        this._displayStorageKey = ''
+        this.setData({
+          ...config,
+          isDone,
+          isLoading: false,
+          steps: isDone ? markAllStepsDone(config.steps) : config.steps,
+          reportId: res.data.reportId || res.data.resultId || this._reportId,
+        })
+        this.stopDeepReportPolling()
+        this.stopDeepReportDisplayTicker()
+        return
+      }
+      const displayStorageKey = getGenerationProgressDisplayStorageKey('deep-report', {
         taskId: res.data.taskId,
         reportId: res.data.reportId || this._reportId,
         resultId: res.data.resultId,
-        stageCode,
+        stageCode: DISPLAY_STORAGE_STAGE_CODE,
+        surface: DISPLAY_STORAGE_SURFACE,
       })
-      const cap = isDone ? 100 : deepProgressCap(stageCode)
-      const storedProgress = Math.min(cap, readDeepReportDisplayProgress(displayStorageKey))
-      const currentProgress = this._deepDisplayStageCode === stageCode
+      if (!displayStorageKey) {
+        this._displayTargetProgress = 0
+        this._displayStorageKey = ''
+        this.setData({
+          ...config,
+          isDone: false,
+          isLoading: false,
+          steps: config.steps,
+          reportId: res.data.reportId || res.data.resultId || this._reportId,
+        })
+        this.stopDeepReportDisplayTicker()
+        return
+      }
+      const targetProgress = isDone ? 100 : displayTargetPercent(config.progress)
+      const storedProgress = Math.min(targetProgress, readDeepReportDisplayProgress(displayStorageKey))
+      const currentProgress = this._displayStorageKey === displayStorageKey
         ? normalizePercent(this.data.progress)
         : 0
       const displayProgress = isDone
         ? 100
-        : displayStartPercent(
-          Math.max(currentProgress, storedProgress),
-          config.progress,
-          stageCode,
-          this._deepDisplayStageCode,
-        )
-      const persistedDisplayProgress = saveDeepReportDisplayProgress(displayStorageKey, displayProgress, cap)
-      this._deepDisplayStageCode = stageCode
-      this._deepDisplayCap = cap
-      this._deepDisplayStorageKey = displayStorageKey
+        : displayStartPercent(Math.max(currentProgress, storedProgress), targetProgress)
+      const persistedDisplayProgress = saveDeepReportDisplayProgress(displayStorageKey, displayProgress, targetProgress)
+      const displayConfig = isDone ? config : displayConfigForProgress(config, persistedDisplayProgress)
+      this._displayTargetProgress = targetProgress
+      this._displayStorageKey = displayStorageKey
       this.setData({
-        ...config,
+        ...displayConfig,
         progress: persistedDisplayProgress,
         isDone,
-        steps: isDone ? markAllStepsDone(config.steps) : config.steps,
+        isLoading: false,
+        steps: isDone ? markAllStepsDone(displayConfig.steps) : displayConfig.steps,
         reportId: res.data.reportId || res.data.resultId || this._reportId,
       })
-      if (isDone || res.data.status === 'failed') {
-        this.stopDeepReportPolling()
-        this.stopDeepReportDisplayTicker()
-      } else {
-        this.startDeepReportDisplayTicker()
-      }
+      this.startDeepReportDisplayTicker()
     } catch (err) {
       if (!this._isPageActive) return
       console.warn('[generation-progress] refresh deep report failed', err)
       this.stopDeepReportDisplayTicker()
-      this._deepDisplayStorageKey = ''
+      this._displayTargetProgress = 0
+      this._displayStorageKey = ''
       this.setData({
         progress: 0,
         statusLabel: '暂时无法获取',
@@ -460,6 +543,7 @@ Page({
         })),
         tipLines: ['当前网络不稳定，稍后回来会继续同步结果'],
         isDone: false,
+        isLoading: false,
       })
     }
   },
@@ -471,6 +555,9 @@ Page({
       if (!this._isPageActive) return
       if (res.code !== 0 || !res.data) {
         this._skinEmptyProgressPollCount += 1
+        this.stopDeepReportDisplayTicker()
+        this._displayTargetProgress = 0
+        this._displayStorageKey = ''
         this.setData({
           progress: 0,
           statusLabel: '暂无任务',
@@ -483,6 +570,7 @@ Page({
           })),
           tipLines: ['当前没有正在生成的肌肤日记', '你可以回到魔镜精灵继续触发生成'],
           isDone: false,
+          isLoading: false,
         })
         if (this._skinEmptyProgressPollCount >= 3) {
           this.stopDeepReportPolling()
@@ -493,17 +581,62 @@ Page({
       this._skinEmptyProgressPollCount = 0
       const config = configFromSkinProgress(res.data)
       const isDone = res.data.status === 'completed'
-      this.setData({
-        ...config,
-        isDone,
-        steps: isDone ? markAllStepsDone(config.steps) : config.steps,
-      })
-      if (isDone || res.data.status === 'failed') {
+      const isFailed = res.data.status === 'failed'
+      if (isDone || isFailed) {
+        this._displayTargetProgress = 0
+        this._displayStorageKey = ''
+        this.setData({
+          ...config,
+          isDone,
+          isLoading: false,
+          steps: isDone ? markAllStepsDone(config.steps) : config.steps,
+        })
         this.stopDeepReportPolling()
+        this.stopDeepReportDisplayTicker()
+        return
       }
+      const displayStorageKey = getGenerationProgressDisplayStorageKey('skin-diary', {
+        taskId: res.data.taskId,
+        resultId: res.data.resultId,
+        stageCode: DISPLAY_STORAGE_STAGE_CODE,
+        surface: DISPLAY_STORAGE_SURFACE,
+      })
+      if (!displayStorageKey) {
+        this._displayTargetProgress = 0
+        this._displayStorageKey = ''
+        this.setData({
+          ...config,
+          isDone: false,
+          isLoading: false,
+          steps: config.steps,
+        })
+        this.stopDeepReportDisplayTicker()
+        return
+      }
+      const targetProgress = displayTargetPercent(config.progress)
+      const storedProgress = Math.min(targetProgress, readDeepReportDisplayProgress(displayStorageKey))
+      const currentProgress = this._displayStorageKey === displayStorageKey
+        ? normalizePercent(this.data.progress)
+        : 0
+      const displayProgress = displayStartPercent(Math.max(currentProgress, storedProgress), targetProgress)
+      const persistedDisplayProgress = saveDeepReportDisplayProgress(displayStorageKey, displayProgress, targetProgress)
+      const displayConfig = displayConfigForProgress(config, persistedDisplayProgress)
+      this._displayTargetProgress = targetProgress
+      this._displayStorageKey = displayStorageKey
+      this.setData({
+        ...displayConfig,
+        progress: persistedDisplayProgress,
+        isDone,
+        isLoading: false,
+        steps: isDone ? markAllStepsDone(displayConfig.steps) : displayConfig.steps,
+      })
+      this.startDeepReportDisplayTicker()
     } catch (err) {
       if (!this._isPageActive) return
       console.warn('[generation-progress] refresh skin diary failed', err)
+      this.stopDeepReportDisplayTicker()
+      this._displayTargetProgress = 0
+      this._displayStorageKey = ''
       this.setData({
         progress: 0,
         statusLabel: '暂时无法获取',
@@ -516,6 +649,7 @@ Page({
         })),
         tipLines: ['当前网络不稳定，稍后回来会继续同步结果'],
         isDone: false,
+        isLoading: false,
       })
     }
   },

@@ -8,9 +8,13 @@ export interface DeepReportDisplayIdentity {
   reportId?: string
   resultId?: string
   stageCode?: string
+  surface?: string
 }
 
+export type GenerationProgressDisplayKind = 'deep-report' | 'skin-diary'
+
 const DEEP_REPORT_DISPLAY_STORAGE_PREFIX = 'generation_progress_display:deep-report'
+const SKIN_DIARY_DISPLAY_STORAGE_PREFIX = 'generation_progress_display:skin-diary'
 const DISPLAY_PROGRESS_MAX_AGE_MS = 24 * 60 * 60 * 1000
 
 function normalizePercent(raw: unknown): number {
@@ -24,10 +28,21 @@ function normalizeKeyPart(raw: unknown): string {
 }
 
 export function getDeepReportDisplayStorageKey(identity: DeepReportDisplayIdentity): string {
+  return getGenerationProgressDisplayStorageKey('deep-report', identity)
+}
+
+export function getGenerationProgressDisplayStorageKey(
+  kind: GenerationProgressDisplayKind,
+  identity: DeepReportDisplayIdentity,
+): string {
   const taskKey = normalizeKeyPart(identity.taskId || identity.reportId || identity.resultId)
   if (!taskKey) return ''
   const stageKey = normalizeKeyPart(identity.stageCode) || 'unknown'
-  return `${DEEP_REPORT_DISPLAY_STORAGE_PREFIX}:${taskKey}:${stageKey}`
+  const surfaceKey = normalizeKeyPart(identity.surface) || 'default'
+  const prefix = kind === 'skin-diary'
+    ? SKIN_DIARY_DISPLAY_STORAGE_PREFIX
+    : DEEP_REPORT_DISPLAY_STORAGE_PREFIX
+  return `${prefix}:${surfaceKey}:${taskKey}:${stageKey}`
 }
 
 export function readDeepReportDisplayProgress(storageKey: string): number {

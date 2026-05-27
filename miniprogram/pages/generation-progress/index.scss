@@ -138,12 +138,11 @@
 }
 
 .generation-current {
-  height: 50px;
+  height: 28px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: flex-start;
-  gap: 6px;
+  justify-content: center;
 }
 
 .generation-current__title {
@@ -153,14 +152,6 @@
   color: #2b2b2b;
   text-align: center;
   white-space: nowrap;
-}
-
-.generation-current__eta {
-  font-size: 13px;
-  line-height: 20px;
-  font-weight: 400;
-  color: #8a8a8a;
-  text-align: center;
 }
 
 .generation-done-hero {
@@ -185,6 +176,20 @@
   color: #d77c8f;
   text-align: center;
   white-space: nowrap;
+}
+
+.generation-loading {
+  width: 140px;
+  height: 140px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.generation-loading__text {
+  font-size: 15px;
+  line-height: 22px;
+  color: #8a8a8a;
 }
 
 .generation-steps {

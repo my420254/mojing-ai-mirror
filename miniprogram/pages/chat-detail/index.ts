@@ -35,7 +35,7 @@ import { sseDiag } from '../../utils/sse-diagnostics'
 import { wsManager } from '../../utils/ws-manager'
 import { eventHubManager, EventHubSession } from '../../utils/event-hub-manager'
 import {
-  getDeepReportDisplayStorageKey,
+  getGenerationProgressDisplayStorageKey,
   readDeepReportDisplayProgress,
   saveDeepReportDisplayProgress,
 } from '../../utils/generation-progress-display'
@@ -403,22 +403,19 @@ interface GenerationProgressCard {
   resultId?: string
 }
 
-interface DeepProgressBounds {
-  min: number
-  max: number
-}
-
-const DEEP_PROGRESS_BOUNDS: Record<string, DeepProgressBounds> = {
-  task_created: { min: 0, max: 5 },
-  image_analysis: { min: 5, max: 25 },
-  profile_merge: { min: 25, max: 45 },
-  deep_content: { min: 45, max: 75 },
-  care_plan: { min: 75, max: 90 },
-  formatting: { min: 90, max: 94 },
-}
+const GENERATION_DISPLAY_INITIAL_PROGRESS = 2
+const GENERATION_DISPLAY_CHASE_STEP = 3
+const GENERATION_DISPLAY_CHASE_INTERVAL_MS = 1200
+const GENERATION_DISPLAY_STORAGE_STAGE_CODE = 'overall'
+const GENERATION_DISPLAY_STORAGE_SURFACE = 'capsule'
 
 const SKIN_DIARY_PROGRESS_BOOST_INTERVAL_MS = 3000
 const SKIN_DIARY_PROGRESS_BOOST_DURATION_MS = 90000
+
+type GenerationProgressDisplayTarget = {
+  storageKey: string
+  target: number
+}
 
 function isCompletedGenerationProgressCard(card?: GenerationProgressCard | null): boolean {
   if (!card) return false
@@ -446,6 +443,7 @@ function buildGenerationProgressCards(
   deepProgress?: DeepReportProgressRespVO | null,
   deepDisplayPercent?: number,
   skinProgress?: SkinDiaryProgressRespVO | null,
+  skinDisplayPercent?: number,
 ): GenerationProgressCard[] {
   const cards: GenerationProgressCard[] = []
   const deepPercent = normalizePercent(
@@ -469,7 +467,9 @@ function buildGenerationProgressCards(
       resultId: deepProgress.resultId,
     })
   }
-  const skinPercent = normalizePercent(skinProgress?.progressPercent ?? skinProgress?.progress)
+  const skinPercent = normalizePercent(
+    skinDisplayPercent ?? skinProgress?.progressPercent ?? skinProgress?.progress,
+  )
   const shouldShowSkin =
     !!skinProgress &&
     Boolean(skinProgress.taskId || skinProgress.resultId)
@@ -530,29 +530,16 @@ function isSkinDiaryGenerationIntent(text: string): boolean {
   return /(重新生成|重生成|再生成|生成一份|生成新版|刷新|更新|再来一版)/.test(normalized)
 }
 
-function deepProgressBounds(stageCode: string | undefined): DeepProgressBounds {
-  return DEEP_PROGRESS_BOUNDS[stageCode || ''] || DEEP_PROGRESS_BOUNDS.deep_content
+function generationDisplayTargetPercent(target: number): number {
+  return Math.max(GENERATION_DISPLAY_INITIAL_PROGRESS, Math.min(normalizePercent(target), 99))
 }
 
-function deepProgressCap(stageCode: string | undefined): number {
-  return deepProgressBounds(stageCode).max
-}
-
-function deepDisplayStartPercent(
-  current: number,
-  target: number,
-  stageCode: string | undefined,
-  previousStageCode: string,
-): number {
-  const bounds = deepProgressBounds(stageCode)
+function generationDisplayStartPercent(current: number, target: number): number {
   if (target >= 100) return 100
-  if (current > 0 && previousStageCode === stageCode) {
-    return Math.min(Math.max(current, bounds.min), bounds.max)
-  }
-  if (current > 0 && current >= bounds.min && current <= bounds.max) {
-    return current
-  }
-  return Math.min(Math.max(bounds.min, Math.min(target, bounds.min + 1)), bounds.max)
+  const cap = generationDisplayTargetPercent(target)
+  const existing = normalizePercent(current)
+  if (existing > 0) return Math.min(Math.max(existing, GENERATION_DISPLAY_INITIAL_PROGRESS), cap)
+  return Math.min(GENERATION_DISPLAY_INITIAL_PROGRESS, cap)
 }
 
 /** 魔镜精灵头像：包内 PNG（见 `constants/figma-assets`） */
@@ -783,9 +770,7 @@ Page({
   _generationProgressBoostStopAt: 0,
   _generationProgressAnimateTimer: 0,
   _generationProgressRequestSeq: 0,
-  _deepGenerationProgressStageCode: '',
-  _deepGenerationProgressCap: 0,
-  _deepGenerationProgressStorageKey: '',
+  _generationProgressDisplayTargets: {} as Record<string, GenerationProgressDisplayTarget>,
   _generationProgressNavigating: false,
 
   data: {
@@ -1041,26 +1026,28 @@ Page({
     if (this._generationProgressAnimateTimer) return
     this._generationProgressAnimateTimer = setInterval(() => {
       const cards = this.data.generationProgressCards || []
-      const idx = cards.findIndex((item) => item.kind === 'deep-report')
-      if (idx < 0) {
+      let hasActiveTarget = false
+      const updates: Record<string, number | string> = {}
+      cards.forEach((card, idx) => {
+        const target = this._generationProgressDisplayTargets[card.kind]
+        if (!target || !target.storageKey || card.status === 'completed' || card.status === 'failed') return
+        const current = normalizePercent(card.progress)
+        if (current >= target.target) return
+        hasActiveTarget = true
+        const nextProgress = saveDeepReportDisplayProgress(
+          target.storageKey,
+          Math.min(target.target, current + GENERATION_DISPLAY_CHASE_STEP),
+          target.target,
+        )
+        updates[`generationProgressCards[${idx}].progress`] = nextProgress
+        updates[`generationProgressCards[${idx}].label`] = `${card.title} · ${nextProgress}%`
+      })
+      if (!hasActiveTarget) {
         this.stopGenerationProgressAnimation()
         return
       }
-      const card = cards[idx]
-      if (card.status === 'completed') {
-        this.stopGenerationProgressAnimation()
-        return
-      }
-      const current = normalizePercent(card.progress)
-      const cap = this._deepGenerationProgressCap || deepProgressCap(this._deepGenerationProgressStageCode)
-      if (current >= cap) return
-      const nextProgress = saveDeepReportDisplayProgress(
-        this._deepGenerationProgressStorageKey,
-        Math.min(cap, current + 1),
-        cap,
-      )
-      this.setData({ [`generationProgressCards[${idx}].progress`]: nextProgress })
-    }, 7000) as unknown as number
+      this.setData(updates)
+    }, GENERATION_DISPLAY_CHASE_INTERVAL_MS) as unknown as number
   },
 
   stopGenerationProgressAnimation() {
@@ -1110,39 +1097,77 @@ Page({
       const rawDeepPercent = normalizePercent(
         deepProgress?.progressPercent ?? deepProgress?.progress,
       )
+      const rawSkinPercent = normalizePercent(
+        effectiveSkinProgress?.progressPercent ?? effectiveSkinProgress?.progress,
+      )
       const currentDeepCard = (this.data.generationProgressCards || [])
         .find((item) => item.kind === 'deep-report')
+      const currentSkinCard = (this.data.generationProgressCards || [])
+        .find((item) => item.kind === 'skin-diary')
       const deepDone = deepProgress?.status === 'completed' || rawDeepPercent >= 100
-      const deepTerminal = deepDone || deepProgress?.status === 'failed'
-      const deepStageCode = deepProgress?.stageCode || ''
-      const deepCap = deepDone ? 100 : deepProgressCap(deepStageCode)
+      const deepFailed = deepProgress?.status === 'failed'
+      const deepTerminal = deepDone || deepFailed
       const deepStorageKey = deepProgress
-        ? getDeepReportDisplayStorageKey({
+        ? getGenerationProgressDisplayStorageKey('deep-report', {
           taskId: deepProgress.taskId,
           reportId: deepProgress.reportId,
           resultId: deepProgress.resultId,
-          stageCode: deepStageCode,
+          stageCode: GENERATION_DISPLAY_STORAGE_STAGE_CODE,
+          surface: GENERATION_DISPLAY_STORAGE_SURFACE,
         })
         : ''
-      const storedDeepProgress = Math.min(deepCap, readDeepReportDisplayProgress(deepStorageKey))
-      const currentDeepProgress = this._deepGenerationProgressStageCode === deepStageCode
+      const deepTargetProgress = deepDone ? 100 : generationDisplayTargetPercent(rawDeepPercent)
+      const storedDeepProgress = Math.min(deepTargetProgress, readDeepReportDisplayProgress(deepStorageKey))
+      const currentDeepProgress = this._generationProgressDisplayTargets['deep-report']?.storageKey === deepStorageKey
         ? normalizePercent(currentDeepCard?.progress)
         : 0
       const deepDisplayPercent = deepProgress
-        ? deepDisplayStartPercent(
-          Math.max(currentDeepProgress, storedDeepProgress),
-          rawDeepPercent,
-          deepStageCode,
-          this._deepGenerationProgressStageCode,
-        )
+        ? generationDisplayStartPercent(Math.max(currentDeepProgress, storedDeepProgress), deepTargetProgress)
         : undefined
       const effectiveDeepDisplayPercent = deepProgress
-        ? saveDeepReportDisplayProgress(deepStorageKey, deepDone ? 100 : deepDisplayPercent || rawDeepPercent, deepCap)
+        ? deepDone
+          ? 100
+          : deepFailed
+            ? rawDeepPercent
+            : deepStorageKey
+              ? saveDeepReportDisplayProgress(
+                deepStorageKey,
+                deepDisplayPercent || GENERATION_DISPLAY_INITIAL_PROGRESS,
+                deepTargetProgress,
+              )
+              : rawDeepPercent
+        : undefined
+      const skinCompleted = effectiveSkinProgress?.status === 'completed'
+      const skinFailed = effectiveSkinProgress?.status === 'failed'
+      const skinStorageKey = effectiveSkinProgress && !skinCompleted && !skinFailed
+        ? getGenerationProgressDisplayStorageKey('skin-diary', {
+          taskId: effectiveSkinProgress.taskId,
+          resultId: effectiveSkinProgress.resultId,
+          stageCode: GENERATION_DISPLAY_STORAGE_STAGE_CODE,
+          surface: GENERATION_DISPLAY_STORAGE_SURFACE,
+        })
+        : ''
+      const skinTargetProgress = skinCompleted ? 100 : generationDisplayTargetPercent(rawSkinPercent)
+      const storedSkinProgress = Math.min(skinTargetProgress, readDeepReportDisplayProgress(skinStorageKey))
+      const currentSkinProgress = this._generationProgressDisplayTargets['skin-diary']?.storageKey === skinStorageKey
+        ? normalizePercent(currentSkinCard?.progress)
+        : 0
+      const skinDisplayPercent = effectiveSkinProgress
+        ? skinCompleted
+          ? 100
+          : skinFailed
+            ? rawSkinPercent
+            : saveDeepReportDisplayProgress(
+              skinStorageKey,
+              generationDisplayStartPercent(Math.max(currentSkinProgress, storedSkinProgress), skinTargetProgress),
+              skinTargetProgress,
+            )
         : undefined
       const cards = filterViewedCompletedProgressCards(buildGenerationProgressCards(
         deepProgress || null,
         effectiveDeepDisplayPercent,
         effectiveSkinProgress || null,
+        skinDisplayPercent,
       ))
       if ((!skinResult.ok || skinLatestFailed) && !cards.some((item) => item.kind === 'skin-diary')) {
         const existingSkinCard = (this.data.generationProgressCards || [])
@@ -1154,20 +1179,25 @@ Page({
           cards.push(existingSkinCard)
         }
       }
-      if (deepProgress && !deepTerminal) {
-        this._deepGenerationProgressStageCode = deepStageCode
-        this._deepGenerationProgressCap = deepCap
-        this._deepGenerationProgressStorageKey = deepStorageKey
-      } else {
-        this._deepGenerationProgressStageCode = ''
-        this._deepGenerationProgressCap = 0
-        this._deepGenerationProgressStorageKey = ''
+      const displayTargets: Record<string, GenerationProgressDisplayTarget> = {}
+      if (deepProgress && !deepTerminal && deepStorageKey) {
+        displayTargets['deep-report'] = {
+          storageKey: deepStorageKey,
+          target: deepTargetProgress,
+        }
       }
+      if (effectiveSkinProgress && !skinCompleted && !skinFailed && skinStorageKey) {
+        displayTargets['skin-diary'] = {
+          storageKey: skinStorageKey,
+          target: skinTargetProgress,
+        }
+      }
+      this._generationProgressDisplayTargets = displayTargets
       this.setData({
         generationProgressCards: cards,
         ...this._msgListHeightsDataForInputStrip(this.data.pendingImages.length > 0, cards.length > 0),
       })
-      if (deepProgress && !deepTerminal) {
+      if (Object.keys(displayTargets).length) {
         this.startGenerationProgressAnimation()
       } else {
         this.stopGenerationProgressAnimation()
