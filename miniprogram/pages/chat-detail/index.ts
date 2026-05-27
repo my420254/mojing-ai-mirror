@@ -35,6 +35,8 @@ import { sseDiag } from '../../utils/sse-diagnostics'
 import { wsManager } from '../../utils/ws-manager'
 import { eventHubManager, EventHubSession } from '../../utils/event-hub-manager'
 import {
+  GENERATION_PROGRESS_DISPLAY_STAGE_CODE,
+  GENERATION_PROGRESS_DISPLAY_SURFACE,
   getGenerationProgressDisplayStorageKey,
   readDeepReportDisplayProgress,
   saveDeepReportDisplayProgress,
@@ -406,8 +408,6 @@ interface GenerationProgressCard {
 const GENERATION_DISPLAY_INITIAL_PROGRESS = 2
 const GENERATION_DISPLAY_CHASE_STEP = 3
 const GENERATION_DISPLAY_CHASE_INTERVAL_MS = 1200
-const GENERATION_DISPLAY_STORAGE_STAGE_CODE = 'overall'
-const GENERATION_DISPLAY_STORAGE_SURFACE = 'capsule'
 
 const SKIN_DIARY_PROGRESS_BOOST_INTERVAL_MS = 3000
 const SKIN_DIARY_PROGRESS_BOOST_DURATION_MS = 90000
@@ -1112,8 +1112,8 @@ Page({
           taskId: deepProgress.taskId,
           reportId: deepProgress.reportId,
           resultId: deepProgress.resultId,
-          stageCode: GENERATION_DISPLAY_STORAGE_STAGE_CODE,
-          surface: GENERATION_DISPLAY_STORAGE_SURFACE,
+          stageCode: GENERATION_PROGRESS_DISPLAY_STAGE_CODE,
+          surface: GENERATION_PROGRESS_DISPLAY_SURFACE,
         })
         : ''
       const deepTargetProgress = deepDone ? 100 : generationDisplayTargetPercent(rawDeepPercent)
@@ -1143,8 +1143,8 @@ Page({
         ? getGenerationProgressDisplayStorageKey('skin-diary', {
           taskId: effectiveSkinProgress.taskId,
           resultId: effectiveSkinProgress.resultId,
-          stageCode: GENERATION_DISPLAY_STORAGE_STAGE_CODE,
-          surface: GENERATION_DISPLAY_STORAGE_SURFACE,
+          stageCode: GENERATION_PROGRESS_DISPLAY_STAGE_CODE,
+          surface: GENERATION_PROGRESS_DISPLAY_SURFACE,
         })
         : ''
       const skinTargetProgress = skinCompleted ? 100 : generationDisplayTargetPercent(rawSkinPercent)

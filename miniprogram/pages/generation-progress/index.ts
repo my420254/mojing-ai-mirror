@@ -8,6 +8,8 @@ import SkinDiaryApi, {
   type SkinDiaryProgressStepVO,
 } from '../../api/skin-diary'
 import {
+  GENERATION_PROGRESS_DISPLAY_STAGE_CODE,
+  GENERATION_PROGRESS_DISPLAY_SURFACE,
   getGenerationProgressDisplayStorageKey,
   readDeepReportDisplayProgress,
   saveDeepReportDisplayProgress,
@@ -54,8 +56,6 @@ interface ProgressStageBounds {
 const DISPLAY_INITIAL_PROGRESS = 2
 const DISPLAY_CHASE_INTERVAL_MS = 1000
 const DISPLAY_CHASE_STEP = 3
-const DISPLAY_STORAGE_STAGE_CODE = 'overall'
-const DISPLAY_STORAGE_SURFACE = 'page'
 
 const DEEP_PROGRESS_BOUNDS: Record<string, ProgressStageBounds> = {
   task_created: { label: '任务创建', min: 0, max: 5 },
@@ -251,7 +251,7 @@ function configFromDeepProgress(progress: DeepReportProgressRespVO): ProgressCon
     kind: 'deep-report',
     theme: 'deep',
     title: progress.title || '深度报告',
-    progress: percent,
+    progress: isDone ? 100 : percent,
     statusLabel: progress.statusLabel || (isDone ? '已完成' : '生成中'),
     currentTitle: progress.currentTitle || progress.stageName || '深层内容生成',
     eta: '',
@@ -488,8 +488,8 @@ Page({
         taskId: res.data.taskId,
         reportId: res.data.reportId || this._reportId,
         resultId: res.data.resultId,
-        stageCode: DISPLAY_STORAGE_STAGE_CODE,
-        surface: DISPLAY_STORAGE_SURFACE,
+        stageCode: GENERATION_PROGRESS_DISPLAY_STAGE_CODE,
+        surface: GENERATION_PROGRESS_DISPLAY_SURFACE,
       })
       if (!displayStorageKey) {
         this._displayTargetProgress = 0
@@ -598,8 +598,8 @@ Page({
       const displayStorageKey = getGenerationProgressDisplayStorageKey('skin-diary', {
         taskId: res.data.taskId,
         resultId: res.data.resultId,
-        stageCode: DISPLAY_STORAGE_STAGE_CODE,
-        surface: DISPLAY_STORAGE_SURFACE,
+        stageCode: GENERATION_PROGRESS_DISPLAY_STAGE_CODE,
+        surface: GENERATION_PROGRESS_DISPLAY_SURFACE,
       })
       if (!displayStorageKey) {
         this._displayTargetProgress = 0
