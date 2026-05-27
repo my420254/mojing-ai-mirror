@@ -8,12 +8,12 @@
 
     <!-- NavBar（Figma: node 1-4182, bg #fdf0eb） -->
     <view class="navbar">
-      <!-- 返回按钮（Figma: node 1-4183, left 8px） -->
+      <!-- 返回按钮（Figma: node 48:14373） -->
       <view class="navbar__back" bind:tap="onBack">
         <view class="nav-back">
           <image
             class="nav-back__icon"
-            src="../../../assets/icons/nav-back-diag.svg"
+            src="../../../assets/icons/nav-back-chevron.svg"
             mode="aspectFit"
           />
         </view>
@@ -58,8 +58,17 @@
     </view>
   </view>
 
+  <!-- 加载态：避免 mock 数据闪现 -->
+  <view wx:if="{{historyLoading}}" class="history-loading">
+    <view class="history-loading__inner">
+      <view class="history-loading__spinner"></view>
+      <text class="history-loading__text">加载中…</text>
+    </view>
+  </view>
+
   <!-- ── 消息滚动区（Figma: node 104-290） ── -->
   <scroll-view
+    wx:else
     class="messages"
     scroll-y
     scroll-into-view="{{scrollIntoId}}"
@@ -212,72 +221,145 @@
           </view>
         </view>
 
-        <!-- 用户消息（Figma: node 104-305） -->
+        <!-- 用户消息 -->
         <view wx:elif="{{item.role === 'user'}}" class="msg-user" id="{{item.id}}">
-          <view class="msg-user__bubble">
-            <text class="msg-user__text">{{item.text}}</text>
+          <view class="user-bubble {{item.imageUrl ? 'user-bubble--has-image' : ''}}">
+            <image
+              wx:if="{{item.imageUrl}}"
+              class="user-bubble__image"
+              src="{{item.imageUrl}}"
+              mode="aspectFill"
+              show-menu-by-longpress="{{false}}"
+              bindtap="onImageTap"
+              data-images="{{[item.imageUrl]}}"
+              data-index="{{0}}"
+            />
+            <view wx:if="{{item.imageUrl && item.text}}" class="user-bubble__hline"></view>
+            <text wx:if="{{item.text}}" class="user-bubble__text">{{item.text}}</text>
           </view>
         </view>
 
       </block>
-      <!-- 底部留白，防止内容被底部栏遮挡 -->
-      <view class="messages__bottom-space" style="height: {{bottomSpacerPx}}px;" />
+      <!-- 底部锚点：用于 scroll-into-view 自动滚动到最新消息 -->
+      <view
+        wx:if="{{messages.length > 0}}"
+        id="msg-list-tail-anchor"
+        class="messages__tail-gap"
+        style="height: {{bottomSpacerPx}}px;"
+      />
     </view>
   </scroll-view>
 
-  <!-- ── 底部固定区域（Figma: node 104-833） ── -->
+  <!-- ── 底部固定区域 ── -->
   <view
-    class="bottom"
+    class="input-bar"
     style="bottom: {{keyboardHeight}}px; padding-bottom: {{keyboardHeight > 0 ? 12 : safeAreaBottom}}px;"
   >
-    <!-- Tab 行（Figma: node 104-834） -->
-    <view class="tabs">
-      <view class="tab tab--morning" bind:tap="onTabTap" data-type="morning">
-        <text class="tab__text">☀️ 晨间护理</text>
-      </view>
-      <view class="tab tab--evening" bind:tap="onTabTap" data-type="evening">
-        <text class="tab__text">🌙 晚间护理</text>
-      </view>
-      <view class="tabs__nav-btn" bind:tap="onNavigateToStatus">
-        <text class="tabs__nav-btn-icon">→</text>
-      </view>
+    <!-- 肌肤日记按钮（Figma: node 22:11749） -->
+    <view class="diary-entry-btn" bind:tap="onNavigateToStatus">
+      <text class="diary-entry-btn__label">肌肤日记</text>
+      <image class="diary-entry-btn__icon" src="../../../assets/icons/chevron-right-diary.svg" mode="aspectFit" />
     </view>
 
-    <!-- 输入框（Figma: node 104-839） -->
-    <view class="input-box">
-      <input
-        class="input-box__field"
-        placeholder="问问肌肤日记"
-        placeholder-class="input-box__placeholder"
-        value="{{inputValue}}"
-        bindinput="onInputChange"
-        bindconfirm="onSend"
-        bindfocus="onInputFocus"
-        bindblur="onInputBlur"
-        confirm-type="send"
-        adjust-position="{{false}}"
-        disabled="{{streaming}}"
-      />
-      <view class="input-box__actions">
-        <view class="input-box__action-btn" bind:tap="onImageUpload">
-          <text class="input-box__plus-icon">＋</text>
-        </view>
-        <!-- streaming 或输入为空时发送按钮置灰 -->
+    <view wx:if="{{streaming}}" class="thinking-hint">
+      <text class="thinking-hint__text">肌肤日记正在思考，暂时无法输入</text>
+    </view>
+
+    <!-- 输入卡片 -->
+    <view class="input-card">
+      <!-- 待发送图片 -->
+      <view wx:if="{{pendingImages.length > 0}}" class="pending-images">
+        <scroll-view class="pending-images__scroll" scroll-x>
+          <view class="pending-images__list">
+            <view wx:for="{{pendingImages}}" wx:key="*this" class="pending-thumb">
+              <image class="pending-thumb__img" src="{{item}}" mode="aspectFill" />
+              <view class="pending-thumb__del" catchtap="handleRemoveImage" data-index="{{index}}">
+                <text class="pending-thumb__del-x">×</text>
+              </view>
+            </view>
+          </view>
+        </scroll-view>
+        <view class="pending-images__divider"></view>
+      </view>
+
+      <!-- 输入行 -->
+      <view class="input-row">
         <view
-          class="input-box__action-btn input-box__send-btn {{streaming || !inputValue ? 'input-box__send-btn--disabled' : ''}}"
-          bind:tap="onSend"
+          class="input-action-btn {{streaming ? 'input-action-btn--disabled' : ''}}"
+          bindtap="toggleAttach"
         >
-          <text class="input-box__send-icon">↑</text>
+          <image
+            class="input-plus-icon"
+            src="../../../assets/icons/genie-input-plus-figma-80942.svg"
+            mode="aspectFit"
+          />
+        </view>
+        <textarea
+          class="input-field"
+          placeholder="{{streaming ? '肌肤日记正在思考，请稍候…' : '问问肌肤日记'}}"
+          placeholder-class="input-placeholder"
+          value="{{inputValue}}"
+          bindinput="onInputChange"
+          bindconfirm="onSend"
+          bindfocus="onInputFocus"
+          bindblur="onInputBlur"
+          disabled="{{streaming}}"
+          adjust-position="{{false}}"
+          auto-height
+          show-confirm-bar="{{false}}"
+          cursor-spacing="12"
+        />
+        <!-- 发送按钮 -->
+        <view
+          wx:if="{{streaming}}"
+          class="input-send-btn input-send-btn--thinking input-send-btn--active"
+          catchtap="onSendAction"
+        >
+          <view class="input-send-btn__thinking-wrap">
+            <view class="input-send-btn__spinner"></view>
+            <view class="input-send-btn__stop"></view>
+          </view>
+        </view>
+        <view
+          wx:else
+          class="input-send-btn {{inputCanSend ? 'input-send-btn--active' : 'input-send-btn--idle'}}"
+          bindtap="onSendAction"
+        >
+          <image
+            wx:if="{{inputCanSend}}"
+            class="input-send-btn__arrow-img"
+            src="../../../assets/icons/send-arrow-active-figma-80873.svg"
+            mode="aspectFit"
+          />
+          <image
+            wx:else
+            class="input-send-btn__arrow-img"
+            src="../../../assets/icons/send-arrow-idle-figma-80873.svg"
+            mode="aspectFit"
+          />
         </view>
       </view>
     </view>
 
-    <!-- 重试栏（仅 sendError=true 时展示） -->
+    <!-- 重试栏 -->
     <view wx:if="{{sendError}}" class="retry-bar">
       <text class="retry-bar__tip">消息发送失败</text>
       <view class="retry-bar__btn" bind:tap="onRetry">
         <text class="retry-bar__btn-text">重试</text>
       </view>
+    </view>
+  </view>
+
+  <!-- 附件面板 -->
+  <view wx:if="{{showAttach}}" class="attach-mask" bindtap="closeAttach"></view>
+  <view wx:if="{{showAttach}}" class="attach-panel" catchtap="onAttachPanelTap">
+    <view class="attach-item" bindtap="onCamera">
+      <image class="attach-item__icon" src="../../../assets/icons/attach-camera-360-2116.svg" mode="aspectFit" />
+      <text>拍摄照片</text>
+    </view>
+    <view class="attach-item" bindtap="onAlbum">
+      <image class="attach-item__icon" src="../../../assets/icons/attach-album-360-2122.svg" mode="aspectFit" />
+      <text>上传照片</text>
     </view>
   </view>
 

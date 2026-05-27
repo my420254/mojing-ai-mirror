@@ -315,12 +315,52 @@ page {
   background: #90c4a9;
 }
 
+.bind-mirror-connect-btn {
+  width: 100%;
+  min-height: 96rpx;
+  border-radius: 24rpx;
+  background: #f3cfcb;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 24rpx rgba(212, 176, 106, 0.22);
+  box-sizing: border-box;
+  margin-bottom: 28rpx;
+}
+
+.bind-mirror-connect-btn--loading {
+  opacity: 0.72;
+}
+
+.bind-mirror-connect-btn--press {
+  opacity: 0.9;
+}
+
+.bind-mirror-connect-btn__label {
+  font-size: 30rpx;
+  font-weight: 500;
+  color: #2b2b2b;
+  line-height: 45rpx;
+}
+
 .bind-mirror-steps {
   background: #fff;
   border: 1rpx solid rgba(212, 176, 106, 0.16);
   border-radius: 28rpx;
   padding: 28rpx 28rpx 20rpx;
   margin-bottom: 32rpx;
+}
+
+.bind-mirror-steps__header {
+  margin-bottom: 20rpx;
+  padding-bottom: 16rpx;
+  border-bottom: 1rpx solid rgba(212, 176, 106, 0.12);
+}
+
+.bind-mirror-steps__header-txt {
+  font-size: 22rpx;
+  color: #8e8e93;
+  line-height: 33rpx;
 }
 
 .bind-mirror-step {

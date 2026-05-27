@@ -891,7 +891,7 @@ Page({
       ...config,
       messages,
       genieChatNeedLogin,
-      historyLoading: isGenie && genieLoggedIn,
+      historyLoading: (isGenie && genieLoggedIn) || (type === 'report' && Boolean(getAccessToken())),
       generationProgressCards,
       deviceList: [],
       inputCanSend: false,
@@ -1605,8 +1605,18 @@ Page({
     // 连接 Event Hub SSE，按类型订阅对应 session
     if (getAccessToken() && !this._unsubscribeEventHub) {
       const unsubs: (() => void)[] = []
-      // 普通聊天的回复主通道是 /chat/message/send SSE，详情页只保留报告页所需的 Event Hub。
-      if (this.data.type === 'report') {
+      if (this.data.type === 'genie') {
+        unsubs.push(eventHubManager.subscribe(EventHubSession.deepReport(), () => {
+          if (!this.data.genieSending && !this._activeSseTask && !this._activeAiStream) {
+            void this.refreshMessagesIncremental()
+          }
+        }))
+        unsubs.push(eventHubManager.subscribe(EventHubSession.skinDiary(), () => {
+          if (!this.data.genieSending && !this._activeSseTask && !this._activeAiStream) {
+            void this.refreshMessagesIncremental()
+          }
+        }))
+      } else if (this.data.type === 'report') {
         unsubs.push(eventHubManager.subscribe(EventHubSession.deepReport(), () => {
           void this.loadDeepReportHistory()
         }))
@@ -2463,16 +2473,20 @@ Page({
     try {
       const res = await DeepReportChatApi.init()
       const { recentMessages } = res
-      if (!recentMessages || recentMessages.length === 0) return
+      if (!recentMessages || recentMessages.length === 0) {
+        this.setData({ historyLoading: false })
+        return
+      }
       const messages = recentMessages.map((m, i) => ({
         role: m.role === 'user' ? 'user' as const : 'ai' as const,
         msgType: 'text' as const,
         msgKey: `hist-${i}`,
         content: m.content,
       }))
-      this.setData({ messages, scrollToId: `msg-${messages.length - 1}` })
+      this.setData({ messages, historyLoading: false, scrollToId: `msg-${messages.length - 1}` })
     } catch (e) {
       console.error('[chat-detail][report] init 失败', e)
+      this.setData({ historyLoading: false })
     }
   },
 

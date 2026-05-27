@@ -47,6 +47,11 @@
   "networkTimeout": {
     "request": 600000
   },
+  "permission": {
+    "scope.userLocation": {
+      "desc": "用于跳转WiFi设置连接魔镜设备"
+    }
+  },
   "window": {
     "navigationBarTextStyle": "black",
     "navigationStyle": "custom"

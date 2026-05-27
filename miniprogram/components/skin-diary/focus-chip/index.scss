@@ -5,7 +5,7 @@
   height: 34rpx;
   border-radius: 6rpx;
   flex-shrink: 0;
-  padding: 0 14rpx;
+  padding: 0 10rpx;
   gap: 6rpx;
 
   &--heavy {
@@ -32,14 +32,14 @@
   }
 
   .chip__badge {
-    width: 28rpx;
     height: 28rpx;
-    border-radius: 50%;
+    border-radius: 8rpx;
     background: #e85d5d;
     display: flex;
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
+    padding: 0 8rpx;
 
     .chip__badge-text {
       color: #fff;

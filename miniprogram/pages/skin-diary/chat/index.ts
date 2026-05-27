@@ -24,6 +24,8 @@ interface ChatMsg {
   type: MsgType
   /** type=text */
   text?: string
+  /** user message image */
+  imageUrl?: string
   /** type=singleConcern */
   chip?: ChatChipVO
   /** type=allConcerns */
@@ -61,6 +63,10 @@ interface PageData {
   keyboardHeight: number
   bottomHeightPx: number
   bottomSpacerPx: number
+  showAttach: boolean
+  pendingImages: string[]
+  inputCanSend: boolean
+  historyLoading: boolean
 }
 
 // ---------------------------------------------------------------------------
@@ -131,6 +137,10 @@ Page({
     keyboardHeight: 0,
     bottomHeightPx: 0,
     bottomSpacerPx: 220,
+    showAttach: false,
+    pendingImages: [] as string[],
+    inputCanSend: false,
+    historyLoading: true,
   } as PageData,
 
   onLoad(options) {
@@ -249,18 +259,6 @@ Page({
   async _init() {
     const hasAutoSource = Boolean(this.data.autoSource)
     const historySourceRecord = this._historySourceRecord
-    // 先展示固定开场白（init 失败时保留）
-    const opening: ChatMsg = {
-      id: nextId(),
-      role: 'ai',
-      type: 'text',
-      text: OPENING_TEXT,
-    }
-    this.setData({
-      messages: [opening],
-      scrollIntoId: opening.id,
-      scrollWithAnimation: false,
-    })
 
     // 并行发起 diary latest / chat init；但 source 跳转优先本地卡片，避免首屏等待+滚动抖动
     const initPromise = SkinDiaryApi.chatInit()
@@ -324,11 +322,26 @@ Page({
       // 空 recentMessages 时保留开场白，不做任何操作
     } else {
       console.warn('[skin-diary/chat] chat init 失败，使用固定开场白', initResult.reason)
-      // 已有开场白，降级展示，页面不崩溃
+    }
+
+    // 若无历史消息则补充开场白
+    if (this.data.messages.length === 0) {
+      const opening: ChatMsg = {
+        id: nextId(),
+        role: 'ai',
+        type: 'text',
+        text: OPENING_TEXT,
+      }
+      this.setData({
+        messages: [opening],
+        historyLoading: false,
+        scrollIntoId: opening.id,
+      })
+    } else {
+      this.setData({ historyLoading: false })
     }
 
     if (!hasAutoSource) {
-      // Story 2.2：根据 source 参数自动渲染本地卡片（直接展示，不发送 AI 消息）
       this._autoRenderCard()
     }
 
@@ -394,10 +407,9 @@ Page({
   },
 
   _scrollToLatest(animate = true) {
-    const last = this.data.messages[this.data.messages.length - 1]
-    if (!last) return
+    if (this.data.messages.length === 0) return
     this.setData({
-      scrollIntoId: last.id,
+      scrollIntoId: 'msg-list-tail-anchor',
       scrollWithAnimation: animate,
     }, () => {
       if (!animate) {
@@ -417,7 +429,7 @@ Page({
   _refreshBottomLayout() {
     wx.nextTick(() => {
       const query = wx.createSelectorQuery()
-      query.select('.bottom').boundingClientRect()
+      query.select('.input-bar').boundingClientRect()
       query.exec((res) => {
         const rect = res?.[0] as WechatMiniprogram.BoundingClientRectCallbackResult | undefined
         const bottomHeightPx = rect?.height ? Math.ceil(rect.height) : this.data.bottomHeightPx
@@ -470,8 +482,17 @@ Page({
   },
 
   // ---- Input (Figma: input box node 104-839) ----
+  _computeInputCanSend(value: string, pendingImages?: string[]): boolean {
+    const imgs = pendingImages !== undefined ? pendingImages : this.data.pendingImages
+    return value.trim().length > 0 || imgs.length > 0
+  },
+
   onInputChange(e: WechatMiniprogram.Input) {
-    this.setData({ inputValue: e.detail.value })
+    const value = e.detail.value
+    this.setData({
+      inputValue: value,
+      inputCanSend: this._computeInputCanSend(value),
+    })
   },
 
   onInputFocus() {
@@ -486,11 +507,26 @@ Page({
     }
   },
 
+  onSendAction() {
+    if (this.data.streaming) {
+      this.setData({ streaming: false }) // stop streaming
+      return
+    }
+    this.onSend()
+  },
+
   onSend() {
     const text = this.data.inputValue.trim()
-    if (!text || this.data.streaming) return
+    const hasPendingImages = this.data.pendingImages.length > 0
+    if (!text && !hasPendingImages) return
+    if (this.data.streaming) return
 
-    this.setData({ inputValue: '', sendError: false, streaming: true }, () => {
+    // TODO: handle image upload similar to main agent chat
+    if (hasPendingImages) {
+      console.log('[skin-diary/chat] pending images:', this.data.pendingImages)
+    }
+
+    this.setData({ inputValue: '', sendError: false, streaming: true, inputCanSend: false }, () => {
       this._refreshBottomLayout()
     })
 
@@ -591,15 +627,122 @@ Page({
     this.setData({ previewCurrent: e.detail.current })
   },
 
-  onImageUpload() {
-    wx.chooseMedia({
-      mediaType: ['image'],
-      count: 1,
+  // ── 附件面板 ───────────────────────────────────────────────────────────────
+
+  toggleAttach() {
+    if (this.data.streaming) {
+      wx.showToast({ title: '肌肤日记正在思考，请稍候', icon: 'none' })
+      return
+    }
+    this.setData({ showAttach: !this.data.showAttach })
+  },
+
+  closeAttach() {
+    if (!this.data.showAttach) return
+    this.setData({ showAttach: false })
+  },
+
+  onAttachPanelTap() {},
+
+  handleRemoveImage(e: WechatMiniprogram.TouchEvent) {
+    const index = e.currentTarget.dataset.index
+    const pendingImages = [...this.data.pendingImages]
+    pendingImages.splice(index, 1)
+    this.setData({
+      pendingImages,
+      inputCanSend: this._computeInputCanSend(this.data.inputValue, pendingImages),
+    })
+  },
+
+  setPendingPhoto(tempImagePath: string) {
+    if (!tempImagePath) return
+    const pendingImages = [...this.data.pendingImages, tempImagePath]
+    this.setData({
+      pendingImages,
+      showAttach: false,
+      inputCanSend: this._computeInputCanSend(this.data.inputValue, pendingImages),
+    })
+  },
+
+  onCamera() {
+    this.setData({ showAttach: false })
+    wx.getSetting({
       success: (res) => {
-        // TODO: 上传逻辑待确认接口后补充
-        console.log('选图成功', res.tempFiles)
+        const auth = res.authSetting['scope.camera']
+        if (auth === true) {
+          this.navigateToCamera()
+        } else if (auth === false) {
+          wx.showModal({
+            title: '相机权限已关闭',
+            content: '拍摄照片需要相机权限，请前往系统设置中开启。',
+            confirmText: '去设置',
+            cancelText: '取消',
+            success: (m) => { if (m.confirm) wx.openSetting() },
+          })
+        } else {
+          wx.authorize({
+            scope: 'scope.camera',
+            success: () => this.navigateToCamera(),
+            fail: () => {
+              wx.showModal({
+                title: '需要相机权限',
+                content: '拍摄需要相机权限。若此前拒绝过，请在设置中开启「相机」。',
+                confirmText: '去设置',
+                cancelText: '取消',
+                success: (m) => { if (m.confirm) wx.openSetting() },
+              })
+            },
+          })
+        }
+      },
+      fail: () => {
+        wx.authorize({
+          scope: 'scope.camera',
+          success: () => this.navigateToCamera(),
+          fail: () => wx.showToast({ title: '需要相机权限', icon: 'none' }),
+        })
       },
     })
+  },
+
+  navigateToCamera() {
+    wx.navigateTo({
+      url: '/pages/camera/index',
+      events: {
+        cameraCapture: (data: { tempImagePath: string }) => {
+          if (data?.tempImagePath) this.setPendingPhoto(data.tempImagePath)
+        },
+      },
+    })
+  },
+
+  onAlbum() {
+    this.setData({ showAttach: false })
+    this.pickFromAlbum()
+  },
+
+  pickFromAlbum() {
+    wx.chooseMedia({
+      count: 1,
+      mediaType: ['image'],
+      sourceType: ['album'],
+      sizeType: ['compressed'],
+      success: (res) => {
+        const path = res.tempFiles[0]?.tempFilePath
+        if (path) this.setPendingPhoto(path)
+      },
+      fail: (err) => {
+        const msg = String(err?.errMsg || '')
+        if (/cancel|取消/i.test(msg)) return
+        console.warn('[skin-diary/chat] chooseMedia fail', err)
+        wx.showToast({ title: '无法选择图片，请检查相册权限', icon: 'none' })
+      },
+    })
+  },
+
+  /** @deprecated 保留以兼容旧调用，新逻辑见 toggleAttach + onCamera/onAlbum */
+  onImageUpload() {
+    this.toggleAttach()
   },
 
   onBack() {

@@ -48,9 +48,9 @@
     <view class="chat-login-gate__btn" bindtap="goLoginForChat">去登录</view>
   </view>
 
-  <!-- 魔镜精灵：历史接口返回前展示加载，避免 chatConfig 假数据闪现 -->
+  <!-- 历史接口返回前展示加载，避免假数据闪现 -->
   <view
-    wx:elif="{{type === 'genie' && historyLoading}}"
+    wx:elif="{{historyLoading}}"
     class="history-loading"
     style="height: {{msgListHeightPx}}px;"
   >

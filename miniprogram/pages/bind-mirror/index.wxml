@@ -26,7 +26,7 @@
 
   <scroll-view class="bind-mirror-scroll" scroll-y enhanced show-scrollbar="{{false}}">
     <view class="bind-mirror-body">
-      <text class="bind-mirror-hint">打开手机【设置】→ WiFi，点击连接魔镜热点</text>
+      <text class="bind-mirror-hint">点击下方按钮跳转至手机 WiFi 设置，连接魔镜热点</text>
 
       <view class="bind-mirror-net-card">
         <view class="bind-mirror-net-card__head">
@@ -54,14 +54,21 @@
         </view>
       </view>
 
+      <view class="bind-mirror-connect-btn {{hotspotConnecting ? 'bind-mirror-connect-btn--loading' : ''}}" hover-class="bind-mirror-connect-btn--press" bindtap="onConnectHotspot">
+        <text class="bind-mirror-connect-btn__label">{{hotspotConnecting ? '正在跳转...' : '点击跳转到 WiFi 设置'}}</text>
+      </view>
+
       <view class="bind-mirror-steps">
+        <view class="bind-mirror-steps__header">
+          <text class="bind-mirror-steps__header-txt">如连接失败，请按以下步骤手动连接</text>
+        </view>
         <view class="bind-mirror-step">
           <view class="bind-mirror-step__num"><text class="bind-mirror-step__num-t">01</text></view>
           <text class="bind-mirror-step__txt">前往手机【设置】→【无线局域网】</text>
         </view>
         <view class="bind-mirror-step">
           <view class="bind-mirror-step__num"><text class="bind-mirror-step__num-t">02</text></view>
-          <text class="bind-mirror-step__txt">在列表中找到「魔镜」热点并点击连接</text>
+          <text class="bind-mirror-step__txt">{{hotspotSsid ? '在列表中找到「' + hotspotSsid + '」并点击连接' : '在列表中找到「魔镜」热点并点击连接'}}</text>
         </view>
         <view class="bind-mirror-step">
           <view class="bind-mirror-step__num"><text class="bind-mirror-step__num-t">03</text></view>

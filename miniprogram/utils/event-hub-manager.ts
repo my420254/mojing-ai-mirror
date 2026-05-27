@@ -17,6 +17,7 @@ import {
   getNgrokInterstitialBypassHeaders,
 } from './request'
 import { createUtf8StreamDecoder } from '../api/chat'
+import { getStoredUserId } from './user-info'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -36,7 +37,7 @@ export type EventHubCallback = (event: EventHubEvent) => void
 // ---------------------------------------------------------------------------
 
 function tenantKey(): string {
-  return getTenantId() || '1'
+  return String(getStoredUserId() || '1')
 }
 
 export const EventHubSession = {
