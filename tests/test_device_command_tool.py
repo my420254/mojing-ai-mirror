@@ -13,7 +13,7 @@ from Mojing.api.request_utils import (
 )
 from Mojing.agent.capabilities import AgentCapabilities, capabilities_from_device_context
 from Mojing.agent.main_agent import MainAgent
-from Mojing.tools.device_command import DeviceCommandTool
+from Mojing.tools.device_command import DeviceCommandTool, normalize_device_command
 from simpleclaw.tools.base import Tool, ToolResult
 from simpleclaw.tools.registry import ToolRegistry
 
@@ -66,6 +66,45 @@ class DeviceCommandToolTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(tool.validate_params({"command": "volume_up"}), [])
         self.assertIn("unsupported command", tool.validate_params({"command": "bad"})[0])
+
+    def test_validate_accepts_semantic_alias(self) -> None:
+        tool = DeviceCommandTool(api_url="http://example.invalid/device")
+        self.assertEqual(tool.validate_params({"command": "light_on"}), [])
+
+
+class DeviceCommandNormalizeTest(unittest.TestCase):
+    def test_volume_set_renames_volume_to_percentage(self) -> None:
+        cmd, params = normalize_device_command("volume_set", {"volume": 30})
+        self.assertEqual(cmd, "volume_set")
+        self.assertEqual(params["percentage"], 30)
+        self.assertNotIn("volume", params)
+
+    def test_light_brightness_set_renames_brightness(self) -> None:
+        cmd, params = normalize_device_command("light_brightness_set", {"brightness": 75})
+        self.assertEqual(params["percentage"], 75)
+
+    def test_light_on_alias(self) -> None:
+        cmd, params = normalize_device_command("light_on", None)
+        self.assertEqual(cmd, "light_brightness_set")
+        self.assertEqual(params["percentage"], 80)
+
+    def test_light_off_alias(self) -> None:
+        cmd, params = normalize_device_command("light_off", None)
+        self.assertEqual(cmd, "light_brightness_set")
+        self.assertEqual(params["percentage"], 0)
+
+    def test_warm_tone_alias(self) -> None:
+        cmd, params = normalize_device_command("warm_tone", None)
+        self.assertEqual(cmd, "light_color_temp")
+        self.assertEqual(params["mode"], "warm")
+
+    def test_color_temp_mode_field_alias(self) -> None:
+        cmd, params = normalize_device_command("light_color_temp", {"colorTempMode": "warm"})
+        self.assertEqual(params["mode"], "warm")
+
+    def test_color_temp_chinese_mode(self) -> None:
+        cmd, params = normalize_device_command("light_color_temp", {"mode": "冷色调"})
+        self.assertEqual(params["mode"], "cool")
 
 
 class DeviceContextParsingTest(unittest.TestCase):

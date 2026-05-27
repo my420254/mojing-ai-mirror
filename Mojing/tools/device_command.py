@@ -48,6 +48,69 @@ SUPPORTED_COMMANDS = frozenset(
     }
 )
 
+# 语义别名 → (标准 command, 默认 params)。模型若乱造 command，在此归一。
+COMMAND_ALIASES: dict[str, tuple[str, dict[str, Any]]] = {
+    "light_on": ("light_brightness_set", {"percentage": 80}),
+    "turn_on_light": ("light_brightness_set", {"percentage": 80}),
+    "open_light": ("light_brightness_set", {"percentage": 80}),
+    "开灯": ("light_brightness_set", {"percentage": 80}),
+    "light_off": ("light_brightness_set", {"percentage": 0}),
+    "turn_off_light": ("light_brightness_set", {"percentage": 0}),
+    "close_light": ("light_brightness_set", {"percentage": 0}),
+    "关灯": ("light_brightness_set", {"percentage": 0}),
+    "warm_light": ("light_color_temp", {"mode": "warm"}),
+    "warm_tone": ("light_color_temp", {"mode": "warm"}),
+    "暖色": ("light_color_temp", {"mode": "warm"}),
+    "暖色调": ("light_color_temp", {"mode": "warm"}),
+    "cool_light": ("light_color_temp", {"mode": "cool"}),
+    "cool_tone": ("light_color_temp", {"mode": "cool"}),
+    "冷色": ("light_color_temp", {"mode": "cool"}),
+    "冷色调": ("light_color_temp", {"mode": "cool"}),
+}
+
+# 模型常错字段 → MQTT/Java 契约字段（见 doc/mqtt/MQTT硬件下发指令文档.md）
+_PARAM_KEY_ALIASES: dict[str, dict[str, str]] = {
+    "volume_set": {
+        "volume": "percentage",
+        "value": "percentage",
+        "level": "percentage",
+        "percent": "percentage",
+    },
+    "light_brightness_set": {
+        "brightness": "percentage",
+        "volume": "percentage",
+        "value": "percentage",
+        "level": "percentage",
+        "percent": "percentage",
+    },
+    "light_color_temp": {
+        "colorTempMode": "mode",
+        "color_temp_mode": "mode",
+        "color_temp": "mode",
+        "tone": "mode",
+        "temp": "mode",
+    },
+    "light_preset_mode": {
+        "presetMode": "mode",
+        "preset_mode": "mode",
+        "preset": "mode",
+    },
+}
+
+_COLOR_TEMP_MODES = frozenset({"cool", "warm", "mixed"})
+_LIGHT_PRESET_MODES = frozenset(
+    {
+        "commute",
+        "energetic",
+        "dating",
+        "streaming",
+        "skincare",
+        "banquet",
+        "makeup_removal",
+        "reading",
+    }
+)
+
 
 class DeviceCommandTool(Tool):
     """向魔镜设备发送硬件控制指令。"""
@@ -55,19 +118,36 @@ class DeviceCommandTool(Tool):
     name = "device_command"
     description = (
         "向魔镜设备发送硬件控制指令（音量、灯光、拍照、通知等）。"
-        "只提供 command 和可选 params；不要填写设备 ID 或设备编码。"
+        "只提供 command 和可选 params；不要填写 deviceId/deviceCode。"
+        "params 必须严格使用 MQTT 契约字段："
+        "volume_set → {\"percentage\":0-100}；"
+        "light_brightness_set → {\"percentage\":0-100}（0=关灯）；"
+        "light_color_temp → {\"mode\":\"cool|warm|mixed\"}；"
+        "volume_up/down、light_brightness_up/down → {\"step\":1-100}；"
+        "capture_photo → {} 或 {\"quality\":\"low|medium|high\"}。"
+        "禁止用 volume/brightness 作为字段名。"
     )
     parameters = {
         "type": "object",
         "properties": {
             "command": {
                 "type": "string",
-                "enum": sorted(SUPPORTED_COMMANDS),
-                "description": "指令代码，例如 volume_up、capture_photo、light_brightness_set",
+                "description": (
+                    "指令代码。标准值：volume_up、volume_down、volume_set、"
+                    "light_brightness_up、light_brightness_down、light_brightness_set、"
+                    "light_color_temp、light_preset_mode、capture_photo、notification。"
+                    "开灯/关灯/暖色调/冷色调也可用语义别名 light_on、light_off、warm_tone、cool_tone。"
+                ),
             },
             "params": {
                 "type": "object",
-                "description": "可选参数；例如 volume_set 的 {'volume': 50}",
+                "description": (
+                    "可选参数，字段名必须与后端 MQTT 一致。"
+                    "volume_set: percentage；light_brightness_set: percentage；"
+                    "light_color_temp: mode(cool/warm/mixed)；"
+                    "light_preset_mode: mode(commute/skincare/...)；"
+                    "step 类: step。"
+                ),
             },
         },
         "required": ["command"],
@@ -96,7 +176,8 @@ class DeviceCommandTool(Tool):
         command = str(params.get("command") or "").strip()
         if not command:
             return ["command is required"]
-        if command not in SUPPORTED_COMMANDS:
+        normalized_command, _ = normalize_device_command(command, params.get("params"))
+        if normalized_command not in SUPPORTED_COMMANDS:
             return [f"unsupported command: {command}"]
         opt_params = params.get("params")
         if opt_params is not None and not isinstance(opt_params, dict):
@@ -112,20 +193,30 @@ class DeviceCommandTool(Tool):
                 message_focus="没有拿到设备信息。请自然告诉用户这次没能找到设备，让她稍后再试。",
             )
 
-        body: dict[str, Any] = {"command": command}
+        normalized_command, normalized_params = normalize_device_command(command, params)
+        if normalized_command not in SUPPORTED_COMMANDS:
+            return _failure_result(
+                "unsupported_command",
+                f"不支持的指令: {command}",
+                message_focus="这次设备指令类型不支持。请用朋友口吻告诉用户没弄成，可以换种说法再试。",
+            )
+
+        body: dict[str, Any] = {"command": normalized_command}
         if self._device_id is not None:
             body["deviceId"] = self._device_id
         if self._device_code:
             body["deviceCode"] = self._device_code
-        if params:
-            body["params"] = params
+        if normalized_params:
+            body["params"] = normalized_params
 
         logger.info(
-            "device_command POST {} command={} deviceId={} deviceCode={!r}",
+            "device_command POST {} command={} (raw={}) deviceId={} deviceCode={!r} params={}",
             self._api_url,
+            normalized_command,
             command,
             body.get("deviceId"),
             body.get("deviceCode"),
+            normalized_params,
         )
 
         try:
@@ -179,7 +270,8 @@ class DeviceCommandTool(Tool):
                     {
                         "ok": True,
                         "action": "executed",
-                        "command": command,
+                        "command": normalized_command,
+                        "params": normalized_params,
                         "message_focus": "设备指令已经执行成功。请用自然简短的话告诉用户已经弄好了。",
                     },
                     ensure_ascii=False,
@@ -195,6 +287,103 @@ class DeviceCommandTool(Tool):
             code=code,
             message_focus=f"设备指令没有执行成功：{hint}。请用朋友口吻告诉用户，不要暴露技术细节。",
         )
+
+
+def normalize_device_command(
+    command: str,
+    params: dict[str, Any] | None,
+) -> tuple[str, dict[str, Any]]:
+    """归一 command/params，对齐 Java DeviceCommandDefaultParams + MQTT 契约。"""
+    raw_command = str(command or "").strip()
+    merged: dict[str, Any] = dict(params or {})
+
+    alias = COMMAND_ALIASES.get(raw_command)
+    if alias is not None:
+        raw_command, alias_defaults = alias
+        for key, value in alias_defaults.items():
+            merged.setdefault(key, value)
+
+    key_aliases = _PARAM_KEY_ALIASES.get(raw_command, {})
+    if key_aliases:
+        renamed: dict[str, Any] = {}
+        for key, value in merged.items():
+            canonical = key_aliases.get(str(key), str(key))
+            if canonical not in renamed:
+                renamed[canonical] = value
+        merged = renamed
+
+    if raw_command == "light_color_temp" and "mode" in merged:
+        merged["mode"] = _normalize_color_temp_mode(merged["mode"])
+    if raw_command == "light_preset_mode" and "mode" in merged:
+        merged["mode"] = _normalize_preset_mode(merged["mode"])
+
+    merged = _coerce_numeric_fields(raw_command, merged)
+    merged = _apply_command_defaults(raw_command, merged)
+    return raw_command, merged
+
+
+def _normalize_color_temp_mode(value: Any) -> str:
+    text = str(value or "").strip().lower()
+    mapping = {
+        "warm": "warm",
+        "暖": "warm",
+        "暖色": "warm",
+        "暖色调": "warm",
+        "warm_tone": "warm",
+        "cool": "cool",
+        "冷": "cool",
+        "冷色": "cool",
+        "冷色调": "cool",
+        "cold": "cool",
+        "cool_tone": "cool",
+        "mixed": "mixed",
+        "混合": "mixed",
+    }
+    normalized = mapping.get(text, text)
+    if normalized not in _COLOR_TEMP_MODES:
+        return "cool"
+    return normalized
+
+
+def _normalize_preset_mode(value: Any) -> str:
+    text = str(value or "").strip().lower()
+    if text in _LIGHT_PRESET_MODES:
+        return text
+    return "commute"
+
+
+def _coerce_numeric_fields(command: str, params: dict[str, Any]) -> dict[str, Any]:
+    out = dict(params)
+    if command in {"volume_set", "light_brightness_set"} and "percentage" in out:
+        out["percentage"] = _clamp_int(out["percentage"], 0, 100)
+    if command in {"volume_up", "volume_down", "light_brightness_up", "light_brightness_down"} and "step" in out:
+        out["step"] = _clamp_int(out["step"], 1, 100)
+    return out
+
+
+def _apply_command_defaults(command: str, params: dict[str, Any]) -> dict[str, Any]:
+    out = dict(params)
+    if command in {"volume_up", "volume_down", "light_brightness_up", "light_brightness_down"}:
+        out.setdefault("step", 5)
+    if command in {"volume_set", "light_brightness_set"}:
+        out.setdefault("percentage", 50)
+    if command == "capture_photo":
+        out.setdefault("quality", "medium")
+    if command == "light_color_temp":
+        out.setdefault("mode", "cool")
+    if command == "light_preset_mode":
+        out.setdefault("mode", "commute")
+    if command == "notification":
+        out.setdefault("_source", "agent")
+    return out
+
+
+def _clamp_int(value: Any, low: int, high: int) -> int:
+    try:
+        number = int(float(value))
+    except (TypeError, ValueError):
+        return low
+    return max(low, min(high, number))
 
 
 def _coerce_device_id(value: int | str | None) -> int | None:

@@ -270,7 +270,8 @@ async def _run_main_turn(
     if opener_text:
         logger.info("⏱ ttft opener.sent +{}ms chars={}", elapsed_ms(), len(opener_text))
         first_token_logged = True
-    pending_main_prefix = "\n" if opener_text else ""
+        # opener 结束后立刻下发 \n，供 Java flushSentenceBuffer / 火山 TTS 切句（不再与 main 首 token 同包）
+        await queue.put(on_text("\n"))
 
     if opener_text:
         loop.messages.append(UserMessage(_build_user_content(message, media)))
@@ -313,9 +314,6 @@ async def _run_main_turn(
                     first_token_logged = True
                 reply_parts.append(event.token)
                 token = event.token
-                if pending_main_prefix:
-                    token = pending_main_prefix + token
-                    pending_main_prefix = ""
                 await queue.put(on_text(token))
             elif isinstance(event, ToolResultEvent):
                 tool_result_events.append({

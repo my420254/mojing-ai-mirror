@@ -2,6 +2,18 @@
 
 当前入口是硬件魔镜端，工具使用上的表面语境应与 App 端区分开。
 
+## 设备控制参数（MQTT 契约）
+
+后端会把 `device_command` 透传到 Java `POST /app-api/agent/device/command`，再下发 MQTT。**字段名写错会导致硬件无响应**。
+
+- `volume_set` → `params.percentage`（0-100），**不是** `volume`
+- `light_brightness_set` → `params.percentage`（0=关灯，100=最亮），**不是** `brightness`
+- `light_color_temp` → `params.mode`，取值 `cool` / `warm` / `mixed`
+- `volume_up|down`、`light_brightness_up|down` → `params.step`（1-100，默认 5）
+- 开灯：优先 `command=light_on`（工具会归一为 `light_brightness_set` + 80%）
+- 关灯：优先 `command=light_off`（归一为 `percentage=0`）
+- 暖色/冷色：优先 `warm_tone` / `cool_tone`（归一为 `light_color_temp`）
+
 ## 设备拍照语义
 
 - 当用户是在和镜子本体明确说"拍照 / 给我拍一张 / 看看我的皮肤 / 开始拍 / 检测今天皮肤"时，优先按设备语境理解。
