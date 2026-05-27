@@ -40,8 +40,8 @@ class DeepReportRepository:
     ) -> bool:
         """验证异步报告是否已经真正落库完成。
 
-        优先用 report_id / trace_id 精确匹配；再退化为
-        tenant + session_id + create_time >= task.created_at 的时间窗判断。
+        runtime task 带 trace_id 时，只按 trace_id 精确匹配报告结果；
+        不能退化为 session/time 猜测，否则容易把旧报告误判为当前任务完成。
         """
         return await self.find_done_since(
             tenant_key=tenant_key,
@@ -61,10 +61,16 @@ class DeepReportRepository:
         session_id: str | None = None,
     ) -> dict[str, Any] | None:
         """返回 runtime task 对应的完成态报告行。"""
+        if trace_id:
+            return await self._find_agent_status_by_trace(
+                tenant_key=tenant_key,
+                trace_id=trace_id,
+                status="done",
+            )
+
         slow = await self._find_slow_report_for_runtime(
             tenant_key=tenant_key,
             since=since,
-            trace_id=trace_id,
             report_id=report_id,
             session_id=session_id,
         )
@@ -90,10 +96,16 @@ class DeepReportRepository:
         session_id: str | None = None,
     ) -> dict[str, Any] | None:
         """查找异步报告是否已写入 error 状态。"""
+        if trace_id:
+            return await self._find_any_status_by_trace(
+                tenant_key=tenant_key,
+                trace_id=trace_id,
+                status="error",
+            )
+
         slow = await self._find_slow_report_for_runtime(
             tenant_key=tenant_key,
             since=since,
-            trace_id=trace_id,
             report_id=report_id,
             session_id=session_id,
         )
@@ -179,6 +191,54 @@ class DeepReportRepository:
             if isinstance(value, datetime):
                 item[key] = value.strftime("%Y-%m-%d %H:%M:%S")
         return item
+
+    async def _find_agent_status_by_trace(
+        self,
+        *,
+        tenant_key: str,
+        trace_id: str,
+        status: str,
+    ) -> dict[str, Any] | None:
+        """Find a user-visible deep report result by the runtime trace id.
+
+        `nb_agent_field_reports` is the user-facing report projection. A deep
+        research runtime task is only complete when this projection is done for
+        the exact trace id passed to the downstream report service.
+        """
+        return await self._fetch_one(
+            "WHERE f.user_id=%s AND f.status=%s AND f.deleted=0 AND f.trace_id=%s "
+            "ORDER BY f.create_time DESC LIMIT 1",
+            (tenant_key, status, trace_id),
+            anchor="agent",
+        )
+
+    async def _find_any_status_by_trace(
+        self,
+        *,
+        tenant_key: str,
+        trace_id: str,
+        status: str,
+    ) -> dict[str, Any] | None:
+        agent = await self._find_agent_status_by_trace(
+            tenant_key=tenant_key,
+            trace_id=trace_id,
+            status=status,
+        )
+        if agent is not None:
+            return agent
+        slow = await self._fetch_slow_report(
+            ["s.user_id=%s", "s.deleted=0", "s.status=%s", "s.trace_id=%s"],
+            [tenant_key, status, trace_id],
+            order_sql="s.create_time DESC",
+        )
+        if slow is not None:
+            return slow
+        return await self._fetch_one(
+            "WHERE a.user_id=%s AND a.status=%s AND a.deleted=0 AND a.trace_id=%s "
+            "ORDER BY a.create_time DESC LIMIT 1",
+            (tenant_key, status, trace_id),
+            anchor="analysis",
+        )
 
     async def _find_legacy_status_since(
         self,
@@ -298,14 +358,51 @@ class DeepReportRepository:
                 item[key] = value.strftime("%Y-%m-%d %H:%M:%S")
         return item
 
-    async def _fetch_one(self, where_sql: str, params: tuple[Any, ...]) -> dict[str, Any] | None:
+    async def _fetch_one(
+        self,
+        where_sql: str,
+        params: tuple[Any, ...],
+        *,
+        anchor: str = "analysis",
+    ) -> dict[str, Any] | None:
+        if anchor not in {"analysis", "agent"}:
+            anchor = "analysis"
+        from_sql = (
+            "FROM nb_agent_field_reports f "
+            "LEFT JOIN nb_deep_analysis_reports a "
+            "  ON a.report_id = f.report_id AND a.deleted = 0"
+            if anchor == "agent"
+            else
+            "FROM nb_deep_analysis_reports a "
+            "LEFT JOIN nb_agent_field_reports f "
+            "  ON f.report_id = a.report_id AND f.deleted = 0"
+        )
+        identity_sql = (
+            """
+                        f.report_id AS report_id,
+                        f.user_id AS user_id,
+                        f.session_id AS session_id,
+                        f.status AS status,
+                        a.strategy_version,
+                        f.trace_id AS trace_id,
+            """
+            if anchor == "agent"
+            else
+            """
+                        a.report_id AS report_id,
+                        a.user_id AS user_id,
+                        a.session_id AS session_id,
+                        a.status AS status,
+                        a.strategy_version,
+                        a.trace_id AS trace_id,
+            """
+        )
         async with self._db.acquire() as conn:
             async with conn.cursor() as cur:
                 await cur.execute(
                     f"""
                     SELECT
-                        a.report_id, a.user_id, a.session_id, a.status,
-                        a.strategy_version, a.trace_id,
+                        {identity_sql}
                         a.overview_json AS analysis_overview,
                         a.decode_json AS analysis_decode,
                         a.secret_json AS analysis_secret,
@@ -315,9 +412,7 @@ class DeepReportRepository:
                         f.decode_json AS field_decode,
                         f.secret_json AS field_secret,
                         f.track_json AS field_track
-                    FROM nb_deep_analysis_reports a
-                    LEFT JOIN nb_agent_field_reports f
-                      ON f.report_id = a.report_id AND f.deleted = 0
+                    {from_sql}
                     {where_sql}
                     """,
                     params,

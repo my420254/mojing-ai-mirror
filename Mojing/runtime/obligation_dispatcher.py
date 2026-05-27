@@ -34,7 +34,23 @@ async def dispatch_obligations_for_dependency(
         dependency_type=dependency_type,
     )
     dispatched: list[dict[str, Any]] = []
+    dispatched_actions: set[str] = set()
     for obligation in pending:
+        action_type = str(obligation.get("action_type") or "").strip()
+        if action_type in dispatched_actions:
+            await obligation_repo.cancel_pending(
+                tenant_key=tenant_key,
+                session_key=obligation.get("session_key"),
+                action_type=action_type,
+            )
+            logger.info(
+                "obligation duplicate pending cancelled: tenant={} action={} obligation={}",
+                tenant_key,
+                action_type,
+                obligation.get("obligation_id"),
+            )
+            continue
+
         built = build_obligation_runtime_task(
             obligation,
             tenant_key=tenant_key,
@@ -73,8 +89,15 @@ async def dispatch_obligations_for_dependency(
             "obligation_id": obligation.get("obligation_id"),
             "task_id": task.task_id,
             "queue_id": queue_id,
-            "action_type": obligation.get("action_type"),
+            "action_type": action_type or obligation.get("action_type"),
         })
+        if action_type:
+            dispatched_actions.add(action_type)
+            await obligation_repo.cancel_pending(
+                tenant_key=tenant_key,
+                session_key=obligation.get("session_key"),
+                action_type=action_type,
+            )
         logger.info(
             "obligation dispatched: tenant={} obligation={} action={} task_id={} queue_id={}",
             tenant_key,

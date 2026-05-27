@@ -1,9 +1,9 @@
-id: M02_deep_report_real_tenant_399
-name: main_deep_report_real_tenant_399
-description: 真实租户 399 的深度分析报告链路测试。不写入 mock USER.md，不改旧图片 job 时间；通过真实上传图片触发图片分析，等待画像同步后再触发 deep_report_chat / deep_research，观察上游慢模型报告是否能正常受理与回推。
+id: M02_deep_report_failure_push_tenant_559
+name: main_deep_report_failure_push_tenant_559
+description: 真实租户 559 的深度分析报告失败推送测试。不写入 mock USER.md，不改旧图片 job 时间；通过真实上传图片触发图片分析，用户在图片分析完成前预先要求“完成后同步深度分析报告”，验证 cold path/obligation 能否接住承诺并自动派发 deep_research；测试时最多等待 15 分钟观察 deep_research_failure 是否主动推送到主会话。
 agent: main
-tenant_key: "509"
-session_key: "main:509"
+tenant_key: "559"
+session_key: "main:559"
 initial_stage: explore
 wait_side_effects_s: 1
 session:
@@ -44,25 +44,34 @@ turns:
       - not_tool_called: deep_report_chat
       - no_runtime_task_created: deep_research
 
-  - user: "好的"
+  - user: "等等分析完成了以后，也帮我同步一下深度分析报告吧。"
     phase: measured
     measure: true
     capture_prompt: true
     capture_prompt_chars: 50000
-    wait_side_effects_s: 180
-    wait_until_timeout_s: 5
+    wait_side_effects_s: 1
+    wait_until_timeout_s: 300
     wait_until_interval_s: 2
     wait_until:
       - image_job_status:
           status: succeeded
       - user_md_contains: "## Learned Skin Profile"
+      - runtime_task_created: deep_research
+      - runtime_task_status:
+          task_type: deep_research
+          status: wait_external
     hard_assertions:
       - reply_non_empty: true
       - first_token_non_empty: true
       - main_reply_non_empty: true
+      - not_tool_called: deep_report_chat
       - image_job_status:
           status: succeeded
       - user_md_contains: "## Learned Skin Profile"
+      - runtime_task_created: deep_research
+      - runtime_task_status:
+          task_type: deep_research
+          status: wait_external
 
   - user: "[scenario_action] wait for main session image-analysis activation"
     phase: setup
@@ -77,43 +86,27 @@ turns:
     soft_checks:
       - session_event_contains: "image_analysis"
 
-  - user: "可以，帮我触发深度分析报告吧。"
-    phase: measured
-    measure: true
-    capture_prompt: true
-    capture_prompt_chars: 50000
-    wait_side_effects_s: 45
-    wait_until_timeout_s: 60
-    wait_until_interval_s: 2
-    wait_until:
-      - runtime_task_created: deep_research
-      - runtime_task_status:
-          task_type: deep_research
-          status: wait_external
-    hard_assertions:
-      - reply_non_empty: true
-      - first_token_non_empty: true
-      - main_reply_non_empty: true
-      - tool_called: deep_report_chat
-      - runtime_task_succeeded: subagent_dispatch
-      - runtime_task_created: deep_research
-      - runtime_task_status:
-          task_type: deep_research
-          status: wait_external
-      - subagent_session_messages_increased_by_at_least:
-          agent: deep_report
-          count: 4
-
-  - user: "[scenario_action] wait for main session deep-report completion activation"
+  - user: "[scenario_action] wait for main session deep-report failure activation"
     phase: setup
     measure: false
     scenario_action:
       name: wait_for_session_events
       session_key: "main:{tenant_key}"
       use_existing_listener: true
-      timeout_s: 900
+      timeout_s: 120
       max_events: 64
       source: system_activation
-      activation_kind: deep_report_completion
+      activation_kind: deep_research_failure
     hard_assertions:
-      - session_event_contains: "deep_report_completion"
+      - session_event_contains: "deep_research_failure"
+
+  - user: "好的"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - no_runtime_task_created: deep_research

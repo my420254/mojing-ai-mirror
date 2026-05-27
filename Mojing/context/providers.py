@@ -7,7 +7,7 @@ Mojing-specific database reads and wording.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any, Callable
 
@@ -20,6 +20,7 @@ from Mojing.harness.readiness.base import normalize_status
 from Mojing.runtime.task_types import MojingTaskType
 
 if TYPE_CHECKING:
+    from Mojing.storage.completion_event_repo import CompletionEventRepository
     from Mojing.harness.readiness.deep_report import DeepReportReadiness
     from Mojing.storage.deep_report_repo import DeepReportRepository
     from Mojing.storage.document_repo import DocumentRepository
@@ -170,6 +171,7 @@ class SkinDiaryCompletionAttentionProvider:
 
     runtime_task_repo: "RuntimeTaskRepository"
     emission_state: dict[str, Any]
+    completion_event_repo: "CompletionEventRepository | None" = None
     source: str = "skin_diary_completion_state"
     priority: int = 19
     placement: str = "after_history"
@@ -181,6 +183,32 @@ class SkinDiaryCompletionAttentionProvider:
         tenant_key = str(ctx.tenant_key or "").strip()
         if not tenant_key:
             return []
+
+        event = await self._pending_completion_event(
+            tenant_key=tenant_key,
+            session_key=str(ctx.metadata.get("session_key") or ""),
+        )
+        if self.completion_event_repo is not None:
+            if not event:
+                return []
+            latest = await self._task_by_event(event)
+            if not latest:
+                return []
+            status = normalize_status(latest.get("status"))
+            if status != "succeeded" and not _is_final_failed_outcome(latest, status):
+                return []
+            return [AttentionPacket(
+                content=_skin_diary_outcome_content(latest, status),
+                source=self.source,
+                priority=self.priority,
+                lifetime="one_turn",
+                placement=self.placement,
+                metadata={
+                    "event_id": str(event.get("event_id") or ""),
+                    "task_id": str(latest.get("task_id") or ""),
+                    "status": status,
+                },
+            )]
 
         latest = await self._latest_skin_diary_generation_task(tenant_key)
         if not latest:
@@ -221,6 +249,156 @@ class SkinDiaryCompletionAttentionProvider:
         except Exception:
             return None
 
+    async def _pending_completion_event(
+        self,
+        *,
+        tenant_key: str,
+        session_key: str,
+    ) -> dict[str, Any] | None:
+        if self.completion_event_repo is None:
+            return None
+        try:
+            return await self.completion_event_repo.find_oldest_pending(
+                tenant_key=tenant_key,
+                session_key=session_key or None,
+                activation_kinds=("skin_diary_completion", "skin_diary_generation_failure"),
+            )
+        except Exception:
+            return None
+
+    async def _task_by_event(self, event: dict[str, Any]) -> dict[str, Any] | None:
+        task_id = str(event.get("task_id") or "").strip()
+        if not task_id:
+            return None
+        try:
+            task = await self.runtime_task_repo.get(task_id)
+        except Exception:
+            return None
+        return _task_record_to_dict(task)
+
+    def _should_emit(self, tenant_key: str, *, signature: str) -> bool:
+        key = f"{tenant_key}:{self.source}:signature"
+        previous = self.emission_state.get(key)
+        if previous != signature:
+            self.emission_state[key] = signature
+            return True
+        return False
+
+    def _clear_state(self, tenant_key: str) -> None:
+        self.emission_state.pop(f"{tenant_key}:{self.source}:signature", None)
+
+
+@dataclass(slots=True)
+class ImageAnalysisCompletionAttentionProvider:
+    """Notify the main agent once when latest image analysis succeeds."""
+
+    runtime_task_repo: "RuntimeTaskRepository"
+    emission_state: dict[str, Any]
+    completion_event_repo: "CompletionEventRepository | None" = None
+    source: str = "image_analysis_completion_state"
+    priority: int = 19
+    placement: str = "after_history"
+
+    async def collect_attention(
+        self,
+        ctx: ContextBuildContext,
+    ) -> list[AttentionPacket]:
+        tenant_key = str(ctx.tenant_key or "").strip()
+        if not tenant_key:
+            return []
+
+        event = await self._pending_completion_event(
+            tenant_key=tenant_key,
+            session_key=str(ctx.metadata.get("session_key") or ""),
+        )
+        if self.completion_event_repo is not None:
+            if not event:
+                return []
+            latest = await self._task_by_event(event)
+            if not latest:
+                return []
+            status = normalize_status(latest.get("status"))
+            if status != "succeeded":
+                return []
+            return [AttentionPacket(
+                content=_image_analysis_completion_content(latest),
+                source=self.source,
+                priority=self.priority,
+                lifetime="one_turn",
+                placement=self.placement,
+                metadata={
+                    "event_id": str(event.get("event_id") or ""),
+                    "task_id": str(latest.get("task_id") or ""),
+                    "status": status,
+                },
+            )]
+
+        latest = await self._latest_image_analysis_task(tenant_key)
+        if not latest:
+            self._clear_state(tenant_key)
+            return []
+
+        status = normalize_status(latest.get("status"))
+        if status != "succeeded":
+            self._clear_state(tenant_key)
+            return []
+
+        signature = ":".join([
+            str(latest.get("task_id") or ""),
+            status,
+            str(latest.get("completed_at") or latest.get("updated_at") or ""),
+        ])
+        if not self._should_emit(tenant_key, signature=signature):
+            return []
+
+        return [AttentionPacket(
+            content=_image_analysis_completion_content(latest),
+            source=self.source,
+            priority=self.priority,
+            lifetime="one_turn",
+            placement=self.placement,
+            metadata={
+                "task_id": str(latest.get("task_id") or ""),
+                "status": status,
+            },
+        )]
+
+    async def _latest_image_analysis_task(self, tenant_key: str) -> dict[str, Any] | None:
+        try:
+            return await self.runtime_task_repo.find_latest_task_for(
+                tenant_key=tenant_key,
+                task_type=MojingTaskType.IMAGE_ANALYSIS,
+            )
+        except Exception:
+            return None
+
+    async def _pending_completion_event(
+        self,
+        *,
+        tenant_key: str,
+        session_key: str,
+    ) -> dict[str, Any] | None:
+        if self.completion_event_repo is None:
+            return None
+        try:
+            return await self.completion_event_repo.find_oldest_pending(
+                tenant_key=tenant_key,
+                session_key=session_key or None,
+                activation_kinds=("image_analysis_completion",),
+            )
+        except Exception:
+            return None
+
+    async def _task_by_event(self, event: dict[str, Any]) -> dict[str, Any] | None:
+        task_id = str(event.get("task_id") or "").strip()
+        if not task_id:
+            return None
+        try:
+            task = await self.runtime_task_repo.get(task_id)
+        except Exception:
+            return None
+        return _task_record_to_dict(task)
+
     def _should_emit(self, tenant_key: str, *, signature: str) -> bool:
         key = f"{tenant_key}:{self.source}:signature"
         previous = self.emission_state.get(key)
@@ -239,6 +417,7 @@ class ImageAnalysisFailureAttentionProvider:
 
     runtime_task_repo: "RuntimeTaskRepository"
     emission_state: dict[str, Any]
+    completion_event_repo: "CompletionEventRepository | None" = None
     source: str = "image_analysis_failure_state"
     priority: int = 19
     placement: str = "after_history"
@@ -250,6 +429,32 @@ class ImageAnalysisFailureAttentionProvider:
         tenant_key = str(ctx.tenant_key or "").strip()
         if not tenant_key:
             return []
+
+        event = await self._pending_completion_event(
+            tenant_key=tenant_key,
+            session_key=str(ctx.metadata.get("session_key") or ""),
+        )
+        if self.completion_event_repo is not None:
+            if not event:
+                return []
+            latest = await self._task_by_event(event)
+            if not latest:
+                return []
+            status = normalize_status(latest.get("status"))
+            if not _is_final_failed_outcome(latest, status):
+                return []
+            return [AttentionPacket(
+                content=_image_analysis_failure_content(latest),
+                source=self.source,
+                priority=self.priority,
+                lifetime="one_turn",
+                placement=self.placement,
+                metadata={
+                    "event_id": str(event.get("event_id") or ""),
+                    "task_id": str(latest.get("task_id") or ""),
+                    "status": status,
+                },
+            )]
 
         latest = await self._latest_image_analysis_task(tenant_key)
         if not latest:
@@ -291,6 +496,33 @@ class ImageAnalysisFailureAttentionProvider:
         except Exception:
             return None
 
+    async def _pending_completion_event(
+        self,
+        *,
+        tenant_key: str,
+        session_key: str,
+    ) -> dict[str, Any] | None:
+        if self.completion_event_repo is None:
+            return None
+        try:
+            return await self.completion_event_repo.find_oldest_pending(
+                tenant_key=tenant_key,
+                session_key=session_key or None,
+                activation_kinds=("image_analysis_failure",),
+            )
+        except Exception:
+            return None
+
+    async def _task_by_event(self, event: dict[str, Any]) -> dict[str, Any] | None:
+        task_id = str(event.get("task_id") or "").strip()
+        if not task_id:
+            return None
+        try:
+            task = await self.runtime_task_repo.get(task_id)
+        except Exception:
+            return None
+        return _task_record_to_dict(task)
+
     def _should_emit(self, tenant_key: str, *, signature: str) -> bool:
         key = f"{tenant_key}:{self.source}:signature"
         previous = self.emission_state.get(key)
@@ -310,6 +542,7 @@ class DeepReportOutcomeAttentionProvider:
     runtime_task_repo: "RuntimeTaskRepository"
     emission_state: dict[str, Any]
     report_repo: "DeepReportRepository | None" = None
+    completion_event_repo: "CompletionEventRepository | None" = None
     source: str = "deep_report_outcome_state"
     priority: int = 19
     placement: str = "after_history"
@@ -321,6 +554,33 @@ class DeepReportOutcomeAttentionProvider:
         tenant_key = str(ctx.tenant_key or "").strip()
         if not tenant_key:
             return []
+
+        event = await self._pending_completion_event(
+            tenant_key=tenant_key,
+            session_key=str(ctx.metadata.get("session_key") or ""),
+        )
+        if self.completion_event_repo is not None:
+            if not event:
+                return []
+            latest = await self._task_by_event(event)
+            if not latest:
+                return []
+            status = normalize_status(latest.get("status"))
+            if status != "succeeded" and not _is_final_failed_outcome(latest, status):
+                return []
+            latest_report = await self._latest_report(tenant_key) if status == "succeeded" else None
+            return [AttentionPacket(
+                content=_deep_report_outcome_content(latest, status, latest_report=latest_report),
+                source=self.source,
+                priority=self.priority,
+                lifetime="one_turn",
+                placement=self.placement,
+                metadata={
+                    "event_id": str(event.get("event_id") or ""),
+                    "task_id": str(latest.get("task_id") or ""),
+                    "status": status,
+                },
+            )]
 
         latest = await self._latest_deep_report_task(tenant_key)
         if not latest:
@@ -363,6 +623,33 @@ class DeepReportOutcomeAttentionProvider:
         except Exception:
             return None
 
+    async def _pending_completion_event(
+        self,
+        *,
+        tenant_key: str,
+        session_key: str,
+    ) -> dict[str, Any] | None:
+        if self.completion_event_repo is None:
+            return None
+        try:
+            return await self.completion_event_repo.find_oldest_pending(
+                tenant_key=tenant_key,
+                session_key=session_key or None,
+                activation_kinds=("deep_report_completion", "deep_research_failure"),
+            )
+        except Exception:
+            return None
+
+    async def _task_by_event(self, event: dict[str, Any]) -> dict[str, Any] | None:
+        task_id = str(event.get("task_id") or "").strip()
+        if not task_id:
+            return None
+        try:
+            task = await self.runtime_task_repo.get(task_id)
+        except Exception:
+            return None
+        return _task_record_to_dict(task)
+
     async def _latest_report(self, tenant_key: str) -> dict[str, Any] | None:
         if self.report_repo is None:
             return None
@@ -394,7 +681,18 @@ def _skin_diary_outcome_content(task: dict[str, Any], status: str) -> str:
         )
     return (
         "【肌肤日记完成状态】最近一次肌肤日记已经完成。"
-        "请自然提醒用户去【肌肤日记】会话框查看今天的护肤安排或这次更新结果。"
+        "如果用户当前在问图片分析、结果、看好了吗，必须先回应用户当前问题；"
+        "再补一句：肌肤日记也已经生成完成，可以去【肌肤日记】页面看今天的护肤安排或这次更新结果。"
+        "不要把肌肤日记状态放在用户问题前面。"
+    )
+
+
+def _image_analysis_completion_content(task: dict[str, Any]) -> str:
+    del task
+    return (
+        "【图片分析完成状态】刚刚这次图片分析已经完成，新的肤况信息也同步好了。"
+        "如果用户还在聊这次照片、肤况或分析结果，可以自然接上；"
+        "如果话题已经切走，可以不用刻意提起。"
     )
 
 
@@ -444,6 +742,18 @@ def _is_final_failed_outcome(task: dict[str, Any], status: str) -> bool:
     except (TypeError, ValueError):
         return False
     return max_attempts > 0 and attempt + 1 >= max_attempts
+
+
+def _task_record_to_dict(task: Any) -> dict[str, Any] | None:
+    if task is None:
+        return None
+    if isinstance(task, dict):
+        return task
+    try:
+        data = asdict(task)
+    except TypeError:
+        return None
+    return data if isinstance(data, dict) else None
 
 
 _DEEP_REPORT_TOOLS = ("deep_report_chat", "deep_research")

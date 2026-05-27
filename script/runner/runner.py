@@ -9,17 +9,19 @@ import json
 import os
 import sys
 import time
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import yaml
+from loguru import logger
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from simpleclaw.core.events import DoneEvent, ErrorEvent, TextEvent
+from simpleclaw.core.events import DoneEvent, ErrorEvent, TextEvent, ToolResultEvent
 from simpleclaw.core.loop import _build_user_content
 from simpleclaw.core.messages import AssistantMessage, ToolCall, UserMessage
 from simpleclaw.context import AttentionPacket
@@ -36,10 +38,11 @@ from Mojing.agent.first_token import (
     join_first_token_reply,
 )
 from Mojing.api.routes.chat import (
-    _enqueue_post_turn_tasks,
     _record_uploaded_images,
     _resolve_opener_text,
 )
+from Mojing.runtime.post_turn import enqueue_post_turn_tasks
+from Mojing.runtime.turn_facts import collect_turn_facts
 from Mojing.storage.memory_repo import MySQLMemory
 from Mojing.tools.image_tools import build_image_analysis_envelope
 
@@ -49,6 +52,23 @@ from script.runner.logger import RunLogger
 from script.runner.reporter import write_report
 
 _RUNNER_LOCK = asyncio.Lock()
+
+
+@asynccontextmanager
+async def _main_session_turn_guard(container, session_key: str):
+    """Keep runner direct loop serialized with production session/activation locks."""
+    session_lock = container.sessions.get_lock(session_key)
+    await session_lock.acquire()
+    scheduler = getattr(getattr(container, "main_session_ingress", None), "scheduler", None)
+    set_busy = getattr(scheduler, "_set_busy", None)
+    if set_busy is not None:
+        await set_busy(session_key, True)
+    try:
+        yield
+    finally:
+        if set_busy is not None:
+            await set_busy(session_key, False)
+        session_lock.release()
 
 
 async def run_scenario(path: Path, *, run_dir: Path | None = None) -> dict[str, Any]:
@@ -1165,6 +1185,7 @@ async def _run_main_turn(
     default_device_id: Any = None,
     default_device_code: Any = None,
 ) -> dict[str, Any]:
+    turn_started_ms = int(time.time() * 1000)
     message = str(turn.get("user") or "")
     media = list(turn.get("media") or [])
     prompt_surface = str(turn.get("prompt_surface") or default_prompt_surface or "app").strip().lower() or "app"
@@ -1172,7 +1193,12 @@ async def _run_main_turn(
     device_code = turn.get("device_code") or turn.get("deviceCode") or default_device_code
     phase = turn.get("phase") or "measured"
     measure = bool(turn.get("measure", phase == "measured"))
+    logger.info(
+        "scenario.turn.start idx={} tenant={} session={} msg_len={} media_n={}",
+        index, tenant_key, session_key, len(message), len(media),
+    )
     before = await _snapshot(container, tenant_key, session_key)
+    logger.info("scenario.turn.snapshot_before.done idx={}", index)
 
     if media:
         await _record_uploaded_images(
@@ -1183,6 +1209,7 @@ async def _run_main_turn(
             message_id=None,
             query=message,
         )
+        logger.info("scenario.turn.media_recorded idx={}", index)
 
     capabilities = capabilities_from_device_context(
         device_id=device_id,
@@ -1195,32 +1222,22 @@ async def _run_main_turn(
         capabilities=capabilities,
     )
     await container.sessions.maybe_compress(session_key, tenant_key)
-    messages_before = len(loop.messages)
+    logger.info("scenario.turn.session_ready idx={} history_n={}", index, len(loop.messages))
 
     capture = TurnCapture()
-    restore = wrap_tool_registry(loop.tool_registry, capture)
+    restore = wrap_all_tool_registries(capture)
     prompt_captures: list[dict[str, Any]] = []
     attention_captures: list[dict[str, Any]] = []
     prompt_capture_chars = int(turn.get("capture_prompt_chars") or (50000 if index == 1 else 12000))
-    restore_prompt_capture = _maybe_wrap_prompt_capture(
-        loop,
-        enabled=bool(turn.get("capture_prompt", True)),
-        captures=prompt_captures,
-        max_chars=prompt_capture_chars,
-    )
-    restore_attention_capture = _maybe_wrap_attention_capture(
-        loop,
-        enabled=bool(turn.get("capture_prompt", True)),
-        captures=attention_captures,
-    )
     main_reply_parts: list[str] = []
+    first_token_parts: list[str] = []
     error: str | None = None
-
-    opener_task: asyncio.Task | None = None
-    opener_buffer: list[str] = []
-    opener_input = build_first_token_user_message(message, media)
+    first_token_status = ""
+    first_token_detail = ""
     first_token_prompt_capture: dict[str, Any] | None = None
+    opener_input = build_first_token_user_message(message, media)
     if getattr(container, "first_token_agent", None) is not None and opener_input.strip():
+        logger.info("scenario.turn.first_token_prompt_capture.start idx={}", index)
         first_token_prompt_capture = await _capture_first_token_prompt(
             container.first_token_agent,
             tenant_key=tenant_key,
@@ -1231,102 +1248,109 @@ async def _run_main_turn(
             history_offset=getattr(loop, "history_offset", None),
             prompt_surface=prompt_surface,
         )
-        async def _on_opener_token(token: str) -> None:
-            capture.mark_first_token()
-            opener_buffer.append(token)
+        logger.info("scenario.turn.first_token_prompt_capture.done idx={}", index)
 
-        opener_task = asyncio.create_task(
-            container.first_token_agent.generate_stream(
-                tenant_key=tenant_key,
-                session_key=session_key,
-                user_message=opener_input,
-                history=loop.messages,
-                consolidated_from=loop.consolidated_from,
-                prompt_surface=prompt_surface,
-                on_token=_on_opener_token,
-            )
-        )
+    capture_prompt = bool(turn.get("capture_prompt", True))
 
-    dynamic_context_sections = []
-    attention_packets = []
+    def _on_prompt_messages(messages: list[dict[str, Any]]) -> None:
+        if not capture_prompt:
+            return
+        prompt_captures.append(_summarize_prompt_messages(
+            messages,
+            call_no=len(prompt_captures) + 1,
+            max_chars=max(200, prompt_capture_chars),
+        ))
 
-    container.sessions.set_turn_context(
-        session_key,
-        tenant_key=tenant_key,
-        query=message,
-        media=media,
-        device_id=device_id,
-        device_code=device_code,
-        origin_session_key=f"main:{tenant_key}",
-    )
+    def _on_attention_packets(packets: list[AttentionPacket]) -> None:
+        if not capture_prompt:
+            return
+        attention_captures.append({
+            "call": len(attention_captures) + 1,
+            "packets": _summarize_attention_packets(packets),
+        })
 
-    opener_text, opener_status, opener_detail = await _resolve_opener_text(
-        opener_task,
-        container,
-        opener_buffer,
-    )
-    if opener_text:
-        loop.messages.append(UserMessage(_build_user_content(message, media)))
-        loop.messages.append(AssistantMessage(opener_text))
-        continuation = build_first_token_continuation_instruction(opener_text)
-        if continuation:
-            attention_packets.append(AttentionPacket(
-                content=continuation,
-                source="first_token_continuation",
-                priority=1000,
-                lifetime="one_turn",
-                role="system",
-                placement="tail",
-            ))
+    def _encode_event(kind: str, **payload: Any) -> str:
+        return json.dumps({"kind": kind, **payload}, ensure_ascii=False)
 
+    def _on_main_text(token: str) -> str:
+        return _encode_event("main_text", text=token)
+
+    def _on_first_token_text(token: str) -> str:
+        return _encode_event("first_token_text", text=token)
+
+    def _on_first_token_status(status: str, **payload: Any) -> str:
+        return _encode_event("first_token_status", status=status, **payload)
+
+    def _on_done() -> str:
+        return _encode_event("done")
+
+    def _on_error(msg: str) -> str:
+        return _encode_event("error", error=msg)
+
+    queue: asyncio.Queue[str | None] = asyncio.Queue(maxsize=128)
+    ingress = container.main_session_ingress
+    if ingress is None:
+        raise RuntimeError("main_session_ingress is not initialized")
+
+    should_cancel_ingress = True
     try:
-        async for event in loop.run(
-            message,
-            persist_user_input=not bool(opener_text),
-            dynamic_context_sections=dynamic_context_sections,
+        logger.info("scenario.turn.ingress_submit.start idx={}", index)
+        ingress_id = await ingress.submit_user_message(
+            session_key=session_key,
+            tenant_key=tenant_key,
+            message=message,
+            queue=queue,
+            on_text=_on_main_text,
+            on_done=_on_done,
+            on_error=_on_error,
+            on_first_token_text=_on_first_token_text,
+            on_first_token_status=_on_first_token_status,
             media=media,
-            attention_packets=attention_packets,
-            context_metadata={
-                "tenant_key": tenant_key,
-                "session_key": session_key,
-                "message_id": None,
-                "device_id": device_id,
-                "device_code": device_code,
-                "device_enabled": capabilities.device_enabled,
-                "prompt_surface": capabilities.prompt_surface,
-                "origin_session_key": f"main:{tenant_key}",
-                "entrypoint": "scenario_runner",
-                "image_just_uploaded": bool(media),
-                "media": media,
-            },
-        ):
-            if isinstance(event, TextEvent):
+            message_id=None,
+            device_id=device_id,
+            device_code=device_code,
+            prompt_surface=prompt_surface,
+            origin_session_key=f"main:{tenant_key}",
+            on_prompt_messages=_on_prompt_messages if capture_prompt else None,
+            on_attention_packets=_on_attention_packets if capture_prompt else None,
+        )
+        logger.info("scenario.turn.ingress_submit.done idx={} ingress_id={}", index, ingress_id)
+        while True:
+            raw = await queue.get()
+            if raw is None:
+                break
+            try:
+                event = json.loads(raw)
+            except Exception:
+                continue
+            kind = str(event.get("kind") or "")
+            if kind == "first_token_text":
                 capture.mark_first_token()
-                main_reply_parts.append(event.token)
-            elif isinstance(event, DoneEvent):
+                first_token_parts.append(str(event.get("text") or ""))
+            elif kind == "main_text":
+                capture.mark_first_token()
+                main_reply_parts.append(str(event.get("text") or ""))
+            elif kind == "first_token_status":
+                first_token_status = str(event.get("status") or "")
+                if event.get("detail"):
+                    first_token_detail = str(event.get("detail") or "")
+            elif kind == "done":
                 capture.mark_done()
-            elif isinstance(event, ErrorEvent):
-                error = event.message
+                continue
+            elif kind == "error":
+                error = str(event.get("error") or "")
                 capture.mark_done()
+                break
+        if error is None:
+            should_cancel_ingress = False
     finally:
-        restore_attention_capture()
-        restore_prompt_capture()
+        if should_cancel_ingress and "ingress_id" in locals():
+            await ingress.cancel(ingress_id)
         restore()
 
+    first_token_reply = "".join(first_token_parts).strip()
     main_reply = "".join(main_reply_parts)
-    reply = join_first_token_reply(opener_text, main_reply)
-    await container.sessions.save_turn(session_key, tenant_key, messages_before)
-    if reply and container.runtime is not None:
-        await _enqueue_post_turn_tasks(
-            container,
-            tenant_key=tenant_key,
-            session_key=session_key,
-            user_message=message,
-            assistant_reply=reply,
-            first_token_reply=opener_text,
-            main_assistant_reply=main_reply,
-            media=media,
-        )
+    reply = join_first_token_reply(first_token_reply, main_reply)
     wait_s = float(turn.get("wait_side_effects_s", default_wait_s) or 0)
     if wait_s > 0:
         await asyncio.sleep(wait_s)
@@ -1355,9 +1379,9 @@ async def _run_main_turn(
         "phase": phase,
         "measure": measure,
         "reply": reply,
-        "first_token_reply": opener_text,
-        "first_token_status": opener_status,
-        "first_token_detail": opener_detail,
+        "first_token_reply": first_token_reply,
+        "first_token_status": first_token_status,
+        "first_token_detail": first_token_detail,
         "first_token_prompt_capture": first_token_prompt_capture,
         "main_reply": main_reply,
         "error": error,

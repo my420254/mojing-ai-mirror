@@ -385,6 +385,34 @@ async def ensure_schema(db: "Database") -> None:
         )
         """,
         """
+        CREATE TABLE IF NOT EXISTS nb_runtime_completion_events (
+            event_id          VARCHAR(64) PRIMARY KEY,
+            tenant_key        VARCHAR(128) NOT NULL,
+            session_key       VARCHAR(256) NOT NULL,
+            task_id           VARCHAR(64) NOT NULL,
+            task_type         VARCHAR(64) NULL,
+            activation_kind   VARCHAR(64) NOT NULL,
+            status            VARCHAR(32) NOT NULL DEFAULT 'pending'
+                COMMENT 'pending/activated/provider_consumed/expired/failed',
+            source_session_key VARCHAR(256) NULL,
+            business_ref_type VARCHAR(64) NULL,
+            business_ref_id   VARCHAR(128) NULL,
+            summary           TEXT NULL,
+            reminder_text     TEXT NULL,
+            dedupe_key        VARCHAR(160) NOT NULL,
+            payload_json      JSON NULL,
+            activation_ingress_id VARCHAR(64) NULL,
+            consumed_by       VARCHAR(32) NULL,
+            consumed_at       DATETIME NULL,
+            created_at        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            UNIQUE KEY uk_completion_event_dedupe (tenant_key, dedupe_key),
+            KEY idx_completion_pending (tenant_key, session_key, status, created_at),
+            KEY idx_completion_task (task_id),
+            KEY idx_completion_kind (tenant_key, activation_kind, status)
+        )
+        """,
+        """
         CREATE TABLE IF NOT EXISTS nb_agent_tool_invocations (
             invocation_id      VARCHAR(64)  NOT NULL COMMENT '工具调用唯一ID',
             tenant_key         VARCHAR(255) NOT NULL COMMENT '租户/用户标识',

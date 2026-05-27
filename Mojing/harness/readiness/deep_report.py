@@ -97,13 +97,12 @@ class DeepReportReadiness:
             facts.get("latest_deep_report_at"),
         )
 
-        active_report_status = deep_status if deep_status in ACTIVE_STATUSES else dispatch_status
-        if active_report_status in ACTIVE_STATUSES:
+        if deep_status in ACTIVE_STATUSES:
             return CapabilityDecision(
                 allowed=False,
                 capability="deep_report",
                 reason="deep_report_running",
-                phase=active_report_status,
+                phase=deep_status,
                 message_focus=(
                     "已有深度分析报告任务正在处理中，不要重复触发。"
                     "请告诉用户报告还在处理，稍后去报告页或深度报告会话查看。"

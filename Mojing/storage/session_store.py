@@ -53,6 +53,9 @@ class SessionStore:
         # session_key → 当前热装配能力。用于同一会话在 app / device 上下文间切换时
         # 重建 tool_registry/context_builder，但保留消息历史。
         self._session_capabilities: dict[str, AgentCapabilities] = {}
+        # session_key → 当前热装配 journey stage。DB 里的 journey_json 是事实来源；
+        # 这里仅用于判断内存 ReactLoop 是否需要刷新阶段 prompt。
+        self._session_stages: dict[str, str] = {}
         # session_key → 最后活跃时间戳（用于 TTL 淘汰）
         self._last_active: dict[str, float] = {}
         # tenant_key → set of session_keys，用于 clear_tenant_sessions
@@ -97,11 +100,15 @@ class SessionStore:
             else:
                 self._last_active[session_key] = now
                 loop = self._sessions[session_key]
-                if self._session_capabilities.get(session_key) != capabilities:
+                stage = await self._current_stage(tenant_key)
+                current_capabilities = self._session_capabilities.get(session_key)
+                current_stage = self._session_stages.get(session_key)
+                if current_capabilities != capabilities or current_stage != stage:
                     await self._replace_session_profile(
                         loop,
                         session_key=session_key,
                         tenant_key=tenant_key,
+                        stage=stage,
                         capabilities=capabilities,
                     )
                 return loop
@@ -145,6 +152,7 @@ class SessionStore:
 
         self._sessions[session_key] = loop
         self._session_capabilities[session_key] = capabilities
+        self._session_stages[session_key] = stage
         self._last_active[session_key] = time.monotonic()
         self._tenant_index.setdefault(tenant_key, set()).add(session_key)
         return loop
@@ -155,10 +163,11 @@ class SessionStore:
         *,
         session_key: str,
         tenant_key: str,
+        stage: str | None = None,
         capabilities: AgentCapabilities,
     ) -> None:
         """Hot-swap prompt/tool profile while preserving durable conversation state."""
-        stage = await self._current_stage(tenant_key)
+        stage = stage or await self._current_stage(tenant_key)
         loop.context_builder = await self._main_agent.make_context_builder(
             tenant_key,
             stage=stage,
@@ -170,10 +179,12 @@ class SessionStore:
             capabilities=capabilities,
         )
         self._session_capabilities[session_key] = capabilities
+        self._session_stages[session_key] = stage
         logger.info(
-            "session profile swapped tenant={} session={} device_enabled={}",
+            "session profile swapped tenant={} session={} stage={} device_enabled={}",
             tenant_key,
             session_key,
+            stage,
             capabilities.device_enabled,
         )
 
@@ -330,6 +341,7 @@ class SessionStore:
         """从内存中移除单个会话及其关联状态（TTL 到期或主动清理时调用）。"""
         self._sessions.pop(session_key, None)
         self._session_capabilities.pop(session_key, None)
+        self._session_stages.pop(session_key, None)
         self._last_active.pop(session_key, None)
         self._locks.pop(session_key, None)
 
@@ -366,7 +378,14 @@ class SessionStore:
             loop.tool_registry = self._main_agent.make_tool_registry(
                 tenant_key, stage=new_stage, capabilities=capabilities
             )
+            self._session_stages[sk] = new_stage
             affected += 1
+            logger.info(
+                "session journey overlay swapped tenant={} session={} stage={}",
+                tenant_key,
+                sk,
+                new_stage,
+            )
         return affected
 
     @property

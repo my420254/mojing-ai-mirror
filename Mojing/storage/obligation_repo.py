@@ -165,6 +165,49 @@ class ObligationRepository:
                 cols = [d[0] for d in cur.description]
         return [_dict_from_row(dict(zip(cols, row))) for row in rows]
 
+    async def find_pending_action(
+        self,
+        *,
+        tenant_key: str,
+        session_key: str | None,
+        action_type: str,
+        dependency_type: str | None = None,
+    ) -> dict[str, Any] | None:
+        tenant_key = str(tenant_key or "").strip()
+        action_type = str(action_type or "").strip()
+        if not tenant_key or not action_type:
+            return None
+        params: list[Any] = [tenant_key, action_type]
+        session_clause = ""
+        if session_key:
+            session_clause = " AND session_key=%s"
+            params.append(str(session_key).strip())
+        dependency_clause = ""
+        if dependency_type:
+            dependency_clause = " AND dependency_type=%s"
+            params.append(str(dependency_type).strip())
+        async with self._db.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    f"""
+                    SELECT {_SELECT_COLUMNS}
+                    FROM nb_agent_obligations
+                    WHERE tenant_key=%s
+                      AND action_type=%s
+                      AND status='pending'
+                      {session_clause}
+                      {dependency_clause}
+                    ORDER BY created_at ASC
+                    LIMIT 1
+                    """,
+                    tuple(params),
+                )
+                row = await cur.fetchone()
+                if row is None:
+                    return None
+                cols = [d[0] for d in cur.description]
+        return _dict_from_row(dict(zip(cols, row)))
+
     async def mark_dispatched_if_pending(
         self,
         *,

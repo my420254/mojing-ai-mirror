@@ -50,6 +50,10 @@ def make_cabinet_product_research_timeout_min() -> int:
     return max(1, int(os.getenv("CABINET_PRODUCT_RESEARCH_TIMEOUT_MIN", "3")))
 
 
+def make_deep_research_timeout_min() -> int:
+    return max(1, int(os.getenv("DEEP_RESEARCH_TIMEOUT_MIN", "30")))
+
+
 def make_device_command_url() -> str:
     return os.getenv(
         "DEVICE_COMMAND_API_URL",
