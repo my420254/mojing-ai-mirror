@@ -538,7 +538,7 @@ function generationDisplayStartPercent(current: number, target: number): number 
   if (target >= 100) return 100
   const cap = generationDisplayTargetPercent(target)
   const existing = normalizePercent(current)
-  if (existing > 0) return Math.min(Math.max(existing, GENERATION_DISPLAY_INITIAL_PROGRESS), cap)
+  if (existing > 0) return Math.min(Math.max(existing, GENERATION_DISPLAY_INITIAL_PROGRESS), 99)
   return Math.min(GENERATION_DISPLAY_INITIAL_PROGRESS, cap)
 }
 
@@ -1062,8 +1062,18 @@ Page({
     if (this.data.genieSending || this._activeSseTask || this._activeAiStream) return
     const seq = ++this._generationProgressRequestSeq
     try {
+      const currentCards = this.data.generationProgressCards || []
+      const currentDeepCard = currentCards.find((item) => item.kind === 'deep-report')
+      const requestedDeepReportId =
+        currentDeepCard && currentDeepCard.status !== 'completed' && currentDeepCard.status !== 'failed'
+          ? String(currentDeepCard.reportId || '').trim()
+          : ''
       const [deepResult, skinResult] = await Promise.all([
-        DeepReportApi.getProgress({ showLoading: false, showError: false })
+        (
+          requestedDeepReportId
+            ? DeepReportApi.getProgress(requestedDeepReportId, { showLoading: false, showError: false })
+            : DeepReportApi.getProgress({ showLoading: false, showError: false })
+        )
           .then((res) => ({ ok: true as const, res }))
           .catch((err) => ({ ok: false as const, err })),
         SkinDiaryApi.getProgress({ showLoading: false, showError: false })
@@ -1100,9 +1110,7 @@ Page({
       const rawSkinPercent = normalizePercent(
         effectiveSkinProgress?.progressPercent ?? effectiveSkinProgress?.progress,
       )
-      const currentDeepCard = (this.data.generationProgressCards || [])
-        .find((item) => item.kind === 'deep-report')
-      const currentSkinCard = (this.data.generationProgressCards || [])
+      const currentSkinCard = currentCards
         .find((item) => item.kind === 'skin-diary')
       const deepDone = deepProgress?.status === 'completed' || rawDeepPercent >= 100
       const deepFailed = deepProgress?.status === 'failed'
@@ -1117,7 +1125,7 @@ Page({
         })
         : ''
       const deepTargetProgress = deepDone ? 100 : generationDisplayTargetPercent(rawDeepPercent)
-      const storedDeepProgress = Math.min(deepTargetProgress, readDeepReportDisplayProgress(deepStorageKey))
+      const storedDeepProgress = readDeepReportDisplayProgress(deepStorageKey)
       const currentDeepProgress = this._generationProgressDisplayTargets['deep-report']?.storageKey === deepStorageKey
         ? normalizePercent(currentDeepCard?.progress)
         : 0
@@ -1148,7 +1156,7 @@ Page({
         })
         : ''
       const skinTargetProgress = skinCompleted ? 100 : generationDisplayTargetPercent(rawSkinPercent)
-      const storedSkinProgress = Math.min(skinTargetProgress, readDeepReportDisplayProgress(skinStorageKey))
+      const storedSkinProgress = readDeepReportDisplayProgress(skinStorageKey)
       const currentSkinProgress = this._generationProgressDisplayTargets['skin-diary']?.storageKey === skinStorageKey
         ? normalizePercent(currentSkinCard?.progress)
         : 0

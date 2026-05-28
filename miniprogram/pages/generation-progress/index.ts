@@ -201,7 +201,7 @@ function displayStartPercent(current: number, target: number): number {
   if (target >= 100) return 100
   const cap = Math.max(DISPLAY_INITIAL_PROGRESS, Math.min(normalizePercent(target), 99))
   const existing = normalizePercent(current)
-  if (existing > 0) return Math.min(Math.max(existing, DISPLAY_INITIAL_PROGRESS), cap)
+  if (existing > 0) return Math.min(Math.max(existing, DISPLAY_INITIAL_PROGRESS), 99)
   return Math.min(DISPLAY_INITIAL_PROGRESS, cap)
 }
 
@@ -505,7 +505,7 @@ Page({
         return
       }
       const targetProgress = isDone ? 100 : displayTargetPercent(config.progress)
-      const storedProgress = Math.min(targetProgress, readDeepReportDisplayProgress(displayStorageKey))
+      const storedProgress = readDeepReportDisplayProgress(displayStorageKey)
       const currentProgress = this._displayStorageKey === displayStorageKey
         ? normalizePercent(this.data.progress)
         : 0
@@ -614,7 +614,7 @@ Page({
         return
       }
       const targetProgress = displayTargetPercent(config.progress)
-      const storedProgress = Math.min(targetProgress, readDeepReportDisplayProgress(displayStorageKey))
+      const storedProgress = readDeepReportDisplayProgress(displayStorageKey)
       const currentProgress = this._displayStorageKey === displayStorageKey
         ? normalizePercent(this.data.progress)
         : 0

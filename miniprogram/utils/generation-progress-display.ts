@@ -30,6 +30,22 @@ function normalizeKeyPart(raw: unknown): string {
   return value ? encodeURIComponent(value) : ''
 }
 
+function storagePrefix(kind: GenerationProgressDisplayKind): string {
+  return kind === 'skin-diary'
+    ? SKIN_DIARY_DISPLAY_STORAGE_PREFIX
+    : DEEP_REPORT_DISPLAY_STORAGE_PREFIX
+}
+
+function buildStorageKey(
+  kind: GenerationProgressDisplayKind,
+  taskKey: string,
+  stageKey: string,
+  surfaceKey: string,
+): string {
+  if (!taskKey) return ''
+  return `${storagePrefix(kind)}:${surfaceKey}:${taskKey}:${stageKey}`
+}
+
 function writeStoredProgress(storageKey: string, progress: number): void {
   try {
     wx.setStorageSync(storageKey, {
@@ -49,14 +65,16 @@ export function getGenerationProgressDisplayStorageKey(
   kind: GenerationProgressDisplayKind,
   identity: DeepReportDisplayIdentity,
 ): string {
-  const taskKey = normalizeKeyPart(identity.taskId || identity.reportId || identity.resultId)
+  const taskKey = normalizeKeyPart(identity.reportId || identity.resultId || identity.taskId)
   if (!taskKey) return ''
   const stageKey = normalizeKeyPart(identity.stageCode) || 'unknown'
   const surfaceKey = normalizeKeyPart(identity.surface) || 'default'
-  const prefix = kind === 'skin-diary'
-    ? SKIN_DIARY_DISPLAY_STORAGE_PREFIX
-    : DEEP_REPORT_DISPLAY_STORAGE_PREFIX
-  return `${prefix}:${surfaceKey}:${taskKey}:${stageKey}`
+  const storageKey = buildStorageKey(kind, taskKey, stageKey, surfaceKey)
+  const legacyTaskKey = normalizeKeyPart(identity.taskId)
+  if (legacyTaskKey && legacyTaskKey !== taskKey) {
+    migrateStoredProgress(storageKey, buildStorageKey(kind, legacyTaskKey, stageKey, surfaceKey))
+  }
+  return storageKey
 }
 
 function readStoredProgress(storageKey: string): number {
@@ -81,6 +99,24 @@ function legacySurfaceStorageKeys(storageKey: string): string[] {
     storageKey.replace(`:${GENERATION_PROGRESS_DISPLAY_SURFACE}:`, ':capsule:'),
     storageKey.replace(`:${GENERATION_PROGRESS_DISPLAY_SURFACE}:`, ':page:'),
   ]
+}
+
+function migrateStoredProgress(storageKey: string, legacyStorageKey: string): void {
+  if (!storageKey || !legacyStorageKey || storageKey === legacyStorageKey) return
+  const legacyKeys = [legacyStorageKey, ...legacySurfaceStorageKeys(legacyStorageKey)]
+  const currentProgress = readStoredProgress(storageKey)
+  const legacyProgress = legacyKeys.map(readStoredProgress)
+  const nextProgress = Math.max(currentProgress, ...legacyProgress)
+  if (nextProgress > currentProgress) {
+    writeStoredProgress(storageKey, nextProgress)
+  }
+  legacyKeys.forEach((key) => {
+    try {
+      wx.removeStorageSync(key)
+    } catch {
+      /* ignore */
+    }
+  })
 }
 
 export function readDeepReportDisplayProgress(storageKey: string): number {
