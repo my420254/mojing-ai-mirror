@@ -1606,6 +1606,11 @@ Page({
     if (getAccessToken() && !this._unsubscribeEventHub) {
       const unsubs: (() => void)[] = []
       if (this.data.type === 'genie') {
+        unsubs.push(eventHubManager.subscribe(EventHubSession.main(), () => {
+          if (!this.data.genieSending && !this._activeSseTask && !this._activeAiStream) {
+            void this.refreshMessagesIncremental()
+          }
+        }))
         unsubs.push(eventHubManager.subscribe(EventHubSession.deepReport(), () => {
           if (!this.data.genieSending && !this._activeSseTask && !this._activeAiStream) {
             void this.refreshMessagesIncremental()
