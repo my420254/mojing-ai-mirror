@@ -32,7 +32,7 @@
         <text class="generation-ring__percent">{{progress}}%</text>
         <text class="generation-ring__status">{{statusLabel}}</text>
       </view>
-      <view class="generation-current">
+      <view wx:if="{{kind !== 'deep-report' && currentTitle}}" class="generation-current">
         <text class="generation-current__title">{{currentTitle}}</text>
       </view>
     </block>

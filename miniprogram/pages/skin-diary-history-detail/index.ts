@@ -66,22 +66,6 @@ interface FocusChipView {
   severity: string
 }
 
-interface ChipImageItem {
-  url: string
-  zone: string
-}
-
-interface ChipDetail {
-  label: string
-  isNew: boolean
-  analysis: string
-  suggestion: string
-  images: ChipImageItem[]
-  imageUrls: string[]
-  zoneLabels: string[]
-  previewTexts: string[]
-}
-
 interface PageData {
   viewState: ViewState
   statusBarHeight: number
@@ -108,8 +92,6 @@ interface PageData {
   thumbCaptionTexts: string[]
   thumbBadgeCount: number
   displayChips: FocusChipView[]
-  chipDetails: ChipDetail[]
-  hasChipDetails: boolean
   timestampLabel: string
   activeTab: TabKey
   activeSteps: StepVO[]
@@ -248,32 +230,6 @@ function buildDisplayChips(record: HistoryListItem): FocusChipView[] {
     .sort((left, right) => Number(right.isNew) - Number(left.isNew))
 }
 
-function buildChipDetails(record: HistoryListItem): ChipDetail[] {
-  return record.chips
-    .filter((chip) => (chip.image_urls?.length ?? 0) > 0 || hasText(chip.analysis) || hasText(chip.suggestion))
-    .map((chip) => {
-      const images: ChipImageItem[] = (chip.image_urls ?? [])
-        .filter((url) => hasText(url))
-        .map((url) => ({ url, zone: extractZoneLabel(url) }))
-
-      const imageUrls = images.map((img) => img.url)
-      const zoneLabels = images.map((img) => img.zone)
-      const bodyText = (chip.care_suggestions?.length ? chip.care_suggestions.join('；') : '') || chip.analysis?.trim() || chip.suggestion?.trim() || ''
-      const previewTexts = imageUrls.map(() => bodyText)
-
-      return {
-        label: chip.label,
-        isNew: chip.isNew,
-        analysis: hasText(chip.analysis) ? chip.analysis!.trim() : '',
-        suggestion: hasText(chip.suggestion) ? chip.suggestion!.trim() : '',
-        images,
-        imageUrls,
-        zoneLabels,
-        previewTexts,
-      }
-    })
-}
-
 function resolveActiveTab(record: HistoryListItem, preferred?: TabKey): TabKey {
   const hasMorning = record.morningSteps.length > 0
   const hasEvening = record.eveningSteps.length > 0
@@ -313,8 +269,6 @@ Page({
     thumbCaptionTexts: [],
     thumbBadgeCount: 0,
     displayChips: [],
-    chipDetails: [],
-    hasChipDetails: false,
     timestampLabel: '',
     activeTab: 'morning',
     activeSteps: [],
@@ -401,8 +355,6 @@ Page({
       thumbCaptionTexts: [],
       thumbBadgeCount: 0,
       displayChips: [],
-      chipDetails: [],
-      hasChipDetails: false,
       timestampLabel: '',
       activeSteps: [],
       hasSteps: false,
@@ -439,7 +391,6 @@ Page({
     const thumbImages = thumbData.images
     const thumbUrl = thumbImages[0] ?? ''
     const displayChips = buildDisplayChips(record)
-    const chipDetails = buildChipDetails(record)
 
     this.setData({
       viewState: 'success',
@@ -458,8 +409,6 @@ Page({
       thumbCaptionTexts: thumbData.captionTexts,
       thumbBadgeCount: thumbImages.length > 1 ? thumbImages.length : 0,
       displayChips,
-      chipDetails,
-      hasChipDetails: chipDetails.length > 0,
       timestampLabel: buildTimestampLabel(record),
       activeTab,
       activeSteps,

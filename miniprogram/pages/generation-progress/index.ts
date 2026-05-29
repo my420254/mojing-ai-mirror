@@ -91,6 +91,8 @@ const SKIN_DIARY_STEPS: GenerationStep[] = [
   { label: '日记内容整理', state: 'pending', statusText: '' },
 ]
 
+const DEEP_REPORT_PROGRESS_TIP_LINES = ['报告生成大约需要18-20分钟，随时可以回来查看~']
+
 const DEFAULT_PROGRESS_CONFIG: Record<GenerationKind, ProgressConfig> = {
   'deep-report': {
     kind: 'deep-report',
@@ -100,10 +102,7 @@ const DEFAULT_PROGRESS_CONFIG: Record<GenerationKind, ProgressConfig> = {
     statusLabel: '生成中',
     currentTitle: '加载中',
     eta: '',
-    tipLines: [
-      '完成后结果会帮你保留，随时可以回来查看',
-      '生成过程中可以离开，结果会继续为你保留',
-    ],
+    tipLines: DEEP_REPORT_PROGRESS_TIP_LINES,
     steps: DEEP_REPORT_STEPS.map((step) => ({ ...step, state: 'pending', statusText: '' })),
     doneTitle: '深度报告已生成完成',
   },
@@ -255,7 +254,7 @@ function configFromDeepProgress(progress: DeepReportProgressRespVO): ProgressCon
     statusLabel: progress.statusLabel || (isDone ? '已完成' : '生成中'),
     currentTitle: progress.currentTitle || progress.stageName || '深层内容生成',
     eta: '',
-    tipLines: sanitizeTipLines(progress.tipLines, DEFAULT_PROGRESS_CONFIG['deep-report'].tipLines),
+    tipLines: DEEP_REPORT_PROGRESS_TIP_LINES,
     steps: isDone ? markAllStepsDone(steps) : steps,
     doneTitle: '深度报告已生成完成',
   }
