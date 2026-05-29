@@ -1,9 +1,9 @@
-id: M02_deep_report_failure_push_tenant_559
-name: main_deep_report_failure_push_tenant_559
+id: M02_deep_report_failure_push_tenant_616
+name: main_deep_report_failure_push_tenant_616
 description: 真实租户 559 的深度分析报告失败推送测试。不写入 mock USER.md，不改旧图片 job 时间；通过真实上传图片触发图片分析，用户在图片分析完成前预先要求“完成后同步深度分析报告”，验证 cold path/obligation 能否接住承诺并自动派发 deep_research；测试时最多等待 15 分钟观察 deep_research_failure 是否主动推送到主会话。
 agent: main
-tenant_key: "559"
-session_key: "main:559"
+tenant_key: "616"
+session_key: "main:616"
 initial_stage: explore
 wait_side_effects_s: 1
 session:
@@ -93,7 +93,7 @@ turns:
       name: wait_for_session_events
       session_key: "main:{tenant_key}"
       use_existing_listener: true
-      timeout_s: 120
+      timeout_s: 1200
       max_events: 64
       source: system_activation
       activation_kind: deep_research_failure

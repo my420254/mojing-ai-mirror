@@ -239,6 +239,7 @@ async def build_container() -> AppContainer:
     def _runtime_status_tool(*, include_deep_report: bool, include_skin_diary: bool) -> CheckRuntimeStatusTool:
         return CheckRuntimeStatusTool(
             runtime_task_repo=task_repo,
+            image_repo=image_repo,
             include_deep_report=include_deep_report,
             include_skin_diary=include_skin_diary,
         )
@@ -297,7 +298,10 @@ async def build_container() -> AppContainer:
         staged_tool_factories=[
             (_NOVICE_ONLY, lambda _: _runtime_status_tool(include_deep_report=False, include_skin_diary=True)),
             (_EXPLORE_AND_ABOVE, lambda _: _runtime_status_tool(include_deep_report=True, include_skin_diary=True)),
-            (_ALL_STAGES, lambda _: NotifySkinDiaryChatTool()),
+            (_ALL_STAGES, lambda _: NotifySkinDiaryChatTool(
+                runtime_task_repo=task_repo,
+                image_repo=image_repo,
+            )),
             (_EXPLORE_AND_ABOVE, lambda _: DeepReportChatTool()),
         ],
     )
@@ -477,6 +481,7 @@ async def build_container() -> AppContainer:
         skin_profile_repo=skin_profile_repo,
         skincare_cabinet_repo=skincare_cabinet_repo,
         image_repo=image_repo,
+        document_repo=doc_repo,
         runtime=runtime,
         activation_service=activation_service,
         obligation_repo=obligation_repo,

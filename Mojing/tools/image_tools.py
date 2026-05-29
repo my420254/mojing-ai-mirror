@@ -195,18 +195,15 @@ class AnalyzeImageTool(Tool):
 
     async def _load_image_analysis_history(self) -> None:
         self._has_succeeded_image_analysis = False
-        if self._runtime_task_repo is None or not hasattr(self._runtime_task_repo, "find_latest_task_for"):
+        if self._runtime_task_repo is None or not hasattr(self._runtime_task_repo, "has_succeeded_task_for"):
             return
         try:
-            latest = await self._runtime_task_repo.find_latest_task_for(
+            self._has_succeeded_image_analysis = await self._runtime_task_repo.has_succeeded_task_for(
                 tenant_key=self._tenant_key,
                 task_type=MojingTaskType.IMAGE_ANALYSIS,
             )
         except Exception as exc:
             logger.warning("analyze_image history lookup failed: tenant={} err={}", self._tenant_key, exc)
-            return
-        status = str((latest or {}).get("status") or "").strip().lower()
-        self._has_succeeded_image_analysis = status == "succeeded"
 
     async def on_task_submitted(self, task: TaskEnvelope, queue_id: str) -> None:
         try:

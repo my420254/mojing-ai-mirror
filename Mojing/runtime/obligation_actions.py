@@ -29,6 +29,7 @@ def build_obligation_runtime_task(
     source_session_key: str,
     profile_id: int | str | None,
     source_task_id: str,
+    user_profile: str = "",
 ) -> ObligationRuntimeTask | None:
     """Build the runtime task for an obligation action."""
     action_type = str(obligation.get("action_type") or "").strip()
@@ -47,6 +48,7 @@ def build_obligation_runtime_task(
             source_session_key=source_session_key,
             profile_id=profile_id,
             source_task_id=source_task_id,
+            user_profile=user_profile,
         )
     return None
 
@@ -113,6 +115,7 @@ def _build_deep_report_task(
     source_session_key: str,
     profile_id: int | str | None,
     source_task_id: str,
+    user_profile: str = "",
 ) -> ObligationRuntimeTask | None:
     obligation_id = str(obligation.get("obligation_id") or "").strip()
     if not obligation_id:
@@ -121,13 +124,15 @@ def _build_deep_report_task(
     payload = dict(obligation.get("payload") or {})
     evidence = obligation.get("evidence") or {}
     evidence_text = _evidence_text(evidence)
-    session_key = str(payload.get("session_key") or f"deep_report:{tenant_key}").strip()
+    execution_session_key = f"deep_report:{tenant_key}"
     origin_session_key = str(
         payload.get("session_id")
         or payload.get("origin_session_key")
         or source_session_key
-        or session_key
+        or f"main:{tenant_key}"
     ).strip()
+    if not origin_session_key or origin_session_key.startswith("deep_report:"):
+        origin_session_key = f"main:{tenant_key}"
     trace_id = make_trace_id()
     user_query = str(payload.get("user_query") or "").strip()
     if not user_query:
@@ -137,14 +142,18 @@ def _build_deep_report_task(
         "source_task_id": source_task_id,
         "profile_id": str(profile_id or ""),
     })
-    user_query = f"{user_query}\n\n系统待办上下文：{context_note}"[:4000]
+    user_profile = str(user_profile or "").strip()
+    parts = [f"用户当前问题：{user_query}"]
+    if user_profile:
+        parts.append(f"用户画像：\n{user_profile}")
+    parts.append(f"系统待办上下文：{context_note}")
+    user_query = "\n\n".join(parts)[:4000]
 
     task_id = f"obl_{obligation_id}"[:64]
     task = TaskEnvelope(
         task_type=MojingTaskType.DEEP_RESEARCH,
         payload={
             "tenant_key": tenant_key,
-            "session_key": session_key,
             "source": "obligation",
             "action_key": "deep_report.handoff",
             "user_id": tenant_key,
@@ -158,8 +167,8 @@ def _build_deep_report_task(
         },
         stream=MojingTaskStream.DEEP_RESEARCH,
         tenant_key=tenant_key,
-        session_key=session_key,
-        scope_key=f"{MojingTaskType.DEEP_RESEARCH}:{session_key}",
+        session_key=execution_session_key,
+        scope_key=f"{MojingTaskType.DEEP_RESEARCH}:{execution_session_key}",
         task_id=task_id,
         trace_id=trace_id,
         service_role="mojing:obligation-dispatch",

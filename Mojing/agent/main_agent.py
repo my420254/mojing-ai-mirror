@@ -32,6 +32,7 @@ from Mojing.context import (
     ImageAnalysisCompletionAttentionProvider,
     ImageAnalysisFailureAttentionProvider,
     ImageUploadAttentionProvider,
+    ObligationRuntimeTaskAttentionProvider,
     SkinDiaryCompletionAttentionProvider,
     SkinDiaryHandoffRuntimeTaskAttentionProvider,
     SkincareCabinetResearchRuntimeTaskAttentionProvider,
@@ -205,7 +206,11 @@ class MainAgent:
     def _runtime_task_attention_providers(self):
         if self._runtime_task_repo is None:
             return []
-        providers = []
+        providers = [
+            ObligationRuntimeTaskAttentionProvider(
+                runtime_task_repo=self._runtime_task_repo,
+            )
+        ]
         if self._action_usage_repo is not None:
             providers.append(
                 SkinDiaryHandoffRuntimeTaskAttentionProvider(

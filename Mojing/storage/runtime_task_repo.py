@@ -447,6 +447,72 @@ class RuntimeTaskRepository:
                 cols = [d[0] for d in cur.description]
         return _dict_from_item(dict(zip(cols, row)))
 
+    async def has_succeeded_task_for(
+        self,
+        *,
+        tenant_key: str,
+        task_type: str,
+    ) -> bool:
+        """Return whether this tenant has ever completed this task type."""
+        async with self._db.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    """
+                    SELECT 1
+                    FROM nb_runtime_tasks
+                    WHERE tenant_key=%s AND task_type=%s AND status='succeeded'
+                    LIMIT 1
+                    """,
+                    (tenant_key, task_type),
+                )
+                row = await cur.fetchone()
+        return row is not None
+
+    async def list_active_obligation_tasks(
+        self,
+        *,
+        tenant_key: str,
+        action_keys: list[str] | tuple[str, ...] = (),
+        limit: int = 20,
+    ) -> list[dict[str, Any]]:
+        """List active runtime tasks dispatched from durable obligations."""
+        tenant_key = str(tenant_key or "").strip()
+        if not tenant_key:
+            return []
+        limit = max(1, min(int(limit or 20), 100))
+        statuses = ("queued", "running", *_WAIT_EXTERNAL_ALIASES)
+        params: list[Any] = [tenant_key, *statuses]
+        status_placeholders = ",".join(["%s"] * len(statuses))
+        action_clause = ""
+        keys = [str(key).strip() for key in action_keys if str(key).strip()]
+        if keys:
+            action_placeholders = ",".join(["%s"] * len(keys))
+            action_clause = (
+                " AND JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.action_key')) "
+                f"IN ({action_placeholders})"
+            )
+            params.extend(keys)
+        params.append(limit)
+        async with self._db.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    f"""
+                    SELECT {_SELECT_COLUMNS}
+                    FROM nb_runtime_tasks
+                    WHERE tenant_key=%s
+                      AND status IN ({status_placeholders})
+                      AND service_role='mojing:obligation-dispatch'
+                      AND JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.source'))='obligation'
+                      {action_clause}
+                    ORDER BY created_at DESC, updated_at DESC
+                    LIMIT %s
+                    """,
+                    tuple(params),
+                )
+                rows = await cur.fetchall()
+                cols = [d[0] for d in cur.description]
+        return [_dict_from_item(dict(zip(cols, row))) for row in rows]
+
     async def find_latest_by_scope_key(
         self,
         *,
@@ -466,6 +532,37 @@ class RuntimeTaskRepository:
                     LIMIT 1
                     """,
                     (tenant_key, task_type, scope_key),
+                )
+                row = await cur.fetchone()
+                if row is None:
+                    return None
+                cols = [d[0] for d in cur.description]
+        return _dict_from_item(dict(zip(cols, row)))
+
+    async def find_latest_by_source_task_id(
+        self,
+        *,
+        tenant_key: str,
+        task_type: str,
+        source_task_id: str,
+    ) -> dict[str, Any] | None:
+        """按 payload.source_task_id 查询最近一条下游 runtime task。"""
+        source_task_id = str(source_task_id or "").strip()
+        if not source_task_id:
+            return None
+        async with self._db.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    f"""
+                    SELECT {_SELECT_COLUMNS}
+                    FROM nb_runtime_tasks
+                    WHERE tenant_key=%s
+                      AND task_type=%s
+                      AND JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.source_task_id'))=%s
+                    ORDER BY created_at DESC, updated_at DESC
+                    LIMIT 1
+                    """,
+                    (tenant_key, task_type, source_task_id),
                 )
                 row = await cur.fetchone()
                 if row is None:

@@ -128,6 +128,7 @@ class SkinDiaryAutoDispatchTest(unittest.IsolatedAsyncioTestCase):
         result = await _maybe_enqueue_skin_diary_generation(
             tenant_key="tenant-1",
             profile_id=1,
+            source_task_id="image-task-1",
             tenant_state_repo=_TenantStateRepo(stage="novice"),
             action_usage_repo=_ActionUsageRepo(submitted_count=0),
             skin_diary_result_repo=_SkinDiaryResultRepo(),
@@ -141,6 +142,7 @@ class SkinDiaryAutoDispatchTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(runtime.tasks[0].payload["action_key"], "skin_diary.handoff")
         self.assertNotIn("handoff_contract", runtime.tasks[0].payload)
         self.assertEqual(runtime.tasks[0].payload["source"], "skin_profile_sync")
+        self.assertEqual(runtime.tasks[0].payload["source_task_id"], "image-task-1")
         self.assertEqual(runtime.tasks[0].payload["query"], "[系统通知] 用户刚完成了一次新的肌肤检测，皮肤画像已更新。")
         self.assertEqual(runtime.tasks[0].payload["generation_input"]["diary_date"], "2026-04-28")
         self.assertEqual(runtime.tasks[0].payload["generation_input"]["diary_slot"], "morning")

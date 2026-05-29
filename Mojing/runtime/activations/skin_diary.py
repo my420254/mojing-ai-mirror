@@ -16,7 +16,11 @@ def build_skin_diary_completion_activation(
         activation_kind="skin_diary_completion",
         task_id=task_id,
         summary="肌肤日记已生成，可提醒用户查看今日护肤计划",
-        reminder_text="系统触发：肌肤日记已经生成完成。请提醒用户前往肌肤日记页面看今日的护肤计划或这次更新结果。",
+        reminder_text=(
+            "系统触发：肌肤日记已经生成完成。"
+            "只做状态确认，提醒用户可前往肌肤日记页面查看今日护肤计划或这次更新结果。"
+            "不要调用任何工具，不要创建新任务，不要主动追加新的护理计划生成流程。"
+        ),
         source_session_key=source_session_key,
         business_ref_type="skin_diary_result",
         business_ref_id=result_id,

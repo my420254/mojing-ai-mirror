@@ -73,12 +73,19 @@ class _FakeImageRepo:
 
 
 class _FakeRuntimeTaskRepo:
-    def __init__(self, latest: dict | None = None) -> None:
+    def __init__(self, latest: dict | None = None, *, has_succeeded: bool | None = None) -> None:
         self.latest = latest
+        self.has_succeeded = has_succeeded
 
     async def find_latest_task_for(self, *, tenant_key: str, task_type: str) -> dict | None:
         self.last_query = (tenant_key, task_type)
         return self.latest
+
+    async def has_succeeded_task_for(self, *, tenant_key: str, task_type: str) -> bool:
+        self.last_succeeded_query = (tenant_key, task_type)
+        if self.has_succeeded is not None:
+            return self.has_succeeded
+        return str((self.latest or {}).get("status") or "").strip().lower() == "succeeded"
 
 
 class AnalyzeImageToolPayloadTest(unittest.IsolatedAsyncioTestCase):
@@ -148,9 +155,29 @@ class AnalyzeImageToolPayloadTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("我又帮你把这张照片交给图片分析啦", payload["message_focus"])
         self.assertNotIn("顺手帮用户整理一份今天的护肤安排", payload["message_focus"])
 
-    async def test_failed_previous_analysis_still_uses_first_successful_analysis_intro(self) -> None:
+    async def test_failed_latest_analysis_after_historical_success_uses_repeat_selfie(self) -> None:
         repo = _FakeImageRepo()
-        runtime_repo = _FakeRuntimeTaskRepo(latest={"status": "failed"})
+        runtime_repo = _FakeRuntimeTaskRepo(latest={"status": "failed"}, has_succeeded=True)
+        tool = AnalyzeImageTool(  # type: ignore[arg-type]
+            image_repo=repo,
+            runtime_task_repo=runtime_repo,
+        )
+        tool.set_context(
+            tenant_key="tenant-1",
+            session_key="main:tenant-1",
+            media=["https://example.com/face.png"],
+        )
+
+        task = await tool.prepare_task()
+        result = tool.durable_result(task, "queue-1")
+        payload = json.loads(result.content)
+
+        self.assertIn("selfie_context=repeat_selfie", payload["message_focus"])
+        self.assertIn("默认不承诺更新肌肤日记", payload["message_focus"])
+
+    async def test_failed_latest_analysis_without_success_history_uses_first_selfie(self) -> None:
+        repo = _FakeImageRepo()
+        runtime_repo = _FakeRuntimeTaskRepo(latest={"status": "failed"}, has_succeeded=False)
         tool = AnalyzeImageTool(  # type: ignore[arg-type]
             image_repo=repo,
             runtime_task_repo=runtime_repo,
@@ -298,7 +325,8 @@ class AnalyzeImageToolPayloadTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(task.payload["image"], "https://example.com/face.png")
         self.assertEqual(task.payload["job_id"], "job-1")
-        self.assertEqual(runtime_repo.last_query, ("tenant-1", "image_analysis"))
+        self.assertFalse(hasattr(runtime_repo, "last_query"))
+        self.assertEqual(runtime_repo.last_succeeded_query, ("tenant-1", "image_analysis"))
         self.assertEqual(len(repo.created), 1)
 
 

@@ -13,6 +13,7 @@ from simpleclaw.tools.registry import ToolRegistry
 
 from Mojing.context.deep_report import (
     DeepReportContextProvider,
+    DeepReportHandoffContractAttentionProvider,
     deep_report_document_provider,
 )
 from Mojing.skills import get_deep_report_skill_registry
@@ -155,7 +156,9 @@ class DeepReportSubagent(SubagentBase):
 
     def make_attention_providers(self, tenant_key: str):
         del tenant_key
-        return []
+        return [
+            DeepReportHandoffContractAttentionProvider(),
+        ]
 
     def make_tool_registry(self, tenant_key: str) -> ToolRegistry:
         from Mojing.harness.readiness import (
@@ -204,6 +207,7 @@ class DeepReportSubagent(SubagentBase):
         if self._runtime_task_repo is not None:
             registry.register(CheckRuntimeStatusTool(
                 runtime_task_repo=self._runtime_task_repo,
+                image_repo=self._image_repo,
                 include_deep_report=True,
                 include_skin_diary=False,
             ))

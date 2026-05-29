@@ -26,10 +26,12 @@ class CheckRuntimeStatusTool(Tool):
         self,
         *,
         runtime_task_repo,
+        image_repo=None,
         include_deep_report: bool = True,
         include_skin_diary: bool = True,
     ) -> None:
         self._runtime_task_repo = runtime_task_repo
+        self._image_repo = image_repo
         self._tenant_key = "__default__"
         self._session_key = ""
         self._targets = _runtime_status_targets(
@@ -83,8 +85,52 @@ class CheckRuntimeStatusTool(Tool):
 
     async def _target_status(self, tenant_key: str, target: str) -> dict[str, Any]:
         task_type = _target_task_type(target)
-        latest_task = await self._latest_task(tenant_key, task_type)
+        scope_note = None
+        if target == "image_analysis":
+            latest_task, scope_note = await self._latest_image_analysis_task(tenant_key)
+        elif target == "skin_diary":
+            latest_task, scope_note = await self._latest_skin_diary_task(tenant_key)
+        else:
+            latest_task = await self._latest_task(tenant_key, task_type)
         if latest_task is None:
+            if scope_note == "current_image_no_task":
+                return {
+                    "ok": True,
+                    "target": target,
+                    "status": "empty",
+                    "latest_task": None,
+                    "user_visible_summary": "刚刚这张图片还没有提交图片分析任务。",
+                    "model_guidance": (
+                        "说明刚刚这张图片还没有触发图片分析，不要引用旧图片分析结果。"
+                        "如果用户确认要看肤况且图片可用，应调用 analyze_image。"
+                    ),
+                    "scope": "current_image",
+                }
+            if scope_note == "no_current_image":
+                return {
+                    "ok": True,
+                    "target": target,
+                    "status": "empty",
+                    "latest_task": None,
+                    "user_visible_summary": "当前没有定位到最近上传的图片。",
+                    "model_guidance": (
+                        "说明当前没有定位到最近上传的图片，不要引用旧图片、旧图片分析或旧肌肤日记结果。"
+                    ),
+                    "scope": "current_image",
+                }
+            if scope_note == "current_image_no_skin_diary":
+                return {
+                    "ok": True,
+                    "target": target,
+                    "status": "empty",
+                    "latest_task": None,
+                    "user_visible_summary": "刚刚这张图片还没有触发对应的肌肤日记生成任务。",
+                    "model_guidance": (
+                        "说明刚刚这张图片还没有触发对应的肌肤日记任务，不要引用旧肌肤日记结果。"
+                        "如果用户明确要生成或更新今天的肌肤日记，应调用 notify_skin_diary_chat(intent=\"handoff\")。"
+                    ),
+                    "scope": "current_image",
+                }
             return {
                 "ok": True,
                 "target": target,
@@ -102,6 +148,7 @@ class CheckRuntimeStatusTool(Tool):
             "latest_task": _task_view(latest_task),
             "user_visible_summary": _task_status_summary(task_type, status),
             "model_guidance": _task_status_guidance(task_type, status),
+            **({"scope": "current_image"} if scope_note in {"current_image", "current_image_skin_diary"} else {}),
         }
 
     async def _all_recent_status(self, tenant_key: str) -> dict[str, Any]:
@@ -134,6 +181,56 @@ class CheckRuntimeStatusTool(Tool):
             tenant_key=tenant_key,
             task_type=str(task_type),
         )
+
+    async def _latest_image_analysis_task(self, tenant_key: str) -> tuple[dict[str, Any] | None, str | None]:
+        current_image = await self._latest_image_record(tenant_key)
+        image_id = str((current_image or {}).get("image_id") or "").strip()
+        if not image_id:
+            return None, "no_current_image"
+        if image_id and self._runtime_task_repo is not None:
+            finder = getattr(self._runtime_task_repo, "find_latest_by_scope_key", None)
+            if callable(finder):
+                task = await finder(
+                    tenant_key=tenant_key,
+                    task_type=MojingTaskType.IMAGE_ANALYSIS,
+                    scope_key=f"image_analysis:{tenant_key}:{image_id}",
+                )
+                if task is not None:
+                    return task, "current_image"
+                return None, "current_image_no_task"
+        return None, "current_image_no_task"
+
+    async def _latest_skin_diary_task(self, tenant_key: str) -> tuple[dict[str, Any] | None, str | None]:
+        image_task, image_scope = await self._latest_image_analysis_task(tenant_key)
+        source_task_id = str((image_task or {}).get("task_id") or "").strip()
+        if source_task_id and self._runtime_task_repo is not None:
+            finder = getattr(self._runtime_task_repo, "find_latest_by_source_task_id", None)
+            if callable(finder):
+                task = await finder(
+                    tenant_key=tenant_key,
+                    task_type=MojingTaskType.SKIN_DIARY_GENERATION,
+                    source_task_id=source_task_id,
+                )
+                if task is not None:
+                    return task, "current_image_skin_diary"
+                if image_scope == "current_image":
+                    return None, "current_image_no_skin_diary"
+        if image_scope == "current_image_no_task":
+            return None, "current_image_no_skin_diary"
+        if image_scope == "no_current_image":
+            return None, "no_current_image"
+        return None, "current_image_no_skin_diary"
+
+    async def _latest_image_record(self, tenant_key: str) -> dict[str, Any] | None:
+        if self._image_repo is None:
+            return None
+        finder = getattr(self._image_repo, "find_latest_job", None)
+        if not callable(finder):
+            return None
+        try:
+            return await finder(tenant_key)
+        except Exception:
+            return None
 
 
 def _runtime_status_targets(*, include_deep_report: bool, include_skin_diary: bool) -> list[str]:
@@ -300,7 +397,10 @@ def _task_status_guidance(task_type: str, status: str) -> str:
         if task_type == MojingTaskType.CABINET_PRODUCT_RESEARCH:
             return "告诉用户刚刚产品资料调研没有成功，没有拿到结果；不要说还在处理中，不要编造产品结论；如果用户还想继续查这款产品，轻问是否要重新试一次。"
         if task_type == MojingTaskType.IMAGE_ANALYSIS:
-            return "告诉用户刚刚图片分析断掉了，没有拿到结果；不要说还在分析中，不要编造肤况结论；如果她愿意，可以重新上传一张清晰正脸照再分析一次。"
+            return (
+                "告诉用户刚刚图片分析断掉了，没有拿到结果；不要说还在分析中，不要编造肤况结论；"
+                "如果她愿意，可以用刚才那张照片重新分析一次。只有照片明显不可用或用户想换图时，才引导重新上传清晰正脸照。"
+            )
         if task_type == MojingTaskType.DEEP_RESEARCH:
             return "告诉用户刚刚深度报告生成没有成功，没有拿到结果；不要说还在生成中，不要编造报告内容；如果用户还需要，轻问是否要重新生成一次。"
         if task_type == MojingTaskType.SKIN_DIARY_GENERATION:

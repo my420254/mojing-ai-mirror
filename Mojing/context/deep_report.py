@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from loguru import logger
 
 from simpleclaw.context.providers import (
+    AttentionPacket,
     ContextBuildContext,
     ContextSection,
 )
@@ -115,6 +116,69 @@ class DeepReportContextProvider:
         except Exception as exc:
             logger.warning("deep_report find_latest_full failed: tenant={} err={}", tenant_key, exc)
             return None
+
+
+@dataclass(slots=True)
+class DeepReportHandoffContractAttentionProvider:
+    """Translate structured handoff contracts into one-turn execution attention."""
+
+    source: str = "deep_report_handoff_contract"
+    priority: int = 85
+    placement: str = "before_last_user"
+
+    async def collect_attention(
+        self,
+        ctx: ContextBuildContext,
+    ) -> list[AttentionPacket]:
+        contract = ctx.metadata.get("handoff_contract")
+        if not isinstance(contract, dict) or not contract:
+            return []
+        if str(contract.get("kind") or "").strip() != "deep_report":
+            return []
+
+        intent = str(contract.get("intent") or "").strip() or "chat"
+        required_tool = str(contract.get("required_tool") or "").strip()
+        if required_tool != "deep_research":
+            content = (
+                "【当前深度报告转交】主 Agent 把用户这句话转交给深度报告助手继续回答。"
+                f"当前意图是 {intent}。"
+                "请基于已注入的用户画像、当前可用深度报告和用户原话回答。"
+                "不要主动调用 `deep_research`。"
+            )
+            return [AttentionPacket(
+                content=content,
+                source=self.source,
+                priority=self.priority,
+                lifetime="one_turn",
+                placement=self.placement,
+                metadata={
+                    "intent": intent,
+                    "required_tool": required_tool,
+                },
+            )]
+
+        forbid_claiming = bool(contract.get("forbid_claiming_completion_without_tool"))
+        content = (
+            "【当前深度报告工具任务】主 Agent 已判断用户明确需要生成、刷新或重生成深度分析报告。"
+            f"当前意图是 {intent}。"
+            "本轮优先目标：直接调用 `deep_research`。"
+            "不要先展示已有深度报告，不要直接输出完整报告结论。"
+        )
+        if forbid_claiming:
+            content += "在未调用 `deep_research` 前，不要说深度报告已经进入生成队列，也不要说报告已经生成。"
+        content += "只有当工具返回 deferred/deduped/failed 时，才根据工具反馈自然回复。"
+
+        return [AttentionPacket(
+            content=content,
+            source=self.source,
+            priority=self.priority,
+            lifetime="one_turn",
+            placement=self.placement,
+            metadata={
+                "intent": intent,
+                "required_tool": required_tool,
+            },
+        )]
 
 
 def _plain_document(content: str) -> str:

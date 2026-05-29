@@ -272,6 +272,7 @@ def make_skin_profile_sync_executor(
                 outcome=result.outcome.value,
                 obligation_repo=obligation_repo,
                 runtime=runtime,
+                document_repo=document_repo,
             )
             return TaskExecutionResult.noop(
                 summary="skin_profile_sync no pending profile",
@@ -288,6 +289,7 @@ def make_skin_profile_sync_executor(
                 outcome=result.outcome.value,
                 obligation_repo=obligation_repo,
                 runtime=runtime,
+                document_repo=document_repo,
             )
             return TaskExecutionResult.noop(
                 summary="skin_profile_sync no change",
@@ -312,6 +314,7 @@ def make_skin_profile_sync_executor(
             dispatched = await _maybe_enqueue_skin_diary_generation(
                 tenant_key=tenant_key,
                 profile_id=result.profile_id,
+                source_task_id=str(task.payload.get("source_task_id") or "").strip(),
                 tenant_state_repo=tenant_state_repo,
                 action_usage_repo=action_usage_repo,
                 skin_diary_result_repo=skin_diary_result_repo,
@@ -328,6 +331,7 @@ def make_skin_profile_sync_executor(
             outcome=result.outcome.value,
             obligation_repo=obligation_repo,
             runtime=runtime,
+            document_repo=document_repo,
         )
         return TaskExecutionResult.succeeded(
             summary=f"skin_profile_sync outcome={result.outcome.value}",
@@ -349,6 +353,7 @@ async def _finalize_source_image_analysis(
     outcome: str = "",
     obligation_repo: Any | None = None,
     runtime: "RuntimeServices | None" = None,
+    document_repo: "DocumentRepository | None" = None,
 ) -> None:
     if runtime_task_repo is None:
         return
@@ -373,6 +378,7 @@ async def _finalize_source_image_analysis(
             profile_id=profile_id,
             obligation_repo=obligation_repo,
             runtime=runtime,
+            document_repo=document_repo,
         )
         return
     await runtime_task_repo.mark_task_failed(
@@ -389,6 +395,7 @@ async def _notify_image_analysis_succeeded(
     profile_id: int | None = None,
     obligation_repo: Any | None = None,
     runtime: "RuntimeServices | None" = None,
+    document_repo: "DocumentRepository | None" = None,
 ) -> None:
     tenant_key = str(task.payload.get("tenant_key") or task.tenant_key or "").strip()
     if tenant_key:
@@ -406,6 +413,7 @@ async def _notify_image_analysis_succeeded(
                 source_session_key=str(task.payload.get("session_key") or task.session_key or ""),
                 profile_id=profile_id,
                 source_task_id=source_task_id,
+                document_repo=document_repo,
             )
         except Exception as exc:
             logger.warning(
@@ -445,6 +453,7 @@ async def _maybe_enqueue_skin_diary_generation(
     action_usage_repo: Any | None = None,
     skin_diary_result_repo: "SkinDiaryResultRepository | None",
     runtime: "RuntimeServices | None",
+    source_task_id: str = "",
     now: datetime | None = None,
 ) -> str:
     """Auto-generate the first skin diary after profile sync completes."""
@@ -496,6 +505,7 @@ async def _maybe_enqueue_skin_diary_generation(
             "source": "skin_profile_sync",
             "action_key": "skin_diary.handoff",
             "profile_id": profile_id,
+            "source_task_id": source_task_id,
             "diary_date": business_date_text,
             "diary_slot": window.diary_slot,
             "generation_reason": window.generation_reason,
@@ -505,7 +515,10 @@ async def _maybe_enqueue_skin_diary_generation(
                 "diary_date": business_date_text,
                 "diary_slot": window.diary_slot,
                 "regeneration_reason": window.generation_reason,
-                "notes": f"首次自动生成，触发时间={triggered_at_beijing}",
+                "notes": (
+                    f"首次自动生成，触发时间={triggered_at_beijing}"
+                    + (f"，来源图片分析任务={source_task_id}" if source_task_id else "")
+                ),
             },
         },
         stream=MojingTaskStream.SKIN_DIARY,

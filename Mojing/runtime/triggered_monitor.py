@@ -26,6 +26,7 @@ from Mojing.storage.skin_profile_repo import SkinProfileRepository
 if TYPE_CHECKING:
     from Mojing.runtime.activations import RuntimeActivationService
     from simpleclaw.runtime.services import RuntimeServices
+    from Mojing.storage.document_repo import DocumentRepository
     from Mojing.storage.obligation_repo import ObligationRepository
 
 
@@ -40,6 +41,7 @@ class WaitExternalTaskMonitor:
         skin_profile_repo: SkinProfileRepository,
         skincare_cabinet_repo: SkincareCabinetRepository,
         image_repo: ImageRepository | None = None,
+        document_repo: "DocumentRepository | None" = None,
         runtime: "RuntimeServices | None" = None,
         activation_service: "RuntimeActivationService | None" = None,
         obligation_repo: "ObligationRepository | None" = None,
@@ -55,6 +57,7 @@ class WaitExternalTaskMonitor:
         self._skin_profile_repo = skin_profile_repo
         self._skincare_cabinet_repo = skincare_cabinet_repo
         self._image_repo = image_repo
+        self._document_repo = document_repo
         self._runtime = runtime
         self._activation_service = activation_service
         self._obligation_repo = obligation_repo
@@ -344,6 +347,7 @@ class WaitExternalTaskMonitor:
                 source_session_key=str(task.get("session_key") or payload.get("session_key") or ""),
                 profile_id=profile.get("profile_id"),
                 source_task_id=str(task.get("task_id") or ""),
+                document_repo=self._document_repo,
             )
         except Exception as exc:
             logger.warning(

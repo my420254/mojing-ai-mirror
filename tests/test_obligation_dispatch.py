@@ -16,6 +16,7 @@ class _ObligationRepo:
         self.pending = pending or []
         self.dispatched: list[tuple[str, str]] = []
         self.reverted: list[tuple[str, str]] = []
+        self.cancelled: list[tuple[str, str, str]] = []
 
     async def list_pending_for_dependency(self, *, tenant_key: str, dependency_type: str, action_type: str | None = None, limit: int = 20):
         del limit
@@ -33,6 +34,10 @@ class _ObligationRepo:
     async def revert_dispatched_to_pending(self, *, obligation_id: str, dispatched_task_id: str) -> bool:
         self.reverted.append((obligation_id, dispatched_task_id))
         return True
+
+    async def cancel_pending(self, *, tenant_key: str, session_key: str | None = None, action_type: str | None = None) -> int:
+        self.cancelled.append((tenant_key, session_key or "", action_type or ""))
+        return 0
 
 
 class _Runtime:
