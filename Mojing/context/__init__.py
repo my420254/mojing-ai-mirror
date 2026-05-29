@@ -15,6 +15,7 @@ from Mojing.context.providers import (
     main_agent_document_specs,
 )
 from Mojing.context.runtime_tasks import (
+    ObligationRuntimeTaskAttentionProvider,
     SkincareCabinetResearchRuntimeTaskAttentionProvider,
     SkinDiaryHandoffRuntimeTaskAttentionProvider,
 )
@@ -29,6 +30,7 @@ __all__ = [
     "ImageAnalysisCompletionAttentionProvider",
     "ImageAnalysisFailureAttentionProvider",
     "ImageUploadAttentionProvider",
+    "ObligationRuntimeTaskAttentionProvider",
     "SkinDiaryCompletionAttentionProvider",
     "SkincareCabinetResearchRuntimeTaskAttentionProvider",
     "SkinDiaryHandoffRuntimeTaskAttentionProvider",

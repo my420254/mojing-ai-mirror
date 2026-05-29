@@ -18,17 +18,24 @@ class DeepReportChatTool(Tool):
 
     name = "deep_report_chat"
     description = (
-        "把用户关于深度分析报告、报告解读、深层皮肤成因的问题转交给深度报告助手。"
-        "用户明确要求生成、刷新、重新生成、弄出一份深度分析报告时必须调用本工具，"
-        "由深度报告助手和工具 gate 基于最新前置条件判断是否真正触发生成。"
-        "调用后立即返回，不等待子 Agent 完成。用户原话会被自动转发，无需你改写。"
-        "不要在未调用本工具时承诺已经安排或稍后会自动触发深度报告生成。"
-        "适用场景：主 Agent 无法仅靠日常画像和通用护肤知识很好回答，"
-        "需要用户进入深度分析报告会话继续聊。"
+        "把深度分析报告相关问题转交给深度报告助手。"
+        "用户明确要求生成、刷新、重新生成深度报告时，调用本工具并传 intent=handoff。"
+        "用户只是询问、解读或继续聊已有深度报告时，传 intent=chat。"
+        "调用后立即返回，不等待子 Agent 完成；用户原话会自动转发。"
     )
     parameters = {
         "type": "object",
-        "properties": {},
+        "properties": {
+            "intent": {
+                "type": "string",
+                "enum": ["chat", "handoff"],
+                "description": (
+                    "chat=转交深度报告助手基于已有报告继续解释或回答；"
+                    "handoff=用户明确要求生成、刷新、重生成深度分析报告。"
+                ),
+                "default": "chat",
+            },
+        },
         "required": [],
     }
 
@@ -55,22 +62,29 @@ class DeepReportChatTool(Tool):
                 ok=False,
             )
 
-        message = (
-            f"{query}\n\n"
-            "【任务要求】\n"
-            "主 Agent 已将本轮判断为深度分析报告生成任务。"
-            "请优先调用 deep_research 工具；如果工具返回 deferred/deduped/failed，"
-            "再根据工具反馈自然回复用户。"
-        )
+        intent = _normalize_intent(params.get("intent"))
         session_key = f"deep_report:{self._tenant_key}"
+        handoff_contract: dict[str, object] = {
+            "kind": "deep_report",
+            "intent": intent,
+        }
+        if intent == "handoff":
+            handoff_contract.update({
+                "required_tool": "deep_research",
+                "allow_natural_reply_only_on": ["deferred", "deduped", "failed"],
+                "forbid_claiming_completion_without_tool": True,
+            })
         return TaskEnvelope(
             task_type=MojingTaskType.SUBAGENT_DISPATCH,
             payload={
                 "session_key": session_key,
                 "tenant_key": self._tenant_key,
-                "message": message,
+                "message": query,
+                "user_query": query,
+                "action_key": "deep_report.handoff",
                 "source": "deep_report_chat",
                 "origin_session_key": self._origin_session_key,
+                "handoff_contract": handoff_contract,
             },
             stream=MojingTaskStream.SUBAGENT_DISPATCH,
             tenant_key=self._tenant_key,
@@ -88,14 +102,31 @@ class DeepReportChatTool(Tool):
         )
 
     def durable_result(self, task: TaskEnvelope, queue_id: str) -> ToolResult:
+        contract = task.payload.get("handoff_contract") if isinstance(task.payload, dict) else {}
+        intent = str((contract or {}).get("intent") or "chat")
+        if intent == "handoff":
+            message_focus = (
+                "已把生成或刷新深度分析报告的请求交给深度报告助手。"
+                "请告诉用户报告正在处理，完成后去小程序「我的报告」页面查看。"
+                "不要说报告已经生成完成，也不要复述具体报告结论。"
+            )
+        else:
+            message_focus = (
+                "已把这个深度报告相关问题交给深度分析报告助手。"
+                "请告诉用户去深度分析报告助手会话框中继续沟通细节。"
+            )
         return tool_submitted(
             tool=self.name,
             task_id=task.task_id,
             queue_id=queue_id,
             subagent="deep_report",
             where="深度分析报告会话框",
-            message_focus=(
-                "已把这个问题交给深度分析报告助手。"
-                "请告诉用户去深度分析报告助手会话框中继续沟通细节。"
-            ),
+            message_focus=message_focus,
         )
+
+
+def _normalize_intent(value: object) -> str:
+    text = str(value or "").strip()
+    if text == "handoff":
+        return "handoff"
+    return "chat"

@@ -10,6 +10,7 @@ from Mojing.runtime.obligation_actions import build_obligation_runtime_task
 
 if TYPE_CHECKING:
     from simpleclaw.runtime.services import RuntimeServices
+    from Mojing.storage.document_repo import DocumentRepository
     from Mojing.storage.obligation_repo import ObligationRepository
 
 
@@ -22,6 +23,7 @@ async def dispatch_obligations_for_dependency(
     source_session_key: str = "",
     profile_id: int | str | None = None,
     source_task_id: str = "",
+    document_repo: "DocumentRepository | None" = None,
 ) -> list[dict[str, Any]]:
     """Dispatch pending obligations whose dependency has just become true."""
     tenant_key = str(tenant_key or "").strip()
@@ -33,6 +35,7 @@ async def dispatch_obligations_for_dependency(
         tenant_key=tenant_key,
         dependency_type=dependency_type,
     )
+    user_profile = await _load_user_profile(document_repo, tenant_key)
     dispatched: list[dict[str, Any]] = []
     dispatched_actions: set[str] = set()
     for obligation in pending:
@@ -57,6 +60,7 @@ async def dispatch_obligations_for_dependency(
             source_session_key=source_session_key,
             profile_id=profile_id,
             source_task_id=source_task_id,
+            user_profile=user_profile,
         )
         if built is None:
             continue
@@ -107,3 +111,16 @@ async def dispatch_obligations_for_dependency(
             queue_id,
         )
     return dispatched
+
+
+async def _load_user_profile(
+    document_repo: "DocumentRepository | None",
+    tenant_key: str,
+) -> str:
+    if document_repo is None or not tenant_key:
+        return ""
+    try:
+        return await document_repo.get(tenant_key, "USER.md") or ""
+    except Exception as exc:
+        logger.warning("obligation dispatch load USER.md failed: tenant={} err={}", tenant_key, exc)
+        return ""

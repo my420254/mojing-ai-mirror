@@ -183,15 +183,14 @@ class DeepResearchTool(Tool):
         )
 
     async def _resolve_payload_session_id(self) -> str:
-        """Use the image-analysis business session id for the external report request.
-
-        The deep-report subagent keeps its own session_key internally, but the
-        upstream report service correlates with the image-analysis session_id.
-        """
-        image_session_id = await self._latest_image_analysis_session_id()
-        if image_session_id:
-            return image_session_id
-        return str(self._origin_session_key or self._session_key or "").strip()
+        """Use the main-agent session id for the external report request."""
+        origin_session_key = str(self._origin_session_key or "").strip()
+        if origin_session_key:
+            return origin_session_key
+        session_key = str(self._session_key or "").strip()
+        if session_key and not session_key.startswith("deep_report:"):
+            return session_key
+        return f"main:{self._tenant_key}"
 
     async def _latest_image_analysis_session_id(self) -> str:
         if self._image_repo is None or not self._tenant_key:

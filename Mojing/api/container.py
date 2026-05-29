@@ -468,6 +468,7 @@ async def build_container() -> AppContainer:
         skin_profile_repo=skin_profile_repo,
         skincare_cabinet_repo=skincare_cabinet_repo,
         image_repo=image_repo,
+        document_repo=doc_repo,
         runtime=runtime,
         activation_service=activation_service,
         obligation_repo=obligation_repo,

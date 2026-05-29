@@ -13,6 +13,7 @@ from simpleclaw.tools.registry import ToolRegistry
 
 from Mojing.context.deep_report import (
     DeepReportContextProvider,
+    DeepReportHandoffContractAttentionProvider,
     deep_report_document_provider,
 )
 from Mojing.skills import get_deep_report_skill_registry
@@ -155,7 +156,9 @@ class DeepReportSubagent(SubagentBase):
 
     def make_attention_providers(self, tenant_key: str):
         del tenant_key
-        return []
+        return [
+            DeepReportHandoffContractAttentionProvider(),
+        ]
 
     def make_tool_registry(self, tenant_key: str) -> ToolRegistry:
         from Mojing.harness.readiness import (
