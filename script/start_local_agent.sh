@@ -1,24 +1,30 @@
 #!/usr/bin/env bash
-# 在宿主机后台启动 SimpleClaw Agent（与 Docker 8000 并存，默认 8002）
+# 在宿主机后台启动 SimpleClaw Agent（默认 8000）
+# 与 Docker agent 互斥：启动前会自动停止 Docker 容器。
 #
 # 用法:
-#   ./script/start_local_agent.sh              # 默认 port=8002
+#   ./script/start_local_agent.sh              # 默认 port=8000
 #   ./script/start_local_agent.sh 8003         # 指定端口
 #   LOCAL_AGENT_PORT=8003 ./script/start_local_agent.sh
 #
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=agent_mutex.sh
+source "$SCRIPT_DIR/agent_mutex.sh"
+
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 RUN_DIR="$SCRIPT_DIR/run"
 PID_FILE="$RUN_DIR/local-agent.pid"
-PORT="${1:-${LOCAL_AGENT_PORT:-8002}}"
+PORT="${1:-${LOCAL_AGENT_PORT:-8000}}"
 
 LOG_DAY="$(date +%Y-%m-%d)"
 LOG_DIR="$RUN_DIR/logs/$LOG_DAY"
 LOG_FILE="$LOG_DIR/local-agent.log"
 
 mkdir -p "$RUN_DIR" "$LOG_DIR"
+
+agent_mutex_prepare_local
 
 if [[ -f "$PID_FILE" ]]; then
   OLD_PID="$(cat "$PID_FILE" 2>/dev/null || true)"
