@@ -314,6 +314,7 @@ def make_skin_profile_sync_executor(
             dispatched = await _maybe_enqueue_skin_diary_generation(
                 tenant_key=tenant_key,
                 profile_id=result.profile_id,
+                source_task_id=str(task.payload.get("source_task_id") or "").strip(),
                 tenant_state_repo=tenant_state_repo,
                 action_usage_repo=action_usage_repo,
                 skin_diary_result_repo=skin_diary_result_repo,
@@ -452,6 +453,7 @@ async def _maybe_enqueue_skin_diary_generation(
     action_usage_repo: Any | None = None,
     skin_diary_result_repo: "SkinDiaryResultRepository | None",
     runtime: "RuntimeServices | None",
+    source_task_id: str = "",
     now: datetime | None = None,
 ) -> str:
     """Auto-generate the first skin diary after profile sync completes."""
@@ -503,6 +505,7 @@ async def _maybe_enqueue_skin_diary_generation(
             "source": "skin_profile_sync",
             "action_key": "skin_diary.handoff",
             "profile_id": profile_id,
+            "source_task_id": source_task_id,
             "diary_date": business_date_text,
             "diary_slot": window.diary_slot,
             "generation_reason": window.generation_reason,
@@ -512,7 +515,10 @@ async def _maybe_enqueue_skin_diary_generation(
                 "diary_date": business_date_text,
                 "diary_slot": window.diary_slot,
                 "regeneration_reason": window.generation_reason,
-                "notes": f"首次自动生成，触发时间={triggered_at_beijing}",
+                "notes": (
+                    f"首次自动生成，触发时间={triggered_at_beijing}"
+                    + (f"，来源图片分析任务={source_task_id}" if source_task_id else "")
+                ),
             },
         },
         stream=MojingTaskStream.SKIN_DIARY,

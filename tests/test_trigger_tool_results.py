@@ -19,6 +19,18 @@ from Mojing.tools.deep_report_chat import DeepReportChatTool
 from simpleclaw.runtime.task_protocol import TaskEnvelope
 
 
+class _RuntimeTaskRepo:
+    async def find_latest_by_scope_key(self, *, tenant_key: str, task_type: str, scope_key: str):
+        del tenant_key, task_type, scope_key
+        return {"task_id": "image-task-1"}
+
+
+class _ImageRepo:
+    async def find_latest_job(self, tenant_key: str):
+        del tenant_key
+        return {"image_id": "img-1", "image_ref": "https://example.com/face.jpg"}
+
+
 class NotifySkinDiaryToolResultTest(unittest.IsolatedAsyncioTestCase):
     async def test_durable_result_contains_second_turn_guidance(self) -> None:
         tool = NotifySkinDiaryChatTool()
@@ -52,6 +64,24 @@ class NotifySkinDiaryToolResultTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(task.payload["origin_session_key"], "main:session_334_1777472228080_CknLvH")
         self.assertEqual(task.payload["handoff_contract"]["intent"], "chat")
         self.assertNotIn("required_tool", task.payload["handoff_contract"])
+
+    async def test_dispatch_payload_carries_current_image_analysis_source(self) -> None:
+        tool = NotifySkinDiaryChatTool(
+            runtime_task_repo=_RuntimeTaskRepo(),
+            image_repo=_ImageRepo(),
+        )
+        tool.set_context(
+            tenant_key="334",
+            session_key="main:334",
+            query="帮我刷新今天的肌肤日记",
+        )
+
+        task = await tool.prepare_task(intent="handoff")
+
+        self.assertIsInstance(task, TaskEnvelope)
+        self.assertEqual(task.payload["source_task_id"], "image-task-1")
+        self.assertEqual(task.payload["source_image_id"], "img-1")
+        self.assertEqual(task.payload["source_image_ref"], "https://example.com/face.jpg")
 
     async def test_handoff_intent_requires_skin_diary_generation_tool(self) -> None:
         tool = NotifySkinDiaryChatTool()

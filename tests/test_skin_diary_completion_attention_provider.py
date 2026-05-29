@@ -142,7 +142,7 @@ class SkinDiaryCompletionAttentionProviderTest(unittest.IsolatedAsyncioTestCase)
 
         self.assertEqual(len(first), 1)
         self.assertIn("图片分析断掉了", first[0].content)
-        self.assertIn("重新上传", first[0].content)
+        self.assertIn("用刚才那张照片重新分析一次", first[0].content)
         self.assertEqual(second, [])
 
     async def test_emits_once_when_deep_report_succeeds(self) -> None:

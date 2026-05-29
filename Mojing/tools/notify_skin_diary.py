@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import json
+from typing import Any
 
 from loguru import logger
 
@@ -54,7 +55,9 @@ class NotifySkinDiaryChatTool(Tool):
     execution_mode = "durable"
     tool_category = "async_task"
 
-    def __init__(self) -> None:
+    def __init__(self, *, runtime_task_repo: Any | None = None, image_repo: Any | None = None) -> None:
+        self._runtime_task_repo = runtime_task_repo
+        self._image_repo = image_repo
         self._tenant_key = "__default__"
         self._origin_session_key = ""
         self._query = ""
@@ -96,24 +99,70 @@ class NotifySkinDiaryChatTool(Tool):
                 "allow_natural_reply_only_on": ["deferred", "deduped", "failed"],
                 "forbid_claiming_completion_without_tool": True,
             })
+        source = await self._current_image_analysis_source()
+        payload = {
+            "session_key": skin_session_key,
+            "tenant_key": self._tenant_key,
+            "message": query,
+            "user_query": query,
+            "action_key": "skin_diary.handoff",
+            "source": "notify_skin_diary_chat",
+            "origin_session_key": self._origin_session_key,
+            "handoff_contract": handoff_contract,
+        }
+        if source.get("source_task_id"):
+            payload["source_task_id"] = source["source_task_id"]
+        if source.get("source_image_id"):
+            payload["source_image_id"] = source["source_image_id"]
+        if source.get("source_image_ref"):
+            payload["source_image_ref"] = source["source_image_ref"]
         return TaskEnvelope(
             task_type=MojingTaskType.SUBAGENT_DISPATCH,
-            payload={
-                "session_key": skin_session_key,
-                "tenant_key": self._tenant_key,
-                "message": query,
-                "user_query": query,
-                "action_key": "skin_diary.handoff",
-                "source": "notify_skin_diary_chat",
-                "origin_session_key": self._origin_session_key,
-                "handoff_contract": handoff_contract,
-            },
+            payload=payload,
             stream=MojingTaskStream.SUBAGENT_DISPATCH,
             tenant_key=self._tenant_key,
             session_key=skin_session_key,
             scope_key=f"{MojingTaskType.SUBAGENT_DISPATCH}:{skin_session_key}",
             service_role="mojing:subagent-dispatch",
         )
+
+    async def _current_image_analysis_source(self) -> dict[str, str]:
+        latest_image = await self._latest_image_record()
+        image_id = str((latest_image or {}).get("image_id") or "").strip()
+        source: dict[str, str] = {}
+        if image_id:
+            source["source_image_id"] = image_id
+        image_ref = str((latest_image or {}).get("image_ref") or "").strip()
+        if image_ref:
+            source["source_image_ref"] = image_ref
+        if not image_id or self._runtime_task_repo is None:
+            return source
+        finder = getattr(self._runtime_task_repo, "find_latest_by_scope_key", None)
+        if not callable(finder):
+            return source
+        try:
+            task = await finder(
+                tenant_key=self._tenant_key,
+                task_type=MojingTaskType.IMAGE_ANALYSIS,
+                scope_key=f"image_analysis:{self._tenant_key}:{image_id}",
+            )
+        except Exception:
+            return source
+        task_id = str((task or {}).get("task_id") or "").strip()
+        if task_id:
+            source["source_task_id"] = task_id
+        return source
+
+    async def _latest_image_record(self) -> dict[str, Any] | None:
+        if self._image_repo is None:
+            return None
+        finder = getattr(self._image_repo, "find_latest_job", None)
+        if not callable(finder):
+            return None
+        try:
+            return await finder(self._tenant_key)
+        except Exception:
+            return None
 
     async def on_task_submitted(self, task: TaskEnvelope, queue_id: str) -> None:
         logger.info(

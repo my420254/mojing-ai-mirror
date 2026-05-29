@@ -62,7 +62,7 @@ class DeepReportRepository:
     ) -> dict[str, Any] | None:
         """返回 runtime task 对应的完成态报告行。"""
         if trace_id:
-            return await self._find_agent_status_by_trace(
+            return await self._find_any_status_by_trace(
                 tenant_key=tenant_key,
                 trace_id=trace_id,
                 status="done",
@@ -131,10 +131,10 @@ class DeepReportRepository:
         report_id: str | None = None,
         session_id: str | None = None,
     ) -> dict[str, Any] | None:
-        """返回 runtime monitor 应该观察的 V2 锚点报告行。
+        """返回 runtime monitor 应该观察的 slow-report 兼容锚点报告行。
 
-        V2 以 nb_slow_model_reports 作为报告整体状态锚点。只要同一 runtime
-        task 匹配到了 slow 行，就以 slow.status 为准；没有 slow 行时才回退旧表。
+        trace_id 精确匹配优先使用 nb_deep_analysis_reports；这里仅用于
+        无 trace_id 的旧任务兼容，避免旧数据完全失联。
         """
         if report_id:
             return await self._fetch_slow_report(
@@ -192,6 +192,21 @@ class DeepReportRepository:
                 item[key] = value.strftime("%Y-%m-%d %H:%M:%S")
         return item
 
+    async def _find_analysis_status_by_trace(
+        self,
+        *,
+        tenant_key: str,
+        trace_id: str,
+        status: str,
+    ) -> dict[str, Any] | None:
+        """Find the canonical deep analysis result by the runtime trace id."""
+        return await self._fetch_one(
+            "WHERE a.user_id=%s AND a.status=%s AND a.deleted=0 AND a.trace_id=%s "
+            "ORDER BY a.create_time DESC LIMIT 1",
+            (tenant_key, status, trace_id),
+            anchor="analysis",
+        )
+
     async def _find_agent_status_by_trace(
         self,
         *,
@@ -199,12 +214,7 @@ class DeepReportRepository:
         trace_id: str,
         status: str,
     ) -> dict[str, Any] | None:
-        """Find a user-visible deep report result by the runtime trace id.
-
-        `nb_agent_field_reports` is the user-facing report projection. A deep
-        research runtime task is only complete when this projection is done for
-        the exact trace id passed to the downstream report service.
-        """
+        """Find the user-facing projection by runtime trace id as a fallback."""
         return await self._fetch_one(
             "WHERE f.user_id=%s AND f.status=%s AND f.deleted=0 AND f.trace_id=%s "
             "ORDER BY f.create_time DESC LIMIT 1",
@@ -219,13 +229,13 @@ class DeepReportRepository:
         trace_id: str,
         status: str,
     ) -> dict[str, Any] | None:
-        agent = await self._find_agent_status_by_trace(
+        analysis = await self._find_analysis_status_by_trace(
             tenant_key=tenant_key,
             trace_id=trace_id,
             status=status,
         )
-        if agent is not None:
-            return agent
+        if analysis is not None:
+            return analysis
         slow = await self._fetch_slow_report(
             ["s.user_id=%s", "s.deleted=0", "s.status=%s", "s.trace_id=%s"],
             [tenant_key, status, trace_id],
@@ -233,11 +243,10 @@ class DeepReportRepository:
         )
         if slow is not None:
             return slow
-        return await self._fetch_one(
-            "WHERE a.user_id=%s AND a.status=%s AND a.deleted=0 AND a.trace_id=%s "
-            "ORDER BY a.create_time DESC LIMIT 1",
-            (tenant_key, status, trace_id),
-            anchor="analysis",
+        return await self._find_agent_status_by_trace(
+            tenant_key=tenant_key,
+            trace_id=trace_id,
+            status=status,
         )
 
     async def _find_legacy_status_since(

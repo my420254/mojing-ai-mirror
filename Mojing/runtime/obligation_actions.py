@@ -124,7 +124,7 @@ def _build_deep_report_task(
     payload = dict(obligation.get("payload") or {})
     evidence = obligation.get("evidence") or {}
     evidence_text = _evidence_text(evidence)
-    session_key = str(payload.get("session_key") or f"deep_report:{tenant_key}").strip()
+    execution_session_key = f"deep_report:{tenant_key}"
     origin_session_key = str(
         payload.get("session_id")
         or payload.get("origin_session_key")
@@ -154,7 +154,6 @@ def _build_deep_report_task(
         task_type=MojingTaskType.DEEP_RESEARCH,
         payload={
             "tenant_key": tenant_key,
-            "session_key": session_key,
             "source": "obligation",
             "action_key": "deep_report.handoff",
             "user_id": tenant_key,
@@ -168,8 +167,8 @@ def _build_deep_report_task(
         },
         stream=MojingTaskStream.DEEP_RESEARCH,
         tenant_key=tenant_key,
-        session_key=session_key,
-        scope_key=f"{MojingTaskType.DEEP_RESEARCH}:{session_key}",
+        session_key=execution_session_key,
+        scope_key=f"{MojingTaskType.DEEP_RESEARCH}:{execution_session_key}",
         task_id=task_id,
         trace_id=trace_id,
         service_role="mojing:obligation-dispatch",

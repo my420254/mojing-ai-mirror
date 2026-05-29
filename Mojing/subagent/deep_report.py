@@ -207,6 +207,7 @@ class DeepReportSubagent(SubagentBase):
         if self._runtime_task_repo is not None:
             registry.register(CheckRuntimeStatusTool(
                 runtime_task_repo=self._runtime_task_repo,
+                image_repo=self._image_repo,
                 include_deep_report=True,
                 include_skin_diary=False,
             ))
