@@ -265,14 +265,25 @@ class DeviceCommandTool(Tool):
 
         code = int(result.get("code", -1))
         if code == 0:
+            if normalized_command == "capture_photo":
+                message_focus = (
+                    "拍照指令已经下发到设备，不代表拍照已完成。"
+                    "请用自然简短的话告诉用户正在拍或稍等；"
+                    "不要说已经拍好、不要说正在分析。"
+                    "真正的拍照结果会在后续消息里告知。"
+                )
+                action = "dispatched"
+            else:
+                message_focus = "设备指令已经执行成功。请用自然简短的话告诉用户已经弄好了。"
+                action = "executed"
             return ToolResult(
                 content=json.dumps(
                     {
                         "ok": True,
-                        "action": "executed",
+                        "action": action,
                         "command": normalized_command,
                         "params": normalized_params,
-                        "message_focus": "设备指令已经执行成功。请用自然简短的话告诉用户已经弄好了。",
+                        "message_focus": message_focus,
                     },
                     ensure_ascii=False,
                 )

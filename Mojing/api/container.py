@@ -36,6 +36,8 @@ from Mojing.config import (
     make_deep_research_url,
     make_device_command_timeout_s,
     make_device_command_url,
+    make_device_status_timeout_s,
+    make_device_status_url,
     make_first_token_enabled,
     make_first_token_llm_config,
     make_first_token_timeout_s,
@@ -158,6 +160,7 @@ async def build_container() -> AppContainer:
     )
     from Mojing.tools.deep_report_chat import DeepReportChatTool
     from Mojing.tools.device_command import DeviceCommandTool
+    from Mojing.tools.device_status import DeviceStatusTool
     from Mojing.tools.image_tools import AnalyzeImageTool
     from Mojing.tools.notify_skin_diary import NotifySkinDiaryChatTool
     from Mojing.tools.runtime_status import CheckRuntimeStatusTool
@@ -177,6 +180,8 @@ async def build_container() -> AppContainer:
     _skin_diary_crop_timeout_s = make_skin_diary_crop_timeout_s()
     _device_command_url       = make_device_command_url()
     _device_command_timeout_s = make_device_command_timeout_s()
+    _device_status_url        = make_device_status_url()
+    _device_status_timeout_s  = make_device_status_timeout_s()
 
     cron_repo        = CronRepository(db)
     task_repo        = RuntimeTaskRepository(db)
@@ -283,6 +288,10 @@ async def build_container() -> AppContainer:
             lambda _: DeviceCommandTool(
                 api_url=_device_command_url,
                 timeout_s=_device_command_timeout_s,
+            ),
+            lambda _: DeviceStatusTool(
+                api_url=_device_status_url,
+                timeout_s=_device_status_timeout_s,
             ),
         ],
         staged_tool_factories=[

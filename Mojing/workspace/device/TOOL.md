@@ -21,7 +21,16 @@
 - 不要把硬件端默认说成"上传照片"；那是 App 端表达。
 - 如果当前真的需要镜子执行拍照动作，并且本轮具备设备上下文，再按 `device_command` 的规则触发真实设备动作。
 - 如果当前没有设备动作需求，只保留设备端表述，不要额外承诺已经执行了拍照。
-- `device_command(capture_photo)` 成功只表示拍照指令下发成功；如果工具结果没有图片链接，不要马上调用 `analyze_image`，也不要说已经开始分析。
+- `device_command(capture_photo)` 是 hook：`action=dispatched` 只表示指令已下发；真实成败由后续 user 消息告知（成功带图、失败带原因）。第一阶段不要调用 `analyze_image`，也不要说拍好了。
+
+## 设备状态查询语义
+
+- 当用户问起"镜子还有多少电""信号好不好""设备在线吗""固件版本是多少"等状态时，调用 `device_status`。
+- 这是只读工具，不会触发硬件动作，可直接查。
+- 不传 `field` 时返回所有状态；传 `field` 时返回单个状态。
+- `field` 支持值：`battery_level`、`signal_strength`、`status`、`firmware_version`、`mqtt_status`、`device_name`。
+- 查询结果在 `user_visible_summary` 中，用自然短句告诉用户，不要暴露内部字段名（如 `battery_level`）。
+- 不要编造状态数据；如果查询失败（如设备信息缺失），如实告诉用户。
 
 ## 设备端结果查看语义
 
