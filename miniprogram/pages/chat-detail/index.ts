@@ -33,7 +33,6 @@ import { getAccessToken } from '../../utils/request'
 import { bumpChatListActivityForConversationType } from '../../utils/chat-list-activity'
 import { sseDiag } from '../../utils/sse-diagnostics'
 import { wsManager } from '../../utils/ws-manager'
-import { eventHubManager, EventHubSession } from '../../utils/event-hub-manager'
 import {
   GENERATION_PROGRESS_DISPLAY_STAGE_CODE,
   GENERATION_PROGRESS_DISPLAY_SURFACE,
@@ -756,7 +755,6 @@ Page({
   /** WebSocket 新消息监听卸载函数 */
   _unsubscribeWs: null as (() => void) | null,
   /** Event Hub SSE 监听卸载函数 */
-  _unsubscribeEventHub: null as (() => void) | null,
   /** 页面可见态；开发者工具/快速返回时 onShow 可能连发，用它避免重复注册监听 */
   _pageVisible: false,
   _onShowSetupTimer: 0,
@@ -1610,34 +1608,6 @@ Page({
       }
       wsManager.connect()
     }
-    // 连接 Event Hub SSE，按类型订阅对应 session
-    if (getAccessToken() && !this._unsubscribeEventHub) {
-      const unsubs: (() => void)[] = []
-      if (this.data.type === 'genie') {
-        unsubs.push(eventHubManager.subscribe(EventHubSession.main(), () => {
-          if (!this.data.genieSending && !this._activeSseTask && !this._activeAiStream) {
-            void this.refreshMessagesIncremental()
-          }
-        }))
-        unsubs.push(eventHubManager.subscribe(EventHubSession.deepReport(), () => {
-          if (!this.data.genieSending && !this._activeSseTask && !this._activeAiStream) {
-            void this.refreshMessagesIncremental()
-          }
-        }))
-        unsubs.push(eventHubManager.subscribe(EventHubSession.skinDiary(), () => {
-          if (!this.data.genieSending && !this._activeSseTask && !this._activeAiStream) {
-            void this.refreshMessagesIncremental()
-          }
-        }))
-      } else if (this.data.type === 'report') {
-        unsubs.push(eventHubManager.subscribe(EventHubSession.deepReport(), () => {
-          void this.loadDeepReportHistory()
-        }))
-      }
-      if (unsubs.length) {
-        this._unsubscribeEventHub = () => { unsubs.forEach((fn) => fn()) }
-      }
-    }
   },
 
   /** 与设备管理页同源：拉取用户设备列表供底部设备条使用 */
@@ -1662,10 +1632,6 @@ Page({
     if (this._unsubscribeWs) {
       this._unsubscribeWs()
       this._unsubscribeWs = null
-    }
-    if (this._unsubscribeEventHub) {
-      this._unsubscribeEventHub()
-      this._unsubscribeEventHub = null
     }
   },
 
@@ -1868,7 +1834,11 @@ Page({
       const newest = histRes.data.list[0]
       if (newest?.messageId) setGenieLastReadMessageId(newest.messageId)
 
-      this.setData({ messages: withTime })
+      const lastIdx = withTime.length - 1
+      this.setData({
+        messages: withTime,
+        scrollToId: lastIdx >= 0 ? `msg-${lastIdx}` : '',
+      })
     } catch (e) {
       console.error('[chat-detail] refreshMessagesIncremental', e)
     }
@@ -2354,7 +2324,6 @@ Page({
     })
     this._activeAiStream = stream
     let gotFirstData = false
-    let releaseEventHubConnections: (() => void) | null = null
     let streamConnected = false
     const markStreamConnected = () => {
       if (streamConnected || this._isUnloading || this._manualStopSending) return
@@ -2370,7 +2339,6 @@ Page({
     }
 
     try {
-      releaseEventHubConnections = eventHubManager.pauseConnections()
       const sessionId = await this.ensureGenieSessionId()
       if (this._manualStopSending) return
       if (!sessionId) {
@@ -2461,7 +2429,6 @@ Page({
       this._activeSseTask = null
       this._activeAiStream = null
       this._manualStopSending = false
-      releaseEventHubConnections?.()
       if (!this._isUnloading) {
         this.setData({
           genieSending: false,
@@ -2945,7 +2912,6 @@ Page({
 
     const GENERIC_BUBBLE = '发送失败，请重试'
     const UPLOAD_FAIL_TOAST = '图片上传失败，请稍后再试'
-    let releaseEventHubConnections: (() => void) | null = null
 
     const setAiBubble = (text: string) => {
       this.setData({
@@ -2972,7 +2938,6 @@ Page({
     }
 
     try {
-      releaseEventHubConnections = eventHubManager.pauseConnections()
       const sessionId = await this.ensureGenieSessionId()
       if (this._manualStopSending) return
       if (!sessionId) {
@@ -3108,7 +3073,6 @@ Page({
       this._activeSseTask = null
       this._activeAiStream = null
       this._manualStopSending = false
-      releaseEventHubConnections?.()
       this.setData({
         genieSending: false,
         geniePreparingRequest: false,

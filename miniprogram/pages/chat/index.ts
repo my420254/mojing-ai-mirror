@@ -27,7 +27,6 @@ import {
 } from '../../utils/genie-read-state'
 import { getAccessToken } from '../../utils/request'
 import { wsManager } from '../../utils/ws-manager'
-import { eventHubManager, EventHubSession } from '../../utils/event-hub-manager'
 import {
   ensureCustomTabBarVisible,
   isSkinDiaryTabBarUnlocked,
@@ -252,8 +251,6 @@ Page({
   _dir: '' as '' | 'h' | 'v',
   /** WebSocket 新消息监听卸载函数 */
   _unsubscribeWs: null as (() => void) | null,
-  /** Event Hub SSE 监听卸载函数 */
-  _unsubscribeEventHub: null as (() => void) | null,
   _lastAccountGuardAt: 0,
   _pageVisible: false,
   _onShowSetupTimer: 0,
@@ -534,20 +531,6 @@ Page({
           void this.autoUnlockSkinDiaryIfHasRecords()
         })
       }
-      // 连接 Event Hub SSE，监听 Agent 主动推送事件
-      if (!this._unsubscribeEventHub) {
-        const unsubs: (() => void)[] = []
-        unsubs.push(eventHubManager.subscribe(EventHubSession.main(), () => {
-          void this.silentRefreshGenieRow()
-        }))
-        unsubs.push(eventHubManager.subscribe(EventHubSession.deepReport(), () => {
-          void this.syncReportEntryLockState()
-        }))
-        unsubs.push(eventHubManager.subscribe(EventHubSession.skinDiary(), () => {
-          void this.autoUnlockSkinDiaryIfHasRecords()
-        }))
-        this._unsubscribeEventHub = () => { unsubs.forEach((fn) => fn()) }
-      }
     }
     void this.syncReportEntryLockState()
   },
@@ -562,10 +545,6 @@ Page({
     if (this._unsubscribeWs) {
       this._unsubscribeWs()
       this._unsubscribeWs = null
-    }
-    if (this._unsubscribeEventHub) {
-      this._unsubscribeEventHub()
-      this._unsubscribeEventHub = null
     }
   },
 
@@ -815,10 +794,6 @@ Page({
     if (this._unsubscribeWs) {
       this._unsubscribeWs()
       this._unsubscribeWs = null
-    }
-    if (this._unsubscribeEventHub) {
-      this._unsubscribeEventHub()
-      this._unsubscribeEventHub = null
     }
     this._setCustomTabBarHidden(false)
   },

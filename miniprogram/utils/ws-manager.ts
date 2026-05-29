@@ -33,18 +33,10 @@ class WsManager {
   /** 是否已手动关闭（手动关闭后不自动重连） */
   private manuallyClosed = false
 
-  /** 连接成功时间戳，用于判断快速断开（疑似认证失败） */
-  private lastConnectAt = 0
-
-  /** 连续疑似认证失败次数 */
-  private authFailStreak = 0
-  private readonly maxAuthFailStreak = 3
-
   /** 获取 WebSocket 连接 URL */
   private getWsUrl(): string | null {
     const token = getAccessToken()
     const userId = getStoredUserId()
-    console.log('[WsManager] getWsUrl token存在=', !!token, 'userId=', userId)
     if (!token || !userId) {
       console.warn('[WsManager] 缺少 token 或 userId，无法连接 WebSocket')
       return null
@@ -69,8 +61,7 @@ class WsManager {
     if (this.socket) {
       this.cleanup()
     }
-    // 外部主动调用 connect 时重置认证失败计数，允许重新尝试
-    this.authFailStreak = 0
+    // 外部主动调用 connect 时允许重新尝试
     const url = this.getWsUrl()
     if (!url) {
       console.log('[WsManager] 无 token 或 userId，跳过连接')
@@ -79,17 +70,13 @@ class WsManager {
 
     this.manuallyClosed = false
     this.connecting = true
-    console.log('[WsManager] 连接中...', url.replace(/token=[^&]+/, 'token=***'))
 
     this.socket = wx.connectSocket({ url })
 
     this.socket.onOpen(() => {
-      console.log('[WsManager] 连接成功')
       this.connected = true
       this.connecting = false
       this.reconnectAttempts = 0
-      this.authFailStreak = 0
-      this.lastConnectAt = Date.now()
       this.startHeartbeat()
     })
 
@@ -111,26 +98,15 @@ class WsManager {
     })
 
     this.socket.onClose(() => {
-      const connectedMs = this.lastConnectAt ? Date.now() - this.lastConnectAt : 0
-      const quickClose = this.connected && connectedMs < 2000
-      console.log('[WsManager] 连接断开', quickClose ? `（存活 ${connectedMs}ms，疑似认证失败）` : '')
-      this.cleanup()
+      this.cleanup(true)
       if (!this.manuallyClosed) {
-        if (quickClose) {
-          this.authFailStreak++
-          console.warn(`[WsManager] 疑似认证失败 ${this.authFailStreak}/${this.maxAuthFailStreak}`)
-          if (this.authFailStreak >= this.maxAuthFailStreak) {
-            console.error('[WsManager] 连续认证失败，暂停自动重连。请检查 token 与 userId 是否匹配。')
-            return
-          }
-        }
         this.scheduleReconnect()
       }
     })
 
     this.socket.onError((err) => {
       console.error('[WsManager] 连接错误', err)
-      this.cleanup()
+      this.cleanup(true)
       if (!this.manuallyClosed) {
         this.scheduleReconnect()
       }
@@ -178,16 +154,18 @@ class WsManager {
     }
   }
 
-  /** 清理连接状态 */
-  private cleanup() {
+  /** 清理连接状态。onClose/onError 时 socket 已关闭，skipClose=true 避免 "taskID not exist" */
+  private cleanup(skipClose = false) {
     this.connected = false
     this.connecting = false
     this.stopHeartbeat()
     if (this.socket) {
-      try {
-        this.socket.close({})
-      } catch {
-        /* ignore */
+      if (!skipClose) {
+        try {
+          this.socket.close({})
+        } catch {
+          /* ignore */
+        }
       }
       this.socket = null
     }
@@ -201,7 +179,6 @@ class WsManager {
       this.maxReconnectDelay,
     )
     this.reconnectAttempts++
-    console.log(`[WsManager] ${delay}ms 后重连 (第 ${this.reconnectAttempts} 次)`)
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null
       this.connect()
