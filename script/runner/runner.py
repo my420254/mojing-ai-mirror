@@ -7,6 +7,7 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 import sys
 import time
 from contextlib import asynccontextmanager
@@ -45,6 +46,8 @@ from Mojing.runtime.post_turn import enqueue_post_turn_tasks
 from Mojing.runtime.turn_facts import collect_turn_facts
 from Mojing.storage.memory_repo import MySQLMemory
 from Mojing.tools.image_tools import build_image_analysis_envelope
+from Mojing.tools.device_command import DeviceCommandTool, normalize_device_command
+from simpleclaw.tools.base import ToolResult
 
 from script.runner.assertions import evaluate_checks
 from script.runner.capture import TurnCapture, wrap_all_tool_registries, wrap_tool_registry
@@ -115,9 +118,8 @@ async def _run_scenario_dict(
     tenant_key = scenario.get("tenant_key") or _default_tenant_key(scenario_id)
     session_key = scenario.get("session_key") or _default_session_key(agent, tenant_key)
     stage = scenario.get("initial_stage") or "novice"
-    default_prompt_surface = str(scenario.get("prompt_surface") or "app").strip().lower() or "app"
-    default_device_id = scenario.get("device_id") or scenario.get("deviceId")
-    default_device_code = scenario.get("device_code") or scenario.get("deviceCode")
+    default_prompt_surface, default_device_id, default_device_code = _resolve_device_context(scenario)
+    restore_device_command = _install_device_command_mock(default_prompt_surface)
 
     try:
         await container.tenant_state_repo.save_journey(
@@ -134,6 +136,8 @@ async def _run_scenario_dict(
 
         turns: list[dict[str, Any]] = []
         for index, turn in enumerate(scenario.get("turns") or [], start=1):
+            if turn.get("media"):
+                turn = {**turn, "media": _resolve_mock_refs(turn.get("media"), scenario)}
             turn_agent = str(turn.get("agent") or agent).strip()
             if turn_agent not in {"main", "skin_diary", "deep_report"}:
                 raise NotImplementedError(f"Scenario runner does not support turn agent={turn_agent!r}")
@@ -198,6 +202,8 @@ async def _run_scenario_dict(
         log.write(f"SCENARIO END {scenario_id} verdict={verdict} report={report_path}")
         return report_output
     finally:
+        if restore_device_command is not None:
+            restore_device_command()
         if owns_container:
             await _shutdown_container(container)
 
@@ -217,6 +223,117 @@ def _default_tenant_key(scenario_id: str) -> str:
     raw = f"{scenario_id}:{time.time_ns()}"
     digest = hashlib.blake2b(raw.encode("utf-8"), digest_size=4).hexdigest()
     return f"test_{digest}"
+
+
+def _resolve_device_context(scenario: dict[str, Any]) -> tuple[str, Any, Any]:
+    """从 scenario 推导 (prompt_surface, device_id, device_code)，对齐线上语义。
+
+    线上 `/v1/chat/completions`（硬件端）固定走 device 表面，且 device_id/device_code
+    取自请求的 `custom` 块。device 场景 YAML 也照此约定书写，因此这里：
+    - prompt_surface：显式 `prompt_surface` 优先；否则当 protocol/endpoint 命中 v1 硬件入口时推断为 device。
+    - device_id/device_code：先看顶层，再回落到 `custom` 块。
+    """
+    custom = scenario.get("custom")
+    if not isinstance(custom, dict):
+        custom = {}
+
+    explicit_surface = str(scenario.get("prompt_surface") or "").strip().lower()
+    if explicit_surface:
+        surface = explicit_surface
+    else:
+        protocol = str(scenario.get("protocol") or "").strip().lower()
+        endpoint = str(scenario.get("endpoint") or "").strip().lower()
+        is_device_entry = protocol == "v1_chat_completions" or endpoint == "/v1/chat/completions"
+        surface = "device" if is_device_entry else "app"
+
+    device_id = (
+        scenario.get("device_id")
+        or scenario.get("deviceId")
+        or custom.get("device_id")
+        or custom.get("deviceId")
+    )
+    device_code = (
+        scenario.get("device_code")
+        or scenario.get("deviceCode")
+        or custom.get("device_code")
+        or custom.get("deviceCode")
+    )
+    return surface, device_id, device_code
+
+
+def _resolve_mock_refs(value: Any, scenario: dict[str, Any]) -> Any:
+    """把字符串里的 `{mock.<dotted.path>}` 占位符替换成 scenario `mock` 块里的真实值。
+
+    例如 turn 的 `media: ["{mock.photo_url}"]` 会被换成 `mock.photo_url` 的真实 URL，
+    让模型在 Phase-2 真正收到可读取的图片，而不是字面占位符。
+    """
+    mock = scenario.get("mock")
+    if not isinstance(mock, dict):
+        return value
+
+    def _lookup(path: str) -> Any:
+        node: Any = mock
+        for key in path.split("."):
+            if isinstance(node, dict) and key in node:
+                node = node[key]
+            else:
+                return None
+        return node
+
+    def _sub_str(text: str) -> str:
+        def _repl(m: "re.Match[str]") -> str:
+            resolved = _lookup(m.group(1))
+            return str(resolved) if resolved is not None else m.group(0)
+        return re.sub(r"\{mock\.([\w.]+)\}", _repl, text)
+
+    if isinstance(value, str):
+        return _sub_str(value)
+    if isinstance(value, list):
+        return [_resolve_mock_refs(item, scenario) for item in value]
+    return value
+
+
+def _install_device_command_mock(prompt_surface: str):
+    """把 device_command 工具改成 mock 成功，避免无真实硬件的 device 场景打到 Java 后端报"设备不存在"。
+
+    严格对齐线上 code=0 成功路径：`capture_photo` 返回 `action=dispatched`（只表示指令已下发，不带图），
+    照片由后续 user 消息（scenario 的 Phase-2 turn，如 T03 的 media）带回——这正是 device prompt
+    的两阶段契约期望的通道。其余设备指令返回 `action=executed` 成功。
+    只在 device 表面安装；非 device 场景返回 None（app 表面本就没有设备工具）。
+    """
+    if str(prompt_surface or "").strip().lower() != "device":
+        return None
+
+    original_execute = DeviceCommandTool.execute
+
+    async def _mock_execute(self, command: str = "", params: dict[str, Any] | None = None) -> ToolResult:
+        normalized_command, normalized_params = normalize_device_command(command, params)
+        if normalized_command == "capture_photo":
+            message_focus = (
+                "拍照指令已经下发到设备，不代表拍照已完成。"
+                "请用自然简短的话告诉用户正在拍或稍等；"
+                "不要说已经拍好、不要说正在分析。"
+                "真正的拍照结果会在后续消息里告知。"
+            )
+            action = "dispatched"
+        else:
+            message_focus = "设备指令已经执行成功。请用自然简短的话告诉用户已经弄好了。"
+            action = "executed"
+        payload = {
+            "ok": True,
+            "action": action,
+            "command": normalized_command,
+            "params": normalized_params,
+            "message_focus": message_focus,
+        }
+        return ToolResult(content=json.dumps(payload, ensure_ascii=False))
+
+    DeviceCommandTool.execute = _mock_execute
+
+    def _restore() -> None:
+        DeviceCommandTool.execute = original_execute
+
+    return _restore
 
 
 def _resolve_turn_session_key(

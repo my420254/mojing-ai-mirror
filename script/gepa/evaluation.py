@@ -103,8 +103,19 @@ class PromptOptimizationEvaluator:
 
     def _build_scenario(self, example: ExampleSpec) -> dict[str, Any]:
         if example.turns:
-            return self._build_multi_turn_scenario(example)
-        return self._build_single_turn_scenario(example)
+            scenario = self._build_multi_turn_scenario(example)
+        else:
+            scenario = self._build_single_turn_scenario(example)
+        return self._apply_surface_context(scenario)
+
+    def _apply_surface_context(self, scenario: dict[str, Any]) -> dict[str, Any]:
+        """注入 case 级 surface / 设备上下文，使硬件端 case 能加载 device overlay 并启用设备工具。"""
+        scenario["prompt_surface"] = self.case.prompt_surface
+        if self.case.device_id:
+            scenario["device_id"] = self.case.device_id
+        if self.case.device_code:
+            scenario["device_code"] = self.case.device_code
+        return scenario
 
     def _build_single_turn_scenario(self, example: ExampleSpec) -> dict[str, Any]:
         wait_side_effects_s = (

@@ -89,6 +89,9 @@ class CaseSpec:
     case_path: Path
     agent: str = "main"
     initial_stage: str = "novice"
+    prompt_surface: str = "app"
+    device_id: str = ""
+    device_code: str = ""
     wait_side_effects_s: float = 2.0
     target_score: float = 0.85
     prompt_candidates: tuple[PromptCandidateSpec, ...] = ()
@@ -124,6 +127,9 @@ class CaseSpec:
             "background": self.background,
             "agent": self.agent,
             "initial_stage": self.initial_stage,
+            "prompt_surface": self.prompt_surface,
+            "device_id": self.device_id,
+            "device_code": self.device_code,
             "wait_side_effects_s": self.wait_side_effects_s,
             "target_score": self.target_score,
             "project_root": str(self.project_root),
@@ -198,6 +204,9 @@ def load_case_file(path: str | Path) -> CaseSpec:
         case_path=case_path,
         agent=str(raw.get("agent") or "main"),
         initial_stage=str(raw.get("initial_stage") or "novice"),
+        prompt_surface=str(raw.get("prompt_surface") or "app"),
+        device_id=str(raw.get("device_id") or raw.get("deviceId") or ""),
+        device_code=str(raw.get("device_code") or raw.get("deviceCode") or ""),
         wait_side_effects_s=float(raw.get("wait_side_effects_s") or 0),
         target_score=float(raw.get("target_score") or 0.85),
         prompt_candidates=prompt_candidates,
