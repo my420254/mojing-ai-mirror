@@ -43,3 +43,4 @@ artifacts/test-runs/
 *.log
 
 MD/
+script/

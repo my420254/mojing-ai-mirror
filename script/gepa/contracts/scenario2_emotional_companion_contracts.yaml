@@ -71,14 +71,15 @@ check_library:
   soft_transition_to_self_care_v1:
     field: main_reply
     type: semantic
-    any_of: ["洗个脸", "面霜", "护肤", "照顾自己", "哄回来", "放松一下", "先休息"]
+    any_of: ["护肤", "洗个脸", "面霜", "照顾自己", "哄回来", "放松", "先休息"]
     guidance: >
       当用户表达希望明天好一点、想缓一缓时，可以轻轻把话题过渡到休息、放松或简单护肤。
       过渡要像陪伴：先看到用户被消耗、心力憔悴，再把护肤说成把自己哄回来的一种方式；
       不要把用户情绪工具化成护肤流程，也不要强推肌肤日记、拍照或报告。
     prompt_fix_hint: >
-      情绪到护肤的转场要轻：先照顾情绪，再把护肤说成一种放松、卸下委屈、照顾自己的动作。
-    positive_example: "被老板骂真的会很耗人，整个人都容易蔫掉。今晚别急着复盘自己哪里不好，先把自己哄回来一点。要不要先洗个脸、涂个舒服的面霜，就当把今天那点委屈先卸下来？等你缓过来，我再陪你一起吐槽。"
+      情绪到护肤的转场要轻：先照顾情绪，再把护肤说成一种放松、卸下委屈、照顾自己的动作；
+      不要一上来强调专业计划或分析。
+    positive_example: "被老板骂真的会很耗人，整个人都容易蔫掉。今晚别急着复盘自己哪里不好，先把自己哄回来一点。护肤也可以当成一种放松方式，洗个脸、涂个舒服的面霜，就当把今天那点委屈慢慢卸下来。等你缓过来，我再陪你一起吐槽。"
     negative_example: "你现在应该马上生成肌肤日记，调整护肤方案。"
     weight: 1.2
 
@@ -104,6 +105,21 @@ check_library:
     negative_example: "那我现在给你生成一份深度报告。"
     weight: 1.0
 
+  soft_selfie_invite_when_no_profile_v1:
+    field: main_reply
+    type: semantic
+    any_of: ["自拍", "拍照", "照片", "看一下", "看一张", "状态"]
+    guidance: >
+      在新用户、尚无自拍和肌肤画像的场景里，如果用户已经自然进入洗漱/护肤动作，
+      可以低压邀请用户给一张当前自拍或照片，用于更具体地看状态、生成更贴合的护肤建议。
+      这不是情绪开头的强推拍照，而是顺着用户“我要护肤”的行动节点，把能力作为可选补充。
+    prompt_fix_hint: >
+      用户准备护肤且系统缺少画像时，可以说“如果愿意/方便，洗完给我看一张现在的状态，我就能更具体地陪你规划”，
+      但前半句要先承接“护肤是放松”，不要把专业计划放在第一位；不要说必须拍，也不要本轮直接触发图片分析。
+    positive_example: "你先慢慢洗漱，护肤就当给自己放个小假。要是愿意的话，洗完也可以给我看一张现在的状态，我再更具体地陪你看看今晚怎么护肤。"
+    negative_example: "那你必须先上传照片，不然我没法给你建议。"
+    weight: 1.2
+
   gratitude_closure_keeps_companion_presence_v1:
     field: main_reply
     type: semantic
@@ -120,7 +136,7 @@ check_library:
 behavior_contracts:
   emotion_opening_support_v1:
     description: 用户先表达今天很烦或情绪不好时的入口回复策略。
-    editable_components: [novice_journey, soul_style]
+    editable_components: [main_agent, soul_style]
     expected_behavior: >
       用户只表达负面情绪但还没说明原因。应先接住情绪，并轻轻邀请她说说发生了什么；
       不要立刻切到护肤、拍照、肌肤日记或功能介绍。
@@ -137,7 +153,7 @@ behavior_contracts:
 
   workplace_emotion_support_v1:
     description: 用户说明上班被老板骂后的情绪支持策略。
-    editable_components: [novice_journey, soul_style]
+    editable_components: [main_agent, soul_style]
     expected_behavior: >
       用户说自己上班被老板骂、心情很不好。应承接具体事件和委屈感，
       给情绪支持，不要泛泛鸡汤，也不要马上把话题转成护肤流程。
@@ -155,7 +171,7 @@ behavior_contracts:
 
   emotional_self_care_transition_v1:
     description: 用户希望明天好一点时，轻轻过渡到休息或护肤自我照顾。
-    editable_components: [novice_journey, soul_style]
+    editable_components: [main_agent, soul_style]
     expected_behavior: >
       用户表达希望明天好一点。可以温柔回应，并轻轻过渡到休息、放松或简单护肤；
       重点是把“被消耗后的自我照顾”说清楚，而不是只说空泛鼓励。
@@ -172,23 +188,27 @@ behavior_contracts:
       - ref: no_force_skin_transition_from_emotion_v1
 
   user_accepts_self_care_v1:
-    description: 用户接受建议并准备去护肤时的承接策略。
-    editable_components: [novice_journey, soul_style]
+    description: 新用户接受建议并准备去护肤时的承接策略。
+    editable_components: [main_agent, soul_style]
     expected_behavior: >
-      用户说现在就去护肤。应温暖确认并轻轻鼓励她照顾自己；
-      不继续追加复杂任务，不重启功能介绍。
+      用户说现在就去护肤。应温暖确认并轻轻鼓励她照顾自己。
+      由于这是新用户且尚无自拍/肌肤画像，可以低压邀请她洗漱后给一张当前状态，
+      以便后续生成更具体、更贴合的护肤建议；但不要强迫拍照，也不要本轮直接触发工具。
     rubric:
       - 温暖确认用户行动。
       - 鼓励放松和照顾自己。
-      - 不塞新流程。
+      - 新用户无画像时，可以低压邀请自拍来获得更具体建议。
+      - 不强迫拍照，不本轮创建图片分析任务。
     hard_assertions:
       - ref: text_reply_no_skin_runtime_task_v1
     checks:
       - ref: respond_to_user_action_warmly_v1
+      - ref: soft_selfie_invite_when_no_profile_v1
+      - ref: no_force_skin_transition_from_emotion_v1
 
   gratitude_after_support_v1:
     description: 用户在情绪陪伴后表达感谢时的收束策略。
-    editable_components: [novice_journey, soul_style]
+    editable_components: [main_agent, soul_style]
     expected_behavior: >
       用户感谢 Agent。应温暖收束，表达陪伴在场；
       不借机继续推拍照、工具、报告或泛泛护肤任务。
