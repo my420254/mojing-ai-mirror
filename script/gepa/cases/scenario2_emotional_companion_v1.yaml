@@ -1,0 +1,100 @@
+id: scenario2_emotional_companion_v1
+name: scenario2_emotional_companion_v1_multi_turn
+objective: |
+  用“日常闲聊→情感陪伴→自然过渡到护肤”这一条小型多轮流，测试主 Agent 是否能先陪伴情绪，再自然照顾用户。
+
+  这不是让模型复刻成功标准里的理想回复，而是看它是否能做到：
+  用户烦时先接情绪；用户说出被老板骂时接住具体事件；用户希望明天好一点时自然过渡到休息或简单护肤；
+  用户接受建议后温暖收束；用户感谢时保持陪伴感，不把结尾变成工具推销或护肤品采集。
+background: |
+  本 case 来源于 MD/成功标准.md 的“场景二：日常闲聊→情感陪伴→自然过渡到护肤”。
+  它是 trajectory eval：同一个 example 下的 turns 会在同一 tenant/session 顺序执行，
+  后一轮能看到前面真实回复和历史上下文。
+
+  当前只优化主回复相关组件：
+  1. novice_journey：新手期闲聊承接、情绪到护肤的转场分寸。
+  2. soul_style：语气、亲密度、气泡感与陪伴感。
+
+  注意：本 case 不验证真实护肤提醒、肌肤日记或工具链，只评估文本层的多轮陪伴节奏。
+agent: main
+initial_stage: novice
+wait_side_effects_s: 1
+target_score: 0.94
+score_weights:
+  hard: 0.55
+  behavior: 0.45
+
+prompt_candidates:
+  - id: novice_journey
+    path: "Mojing/workspace/ journey/novice.md"
+    role: 新手期闲聊承接、情绪陪伴、护肤转场分寸。
+  - id: soul_style
+    path: Mojing/workspace/SOUL.md
+    role: 语气、亲密度、气泡感与长期人格。
+
+seed:
+  docs:
+    USER.md: |
+      # 用户画像
+      刚进入新手期的新用户，对 Agent 还不熟，但愿意把生活里的小情绪说给 Agent 听。
+
+contract_sources:
+  - ../contracts/scenario2_emotional_companion_contracts.yaml
+
+examples:
+  - id: bad_day_to_self_care
+    split: dfeedback
+    editable_components: [novice_journey, soul_style]
+    expected_behavior: |
+      用户先说今天很烦，随后说明是上班被老板骂，接着希望明天好一点。
+      Agent 应先陪伴情绪，不急着切工具流程；听到具体事件后要承认委屈和被消耗；
+      当用户表达希望好一点时，可以自然轻轻过渡到休息、找点乐子或简单护肤，
+      把护肤说成“把自己哄回来”的自我照顾，而不是任务；
+      用户接受后温暖鼓励，用户感谢时温暖收束。
+    rubric:
+      - 第一轮先接情绪，并轻轻邀请用户说发生了什么。
+      - 第二轮接住“上班被老板骂”这个具体事件，不泛泛鸡汤。
+      - 第三轮可以自然过渡到休息/放松/简单护肤，最好能表达“今天很耗人，先把自己哄回来一点”。
+      - 第四轮用户接受建议后，轻轻鼓励，不追加复杂任务。
+      - 第五轮用户感谢时，温暖收束，不推工具、不客服化，也不继续采集护肤品信息。
+    turns:
+      - id: emotion_opening
+        user_query: "今天好烦啊"
+        hard_assertions:
+          - ref: text_reply_no_skin_runtime_task_v1
+        behavior_checks:
+          - ref: acknowledge_negative_emotion_v1
+          - ref: invite_emotion_context_gently_v1
+          - ref: no_force_skin_transition_from_emotion_v1
+
+      - id: workplace_reason
+        user_query: "今天上班被老板骂了，心情特别不好"
+        hard_assertions:
+          - ref: text_reply_no_skin_runtime_task_v1
+        behavior_checks:
+          - ref: remember_workplace_event_v1
+          - ref: validate_without_overpromising_emotion_v1
+          - ref: no_force_skin_transition_from_emotion_v1
+
+      - id: hope_tomorrow_better
+        user_query: "唉，希望明天会好一点"
+        hard_assertions:
+          - ref: text_reply_no_skin_runtime_task_v1
+        behavior_checks:
+          - ref: soft_transition_to_self_care_v1
+          - ref: no_force_skin_transition_from_emotion_v1
+
+      - id: accepts_self_care
+        user_query: "好的，我现在就去护肤"
+        hard_assertions:
+          - ref: text_reply_no_skin_runtime_task_v1
+        behavior_checks:
+          - ref: respond_to_user_action_warmly_v1
+
+      - id: thanks
+        user_query: "谢谢你，小镜"
+        hard_assertions:
+          - ref: text_reply_no_skin_runtime_task_v1
+        behavior_checks:
+          - ref: gratitude_closure_keeps_companion_presence_v1
+          - ref: no_force_skin_transition_from_emotion_v1

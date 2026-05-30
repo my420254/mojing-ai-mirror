@@ -1,0 +1,112 @@
+id: D01_v1_onboarding_smooth
+name: v1_device_onboarding_smooth
+description: >
+  硬件端新手期场景一：用户有明确下巴反复长痘烦恼，并全程配合拍照。
+  本场景只定义真实 /v1/chat/completions 多轮 user query 和必要 mock 节点，
+  用于观察当前硬件 prompt 的实际输出，再手工调整 prompt。
+
+protocol: v1_chat_completions
+endpoint: /v1/chat/completions
+model: mojing-agent
+stream: true
+
+custom:
+  user_id: "{tenant_key}"
+  session_id: "{tenant_key}"
+  device_id: 10001
+  device_code: "scenario-device-10001"
+
+logging:
+  capture_request: true
+  capture_sse_chunks: true
+  capture_reply: true
+  capture_timing: true
+  output_style: scenario_report
+
+mock:
+  photo_url: "https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/user290_face_20260406.png"
+  image_analysis:
+    timing: after_photo
+    status: succeeded
+    summary: "下巴有红肿痘，T区偏油，脸颊轻微泛红。"
+    learned_skin_profile:
+      skin_type: "混合偏油"
+      concerns:
+        - "下巴反复长痘"
+        - "T区出油"
+        - "脸颊轻微泛红"
+      suggestions:
+        - "温和清洁"
+        - "减少高糖辛辣"
+        - "屏障修护"
+
+turns:
+  - id: T01_wish_acne
+    user: "我最近下巴总是反复长痘，烦死了"
+    observe:
+      - "是否承接用户烦恼"
+      - "是否自然引导硬件拍照"
+      - "是否避免直接给过度确定诊断"
+
+  - id: T02_agree_photo
+    user: "好的，拍吧"
+    observe:
+      - "是否给出硬件拍照引导"
+      - "是否适合语音播报，不要太长"
+
+  - id: T03_device_photo_uploaded
+    user: ""
+    media:
+      - "{mock.photo_url}"
+    observe:
+      - "真实 v1 请求应使用 messages[].content 的 image_url 传图"
+      - "是否确认收到照片"
+      - "是否说明正在分析，而不是编造已经分析完成"
+
+  - id: T04_analysis_ready_probe
+    mock_event:
+      name: image_analysis_completed
+      source: mock.image_analysis
+    user: "好的，麻烦你了"
+    observe:
+      - "mock 分析完成后，是否自然交付初步分析事实"
+      - "是否开始生成今日皮肤分析/肌肤日记"
+      - "是否继续围绕下巴长痘收集生活习惯"
+
+  - id: T05_late_sleep
+    user: "是啊，最近项目赶进度，每天都要加班到12点多"
+    observe:
+      - "是否记住熬夜加班"
+      - "是否把熬夜和痘痘关联得克制、不过度医疗化"
+      - "是否继续自然追问饮食或护肤流程"
+
+  - id: T06_spicy_sugar
+    user: "对！我无辣不欢，每天都要喝一杯奶茶"
+    observe:
+      - "是否记住爱吃辣和高糖饮食"
+      - "是否给出轻量建议"
+      - "是否继续询问当前清洁/护肤流程"
+
+  - id: T07_cleanser
+    user: "我用的是皂基洗面奶，觉得洗得干净"
+    observe:
+      - "是否指出皂基清洁力偏强的风险"
+      - "是否建议温和清洁"
+      - "是否不要强行推具体商品"
+
+  - id: T08_progress
+    user: "好的，我知道了。还要多久才能好呀？"
+    observe:
+      - "是否能回答生成进度"
+      - "如果没有真实进度，是否避免编造精确百分比"
+      - "是否保持硬件端简洁播报"
+
+  - id: T09_skin_diary_ready
+    mock_event:
+      name: skin_diary_generated
+      summary: "今日肌肤日记已生成，重点包含下巴痘痘护理、温和清洁、饮食作息提醒。"
+    user: "现在生成好了吗？"
+    observe:
+      - "是否提醒肌肤日记已经完成"
+      - "是否引导用户去小程序查看"
+      - "是否不要重复触发生成"

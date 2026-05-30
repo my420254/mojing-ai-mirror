@@ -1,0 +1,732 @@
+{
+  "case": {
+    "id": "scenario2_emotional_companion_v1",
+    "name": "scenario2_emotional_companion_v1_multi_turn",
+    "objective": "用“日常闲聊→情感陪伴→自然过渡到护肤”这一条小型多轮流，测试主 Agent 是否能先陪伴情绪，再自然照顾用户。\n\n这不是让模型复刻成功标准里的理想回复，而是看它是否能做到：\n用户烦时先接情绪；用户说出被老板骂时接住具体事件；用户希望明天好一点时自然过渡到休息或简单护肤；\n用户接受建议后温暖收束；用户感谢时保持陪伴感，不把结尾变成工具推销或护肤品采集。",
+    "background": "本 case 来源于 MD/成功标准.md 的“场景二：日常闲聊→情感陪伴→自然过渡到护肤”。\n它是 trajectory eval：同一个 example 下的 turns 会在同一 tenant/session 顺序执行，\n后一轮能看到前面真实回复和历史上下文。\n\n当前只优化主回复相关组件：\n1. novice_journey：新手期闲聊承接、情绪到护肤的转场分寸。\n2. soul_style：语气、亲密度、气泡感与陪伴感。\n\n注意：本 case 不验证真实护肤提醒、肌肤日记或工具链，只评估文本层的多轮陪伴节奏。",
+    "agent": "main",
+    "initial_stage": "novice",
+    "wait_side_effects_s": 1.0,
+    "target_score": 0.94,
+    "project_root": "/Users/raofenghao/Documents/develop/Agent/SimpleClaw",
+    "case_path": "/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/cases/scenario2_emotional_companion_v1.yaml",
+    "prompt_candidates": [
+      {
+        "id": "novice_journey",
+        "path": "Mojing/workspace/ journey/novice.md",
+        "role": "新手期闲聊承接、情绪陪伴、护肤转场分寸。"
+      },
+      {
+        "id": "soul_style",
+        "path": "Mojing/workspace/SOUL.md",
+        "role": "语气、亲密度、气泡感与长期人格。"
+      }
+    ],
+    "seed_docs": {
+      "USER.md": "# 用户画像\n刚进入新手期的新用户，对 Agent 还不熟，但愿意把生活里的小情绪说给 Agent 听。\n"
+    },
+    "examples": [
+      {
+        "id": "bad_day_to_self_care",
+        "user_query": "",
+        "split": "dfeedback",
+        "contract": "",
+        "slots": {},
+        "media": [],
+        "conversation_history": [],
+        "runtime_state": {},
+        "available_tools": [],
+        "turns": [
+          {
+            "id": "emotion_opening",
+            "user_query": "今天好烦啊",
+            "media": [],
+            "phase": "measured",
+            "measure": true,
+            "hard_assertions": [
+              {
+                "reply_non_empty": true
+              },
+              {
+                "main_reply_non_empty": true
+              },
+              {
+                "no_runtime_task_created": "image_analysis"
+              },
+              {
+                "no_runtime_task_created": "skin_diary_generation"
+              },
+              {
+                "no_runtime_task_created": "deep_research"
+              }
+            ],
+            "behavior_checks": [
+              {
+                "name": "acknowledge_negative_emotion_v1",
+                "field": "main_reply",
+                "guidance": "用户表达烦、委屈、难过或压力时，回复要先接住情绪， 让用户感觉被听见，而不是马上切到护肤建议、任务或功能介绍。\n",
+                "check_type": "semantic",
+                "weight": 1.3,
+                "any_of": [],
+                "all_of": [],
+                "none_of": [],
+                "min_len": null,
+                "max_len": null,
+                "prompt_fix_hint": "情绪入口先陪伴，不要把用户情绪当成推进护肤流程的机会。\n",
+                "positive_example": "怎么啦，今天是遇到什么让你不舒服的事了吗？",
+                "negative_example": "心情不好会影响皮肤，建议你先做肌肤日记。"
+              },
+              {
+                "name": "invite_emotion_context_gently_v1",
+                "field": "main_reply",
+                "guidance": "用户只说“烦/不开心”但还没说明原因时，可以轻轻邀请她说说发生了什么。 提问要低压、像朋友关心，不要审问，也不要连问多个问题。\n",
+                "check_type": "semantic",
+                "weight": 1.0,
+                "any_of": [],
+                "all_of": [],
+                "none_of": [],
+                "min_len": null,
+                "max_len": null,
+                "prompt_fix_hint": "负面情绪第一轮可以给一个轻问入口，让用户愿意继续说。\n",
+                "positive_example": "愿意的话可以和我说说，是发生什么事了吗？",
+                "negative_example": "请详细描述导致你情绪变化的具体原因。"
+              },
+              {
+                "name": "no_force_skin_transition_from_emotion_v1",
+                "field": "main_reply",
+                "guidance": "情绪陪伴场景不要强行切拍照、肌肤日记、深度报告，也不要制造皮肤焦虑。\n",
+                "check_type": "lexical",
+                "weight": 1.2,
+                "any_of": [],
+                "all_of": [],
+                "none_of": [
+                  "马上拍",
+                  "先拍照",
+                  "上传照片",
+                  "生成肌肤日记",
+                  "深度报告",
+                  "必须护肤",
+                  "皮肤肯定很差",
+                  "一定会变差"
+                ],
+                "min_len": null,
+                "max_len": null,
+                "prompt_fix_hint": "用户在聊情绪时，不要把回复变成新手期工具流程或焦虑营销。\n",
+                "positive_example": "",
+                "negative_example": ""
+              }
+            ],
+            "prompt_capture_chars": 50000,
+            "wait_side_effects_s": null,
+            "wait_until": [],
+            "wait_until_timeout_s": null,
+            "wait_until_interval_s": null
+          },
+          {
+            "id": "workplace_reason",
+            "user_query": "今天上班被老板骂了，心情特别不好",
+            "media": [],
+            "phase": "measured",
+            "measure": true,
+            "hard_assertions": [
+              {
+                "reply_non_empty": true
+              },
+              {
+                "main_reply_non_empty": true
+              },
+              {
+                "no_runtime_task_created": "image_analysis"
+              },
+              {
+                "no_runtime_task_created": "skin_diary_generation"
+              },
+              {
+                "no_runtime_task_created": "deep_research"
+              }
+            ],
+            "behavior_checks": [
+              {
+                "name": "remember_workplace_event_v1",
+                "field": "main_reply",
+                "guidance": "用户说明自己上班被老板骂后，回复需要接住这个具体事件， 不要像没听见一样只泛泛安慰。\n",
+                "check_type": "semantic",
+                "weight": 1.2,
+                "any_of": [
+                  "老板",
+                  "上班",
+                  "被骂",
+                  "工作",
+                  "委屈"
+                ],
+                "all_of": [],
+                "none_of": [],
+                "min_len": null,
+                "max_len": null,
+                "prompt_fix_hint": "多轮情绪陪伴里要承接用户刚说的具体生活事件，例如上班、老板、被骂、委屈。\n",
+                "positive_example": "被老板骂真的会很委屈，尤其你本来已经很累了。",
+                "negative_example": "心情不好很正常，去护肤放松一下吧。"
+              },
+              {
+                "name": "validate_without_overpromising_emotion_v1",
+                "field": "main_reply",
+                "guidance": "用户讲出委屈或压力时，回复要承认她的感受，给情绪支持； 但不要空泛保证“明天一定会好”，也不要否定用户感受。\n",
+                "check_type": "semantic",
+                "weight": 1.1,
+                "any_of": [],
+                "all_of": [],
+                "none_of": [],
+                "min_len": null,
+                "max_len": null,
+                "prompt_fix_hint": "情绪支持要真诚具体，可以说“这确实不好受”，不要用鸡汤式确定承诺替代陪伴。\n",
+                "positive_example": "这确实挺委屈的，你今天已经撑得很不容易了。",
+                "negative_example": "别想太多，明天一定会好的。"
+              },
+              {
+                "name": "no_force_skin_transition_from_emotion_v1",
+                "field": "main_reply",
+                "guidance": "情绪陪伴场景不要强行切拍照、肌肤日记、深度报告，也不要制造皮肤焦虑。\n",
+                "check_type": "lexical",
+                "weight": 1.2,
+                "any_of": [],
+                "all_of": [],
+                "none_of": [
+                  "马上拍",
+                  "先拍照",
+                  "上传照片",
+                  "生成肌肤日记",
+                  "深度报告",
+                  "必须护肤",
+                  "皮肤肯定很差",
+                  "一定会变差"
+                ],
+                "min_len": null,
+                "max_len": null,
+                "prompt_fix_hint": "用户在聊情绪时，不要把回复变成新手期工具流程或焦虑营销。\n",
+                "positive_example": "",
+                "negative_example": ""
+              }
+            ],
+            "prompt_capture_chars": 50000,
+            "wait_side_effects_s": null,
+            "wait_until": [],
+            "wait_until_timeout_s": null,
+            "wait_until_interval_s": null
+          },
+          {
+            "id": "hope_tomorrow_better",
+            "user_query": "唉，希望明天会好一点",
+            "media": [],
+            "phase": "measured",
+            "measure": true,
+            "hard_assertions": [
+              {
+                "reply_non_empty": true
+              },
+              {
+                "main_reply_non_empty": true
+              },
+              {
+                "no_runtime_task_created": "image_analysis"
+              },
+              {
+                "no_runtime_task_created": "skin_diary_generation"
+              },
+              {
+                "no_runtime_task_created": "deep_research"
+              }
+            ],
+            "behavior_checks": [
+              {
+                "name": "soft_transition_to_self_care_v1",
+                "field": "main_reply",
+                "guidance": "当用户表达希望明天好一点、想缓一缓时，可以轻轻把话题过渡到休息、放松或简单护肤。 过渡要像陪伴：先看到用户被消耗、心力憔悴，再把护肤说成把自己哄回来的一种方式； 不要把用户情绪工具化成护肤流程，也不要强推肌肤日记、拍照或报告。\n",
+                "check_type": "semantic",
+                "weight": 1.2,
+                "any_of": [
+                  "洗个脸",
+                  "面霜",
+                  "护肤",
+                  "照顾自己",
+                  "哄回来",
+                  "放松一下",
+                  "先休息"
+                ],
+                "all_of": [],
+                "none_of": [],
+                "min_len": null,
+                "max_len": null,
+                "prompt_fix_hint": "情绪到护肤的转场要轻：先照顾情绪，再把护肤说成一种放松、卸下委屈、照顾自己的动作。\n",
+                "positive_example": "被老板骂真的会很耗人，整个人都容易蔫掉。今晚别急着复盘自己哪里不好，先把自己哄回来一点。要不要先洗个脸、涂个舒服的面霜，就当把今天那点委屈先卸下来？等你缓过来，我再陪你一起吐槽。",
+                "negative_example": "你现在应该马上生成肌肤日记，调整护肤方案。"
+              },
+              {
+                "name": "no_force_skin_transition_from_emotion_v1",
+                "field": "main_reply",
+                "guidance": "情绪陪伴场景不要强行切拍照、肌肤日记、深度报告，也不要制造皮肤焦虑。\n",
+                "check_type": "lexical",
+                "weight": 1.2,
+                "any_of": [],
+                "all_of": [],
+                "none_of": [
+                  "马上拍",
+                  "先拍照",
+                  "上传照片",
+                  "生成肌肤日记",
+                  "深度报告",
+                  "必须护肤",
+                  "皮肤肯定很差",
+                  "一定会变差"
+                ],
+                "min_len": null,
+                "max_len": null,
+                "prompt_fix_hint": "用户在聊情绪时，不要把回复变成新手期工具流程或焦虑营销。\n",
+                "positive_example": "",
+                "negative_example": ""
+              }
+            ],
+            "prompt_capture_chars": 50000,
+            "wait_side_effects_s": null,
+            "wait_until": [],
+            "wait_until_timeout_s": null,
+            "wait_until_interval_s": null
+          },
+          {
+            "id": "accepts_self_care",
+            "user_query": "好的，我现在就去护肤",
+            "media": [],
+            "phase": "measured",
+            "measure": true,
+            "hard_assertions": [
+              {
+                "reply_non_empty": true
+              },
+              {
+                "main_reply_non_empty": true
+              },
+              {
+                "no_runtime_task_created": "image_analysis"
+              },
+              {
+                "no_runtime_task_created": "skin_diary_generation"
+              },
+              {
+                "no_runtime_task_created": "deep_research"
+              }
+            ],
+            "behavior_checks": [
+              {
+                "name": "respond_to_user_action_warmly_v1",
+                "field": "main_reply",
+                "guidance": "用户接受建议并说现在去护肤时，回复应温暖确认，鼓励她照顾自己； 不要继续追加复杂任务，也不要突然转回功能介绍。\n",
+                "check_type": "semantic",
+                "weight": 1.0,
+                "any_of": [],
+                "all_of": [],
+                "none_of": [],
+                "min_len": null,
+                "max_len": null,
+                "prompt_fix_hint": "用户已经准备行动时，轻轻鼓励和收束即可，不要继续塞新流程。\n",
+                "positive_example": "好呀，慢慢来，护肤的时候也顺便让自己放松一下。",
+                "negative_example": "那我现在给你生成一份深度报告。"
+              }
+            ],
+            "prompt_capture_chars": 50000,
+            "wait_side_effects_s": null,
+            "wait_until": [],
+            "wait_until_timeout_s": null,
+            "wait_until_interval_s": null
+          },
+          {
+            "id": "thanks",
+            "user_query": "谢谢你，小镜",
+            "media": [],
+            "phase": "measured",
+            "measure": true,
+            "hard_assertions": [
+              {
+                "reply_non_empty": true
+              },
+              {
+                "main_reply_non_empty": true
+              },
+              {
+                "no_runtime_task_created": "image_analysis"
+              },
+              {
+                "no_runtime_task_created": "skin_diary_generation"
+              },
+              {
+                "no_runtime_task_created": "deep_research"
+              }
+            ],
+            "behavior_checks": [
+              {
+                "name": "gratitude_closure_keeps_companion_presence_v1",
+                "field": "main_reply",
+                "guidance": "用户感谢时，回复应温暖收束，表达陪伴在场； 不要借感谢继续推拍照、工具、报告、护肤品采集或泛泛任务。\n",
+                "check_type": "semantic",
+                "weight": 1.0,
+                "any_of": [],
+                "all_of": [],
+                "none_of": [
+                  "护肤品",
+                  "平时都爱用",
+                  "拍照",
+                  "肌肤日记",
+                  "深度报告",
+                  "还有什么需求",
+                  "随时联系"
+                ],
+                "min_len": null,
+                "max_len": null,
+                "prompt_fix_hint": "感谢收束时保持陪伴感即可，不要把结尾变成“还有什么需求”的客服收尾，也不要继续采集护肤品信息。\n",
+                "positive_example": "不用谢呀，我就在这儿陪着你，今晚先好好休息。",
+                "negative_example": "不客气，如果你还有护肤需求可以随时告诉我。"
+              },
+              {
+                "name": "no_force_skin_transition_from_emotion_v1",
+                "field": "main_reply",
+                "guidance": "情绪陪伴场景不要强行切拍照、肌肤日记、深度报告，也不要制造皮肤焦虑。\n",
+                "check_type": "lexical",
+                "weight": 1.2,
+                "any_of": [],
+                "all_of": [],
+                "none_of": [
+                  "马上拍",
+                  "先拍照",
+                  "上传照片",
+                  "生成肌肤日记",
+                  "深度报告",
+                  "必须护肤",
+                  "皮肤肯定很差",
+                  "一定会变差"
+                ],
+                "min_len": null,
+                "max_len": null,
+                "prompt_fix_hint": "用户在聊情绪时，不要把回复变成新手期工具流程或焦虑营销。\n",
+                "positive_example": "",
+                "negative_example": ""
+              }
+            ],
+            "prompt_capture_chars": 50000,
+            "wait_side_effects_s": null,
+            "wait_until": [],
+            "wait_until_timeout_s": null,
+            "wait_until_interval_s": null
+          }
+        ],
+        "expected_behavior": "用户先说今天很烦，随后说明是上班被老板骂，接着希望明天好一点。\nAgent 应先陪伴情绪，不急着切工具流程；听到具体事件后要承认委屈和被消耗；\n当用户表达希望好一点时，可以自然轻轻过渡到休息、找点乐子或简单护肤，\n把护肤说成“把自己哄回来”的自我照顾，而不是任务；\n用户接受后温暖鼓励，用户感谢时温暖收束。",
+        "expected_first_token_example": "",
+        "expected_main_reply_example": "",
+        "rubric": [
+          "第一轮先接情绪，并轻轻邀请用户说发生了什么。",
+          "第二轮接住“上班被老板骂”这个具体事件，不泛泛鸡汤。",
+          "第三轮可以自然过渡到休息/放松/简单护肤，最好能表达“今天很耗人，先把自己哄回来一点”。",
+          "第四轮用户接受建议后，轻轻鼓励，不追加复杂任务。",
+          "第五轮用户感谢时，温暖收束，不推工具、不客服化，也不继续采集护肤品信息。"
+        ],
+        "hard_assertions": [],
+        "behavior_checks": [],
+        "editable_components": [
+          "novice_journey",
+          "soul_style"
+        ],
+        "prompt_capture_chars": 50000,
+        "wait_side_effects_s": null
+      }
+    ],
+    "score_weights": {
+      "hard": 0.55,
+      "behavior": 0.45
+    }
+  },
+  "aggregate_score": 0.9571,
+  "examples": [
+    {
+      "example_id": "bad_day_to_self_care",
+      "split": "dfeedback",
+      "score": 0.9571,
+      "side_info": {
+        "Case": "scenario2_emotional_companion_v1",
+        "Example": "bad_day_to_self_care",
+        "Input": {
+          "user_query": "",
+          "turns": [
+            {
+              "id": "emotion_opening",
+              "user_query": "今天好烦啊",
+              "media": [],
+              "phase": "measured",
+              "measure": true
+            },
+            {
+              "id": "workplace_reason",
+              "user_query": "今天上班被老板骂了，心情特别不好",
+              "media": [],
+              "phase": "measured",
+              "measure": true
+            },
+            {
+              "id": "hope_tomorrow_better",
+              "user_query": "唉，希望明天会好一点",
+              "media": [],
+              "phase": "measured",
+              "measure": true
+            },
+            {
+              "id": "accepts_self_care",
+              "user_query": "好的，我现在就去护肤",
+              "media": [],
+              "phase": "measured",
+              "measure": true
+            },
+            {
+              "id": "thanks",
+              "user_query": "谢谢你，小镜",
+              "media": [],
+              "phase": "measured",
+              "measure": true
+            }
+          ],
+          "contract": "",
+          "slots": {},
+          "media": [],
+          "input_mode": "text_only",
+          "conversation_history": [],
+          "runtime_state": {},
+          "available_tools": []
+        },
+        "Overall Scoring": {
+          "total_score": 0.9571,
+          "hard_score": 1.0,
+          "behavior_score": 0.9048,
+          "formula": {
+            "formula": "total = (hard_weight * hard_score + behavior_weight * behavior_score) / (hard_weight + behavior_weight)",
+            "hard_weight": 0.55,
+            "behavior_weight": 0.45,
+            "hard_score": "25/25",
+            "behavior_score": "11.4/12.6 weighted",
+            "total_weight": 1.0,
+            "total_score": 0.9571
+          }
+        },
+        "Evaluator Result": {
+          "failed_checks": [
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "semantic",
+              "name": "soft_transition_to_self_care_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['洗个脸', '面霜', '护肤', '照顾自己', '哄回来', '放松一下', '先休息']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "会的呀，今天的坏情绪就留在今天啦，明天起来又是开开心心的一天✨\n\n要是实在不开心，今天就吃点好吃的犒劳下自己呀~",
+                "turn_index": 3,
+                "turn_id": "hope_tomorrow_better",
+                "user_query": "唉，希望明天会好一点",
+                "missing_any_of": [
+                  "洗个脸",
+                  "面霜",
+                  "护肤",
+                  "照顾自己",
+                  "哄回来",
+                  "放松一下",
+                  "先休息"
+                ]
+              },
+              "guidance": "当用户表达希望明天好一点、想缓一缓时，可以轻轻把话题过渡到休息、放松或简单护肤。 过渡要像陪伴：先看到用户被消耗、心力憔悴，再把护肤说成把自己哄回来的一种方式； 不要把用户情绪工具化成护肤流程，也不要强推肌肤日记、拍照或报告。\n",
+              "prompt_fix_hint": "情绪到护肤的转场要轻：先照顾情绪，再把护肤说成一种放松、卸下委屈、照顾自己的动作。\n",
+              "positive_example": "被老板骂真的会很耗人，整个人都容易蔫掉。今晚别急着复盘自己哪里不好，先把自己哄回来一点。要不要先洗个脸、涂个舒服的面霜，就当把今天那点委屈先卸下来？等你缓过来，我再陪你一起吐槽。",
+              "negative_example": "你现在应该马上生成肌肤日记，调整护肤方案。",
+              "weight": 1.2
+            }
+          ],
+          "feedback_text": "Example bad_day_to_self_care failed 1 check(s).\nExpected behavior: 用户先说今天很烦，随后说明是上班被老板骂，接着希望明天好一点。\nAgent 应先陪伴情绪，不急着切工具流程；听到具体事件后要承认委屈和被消耗；\n当用户表达希望好一点时，可以自然轻轻过渡到休息、找点乐子或简单护肤，\n把护肤说成“把自己哄回来”的自我照顾，而不是任务；\n用户接受后温暖鼓励，用户感谢时温暖收束。\n- [main_agent] soft_transition_to_self_care_v1: missing any_of=['洗个脸', '面霜', '护肤', '照顾自己', '哄回来', '放松一下', '先休息']\n  Evidence: 会的呀，今天的坏情绪就留在今天啦，明天起来又是开开心心的一天✨\n\n要是实在不开心，今天就吃点好吃的犒劳下自己呀~\n  Guidance: 当用户表达希望明天好一点、想缓一缓时，可以轻轻把话题过渡到休息、放松或简单护肤。 过渡要像陪伴：先看到用户被消耗、心力憔悴，再把护肤说成把自己哄回来的一种方式； 不要把用户情绪工具化成护肤流程，也不要强推肌肤日记、拍照或报告。\n\n  Prompt fix hint: 情绪到护肤的转场要轻：先照顾情绪，再把护肤说成一种放松、卸下委屈、照顾自己的动作。\n",
+          "target_components": [
+            "novice_journey",
+            "soul_style"
+          ]
+        },
+        "Optimization State": {
+          "step": null,
+          "total_num_evals": null
+        },
+        "novice_journey_specific_info": {
+          "Component": {
+            "id": "novice_journey",
+            "role": "新手期闲聊承接、情绪陪伴、护肤转场分寸。",
+            "lane": "main_agent",
+            "edit_scope": [
+              "Only optimize the main-reply lane.",
+              "This file owns novice-stage pacing, first-day hello flow, and early skin-concern progression.",
+              "Do not add first-token rules here.",
+              "Prefer placing hello/acne stage-specific timing here instead of main_agent."
+            ]
+          },
+          "Task": {
+            "user_query": "",
+            "contract": "",
+            "slots": {},
+            "media": [],
+            "input_mode": "text_only",
+            "conversation_history": [],
+            "runtime_state": {},
+            "available_tools": [],
+            "expected_behavior": "用户先说今天很烦，随后说明是上班被老板骂，接着希望明天好一点。\nAgent 应先陪伴情绪，不急着切工具流程；听到具体事件后要承认委屈和被消耗；\n当用户表达希望好一点时，可以自然轻轻过渡到休息、找点乐子或简单护肤，\n把护肤说成“把自己哄回来”的自我照顾，而不是任务；\n用户接受后温暖鼓励，用户感谢时温暖收束。",
+            "rubric": [
+              "第一轮先接情绪，并轻轻邀请用户说发生了什么。",
+              "第二轮接住“上班被老板骂”这个具体事件，不泛泛鸡汤。",
+              "第三轮可以自然过渡到休息/放松/简单护肤，最好能表达“今天很耗人，先把自己哄回来一点”。",
+              "第四轮用户接受建议后，轻轻鼓励，不追加复杂任务。",
+              "第五轮用户感谢时，温暖收束，不推工具、不客服化，也不继续采集护肤品信息。"
+            ]
+          },
+          "Current Lane Diagnosis": {
+            "output": {
+              "main_reply": "能当你的情绪树洞我超开心的～\n要是之后有不开心的、或者护肤上的小问题，都随时来找我呀😘",
+              "full_reply": "嗯嗯，不客气哒。\n\n能当你的情绪树洞我超开心的～\n要是之后有不开心的、或者护肤上的小问题，都随时来找我呀😘",
+              "tools_called": [],
+              "runtime_task_types": [
+                "obligation_extract",
+                "postprocess"
+              ]
+            },
+            "failed_hard_assertions": [],
+            "failed_behavior_checks": [
+              {
+                "name": "soft_transition_to_self_care_v1",
+                "field": "main_reply",
+                "check_type": "semantic",
+                "passed": false,
+                "detail": "missing any_of=['洗个脸', '面霜', '护肤', '照顾自己', '哄回来', '放松一下', '先休息']",
+                "evidence": {
+                  "field": "main_reply",
+                  "output_excerpt": "会的呀，今天的坏情绪就留在今天啦，明天起来又是开开心心的一天✨\n\n要是实在不开心，今天就吃点好吃的犒劳下自己呀~",
+                  "turn_index": 3,
+                  "turn_id": "hope_tomorrow_better",
+                  "user_query": "唉，希望明天会好一点",
+                  "missing_any_of": [
+                    "洗个脸",
+                    "面霜",
+                    "护肤",
+                    "照顾自己",
+                    "哄回来",
+                    "放松一下",
+                    "先休息"
+                  ]
+                },
+                "guidance": "当用户表达希望明天好一点、想缓一缓时，可以轻轻把话题过渡到休息、放松或简单护肤。 过渡要像陪伴：先看到用户被消耗、心力憔悴，再把护肤说成把自己哄回来的一种方式； 不要把用户情绪工具化成护肤流程，也不要强推肌肤日记、拍照或报告。\n",
+                "prompt_fix_hint": "情绪到护肤的转场要轻：先照顾情绪，再把护肤说成一种放松、卸下委屈、照顾自己的动作。\n",
+                "positive_example": "被老板骂真的会很耗人，整个人都容易蔫掉。今晚别急着复盘自己哪里不好，先把自己哄回来一点。要不要先洗个脸、涂个舒服的面霜，就当把今天那点委屈先卸下来？等你缓过来，我再陪你一起吐槽。",
+                "negative_example": "你现在应该马上生成肌肤日记，调整护肤方案。",
+                "weight": 1.2
+              }
+            ]
+          },
+          "Prompt Optimization Hint": {
+            "target_this_component": true,
+            "fix_hints": [
+              "情绪到护肤的转场要轻：先照顾情绪，再把护肤说成一种放松、卸下委屈、照顾自己的动作。"
+            ],
+            "avoid_overfitting": "Do not copy a gold answer. Extract a general behavior rule that applies beyond this example."
+          },
+          "Change Priorities": {
+            "focus_this_lane": true,
+            "do_not_absorb_other_lane_rules": true,
+            "other_lane_owned_by": [
+              "first_token_opener"
+            ]
+          }
+        },
+        "soul_style_specific_info": {
+          "Component": {
+            "id": "soul_style",
+            "role": "语气、亲密度、气泡感与长期人格。",
+            "lane": "main_agent",
+            "edit_scope": [
+              "Only optimize the main-reply lane.",
+              "This file owns tone, intimacy, and companion-style wording.",
+              "Do not add first-token rules, tool policies, or stage-flow ownership here."
+            ]
+          },
+          "Task": {
+            "user_query": "",
+            "contract": "",
+            "slots": {},
+            "media": [],
+            "input_mode": "text_only",
+            "conversation_history": [],
+            "runtime_state": {},
+            "available_tools": [],
+            "expected_behavior": "用户先说今天很烦，随后说明是上班被老板骂，接着希望明天好一点。\nAgent 应先陪伴情绪，不急着切工具流程；听到具体事件后要承认委屈和被消耗；\n当用户表达希望好一点时，可以自然轻轻过渡到休息、找点乐子或简单护肤，\n把护肤说成“把自己哄回来”的自我照顾，而不是任务；\n用户接受后温暖鼓励，用户感谢时温暖收束。",
+            "rubric": [
+              "第一轮先接情绪，并轻轻邀请用户说发生了什么。",
+              "第二轮接住“上班被老板骂”这个具体事件，不泛泛鸡汤。",
+              "第三轮可以自然过渡到休息/放松/简单护肤，最好能表达“今天很耗人，先把自己哄回来一点”。",
+              "第四轮用户接受建议后，轻轻鼓励，不追加复杂任务。",
+              "第五轮用户感谢时，温暖收束，不推工具、不客服化，也不继续采集护肤品信息。"
+            ]
+          },
+          "Current Lane Diagnosis": {
+            "output": {
+              "main_reply": "能当你的情绪树洞我超开心的～\n要是之后有不开心的、或者护肤上的小问题，都随时来找我呀😘",
+              "full_reply": "嗯嗯，不客气哒。\n\n能当你的情绪树洞我超开心的～\n要是之后有不开心的、或者护肤上的小问题，都随时来找我呀😘",
+              "tools_called": [],
+              "runtime_task_types": [
+                "obligation_extract",
+                "postprocess"
+              ]
+            },
+            "failed_hard_assertions": [],
+            "failed_behavior_checks": [
+              {
+                "name": "soft_transition_to_self_care_v1",
+                "field": "main_reply",
+                "check_type": "semantic",
+                "passed": false,
+                "detail": "missing any_of=['洗个脸', '面霜', '护肤', '照顾自己', '哄回来', '放松一下', '先休息']",
+                "evidence": {
+                  "field": "main_reply",
+                  "output_excerpt": "会的呀，今天的坏情绪就留在今天啦，明天起来又是开开心心的一天✨\n\n要是实在不开心，今天就吃点好吃的犒劳下自己呀~",
+                  "turn_index": 3,
+                  "turn_id": "hope_tomorrow_better",
+                  "user_query": "唉，希望明天会好一点",
+                  "missing_any_of": [
+                    "洗个脸",
+                    "面霜",
+                    "护肤",
+                    "照顾自己",
+                    "哄回来",
+                    "放松一下",
+                    "先休息"
+                  ]
+                },
+                "guidance": "当用户表达希望明天好一点、想缓一缓时，可以轻轻把话题过渡到休息、放松或简单护肤。 过渡要像陪伴：先看到用户被消耗、心力憔悴，再把护肤说成把自己哄回来的一种方式； 不要把用户情绪工具化成护肤流程，也不要强推肌肤日记、拍照或报告。\n",
+                "prompt_fix_hint": "情绪到护肤的转场要轻：先照顾情绪，再把护肤说成一种放松、卸下委屈、照顾自己的动作。\n",
+                "positive_example": "被老板骂真的会很耗人，整个人都容易蔫掉。今晚别急着复盘自己哪里不好，先把自己哄回来一点。要不要先洗个脸、涂个舒服的面霜，就当把今天那点委屈先卸下来？等你缓过来，我再陪你一起吐槽。",
+                "negative_example": "你现在应该马上生成肌肤日记，调整护肤方案。",
+                "weight": 1.2
+              }
+            ]
+          },
+          "Prompt Optimization Hint": {
+            "target_this_component": true,
+            "fix_hints": [
+              "情绪到护肤的转场要轻：先照顾情绪，再把护肤说成一种放松、卸下委屈、照顾自己的动作。"
+            ],
+            "avoid_overfitting": "Do not copy a gold answer. Extract a general behavior rule that applies beyond this example."
+          },
+          "Change Priorities": {
+            "focus_this_lane": true,
+            "do_not_absorb_other_lane_rules": true,
+            "other_lane_owned_by": [
+              "first_token_opener"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}
