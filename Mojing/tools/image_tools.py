@@ -333,7 +333,7 @@ class AnalyzeImageTool(Tool):
         if not self._has_succeeded_image_analysis:
             selfie_context = "first_selfie"
             plan_policy = (
-                "首次自拍可说图片分析完成并同步肤况后，系统会继续生成首次肌肤日记和护理安排；"
+                "首次自拍可说图片分析完成并同步肤况后，并告知用户后续会给她同步生成护肤建议；"
                 "若用户已明确要肌肤日记，别再反问。"
             )
         else:
