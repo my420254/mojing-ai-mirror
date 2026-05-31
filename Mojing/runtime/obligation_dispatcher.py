@@ -38,14 +38,16 @@ async def dispatch_obligations_for_dependency(
     user_profile = await _load_user_profile(document_repo, tenant_key)
     dispatched: list[dict[str, Any]] = []
     dispatched_actions: set[str] = set()
-    for obligation in pending:
+    eligible = [
+        obligation
+        for obligation in pending
+        if _matches_dependency_source(obligation, source_task_id=source_task_id)
+    ]
+    eligible.sort(key=lambda obligation: 0 if _dependency_ref_id(obligation) else 1)
+    for obligation in eligible:
         action_type = str(obligation.get("action_type") or "").strip()
         if action_type in dispatched_actions:
-            await obligation_repo.cancel_pending(
-                tenant_key=tenant_key,
-                session_key=obligation.get("session_key"),
-                action_type=action_type,
-            )
+            await _cancel_duplicate_obligation(obligation_repo, obligation)
             logger.info(
                 "obligation duplicate pending cancelled: tenant={} action={} obligation={}",
                 tenant_key,
@@ -97,11 +99,6 @@ async def dispatch_obligations_for_dependency(
         })
         if action_type:
             dispatched_actions.add(action_type)
-            await obligation_repo.cancel_pending(
-                tenant_key=tenant_key,
-                session_key=obligation.get("session_key"),
-                action_type=action_type,
-            )
         logger.info(
             "obligation dispatched: tenant={} obligation={} action={} task_id={} queue_id={}",
             tenant_key,
@@ -111,6 +108,36 @@ async def dispatch_obligations_for_dependency(
             queue_id,
         )
     return dispatched
+
+
+def _matches_dependency_source(obligation: dict[str, Any], *, source_task_id: str) -> bool:
+    ref_id = _dependency_ref_id(obligation)
+    if ref_id:
+        return ref_id == str(source_task_id or "").strip()
+    payload = obligation.get("payload") if isinstance(obligation, dict) else {}
+    if isinstance(payload, dict) and payload.get("dependency_ref_required"):
+        return False
+    return True
+
+
+def _dependency_ref_id(obligation: dict[str, Any]) -> str:
+    payload = obligation.get("payload") if isinstance(obligation, dict) else {}
+    if not isinstance(payload, dict):
+        return ""
+    return str(payload.get("dependency_ref_id") or "").strip()
+
+
+async def _cancel_duplicate_obligation(
+    obligation_repo: "ObligationRepository",
+    obligation: dict[str, Any],
+) -> None:
+    cancel_one = getattr(obligation_repo, "cancel_pending_obligation", None)
+    if not callable(cancel_one):
+        return
+    obligation_id = str(obligation.get("obligation_id") or "").strip()
+    if not obligation_id:
+        return
+    await cancel_one(obligation_id=obligation_id)
 
 
 async def _load_user_profile(

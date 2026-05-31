@@ -20,11 +20,13 @@ class _RuntimeTaskRepo:
         *,
         task_types: list[str],
         limit: int,
+        claimed_by_values=None,
         claimed_by_hosts=None,
     ) -> list[dict[str, Any]]:
         self.list_wait_external_calls.append({
             "task_types": list(task_types),
             "limit": limit,
+            "claimed_by_values": tuple(claimed_by_values or ()),
             "claimed_by_hosts": tuple(claimed_by_hosts or ()),
         })
         del limit
@@ -156,6 +158,7 @@ class WaitExternalTaskMonitorTest(unittest.IsolatedAsyncioTestCase):
         await monitor.check_once()
 
         self.assertTrue(runtime_repo.list_wait_external_calls[0]["claimed_by_hosts"])
+        self.assertEqual(runtime_repo.list_wait_external_calls[0]["claimed_by_values"], ())
         self.assertEqual(runtime_repo.succeeded, [("task-1", "image analysis profile synced to USER.md")])
         self.assertEqual(image_repo.succeeded, [("job-1", 123)])
         self.assertEqual(skin_repo.calls[0]["message_id"], "msg-1")
@@ -163,6 +166,24 @@ class WaitExternalTaskMonitorTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(activation_service.requests), 1)
         self.assertEqual(activation_service.requests[0].activation_kind, "image_analysis_completion")
         self.assertEqual(activation_service.requests[0].business_ref_id, "123")
+
+    async def test_monitor_passes_exact_claimed_by_values_when_configured(self) -> None:
+        runtime_repo = _RuntimeTaskRepo([])
+        monitor = WaitExternalTaskMonitor(
+            runtime_task_repo=runtime_repo,  # type: ignore[arg-type]
+            deep_report_repo=_DeepReportRepo(),  # type: ignore[arg-type]
+            skin_profile_repo=_SkinProfileRepo(),  # type: ignore[arg-type]
+            skincare_cabinet_repo=_SkincareCabinetRepo(),  # type: ignore[arg-type]
+            claimed_by_values=("image_analysis:host:abc", "deep_research:host:abc"),
+            claimed_by_hosts=("host",),
+        )
+
+        await monitor.check_once()
+
+        self.assertEqual(
+            runtime_repo.list_wait_external_calls[0]["claimed_by_values"],
+            ("image_analysis:host:abc", "deep_research:host:abc"),
+        )
 
     async def test_image_profile_enqueues_skin_profile_sync_when_runtime_is_available(self) -> None:
         task = {

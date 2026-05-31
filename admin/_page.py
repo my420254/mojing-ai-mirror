@@ -1049,10 +1049,12 @@ function makeMsgRow(box, role) {
   return { bubbleEl, metaEl };
 }
 
-// 把累计文本按 \n\n 切成多个气泡，与 rows 数组同步（流式 / 历史共用）
+// 把累计文本按单个真实换行切成多个气泡，与 rows 数组同步（流式 / 历史共用）
 // rows 是外部维护的 [{bubbleEl, metaEl}] 数组，本函数只新增不删除。
 function syncAssistantBubbles(box, rows, fullText) {
-  const parts = fullText.split('\n\n');
+  const normalized = String(fullText || '').replace(/\r\n/g, '\n').replace(/\n{2,}/g, '\n');
+  const parts = normalized.split('\n');
+  if (parts.length > 1 && parts[parts.length - 1] === '') parts.pop();
   while (rows.length < parts.length) {
     rows.push(makeMsgRow(box, 'assistant'));
   }
@@ -1152,7 +1154,7 @@ async function loadChatHistory() {
     const merged = [];
     for (const m of data.messages) {
       if (merged.length > 0 && m.role === 'assistant' && merged[merged.length - 1].role === 'assistant') {
-        merged[merged.length - 1].content += '\n\n' + m.content;
+        merged[merged.length - 1].content += '\n' + m.content;
       } else {
         merged.push(Object.assign({}, m));
       }
@@ -1160,7 +1162,7 @@ async function loadChatHistory() {
     merged.forEach(m => {
       const role = m.role === 'user' ? 'user' : 'assistant';
       if (role === 'assistant') {
-        // 助手消息按 \n\n 拆成多个气泡
+        // 助手消息按单个真实换行拆成多个气泡
         syncAssistantBubbles(box, [], m.content || '');
       } else {
         const { bubbleEl } = makeMsgRow(box, role);
@@ -1619,7 +1621,7 @@ async function initSkinDiarySession(activate) {
       const merged = [];
       for (const m of data.messages) {
         if (merged.length > 0 && m.role === 'assistant' && merged[merged.length - 1].role === 'assistant') {
-          merged[merged.length - 1].content += '\n\n' + m.content;
+          merged[merged.length - 1].content += '\n' + m.content;
         } else { merged.push(Object.assign({}, m)); }
       }
       merged.forEach(m => {
@@ -1815,7 +1817,7 @@ async function initDeepReportSession() {
       const merged = [];
       for (const m of data.messages) {
         if (merged.length > 0 && m.role === 'assistant' && merged[merged.length - 1].role === 'assistant') {
-          merged[merged.length - 1].content += '\n\n' + m.content;
+          merged[merged.length - 1].content += '\n' + m.content;
         } else { merged.push(Object.assign({}, m)); }
       }
       merged.forEach(m => {

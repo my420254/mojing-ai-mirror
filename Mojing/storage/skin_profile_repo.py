@@ -81,6 +81,16 @@ class SkinProfileRepository:
         if image_id:
             candidates.append(("analysis_id = %s", image_id))
 
+        if message_id:
+            return await self._fetch_one_profile(
+                """
+                WHERE tenant_key = %s AND created_at >= %s AND message_id = %s
+                ORDER BY created_at DESC
+                LIMIT 1
+                """,
+                (tenant_key, since, message_id),
+            )
+
         if not candidates:
             return await self._fetch_one_profile(
                 """

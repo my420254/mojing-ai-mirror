@@ -53,9 +53,11 @@ class ColdPathHook(PostrunHook):
         *,
         cache_repo: Any | None = None,
         cache_window_turns: int = _COLD_PATH_WINDOW_TURNS,
+        runtime_task_repo: Any | None = None,
     ) -> None:
         self._llm = llm
         self._obligation_repo = obligation_repo
+        self._runtime_task_repo = runtime_task_repo
         self._cache_repo = cache_repo
         self._cache_window_turns = max(1, int(cache_window_turns or _COLD_PATH_WINDOW_TURNS))
         self._system_prompt, self._user_template = _load_split_prompt(_COLD_PATH_PROMPT_PATH)
@@ -160,16 +162,19 @@ class ColdPathHook(PostrunHook):
                 )
                 continue
             dependency_type = item.get("dependency_type") or ""
+            evidence = _build_evidence(ctx, item)
+            payload = _build_payload(ctx, item)
+            if dependency_type == DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED:
+                await self._bind_recent_active_image_dependency(payload, ctx)
+            _copy_dependency_binding_to_evidence(evidence, payload)
             existing = await self._obligation_repo.find_pending_action(
                 tenant_key=ctx.tenant_key,
                 session_key=ctx.session_key,
                 action_type=action_type,
                 dependency_type=dependency_type,
             )
-            if existing:
+            if existing and _same_dependency_scope(existing, payload):
                 continue
-            evidence = _build_evidence(ctx, item)
-            payload = _build_payload(ctx, item)
             dedupe_key = _dedupe_key(
                 tenant_key=ctx.tenant_key,
                 session_key=ctx.session_key,
@@ -197,6 +202,58 @@ class ColdPathHook(PostrunHook):
             )
 
         return created, cancelled
+
+    async def _bind_recent_active_image_dependency(
+        self,
+        payload: dict[str, Any],
+        ctx: TurnContext,
+    ) -> None:
+        if payload.get("dependency_ref_id"):
+            return
+        finder = getattr(self._runtime_task_repo, "find_latest_active_task_for", None)
+        if not callable(finder):
+            if not payload.get("dependency_ref_required"):
+                payload["dependency_ref_required"] = True
+            return
+
+        try:
+            task = await finder(
+                tenant_key=ctx.tenant_key,
+                session_key=ctx.session_key,
+                task_type="image_analysis",
+            )
+        except Exception as exc:
+            logger.warning(
+                "cold_path active image dependency lookup failed tenant={} session={} err={}",
+                ctx.tenant_key,
+                ctx.session_key,
+                exc,
+            )
+            task = None
+
+        task_data = _task_record_to_dict(task)
+        task_id = str(task_data.get("task_id") or "").strip()
+        if not task_id:
+            payload["dependency_ref_required"] = True
+            return
+
+        input_json = task_data.get("input_json")
+        if not isinstance(input_json, dict):
+            input_json = task_data.get("payload") if isinstance(task_data.get("payload"), dict) else {}
+        binding = _dependency_binding(
+            task_id=task_id,
+            business_ref_type=str(task_data.get("business_ref_type") or "").strip(),
+            business_ref_id=str(
+                task_data.get("business_ref_id")
+                or input_json.get("job_id")
+                or input_json.get("message_id")
+                or ""
+            ).strip(),
+            source="runtime_task_active_lookup",
+        )
+        payload.update(binding)
+        payload.pop("dependency_ref_required", None)
+        payload.pop("dependency_media_count", None)
 
 
 def _fill_user_template(
@@ -404,6 +461,9 @@ def _build_payload(ctx: TurnContext, item: dict[str, Any]) -> dict[str, Any]:
     payload = dict(raw) if isinstance(raw, dict) else {}
     payload.setdefault("source", "cold_path")
     payload.setdefault("origin_session_key", ctx.session_key)
+    dependency_type = str(item.get("dependency_type") or "").strip()
+    if dependency_type == DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED:
+        _apply_current_image_analysis_dependency(payload, ctx)
     action_type = str(item.get("action_type") or "").strip()
     if action_type == ACTION_GENERATE_DEEP_REPORT:
         payload.setdefault("user_query", _short_text(ctx.user_message, ctx.assistant_reply))
@@ -416,6 +476,164 @@ def _build_payload(ctx: TurnContext, item: dict[str, Any]) -> dict[str, Any]:
         generation_input["evidence"] = _short_text(ctx.user_message, ctx.assistant_reply)
     payload["generation_input"] = generation_input
     return payload
+
+
+def _apply_current_image_analysis_dependency(payload: dict[str, Any], ctx: TurnContext) -> None:
+    binding = _current_image_analysis_dependency(ctx)
+    if binding:
+        for key, value in binding.items():
+            if value:
+                payload[key] = value
+        return
+    if ctx.media:
+        payload.setdefault("dependency_ref_required", True)
+        payload.setdefault("dependency_media_count", len(ctx.media))
+
+
+def _current_image_analysis_dependency(ctx: TurnContext) -> dict[str, str]:
+    for invocation in reversed(ctx.tool_invocations or []):
+        if not isinstance(invocation, dict):
+            continue
+        if str(invocation.get("tool_name") or "").strip() != "analyze_image":
+            continue
+        task_id = str(invocation.get("runtime_task_id") or "").strip()
+        if not task_id:
+            continue
+        return _dependency_binding(
+            task_id=task_id,
+            business_ref_type=str(invocation.get("business_ref_type") or "").strip(),
+            business_ref_id=str(invocation.get("business_ref_id") or "").strip(),
+            source="tool_invocation",
+        )
+
+    for result in reversed(ctx.tool_results or []):
+        parsed = _tool_result_payload(result)
+        if not parsed:
+            continue
+        tool_name = str(parsed.get("tool") or result.get("tool_name") or "").strip()
+        if tool_name != "analyze_image":
+            continue
+        task_id = str(parsed.get("task_id") or parsed.get("runtime_task_id") or "").strip()
+        if not task_id:
+            continue
+        return _dependency_binding(
+            task_id=task_id,
+            business_ref_type=str(parsed.get("business_ref_type") or "").strip(),
+            business_ref_id=str(parsed.get("business_ref_id") or parsed.get("job_id") or "").strip(),
+            source="tool_result",
+        )
+
+    for task in reversed(ctx.runtime_tasks or []):
+        if not isinstance(task, dict):
+            continue
+        if str(task.get("task_type") or "").strip() != "image_analysis":
+            continue
+        task_id = str(task.get("task_id") or "").strip()
+        if not task_id:
+            continue
+        input_json = task.get("input_json") if isinstance(task.get("input_json"), dict) else {}
+        return _dependency_binding(
+            task_id=task_id,
+            business_ref_type=str(task.get("business_ref_type") or "").strip(),
+            business_ref_id=str(
+                task.get("business_ref_id")
+                or input_json.get("job_id")
+                or input_json.get("message_id")
+                or ""
+            ).strip(),
+            source="runtime_task",
+        )
+
+    return {}
+
+
+def _dependency_binding(
+    *,
+    task_id: str,
+    business_ref_type: str,
+    business_ref_id: str,
+    source: str,
+) -> dict[str, str]:
+    binding = {
+        "dependency_ref_type": "runtime_task",
+        "dependency_ref_id": task_id,
+        "dependency_binding_source": source,
+    }
+    if business_ref_type:
+        binding["dependency_business_ref_type"] = business_ref_type
+    if business_ref_id:
+        binding["dependency_business_ref_id"] = business_ref_id
+    return binding
+
+
+def _tool_result_payload(result: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(result, dict):
+        return {}
+    raw = result.get("result")
+    if raw is None:
+        raw = result.get("content")
+    if isinstance(raw, dict):
+        return raw
+    if isinstance(raw, str):
+        parsed = _parse_json_safe(raw)
+        return parsed if isinstance(parsed, dict) else {}
+    return {}
+
+
+def _task_record_to_dict(task: Any) -> dict[str, Any]:
+    if task is None:
+        return {}
+    if isinstance(task, dict):
+        return dict(task)
+    if hasattr(task, "to_dict"):
+        try:
+            data = task.to_dict()
+        except Exception:
+            return {}
+        return data if isinstance(data, dict) else {}
+    return {}
+
+
+def _copy_dependency_binding_to_evidence(evidence: dict[str, Any], payload: dict[str, Any]) -> None:
+    for key in (
+        "dependency_ref_type",
+        "dependency_ref_id",
+        "dependency_business_ref_type",
+        "dependency_business_ref_id",
+        "dependency_binding_source",
+        "dependency_ref_required",
+        "dependency_media_count",
+    ):
+        value = payload.get(key)
+        if value:
+            evidence.setdefault(key, value)
+
+
+def _same_dependency_scope(existing: dict[str, Any], payload: dict[str, Any]) -> bool:
+    existing_payload = existing.get("payload") if isinstance(existing, dict) else {}
+    existing_ref = _payload_dependency_ref(existing_payload)
+    payload_ref = _payload_dependency_ref(payload)
+    if existing_ref or payload_ref:
+        return existing_ref == payload_ref
+
+    existing_required = _payload_dependency_ref_required(existing_payload)
+    payload_required = _payload_dependency_ref_required(payload)
+    if existing_required or payload_required:
+        return existing_required == payload_required
+
+    return True
+
+
+def _payload_dependency_ref(payload: Any) -> str:
+    if not isinstance(payload, dict):
+        return ""
+    return str(payload.get("dependency_ref_id") or "").strip()
+
+
+def _payload_dependency_ref_required(payload: Any) -> bool:
+    if not isinstance(payload, dict):
+        return False
+    return bool(payload.get("dependency_ref_required"))
 
 
 def _short_text(*parts: str) -> str:
@@ -437,6 +655,11 @@ def _dedupe_key(
             "session_key": session_key,
             "action_type": action_type,
             "dependency_type": dependency_type,
+            "dependency_ref_type": str(evidence.get("dependency_ref_type") or ""),
+            "dependency_ref_id": str(evidence.get("dependency_ref_id") or ""),
+            "dependency_business_ref_id": str(evidence.get("dependency_business_ref_id") or ""),
+            "dependency_ref_required": bool(evidence.get("dependency_ref_required")),
+            "dependency_media_count": int(evidence.get("dependency_media_count") or 0),
             "user": str(evidence.get("user_message") or "")[:240],
             "assistant": str(evidence.get("assistant_reply") or "")[:240],
         },

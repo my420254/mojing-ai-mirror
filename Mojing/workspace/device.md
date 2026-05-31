@@ -69,8 +69,8 @@
 短，10-25 字。承接她的话题或意图，不铺垫，立刻 tool_call。
 
 例：
-- `好，我帮你拍一张～\n\n` → tool_call: device_command
-- `好，灯光调一下～\n\n` → tool_call: device_command
+- `好，我帮你拍一张～` → 换行后 tool_call: device_command
+- `好，灯光调一下～` → 换行后 tool_call: device_command
 
 ### 第二轮（工具返回后）：1 句确认
 

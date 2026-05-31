@@ -109,6 +109,30 @@ cd /Users/raofenghao/Documents/develop/Agent/SimpleClaw
 python -m script.gepa.run_baseline --case script/gepa/cases/novice_flow_v2.yaml
 ```
 
+跑新手期回归集：
+
+```bash
+cd /Users/raofenghao/Documents/develop/Agent/SimpleClaw
+
+# 查看可用回归套件
+python -m script.gepa.run_regression --list
+
+# 快速短场景回归：scenario1-6
+python -m script.gepa.run_regression --suite novice_fast_regression
+
+# 长旅程回归：完整新手期旅程 + 情绪到首次日记
+python -m script.gepa.run_regression --suite novice_journey_regression
+
+# 完整新手期回归：短场景 + 长旅程
+python -m script.gepa.run_regression --suite novice_all_regression
+```
+
+当前分层：
+
+- `novice_fast_regression`：短场景，适合每次 prompt 小改后快速确认局部行为没有退化。
+- `novice_journey_regression`：长旅程，适合检查多个局部能力串起来后是否仍自然，不重复催拍、不工具神圣化、不忘上下文。
+- `novice_all_regression`：接受 GEPA 候选或较大 prompt 改动前后的完整验收。
+
 只做结构检查，不真正调用 GEPA：
 
 ```bash

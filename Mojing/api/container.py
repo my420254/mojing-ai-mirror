@@ -166,6 +166,7 @@ async def build_container() -> AppContainer:
     from Mojing.tools.runtime_status import CheckRuntimeStatusTool
     from Mojing.tools.skincare_cabinet import (
         ConfirmSkincareCabinetRecordTool,
+        ListSkincareCabinetProductsTool,
         LookupSkincareCabinetProductStatusTool,
         ResearchSkincareProductTool,
     )
@@ -271,6 +272,9 @@ async def build_container() -> AppContainer:
             lambda _: UnloadSkillTool(),
             lambda _: ResearchSkincareProductTool(
                 image_repo=image_repo,
+            ),
+            lambda _: ListSkincareCabinetProductsTool(
+                cabinet_repo=skincare_cabinet_repo,
             ),
             lambda _: LookupSkincareCabinetProductStatusTool(
                 cabinet_repo=skincare_cabinet_repo,
@@ -403,6 +407,7 @@ async def build_container() -> AppContainer:
         llm=hook_llm,
         obligation_repo=obligation_repo,
         cache_repo=llm_cache_repo,
+        runtime_task_repo=task_repo,
     )
     logger.info("PostrunHooks 初始化完成（postprocess / obligation_extract 已转为队列驱动）")
 
@@ -475,6 +480,65 @@ async def build_container() -> AppContainer:
             final_failure_handler=_enqueue_runtime_task_failure_activation,
         )
 
+    postprocess_worker = _make_worker(MojingTaskStream.POSTPROCESS, legacy_postprocess_executors)
+    obligation_extract_worker = _make_worker(MojingTaskStream.OBLIGATION_EXTRACT, obligation_extract_executors)
+    image_analysis_worker = _make_worker(
+        MojingTaskStream.IMAGE_ANALYSIS,
+        {
+            "image_analysis": make_image_analysis_executor(
+                endpoint_url=_image_analysis_url,
+                image_repo=image_repo,
+            ),
+        },
+    )
+    skin_diary_worker = _make_worker(
+        MojingTaskStream.SKIN_DIARY,
+        {
+            "skin_diary_generation": make_skin_diary_generation_executor(
+                llm=llm,
+                document_repo=doc_repo,
+                skin_profile_repo=skin_profile_repo,
+                skin_diary_result_repo=skin_diary_result_repo,
+                skincare_cabinet_repo=skincare_cabinet_repo,
+                runtime_task_repo=task_repo,
+                publish_fn=event_hub.publish,
+                activation_service=activation_service,
+                tenant_state_repo=tenant_state_repo,
+                sessions=sessions,
+                crop_endpoint_url=_skin_diary_crop_url,
+                crop_timeout_s=_skin_diary_crop_timeout_s,
+            ),
+        },
+    )
+    memory_extract_worker = _make_worker(
+        MojingTaskStream.MEMORY_EXTRACT,
+        {"memory_extract": make_memory_extract_executor(llm=hook_llm, db=db)},
+    )
+    cabinet_product_worker = _make_worker(
+        MojingTaskStream.CABINET_PRODUCT,
+        {
+            "cabinet_product_research": make_cabinet_product_research_executor(
+                endpoint_url=_cabinet_import_url,
+                cabinet_repo=skincare_cabinet_repo,
+            ),
+        },
+    )
+    deep_research_worker = _make_worker(
+        MojingTaskStream.DEEP_RESEARCH,
+        {"deep_research": make_deep_research_executor(endpoint_url=_deep_research_url)},
+    )
+    subagent_dispatch_worker = _make_worker(
+        MojingTaskStream.SUBAGENT_DISPATCH,
+        {"subagent_dispatch": make_subagent_dispatch_executor(subagent_store)},
+    )
+    background_worker = _make_worker(
+        MojingTaskStream.BACKGROUND,
+        {
+            "deep_research":    make_deep_research_executor(endpoint_url=_deep_research_url),
+            "subagent_dispatch": make_subagent_dispatch_executor(subagent_store),
+        },
+    )
+
     wait_external_task_monitor = WaitExternalTaskMonitor(
         runtime_task_repo=task_repo,
         deep_report_repo=deep_report_repo,
@@ -487,94 +551,23 @@ async def build_container() -> AppContainer:
         obligation_repo=obligation_repo,
         cabinet_product_timeout_min=_cabinet_product_timeout_min,
         deep_research_timeout_min=_deep_research_timeout_min,
+        claimed_by_values=(
+            image_analysis_worker.consumer_name,
+            cabinet_product_worker.consumer_name,
+            deep_research_worker.consumer_name,
+        ),
     )
 
     worker_tasks = [
-        asyncio.create_task(
-            _make_worker(MojingTaskStream.POSTPROCESS, legacy_postprocess_executors).run(),
-            name="worker-postprocess",
-        ),
-        asyncio.create_task(
-            _make_worker(MojingTaskStream.OBLIGATION_EXTRACT, obligation_extract_executors).run(),
-            name="worker-obligation-extract",
-        ),
-        asyncio.create_task(
-            _make_worker(
-                MojingTaskStream.IMAGE_ANALYSIS,
-                {
-                    "image_analysis": make_image_analysis_executor(
-                        endpoint_url=_image_analysis_url,
-                        image_repo=image_repo,
-                    ),
-                },
-            ).run(),
-            name="worker-image-analysis",
-        ),
-        asyncio.create_task(
-            _make_worker(
-                MojingTaskStream.SKIN_DIARY,
-                {
-                    "skin_diary_generation": make_skin_diary_generation_executor(
-                        llm=llm,
-                        document_repo=doc_repo,
-                        skin_profile_repo=skin_profile_repo,
-                        skin_diary_result_repo=skin_diary_result_repo,
-                        skincare_cabinet_repo=skincare_cabinet_repo,
-                        runtime_task_repo=task_repo,
-                        publish_fn=event_hub.publish,
-                        activation_service=activation_service,
-                        tenant_state_repo=tenant_state_repo,
-                        sessions=sessions,
-                        crop_endpoint_url=_skin_diary_crop_url,
-                        crop_timeout_s=_skin_diary_crop_timeout_s,
-                    ),
-                },
-            ).run(),
-            name="worker-skin-diary",
-        ),
-        asyncio.create_task(
-            _make_worker(
-                MojingTaskStream.MEMORY_EXTRACT,
-                {"memory_extract": make_memory_extract_executor(llm=hook_llm, db=db)},
-            ).run(),
-            name="worker-memory-extract",
-        ),
-        asyncio.create_task(
-            _make_worker(
-                MojingTaskStream.CABINET_PRODUCT,
-                {
-                    "cabinet_product_research": make_cabinet_product_research_executor(
-                        endpoint_url=_cabinet_import_url,
-                        cabinet_repo=skincare_cabinet_repo,
-                    ),
-                },
-            ).run(),
-            name="worker-cabinet-product",
-        ),
-        asyncio.create_task(
-            _make_worker(
-                MojingTaskStream.DEEP_RESEARCH,
-                {"deep_research": make_deep_research_executor(endpoint_url=_deep_research_url)},
-            ).run(),
-            name="worker-deep-research",
-        ),
-        asyncio.create_task(
-            _make_worker(
-                MojingTaskStream.SUBAGENT_DISPATCH,
-                {"subagent_dispatch": make_subagent_dispatch_executor(subagent_store)},
-            ).run(),
-            name="worker-subagent-dispatch",
-        ),
-        asyncio.create_task(
-            _make_worker(
-                MojingTaskStream.BACKGROUND,
-                {
-                    "deep_research":    make_deep_research_executor(endpoint_url=_deep_research_url),
-                    "subagent_dispatch": make_subagent_dispatch_executor(subagent_store),
-                },
-            ).run(),
-            name="worker-background-legacy",
-        ),
+        asyncio.create_task(postprocess_worker.run(), name="worker-postprocess"),
+        asyncio.create_task(obligation_extract_worker.run(), name="worker-obligation-extract"),
+        asyncio.create_task(image_analysis_worker.run(), name="worker-image-analysis"),
+        asyncio.create_task(skin_diary_worker.run(), name="worker-skin-diary"),
+        asyncio.create_task(memory_extract_worker.run(), name="worker-memory-extract"),
+        asyncio.create_task(cabinet_product_worker.run(), name="worker-cabinet-product"),
+        asyncio.create_task(deep_research_worker.run(), name="worker-deep-research"),
+        asyncio.create_task(subagent_dispatch_worker.run(), name="worker-subagent-dispatch"),
+        asyncio.create_task(background_worker.run(), name="worker-background-legacy"),
         asyncio.create_task(wait_external_task_monitor.run(), name="worker-wait-external-monitor"),
     ]
     logger.info(

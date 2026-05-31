@@ -364,11 +364,13 @@ class MainSessionIngressCoordinator:
             attention_packets = [
                 AttentionPacket(
                     content=(
-                        "【系统触发】以下后台任务已经完成，可在主会话中自然提醒用户：\n"
+                        "【系统触发】以下是一个后台任务状态事件，只围绕这一条事件提醒用户：\n"
                         f"- 类型：{ctx.activation_kind}\n"
                         f"- 摘要：{ctx.summary}\n"
                         f"- 提醒意图：{ctx.reminder_text}\n"
-                        "请基于当前真实状态决定如何提醒，不要伪装成用户输入，也不要重复提醒。"
+                        "只回复本条 activation 对应的任务状态。"
+                        "不要复述历史里已经说过的其他任务状态，不要把图片分析、肌肤日记、深度报告等多个任务合并成阶段汇总。"
+                        "不要伪装成用户输入，也不要重复提醒。"
                     ),
                     source=f"system_activation:{ctx.activation_kind}",
                     priority=85,

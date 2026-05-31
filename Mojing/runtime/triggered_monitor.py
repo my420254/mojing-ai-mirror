@@ -50,6 +50,7 @@ class WaitExternalTaskMonitor:
         image_timeout_min: int = 5,
         deep_research_timeout_min: int = 30,
         cabinet_product_timeout_min: int = 3,
+        claimed_by_values: tuple[str, ...] | list[str] | None = None,
         claimed_by_hosts: tuple[str, ...] | list[str] | None = None,
     ) -> None:
         self._runtime_task_repo = runtime_task_repo
@@ -66,6 +67,10 @@ class WaitExternalTaskMonitor:
         self._image_timeout = timedelta(minutes=max(1, image_timeout_min))
         self._deep_timeout = timedelta(minutes=max(1, deep_research_timeout_min))
         self._cabinet_timeout = timedelta(minutes=max(1, cabinet_product_timeout_min))
+        self._claimed_by_values = tuple(
+            value for value in (claimed_by_values or ())
+            if str(value or "").strip()
+        )
         self._claimed_by_hosts = tuple(
             host for host in (claimed_by_hosts or (socket.gethostname(),))
             if str(host or "").strip()
@@ -75,8 +80,9 @@ class WaitExternalTaskMonitor:
     async def run(self) -> None:
         self._running = True
         logger.info(
-            "WaitExternalTaskMonitor started interval_s={} claimed_by_hosts={}",
+            "WaitExternalTaskMonitor started interval_s={} claimed_by_values={} claimed_by_hosts={}",
             self._interval_s,
+            list(self._claimed_by_values),
             list(self._claimed_by_hosts),
         )
         while self._running:
@@ -99,6 +105,7 @@ class WaitExternalTaskMonitor:
                 MojingTaskType.CABINET_PRODUCT_RESEARCH,
             ],
             limit=self._batch_size,
+            claimed_by_values=self._claimed_by_values,
             claimed_by_hosts=self._claimed_by_hosts,
         )
         for task in tasks:

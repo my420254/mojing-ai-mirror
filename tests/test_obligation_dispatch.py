@@ -17,6 +17,7 @@ class _ObligationRepo:
         self.dispatched: list[tuple[str, str]] = []
         self.reverted: list[tuple[str, str]] = []
         self.cancelled: list[tuple[str, str, str]] = []
+        self.cancelled_obligations: list[str] = []
 
     async def list_pending_for_dependency(self, *, tenant_key: str, dependency_type: str, action_type: str | None = None, limit: int = 20):
         del limit
@@ -38,6 +39,10 @@ class _ObligationRepo:
     async def cancel_pending(self, *, tenant_key: str, session_key: str | None = None, action_type: str | None = None) -> int:
         self.cancelled.append((tenant_key, session_key or "", action_type or ""))
         return 0
+
+    async def cancel_pending_obligation(self, *, obligation_id: str) -> bool:
+        self.cancelled_obligations.append(obligation_id)
+        return True
 
 
 class _Runtime:
@@ -160,6 +165,121 @@ class ObligationDispatchTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(dispatched, [])
         self.assertEqual(repo.dispatched, [("obl-2", "obl_obl-2")])
         self.assertEqual(repo.reverted, [("obl-2", "obl_obl-2")])
+
+    async def test_skips_bound_obligation_when_source_task_differs(self) -> None:
+        repo = _ObligationRepo([
+            {
+                "obligation_id": "obl-bound",
+                "tenant_key": "tenant-1",
+                "session_key": "main:tenant-1",
+                "action_type": ACTION_GENERATE_SKIN_DIARY,
+                "dependency_type": DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED,
+                "payload": {"dependency_ref_id": "image-task-current"},
+                "evidence": {},
+            }
+        ])
+        runtime = _Runtime()
+
+        dispatched = await dispatch_obligations_for_dependency(
+            obligation_repo=repo,
+            runtime=runtime,
+            tenant_key="tenant-1",
+            dependency_type=DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED,
+            source_task_id="image-task-old",
+        )
+
+        self.assertEqual(dispatched, [])
+        self.assertEqual(repo.dispatched, [])
+        self.assertEqual(runtime.submitted, [])
+
+    async def test_dispatches_bound_obligation_when_source_task_matches(self) -> None:
+        repo = _ObligationRepo([
+            {
+                "obligation_id": "obl-bound",
+                "tenant_key": "tenant-1",
+                "session_key": "main:tenant-1",
+                "action_type": ACTION_GENERATE_SKIN_DIARY,
+                "dependency_type": DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED,
+                "payload": {"dependency_ref_id": "image-task-current"},
+                "evidence": {},
+            }
+        ])
+        runtime = _Runtime()
+
+        dispatched = await dispatch_obligations_for_dependency(
+            obligation_repo=repo,
+            runtime=runtime,
+            tenant_key="tenant-1",
+            dependency_type=DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED,
+            source_task_id="image-task-current",
+        )
+
+        self.assertEqual(len(dispatched), 1)
+        self.assertEqual(repo.dispatched, [("obl-bound", "obl_obl-bound")])
+        task, _ = runtime.submitted[0]
+        self.assertEqual(task.payload["source_task_id"], "image-task-current")
+
+    async def test_prefers_bound_obligation_over_legacy_for_same_action(self) -> None:
+        repo = _ObligationRepo([
+            {
+                "obligation_id": "obl-legacy",
+                "tenant_key": "tenant-1",
+                "session_key": "main:tenant-1",
+                "action_type": ACTION_GENERATE_SKIN_DIARY,
+                "dependency_type": DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED,
+                "payload": {},
+                "evidence": {},
+            },
+            {
+                "obligation_id": "obl-bound",
+                "tenant_key": "tenant-1",
+                "session_key": "main:tenant-1",
+                "action_type": ACTION_GENERATE_SKIN_DIARY,
+                "dependency_type": DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED,
+                "payload": {"dependency_ref_id": "image-task-current"},
+                "evidence": {},
+            },
+        ])
+        runtime = _Runtime()
+
+        dispatched = await dispatch_obligations_for_dependency(
+            obligation_repo=repo,
+            runtime=runtime,
+            tenant_key="tenant-1",
+            dependency_type=DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED,
+            source_task_id="image-task-current",
+        )
+
+        self.assertEqual(len(dispatched), 1)
+        self.assertEqual(dispatched[0]["obligation_id"], "obl-bound")
+        self.assertEqual(repo.dispatched, [("obl-bound", "obl_obl-bound")])
+        self.assertEqual(repo.cancelled_obligations, ["obl-legacy"])
+
+    async def test_dependency_ref_required_without_id_is_not_dispatched(self) -> None:
+        repo = _ObligationRepo([
+            {
+                "obligation_id": "obl-required",
+                "tenant_key": "tenant-1",
+                "session_key": "main:tenant-1",
+                "action_type": ACTION_GENERATE_SKIN_DIARY,
+                "dependency_type": DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED,
+                "payload": {"dependency_ref_required": True},
+                "evidence": {},
+            }
+        ])
+        runtime = _Runtime()
+
+        dispatched = await dispatch_obligations_for_dependency(
+            obligation_repo=repo,
+            runtime=runtime,
+            tenant_key="tenant-1",
+            dependency_type=DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED,
+            source_task_id="image-task-old",
+        )
+
+        self.assertEqual(dispatched, [])
+        self.assertEqual(repo.dispatched, [])
+        self.assertEqual(runtime.submitted, [])
 
 
 if __name__ == "__main__":

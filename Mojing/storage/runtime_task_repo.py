@@ -381,6 +381,7 @@ class RuntimeTaskRepository:
         *,
         task_types: list[str] | tuple[str, ...],
         limit: int = 100,
+        claimed_by_values: list[str] | tuple[str, ...] | None = None,
         claimed_by_hosts: list[str] | tuple[str, ...] | None = None,
     ) -> list[dict[str, Any]]:
         """列出仍处于 wait_external 的任务，兼容旧 triggered / external / waiting_external 数据。"""
@@ -388,6 +389,7 @@ class RuntimeTaskRepository:
             statuses=tuple(_WAIT_EXTERNAL_ALIASES),
             task_types=task_types,
             limit=limit,
+            claimed_by_values=claimed_by_values,
             claimed_by_hosts=claimed_by_hosts,
         )
 
@@ -396,12 +398,14 @@ class RuntimeTaskRepository:
         *,
         task_types: list[str] | tuple[str, ...],
         limit: int = 100,
+        claimed_by_values: list[str] | tuple[str, ...] | None = None,
         claimed_by_hosts: list[str] | tuple[str, ...] | None = None,
     ) -> list[dict[str, Any]]:
         """兼容旧 monitor 调用名。"""
         return await self.list_wait_external(
             task_types=task_types,
             limit=limit,
+            claimed_by_values=claimed_by_values,
             claimed_by_hosts=claimed_by_hosts,
         )
 
@@ -467,6 +471,49 @@ class RuntimeTaskRepository:
                 )
                 row = await cur.fetchone()
         return row is not None
+
+    async def find_latest_active_task_for(
+        self,
+        *,
+        tenant_key: str,
+        task_type: str,
+        session_key: str | None = None,
+    ) -> dict[str, Any] | None:
+        """按租户、可选 session 和 task_type 查询最近一条 active task。"""
+        tenant_key = str(tenant_key or "").strip()
+        task_type = str(task_type or "").strip()
+        session_key = str(session_key or "").strip()
+        if not tenant_key or not task_type:
+            return None
+
+        statuses = ("queued", "running", *_WAIT_EXTERNAL_ALIASES)
+        status_placeholders = ",".join(["%s"] * len(statuses))
+        params: list[Any] = [tenant_key, task_type, *statuses]
+        session_clause = ""
+        if session_key:
+            session_clause = " AND session_key=%s"
+            params.append(session_key)
+
+        async with self._db.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    f"""
+                    SELECT {_SELECT_COLUMNS}
+                    FROM nb_runtime_tasks
+                    WHERE tenant_key=%s
+                      AND task_type=%s
+                      AND status IN ({status_placeholders})
+                      {session_clause}
+                    ORDER BY created_at DESC, updated_at DESC
+                    LIMIT 1
+                    """,
+                    tuple(params),
+                )
+                row = await cur.fetchone()
+                if row is None:
+                    return None
+                cols = [d[0] for d in cur.description]
+        return _dict_from_item(dict(zip(cols, row)))
 
     async def list_active_obligation_tasks(
         self,
@@ -648,6 +695,7 @@ class RuntimeTaskRepository:
         statuses: tuple[str, ...],
         task_types: list[str] | tuple[str, ...],
         limit: int,
+        claimed_by_values: list[str] | tuple[str, ...] | None = None,
         claimed_by_hosts: list[str] | tuple[str, ...] | None = None,
     ) -> list[dict[str, Any]]:
         types = [str(t) for t in task_types if str(t)]
@@ -656,12 +704,18 @@ class RuntimeTaskRepository:
         limit = max(1, min(int(limit or 100), 500))
         type_placeholders = ",".join(["%s"] * len(types))
         status_placeholders = ",".join(["%s"] * len(statuses))
-        claimed_by_patterns = _claimed_by_host_patterns(claimed_by_hosts)
         claimed_by_clause = ""
         claimed_by_params: tuple[Any, ...] = ()
-        if claimed_by_patterns:
-            claimed_by_clause = " AND (" + " OR ".join(["claimed_by LIKE %s"] * len(claimed_by_patterns)) + ")"
-            claimed_by_params = tuple(claimed_by_patterns)
+        exact_claimed_by = tuple(str(v or "").strip() for v in claimed_by_values or () if str(v or "").strip())
+        if exact_claimed_by:
+            exact_placeholders = ",".join(["%s"] * len(exact_claimed_by))
+            claimed_by_clause = f" AND claimed_by IN ({exact_placeholders})"
+            claimed_by_params = exact_claimed_by
+        else:
+            claimed_by_patterns = _claimed_by_host_patterns(claimed_by_hosts)
+            if claimed_by_patterns:
+                claimed_by_clause = " AND (" + " OR ".join(["claimed_by LIKE %s"] * len(claimed_by_patterns)) + ")"
+                claimed_by_params = tuple(claimed_by_patterns)
         sql = f"""
             SELECT {_SELECT_COLUMNS}
             FROM nb_runtime_tasks

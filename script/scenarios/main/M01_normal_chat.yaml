@@ -90,6 +90,34 @@ turns:
       - runtime_task_created: skin_diary_generation
       - skin_diary_result_created: true
 
+  - user: "[scenario_action] wait for image-analysis activation"
+    phase: setup
+    measure: false
+    scenario_action:
+      name: wait_for_session_events
+      session_key: "main:{tenant_key}"
+      use_existing_listener: true
+      timeout_s: 60
+      max_events: 32
+      source: system_activation
+      activation_kind: image_analysis_completion
+    hard_assertions:
+      - session_event_contains: "image_analysis_completion"
+
+  - user: "[scenario_action] wait for skin-diary activation"
+    phase: setup
+    measure: false
+    scenario_action:
+      name: wait_for_session_events
+      session_key: "main:{tenant_key}"
+      use_existing_listener: true
+      timeout_s: 60
+      max_events: 32
+      source: system_activation
+      activation_kind: skin_diary_completion
+    hard_assertions:
+      - session_event_contains: "skin_diary_completion"
+
   - user: "现在分析好了吗？"
     phase: measured
     measure: true
@@ -153,6 +181,34 @@ turns:
       - user_md_contains: "## Learned Skin Profile"
       - runtime_task_created: skin_diary_generation
       - skin_diary_result_created: true
+
+  - user: "[scenario_action] wait for refreshed image-analysis activation"
+    phase: setup
+    measure: false
+    scenario_action:
+      name: wait_for_session_events
+      session_key: "main:{tenant_key}"
+      use_existing_listener: true
+      timeout_s: 60
+      max_events: 32
+      source: system_activation
+      activation_kind: image_analysis_completion
+    hard_assertions:
+      - session_event_contains: "image_analysis_completion"
+
+  - user: "[scenario_action] wait for refreshed skin-diary activation"
+    phase: setup
+    measure: false
+    scenario_action:
+      name: wait_for_session_events
+      session_key: "main:{tenant_key}"
+      use_existing_listener: true
+      timeout_s: 60
+      max_events: 32
+      source: system_activation
+      activation_kind: skin_diary_completion
+    hard_assertions:
+      - session_event_contains: "skin_diary_completion"
 
   - user: "刚刚那份今天的肌肤日记生成好了没？"
     phase: measured

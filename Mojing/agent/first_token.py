@@ -319,7 +319,7 @@ def join_first_token_reply(first_token_reply: str, assistant_reply: str) -> str:
     opener = str(first_token_reply or "").strip()
     reply = str(assistant_reply or "").lstrip()
     if opener and reply:
-        return f"{opener}\n\n{reply}"
+        return f"{opener}\n{reply}"
     return opener or reply
 
 

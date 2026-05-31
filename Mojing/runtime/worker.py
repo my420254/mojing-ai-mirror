@@ -74,6 +74,10 @@ class TaskWorker:
         self._final_failure_handler = final_failure_handler
         self._running = False
 
+    @property
+    def consumer_name(self) -> str:
+        return self._name
+
     async def run(self) -> None:
         """主循环：持续消费直到 stop() 被调用。"""
         self._running = True

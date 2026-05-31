@@ -293,6 +293,25 @@ class ObligationRepository:
                 )
                 return int(cur.rowcount or 0)
 
+    async def cancel_pending_obligation(self, *, obligation_id: str) -> bool:
+        obligation_id = str(obligation_id or "").strip()
+        if not obligation_id:
+            return False
+        now = _now()
+        async with self._db.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    """
+                    UPDATE nb_agent_obligations
+                    SET status='cancelled',
+                        updated_at=%s
+                    WHERE obligation_id=%s
+                      AND status='pending'
+                    """,
+                    (now, obligation_id),
+                )
+                return cur.rowcount > 0
+
     async def list_recent(
         self,
         *,

@@ -8,12 +8,19 @@ import hashlib
 import json
 import os
 import re
+import signal
+import subprocess
 import sys
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - local runner is POSIX in our dev env
+    fcntl = None
 
 import yaml
 from loguru import logger
@@ -180,6 +187,8 @@ async def _run_scenario_dict(
                     tools=result.get("tools_called"),
                 )
             )
+            for item in _session_delta_assistant_log_lines(result):
+                log.write(item)
             if result["verdict"] == "FAIL":
                 for item in result["hard_assertions"]:
                     if not item["passed"]:
@@ -786,6 +795,17 @@ async def _apply_scenario_action(
         await _age_latest_image_job(container, tenant_key=tenant_key, days=days)
         return
 
+    if action == "advance_runtime_time":
+        seconds = _scenario_time_delta_seconds(spec)
+        if seconds <= 0:
+            raise ValueError("scenario_action.advance_runtime_time requires a positive time delta")
+        result = await _advance_runtime_time(container, tenant_key=tenant_key, seconds=seconds)
+        hours = seconds / 3600
+        return {
+            "reply": f"advanced runtime time by {hours:g}h",
+            **result,
+        }
+
     if action == "complete_latest_cabinet_research":
         task = await container.runtime_task_repo.find_latest_task_for(
             tenant_key=tenant_key,
@@ -1143,6 +1163,61 @@ async def _age_latest_image_job(container, *, tenant_key: str, days: int) -> Non
                     job_id,
                 ),
             )
+
+
+def _scenario_time_delta_seconds(spec: dict[str, Any]) -> int:
+    seconds = int(spec.get("seconds") or 0)
+    seconds += int(float(spec.get("minutes") or 0) * 60)
+    seconds += int(float(spec.get("hours") or 0) * 3600)
+    seconds += int(float(spec.get("days") or 0) * 86400)
+    return seconds
+
+
+async def _advance_runtime_time(container, *, tenant_key: str, seconds: int) -> dict[str, Any]:
+    """Age tenant-scoped records so later turns observe elapsed time without sleeping."""
+    table_specs: list[tuple[str, str, tuple[str, ...]]] = [
+        ("nb_sessions", "tenant_key", ("created_at", "updated_at")),
+        ("nb_session_messages", "tenant_key", ("created_at",)),
+        ("nb_tenant_documents", "tenant_key", ("created_at", "updated_at")),
+        ("nb_tenant_document_versions", "tenant_key", ("created_at",)),
+        ("nb_image_analysis_jobs", "tenant_key", ("created_at", "updated_at", "started_at", "completed_at")),
+        ("nb_runtime_tasks", "tenant_key", ("created_at", "updated_at", "completed_at")),
+        ("nb_runtime_completion_events", "tenant_key", ("created_at", "updated_at", "consumed_at")),
+        ("nb_agent_tool_invocations", "tenant_key", ("created_at", "updated_at", "completed_at")),
+        ("nb_agent_obligations", "tenant_key", ("created_at", "updated_at")),
+        ("nb_tenant_skin_profiles", "tenant_key", ("synced_to_user_doc_at", "created_at", "updated_at")),
+        ("nb_tenant_profile_block_meta", "tenant_key", ("last_synced_at", "created_at", "updated_at")),
+        ("nb_tenant_memory_events", "tenant_key", ("created_at",)),
+        ("nb_memory_entries", "tenant_key", ("last_referenced_at", "created_at", "updated_at")),
+        ("nb_skin_diary_results", "tenant_key", ("analyzed_at", "create_time", "update_time")),
+        ("nb_skin_diary_sessions", "tenant_key", ("last_active_at", "created_at", "updated_at")),
+        ("nb_slow_model_reports", "user_id", ("create_time", "update_time")),
+        ("nb_deep_analysis_reports", "user_id", ("create_time", "update_time")),
+        ("nb_agent_field_reports", "user_id", ("create_time", "update_time")),
+    ]
+    updated: dict[str, int] = {}
+    async with container.db.acquire() as conn:
+        async with conn.cursor() as cur:
+            for table, tenant_column, columns in table_specs:
+                assignments = ", ".join(
+                    f"{column} = CASE WHEN {column} IS NULL THEN NULL ELSE DATE_SUB({column}, INTERVAL %s SECOND) END"
+                    for column in columns
+                )
+                params: list[Any] = [seconds for _ in columns]
+                params.append(tenant_key)
+                await cur.execute(
+                    f"""
+                    UPDATE {table}
+                       SET {assignments}
+                     WHERE {tenant_column} = %s
+                    """,
+                    tuple(params),
+                )
+                updated[table] = int(cur.rowcount or 0)
+    return {
+        "advanced_seconds": seconds,
+        "advanced_tables": updated,
+    }
 
 
 def _shift_mysql_time(value: Any, *, days: int) -> str | None:
@@ -2265,6 +2340,31 @@ def _compact_turn_for_report(turn: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _session_delta_assistant_log_lines(turn: dict[str, Any]) -> list[str]:
+    """Surface persisted assistant messages that arrived during post-turn waits."""
+    reply = str(turn.get("reply") or "")
+    lines: list[str] = []
+    session_delta = turn.get("session_delta") or {}
+    messages = session_delta.get("new_messages") or []
+    for msg in messages:
+        if str(msg.get("role") or "") != "assistant":
+            continue
+        content = str(msg.get("content") or "").strip()
+        if not content:
+            continue
+        # The normal turn response is already represented by reply_preview. These
+        # lines are mainly for background activations saved while wait_until polls.
+        if content in reply:
+            continue
+        seq = msg.get("seq")
+        tool_name = str(msg.get("tool_name") or "").strip()
+        label = "SESSION assistant"
+        if tool_name:
+            label = f"{label} tool={tool_name}"
+        lines.append(f"  {label} seq={seq} text={_truncate_debug_text(content, 240)}")
+    return lines
+
+
 def _compact_tool_call(item: Any) -> dict[str, Any]:
     if not isinstance(item, dict):
         return {"raw": str(item)}
@@ -2867,19 +2967,162 @@ def _now() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
 
 
+def _default_max_seconds() -> float:
+    raw = str(os.getenv("SCENARIO_RUNNER_MAX_SECONDS") or "").strip()
+    if raw:
+        try:
+            return float(raw)
+        except ValueError:
+            pass
+    return 1800.0
+
+
+async def _run_scenario_with_timeout(
+    scenario: Path,
+    *,
+    run_dir: Path | None,
+    max_seconds: float,
+) -> dict[str, Any]:
+    coro = run_scenario(scenario, run_dir=run_dir)
+    if max_seconds <= 0:
+        return await coro
+    return await asyncio.wait_for(coro, timeout=max_seconds)
+
+
+def _scenario_runner_pids() -> list[int]:
+    try:
+        proc = subprocess.run(
+            ["ps", "-axo", "pid=,command="],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+    except Exception:
+        return []
+    current_pid = os.getpid()
+    pids: list[int] = []
+    for line in proc.stdout.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        pid_text, _, command = stripped.partition(" ")
+        try:
+            pid = int(pid_text)
+        except ValueError:
+            continue
+        if pid == current_pid:
+            continue
+        if "script.runner.runner" in command and "--scenario" in command:
+            pids.append(pid)
+    return pids
+
+
+def _kill_stale_scenario_runners() -> list[int]:
+    pids = _scenario_runner_pids()
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            continue
+    deadline = time.monotonic() + 5
+    remaining = list(pids)
+    while remaining and time.monotonic() < deadline:
+        alive: list[int] = []
+        for pid in remaining:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                continue
+            alive.append(pid)
+        remaining = alive
+        if remaining:
+            time.sleep(0.2)
+    for pid in remaining:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            continue
+    return pids
+
+
+@contextmanager
+def _runner_process_lock(*, kill_stale: bool):
+    if kill_stale:
+        killed = _kill_stale_scenario_runners()
+        if killed:
+            print(f"killed stale scenario runner pids={killed}", file=sys.stderr)
+
+    lock_path = ROOT / "script" / "logs" / ".scenario_runner.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_file = lock_path.open("a+", encoding="utf-8")
+    try:
+        if fcntl is not None:
+            try:
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise SystemExit(
+                    "another scenario runner is already active in this workspace; "
+                    "stop it first or rerun with --kill-stale"
+                ) from exc
+        lock_file.seek(0)
+        lock_file.truncate()
+        lock_file.write(json.dumps({
+            "pid": os.getpid(),
+            "started_at": datetime.now().isoformat(timespec="seconds"),
+        }, ensure_ascii=False))
+        lock_file.write("\n")
+        lock_file.flush()
+        yield
+    finally:
+        try:
+            lock_file.seek(0)
+            lock_file.truncate()
+            lock_file.flush()
+        except Exception:
+            pass
+        if fcntl is not None:
+            try:
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+            except Exception:
+                pass
+        lock_file.close()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run one automation scenario")
     parser.add_argument("--scenario", required=True, help="Path to scenario YAML")
     parser.add_argument("--run-dir", default=None, help="Output directory")
+    parser.add_argument(
+        "--max-seconds",
+        type=float,
+        default=_default_max_seconds(),
+        help="Maximum scenario runtime before forced shutdown; use 0 to disable",
+    )
+    parser.add_argument(
+        "--kill-stale",
+        action="store_true",
+        help="Terminate other local script.runner.runner processes before starting",
+    )
     args = parser.parse_args()
 
     start = time.perf_counter()
-    result = asyncio.run(
-        run_scenario(
-            Path(args.scenario),
-            run_dir=Path(args.run_dir) if args.run_dir else None,
-        )
-    )
+    with _runner_process_lock(kill_stale=bool(args.kill_stale)):
+        try:
+            result = asyncio.run(
+                _run_scenario_with_timeout(
+                    Path(args.scenario),
+                    run_dir=Path(args.run_dir) if args.run_dir else None,
+                    max_seconds=float(args.max_seconds or 0),
+                )
+            )
+        except TimeoutError as exc:
+            elapsed = time.perf_counter() - start
+            print(
+                f"scenario timed out after {elapsed:.1f}s "
+                f"(max_seconds={float(args.max_seconds or 0):.1f})",
+                file=sys.stderr,
+            )
+            raise SystemExit(124) from exc
     print(f"verdict={result['verdict']} elapsed={time.perf_counter() - start:.1f}s")
     if result["verdict"] != "PASS":
         raise SystemExit(1)

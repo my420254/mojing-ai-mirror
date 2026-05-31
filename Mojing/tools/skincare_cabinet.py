@@ -402,3 +402,101 @@ class LookupSkincareCabinetProductStatusTool(Tool):
                 "不要说已经开始搜索，不要直接进入入柜步骤。"
             ),
         })
+
+
+class ListSkincareCabinetProductsTool(Tool):
+    """查询用户护肤柜里已经正式入柜的产品。"""
+
+    name = "list_skincare_cabinet_products"
+    description = (
+        "只读查询用户护肤柜里已经正式入柜的产品列表。"
+        "当用户准备开始护肤、想按自己现有产品安排护肤顺序，或问“我柜里有什么/我现在能用什么/今晚用已有产品怎么搭”时调用。"
+        "如果你准备给具体执行建议，但当前没有用户亲口提供或工具返回的产品信息，也应先调用本工具。"
+        "不要用于识别产品图、不要用于调研新产品、不要用于查询某个已知产品是否处理过；这些场景分别走 skincare_cabinet scene、research_skincare_product 或 lookup_skincare_cabinet_product_status。"
+        "如果返回空列表，说明当前没有可用柜内产品事实，不要编造用户已有产品。"
+    )
+    parameters = {
+        "type": "object",
+        "properties": {
+            "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 8,
+                "description": "最多返回的柜内产品数量，默认 5，最多 8。",
+            },
+        },
+        "required": [],
+    }
+
+    needs_followup = True
+    execution_mode = "inline"
+    tool_category = "sync_read"
+    read_only = True
+
+    def __init__(self, *, cabinet_repo: SkincareCabinetRepository) -> None:
+        self._cabinet_repo = cabinet_repo
+        self._tenant_key = "__default__"
+
+    def set_context(self, *, tenant_key: str = "", **_: Any) -> None:
+        if tenant_key:
+            self._tenant_key = tenant_key
+
+    def validate_params(self, params: dict[str, Any]) -> list[str]:
+        errors: list[str] = []
+        if "limit" in params and params.get("limit") is not None:
+            try:
+                limit = int(params.get("limit"))
+            except Exception:
+                errors.append("limit must be an integer")
+            else:
+                if limit < 1 or limit > 8:
+                    errors.append("limit must be between 1 and 8")
+        return errors
+
+    async def execute(self, *, limit: int = 5) -> ToolResult:
+        try:
+            user_id = _tenant_user_id(self._tenant_key)
+        except ValueError as exc:
+            return ToolResult(content=f"Error: {exc}", ok=False)
+
+        safe_limit = max(1, min(int(limit or 5), 8))
+        records = await self._cabinet_repo.list_in_cabinet(user_id=user_id, limit=safe_limit)
+        products: list[dict[str, Any]] = []
+        for item in records:
+            products.append({
+                "product_id": int(item.get("id") or 0),
+                "brand": item.get("brand") or "",
+                "product_name": item.get("product_name") or "",
+                "category": item.get("category") or "",
+                "core_efficacy": item.get("core_efficacy") or [],
+                "core_ingredients": item.get("core_ingredients") or [],
+                "risk_ingredients": item.get("risk_ingredients") or [],
+                "usage_status": item.get("usage_status") or "using",
+                "update_time": item.get("update_time"),
+            })
+
+        if not products:
+            return json_tool_result({
+                "ok": True,
+                "action": "succeeded",
+                "status": "empty",
+                "count": 0,
+                "products": [],
+                "message_focus": (
+                    "当前没有查到用户护肤柜里已正式入柜的产品。"
+                    "请不要编造用户已有产品；如果用户想按手边产品安排护肤，轻量询问她现在手边有哪些产品，发名字或产品图都可以。"
+                ),
+            })
+
+        return json_tool_result({
+            "ok": True,
+            "action": "succeeded",
+            "status": "has_products",
+            "count": len(products),
+            "products": products,
+            "message_focus": (
+                "已查到用户护肤柜里的已入柜产品。"
+                "请按当前问题挑相关的 1-3 个产品使用，不要机械复述整份清单；"
+                "如果信息不足以判断肤况，保留边界，不要把产品搭配说成确定治疗方案。"
+            ),
+        })

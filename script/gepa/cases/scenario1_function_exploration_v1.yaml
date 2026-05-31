@@ -11,9 +11,10 @@ background: |
   它是 trajectory eval：同一个 example 下的 turns 会在同一 tenant/session 顺序执行，
   后一轮能看到前面真实回复和历史上下文。
 
-  当前只优化主回复相关组件：
-  1. novice_journey：新手期功能介绍、任务承接、流程边界。
-  2. soul_style：语气、亲密度、气泡感与陪伴感。
+  当前只优化新手期主回复相关组件：
+  1. main_agent：全局任务承接、上下文保持、工具边界。
+  2. novice_journey：新手期功能介绍、任务承接、流程推进分寸。
+  3. soul_style：语气、亲密度、气泡感与陪伴感。
 
   注意：本 case 不验证真实提醒工具是否创建成功；它只评估文本层是否诚实承接提醒设置意图。
 agent: main
@@ -25,6 +26,9 @@ score_weights:
   behavior: 0.45
 
 prompt_candidates:
+  - id: main_agent
+    path: Mojing/workspace/Agent.md
+    role: 全局任务承接、上下文保持、工具边界。
   - id: novice_journey
     path: "Mojing/workspace/ journey/novice.md"
     role: 新手期功能介绍、输入承接、流程推进分寸。

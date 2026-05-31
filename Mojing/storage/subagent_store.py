@@ -265,8 +265,6 @@ class SubagentStore:
                     "subagent first_token opener.sent subagent={} tenant={} session={} chars={}",
                     subagent.name, tenant_key, session_key, len(opener_text),
                 )
-                if on_first_token is not None:
-                    await on_first_token("\n\n")
                 history.append(UserMessage(_build_user_content(message, actual_media)))
                 history.append(AssistantMessage(opener_text))
                 continuation = build_first_token_continuation_instruction(opener_text)
@@ -280,9 +278,16 @@ class SubagentStore:
                         placement="tail",
                     ))
 
+            main_separator_pending = bool(opener_text)
+
             async def _on_token(token: str) -> None:
+                nonlocal main_separator_pending
+                visible_token = token
+                if main_separator_pending:
+                    visible_token = visible_token if visible_token.startswith("\n") else "\n" + visible_token
+                    main_separator_pending = False
                 if on_token is not None:
-                    await on_token(token)
+                    await on_token(visible_token)
                 # Direct /agent/chat calls already stream tokens through on_token.
                 # EventHub is only for background subagent_dispatch output.
                 if on_token is None and self._publish_fn is not None:
@@ -293,7 +298,7 @@ class SubagentStore:
                             "type": "chunk",
                             "source": "subagent",
                             "subagent": subagent.name,
-                            "data": {"text": token},
+                            "data": {"text": visible_token},
                         },
                     )
 

@@ -14,7 +14,7 @@ class LoadSkillTool(Tool):
 
     scene skill:
       - activates the skill on the current ContextBuilder
-      - does not persist the activation ack into message history
+      - persists a short activation ack, not the full skill body
     """
 
     name = "load_skill"
@@ -63,9 +63,13 @@ class LoadSkillTool(Tool):
 
         if materialization == "scene":
             return ToolResult(
-                content=f"Activated scene skill '{skill_name}'.",
+                content=(
+                    f"场景 skill「{skill_name}」已激活。"
+                    "上一条 assistant 可见内容已经发送给用户。"
+                    "不要重复上一条 assistant 内容；只继续补充该场景下下一步需要说的话。"
+                ),
                 ok=True,
-                persist_to_history=False,
+                persist_to_history=True,
                 metadata={"skill_name": skill_name, "materialization": materialization},
             )
 

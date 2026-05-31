@@ -53,7 +53,7 @@ def test_first_token_prompt_path_uses_agent_lane_files():
 
 
 def test_join_first_token_reply_keeps_bubble_boundary():
-    assert join_first_token_reply("我先看看", "正式回复") == "我先看看\n\n正式回复"
+    assert join_first_token_reply("我先看看", "正式回复") == "我先看看\n正式回复"
     assert join_first_token_reply("", "正式回复") == "正式回复"
     assert join_first_token_reply("我先看看", "") == "我先看看"
 
