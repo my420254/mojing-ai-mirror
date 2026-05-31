@@ -221,8 +221,13 @@ class AnalyzeImageTool(Tool):
                 exc,
             )
         logger.info(
-            "analyze_image queued: tenant={} job_id={} queue_id={} image={}",
-            self._tenant_key, task.payload.get("job_id"), queue_id, task.payload.get("image"),
+            "analyze_image queued: tenant={} session_key={} message_id={} job_id={} queue_id={} image={}",
+            self._tenant_key,
+            self._session_key,
+            self._message_id or "",
+            task.payload.get("job_id"),
+            queue_id,
+            task.payload.get("image"),
         )
 
     async def _dedupe_existing_analysis(self, image_ref: str) -> ToolResult | None:

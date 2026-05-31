@@ -72,6 +72,7 @@ class DeepResearchTool(Tool):
         self._session_key = "cli:direct"
         self._origin_session_key = ""
         self._query = ""
+        self._message_id: str | None = None
         self._submitted_this_turn = False
 
     def set_context(
@@ -81,6 +82,7 @@ class DeepResearchTool(Tool):
         session_key: str = "",
         origin_session_key: str = "",
         query: str = "",
+        message_id: str | None = None,
         **_,
     ) -> None:
         if tenant_key:
@@ -89,6 +91,7 @@ class DeepResearchTool(Tool):
             self._session_key = session_key
         self._origin_session_key = str(origin_session_key or "").strip()
         self._query = query
+        self._message_id = message_id
         self._submitted_this_turn = False
 
     async def prepare_task(self, **_) -> TaskEnvelope | ToolResult:
@@ -147,8 +150,8 @@ class DeepResearchTool(Tool):
     async def on_task_submitted(self, task: TaskEnvelope, queue_id: str) -> None:
         self._submitted_this_turn = True
         logger.info(
-            "deep_research queued: tenant={} session={} task_id={} queue_id={}",
-            self._tenant_key, self._session_key, task.task_id, queue_id,
+            "deep_research queued: tenant={} session_key={} message_id={} task_id={} queue_id={}",
+            self._tenant_key, self._session_key, self._message_id or "", task.task_id, queue_id,
         )
 
     def durable_result(self, task: TaskEnvelope, queue_id: str) -> ToolResult:

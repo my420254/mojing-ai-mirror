@@ -194,8 +194,8 @@ async def _run_main_turn(
     mark_turn_start()
     turn_started_ms = int(time.time() * 1000)
     is_cold = session_key not in c.sessions.active_sessions
-    logger.info("⏱ ttft turn.start session={} tenant={} cold={} msg_len={}",
-                session_key, tenant_key, is_cold, len(message))
+    logger.info("⏱ ttft turn.start session={} tenant={} cold={} msg_len={} message_id={}",
+                session_key, tenant_key, is_cold, len(message), message_id or "")
 
     capabilities = capabilities_from_device_context(
         device_id=device_id,
@@ -210,7 +210,10 @@ async def _run_main_turn(
     await c.sessions.maybe_compress(session_key, tenant_key)
     messages_before = loop.absolute_message_count
     messages_before_local = len(loop.messages)
-    logger.info("⏱ ttft session.ready +{}ms history_n={}", elapsed_ms(), messages_before_local)
+    logger.info(
+        "⏱ ttft session.ready session={} tenant={} +{}ms history_n={}",
+        session_key, tenant_key, elapsed_ms(), messages_before_local,
+    )
     restore_prompt_debug = _maybe_wrap_prompt_debug(loop, on_prompt_messages)
     provider_completion_event_ids: list[str] = []
 

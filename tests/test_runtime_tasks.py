@@ -190,6 +190,12 @@ class RuntimeServicesTest(unittest.IsolatedAsyncioTestCase):
 
 
 class RedisTaskQueueReclaimTest(unittest.IsolatedAsyncioTestCase):
+    async def test_socket_timeout_exceeds_block_wait_to_avoid_empty_poll_errors(self) -> None:
+        queue = RedisTaskQueue(url="redis://example/0", stream_prefix="test", block_ms=5000)
+
+        self.assertGreater(queue._socket_timeout_s * 1000, queue._block_ms)
+        self.assertGreaterEqual(queue._socket_timeout_s, 10.0)
+
     async def test_consume_reclaims_stale_pending_before_reading_new_messages(self) -> None:
         task = TaskEnvelope(
             task_type="postprocess",

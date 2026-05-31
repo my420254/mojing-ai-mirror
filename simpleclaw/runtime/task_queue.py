@@ -92,6 +92,8 @@ class RedisTaskQueue:
         self._block_ms = max(100, block_ms)
         self._batch_size = max(1, batch_size)
         self._claim_min_idle_ms = max(0, int(claim_min_idle_ms or 0))
+        self._socket_timeout_s = max(self._block_ms / 1000.0 + 5.0, 10.0)
+        self._socket_connect_timeout_s = 5.0
         self._client = None
 
     async def _get_client(self):
@@ -103,7 +105,13 @@ class RedisTaskQueue:
             raise RuntimeError(
                 "Redis 支持需要安装 redis 包：pip install 'redis[asyncio]'"
             ) from exc
-        self._client = aioredis.from_url(self._url, decode_responses=True)
+        self._client = aioredis.from_url(
+            self._url,
+            decode_responses=True,
+            socket_timeout=self._socket_timeout_s,
+            socket_connect_timeout=self._socket_connect_timeout_s,
+            retry_on_timeout=True,
+        )
         return self._client
 
     def _stream_name(self, stream: TaskStream) -> str:

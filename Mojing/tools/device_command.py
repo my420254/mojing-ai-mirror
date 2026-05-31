@@ -160,17 +160,23 @@ class DeviceCommandTool(Tool):
         self._timeout_s = max(1.0, float(timeout_s))
         self._device_id: int | None = None
         self._device_code: str | None = None
+        self._session_key = ""
+        self._message_id: str | None = None
 
     def set_context(
         self,
         *,
         device_id: int | str | None = None,
         device_code: str | None = None,
+        session_key: str = "",
+        message_id: str | None = None,
         **_: Any,
     ) -> None:
         self._device_id = _coerce_device_id(device_id)
         dc = str(device_code or "").strip()
         self._device_code = dc or None
+        self._session_key = str(session_key or "").strip()
+        self._message_id = message_id
 
     def validate_params(self, params: dict[str, Any]) -> list[str]:
         command = str(params.get("command") or "").strip()
@@ -210,8 +216,10 @@ class DeviceCommandTool(Tool):
             body["params"] = normalized_params
 
         logger.info(
-            "device_command POST {} command={} (raw={}) deviceId={} deviceCode={!r} params={}",
+            "device_command POST {} session_key={} message_id={} command={} raw={} deviceId={} deviceCode={} params={}",
             self._api_url,
+            self._session_key,
+            self._message_id or "",
             normalized_command,
             command,
             body.get("deviceId"),

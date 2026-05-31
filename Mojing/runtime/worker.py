@@ -145,11 +145,12 @@ class TaskWorker:
             await self._record_action_succeeded(task, result)
             await self._ack(msg)
             logger.info(
-                "TaskWorker {}: type={} task_id={} tenant={} scope_key={} summary={}",
+                "TaskWorker {}: type={} task_id={} tenant={} session_key={} scope_key={} summary={}",
                 result.status,
                 task.task_type,
                 task.task_id,
                 task.tenant_key,
+                task.session_key,
                 task.scope_key or "(none)",
                 result.summary or "(none)",
             )
@@ -167,8 +168,8 @@ class TaskWorker:
         next_attempt = task.attempt + 1
         error_text = str(exc) or exc.__class__.__name__
         logger.warning(
-            "TaskWorker failed: type={} task_id={} attempt={}/{} error={}",
-            task.task_type, task.task_id, next_attempt, task.max_attempts, error_text,
+            "TaskWorker failed: type={} task_id={} tenant={} session_key={} attempt={}/{} error={}",
+            task.task_type, task.task_id, task.tenant_key, task.session_key, next_attempt, task.max_attempts, error_text,
         )
 
         await self._mark_failed(task, error_text)
