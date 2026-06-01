@@ -323,7 +323,7 @@ async def build_container() -> AppContainer:
                 runtime_task_repo=task_repo,
                 image_repo=image_repo,
             )),
-            (_EXPLORE_AND_ABOVE, lambda _: DeepReportChatTool()),
+            (_EXPLORE_AND_ABOVE, lambda _: DeepReportChatTool(image_repo=image_repo)),
         ],
     )
     logger.info("MainAgent 就绪")

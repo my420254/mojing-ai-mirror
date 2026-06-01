@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timedelta, timezone
+from typing import TYPE_CHECKING
 
 from loguru import logger
 
@@ -11,6 +13,12 @@ from simpleclaw.tools.base import Tool, ToolResult
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.runtime.task_types import MojingTaskType
 from Mojing.runtime.tool_results import tool_submitted
+
+if TYPE_CHECKING:
+    from Mojing.storage.image_repo import ImageRepository
+
+
+_STALE_SELFIE_AFTER = timedelta(hours=8)
 
 
 class DeepReportChatTool(Tool):
@@ -35,6 +43,14 @@ class DeepReportChatTool(Tool):
                 ),
                 "default": "chat",
             },
+            "allow_stale_selfie": {
+                "type": "boolean",
+                "description": (
+                    "仅当工具曾提示自拍已超过时效，且用户明确表示不补新自拍、同意沿用之前图片时设为 true。"
+                    "默认 false；不要为了省事主动设为 true。"
+                ),
+                "default": False,
+            },
         },
         "required": [],
     }
@@ -43,16 +59,27 @@ class DeepReportChatTool(Tool):
     execution_mode = "durable"
     tool_category = "async_task"
 
-    def __init__(self) -> None:
+    def __init__(self, *, image_repo: "ImageRepository | None" = None) -> None:
+        self._image_repo = image_repo
         self._tenant_key = "__default__"
         self._origin_session_key = ""
         self._query = ""
+        self._media: list[str] = []
 
-    def set_context(self, *, tenant_key: str = "", session_key: str = "", query: str = "", **_) -> None:
+    def set_context(
+        self,
+        *,
+        tenant_key: str = "",
+        session_key: str = "",
+        query: str = "",
+        media: list[str] | None = None,
+        **_,
+    ) -> None:
         if tenant_key:
             self._tenant_key = tenant_key
         self._origin_session_key = str(session_key or "").strip()
         self._query = str(query or "").strip()
+        self._media = list(media or [])
 
     async def prepare_task(self, **params) -> TaskEnvelope | ToolResult:
         query = self._query or str(params.get("task") or "").strip()
@@ -63,6 +90,13 @@ class DeepReportChatTool(Tool):
             )
 
         intent = _normalize_intent(params.get("intent"))
+        if intent == "handoff":
+            stale_block = await self._maybe_block_stale_selfie(
+                allow_stale_selfie=bool(params.get("allow_stale_selfie")),
+            )
+            if stale_block is not None:
+                return stale_block
+
         session_key = f"deep_report:{self._tenant_key}"
         handoff_contract: dict[str, object] = {
             "kind": "deep_report",
@@ -124,9 +158,62 @@ class DeepReportChatTool(Tool):
             message_focus=message_focus,
         )
 
+    async def _maybe_block_stale_selfie(self, *, allow_stale_selfie: bool) -> ToolResult | None:
+        if self._media or self._image_repo is None:
+            return None
+        if allow_stale_selfie:
+            return None
+        try:
+            last_time = await self._image_repo.get_latest_time(self._tenant_key)
+        except Exception as exc:
+            logger.warning("deep_report_chat stale selfie check failed: tenant={} err={}", self._tenant_key, exc)
+            return None
+        if last_time is None:
+            return None
+
+        now = datetime.now(timezone.utc) if last_time.tzinfo is not None else datetime.utcnow()
+        delta = now - last_time if last_time.tzinfo is not None else now - last_time.replace(tzinfo=None)
+        if delta < _STALE_SELFIE_AFTER:
+            return None
+
+        age = _format_age(delta)
+        payload = {
+            "ok": True,
+            "action": "blocked",
+            "reason": "stale_selfie",
+            "phase": "needs_user_confirmation",
+            "stale_selfie_age": age,
+            "runtime_task_created": False,
+            "message_focus": (
+                f"用户上次自拍/肤况图是{age}。不要说深度报告已经提交。"
+                "请告诉用户：为了让新的深度分析报告更贴近当前状态，建议先补一张当前清晰自拍；"
+                "如果现在不方便，也可以明确说沿用之前那张。"
+            ),
+            "model_guidance": (
+                "本次 deep_report_chat 没有派发，因为当前可用自拍已超过时效。"
+                "先让用户选择补新图或沿用旧图；用户明确沿用旧图后，可以再次调用 deep_report_chat(intent=\"handoff\")。"
+            ),
+        }
+        return ToolResult(content=json.dumps(payload, ensure_ascii=False), ok=True)
+
 
 def _normalize_intent(value: object) -> str:
     text = str(value or "").strip()
     if text == "handoff":
         return "handoff"
     return "chat"
+
+
+def _format_age(delta: timedelta) -> str:
+    total_seconds = max(0, int(delta.total_seconds()))
+    hours = total_seconds // 3600
+    days = hours // 24
+    if days > 0:
+        rest_hours = hours % 24
+        if rest_hours:
+            return f"约{days}天{rest_hours}小时前"
+        return f"约{days}天前"
+    if hours > 0:
+        return f"约{hours}小时前"
+    minutes = max(1, total_seconds // 60)
+    return f"约{minutes}分钟前"

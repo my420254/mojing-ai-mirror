@@ -77,20 +77,33 @@ class CurrentTimeContextProvider:
 
 
 @dataclass(slots=True)
-class SelfieAgeContextProvider:
-    """Injects the age of the latest user selfie as background context."""
+class SelfieAgeAttentionProvider:
+    """Injects a one-turn freshness hint only when the latest user selfie is stale."""
 
     image_repo: "ImageRepository"
+    stale_after_hours: int = 8
     source: str = "selfie_age"
+    priority: int = 18
+    placement: str = "before_last_user"
 
-    async def collect_dynamic_context(
+    async def collect_attention(
         self,
         ctx: ContextBuildContext,
-    ) -> list[ContextSection]:
-        note = await _selfie_age_note(self.image_repo, ctx.tenant_key)
+    ) -> list[AttentionPacket]:
+        note = await _selfie_age_note(
+            self.image_repo,
+            ctx.tenant_key,
+            stale_after_hours=self.stale_after_hours,
+        )
         if not note:
             return []
-        return [ContextSection(content=note, source=self.source)]
+        return [AttentionPacket(
+            content=note,
+            source=self.source,
+            priority=self.priority,
+            lifetime="one_turn",
+            placement=self.placement,
+        )]
 
 
 @dataclass(slots=True)
@@ -897,7 +910,12 @@ def main_agent_document_specs() -> list[DocumentContextSpec]:
     ]
 
 
-async def _selfie_age_note(image_repo: "ImageRepository", tenant_key: str) -> str | None:
+async def _selfie_age_note(
+    image_repo: "ImageRepository",
+    tenant_key: str,
+    *,
+    stale_after_hours: int = 8,
+) -> str | None:
     last_time = await image_repo.get_latest_time(tenant_key)
     if last_time is None:
         return None
@@ -907,6 +925,9 @@ async def _selfie_age_note(image_repo: "ImageRepository", tenant_key: str) -> st
         now = datetime.now(timezone.utc)
 
     delta = now - last_time.replace(tzinfo=None) if last_time.tzinfo is None else now - last_time
+    if delta < timedelta(hours=max(0, stale_after_hours)):
+        return None
+
     days = delta.days
     hours = delta.seconds // 3600
 
@@ -917,7 +938,12 @@ async def _selfie_age_note(image_repo: "ImageRepository", tenant_key: str) -> st
     else:
         age = f"{days}天前"
 
-    return f"用户上次上传图片：{age}"
+    return (
+        "【自拍时效】"
+        f"上次自拍是{age}。"
+        "若用户要判断当前肤况、更新肌肤日记或生成/重生成深度报告，本轮没有新自拍时，先建议补一张当前清晰自拍。"
+        "若用户明确不拍、选择沿用旧图，先调用 retrieve_evidence(route=historical_image) 拿到之前的图片证据，再继续处理。"
+    )
 
 
 def _current_time_note() -> str:

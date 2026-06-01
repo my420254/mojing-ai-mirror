@@ -36,7 +36,7 @@ from Mojing.context import (
     SkinDiaryCompletionAttentionProvider,
     SkinDiaryHandoffRuntimeTaskAttentionProvider,
     SkincareCabinetResearchRuntimeTaskAttentionProvider,
-    SelfieAgeContextProvider,
+    SelfieAgeAttentionProvider,
     main_agent_document_specs,
 )
 from Mojing.skills import get_main_skill_registry
@@ -171,15 +171,14 @@ class MainAgent:
                 source="main_agent",
             ),
             CurrentTimeContextProvider(source="main_agent"),
-            SelfieAgeContextProvider(
-                image_repo=self._image_repo,
-                source="main_agent",
-            ),
         ]
 
     def _attention_providers(self):
         providers = [
             ImageUploadAttentionProvider(),
+            SelfieAgeAttentionProvider(
+                image_repo=self._image_repo,
+            ),
             *self._runtime_task_attention_providers(),
             *self._skincare_cabinet_runtime_task_providers(),
             EvidenceAttentionProvider(),
