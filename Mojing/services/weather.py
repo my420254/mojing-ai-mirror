@@ -75,9 +75,9 @@ class BaiduWeatherService:
             "user_visible_summary": build_weather_summary(result, focus=focus, time_scope=time_scope),
             "message_focus": (
                 "天气查好了，基于 user_visible_summary 简短回答。"
-                "下雨就提醒带伞；天气炎热或紫外线强时提醒防晒，"
-                "可以调用 list_skincare_cabinet_products 查看护肤柜。"
-                "若护肤柜里有合适产品，可顺带推荐；若没有或不确定，轻问用户手边有没有防晒，或让她发产品图再看。"
+                "下雨就提醒带伞；天气炎热或紫外线强时提醒防晒。"
+                "只有用户明确追问防晒产品、手边产品怎么用、或问护肤柜里有没有合适产品时，才调用护肤柜工具。"
+                "不要因为查到天气就触发肌肤日记、深度报告，或把“今日护肤计划”改成护肤品收集流程。"
             ),
         }
 

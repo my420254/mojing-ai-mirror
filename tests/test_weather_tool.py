@@ -49,7 +49,8 @@ class WeatherToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("今天预报", payload["user_visible_summary"])
         self.assertNotIn("2026-06-02", payload["user_visible_summary"])
         self.assertNotIn("sunscreen_products", payload)
-        self.assertIn("护肤柜", payload["message_focus"])
+        self.assertIn("明确追问防晒产品", payload["message_focus"])
+        self.assertIn("今日护肤计划", payload["message_focus"])
         self.assertEqual(requests[0].url.params.get("ak"), "test-ak")
         self.assertEqual(requests[0].url.params.get("district"), "北京市")
 
