@@ -38,6 +38,8 @@ from Mojing.config import (
     make_device_command_url,
     make_device_status_timeout_s,
     make_device_status_url,
+    make_baidu_map_ak,
+    make_baidu_weather_url,
     make_first_token_enabled,
     make_first_token_llm_config,
     make_first_token_timeout_s,
@@ -49,6 +51,7 @@ from Mojing.config import (
     make_task_consumer_group,
     make_task_queue,
     make_task_stream_prefix,
+    make_weather_timeout_s,
 )
 from Mojing.runtime.activations import RuntimeActivationService, build_runtime_task_failure_activation
 from Mojing.runtime.streams import MojingTaskStream
@@ -170,6 +173,7 @@ async def build_container() -> AppContainer:
         LookupSkincareCabinetProductStatusTool,
         ResearchSkincareProductTool,
     )
+    from Mojing.tools.weather import QueryWeatherTool
     from simpleclaw.tools.builtin.skill import LoadSkillTool, UnloadSkillTool
 
     _image_analysis_url       = make_image_analysis_url()
@@ -183,6 +187,9 @@ async def build_container() -> AppContainer:
     _device_command_timeout_s = make_device_command_timeout_s()
     _device_status_url        = make_device_status_url()
     _device_status_timeout_s  = make_device_status_timeout_s()
+    _baidu_weather_url        = make_baidu_weather_url()
+    _baidu_map_ak             = make_baidu_map_ak()
+    _weather_timeout_s        = make_weather_timeout_s()
 
     cron_repo        = CronRepository(db)
     task_repo        = RuntimeTaskRepository(db)
@@ -282,6 +289,11 @@ async def build_container() -> AppContainer:
             ),
             lambda _: ConfirmSkincareCabinetRecordTool(
                 cabinet_repo=skincare_cabinet_repo,
+            ),
+            lambda _: QueryWeatherTool(
+                api_url=_baidu_weather_url,
+                ak=_baidu_map_ak,
+                timeout_s=_weather_timeout_s,
             ),
             lambda _: CronAddOnceTool(cron_repo),
             lambda _: CronAddIntervalTool(cron_repo),

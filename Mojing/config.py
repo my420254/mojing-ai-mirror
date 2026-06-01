@@ -76,6 +76,18 @@ def make_device_status_timeout_s() -> float:
     return float(os.getenv("DEVICE_STATUS_TIMEOUT_S", "10"))
 
 
+def make_baidu_weather_url() -> str:
+    return os.getenv("BAIDU_WEATHER_URL", "https://api.map.baidu.com/weather/v1/").strip()
+
+
+def make_baidu_map_ak() -> str:
+    return os.getenv("BAIDU_MAP_AK", "").strip()
+
+
+def make_weather_timeout_s() -> float:
+    return float(os.getenv("WEATHER_TIMEOUT_S", "3"))
+
+
 def make_llm_config() -> VolcengineConfig:
     """主 Agent / 子 Agent 用的 pro 模型，启用 prefix cache。
     """
