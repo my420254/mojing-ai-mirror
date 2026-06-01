@@ -52,7 +52,6 @@ if TYPE_CHECKING:
     from Mojing.storage.action_usage_repo import ActionUsageRepository
     from Mojing.storage.completion_event_repo import CompletionEventRepository
     from Mojing.storage.skin_profile_repo import SkinProfileRepository
-    from Mojing.storage.skin_diary_result_repo import SkinDiaryResultRepository
     from Mojing.storage.tenant_state_repo import TenantStateRepository
     from simpleclaw.tools.invocation import ToolInvocationStore
 
@@ -82,7 +81,6 @@ class MainAgent:
         skincare_cabinet_repo: "SkincareCabinetRepository | None" = None,
         deep_report_repo: "DeepReportRepository | None" = None,
         skin_profile_repo: "SkinProfileRepository | None" = None,
-        skin_diary_result_repo: "SkinDiaryResultRepository | None" = None,
         tenant_state_repo: "TenantStateRepository | None" = None,
         tool_invocation_store: "ToolInvocationStore | None" = None,
     ) -> None:
@@ -99,7 +97,6 @@ class MainAgent:
         self._skincare_cabinet_repo = skincare_cabinet_repo
         self._deep_report_repo = deep_report_repo
         self._skin_profile_repo = skin_profile_repo
-        self._skin_diary_result_repo = skin_diary_result_repo
         self._tenant_state_repo = tenant_state_repo
         self._tool_invocation_store = tool_invocation_store
         self._deep_report_gate_attention_state: dict[str, object] = {}
@@ -332,7 +329,6 @@ class MainAgent:
         )
         historical_image_readiness = HistoricalImageReadiness(image_repo=self._image_repo)
         skin_diary_generation_readiness = SkinDiaryGenerationReadiness(
-            skin_diary_result_repo=self._skin_diary_result_repo,
             runtime_task_repo=self._runtime_task_repo,
         )
         return ToolLifecycle(before_tool_hooks=[

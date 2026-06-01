@@ -270,7 +270,6 @@ async def build_container() -> AppContainer:
         skincare_cabinet_repo=skincare_cabinet_repo,
         deep_report_repo=deep_report_repo,
         skin_profile_repo=skin_profile_repo,
-        skin_diary_result_repo=skin_diary_result_repo,
         tenant_state_repo=tenant_state_repo,
         tool_invocation_store=tool_invocation_repo,
         tool_factories=[
