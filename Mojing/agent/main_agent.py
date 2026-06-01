@@ -22,7 +22,7 @@ from simpleclaw.tools.base import Tool
 from simpleclaw.tools.registry import ToolRegistry
 
 from Mojing.agent.capabilities import AgentCapabilities
-from Mojing.config import load_device_sections, load_stable_sections
+from Mojing.config import load_stable_sections
 from Mojing.context import (
     CurrentTimeContextProvider,
     DeepReportGateAttentionProvider,
@@ -52,6 +52,7 @@ if TYPE_CHECKING:
     from Mojing.storage.action_usage_repo import ActionUsageRepository
     from Mojing.storage.completion_event_repo import CompletionEventRepository
     from Mojing.storage.skin_profile_repo import SkinProfileRepository
+    from Mojing.storage.skin_diary_result_repo import SkinDiaryResultRepository
     from Mojing.storage.tenant_state_repo import TenantStateRepository
     from simpleclaw.tools.invocation import ToolInvocationStore
 
@@ -81,6 +82,7 @@ class MainAgent:
         skincare_cabinet_repo: "SkincareCabinetRepository | None" = None,
         deep_report_repo: "DeepReportRepository | None" = None,
         skin_profile_repo: "SkinProfileRepository | None" = None,
+        skin_diary_result_repo: "SkinDiaryResultRepository | None" = None,
         tenant_state_repo: "TenantStateRepository | None" = None,
         tool_invocation_store: "ToolInvocationStore | None" = None,
     ) -> None:
@@ -97,6 +99,7 @@ class MainAgent:
         self._skincare_cabinet_repo = skincare_cabinet_repo
         self._deep_report_repo = deep_report_repo
         self._skin_profile_repo = skin_profile_repo
+        self._skin_diary_result_repo = skin_diary_result_repo
         self._tenant_state_repo = tenant_state_repo
         self._tool_invocation_store = tool_invocation_store
         self._deep_report_gate_attention_state: dict[str, object] = {}
@@ -114,7 +117,6 @@ class MainAgent:
             for s in self._VALID_STAGES
             for surface in ("app", "device")
         }
-        self._device_stable_sections = load_device_sections()
 
     # ------------------------------------------------------------------
     # 冷启动装配（SessionStore.get_or_create 调用）
@@ -138,8 +140,6 @@ class MainAgent:
             or self._stable_cache.get((stage, "app"))
             or self._stable_cache[("novice", "app")]
         )
-        if capabilities.device_enabled and self._device_stable_sections:
-            stable = [*stable, *self._device_stable_sections]
         return ContextBuilder(
             stable_sections=stable,
             stable_prompt_providers=self.make_stable_prompt_providers(tenant_key),
@@ -308,8 +308,13 @@ class MainAgent:
 
     def _make_tool_lifecycle(self):
         from simpleclaw.harness.lifecycle import ToolLifecycle
-        from Mojing.harness.readiness import DeepReportReadiness, HistoricalImageReadiness, ImageAnalysisReadiness
-        from Mojing.harness.tool_gates import DeepReportGate, HistoricalImageGate
+        from Mojing.harness.readiness import (
+            DeepReportReadiness,
+            HistoricalImageReadiness,
+            ImageAnalysisReadiness,
+            SkinDiaryGenerationReadiness,
+        )
+        from Mojing.harness.tool_gates import DeepReportGate, HistoricalImageGate, SkinDiaryGenerationGate
 
         image_analysis_readiness = ImageAnalysisReadiness(
             image_repo=self._image_repo,
@@ -326,7 +331,12 @@ class MainAgent:
             deep_report_repo=self._deep_report_repo,
         )
         historical_image_readiness = HistoricalImageReadiness(image_repo=self._image_repo)
+        skin_diary_generation_readiness = SkinDiaryGenerationReadiness(
+            skin_diary_result_repo=self._skin_diary_result_repo,
+            runtime_task_repo=self._runtime_task_repo,
+        )
         return ToolLifecycle(before_tool_hooks=[
             HistoricalImageGate(historical_image_readiness),
             DeepReportGate(deep_report_readiness),
+            SkinDiaryGenerationGate(skin_diary_generation_readiness),
         ])

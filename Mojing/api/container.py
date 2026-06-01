@@ -174,6 +174,7 @@ async def build_container() -> AppContainer:
         ResearchSkincareProductTool,
     )
     from Mojing.tools.weather import QueryWeatherTool
+    from Mojing.services.weather import BaiduWeatherService
     from simpleclaw.tools.builtin.skill import LoadSkillTool, UnloadSkillTool
 
     _image_analysis_url       = make_image_analysis_url()
@@ -190,6 +191,11 @@ async def build_container() -> AppContainer:
     _baidu_weather_url        = make_baidu_weather_url()
     _baidu_map_ak             = make_baidu_map_ak()
     _weather_timeout_s        = make_weather_timeout_s()
+    weather_service = BaiduWeatherService(
+        api_url=_baidu_weather_url,
+        ak=_baidu_map_ak,
+        timeout_s=_weather_timeout_s,
+    )
 
     cron_repo        = CronRepository(db)
     task_repo        = RuntimeTaskRepository(db)
@@ -224,6 +230,7 @@ async def build_container() -> AppContainer:
         crop_timeout_s=_skin_diary_crop_timeout_s,
         runtime_task_repo=task_repo,
         skincare_cabinet_repo=skincare_cabinet_repo,
+        weather_service=weather_service,
     )
     deep_report_subagent = DeepReportSubagent(
         db=db,
@@ -263,6 +270,7 @@ async def build_container() -> AppContainer:
         skincare_cabinet_repo=skincare_cabinet_repo,
         deep_report_repo=deep_report_repo,
         skin_profile_repo=skin_profile_repo,
+        skin_diary_result_repo=skin_diary_result_repo,
         tenant_state_repo=tenant_state_repo,
         tool_invocation_store=tool_invocation_repo,
         tool_factories=[
@@ -291,9 +299,7 @@ async def build_container() -> AppContainer:
                 cabinet_repo=skincare_cabinet_repo,
             ),
             lambda _: QueryWeatherTool(
-                api_url=_baidu_weather_url,
-                ak=_baidu_map_ak,
-                timeout_s=_weather_timeout_s,
+                weather_service=weather_service,
             ),
             lambda _: CronAddOnceTool(cron_repo),
             lambda _: CronAddIntervalTool(cron_repo),
@@ -517,6 +523,7 @@ async def build_container() -> AppContainer:
                 activation_service=activation_service,
                 tenant_state_repo=tenant_state_repo,
                 sessions=sessions,
+                weather_service=weather_service,
                 crop_endpoint_url=_skin_diary_crop_url,
                 crop_timeout_s=_skin_diary_crop_timeout_s,
             ),

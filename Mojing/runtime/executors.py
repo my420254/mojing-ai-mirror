@@ -546,6 +546,7 @@ def make_skin_diary_generation_executor(
     skin_profile_repo: "SkinProfileRepository",
     skin_diary_result_repo: "SkinDiaryResultRepository",
     skincare_cabinet_repo: "SkincareCabinetRepository | None" = None,
+    weather_service: Any | None = None,
     runtime_task_repo: Any | None = None,
     publish_fn: Callable[[str, str, dict[str, Any]], Awaitable[int]] | None = None,
     activation_service: RuntimeActivationService | None = None,
@@ -598,6 +599,7 @@ def make_skin_diary_generation_executor(
             skin_profile_repo=skin_profile_repo,
             result_repo=skin_diary_result_repo,
             cabinet_repo=skincare_cabinet_repo,
+            weather_service=weather_service,
             crop_endpoint_url=crop_endpoint_url,
             crop_timeout_s=crop_timeout_s,
         )

@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     from Mojing.storage.image_repo import ImageRepository
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
     from Mojing.storage.skincare_cabinet_repo import SkincareCabinetRepository
+    from Mojing.services.weather import BaiduWeatherService
 
 
 _PROMPT_PATH = Path(__file__).parent / "prompt" / "skin_diary.md"
@@ -68,6 +69,7 @@ class SkinDiarySubagent(SubagentBase):
         crop_timeout_s: int = 20,
         runtime_task_repo: "RuntimeTaskRepository | None" = None,
         skincare_cabinet_repo: "SkincareCabinetRepository | None" = None,
+        weather_service: "BaiduWeatherService | None" = None,
         post_turn_effects: "PostTurnEffects | None" = None,
     ) -> None:
         self._db = db
@@ -80,6 +82,7 @@ class SkinDiarySubagent(SubagentBase):
         self._crop_endpoint_url = str(crop_endpoint_url or "").strip()
         self._crop_timeout_s = max(1, int(crop_timeout_s))
         self._runtime_task_repo = runtime_task_repo
+        self._weather_service = weather_service
         self._prompt = _load_prompt()
         self._skill_registry = get_skin_diary_skill_registry()
 
@@ -173,6 +176,7 @@ class SkinDiarySubagent(SubagentBase):
             skin_profile_repo=self._skin_profile_repo,
             result_repo=self._result_repo,
             cabinet_repo=self._skincare_cabinet_repo,
+            weather_service=self._weather_service,
             crop_endpoint_url=self._crop_endpoint_url,
             crop_timeout_s=self._crop_timeout_s,
         ))

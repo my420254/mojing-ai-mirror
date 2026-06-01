@@ -5,6 +5,7 @@ import unittest
 
 import httpx
 
+from Mojing.services.weather import extract_city_from_user_profile
 from Mojing.tools.weather import QueryWeatherTool
 
 
@@ -107,6 +108,11 @@ class WeatherToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result.ok)
         self.assertEqual(payload["status"], "weather_error")
         self.assertIn("ak不合法", payload["error"])
+
+    async def test_extract_city_from_user_profile_is_conservative(self) -> None:
+        self.assertEqual(extract_city_from_user_profile("当前城市：广州\n"), "广州")
+        self.assertEqual(extract_city_from_user_profile("- 今天在深圳\n"), "深圳")
+        self.assertEqual(extract_city_from_user_profile("我喜欢广州的天气"), "")
 
 
 def _sample_payload() -> dict:

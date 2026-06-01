@@ -18,7 +18,6 @@ _WORKSPACE = Path(__file__).parent / "workspace"
 _STABLE_FILES = ("Agent.md", "SOUL.md", "TOOL.md", "compliance.md")
 _JOURNEY_DIR = _WORKSPACE / " journey"   # 阶段策略文件目录（注意前置空格）
 _COMPLIANCE_FILE = "compliance.md"
-_DEVICE_FILE = "device.md"
 _DEVICE_PROMPT_DIR = _WORKSPACE / "device"
 _DEVICE_PROMPT_FILES = ("Agent.md", "TOOL.md")
 
@@ -195,7 +194,7 @@ def load_workspace_section(name: str) -> str:
 def load_stable_sections(stage: str = "novice", prompt_surface: str = "app") -> list[str]:
     """从 workspace 目录读取稳定段落，按顺序返回字符串列表。
 
-    顺序：Agent.md → SOUL.md → TOOL.md → journey/{stage}.md → device overlay（仅硬件入口）
+    顺序：Agent.md → SOUL.md → TOOL.md → compliance.md → journey/{stage}.md → device overlay（仅硬件入口）
 
     journey policy 追加在中后段，使主 Agent 行为规则优先于阶段策略；
     device overlay 放在最后，仅在硬件入口覆盖表面表达差异。
@@ -226,15 +225,6 @@ def load_stable_sections(stage: str = "novice", prompt_surface: str = "app") -> 
                 sections.append(content)
 
     return sections
-
-
-def load_device_sections() -> list[str]:
-    """读取仅在本轮具备设备上下文时注入的稳定硬件能力提示词。"""
-    p = _WORKSPACE / _DEVICE_FILE
-    if not p.exists():
-        return []
-    content = p.read_text(encoding="utf-8").strip()
-    return [content] if content else []
 
 
 # ---------------------------------------------------------------------------

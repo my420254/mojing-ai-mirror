@@ -72,6 +72,16 @@ class _FakeResultRepo:
         return 42
 
 
+class _FakeWeatherService:
+    def __init__(self, payload: dict[str, Any]) -> None:
+        self.payload = payload
+        self.calls: list[dict[str, Any]] = []
+
+    async def query(self, *, location: str, focus: str = "general", time_scope: str = "today") -> dict[str, Any]:
+        self.calls.append({"location": location, "focus": focus, "time_scope": time_scope})
+        return dict(self.payload)
+
+
 def _profile_row() -> dict[str, Any]:
     return {
         "profile_id": 1,
@@ -287,6 +297,83 @@ class GenerateSkinDiaryToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("下巴闭口", prompt_text)
         self.assertIn("黑头", prompt_text)
         self.assertIn("严重程度：重度", prompt_text)
+
+    async def test_city_in_user_profile_adds_weather_reference_to_generation_prompt(self) -> None:
+        result_repo = _FakeResultRepo()
+        llm = _FakeLLM({
+            "state": "stable",
+            "summary": "鼻部黑头需要温和清洁，整体状态可控",
+            "chips": [],
+            "morning_steps": [],
+            "evening_steps": [],
+        })
+        weather_service = _FakeWeatherService({
+            "ok": True,
+            "location_query": "广州",
+            "time_scope": "today",
+            "user_visible_summary": "广东省广州市当前雷阵雨，湿度93%，紫外线指数强。",
+        })
+        user_md = """# 用户画像
+
+当前城市：广州
+
+## Learned Skin Profile
+
+- 肤质：混合偏油
+"""
+        tool = GenerateSkinDiaryTool(
+            llm=llm,
+            document_repo=_FakeDocumentRepo(user_md),  # type: ignore[arg-type]
+            skin_profile_repo=_FakeSkinProfileRepo(_profile_row()),  # type: ignore[arg-type]
+            result_repo=result_repo,  # type: ignore[arg-type]
+            weather_service=weather_service,  # type: ignore[arg-type]
+        )
+        tool.set_context(tenant_key="tenant-1", session_key="skin_diary:tenant-1")
+
+        result = await tool.execute()
+
+        self.assertTrue(result.ok)
+        self.assertEqual(weather_service.calls, [{"location": "广州", "focus": "skincare", "time_scope": "today"}])
+        self.assertIsNotNone(result_repo.created)
+        assert result_repo.created is not None
+        prompt_text = llm.messages[1]["content"][0]["text"]
+        self.assertIn("## 今日天气参考", prompt_text)
+        self.assertIn("广东省广州市当前雷阵雨", prompt_text)
+        self.assertEqual(
+            result_repo.created["raw_output"]["weather_reference"]["summary"],
+            "广东省广州市当前雷阵雨，湿度93%，紫外线指数强。",
+        )
+
+    async def test_no_city_skips_weather_lookup(self) -> None:
+        result_repo = _FakeResultRepo()
+        llm = _FakeLLM({
+            "state": "stable",
+            "summary": "鼻部黑头需要温和清洁，整体状态可控",
+            "chips": [],
+            "morning_steps": [],
+            "evening_steps": [],
+        })
+        weather_service = _FakeWeatherService({
+            "ok": True,
+            "location_query": "广州",
+            "time_scope": "today",
+            "user_visible_summary": "不应出现",
+        })
+        tool = GenerateSkinDiaryTool(
+            llm=llm,
+            document_repo=_FakeDocumentRepo("## Learned Skin Profile\n\n- 肤质：混合偏油"),  # type: ignore[arg-type]
+            skin_profile_repo=_FakeSkinProfileRepo(_profile_row()),  # type: ignore[arg-type]
+            result_repo=result_repo,  # type: ignore[arg-type]
+            weather_service=weather_service,  # type: ignore[arg-type]
+        )
+        tool.set_context(tenant_key="tenant-1", session_key="skin_diary:tenant-1")
+
+        result = await tool.execute()
+
+        self.assertTrue(result.ok)
+        self.assertEqual(weather_service.calls, [])
+        prompt_text = llm.messages[1]["content"][0]["text"]
+        self.assertIn("USER.md 未提供明确城市", prompt_text)
 
 
 if __name__ == "__main__":

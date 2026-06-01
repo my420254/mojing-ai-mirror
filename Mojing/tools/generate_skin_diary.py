@@ -23,6 +23,7 @@ from Mojing.runtime.tool_results import tool_deduped, tool_submitted
 from Mojing.storage.skin_diary_result_repo import SkinDiaryResultRepository
 from Mojing.storage.skin_profile_repo import SkinProfileRepository
 from Mojing.storage.skincare_cabinet_repo import SkincareCabinetRepository
+from Mojing.services.weather import extract_city_from_user_profile
 from Mojing.utils.skin_diary_time import (
     DIARY_SLOT_EVENING,
     DIARY_SLOT_MIDDAY,
@@ -33,6 +34,7 @@ from Mojing.utils.skin_diary_time import (
 if TYPE_CHECKING:
     from simpleclaw.llm.base import LLMProvider
     from Mojing.storage.document_repo import DocumentRepository
+    from Mojing.services.weather import BaiduWeatherService
 
 _PROMPT_PATH = Path(__file__).parent.parent / "subagent" / "prompt" / "skin_diary_tool.md"
 _KNOWN_REGIONS = ("额头", "鼻子", "左眼周", "右眼周", "左面颊", "右面颊", "下巴")
@@ -119,6 +121,7 @@ class GenerateSkinDiaryTool(Tool):
         skin_profile_repo: SkinProfileRepository,
         result_repo: SkinDiaryResultRepository,
         cabinet_repo: SkincareCabinetRepository | None = None,
+        weather_service: "BaiduWeatherService | None" = None,
         crop_endpoint_url: str = "",
         crop_timeout_s: int = 20,
     ) -> None:
@@ -127,6 +130,7 @@ class GenerateSkinDiaryTool(Tool):
         self._skin_profile_repo = skin_profile_repo
         self._result_repo = result_repo
         self._cabinet_repo = cabinet_repo
+        self._weather_service = weather_service
         self._crop_endpoint_url = str(crop_endpoint_url or "").strip()
         self._crop_timeout_s = max(1, int(crop_timeout_s))
         self._tenant_key = "__default__"
@@ -262,6 +266,7 @@ class GenerateSkinDiaryTool(Tool):
 
         await emit_progress("diary_analysis", 25, "当日状态分析")
         user_profile = await self._read_user_profile(tenant_key)
+        weather_reference = await self._read_weather_reference(user_profile)
         cabinet_products = await self._read_cabinet_products(tenant_key)
         signals = self._skin_profile_repo.parse_json_field(profile.get("signals_json")) or []
         if not isinstance(signals, list):
@@ -282,6 +287,7 @@ class GenerateSkinDiaryTool(Tool):
             tenant_key=tenant_key,
             user_profile=user_profile,
             cabinet_products=cabinet_products,
+            weather_reference=weather_reference,
             profile=profile,
             issue_targets=issue_targets,
             previous_result=previous,
@@ -293,6 +299,7 @@ class GenerateSkinDiaryTool(Tool):
             issue_targets=issue_targets,
             previous_result=previous,
             generation_context=generation_context,
+            weather_reference=weather_reference,
         )
 
         await emit_progress("content_finalize", 90, "日记内容整理")
@@ -347,12 +354,41 @@ class GenerateSkinDiaryTool(Tool):
             logger.warning("generate_skin_diary failed to read cabinet products for {}: {}", tenant_key, exc)
             return []
 
+    async def _read_weather_reference(self, user_profile: str) -> dict[str, Any] | None:
+        if self._weather_service is None:
+            return None
+        city = extract_city_from_user_profile(user_profile)
+        if not city:
+            return None
+        try:
+            payload = await self._weather_service.query(
+                location=city,
+                focus="skincare",
+                time_scope="today",
+            )
+        except Exception as exc:
+            logger.warning("generate_skin_diary weather lookup failed city={} err={}", city, exc)
+            return None
+        if not payload.get("ok"):
+            logger.info(
+                "generate_skin_diary weather lookup skipped city={} status={}",
+                city,
+                payload.get("status"),
+            )
+            return None
+        return {
+            "location_query": payload.get("location_query") or city,
+            "time_scope": payload.get("time_scope") or "today",
+            "summary": payload.get("user_visible_summary") or "",
+        }
+
     async def _ask_model(
         self,
         *,
         tenant_key: str,
         user_profile: str,
         cabinet_products: list[dict[str, Any]],
+        weather_reference: dict[str, Any] | None,
         profile: dict[str, Any],
         issue_targets: list[dict[str, Any]],
         previous_result: dict[str, Any] | None,
@@ -363,6 +399,7 @@ class GenerateSkinDiaryTool(Tool):
             tenant_key=tenant_key,
             user_profile=user_profile,
             cabinet_products=cabinet_products,
+            weather_reference=weather_reference,
             summary=summary,
             issue_targets=issue_targets,
             previous_result=previous_result,
@@ -402,6 +439,7 @@ class GenerateSkinDiaryTool(Tool):
         issue_targets: list[dict[str, Any]],
         previous_result: dict[str, Any] | None,
         generation_context: dict[str, Any],
+        weather_reference: dict[str, Any] | None,
     ) -> dict[str, Any]:
         previous_labels = {
             str(item.get("label") or "").strip()
@@ -487,6 +525,7 @@ class GenerateSkinDiaryTool(Tool):
                 "model_payload": payload,
                 "issue_targets": issue_targets,
                 "generation_context": generation_context,
+                "weather_reference": weather_reference,
             },
         }
 
@@ -621,6 +660,7 @@ def _build_user_prompt(
     tenant_key: str,
     user_profile: str,
     cabinet_products: list[dict[str, Any]],
+    weather_reference: dict[str, Any] | None,
     summary: dict[str, Any],
     issue_targets: list[dict[str, Any]],
     previous_result: dict[str, Any] | None,
@@ -646,6 +686,7 @@ def _build_user_prompt(
             f"- {item.get('brand') or ''} {item.get('product_name') or ''}｜类型：{category}｜使用状态：{usage_status}｜核心成分：{ingredients}｜核心功效：{efficacy}"
         )
     cabinet_block = "\n".join(cabinet_lines) if cabinet_lines else "（暂无已入柜护肤品）"
+    weather_block = _format_weather_reference(weather_reference)
     return (
         "请基于以下动态输入生成一份肌肤日记 JSON。输出格式、字段含义、用户关注规则和文案边界"
         "全部以系统提示词为准。\n\n"
@@ -653,6 +694,7 @@ def _build_user_prompt(
         f"## 生成上下文\n{context_block}\n\n"
         f"## 用户画像 USER.md\n{(user_profile or '（暂无）')[:3000]}\n\n"
         f"## 已入柜护肤品\n{cabinet_block}\n\n"
+        f"## 今日天气参考\n{weather_block}\n\n"
         "## 最新皮肤画像摘要\n"
         f"- 肤龄阶段：{summary.get('skin_stage') or '未知'}\n"
         f"- 肤色调：{summary.get('skin_tone_type') or '未知'}\n"
@@ -665,6 +707,17 @@ def _build_user_prompt(
         f"## 候选标签\n{chr(10).join(issue_lines) if issue_lines else '- 暂无显著局部问题'}\n\n"
         f"## 上一版肌肤日记\n{previous_block}"
     )
+
+
+def _format_weather_reference(weather_reference: dict[str, Any] | None) -> str:
+    if not weather_reference:
+        return "（USER.md 未提供明确城市，未查询天气）"
+    location = str(weather_reference.get("location_query") or "").strip()
+    summary = str(weather_reference.get("summary") or "").strip()
+    if not summary:
+        return "（天气查询未返回有效摘要）"
+    prefix = f"地点：{location}\n" if location else ""
+    return prefix + summary
 
 
 def _parse_json(content: str | None) -> dict[str, Any] | None:

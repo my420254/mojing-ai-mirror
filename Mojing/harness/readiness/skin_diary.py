@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 
 
 class SkinDiaryGenerationReadiness:
-    """Computes objective readiness for generate_skin_diary."""
+    """Computes objective readiness for skin diary handoff/generation."""
 
     def __init__(
         self,
@@ -40,6 +40,26 @@ class SkinDiaryGenerationReadiness:
         self._skin_diary_result_repo = skin_diary_result_repo
         self._runtime_task_repo = runtime_task_repo
         self._now_fn = now_fn
+
+    async def check_skin_diary_handoff(self, tenant_key: str) -> CapabilityDecision:
+        tenant_key = str(tenant_key or "").strip()
+        facts: dict[str, Any] = {"tenant_key": tenant_key}
+
+        if not tenant_key or tenant_key == "__default__":
+            return CapabilityDecision(
+                allowed=False,
+                capability="skin_diary_handoff",
+                reason="missing_context",
+                phase="blocked",
+                message_focus="当前缺少用户上下文，先不要派发肌肤日记助手。",
+                facts=facts,
+            )
+
+        return await self._check_image_analysis_history(
+            tenant_key,
+            capability="skin_diary_handoff",
+            facts=facts,
+        )
 
     async def check_generate_skin_diary(
         self,
@@ -81,6 +101,14 @@ class SkinDiaryGenerationReadiness:
                 ),
                 facts=facts,
             )
+
+        image_decision = await self._check_image_analysis_history(
+            tenant_key,
+            capability="skin_diary_generation",
+            facts=facts,
+        )
+        if not image_decision.allowed:
+            return image_decision
 
         now = self._now()
         window = resolve_skin_diary_generation_window(now)
@@ -139,6 +167,48 @@ class SkinDiaryGenerationReadiness:
             tenant_key=tenant_key,
             task_type=MojingTaskType.SKIN_DIARY_GENERATION,
         )
+
+    async def _check_image_analysis_history(
+        self,
+        tenant_key: str,
+        *,
+        capability: str,
+        facts: dict[str, Any],
+    ) -> CapabilityDecision:
+        has_succeeded_image_analysis = await self._has_succeeded_image_analysis(tenant_key)
+        facts["has_succeeded_image_analysis"] = has_succeeded_image_analysis
+        if not has_succeeded_image_analysis:
+            return CapabilityDecision(
+                allowed=False,
+                capability=capability,
+                reason="missing_image_analysis",
+                phase="blocked",
+                message_focus=(
+                    "当前还没有成功的图片分析结果，不能直接生成或刷新今日肌肤日记。"
+                    "请自然引导用户先上传一张清晰正脸照；不要说已经开始生成，"
+                    "不要改成护肤柜流程，也不要主动触发其他后台任务。"
+                ),
+                facts=facts,
+            )
+        return CapabilityDecision(
+            allowed=True,
+            capability=capability,
+            reason="ready",
+            phase="ready",
+            message_focus="肌肤日记图片分析前置条件已满足。",
+            facts=facts,
+        )
+
+    async def _has_succeeded_image_analysis(self, tenant_key: str) -> bool:
+        if self._runtime_task_repo is None:
+            return True
+        checker = getattr(self._runtime_task_repo, "has_succeeded_task_for", None)
+        if not callable(checker):
+            return True
+        return bool(await checker(
+            tenant_key=tenant_key,
+            task_type=MojingTaskType.IMAGE_ANALYSIS,
+        ))
 
     def _now(self) -> datetime | None:
         if self._now_fn is None:

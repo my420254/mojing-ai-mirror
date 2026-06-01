@@ -20,6 +20,7 @@ _DEDUPED_REASONS = {
 }
 _EVIDENCE_TOOL = "retrieve_evidence"
 _SKIN_DIARY_GENERATION_TOOL = "generate_skin_diary"
+_SKIN_DIARY_HANDOFF_TOOL = "notify_skin_diary_chat"
 
 
 class DeepReportGate:
@@ -86,13 +87,20 @@ class SkinDiaryGenerationGate:
         self._readiness = readiness
 
     async def before_tool(self, ctx: ToolInvocationContext) -> ToolGateDecision | None:
-        if ctx.tool_name != _SKIN_DIARY_GENERATION_TOOL:
+        if ctx.tool_name == _SKIN_DIARY_HANDOFF_TOOL:
+            intent = str(ctx.params.get("intent") or "chat").strip()
+            if intent != "handoff":
+                return None
+        elif ctx.tool_name != _SKIN_DIARY_GENERATION_TOOL:
             return None
         tenant_key = str(ctx.tenant_key or ctx.metadata.get("tenant_key") or "").strip()
-        decision = await self._readiness.check_generate_skin_diary(
-            tenant_key,
-            generation_input=ctx.params,
-        )
+        if ctx.tool_name == _SKIN_DIARY_HANDOFF_TOOL:
+            decision = await self._readiness.check_skin_diary_handoff(tenant_key)
+        else:
+            decision = await self._readiness.check_generate_skin_diary(
+                tenant_key,
+                generation_input=ctx.params,
+            )
         if decision.allowed:
             return None
         return _to_gate_decision(decision)
