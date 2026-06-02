@@ -2,7 +2,7 @@
 
 它和主 Agent 使用同一套收口协议：
   - Stable prompt: skin_diary.md + workspace/SOUL.md + compliance.md
-  - Dynamic context: USER/SOUL/BOUNDARIES/SKIN_DIARY_TODO + 最新日记事实
+  - Dynamic context: USER/SOUL/SKIN_DIARY_TODO + 最新日记事实
   - Attention: 图片上传、证据召回提示、handoff 执行要求
   - Tools: generate_skin_diary / retrieve_evidence
   - Post-turn: skin_diary_postprocess / cold_path
@@ -142,7 +142,7 @@ class SkinDiarySubagent(SubagentBase):
     def make_attention_providers(self, tenant_key: str):
         del tenant_key
         return [
-            SkinDiaryHandoffContractAttentionProvider(),
+            SkinDiaryHandoffContractAttentionProvider(image_repo=getattr(self, "_image_repo", None)),
             SkinDiaryImageUploadAttentionProvider(),
         ]
 

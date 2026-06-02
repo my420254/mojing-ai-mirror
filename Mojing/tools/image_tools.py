@@ -330,7 +330,6 @@ class AnalyzeImageTool(Tool):
             message_focus=self._submitted_message_focus(),
             model_guidance=(
                 "只表示图片分析已提交；不要说分析或肌肤日记已经完成。"
-                "如果已回应过图片，本轮只补提交确认。"
             ),
         )
 
@@ -338,7 +337,7 @@ class AnalyzeImageTool(Tool):
         if not self._has_succeeded_image_analysis:
             selfie_context = "first_selfie"
             plan_policy = (
-                "首次自拍可说图片分析完成并同步肤况后，并告知用户后续会给她同步生成护肤建议；"
+                "首次自拍可告知用户：等图片分析完成并同步肤况后，会继续给她同步生成今天的护肤建议；"
                 "若用户已明确要肌肤日记，别再反问。"
             )
         else:

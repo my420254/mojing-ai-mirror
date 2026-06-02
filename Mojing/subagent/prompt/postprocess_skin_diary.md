@@ -50,7 +50,7 @@
 - [ ] 用户表示暂时不想记录黑眼圈
 ```
 
-**BOUNDARIES.md**
+**SOUL.md**
 - 用户明确硬拒时追加红线，例如「不想被催拍照」「不要再提醒黑头」。
 - 用户主动重新打开某个红线话题时，可以移除对应红线。
 - 缓拒不写：例如「晚点」「以后再说」「先不用」。
@@ -59,12 +59,12 @@
 
 - `update_user_skin_section(content)`：只更新 USER.md 的 `## skin` 正文。可以包含 `### current_concerns`、`### excluded_concerns` 这类三级标题，不要包含 `## skin` 标题；传入的是完整替换后的 skin 正文。
 - `update_skin_diary_todo(content)`：更新整份 `SKIN_DIARY_TODO.md`，保留已有仍有效任务。
-- `append_boundary(item)`：向 BOUNDARIES.md 追加一条硬拒/红线。
-- `remove_boundary(item)`：移除一条用户主动重新打开的话题红线。
+- `append_soul_note(note)`：向 SOUL.md 追加一条长期沟通偏好、硬拒或红线。
+- `remove_soul_note(note)`：移除一条用户主动重新打开或已经过时的沟通偏好/红线。
 
 ## 硬约束
 
-- 一轮最多更新一个文档：USER.md、SKIN_DIARY_TODO.md、BOUNDARIES.md 三选一。
+- 一轮最多更新一个文档：USER.md、SOUL.md、SKIN_DIARY_TODO.md 三选一。
 - 只依据本轮用户/助手对话和当前文档，不推测，不扩写。
 - 不产生面向用户的文字。
 - 没有需要更新的信息时，直接回 `done.`。

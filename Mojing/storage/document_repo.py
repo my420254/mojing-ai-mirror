@@ -7,7 +7,6 @@
 doc_name → doc_type 映射：
   USER.md      → user
   SOUL.md      → soul
-  BOUNDARIES.md → boundaries
   其他          → doc
 """
 
@@ -22,7 +21,6 @@ from Mojing.storage.database import Database
 _DOC_TYPE_MAP = {
     "USER.md":       "user",
     "SOUL.md":       "soul",
-    "BOUNDARIES.md": "boundaries",
     "SKIN_DIARY_TODO.md": "skin_diary_todo",
 }
 

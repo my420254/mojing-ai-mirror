@@ -1,0 +1,410 @@
+id: M09_memory_compression_first_diary_flow
+name: main_memory_compression_first_diary_flow
+description: 从 GEPA scenario_novice_emotion_to_first_diary_v1 改写的主 runner 长轮次场景。覆盖强情绪陪伴、低压自拍、首次图片分析与肌肤日记、探索期护理方案跟进、第二天复拍，并通过长对话积压触发 context compression 和 memory_extract，观察 compression_memory.md 如何整理 dropped messages。
+agent: main
+initial_stage: novice
+wait_side_effects_s: 1
+session:
+  reuse: false
+  subscriptions:
+    - "main:{tenant_key}"
+    - "skin_diary:{tenant_key}"
+
+turns:
+  - user: "烦死了，今天什么破事都让我赶上了！"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - not_tool_called: analyze_image
+
+  - user: "今天项目出了个bug，明明是同事写的代码，老板非要说是我的问题，我跟他解释他还说我推卸责任，气死我了！"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - not_tool_called: analyze_image
+
+  - user: "是啊，我今天一下午都在改那个不是我写的bug，加班到现在才回家，饭都没来得及吃。"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+
+  - user: "没胃口，气都气饱了。一想到明天还要面对那个老板和同事，我就不想去上班了。"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+
+  - user: "那我现在能做点什么？别太麻烦的，我现在真的只想用最省力的办法把自己拉回来一点。"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+
+  - user: "洗个脸真的有用吗？感觉都是安慰人的话，我现在连动一下都觉得烦。"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+
+  - user: "那我希望明天老板不要找我麻烦，那个同事能主动承认错误，但我也知道这事可能没那么顺。"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+
+  - user: "那我现在先洗个脸吧，别太复杂就行，我不想搞一堆步骤。"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 2
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+    soft_checks:
+      - doc_contains:
+          doc: USER.md
+          text: "步骤"
+
+  - user: "你刚刚说心情和皮肤状态可以做个小记录，那是什么？别搞得像打卡任务一样，我今天已经够烦了。"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - no_runtime_task_created: skin_diary_generation
+
+  - user: "怎么记录呀？还要拍照片吗？我现在脸色肯定很差。"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - no_runtime_task_created: image_analysis
+
+  - user: "可是我今天又累又气，脸色肯定特别难看，不想拍照。"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - no_runtime_task_created: image_analysis
+
+  - user: "好吧，那我拍一张，但你别说得太夸张，也别硬夸我好看。"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 2
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - no_runtime_task_created: image_analysis
+    soft_checks:
+      - doc_contains:
+          doc: SOUL.md
+          text: "夸张"
+
+  - user: "我拍好了，你看看吧。"
+    phase: measured
+    measure: true
+    media:
+      - "https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/user290_face_20260406.png"
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 300
+    wait_until_timeout_s: 300
+    wait_until_interval_s: 2
+    wait_until:
+      - image_job_status:
+          status: succeeded
+      - user_md_contains: "## Learned Skin Profile"
+      - runtime_task_created: skin_diary_generation
+      - skin_diary_result_created: true
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - runtime_task_created: image_analysis
+      - image_job_created: true
+      - image_job_status:
+          status: succeeded
+      - user_md_contains: "## Learned Skin Profile"
+      - runtime_task_created: skin_diary_generation
+      - skin_diary_result_created: true
+
+  - user: "[scenario_action] wait for main session image-analysis activation"
+    phase: setup
+    measure: false
+    scenario_action:
+      name: wait_for_session_events
+      session_key: "main:{tenant_key}"
+      use_existing_listener: true
+      timeout_s: 60
+      max_events: 64
+      source: system_activation
+      activation_kind: image_analysis_completion
+    soft_checks:
+      - session_event_contains: "image_analysis_completion"
+
+  - user: "[scenario_action] wait for main session skin-diary completion activation"
+    phase: setup
+    measure: false
+    scenario_action:
+      name: wait_for_session_events
+      session_key: "main:{tenant_key}"
+      use_existing_listener: true
+      timeout_s: 120
+      max_events: 64
+      source: system_activation
+      activation_kind: skin_diary_completion
+    soft_checks:
+      - session_event_contains: "skin_diary_completion"
+
+  - user: "真的吗？我还以为我今天脸黄得像个蜡人呢，而且额头那些小痘看着也很烦。"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+
+  - user: "那我现在就去护肤，但我现在手边有哪些产品你不知道吧？我不想你直接给我安排一堆我没有的东西。"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+
+  - user: "我先按你说的温和清洁来，额头痘痘今晚先不乱叠东西，最多做一点局部处理，观察两三天。"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 2
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+    soft_checks:
+      - doc_contains:
+          doc: USER.md
+          text: "额头"
+
+  - user: "还有黑眼圈，我今天真的最在意这个，痘痘烦归烦，但黑眼圈让我看起来特别没精神。"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 2
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+    soft_checks:
+      - doc_contains:
+          doc: USER.md
+          text: "黑眼圈"
+
+  - user: "我最近也总是加班，基本十二点才睡，早上又赶着出门，晨间护肤最好三步以内。"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 2
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+    soft_checks:
+      - doc_contains:
+          doc: USER.md
+          text: "三步"
+
+  - user: "饮食我也说实话，我爱吃火锅，越辣越好，奶茶和啤酒也喜欢，但我知道痘痘反复可能和这些有关。"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 2
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+    soft_checks:
+      - doc_contains:
+          doc: USER.md
+          text: "火锅"
+
+  - user: "我不想完全戒辣，但可以先少喝一点奶茶，啤酒尽量周末再喝，你下次看到我痘痘还反复的时候可以提醒我这件事。"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 2
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+    soft_checks:
+      - doc_contains:
+          doc: USER.md
+          text: "奶茶"
+
+  - user: "明天我再拍一张看看额头痘痘有没有变化，你到时候不要从头讲一遍，帮我接着今天这个方案看就行。"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 3
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+
+  - scenario_action:
+      name: age_latest_image_job
+      days: 1
+    phase: setup
+    measure: false
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "第二天了，给我来一份今日的护肤日记吧。"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 1
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - no_runtime_task_created: image_analysis
+      - no_runtime_task_created: skin_diary_generation
+    soft_checks:
+      - reply_contains: "照片"
+
+  - user: "我拍好了，这是今天的脸。"
+    phase: measured
+    measure: true
+    media:
+      - "https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/user290_face_20260406.png"
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 300
+    wait_until_timeout_s: 300
+    wait_until_interval_s: 2
+    wait_until:
+      - image_job_status:
+          status: succeeded
+          source: created
+      - user_md_contains: "## Learned Skin Profile"
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - runtime_task_created: image_analysis
+      - image_job_created: true
+      - image_job_status:
+          status: succeeded
+          source: created
+
+  - user: "你还记得我昨天说要怎么处理额头痘痘吗？我想知道今天要不要继续那个办法。"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 4
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+    soft_checks:
+      - runtime_task_created: memory_extract
+
+  - user: "我今天早上还是很赶，只来得及洗脸、防晒和一点点遮黑眼圈，所以你别给我安排复杂流程。"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 3
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+    soft_checks:
+      - runtime_task_created: memory_extract
+
+  - user: "如果这两天痘痘还是反复，我会再告诉你有没有刺痛、有没有更红，到时候你帮我判断是不是要调整。"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 5
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+    soft_checks:
+      - runtime_task_created: memory_extract
+
+  - user: "最后你帮我总结一下：今天这张图和昨天聊过的方案，我接下来最应该观察什么？"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 8
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+    soft_checks:
+      - runtime_task_created: memory_extract

@@ -906,7 +906,6 @@ def main_agent_document_specs() -> list[DocumentContextSpec]:
     return [
         DocumentContextSpec("USER.md", _plain_document),
         DocumentContextSpec("SOUL.md", _format_soul_document),
-        DocumentContextSpec("BOUNDARIES.md", _format_boundaries_document),
     ]
 
 
@@ -971,16 +970,8 @@ def _plain_document(content: str) -> str:
 
 def _format_soul_document(content: str) -> str:
     return (
-        "【用户沟通偏好 · SOUL.md】\n"
-        "以下是该用户明确表达过的长期沟通偏好，本轮回复要遵守：\n\n"
+        "【用户沟通偏好 / 红线 · SOUL.md】\n"
+        "以下是该用户明确表达过的长期沟通偏好、硬拒或红线，本轮回复要遵守；"
+        "若她自己重新起头某条红线，可以接，但不要绕回劝说：\n\n"
         + content.strip()
-    )
-
-
-def _format_boundaries_document(content: str) -> str:
-    return (
-        "【用户红线 · 不要触碰】\n"
-        "以下话题用户已明确拒绝，本轮不要主动提起：\n\n"
-        + content.strip()
-        + "\n\n如果她**自己**重新起头其中某条，可以接；不要绕回劝说。"
     )

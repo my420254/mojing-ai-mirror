@@ -44,3 +44,13 @@ artifacts/test-runs/
 
 MD/
 script/
+!script/
+script/*
+!script/runner/
+!script/runner/*.py
+!script/scenarios/
+script/scenarios/*
+!script/scenarios/main/
+script/scenarios/main/*
+!script/scenarios/main/M08_postprocess_profile_memory.yaml
+!script/scenarios/main/M09_memory_compression_first_diary_flow.yaml

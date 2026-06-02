@@ -157,7 +157,8 @@ class RetrieveEvidenceTool(Tool):
             "matched_history": list(route.matched_history),
             "matched_text_memory": list(route.matched_text_memory),
             "message_focus": (
-                "这是与用户当前问题相关的历史文字记忆。请结合这些内容回答；"
+                "这是与用户当前问题相关的历史文字记忆证据。请先判断哪些内容能支撑当前问题，"
+                "再用自然口吻整理回答；不要逐字复述记忆正文。"
                 "如果内容为空或不相关，请诚实说明记不清，不要编造。"
             ),
         })

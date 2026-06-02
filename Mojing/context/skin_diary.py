@@ -8,6 +8,7 @@ wording.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
 from simpleclaw.context.providers import (
@@ -22,11 +23,13 @@ from Mojing.runtime.task_types import MojingTaskType
 from Mojing.subagent.skin_diary_postprocess import SKIN_DIARY_TODO_DOC
 
 if TYPE_CHECKING:
+    from Mojing.storage.image_repo import ImageRepository
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
     from Mojing.storage.skin_diary_result_repo import SkinDiaryResultRepository
 
 
 _ACTIVE_GENERATION_STATUSES = {"queued", "running", "wait_external"}
+_DEFAULT_STALE_SELFIE_AFTER = timedelta(hours=8)
 
 
 def skin_diary_document_provider(document_repo) -> DocumentContextProvider:
@@ -37,7 +40,6 @@ def skin_diary_document_provider(document_repo) -> DocumentContextProvider:
         specs=[
             DocumentContextSpec("USER.md", _plain_document),
             DocumentContextSpec("SOUL.md", _format_soul_document),
-            DocumentContextSpec("BOUNDARIES.md", _format_boundaries_document),
             DocumentContextSpec(SKIN_DIARY_TODO_DOC, _format_skin_diary_todo_document),
         ],
         source="skin_diary_documents",
@@ -111,6 +113,8 @@ class SkinDiaryImageUploadAttentionProvider:
 class SkinDiaryHandoffContractAttentionProvider:
     """Translate structured handoff contracts into one-turn execution attention."""
 
+    image_repo: "ImageRepository | None" = None
+    stale_selfie_after: timedelta = _DEFAULT_STALE_SELFIE_AFTER
     source: str = "skin_diary_handoff_contract"
     priority: int = 85
     placement: str = "before_last_user"
@@ -146,6 +150,27 @@ class SkinDiaryHandoffContractAttentionProvider:
                 },
             )]
         forbid_claiming = bool(contract.get("forbid_claiming_completion_without_tool"))
+        stale_note = await self._stale_selfie_note(ctx)
+        if stale_note and not _explicitly_allows_old_selfie(ctx.query):
+            content = (
+                "【当前肌肤日记刷新前置确认】主 Agent 转交了用户生成或刷新肌肤日记的请求，"
+                f"但当前可用自拍是{stale_note}，可能不能代表今天状态。"
+                "本轮不要调用 `generate_skin_diary`，也不要说已经开始生成或已提交新版日记。"
+                "先自然建议用户补一张当前清晰自拍，这样今日肌肤日记会更贴近今天状态；"
+                "同时可以给用户留选择：如果她明确说不用重拍、就沿用之前那张，再基于已有图片继续生成。"
+            )
+            return [AttentionPacket(
+                content=content,
+                source=self.source,
+                priority=self.priority,
+                lifetime="one_turn",
+                placement=self.placement,
+                metadata={
+                    "intent": intent,
+                    "required_tool": required_tool,
+                    "stale_selfie": True,
+                },
+            )]
 
         content = (
             "【当前肌肤日记工具任务】主 Agent 已判断用户明确需要生成、刷新、更新或重生成肌肤日记。"
@@ -153,6 +178,8 @@ class SkinDiaryHandoffContractAttentionProvider:
             "本轮优先目标：直接调用 `generate_skin_diary`。"
             "不要先展示已有肌肤日记，不要直接输出完整护理建议。"
         )
+        if stale_note:
+            content += f"用户已明确选择沿用{stale_note}的自拍，可以继续生成；回复时说明会基于旧图和已有记录整理，不要说成今天刚拍的新图。"
         if forbid_claiming:
             content += "在未调用 `generate_skin_diary` 前，不要说新版肌肤日记已经进入生成队列，也不要说已经把新版卡片推给用户。"
         content += "只有当工具返回 deferred/deduped/failed 时，才根据工具反馈自然回复。"
@@ -169,25 +196,76 @@ class SkinDiaryHandoffContractAttentionProvider:
             },
         )]
 
+    async def _stale_selfie_note(self, ctx: ContextBuildContext) -> str:
+        if bool(ctx.metadata.get("image_just_uploaded")) or self.image_repo is None:
+            return ""
+        getter = getattr(self.image_repo, "get_latest_time", None)
+        if not callable(getter):
+            return ""
+        try:
+            last_time = await getter(ctx.tenant_key)
+        except Exception:
+            return ""
+        if last_time is None:
+            return ""
+        delta = _elapsed_since(last_time)
+        if delta is None or delta < self.stale_selfie_after:
+            return ""
+        return _format_age(delta)
+
 
 def _plain_document(content: str) -> str:
     return content.strip()
 
 
+def _explicitly_allows_old_selfie(query: str) -> bool:
+    text = str(query or "").strip()
+    if not text:
+        return False
+    cues = (
+        "用之前",
+        "沿用",
+        "不用重拍",
+        "不重拍",
+        "不拍",
+        "旧图",
+        "老图",
+        "之前那张",
+        "昨天那张",
+        "就那张",
+        "就用那张",
+        "就用昨天",
+    )
+    return any(cue in text for cue in cues)
+
+
+def _elapsed_since(last_time: datetime) -> timedelta | None:
+    if not isinstance(last_time, datetime):
+        return None
+    if last_time.tzinfo is not None:
+        now = datetime.now(timezone.utc)
+        delta = now - last_time.astimezone(timezone.utc)
+    else:
+        delta = datetime.utcnow() - last_time
+    return max(delta, timedelta())
+
+
+def _format_age(delta: timedelta) -> str:
+    days = delta.days
+    hours = delta.seconds // 3600
+    if days <= 0:
+        return f"约{hours}小时前" if hours > 0 else "刚刚"
+    if days == 1:
+        return "昨天"
+    return f"{days}天前"
+
+
 def _format_soul_document(content: str) -> str:
     return (
-        "【用户沟通偏好 · SOUL.md】\n"
-        "以下是该用户明确表达过的长期沟通偏好，本轮回复要遵守：\n\n"
+        "【用户沟通偏好 / 红线 · SOUL.md】\n"
+        "以下是该用户明确表达过的长期沟通偏好、硬拒或红线，本轮回复要遵守；"
+        "若她自己重新起头某条红线，可以接，但不要绕回劝说：\n\n"
         + content.strip()
-    )
-
-
-def _format_boundaries_document(content: str) -> str:
-    return (
-        "【用户红线 · BOUNDARIES.md】\n"
-        "以下话题用户已明确拒绝，本轮不要主动提起：\n\n"
-        + content.strip()
-        + "\n\n如果她自己重新起头其中某条，可以接；不要绕回劝说。"
     )
 
 

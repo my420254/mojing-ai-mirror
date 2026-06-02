@@ -471,13 +471,13 @@ def make_admin_router(
         """返回租户的 USER.md 内容 + 记忆索引 + Journey 阶段。"""
         if not tenant_key:
             return JSONResponse({"error": "missing tenant_key"}, status_code=400)
-        result: dict = {"tenant_key": tenant_key, "user_md": "", "boundaries_md": "", "memory_index": [], "journey_stage": "novice"}
+        result: dict = {"tenant_key": tenant_key, "user_md": "", "soul_md": "", "memory_index": [], "journey_stage": "novice"}
         try:
             if document_repo is not None:
                 user_md = await document_repo.get(tenant_key, "USER.md")
                 result["user_md"] = user_md or ""
-                boundaries_md = await document_repo.get(tenant_key, "BOUNDARIES.md")
-                result["boundaries_md"] = boundaries_md or ""
+                soul_md = await document_repo.get(tenant_key, "SOUL.md")
+                result["soul_md"] = soul_md or ""
             if db is not None:
                 from Mojing.storage.memory_repo import MySQLMemory
                 memory = MySQLMemory(db=db, tenant_key=tenant_key, source="main")
