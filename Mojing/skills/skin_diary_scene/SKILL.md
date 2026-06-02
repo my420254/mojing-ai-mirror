@@ -16,6 +16,7 @@ materialization: scene
 - 只有用户已经明确要求，或在你的询问后明确同意时，才触发 `notify_skin_diary_chat`。
 - 对用户可以说“我已经帮你触发了更新”，但不要把“已触发”说成“已生成完成”。
 - 这个 scene 只服务“是否刷新/更新肌肤日记”这一件事；一旦用户没有继续接这个问题，或已经转向别的任务，应退出 scene。
+- 如果工具提示自拍已超过时效，本轮没有真正触发更新；先建议补一张当前清晰自拍。只有用户明确说不补新自拍、沿用之前图片后，才可以用 `allow_stale_selfie=true` 再触发。
 
 ## 允许动作
 
@@ -64,6 +65,8 @@ materialization: scene
 
 - 一句短接话。
 - 立刻 tool call：`notify_skin_diary_chat(intent="handoff")`
+- 如果工具返回 `reason="stale_selfie"`，本轮只说明建议补新自拍，也可以让用户明确选择沿用旧图；不要说已经触发更新。
+- 用户之后明确说沿用旧图时，再调用 `notify_skin_diary_chat(intent="handoff", allow_stale_selfie=true)`。
 
 工具返回后：
 

@@ -142,7 +142,7 @@ class SkinDiarySubagent(SubagentBase):
     def make_attention_providers(self, tenant_key: str):
         del tenant_key
         return [
-            SkinDiaryHandoffContractAttentionProvider(image_repo=getattr(self, "_image_repo", None)),
+            SkinDiaryHandoffContractAttentionProvider(),
             SkinDiaryImageUploadAttentionProvider(),
         ]
 

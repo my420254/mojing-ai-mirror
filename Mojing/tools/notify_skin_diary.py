@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from loguru import logger
@@ -24,6 +25,9 @@ from simpleclaw.tools.base import Tool, ToolResult
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.runtime.task_types import MojingTaskType
 from Mojing.runtime.tool_results import tool_submitted
+
+
+_STALE_SELFIE_AFTER = timedelta(hours=8)
 
 
 class NotifySkinDiaryChatTool(Tool):
@@ -47,6 +51,14 @@ class NotifySkinDiaryChatTool(Tool):
                 ),
                 "default": "chat",
             },
+            "allow_stale_selfie": {
+                "type": "boolean",
+                "description": (
+                    "仅当工具曾提示自拍已超过时效，且用户明确表示不补新自拍、同意沿用之前图片时设为 true。"
+                    "默认 false；不要为了省事主动设为 true。"
+                ),
+                "default": False,
+            },
         },
         "required": [],
     }
@@ -61,6 +73,7 @@ class NotifySkinDiaryChatTool(Tool):
         self._tenant_key = "__default__"
         self._origin_session_key = ""
         self._query = ""
+        self._media: list[str] = []
 
     def set_context(
         self,
@@ -68,6 +81,7 @@ class NotifySkinDiaryChatTool(Tool):
         tenant_key: str = "",
         session_key: str = "",
         query: str = "",
+        media: list[str] | None = None,
         **_,
     ) -> None:
         """由 SessionStore.set_turn_context() 在每轮开始时调用。"""
@@ -75,6 +89,7 @@ class NotifySkinDiaryChatTool(Tool):
             self._tenant_key = tenant_key
         self._origin_session_key = str(session_key or "").strip()
         self._query = str(query or "").strip()
+        self._media = list(media or [])
 
     async def prepare_task(self, **params) -> TaskEnvelope | ToolResult:
         query = self._query or str(params.get("task") or "").strip()
@@ -85,6 +100,12 @@ class NotifySkinDiaryChatTool(Tool):
             )
 
         intent = _normalize_intent(params.get("intent"))
+        if intent == "handoff":
+            stale_block = await self._maybe_block_stale_selfie(
+                allow_stale_selfie=bool(params.get("allow_stale_selfie")),
+            )
+            if stale_block is not None:
+                return stale_block
 
         # session_key 直接派生，不需要查 DB
         skin_session_key = f"skin_diary:{self._tenant_key}"
@@ -164,6 +185,48 @@ class NotifySkinDiaryChatTool(Tool):
         except Exception:
             return None
 
+    async def _maybe_block_stale_selfie(self, *, allow_stale_selfie: bool) -> ToolResult | None:
+        if self._media or self._image_repo is None:
+            return None
+        if allow_stale_selfie:
+            return None
+        getter = getattr(self._image_repo, "get_latest_time", None)
+        if not callable(getter):
+            return None
+        try:
+            last_time = await getter(self._tenant_key)
+        except Exception as exc:
+            logger.warning("notify_skin_diary_chat stale selfie check failed: tenant={} err={}", self._tenant_key, exc)
+            return None
+        if last_time is None:
+            return None
+
+        now = datetime.now(timezone.utc) if last_time.tzinfo is not None else datetime.utcnow()
+        delta = now - last_time if last_time.tzinfo is not None else now - last_time.replace(tzinfo=None)
+        if delta < _STALE_SELFIE_AFTER:
+            return None
+
+        age = _format_age(delta)
+        payload = {
+            "ok": True,
+            "action": "blocked",
+            "reason": "stale_selfie",
+            "phase": "needs_user_confirmation",
+            "stale_selfie_age": age,
+            "runtime_task_created": False,
+            "message_focus": (
+                f"用户上次自拍/肤况图是{age}。不要说肌肤日记已经提交或开始生成。"
+                "请告诉用户：为了让今日肌肤日记更贴近当前状态，建议先补一张当前清晰自拍；"
+                "如果现在不方便，也可以明确说沿用之前那张。"
+            ),
+            "model_guidance": (
+                "本次 notify_skin_diary_chat 没有派发，因为当前可用自拍已超过时效。"
+                "先让用户选择补新图或沿用旧图；用户明确沿用旧图后，可以再次调用 "
+                "notify_skin_diary_chat(intent=\"handoff\", allow_stale_selfie=true)。"
+            ),
+        }
+        return ToolResult(content=json.dumps(payload, ensure_ascii=False), ok=True)
+
     async def on_task_submitted(self, task: TaskEnvelope, queue_id: str) -> None:
         logger.info(
             "notify_skin_diary_chat: queued task for tenant={} session_key={} queue_id={}",
@@ -202,3 +265,18 @@ def _normalize_intent(value: object) -> str:
     if text == "handoff":
         return "handoff"
     return "chat"
+
+
+def _format_age(delta: timedelta) -> str:
+    total_seconds = max(0, int(delta.total_seconds()))
+    hours = total_seconds // 3600
+    days = hours // 24
+    if days > 0:
+        rest_hours = hours % 24
+        if rest_hours:
+            return f"约{days}天{rest_hours}小时前"
+        return f"约{days}天前"
+    if hours > 0:
+        return f"约{hours}小时前"
+    minutes = max(1, total_seconds // 60)
+    return f"约{minutes}分钟前"

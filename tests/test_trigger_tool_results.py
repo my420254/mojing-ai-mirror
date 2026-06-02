@@ -6,6 +6,7 @@ import json
 import sys
 import types
 import unittest
+from datetime import datetime, timedelta, timezone
 
 sys.modules.setdefault("loguru", types.SimpleNamespace(logger=types.SimpleNamespace(
     info=lambda *_, **__: None,
@@ -29,6 +30,12 @@ class _ImageRepo:
     async def find_latest_job(self, tenant_key: str):
         del tenant_key
         return {"image_id": "img-1", "image_ref": "https://example.com/face.jpg"}
+
+
+class _StaleImageRepo(_ImageRepo):
+    async def get_latest_time(self, tenant_key: str):
+        del tenant_key
+        return datetime.now(timezone.utc) - timedelta(hours=9)
 
 
 class NotifySkinDiaryToolResultTest(unittest.IsolatedAsyncioTestCase):
@@ -98,6 +105,37 @@ class NotifySkinDiaryToolResultTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(contract["intent"], "handoff")
         self.assertEqual(contract["required_tool"], "generate_skin_diary")
         self.assertFalse(contract["show_existing_first"])
+
+    async def test_handoff_blocks_stale_selfie_before_dispatch(self) -> None:
+        tool = NotifySkinDiaryChatTool(image_repo=_StaleImageRepo())
+        tool.set_context(
+            tenant_key="334",
+            session_key="main:334",
+            query="帮我刷新今天的肌肤日记",
+        )
+
+        result = await tool.prepare_task(intent="handoff")
+
+        self.assertNotIsInstance(result, TaskEnvelope)
+        payload = json.loads(result.content)
+        self.assertEqual(payload["action"], "blocked")
+        self.assertEqual(payload["reason"], "stale_selfie")
+        self.assertFalse(payload["runtime_task_created"])
+        self.assertIn("allow_stale_selfie=true", payload["model_guidance"])
+
+    async def test_handoff_allows_stale_selfie_when_user_confirms_reuse(self) -> None:
+        tool = NotifySkinDiaryChatTool(image_repo=_StaleImageRepo())
+        tool.set_context(
+            tenant_key="334",
+            session_key="main:334",
+            query="就沿用之前那张，帮我刷新今天的肌肤日记",
+        )
+
+        task = await tool.prepare_task(intent="handoff", allow_stale_selfie=True)
+
+        self.assertIsInstance(task, TaskEnvelope)
+        self.assertEqual(task.session_key, "skin_diary:334")
+        self.assertEqual(task.payload["handoff_contract"]["required_tool"], "generate_skin_diary")
 
 
 class DeepReportChatToolResultTest(unittest.IsolatedAsyncioTestCase):
