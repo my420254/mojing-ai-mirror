@@ -1,3 +1,5 @@
+import asyncio
+
 from Mojing.agent.first_token import (
     _build_shared_context,
     _infer_agent_lane,
@@ -5,13 +7,27 @@ from Mojing.agent.first_token import (
     build_first_token_user_message,
     join_first_token_reply,
 )
-from Mojing.api.routes.chat import _insert_opener_message
+from Mojing.api.routes.chat import _insert_opener_message, _resolve_opener_text
+from Mojing.storage.subagent_store import _resolve_opener_text as _resolve_subagent_opener_text
 from simpleclaw.core.messages import AssistantMessage, ToolResultMessage, UserMessage
 
 
 class _Loop:
     def __init__(self, messages):
         self.messages = messages
+
+
+class _Result:
+    def __init__(self, text: str):
+        self.text = text
+
+
+class _FirstTokenAgent:
+    timeout_s = 0.01
+
+
+class _Container:
+    first_token_agent = _FirstTokenAgent()
 
 
 def test_shared_context_uses_latest_assistant_text_and_skips_tool_results():
@@ -92,3 +108,52 @@ def test_insert_opener_message_after_current_user():
     ]
     assert loop.messages[3].content == "我在听。"
     assert loop.messages[4].content == "主回复"
+
+
+def test_main_opener_waits_for_completion_after_partial_output():
+    async def _run():
+        buffer: list[str] = []
+
+        async def _opener():
+            buffer.append("我先")
+            await asyncio.sleep(0.03)
+            buffer.append("看看")
+            return _Result("我先看看")
+
+        task = asyncio.create_task(_opener())
+        text, status, detail = await _resolve_opener_text(task, _Container(), buffer)
+
+        assert text == "我先看看"
+        assert status == "done_after_timeout"
+        assert "first delta arrived" in detail
+        assert not task.cancelled()
+
+    asyncio.run(_run())
+
+
+def test_subagent_opener_waits_for_completion_after_partial_output():
+    async def _run():
+        buffer: list[str] = []
+
+        async def _opener():
+            buffer.append("我先")
+            await asyncio.sleep(0.03)
+            buffer.append("看看")
+            return _Result("我先看看")
+
+        task = asyncio.create_task(_opener())
+        text, status, detail = await _resolve_subagent_opener_text(
+            opener_task=task,
+            timeout_s=0.01,
+            opener_buffer=buffer,
+            tenant_key="tenant",
+            session_key="skin_diary:tenant",
+            subagent_name="skin_diary",
+        )
+
+        assert text == "我先看看"
+        assert status == "done_after_timeout"
+        assert "first delta arrived" in detail
+        assert not task.cancelled()
+
+    asyncio.run(_run())
