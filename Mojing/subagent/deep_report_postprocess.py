@@ -36,7 +36,7 @@ _LEARNED_PROFILE_LABELS = (
 def _load_prompt() -> str:
     if _PROMPT_PATH.exists():
         return _PROMPT_PATH.read_text(encoding="utf-8").strip()
-    return "你是深度报告后台档案维护员。根据本轮对话更新 USER.md 或 BOUNDARIES.md，完成后回 done."
+    return "你是深度报告后台档案维护员。根据本轮对话更新 USER.md 或 SOUL.md，完成后回 done."
 
 
 def _render_input(
@@ -44,7 +44,7 @@ def _render_input(
     user_message: str,
     assistant_reply: str,
     user_md: str,
-    boundaries_md: str,
+    soul_md: str,
     first_token_reply: str = "",
     main_assistant_reply: str = "",
 ) -> str:
@@ -64,7 +64,7 @@ def _render_input(
     return _SEP.join([
         turn_text,
         f"## 当前 USER.md\n\n{user_md or '（暂无，首次写入）'}",
-        f"## 当前 BOUNDARIES.md\n\n{boundaries_md or '（暂无，首次写入）'}",
+        f"## 当前 SOUL.md（沟通偏好 / 红线）\n\n{soul_md or '（暂无，首次写入）'}",
     ])
 
 
@@ -125,58 +125,58 @@ class _UpdateDeepReportUserSectionTool(_TrackedDocumentTool):
         return ToolResult(content=f"ok: USER.md section {section} updated")
 
 
-class _AppendBoundaryTool(_TrackedDocumentTool):
-    name = "append_boundary"
-    description = "Append one hard refusal/red-line item to BOUNDARIES.md. Pass a single item, without '- ' prefix."
+class _AppendSoulNoteTool(_TrackedDocumentTool):
+    name = "append_soul_note"
+    description = "Append one stable communication preference or red-line/refusal to SOUL.md. Pass a single note, without '- ' prefix."
     parameters = {
         "type": "object",
         "properties": {
-            "item": {
+            "note": {
                 "type": "string",
-                "description": "One hard refusal or red-line explicitly stated by the user.",
+                "description": "One stable communication preference or red-line/refusal explicitly stated by the user.",
             },
         },
-        "required": ["item"],
+        "required": ["note"],
     }
 
-    async def execute(self, *, item: str) -> ToolResult:
-        boundary = _normalize_markdown_item(item)
-        if not boundary:
-            return ToolResult(content="Error: item must not be empty.", ok=False)
-        existing = await self._doc_repo.get(self._tenant_key, "BOUNDARIES.md")
-        updated = append_markdown_item(existing or "", boundary)
+    async def execute(self, *, note: str) -> ToolResult:
+        item = _normalize_markdown_item(note)
+        if not item:
+            return ToolResult(content="Error: note must not be empty.", ok=False)
+        existing = await self._doc_repo.get(self._tenant_key, "SOUL.md")
+        updated = append_markdown_item(existing or "", item)
         if (existing or "") == updated:
-            return ToolResult(content="noop: BOUNDARIES.md unchanged")
-        await self._doc_repo.set(self._tenant_key, "BOUNDARIES.md", updated)
-        self._mark_changed("BOUNDARIES.md")
-        return ToolResult(content="ok: BOUNDARIES.md boundary appended")
+            return ToolResult(content="noop: SOUL.md unchanged")
+        await self._doc_repo.set(self._tenant_key, "SOUL.md", updated)
+        self._mark_changed("SOUL.md")
+        return ToolResult(content="ok: SOUL.md note appended")
 
 
-class _RemoveBoundaryTool(_TrackedDocumentTool):
-    name = "remove_boundary"
-    description = "Remove one obsolete red-line/refusal item from BOUNDARIES.md."
+class _RemoveSoulNoteTool(_TrackedDocumentTool):
+    name = "remove_soul_note"
+    description = "Remove one obsolete communication preference or red-line/refusal from SOUL.md."
     parameters = {
         "type": "object",
         "properties": {
-            "item": {
+            "note": {
                 "type": "string",
-                "description": "Existing red-line item to remove when the user explicitly re-opens that topic.",
+                "description": "Existing communication preference or red-line item to remove when the user explicitly re-opens that topic.",
             },
         },
-        "required": ["item"],
+        "required": ["note"],
     }
 
-    async def execute(self, *, item: str) -> ToolResult:
-        boundary = _normalize_markdown_item(item)
-        if not boundary:
-            return ToolResult(content="Error: item must not be empty.", ok=False)
-        existing = await self._doc_repo.get(self._tenant_key, "BOUNDARIES.md")
-        updated = remove_markdown_item(existing or "", boundary)
+    async def execute(self, *, note: str) -> ToolResult:
+        item = _normalize_markdown_item(note)
+        if not item:
+            return ToolResult(content="Error: note must not be empty.", ok=False)
+        existing = await self._doc_repo.get(self._tenant_key, "SOUL.md")
+        updated = remove_markdown_item(existing or "", item)
         if (existing or "") == updated:
-            return ToolResult(content="noop: BOUNDARIES.md unchanged")
-        await self._doc_repo.set(self._tenant_key, "BOUNDARIES.md", updated)
-        self._mark_changed("BOUNDARIES.md")
-        return ToolResult(content="ok: BOUNDARIES.md boundary removed")
+            return ToolResult(content="noop: SOUL.md unchanged")
+        await self._doc_repo.set(self._tenant_key, "SOUL.md", updated)
+        self._mark_changed("SOUL.md")
+        return ToolResult(content="ok: SOUL.md note removed")
 
 
 class DeepReportPostprocessHook(PostrunHook):
@@ -202,7 +202,7 @@ class DeepReportPostprocessHook(PostrunHook):
 
     async def _run(self, ctx: TurnContext) -> TaskExecutionResult:
         user_md = await self._doc_repo.get(ctx.tenant_key, "USER.md")
-        boundaries_md = await self._doc_repo.get(ctx.tenant_key, "BOUNDARIES.md")
+        soul_md = await self._doc_repo.get(ctx.tenant_key, "SOUL.md")
 
         input_text = _render_input(
             user_message=ctx.user_message,
@@ -210,15 +210,15 @@ class DeepReportPostprocessHook(PostrunHook):
             first_token_reply=ctx.first_token_reply,
             main_assistant_reply=ctx.main_assistant_reply,
             user_md=user_md or "",
-            boundaries_md=boundaries_md or "",
+            soul_md=soul_md or "",
         )
 
         registry = ToolRegistry()
         changed_docs: list[str] = []
         for tool in (
             _UpdateDeepReportUserSectionTool(ctx.tenant_key, self._doc_repo, changed_docs),
-            _AppendBoundaryTool(ctx.tenant_key, self._doc_repo, changed_docs),
-            _RemoveBoundaryTool(ctx.tenant_key, self._doc_repo, changed_docs),
+            _AppendSoulNoteTool(ctx.tenant_key, self._doc_repo, changed_docs),
+            _RemoveSoulNoteTool(ctx.tenant_key, self._doc_repo, changed_docs),
         ):
             registry.register(tool)
 

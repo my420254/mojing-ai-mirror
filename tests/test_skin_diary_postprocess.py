@@ -6,8 +6,8 @@ import unittest
 
 from Mojing.subagent.skin_diary_postprocess import (
     SKIN_DIARY_TODO_DOC,
-    _AppendBoundaryTool,
-    _RemoveBoundaryTool,
+    _AppendSoulNoteTool,
+    _RemoveSoulNoteTool,
     _UpdateSkinDiaryTodoTool,
     _UpdateUserSkinSectionTool,
     _render_input,
@@ -31,7 +31,7 @@ class SkinDiaryPostprocessToolsTest(unittest.IsolatedAsyncioTestCase):
             user_message="今晚提醒我观察下巴闭口",
             assistant_reply="好，我会把晚间观察作为任务承接。",
             user_md="## skin\n\n（无内容）",
-            boundaries_md="- 不想被催拍照",
+            soul_md="- 不想被催拍照",
             skin_diary_todo_md="## active\n\n- [ ] due: tonight｜观察下巴闭口",
         )
 
@@ -89,18 +89,18 @@ class SkinDiaryPostprocessToolsTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("观察下巴闭口", repo.docs[("tenant-1", SKIN_DIARY_TODO_DOC)])
         self.assertEqual(tool.changed_docs, [SKIN_DIARY_TODO_DOC])
 
-    async def test_append_and_remove_boundary(self) -> None:
+    async def test_append_and_remove_redline_in_soul(self) -> None:
         repo = _DocRepo()
-        append_tool = _AppendBoundaryTool("tenant-1", repo)  # type: ignore[arg-type]
-        remove_tool = _RemoveBoundaryTool("tenant-1", repo, append_tool.changed_docs)  # type: ignore[arg-type]
+        append_tool = _AppendSoulNoteTool("tenant-1", repo)  # type: ignore[arg-type]
+        remove_tool = _RemoveSoulNoteTool("tenant-1", repo, append_tool.changed_docs)  # type: ignore[arg-type]
 
-        append_result = await append_tool.execute(item="不想被催拍照")
-        remove_result = await remove_tool.execute(item="不想被催拍照")
+        append_result = await append_tool.execute(note="不想被催拍照")
+        remove_result = await remove_tool.execute(note="不想被催拍照")
 
         self.assertTrue(append_result.ok)
         self.assertTrue(remove_result.ok)
-        self.assertEqual(repo.docs[("tenant-1", "BOUNDARIES.md")], "")
-        self.assertEqual(append_tool.changed_docs, ["BOUNDARIES.md"])
+        self.assertEqual(repo.docs[("tenant-1", "SOUL.md")], "")
+        self.assertEqual(append_tool.changed_docs, ["SOUL.md"])
 
 
 if __name__ == "__main__":

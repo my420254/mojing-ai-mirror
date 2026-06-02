@@ -5,9 +5,8 @@ from __future__ import annotations
 import unittest
 
 from Mojing.agent.postprocess import (
-    _AppendBoundaryTool,
     _AppendSoulNoteTool,
-    _RemoveBoundaryTool,
+    _RemoveSoulNoteTool,
     _UpdateUserSectionTool,
     _render_input,
 )
@@ -30,13 +29,11 @@ class PostprocessDocumentsTest(unittest.IsolatedAsyncioTestCase):
             user_message="以后直接一点",
             assistant_reply="好，我之后直接说重点。",
             user_md="## style\n\n- 回复长度偏好：简短",
-            soul_md="- 偏好直接说结论",
-            boundaries_md="- 拒绝聊年龄",
+            soul_md="- 偏好直接说结论\n- 拒绝聊年龄",
         )
 
         self.assertIn("## 当前 USER.md", rendered)
         self.assertIn("## 当前 SOUL.md", rendered)
-        self.assertIn("## 当前 BOUNDARIES.md", rendered)
         self.assertIn("偏好直接说结论", rendered)
         self.assertIn("拒绝聊年龄", rendered)
 
@@ -48,7 +45,6 @@ class PostprocessDocumentsTest(unittest.IsolatedAsyncioTestCase):
             main_assistant_reply="正式分析内容。",
             user_md="",
             soul_md="",
-            boundaries_md="",
         )
 
         self.assertIn("魔镜开场（first_token_llm）：我先接住。", rendered)
@@ -112,18 +108,18 @@ class PostprocessDocumentsTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(repo.docs[("tenant-1", "SOUL.md")], "- 偏好直接说结论")
         self.assertEqual(tool.changed_docs, [])
 
-    async def test_append_and_remove_boundary(self) -> None:
+    async def test_append_and_remove_redline_in_soul(self) -> None:
         repo = _DocRepo()
-        append_tool = _AppendBoundaryTool("tenant-1", repo)  # type: ignore[arg-type]
-        remove_tool = _RemoveBoundaryTool("tenant-1", repo, append_tool.changed_docs)  # type: ignore[arg-type]
+        append_tool = _AppendSoulNoteTool("tenant-1", repo)  # type: ignore[arg-type]
+        remove_tool = _RemoveSoulNoteTool("tenant-1", repo, append_tool.changed_docs)  # type: ignore[arg-type]
 
-        append_result = await append_tool.execute(item="拒绝聊年龄")
-        remove_result = await remove_tool.execute(item="拒绝聊年龄")
+        append_result = await append_tool.execute(note="拒绝聊年龄")
+        remove_result = await remove_tool.execute(note="拒绝聊年龄")
 
         self.assertTrue(append_result.ok)
         self.assertTrue(remove_result.ok)
-        self.assertEqual(repo.docs[("tenant-1", "BOUNDARIES.md")], "")
-        self.assertEqual(append_tool.changed_docs, ["BOUNDARIES.md"])
+        self.assertEqual(repo.docs[("tenant-1", "SOUL.md")], "")
+        self.assertEqual(append_tool.changed_docs, ["SOUL.md"])
 
 
 if __name__ == "__main__":

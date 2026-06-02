@@ -447,12 +447,23 @@ async def _resolve_opener_text(
 ) -> tuple[str, str, str]:
     if opener_task is None:
         return "", "disabled", ""
+    timeout_s = c.first_token_agent.timeout_s
     try:
-        result = await asyncio.wait_for(opener_task, timeout=c.first_token_agent.timeout_s)
+        result = await asyncio.wait_for(asyncio.shield(opener_task), timeout=timeout_s)
     except asyncio.TimeoutError:
-        opener_task.cancel()
-        logger.info("first_token opener timeout after {}s", c.first_token_agent.timeout_s)
-        return "".join(opener_buffer).strip(), "timeout", f"timeout after {c.first_token_agent.timeout_s}s"
+        buffered_text = "".join(opener_buffer).strip()
+        if not buffered_text:
+            opener_task.cancel()
+            logger.info("first_token opener timeout before first delta after {}s", timeout_s)
+            return "", "timeout", f"timeout after {timeout_s}s"
+        logger.info("first_token opener started before timeout; waiting for completion after {}s", timeout_s)
+        try:
+            result = await opener_task
+        except Exception as exc:
+            logger.warning("first_token opener failed after partial output: {}", exc)
+            return buffered_text, "failed_after_partial", str(exc)
+        text = str(getattr(result, "text", "") or "").strip() if result is not None else buffered_text
+        return text or buffered_text, "done_after_timeout", f"first delta arrived before {timeout_s}s"
     except Exception as exc:
         logger.warning("first_token opener failed: {}", exc)
         return "".join(opener_buffer).strip(), "failed", str(exc)

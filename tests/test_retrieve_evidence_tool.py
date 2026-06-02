@@ -2,6 +2,8 @@ import json
 import unittest
 from dataclasses import dataclass
 
+from simpleclaw.llm.chunks import TextChunk
+
 from Mojing.tools.retrieve_evidence import RetrieveEvidenceTool
 
 
@@ -16,6 +18,16 @@ class FakeLLM:
     async def stream_with_retry(self, *_, **__):
         if False:
             yield None
+
+
+class SelectingLLM:
+    def __init__(self, output: str = "[1]") -> None:
+        self.output = output
+        self.prompts: list[str] = []
+
+    async def stream_with_retry(self, messages, *_, **__):
+        self.prompts.append(messages[0]["content"])
+        yield TextChunk(self.output)
 
 
 class FakeMemory:
@@ -64,7 +76,28 @@ class RetrieveEvidenceToolTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(payload["route"], "text_memory")
         self.assertEqual(payload["evidence_type"], "memory")
+        self.assertIn("召回理由", payload["content"])
         self.assertIn("防晒", payload["content"])
+
+    async def test_text_memory_selector_prompt_includes_content_preview(self):
+        llm = SelectingLLM()
+        tool = RetrieveEvidenceTool(
+            llm=llm,  # type: ignore[arg-type]
+            memory=FakeMemory(),  # type: ignore[arg-type]
+            image_repo=FakeImageRepo(),  # type: ignore[arg-type]
+        )
+        tool.set_context(
+            tenant_key="tenant_a",
+            session_key="main:tenant_a",
+            query="你之前推荐我的防晒是哪种来着？",
+        )
+
+        result = await tool.execute()
+        payload = json.loads(result.content)
+
+        self.assertIn("content_preview:", llm.prompts[0])
+        self.assertIn("适合日常通勤", llm.prompts[0])
+        self.assertIn("召回理由", payload["content"])
 
     async def test_historical_image_route_returns_image_fetched_payload(self):
         image_repo = FakeImageRepo()

@@ -1,7 +1,7 @@
 """PostprocessHook — 每轮主对话结束后在后台运行的档案归档 Agent。
 
 每轮用户对话结束后，该 Hook 将：
-  1. 从数据库获取该租户当前的 USER.md / SOUL.md / BOUNDARIES.md
+  1. 从数据库获取该租户当前的 USER.md / SOUL.md
   2. 构建一个包含本轮对话摘要及当前文档状态的提示词
   3. 运行一个小型 ReactLoop（最多 3 次迭代），搭载局部文档 patch 工具
   4. LLM 判断本轮是否产生了值得归档的稳定信息，最多调用一次 patch 工具，
@@ -66,8 +66,10 @@ class _UpdateUserSectionTool(_TrackedDocumentTool):
     description = (
         "Patch one editable USER.md section only. The section must be one of "
         "identity, style, skin, lifestyle, goals. Pass only the section body, "
-        "without top-level markdown section headings. System-managed sections such as "
-        "## Learned Skin Profile are never editable by this tool."
+        "without top-level markdown section headings. The content must be the current "
+        "complete body for that section: keep still-valid facts and remove obsolete "
+        "or superseded facts. System-managed sections such as ## Learned Skin Profile "
+        "are never editable by this tool."
     )
     parameters = {
         "type": "object",
@@ -79,7 +81,11 @@ class _UpdateUserSectionTool(_TrackedDocumentTool):
             },
             "content": {
                 "type": "string",
-                "description": "New body for this section only. Do not include #/## section headings or system-managed profile fields.",
+                "description": (
+                    "Current complete body for this section only. Do not include #/## "
+                    "section headings, system-managed profile fields, or copied Learned "
+                    "Skin Profile severity/distribution facts."
+                ),
             },
         },
         "required": ["section", "content"],
@@ -108,13 +114,16 @@ class _UpdateUserSectionTool(_TrackedDocumentTool):
 
 class _AppendSoulNoteTool(_TrackedDocumentTool):
     name = "append_soul_note"
-    description = "Append one stable communication preference to SOUL.md. Pass a single note, without '- ' prefix."
+    description = (
+        "Append one stable communication preference or red-line/refusal to SOUL.md. "
+        "Pass a single note, without '- ' prefix."
+    )
     parameters = {
         "type": "object",
         "properties": {
             "note": {
                 "type": "string",
-                "description": "One stable communication preference explicitly stated by the user.",
+                "description": "One stable communication preference or red-line/refusal explicitly stated by the user.",
             },
         },
         "required": ["note"],
@@ -135,7 +144,7 @@ class _AppendSoulNoteTool(_TrackedDocumentTool):
 
 class _RemoveSoulNoteTool(_TrackedDocumentTool):
     name = "remove_soul_note"
-    description = "Remove one obsolete communication preference from SOUL.md."
+    description = "Remove one obsolete communication preference or red-line/refusal from SOUL.md."
     parameters = {
         "type": "object",
         "properties": {
@@ -160,58 +169,6 @@ class _RemoveSoulNoteTool(_TrackedDocumentTool):
         return ToolResult(content="ok: SOUL.md note removed")
 
 
-class _AppendBoundaryTool(_TrackedDocumentTool):
-    name = "append_boundary"
-    description = "Append one user red-line / refusal item to BOUNDARIES.md. Pass a single item, without '- ' prefix."
-    parameters = {
-        "type": "object",
-        "properties": {
-            "item": {
-                "type": "string",
-                "description": "One hard refusal or red-line explicitly stated by the user.",
-            },
-        },
-        "required": ["item"],
-    }
-
-    async def execute(self, *, item: str) -> ToolResult:
-        boundary = _normalize_markdown_item(item)
-        if not boundary:
-            return ToolResult(content="Error: item must not be empty.", ok=False)
-        existing = await self._doc_repo.get(self._tenant_key, "BOUNDARIES.md")
-        updated = append_markdown_item(existing or "", boundary)
-        if (existing or "") == updated:
-            return ToolResult(content="noop: BOUNDARIES.md unchanged")
-        await self._doc_repo.set(self._tenant_key, "BOUNDARIES.md", updated)
-        self._mark_changed("BOUNDARIES.md")
-        return ToolResult(content="ok: BOUNDARIES.md boundary appended")
-
-
-class _RemoveBoundaryTool(_TrackedDocumentTool):
-    name = "remove_boundary"
-    description = "Remove one obsolete red-line / refusal item from BOUNDARIES.md."
-    parameters = {
-        "type": "object",
-        "properties": {
-            "item": {
-                "type": "string",
-                "description": "Existing red-line item to remove when the user explicitly re-opens that topic.",
-            },
-        },
-        "required": ["item"],
-    }
-
-    async def execute(self, *, item: str) -> ToolResult:
-        boundary = _normalize_markdown_item(item)
-        if not boundary:
-            return ToolResult(content="Error: item must not be empty.", ok=False)
-        existing = await self._doc_repo.get(self._tenant_key, "BOUNDARIES.md")
-        updated = remove_markdown_item(existing or "", boundary)
-        if (existing or "") == updated:
-            return ToolResult(content="noop: BOUNDARIES.md unchanged")
-        await self._doc_repo.set(self._tenant_key, "BOUNDARIES.md", updated)
-        self._mark_changed("BOUNDARIES.md")
-        return ToolResult(content="ok: BOUNDARIES.md boundary removed")
 _SEP = "\n\n---\n\n"
 
 
@@ -355,7 +312,6 @@ def _render_input(
     assistant_reply: str,
     user_md: str,
     soul_md: str,
-    boundaries_md: str,
     first_token_reply: str = "",
     main_assistant_reply: str = "",
     postprocess_hints: list[dict] | None = None,
@@ -392,14 +348,9 @@ def _render_input(
         parts.append("## 当前 USER.md（此用户现有内容）\n\n（暂无，首次写入）")
 
     if soul_md:
-        parts.append(f"## 当前 SOUL.md（此用户沟通偏好）\n\n{soul_md}")
+        parts.append(f"## 当前 SOUL.md（此用户沟通偏好 / 红线）\n\n{soul_md}")
     else:
-        parts.append("## 当前 SOUL.md（此用户沟通偏好）\n\n（暂无，首次写入）")
-
-    if boundaries_md:
-        parts.append(f"## 当前 BOUNDARIES.md（此用户红线）\n\n{boundaries_md}")
-    else:
-        parts.append("## 当前 BOUNDARIES.md（此用户红线）\n\n（暂无，首次写入）")
+        parts.append("## 当前 SOUL.md（此用户沟通偏好 / 红线）\n\n（暂无，首次写入）")
     return _SEP.join(parts)
 
 
@@ -435,10 +386,9 @@ class PostprocessHook(PostrunHook):
             )
 
     async def _run(self, ctx: TurnContext) -> TaskExecutionResult:
-        # 获取该租户当前的三份动态文档（可能为空，新用户首次写入）
+        # 获取该租户当前的动态文档（可能为空，新用户首次写入）
         user_md = await self._doc_repo.get(ctx.tenant_key, "USER.md")
         soul_md = await self._doc_repo.get(ctx.tenant_key, "SOUL.md")
-        boundaries_md = await self._doc_repo.get(ctx.tenant_key, "BOUNDARIES.md")
 
         input_text = _render_input(
             user_message=ctx.user_message,
@@ -447,7 +397,6 @@ class PostprocessHook(PostrunHook):
             main_assistant_reply=ctx.main_assistant_reply,
             user_md=user_md or "",
             soul_md=soul_md or "",
-            boundaries_md=boundaries_md or "",
             postprocess_hints=list(ctx.postprocess_hints or []),
         )
 
@@ -458,8 +407,6 @@ class PostprocessHook(PostrunHook):
             _UpdateUserSectionTool(ctx.tenant_key, self._doc_repo, changed_docs),
             _AppendSoulNoteTool(ctx.tenant_key, self._doc_repo, changed_docs),
             _RemoveSoulNoteTool(ctx.tenant_key, self._doc_repo, changed_docs),
-            _AppendBoundaryTool(ctx.tenant_key, self._doc_repo, changed_docs),
-            _RemoveBoundaryTool(ctx.tenant_key, self._doc_repo, changed_docs),
         ):
             registry.register(tool)
 

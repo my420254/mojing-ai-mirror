@@ -23,9 +23,17 @@ if TYPE_CHECKING:
 
 
 _MAX_RECALL_TOPICS = 3
+_CONTENT_PREVIEW_CHARS = 180
 
 _LITE_SELECT_PROMPT = """\
-从以下长期记忆话题中，选出与用户问题最相关的话题编号（最多 {limit} 个）。
+从以下历史记忆中，选出最能支撑回答用户当前问题的记忆编号（最多 {limit} 个）。
+你看到的是索引摘要和正文预览，不是完整记忆；请优先选择能回答“之前说过什么、当时怎么约定、下次如何承接”的记忆。
+
+选择标准：
+- 用户问“昨天/之前/你说过/那个办法/继续吗”时，优先选择包含具体方案、用户反馈或下次承接方式的记忆。
+- 只和用户问题泛泛相关、但不能支撑当前回答的记忆不要选。
+- 没有相关记忆则返回 []。
+
 只返回严格 JSON 数组，如 [1, 3]，没有相关话题则返回 []。不要 markdown，不要解释。
 
 用户问题：{query}
@@ -101,12 +109,19 @@ class TextMemoryRetriever:
         logger.info("text evidence prefetch: selected_keys={}", [item.key for item in chosen_items])
         parts = ["# 相关历史记忆"]
         for item in chosen_items:
-            parts.append(f"## {item.key}\n\n{item.content}")
+            description = str(item.description or "").strip()
+            content = str(item.content or "").strip()
+            body = [f"## {item.key}"]
+            if description:
+                body.append(f"召回理由：{description}")
+            if content:
+                body.append(f"记忆内容：\n{content}")
+            parts.append("\n\n".join(body))
         return "\n\n".join(parts)
 
     async def _lite_model_select(self, query: str, items: list) -> list[int]:
         index_lines = "\n".join(
-            f"{i + 1}. {item.key} — {item.description or item.content[:60]}"
+            _format_memory_index_item(i + 1, item)
             for i, item in enumerate(items)
         )
         prompt = _LITE_SELECT_PROMPT.format(
@@ -247,10 +262,34 @@ async def _keyword_match_async(query: str, items: list) -> list[int]:
     return _keyword_match(query, items)
 
 
+def _format_memory_index_item(index: int, item: Any) -> str:
+    description = str(getattr(item, "description", "") or "").strip()
+    content = str(getattr(item, "content", "") or "").strip()
+    preview = _content_preview(content)
+    lines = [
+        f"{index}. {getattr(item, 'key', '')}",
+        f"description: {description or preview}",
+    ]
+    if preview:
+        lines.append(f"content_preview: {preview}")
+    return "\n".join(lines)
+
+
+def _content_preview(content: str, *, limit: int = _CONTENT_PREVIEW_CHARS) -> str:
+    text = " ".join(str(content or "").split())
+    if len(text) <= limit:
+        return text
+    return text[:limit].rstrip() + "..."
+
+
 def _keyword_match(query: str, items: list) -> list[int]:
     scored: list[tuple[int, int]] = []
     for i, item in enumerate(items):
-        haystack = f"{item.key} {item.description}".lower()
+        haystack = " ".join([
+            str(getattr(item, "key", "") or ""),
+            str(getattr(item, "description", "") or ""),
+            _content_preview(str(getattr(item, "content", "") or "")),
+        ]).lower()
         tokens = _tokenize(haystack)
         hits = sum(1 for t in tokens if t in query)
         if hits:

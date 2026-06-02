@@ -524,14 +524,30 @@ async def _resolve_opener_text(
     if opener_task is None:
         return "", "disabled", ""
     try:
-        result = await asyncio.wait_for(opener_task, timeout=timeout_s)
+        result = await asyncio.wait_for(asyncio.shield(opener_task), timeout=timeout_s)
     except asyncio.TimeoutError:
-        opener_task.cancel()
+        buffered_text = "".join(opener_buffer).strip()
+        if not buffered_text:
+            opener_task.cancel()
+            logger.info(
+                "subagent first_token opener timeout before first delta after {}s subagent={} tenant={} session={}",
+                timeout_s, subagent_name, tenant_key, session_key,
+            )
+            return "", "timeout", f"timeout after {timeout_s}s"
         logger.info(
-            "subagent first_token opener timeout after {}s subagent={} tenant={} session={}",
+            "subagent first_token opener started before timeout; waiting for completion after {}s subagent={} tenant={} session={}",
             timeout_s, subagent_name, tenant_key, session_key,
         )
-        return "".join(opener_buffer).strip(), "timeout", f"timeout after {timeout_s}s"
+        try:
+            result = await opener_task
+        except Exception as exc:
+            logger.warning(
+                "subagent first_token opener failed after partial output subagent={} tenant={} session={}: {}",
+                subagent_name, tenant_key, session_key, exc,
+            )
+            return buffered_text, "failed_after_partial", str(exc)
+        text = str(getattr(result, "text", "") or "").strip() if result is not None else buffered_text
+        return text or buffered_text, "done_after_timeout", f"first delta arrived before {timeout_s}s"
     except Exception as exc:
         logger.warning(
             "subagent first_token opener failed subagent={} tenant={} session={}: {}",

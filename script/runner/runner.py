@@ -1909,7 +1909,7 @@ def _probe_turn_result(
 
 async def _snapshot(container, tenant_key: str, session_key: str) -> dict[str, Any]:
     docs: dict[str, Any] = {}
-    for name in ("USER.md", "SOUL.md", "BOUNDARIES.md", "SKIN_DIARY_TODO.md"):
+    for name in ("USER.md", "SOUL.md", "SKIN_DIARY_TODO.md"):
         content = await container.doc_repo.get(tenant_key, name)
         docs[name] = {
             "exists": content is not None,

@@ -294,6 +294,15 @@ def _eval_named(name: str, expected: Any, turn: dict[str, Any]) -> CheckResult:
         passed = expected_text in content
         return CheckResult(_fmt(name, expected), passed, f"{doc_name}_len={len(content)}")
 
+    if name == "doc_not_contains":
+        doc_name, expected_text = _parse_doc_contains(expected)
+        if not doc_name:
+            return CheckResult(_fmt(name, expected), False, "expected must include doc")
+        docs_after = turn.get("docs_after") or {}
+        content = ((docs_after.get(doc_name) or {}).get("content") or "")
+        passed = expected_text not in content
+        return CheckResult(_fmt(name, expected), passed, f"{doc_name}_len={len(content)}")
+
     if name == "skin_diary_result_created":
         created = list(turn.get("skin_diary_results_created") or [])
         if expected in (None, True, "*"):

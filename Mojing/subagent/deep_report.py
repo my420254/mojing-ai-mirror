@@ -43,7 +43,7 @@ class DeepReportSubagent(SubagentBase):
 
     组装层只声明五组能力：
       - Stable prompt: deep_report.md + workspace/SOUL.md + compliance.md
-      - Dynamic context: USER/SOUL/BOUNDARIES + 当前/指定深度报告
+      - Dynamic context: USER/SOUL + 当前/指定深度报告
       - Attention: evidence and runtime state providers
       - Tools: deep_research / check_runtime_status / retrieve_evidence
       - Post-turn: deep_report_postprocess / cold_path

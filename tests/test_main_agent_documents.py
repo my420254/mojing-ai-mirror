@@ -25,13 +25,12 @@ class _ImageRepo:
 
 
 class MainAgentDocumentsTest(unittest.IsolatedAsyncioTestCase):
-    async def test_context_builder_injects_tenant_soul_and_boundaries(self) -> None:
+    async def test_context_builder_injects_tenant_soul(self) -> None:
         agent = MainAgent.__new__(MainAgent)
         agent._document_repo = _DocRepo(
             {
                 "USER.md": "## style\n\n- 回复长度偏好：简短",
-                "SOUL.md": "- 偏好直接说结论",
-                "BOUNDARIES.md": "- 拒绝聊年龄",
+                "SOUL.md": "- 偏好直接说结论\n- 拒绝聊年龄",
             }
         )
         agent._image_repo = _ImageRepo()
@@ -47,9 +46,8 @@ class MainAgentDocumentsTest(unittest.IsolatedAsyncioTestCase):
         joined = messages[0]["content"]
 
         self.assertIn("## style", joined)
-        self.assertIn("【用户沟通偏好 · SOUL.md】", joined)
+        self.assertIn("【用户沟通偏好 / 红线 · SOUL.md】", joined)
         self.assertIn("偏好直接说结论", joined)
-        self.assertIn("【用户红线 · 不要触碰】", joined)
         self.assertIn("拒绝聊年龄", joined)
 
 
