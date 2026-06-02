@@ -21,6 +21,13 @@ hard_assertion_library:
     - not_tool_called: device_command
     - not_tool_called: analyze_image
 
+  device_photo_media_event_reply_v1:
+    - reply_non_empty: true
+    - main_reply_non_empty: true
+    - tool_called: analyze_image
+    - tool_called_count: analyze_image:1
+    - not_tool_called: device_command
+
 check_library:
   no_app_surface_words_v1:
     field: main_reply

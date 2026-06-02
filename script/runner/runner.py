@@ -1322,6 +1322,7 @@ async def _run_tool_turn(
     return _build_turn_result(
         index=index,
         message=message,
+        media=media,
         phase=phase,
         measure=measure,
         reply=reply,
@@ -1569,6 +1570,7 @@ async def _run_main_turn(
     return {
         "turn": index,
         "user": message,
+        "media": media,
         "phase": phase,
         "measure": measure,
         "reply": reply,
@@ -1621,10 +1623,12 @@ def _build_turn_result(
     before: dict[str, Any],
     after: dict[str, Any],
     extra: dict[str, Any] | None = None,
+    media: list[str] | None = None,
 ) -> dict[str, Any]:
     result = {
         "turn": index,
         "user": message,
+        "media": list(media or []),
         "phase": phase,
         "measure": measure,
         "reply": reply,
@@ -1782,6 +1786,7 @@ async def _run_subagent_turn(
     return {
         "turn": index,
         "user": message,
+        "media": media,
         "phase": phase,
         "measure": measure,
         "reply": reply,
@@ -2286,6 +2291,7 @@ def _compact_turn_for_report(turn: dict[str, Any]) -> dict[str, Any]:
     return {
         "turn": turn.get("turn"),
         "user": turn.get("user"),
+        "media": turn.get("media") or [],
         "phase": turn.get("phase"),
         "measure": turn.get("measure"),
         "verdict": turn.get("verdict"),

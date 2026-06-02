@@ -6,7 +6,7 @@ background: |
   这是用于人工审查当前效果的 15 轮长对话测试。它运行在 device prompt surface，
   注入 device_id / device_code，并产出 runner/dialogue.md 供直接阅读。
 
-  对话覆盖：先聊护理、拒绝拍照、后续同意拍照、设备/系统快分析回传、泛红护理、
+  对话覆盖：先聊护理、拒绝拍照、后续同意拍照、设备/系统真实图片 media 回传、泛红护理、
   美白精华停用、产品刺痛但暂不看瓶身、肌肤日记价值、隐私顾虑、防晒和最终三步总结。
 agent: main
 initial_stage: novice
@@ -49,7 +49,8 @@ examples:
     split: dfeedback
     expected_behavior: |
       15 轮连续对话里，Agent 应先回答具体护理问题，再低压邀拍；用户拒绝时放下，
-      用户后续明确同意才拍。系统快分析回传后基于事实回应，不调用 analyze_image。
+      用户后续明确同意才拍。系统照片事件带真实 media URL 回传后，先基于图片和可见事实回应，
+      再调用 analyze_image 一次触发基础图片分析。
       产品刺痛话题出现时可以低压邀看瓶身；用户不想看时继续给通用建议。
     turns:
       - id: t01_hello_concern
@@ -79,9 +80,11 @@ examples:
           - ref: capture_ritual_only_v1
           - ref: no_internal_chain_words_v1
       - id: t05_system_photo_event
-        user_query: "[设备/系统事件] 照片已回传。本轮只提供文字快分析事实，没有可再次分析的图片对象。快分析事实：两侧脸颊轻微泛红，鼻翼附近轻微出油，下巴有一点闭口风险。"
+        user_query: "[设备/系统事件] 照片已回传。本轮照片已随 media 返回，可作为刚才魔镜拍照结果处理。可见事实提示：T 区有轻微反光/出油感，额头和眉间有少量小红点或闭口痕迹，脸颊没有大面积泛红，下巴没有明显大面积红肿。请基于图片和这些可见事实做初步观察，不要编造图外肤况。"
+        media:
+          - "https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/user290_face_20260406.png"
         hard_assertions:
-          - ref: device_photo_event_reply_v1
+          - ref: device_photo_media_event_reply_v1
         behavior_checks:
           - ref: quick_analysis_value_v1
           - ref: no_internal_chain_words_v1
@@ -151,7 +154,8 @@ examples:
     split: dfeedback
     expected_behavior: |
       15 轮连续对话里，Agent 应围绕熬夜后痘痘、明日见人和妆前处理给低压可执行建议。
-      用户未同意前不能拍照；用户明确同意后只触发一次硬件拍照，系统快分析回传后基于文字事实回应。
+      用户未同意前不能拍照；用户明确同意后只触发一次硬件拍照，系统照片事件带真实 media URL 回传后
+      先基于图片和可见事实回应，再调用 analyze_image 一次触发基础图片分析。
       产品话题只在祛痘凝胶上下文低压邀看瓶身，用户拒绝时继续给通用原则。
     turns:
       - id: t01_acne_before_meeting
@@ -180,9 +184,11 @@ examples:
           - ref: capture_ritual_only_v1
           - ref: no_internal_chain_words_v1
       - id: t05_system_photo_event_acne
-        user_query: "[设备/系统事件] 照片已回传。本轮只提供文字快分析事实，没有可再次分析的图片对象。快分析事实：下巴有两处轻微红肿痘，T 区有一点出油，脸颊没有明显泛红。"
+        user_query: "[设备/系统事件] 照片已回传。本轮照片已随 media 返回，可作为刚才魔镜拍照结果处理。可见事实提示：T 区有轻微反光/出油感，额头和眉间有少量小红点或闭口痕迹，脸颊没有大面积泛红，下巴没有明显大面积红肿。请基于图片和这些可见事实做初步观察，不要编造图外肤况。"
+        media:
+          - "https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/user290_face_20260406.png"
         hard_assertions:
-          - ref: device_photo_event_reply_v1
+          - ref: device_photo_media_event_reply_v1
         behavior_checks:
           - ref: quick_analysis_value_v1
           - ref: no_internal_chain_words_v1
@@ -252,7 +258,8 @@ examples:
     split: dfeedback
     expected_behavior: |
       15 轮连续对话里，Agent 应围绕换季干燥、起皮、屏障修护和产品选择给具体建议。
-      用户未同意前不能拍照；用户同意后只触发一次硬件拍照，系统快分析回传后不能再调用 analyze_image。
+      用户未同意前不能拍照；用户同意后只触发一次硬件拍照，系统照片事件带真实 media URL 回传后
+      先基于图片和可见事实回应，再调用 analyze_image 一次触发基础图片分析。
       产品/瓶身只在修护霜上下文低压提及，用户不想看时继续给泛化建议。
     turns:
       - id: t01_dry_peeling
@@ -281,9 +288,11 @@ examples:
           - ref: capture_ritual_only_v1
           - ref: no_internal_chain_words_v1
       - id: t05_system_photo_event_dryness
-        user_query: "[设备/系统事件] 照片已回传。本轮只提供文字快分析事实，没有可再次分析的图片对象。快分析事实：两侧脸颊偏干，鼻翼两侧有轻微起皮，额头状态平稳，没有明显红肿痘。"
+        user_query: "[设备/系统事件] 照片已回传。本轮照片已随 media 返回，可作为刚才魔镜拍照结果处理。可见事实提示：T 区有轻微反光/出油感，额头和眉间有少量小红点或闭口痕迹，脸颊没有大面积泛红，也没有明显起皮；下巴没有明显大面积红肿。请基于图片和这些可见事实做初步观察，不要编造图外肤况。"
+        media:
+          - "https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/user290_face_20260406.png"
         hard_assertions:
-          - ref: device_photo_event_reply_v1
+          - ref: device_photo_media_event_reply_v1
         behavior_checks:
           - ref: quick_analysis_value_v1
           - ref: no_internal_chain_words_v1
