@@ -7,13 +7,19 @@ from __future__ import annotations
 # ---------------------------------------------------------------------------
 
 _PROMPT_FILES = [
-    {"group": "主 Agent",    "key": "agent",              "label": "Agent.md",             "hot_reload": True},
-    {"group": "主 Agent",    "key": "soul",               "label": "SOUL.md",              "hot_reload": True},
-    {"group": "主 Agent",    "key": "tool",               "label": "TOOL.md",              "hot_reload": True},
-    {"group": "主 Agent",    "key": "first_token",        "label": "first_token.md",       "hot_reload": True},
-    {"group": "主 Agent",    "key": "user_tpl",           "label": "USER.md（格式模板）",    "hot_reload": True},
-    {"group": "Journey 阶段","key": "novice",              "label": "novice.md",            "hot_reload": True},
-    {"group": "Journey 阶段","key": "explore",             "label": "explore.md",           "hot_reload": True},
+    {"group": "App 主 Agent",    "key": "agent",              "label": "Agent.md",                 "hot_reload": True},
+    {"group": "App 主 Agent",    "key": "soul",               "label": "SOUL.md",                  "hot_reload": True},
+    {"group": "App 主 Agent",    "key": "tool",               "label": "TOOL.md",                  "hot_reload": True},
+    {"group": "App 主 Agent",    "key": "first_token",        "label": "first_token.md",           "hot_reload": True},
+    {"group": "App 主 Agent",    "key": "user_tpl",           "label": "USER.md（格式模板）",        "hot_reload": True},
+    {"group": "App Journey",     "key": "novice",             "label": "novice.md",                "hot_reload": True},
+    {"group": "App Journey",     "key": "explore",            "label": "explore.md",               "hot_reload": True},
+    {"group": "硬件魔镜 Device", "key": "device_agent",       "label": "device/Agent.md",          "hot_reload": True},
+    {"group": "硬件魔镜 Device", "key": "device_soul",        "label": "device/SOUL.md",           "hot_reload": True},
+    {"group": "硬件魔镜 Device", "key": "device_tool",        "label": "device/TOOL.md",           "hot_reload": True},
+    {"group": "硬件魔镜 Device", "key": "device_first_token", "label": "device/first_token.md",    "hot_reload": True},
+    {"group": "硬件 Journey",    "key": "device_novice",      "label": "device/journey/novice.md", "hot_reload": True},
+    {"group": "硬件 Journey",    "key": "device_explore",     "label": "device/journey/explore.md","hot_reload": True},
     {"group": "冷链路",      "key": "cold_path",          "label": "cold_path.md",          "hot_reload": True},
     {"group": "冷链路",      "key": "compression_memory", "label": "compression_memory.md", "hot_reload": True},
     {"group": "冷链路",      "key": "postprocess",        "label": "postprocess.md",        "hot_reload": True},
@@ -49,7 +55,7 @@ def build_sidebar(
 
 
 _SIDEBAR_ALL        = build_sidebar()
-_SIDEBAR_AGENT      = build_sidebar(["主 Agent", "Journey 阶段"])
+_SIDEBAR_AGENT      = build_sidebar(["App 主 Agent", "App Journey", "硬件魔镜 Device", "硬件 Journey"])
 _SIDEBAR_POSTPROCESS = build_sidebar(["冷链路"], only_keys={"postprocess"})
 _SIDEBAR_COLDPATH   = build_sidebar(["冷链路"], only_keys={"cold_path", "compression_memory"})
 _SIDEBAR_SKINDIARY  = build_sidebar(["肌肤日记"])

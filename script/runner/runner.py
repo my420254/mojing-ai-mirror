@@ -319,10 +319,11 @@ def _install_device_command_mock(prompt_surface: str):
         normalized_command, normalized_params = normalize_device_command(command, params)
         if normalized_command == "capture_photo":
             message_focus = (
-                "拍照指令已经下发到设备，不代表拍照已完成。"
-                "请用自然简短的话告诉用户正在拍或稍等；"
-                "不要说已经拍好、不要说正在分析。"
-                "真正的拍照结果会在后续消息里告知。"
+                "拍照动作已触发。工具结果后最终回复必须留空，不要输出任何用户可见文字，"
+                "也不要再调用任何工具，尤其不要再次调用 device_command(capture_photo)。"
+                "不要输出好啦/拍好了，不要重复姿态、倒数或咔嚓。用户侧本轮只保留拍照仪式后的自然停顿，"
+                "不要描述照片状态、分析状态或内部链路。"
+                "照片事实会由后续设备/系统输入提供。"
             )
             action = "dispatched"
         else:
@@ -2275,6 +2276,7 @@ def _compact_report_output(output: dict[str, Any]) -> dict[str, Any]:
             for turn in output.get("turns", [])
             if isinstance(turn, dict)
         ],
+        "dialogue_path": output.get("dialogue_path"),
     }
 
 
@@ -2773,8 +2775,119 @@ def _render_turn_review_markdown(turn: dict[str, Any]) -> str:
     return "\n".join(lines).strip() + "\n"
 
 
+def _render_dialogue_markdown(output: dict[str, Any]) -> str:
+    lines = [
+        f"# Dialogue Log: {output.get('scenario')}",
+        "",
+        f"- verdict: {output.get('verdict')}",
+        f"- agent: {output.get('agent')}",
+        f"- tenant_key: {output.get('tenant_key')}",
+        f"- session_key: {output.get('session_key')}",
+    ]
+
+    for turn in output.get("turns") or []:
+        if not isinstance(turn, dict):
+            continue
+        lines.extend([
+            "",
+            f"## Turn {turn.get('turn')}",
+            "",
+            f"- verdict: {turn.get('verdict')}",
+            f"- ttft_ms: {turn.get('ttft_ms')}",
+            f"- total_ms: {turn.get('total_ms')}",
+            "",
+        ])
+        _append_dialogue_input(lines, turn)
+        lines.extend([
+            "",
+            "### Assistant",
+            str(turn.get("reply") or "").strip() or "-",
+            "",
+            "### Tool Calls",
+        ])
+        tools = turn.get("tools") or []
+        if tools:
+            lines.extend(_format_dialogue_tools(tools))
+        else:
+            lines.append("- none")
+
+        runtime_tasks_created = turn.get("runtime_tasks_created") or []
+        if runtime_tasks_created:
+            lines.extend(["", "### Runtime Tasks Created"])
+            for task in runtime_tasks_created:
+                lines.append(_format_dialogue_runtime_task(task))
+
+        hard_assertions = turn.get("hard_assertions") or []
+        if hard_assertions:
+            passed = sum(1 for item in hard_assertions if isinstance(item, dict) and item.get("passed"))
+            lines.extend([
+                "",
+                "### Hard Assertions",
+                f"- {passed}/{len(hard_assertions)} passed",
+            ])
+
+    return "\n".join(lines).strip() + "\n"
+
+
+def _append_dialogue_input(lines: list[str], turn: dict[str, Any]) -> None:
+    user = str(turn.get("user") or "")
+    if user.startswith("[设备/系统事件]"):
+        lines.append("### System Event")
+        lines.append(user)
+    else:
+        lines.append("### User")
+        lines.append(user)
+
+    media = turn.get("media") or []
+    if media:
+        lines.extend(["", "### Media"])
+        for item in media:
+            if isinstance(item, dict):
+                url = item.get("url") or item.get("source") or item.get("image_url")
+                lines.append(f"- {url or json.dumps(item, ensure_ascii=False, default=str)}")
+            else:
+                lines.append(f"- {item}")
+
+
+def _format_dialogue_tools(tools: list[Any]) -> list[str]:
+    lines: list[str] = []
+    for tool in tools:
+        if not isinstance(tool, dict):
+            lines.append(f"- {tool}")
+            continue
+        segments = [str(tool.get("tool_name") or "unknown_tool")]
+        arguments = tool.get("arguments")
+        if arguments not in (None, {}, [], ""):
+            segments.append(f"args={json.dumps(arguments, ensure_ascii=False, default=str)}")
+        for key in ("action", "status", "ok"):
+            if tool.get(key) not in (None, "", {}, []):
+                segments.append(f"{key}={tool.get(key)}")
+        result = tool.get("result")
+        if isinstance(result, dict):
+            focus = result.get("message_focus")
+            if focus:
+                segments.append(f"focus={focus}")
+        lines.append("- " + " | ".join(segments))
+    return lines
+
+
+def _format_dialogue_runtime_task(task: Any) -> str:
+    if not isinstance(task, dict):
+        return f"- {task}"
+    task_type = task.get("task_type") or "task"
+    status = task.get("status") or "unknown"
+    task_id = task.get("task_id") or "-"
+    tool_name = task.get("tool_name")
+    suffix = f", tool={tool_name}" if tool_name else ""
+    return f"- {task_type}({status}) id={task_id}{suffix}"
+
+
 def _write_turn_artifacts(run_dir: Path, output: dict[str, Any]) -> None:
     run_dir.mkdir(parents=True, exist_ok=True)
+    dialogue_path = run_dir / "dialogue.md"
+    dialogue_path.write_text(_render_dialogue_markdown(output), encoding="utf-8")
+    output["dialogue_path"] = str(dialogue_path)
+
     for turn in output.get("turns") or []:
         if not isinstance(turn, dict):
             continue

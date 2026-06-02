@@ -55,6 +55,18 @@ def _eval_named(name: str, expected: Any, turn: dict[str, Any]) -> CheckResult:
         passed = expected in tools_called
         return CheckResult(_fmt(name, expected), passed, f"tools_called={tools_called}")
 
+    if name == "tool_called_count":
+        expected_tool, expected_count = _parse_tool_count(expected)
+        if not expected_tool:
+            return CheckResult(_fmt(name, expected), False, "expected must include tool")
+        actual_count = sum(1 for tool in tools_called if tool == expected_tool)
+        passed = actual_count == expected_count
+        return CheckResult(
+            _fmt(name, expected),
+            passed,
+            f"{expected_tool}_count={actual_count} tools_called={tools_called}",
+        )
+
     if name == "tool_result_route":
         expected_tool, expected_route = _parse_tool_result_route(expected)
         tools = list(turn.get("tools") or [])
@@ -326,6 +338,18 @@ def _parse_agent_count(expected: Any) -> tuple[str | None, int]:
     if ":" in text:
         agent, raw_count = text.split(":", 1)
         return agent.strip(), int(raw_count.strip())
+    return text.strip() or None, 1
+
+
+def _parse_tool_count(expected: Any) -> tuple[str | None, int]:
+    if isinstance(expected, dict):
+        tool = expected.get("tool") or expected.get("tool_name") or expected.get("name")
+        count = expected.get("count", 1)
+        return (str(tool) if tool else None), int(count)
+    text = str(expected or "")
+    if ":" in text:
+        tool, raw_count = text.split(":", 1)
+        return tool.strip() or None, int(raw_count.strip())
     return text.strip() or None, 1
 
 

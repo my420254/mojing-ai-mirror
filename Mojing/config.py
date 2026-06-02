@@ -13,13 +13,15 @@ load_dotenv()
 
 _WORKSPACE = Path(__file__).parent / "workspace"
 
-# 构成共享系统提示词前缀的稳定工作区文件，按顺序排列。
+# App 与 Device 使用同一个主 Agent/loop，但静态 prompt bundle 分开装配。
 # compliance.md 是跨主 Agent + 子 Agent 共用的合规约束；同样通过 load_compliance() 注入到子 Agent。
-_STABLE_FILES = ("Agent.md", "SOUL.md", "TOOL.md", "compliance.md")
-_JOURNEY_DIR = _WORKSPACE / " journey"   # 阶段策略文件目录（注意前置空格）
+_APP_PROMPT_FILES = ("Agent.md", "SOUL.md", "TOOL.md")
+_DEVICE_PROMPT_FILES = ("Agent.md", "SOUL.md", "TOOL.md")
+_STABLE_FILES = (*_APP_PROMPT_FILES, "compliance.md")  # backwards-compatible alias for tooling
+_JOURNEY_DIR = _WORKSPACE / " journey"   # App 阶段策略目录（注意前置空格，历史遗留）
 _COMPLIANCE_FILE = "compliance.md"
 _DEVICE_PROMPT_DIR = _WORKSPACE / "device"
-_DEVICE_PROMPT_FILES = ("Agent.md", "TOOL.md")
+_DEVICE_JOURNEY_DIR = _DEVICE_PROMPT_DIR / "journey"
 
 
 def make_image_analysis_url() -> str:
@@ -194,37 +196,81 @@ def load_workspace_section(name: str) -> str:
 def load_stable_sections(stage: str = "novice", prompt_surface: str = "app") -> list[str]:
     """从 workspace 目录读取稳定段落，按顺序返回字符串列表。
 
-    顺序：Agent.md → SOUL.md → TOOL.md → compliance.md → journey/{stage}.md → device overlay（仅硬件入口）
+    App surface:
+        workspace/Agent.md → SOUL.md → TOOL.md → compliance.md → workspace/ journey/{stage}.md
 
-    journey policy 追加在中后段，使主 Agent 行为规则优先于阶段策略；
-    device overlay 放在最后，仅在硬件入口覆盖表面表达差异。
+    Device surface:
+        workspace/device/Agent.md → SOUL.md → TOOL.md → compliance.md
+        → workspace/device/journey/{stage}.md（缺失时只回退到 device/journey/novice.md）
+
+    Device 是独立 prompt bundle，不再继承 App 的 Agent/SOUL/TOOL/journey。
     """
-    sections = []
-    for name in _STABLE_FILES:
-        p = _WORKSPACE / name
-        if p.exists():
-            content = p.read_text(encoding="utf-8").strip()
-            if content:
-                sections.append(content)
+    surface_key = _normalize_prompt_surface(prompt_surface)
+    if surface_key == "device":
+        return _load_device_stable_sections(stage)
+    return _load_app_stable_sections(stage)
 
-    # 注入当前阶段的 Journey Policy（novice / explore / mature）
-    journey_p = _JOURNEY_DIR / f"{stage}.md"
-    if journey_p.exists():
-        content = journey_p.read_text(encoding="utf-8").strip()
+
+def _load_app_stable_sections(stage: str = "novice") -> list[str]:
+    sections = _load_existing_files(_WORKSPACE / name for name in _APP_PROMPT_FILES)
+    compliance = load_compliance()
+    if compliance:
+        sections.append(compliance)
+    journey_content = _read_prompt_file(_JOURNEY_DIR / f"{_safe_stage_name(stage)}.md")
+    if journey_content:
+        sections.append(journey_content)
+    return sections
+
+
+def _load_device_stable_sections(stage: str = "novice") -> list[str]:
+    sections = _load_existing_files(_DEVICE_PROMPT_DIR / name for name in _DEVICE_PROMPT_FILES)
+    compliance = load_compliance()
+    if compliance:
+        sections.append(compliance)
+    journey_path = _resolve_device_journey_path(stage)
+    if journey_path is not None:
+        journey_content = _read_prompt_file(journey_path)
+        if journey_content:
+            sections.append(journey_content)
+    return sections
+
+
+def _load_existing_files(paths) -> list[str]:
+    sections: list[str] = []
+    for path in paths:
+        content = _read_prompt_file(path)
         if content:
             sections.append(content)
-
-    surface_key = str(prompt_surface or "app").strip().lower()
-    if surface_key == "device":
-        for name in _DEVICE_PROMPT_FILES:
-            device_p = _DEVICE_PROMPT_DIR / name
-            if not device_p.exists():
-                continue
-            content = device_p.read_text(encoding="utf-8").strip()
-            if content:
-                sections.append(content)
-
     return sections
+
+
+def _read_prompt_file(path: Path) -> str:
+    if not path.exists():
+        return ""
+    return path.read_text(encoding="utf-8").strip()
+
+
+def _resolve_device_journey_path(stage: str = "novice") -> Path | None:
+    stage_name = _safe_stage_name(stage)
+    requested = _DEVICE_JOURNEY_DIR / f"{stage_name}.md"
+    if requested.exists():
+        return requested
+    fallback = _DEVICE_JOURNEY_DIR / "novice.md"
+    if fallback.exists():
+        return fallback
+    return None
+
+
+def _safe_stage_name(stage: str = "novice") -> str:
+    name = str(stage or "novice").strip() or "novice"
+    if "/" in name or "\\" in name:
+        return "novice"
+    return name
+
+
+def _normalize_prompt_surface(prompt_surface: str = "app") -> str:
+    surface = str(prompt_surface or "app").strip().lower()
+    return surface if surface in {"app", "device"} else "app"
 
 
 # ---------------------------------------------------------------------------

@@ -42,21 +42,37 @@ def apply_prompt_overrides(case: CaseSpec, candidate: Mapping[str, str]) -> Iter
 
     def _patched_load_stable_sections(stage: str = "novice", prompt_surface: str = "app") -> list[str]:
         sections: list[str] = []
+        surface = str(prompt_surface or "app").strip().lower()
 
-        for name in config_module._STABLE_FILES:
-            content = _read_path(config_module._WORKSPACE / name)
-            if content:
-                sections.append(content)
-
-        journey_content = _read_path(config_module._JOURNEY_DIR / f"{stage}.md")
-        if journey_content:
-            sections.append(journey_content)
-
-        if str(prompt_surface or "app").strip().lower() == "device":
+        if surface == "device":
             for name in config_module._DEVICE_PROMPT_FILES:
                 content = _read_path(config_module._DEVICE_PROMPT_DIR / name)
                 if content:
                     sections.append(content)
+            compliance = _read_path(config_module._WORKSPACE / config_module._COMPLIANCE_FILE)
+            if compliance:
+                sections.append(compliance)
+            stage_name = config_module._safe_stage_name(stage)
+            journey_path = config_module._DEVICE_JOURNEY_DIR / f"{stage_name}.md"
+            if not journey_path.exists():
+                journey_path = config_module._DEVICE_JOURNEY_DIR / "novice.md"
+            journey_content = _read_path(journey_path)
+            if journey_content:
+                sections.append(journey_content)
+            return sections
+
+        for name in config_module._APP_PROMPT_FILES:
+            content = _read_path(config_module._WORKSPACE / name)
+            if content:
+                sections.append(content)
+
+        compliance = _read_path(config_module._WORKSPACE / config_module._COMPLIANCE_FILE)
+        if compliance:
+            sections.append(compliance)
+
+        journey_content = _read_path(config_module._JOURNEY_DIR / f"{stage}.md")
+        if journey_content:
+            sections.append(journey_content)
         return sections
 
     def _patched_load_first_token_prompt(agent_lane: str = "main", prompt_surface: str = "app") -> str:

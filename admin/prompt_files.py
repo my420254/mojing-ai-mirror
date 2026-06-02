@@ -26,21 +26,31 @@ def make_prompt_file_map(
     """
     # journey 目录名含前置空格（历史遗留）
     journey = workspace / " journey"
+    device = workspace / "device"
+    device_journey = device / "journey"
 
     entries = [
-        # ── 主 Agent ──────────────────────────────────────────────
-        PromptFileEntry("agent",      "Agent.md",          "主 Agent", workspace / "Agent.md"),
-        PromptFileEntry("soul",       "SOUL.md",            "主 Agent", workspace / "SOUL.md"),
-        PromptFileEntry("tool",       "TOOL.md",            "主 Agent", workspace / "TOOL.md"),
-        PromptFileEntry("first_token", "first_token.md",     "主 Agent", workspace / "first_token.md"),
-        PromptFileEntry("user_tpl",   "USER.md（格式模板）", "主 Agent", workspace / "USER.md"),
+        # ── App 主 Agent ──────────────────────────────────────────
+        PromptFileEntry("agent",      "Agent.md",          "App 主 Agent", workspace / "Agent.md"),
+        PromptFileEntry("soul",       "SOUL.md",            "App 主 Agent", workspace / "SOUL.md"),
+        PromptFileEntry("tool",       "TOOL.md",            "App 主 Agent", workspace / "TOOL.md"),
+        PromptFileEntry("first_token", "first_token.md",     "App 主 Agent", workspace / "first_token.md"),
+        PromptFileEntry("user_tpl",   "USER.md（格式模板）", "App 主 Agent", workspace / "USER.md"),
+
+        # ── 硬件魔镜 Device ───────────────────────────────────────
+        PromptFileEntry("device_agent",       "device/Agent.md",       "硬件魔镜 Device", device / "Agent.md"),
+        PromptFileEntry("device_soul",        "device/SOUL.md",        "硬件魔镜 Device", device / "SOUL.md"),
+        PromptFileEntry("device_tool",        "device/TOOL.md",        "硬件魔镜 Device", device / "TOOL.md"),
+        PromptFileEntry("device_first_token", "device/first_token.md", "硬件魔镜 Device", device / "first_token.md"),
+        PromptFileEntry("device_novice",      "device/journey/novice.md", "硬件 Journey", device_journey / "novice.md"),
+        PromptFileEntry("device_explore",     "device/journey/explore.md", "硬件 Journey", device_journey / "explore.md"),
 
         # ── 共享层（主 + 子 Agent 都注入）──────────────────────────
         PromptFileEntry("compliance", "compliance.md",      "共享合规", workspace / "compliance.md"),
 
-        # ── Journey 阶段 ───────────────────────────────────────────
-        PromptFileEntry("novice",  "novice.md",  "Journey 阶段", journey / "novice.md"),
-        PromptFileEntry("explore", "explore.md", "Journey 阶段", journey / "explore.md"),
+        # ── App Journey 阶段 ───────────────────────────────────────
+        PromptFileEntry("novice",  "novice.md",  "App Journey", journey / "novice.md"),
+        PromptFileEntry("explore", "explore.md", "App Journey", journey / "explore.md"),
 
         # ── 冷链路 ─────────────────────────────────────────────────
         PromptFileEntry("cold_path",          "cold_path.md",          "冷链路", workspace / "cold_path.md"),

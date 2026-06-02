@@ -50,6 +50,8 @@ def test_first_token_prompt_path_uses_agent_lane_files():
     assert _prompt_path_for_lane("skin_diary").name == "first_token.skin_diary.md"
     assert _prompt_path_for_lane("deep_report").name == "first_token.deep_report.md"
     assert _prompt_path_for_lane("unknown_lane").name == "first_token.md"
+    assert _prompt_path_for_lane("main", "device").parent.name == "device"
+    assert _prompt_path_for_lane("main", "device").name == "first_token.md"
 
 
 def test_join_first_token_reply_keeps_bubble_boundary():

@@ -275,25 +275,27 @@ class DeviceCapabilityRegistrationTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("regular_tool", with_device.tool_names)
         self.assertIn("device_command", with_device.tool_names)
 
-    async def test_device_prompt_is_injected_only_when_capability_enabled(self) -> None:
+    async def test_device_prompt_is_selected_by_prompt_surface(self) -> None:
         agent = self._agent()
 
-        without_device = await agent.make_context_builder(
+        app_builder = await agent.make_context_builder(
             "u1",
             capabilities=AgentCapabilities(device_enabled=False),
         )
-        with_device = await agent.make_context_builder(
+        device_builder = await agent.make_context_builder(
             "u1",
-            capabilities=AgentCapabilities(device_enabled=True),
+            capabilities=AgentCapabilities(device_enabled=True, prompt_surface="device"),
         )
 
-        without_messages = await without_device.build([], query="拍一张照片")
-        with_messages = await with_device.build([], query="拍一张照片")
+        app_messages = await app_builder.build([], query="拍一张照片")
+        device_messages = await device_builder.build([], query="拍一张照片")
 
-        without_prompt = without_messages[0]["content"]
-        with_prompt = with_messages[0]["content"]
-        self.assertNotIn("device_command", without_prompt)
-        self.assertIn("device_command", with_prompt)
+        app_prompt = app_messages[0]["content"]
+        device_prompt = device_messages[0]["content"]
+        self.assertNotIn("device_command", app_prompt)
+        self.assertNotIn("硬件魔镜主 Agent", app_prompt)
+        self.assertIn("device_command", device_prompt)
+        self.assertIn("硬件魔镜主 Agent", device_prompt)
 
 
 if __name__ == "__main__":
