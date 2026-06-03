@@ -11,6 +11,7 @@ _SKILLS_ROOT = Path(__file__).parent
 
 _MAIN_AGENT_VISIBLE_SKILLS = frozenset({
     "deep_report.offer",
+    "device_connection_help",
     "skin_diary.offer_refresh",
     "skincare_cabinet",
 })
