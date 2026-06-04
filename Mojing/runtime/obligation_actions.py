@@ -12,8 +12,10 @@ from Mojing.runtime.task_types import MojingTaskType
 
 
 DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED = "image_analysis_succeeded"
+DEPENDENCY_CABINET_PRODUCT_RESEARCH_SUCCEEDED = "cabinet_product_research_succeeded"
 ACTION_GENERATE_SKIN_DIARY = "generate_skin_diary"
 ACTION_GENERATE_DEEP_REPORT = "generate_deep_report"
+ACTION_CONFIRM_SKINCARE_CABINET_RECORD = "confirm_skincare_cabinet_record"
 
 
 @dataclass(frozen=True)
@@ -49,6 +51,13 @@ def build_obligation_runtime_task(
             profile_id=profile_id,
             source_task_id=source_task_id,
             user_profile=user_profile,
+        )
+    if action_type == ACTION_CONFIRM_SKINCARE_CABINET_RECORD:
+        return _build_cabinet_product_record_task(
+            obligation,
+            tenant_key=tenant_key,
+            source_session_key=source_session_key,
+            source_task_id=source_task_id,
         )
     return None
 
@@ -179,6 +188,49 @@ def _build_deep_report_task(
     )
 
 
+def _build_cabinet_product_record_task(
+    obligation: dict[str, Any],
+    *,
+    tenant_key: str,
+    source_session_key: str,
+    source_task_id: str,
+) -> ObligationRuntimeTask | None:
+    obligation_id = str(obligation.get("obligation_id") or "").strip()
+    if not obligation_id:
+        return None
+
+    payload = dict(obligation.get("payload") or {})
+    product_id = _int_or_none(payload.get("product_id") or payload.get("dependency_business_ref_id"))
+    if product_id is None:
+        return None
+
+    usage_status = str(payload.get("usage_status") or "").strip()
+    task_id = f"obl_{obligation_id}"[:64]
+    task = TaskEnvelope(
+        task_type=MojingTaskType.CABINET_PRODUCT_RECORD,
+        payload={
+            "tenant_key": tenant_key,
+            "source": "obligation",
+            "action_key": "skincare_cabinet.record",
+            "product_id": product_id,
+            "usage_status": usage_status,
+            "source_task_id": source_task_id,
+            "obligation_id": obligation_id,
+            "origin_session_key": str(payload.get("origin_session_key") or source_session_key or "").strip(),
+        },
+        stream=MojingTaskStream.CABINET_PRODUCT,
+        tenant_key=tenant_key,
+        session_key=source_session_key,
+        scope_key=f"{MojingTaskType.CABINET_PRODUCT_RECORD}:{tenant_key}:{product_id}",
+        task_id=task_id,
+        service_role="mojing:obligation-dispatch",
+    )
+    return ObligationRuntimeTask(
+        task=task,
+        summary="obligation dispatched skincare cabinet record",
+    )
+
+
 def _evidence_text(evidence: Any) -> str:
     if isinstance(evidence, dict):
         parts: list[str] = []
@@ -197,3 +249,11 @@ def _evidence_text(evidence: Any) -> str:
 
 def _compact_json(value: dict[str, Any]) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def _int_or_none(value: Any) -> int | None:
+    try:
+        parsed = int(value)
+    except Exception:
+        return None
+    return parsed if parsed > 0 else None

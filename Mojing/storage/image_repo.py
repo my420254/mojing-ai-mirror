@@ -111,20 +111,50 @@ class ImageRepository:
         row = await self.get_latest_record_excluding(tenant_key, exclude_refs)
         return str(row["image_ref"]) if row else None
 
+    async def get_latest_succeeded_record_excluding(
+        self,
+        tenant_key: str,
+        exclude_refs: list[str] | None = None,
+    ) -> dict[str, Any] | None:
+        """返回最近一张已完成图片分析的图片记录。
+
+        历史皮肤照召回只能使用已完成分析的图片，避免把护肤品图等普通上传资产
+        当成可用于肤况判断的历史自拍。
+        """
+        return await self._get_latest_record_excluding(
+            tenant_key,
+            exclude_refs=exclude_refs,
+            statuses=("succeeded",),
+        )
+
     async def get_latest_record_excluding(
         self,
         tenant_key: str,
         exclude_refs: list[str] | None = None,
     ) -> dict[str, Any] | None:
         """返回最近图片记录，可排除本轮用户刚上传的图片。"""
+        return await self._get_latest_record_excluding(tenant_key, exclude_refs=exclude_refs)
+
+    async def _get_latest_record_excluding(
+        self,
+        tenant_key: str,
+        *,
+        exclude_refs: list[str] | None = None,
+        statuses: tuple[str, ...] = (),
+    ) -> dict[str, Any] | None:
         excluded = [str(ref).strip() for ref in (exclude_refs or []) if str(ref or "").strip()]
+        clean_statuses = tuple(str(status or "").strip() for status in statuses if str(status or "").strip())
 
         where = "WHERE tenant_key = %s"
-        params: tuple[Any, ...] = (tenant_key,)
+        params: list[Any] = [tenant_key]
+        if clean_statuses:
+            placeholders = ", ".join(["%s"] * len(clean_statuses))
+            where += f" AND status IN ({placeholders})"
+            params.extend(clean_statuses)
         if excluded:
             placeholders = ", ".join(["%s"] * len(excluded))
             where += f" AND image_ref NOT IN ({placeholders})"
-            params = (tenant_key, *excluded)
+            params.extend(excluded)
 
         async with self._db.acquire() as conn:
             async with conn.cursor() as cur:
@@ -137,7 +167,7 @@ class ImageRepository:
                     ORDER BY created_at DESC
                     LIMIT 1
                     """,
-                    params,
+                    tuple(params),
                 )
                 row = await cur.fetchone()
         if row is None:

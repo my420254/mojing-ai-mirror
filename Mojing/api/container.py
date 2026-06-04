@@ -433,6 +433,7 @@ async def build_container() -> AppContainer:
     # ------------------------------------------------------------------
     from Mojing.runtime.executors import (
         make_cabinet_product_research_executor,
+        make_cabinet_product_record_executor,
         make_deep_research_executor,
         make_image_analysis_executor,
         make_skin_diary_generation_executor,
@@ -537,6 +538,9 @@ async def build_container() -> AppContainer:
         {
             "cabinet_product_research": make_cabinet_product_research_executor(
                 endpoint_url=_cabinet_import_url,
+                cabinet_repo=skincare_cabinet_repo,
+            ),
+            "cabinet_product_record": make_cabinet_product_record_executor(
                 cabinet_repo=skincare_cabinet_repo,
             ),
         },

@@ -211,7 +211,7 @@ class HistoricalImageRetriever:
             }
 
         try:
-            record = await self._image_repo.get_latest_record_excluding(
+            record = await self._image_repo.get_latest_succeeded_record_excluding(
                 tenant_key,
                 exclude_refs=self._media,
             )
@@ -232,10 +232,10 @@ class HistoricalImageRetriever:
             return {
                 "ok": True,
                 "action": "image_unavailable",
-                "reason": "image_record_unavailable",
+                "reason": "skin_image_record_unavailable",
                 "message_focus": (
-                    "历史图片记录在执行时不可用。请不要声称已经看过图片，"
-                    "先正常聊天；如果用户需要看图判断，再温柔引导她重新上传。"
+                    "没有找到已完成图片分析的历史皮肤照。请不要声称已经看过历史图片，"
+                    "先根据已知画像和当前对话正常回答；如果用户需要看图判断，再温柔引导她重新上传。"
                 ),
             }
 

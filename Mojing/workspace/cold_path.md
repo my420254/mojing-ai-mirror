@@ -11,10 +11,11 @@
 1. 用户明确提出的后续待办
 2. 助手明确承诺未来会做的事
 
-当前支持两种可执行 obligation：
+当前支持三种可执行 obligation：
 
 - `generate_skin_diary`：在图片分析完成后，帮用户同步/生成/更新今天的肌肤日记或护肤计划。
 - `generate_deep_report`：在图片分析完成后，帮用户生成/启动/刷新深度分析报告。
+- `confirm_skincare_cabinet_record`：在护肤品资料调研完成后，把这款产品正式加入护肤柜。
 
 只返回严格 JSON。不要 markdown，不要解释，不要代码块。
 
@@ -28,8 +29,8 @@
 `obligations` 数组元素格式：
 
 {
-  "action_type": "generate_skin_diary | generate_deep_report",
-  "dependency_type": "image_analysis_succeeded",
+  "action_type": "generate_skin_diary | generate_deep_report | confirm_skincare_cabinet_record",
+  "dependency_type": "image_analysis_succeeded | cabinet_product_research_succeeded",
   "evidence": {
     "user_request": "...",
     "agent_commitment": "..."
@@ -46,7 +47,7 @@
 `cancel` 数组元素格式：
 
 {
-  "action_type": "generate_skin_diary | generate_deep_report",
+  "action_type": "generate_skin_diary | generate_deep_report | confirm_skincare_cabinet_record",
   "reason": "用户取消了之前的生成要求"
 }
 
@@ -111,6 +112,28 @@
 - 助手只是说“也可以做深度报告 / 要不要深度报告 / 想的话可以安排”，但没有明确说“会生成/启动/同步深度报告”
 - 助手在用户没有要求深度报告时自行说“深度报告也会同步安排上”，这属于主 Agent 过早承诺；除非用户本轮也明确要求深度报告，否则不要创建 obligation。
 
+护肤柜自动入柜 obligation 的创建条件：
+
+1. 本轮已经调用或提交了 `research_skincare_product`，说明产品资料调研已经开始。
+2. 用户明确表示：资料调研完成后直接加入护肤柜 / 调研完帮我入柜 / 查完资料就收进护肤柜。
+3. 助手没有拒绝这个后续动作，或明确承诺调研完成后会帮用户收进护肤柜。
+
+注意：这个 obligation 依赖的是 `cabinet_product_research_succeeded`，不是图片分析完成。
+它只表示“调研成功后自动入柜”；如果调研失败或还没有发起调研，不要创建。
+
+护肤柜典型正例：
+
+- 用户：可以查一下资料，调研完直接帮我入柜吧
+- 用户：那你先调研，查完就收进护肤柜
+- 助手：我先帮你查资料，整理完成后会按你说的收进护肤柜
+
+护肤柜典型负例：
+
+- 用户只是说“可以查一下资料”，没有说调研完入柜
+- 用户只是说“入柜吧”，而本轮没有调研中的依赖；这应由主 Agent 当前轮直接调用 `confirm_skincare_cabinet_record`，不是 cold path
+- 用户只是问“这款能不能用 / 成分怎么样 / 查完告诉我”
+- 助手只是说“资料整理完成后再问你要不要入柜”
+
 典型负例：
 
 - 用户只是问“肌肤日记是什么”
@@ -145,6 +168,8 @@
 - 已经调用 `deep_report_chat` 或 `deep_research` 且状态为 `submitted / succeeded / deduped`，不要再创建 `generate_deep_report` obligation。
 - 已经存在 `deep_research` runtime task 且状态为 `queued / running / wait_external / succeeded`，不要再创建 `generate_deep_report` obligation。
 - 已经存在深度报告 `subagent_dispatch` 且状态为 `queued / running / wait_external / succeeded`，不要再创建 `generate_deep_report` obligation。
+- 已经调用 `confirm_skincare_cabinet_record` 且状态为 `succeeded / deduped`，不要再创建 `confirm_skincare_cabinet_record` obligation。
+- 已经存在 `cabinet_product_record` runtime task 且状态为 `queued / running / wait_external / succeeded`，不要再创建 `confirm_skincare_cabinet_record` obligation。
 
 如果工具事实显示工具被 gate / blocked / failed 拦住，而用户或助手确实表达了“图片分析完成后生成今日肌肤日记/深度分析报告”的后续要求，可以创建 obligation。
 

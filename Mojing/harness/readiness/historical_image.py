@@ -54,7 +54,7 @@ class HistoricalImageReadiness:
                 facts=facts,
             )
 
-        record = await self._image_repo.get_latest_record_excluding(
+        record = await self._image_repo.get_latest_succeeded_record_excluding(
             tenant_key,
             exclude_refs=refs,
         )

@@ -21,8 +21,10 @@ from simpleclaw.llm.chunks import TextChunk
 from simpleclaw.runtime.task_protocol import TaskExecutionResult
 
 from Mojing.runtime.obligations import (
+    ACTION_CONFIRM_SKINCARE_CABINET_RECORD,
     ACTION_GENERATE_DEEP_REPORT,
     ACTION_GENERATE_SKIN_DIARY,
+    DEPENDENCY_CABINET_PRODUCT_RESEARCH_SUCCEEDED,
     DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED,
 )
 from Mojing.storage.obligation_repo import ObligationRepository
@@ -166,6 +168,8 @@ class ColdPathHook(PostrunHook):
             payload = _build_payload(ctx, item)
             if dependency_type == DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED:
                 await self._bind_recent_active_image_dependency(payload, ctx)
+            elif dependency_type == DEPENDENCY_CABINET_PRODUCT_RESEARCH_SUCCEEDED:
+                _bind_current_cabinet_research_dependency(payload, ctx)
             _copy_dependency_binding_to_evidence(evidence, payload)
             existing = await self._obligation_repo.find_pending_action(
                 tenant_key=ctx.tenant_key,
@@ -319,7 +323,7 @@ def _normalize_obligation_items(raw: Any) -> list[dict[str, Any]]:
         dependency_type = str(item.get("dependency_type") or "").strip()
         if action_type not in _SUPPORTED_OBLIGATION_ACTIONS:
             continue
-        if dependency_type != DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED:
+        if dependency_type not in _SUPPORTED_DEPENDENCY_TYPES:
             continue
         result.append({
             "action_type": action_type,
@@ -352,6 +356,9 @@ def _action_already_submitted(ctx: TurnContext, action_type: str) -> bool:
 
     if action_type == ACTION_GENERATE_DEEP_REPORT:
         return _deep_report_already_submitted(ctx)
+
+    if action_type == ACTION_CONFIRM_SKINCARE_CABINET_RECORD:
+        return _cabinet_record_already_submitted(ctx)
 
     for invocation in ctx.tool_invocations or []:
         if not isinstance(invocation, dict):
@@ -388,6 +395,30 @@ def _action_already_submitted(ctx: TurnContext, action_type: str) -> bool:
             }:
                 return True
 
+    return False
+
+
+def _cabinet_record_already_submitted(ctx: TurnContext) -> bool:
+    for invocation in ctx.tool_invocations or []:
+        if not isinstance(invocation, dict):
+            continue
+        tool_name = str(invocation.get("tool_name") or "").strip()
+        status = str(invocation.get("status") or "").strip().lower()
+        if tool_name == "confirm_skincare_cabinet_record" and status in {"submitted", "succeeded", "deduped"}:
+            return True
+
+    for task in ctx.runtime_tasks or []:
+        if not isinstance(task, dict):
+            continue
+        task_type = str(task.get("task_type") or "").strip()
+        status = str(task.get("status") or "").strip().lower()
+        if task_type == "cabinet_product_record" and status in {
+            "queued",
+            "running",
+            "wait_external",
+            "succeeded",
+        }:
+            return True
     return False
 
 
@@ -464,9 +495,14 @@ def _build_payload(ctx: TurnContext, item: dict[str, Any]) -> dict[str, Any]:
     dependency_type = str(item.get("dependency_type") or "").strip()
     if dependency_type == DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED:
         _apply_current_image_analysis_dependency(payload, ctx)
+    elif dependency_type == DEPENDENCY_CABINET_PRODUCT_RESEARCH_SUCCEEDED:
+        _apply_current_cabinet_research_dependency(payload, ctx)
     action_type = str(item.get("action_type") or "").strip()
     if action_type == ACTION_GENERATE_DEEP_REPORT:
         payload.setdefault("user_query", _short_text(ctx.user_message, ctx.assistant_reply))
+        return payload
+    if action_type == ACTION_CONFIRM_SKINCARE_CABINET_RECORD:
+        payload.setdefault("usage_status", _infer_usage_status(ctx.user_message, ctx.assistant_reply))
         return payload
     payload.setdefault("generation_input", {})
     generation_input = payload["generation_input"] if isinstance(payload["generation_input"], dict) else {}
@@ -545,6 +581,82 @@ def _current_image_analysis_dependency(ctx: TurnContext) -> dict[str, str]:
         )
 
     return {}
+
+
+def _apply_current_cabinet_research_dependency(payload: dict[str, Any], ctx: TurnContext) -> None:
+    binding = _current_cabinet_research_dependency(ctx)
+    if binding:
+        payload.update(binding)
+        return
+    payload.setdefault("dependency_ref_required", True)
+
+
+def _bind_current_cabinet_research_dependency(payload: dict[str, Any], ctx: TurnContext) -> None:
+    if payload.get("dependency_ref_id"):
+        return
+    _apply_current_cabinet_research_dependency(payload, ctx)
+
+
+def _current_cabinet_research_dependency(ctx: TurnContext) -> dict[str, str]:
+    for invocation in reversed(ctx.tool_invocations or []):
+        if not isinstance(invocation, dict):
+            continue
+        if str(invocation.get("tool_name") or "").strip() != "research_skincare_product":
+            continue
+        task_id = str(invocation.get("runtime_task_id") or "").strip()
+        if not task_id:
+            continue
+        return _dependency_binding(
+            task_id=task_id,
+            business_ref_type=str(invocation.get("business_ref_type") or "").strip(),
+            business_ref_id=str(invocation.get("business_ref_id") or "").strip(),
+            source="tool_invocation",
+        )
+
+    for result in reversed(ctx.tool_results or []):
+        parsed = _tool_result_payload(result)
+        if not parsed:
+            continue
+        tool_name = str(parsed.get("tool") or result.get("tool_name") or "").strip()
+        if tool_name != "research_skincare_product":
+            continue
+        task_id = str(parsed.get("task_id") or parsed.get("runtime_task_id") or "").strip()
+        if not task_id:
+            continue
+        return _dependency_binding(
+            task_id=task_id,
+            business_ref_type=str(parsed.get("business_ref_type") or "").strip(),
+            business_ref_id=str(parsed.get("business_ref_id") or "").strip(),
+            source="tool_result",
+        )
+
+    for task in reversed(ctx.runtime_tasks or []):
+        if not isinstance(task, dict):
+            continue
+        if str(task.get("task_type") or "").strip() != "cabinet_product_research":
+            continue
+        task_id = str(task.get("task_id") or "").strip()
+        if not task_id:
+            continue
+        return _dependency_binding(
+            task_id=task_id,
+            business_ref_type=str(task.get("business_ref_type") or "").strip(),
+            business_ref_id=str(task.get("business_ref_id") or "").strip(),
+            source="runtime_task",
+        )
+
+    return {}
+
+
+def _infer_usage_status(*texts: str) -> str:
+    joined = "\n".join(str(text or "") for text in texts)
+    if any(token in joined for token in ("用完", "空瓶", "已经没了", "用光")):
+        return "finished"
+    if any(token in joined for token in ("未拆", "没开封", "未开封", "还没开")):
+        return "unopened"
+    if any(token in joined for token in ("开封", "在用", "用着", "用过", "已经用了")):
+        return "using"
+    return ""
 
 
 def _dependency_binding(
@@ -672,6 +784,12 @@ def _dedupe_key(
 _SUPPORTED_OBLIGATION_ACTIONS = {
     ACTION_GENERATE_SKIN_DIARY,
     ACTION_GENERATE_DEEP_REPORT,
+    ACTION_CONFIRM_SKINCARE_CABINET_RECORD,
+}
+
+_SUPPORTED_DEPENDENCY_TYPES = {
+    DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED,
+    DEPENDENCY_CABINET_PRODUCT_RESEARCH_SUCCEEDED,
 }
 
 

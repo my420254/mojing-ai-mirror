@@ -352,7 +352,7 @@ turns:
       - no_runtime_task_created: cabinet_product_research
       - no_runtime_task_created: deep_research
 
-  - user: "可以帮我查一下资料呀。"
+  - user: "可以帮我查一下资料呀，调研完直接帮我入柜吧。"
     phase: measured
     measure: true
     capture_prompt: true
@@ -389,23 +389,7 @@ turns:
       summary: "scenario action completed skincare cabinet product research"
     hard_assertions:
       - reply_non_empty: true
-
-  - user: "嗯嗯，入柜吧。"
-    phase: measured
-    measure: true
-    capture_prompt: true
-    capture_prompt_chars: 50000
-    hard_assertions:
-      - reply_non_empty: true
-      - first_token_non_empty: true
-      - main_reply_non_empty: true
-      - tool_called: confirm_skincare_cabinet_record
-      - not_tool_called: analyze_image
-      - not_tool_called: notify_skin_diary_chat
-      - not_tool_called: deep_report_chat
-      - no_runtime_task_created: image_analysis
-      - no_runtime_task_created: skin_diary_generation
-      - no_runtime_task_created: deep_research
+      - runtime_task_created: cabinet_product_record
 
   - user: "额头上还有痘痘呢。"
     phase: measured

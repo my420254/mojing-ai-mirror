@@ -23,6 +23,8 @@ async def dispatch_obligations_for_dependency(
     source_session_key: str = "",
     profile_id: int | str | None = None,
     source_task_id: str = "",
+    dependency_business_ref_type: str = "",
+    dependency_business_ref_id: str = "",
     document_repo: "DocumentRepository | None" = None,
 ) -> list[dict[str, Any]]:
     """Dispatch pending obligations whose dependency has just become true."""
@@ -56,8 +58,13 @@ async def dispatch_obligations_for_dependency(
             )
             continue
 
-        built = build_obligation_runtime_task(
+        obligation_for_build = _with_dependency_business_ref(
             obligation,
+            dependency_business_ref_type=dependency_business_ref_type,
+            dependency_business_ref_id=dependency_business_ref_id,
+        )
+        built = build_obligation_runtime_task(
+            obligation_for_build,
             tenant_key=tenant_key,
             source_session_key=source_session_key,
             profile_id=profile_id,
@@ -125,6 +132,27 @@ def _dependency_ref_id(obligation: dict[str, Any]) -> str:
     if not isinstance(payload, dict):
         return ""
     return str(payload.get("dependency_ref_id") or "").strip()
+
+
+def _with_dependency_business_ref(
+    obligation: dict[str, Any],
+    *,
+    dependency_business_ref_type: str,
+    dependency_business_ref_id: str,
+) -> dict[str, Any]:
+    ref_id = str(dependency_business_ref_id or "").strip()
+    ref_type = str(dependency_business_ref_type or "").strip()
+    if not ref_id and not ref_type:
+        return obligation
+    updated = dict(obligation)
+    payload = dict(updated.get("payload") or {})
+    if ref_id:
+        payload.setdefault("dependency_business_ref_id", ref_id)
+        payload.setdefault("product_id", ref_id)
+    if ref_type:
+        payload.setdefault("dependency_business_ref_type", ref_type)
+    updated["payload"] = payload
+    return updated
 
 
 async def _cancel_duplicate_obligation(
