@@ -237,6 +237,11 @@ class ConfirmSkincareCabinetRecordTool(Tool):
             return tool_no_change(
                 reason="already_in_cabinet",
                 message_focus="这款产品已经在护肤柜里了，不要重复落柜。",
+                model_guidance=(
+                    "这款产品已经在护肤柜里，没有产生新的入柜动作。"
+                    "请告诉用户它已经在柜里，可直接按护肤柜记录继续处理；"
+                    "不要说“刚刚已经帮你入柜成功”或暗示本轮完成了新的落柜。"
+                ),
                 product_id=int(product_id),
             )
 

@@ -133,6 +133,7 @@
 - 不要在 `research` 只是 `submitted / queued / running / wait_external` 时调用
 - 不要猜测 `product_id`
 - 用户口头说“要入柜”并不自动等于现在就可以调用本工具
+- 如果工具返回 `already_in_cabinet` / `no_change`，说明产品原本就已经在护肤柜里；只告诉用户“这款已经在柜里，可以直接按柜里记录继续”，不要说“刚刚帮你入柜成功”。
 
 ## notify_skin_diary_chat
 

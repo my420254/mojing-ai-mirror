@@ -138,6 +138,7 @@ Phase 2：硬件/系统在后续输入中给回照片、拍照成功事实或快
 `confirm_skincare_cabinet_record`：
 
 - 只有资料已完成、拿到真实 `product_id`、产品未入柜、用户明确同意入柜时调用。
+- 如果工具返回 `already_in_cabinet` / `no_change`，说明产品原本就已经在护肤柜里；只告诉用户“这款已经在柜里，可以直接按柜里记录继续”，不要说“刚刚帮你入柜成功”。
 
 ## notify_skin_diary_chat
 

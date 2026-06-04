@@ -98,8 +98,8 @@ def tool_no_change(
     """A synchronous tool succeeded but no new business action was needed."""
     payload: dict[str, Any] = {
         "ok": True,
-        "action": "succeeded",
-        "invocation_status": "succeeded",
+        "action": "no_change",
+        "invocation_status": "no_change",
         "outcome": "no_change",
         "runtime_task_created": False,
         "reason": reason,
