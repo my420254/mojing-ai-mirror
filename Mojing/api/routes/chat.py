@@ -13,7 +13,7 @@ from loguru import logger
 
 from simpleclaw.context import AttentionPacket
 from simpleclaw.core.events import DoneEvent, ErrorEvent, TextEvent, ToolResultEvent
-from simpleclaw.core.messages import AssistantMessage, UserMessage
+from simpleclaw.core.messages import AssistantMessage, ToolResultMessage, UserMessage
 from simpleclaw.core.loop import _build_user_content
 from simpleclaw.core.timing import elapsed_ms, mark_turn_start
 
@@ -105,6 +105,7 @@ async def _run_turn(
     device_id: int | str | None = None,
     device_code: str | None = None,
     prompt_surface: str = "app",
+    capture_photo_enabled: bool = True,
     report_id: str | None = None,
     origin_session_key: str | None = None,
     on_prompt_messages: Callable[[list[dict]], None] | None = None,
@@ -164,6 +165,7 @@ async def _run_turn(
             media=media, message_id=message_id,
             device_id=device_id, device_code=device_code,
             prompt_surface=prompt_surface,
+            capture_photo_enabled=capture_photo_enabled,
             origin_session_key=origin_session_key,
             on_prompt_messages=on_prompt_messages,
             on_attention_packets=on_attention_packets,
@@ -187,6 +189,7 @@ async def _run_main_turn(
     device_id: int | str | None = None,
     device_code: str | None = None,
     prompt_surface: str = "app",
+    capture_photo_enabled: bool = True,
     origin_session_key: str | None = None,
     on_prompt_messages: Callable[[list[dict]], None] | None = None,
     on_attention_packets: Callable[[list[AttentionPacket]], None] | None = None,
@@ -201,6 +204,7 @@ async def _run_main_turn(
         device_id=device_id,
         device_code=device_code,
         prompt_surface=prompt_surface,
+        capture_photo_enabled=capture_photo_enabled,
     )
     loop = await c.sessions.get_or_create(
         session_key,
@@ -280,10 +284,12 @@ async def _run_main_turn(
         device_id=device_id,
         device_code=device_code,
         origin_session_key=origin_session_key,
+        capture_photo_enabled=capabilities.capture_photo_enabled,
     )
 
     reply_parts: list[str] = []
     tool_result_events: list[dict] = []
+    intercepted_photo_result: dict | None = None
     first_token_logged = False
     main_completed = False
     opener_text, opener_status, opener_detail = await _resolve_opener_text(opener_task, c, opener_buffer)
@@ -326,6 +332,7 @@ async def _run_main_turn(
                 "device_id": device_id,
                 "device_code": device_code,
                 "device_enabled": capabilities.device_enabled,
+                "capture_photo_enabled": capabilities.capture_photo_enabled,
                 "prompt_surface": capabilities.prompt_surface,
                 "origin_session_key": origin_session_key,
                 "entrypoint": "chat",
@@ -349,6 +356,11 @@ async def _run_main_turn(
                     "result": event.result,
                     "source": "react_loop_event",
                 })
+                photo_result = _parse_capture_photo_result(event)
+                if photo_result is not None:
+                    _append_intercepted_tool_result(loop, event.tool_name, event.result)
+                    intercepted_photo_result = photo_result
+                    break
             elif isinstance(event, DoneEvent):
                 main_completed = True
                 logger.info("⏱ ttft stream.done +{}ms reply_chars={}",
@@ -356,6 +368,33 @@ async def _run_main_turn(
                 await queue.put(on_done())
             elif isinstance(event, ErrorEvent):
                 await queue.put(on_error(event.message))
+        if intercepted_photo_result is not None:
+            if intercepted_photo_result.get("action") == "photo_ready":
+                await _run_internal_photo_reply(
+                    c,
+                    session_key=session_key,
+                    tenant_key=tenant_key,
+                    loop=loop,
+                    queue=queue,
+                    on_text=on_text,
+                    on_error=on_error,
+                    reply_parts=reply_parts,
+                    tool_result_events=tool_result_events,
+                    photo_result=intercepted_photo_result,
+                    device_id=device_id,
+                    device_code=device_code,
+                    prompt_surface=prompt_surface,
+                    origin_session_key=origin_session_key,
+                )
+            main_completed = True
+            logger.info(
+                "capture_photo terminal turn intercepted session={} action={} captureRequestId={} photoId={}",
+                session_key,
+                intercepted_photo_result.get("action"),
+                intercepted_photo_result.get("captureRequestId"),
+                intercepted_photo_result.get("photoId"),
+            )
+            await queue.put(on_done())
     except Exception as exc:
         await queue.put(on_error(str(exc)))
     finally:
@@ -401,6 +440,120 @@ async def _run_main_turn(
             )
 
         await queue.put(None)
+
+
+def _parse_capture_photo_result(event: ToolResultEvent) -> dict | None:
+    if event.tool_name != "device_command":
+        return None
+    try:
+        payload = json.loads(event.result)
+    except Exception:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    if payload.get("command") != "capture_photo":
+        return None
+    if payload.get("action") not in {"photo_ready", "photo_pending"}:
+        return None
+    return payload
+
+
+def _append_intercepted_tool_result(loop, tool_name: str, result: str) -> None:
+    call_id = None
+    for message in reversed(loop.messages):
+        if not isinstance(message, AssistantMessage):
+            continue
+        for tool_call in reversed(message.tool_calls or []):
+            if tool_call.name == tool_name:
+                call_id = tool_call.id
+                break
+        if call_id:
+            break
+    if not call_id:
+        logger.warning("capture_photo intercept could not find tool_call_id for {}", tool_name)
+        return
+    loop.messages.append(ToolResultMessage(call_id=call_id, content=result))
+
+
+async def _run_internal_photo_reply(
+    c,
+    *,
+    session_key: str,
+    tenant_key: str,
+    loop,
+    queue: asyncio.Queue,
+    on_text,
+    on_error,
+    reply_parts: list[str],
+    tool_result_events: list[dict],
+    photo_result: dict,
+    device_id: int | str | None,
+    device_code: str | None,
+    prompt_surface: str,
+    origin_session_key: str | None,
+) -> None:
+    photo_url = str(photo_result.get("photoUrl") or "").strip()
+    if not photo_url:
+        return
+    capabilities = capabilities_from_device_context(
+        device_id=device_id,
+        device_code=device_code,
+        prompt_surface=prompt_surface,
+        capture_photo_enabled=False,
+    )
+    loop = await c.sessions.get_or_create(session_key, tenant_key, capabilities=capabilities)
+    visual_message = _photo_returned_message()
+    c.sessions.set_turn_context(
+        session_key,
+        tenant_key=tenant_key,
+        query=visual_message,
+        media=[photo_url],
+        device_id=device_id,
+        device_code=device_code,
+        origin_session_key=origin_session_key,
+        capture_photo_enabled=False,
+    )
+    async for event in loop.run(
+        visual_message,
+        media=[photo_url],
+        persist_user_input=True,
+        context_metadata={
+            "tenant_key": tenant_key,
+            "session_key": session_key,
+            "device_id": device_id,
+            "device_code": device_code,
+            "device_enabled": capabilities.device_enabled,
+            "capture_photo_enabled": False,
+            "prompt_surface": capabilities.prompt_surface,
+            "origin_session_key": origin_session_key,
+            "entrypoint": "internal_photo_reply",
+            "image_just_uploaded": True,
+            "media": [photo_url],
+            "capture_request_id": photo_result.get("captureRequestId"),
+            "photo_id": photo_result.get("photoId"),
+        },
+    ):
+        if isinstance(event, TextEvent):
+            reply_parts.append(event.token)
+            await queue.put(on_text(event.token))
+        elif isinstance(event, ToolResultEvent):
+            tool_result_events.append({
+                "tool_name": event.tool_name,
+                "result": event.result,
+                "source": "internal_photo_reply",
+            })
+        elif isinstance(event, ErrorEvent):
+            await queue.put(on_error(event.message))
+            break
+        elif isinstance(event, DoneEvent):
+            break
+
+
+def _photo_returned_message() -> str:
+    return (
+        "【设备照片返回】刚才拍照结果回来了。请直接基于这张图片回应用户刚才的拍照意图。"
+        "不要再次调用拍照工具；如果确实需要设备辅助，只能使用非拍照设备能力。"
+    )
 
 
 def _maybe_wrap_prompt_debug(loop, callback):
@@ -515,6 +668,59 @@ async def event_stream(request: Request, tenant_key: str = "", session_key: str 
     return StreamingResponse(_events(), media_type="text/event-stream", headers=_SSE_HEADERS)
 
 
+@router.post("/internal/device/photo-returned")
+async def device_photo_returned(request: Request) -> JSONResponse:
+    c = _get_container(request)
+    try:
+        payload = await request.json()
+    except Exception:
+        return JSONResponse({"ok": False, "error": "Request body must be valid JSON"}, status_code=400)
+
+    coordinator = getattr(c, "photo_capture_coordinator", None)
+    if coordinator is None:
+        return JSONResponse({"ok": True, "action": "recorded_only", "reason": "coordinator_not_available"})
+
+    result = await coordinator.resolve_photo(
+        capture_request_id=payload.get("captureRequestId") or payload.get("capture_request_id"),
+        photo_id=payload.get("photoId") or payload.get("photo_id"),
+        photo_url=payload.get("photoUrl") or payload.get("signedPhotoUrl") or payload.get("photo_url"),
+        clean_photo_url=payload.get("cleanPhotoUrl") or payload.get("clean_photo_url"),
+    )
+    if result.get("action") == "resolved_waiter":
+        return JSONResponse(result)
+    if result.get("action") != "late_photo_ready":
+        return JSONResponse(result)
+
+    session_key = str(result.get("sessionKey") or "").strip()
+    if not session_key:
+        result["action"] = "recorded_only"
+        result["reason"] = "missing_session_key"
+        return JSONResponse(result)
+
+    ingress = _get_main_session_ingress(c)
+    created_at_ms = int(result.get("createdAtMs") or 0)
+    busy = await ingress.scheduler.is_busy(session_key)
+    newer_user = await ingress.store.find_newer_user_message(
+        session_key=session_key,
+        after_created_at_ms=created_at_ms,
+    )
+    if newer_user is not None:
+        result["action"] = "recorded_only"
+        result["reason"] = "newer_user_message"
+        result["sessionBusy"] = busy
+        result["newerUserMessage"] = newer_user.ingress_id if newer_user is not None else None
+        return JSONResponse(result)
+
+    capture_request_id = str(result.get("captureRequestId") or "").strip()
+    if capture_request_id:
+        await coordinator.mark_auto_continuation_sent(capture_request_id)
+    result["action"] = "trigger_external_text_to_llm"
+    result["message"] = _photo_returned_message()
+    result["interruptMode"] = 3
+    result["sessionBusy"] = busy
+    return JSONResponse(result)
+
+
 @router.post("/agent/chat", response_model=None)
 async def agent_chat(request: Request) -> StreamingResponse | JSONResponse:
     c = _get_container(request)
@@ -586,6 +792,7 @@ async def agent_chat(request: Request) -> StreamingResponse | JSONResponse:
         device_id=ctx.get("device_id"),
         device_code=ctx.get("device_code"),
         prompt_surface=ctx.get("prompt_surface", "app"),
+        capture_photo_enabled=ctx.get("capture_photo_enabled", True),
         report_id=ctx.get("report_id"),
         origin_session_key=ctx.get("origin_session_key"),
     )
@@ -663,6 +870,7 @@ async def volcano_chat(request: Request) -> StreamingResponse:
         device_id=ctx.get("device_id"),
         device_code=ctx.get("device_code"),
         prompt_surface=ctx.get("prompt_surface", "device"),
+        capture_photo_enabled=ctx.get("capture_photo_enabled", True),
         origin_session_key=ctx.get("origin_session_key"),
     )
 

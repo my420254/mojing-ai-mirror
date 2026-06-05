@@ -57,6 +57,7 @@ class UserTurnExecutionContext:
     device_id: int | str | None = None
     device_code: str | None = None
     prompt_surface: str = "app"
+    capture_photo_enabled: bool = True
     report_id: str | None = None
     origin_session_key: str | None = None
     on_prompt_messages: PromptMessagesCallback | None = None
@@ -133,6 +134,7 @@ class MainSessionIngressCoordinator:
         device_id: int | str | None = None,
         device_code: str | None = None,
         prompt_surface: str = "app",
+        capture_photo_enabled: bool = True,
         report_id: str | None = None,
         origin_session_key: str | None = None,
         on_prompt_messages: PromptMessagesCallback | None = None,
@@ -149,6 +151,7 @@ class MainSessionIngressCoordinator:
                 "device_id": device_id,
                 "device_code": device_code,
                 "prompt_surface": prompt_surface,
+                "capture_photo_enabled": capture_photo_enabled,
                 "report_id": report_id,
                 "origin_session_key": origin_session_key,
             },
@@ -170,6 +173,7 @@ class MainSessionIngressCoordinator:
             device_id=device_id,
             device_code=device_code,
             prompt_surface=prompt_surface,
+            capture_photo_enabled=capture_photo_enabled,
             report_id=report_id,
             origin_session_key=origin_session_key,
             on_prompt_messages=on_prompt_messages,

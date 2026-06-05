@@ -183,6 +183,10 @@ def resolve_volcano_context(
     user_id = str(custom.get("user_id") or "__default__")
     device_id = custom.get("device_id") or custom.get("deviceId")
     device_code = custom.get("device_code") or custom.get("deviceCode")
+    capture_photo_enabled = _coerce_bool(
+        custom.get("capture_photo_enabled", custom.get("capturePhotoEnabled", True)),
+        default=True,
+    )
     raw_session = (
         custom.get("session_id")
         or custom.get("session_key")
@@ -242,6 +246,8 @@ def resolve_volcano_context(
         break
 
     message, media = _split_image_markers(message, media)
+    if "【设备照片返回】" in message:
+        capture_photo_enabled = False
 
     # --- X-Biz-Trace-Info 请求头（base64 编码的 JSON）---
     trace_info = None
@@ -259,9 +265,23 @@ def resolve_volcano_context(
         "user_id":     user_id,
         "device_id":   device_id,
         "device_code": device_code,
+        "capture_photo_enabled": capture_photo_enabled,
         "prompt_surface": "device",
         "message":     message,
         "media":       media,
         "trace_info":  trace_info,
         "model":       payload.get("model") or "",
     }
+
+
+def _coerce_bool(value: Any, *, default: bool = False) -> bool:
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    text = str(value).strip().lower()
+    if text in {"1", "true", "yes", "y", "on"}:
+        return True
+    if text in {"0", "false", "no", "n", "off"}:
+        return False
+    return default

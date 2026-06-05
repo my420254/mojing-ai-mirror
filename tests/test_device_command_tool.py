@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+import sys
+import types
 import unittest
+from unittest.mock import patch
 
 from Mojing.api.request_utils import (
     normalize_origin_session_key,
@@ -13,6 +16,7 @@ from Mojing.api.request_utils import (
 )
 from Mojing.agent.capabilities import AgentCapabilities, capabilities_from_device_context
 from Mojing.agent.main_agent import MainAgent
+from Mojing.runtime.photo_capture import PhotoCaptureCoordinator
 from Mojing.tools.device_command import DeviceCommandTool, normalize_device_command
 from simpleclaw.tools.base import Tool, ToolResult
 from simpleclaw.tools.registry import ToolRegistry
@@ -70,6 +74,119 @@ class DeviceCommandToolTest(unittest.IsolatedAsyncioTestCase):
     def test_validate_accepts_semantic_alias(self) -> None:
         tool = DeviceCommandTool(api_url="http://example.invalid/device")
         self.assertEqual(tool.validate_params({"command": "light_on"}), [])
+
+    async def test_capture_photo_disabled_blocks_hardware_call(self) -> None:
+        tool = DeviceCommandTool(api_url="http://example.invalid/device")
+        tool.set_context(device_id="123", capture_photo_enabled=False)
+
+        result = await tool.execute(command="capture_photo")
+        payload = json.loads(result.content)
+
+        self.assertFalse(result.ok)
+        self.assertEqual(payload["status"], "capture_photo_disabled")
+
+    async def test_capture_photo_returns_photo_ready_when_photo_arrives(self) -> None:
+        coordinator = PhotoCaptureCoordinator()
+
+        class _Response:
+            def raise_for_status(self) -> None:
+                return None
+
+            def json(self) -> dict:
+                return {"code": 0, "data": {"photoId": "photo_1"}}
+
+        class _Client:
+            def __init__(self, timeout: float) -> None:
+                self.timeout = timeout
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args) -> None:
+                return None
+
+            async def post(self, url: str, json: dict):
+                async def _return_photo() -> None:
+                    await coordinator.resolve_photo(
+                        capture_request_id=json["captureRequestId"],
+                        photo_id="photo_1",
+                        photo_url="https://example.test/photo.jpg",
+                    )
+
+                import asyncio
+
+                asyncio.create_task(_return_photo())
+                return _Response()
+
+        fake_httpx = types.SimpleNamespace(
+            AsyncClient=_Client,
+            TimeoutException=TimeoutError,
+            RequestError=Exception,
+            HTTPStatusError=Exception,
+        )
+        tool = DeviceCommandTool(
+            api_url="http://example.test/agent/device/command",
+            photo_capture_coordinator=coordinator,
+            photo_wait_timeout_s=0.5,
+        )
+        tool.set_context(
+            tenant_key="tenant-1",
+            session_key="main:session-1",
+            device_id=1,
+        )
+
+        with patch.dict(sys.modules, {"httpx": fake_httpx}):
+            result = await tool.execute(command="capture_photo")
+
+        payload = json.loads(result.content)
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["action"], "photo_ready")
+        self.assertEqual(payload["photoId"], "photo_1")
+        self.assertEqual(payload["photoUrl"], "https://example.test/photo.jpg")
+
+    async def test_capture_photo_returns_pending_when_photo_times_out(self) -> None:
+        coordinator = PhotoCaptureCoordinator()
+
+        class _Response:
+            def raise_for_status(self) -> None:
+                return None
+
+            def json(self) -> dict:
+                return {"code": 0, "data": {"photoId": "photo_2"}}
+
+        class _Client:
+            def __init__(self, timeout: float) -> None:
+                self.timeout = timeout
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args) -> None:
+                return None
+
+            async def post(self, url: str, json: dict):
+                return _Response()
+
+        fake_httpx = types.SimpleNamespace(
+            AsyncClient=_Client,
+            TimeoutException=TimeoutError,
+            RequestError=Exception,
+            HTTPStatusError=Exception,
+        )
+        tool = DeviceCommandTool(
+            api_url="http://example.test/agent/device/command",
+            photo_capture_coordinator=coordinator,
+            photo_wait_timeout_s=0.01,
+        )
+        tool.set_context(tenant_key="tenant-1", session_key="main:session-1", device_id=1)
+
+        with patch.dict(sys.modules, {"httpx": fake_httpx}):
+            result = await tool.execute(command="capture_photo")
+
+        payload = json.loads(result.content)
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["action"], "photo_pending")
+        self.assertEqual(payload["photoId"], "photo_2")
 
 
 class DeviceCommandNormalizeTest(unittest.TestCase):
@@ -130,6 +247,17 @@ class DeviceContextParsingTest(unittest.TestCase):
 
         self.assertEqual(ctx["device_id"], "42")
         self.assertEqual(ctx["device_code"], "mirror-42")
+
+    def test_volcano_internal_photo_return_disables_capture_photo(self) -> None:
+        ctx = resolve_volcano_context(
+            {
+                "custom": json.dumps({"user_id": "u1", "deviceId": "42"}),
+                "messages": [{"role": "user", "content": "【设备照片返回】刚才拍照结果回来了。"}],
+            },
+            {},
+        )
+
+        self.assertFalse(ctx["capture_photo_enabled"])
 
     def test_volcano_custom_keeps_internal_main_session_id(self) -> None:
         ctx = resolve_volcano_context(

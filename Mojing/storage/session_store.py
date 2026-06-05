@@ -310,6 +310,7 @@ class SessionStore:
         device_id: int | str | None = None,
         device_code: str | None = None,
         origin_session_key: str | None = None,
+        capture_photo_enabled: bool = True,
     ) -> None:
         """为支持 set_context() 的工具注入每轮上下文。
 
@@ -330,6 +331,7 @@ class SessionStore:
                     message_id=message_id,
                     device_id=device_id,
                     device_code=device_code,
+                    capture_photo_enabled=capture_photo_enabled,
                     context_builder=loop.context_builder,
                 )
 

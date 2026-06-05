@@ -63,7 +63,7 @@ def make_device_command_url() -> str:
 
 
 def make_device_command_timeout_s() -> float:
-    return float(os.getenv("DEVICE_COMMAND_TIMEOUT_S", "10"))
+    return float(os.getenv("DEVICE_COMMAND_TIMEOUT_S", "90"))
 
 
 def make_device_status_url() -> str:

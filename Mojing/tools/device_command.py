@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import uuid
 from typing import Any
 
 try:
@@ -21,6 +22,8 @@ except ImportError:  # pragma: no cover - local fallback for minimal test enviro
     logger = _FallbackLogger()
 
 from simpleclaw.tools.base import Tool, ToolResult
+
+from Mojing.runtime.photo_capture import PhotoCaptureCoordinator
 
 
 ERROR_CODE_HINTS: dict[int, str] = {
@@ -155,28 +158,46 @@ class DeviceCommandTool(Tool):
     needs_followup = True
     tool_category = "sync_write"
 
-    def __init__(self, *, api_url: str, timeout_s: float = 10.0) -> None:
+    def __init__(
+        self,
+        *,
+        api_url: str,
+        timeout_s: float = 10.0,
+        photo_capture_coordinator: PhotoCaptureCoordinator | None = None,
+        photo_wait_timeout_s: float = 60.0,
+    ) -> None:
         self._api_url = api_url.strip()
         self._timeout_s = max(1.0, float(timeout_s))
+        self._photo_capture_coordinator = photo_capture_coordinator
+        self._photo_wait_timeout_s = max(0.1, float(photo_wait_timeout_s))
         self._device_id: int | None = None
         self._device_code: str | None = None
         self._session_key = ""
+        self._tenant_key = ""
+        self._origin_session_key: str | None = None
         self._message_id: str | None = None
+        self._capture_photo_enabled = True
 
     def set_context(
         self,
         *,
+        tenant_key: str = "",
         device_id: int | str | None = None,
         device_code: str | None = None,
         session_key: str = "",
+        origin_session_key: str | None = None,
         message_id: str | None = None,
+        capture_photo_enabled: bool = True,
         **_: Any,
     ) -> None:
         self._device_id = _coerce_device_id(device_id)
         dc = str(device_code or "").strip()
         self._device_code = dc or None
+        self._tenant_key = str(tenant_key or "").strip()
         self._session_key = str(session_key or "").strip()
+        self._origin_session_key = str(origin_session_key or "").strip() or None
         self._message_id = message_id
+        self._capture_photo_enabled = bool(capture_photo_enabled)
 
     def validate_params(self, params: dict[str, Any]) -> list[str]:
         command = str(params.get("command") or "").strip()
@@ -206,6 +227,12 @@ class DeviceCommandTool(Tool):
                 f"不支持的指令: {command}",
                 message_focus="这次设备指令类型不支持。请用朋友口吻告诉用户没弄成，可以换种说法再试。",
             )
+        if normalized_command == "capture_photo" and not self._capture_photo_enabled:
+            return _failure_result(
+                "capture_photo_disabled",
+                "当前内部回图轮不允许再次触发拍照。",
+                message_focus="不要再次拍照。请只基于当前图片完成回应。",
+            )
 
         body: dict[str, Any] = {"command": normalized_command}
         if self._device_id is not None:
@@ -214,6 +241,25 @@ class DeviceCommandTool(Tool):
             body["deviceCode"] = self._device_code
         if normalized_params:
             body["params"] = normalized_params
+
+        capture_request_id = ""
+        if normalized_command == "capture_photo":
+            capture_request_id = f"cap_{uuid.uuid4().hex}"
+            body["source"] = "simpleclaw_tool"
+            body["sessionKey"] = self._session_key
+            body["tenantKey"] = self._tenant_key
+            body["originSessionKey"] = self._origin_session_key
+            body["captureRequestId"] = capture_request_id
+            if self._photo_capture_coordinator is not None:
+                await self._photo_capture_coordinator.register(
+                    capture_request_id=capture_request_id,
+                    tenant_key=self._tenant_key,
+                    session_key=self._session_key,
+                    origin_session_key=self._origin_session_key,
+                    device_id=self._device_id,
+                    device_code=self._device_code,
+                    message_id=self._message_id,
+                )
 
         logger.info(
             "device_command POST {} session_key={} message_id={} command={} raw={} deviceId={} deviceCode={} params={}",
@@ -274,14 +320,57 @@ class DeviceCommandTool(Tool):
         code = int(result.get("code", -1))
         if code == 0:
             if normalized_command == "capture_photo":
-                message_focus = (
-                    "拍照动作已触发。工具结果后最终回复必须留空，不要输出任何用户可见文字，"
-                    "也不要再调用任何工具，尤其不要再次调用 device_command(capture_photo)。"
-                    "不要输出好啦/拍好了，不要重复姿态、倒数或咔嚓。用户侧本轮只保留拍照仪式后的自然停顿，"
-                    "不要描述照片状态、分析状态或内部链路。"
-                    "照片事实会由后续设备/系统输入提供。"
+                data = result.get("data") if isinstance(result.get("data"), dict) else {}
+                photo_id = str(data.get("photoId") or data.get("photo_id") or "").strip()
+                if self._photo_capture_coordinator is not None:
+                    await self._photo_capture_coordinator.attach_photo_id(capture_request_id, photo_id)
+                    photo_payload = await self._photo_capture_coordinator.wait_for_photo(
+                        capture_request_id,
+                        timeout_s=self._photo_wait_timeout_s,
+                    )
+                else:
+                    photo_payload = None
+
+                if photo_payload and photo_payload.get("photoUrl"):
+                    return ToolResult(
+                        content=json.dumps(
+                            {
+                                "ok": True,
+                                "action": "photo_ready",
+                                "command": normalized_command,
+                                "params": normalized_params,
+                                "captureRequestId": capture_request_id,
+                                "photoId": photo_payload.get("photoId") or photo_id,
+                                "photoUrl": photo_payload.get("photoUrl"),
+                                "cleanPhotoUrl": photo_payload.get("cleanPhotoUrl"),
+                                "message_focus": (
+                                    "照片已经返回。不要再次调用 capture_photo；"
+                                    "交由业务层立刻开启带 image_url 的内部视觉回复轮。"
+                                ),
+                            },
+                            ensure_ascii=False,
+                        )
+                    )
+
+                return ToolResult(
+                    content=json.dumps(
+                        {
+                            "ok": True,
+                            "action": "photo_pending",
+                            "command": normalized_command,
+                            "params": normalized_params,
+                            "captureRequestId": capture_request_id,
+                            "photoId": photo_id or None,
+                            "message_focus": (
+                                "拍照动作已触发，但图片尚未在等待窗口内返回。"
+                                "工具结果后最终回复必须留空，不要输出任何用户可见文字，"
+                                "也不要再调用任何工具，尤其不要再次调用 device_command(capture_photo)。"
+                                "不要描述照片状态、分析状态或内部链路。"
+                            ),
+                        },
+                        ensure_ascii=False,
+                    )
                 )
-                action = "dispatched"
             else:
                 message_focus = "设备指令已经执行成功。请用自然简短的话告诉用户已经弄好了。"
                 action = "executed"
