@@ -167,6 +167,7 @@ def make_db_kwargs() -> dict:
         db=os.environ["MYSQL_DB"],
         minsize=int(os.getenv("MYSQL_POOL_MIN", "2")),
         maxsize=int(os.getenv("MYSQL_POOL_MAX", "30")),
+        pool_recycle=int(os.getenv("MYSQL_POOL_RECYCLE", "3600")),
     )
 
 
