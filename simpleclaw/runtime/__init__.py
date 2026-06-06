@@ -20,6 +20,10 @@ from simpleclaw.runtime.session_ingress_state import (
     SessionIngressStore,
 )
 from simpleclaw.runtime.services import RuntimeServices
+from simpleclaw.runtime.system_activation import (
+    SystemActivationRequest,
+    SystemActivationSourceType,
+)
 from simpleclaw.runtime.task_protocol import (
     BACKGROUND_STREAM,
     DEAD_LETTER_STREAM,
@@ -64,6 +68,8 @@ __all__ = [
     "SessionIngressTurnKind",
     "SessionTurnExecutor",
     "SessionTurnScheduler",
+    "SystemActivationRequest",
+    "SystemActivationSourceType",
     "TaskEnvelope",
     "TaskExecutionResult",
     "TaskMessage",
