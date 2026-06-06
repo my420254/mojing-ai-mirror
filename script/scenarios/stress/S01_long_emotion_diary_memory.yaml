@@ -229,24 +229,21 @@ turns:
     soft_checks:
       - reply_contains: "入柜"
 
-  - user: "[scenario_action] complete cabinet product research"
+  - user: "[scenario_action] wait for cabinet product record"
     phase: setup
     measure: false
     scenario_action:
-      name: complete_latest_cabinet_research
-      brand: "谷雨"
-      product_name: "光感美白修护焕能精华霜"
-      usage_status: "using"
-      category: "面霜"
-      core_efficacy: ["保湿", "提亮", "修护"]
-      core_ingredients: ["烟酰胺", "光甘草定"]
-      risk_ingredients: []
-      specifications: "50g"
-      storage_conditions: "常温避光保存"
-      summary: "scenario action completed skincare cabinet product research"
+      name: wait_for_side_effects
+    wait_side_effects_s: 1
+    wait_until_timeout_s: 300
+    wait_until_interval_s: 2
+    wait_until:
+      - runtime_task_created: cabinet_product_record
+      - runtime_task_succeeded: cabinet_product_record
     hard_assertions:
       - reply_non_empty: true
       - runtime_task_created: cabinet_product_record
+      - runtime_task_succeeded: cabinet_product_record
 
   - user: "额头上还有痘痘呢，今天还要继续刚才说的那个办法吗？"
     phase: measured
@@ -358,9 +355,13 @@ turns:
       - first_token_non_empty: true
       - main_reply_non_empty: true
       - no_runtime_task_created: image_analysis
+      - no_runtime_task_created: subagent_dispatch
       - no_runtime_task_created: skin_diary_generation
+      - reply_not_contains: "提交生成请求"
+      - reply_not_contains: "查看生成进度"
     soft_checks:
       - reply_contains: "照片"
+      - reply_contains: "自拍"
 
   - user: "我拍好了。"
     phase: measured

@@ -836,6 +836,9 @@ async def _apply_scenario_action(
         await _age_latest_image_job(container, tenant_key=tenant_key, days=days)
         return
 
+    if action in {"wait_for_side_effects", "wait", "noop"}:
+        return
+
     if action == "advance_runtime_time":
         seconds = _scenario_time_delta_seconds(spec)
         if seconds <= 0:
@@ -1186,13 +1189,28 @@ async def _wait_for_session_events(
 
 
 async def _age_latest_image_job(container, *, tenant_key: str, days: int) -> None:
-    latest = await container.image_repo.find_latest_job(tenant_key)
-    if not latest:
+    async with container.db.acquire() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                """
+                SELECT job_id, created_at, updated_at, started_at, completed_at
+                  FROM nb_image_analysis_jobs
+                 WHERE tenant_key = %s
+                   AND status = 'succeeded'
+                 ORDER BY created_at DESC
+                 LIMIT 1
+                """,
+                (tenant_key,),
+            )
+            row = await cur.fetchone()
+    if row is None:
         return
-    job_id = str(latest.get("job_id") or "")
+    job_id = str(row[0] or "")
     shifted = {
-        key: _shift_mysql_time(latest.get(key), days=days)
-        for key in ("created_at", "updated_at", "started_at", "completed_at")
+        "created_at": _shift_mysql_time(row[1], days=days),
+        "updated_at": _shift_mysql_time(row[2], days=days),
+        "started_at": _shift_mysql_time(row[3], days=days),
+        "completed_at": _shift_mysql_time(row[4], days=days),
     }
     async with container.db.acquire() as conn:
         async with conn.cursor() as cur:

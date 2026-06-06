@@ -472,6 +472,31 @@ class RuntimeTaskRepository:
                 row = await cur.fetchone()
         return row is not None
 
+    async def find_latest_succeeded_task_for(
+        self,
+        *,
+        tenant_key: str,
+        task_type: str,
+    ) -> dict[str, Any] | None:
+        """按租户和 task_type 查询最近一条已成功完成的 runtime task。"""
+        async with self._db.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    f"""
+                    SELECT {_SELECT_COLUMNS}
+                    FROM nb_runtime_tasks
+                    WHERE tenant_key=%s AND task_type=%s AND status='succeeded'
+                    ORDER BY completed_at DESC, updated_at DESC, created_at DESC
+                    LIMIT 1
+                    """,
+                    (tenant_key, task_type),
+                )
+                row = await cur.fetchone()
+                if row is None:
+                    return None
+                cols = [d[0] for d in cur.description]
+        return _dict_from_item(dict(zip(cols, row)))
+
     async def find_latest_active_task_for(
         self,
         *,

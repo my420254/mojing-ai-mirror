@@ -200,33 +200,48 @@ class MainSessionIngressCoordinator:
         task_id: str,
         summary: str,
         reminder_text: str,
+        source_type: str = "runtime_task",
+        source_id: str | None = None,
         source_session_key: str | None = None,
         business_ref_type: str | None = None,
         business_ref_id: str | None = None,
+        priority: str = "low",
+        delivery_policy: str = "best_effort",
+        preempt_policy: str = "drop_if_session_busy_or_user_arrives",
         expires_at_ms: int | None = None,
         dedupe_key: str | None = None,
+        persist_completion_event: bool = True,
+        payload_json: dict[str, Any] | None = None,
     ) -> str:
+        payload = dict(payload_json or {})
+        effective_source_id = str(source_id or task_id or "").strip()
+        payload.update({
+            "activation_kind": activation_kind,
+            "task_id": task_id,
+            "summary": summary,
+            "reminder_text": reminder_text,
+            "source_type": source_type,
+            "source_id": effective_source_id,
+            "source_session_key": source_session_key,
+            "target_session_key": session_key,
+            "business_ref_type": business_ref_type,
+            "business_ref_id": business_ref_id,
+            "dedupe_key": dedupe_key,
+        })
         item = SessionIngressItem.system_activation(
             session_key=session_key,
             tenant_key=tenant_key,
-            source=f"runtime_task:{activation_kind}",
+            source=f"{source_type}:{activation_kind}",
+            priority=priority,  # type: ignore[arg-type]
+            delivery_policy=delivery_policy,  # type: ignore[arg-type]
+            preempt_policy=preempt_policy,  # type: ignore[arg-type]
             dedupe_key=dedupe_key,
             expires_at_ms=expires_at_ms,
             summary=summary,
-            payload_json={
-                "activation_kind": activation_kind,
-                "task_id": task_id,
-                "summary": summary,
-                "reminder_text": reminder_text,
-                "source_session_key": source_session_key,
-                "target_session_key": session_key,
-                "business_ref_type": business_ref_type,
-                "business_ref_id": business_ref_id,
-                "dedupe_key": dedupe_key,
-            },
+            payload_json=payload,
         )
         stored = await self._queue.enqueue(item)
-        if self._completion_event_repo is not None:
+        if persist_completion_event and self._completion_event_repo is not None:
             from Mojing.runtime.activations.models import ActivationRequest
 
             await self._completion_event_repo.upsert_from_activation(
@@ -237,11 +252,18 @@ class MainSessionIngressCoordinator:
                     task_id=task_id,
                     summary=summary,
                     reminder_text=reminder_text,
+                    source_type=source_type,  # type: ignore[arg-type]
+                    source_id=source_id,
                     source_session_key=source_session_key,
                     business_ref_type=business_ref_type,
                     business_ref_id=business_ref_id,
+                    priority=priority,  # type: ignore[arg-type]
+                    delivery_policy=delivery_policy,  # type: ignore[arg-type]
+                    preempt_policy=preempt_policy,  # type: ignore[arg-type]
                     expires_at_ms=expires_at_ms,
                     dedupe_key=dedupe_key,
+                    persist_completion_event=persist_completion_event,
+                    payload_json=payload_json or {},
                 ),
                 ingress_id=stored.ingress_id,
             )
@@ -258,11 +280,13 @@ class MainSessionIngressCoordinator:
             self._contexts[stored.ingress_id] = ctx
 
         logger.info(
-            "session_ingress.submit_system_activation queued ingress={} session={} tenant={} kind={} task_id={}",
+            "session_ingress.submit_system_activation queued ingress={} session={} tenant={} source={} kind={} source_id={} task_id={}",
             stored.ingress_id,
             session_key,
             tenant_key,
+            source_type,
             activation_kind,
+            effective_source_id,
             task_id,
         )
         drop_summary = await self._scheduler.should_drop_on_enqueue(stored)
@@ -365,14 +389,18 @@ class MainSessionIngressCoordinator:
             loop = await self._sessions.get_or_create(ctx.session_key, ctx.tenant_key)
             await self._sessions.maybe_compress(ctx.session_key, ctx.tenant_key)
             messages_before = loop.absolute_message_count
+            source_type = str(ctx.payload_json.get("source_type") or "unknown")
+            source_id = str(ctx.payload_json.get("source_id") or "")
             attention_packets = [
                 AttentionPacket(
                     content=(
-                        "【系统触发】以下是一个后台任务状态事件，只围绕这一条事件提醒用户：\n"
+                        "【系统触发】以下是一个系统主动事件，只围绕这一条事件提醒用户：\n"
+                        f"- 来源：{source_type}\n"
+                        f"- 来源ID：{source_id}\n"
                         f"- 类型：{ctx.activation_kind}\n"
                         f"- 摘要：{ctx.summary}\n"
                         f"- 提醒意图：{ctx.reminder_text}\n"
-                        "只回复本条 activation 对应的任务状态。"
+                        "只围绕本条 activation 的提醒意图回复。"
                         "不要复述历史里已经说过的其他任务状态，不要把图片分析、肌肤日记、深度报告等多个任务合并成阶段汇总。"
                         "不要伪装成用户输入，也不要重复提醒。"
                     ),
@@ -383,6 +411,8 @@ class MainSessionIngressCoordinator:
                     metadata={
                         "activation_kind": ctx.activation_kind,
                         "task_id": str(ctx.payload_json.get("task_id") or ""),
+                        "source_type": source_type,
+                        "source_id": source_id,
                         "source_session_key": str(ctx.payload_json.get("source_session_key") or ""),
                     },
                 )
@@ -399,6 +429,8 @@ class MainSessionIngressCoordinator:
                         "entrypoint": "system_activation",
                         "activation_kind": ctx.activation_kind,
                         "runtime_task_id": str(ctx.payload_json.get("task_id") or ""),
+                        "activation_source_type": source_type,
+                        "activation_source_id": source_id,
                         "source_session_key": str(ctx.payload_json.get("source_session_key") or ""),
                     },
                 ):

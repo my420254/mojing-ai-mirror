@@ -189,6 +189,41 @@ class ImageRepository:
         """返回该租户最近一条图片分析 job。"""
         return await self.get_latest_record_excluding(tenant_key)
 
+    async def get_job_by_id(self, tenant_key: str, job_id: str) -> dict[str, Any] | None:
+        """按 job_id 返回该租户的一条图片分析 job。"""
+        job_id = str(job_id or "").strip()
+        if not job_id:
+            return None
+        async with self._db.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    """
+                    SELECT job_id, tenant_key, session_key, image_id, image_ref, status,
+                           request_payload_json, created_at, updated_at, last_error,
+                           completed_at
+                    FROM nb_image_analysis_jobs
+                    WHERE tenant_key = %s AND job_id = %s
+                    LIMIT 1
+                    """,
+                    (tenant_key, job_id),
+                )
+                row = await cur.fetchone()
+        if row is None:
+            return None
+        return {
+            "job_id": row[0],
+            "tenant_key": row[1],
+            "session_key": row[2],
+            "image_id": row[3],
+            "image_ref": row[4],
+            "status": row[5],
+            "request_payload": _parse_json(row[6]),
+            "created_at": _parse_datetime(row[7]),
+            "updated_at": _parse_datetime(row[8]),
+            "last_error": row[9],
+            "completed_at": _parse_datetime(row[10]) if row[10] else None,
+        }
+
     async def get_latest_time(self, tenant_key: str) -> "datetime | None":
         """返回该租户最近一次上传图片的时间（UTC），若无则返回 None。"""
         async with self._db.acquire() as conn:

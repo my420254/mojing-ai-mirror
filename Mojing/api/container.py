@@ -328,7 +328,10 @@ async def build_container() -> AppContainer:
                 runtime_task_repo=task_repo,
                 image_repo=image_repo,
             )),
-            (_EXPLORE_AND_ABOVE, lambda _: DeepReportChatTool(image_repo=image_repo)),
+            (_EXPLORE_AND_ABOVE, lambda _: DeepReportChatTool(
+                image_repo=image_repo,
+                runtime_task_repo=task_repo,
+            )),
         ],
     )
     logger.info("MainAgent 就绪")
@@ -420,6 +423,7 @@ async def build_container() -> AppContainer:
         cron_repo=cron_repo,
         session_store=sessions,
         publish_fn=event_hub.publish,
+        activation_service=activation_service,
     )
     cron_scheduler.start()
 
