@@ -197,14 +197,13 @@ async def _run_extraction(
         .replace("<<<MEMORY_INDEX>>>", memory_index)
     )
 
-    raw = await _llm_complete(llm, prompt, max_tokens=1024)
+    raw = await _llm_complete(llm, prompt, max_tokens=4096)
     if not raw or raw == "{}":
         return
 
     data = _parse_json_safe(raw)
     if data is None:
-        logger.warning("memory_extract JSON parse failed raw={}", raw[:200])
-        return
+        raise ValueError(f"memory_extract JSON parse failed raw={raw[:200]}")
 
     actions = (data.get("memory_actions") or [])[:4]
     for action_obj in actions:
