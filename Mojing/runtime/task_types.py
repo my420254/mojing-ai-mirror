@@ -12,6 +12,7 @@ class MojingTaskType(StrEnum):
     OBLIGATION_EXTRACT = "obligation_extract"
     IMAGE_ANALYSIS = "image_analysis"
     CABINET_PRODUCT_RESEARCH = "cabinet_product_research"
+    CABINET_PRODUCT_RECORD = "cabinet_product_record"
     SKIN_DIARY_GENERATION = "skin_diary_generation"
     DEEP_RESEARCH = "deep_research"
     SUBAGENT_DISPATCH = "subagent_dispatch"

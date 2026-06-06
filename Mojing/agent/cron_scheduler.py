@@ -1,8 +1,8 @@
 """CronScheduler — 后台定时任务轮询执行器。
 
-每 30 分钟查询一次 nb_cron_jobs，对所有到期任务在对应 session 中发起一轮
-ReactLoop.run()，结果持久化到 nb_session_messages，最终呈现在用户的
-主 Agent 会话中（与普通对话消息相同的 session_key）。
+每 30 分钟查询一次 nb_cron_jobs，对所有到期任务发起一次 system activation。
+配置 activation_service 时，cron 只负责把到期事实转换为统一激活协议；
+未配置时保留旧的直接 ReactLoop.run() fallback。
 
 设计约束：
   - 同一 session_key 同一时刻只允许一个任务在运行（_running_sessions 锁）
@@ -21,6 +21,7 @@ from loguru import logger
 from Mojing.utils.cron_time import next_cron_run, now_local
 
 if TYPE_CHECKING:
+    from Mojing.runtime.activations import RuntimeActivationService
     from Mojing.storage.cron_repo import CronRepository
     from Mojing.storage.session_store import SessionStore
 
@@ -39,10 +40,12 @@ class CronScheduler:
         cron_repo: CronRepository,
         session_store: SessionStore,
         publish_fn: CronPublishFn | None = None,
+        activation_service: "RuntimeActivationService | None" = None,
     ) -> None:
         self._repo = cron_repo
         self._sessions = session_store
         self._publish_fn = publish_fn
+        self._activation_service = activation_service
         self._task: asyncio.Task | None = None
         # 正在运行的 session_key 集合，防止同一会话并发触发
         self._running_sessions: set[str] = set()
@@ -120,7 +123,10 @@ class CronScheduler:
                 "CronScheduler: 执行 job={} type={} tenant={} session={}",
                 job_id, cron_type, tenant_key, session_key,
             )
-            await self._execute_turn(tenant_key, session_key, task)
+            if self._activation_service is not None:
+                await self._enqueue_activation(job)
+            else:
+                await self._execute_turn(tenant_key, session_key, task)
         except Exception as exc:
             logger.error("CronScheduler: job={} 执行失败: {}", job_id, exc)
             await self._repo.release_claim(job_id)
@@ -147,6 +153,45 @@ class CronScheduler:
             logger.error("CronScheduler: job={} 状态更新失败（已执行）: {}", job_id, exc)
         finally:
             self._running_sessions.discard(session_key)
+
+    async def _enqueue_activation(self, job: dict) -> None:
+        """Convert a due cron job into the unified system activation protocol."""
+        from Mojing.runtime.activations import ActivationRequest
+
+        job_id = str(job.get("id") or "").strip()
+        tenant_key = str(job.get("tenant_key") or "").strip()
+        session_key = str(job.get("session_key") or "").strip()
+        task = str(job.get("task") or "").strip()
+        run_at = str(job.get("run_at") or "").strip()
+        if not tenant_key or not session_key or not job_id or not task:
+            raise RuntimeError("cron job missing tenant/session/job/task")
+        if self._activation_service is None:
+            raise RuntimeError("activation service is not configured")
+
+        await self._activation_service.enqueue(
+            ActivationRequest(
+                session_key=session_key,
+                tenant_key=tenant_key,
+                activation_kind="cron_due",
+                task_id=job_id,
+                source_type="cron",
+                source_id=job_id,
+                summary="用户设置的定时提醒已到期",
+                reminder_text=_build_cron_trigger(task),
+                priority="low",
+                delivery_policy="must_run",
+                preempt_policy="keep",
+                dedupe_key=f"cron_due:{tenant_key}:{job_id}:{run_at}",
+                persist_completion_event=False,
+                payload_json={
+                    "cron_type": job.get("cron_type"),
+                    "cron_expr": job.get("cron_expr"),
+                    "interval_s": job.get("interval_s"),
+                    "run_at": run_at,
+                    "task": task,
+                },
+            )
+        )
 
     async def _execute_turn(self, tenant_key: str, session_key: str, message: str) -> None:
         """在目标 session 中运行一轮 ReactLoop，消耗所有事件但不推送 SSE。

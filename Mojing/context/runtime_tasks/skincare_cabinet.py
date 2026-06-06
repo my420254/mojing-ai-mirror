@@ -55,6 +55,9 @@ class SkincareCabinetResearchRuntimeTaskAttentionProvider:
         product = await self._linked_product(latest, tenant_key)
         status = _normalize_status(latest.get("status"))
         in_cabinet = int(product.get("in_cabinet") or 0) if product else -1
+        record_task = await self._linked_record_task(latest, tenant_key)
+        if _record_task_blocks_confirmation(record_task):
+            return []
         signature = ":".join([
             str(latest.get("task_id") or ""),
             status,
@@ -102,6 +105,22 @@ class SkincareCabinetResearchRuntimeTaskAttentionProvider:
         except Exception:
             return None
 
+    async def _linked_record_task(self, task: dict[str, Any], tenant_key: str) -> dict[str, Any] | None:
+        finder = getattr(self.runtime_task_repo, "find_latest_by_source_task_id", None)
+        if not callable(finder):
+            return None
+        task_id = str(task.get("task_id") or "").strip()
+        if not task_id:
+            return None
+        try:
+            return await finder(
+                tenant_key=tenant_key,
+                task_type=MojingTaskType.CABINET_PRODUCT_RECORD,
+                source_task_id=task_id,
+            )
+        except Exception:
+            return None
+
     def _should_emit(self, tenant_key: str, signature: str) -> bool:
         key = f"{tenant_key}:{self.source}:signature"
         previous = self.emission_state.get(key)
@@ -112,6 +131,12 @@ class SkincareCabinetResearchRuntimeTaskAttentionProvider:
 
     def _clear_state(self, tenant_key: str) -> None:
         self.emission_state.pop(f"{tenant_key}:{self.source}:signature", None)
+
+
+def _record_task_blocks_confirmation(task: dict[str, Any] | None) -> bool:
+    if not task:
+        return False
+    return _normalize_status(task.get("status")) in {"queued", "running", "wait_external", "succeeded"}
 
 
 def _build_attention_content(

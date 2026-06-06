@@ -38,8 +38,11 @@ class CompletionEventRepository:
             return None
         event_id = _event_id(tenant_key, dedupe_key)
         payload = {
+            **dict(request.payload_json or {}),
             "activation_kind": request.activation_kind,
             "task_id": task_id,
+            "source_type": request.source_type,
+            "source_id": request.effective_source_id,
             "source_session_key": request.source_session_key,
             "business_ref_type": request.business_ref_type,
             "business_ref_id": request.business_ref_id,

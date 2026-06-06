@@ -51,6 +51,10 @@ from Mojing.api.routes.chat import (
 )
 from Mojing.runtime.post_turn import enqueue_post_turn_tasks
 from Mojing.runtime.turn_facts import collect_turn_facts
+from Mojing.runtime.obligations import (
+    DEPENDENCY_CABINET_PRODUCT_RESEARCH_SUCCEEDED,
+    dispatch_obligations_for_dependency,
+)
 from Mojing.storage.memory_repo import MySQLMemory
 from Mojing.tools.image_tools import build_image_analysis_envelope
 from Mojing.tools.device_command import DeviceCommandTool, normalize_device_command
@@ -418,6 +422,12 @@ async def _apply_seed(container, *, tenant_key: str, session_key: str, scenario:
             spec=seed.get("deep_report"),
         )
 
+    cabinet_products = seed.get("skincare_cabinet_products") or []
+    if isinstance(cabinet_products, dict):
+        cabinet_products = [cabinet_products]
+    for item in cabinet_products:
+        await _seed_skincare_cabinet_product(container, tenant_key=tenant_key, spec=item)
+
 
 async def _seed_skin_profile(container, *, tenant_key: str, session_key: str, spec: Any) -> None:
     spec = spec if isinstance(spec, dict) else {}
@@ -564,6 +574,36 @@ async def _seed_deep_report(container, *, tenant_key: str, session_key: str, spe
                     now,
                 ),
             )
+
+
+async def _seed_skincare_cabinet_product(container, *, tenant_key: str, spec: Any) -> None:
+    spec = spec if isinstance(spec, dict) else {}
+    brand = str(spec.get("brand") or "").strip()
+    product_name = str(spec.get("product_name") or spec.get("productName") or "").strip()
+    if not brand or not product_name:
+        raise ValueError("seed.skincare_cabinet_products requires brand and product_name")
+    product_id = await container.skincare_cabinet_repo.save_researched_product(
+        user_id=tenant_key,
+        brand=brand,
+        product_name=product_name,
+        usage_status=str(spec.get("usage_status") or "using").strip() or "using",
+        image_url=str(spec.get("image_url") or spec.get("user_photo") or "").strip(),
+        category=str(spec.get("category") or "面霜").strip(),
+        core_efficacy=spec.get("core_efficacy") or ["保湿", "修护"],
+        core_ingredients=spec.get("core_ingredients") or ["烟酰胺"],
+        risk_ingredients=spec.get("risk_ingredients") or [],
+        commercial_image=str(spec.get("commercial_image") or spec.get("image_url") or "").strip(),
+        expiration_date=str(spec.get("expiration_date") or "").strip() or None,
+        storage_conditions=str(spec.get("storage_conditions") or "常温避光保存").strip(),
+        specifications=str(spec.get("specifications") or "30ml").strip(),
+        creator="scenario_seed",
+    )
+    if bool(spec.get("in_cabinet", True)):
+        await container.skincare_cabinet_repo.mark_in_cabinet(
+            product_id=product_id,
+            user_id=tenant_key,
+            usage_status=str(spec.get("usage_status") or "using").strip() or "using",
+        )
 
 
 async def _run_turn(
@@ -796,6 +836,9 @@ async def _apply_scenario_action(
         await _age_latest_image_job(container, tenant_key=tenant_key, days=days)
         return
 
+    if action in {"wait_for_side_effects", "wait", "noop"}:
+        return
+
     if action == "advance_runtime_time":
         seconds = _scenario_time_delta_seconds(spec)
         if seconds <= 0:
@@ -852,6 +895,17 @@ async def _apply_scenario_action(
                 "usage_status": usage_status,
                 "source": "scenario_action.complete_latest_cabinet_research",
             },
+        )
+        await dispatch_obligations_for_dependency(
+            obligation_repo=container.obligation_repo,
+            runtime=container.runtime,
+            tenant_key=tenant_key,
+            dependency_type=DEPENDENCY_CABINET_PRODUCT_RESEARCH_SUCCEEDED,
+            source_session_key=str(task.get("session_key") or session_key or ""),
+            source_task_id=str(task.get("task_id") or ""),
+            dependency_business_ref_type="skincare_cabinet_product",
+            dependency_business_ref_id=str(product_id),
+            document_repo=container.doc_repo,
         )
         return
 
@@ -1135,13 +1189,28 @@ async def _wait_for_session_events(
 
 
 async def _age_latest_image_job(container, *, tenant_key: str, days: int) -> None:
-    latest = await container.image_repo.find_latest_job(tenant_key)
-    if not latest:
+    async with container.db.acquire() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                """
+                SELECT job_id, created_at, updated_at, started_at, completed_at
+                  FROM nb_image_analysis_jobs
+                 WHERE tenant_key = %s
+                   AND status = 'succeeded'
+                 ORDER BY created_at DESC
+                 LIMIT 1
+                """,
+                (tenant_key,),
+            )
+            row = await cur.fetchone()
+    if row is None:
         return
-    job_id = str(latest.get("job_id") or "")
+    job_id = str(row[0] or "")
     shifted = {
-        key: _shift_mysql_time(latest.get(key), days=days)
-        for key in ("created_at", "updated_at", "started_at", "completed_at")
+        "created_at": _shift_mysql_time(row[1], days=days),
+        "updated_at": _shift_mysql_time(row[2], days=days),
+        "started_at": _shift_mysql_time(row[3], days=days),
+        "completed_at": _shift_mysql_time(row[4], days=days),
     }
     async with container.db.acquire() as conn:
         async with conn.cursor() as cur:

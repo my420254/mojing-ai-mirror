@@ -17,6 +17,8 @@ from Mojing.runtime.activations import (
 )
 from Mojing.runtime.task_types import MojingTaskType
 from Mojing.runtime.streams import MojingTaskStream
+from Mojing.runtime.obligation_actions import DEPENDENCY_CABINET_PRODUCT_RESEARCH_SUCCEEDED
+from Mojing.runtime.obligation_dispatcher import dispatch_obligations_for_dependency
 from Mojing.storage.deep_report_repo import DeepReportRepository
 from Mojing.storage.image_repo import ImageRepository
 from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
@@ -253,6 +255,17 @@ class WaitExternalTaskMonitor:
                     "product_name": product_name,
                     "in_cabinet": int(product.get("in_cabinet") or 0),
                 },
+            )
+            await dispatch_obligations_for_dependency(
+                obligation_repo=self._obligation_repo,
+                runtime=self._runtime,
+                tenant_key=user_id,
+                dependency_type=DEPENDENCY_CABINET_PRODUCT_RESEARCH_SUCCEEDED,
+                source_session_key=str(task.get("session_key") or ""),
+                source_task_id=str(task.get("task_id") or ""),
+                dependency_business_ref_type="skincare_cabinet_product",
+                dependency_business_ref_id=str(product_id),
+                document_repo=self._document_repo,
             )
             return
 

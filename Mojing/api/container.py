@@ -54,6 +54,7 @@ from Mojing.config import (
     make_weather_timeout_s,
 )
 from Mojing.runtime.activations import RuntimeActivationService, build_runtime_task_failure_activation
+from Mojing.runtime.photo_capture import PhotoCaptureCoordinator
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.storage.cron_repo import CronRepository
 from Mojing.storage.completion_event_repo import CompletionEventRepository
@@ -85,6 +86,7 @@ class AppContainer:
     runtime: RuntimeServices
     event_hub: EventHub
     task_scope_locks: ScopeLockRegistry
+    photo_capture_coordinator: PhotoCaptureCoordinator
 
     # Agent
     main_agent: MainAgent
@@ -209,6 +211,7 @@ async def build_container() -> AppContainer:
         action_usage_store=action_usage_repo,
     )
     task_scope_locks = ScopeLockRegistry()
+    photo_capture_coordinator = PhotoCaptureCoordinator()
     registry.set_runtime_services(runtime)
     logger.info(
         "TaskQueue configured: type={} stream_prefix={} consumer_group={}",
@@ -310,6 +313,8 @@ async def build_container() -> AppContainer:
             lambda _: DeviceCommandTool(
                 api_url=_device_command_url,
                 timeout_s=_device_command_timeout_s,
+                photo_capture_coordinator=photo_capture_coordinator,
+                photo_wait_timeout_s=60.0,
             ),
             lambda _: DeviceStatusTool(
                 api_url=_device_status_url,
@@ -323,7 +328,10 @@ async def build_container() -> AppContainer:
                 runtime_task_repo=task_repo,
                 image_repo=image_repo,
             )),
-            (_EXPLORE_AND_ABOVE, lambda _: DeepReportChatTool(image_repo=image_repo)),
+            (_EXPLORE_AND_ABOVE, lambda _: DeepReportChatTool(
+                image_repo=image_repo,
+                runtime_task_repo=task_repo,
+            )),
         ],
     )
     logger.info("MainAgent 就绪")
@@ -415,6 +423,7 @@ async def build_container() -> AppContainer:
         cron_repo=cron_repo,
         session_store=sessions,
         publish_fn=event_hub.publish,
+        activation_service=activation_service,
     )
     cron_scheduler.start()
 
@@ -433,6 +442,7 @@ async def build_container() -> AppContainer:
     # ------------------------------------------------------------------
     from Mojing.runtime.executors import (
         make_cabinet_product_research_executor,
+        make_cabinet_product_record_executor,
         make_deep_research_executor,
         make_image_analysis_executor,
         make_skin_diary_generation_executor,
@@ -539,6 +549,9 @@ async def build_container() -> AppContainer:
                 endpoint_url=_cabinet_import_url,
                 cabinet_repo=skincare_cabinet_repo,
             ),
+            "cabinet_product_record": make_cabinet_product_record_executor(
+                cabinet_repo=skincare_cabinet_repo,
+            ),
         },
     )
     deep_research_worker = _make_worker(
@@ -599,6 +612,7 @@ async def build_container() -> AppContainer:
         runtime=runtime,
         event_hub=event_hub,
         task_scope_locks=task_scope_locks,
+        photo_capture_coordinator=photo_capture_coordinator,
         main_agent=main_agent,
         main_session_ingress=None,
         first_token_agent=first_token_agent,
@@ -643,6 +657,7 @@ async def build_container() -> AppContainer:
             device_id=ctx.device_id,
             device_code=ctx.device_code,
             prompt_surface=ctx.prompt_surface,
+            capture_photo_enabled=ctx.capture_photo_enabled,
             report_id=ctx.report_id,
             origin_session_key=ctx.origin_session_key,
             on_prompt_messages=ctx.on_prompt_messages,

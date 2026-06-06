@@ -54,3 +54,6 @@ script/scenarios/*
 script/scenarios/main/*
 !script/scenarios/main/M08_postprocess_profile_memory.yaml
 !script/scenarios/main/M09_memory_compression_first_diary_flow.yaml
+!script/scenarios/stress/
+script/scenarios/stress/*
+!script/scenarios/stress/*.yaml
