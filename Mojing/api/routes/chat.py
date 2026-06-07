@@ -374,7 +374,8 @@ async def _run_main_turn(
             elif isinstance(event, ErrorEvent):
                 await queue.put(on_error(event.message))
         if intercepted_photo_result is not None:
-            if intercepted_photo_result.get("action") == "photo_ready":
+            photo_action = intercepted_photo_result.get("action")
+            if photo_action == "photo_ready":
                 await _run_internal_photo_reply(
                     c,
                     session_key=session_key,
@@ -391,6 +392,15 @@ async def _run_main_turn(
                     prompt_surface=prompt_surface,
                     origin_session_key=origin_session_key,
                 )
+            elif photo_action in {"photo_failed", "photo_timeout", "photo_pending"}:
+                problem_reply = _capture_photo_problem_message(intercepted_photo_result)
+                reply_parts.append(problem_reply)
+                loop.messages.append(AssistantMessage(problem_reply))
+                token = problem_reply
+                if main_separator_pending:
+                    token = "\n" + token
+                    main_separator_pending = False
+                await queue.put(on_text(token))
             main_completed = True
             logger.info(
                 "capture_photo terminal turn intercepted session={} action={} captureRequestId={} photoId={}",
@@ -458,7 +468,7 @@ def _parse_capture_photo_result(event: ToolResultEvent) -> dict | None:
         return None
     if payload.get("command") != "capture_photo":
         return None
-    if payload.get("action") not in {"photo_ready", "photo_pending"}:
+    if payload.get("action") not in {"photo_ready", "photo_failed", "photo_timeout", "photo_pending"}:
         return None
     return payload
 
@@ -478,6 +488,18 @@ def _append_intercepted_tool_result(loop, tool_name: str, result: str) -> None:
         logger.warning("capture_photo intercept could not find tool_call_id for {}", tool_name)
         return
     loop.messages.append(ToolResultMessage(call_id=call_id, content=result))
+
+
+def _capture_photo_problem_message(photo_result: dict) -> str:
+    action = str(photo_result.get("action") or "").strip()
+    timeout_s = photo_result.get("timeout_s")
+    if action in {"photo_timeout", "photo_pending"}:
+        try:
+            timeout_text = str(int(float(timeout_s)))
+        except (TypeError, ValueError):
+            timeout_text = "15"
+        return f"我这边等了 {timeout_text} 秒还没收到图片，先不硬等了。你重新对准一下，再跟我说一声，我重新拍。"
+    return "刚才这张没拍下来，图片没有成功返回。你重新对准一下，再跟我说一声，我重新拍。"
 
 
 async def _run_internal_photo_reply(
@@ -731,6 +753,26 @@ async def device_photo_returned(request: Request) -> JSONResponse:
     result["message"] = _photo_returned_message()
     result["interruptMode"] = 3
     result["sessionBusy"] = busy
+    return JSONResponse(result)
+
+
+@router.post("/internal/device/photo-failed")
+async def device_photo_failed(request: Request) -> JSONResponse:
+    c = _get_container(request)
+    try:
+        payload = await request.json()
+    except Exception:
+        return JSONResponse({"ok": False, "error": "Request body must be valid JSON"}, status_code=400)
+
+    coordinator = getattr(c, "photo_capture_coordinator", None)
+    if coordinator is None:
+        return JSONResponse({"ok": True, "action": "recorded_only", "reason": "coordinator_not_available"})
+
+    result = await coordinator.resolve_failure(
+        capture_request_id=payload.get("captureRequestId") or payload.get("capture_request_id"),
+        photo_id=payload.get("photoId") or payload.get("photo_id"),
+        reason=payload.get("reason") or payload.get("message") or payload.get("error"),
+    )
     return JSONResponse(result)
 
 
