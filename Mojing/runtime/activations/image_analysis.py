@@ -29,7 +29,7 @@ def build_image_analysis_completion_activation(
         reminder_text=(
             "系统触发：刚刚这次图片分析已经完成，新的肤况信息也同步好了。"
             "只做图片分析完成的状态确认，自然告诉用户图片分析好了。"
-            "不要提肌肤日记、深度分析报告或其他任务的完成/处理中/失败状态，不要作阶段汇总。"
+            "可以结合已同步到 USER.md 的 Learned Skin Profile，轻量同步一两点最重要的肤况内容。"
             "不要调用任何工具，不要创建新任务，不要主动追加新的分析或护理流程。"
         ),
         source_session_key=source_session_key,

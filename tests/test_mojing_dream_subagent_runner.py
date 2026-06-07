@@ -115,6 +115,13 @@ def _job() -> DreamJob:
     )
 
 
+def _test_job() -> DreamJob:
+    job = _job()
+    job.tenant_key = "test_tenant_1"
+    job.session_key = "main:test_tenant_1"
+    return job
+
+
 def _runner(*, ledger_repo, llm=None):
     return MojingDreamSubagentRunner(
         db=object(),
@@ -152,7 +159,23 @@ async def test_dream_subagent_runner_uses_subagent_loop_and_tools():
     assert result.status == "succeeded"
     assert llm.calls == 2
     assert "read_memory_ledger" in llm.seen_tools[0]
+    assert "upsert_memory_entry" not in llm.seen_tools[0]
+    assert "write_document" not in llm.seen_tools[0]
     content = json.loads(result.artifacts[0].content)
     assert content["summary"] == "ledger reviewed with tool evidence"
     assert content["audit"]["evidence_read"] == ["read_memory_ledger"]
     assert repo.ledger.dream_status == "reviewed"
+
+
+@pytest.mark.asyncio
+async def test_dream_subagent_exposes_write_tools_only_for_test_tenants():
+    repo = _LedgerRepo(_ledger())
+    llm = _FakeDreamLLM()
+
+    result = await _runner(ledger_repo=repo, llm=llm)(_test_job())
+
+    assert result.status == "succeeded"
+    assert "upsert_memory_entry" in llm.seen_tools[0]
+    assert "write_document" in llm.seen_tools[0]
+    content = json.loads(result.artifacts[0].content)
+    assert content["summary"] == "ledger reviewed with tool evidence"

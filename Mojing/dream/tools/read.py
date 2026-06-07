@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 from simpleclaw.tools.base import Tool, ToolResult
+from Mojing.dream.tools.common import json_result, ledger_to_dict
 from Mojing.storage.memory_repo import MySQLMemory
 
 
@@ -19,8 +19,12 @@ class ReadMemoryLedgerTool(Tool):
         },
         "required": [],
     }
+    needs_followup = True
+    execution_mode = "inline"
     read_only = True
     tool_category = "sync_read"
+    risk_level = "low"
+    exposure_scope = "agent"
 
     def __init__(self, memory_ledger_repo: Any, *, default_ledger_id: str | None = None) -> None:
         self._memory_ledger_repo = memory_ledger_repo
@@ -29,11 +33,11 @@ class ReadMemoryLedgerTool(Tool):
     async def execute(self, *, ledger_id: str = "") -> ToolResult:
         resolved_ledger_id = str(ledger_id or self._default_ledger_id).strip()
         if not resolved_ledger_id:
-            return _json_result({"ok": False, "error": "missing ledger_id"}, ok=False)
+            return json_result({"ok": False, "error": "missing ledger_id"}, ok=False)
         ledger = await self._memory_ledger_repo.get_ledger(resolved_ledger_id)
         if ledger is None:
-            return _json_result({"ok": False, "error": "memory ledger not found", "ledger_id": resolved_ledger_id}, ok=False)
-        return _json_result({"ok": True, "ledger": _ledger_to_dict(ledger)})
+            return json_result({"ok": False, "error": "memory ledger not found", "ledger_id": resolved_ledger_id}, ok=False)
+        return json_result({"ok": True, "ledger": ledger_to_dict(ledger)})
 
 
 class ReadSessionMessagesTool(Tool):
@@ -48,8 +52,12 @@ class ReadSessionMessagesTool(Tool):
         },
         "required": ["session_key"],
     }
+    needs_followup = True
+    execution_mode = "inline"
     read_only = True
     tool_category = "sync_read"
+    risk_level = "low"
+    exposure_scope = "agent"
 
     def __init__(self, *, session_repo: Any, tenant_key: str) -> None:
         self._session_repo = session_repo
@@ -59,11 +67,8 @@ class ReadSessionMessagesTool(Tool):
         messages, last_consolidated = await self._session_repo.load_messages(self._tenant_key, session_key)
         start_idx = max(0, int(start or 0))
         end_idx = len(messages) - 1 if end is None else min(len(messages) - 1, max(start_idx, int(end)))
-        if end_idx < start_idx:
-            selected = []
-        else:
-            selected = messages[start_idx:end_idx + 1]
-        return _json_result({
+        selected = [] if end_idx < start_idx else messages[start_idx:end_idx + 1]
+        return json_result({
             "ok": True,
             "session_key": session_key,
             "last_consolidated": last_consolidated,
@@ -85,8 +90,12 @@ class ReadMemoryEntriesTool(Tool):
         },
         "required": [],
     }
+    needs_followup = True
+    execution_mode = "inline"
     read_only = True
     tool_category = "sync_read"
+    risk_level = "low"
+    exposure_scope = "agent"
 
     def __init__(self, *, db: Any, tenant_key: str) -> None:
         self._db = db
@@ -95,7 +104,7 @@ class ReadMemoryEntriesTool(Tool):
     async def execute(self, *, source: str = "main", top_k: int = 20) -> ToolResult:
         memory = MySQLMemory(db=self._db, tenant_key=self._tenant_key, source=str(source or "main"))
         items = await memory.retrieve(top_k=max(1, min(int(top_k or 20), 50)))
-        return _json_result({
+        return json_result({
             "ok": True,
             "source": source or "main",
             "items": [
@@ -115,8 +124,12 @@ class ReadDocumentTool(Tool):
         },
         "required": ["doc_name"],
     }
+    needs_followup = True
+    execution_mode = "inline"
     read_only = True
     tool_category = "sync_read"
+    risk_level = "low"
+    exposure_scope = "agent"
 
     def __init__(self, *, document_repo: Any, tenant_key: str) -> None:
         self._document_repo = document_repo
@@ -125,7 +138,7 @@ class ReadDocumentTool(Tool):
     async def execute(self, *, doc_name: str) -> ToolResult:
         content = await self._document_repo.get(self._tenant_key, doc_name)
         metadata = await self._document_repo.get_metadata(self._tenant_key, doc_name)
-        return _json_result({
+        return json_result({
             "ok": True,
             "doc_name": doc_name,
             "metadata": metadata or {},
@@ -144,8 +157,12 @@ class ReadDocumentVersionsTool(Tool):
         },
         "required": ["session_key"],
     }
+    needs_followup = True
+    execution_mode = "inline"
     read_only = True
     tool_category = "sync_read"
+    risk_level = "low"
+    exposure_scope = "agent"
 
     def __init__(self, *, document_repo: Any, tenant_key: str) -> None:
         self._document_repo = document_repo
@@ -157,7 +174,7 @@ class ReadDocumentVersionsTool(Tool):
             session_key=session_key,
             limit=limit,
         )
-        return _json_result({"ok": True, "session_key": session_key, "versions": versions})
+        return json_result({"ok": True, "session_key": session_key, "versions": versions})
 
 
 class ReadRuntimeTasksTool(Tool):
@@ -170,8 +187,12 @@ class ReadRuntimeTasksTool(Tool):
         },
         "required": [],
     }
+    needs_followup = True
+    execution_mode = "inline"
     read_only = True
     tool_category = "sync_read"
+    risk_level = "low"
+    exposure_scope = "agent"
 
     def __init__(self, *, runtime_task_repo: Any, tenant_key: str) -> None:
         self._runtime_task_repo = runtime_task_repo
@@ -197,32 +218,4 @@ class ReadRuntimeTasksTool(Tool):
             }
             for task in tasks
         ]
-        return _json_result({"ok": True, "tasks": compact})
-
-
-def _json_result(payload: dict[str, Any], *, ok: bool = True) -> ToolResult:
-    return ToolResult(content=json.dumps(payload, ensure_ascii=False, default=str), ok=ok)
-
-
-def _ledger_to_dict(ledger: Any) -> dict[str, Any]:
-    return {
-        "ledger_id": ledger.ledger_id,
-        "tenant_key": ledger.tenant_key,
-        "session_key": ledger.session_key,
-        "source": ledger.source,
-        "trigger_type": ledger.trigger_type,
-        "status": ledger.status,
-        "dream_status": ledger.dream_status,
-        "message_seq_start": ledger.message_seq_start,
-        "message_seq_end": ledger.message_seq_end,
-        "input_cursor": ledger.input_cursor,
-        "tokens_before": ledger.tokens_before,
-        "tokens_after": ledger.tokens_after,
-        "dropped_count": ledger.dropped_count,
-        "source_chunk": ledger.source_chunk,
-        "memory_before": ledger.memory_before.to_dict() if ledger.memory_before else None,
-        "memory_actions": ledger.memory_actions or [],
-        "memory_after": ledger.memory_after.to_dict() if ledger.memory_after else None,
-        "business_snapshot": ledger.business_snapshot,
-        "metadata": ledger.metadata,
-    }
+        return json_result({"ok": True, "tasks": compact})

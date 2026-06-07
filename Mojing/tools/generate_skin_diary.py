@@ -136,6 +136,7 @@ class GenerateSkinDiaryTool(Tool):
         self._tenant_key = "__default__"
         self._session_key = ""
         self._query = ""
+        self._handoff_contract: dict[str, Any] = {}
         self._submitted_this_turn = False
         self._system_prompt = _load_generation_prompt()
 
@@ -145,6 +146,7 @@ class GenerateSkinDiaryTool(Tool):
         tenant_key: str = "",
         session_key: str = "",
         query: str = "",
+        handoff_contract: dict[str, Any] | None = None,
         **_,
     ) -> None:
         if tenant_key:
@@ -152,6 +154,7 @@ class GenerateSkinDiaryTool(Tool):
         if session_key:
             self._session_key = session_key
         self._query = str(query or "")
+        self._handoff_contract = dict(handoff_contract or {})
         self._submitted_this_turn = False
 
     async def prepare_task(self, **params: Any) -> TaskEnvelope | ToolResult:
@@ -177,14 +180,16 @@ class GenerateSkinDiaryTool(Tool):
             ))
 
         generation_input = _normalize_generation_input(params)
+        payload = {
+            "tenant_key": tenant_key,
+            "session_key": self._session_key.strip(),
+            "query": self._query,
+            "generation_input": generation_input,
+        }
+        payload.update(_handoff_lineage_payload(self._handoff_contract))
         return TaskEnvelope(
             task_type=MojingTaskType.SKIN_DIARY_GENERATION,
-            payload={
-                "tenant_key": tenant_key,
-                "session_key": self._session_key.strip(),
-                "query": self._query,
-                "generation_input": generation_input,
-            },
+            payload=payload,
             stream=MojingTaskStream.SKIN_DIARY,
             tenant_key=tenant_key,
             session_key=self._session_key.strip(),
@@ -865,6 +870,24 @@ def _normalize_generation_input(raw: dict[str, Any]) -> dict[str, Any]:
     if source and source not in {"user_claim", "image_review", "mixed", "current_diary"}:
         result.pop("source", None)
     return result
+
+
+def _handoff_lineage_payload(contract: dict[str, Any]) -> dict[str, str]:
+    if not isinstance(contract, dict):
+        return {}
+    out: dict[str, str] = {}
+    for key in (
+        "parent_handoff_task_id",
+        "original_user_query",
+        "origin_session_key",
+        "source_task_id",
+        "source_image_id",
+        "source_image_ref",
+    ):
+        value = str(contract.get(key) or "").strip()
+        if value:
+            out[key] = value
+    return out
 
 
 def _build_result(

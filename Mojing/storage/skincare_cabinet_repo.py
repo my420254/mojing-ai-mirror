@@ -252,7 +252,30 @@ class SkincareCabinetRepository:
         user_id: str,
         limit: int = 5,
     ) -> list[dict[str, Any]]:
+        return await self.list_by_cabinet_scope(
+            user_id=user_id,
+            scope="in_cabinet",
+            limit=limit,
+        )
+
+    async def list_by_cabinet_scope(
+        self,
+        *,
+        user_id: str,
+        scope: str = "in_cabinet",
+        limit: int = 5,
+    ) -> list[dict[str, Any]]:
         limit = max(1, min(int(limit or 5), 20))
+        clean_scope = str(scope or "").strip() or "in_cabinet"
+        if clean_scope == "in_cabinet":
+            cabinet_clause = "AND in_cabinet=1"
+        elif clean_scope == "researched_not_recorded":
+            cabinet_clause = "AND in_cabinet=0"
+        elif clean_scope == "all_researched":
+            cabinet_clause = ""
+        else:
+            raise ValueError(f"unsupported skincare cabinet scope: {clean_scope}")
+
         async with self._db.acquire() as conn:
             async with conn.cursor() as cur:
                 await cur.execute(
@@ -264,7 +287,7 @@ class SkincareCabinetRepository:
                            opened_expiry, create_time, update_time
                     FROM nb_skincare_cabinet_product
                     WHERE user_id=%s
-                      AND in_cabinet=1
+                      {cabinet_clause}
                       AND deleted=0
                     ORDER BY update_time DESC, id DESC
                     LIMIT {limit}

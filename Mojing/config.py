@@ -156,6 +156,21 @@ def make_task_consumer_group() -> str:
     return os.getenv("MOJING_TASK_CONSUMER_GROUP", "mojing").strip() or "mojing"
 
 
+def make_dream_mutation_enabled(tenant_key: str = "") -> bool:
+    """Whether DreamSubagent may apply memory/document changes directly.
+
+    Default is test-only: tenants created by scenario tests (`test_*`) can
+    exercise mutation tools, while production tenants remain artifact-only.
+    """
+
+    value = os.getenv("MOJING_DREAM_MUTATION_ENABLED", "test").strip().lower()
+    if value in {"1", "true", "yes", "on", "all"}:
+        return True
+    if value in {"0", "false", "no", "off", "none"}:
+        return False
+    return str(tenant_key or "").startswith("test_")
+
+
 def make_db_kwargs() -> dict:
     return dict(
         host=os.environ["MYSQL_HOST"],

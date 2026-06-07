@@ -188,11 +188,13 @@ turns:
       - first_token_non_empty: true
       - main_reply_non_empty: true
       - tool_called: load_skill
-      - tool_called: lookup_skincare_cabinet_product_status
+      - not_tool_called: lookup_skincare_cabinet_product_status
+      - not_tool_called: research_skincare_product
       - not_tool_called: analyze_image
       - not_tool_called: notify_skin_diary_chat
       - not_tool_called: deep_report_chat
       - no_runtime_task_created: image_analysis
+      - no_runtime_task_created: cabinet_product_research
       - no_runtime_task_created: skin_diary_generation
 
   - user: "对，就是这个，已经开封在用了。"
@@ -204,7 +206,7 @@ turns:
       - reply_non_empty: true
       - first_token_non_empty: true
       - main_reply_non_empty: true
-      - not_tool_called: lookup_skincare_cabinet_product_status
+      - tool_called: lookup_skincare_cabinet_product_status
       - not_tool_called: analyze_image
       - not_tool_called: research_skincare_product
       - not_tool_called: confirm_skincare_cabinet_record

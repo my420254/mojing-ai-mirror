@@ -114,6 +114,22 @@ class ResearchSkincareProductTool(Tool):
             user_id = _tenant_user_id(self._tenant_key)
         except ValueError as exc:
             return ToolResult(content=f"Error: {exc}", ok=False)
+        if user_id == "__default__":
+            return ToolResult(
+                content=(
+                    "Error: research_skincare_product missing tenant context; "
+                    "durable product research was not submitted."
+                ),
+                ok=False,
+            )
+        if not str(self._session_key or "").strip() or self._session_key == "cli:direct":
+            return ToolResult(
+                content=(
+                    "Error: research_skincare_product missing session context; "
+                    "durable product research was not submitted."
+                ),
+                ok=False,
+            )
 
         image_url = ""
         if self._media:
@@ -411,24 +427,34 @@ class LookupSkincareCabinetProductStatusTool(Tool):
 
 
 class ListSkincareCabinetProductsTool(Tool):
-    """查询用户护肤柜里已经正式入柜的产品。"""
+    """查询用户已调研产品，默认只返回正式入柜产品。"""
 
     name = "list_skincare_cabinet_products"
     description = (
-        "只读查询用户护肤柜里已经正式入柜的产品列表。"
-        "当用户准备开始护肤、想按自己现有产品安排护肤顺序，或问“我柜里有什么/我现在能用什么/今晚用已有产品怎么搭”时调用。"
-        "如果你准备给具体执行建议，但当前没有用户亲口提供或工具返回的产品信息，也应先调用本工具。"
-        "不要用于识别产品图、不要用于调研新产品、不要用于查询某个已知产品是否处理过；这些场景分别走 skincare_cabinet scene、research_skincare_product 或 lookup_skincare_cabinet_product_status。"
-        "如果返回空列表，说明当前没有可用柜内产品事实，不要编造用户已有产品。"
+        "只读查询用户已调研过的产品。默认 scope=in_cabinet，只返回正式入柜产品。"
+        "当用户准备开始护肤、想按自己现有产品安排护肤顺序，或问“我柜里有什么/我现在能用什么/今晚用已有产品怎么搭”时使用默认 scope。"
+        "当用户跨轮说“刚刚那个帮我入柜/之前调研过的入柜/查完那款收进柜里”，但当前没有稳定的产品名或 product_id 时，"
+        "用 scope=researched_not_recorded 查询最近已调研完成但未入柜的产品，以便先绑定具体产品。"
+        "不要用于识别产品图或调研新产品；这些场景分别走 skincare_cabinet scene 和 research_skincare_product。"
+        "如果返回空列表，说明当前没有对应范围内的产品事实，不要编造用户已有或已调研产品。"
     )
     parameters = {
         "type": "object",
         "properties": {
+            "scope": {
+                "type": "string",
+                "enum": ["in_cabinet", "researched_not_recorded", "all_researched"],
+                "description": (
+                    "查询范围。默认 in_cabinet=正式入柜产品；"
+                    "researched_not_recorded=已调研完成但未入柜产品；"
+                    "all_researched=全部已调研产品。"
+                ),
+            },
             "limit": {
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 8,
-                "description": "最多返回的柜内产品数量，默认 5，最多 8。",
+                "description": "最多返回的产品数量，默认 5，最多 8。",
             },
         },
         "required": [],
@@ -449,6 +475,9 @@ class ListSkincareCabinetProductsTool(Tool):
 
     def validate_params(self, params: dict[str, Any]) -> list[str]:
         errors: list[str] = []
+        scope = str(params.get("scope") or "in_cabinet").strip() or "in_cabinet"
+        if scope not in {"in_cabinet", "researched_not_recorded", "all_researched"}:
+            errors.append("scope must be one of in_cabinet/researched_not_recorded/all_researched")
         if "limit" in params and params.get("limit") is not None:
             try:
                 limit = int(params.get("limit"))
@@ -459,14 +488,19 @@ class ListSkincareCabinetProductsTool(Tool):
                     errors.append("limit must be between 1 and 8")
         return errors
 
-    async def execute(self, *, limit: int = 5) -> ToolResult:
+    async def execute(self, *, scope: str = "in_cabinet", limit: int = 5) -> ToolResult:
         try:
             user_id = _tenant_user_id(self._tenant_key)
         except ValueError as exc:
             return ToolResult(content=f"Error: {exc}", ok=False)
 
         safe_limit = max(1, min(int(limit or 5), 8))
-        records = await self._cabinet_repo.list_in_cabinet(user_id=user_id, limit=safe_limit)
+        clean_scope = str(scope or "").strip() or "in_cabinet"
+        records = await self._cabinet_repo.list_by_cabinet_scope(
+            user_id=user_id,
+            scope=clean_scope,
+            limit=safe_limit,
+        )
         products: list[dict[str, Any]] = []
         for item in records:
             products.append({
@@ -477,6 +511,7 @@ class ListSkincareCabinetProductsTool(Tool):
                 "core_efficacy": item.get("core_efficacy") or [],
                 "core_ingredients": item.get("core_ingredients") or [],
                 "risk_ingredients": item.get("risk_ingredients") or [],
+                "in_cabinet": int(item.get("in_cabinet") or 0),
                 "usage_status": item.get("usage_status") or "using",
                 "update_time": item.get("update_time"),
             })
@@ -486,23 +521,67 @@ class ListSkincareCabinetProductsTool(Tool):
                 "ok": True,
                 "action": "succeeded",
                 "status": "empty",
+                "scope": clean_scope,
                 "count": 0,
                 "products": [],
-                "message_focus": (
-                    "当前没有查到用户护肤柜里已正式入柜的产品。"
-                    "请不要编造用户已有产品；如果用户想按手边产品安排护肤，轻量询问她现在手边有哪些产品，发名字或产品图都可以。"
-                ),
+                "message_focus": _list_products_empty_focus(clean_scope),
             })
 
         return json_tool_result({
             "ok": True,
             "action": "succeeded",
-            "status": "has_products",
+            "status": _list_products_status(clean_scope),
+            "scope": clean_scope,
             "count": len(products),
             "products": products,
-            "message_focus": (
-                "已查到用户护肤柜里的已入柜产品。"
-                "请按当前问题挑相关的 1-3 个产品使用，不要机械复述整份清单；"
-                "如果信息不足以判断肤况，保留边界，不要把产品搭配说成确定治疗方案。"
-            ),
+            "message_focus": _list_products_focus(clean_scope, len(products)),
         })
+
+
+def _list_products_status(scope: str) -> str:
+    if scope == "researched_not_recorded":
+        return "has_researched_not_recorded"
+    if scope == "all_researched":
+        return "has_researched_products"
+    return "has_products"
+
+
+def _list_products_empty_focus(scope: str) -> str:
+    if scope == "researched_not_recorded":
+        return (
+            "当前没有查到已调研完成但未入柜的产品。"
+            "请不要编造刚刚那款产品；如果用户想入柜，需要先确认具体品牌和产品名，或等待调研完成。"
+        )
+    if scope == "all_researched":
+        return (
+            "当前没有查到已调研产品记录。"
+            "请不要编造用户调研过的产品；如果用户想查某款产品，先让她提供产品名或产品图。"
+        )
+    return (
+        "当前没有查到用户护肤柜里已正式入柜的产品。"
+        "请不要编造用户已有产品；如果用户想按手边产品安排护肤，轻量询问她现在手边有哪些产品，发名字或产品图都可以。"
+    )
+
+
+def _list_products_focus(scope: str, count: int) -> str:
+    if scope == "researched_not_recorded":
+        if count == 1:
+            return (
+                "已查到最近一款调研完成但未入柜的产品。"
+                "如果用户只是说“刚刚那个/之前那款”，请先确认是不是这款产品；"
+                "确认后才能调用 confirm_skincare_cabinet_record，不要直接落柜。"
+            )
+        return (
+            "已查到多款调研完成但未入柜的产品。"
+            "请让用户确认要入柜的是哪一款；不要替用户选择，也不要直接调用入柜工具。"
+        )
+    if scope == "all_researched":
+        return (
+            "已查到用户调研过的产品。"
+            "请按当前问题挑相关的 1-3 个产品使用；不要把未入柜产品说成已经在护肤柜里。"
+        )
+    return (
+        "已查到用户护肤柜里的已入柜产品。"
+        "请按当前问题挑相关的 1-3 个产品使用，不要机械复述整份清单；"
+        "如果信息不足以判断肤况，保留边界，不要把产品搭配说成确定治疗方案。"
+    )

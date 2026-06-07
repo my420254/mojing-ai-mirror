@@ -15,6 +15,7 @@ from simpleclaw.llm.base import LLMProvider
 from simpleclaw.subagent.runner import SubagentRunner
 from simpleclaw.tools.registry import ToolRegistry
 
+from Mojing.config import make_dream_mutation_enabled
 from Mojing.dream.tools import (
     ReadDocumentTool,
     ReadDocumentVersionsTool,
@@ -22,6 +23,8 @@ from Mojing.dream.tools import (
     ReadMemoryLedgerTool,
     ReadRuntimeTasksTool,
     ReadSessionMessagesTool,
+    UpsertMemoryEntryTool,
+    WriteDocumentTool,
 )
 from Mojing.storage.database import Database
 from Mojing.storage.document_repo import DocumentRepository
@@ -134,11 +137,12 @@ class MojingDreamSubagentRunner:
         return ledger
 
     async def _run_or_fallback(self, job: DreamJob, ledger: Any | None) -> str:
-        packet = _job_packet(job, ledger)
+        allow_mutation = make_dream_mutation_enabled(job.tenant_key)
+        packet = _job_packet(job, ledger, allow_mutation=allow_mutation)
         if self._llm is None:
             return json.dumps(_fallback_artifact(job, packet), ensure_ascii=False, indent=2)
 
-        registry = self._build_tool_registry(job, ledger)
+        registry = self._build_tool_registry(job, ledger, allow_mutation=allow_mutation)
         runner = SubagentRunner(self._llm)
         context_builder = ContextBuilder(
             stable_sections=[load_dream_subagent_prompt()],
@@ -184,7 +188,7 @@ class MojingDreamSubagentRunner:
         data.setdefault("runner", "mojing_dream_subagent")
         return json.dumps(data, ensure_ascii=False, indent=2)
 
-    def _build_tool_registry(self, job: DreamJob, ledger: Any | None) -> ToolRegistry:
+    def _build_tool_registry(self, job: DreamJob, ledger: Any | None, *, allow_mutation: bool) -> ToolRegistry:
         registry = ToolRegistry()
         registry.register(ReadMemoryLedgerTool(
             self._memory_ledger_repo,
@@ -196,12 +200,35 @@ class MojingDreamSubagentRunner:
         registry.register(ReadDocumentVersionsTool(document_repo=self._document_repo, tenant_key=job.tenant_key))
         if self._runtime_task_repo is not None:
             registry.register(ReadRuntimeTasksTool(runtime_task_repo=self._runtime_task_repo, tenant_key=job.tenant_key))
+        if allow_mutation:
+            registry.register(UpsertMemoryEntryTool(
+                db=self._db,
+                tenant_key=job.tenant_key,
+                allowed=True,
+                job_id=job.job_id,
+                default_source=getattr(ledger, "source", None) or "main",
+            ))
+            registry.register(WriteDocumentTool(
+                document_repo=self._document_repo,
+                tenant_key=job.tenant_key,
+                allowed=True,
+                job_id=job.job_id,
+                session_key=job.session_key,
+                trace_id=job.trace_id,
+                message_seq_start=getattr(ledger, "message_seq_start", None),
+                message_seq_end=getattr(ledger, "message_seq_end", None),
+            ))
         return registry
 
 
-def _job_packet(job: DreamJob, ledger: Any | None) -> dict[str, Any]:
+def _job_packet(job: DreamJob, ledger: Any | None, *, allow_mutation: bool = False) -> dict[str, Any]:
     payload = dict(job.payload or {})
     signal = _signal(job)
+    write_assets = list(payload.get("write_assets") or [])
+    if allow_mutation:
+        for asset in ("memory_entries", "tenant_documents"):
+            if asset not in write_assets:
+                write_assets.append(asset)
     return {
         "dream_job": {
             "job_id": job.job_id,
@@ -218,8 +245,22 @@ def _job_packet(job: DreamJob, ledger: Any | None) -> dict[str, Any]:
         "dream_signal": signal,
         "asset_policy": {
             "read_assets": list(payload.get("read_assets") or []),
-            "write_assets": list(payload.get("write_assets") or []),
+            "write_assets": write_assets,
             "forbidden_assets": list(payload.get("forbidden_assets") or []),
+        },
+        "mutation_policy": {
+            "enabled": allow_mutation,
+            "mode": "test_or_explicit_env" if allow_mutation else "artifact_only",
+            "allowed_tools": (
+                ["upsert_memory_entry", "write_document"]
+                if allow_mutation
+                else []
+            ),
+            "rules": [
+                "Use write tools only after reading concrete evidence.",
+                "Never modify forbidden assets.",
+                "When uncertain, produce draft suggestions instead of applying changes.",
+            ],
         },
         "source_ledger": _ledger_summary(ledger) if ledger is not None else None,
         "recommended_first_tools": _recommended_tools(job, ledger),

@@ -1082,6 +1082,7 @@ def make_subagent_dispatch_executor(
         session_key = p["session_key"]
         tenant_key  = p["tenant_key"]
         message     = p.get("user_query") or p["message"]
+        handoff_contract = _enrich_handoff_contract(p, parent_handoff_task_id=task.task_id)
         subagent = subagent_store.find_subagent(session_key)
         subagent_name = getattr(subagent, "name", "") or _subagent_name_from_session(session_key)
         subagent_run_request = SubagentRunRequest(
@@ -1103,7 +1104,7 @@ def make_subagent_dispatch_executor(
             },
             payload={
                 "message": message,
-                "handoff_contract": p.get("handoff_contract") or {},
+                "handoff_contract": handoff_contract,
                 "task_type": task.task_type,
                 "service_role": task.service_role or "",
             },
@@ -1114,7 +1115,7 @@ def make_subagent_dispatch_executor(
             tenant_key=tenant_key,
             message=message,
             origin_session_key=p.get("origin_session_key"),
-            handoff_contract=p.get("handoff_contract"),
+            handoff_contract=handoff_contract,
             subagent_run_request=subagent_run_request,
             runtime_task_id=task.task_id,
         )
@@ -1127,6 +1128,24 @@ def make_subagent_dispatch_executor(
         )
 
     return execute
+
+
+def _enrich_handoff_contract(
+    payload: dict,
+    *,
+    parent_handoff_task_id: str,
+) -> dict[str, object]:
+    contract = dict(payload.get("handoff_contract") or {})
+    if contract:
+        contract["parent_handoff_task_id"] = str(parent_handoff_task_id or "").strip()
+        original = str(payload.get("original_user_query") or payload.get("message") or "").strip()
+        if original:
+            contract["original_user_query"] = original
+        for key in ("origin_session_key", "source_task_id", "source_image_id", "source_image_ref"):
+            value = str(payload.get(key) or "").strip()
+            if value:
+                contract[key] = value
+    return contract
 
 
 def _subagent_name_from_session(session_key: str) -> str:

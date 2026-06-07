@@ -31,6 +31,23 @@ if TYPE_CHECKING:
 
 DocumentFormatter = Callable[[str], str]
 
+
+async def _consume_completion_event(
+    repo: "CompletionEventRepository | None",
+    event: dict[str, Any],
+) -> None:
+    """Consume a completion event once it is exposed through provider context."""
+    if repo is None:
+        return
+    event_id = str(event.get("event_id") or "").strip()
+    if not event_id:
+        return
+    try:
+        await repo.mark_consumed_by_provider(event_id=event_id)
+    except Exception:
+        return
+
+
 @dataclass(frozen=True, slots=True)
 class DocumentContextSpec:
     """How to render one tenant document into dynamic context."""
@@ -123,7 +140,7 @@ class ImageUploadAttentionProvider:
         return [AttentionPacket(
             content=(
                 "【本轮图片状态】用户本轮上传了图片，你必须先看图判断。"
-                "如果是清晰的用户正脸/肤况图，且用户在看肤况，请按肤况分析流程处理，必要时调用 analyze_image。"
+                "如果是清晰的用户正脸/肤况图，对用户上传的自拍进行一个简单的分析，然后调用 analyze_image。"
                 "如果是护肤品或化妆品产品图，先调用 load_skill 读取 skincare_cabinet skill，再按该 skill 的步骤继续。"
                 "如果图片模糊、无关，或无法判断，不要调用分析工具；请用户补充清晰正脸照或产品正面照。"
             ),
@@ -210,6 +227,7 @@ class SkinDiaryCompletionAttentionProvider:
             status = normalize_status(latest.get("status"))
             if status != "succeeded" and not _is_final_failed_outcome(latest, status):
                 return []
+            await _consume_completion_event(self.completion_event_repo, event)
             return [AttentionPacket(
                 content=_skin_diary_outcome_content(latest, status),
                 source=self.source,
@@ -333,6 +351,7 @@ class ImageAnalysisCompletionAttentionProvider:
             status = normalize_status(latest.get("status"))
             if status != "succeeded":
                 return []
+            await _consume_completion_event(self.completion_event_repo, event)
             return [AttentionPacket(
                 content=_image_analysis_completion_content(latest),
                 source=self.source,
@@ -456,6 +475,7 @@ class ImageAnalysisFailureAttentionProvider:
             status = normalize_status(latest.get("status"))
             if not _is_final_failed_outcome(latest, status):
                 return []
+            await _consume_completion_event(self.completion_event_repo, event)
             return [AttentionPacket(
                 content=_image_analysis_failure_content(latest),
                 source=self.source,
@@ -582,6 +602,7 @@ class DeepReportOutcomeAttentionProvider:
             if status != "succeeded" and not _is_final_failed_outcome(latest, status):
                 return []
             latest_report = await self._latest_report(tenant_key) if status == "succeeded" else None
+            await _consume_completion_event(self.completion_event_repo, event)
             return [AttentionPacket(
                 content=_deep_report_outcome_content(latest, status, latest_report=latest_report),
                 source=self.source,

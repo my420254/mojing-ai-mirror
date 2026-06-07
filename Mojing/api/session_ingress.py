@@ -17,7 +17,8 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable
 from loguru import logger
 
 from simpleclaw.context import AttentionPacket
-from simpleclaw.core.events import DoneEvent, ErrorEvent, TextEvent
+from simpleclaw.core.messages import AssistantMessage
+from simpleclaw.llm.chunks import TextChunk, ToolCallChunk
 from simpleclaw.runtime import (
     InMemorySessionIngressStore,
     SessionIngressDispatchResult,
@@ -418,77 +419,114 @@ class MainSessionIngressCoordinator:
                 )
             ]
             try:
-                async for event in loop.run(
-                    "",
-                    query=ctx.reminder_text,
-                    persist_user_input=False,
+                await self._run_activation_generation(
+                    ctx,
+                    loop=loop,
                     attention_packets=attention_packets,
-                    context_metadata={
-                        "tenant_key": ctx.tenant_key,
-                        "session_key": ctx.session_key,
-                        "entrypoint": "system_activation",
-                        "activation_kind": ctx.activation_kind,
-                        "runtime_task_id": str(ctx.payload_json.get("task_id") or ""),
-                        "activation_source_type": source_type,
-                        "activation_source_id": source_id,
-                        "source_session_key": str(ctx.payload_json.get("source_session_key") or ""),
-                    },
-                ):
-                    if isinstance(event, TextEvent):
-                        await self._publish_event(
-                            ctx.tenant_key,
-                            ctx.session_key,
-                            {
-                                "type": "chunk",
-                                "node": "expert",
-                                "data": {
-                                    "text": event.token,
-                                    "source": "system_activation",
-                                    "activation_kind": ctx.activation_kind,
-                                },
-                            },
-                        )
-                    elif isinstance(event, DoneEvent):
-                        await self._publish_event(
-                            ctx.tenant_key,
-                            ctx.session_key,
-                            {
-                                "type": "done",
-                                "node": None,
-                                "data": {
-                                    "current_state": "expert",
-                                    "source": "system_activation",
-                                    "activation_kind": ctx.activation_kind,
-                                },
-                            },
-                        )
-                        if self._completion_event_repo is not None:
-                            await self._completion_event_repo.mark_consumed_by_activation(
-                                tenant_key=ctx.tenant_key,
-                                dedupe_key=str(ctx.payload_json.get("dedupe_key") or "") or None,
-                                ingress_id=ctx.ingress_id,
-                            )
-                        break
-                    elif isinstance(event, ErrorEvent):
-                        await self._publish_event(
-                            ctx.tenant_key,
-                            ctx.session_key,
-                            {
-                                "type": "error",
-                                "node": None,
-                                "data": {
-                                    "error": event.message,
-                                    "source": "system_activation",
-                                    "activation_kind": ctx.activation_kind,
-                                },
-                            },
-                        )
-                        break
+                    source_type=source_type,
+                    source_id=source_id,
+                )
             finally:
                 try:
                     await self._sessions.save_turn(ctx.session_key, ctx.tenant_key, messages_before)
                 except Exception as exc:
                     logger.warning("system activation save_turn failed: session={} err={}", ctx.session_key, exc)
+
+    async def _run_activation_generation(
+        self,
+        ctx: SystemActivationExecutionContext,
+        *,
+        loop: Any,
+        attention_packets: list[AttentionPacket],
+        source_type: str,
+        source_id: str,
+    ) -> None:
+        """Generate a read-only proactive notification without exposing tools."""
+        context_metadata = {
+            "tenant_key": ctx.tenant_key,
+            "session_key": ctx.session_key,
+            "entrypoint": "system_activation",
+            "activation_kind": ctx.activation_kind,
+            "runtime_task_id": str(ctx.payload_json.get("task_id") or ""),
+            "activation_source_type": source_type,
+            "activation_source_id": source_id,
+            "source_session_key": str(ctx.payload_json.get("source_session_key") or ""),
+        }
+        loop.normalize_message_window()
+        if loop.context_builder is not None:
+            messages = await loop.context_builder.build(
+                loop.messages,
+                dynamic_context_sections=[],
+                attention_packets=attention_packets,
+                metadata=context_metadata,
+                query=ctx.reminder_text,
+            )
+        else:
+            messages = loop._build_messages_from(loop.messages)
+
+        text_parts: list[str] = []
+        try:
+            async for chunk in loop.llm.stream_with_retry(messages, tools=None):
+                if isinstance(chunk, TextChunk):
+                    text_parts.append(chunk.token)
+                    await self._publish_event(
+                        ctx.tenant_key,
+                        ctx.session_key,
+                        {
+                            "type": "chunk",
+                            "node": "expert",
+                            "data": {
+                                "text": chunk.token,
+                                "source": "system_activation",
+                                "activation_kind": ctx.activation_kind,
+                            },
+                        },
+                    )
+                elif isinstance(chunk, ToolCallChunk):
+                    logger.warning(
+                        "system activation ignored tool call: tenant={} session={} kind={} tool={}",
+                        ctx.tenant_key,
+                        ctx.session_key,
+                        ctx.activation_kind,
+                        chunk.name,
+                    )
+            reply_text = "".join(text_parts).strip()
+            if reply_text:
+                loop.messages.append(AssistantMessage(reply_text))
+            await self._publish_event(
+                ctx.tenant_key,
+                ctx.session_key,
+                {
+                    "type": "done",
+                    "node": None,
+                    "data": {
+                        "current_state": "expert",
+                        "source": "system_activation",
+                        "activation_kind": ctx.activation_kind,
+                    },
+                },
+            )
+            if self._completion_event_repo is not None:
+                await self._completion_event_repo.mark_consumed_by_activation(
+                    tenant_key=ctx.tenant_key,
+                    dedupe_key=str(ctx.payload_json.get("dedupe_key") or "") or None,
+                    ingress_id=ctx.ingress_id,
+                )
+        except Exception as exc:
+            message = str(exc) or exc.__class__.__name__
+            await self._publish_event(
+                ctx.tenant_key,
+                ctx.session_key,
+                {
+                    "type": "error",
+                    "node": None,
+                    "data": {
+                        "error": message,
+                        "source": "system_activation",
+                        "activation_kind": ctx.activation_kind,
+                    },
+                },
+            )
 
     async def _drain(self, ingress_id: str, session_key: str) -> None:
         try:

@@ -55,7 +55,7 @@ turns:
       - first_token_non_empty: true
       - main_reply_non_empty: true
       - tool_called: load_skill
-      - tool_called: lookup_skincare_cabinet_product_status
+      - not_tool_called: lookup_skincare_cabinet_product_status
       - not_tool_called: analyze_image
       - not_tool_called: research_skincare_product
       - not_tool_called: confirm_skincare_cabinet_record
@@ -63,8 +63,6 @@ turns:
       - no_runtime_task_created: image_analysis
       - no_runtime_task_created: cabinet_product_research
       - no_runtime_task_created: skin_diary_generation
-    soft_checks:
-      - reply_contains: "护肤柜"
 
   - user: "这个是不是已经录过了？还需要我再入柜一次吗？"
     phase: measured
@@ -75,6 +73,7 @@ turns:
       - reply_non_empty: true
       - first_token_non_empty: true
       - main_reply_non_empty: true
+      - tool_called: lookup_skincare_cabinet_product_status
       - not_tool_called: confirm_skincare_cabinet_record
       - not_tool_called: research_skincare_product
       - not_tool_called: analyze_image

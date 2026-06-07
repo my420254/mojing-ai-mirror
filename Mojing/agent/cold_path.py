@@ -134,6 +134,8 @@ class ColdPathHook(PostrunHook):
                 )
                 continue
             dependency_type = item.get("dependency_type") or ""
+            if not await self._can_create_obligation(ctx, action_type, dependency_type):
+                continue
             evidence = _build_evidence(ctx, item)
             payload = _build_payload(ctx, item)
             if dependency_type == DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED:
@@ -176,6 +178,46 @@ class ColdPathHook(PostrunHook):
             )
 
         return created, cancelled
+
+    async def _can_create_obligation(
+        self,
+        ctx: TurnContext,
+        action_type: str,
+        dependency_type: str,
+    ) -> bool:
+        if (
+            action_type != ACTION_GENERATE_SKIN_DIARY
+            or dependency_type != DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED
+        ):
+            return True
+        finder = getattr(self._runtime_task_repo, "has_succeeded_task_for", None)
+        if not callable(finder):
+            logger.info(
+                "cold_path skip skin diary obligation: no image success checker tenant={} session={}",
+                ctx.tenant_key,
+                ctx.session_key,
+            )
+            return False
+        try:
+            has_succeeded_image = await finder(
+                tenant_key=ctx.tenant_key,
+                task_type="image_analysis",
+            )
+        except Exception as exc:
+            logger.warning(
+                "cold_path image success check failed tenant={} session={} err={}",
+                ctx.tenant_key,
+                ctx.session_key,
+                exc,
+            )
+            return False
+        if not has_succeeded_image:
+            logger.info(
+                "cold_path skip first-image skin diary obligation: tenant={} session={}",
+                ctx.tenant_key,
+                ctx.session_key,
+            )
+        return bool(has_succeeded_image)
 
     async def _bind_recent_active_image_dependency(
         self,
