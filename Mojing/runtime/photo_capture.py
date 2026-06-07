@@ -7,6 +7,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from Mojing.storage.image_repo import normalize_image_ref
+
 
 def _now_ms() -> int:
     return int(time.time() * 1000)
@@ -126,8 +128,8 @@ class PhotoCaptureCoordinator:
     ) -> dict[str, Any]:
         request_id = str(capture_request_id or "").strip()
         photo_id = str(photo_id or "").strip()
-        photo_url = str(photo_url or "").strip()
-        clean_photo_url = str(clean_photo_url or "").strip()
+        photo_url = normalize_image_ref(photo_url)
+        clean_photo_url = normalize_image_ref(clean_photo_url) or photo_url
 
         async with self._lock:
             if not request_id and photo_id:
