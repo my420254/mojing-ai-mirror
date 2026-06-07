@@ -58,7 +58,7 @@ def make_deep_research_timeout_min() -> int:
 def make_device_command_url() -> str:
     return os.getenv(
         "DEVICE_COMMAND_API_URL",
-        "https://www.onrunlab.com/mojing/app-api/agent/device/command",
+        "https://test.onrunlab.com/mojing/app-api/agent/device/command",
     )
 
 
@@ -69,7 +69,7 @@ def make_device_command_timeout_s() -> float:
 def make_device_status_url() -> str:
     return os.getenv(
         "DEVICE_STATUS_API_URL",
-        "https://www.onrunlab.com/mojing/app-api/agent/device/status",
+        "https://test.onrunlab.com/mojing/app-api/agent/device/status",
     )
 
 
