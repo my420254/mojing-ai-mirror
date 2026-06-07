@@ -4,13 +4,12 @@ This lane is deliberately outside the main ReactLoop:
 - no tools
 - no cold-path reminder
 - no main-agent dynamic sections
-- only a stable opener prompt plus shared conversation history
+- stable opener prompt in prefix cache plus a small dynamic conversation tail
 """
 
 from __future__ import annotations
 
 import hashlib
-import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Awaitable, Callable
@@ -19,14 +18,12 @@ from loguru import logger
 
 from simpleclaw.core.messages import AssistantMessage, ToolResultMessage, UserMessage
 from simpleclaw.llm.config import VolcengineConfig
+from simpleclaw.llm.chunks import TextChunk
 from simpleclaw.llm.volcengine import VolcengineLLM
-
-from Mojing.storage.llm_cache_repo import LLMCacheRepository, SessionCacheRecord
 
 _FIRST_TOKEN_PROMPT_DIR = Path(__file__).parent.parent / "workspace"
 _DEFAULT_FIRST_TOKEN_PROMPT_PATH = _FIRST_TOKEN_PROMPT_DIR / "first_token.md"
 _DEVICE_FIRST_TOKEN_PROMPT_DIR = _FIRST_TOKEN_PROMPT_DIR / "device"
-_CACHE_EXPIRE_S = 2 * 24 * 60 * 60
 _MAX_ACTIVE_WINDOW_CHARS = 3200
 _MAX_LAST_REPLY_CHARS = 1200
 _MEDIA_OPENER_SIGNAL = (
@@ -51,17 +48,17 @@ class _SharedContext:
 
 
 class FirstTokenAgent:
-    """Generate a short opener through a no-tools Responses session cache."""
+    """Generate a short opener through a no-tools Responses prefix cache."""
 
     provider = "volcengine"
     lane = "opener"
-    cache_mode = "session_chain"
+    cache_mode = "prefix"
 
     def __init__(
         self,
         *,
         llm: VolcengineLLM,
-        cache_repo: LLMCacheRepository,
+        cache_repo: Any | None = None,
         timeout_s: float = 0.8,
         enabled: bool = True,
     ) -> None:
@@ -110,7 +107,7 @@ class FirstTokenAgent:
         prompt_surface: str = "app",
         on_token: Callable[[str], Awaitable[None]] | None = None,
     ) -> FirstTokenResult | None:
-        """Stream a short opener, buffer it, then persist the session response id."""
+        """Stream a short opener using a cached stable prompt prefix."""
         if not self.enabled:
             return None
         resolved_lane = _normalize_agent_lane(agent_lane or _infer_agent_lane(session_key))
@@ -126,30 +123,23 @@ class FirstTokenAgent:
             consolidated_from=consolidated_from,
             history_offset=history_offset,
         )
-        record = await self._cache_repo.get_session_cache(
-            provider=self.provider,
-            lane=self.lane,
-            tenant_key=tenant_key,
-            session_key=session_key,
-            model=self.config.model,
-            thinking_type=_thinking_type(self.config),
-            cache_mode=self.cache_mode,
-            prompt_fingerprint=prompt_fingerprint,
-            context_version=shared.context_version,
+        messages = self._build_input(
+            shared,
+            user_message,
+            system_prompt,
+            agent_lane=resolved_lane,
+            prompt_surface=resolved_surface,
         )
-
-        input_items = self._build_input(record, shared, user_message, system_prompt)
         visible_parts: list[str] = []
         first_delta_logged = False
         logger.info(
-            "first_token start tenant={} session={} agent_lane={} model={} cache_hit={} input_items={} prev_resp={} active_chars={} last_reply_chars={}",
+            "first_token start tenant={} session={} agent_lane={} surface={} model={} cache_mode=prefix messages={} active_chars={} last_reply_chars={}",
             tenant_key,
             session_key,
             resolved_lane,
+            resolved_surface,
             self.config.model,
-            bool(record),
-            len(input_items),
-            (record.response_id if record else "")[:24],
+            len(messages),
             len(shared.active_window_text),
             len(shared.last_assistant_reply),
         )
@@ -167,98 +157,67 @@ class FirstTokenAgent:
             if on_token is not None and clipped:
                 await on_token(clipped)
 
-        response = await self._llm.stream_session(
-            input_items=input_items,
-            previous_response_id=record.response_id if record else None,
-            max_tokens=self.config.max_tokens,
-            temperature=self.config.temperature,
-            on_text=_on_text,
-        )
-        response_id = response.response_id
-        text = _normalize_opener("".join(visible_parts) or response.output_text)
+        async for chunk in self._llm.stream_with_retry(messages, tools=None):
+            if isinstance(chunk, TextChunk):
+                await _on_text(chunk.token)
+
+        text = _normalize_opener("".join(visible_parts))
         if not text:
-            await self._cache_repo.invalidate_session_cache(
-                provider=self.provider,
-                lane=self.lane,
-                tenant_key=tenant_key,
-                session_key=session_key,
-                cache_mode=self.cache_mode,
-            )
             return None
 
-        base_response_id = (record.base_response_id or record.response_id) if record else response_id
-        turn_count = (record.turn_count if record else 0) + 1
-        expire_at = int(time.time()) + _CACHE_EXPIRE_S
-        try:
-            await self._cache_repo.upsert_session_cache(
-                provider=self.provider,
-                lane=self.lane,
-                tenant_key=tenant_key,
-                session_key=session_key,
-                model=self.config.model,
-                thinking_type=_thinking_type(self.config),
-                cache_mode=self.cache_mode,
-                prompt_fingerprint=prompt_fingerprint,
-                context_version=shared.context_version,
-                main_consolidated_from=shared.context_version,
-                context_fingerprint=shared.context_fingerprint,
-                response_id=response_id,
-                base_response_id=base_response_id,
-                turn_count=turn_count,
-                expire_at=expire_at,
-                metadata={
-                    "agent_lane": resolved_lane,
-                    "cache_hit": bool(record),
-                    "last_reply_chars": len(shared.last_assistant_reply),
-                    "active_window_chars": len(shared.active_window_text),
-                    "streamed": bool(on_token),
-                },
-            )
-        except Exception as exc:
-            logger.warning(
-                "first_token session cache upsert failed tenant={} session={}: {}",
-                tenant_key, session_key, exc,
-            )
         logger.info(
-            "first_token generated tenant={} session={} cache_hit={} chars={} resp_id={}",
-            tenant_key, session_key, bool(record), len(text), response_id[:24],
+            "first_token generated tenant={} session={} cache_mode=prefix chars={}",
+            tenant_key, session_key, len(text),
         )
-        return FirstTokenResult(text=text, response_id=response_id, cache_hit=bool(record))
+        return FirstTokenResult(text=text, response_id="", cache_hit=False)
 
     def _build_input(
         self,
-        record: SessionCacheRecord | None,
         shared: _SharedContext,
         user_message: str,
         system_prompt: str,
+        *,
+        agent_lane: str = "main",
+        prompt_surface: str = "app",
     ) -> list[dict[str, Any]]:
-        if record is not None:
-            items: list[dict[str, Any]] = []
-            if shared.last_assistant_reply:
-                items.append({
-                    "type": "message",
-                    "role": "assistant",
-                    "content": (
-                        "上一轮最终回复，仅作为对话连续性上下文：\n"
-                        f"{shared.last_assistant_reply}"
-                    ),
-                })
-            items.append({"type": "message", "role": "user", "content": user_message})
-            return items
-
-        items = [{
-            "type": "message",
-            "role": "system",
-            "content": system_prompt,
-        }]
-        if shared.active_window_text:
-            items.append({
-                "type": "message",
+        dynamic_tail = _build_dynamic_tail(shared, user_message)
+        cache_lane = f"first_token:{_normalize_prompt_surface(prompt_surface)}:{_normalize_agent_lane(agent_lane)}"
+        return [
+            {
+                "role": "system",
+                "content": system_prompt,
+                "_cache_lane": cache_lane,
+                "_cache_tenant_key": "__first_token__",
+                "_cache_session_key": "__shared__",
+            },
+            {
                 "role": "user",
-                "content": "以下是近期共享对话历史，只用于保持上下文连续：\n" + shared.active_window_text,
-            })
-        items.append({"type": "message", "role": "user", "content": user_message})
-        return items
+                "content": dynamic_tail,
+            },
+        ]
+
+    def _build_input_items(
+        self,
+        shared: _SharedContext,
+        user_message: str,
+        system_prompt: str,
+        *,
+        agent_lane: str = "main",
+        prompt_surface: str = "app",
+    ) -> list[dict[str, Any]]:
+        """Compatibility helper for tests/debug renderers that expect Responses items."""
+        messages = self._build_input(
+            shared,
+            user_message,
+            system_prompt,
+            agent_lane=agent_lane,
+            prompt_surface=prompt_surface,
+        )
+        return [{
+            "type": "message",
+            "role": str(msg.get("role") or ""),
+            "content": str(msg.get("content") or ""),
+        } for msg in messages]
 
     def _prompt_for_lane(self, agent_lane: str, prompt_surface: str) -> tuple[str, str]:
         cache_key = f"{agent_lane}:{prompt_surface}"
@@ -270,6 +229,19 @@ class FirstTokenAgent:
         cached = (prompt, fingerprint)
         self._prompt_cache[cache_key] = cached
         return cached
+
+
+def _build_dynamic_tail(shared: _SharedContext, user_message: str) -> str:
+    sections: list[str] = []
+    if shared.active_window_text:
+        sections.append("【最近主对话】\n" + shared.active_window_text)
+    sections.append("【本轮输入】\n用户：" + str(user_message or "").strip())
+    return "\n\n".join(section for section in sections if section.strip()).strip()
+
+
+def _is_followed_by_assistant(messages: list, index: int) -> bool:
+    next_index = index + 1
+    return next_index < len(messages) and isinstance(messages[next_index], AssistantMessage)
 
 
 def _load_prompt(agent_lane: str = "main", prompt_surface: str = "app") -> str:
@@ -378,12 +350,14 @@ def _build_shared_context(
 
 def _render_active_window(messages: list) -> str:
     lines: list[str] = []
-    for msg in messages:
+    for index, msg in enumerate(messages):
         if isinstance(msg, UserMessage):
             text = _content_to_text(msg.content)
             if text:
                 lines.append(f"用户：{text}")
         elif isinstance(msg, AssistantMessage):
+            if _is_followed_by_assistant(messages, index):
+                continue
             if msg.content:
                 lines.append(f"助手：{msg.content}")
         elif isinstance(msg, ToolResultMessage):

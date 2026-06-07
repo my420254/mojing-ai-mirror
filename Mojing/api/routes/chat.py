@@ -108,6 +108,7 @@ async def _run_turn(
     capture_photo_enabled: bool = True,
     report_id: str | None = None,
     origin_session_key: str | None = None,
+    ingress_id: str | None = None,
     on_prompt_messages: Callable[[list[dict]], None] | None = None,
     on_attention_packets: Callable[[list[AttentionPacket]], None] | None = None,
 ) -> None:
@@ -139,6 +140,7 @@ async def _run_turn(
                 message_id=message_id,
                 report_id=report_id,
                 origin_session_key=origin_session_key,
+                ingress_id=ingress_id,
                 first_token_agent=first_token_agent,
                 on_first_token=_on_first_token if first_token_agent is not None else None,
                 on_first_token_status=(

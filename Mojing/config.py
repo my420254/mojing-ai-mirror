@@ -107,24 +107,22 @@ def make_hook_llm_config() -> VolcengineConfig:
     return VolcengineConfig(
         api_key=os.environ["VOLCENGINE_API_KEY"],
         api_base=os.getenv("VOLCENGINE_API_BASE"),
-        model=os.getenv("VOLCENGINE_HOOK_MODEL", "doubao-seed-2-0-lite-260215"),
+        model=os.getenv("VOLCENGINE_HOOK_MODEL", "doubao-seed-2-0-lite-260428"),
         thinking=False,
     )
 
 
 def make_first_token_llm_config() -> VolcengineConfig:
-    """first_token_llm 用的无工具 lite 模型，走 Responses session cache。"""
+    """first_token_llm 用的无工具 mini 模型，走 Responses prefix cache。"""
+    api_key = os.getenv("VOLCENGINE_FIRST_TOKEN_API_KEY", "").strip() or os.environ["VOLCENGINE_API_KEY"]
     return VolcengineConfig(
-        api_key=os.environ["VOLCENGINE_API_KEY"],
+        api_key=api_key,
         api_base=os.getenv("VOLCENGINE_API_BASE"),
-        model=os.getenv(
-            "VOLCENGINE_FIRST_TOKEN_MODEL",
-            os.getenv("VOLCENGINE_HOOK_MODEL", "doubao-seed-2-0-lite-260215"),
-        ),
+        model=os.getenv("VOLCENGINE_FIRST_TOKEN_MODEL", "doubao-seed-2-0-mini-260428"),
         temperature=float(os.getenv("FIRST_TOKEN_TEMPERATURE", "0.6")),
         max_tokens=int(os.getenv("FIRST_TOKEN_MAX_TOKENS", "48")),
         thinking=False,
-        prefix_cache=False,
+        prefix_cache=True,
     )
 
 
