@@ -6,7 +6,7 @@ import aiomysql
 
 
 async def ensure_schema(db: "Database") -> None:
-    """建表（IF NOT EXISTS），16 张表全覆盖，安全幂等。"""
+    """建表（IF NOT EXISTS），安全幂等。"""
     statements = [
         """
         CREATE TABLE IF NOT EXISTS nb_tenants (
@@ -138,11 +138,18 @@ async def ensure_schema(db: "Database") -> None:
             content_hash   VARCHAR(64)  NOT NULL,
             change_summary VARCHAR(512) NULL,
             change_source  VARCHAR(64)  NULL,
+            source_task_id VARCHAR(64)  NULL,
+            session_key    VARCHAR(256) NULL,
+            trace_id       VARCHAR(64)  NULL,
+            message_seq_start INT NULL,
+            message_seq_end   INT NULL,
             operator_id    VARCHAR(255) NULL,
             created_at     DATETIME NOT NULL,
             PRIMARY KEY (version_id),
             KEY idx_doc_versions        (doc_id, version_no),
-            KEY idx_doc_versions_tenant (tenant_key, doc_type, doc_name, version_no)
+            KEY idx_doc_versions_tenant (tenant_key, doc_type, doc_name, version_no),
+            KEY idx_doc_versions_source_task (source_task_id),
+            KEY idx_doc_versions_session (tenant_key, session_key, created_at)
         )
         """,
         """
@@ -331,6 +338,113 @@ async def ensure_schema(db: "Database") -> None:
             UNIQUE KEY uk_tenant_source_topic (tenant_key, source, topic),
             KEY idx_tenant_source (tenant_key, source)
         )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS nb_memory_ledgers (
+            ledger_id              VARCHAR(64)  NOT NULL PRIMARY KEY,
+            tenant_key             VARCHAR(128) NOT NULL,
+            session_key            VARCHAR(256) NOT NULL,
+            source                 VARCHAR(64)  NOT NULL DEFAULT 'main',
+            trigger_type           VARCHAR(64)  NOT NULL DEFAULT 'context_compression',
+            status                 VARCHAR(32)  NOT NULL DEFAULT 'queued',
+            runtime_task_id        VARCHAR(64)  NULL,
+            trace_id               VARCHAR(64)  NULL,
+
+            message_seq_start      INT          NULL,
+            message_seq_end        INT          NULL,
+            last_consolidated_from INT          NULL,
+            last_consolidated_to   INT          NULL,
+            dropped_count          INT          NOT NULL DEFAULT 0,
+            tokens_before          INT          NULL,
+            tokens_after           INT          NULL,
+            source_chunk_hash      CHAR(64)     NULL,
+
+            source_chunk_json      MEDIUMTEXT   NULL,
+            memory_before_json     MEDIUMTEXT   NULL,
+            memory_actions_json    MEDIUMTEXT   NULL,
+            memory_after_json      MEDIUMTEXT   NULL,
+            business_snapshot_json MEDIUMTEXT   NULL,
+
+            dream_status           VARCHAR(32)  NOT NULL DEFAULT 'pending',
+            last_error             TEXT         NULL,
+            metadata_json          JSON         NULL,
+            created_at             DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at             DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            completed_at           DATETIME     NULL,
+
+            KEY idx_memory_ledger_tenant_source (tenant_key, source, created_at),
+            KEY idx_memory_ledger_session (tenant_key, session_key, created_at),
+            KEY idx_memory_ledger_status (status, dream_status, created_at),
+            KEY idx_memory_ledger_task (runtime_task_id),
+            KEY idx_memory_ledger_trace (trace_id)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS nb_subagent_runs (
+            run_id                    VARCHAR(64)  NOT NULL PRIMARY KEY,
+            tenant_key                VARCHAR(128) NOT NULL,
+            session_key               VARCHAR(256) NOT NULL,
+            subagent_name             VARCHAR(64)  NOT NULL,
+            run_mode                  VARCHAR(32)  NOT NULL,
+            status                    VARCHAR(32)  NOT NULL DEFAULT 'candidate',
+
+            owner_type                VARCHAR(64)  NOT NULL DEFAULT 'manual',
+            owner_id                  VARCHAR(128) NULL,
+            runtime_task_id           VARCHAR(64)  NULL,
+            trace_id                  VARCHAR(64)  NULL,
+
+            objective                 TEXT         NULL,
+            input_refs_json           JSON         NULL,
+            payload_json              JSON         NULL,
+            permission_profile_json   JSON         NULL,
+            expected_artifacts_json   JSON         NULL,
+
+            summary                   TEXT         NULL,
+            reply_text                MEDIUMTEXT   NULL,
+            last_error                TEXT         NULL,
+            metadata_json             JSON         NULL,
+
+            created_at                DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            started_at                DATETIME     NULL,
+            completed_at              DATETIME     NULL,
+            updated_at                DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+            KEY idx_subagent_runs_tenant_session (tenant_key, session_key, created_at),
+            KEY idx_subagent_runs_subagent (tenant_key, subagent_name, status, created_at),
+            KEY idx_subagent_runs_owner (owner_type, owner_id),
+            KEY idx_subagent_runs_runtime_task (runtime_task_id),
+            KEY idx_subagent_runs_trace (trace_id),
+            KEY idx_subagent_runs_status (status, created_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS nb_subagent_artifacts (
+            artifact_id               VARCHAR(64)  NOT NULL PRIMARY KEY,
+            run_id                    VARCHAR(64)  NOT NULL,
+            tenant_key                VARCHAR(128) NOT NULL,
+            session_key               VARCHAR(256) NOT NULL,
+
+            artifact_type             VARCHAR(64)  NOT NULL,
+            status                    VARCHAR(32)  NOT NULL DEFAULT 'draft',
+
+            owner_type                VARCHAR(64)  NOT NULL DEFAULT 'manual',
+            owner_id                  VARCHAR(128) NULL,
+            artifact_key              VARCHAR(128) NULL,
+
+            content                   MEDIUMTEXT   NOT NULL,
+            source_refs_json          JSON         NULL,
+            metadata_json             JSON         NULL,
+
+            created_at                DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at                DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            applied_at                DATETIME     NULL,
+
+            KEY idx_subagent_artifacts_run (run_id),
+            KEY idx_subagent_artifacts_tenant_session (tenant_key, session_key, created_at),
+            KEY idx_subagent_artifacts_type (tenant_key, artifact_type, status, created_at),
+            KEY idx_subagent_artifacts_owner (owner_type, owner_id),
+            KEY idx_subagent_artifacts_status (status, created_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
         """,
         """
         CREATE TABLE IF NOT EXISTS nb_agent_obligations (
@@ -641,6 +755,54 @@ async def ensure_schema(db: "Database") -> None:
                 row = await cur.fetchone()
                 if row and row[0] == 0:
                     await cur.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+
+            # 迁移：文档版本表补齐来源追踪字段，供 dream / memory ledger 追溯长期文档副作用。
+            _document_version_columns: list[tuple[str, str]] = [
+                ("source_task_id", "VARCHAR(64) NULL AFTER change_source"),
+                ("session_key", "VARCHAR(256) NULL AFTER source_task_id"),
+                ("trace_id", "VARCHAR(64) NULL AFTER session_key"),
+                ("message_seq_start", "INT NULL AFTER trace_id"),
+                ("message_seq_end", "INT NULL AFTER message_seq_start"),
+            ]
+            for column, definition in _document_version_columns:
+                await cur.execute(
+                    """
+                    SELECT COUNT(*) FROM information_schema.COLUMNS
+                    WHERE TABLE_SCHEMA = DATABASE()
+                      AND TABLE_NAME   = 'nb_tenant_document_versions'
+                      AND COLUMN_NAME  = %s
+                    """,
+                    (column,),
+                )
+                row = await cur.fetchone()
+                if row and row[0] == 0:
+                    await cur.execute(
+                        f"ALTER TABLE nb_tenant_document_versions ADD COLUMN {column} {definition}"
+                    )
+
+            _document_version_indexes: list[tuple[str, str]] = [
+                (
+                    "idx_doc_versions_source_task",
+                    "ALTER TABLE nb_tenant_document_versions ADD KEY idx_doc_versions_source_task (source_task_id)",
+                ),
+                (
+                    "idx_doc_versions_session",
+                    "ALTER TABLE nb_tenant_document_versions ADD KEY idx_doc_versions_session (tenant_key, session_key, created_at)",
+                ),
+            ]
+            for index_name, ddl in _document_version_indexes:
+                await cur.execute(
+                    """
+                    SELECT COUNT(*) FROM information_schema.STATISTICS
+                    WHERE TABLE_SCHEMA = DATABASE()
+                      AND TABLE_NAME   = 'nb_tenant_document_versions'
+                      AND INDEX_NAME   = %s
+                    """,
+                    (index_name,),
+                )
+                row = await cur.fetchone()
+                if row and row[0] == 0:
+                    await cur.execute(ddl)
 
             # 迁移：护肤柜 user_id 从数值型切到字符串 tenant/user id，幂等。
             await cur.execute(

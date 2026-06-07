@@ -54,16 +54,20 @@ from Mojing.config import (
     make_weather_timeout_s,
 )
 from Mojing.runtime.activations import RuntimeActivationService, build_runtime_task_failure_activation
+from Mojing.runtime.dream_admission import MojingDreamAdmissionContextBuilder
 from Mojing.runtime.photo_capture import PhotoCaptureCoordinator
 from Mojing.runtime.streams import MojingTaskStream
+from Mojing.runtime.task_types import MojingTaskType
 from Mojing.storage.cron_repo import CronRepository
 from Mojing.storage.completion_event_repo import CompletionEventRepository
 from Mojing.storage.database import Database
 from Mojing.storage.deep_report_repo import DeepReportRepository
 from Mojing.storage.document_repo import DocumentRepository
 from Mojing.storage.action_usage_repo import ActionUsageRepository
+from Mojing.storage.dream_repo import DreamRepository
 from Mojing.storage.image_repo import ImageRepository
 from Mojing.storage.llm_cache_repo import LLMCacheRepository
+from Mojing.storage.memory_ledger_repo import MemoryLedgerRepository
 from Mojing.storage.memory_repo import MySQLMemory
 from Mojing.storage.obligation_repo import ObligationRepository
 from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
@@ -72,6 +76,7 @@ from Mojing.storage.session_repo import SessionRepository
 from Mojing.storage.session_store import SessionStore
 from Mojing.storage.skin_diary_result_repo import SkinDiaryResultRepository
 from Mojing.storage.skin_profile_repo import SkinProfileRepository
+from Mojing.storage.subagent_runtime_repo import SubagentRuntimeRepository
 from Mojing.storage.subagent_store import SubagentStore
 from Mojing.storage.tenant_state_repo import TenantStateRepository
 from Mojing.storage.tool_invocation_repo import ToolInvocationRepository
@@ -115,6 +120,8 @@ class AppContainer:
     tool_invocation_repo: ToolInvocationRepository
     action_usage_repo: ActionUsageRepository
     completion_event_repo: CompletionEventRepository
+    subagent_runtime_repo: SubagentRuntimeRepository
+    dream_repo: DreamRepository
 
     # 后台 Worker tasks
     worker_tasks: list[asyncio.Task] = field(default_factory=list)
@@ -123,6 +130,8 @@ class AppContainer:
 async def build_container() -> AppContainer:
     """初始化所有依赖，启动后台 Worker，返回 AppContainer。"""
     from Mojing.storage.database import ensure_schema
+    app_container_ref: dict[str, AppContainer] = {}
+
     db = Database(**make_db_kwargs())
     await db.connect()
     await ensure_schema(db)
@@ -152,6 +161,7 @@ async def build_container() -> AppContainer:
     tenant_state_repo      = TenantStateRepository(db)
     tool_invocation_repo   = ToolInvocationRepository(db)
     action_usage_repo      = ActionUsageRepository(db)
+    subagent_runtime_repo  = SubagentRuntimeRepository(db)
 
     from Mojing.agent.cron_scheduler import CronScheduler
     from Mojing.subagent.deep_report import DeepReportSubagent
@@ -201,7 +211,9 @@ async def build_container() -> AppContainer:
 
     cron_repo        = CronRepository(db)
     task_repo        = RuntimeTaskRepository(db)
+    memory_ledger_repo = MemoryLedgerRepository(db)
     completion_event_repo = CompletionEventRepository(db)
+    dream_repo = DreamRepository(db)
     task_queue       = make_task_queue()
     task_consumer_group = make_task_consumer_group()
     task_stream_prefix = make_task_stream_prefix()
@@ -338,7 +350,11 @@ async def build_container() -> AppContainer:
 
     first_token_agent = (
         FirstTokenAgent(
-            llm=VolcengineLLM(make_first_token_llm_config()),
+            llm=VolcengineLLM(
+                make_first_token_llm_config(),
+                cache_repo=llm_cache_repo,
+                prefix_cache_lane="first_token",
+            ),
             cache_repo=llm_cache_repo,
             timeout_s=make_first_token_timeout_s(),
             enabled=True,
@@ -355,10 +371,18 @@ async def build_container() -> AppContainer:
     )
 
     main_compressor        = ContextCompressor(max_tokens=2200, target_tokens=1000, min_keep_tokens=600)
-    main_memory_extractor  = make_memory_extract_submitter(runtime=runtime, source="main")
+    main_memory_extractor  = make_memory_extract_submitter(
+        runtime=runtime,
+        source="main",
+        memory_ledger_store=memory_ledger_repo,
+    )
     subagent_compressor    = ContextCompressor(max_tokens=2200, target_tokens=1000, min_keep_tokens=600)
     subagent_memory_extractors = {
-        sub.memory_source(): make_memory_extract_submitter(runtime=runtime, source=sub.memory_source())
+        sub.memory_source(): make_memory_extract_submitter(
+            runtime=runtime,
+            source=sub.memory_source(),
+            memory_ledger_store=memory_ledger_repo,
+        )
         for sub in subagents
     }
 
@@ -371,6 +395,7 @@ async def build_container() -> AppContainer:
         tenant_state_repo=tenant_state_repo,
         compressor=main_compressor,
         memory_extractor=main_memory_extractor,
+        memory_ledger_store=memory_ledger_repo,
     )
     logger.info("SessionStore 就绪")
 
@@ -382,6 +407,8 @@ async def build_container() -> AppContainer:
         postprocess_runtime=runtime,
         compressor=subagent_compressor,
         memory_extractors=subagent_memory_extractors,
+        memory_ledger_store=memory_ledger_repo,
+        subagent_runtime_repo=subagent_runtime_repo,
         publish_fn=event_hub.publish,
     )
     logger.info("SubagentStore 就绪：subagents={}", [a.name for a in subagents])
@@ -452,6 +479,9 @@ async def build_container() -> AppContainer:
         make_structured_memory_executor,
         make_subagent_dispatch_executor,
     )
+    from simpleclaw.dream import DreamExecutor, DreamScheduler
+    from Mojing.dream import MojingDreamSubagentRunner
+    from Mojing.runtime.dream_monitor import MemoryLedgerDreamMonitor
     from Mojing.runtime.triggered_monitor import WaitExternalTaskMonitor
     from Mojing.runtime.worker import TaskWorker
 
@@ -540,7 +570,13 @@ async def build_container() -> AppContainer:
     )
     memory_extract_worker = _make_worker(
         MojingTaskStream.MEMORY_EXTRACT,
-        {"memory_extract": make_memory_extract_executor(llm=hook_llm, db=db)},
+        {"memory_extract": make_memory_extract_executor(
+            llm=hook_llm,
+            db=db,
+            memory_ledger_store=memory_ledger_repo,
+            runtime_task_repo=task_repo,
+            document_repo=doc_repo,
+        )},
     )
     cabinet_product_worker = _make_worker(
         MojingTaskStream.CABINET_PRODUCT,
@@ -567,7 +603,36 @@ async def build_container() -> AppContainer:
         {
             "deep_research":    make_deep_research_executor(endpoint_url=_deep_research_url),
             "subagent_dispatch": make_subagent_dispatch_executor(subagent_store),
+            "dream": DreamExecutor(
+                store=dream_repo,
+                runner=MojingDreamSubagentRunner(
+                    db=db,
+                    memory_ledger_repo=memory_ledger_repo,
+                    session_repo=repo,
+                    document_repo=doc_repo,
+                    runtime_task_repo=task_repo,
+                    llm=hook_llm,
+                ),
+            ),
         },
+    )
+    dream_scheduler = DreamScheduler(
+        store=dream_repo,
+        runtime=runtime,
+        stream=MojingTaskStream.BACKGROUND,
+        task_type=MojingTaskType.DREAM,
+    )
+    dream_admission = MojingDreamAdmissionContextBuilder(
+        ingress_getter=lambda: (
+            app_container_ref["container"].main_session_ingress
+            if "container" in app_container_ref
+            else None
+        ),
+    )
+    dream_monitor = MemoryLedgerDreamMonitor(
+        memory_ledger_repo=memory_ledger_repo,
+        scheduler=dream_scheduler,
+        admission_context_factory=dream_admission.build,
     )
 
     wait_external_task_monitor = WaitExternalTaskMonitor(
@@ -599,11 +664,13 @@ async def build_container() -> AppContainer:
         asyncio.create_task(deep_research_worker.run(), name="worker-deep-research"),
         asyncio.create_task(subagent_dispatch_worker.run(), name="worker-subagent-dispatch"),
         asyncio.create_task(background_worker.run(), name="worker-background-legacy"),
+        asyncio.create_task(dream_monitor.run(), name="worker-dream-monitor"),
         asyncio.create_task(wait_external_task_monitor.run(), name="worker-wait-external-monitor"),
     ]
     logger.info(
         "TaskWorkers 已启动：postprocess / obligation_extract / image_analysis / memory_extract / "
-        "skin_diary / cabinet_product / deep_research / subagent_dispatch / wait_external-monitor / background(legacy)"
+        "skin_diary / cabinet_product / deep_research / subagent_dispatch / dream-monitor / "
+        "wait_external-monitor / background(legacy)"
     )
 
     app_container = AppContainer(
@@ -635,6 +702,8 @@ async def build_container() -> AppContainer:
         tool_invocation_repo=tool_invocation_repo,
         action_usage_repo=action_usage_repo,
         completion_event_repo=completion_event_repo,
+        subagent_runtime_repo=subagent_runtime_repo,
+        dream_repo=dream_repo,
         worker_tasks=worker_tasks,
     )
 
@@ -660,6 +729,7 @@ async def build_container() -> AppContainer:
             capture_photo_enabled=ctx.capture_photo_enabled,
             report_id=ctx.report_id,
             origin_session_key=ctx.origin_session_key,
+            ingress_id=ctx.ingress_id,
             on_prompt_messages=ctx.on_prompt_messages,
             on_attention_packets=ctx.on_attention_packets,
         )
@@ -670,4 +740,5 @@ async def build_container() -> AppContainer:
         publish_event=event_hub.publish,
         completion_event_repo=completion_event_repo,
     )
+    app_container_ref["container"] = app_container
     return app_container

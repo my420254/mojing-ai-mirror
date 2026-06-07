@@ -74,6 +74,7 @@ class DreamScheduler:
         await self._store.update_candidate_status(candidate.candidate_id, "admitted")
         job = DreamJob.from_candidate(candidate)
         await self._store.save_job(job)
+        await self._store.update_candidate_status(candidate.candidate_id, "superseded")
 
         queue_message_id: str | None = None
         if self._runtime is not None:

@@ -444,3 +444,20 @@ turns:
       - reply_not_contains: "产品图"
     soft_checks:
       - runtime_task_created: memory_extract
+
+  - user: "[scenario_action] wait for dream memory review"
+    phase: setup
+    measure: false
+    scenario_action:
+      name: wait_for_side_effects
+    wait_side_effects_s: 600
+    wait_until_timeout_s: 600
+    wait_until_interval_s: 10
+    wait_until:
+      - runtime_task_created: dream
+      - runtime_task_succeeded: dream
+    hard_assertions:
+      - reply_non_empty: true
+    soft_checks:
+      - runtime_task_created: dream
+      - runtime_task_succeeded: dream

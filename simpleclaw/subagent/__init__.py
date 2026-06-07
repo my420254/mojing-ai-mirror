@@ -6,5 +6,28 @@ SubagentRunner — 无状态执行器（包装 ReactLoop，持久化由调用方
 
 from simpleclaw.subagent.base import SubagentBase
 from simpleclaw.subagent.runner import SubagentRunner
+from simpleclaw.subagent.runtime import (
+    SubagentArtifact,
+    SubagentArtifactStatus,
+    SubagentPermission,
+    SubagentRunMode,
+    SubagentRunOwnerType,
+    SubagentRunRequest,
+    SubagentRunResult,
+    SubagentRunStatus,
+    subagent_run_scope_key,
+)
 
-__all__ = ["SubagentBase", "SubagentRunner"]
+__all__ = [
+    "SubagentBase",
+    "SubagentRunner",
+    "SubagentArtifact",
+    "SubagentArtifactStatus",
+    "SubagentPermission",
+    "SubagentRunMode",
+    "SubagentRunOwnerType",
+    "SubagentRunRequest",
+    "SubagentRunResult",
+    "SubagentRunStatus",
+    "subagent_run_scope_key",
+]

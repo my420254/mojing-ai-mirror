@@ -11,7 +11,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Awaitable, Callable, TYPE_CHECKING
 
@@ -20,20 +22,33 @@ from loguru import logger
 from simpleclaw.core.messages import AssistantMessage, ToolCall, ToolResultMessage, UserMessage
 from simpleclaw.llm.base import LLMProvider
 from simpleclaw.llm.chunks import TextChunk
+from simpleclaw.memory.ledger import MemorySnapshot
+from simpleclaw.memory.ledger_store import MemoryLedgerStore
 from simpleclaw.runtime.services import RuntimeServices
 from simpleclaw.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
 
+from Mojing.memory.business_snapshot import MojingMemoryBusinessSnapshotBuilder
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.storage.memory_repo import MySQLMemory
 
 if TYPE_CHECKING:
     from Mojing.storage.database import Database
+    from Mojing.storage.document_repo import DocumentRepository
+    from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
 
 
 _COMPRESSION_PROMPT_PATH = Path(__file__).parent.parent / "workspace" / "compression_memory.md"
 
 _MAX_MEMORY_SLOTS = 20
 _MEMORY_MERGE_HINT_THRESHOLD = 15
+
+
+@dataclass(slots=True)
+class MemoryExtractionOutcome:
+    memory_before: MemorySnapshot
+    memory_actions: list[dict[str, Any]]
+    memory_after: MemorySnapshot
+    business_snapshot: dict[str, Any]
 
 
 def load_compression_template() -> str:
@@ -46,7 +61,7 @@ def load_compression_template() -> str:
 # 公共入口
 # ------------------------------------------------------------------
 
-ExtractCallback = Callable[[str, list], Awaitable[None]]
+ExtractCallback = Callable[..., Awaitable[None]]
 
 
 def make_memory_extractor(
@@ -88,28 +103,73 @@ def make_memory_extract_submitter(
     *,
     runtime: RuntimeServices,
     source: str = "main",
+    memory_ledger_store: MemoryLedgerStore | None = None,
 ) -> ExtractCallback:
     """返回一个 async 回调 (tenant_key, dropped_messages) -> None。
 
     新实现不再直接执行提取，而是把 memory_extract durable task 入队。
     """
 
-    async def submit(tenant_key: str, dropped_messages: list) -> None:
+    async def submit(
+        tenant_key: str,
+        dropped_messages: list,
+        *,
+        session_key: str = "",
+        ledger_id: str | None = None,
+        last_consolidated_from: int | None = None,
+        last_consolidated_to: int | None = None,
+        message_seq_start: int | None = None,
+        message_seq_end: int | None = None,
+        trigger_type: str = "context_compression",
+        tokens_before: int | None = None,
+        tokens_after: int | None = None,
+    ) -> None:
         if not dropped_messages:
             return
+        serialized = _serialize_messages(dropped_messages)
         task = TaskEnvelope(
             task_type="memory_extract",
             payload={
                 "tenant_key": tenant_key,
+                "session_key": session_key,
                 "source": source,
-                "dropped_messages": _serialize_messages(dropped_messages),
+                "dropped_messages": serialized,
+                "ledger_id": ledger_id or "",
+                "last_consolidated_from": last_consolidated_from,
+                "last_consolidated_to": last_consolidated_to,
+                "message_seq_start": message_seq_start,
+                "message_seq_end": message_seq_end,
+                "trigger_type": trigger_type,
+                "tokens_before": tokens_before,
+                "tokens_after": tokens_after,
+                "source_chunk_hash": _source_chunk_hash(serialized),
             },
             stream=MojingTaskStream.MEMORY_EXTRACT,
             tenant_key=tenant_key,
+            session_key=session_key or None,
             scope_key=f"memory_extract:{tenant_key}:{source}",
             service_role="mojing:memory-extract",
         )
-        await runtime.submit_task(task)
+        try:
+            await runtime.submit_task(task)
+        except Exception as exc:
+            if memory_ledger_store is not None and ledger_id:
+                await memory_ledger_store.update_ledger(
+                    ledger_id,
+                    status="failed",
+                    runtime_task_id=task.task_id,
+                    trace_id=task.trace_id,
+                    last_error=f"memory_extract enqueue failed: {exc}",
+                    completed=True,
+                )
+            raise
+        if memory_ledger_store is not None and ledger_id:
+            await memory_ledger_store.update_ledger(
+                ledger_id,
+                runtime_task_id=task.task_id,
+                trace_id=task.trace_id,
+                metadata={"queue_submitted": True},
+            )
 
     return submit
 
@@ -118,6 +178,9 @@ def make_memory_extract_executor(
     *,
     llm: LLMProvider,
     db: "Database",
+    memory_ledger_store: MemoryLedgerStore | None = None,
+    runtime_task_repo: "RuntimeTaskRepository | None" = None,
+    document_repo: "DocumentRepository | None" = None,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
     """消费 memory_extract durable task。"""
 
@@ -126,32 +189,72 @@ def make_memory_extract_executor(
     async def execute(task: TaskEnvelope) -> TaskExecutionResult:
         payload = task.payload
         tenant_key = payload.get("tenant_key") or task.tenant_key or ""
+        session_key = str(payload.get("session_key") or task.session_key or "")
         source = str(payload.get("source") or "main")
         serialized = payload.get("dropped_messages") or []
+        ledger_id = str(payload.get("ledger_id") or "").strip()
+        if ledger_id and memory_ledger_store is not None:
+            await memory_ledger_store.update_ledger(
+                ledger_id,
+                status="extracting",
+                runtime_task_id=task.task_id,
+                trace_id=task.trace_id,
+            )
         if not template:
+            await _mark_ledger_skipped(memory_ledger_store, ledger_id, "memory_extract template missing")
             return TaskExecutionResult.noop(summary="memory_extract template missing")
         if not tenant_key or not isinstance(serialized, list) or not serialized:
+            await _mark_ledger_skipped(memory_ledger_store, ledger_id, "memory_extract payload empty")
             return TaskExecutionResult.noop(summary="memory_extract payload empty")
         try:
             dropped_messages = _deserialize_messages(serialized)
             if not dropped_messages:
+                await _mark_ledger_skipped(memory_ledger_store, ledger_id, "memory_extract dropped messages empty")
                 return TaskExecutionResult.noop(summary="memory_extract dropped messages empty")
-            await _run_extraction(
+            outcome = await _run_extraction(
                 llm=llm,
                 db=db,
                 template=template,
                 tenant_key=tenant_key,
+                session_key=session_key,
                 source=source,
                 dropped_messages=dropped_messages,
+                serialized_messages=serialized,
+                business_snapshot_builder=MojingMemoryBusinessSnapshotBuilder(
+                    runtime_task_repo=runtime_task_repo,
+                    document_repo=document_repo,
+                ),
             )
         except Exception as exc:
+            if ledger_id and memory_ledger_store is not None:
+                await memory_ledger_store.update_ledger(
+                    ledger_id,
+                    status="failed",
+                    last_error=str(exc),
+                    completed=True,
+                )
             return TaskExecutionResult.failed(
                 str(exc),
                 summary=f"memory_extract failed: {exc}",
             )
+        if ledger_id and memory_ledger_store is not None:
+            await memory_ledger_store.update_ledger(
+                ledger_id,
+                status="applied",
+                memory_before=outcome.memory_before,
+                memory_actions=outcome.memory_actions,
+                memory_after=outcome.memory_after,
+                business_snapshot=outcome.business_snapshot,
+                completed=True,
+            )
         return TaskExecutionResult.succeeded(
             summary=f"memory_extract completed for source={source}",
-            details={"source": source, "dropped_count": len(serialized)},
+            details={
+                "source": source,
+                "dropped_count": len(serialized),
+                "memory_actions": len(outcome.memory_actions),
+                "ledger_id": ledger_id,
+            },
         )
 
     return execute
@@ -169,13 +272,38 @@ async def _run_extraction(
     tenant_key: str,
     source: str,
     dropped_messages: list,
-) -> None:
-    chunk_text = _messages_to_text(dropped_messages)
-    if not chunk_text.strip():
-        return
-
+    session_key: str = "",
+    serialized_messages: list[dict[str, Any]] | None = None,
+    business_snapshot_builder: MojingMemoryBusinessSnapshotBuilder | None = None,
+) -> MemoryExtractionOutcome:
+    serialized_messages = serialized_messages or _serialize_messages(dropped_messages)
+    business_snapshot = _business_snapshot_from_serialized(
+        serialized_messages,
+        tenant_key=tenant_key,
+        session_key=session_key,
+        source=source,
+    )
+    if business_snapshot_builder is not None:
+        business_snapshot = await business_snapshot_builder.build(
+            tenant_key=tenant_key,
+            session_key=session_key,
+            source=source,
+            source_chunk=serialized_messages,
+            base_snapshot=business_snapshot,
+        )
     memory = MySQLMemory(db=db, tenant_key=tenant_key, source=source)
     current_memories = await memory.retrieve(top_k=_MAX_MEMORY_SLOTS)
+    memory_before = _memory_snapshot(current_memories, source=source)
+
+    chunk_text = _messages_to_text(dropped_messages)
+    if not chunk_text.strip():
+        return MemoryExtractionOutcome(
+            memory_before=memory_before,
+            memory_actions=[],
+            memory_after=memory_before,
+            business_snapshot=business_snapshot,
+        )
+
     used = len(current_memories)
     slot_line = f"槽位已用 {used}/{_MAX_MEMORY_SLOTS}"
     if used >= _MEMORY_MERGE_HINT_THRESHOLD:
@@ -199,20 +327,38 @@ async def _run_extraction(
 
     raw = await _llm_complete(llm, prompt, max_tokens=1024)
     if not raw or raw == "{}":
-        return
+        return MemoryExtractionOutcome(
+            memory_before=memory_before,
+            memory_actions=[],
+            memory_after=memory_before,
+            business_snapshot=business_snapshot,
+        )
 
     data = _parse_json_safe(raw)
     if data is None:
         logger.warning("memory_extract JSON parse failed raw={}", raw[:200])
-        return
+        return MemoryExtractionOutcome(
+            memory_before=memory_before,
+            memory_actions=[],
+            memory_after=memory_before,
+            business_snapshot={**business_snapshot, "parse_failed": True, "raw_excerpt": raw[:500]},
+        )
 
     actions = (data.get("memory_actions") or [])[:4]
+    applied_actions: list[dict[str, Any]] = []
     for action_obj in actions:
-        await _execute_memory_action(action_obj, current_memories, memory)
+        applied_actions.append(await _execute_memory_action(action_obj, current_memories, memory))
+    memory_after = _memory_snapshot(await memory.retrieve(top_k=_MAX_MEMORY_SLOTS), source=source)
 
     logger.info(
         "memory_extract done tenant={} source={} dropped={} actions={}",
-        tenant_key, source, len(dropped_messages), len(actions),
+        tenant_key, source, len(dropped_messages), len(applied_actions),
+    )
+    return MemoryExtractionOutcome(
+        memory_before=memory_before,
+        memory_actions=applied_actions,
+        memory_after=memory_after,
+        business_snapshot=business_snapshot,
     )
 
 
@@ -220,8 +366,9 @@ async def _execute_memory_action(
     action_obj: dict[str, Any],
     current_memories: list,
     memory: MySQLMemory,
-) -> None:
+) -> dict[str, Any]:
     """执行一条 memory_action（create / append / update / merge）。"""
+    record = dict(action_obj)
     action = action_obj.get("action", "")
     try:
         if action == "create":
@@ -267,13 +414,91 @@ async def _execute_memory_action(
                 )
                 await memory.delete(from_mem.key)
                 logger.debug("memory_extract merge: '{}' → '{}' 完成", from_mem.key, into_mem.key)
+        record["status"] = "applied"
     except Exception as exc:
+        record["status"] = "failed"
+        record["error"] = str(exc)
         logger.warning("memory_extract action={} 失败：{}", action, exc)
+    return record
 
 
 # ------------------------------------------------------------------
 # 辅助工具
 # ------------------------------------------------------------------
+
+async def _mark_ledger_skipped(
+    memory_ledger_store: MemoryLedgerStore | None,
+    ledger_id: str,
+    reason: str,
+) -> None:
+    if memory_ledger_store is None or not ledger_id:
+        return
+    await memory_ledger_store.update_ledger(
+        ledger_id,
+        status="skipped",
+        last_error=reason,
+        completed=True,
+    )
+
+
+def _memory_snapshot(items: list, *, source: str) -> MemorySnapshot:
+    return MemorySnapshot(
+        items=[
+            {
+                "key": str(getattr(item, "key", "") or ""),
+                "description": str(getattr(item, "description", "") or ""),
+                "content": str(getattr(item, "content", "") or ""),
+            }
+            for item in items
+        ],
+        metadata={"source": source, "count": len(items)},
+    )
+
+
+def _business_snapshot_from_serialized(
+    messages: list[dict[str, Any]],
+    *,
+    tenant_key: str,
+    session_key: str,
+    source: str,
+) -> dict[str, Any]:
+    tool_calls: list[dict[str, Any]] = []
+    tool_results: list[dict[str, Any]] = []
+    roles: dict[str, int] = {}
+    for index, msg in enumerate(messages):
+        role = str(msg.get("role") or "").strip()
+        roles[role] = roles.get(role, 0) + 1
+        if role == "assistant":
+            for call in msg.get("tool_calls") or []:
+                if not isinstance(call, dict):
+                    continue
+                tool_calls.append({
+                    "message_index": index,
+                    "tool_call_id": str(call.get("id") or ""),
+                    "tool_name": str(call.get("name") or ""),
+                    "arguments": call.get("arguments") if isinstance(call.get("arguments"), dict) else {},
+                })
+        elif role == "tool":
+            tool_results.append({
+                "message_index": index,
+                "tool_call_id": str(msg.get("call_id") or ""),
+                "result_excerpt": str(msg.get("content") or "")[:1000],
+            })
+    return {
+        "tenant_key": tenant_key,
+        "session_key": session_key,
+        "source": source,
+        "message_count": len(messages),
+        "roles": roles,
+        "tool_calls": tool_calls,
+        "tool_results": tool_results,
+    }
+
+
+def _source_chunk_hash(messages: list[dict[str, Any]]) -> str:
+    raw = json.dumps(messages, ensure_ascii=False, sort_keys=True, default=str)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
 
 async def _llm_complete(llm: LLMProvider, prompt: str, max_tokens: int) -> str:
     parts: list[str] = []

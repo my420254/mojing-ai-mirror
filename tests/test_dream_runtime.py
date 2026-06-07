@@ -65,6 +65,7 @@ class DreamRuntimeTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(runtime.tasks[0].task_type, "dream")
         self.assertEqual(runtime.tasks[0].scope_key, "dream:tenant-1:main:tenant-1:default")
         self.assertEqual(runtime.tasks[0].payload["input_cursor"], "msg:42")
+        self.assertEqual(store.candidates[candidate.candidate_id].status, "superseded")
         self.assertEqual(store.jobs[result.job.job_id].status, "queued")  # type: ignore[union-attr]
 
     async def test_executor_persists_artifacts_and_marks_succeeded(self) -> None:

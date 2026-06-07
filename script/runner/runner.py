@@ -40,7 +40,6 @@ from Mojing.agent.first_token import (
     _build_shared_context,
     _infer_agent_lane,
     _normalize_agent_lane,
-    _thinking_type,
     build_first_token_continuation_instruction,
     build_first_token_user_message,
     join_first_token_reply,
@@ -2726,30 +2725,17 @@ async def _capture_first_token_prompt(
         consolidated_from=consolidated_from,
         history_offset=history_offset,
     )
-    record = await first_token_agent._cache_repo.get_session_cache(
-        provider=first_token_agent.provider,
-        lane=first_token_agent.lane,
-        tenant_key=tenant_key,
-        session_key=session_key,
-        model=first_token_agent.config.model,
-        thinking_type=_thinking_type(first_token_agent.config),
-        cache_mode=first_token_agent.cache_mode,
-        prompt_fingerprint=prompt_fingerprint,
-        context_version=shared.context_version,
+    del tenant_key, prompt_fingerprint
+    messages = first_token_agent._build_input(
+        shared,
+        user_message,
+        system_prompt,
+        agent_lane=resolved_lane,
+        prompt_surface=prompt_surface,
     )
-    items = first_token_agent._build_input(record, shared, user_message, system_prompt)
-    messages = [
-        {
-            "role": str(item.get("role") or ""),
-            "content": item.get("content") or "",
-        }
-        for item in items
-        if isinstance(item, dict) and item.get("type") == "message"
-    ]
     return {
         "agent_lane": resolved_lane,
-        "cache_hit": bool(record),
-        "previous_response_id": (record.response_id if record else ""),
+        "cache_mode": "prefix",
         "context_version": shared.context_version,
         "active_window_chars": len(shared.active_window_text),
         "last_reply_chars": len(shared.last_assistant_reply),
@@ -2767,6 +2753,8 @@ def _render_prompt_capture_markdown(title: str, capture: dict[str, Any]) -> str:
         lines.append(f"agent_lane: {capture.get('agent_lane')}")
     if capture.get("cache_hit") is not None:
         lines.append(f"cache_hit: {capture.get('cache_hit')}")
+    if capture.get("cache_mode"):
+        lines.append(f"cache_mode: {capture.get('cache_mode')}")
     if capture.get("previous_response_id"):
         lines.append(f"previous_response_id: {capture.get('previous_response_id')}")
     if capture.get("context_version") is not None:

@@ -10,9 +10,12 @@ from __future__ import annotations
 import time
 import uuid
 from dataclasses import asdict, dataclass, field
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from simpleclaw.runtime.task_protocol import BACKGROUND_STREAM, TaskEnvelope, TaskStream
+
+if TYPE_CHECKING:
+    from simpleclaw.dream.signal import DreamSignal
 
 
 DreamTrigger = Literal[
@@ -78,6 +81,15 @@ class DreamCandidate:
     candidate_id: str = field(default_factory=lambda: make_dream_id("dreamcand"))
     created_at_ms: int = field(default_factory=now_ms)
     updated_at_ms: int = field(default_factory=now_ms)
+
+    @classmethod
+    def from_signal(
+        cls,
+        signal: DreamSignal,
+        *,
+        trigger: DreamTrigger = "system_monitor",
+    ) -> "DreamCandidate":
+        return signal.to_candidate(trigger=trigger)
 
     @property
     def scope_key(self) -> str:
