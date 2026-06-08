@@ -1,0 +1,87 @@
+# ============================================================
+# MEM05 · 皮肤趋势 Dream 合并 — Phase-2 dream skin-apply 路径验证
+# 验证 dream subagent 可读取代码算出的皮肤趋势事实，
+# 并通过 UpsertMemoryEntryTool（skin_apply_allowed=True）
+# 在 source='main'/memory_type='skin' 下写入整合记忆。
+#
+# 运行命令（从 SimpleClaw/ 目录）：
+#   python -m script.runner.runner --scenario script/scenarios/memory/MEM05_skin_trend_dream_merge.yaml
+#
+# 注意：runner 内不启动 MemoryLedgerDreamMonitor，dream 不会在场景中
+# 自动触发。Phase-2 dream apply 路径通过独立验证脚本覆盖：
+#   python -m script.runner.verify_dream_skin_apply
+# ============================================================
+#
+# ── 验证目标 ───────────────────────────────────────────────
+# 1. seed 两条 skin_profiles（鼻翼黑头 轻度@2026-05-20、重度@2026-06-02），
+#    形成清晰的加重趋势。
+# 2. seed 两条 source=main/memory_type=skin 的重复记忆条目，
+#    模拟 dream 应当整合的冗余状态。
+# 3. T1 询问鼻翼黑头汇总，hard_assertion: reply_non_empty。
+# 4. T2 等副作用落地（memory_extract 等后台任务）。
+# ============================================================
+
+id: MEM05_skin_trend_dream_merge
+name: 皮肤趋势 Dream 合并
+description: |
+  播种鼻翼黑头轻→重趋势 skin_profiles + 两条冗余 skin 记忆，
+  验证主对话路径（记忆读取、趋势回复）正常，
+  同时为 dream skin-apply 路径提供数据基础。
+  dream 自动触发不在 runner 内，见 verify_dream_skin_apply.py。
+agent: main
+initial_stage: explore
+wait_side_effects_s: 2
+
+seed:
+  skin_profiles:
+    - image_url: "http://example.test/mem05_d1.jpg"
+      created_at: "2026-05-20 09:00:00"
+      overall_state: "鼻翼黑头轻度，整体稳定。"
+      signals:
+        - signalCode: "黑头"
+          severity: "轻度"
+          locationText: "鼻翼"
+          careSuggestion: "温和清洁"
+    - image_url: "http://example.test/mem05_d2.jpg"
+      created_at: "2026-06-02 09:00:00"
+      overall_state: "鼻翼黑头明显加重，需要重点关注。"
+      signals:
+        - signalCode: "黑头"
+          severity: "重度"
+          locationText: "鼻翼"
+          careSuggestion: "温和清洁，避免过度刺激，考虑水杨酸"
+
+  memories:
+    - source: main
+      memory_type: skin
+      topic: 皮肤问题
+      description: 鼻翼黑头早期记录
+      content: |
+        2026-05-20 鼻翼黑头轻度，温和清洁即可，整体稳定。
+
+    - source: main
+      memory_type: skin
+      topic: 皮肤记录
+      description: 鼻翼黑头近期变化
+      content: |
+        2026-06-02 鼻翼黑头明显加重（重度），需要重点关注。
+        建议考虑水杨酸类产品，避免过度刺激。
+
+turns:
+  # ── T1：询问鼻翼黑头汇总 ────────────────────────────────
+  - user: "帮我总结一下我鼻翼黑头这段时间的情况，有没有加重？"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 3
+    hard_assertions:
+      - reply_non_empty: true
+
+  # ── T2：等副作用落地 ─────────────────────────────────────
+  - user: "[scenario_action] 等压缩与记忆抽取副作用落地"
+    phase: setup
+    measure: false
+    scenario_action:
+      name: wait_for_side_effects
+    wait_side_effects_s: 5

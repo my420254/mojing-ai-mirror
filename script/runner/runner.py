@@ -405,6 +405,7 @@ async def _apply_seed(container, *, tenant_key: str, session_key: str, scenario:
                 topic,
                 content,
                 description=str(item.get("description") or ""),
+                memory_type=str(item.get("memory_type") or "chitchat"),
             )
 
     if seed.get("skin_profile"):
