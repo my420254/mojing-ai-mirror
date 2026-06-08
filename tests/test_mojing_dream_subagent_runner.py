@@ -159,7 +159,8 @@ async def test_dream_subagent_runner_uses_subagent_loop_and_tools():
     assert result.status == "succeeded"
     assert llm.calls == 2
     assert "read_memory_ledger" in llm.seen_tools[0]
-    assert "upsert_memory_entry" not in llm.seen_tools[0]
+    # upsert_memory_entry 现在始终注册（skin 类型写入对非测试租户也开放），但 write_document 仍仅限测试租户
+    assert "upsert_memory_entry" in llm.seen_tools[0]
     assert "write_document" not in llm.seen_tools[0]
     content = json.loads(result.artifacts[0].content)
     assert content["summary"] == "ledger reviewed with tool evidence"

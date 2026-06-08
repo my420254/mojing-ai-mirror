@@ -27,6 +27,7 @@ class UpsertMemoryEntryTool(Tool):
             "description": {"type": "string", "description": "Short retrieval description."},
             "content": {"type": "string", "description": "Full memory content to persist."},
             "reason": {"type": "string", "description": "Why this direct dream write is justified."},
+            "memory_type": {"type": "string", "description": "Memory type: skin or chitchat. Default chitchat."},
         },
         "required": ["topic", "description", "content", "reason"],
     }
@@ -48,12 +49,14 @@ class UpsertMemoryEntryTool(Tool):
         allowed: bool,
         job_id: str,
         default_source: str = "main",
+        skin_apply_allowed: bool = False,
     ) -> None:
         self._db = db
         self._tenant_key = tenant_key
         self._allowed = allowed
         self._job_id = job_id
         self._default_source = str(default_source or "main")
+        self._skin_apply_allowed = skin_apply_allowed
 
     async def execute(
         self,
@@ -63,8 +66,11 @@ class UpsertMemoryEntryTool(Tool):
         content: str,
         reason: str,
         source: str = "main",
+        memory_type: str = "chitchat",
     ) -> ToolResult:
-        if not self._allowed:
+        mt = str(memory_type or "chitchat").strip() or "chitchat"
+        permitted = self._allowed or (mt == "skin" and self._skin_apply_allowed)
+        if not permitted:
             return json_result({"ok": False, "error": "dream memory mutation is disabled"}, ok=False)
         topic_text = str(topic or "").strip()
         content_text = str(content or "").strip()
@@ -79,12 +85,14 @@ class UpsertMemoryEntryTool(Tool):
             content_text,
             description=description_text,
             metadata={"change_source": "dream_subagent", "dream_job_id": self._job_id, "reason": reason_text},
+            memory_type=mt,
         )
         return json_result({
             "ok": True,
             "action": "memory_entry_upserted",
             "source": source_text,
             "topic": topic_text,
+            "memory_type": mt,
             "dream_job_id": self._job_id,
             "reason": reason_text,
         })

@@ -200,14 +200,15 @@ class MojingDreamSubagentRunner:
         registry.register(ReadDocumentVersionsTool(document_repo=self._document_repo, tenant_key=job.tenant_key))
         if self._runtime_task_repo is not None:
             registry.register(ReadRuntimeTasksTool(runtime_task_repo=self._runtime_task_repo, tenant_key=job.tenant_key))
+        registry.register(UpsertMemoryEntryTool(
+            db=self._db,
+            tenant_key=job.tenant_key,
+            allowed=allow_mutation,
+            job_id=job.job_id,
+            default_source=getattr(ledger, "source", None) or "main",
+            skin_apply_allowed=True,
+        ))
         if allow_mutation:
-            registry.register(UpsertMemoryEntryTool(
-                db=self._db,
-                tenant_key=job.tenant_key,
-                allowed=True,
-                job_id=job.job_id,
-                default_source=getattr(ledger, "source", None) or "main",
-            ))
             registry.register(WriteDocumentTool(
                 document_repo=self._document_repo,
                 tenant_key=job.tenant_key,
@@ -229,6 +230,8 @@ def _job_packet(job: DreamJob, ledger: Any | None, *, allow_mutation: bool = Fal
         for asset in ("memory_entries", "tenant_documents"):
             if asset not in write_assets:
                 write_assets.append(asset)
+    elif "memory_entries" not in write_assets:
+        write_assets.append("memory_entries")  # 仅供 memory_type=skin 的 upsert
     return {
         "dream_job": {
             "job_id": job.job_id,
@@ -250,15 +253,16 @@ def _job_packet(job: DreamJob, ledger: Any | None, *, allow_mutation: bool = Fal
         },
         "mutation_policy": {
             "enabled": allow_mutation,
-            "mode": "test_or_explicit_env" if allow_mutation else "artifact_only",
+            "mode": "test_or_explicit_env" if allow_mutation else "skin_only",
             "allowed_tools": (
                 ["upsert_memory_entry", "write_document"]
                 if allow_mutation
-                else []
+                else ["upsert_memory_entry"]
             ),
             "rules": [
                 "Use write tools only after reading concrete evidence.",
-                "Never modify forbidden assets.",
+                "When mutation is not fully enabled, you may ONLY upsert memory entries with memory_type='skin'.",
+                "Never modify forbidden assets or non-skin source='main' entries.",
                 "When uncertain, produce draft suggestions instead of applying changes.",
             ],
         },
