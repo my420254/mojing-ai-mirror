@@ -62,7 +62,8 @@ class TestMemoryTypeColumn(unittest.IsolatedAsyncioTestCase):
         await mem.store("皮肤问题", "正文", description="描述", memory_type="skin")
         sql, params = db.cursor.executed[-1]
         self.assertIn("memory_type", sql)
-        self.assertIn("skin", params)
+        # params 顺序：(tenant_key, source, topic, description, content, memory_type, ...)
+        self.assertEqual(params[5], "skin")
 
     async def test_store_defaults_memory_type_chitchat(self) -> None:
         db = _FakeDB()
