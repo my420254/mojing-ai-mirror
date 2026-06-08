@@ -54,15 +54,16 @@ class TestExtractTrendInjection(unittest.IsolatedAsyncioTestCase):
 
 
 def _trends():
+    # 全程轻度 → 方向 = 持续轻度；叙述"持续加重/越来越严重"即与之明显矛盾
     rows = [
         {"created_at": datetime(2026, 5, 20, 9), "signals_json": [
             {"signalCode": "黑头", "severity": "轻度", "locationText": "鼻翼"}]},
         {"created_at": datetime(2026, 5, 26, 9), "signals_json": [
-            {"signalCode": "黑头", "severity": "重度", "locationText": "鼻翼"}]},
+            {"signalCode": "黑头", "severity": "轻度", "locationText": "鼻翼"}]},
         {"created_at": datetime(2026, 6, 2, 9), "signals_json": [
             {"signalCode": "黑头", "severity": "轻度", "locationText": "鼻翼"}]},
     ]
-    return compute_trends(rows)  # 方向 = 先加重后改善
+    return compute_trends(rows)  # 方向 = 持续轻度
 
 
 class TestSkinGuardrailHardening(unittest.IsolatedAsyncioTestCase):
@@ -114,7 +115,7 @@ class TestSkinGuardrailHardening(unittest.IsolatedAsyncioTestCase):
             "action": "update",
             "topic_id": 1,
             "memory_type": "skin",
-            "description": "鼻翼黑头先加重后改善",
+            "description": "鼻翼黑头一直维持轻度，状态平稳",  # 与"持续轻度"一致，无矛盾词
             "content": "黑头（鼻翼）：\n 5.20 轻度",
         }
         record = await me._execute_memory_action(

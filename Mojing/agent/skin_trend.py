@@ -1,12 +1,17 @@
 """皮肤趋势计算器（纯函数）。
 
-输入 nb_tenant_skin_profiles 多行，输出每 (concern, region) 的严格三档 severity
-序列、方向、窗口、coverage，并渲染"趋势事实块"（喂 memory_extract prompt）与
+输入 nb_tenant_skin_profiles 多行，输出每 (concern, region) 的 severity 序列、
+方向、窗口、coverage，并渲染"趋势事实块"（喂 memory_extract prompt）与
 "逐日时间线"（写入 memory content）。
 
-设计约束（来自 spec D6）：
+设计约束（来自 spec D6 + 真实数据核实 2026-06-08）：
 - 趋势数字（严重度/日期/方向）一律由代码算，LLM 不许直接出数。
-- 严格保留三档严重度（轻/中/重 = 1/2/3），不沿用展示层的中度→重度折叠。
+- **严重度实为两档**：真实 signals_json 的 `severity` 只有 轻度/重度（无中度），
+  且约 1/3 信号的 severity 为 null。映射 轻度→1、重度→2（中度若偶现亦折叠为 2，
+  与 skin_profile_sync 展示层一致）；**无可识别严重度 → None，单独跳过，绝不当作 0**。
+- 因数据只有两档，方向不做"连续曲线/峰值"拟合，改用端点 + 档位出现情况判定。
+- 兼容两种 signals_json schema：常见 schema 用 signalCode/locationText；少数 schema
+  用 code/regions(列表)。concern 取 signalCode|code，region 取 locationText|regions。
 - business_date 按 04:00 边界（复用 skin_diary_time 的北京时区语义）。
 """
 
@@ -26,23 +31,32 @@ _CONCERN_THEME: dict[str, str] = {
     "色斑": "色斑暗沉", "暗沉": "色斑暗沉", "色沉": "色斑暗沉",
 }
 
-_SEVERITY_TEXT_TO_LEVEL: dict[str, int] = {"轻度": 1, "中度": 2, "重度": 3}
+# 两档映射：中度在真实数据中不出现；若偶现，折叠入重度（与 skin_profile_sync 一致）。
+_SEVERITY_TEXT_TO_LEVEL: dict[str, int] = {"轻度": 1, "中度": 2, "重度": 2}
+
+_LEVEL_TEXT = {1: "轻度", 2: "重度"}
 
 
-def severity_to_level(signal: dict[str, Any]) -> int:
-    """三档严格映射（不折叠中度）。severity 文本优先，回退 severityLevel。"""
+def severity_to_level(signal: dict[str, Any]) -> int | None:
+    """两档映射：轻度→1、重度→2；无可识别严重度 → None（单独跳过，绝不当作 0）。
+
+    severity 文本（中文档位）优先；severityLevel 仅作历史兼容回退（真实数据恒为 null）。
+    """
     raw = str(signal.get("severity") or "").strip()
     if raw in _SEVERITY_TEXT_TO_LEVEL:
         return _SEVERITY_TEXT_TO_LEVEL[raw]
+    lvl_raw = signal.get("severityLevel", signal.get("severity_level"))
+    if lvl_raw in (None, ""):
+        return None
     try:
-        lvl = int(signal.get("severityLevel") or signal.get("severity_level") or 0)
+        lvl = int(lvl_raw)
     except (TypeError, ValueError):
-        lvl = 0
+        return None
     if lvl >= 2:
-        return 3
+        return 2
     if lvl == 1:
         return 1
-    return 0
+    return None  # 0 或未知 → 视为无严重度（不是健康基线，单独跳过）
 
 
 def concern_theme(concern: str) -> str:
@@ -62,7 +76,7 @@ def business_date_of(moment: datetime) -> date:
 @dataclass(frozen=True)
 class SeverityPoint:
     business_date: date
-    level: int  # 0–3，严格三档
+    level: int  # 1=轻度, 2=重度（两档）
 
 
 @dataclass(frozen=True)
@@ -77,39 +91,59 @@ class ConcernTrend:
     coverage: float
 
 
-def _split_regions(location_text: str) -> list[str]:
-    parts = [p.strip() for p in str(location_text or "").split("·")]
-    return [p for p in parts if p] or ["全脸"]
+def _signal_concern(signal: dict[str, Any]) -> str:
+    """兼容双 schema：常见用 signalCode，少数用 code。"""
+    return str(
+        signal.get("signalCode")
+        or signal.get("signal_code")
+        or signal.get("code")
+        or ""
+    ).strip()
+
+
+def _signal_regions(signal: dict[str, Any]) -> list[str]:
+    """兼容双 schema：locationText（字符串，· 分隔）或 regions（列表）。"""
+    loc = signal.get("locationText") or signal.get("location_text")
+    if loc:
+        parts = [p.strip() for p in str(loc).split("·") if p.strip()]
+        return parts or ["全脸"]
+    regions = signal.get("regions")
+    if isinstance(regions, list):
+        parts = [str(r).strip() for r in regions if str(r).strip()]
+        return parts or ["全脸"]
+    if regions:
+        parts = [p.strip() for p in str(regions).split("·") if p.strip()]
+        return parts or ["全脸"]
+    return ["全脸"]
 
 
 def _classify_direction(levels: list[int]) -> str:
-    """基于严重度序列判方向。"""
-    nonzero = [lv for lv in levels if lv > 0]
-    if not nonzero:
+    """两档（1=轻,2=重）方向判定：基于端点 + 档位出现情况，不做连续曲线拟合。"""
+    if not levels:
         return "无有效记录"
     if len(levels) == 1:
         return "仅一次记录"
-    if len(set(levels)) == 1:
-        return "持续无变化"
+    distinct = set(levels)
+    if distinct == {1}:
+        return "持续轻度"
+    if distinct == {2}:
+        return "持续重度"
+    # 同时出现轻与重
     first, last = levels[0], levels[-1]
-    peak = max(levels)
-    trough = min(levels)
-    # 先加重后改善：中段出现高于首尾的峰
-    if peak > first and peak > last and last <= first:
-        return "先加重后改善"
-    if all(levels[i] <= levels[i + 1] for i in range(len(levels) - 1)):
-        return "持续加重"
-    if all(levels[i] >= levels[i + 1] for i in range(len(levels) - 1)):
-        return "缓降改善"
-    if trough < first and trough < last and last >= first:
-        return "先改善后反复"
-    return "波动"
+    if first == 1 and last == 1:
+        return "先加重后改善"   # 轻→（中途重）→轻
+    if first == 1 and last == 2:
+        return "加重"           # 轻→重
+    if first == 2 and last == 1:
+        return "改善"           # 重→轻
+    return "先改善后反复"        # 重→（中途轻）→重
 
 
 def compute_trends(profiles: list[dict[str, Any]]) -> list[ConcernTrend]:
     """聚合多行 profiles → 每 (concern, region) 一条趋势。
 
     profiles 顺序不限（内部按 business_date 排序）。同一业务日多行取该日最高严重度。
+    无可识别严重度（severity 为 null）的信号整条跳过。
     """
     # (concern, region) -> {business_date: level}
     buckets: dict[tuple[str, str], dict[date, int]] = {}
@@ -124,13 +158,13 @@ def compute_trends(profiles: list[dict[str, Any]]) -> list[ConcernTrend]:
         for signal in signals:
             if not isinstance(signal, dict):
                 continue
-            concern = str(signal.get("signalCode") or signal.get("signal_code") or "").strip()
+            concern = _signal_concern(signal)
             if not concern:
                 continue
             level = severity_to_level(signal)
-            if level == 0:
+            if level is None:  # null 严重度单独跳过，不进趋势
                 continue
-            for region in _split_regions(signal.get("locationText") or signal.get("location_text") or ""):
+            for region in _signal_regions(signal):
                 key = (concern, region)
                 day_map = buckets.setdefault(key, {})
                 day_map[bdate] = max(day_map.get(bdate, 0), level)
@@ -145,24 +179,19 @@ def compute_trends(profiles: list[dict[str, Any]]) -> list[ConcernTrend]:
         levels = [p.level for p in points]
         cwindow_days = (ordered_dates[-1] - ordered_dates[0]).days + 1
         coverage = len(ordered_dates) / cwindow_days if cwindow_days > 0 else 0.0
-        window_start = ordered_dates[0]
-        window_end = ordered_dates[-1]
         trends.append(ConcernTrend(
             concern=concern,
             region=region,
             theme=concern_theme(concern),
             points=points,
             direction=_classify_direction(levels),
-            window_start=window_start,
-            window_end=window_end,
+            window_start=ordered_dates[0],
+            window_end=ordered_dates[-1],
             coverage=coverage,
         ))
     # 稳定排序：主题 → concern → region
     trends.sort(key=lambda t: (t.theme, t.concern, t.region))
     return trends
-
-
-_LEVEL_TEXT = {0: "无", 1: "轻度", 2: "中度", 3: "重度"}
 
 
 def _fmt_date(d: date) -> str:
