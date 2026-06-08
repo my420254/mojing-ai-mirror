@@ -64,6 +64,7 @@ from script.runner.assertions import evaluate_checks
 from script.runner.capture import TurnCapture, wrap_all_tool_registries, wrap_tool_registry
 from script.runner.logger import RunLogger
 from script.runner.memory_watch import install_memory_watch
+from script.runner.dream_watch import install_dream_watch
 from script.runner.reporter import write_report
 
 _RUNNER_LOCK = asyncio.Lock()
@@ -133,6 +134,7 @@ async def _run_scenario_dict(
     default_prompt_surface, default_device_id, default_device_code = _resolve_device_context(scenario)
     restore_device_command = _install_device_command_mock(default_prompt_surface)
     memory_watch = None
+    dream_watch = None
 
     try:
         await container.tenant_state_repo.save_journey(
@@ -142,6 +144,7 @@ async def _run_scenario_dict(
         await _apply_seed(container, tenant_key=tenant_key, session_key=session_key, scenario=scenario)
         # seed 之后再装监控钩子，seed 写入不计入 memory 变化
         memory_watch = install_memory_watch(log, tenant_key=tenant_key)
+        dream_watch = install_dream_watch(log, tenant_key=tenant_key)
         await _start_scenario_session_listeners(
             container,
             tenant_key=tenant_key,
@@ -165,8 +168,10 @@ async def _run_scenario_dict(
             # 更新 turn 指针：本 turn（含其等待窗口）内发生的 memory 写入归属于该 turn
             if turn.get("scenario_action"):
                 memory_watch.set_phase(f"{index}:scenario_action")
+                dream_watch.set_phase(f"{index}:scenario_action")
             else:
                 memory_watch.set_phase(str(index))
+                dream_watch.set_phase(str(index))
             result = await _run_turn(
                 container,
                 agent=turn_agent,
@@ -208,6 +213,7 @@ async def _run_scenario_dict(
                         log.write(f"  FAIL {item['name']} {item['detail']}")
 
         memory_watch.set_phase("after_turns")
+        dream_watch.set_phase("after_turns")
         log.write(memory_watch.summary_line())
 
         verdict = "PASS" if all(t["verdict"] == "PASS" for t in turns) else "FAIL"
@@ -229,6 +235,8 @@ async def _run_scenario_dict(
     finally:
         if memory_watch is not None:
             memory_watch.uninstall()
+        if dream_watch is not None:
+            dream_watch.uninstall()
         if restore_device_command is not None:
             restore_device_command()
         if owns_container:
