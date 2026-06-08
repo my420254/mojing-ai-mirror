@@ -1,7 +1,9 @@
+import types
 import unittest
 from datetime import datetime
 
 from Mojing.agent import memory_extract as me
+from Mojing.agent.skin_trend import compute_trends
 
 
 class _Profile:
@@ -49,6 +51,77 @@ class TestExtractTrendInjection(unittest.IsolatedAsyncioTestCase):
         }
         await me._execute_memory_action(action, [], mem, skin_trends=[])
         self.assertEqual(mem.stored[-1][3], "skin")  # memory_type 落库
+
+
+def _trends():
+    rows = [
+        {"created_at": datetime(2026, 5, 20, 9), "signals_json": [
+            {"signalCode": "黑头", "severity": "轻度", "locationText": "鼻翼"}]},
+        {"created_at": datetime(2026, 5, 26, 9), "signals_json": [
+            {"signalCode": "黑头", "severity": "重度", "locationText": "鼻翼"}]},
+        {"created_at": datetime(2026, 6, 2, 9), "signals_json": [
+            {"signalCode": "黑头", "severity": "轻度", "locationText": "鼻翼"}]},
+    ]
+    return compute_trends(rows)  # 方向 = 先加重后改善
+
+
+class TestSkinGuardrailHardening(unittest.IsolatedAsyncioTestCase):
+    async def test_update_rejection_persists_skeleton(self) -> None:
+        """guardrail 拒绝 skin update 时，落库内容应为代码骨架，而非伪造描述。"""
+        mem = _StubMemory()
+        stub_item = types.SimpleNamespace(key="皮肤问题", content="", description="")
+        action = {
+            "action": "update",
+            "topic_id": 1,
+            "memory_type": "skin",
+            "description": "鼻翼黑头持续加重",  # 与趋势矛盾
+            "content": "bogus content",
+        }
+        record = await me._execute_memory_action(
+            action, [stub_item], mem, skin_trends=_trends()
+        )
+        self.assertEqual(record["status"], "guardrail_rejected")
+        # 落库内容是骨架（含日期标记），不是伪造内容
+        stored_content = mem.stored[-1][1]
+        self.assertNotEqual(stored_content, "bogus content")
+        # 骨架应包含时间线中的某个日期
+        self.assertTrue(
+            any(marker in stored_content for marker in ("5.20", "5.26", "6.2", "轻度", "重度")),
+            f"骨架内容不含预期时间线标记: {stored_content!r}",
+        )
+
+    async def test_skin_append_contradiction_not_persisted(self) -> None:
+        """skin append 含矛盾 new_fact 时，guardrail 拒绝后不应写入任何内容。"""
+        mem = _StubMemory()
+        stub_item = types.SimpleNamespace(key="皮肤问题", content="", description="")
+        action = {
+            "action": "append",
+            "topic_id": 1,
+            "memory_type": "skin",
+            "new_fact": "鼻翼黑头持续加重",  # 与趋势矛盾
+        }
+        record = await me._execute_memory_action(
+            action, [stub_item], mem, skin_trends=_trends()
+        )
+        self.assertEqual(record["status"], "guardrail_rejected")
+        self.assertEqual(len(mem.stored), 0, "矛盾 skin append 不应落库")
+
+    async def test_non_contradicting_skin_update_passes(self) -> None:
+        """与趋势一致的 skin update 应正常落库，memory_type='skin'。"""
+        mem = _StubMemory()
+        stub_item = types.SimpleNamespace(key="皮肤问题", content="", description="")
+        action = {
+            "action": "update",
+            "topic_id": 1,
+            "memory_type": "skin",
+            "description": "鼻翼黑头先加重后改善",
+            "content": "黑头（鼻翼）：\n 5.20 轻度",
+        }
+        record = await me._execute_memory_action(
+            action, [stub_item], mem, skin_trends=_trends()
+        )
+        self.assertEqual(record["status"], "applied")
+        self.assertEqual(mem.stored[-1][3], "skin")
 
 
 if __name__ == "__main__":

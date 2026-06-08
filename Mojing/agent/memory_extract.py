@@ -408,13 +408,15 @@ async def _execute_memory_action(
     record = dict(action_obj)
     action = action_obj.get("action", "")
     memory_type = str(action_obj.get("memory_type") or "chitchat").strip() or "chitchat"
+    guardrail_rejected = False
     if memory_type == "skin" and skin_trends:
         guard = verify_skin_memory(
-            description=str(action_obj.get("description") or ""),
-            content=str(action_obj.get("content") or ""),
+            description=str(action_obj.get("description") or action_obj.get("description_update") or ""),
+            content=str(action_obj.get("content") or action_obj.get("new_fact") or ""),
             trends=skin_trends,
         )
         if not guard.ok:
+            guardrail_rejected = True
             record["status"] = "guardrail_rejected"
             record["violations"] = guard.violations
             action_obj = dict(action_obj)
@@ -430,16 +432,19 @@ async def _execute_memory_action(
                 memory_type=memory_type,
             )
         elif action == "append":
-            idx = int(action_obj.get("topic_id", 0)) - 1
-            if 0 <= idx < len(current_memories):
-                existing = current_memories[idx]
-                new_fact = action_obj.get("new_fact", "")
-                new_content = (
-                    f"{existing.content}\n\n{new_fact}"
-                    if existing.content else new_fact
-                )
-                new_desc = action_obj.get("description_update") or existing.description
-                await memory.store(key=existing.key, content=new_content, description=new_desc)
+            if guardrail_rejected:
+                pass  # skin append 含矛盾数字，丢弃不写（skin 应走 update，见 compression_memory.md）
+            else:
+                idx = int(action_obj.get("topic_id", 0)) - 1
+                if 0 <= idx < len(current_memories):
+                    existing = current_memories[idx]
+                    new_fact = action_obj.get("new_fact", "")
+                    new_content = (
+                        f"{existing.content}\n\n{new_fact}"
+                        if existing.content else new_fact
+                    )
+                    new_desc = action_obj.get("description_update") or existing.description
+                    await memory.store(key=existing.key, content=new_content, description=new_desc)
         elif action == "update":
             idx = int(action_obj.get("topic_id", 0)) - 1
             if 0 <= idx < len(current_memories):
