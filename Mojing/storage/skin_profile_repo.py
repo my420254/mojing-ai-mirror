@@ -201,6 +201,35 @@ class SkinProfileRepository:
             (tenant_key, block_name, last_writer, last_profile_id, content_hash, now, now, now),
         )
 
+    async def list_profiles_in_range(
+        self,
+        tenant_key: str,
+        start: datetime,
+        end: datetime,
+    ) -> list[dict[str, Any]]:
+        """返回 [start, end) 内该租户的全部皮肤画像行，按 created_at 倒序。"""
+        async with self._db.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    """
+                    SELECT
+                        profile_id, tenant_key, session_key, message_id,
+                        image_url, analysis_id,
+                        skin_attribute_json, overall_state,
+                        advantages_json, signals_json,
+                        sync_status, sync_reason,
+                        synced_to_user_doc_at, sync_error,
+                        created_at, updated_at
+                    FROM nb_tenant_skin_profiles
+                    WHERE tenant_key = %s AND created_at >= %s AND created_at < %s
+                    ORDER BY created_at DESC
+                    """,
+                    (tenant_key, start, end),
+                )
+                rows = await cur.fetchall()
+                cols = [d[0] for d in cur.description] if cur.description else []
+        return [dict(zip(cols, row)) for row in rows] if rows else []
+
     async def _fetch_one_profile(
         self,
         where_sql: str,
