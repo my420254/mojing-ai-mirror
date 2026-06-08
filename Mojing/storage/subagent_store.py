@@ -13,6 +13,7 @@
 
 内存缓存策略（对齐 SessionStore）：
   - session_key → (messages, last_consolidated) 缓存在 _sessions
+  - scene skill 激活状态单独缓存在 _active_scene_skills
   - TTL 淘汰：不活跃超过 session_ttl 秒后下次冷启动
   - 冷启动：从 DB 读完整历史；热路径：直接取内存
 
@@ -87,6 +88,7 @@ class SubagentStore:
         self._session_ttl = session_ttl
         # session_key → (messages, last_consolidated)
         self._sessions: dict[str, tuple[list, int]] = {}
+        self._active_scene_skills: dict[str, list[str]] = {}
         self._last_active: dict[str, float] = {}
 
     @property
@@ -95,6 +97,7 @@ class SubagentStore:
 
     def _evict(self, session_key: str) -> None:
         self._sessions.pop(session_key, None)
+        self._active_scene_skills.pop(session_key, None)
         self._last_active.pop(session_key, None)
 
     def find_subagent(self, session_key: str) -> SubagentBase | None:
@@ -344,12 +347,14 @@ class SubagentStore:
         async with session_lock:
             # 内存缓存命中检查（对齐 SessionStore）
             now = time.monotonic()
-            if (session_key in self._sessions and
-                    now - self._last_active.get(session_key, 0) <= self._session_ttl):
+            if session_key in self._sessions and now - self._last_active.get(session_key, 0) > self._session_ttl:
+                self._evict(session_key)
+
+            if session_key in self._sessions:
                 history, last_consolidated = self._sessions[session_key]
                 logger.info(
-                    "subagent session.ready: cache_hit session={} history_n={}",
-                    session_key, len(history),
+                    "subagent session.ready: cache_hit session={} history_n={} active_skills={}",
+                    session_key, len(history), self._active_scene_skills.get(session_key) or [],
                 )
             else:
                 stored, last_consolidated = await self._repo.load_messages(tenant_key, session_key)
@@ -413,6 +418,14 @@ class SubagentStore:
 
             # 构建本轮上下文
             context_builder = await subagent.make_context_builder(tenant_key)
+            for skill_name in self._active_scene_skills.get(session_key) or []:
+                try:
+                    context_builder.activate_skill(skill_name)
+                except Exception as exc:
+                    logger.warning(
+                        "subagent active scene restore failed: subagent={} tenant={} session={} skill={} err={}",
+                        subagent.name, tenant_key, session_key, skill_name, exc,
+                    )
             dynamic_context_sections = await subagent.fetch_dynamic_context_sections(
                 tenant_key,
                 message=message,
@@ -550,6 +563,11 @@ class SubagentStore:
 
             # 回写内存缓存（DB 落库后再更新，保证一致性）
             self._sessions[session_key] = (updated_history, last_consolidated)
+            active_skill_names = list(getattr(context_builder, "active_skill_names", []) or [])
+            if active_skill_names:
+                self._active_scene_skills[session_key] = active_skill_names
+            else:
+                self._active_scene_skills.pop(session_key, None)
             self._last_active[session_key] = time.monotonic()
 
             # Dispatch：只有 assistant 可见回复才触发 post-turn 副作用。
