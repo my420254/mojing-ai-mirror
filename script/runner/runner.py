@@ -1772,6 +1772,9 @@ def _build_turn_result(
         "skin_diary_results_before": before["skin_diary_results"],
         "skin_diary_results_after": after["skin_diary_results"],
     }
+    result["memory_entries"] = (after or {}).get("memory_entries") or []
+    result["memory_ledgers"] = (after or {}).get("memory_ledgers") or []
+    result["dream_artifacts"] = (after or {}).get("dream_artifacts") or []
     if extra:
         result.update(extra)
     return result
@@ -2013,6 +2016,85 @@ def _probe_turn_result(
     }
 
 
+async def _memory_entries(container, tenant_key: str) -> list[dict[str, Any]]:
+    async with container.db.acquire() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                """
+                SELECT topic, description, content, source
+                  FROM nb_memory_entries
+                 WHERE tenant_key = %s
+                 ORDER BY source, topic
+                """,
+                (tenant_key,),
+            )
+            rows = await cur.fetchall()
+    out: list[dict[str, Any]] = []
+    for topic, description, content, source in rows:
+        blob = f"{description or ''}\n{content or ''}"
+        out.append({
+            "topic": str(topic or ""),
+            "description": str(description or ""),
+            "content": str(content or ""),
+            "source": str(source or ""),
+            "is_skin": "memory_type: skin" in blob or "memory_type:skin" in blob,
+        })
+    return out
+
+
+async def _memory_ledgers(container, tenant_key: str) -> list[dict[str, Any]]:
+    async with container.db.acquire() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                """
+                SELECT ledger_id, status, dream_status, metadata_json
+                  FROM nb_memory_ledgers
+                 WHERE tenant_key = %s
+                 ORDER BY created_at ASC
+                """,
+                (tenant_key,),
+            )
+            rows = await cur.fetchall()
+    out: list[dict[str, Any]] = []
+    for ledger_id, status, dream_status, metadata_json in rows:
+        try:
+            metadata = json.loads(metadata_json) if metadata_json else {}
+        except (TypeError, ValueError):
+            metadata = {}
+        out.append({
+            "ledger_id": str(ledger_id or ""),
+            "status": str(status or ""),
+            "dream_status": str(dream_status or ""),
+            "guardrail": metadata.get("guardrail") if isinstance(metadata, dict) else None,
+        })
+    return out
+
+
+async def _dream_artifacts(container, tenant_key: str) -> list[dict[str, Any]]:
+    async with container.db.acquire() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                """
+                SELECT artifact_key, status, applied_at, content
+                  FROM nb_subagent_artifacts
+                 WHERE tenant_key = %s
+                   AND artifact_key LIKE 'memory-ledger:%%'
+                 ORDER BY created_at ASC
+                """,
+                (tenant_key,),
+            )
+            rows = await cur.fetchall()
+    return [
+        {
+            "artifact_key": str(artifact_key or ""),
+            "status": str(status or ""),
+            "applied": applied_at is not None,
+            "content": str(content or ""),
+        }
+        for artifact_key, status, applied_at, content in rows
+    ]
+
+
 async def _snapshot(container, tenant_key: str, session_key: str) -> dict[str, Any]:
     docs: dict[str, Any] = {}
     for name in ("USER.md", "SOUL.md", "SKIN_DIARY_TODO.md"):
@@ -2048,6 +2130,9 @@ async def _snapshot(container, tenant_key: str, session_key: str) -> dict[str, A
             "skin_diary": await _session_messages(container, tenant_key, f"skin_diary:{tenant_key}"),
             "deep_report": await _session_messages(container, tenant_key, f"deep_report:{tenant_key}"),
         },
+        "memory_entries": await _memory_entries(container, tenant_key),
+        "memory_ledgers": await _memory_ledgers(container, tenant_key),
+        "dream_artifacts": await _dream_artifacts(container, tenant_key),
     }
 
 
