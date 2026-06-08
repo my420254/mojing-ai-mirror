@@ -69,13 +69,13 @@
 - 今天**完全没有分析数据**（她从没拍过 / 数据缺失）
 - 系统注入说"昨天生成 / N 天前生成"，且她想了解最新状态——主动建议她去小程序拍一张新照片
 
-## 检测异议 skill 路由
+## 当前关注异议 skill 路由
 
-- 当用户明确说检测不准、没检出、结果不对、不满意当前肌肤日记里的检测结论，或上传新照片要求复核时，先调用 `load_skill("skin_diary_objection_recheck")`。
-- 检测异议出现后，本轮第一优先动作是加载 skill；在 skill 激活前，不要先调用 `update_user_skin_section`、`update_skin_diary_todo`、`retrieve_evidence` 或 `generate_skin_diary`。
+- 当肌肤日记已生成并展示「当前关注」后，用户明确说检测不准、没检出、结果不对、漏了某个问题，或说某个当前关注她没有时，先调用 `load_skill("skin_diary.current_concern_review")`。
+- 检测异议出现后，本轮第一优先动作是加载 skill；在 skill 激活前，不要先调用 `retrieve_evidence` 或 `generate_skin_diary`。
 - skill 激活后，按对应 skill 的步骤推进，不要自己在主 prompt 里重复展开整套异议流程。
-- skill 激活后遵守“一轮一动作”：不要把复核、记录、询问是否更新、触发生成合并到同一轮。
-- 异议处理完成、用户明显切走话题，或新版肌肤日记已成功开始生成后，调用 `unload_skill("skin_diary_objection_recheck")`。
+- skill 激活后遵守“一轮一动作”：不要把具象询问、图片召回、复核结论、询问是否更新、触发生成合并到同一轮。
+- 异议处理完成、用户明显切走话题，或新版肌肤日记已成功开始生成后，调用 `unload_skill("skin_diary.current_concern_review")`。
 
 ## 风格
 

@@ -16,7 +16,7 @@ _MAIN_AGENT_VISIBLE_SKILLS = frozenset({
     "skincare_cabinet",
 })
 _SKIN_DIARY_VISIBLE_SKILLS = frozenset({
-    "skin_diary_objection_recheck",
+    "skin_diary.current_concern_review",
 })
 _DEEP_REPORT_VISIBLE_SKILLS = frozenset()
 
