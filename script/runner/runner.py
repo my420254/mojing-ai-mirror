@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+
 import hashlib
 import json
 import os
@@ -62,6 +63,7 @@ from simpleclaw.tools.base import ToolResult
 from script.runner.assertions import evaluate_checks
 from script.runner.capture import TurnCapture, wrap_all_tool_registries, wrap_tool_registry
 from script.runner.logger import RunLogger
+from script.runner.memory_watch import install_memory_watch
 from script.runner.reporter import write_report
 
 _RUNNER_LOCK = asyncio.Lock()
@@ -116,8 +118,8 @@ async def _run_scenario_dict(
     if agent not in {"main", "skin_diary", "deep_report"}:
         raise NotImplementedError(f"Scenario runner does not support agent={agent!r}")
 
-    run_dir = run_dir or _default_run_dir()
     scenario_id = str(scenario.get("id") or f"scenario_{datetime.now().strftime('%Y%m%d%H%M%S')}")
+    run_dir = run_dir or _default_run_dir(scenario_id)
     log = RunLogger(run_dir / f"{scenario_id}.log")
     log.write(f"SCENARIO START {scenario_id} source={source}")
 
@@ -130,6 +132,7 @@ async def _run_scenario_dict(
     stage = scenario.get("initial_stage") or "novice"
     default_prompt_surface, default_device_id, default_device_code = _resolve_device_context(scenario)
     restore_device_command = _install_device_command_mock(default_prompt_surface)
+    memory_watch = None
 
     try:
         await container.tenant_state_repo.save_journey(
@@ -137,6 +140,8 @@ async def _run_scenario_dict(
             {"stage": stage, "milestones": {}},
         )
         await _apply_seed(container, tenant_key=tenant_key, session_key=session_key, scenario=scenario)
+        # seed 之后再装监控钩子，seed 写入不计入 memory 变化
+        memory_watch = install_memory_watch(log, tenant_key=tenant_key)
         await _start_scenario_session_listeners(
             container,
             tenant_key=tenant_key,
@@ -157,6 +162,11 @@ async def _run_scenario_dict(
                 tenant_key=tenant_key,
                 default=session_key if turn_agent == agent else None,
             )
+            # 更新 turn 指针：本 turn（含其等待窗口）内发生的 memory 写入归属于该 turn
+            if turn.get("scenario_action"):
+                memory_watch.set_phase(f"{index}:scenario_action")
+            else:
+                memory_watch.set_phase(str(index))
             result = await _run_turn(
                 container,
                 agent=turn_agent,
@@ -197,6 +207,9 @@ async def _run_scenario_dict(
                     if not item["passed"]:
                         log.write(f"  FAIL {item['name']} {item['detail']}")
 
+        memory_watch.set_phase("after_turns")
+        log.write(memory_watch.summary_line())
+
         verdict = "PASS" if all(t["verdict"] == "PASS" for t in turns) else "FAIL"
         output = {
             "scenario": scenario_id,
@@ -214,6 +227,8 @@ async def _run_scenario_dict(
         log.write(f"SCENARIO END {scenario_id} verdict={verdict} report={report_path}")
         return report_output
     finally:
+        if memory_watch is not None:
+            memory_watch.uninstall()
         if restore_device_command is not None:
             restore_device_command()
         if owns_container:
@@ -638,7 +653,7 @@ async def _run_turn(
             default_wait_s=default_wait_s,
         )
     if agent == "main":
-        return await _run_main_turn(
+        result = await _run_main_turn(
             container,
             tenant_key=tenant_key,
             session_key=session_key,
@@ -649,14 +664,16 @@ async def _run_turn(
             default_device_id=default_device_id,
             default_device_code=default_device_code,
         )
-    return await _run_subagent_turn(
-        container,
-        tenant_key=tenant_key,
-        session_key=session_key,
-        turn=turn,
-        index=index,
-        default_wait_s=default_wait_s,
-    )
+    else:
+        result = await _run_subagent_turn(
+            container,
+            tenant_key=tenant_key,
+            session_key=session_key,
+            turn=turn,
+            index=index,
+            default_wait_s=default_wait_s,
+        )
+    return result
 
 
 async def _run_scenario_action_turn(
@@ -3135,8 +3152,11 @@ async def _shutdown_container(container) -> None:
     await container.db.close()
 
 
-def _default_run_dir() -> Path:
-    return Path("script/logs") / f"run_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+def _default_run_dir(scenario_id: str = "") -> Path:
+    # 时间戳精确到毫秒并带上 scenario id，避免并行启动的 runner 写进同一目录
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:-3]
+    suffix = f"_{_sanitize_lock_token(scenario_id)}" if scenario_id else ""
+    return Path("script/logs") / f"run_{stamp}{suffix}"
 
 
 def _now() -> str:
@@ -3165,7 +3185,13 @@ async def _run_scenario_with_timeout(
     return await asyncio.wait_for(coro, timeout=max_seconds)
 
 
-def _scenario_runner_pids() -> list[int]:
+def _sanitize_lock_token(token: str) -> str:
+    """把 scenario 标识收敛成可安全用于文件名的形式。"""
+    cleaned = re.sub(r"[^0-9A-Za-z_.-]+", "_", str(token or "").strip())
+    return cleaned or "default"
+
+
+def _scenario_runner_pids(scenario_token: str) -> list[int]:
     try:
         proc = subprocess.run(
             ["ps", "-axo", "pid=,command="],
@@ -3188,13 +3214,18 @@ def _scenario_runner_pids() -> list[int]:
             continue
         if pid == current_pid:
             continue
-        if "script.runner.runner" in command and "--scenario" in command:
+        if (
+            "script.runner.runner" in command
+            and "--scenario" in command
+            and scenario_token in command
+        ):
             pids.append(pid)
     return pids
 
 
-def _kill_stale_scenario_runners() -> list[int]:
-    pids = _scenario_runner_pids()
+def _kill_stale_scenario_runners(scenario_token: str) -> list[int]:
+    # 只清理跑同一个 scenario 的进程，避免误杀并行中的其它脚本
+    pids = _scenario_runner_pids(scenario_token)
     for pid in pids:
         try:
             os.kill(pid, signal.SIGTERM)
@@ -3222,13 +3253,15 @@ def _kill_stale_scenario_runners() -> list[int]:
 
 
 @contextmanager
-def _runner_process_lock(*, kill_stale: bool):
+def _runner_process_lock(*, kill_stale: bool, scenario_token: str):
     if kill_stale:
-        killed = _kill_stale_scenario_runners()
+        killed = _kill_stale_scenario_runners(scenario_token)
         if killed:
             print(f"killed stale scenario runner pids={killed}", file=sys.stderr)
 
-    lock_path = ROOT / "script" / "logs" / ".scenario_runner.lock"
+    # 锁按 scenario 粒度：同一脚本防重复跑，不同脚本可并行
+    lock_name = f".scenario_runner.{_sanitize_lock_token(scenario_token)}.lock"
+    lock_path = ROOT / "script" / "logs" / lock_name
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     lock_file = lock_path.open("a+", encoding="utf-8")
     try:
@@ -3237,7 +3270,7 @@ def _runner_process_lock(*, kill_stale: bool):
                 fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError as exc:
                 raise SystemExit(
-                    "another scenario runner is already active in this workspace; "
+                    f"another runner for scenario {scenario_token!r} is already active; "
                     "stop it first or rerun with --kill-stale"
                 ) from exc
         lock_file.seek(0)
@@ -3282,7 +3315,8 @@ def main() -> None:
     args = parser.parse_args()
 
     start = time.perf_counter()
-    with _runner_process_lock(kill_stale=bool(args.kill_stale)):
+    scenario_token = Path(args.scenario).stem
+    with _runner_process_lock(kill_stale=bool(args.kill_stale), scenario_token=scenario_token):
         try:
             result = asyncio.run(
                 _run_scenario_with_timeout(

@@ -851,6 +851,7 @@ class Database:
         minsize: int = 1,
         maxsize: int = 10,
         connect_timeout: float = 5,
+        pool_recycle: int = 3600,
     ) -> None:
         self._kwargs = dict(
             host=host,
@@ -863,6 +864,7 @@ class Database:
             maxsize=maxsize,
             connect_timeout=connect_timeout,
             autocommit=True,
+            pool_recycle=pool_recycle,
         )
         self._pool: aiomysql.Pool | None = None
 

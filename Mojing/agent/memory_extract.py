@@ -325,7 +325,7 @@ async def _run_extraction(
         .replace("<<<MEMORY_INDEX>>>", memory_index)
     )
 
-    raw = await _llm_complete(llm, prompt, max_tokens=1024)
+    raw = await _llm_complete(llm, prompt, max_tokens=4096)
     if not raw or raw == "{}":
         return MemoryExtractionOutcome(
             memory_before=memory_before,
