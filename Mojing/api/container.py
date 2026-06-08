@@ -613,6 +613,7 @@ async def build_container() -> AppContainer:
                     document_repo=doc_repo,
                     runtime_task_repo=task_repo,
                     llm=hook_llm,
+                    skin_profile_repo=skin_profile_repo,
                 ),
             ),
         },

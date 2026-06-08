@@ -108,5 +108,25 @@ class TestDreamSkinApply(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(db.cur.executed)  # 非 main source 必须阻断
 
 
+class TestDreamRunnerTrend(unittest.IsolatedAsyncioTestCase):
+    async def test_runner_accepts_skin_profile_repo(self) -> None:
+        from Mojing.dream.subagent_runner import MojingDreamSubagentRunner
+
+        class _P:
+            async def list_profiles_in_range(self, *a, **k):
+                return []
+
+        runner = MojingDreamSubagentRunner(
+            db=_StubDB(),
+            memory_ledger_repo=None,
+            session_repo=None,
+            document_repo=None,
+            runtime_task_repo=None,
+            llm=None,
+            skin_profile_repo=_P(),
+        )
+        self.assertIsNotNone(runner)
+
+
 if __name__ == "__main__":
     unittest.main()

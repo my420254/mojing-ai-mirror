@@ -60,6 +60,7 @@ class MojingDreamSubagentRunner:
         session_repo: SessionRepository,
         document_repo: DocumentRepository,
         runtime_task_repo: RuntimeTaskRepository | None = None,
+        skin_profile_repo: Any | None = None,
     ) -> None:
         self._db = db
         self._llm = llm
@@ -67,6 +68,7 @@ class MojingDreamSubagentRunner:
         self._session_repo = session_repo
         self._document_repo = document_repo
         self._runtime_task_repo = runtime_task_repo
+        self._skin_profile_repo = skin_profile_repo
 
     async def __call__(self, job: DreamJob) -> DreamResult:
         ledger = await self._load_source_ledger(job)
@@ -150,19 +152,36 @@ class MojingDreamSubagentRunner:
             cache_lane="dream",
             cache_session_key=job.session_key or f"main:{job.tenant_key}",
         )
+        sections: list[ContextSection] = [
+            ContextSection(
+                content=json.dumps(packet, ensure_ascii=False, default=str, indent=2),
+                source="dream_job_packet",
+                metadata={"dream_job_id": job.job_id},
+            )
+        ]
+        if self._skin_profile_repo is not None:
+            try:
+                from datetime import datetime, timedelta
+                from Mojing.agent.skin_trend import compute_trends, render_trend_facts
+                end = datetime.utcnow()
+                start = end - timedelta(days=30)
+                rows = await self._skin_profile_repo.list_profiles_in_range(job.tenant_key, start, end)
+                trends = compute_trends(rows)
+                if trends:
+                    sections.append(ContextSection(
+                        content=render_trend_facts(trends),
+                        source="skin_trend_facts",
+                        metadata={"dream_job_id": job.job_id},
+                    ))
+            except Exception as exc:
+                logger.warning("dream skin trend build failed job={}: {}", job.job_id, exc)
         messages, reply = await runner.run_turn(
             "Run Mojing DreamSubagent review for the provided DreamJob. Return strict JSON only.",
             history=[],
             context_builder=context_builder,
             tool_registry=registry,
             persist_user_input=True,
-            dynamic_context_sections=[
-                ContextSection(
-                    content=json.dumps(packet, ensure_ascii=False, default=str, indent=2),
-                    source="dream_job_packet",
-                    metadata={"dream_job_id": job.job_id},
-                )
-            ],
+            dynamic_context_sections=sections,
             context_metadata={
                 "dream_job_id": job.job_id,
                 "dream_signal": _signal(job),
