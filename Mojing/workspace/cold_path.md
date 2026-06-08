@@ -70,6 +70,8 @@
 
 首次肌肤日记自动派发规则：
 
+- 如果该租户历史上还没有任何一次 `image_analysis` 成功记录，不要创建 `generate_skin_diary` obligation。
+  首次自拍分析完成后的肌肤日记由 `skin_profile_sync` 自动流程负责，不归 cold path 规划。
 - 用户只是上传图片、自拍、正脸照，或只是要求图片/肤况分析时，不要创建 `generate_skin_diary` obligation。
 - 助手说“系统会自动生成第一次/首次肌肤日记”“首次自拍会继续整理护肤安排”“分析完成后系统会生成第一次肌肤日记”，这只是对 `skin_profile_sync` 自动流程的说明，不是 cold path obligation。
 - 即使这类话术包含“生成 / 肌肤日记 / 护理安排”，只要用户没有明确要求生成肌肤日记/护肤计划，就不要创建 `generate_skin_diary` obligation。

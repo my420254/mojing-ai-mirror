@@ -77,11 +77,13 @@ class ImageAnalysisReadiness:
 
     async def get_latest_status(self, tenant_key: str) -> ImageAnalysisStatus:
         tenant_key = str(tenant_key or "").strip()
-        latest_job = await self._latest_job(tenant_key)
         latest_task = await self._latest_task(tenant_key)
         task_status = status_of(latest_task)
-        task_matches_job = _task_matches_job(latest_task, latest_job)
         has_task_image = _task_has_image(latest_task)
+        latest_job = await self._job_for_task(tenant_key, latest_task)
+        if latest_task is None:
+            latest_job = await self._latest_job(tenant_key)
+        task_matches_job = _task_matches_job(latest_task, latest_job)
         user_md = await self._user_md(tenant_key)
         has_lsp = _has_learned_skin_profile(user_md)
 
@@ -101,25 +103,33 @@ class ImageAnalysisReadiness:
                 },
             )
 
-        raw_status = normalize_status((latest_job or {}).get("status") or "stored") or "stored"
-        job_phase = normalize_image_analysis_phase(raw_status) if latest_job is not None else ""
-        phase = _merge_image_analysis_phase(
-            job_phase=job_phase,
-            task_status=task_status,
-            task_applies=task_matches_job or (latest_job is None and has_task_image),
-        )
+        if latest_task is not None:
+            raw_status = task_status or "unknown"
+            phase = _phase_from_runtime_task(task_status)
+            created_at = _task_time(latest_task) or (latest_job or {}).get("created_at")
+            updated_at = latest_task.get("updated_at") or (latest_job or {}).get("updated_at")
+        else:
+            raw_status = normalize_status((latest_job or {}).get("status") or "stored") or "stored"
+            job_phase = normalize_image_analysis_phase(raw_status) if latest_job is not None else ""
+            phase = _merge_image_analysis_phase(
+                job_phase=job_phase,
+                task_status=task_status,
+                task_applies=task_matches_job or (latest_job is None and has_task_image),
+            )
+            created_at = (latest_job or {}).get("created_at")
+            updated_at = (latest_job or {}).get("updated_at")
         latest_profile = await self._latest_profile(tenant_key)
         profile_sync_status = normalize_status((latest_profile or {}).get("sync_status"))
-        created_at = (latest_job or latest_task or {}).get("created_at")
         fresh = self._is_today(created_at)
         facts = {
             "tenant_key": tenant_key,
             "phase": phase,
             "latest_image_job_id": (latest_job or {}).get("job_id"),
+            "latest_image_source": "runtime_task" if latest_task is not None else "image_job",
             "latest_image_status": phase,
             "latest_image_status_raw": raw_status,
             "latest_image_at": stringify_time(created_at),
-            "latest_image_updated_at": stringify_time((latest_job or latest_task or {}).get("updated_at")),
+            "latest_image_updated_at": stringify_time(updated_at),
             "latest_image_last_error": (latest_job or {}).get("last_error"),
             "image_analysis_task_status": task_status,
             "image_analysis_task_id": (latest_task or {}).get("task_id"),
@@ -155,6 +165,17 @@ class ImageAnalysisReadiness:
             tenant_key=tenant_key,
             task_type=str(MojingTaskType.IMAGE_ANALYSIS),
         )
+
+    async def _job_for_task(self, tenant_key: str, task: dict[str, Any] | None) -> dict[str, Any] | None:
+        if self._image_repo is None or task is None:
+            return None
+        job_id = str(_task_payload(task).get("job_id") or "").strip()
+        if not job_id:
+            return None
+        getter = getattr(self._image_repo, "get_job_by_id", None)
+        if not callable(getter):
+            return None
+        return await getter(tenant_key, job_id)
 
     async def _user_md(self, tenant_key: str) -> str:
         if self._document_repo is None:
@@ -204,12 +225,23 @@ def _merge_image_analysis_phase(
     return job_phase or "asset_available"
 
 
+def _phase_from_runtime_task(task_status: str) -> str:
+    status = normalize_status(task_status)
+    if status in ACTIVE_STATUSES:
+        return status
+    if status == "succeeded":
+        return "ready"
+    if status == "failed":
+        return "failed"
+    return status or "asset_available"
+
+
 def _task_matches_job(task: dict[str, Any] | None, job: dict[str, Any] | None) -> bool:
     if not task:
         return False
     if not job:
         return _task_has_image(task)
-    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    payload = _task_payload(task)
     comparisons = [
         (payload.get("job_id"), job.get("job_id")),
         (payload.get("image_id"), job.get("image_id")),
@@ -233,8 +265,19 @@ def _task_matches_job(task: dict[str, Any] | None, job: dict[str, Any] | None) -
 def _task_has_image(task: dict[str, Any] | None) -> bool:
     if not task:
         return False
-    payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+    payload = _task_payload(task)
     return any(
         str(payload.get(key) or "").strip()
         for key in ("image", "image_ref", "image_id", "job_id")
     )
+
+
+def _task_payload(task: dict[str, Any] | None) -> dict[str, Any]:
+    payload = (task or {}).get("payload")
+    return payload if isinstance(payload, dict) else {}
+
+
+def _task_time(task: dict[str, Any] | None) -> Any:
+    if not task:
+        return None
+    return task.get("completed_at") or task.get("updated_at") or task.get("created_at")

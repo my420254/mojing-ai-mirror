@@ -115,13 +115,15 @@ class DeepReportChatTool(Tool):
                 "allow_natural_reply_only_on": ["deferred", "deduped", "failed"],
                 "forbid_claiming_completion_without_tool": True,
             })
+        dispatch_message = _handoff_message(query) if intent == "handoff" else query
         return TaskEnvelope(
             task_type=MojingTaskType.SUBAGENT_DISPATCH,
             payload={
                 "session_key": session_key,
                 "tenant_key": self._tenant_key,
-                "message": query,
-                "user_query": query,
+                "message": dispatch_message,
+                "user_query": dispatch_message,
+                "original_user_query": query,
                 "action_key": "deep_report.handoff",
                 "source": "deep_report_chat",
                 "origin_session_key": self._origin_session_key,
@@ -255,6 +257,20 @@ def _normalize_intent(value: object) -> str:
     if text == "handoff":
         return "handoff"
     return "chat"
+
+
+def _handoff_message(user_query: str) -> str:
+    text = str(user_query or "").strip()
+    if not text:
+        text = "用户已同意生成新的深度分析报告。"
+    return (
+        "【主 Agent 转交任务】\n"
+        "用户已明确要求或同意生成、刷新、重新生成一份新的深度分析报告。\n"
+        f"用户原话：{text}\n\n"
+        "请本轮直接调用 deep_research 发起生成。\n"
+        "不要把已有旧报告当成本次任务完成；不要自然回复“等报告出来”，"
+        "除非 deep_research 工具已经返回 submitted、deduped、deferred 或 failed。"
+    )
 
 
 def _selfie_block_result(

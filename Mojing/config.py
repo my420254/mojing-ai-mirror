@@ -58,7 +58,7 @@ def make_deep_research_timeout_min() -> int:
 def make_device_command_url() -> str:
     return os.getenv(
         "DEVICE_COMMAND_API_URL",
-        "https://www.onrunlab.com/mojing/app-api/agent/device/command",
+        "https://test.onrunlab.com/mojing/app-api/agent/device/command",
     )
 
 
@@ -69,7 +69,7 @@ def make_device_command_timeout_s() -> float:
 def make_device_status_url() -> str:
     return os.getenv(
         "DEVICE_STATUS_API_URL",
-        "https://www.onrunlab.com/mojing/app-api/agent/device/status",
+        "https://test.onrunlab.com/mojing/app-api/agent/device/status",
     )
 
 
@@ -107,24 +107,22 @@ def make_hook_llm_config() -> VolcengineConfig:
     return VolcengineConfig(
         api_key=os.environ["VOLCENGINE_API_KEY"],
         api_base=os.getenv("VOLCENGINE_API_BASE"),
-        model=os.getenv("VOLCENGINE_HOOK_MODEL", "doubao-seed-2-0-lite-260215"),
+        model=os.getenv("VOLCENGINE_HOOK_MODEL", "doubao-seed-2-0-lite-260428"),
         thinking=False,
     )
 
 
 def make_first_token_llm_config() -> VolcengineConfig:
-    """first_token_llm 用的无工具 lite 模型，走 Responses session cache。"""
+    """first_token_llm 用的无工具 mini 模型，走 Responses prefix cache。"""
+    api_key = os.getenv("VOLCENGINE_FIRST_TOKEN_API_KEY", "").strip() or os.environ["VOLCENGINE_API_KEY"]
     return VolcengineConfig(
-        api_key=os.environ["VOLCENGINE_API_KEY"],
+        api_key=api_key,
         api_base=os.getenv("VOLCENGINE_API_BASE"),
-        model=os.getenv(
-            "VOLCENGINE_FIRST_TOKEN_MODEL",
-            os.getenv("VOLCENGINE_HOOK_MODEL", "doubao-seed-2-0-lite-260215"),
-        ),
+        model=os.getenv("VOLCENGINE_FIRST_TOKEN_MODEL", "doubao-seed-2-0-mini-260428"),
         temperature=float(os.getenv("FIRST_TOKEN_TEMPERATURE", "0.6")),
         max_tokens=int(os.getenv("FIRST_TOKEN_MAX_TOKENS", "48")),
         thinking=False,
-        prefix_cache=False,
+        prefix_cache=True,
     )
 
 
@@ -156,6 +154,21 @@ def make_task_stream_prefix() -> str:
 
 def make_task_consumer_group() -> str:
     return os.getenv("MOJING_TASK_CONSUMER_GROUP", "mojing").strip() or "mojing"
+
+
+def make_dream_mutation_enabled(tenant_key: str = "") -> bool:
+    """Whether DreamSubagent may apply memory/document changes directly.
+
+    Default is test-only: tenants created by scenario tests (`test_*`) can
+    exercise mutation tools, while production tenants remain artifact-only.
+    """
+
+    value = os.getenv("MOJING_DREAM_MUTATION_ENABLED", "test").strip().lower()
+    if value in {"1", "true", "yes", "on", "all"}:
+        return True
+    if value in {"0", "false", "no", "off", "none"}:
+        return False
+    return str(tenant_key or "").startswith("test_")
 
 
 def make_db_kwargs() -> dict:

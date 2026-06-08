@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import time
 from pathlib import Path
 from typing import Any
 
@@ -31,8 +30,6 @@ from Mojing.storage.obligation_repo import ObligationRepository
 
 _COLD_PATH_PROMPT_PATH = Path(__file__).parent.parent / "workspace" / "cold_path.md"
 _SPLIT_MARKER = "===SPLIT_SYSTEM_USER==="
-_CACHE_EXPIRE_S = 2 * 24 * 60 * 60
-_COLD_PATH_WINDOW_TURNS = 10
 
 
 def _load_split_prompt(path: Path) -> tuple[str, str]:
@@ -54,16 +51,14 @@ class ColdPathHook(PostrunHook):
         obligation_repo: ObligationRepository,
         *,
         cache_repo: Any | None = None,
-        cache_window_turns: int = _COLD_PATH_WINDOW_TURNS,
+        cache_window_turns: int | None = None,
         runtime_task_repo: Any | None = None,
     ) -> None:
+        del cache_repo, cache_window_turns
         self._llm = llm
         self._obligation_repo = obligation_repo
         self._runtime_task_repo = runtime_task_repo
-        self._cache_repo = cache_repo
-        self._cache_window_turns = max(1, int(cache_window_turns or _COLD_PATH_WINDOW_TURNS))
         self._system_prompt, self._user_template = _load_split_prompt(_COLD_PATH_PROMPT_PATH)
-        self._prompt_fingerprint = _hash(self._system_prompt)
 
     async def on_turn_end(self, ctx: TurnContext) -> TaskExecutionResult:
         try:
@@ -116,39 +111,14 @@ class ColdPathHook(PostrunHook):
         return TaskExecutionResult.noop(summary="no obligations extracted")
 
     async def _complete_obligation_extract(self, *, ctx: TurnContext, user_content: str) -> str:
-        if self._cache_repo is None or not hasattr(self._llm, "complete_session"):
-            return await _llm_complete_system_user(
-                self._llm,
-                system=self._system_prompt,
-                user=user_content,
-                max_tokens=400,
-            )
-
-        try:
-            return await _llm_complete_cold_path_session(
-                self._llm,
-                cache_repo=self._cache_repo,
-                system=self._system_prompt,
-                user=user_content,
-                prompt_fingerprint=self._prompt_fingerprint,
-                tenant_key=ctx.tenant_key,
-                session_key=ctx.session_key,
-                max_tokens=400,
-                window_turns=self._cache_window_turns,
-            )
-        except Exception as exc:
-            logger.warning(
-                "cold_path session cache failed tenant={} session={} fallback=prefix err={}",
-                ctx.tenant_key,
-                ctx.session_key,
-                exc,
-            )
-            return await _llm_complete_system_user(
-                self._llm,
-                system=self._system_prompt,
-                user=user_content,
-                max_tokens=400,
-            )
+        del ctx
+        return await _llm_complete_system_user(
+            self._llm,
+            system=self._system_prompt,
+            user=user_content,
+            max_tokens=400,
+            cache_tenant_key="__cold_path__",
+        )
 
     async def _apply_obligation_result(self, ctx: TurnContext, data: dict[str, Any]) -> tuple[int, int]:
         created = 0
@@ -164,6 +134,8 @@ class ColdPathHook(PostrunHook):
                 )
                 continue
             dependency_type = item.get("dependency_type") or ""
+            if not await self._can_create_obligation(ctx, action_type, dependency_type):
+                continue
             evidence = _build_evidence(ctx, item)
             payload = _build_payload(ctx, item)
             if dependency_type == DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED:
@@ -206,6 +178,46 @@ class ColdPathHook(PostrunHook):
             )
 
         return created, cancelled
+
+    async def _can_create_obligation(
+        self,
+        ctx: TurnContext,
+        action_type: str,
+        dependency_type: str,
+    ) -> bool:
+        if (
+            action_type != ACTION_GENERATE_SKIN_DIARY
+            or dependency_type != DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED
+        ):
+            return True
+        finder = getattr(self._runtime_task_repo, "has_succeeded_task_for", None)
+        if not callable(finder):
+            logger.info(
+                "cold_path skip skin diary obligation: no image success checker tenant={} session={}",
+                ctx.tenant_key,
+                ctx.session_key,
+            )
+            return False
+        try:
+            has_succeeded_image = await finder(
+                tenant_key=ctx.tenant_key,
+                task_type="image_analysis",
+            )
+        except Exception as exc:
+            logger.warning(
+                "cold_path image success check failed tenant={} session={} err={}",
+                ctx.tenant_key,
+                ctx.session_key,
+                exc,
+            )
+            return False
+        if not has_succeeded_image:
+            logger.info(
+                "cold_path skip first-image skin diary obligation: tenant={} session={}",
+                ctx.tenant_key,
+                ctx.session_key,
+            )
+        return bool(has_succeeded_image)
 
     async def _bind_recent_active_image_dependency(
         self,
@@ -810,7 +822,8 @@ async def _llm_complete_system_user(
                 "_cache_stable_prefix": system,
                 "_cache_dynamic_tail": "",
                 "_cache_tenant_key": cache_tenant_key,
-                "_cache_lane": "cold_path_prefix_legacy",
+                "_cache_session_key": "__shared__",
+                "_cache_lane": "cold_path",
             },
             {"role": "user", "content": user},
         ],
@@ -822,108 +835,8 @@ async def _llm_complete_system_user(
     return "".join(parts).strip()
 
 
-async def _llm_complete_cold_path_session(
-    llm: LLMProvider,
-    *,
-    cache_repo: Any,
-    system: str,
-    user: str,
-    prompt_fingerprint: str,
-    tenant_key: str,
-    session_key: str,
-    max_tokens: int,
-    window_turns: int,
-) -> str:
-    """Collect cold_path output using a short Responses session-cache window."""
-    config = getattr(llm, "config", None)
-    model = str(getattr(config, "model", "") or "unknown")
-    thinking_type = _thinking_type(config)
-    record = await cache_repo.get_session_cache(
-        provider="volcengine",
-        lane="cold_path",
-        tenant_key=tenant_key,
-        session_key=session_key,
-        model=model,
-        thinking_type=thinking_type,
-        cache_mode="session_window",
-        prompt_fingerprint=prompt_fingerprint,
-        context_version=0,
-    )
-    cache_hit = record is not None and record.turn_count < window_turns
-    previous_response_id = record.response_id if cache_hit else None
-    input_items = (
-        [{"type": "message", "role": "user", "content": user}]
-        if cache_hit
-        else [
-            {"type": "message", "role": "system", "content": system},
-            {"type": "message", "role": "user", "content": user},
-        ]
-    )
-    logger.info(
-        "cold_path session start tenant={} session={} cache_hit={} turn_count={} input_items={} prev_resp={}",
-        tenant_key,
-        session_key,
-        cache_hit,
-        record.turn_count if record else 0,
-        len(input_items),
-        (previous_response_id or "")[:24],
-    )
-
-    complete_session = getattr(llm, "complete_session")
-    response = await complete_session(
-        input_items=input_items,
-        previous_response_id=previous_response_id,
-        max_tokens=max_tokens,
-        temperature=0.0,
-    )
-    response_id = str(getattr(response, "response_id", "") or "")
-    output_text = str(getattr(response, "output_text", "") or "").strip()
-    if not response_id:
-        raise RuntimeError("cold_path session response returned no response_id")
-
-    base_response_id = (record.base_response_id or record.response_id) if cache_hit and record else response_id
-    turn_count = (record.turn_count if cache_hit and record else 0) + 1
-    await cache_repo.upsert_session_cache(
-        provider="volcengine",
-        lane="cold_path",
-        tenant_key=tenant_key,
-        session_key=session_key,
-        model=model,
-        thinking_type=thinking_type,
-        cache_mode="session_window",
-        prompt_fingerprint=prompt_fingerprint,
-        context_version=0,
-        main_consolidated_from=0,
-        context_fingerprint=_hash(user),
-        response_id=response_id,
-        base_response_id=base_response_id,
-        turn_count=turn_count,
-        expire_at=int(time.time()) + _CACHE_EXPIRE_S,
-        metadata={
-            "cache_hit": cache_hit,
-            "window_turns": window_turns,
-            "window_reset": bool(record and not cache_hit),
-            "input_chars": len(user),
-        },
-    )
-    logger.info(
-        "cold_path session done tenant={} session={} cache_hit={} turn_count={} chars={} resp_id={}",
-        tenant_key,
-        session_key,
-        cache_hit,
-        turn_count,
-        len(output_text),
-        response_id[:24],
-    )
-    return output_text
-
-
 def _hash(text: str) -> str:
     return hashlib.sha256(str(text or "").encode()).hexdigest()
-
-
-def _thinking_type(config: Any) -> str:
-    return "enabled" if bool(getattr(config, "thinking", False)) else "disabled"
 
 
 def _parse_json_safe(raw: str) -> dict | None:

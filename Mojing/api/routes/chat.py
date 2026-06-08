@@ -84,6 +84,7 @@ async def _record_uploaded_images(
             tenant_key, image_ref, job.get("job_id"),
         )
 
+
 # ---------------------------------------------------------------------------
 # 核心：运行 ReactLoop 并保存到数据库
 # ---------------------------------------------------------------------------
@@ -108,6 +109,7 @@ async def _run_turn(
     capture_photo_enabled: bool = True,
     report_id: str | None = None,
     origin_session_key: str | None = None,
+    ingress_id: str | None = None,
     on_prompt_messages: Callable[[list[dict]], None] | None = None,
     on_attention_packets: Callable[[list[AttentionPacket]], None] | None = None,
 ) -> None:
@@ -139,6 +141,7 @@ async def _run_turn(
                 message_id=message_id,
                 report_id=report_id,
                 origin_session_key=origin_session_key,
+                ingress_id=ingress_id,
                 first_token_agent=first_token_agent,
                 on_first_token=_on_first_token if first_token_agent is not None else None,
                 on_first_token_status=(
@@ -292,6 +295,8 @@ async def _run_main_turn(
     intercepted_photo_result: dict | None = None
     first_token_logged = False
     main_completed = False
+    terminal_done_pending = False
+    terminal_error_sent = False
     opener_text, opener_status, opener_detail = await _resolve_opener_text(opener_task, c, opener_buffer)
     if on_first_token_status is not None and opener_task is not None:
         await queue.put(on_first_token_status(
@@ -365,8 +370,9 @@ async def _run_main_turn(
                 main_completed = True
                 logger.info("⏱ ttft stream.done +{}ms reply_chars={}",
                             elapsed_ms(), sum(len(p) for p in reply_parts))
-                await queue.put(on_done())
+                terminal_done_pending = True
             elif isinstance(event, ErrorEvent):
+                terminal_error_sent = True
                 await queue.put(on_error(event.message))
         if intercepted_photo_result is not None:
             if intercepted_photo_result.get("action") == "photo_ready":
@@ -387,6 +393,7 @@ async def _run_main_turn(
                     origin_session_key=origin_session_key,
                 )
             main_completed = True
+            terminal_done_pending = True
             logger.info(
                 "capture_photo terminal turn intercepted session={} action={} captureRequestId={} photoId={}",
                 session_key,
@@ -394,8 +401,8 @@ async def _run_main_turn(
                 intercepted_photo_result.get("captureRequestId"),
                 intercepted_photo_result.get("photoId"),
             )
-            await queue.put(on_done())
     except Exception as exc:
+        terminal_error_sent = True
         await queue.put(on_error(str(exc)))
     finally:
         restore_attention_debug()
@@ -405,7 +412,7 @@ async def _run_main_turn(
             loop.messages.append(AssistantMessage(main_reply))
 
         try:
-            await c.sessions.save_turn(session_key, tenant_key, messages_before)
+            await asyncio.shield(c.sessions.save_turn(session_key, tenant_key, messages_before))
         except Exception as e:
             logger.warning("save_turn 失败：{}", e)
 
@@ -439,6 +446,8 @@ async def _run_main_turn(
                 **turn_facts,
             )
 
+        if terminal_done_pending and not terminal_error_sent:
+            await queue.put(on_done())
         await queue.put(None)
 
 

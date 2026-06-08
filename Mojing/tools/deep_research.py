@@ -73,6 +73,7 @@ class DeepResearchTool(Tool):
         self._origin_session_key = ""
         self._query = ""
         self._message_id: str | None = None
+        self._handoff_contract: dict[str, Any] = {}
         self._submitted_this_turn = False
 
     def set_context(
@@ -83,6 +84,7 @@ class DeepResearchTool(Tool):
         origin_session_key: str = "",
         query: str = "",
         message_id: str | None = None,
+        handoff_contract: dict[str, Any] | None = None,
         **_,
     ) -> None:
         if tenant_key:
@@ -92,6 +94,7 @@ class DeepResearchTool(Tool):
         self._origin_session_key = str(origin_session_key or "").strip()
         self._query = query
         self._message_id = message_id
+        self._handoff_contract = dict(handoff_contract or {})
         self._submitted_this_turn = False
 
     async def prepare_task(self, **_) -> TaskEnvelope | ToolResult:
@@ -135,6 +138,7 @@ class DeepResearchTool(Tool):
             "user_query": user_query,
             "trace_id":   trace_id,
         }
+        payload.update(_handoff_lineage_payload(self._handoff_contract))
 
         return TaskEnvelope(
             task_type=MojingTaskType.DEEP_RESEARCH,
@@ -216,6 +220,24 @@ class DeepResearchTool(Tool):
             )
             return ""
         return _image_job_external_session_id(latest)
+
+
+def _handoff_lineage_payload(contract: dict[str, Any]) -> dict[str, str]:
+    if not isinstance(contract, dict):
+        return {}
+    out: dict[str, str] = {}
+    for key in (
+        "parent_handoff_task_id",
+        "original_user_query",
+        "origin_session_key",
+        "source_task_id",
+        "source_image_id",
+        "source_image_ref",
+    ):
+        value = str(contract.get(key) or "").strip()
+        if value:
+            out[key] = value
+    return out
 
 
 def _image_job_external_session_id(job: dict[str, Any] | None) -> str:

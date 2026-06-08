@@ -67,6 +67,7 @@ class RuntimeTaskRepository:
         """插入或刷新一条 queued 记录。"""
         now = _now()
         payload_json = json.dumps(task.payload, ensure_ascii=False)
+        business_ref_type, business_ref_id = _initial_business_ref(task)
         async with self._db.acquire() as conn:
             async with conn.cursor() as cur:
                 await cur.execute(
@@ -79,7 +80,7 @@ class RuntimeTaskRepository:
                          claimed_by, created_at, updated_at, completed_at)
                     VALUES
                         (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'queued', %s, %s,
-                         %s, NULL, %s, NULL, NULL, NULL, %s, NULL, NULL, %s, %s, NULL)
+                         %s, NULL, %s, NULL, %s, %s, %s, NULL, NULL, %s, %s, NULL)
                     ON DUPLICATE KEY UPDATE
                         status='queued',
                         attempt=VALUES(attempt),
@@ -89,8 +90,8 @@ class RuntimeTaskRepository:
                         summary=VALUES(summary),
                         output_json=NULL,
                         external_job_id=NULL,
-                        business_ref_type=NULL,
-                        business_ref_id=NULL,
+                        business_ref_type=VALUES(business_ref_type),
+                        business_ref_id=VALUES(business_ref_id),
                         last_error=NULL,
                         claimed_by=NULL,
                         completed_at=NULL,
@@ -110,6 +111,8 @@ class RuntimeTaskRepository:
                         task.max_attempts,
                         payload_json,
                         queue_message_id,
+                        business_ref_type,
+                        business_ref_id,
                         summary,
                         now,
                         now,
@@ -642,6 +645,72 @@ class RuntimeTaskRepository:
                 cols = [d[0] for d in cur.description]
         return _dict_from_item(dict(zip(cols, row)))
 
+    async def find_latest_handoff_dispatch(
+        self,
+        *,
+        tenant_key: str,
+        session_key: str,
+        action_key: str,
+    ) -> dict[str, Any] | None:
+        """Find the latest subagent handoff dispatch for a target subagent session."""
+        tenant_key = str(tenant_key or "").strip()
+        session_key = str(session_key or "").strip()
+        action_key = str(action_key or "").strip()
+        if not tenant_key or not session_key or not action_key:
+            return None
+        async with self._db.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    f"""
+                    SELECT {_SELECT_COLUMNS}
+                    FROM nb_runtime_tasks
+                    WHERE tenant_key=%s
+                      AND session_key=%s
+                      AND task_type='subagent_dispatch'
+                      AND JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.action_key'))=%s
+                      AND JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.handoff_contract.intent'))='handoff'
+                    ORDER BY created_at DESC, updated_at DESC
+                    LIMIT 1
+                    """,
+                    (tenant_key, session_key, action_key),
+                )
+                row = await cur.fetchone()
+                if row is None:
+                    return None
+                cols = [d[0] for d in cur.description]
+        return _dict_from_item(dict(zip(cols, row)))
+
+    async def find_latest_by_parent_handoff_task_id(
+        self,
+        *,
+        tenant_key: str,
+        task_type: str,
+        parent_handoff_task_id: str,
+    ) -> dict[str, Any] | None:
+        """Find the business task spawned by a specific subagent handoff dispatch."""
+        parent_handoff_task_id = str(parent_handoff_task_id or "").strip()
+        if not tenant_key or not task_type or not parent_handoff_task_id:
+            return None
+        async with self._db.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    f"""
+                    SELECT {_SELECT_COLUMNS}
+                    FROM nb_runtime_tasks
+                    WHERE tenant_key=%s
+                      AND task_type=%s
+                      AND JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.parent_handoff_task_id'))=%s
+                    ORDER BY created_at DESC, updated_at DESC
+                    LIMIT 1
+                    """,
+                    (tenant_key, task_type, parent_handoff_task_id),
+                )
+                row = await cur.fetchone()
+                if row is None:
+                    return None
+                cols = [d[0] for d in cur.description]
+        return _dict_from_item(dict(zip(cols, row)))
+
     async def list_recent(
         self,
         *,
@@ -768,6 +837,19 @@ def _normalize_status(value: Any) -> str:
     if status == "noop":
         return "succeeded"
     return status or "queued"
+
+
+def _initial_business_ref(task: TaskEnvelope) -> tuple[str | None, str | None]:
+    payload = dict(task.payload or {})
+    ref_type = _optional_str(payload.get("business_ref_type"))
+    ref_id = _optional_str(payload.get("business_ref_id"))
+    if ref_type or ref_id:
+        return ref_type, ref_id
+    if str(task.task_type or "").strip() == "image_analysis":
+        job_id = _optional_str(payload.get("job_id"))
+        if job_id:
+            return "image_analysis_job", job_id
+    return None, None
 
 
 def _json_or_none(value: dict[str, Any] | None) -> str | None:

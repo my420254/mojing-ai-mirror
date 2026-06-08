@@ -16,6 +16,7 @@ from simpleclaw.dream.protocol import (
     dream_scope_key,
 )
 from simpleclaw.dream.scheduler import DreamScheduleResult, DreamScheduler
+from simpleclaw.dream.signal import DreamSignal, DreamSignalPriority
 from simpleclaw.dream.store import DreamStore, InMemoryDreamStore
 
 __all__ = [
@@ -32,6 +33,8 @@ __all__ = [
     "DreamRunner",
     "DreamScheduleResult",
     "DreamScheduler",
+    "DreamSignal",
+    "DreamSignalPriority",
     "DreamStatus",
     "DreamStore",
     "DreamTrigger",

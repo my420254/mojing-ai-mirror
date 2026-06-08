@@ -43,7 +43,8 @@ def test_shared_context_uses_latest_assistant_text_and_skips_tool_results():
 
     assert ctx.last_assistant_reply == "主 agent 最终回复"
     assert "工具结果不应该进 opener 上下文" not in ctx.active_window_text
-    assert "短开场" in ctx.active_window_text
+    assert "短开场" not in ctx.active_window_text
+    assert "主 agent 最终回复" in ctx.active_window_text
     assert ctx.context_version == 0
 
 
@@ -57,6 +58,21 @@ def test_shared_context_uses_history_offset_as_context_version():
 
     assert "新问题" in ctx.active_window_text
     assert ctx.context_version == 12
+
+
+def test_shared_context_keeps_main_react_text_before_tool_result():
+    messages = [
+        UserMessage("帮我查一下之前的记录"),
+        AssistantMessage("我先找一下之前的记录。"),
+        ToolResultMessage(call_id="call_1", content="工具结果不应该进 opener 上下文"),
+        AssistantMessage("找到啦，昨天说的是温和清洁。"),
+    ]
+
+    ctx = _build_shared_context(messages, consolidated_from=0)
+
+    assert "我先找一下之前的记录。" in ctx.active_window_text
+    assert "找到啦，昨天说的是温和清洁。" in ctx.active_window_text
+    assert "工具结果不应该进 opener 上下文" not in ctx.active_window_text
 
 
 def test_first_token_prompt_path_uses_agent_lane_files():

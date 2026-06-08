@@ -14,6 +14,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import time
 from typing import TYPE_CHECKING
 
@@ -23,6 +25,8 @@ from simpleclaw.context.compressor import ContextCompressionEvent, ContextCompre
 from simpleclaw.core.loop import ReactLoop
 from simpleclaw.core.messages import AssistantMessage, ToolCall, ToolResultMessage, UserMessage
 from simpleclaw.llm.base import LLMProvider
+from simpleclaw.memory.ledger import MemoryLedgerRecord
+from simpleclaw.memory.ledger_store import MemoryLedgerStore
 from Mojing.agent.capabilities import AgentCapabilities
 from Mojing.storage.session_repo import SessionRepository
 from Mojing.storage.tenant_state_repo import TenantStateRepository
@@ -40,6 +44,7 @@ class SessionStore:
         tenant_state_repo: TenantStateRepository | None = None,
         compressor: ContextCompressor | None = None,
         memory_extractor: "ExtractCallback | None" = None,
+        memory_ledger_store: MemoryLedgerStore | None = None,
         session_ttl: int = 1800,  # 不活跃超过此秒数时淘汰内存会话（默认 30 分钟）
     ) -> None:
         self._llm = llm
@@ -48,6 +53,7 @@ class SessionStore:
         self._tenant_state_repo = tenant_state_repo
         self._compressor = compressor
         self._memory_extractor = memory_extractor
+        self._memory_ledger_store = memory_ledger_store
         self._session_ttl = session_ttl
         self._sessions: dict[str, ReactLoop] = {}
         # session_key → 当前热装配能力。用于同一会话在 app / device 上下文间切换时
@@ -217,6 +223,7 @@ class SessionStore:
             return False
 
         dropped_messages = result.dropped
+        old_ptr = loop.history_offset
         new_ptr = loop.history_offset + result.dropped_count
 
         try:
@@ -237,8 +244,31 @@ class SessionStore:
 
         # 触发 durable memory_extract（入队本身同步等待，真正提取由 worker 异步执行）
         if self._memory_extractor is not None and dropped_messages:
+            ledger = await self._create_memory_ledger(
+                tenant_key=tenant_key,
+                session_key=session_key,
+                source="main",
+                trigger_type="context_compression",
+                dropped_messages=dropped_messages,
+                last_consolidated_from=old_ptr,
+                last_consolidated_to=new_ptr,
+                tokens_before=result.tokens_before,
+                tokens_after=result.tokens_after,
+            )
             try:
-                await self._memory_extractor(tenant_key, dropped_messages)
+                await self._memory_extractor(
+                    tenant_key,
+                    dropped_messages,
+                    session_key=session_key,
+                    ledger_id=ledger.ledger_id if ledger else None,
+                    last_consolidated_from=old_ptr,
+                    last_consolidated_to=new_ptr,
+                    message_seq_start=old_ptr,
+                    message_seq_end=max(old_ptr, new_ptr - 1),
+                    trigger_type="context_compression",
+                    tokens_before=result.tokens_before,
+                    tokens_after=result.tokens_after,
+                )
             except Exception as exc:
                 logger.warning("maybe_compress: memory_extract enqueue failed: {}", exc)
 
@@ -262,10 +292,78 @@ class SessionStore:
             logger.warning("context_compressed: update_consolidated failed: {}", exc)
 
         if self._memory_extractor is not None and event.dropped:
+            ledger = await self._create_memory_ledger(
+                tenant_key=tenant_key,
+                session_key=session_key,
+                source="main",
+                trigger_type="in_turn_compression",
+                dropped_messages=event.dropped,
+                last_consolidated_from=event.history_offset_before,
+                last_consolidated_to=event.history_offset_after,
+                tokens_before=event.tokens_before,
+                tokens_after=event.tokens_after,
+                metadata={"react_iteration": event.iteration, "react_trigger": event.trigger},
+            )
             try:
-                await self._memory_extractor(tenant_key, event.dropped)
+                await self._memory_extractor(
+                    tenant_key,
+                    event.dropped,
+                    session_key=session_key,
+                    ledger_id=ledger.ledger_id if ledger else None,
+                    last_consolidated_from=event.history_offset_before,
+                    last_consolidated_to=event.history_offset_after,
+                    message_seq_start=event.history_offset_before,
+                    message_seq_end=max(event.history_offset_before, event.history_offset_after - 1),
+                    trigger_type="in_turn_compression",
+                    tokens_before=event.tokens_before,
+                    tokens_after=event.tokens_after,
+                )
             except Exception as exc:
                 logger.warning("context_compressed: memory_extract enqueue failed: {}", exc)
+
+    async def _create_memory_ledger(
+        self,
+        *,
+        tenant_key: str,
+        session_key: str,
+        source: str,
+        trigger_type: str,
+        dropped_messages: list,
+        last_consolidated_from: int,
+        last_consolidated_to: int,
+        tokens_before: int,
+        tokens_after: int,
+        metadata: dict | None = None,
+    ) -> MemoryLedgerRecord | None:
+        if self._memory_ledger_store is None or not dropped_messages:
+            return None
+        source_chunk = _serialize_messages(dropped_messages)
+        try:
+            return await self._memory_ledger_store.create_ledger(MemoryLedgerRecord(
+                tenant_key=tenant_key,
+                session_key=session_key,
+                source=source,
+                trigger_type=trigger_type,  # type: ignore[arg-type]
+                last_consolidated_from=last_consolidated_from,
+                last_consolidated_to=last_consolidated_to,
+                message_seq_start=last_consolidated_from,
+                message_seq_end=max(last_consolidated_from, last_consolidated_to - 1),
+                dropped_count=len(dropped_messages),
+                tokens_before=tokens_before,
+                tokens_after=tokens_after,
+                source_chunk=source_chunk,
+                source_chunk_hash=_source_chunk_hash(source_chunk),
+                metadata=dict(metadata or {}),
+            ))
+        except Exception as exc:
+            logger.warning(
+                "memory ledger create failed tenant={} session={} source={} err={}",
+                tenant_key,
+                session_key,
+                source,
+                exc,
+            )
+            return None
 
     async def save_turn(
         self,
@@ -428,6 +526,11 @@ def _serialize_messages(messages: list) -> list[dict]:
                 "content": msg.content,
             })
     return result
+
+
+def _source_chunk_hash(messages: list[dict]) -> str:
+    raw = json.dumps(messages, ensure_ascii=False, sort_keys=True, default=str)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
 def _deserialize_messages(openai_msgs: list[dict]) -> list:

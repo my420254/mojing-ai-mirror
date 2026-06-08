@@ -23,6 +23,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import time
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
@@ -35,9 +36,12 @@ from simpleclaw.core.loop import _build_user_content
 from simpleclaw.core.messages import AssistantMessage, ToolCall, ToolResultMessage, UserMessage
 from simpleclaw.harness.hooks import TurnContext
 from simpleclaw.llm.base import LLMProvider
+from simpleclaw.memory.ledger import MemoryLedgerRecord
+from simpleclaw.memory.ledger_store import MemoryLedgerStore
 from simpleclaw.runtime.task_protocol import TaskEnvelope
 from simpleclaw.subagent.base import SubagentBase
 from simpleclaw.subagent.runner import SubagentRunner
+from simpleclaw.subagent.runtime import SubagentRunRequest, SubagentRunResult
 
 from Mojing.agent.first_token import (
     build_first_token_continuation_instruction,
@@ -65,6 +69,8 @@ class SubagentStore:
         postprocess_runtime: "RuntimeServices | None" = None,
         compressor: ContextCompressor | None = None,
         memory_extractors: dict[str, "ExtractCallback"] | None = None,
+        memory_ledger_store: MemoryLedgerStore | None = None,
+        subagent_runtime_repo: Any | None = None,
         publish_fn: Callable[[str, str, dict[str, Any]], Awaitable[int]] | None = None,
         session_ttl: int = 1800,
     ) -> None:
@@ -75,6 +81,8 @@ class SubagentStore:
         self._postprocess_runtime = postprocess_runtime
         self._compressor = compressor
         self._memory_extractors = memory_extractors or {}
+        self._memory_ledger_store = memory_ledger_store
+        self._subagent_runtime_repo = subagent_runtime_repo
         self._publish_fn = publish_fn
         self._session_ttl = session_ttl
         # session_key → (messages, last_consolidated)
@@ -96,7 +104,197 @@ class SubagentStore:
                 return agent
         return None
 
+    async def _begin_subagent_run(
+        self,
+        *,
+        subagent: SubagentBase,
+        tenant_key: str,
+        session_key: str,
+        message: str,
+        media: list[str] | None,
+        message_id: str | None,
+        report_id: str | None,
+        origin_session_key: str | None,
+        handoff_contract: dict[str, object] | None,
+        ingress_id: str | None,
+        request: SubagentRunRequest | None,
+        runtime_task_id: str | None,
+    ) -> str | None:
+        if self._subagent_runtime_repo is None:
+            return None
+
+        req = request or SubagentRunRequest(
+            tenant_key=tenant_key,
+            session_key=session_key,
+            subagent_name=subagent.name,
+            objective=_compact_objective(message),
+            run_mode="chat",
+            owner_type="session_ingress" if ingress_id else "manual",
+            owner_id=str(ingress_id or message_id or "").strip() or None,
+            input_refs={
+                "ingress_id": str(ingress_id or ""),
+                "message_id": str(message_id or ""),
+                "origin_session_key": str(origin_session_key or ""),
+            },
+            payload={
+                "message": message,
+                "media_count": len(media or []),
+                "report_id": str(report_id or ""),
+                "handoff_contract": handoff_contract or {},
+            },
+        )
+        admitted = req.admitted() if req.status == "candidate" else req
+        try:
+            await self._subagent_runtime_repo.create_run(
+                admitted,
+                runtime_task_id=runtime_task_id,
+            )
+            await self._subagent_runtime_repo.mark_run_status(
+                admitted.run_id,
+                "running",
+                summary=f"{subagent.name} run started",
+            )
+        except Exception as exc:
+            logger.warning(
+                "subagent runtime create failed: subagent={} tenant={} session={} err={}",
+                subagent.name,
+                tenant_key,
+                session_key,
+                exc,
+            )
+            return None
+        return admitted.run_id
+
+    async def _complete_subagent_run(
+        self,
+        run_id: str | None,
+        *,
+        subagent_name: str,
+        reply_text: str,
+        metadata: dict[str, Any] | None = None,
+    ) -> None:
+        if not run_id or self._subagent_runtime_repo is None:
+            return
+        try:
+            await self._subagent_runtime_repo.complete_run(
+                SubagentRunResult.completed(
+                    run_id,
+                    summary=f"{subagent_name} run completed",
+                    reply_text=reply_text,
+                    metadata=metadata or {},
+                )
+            )
+        except Exception as exc:
+            logger.warning(
+                "subagent runtime complete failed: subagent={} run_id={} err={}",
+                subagent_name,
+                run_id,
+                exc,
+            )
+
+    async def _fail_subagent_run(
+        self,
+        run_id: str | None,
+        *,
+        error: str,
+        subagent_name: str,
+    ) -> None:
+        if not run_id or self._subagent_runtime_repo is None:
+            return
+        try:
+            await self._subagent_runtime_repo.complete_run(
+                SubagentRunResult.failed(
+                    run_id,
+                    error,
+                    summary=f"{subagent_name} run failed",
+                )
+            )
+        except Exception as exc:
+            logger.warning(
+                "subagent runtime fail failed: subagent={} run_id={} err={}",
+                subagent_name,
+                run_id,
+                exc,
+            )
+
     async def run_turn(
+        self,
+        session_key: str,
+        tenant_key: str,
+        message: str,
+        *,
+        on_token: Callable[[str], Awaitable[None]] | None = None,
+        media: list[str] | None = None,
+        message_id: str | None = None,
+        report_id: str | None = None,
+        origin_session_key: str | None = None,
+        handoff_contract: dict[str, object] | None = None,
+        first_token_agent: Any | None = None,
+        on_first_token: Callable[[str], Awaitable[None]] | None = None,
+        on_first_token_status: Callable[..., Awaitable[None]] | None = None,
+        on_prompt_messages: Callable[[list[dict]], None] | None = None,
+        on_attention_packets: Callable[[list[Any]], None] | None = None,
+        ingress_id: str | None = None,
+        subagent_run_request: SubagentRunRequest | None = None,
+        runtime_task_id: str | None = None,
+    ) -> str:
+        """Run one subagent turn and optionally persist subagent runtime facts."""
+        subagent = self.find_subagent(session_key)
+        if subagent is None:
+            raise ValueError(f"No subagent registered for session_key={session_key!r}")
+
+        run_id = await self._begin_subagent_run(
+            subagent=subagent,
+            tenant_key=tenant_key,
+            session_key=session_key,
+            message=message,
+            media=media,
+            message_id=message_id,
+            report_id=report_id,
+            origin_session_key=origin_session_key,
+            handoff_contract=handoff_contract,
+            ingress_id=ingress_id,
+            request=subagent_run_request,
+            runtime_task_id=runtime_task_id,
+        )
+        try:
+            reply = await self._run_turn_impl(
+                session_key=session_key,
+                tenant_key=tenant_key,
+                message=message,
+                on_token=on_token,
+                media=media,
+                message_id=message_id,
+                report_id=report_id,
+                origin_session_key=origin_session_key,
+                handoff_contract=handoff_contract,
+                first_token_agent=first_token_agent,
+                on_first_token=on_first_token,
+                on_first_token_status=on_first_token_status,
+                on_prompt_messages=on_prompt_messages,
+                on_attention_packets=on_attention_packets,
+            )
+        except Exception as exc:
+            await self._fail_subagent_run(
+                run_id,
+                error=str(exc) or exc.__class__.__name__,
+                subagent_name=subagent.name,
+            )
+            raise
+
+        await self._complete_subagent_run(
+            run_id,
+            subagent_name=subagent.name,
+            reply_text=reply,
+            metadata={
+                "message_id": str(message_id or ""),
+                "ingress_id": str(ingress_id or ""),
+                "origin_session_key": str(origin_session_key or ""),
+            },
+        )
+        return reply
+
+    async def _run_turn_impl(
         self,
         session_key: str,
         tenant_key: str,
@@ -443,6 +641,7 @@ class SubagentStore:
             return history, last_consolidated
 
         dropped_messages = result.dropped
+        old_ptr = last_consolidated
         new_ptr = last_consolidated + result.dropped_count
 
         try:
@@ -453,8 +652,30 @@ class SubagentStore:
 
         extractor = self._memory_extractors.get(subagent.memory_source())
         if extractor is not None and dropped_messages:
+            ledger = await self._create_memory_ledger(
+                tenant_key=tenant_key,
+                session_key=session_key,
+                source=subagent.memory_source(),
+                dropped_messages=dropped_messages,
+                last_consolidated_from=old_ptr,
+                last_consolidated_to=new_ptr,
+                tokens_before=result.tokens_before,
+                tokens_after=result.tokens_after,
+            )
             try:
-                await extractor(tenant_key, dropped_messages)
+                await extractor(
+                    tenant_key,
+                    dropped_messages,
+                    session_key=session_key,
+                    ledger_id=ledger.ledger_id if ledger else None,
+                    last_consolidated_from=old_ptr,
+                    last_consolidated_to=new_ptr,
+                    message_seq_start=old_ptr,
+                    message_seq_end=max(old_ptr, new_ptr - 1),
+                    trigger_type="context_compression",
+                    tokens_before=result.tokens_before,
+                    tokens_after=result.tokens_after,
+                )
             except Exception as exc:
                 logger.warning("SubagentStore.memory_extract enqueue failed: {}", exc)
 
@@ -463,6 +684,47 @@ class SubagentStore:
             subagent.name, tenant_key, session_key, result.dropped_count, new_ptr,
         )
         return result.current, new_ptr
+
+    async def _create_memory_ledger(
+        self,
+        *,
+        tenant_key: str,
+        session_key: str,
+        source: str,
+        dropped_messages: list,
+        last_consolidated_from: int,
+        last_consolidated_to: int,
+        tokens_before: int,
+        tokens_after: int,
+    ) -> MemoryLedgerRecord | None:
+        if self._memory_ledger_store is None or not dropped_messages:
+            return None
+        source_chunk = _serialize_messages(dropped_messages)
+        try:
+            return await self._memory_ledger_store.create_ledger(MemoryLedgerRecord(
+                tenant_key=tenant_key,
+                session_key=session_key,
+                source=source,
+                trigger_type="context_compression",
+                last_consolidated_from=last_consolidated_from,
+                last_consolidated_to=last_consolidated_to,
+                message_seq_start=last_consolidated_from,
+                message_seq_end=max(last_consolidated_from, last_consolidated_to - 1),
+                dropped_count=len(dropped_messages),
+                tokens_before=tokens_before,
+                tokens_after=tokens_after,
+                source_chunk=source_chunk,
+                source_chunk_hash=_source_chunk_hash(source_chunk),
+            ))
+        except Exception as exc:
+            logger.warning(
+                "subagent memory ledger create failed tenant={} session={} source={} err={}",
+                tenant_key,
+                session_key,
+                source,
+                exc,
+            )
+            return None
 
     async def _enqueue_post_turn_tasks(self, subagent: SubagentBase, ctx: TurnContext) -> None:
         """把子 Agent 的 post-turn 副作用入队到 runtime。"""
@@ -590,6 +852,18 @@ def _serialize_messages(messages: list) -> list[dict]:
                 "content": msg.content,
             })
     return result
+
+
+def _source_chunk_hash(messages: list[dict]) -> str:
+    raw = json.dumps(messages, ensure_ascii=False, sort_keys=True, default=str)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _compact_objective(message: str, *, limit: int = 240) -> str:
+    text = " ".join(str(message or "").split()).strip()
+    if not text:
+        return "subagent turn"
+    return text if len(text) <= limit else text[:limit].rstrip() + "..."
 
 
 def _extract_postprocess_hints(messages: list) -> list[dict[str, Any]]:

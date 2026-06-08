@@ -203,6 +203,9 @@ class ToolExecutionRuntime:
             return self.normalize_result(prepared)
         if not isinstance(prepared, TaskEnvelope):
             return self._error_result(f"Tool '{tool.name}' returned invalid durable task")
+        context_error = self._validate_durable_task_context(tool, prepared)
+        if context_error:
+            return self._error_result(context_error)
 
         try:
             queue_id = await self._submit_runtime_task(prepared, tool_name=tool.name)
@@ -216,6 +219,22 @@ class ToolExecutionRuntime:
             logger.warning("tool on_task_submitted failed: tool={} err={}", tool.name, exc)
 
         return self.normalize_result(tool.durable_result(prepared, queue_id))
+
+    @staticmethod
+    def _validate_durable_task_context(tool: Tool, task: TaskEnvelope) -> str | None:
+        tenant_key = str(task.tenant_key or "").strip()
+        session_key = str(task.session_key or "").strip()
+        if not tenant_key or tenant_key == "__default__":
+            return (
+                f"Tool '{tool.name}' refused to submit durable task because tenant context is missing. "
+                "This is a runtime wiring error; do not claim the task was submitted."
+            )
+        if session_key == "cli:direct":
+            return (
+                f"Tool '{tool.name}' refused to submit durable task because session context is missing. "
+                "This is a runtime wiring error; do not claim the task was submitted."
+            )
+        return None
 
     async def _submit_runtime_task(self, task: TaskEnvelope, *, tool_name: str) -> str:
         if self._runtime_services is None:
