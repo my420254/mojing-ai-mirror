@@ -161,6 +161,7 @@ def _build_photo_pipeline(conv: Conversation) -> list[dict[str, Any]]:
         if et == "tool_result" and ev.get("tool_name") == "device_command":
             payload = _parse_tool_result_json(str(ev.get("result_preview") or ""))
             if payload.get("command") == "capture_photo" or payload.get("action") in {
+                "dispatched",
                 "photo_ready",
                 "photo_pending",
             }:
@@ -249,7 +250,9 @@ def _print_photo_pipeline(conv: Conversation) -> None:
 
     print(f"\n  小结: 工具层拿到 photoUrl={'是' if got_image else '否'}"
           f"  末态 action={last_action or '—'}  是否调用 analyze_image={'是' if analyzed else '否'}")
-    if last_action == "photo_pending":
+    if last_action == "dispatched":
+        print("  ⚠ dispatched 只表示离线 runner mock 或旧日志里的拍照已下发；真实线上 tool 会先等待回图窗口")
+    elif last_action == "photo_pending":
         print("  ⚠ photo_pending：等图超时，未在同一轮拿到 photoUrl（可能晚到或未回图）")
     elif last_action == "photo_ready" and not analyzed:
         print("  ⚠ photo_ready 但未看到 analyze_image，分析可能未触发或发生在后续系统激活轮")

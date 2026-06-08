@@ -23,7 +23,7 @@ except ImportError:  # pragma: no cover - local fallback for minimal test enviro
 from simpleclaw.tools.base import Tool, ToolResult
 
 
-# 字段别名 → 标准字段（与后端 AgentDeviceCommandServiceImpl 对齐）
+# 字段别名 → 标准字段（与后端 AgentDeviceStatusServiceImpl 对齐）
 _FIELD_ALIASES: dict[str, str] = {
     "battery": "battery_level",
     "电量": "battery_level",
@@ -38,23 +38,34 @@ _FIELD_ALIASES: dict[str, str] = {
     "mqtt": "mqtt_status",
     "name": "device_name",
     "设备名": "device_name",
+    "volume": "current_volume",
+    "音量": "current_volume",
+    "brightness": "current_brightness",
+    "light": "current_brightness",
+    "亮度": "current_brightness",
+    "灯光": "current_brightness",
+    "灯光亮度": "current_brightness",
+    "color_temp": "color_temp_percentage",
+    "色温": "color_temp_percentage",
+    "色温百分比": "color_temp_percentage",
 }
 
 _VALID_FIELDS = frozenset({
     "battery_level", "signal_strength", "status", "firmware_version",
     "mqtt_status", "last_connect_time", "last_mqtt_message_time", "device_name",
+    "current_volume", "current_brightness", "color_temp_percentage",
 })
 
 
 class DeviceStatusTool(Tool):
-    """查询魔镜设备的当前状态（电量、信号、在线状态、固件版本等）。
+    """查询魔镜设备的当前状态（电量、信号、音量、灯光、固件版本等）。
 
     直接读取后端数据库中设备最新上报的状态，不经过 MQTT 下发指令。
     """
 
     name = "device_status"
     description = (
-        "查询魔镜设备的当前状态（电量、信号强度、在线状态、固件版本、MQTT状态等）。"
+        "查询魔镜设备的当前状态（电量、信号强度、在线状态、固件版本、MQTT状态、音量、灯光亮度、色温等）。"
         "不传参数时返回所有状态；传 field 可查询单个状态。"
         "这是只读工具，不会触发硬件动作。"
     )
@@ -67,7 +78,9 @@ class DeviceStatusTool(Tool):
                     "可选。要查询的单个状态字段。"
                     "支持：battery_level（电量）、signal_strength（信号）、"
                     "status（在线状态）、firmware_version（固件版本）、"
-                    "mqtt_status（MQTT连接状态）、device_name（设备名称）。"
+                    "mqtt_status（MQTT连接状态）、device_name（设备名称）、"
+                    "current_volume（音量）、current_brightness（灯光亮度）、"
+                    "color_temp_percentage（色温百分比）。"
                     "不传则返回所有状态。"
                 ),
             },
@@ -231,6 +244,12 @@ def _single_field_summary(field: str, value: Any) -> str:
         return f"固件版本是 {value}。"
     if field == "device_name":
         return f"设备名称是 {value}。"
+    if field == "current_volume":
+        return f"当前音量 {value}%。"
+    if field == "current_brightness":
+        return f"当前灯光亮度 {value}%。"
+    if field == "color_temp_percentage":
+        return f"当前色温 {value}%。"
     return f"{field} 是 {value}。"
 
 
@@ -241,11 +260,20 @@ def _all_fields_summary(all_fields: dict[str, Any]) -> str:
     status = all_fields.get("status")
     version = all_fields.get("firmware_version")
     mqtt = all_fields.get("mqtt_status")
+    volume = all_fields.get("current_volume")
+    brightness = all_fields.get("current_brightness")
+    color_temp = all_fields.get("color_temp_percentage")
 
     if battery is not None:
         parts.append(f"电量 {battery}%")
     if signal is not None:
         parts.append(f"信号 {signal}%")
+    if volume is not None:
+        parts.append(f"音量 {volume}%")
+    if brightness is not None:
+        parts.append(f"灯光亮度 {brightness}%")
+    if color_temp is not None:
+        parts.append(f"色温 {color_temp}%")
     if status is not None:
         parts.append("在线" if status == 1 else "离线")
     if mqtt is not None:
