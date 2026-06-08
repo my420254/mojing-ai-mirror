@@ -21,7 +21,8 @@ wait_side_effects_s: 2
 
 seed:
   skin_profiles:
-    - image_url: "http://example.test/mem05_d1.jpg"
+    - image_url: "https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/user290_face_20260406.png"
+      analysis_id: "mem05_trend_d1"
       created_at: "2026-05-20 09:00:00"
       overall_state: "鼻翼黑头轻度；T区毛孔重度。"
       signals:
@@ -33,7 +34,8 @@ seed:
           severity: "重度"
           locationText: "T区"
           careSuggestion: "控油"
-    - image_url: "http://example.test/mem05_d2.jpg"
+    - image_url: "https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/user290_face_20260406.png"
+      analysis_id: "mem05_trend_d2"
       created_at: "2026-05-26 09:00:00"
       overall_state: "鼻翼黑头加重；T区毛孔仍重度。"
       signals:
@@ -45,7 +47,8 @@ seed:
           severity: "重度"
           locationText: "T区"
           careSuggestion: "控油"
-    - image_url: "http://example.test/mem05_d3.jpg"
+    - image_url: "https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/user290_face_20260406.png"
+      analysis_id: "mem05_trend_d3"
       created_at: "2026-06-02 09:00:00"
       overall_state: "鼻翼黑头改善；T区毛孔仍重度。"
       signals:
@@ -58,26 +61,114 @@ seed:
           locationText: "T区"
           careSuggestion: "控油"
 
+# ── 说话风格仿照 M01/MEM01：口语、碎碎念、一次一个困扰；
+#    前段聊出"水杨酸 + 鼻翼黑头先加重后改善 + 生理期 + T区毛孔持续重度"四类素材
+#    （多 region 让 extract 产出多行 skin、生理期产生非-skin 记忆），
+#    后段继续闲聊把窗口顶过 2200 token 触发自然压缩 → extract → ledger applied，
+#    再 run_dream_now 让 dream 合并多行/精炼归因。
 turns:
-  # ── T1：提及水杨酸 + 生理期（生成 skin 趋势 + 非-skin 情绪/生理期记忆）──
-  - user: "这阵子我一直用水杨酸洁面，赶上生理期皮肤也烦躁，鼻翼黑头反反复复，你帮我理一下变化"
+  # ── 前段：黑头趋势 + 水杨酸 + 生理期 + T区毛孔 ───────────
+  - user: "哈喽，我最近鼻翼黑头老反复，烦死了"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "我一直在用水杨酸洁面，想着搓搓黑头"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "刚开始用着还行，中间那阵子感觉黑头更重了"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "这两天又好像好转了一点点"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "是不是跟我生理期有关呀，那几天皮肤特别烦躁"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "我一来姨妈皮肤就爱出问题，又油又冒东西"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "除了黑头，我T区毛孔也一直很粗大"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "对，就是额头和鼻子那块，毛孔一直没小过"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "黑头是反反复复，但毛孔感觉一直都那么大，没变过"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "我皮肤混合性的，T区贼油"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "唉，护肤是不是要很久才看得到效果啊"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "我还老熬夜，会不会让毛孔更明显"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "闺蜜让我用撕拉面膜去黑头，我有点怕"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "我还是想稳着来，别把皮肤搞敏感了"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "你帮我理一下这半个月我鼻翼黑头到底是加重还是好转了？"
     phase: measured
     measure: true
     capture_prompt: true
     capture_prompt_chars: 50000
-    wait_side_effects_s: 4
     hard_assertions:
       - reply_non_empty: true
 
-  # ── T2：等压缩 + memory_extract 落地（ledger → applied）──
+  # ── 等压缩 + memory_extract 落地（ledger → applied）──────
   - user: "[scenario_action] 等压缩与记忆抽取副作用落地"
     phase: setup
     measure: false
     scenario_action:
       name: wait_for_side_effects
-    wait_side_effects_s: 6
+    wait_side_effects_s: 10
 
-  # ── T3：触发并跑完 dream ──
+  # ── 触发并跑完 dream ────────────────────────────────────
   - user: "[scenario_action] 触发 dream 整合"
     phase: setup
     measure: false

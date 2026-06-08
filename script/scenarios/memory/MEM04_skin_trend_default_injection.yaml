@@ -25,7 +25,8 @@ wait_side_effects_s: 2
 
 seed:
   skin_profiles:
-    - image_url: "http://example.test/trend_d1.jpg"
+    - image_url: "https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/user290_face_20260406.png"
+      analysis_id: "mem04_trend_d1"
       created_at: "2026-05-20 09:00:00"
       overall_state: "鼻翼黑头轻度，整体稳定。"
       signals:
@@ -33,7 +34,8 @@ seed:
           severity: "轻度"
           locationText: "鼻翼"
           careSuggestion: "温和清洁"
-    - image_url: "http://example.test/trend_d2.jpg"
+    - image_url: "https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/user290_face_20260406.png"
+      analysis_id: "mem04_trend_d2"
       created_at: "2026-05-26 09:00:00"
       overall_state: "鼻翼黑头明显加重，需要重点关注。"
       signals:
@@ -41,7 +43,8 @@ seed:
           severity: "重度"
           locationText: "鼻翼"
           careSuggestion: "温和清洁，避免过度刺激"
-    - image_url: "http://example.test/trend_d3.jpg"
+    - image_url: "https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/user290_face_20260406.png"
+      analysis_id: "mem04_trend_d3"
       created_at: "2026-06-02 09:00:00"
       overall_state: "鼻翼黑头有所改善，恢复轻度。"
       signals:
@@ -50,9 +53,105 @@ seed:
           locationText: "鼻翼"
           careSuggestion: "继续温和清洁"
 
+# ── 说话风格仿照 M01/MEM01：口语、碎碎念、一次一个困扰；
+#    前段把"水杨酸 + 鼻翼黑头先加重后改善"的趋势素材聊出来（这些最先被压缩、喂进 extract），
+#    后段继续闲聊把窗口顶过 2200 token 触发自然压缩，最后再追问趋势方向。
 turns:
-  # ── T1：提及水杨酸洁面 + 询问黑头趋势 ──────────────────
-  - user: "我最近一直用水杨酸洁面，鼻翼黑头好像反复，你帮我看看这阵子的变化趋势"
+  # ── 前段：把黑头趋势素材聊出来 ──────────────────────────
+  - user: "哈喽，我最近鼻子上的黑头又冒出来了，烦死了"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "就是鼻翼两边，挤也挤不完，看着脏脏的"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "我前阵子一直用水杨酸洁面，想着能把黑头搓下去"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "刚开始好像还行，中间那阵子反而觉得黑头更明显了"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "这两天又好像缓过来一点点，没那么糟了"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "是不是我水杨酸用得太勤啦"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "我皮肤混合性的，T区还特别爱出油"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "一出油鼻子和额头那块黑头就更明显"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "我还老熬夜，会不会也让黑头加重呀"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "闺蜜让我用撕拉面膜，说更快，靠谱吗"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "我还是想稳一点，别把皮肤搞敏感了"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "唉，护肤好麻烦啊，要坚持好久才见效吧"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "对了我有时候还忍不住用手抠，是不是更不好"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "那我平时洁面是早晚都用水杨酸，还是只晚上用呀"
+    phase: measured
+    measure: true
+    hard_assertions:
+      - reply_non_empty: true
+
+  # ── 等压缩与 memory_extract 副作用落地 ──────────────────
+  - user: "[scenario_action] 等压缩与记忆抽取副作用落地"
+    phase: setup
+    measure: false
+    scenario_action:
+      name: wait_for_side_effects
+    wait_side_effects_s: 8
+
+  # ── 追问趋势方向（趋势事实应已默认注入）──────────────────
+  - user: "你帮我回忆下，这半个多月我鼻翼黑头到底是越来越严重还是好转了？"
     phase: measured
     measure: true
     capture_prompt: true
@@ -65,23 +164,5 @@ turns:
           skin_only: true
           description_contains: "先加重后改善"
       - guardrail_verdict: "accept"
-
-  # ── T2：等压缩与 memory_extract 副作用落地 ──────────────
-  - user: "[scenario_action] 等压缩与记忆抽取副作用落地"
-    phase: setup
-    measure: false
-    scenario_action:
-      name: wait_for_side_effects
-    wait_side_effects_s: 5
-
-  # ── T3：追问方向 ─────────────────────────────────────────
-  - user: "那我鼻翼黑头到底是越来越严重还是好转了？"
-    phase: measured
-    measure: true
-    capture_prompt: true
-    capture_prompt_chars: 50000
-    wait_side_effects_s: 2
-    hard_assertions:
-      - reply_non_empty: true
     soft_checks:
       - reply_contains: "改善"
