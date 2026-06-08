@@ -1,7 +1,8 @@
 """Mutation tools for Mojing DreamSubagent.
 
-These tools are registered only when dream mutation is enabled. Production
-defaults should remain artifact-only.
+UpsertMemoryEntryTool is always registered and authorizes memory_type='skin'
+writes to source='main' even when full mutation is off; WriteDocumentTool and
+non-skin writes remain test/explicit-env only.
 """
 
 from __future__ import annotations
@@ -69,7 +70,9 @@ class UpsertMemoryEntryTool(Tool):
         memory_type: str = "chitchat",
     ) -> ToolResult:
         mt = str(memory_type or "chitchat").strip() or "chitchat"
-        permitted = self._allowed or (mt == "skin" and self._skin_apply_allowed)
+        source_text = str(source or self._default_source or "main").strip() or "main"
+        skin_ok = mt == "skin" and self._skin_apply_allowed and source_text in ("main", self._default_source)
+        permitted = self._allowed or skin_ok
         if not permitted:
             return json_result({"ok": False, "error": "dream memory mutation is disabled"}, ok=False)
         topic_text = str(topic or "").strip()
@@ -78,7 +81,6 @@ class UpsertMemoryEntryTool(Tool):
         reason_text = str(reason or "").strip()
         if not topic_text or not content_text or not description_text or not reason_text:
             return json_result({"ok": False, "error": "topic, description, content, and reason are required"}, ok=False)
-        source_text = str(source or self._default_source or "main").strip() or "main"
         memory = MySQLMemory(db=self._db, tenant_key=self._tenant_key, source=source_text)
         await memory.store(
             topic_text,

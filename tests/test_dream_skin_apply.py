@@ -81,6 +81,32 @@ class TestDreamSkinApply(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(_ok(result))
         self.assertFalse(db.cur.executed)  # 未写库
 
+    async def test_full_mutation_allows_chitchat(self) -> None:
+        db = _StubDB()
+        tool = UpsertMemoryEntryTool(
+            db=db, tenant_key="test_x", allowed=True,
+            skin_apply_allowed=False, job_id="j",
+        )
+        result = await tool.execute(
+            topic="日常闲聊", description="聊天记录", content="内容详情", reason="测试租户可写任意类型",
+            memory_type="chitchat",
+        )
+        self.assertTrue(_ok(result))
+        self.assertTrue(db.cur.executed)  # test 租户可写任意类型
+
+    async def test_skin_write_to_nonmain_source_blocked(self) -> None:
+        db = _StubDB()
+        tool = UpsertMemoryEntryTool(
+            db=db, tenant_key="prod_user", allowed=False,
+            skin_apply_allowed=True, job_id="j",
+        )
+        result = await tool.execute(
+            topic="皮肤问题", description="描述", content="内容", reason="来源非main",
+            memory_type="skin", source="some_other",
+        )
+        self.assertFalse(_ok(result))
+        self.assertFalse(db.cur.executed)  # 非 main source 必须阻断
+
 
 if __name__ == "__main__":
     unittest.main()
