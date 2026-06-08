@@ -35,8 +35,11 @@ class TestVerifySkinMemory(unittest.TestCase):
         )
         self.assertFalse(result.ok)
         self.assertTrue(any("方向" in v for v in result.violations))
+        # 子串/同义 token（持续加重 / 越来越严重）只记一次
+        self.assertEqual(len(result.violations), 1)
         # 回退骨架可用
         self.assertIn("先加重后改善", result.skeleton_description)
+        self.assertTrue(result.skeleton_timeline)
 
     def test_no_trends_passes_noop(self) -> None:
         result = verify_skin_memory(description="任意", content="任意", trends=[])

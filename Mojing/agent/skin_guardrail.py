@@ -53,15 +53,17 @@ def verify_skin_memory(
     text = f"{description}\n{content}"
     actual_directions = {t.direction for t in trends}
     violations: list[str] = []
+    flagged: set[str] = set()  # 已记一次的 claimed 方向，避免同义/子串 token 重复报
 
     for token, claimed in _DIRECTION_TOKENS.items():
-        if token not in text:
+        if token not in text or claimed in flagged:
             continue
         conflicts = _CONFLICTS.get(claimed, set())
         # 若 claimed 与所有实际方向都冲突（没有任何一条趋势支持它），判矛盾。
         if claimed not in actual_directions and actual_directions <= conflicts:
+            flagged.add(claimed)
             violations.append(
-                f"方向叙述「{token}」与实际趋势 {sorted(actual_directions)} 矛盾"
+                f"方向叙述「{claimed}」与实际趋势 {sorted(actual_directions)} 矛盾"
             )
 
     if violations:
