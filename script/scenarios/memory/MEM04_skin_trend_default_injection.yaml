@@ -60,6 +60,11 @@ turns:
     wait_side_effects_s: 3
     hard_assertions:
       - reply_non_empty: true
+      - memory_entry_exists:
+          topic_contains: "黑头"
+          skin_only: true
+          description_contains: "先加重后改善"
+      - guardrail_verdict: "accept"
 
   # ── T2：等压缩与 memory_extract 副作用落地 ──────────────
   - user: "[scenario_action] 等压缩与记忆抽取副作用落地"
