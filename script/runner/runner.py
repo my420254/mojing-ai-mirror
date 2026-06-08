@@ -60,6 +60,9 @@ from Mojing.tools.image_tools import build_image_analysis_envelope
 from Mojing.tools.device_command import DeviceCommandTool, normalize_device_command
 from simpleclaw.tools.base import ToolResult
 
+from simpleclaw.dream import DreamAdmissionContext, DreamCandidate
+from Mojing.dream.signals import memory_ledger_applied_signal
+
 from script.runner.assertions import evaluate_checks
 from script.runner.capture import TurnCapture, wrap_all_tool_registries, wrap_tool_registry
 from script.runner.logger import RunLogger
@@ -167,8 +170,11 @@ async def _run_scenario_dict(
             )
             # 更新 turn 指针：本 turn（含其等待窗口）内发生的 memory 写入归属于该 turn
             if turn.get("scenario_action"):
-                memory_watch.set_phase(f"{index}:scenario_action")
-                dream_watch.set_phase(f"{index}:scenario_action")
+                sa = turn.get("scenario_action")
+                action_name = str(sa.get("name") if isinstance(sa, dict) else sa).strip()
+                phase_tag = "dream" if action_name == "run_dream_now" else f"{index}:scenario_action"
+                memory_watch.set_phase(phase_tag)
+                dream_watch.set_phase(phase_tag)
             else:
                 memory_watch.set_phase(str(index))
                 dream_watch.set_phase(str(index))
@@ -765,6 +771,11 @@ async def _run_scenario_action_turn(
     )
 
 
+def _dream_force_allowed(tenant_key: str, *, bypass_cooldown: bool) -> bool:
+    """仅 test_* tenant 且显式 bypass 时，允许 force admission 跳过冷却。"""
+    return bool(bypass_cooldown) and str(tenant_key or "").startswith("test_")
+
+
 async def _apply_scenario_action(
     container,
     *,
@@ -872,6 +883,14 @@ async def _apply_scenario_action(
             raise ValueError("scenario_action.age_latest_image_job days must be positive")
         await _age_latest_image_job(container, tenant_key=tenant_key, days=days)
         return
+
+    if action == "run_dream_now":
+        return await _run_dream_now(
+            container,
+            tenant_key=tenant_key,
+            bypass_cooldown=bool(spec.get("bypass_cooldown", True)),
+            timeout_s=float(spec.get("timeout_s") or 60),
+        )
 
     if action in {"wait_for_side_effects", "wait", "noop"}:
         return
@@ -1033,6 +1052,60 @@ async def _apply_scenario_action(
         return
 
     raise ValueError(f"unsupported scenario_action: {action}")
+
+
+async def _run_dream_now(
+    container,
+    *,
+    tenant_key: str,
+    bypass_cooldown: bool,
+    timeout_s: float,
+) -> dict[str, Any]:
+    """场景内同步触发 dream：调度 applied ledger 的 candidate，再轮询 job 到完成。"""
+    force = _dream_force_allowed(tenant_key, bypass_cooldown=bypass_cooldown)
+    if bypass_cooldown and not force:
+        logger.warning("run_dream_now: bypass_cooldown ignored for non-test tenant {}", tenant_key)
+
+    ledgers = await container.memory_ledger_repo.list_dream_pending(
+        tenant_key=tenant_key, limit=10
+    )
+    job_ids: list[str] = []
+    for ledger in ledgers:
+        if ledger.status != "applied":
+            continue
+        signal = memory_ledger_applied_signal(ledger)
+        candidate = DreamCandidate.from_signal(signal, trigger="memory_threshold")
+        ctx = DreamAdmissionContext(force=True) if force else None
+        result = await container.dream_scheduler.schedule(candidate, context=ctx)
+        if result.admitted and result.job is not None:
+            job_ids.append(result.job.job_id)
+            await container.memory_ledger_repo.update_ledger(
+                ledger.ledger_id,
+                dream_status="candidate",
+                metadata={"dream_job_id": result.job.job_id},
+            )
+
+    # 轮询 job 到 completed / failed / 超时
+    deadline = time.monotonic() + timeout_s
+    final_status: dict[str, str] = {}
+    pending = set(job_ids)
+    while pending and time.monotonic() < deadline:
+        await asyncio.sleep(0.5)
+        for job_id in list(pending):
+            job = await container.dream_repo.get_job(job_id)
+            status = str(getattr(job, "status", "") or "")
+            if status in {"completed", "failed", "skipped"}:
+                final_status[job_id] = status
+                pending.discard(job_id)
+
+    for job_id in pending:
+        final_status[job_id] = "timeout"
+
+    return {
+        "reply": f"run_dream_now scheduled={len(job_ids)} statuses={final_status}",
+        "dream_job_ids": job_ids,
+        "dream_status": final_status,
+    }
 
 
 def _resolve_action_session_key(raw: Any, *, tenant_key: str, default: str) -> str:
