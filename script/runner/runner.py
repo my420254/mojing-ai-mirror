@@ -415,6 +415,17 @@ async def _apply_seed(container, *, tenant_key: str, session_key: str, scenario:
             spec=seed.get("skin_profile"),
         )
 
+    skin_profiles = seed.get("skin_profiles") or []
+    if isinstance(skin_profiles, dict):
+        skin_profiles = [skin_profiles]
+    for item in skin_profiles:
+        await _seed_skin_profile(
+            container,
+            tenant_key=tenant_key,
+            session_key=session_key,
+            spec=item,
+        )
+
     if seed.get("skin_diary_result"):
         await _seed_skin_diary_result(
             container,
@@ -446,6 +457,7 @@ async def _apply_seed(container, *, tenant_key: str, session_key: str, scenario:
 async def _seed_skin_profile(container, *, tenant_key: str, session_key: str, spec: Any) -> None:
     spec = spec if isinstance(spec, dict) else {}
     now = _now()
+    created_at = str(spec.get("created_at") or now)
     image_url = str(spec.get("image_url") or "https://example.test/seed-face.jpg")
     skin_attribute = spec.get("skin_attribute") or {
         "stage": {"name": "年轻肌"},
@@ -491,7 +503,7 @@ async def _seed_skin_profile(container, *, tenant_key: str, session_key: str, sp
                     str(spec.get("sync_status") or "synced"),
                     str(spec.get("sync_reason") or "scenario_seed"),
                     now,
-                    now,
+                    created_at,
                     now,
                 ),
             )

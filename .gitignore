@@ -57,3 +57,6 @@ script/scenarios/main/*
 !script/scenarios/stress/
 script/scenarios/stress/*
 !script/scenarios/stress/*.yaml
+!script/scenarios/memory/
+script/scenarios/memory/*
+!script/scenarios/memory/*.yaml

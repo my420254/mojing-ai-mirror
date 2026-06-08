@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -152,8 +153,14 @@ def compute_trends(profiles: list[dict[str, Any]]) -> list[ConcernTrend]:
         if not isinstance(created, datetime):
             continue
         bdate = business_date_of(created)
-        signals = profile.get("signals_json") or []
-        if not isinstance(signals, list):
+        raw_signals = profile.get("signals_json") or []
+        if isinstance(raw_signals, str):
+            try:
+                raw_signals = json.loads(raw_signals)
+            except (json.JSONDecodeError, TypeError):
+                raw_signals = []
+        signals = raw_signals if isinstance(raw_signals, list) else []
+        if not signals:
             continue
         for signal in signals:
             if not isinstance(signal, dict):

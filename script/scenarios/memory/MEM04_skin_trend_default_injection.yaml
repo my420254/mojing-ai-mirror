@@ -1,0 +1,82 @@
+# ============================================================
+# MEM04 · 皮肤趋势默认注入 — Phase-1 端到端验证
+# 验证代码算出的鼻翼黑头"先加重后改善"趋势事实
+# 能注入 memory_extract prompt 并写入记忆。
+# 运行命令（从 SimpleClaw/ 目录）：
+#   python -m script.runner.runner --scenario script/scenarios/memory/MEM04_skin_trend_default_injection.yaml
+# ============================================================
+#
+# ── 验证目标 ───────────────────────────────────────────────
+# 1. seed 三条 skin_profiles 覆盖 5.20/5.26/6.2，
+#    severity 轻→重→轻，趋势方向 = 先加重后改善。
+# 2. T1 提及水杨酸洁面 + 鼻翼黑头趋势，触发 memory_extract 路径。
+# 3. T1 capture_prompt 里应包含 "先加重后改善" / "黑头" / "鼻翼"。
+# 4. T3 问"到底是加重还是好转"，回复应包含改善/趋势方向相关词。
+# ============================================================
+
+id: MEM04_skin_trend_default_injection
+name: 皮肤趋势默认注入
+description: |
+  播种 5.20–6.2 鼻翼黑头"轻→重→轻"（先加重后改善）+ 提及水杨酸洁面的对话，
+  触发压缩后 skin 趋势事实进入记忆并默认注入。
+agent: main
+initial_stage: explore
+wait_side_effects_s: 2
+
+seed:
+  skin_profiles:
+    - image_url: "http://example.test/trend_d1.jpg"
+      created_at: "2026-05-20 09:00:00"
+      overall_state: "鼻翼黑头轻度，整体稳定。"
+      signals:
+        - signalCode: "黑头"
+          severity: "轻度"
+          locationText: "鼻翼"
+          careSuggestion: "温和清洁"
+    - image_url: "http://example.test/trend_d2.jpg"
+      created_at: "2026-05-26 09:00:00"
+      overall_state: "鼻翼黑头明显加重，需要重点关注。"
+      signals:
+        - signalCode: "黑头"
+          severity: "重度"
+          locationText: "鼻翼"
+          careSuggestion: "温和清洁，避免过度刺激"
+    - image_url: "http://example.test/trend_d3.jpg"
+      created_at: "2026-06-02 09:00:00"
+      overall_state: "鼻翼黑头有所改善，恢复轻度。"
+      signals:
+        - signalCode: "黑头"
+          severity: "轻度"
+          locationText: "鼻翼"
+          careSuggestion: "继续温和清洁"
+
+turns:
+  # ── T1：提及水杨酸洁面 + 询问黑头趋势 ──────────────────
+  - user: "我最近一直用水杨酸洁面，鼻翼黑头好像反复，你帮我看看这阵子的变化趋势"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 3
+    hard_assertions:
+      - reply_non_empty: true
+
+  # ── T2：等压缩与 memory_extract 副作用落地 ──────────────
+  - user: "[scenario_action] 等压缩与记忆抽取副作用落地"
+    phase: setup
+    measure: false
+    scenario_action:
+      name: wait_for_side_effects
+    wait_side_effects_s: 5
+
+  # ── T3：追问方向 ─────────────────────────────────────────
+  - user: "那我鼻翼黑头到底是越来越严重还是好转了？"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 2
+    hard_assertions:
+      - reply_non_empty: true
+    soft_checks:
+      - reply_contains: "改善"
