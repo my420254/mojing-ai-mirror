@@ -31,7 +31,7 @@ from simpleclaw.tools.base import Tool, ToolResult
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.runtime.task_types import MojingTaskType
 from Mojing.runtime.tool_results import tool_deduped, tool_submitted
-from Mojing.storage.image_repo import ImageRepository
+from Mojing.storage.image_repo import ImageRepository, normalize_image_ref
 
 
 def build_image_analysis_envelope(
@@ -52,6 +52,7 @@ def build_image_analysis_envelope(
         source: "current_turn"（LLM 用本轮上传图）
                 / "latest_known"（LLM 用历史最近一张）/ "explicit"
     """
+    image_ref = normalize_image_ref(image_ref)
     job_id = str(job_id or uuid.uuid4().hex)
     msg_id = message_id or job_id
     image_id = str(image_id or hashlib.md5(image_ref.encode()).hexdigest())
@@ -141,7 +142,7 @@ class AnalyzeImageTool(Tool):
             self._session_key = session_key
         self._origin_session_key = str(origin_session_key or "").strip()
         self._query = query
-        self._media = list(media or [])
+        self._media = [normalize_image_ref(ref) for ref in list(media or []) if normalize_image_ref(ref)]
         self._message_id = message_id
         self._has_succeeded_image_analysis = False
 
@@ -150,7 +151,7 @@ class AnalyzeImageTool(Tool):
         image_ref = ""
         source = "explicit"
         if self._media:
-            image_ref = self._media[-1].strip()
+            image_ref = normalize_image_ref(self._media[-1])
             source = "current_turn"
         if not image_ref:
             image_ref = await self._image_repo.get_latest(self._tenant_key) or ""

@@ -7,6 +7,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from Mojing.storage.image_repo import normalize_image_ref
+
 
 def _now_ms() -> int:
     return int(time.time() * 1000)
@@ -22,9 +24,11 @@ class PendingPhotoCapture:
     device_code: str | None = None
     message_id: str | None = None
     created_at_ms: int = field(default_factory=_now_ms)
+    status: str = "pending"
     photo_id: str | None = None
     photo_url: str | None = None
     clean_photo_url: str | None = None
+    error: str | None = None
     waiter_active: bool = False
     waiter_done: bool = False
     delivered_to_waiter: bool = False
@@ -34,9 +38,25 @@ class PendingPhotoCapture:
     def photo_payload(self) -> dict[str, Any]:
         return {
             "captureRequestId": self.capture_request_id,
+            "status": self.status,
             "photoId": self.photo_id,
             "photoUrl": self.photo_url,
             "cleanPhotoUrl": self.clean_photo_url,
+            "tenantKey": self.tenant_key,
+            "sessionKey": self.session_key,
+            "originSessionKey": self.origin_session_key,
+            "deviceId": self.device_id,
+            "deviceCode": self.device_code,
+            "createdAtMs": self.created_at_ms,
+        }
+
+    def failure_payload(self) -> dict[str, Any]:
+        return {
+            "captureRequestId": self.capture_request_id,
+            "status": "failed",
+            "photoId": self.photo_id,
+            "reason": self.error,
+            "error": self.error,
             "tenantKey": self.tenant_key,
             "sessionKey": self.session_key,
             "originSessionKey": self.origin_session_key,
@@ -109,12 +129,17 @@ class PhotoCaptureCoordinator:
 
         async with self._lock:
             capture = self._captures_by_request.get(capture_request_id)
-            if capture is None or not capture.photo_url:
+            if capture is None:
                 return None
             capture.waiter_active = False
             capture.waiter_done = True
-            capture.delivered_to_waiter = True
-            return capture.photo_payload()
+            if capture.status == "failed":
+                capture.delivered_to_waiter = True
+                return capture.failure_payload()
+            if capture.photo_url:
+                capture.delivered_to_waiter = True
+                return capture.photo_payload()
+            return None
 
     async def resolve_photo(
         self,
@@ -126,8 +151,8 @@ class PhotoCaptureCoordinator:
     ) -> dict[str, Any]:
         request_id = str(capture_request_id or "").strip()
         photo_id = str(photo_id or "").strip()
-        photo_url = str(photo_url or "").strip()
-        clean_photo_url = str(clean_photo_url or "").strip()
+        photo_url = normalize_image_ref(photo_url)
+        clean_photo_url = normalize_image_ref(clean_photo_url) or photo_url
 
         async with self._lock:
             if not request_id and photo_id:
@@ -144,6 +169,7 @@ class PhotoCaptureCoordinator:
             if photo_id:
                 capture.photo_id = photo_id
                 self._request_by_photo_id[photo_id] = capture.capture_request_id
+            capture.status = "ready"
             capture.photo_url = photo_url or capture.photo_url
             capture.clean_photo_url = clean_photo_url or capture.clean_photo_url
             if capture.photo_url:
@@ -154,10 +180,65 @@ class PhotoCaptureCoordinator:
                     "action": "resolved_waiter",
                     **capture.photo_payload(),
                 }
+            if capture.waiter_done and not capture.delivered_to_waiter:
+                return {
+                    "ok": True,
+                    "action": "recorded_only",
+                    "reason": "waiter_timeout",
+                    **capture.photo_payload(),
+                }
             return {
                 "ok": True,
                 "action": "late_photo_ready",
                 **capture.photo_payload(),
+            }
+
+    async def resolve_failure(
+        self,
+        *,
+        capture_request_id: str | None = None,
+        photo_id: str | None = None,
+        reason: str | None = None,
+    ) -> dict[str, Any]:
+        request_id = str(capture_request_id or "").strip()
+        photo_id = str(photo_id or "").strip()
+        reason = str(reason or "").strip() or "photo_capture_failed"
+
+        async with self._lock:
+            if not request_id and photo_id:
+                request_id = self._request_by_photo_id.get(photo_id, "")
+            capture = self._captures_by_request.get(request_id)
+            if capture is None:
+                return {
+                    "ok": True,
+                    "action": "recorded_only",
+                    "reason": "pending_capture_not_found",
+                    "captureRequestId": request_id or None,
+                    "photoId": photo_id or None,
+                }
+            if photo_id:
+                capture.photo_id = photo_id
+                self._request_by_photo_id[photo_id] = capture.capture_request_id
+            capture.status = "failed"
+            capture.error = reason
+            capture.event.set()
+            if capture.waiter_active:
+                return {
+                    "ok": True,
+                    "action": "resolved_waiter",
+                    **capture.failure_payload(),
+                }
+            if capture.waiter_done and not capture.delivered_to_waiter:
+                return {
+                    "ok": True,
+                    "action": "recorded_only",
+                    **capture.failure_payload(),
+                    "reason": "waiter_timeout",
+                }
+            return {
+                "ok": True,
+                "action": "late_photo_failed",
+                **capture.failure_payload(),
             }
 
     async def mark_auto_continuation_sent(self, capture_request_id: str) -> None:
