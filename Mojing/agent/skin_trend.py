@@ -87,6 +87,8 @@ def _classify_direction(levels: list[int]) -> str:
     nonzero = [lv for lv in levels if lv > 0]
     if not nonzero:
         return "无有效记录"
+    if len(levels) == 1:
+        return "仅一次记录"
     if len(set(levels)) == 1:
         return "持续无变化"
     first, last = levels[0], levels[-1]
@@ -111,13 +113,11 @@ def compute_trends(profiles: list[dict[str, Any]]) -> list[ConcernTrend]:
     """
     # (concern, region) -> {business_date: level}
     buckets: dict[tuple[str, str], dict[date, int]] = {}
-    all_dates: set[date] = set()
     for profile in profiles:
         created = profile.get("created_at")
         if not isinstance(created, datetime):
             continue
         bdate = business_date_of(created)
-        all_dates.add(bdate)
         signals = profile.get("signals_json") or []
         if not isinstance(signals, list):
             continue
@@ -128,30 +128,33 @@ def compute_trends(profiles: list[dict[str, Any]]) -> list[ConcernTrend]:
             if not concern:
                 continue
             level = severity_to_level(signal)
+            if level == 0:
+                continue
             for region in _split_regions(signal.get("locationText") or signal.get("location_text") or ""):
                 key = (concern, region)
                 day_map = buckets.setdefault(key, {})
                 day_map[bdate] = max(day_map.get(bdate, 0), level)
 
-    if not all_dates:
+    if not buckets:
         return []
-    window_start, window_end = min(all_dates), max(all_dates)
-    window_days = (window_end - window_start).days + 1
 
     trends: list[ConcernTrend] = []
     for (concern, region), day_map in buckets.items():
         ordered_dates = sorted(day_map.keys())
         points = tuple(SeverityPoint(d, day_map[d]) for d in ordered_dates)
         levels = [p.level for p in points]
-        coverage = len(ordered_dates) / window_days if window_days > 0 else 0.0
+        cwindow_days = (ordered_dates[-1] - ordered_dates[0]).days + 1
+        coverage = len(ordered_dates) / cwindow_days if cwindow_days > 0 else 0.0
+        window_start = ordered_dates[0]
+        window_end = ordered_dates[-1]
         trends.append(ConcernTrend(
             concern=concern,
             region=region,
             theme=concern_theme(concern),
             points=points,
             direction=_classify_direction(levels),
-            window_start=ordered_dates[0],
-            window_end=ordered_dates[-1],
+            window_start=window_start,
+            window_end=window_end,
             coverage=coverage,
         ))
     # 稳定排序：主题 → concern → region
