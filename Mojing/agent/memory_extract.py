@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Awaitable, Callable, TYPE_CHECKING
 
@@ -27,6 +28,8 @@ from simpleclaw.memory.ledger_store import MemoryLedgerStore
 from simpleclaw.runtime.services import RuntimeServices
 from simpleclaw.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
 
+from Mojing.agent.skin_guardrail import verify_skin_memory
+from Mojing.agent.skin_trend import compute_trends, render_trend_facts
 from Mojing.memory.business_snapshot import MojingMemoryBusinessSnapshotBuilder
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.storage.memory_repo import MySQLMemory
@@ -41,6 +44,27 @@ _COMPRESSION_PROMPT_PATH = Path(__file__).parent.parent / "workspace" / "compres
 
 _MAX_MEMORY_SLOTS = 20
 _MEMORY_MERGE_HINT_THRESHOLD = 15
+_SKIN_TREND_WINDOW_DAYS = 30
+
+
+async def _compute_skin_trends(skin_profile_repo: Any, tenant_key: str) -> list:
+    """读近 30 天 profiles → 算趋势；失败/无 repo 时返回 []（不阻断主链）。"""
+    if skin_profile_repo is None or not tenant_key:
+        return []
+    try:
+        end = datetime.utcnow()
+        start = end - timedelta(days=_SKIN_TREND_WINDOW_DAYS)
+        rows = await skin_profile_repo.list_profiles_in_range(tenant_key, start, end)
+        return compute_trends(rows)
+    except Exception as exc:  # 皮肤逻辑失败不得让对话记忆比"没有皮肤追踪"更糟
+        logger.warning("skin trend compute failed tenant={}: {}", tenant_key, exc)
+        return []
+
+
+async def _build_skin_trend_block(skin_profile_repo: Any, tenant_key: str) -> str:
+    """渲染喂入 extract prompt 的皮肤趋势事实块（字符串）。"""
+    trends = await _compute_skin_trends(skin_profile_repo, tenant_key)
+    return render_trend_facts(trends)
 
 
 @dataclass(slots=True)
@@ -69,6 +93,7 @@ def make_memory_extractor(
     llm: LLMProvider,
     db: "Database",
     source: str = "main",
+    skin_profile_repo: Any = None,
 ) -> ExtractCallback:
     """返回 legacy direct extractor 回调 (tenant_key, dropped_messages) -> None。
 
@@ -89,6 +114,7 @@ def make_memory_extractor(
                 tenant_key=tenant_key,
                 source=source,
                 dropped_messages=dropped_messages,
+                skin_profile_repo=skin_profile_repo,
             )
         except Exception as exc:
             logger.warning(
@@ -181,6 +207,7 @@ def make_memory_extract_executor(
     memory_ledger_store: MemoryLedgerStore | None = None,
     runtime_task_repo: "RuntimeTaskRepository | None" = None,
     document_repo: "DocumentRepository | None" = None,
+    skin_profile_repo: Any = None,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
     """消费 memory_extract durable task。"""
 
@@ -224,6 +251,7 @@ def make_memory_extract_executor(
                     runtime_task_repo=runtime_task_repo,
                     document_repo=document_repo,
                 ),
+                skin_profile_repo=skin_profile_repo,
             )
         except Exception as exc:
             if ledger_id and memory_ledger_store is not None:
@@ -275,6 +303,7 @@ async def _run_extraction(
     session_key: str = "",
     serialized_messages: list[dict[str, Any]] | None = None,
     business_snapshot_builder: MojingMemoryBusinessSnapshotBuilder | None = None,
+    skin_profile_repo: Any = None,
 ) -> MemoryExtractionOutcome:
     serialized_messages = serialized_messages or _serialize_messages(dropped_messages)
     business_snapshot = _business_snapshot_from_serialized(
@@ -317,12 +346,16 @@ async def _run_extraction(
     else:
         memory_index = "（暂无记忆）"
 
+    skin_trends = await _compute_skin_trends(skin_profile_repo, tenant_key)
+    skin_trend_block = render_trend_facts(skin_trends)
+
     prompt = (
         template
         .replace("<<<MSG_COUNT>>>", str(len(dropped_messages)))
         .replace("<<<CHUNK_TEXT>>>", chunk_text)
         .replace("<<<SLOT_LINE>>>", slot_line)
         .replace("<<<MEMORY_INDEX>>>", memory_index)
+        .replace("<<<SKIN_TREND_FACTS>>>", skin_trend_block)
     )
 
     raw = await _llm_complete(llm, prompt, max_tokens=4096)
@@ -347,7 +380,9 @@ async def _run_extraction(
     actions = (data.get("memory_actions") or [])[:4]
     applied_actions: list[dict[str, Any]] = []
     for action_obj in actions:
-        applied_actions.append(await _execute_memory_action(action_obj, current_memories, memory))
+        applied_actions.append(
+            await _execute_memory_action(action_obj, current_memories, memory, skin_trends=skin_trends)
+        )
     memory_after = _memory_snapshot(await memory.retrieve(top_k=_MAX_MEMORY_SLOTS), source=source)
 
     logger.info(
@@ -366,16 +401,33 @@ async def _execute_memory_action(
     action_obj: dict[str, Any],
     current_memories: list,
     memory: MySQLMemory,
+    *,
+    skin_trends: list | None = None,
 ) -> dict[str, Any]:
     """执行一条 memory_action（create / append / update / merge）。"""
     record = dict(action_obj)
     action = action_obj.get("action", "")
+    memory_type = str(action_obj.get("memory_type") or "chitchat").strip() or "chitchat"
+    if memory_type == "skin" and skin_trends:
+        guard = verify_skin_memory(
+            description=str(action_obj.get("description") or ""),
+            content=str(action_obj.get("content") or ""),
+            trends=skin_trends,
+        )
+        if not guard.ok:
+            record["status"] = "guardrail_rejected"
+            record["violations"] = guard.violations
+            action_obj = dict(action_obj)
+            action_obj["description"] = guard.skeleton_description
+            action_obj["content"] = guard.skeleton_timeline
+            logger.warning("skin memory guardrail rejected: {}", guard.violations)
     try:
         if action == "create":
             await memory.store(
                 key=action_obj["topic"],
                 content=action_obj.get("content", ""),
                 description=action_obj.get("description", ""),
+                memory_type=memory_type,
             )
         elif action == "append":
             idx = int(action_obj.get("topic_id", 0)) - 1
@@ -396,6 +448,7 @@ async def _execute_memory_action(
                     key=topic,
                     content=action_obj.get("content", ""),
                     description=action_obj.get("description") or current_memories[idx].description,
+                    memory_type=memory_type,
                 )
         elif action == "merge":
             from_idx = int(action_obj.get("from_topic_id", 0)) - 1
@@ -414,7 +467,8 @@ async def _execute_memory_action(
                 )
                 await memory.delete(from_mem.key)
                 logger.debug("memory_extract merge: '{}' → '{}' 完成", from_mem.key, into_mem.key)
-        record["status"] = "applied"
+        if record.get("status") != "guardrail_rejected":
+            record["status"] = "applied"
     except Exception as exc:
         record["status"] = "failed"
         record["error"] = str(exc)

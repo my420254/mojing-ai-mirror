@@ -576,6 +576,7 @@ async def build_container() -> AppContainer:
             memory_ledger_store=memory_ledger_repo,
             runtime_task_repo=task_repo,
             document_repo=doc_repo,
+            skin_profile_repo=skin_profile_repo,
         )},
     )
     cabinet_product_worker = _make_worker(
