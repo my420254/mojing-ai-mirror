@@ -63,6 +63,7 @@ from simpleclaw.tools.base import ToolResult
 from simpleclaw.dream import DreamAdmissionContext, DreamCandidate
 from Mojing.dream.signals import memory_ledger_applied_signal
 
+from script.runner.memory_snapshot import render_memory_snapshot_md
 from script.runner.assertions import evaluate_checks
 from script.runner.capture import TurnCapture, wrap_all_tool_registries, wrap_tool_registry
 from script.runner.logger import RunLogger
@@ -236,6 +237,17 @@ async def _run_scenario_dict(
         report_path = write_report(run_dir, report_output)
         output["report_path"] = str(report_path)
         report_output["report_path"] = str(report_path)
+        try:
+            snapshot_md = render_memory_snapshot_md(
+                scenario_id=scenario_id,
+                tenant_key=tenant_key,
+                entries=await _memory_entries(container, tenant_key),
+                ledgers=await _memory_ledgers(container, tenant_key),
+                artifacts=await _dream_artifacts(container, tenant_key),
+            )
+            (run_dir / f"{scenario_id}.memory.md").write_text(snapshot_md, encoding="utf-8")
+        except Exception as exc:
+            log.write(f"MEMORY SNAPSHOT FAILED {exc}")
         log.write(f"SCENARIO END {scenario_id} verdict={verdict} report={report_path}")
         return report_output
     finally:
