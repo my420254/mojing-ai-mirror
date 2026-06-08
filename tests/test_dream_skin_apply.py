@@ -107,6 +107,20 @@ class TestDreamSkinApply(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(_ok(result))
         self.assertFalse(db.cur.executed)  # 非 main source 必须阻断
 
+    async def test_skin_write_to_subagent_default_source_blocked(self) -> None:
+        # 即便 ledger 派生的 default_source 非 main，skin 免授权 apply 也只允许写 source='main'
+        db = _StubDB()
+        tool = UpsertMemoryEntryTool(
+            db=db, tenant_key="prod_user", allowed=False,
+            skin_apply_allowed=True, job_id="j", default_source="skin_diary",
+        )
+        result = await tool.execute(
+            topic="皮肤问题", description="描述", content="内容", reason="default_source 非 main",
+            memory_type="skin", source="skin_diary",
+        )
+        self.assertFalse(_ok(result))
+        self.assertFalse(db.cur.executed)
+
 
 class TestDreamRunnerTrend(unittest.IsolatedAsyncioTestCase):
     async def test_runner_accepts_skin_profile_repo(self) -> None:
