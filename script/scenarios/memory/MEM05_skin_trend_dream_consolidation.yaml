@@ -1,0 +1,98 @@
+# ============================================================
+# MEM05 · 皮肤趋势 dream 整合 — 专测 dream
+# 验证：dream 跑后 skin 多行被合并/归因精炼并 apply；
+# 同段对话产生的非-skin 普通记忆仍 draft-only；输出零矛盾数字。
+# 运行（从 SimpleClaw/ 目录）：
+#   python -m script.runner.runner --scenario script/scenarios/memory/MEM05_skin_trend_dream_consolidation.yaml
+# 观测：{scenario_id}.log 的 LEDGER/DREAM/MEMORY turn=dream/GUARDRAIL 行；
+#       {scenario_id}.memory.md 终态快照看 apply vs draft。
+# 注：功能（D7 skin apply 授权）落地前 (a) hard 断言会红 = 预期 TDD 红。
+# ============================================================
+
+id: MEM05_skin_trend_dream_consolidation
+name: 皮肤趋势 dream 整合
+description: |
+  seed 多天多 region 趋势 profiles（鼻翼黑头 轻→重→轻 + T区毛孔 持续重度），
+  一段提及生理期/产品的对话顺带产生非-skin 记忆；压缩 + extract 后 run_dream_now，
+  断言 skin 条目被 apply、非-skin 仍 draft-only、零矛盾数字。
+agent: main
+initial_stage: explore
+wait_side_effects_s: 2
+
+seed:
+  skin_profiles:
+    - image_url: "http://example.test/mem05_d1.jpg"
+      created_at: "2026-05-20 09:00:00"
+      overall_state: "鼻翼黑头轻度；T区毛孔重度。"
+      signals:
+        - signalCode: "黑头"
+          severity: "轻度"
+          locationText: "鼻翼"
+          careSuggestion: "温和清洁"
+        - signalCode: "毛孔粗大"
+          severity: "重度"
+          locationText: "T区"
+          careSuggestion: "控油"
+    - image_url: "http://example.test/mem05_d2.jpg"
+      created_at: "2026-05-26 09:00:00"
+      overall_state: "鼻翼黑头加重；T区毛孔仍重度。"
+      signals:
+        - signalCode: "黑头"
+          severity: "重度"
+          locationText: "鼻翼"
+          careSuggestion: "避免过度刺激"
+        - signalCode: "毛孔粗大"
+          severity: "重度"
+          locationText: "T区"
+          careSuggestion: "控油"
+    - image_url: "http://example.test/mem05_d3.jpg"
+      created_at: "2026-06-02 09:00:00"
+      overall_state: "鼻翼黑头改善；T区毛孔仍重度。"
+      signals:
+        - signalCode: "黑头"
+          severity: "轻度"
+          locationText: "鼻翼"
+          careSuggestion: "继续温和清洁"
+        - signalCode: "毛孔粗大"
+          severity: "重度"
+          locationText: "T区"
+          careSuggestion: "控油"
+
+turns:
+  # ── T1：提及水杨酸 + 生理期（生成 skin 趋势 + 非-skin 情绪/生理期记忆）──
+  - user: "这阵子我一直用水杨酸洁面，赶上生理期皮肤也烦躁，鼻翼黑头反反复复，你帮我理一下变化"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 4
+    hard_assertions:
+      - reply_non_empty: true
+
+  # ── T2：等压缩 + memory_extract 落地（ledger → applied）──
+  - user: "[scenario_action] 等压缩与记忆抽取副作用落地"
+    phase: setup
+    measure: false
+    scenario_action:
+      name: wait_for_side_effects
+    wait_side_effects_s: 6
+
+  # ── T3：触发并跑完 dream ──
+  - user: "[scenario_action] 触发 dream 整合"
+    phase: setup
+    measure: false
+    scenario_action:
+      name: run_dream_now
+      bypass_cooldown: true
+      timeout_s: 60
+    wait_side_effects_s: 2
+    hard_assertions:
+      # (a) skin 条目被 dream apply
+      - memory_entry_applied:
+          topic_contains: "黑头"
+      # (c) 护栏未判矛盾（功能未落地时为 absent；落地后期望 accept）
+      - guardrail_verdict: "accept"
+    soft_checks:
+      # (b) 非-skin 普通记忆仍 draft-only（情绪/生理期记忆 topic 视实际抽取而定，用 soft 容错）
+      - memory_entry_draft_only:
+          topic_contains: "生理期"
