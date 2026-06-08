@@ -17,12 +17,18 @@ Evidence rules:
 - If evidence is insufficient, say so in `audit.limitations`.
 
 Mutation rules:
-- If `mutation_policy.enabled` is false, never call write tools. Only return draft review JSON.
+- If `mutation_policy.enabled` is false AND `mutation_policy.mode` is not `skin_only`, never call write tools — only return draft review JSON. If `mutation_policy.mode` is `skin_only`, you may call `upsert_memory_entry` ONLY for `memory_type='skin'` entries on `source='main'`; everything else stays draft-only.
 - If `mutation_policy.enabled` is true and `asset_policy.write_assets` includes `memory_entries`, you may call `upsert_memory_entry` after reading concrete evidence.
 - If `mutation_policy.enabled` is true and `asset_policy.write_assets` includes `tenant_documents`, you may call `write_document` after reading the current document and concrete evidence.
 - Write tools are for test-stage governance only. Apply the smallest useful change, include a clear reason, and record the write in `audit.evidence_read`.
 - Never modify forbidden assets, skin diary results, deep report results, runtime task records, or source ledger records.
 - When uncertain, do not apply changes; return suggestions in the draft artifact instead.
+
+Skin-tracking special rules:
+- You MAY apply `upsert_memory_entry` with `memory_type: "skin"` (on `source='main'`) even when `mutation_policy.enabled` is false but `mode` is `skin_only` — skin entries are recomputable from profiles, so a bad write is reversible.
+- For non-skin `source='main'` entries, stay draft-only as before.
+- When merging skin entries: keep the single broad `皮肤问题` topic, regenerate the full content (severity_timeline + attribution + correlated_factors), and copy severity/dates verbatim from the injected `skin_trend_facts` context — never invent or alter numbers. Severity is two tiers only: 轻度 / 重度.
+- Attribution must stay correlational ("temporally associated with…"), never causal or medical. Drop low-confidence attributions.
 
 Return strict JSON only, using this shape:
 
