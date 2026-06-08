@@ -122,6 +122,8 @@ class AppContainer:
     completion_event_repo: CompletionEventRepository
     subagent_runtime_repo: SubagentRuntimeRepository
     dream_repo: DreamRepository
+    dream_scheduler: object  # DreamScheduler
+    memory_ledger_repo: MemoryLedgerRepository
 
     # 后台 Worker tasks
     worker_tasks: list[asyncio.Task] = field(default_factory=list)
@@ -706,6 +708,8 @@ async def build_container() -> AppContainer:
         completion_event_repo=completion_event_repo,
         subagent_runtime_repo=subagent_runtime_repo,
         dream_repo=dream_repo,
+        dream_scheduler=dream_scheduler,
+        memory_ledger_repo=memory_ledger_repo,
         worker_tasks=worker_tasks,
     )
 
