@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Awaitable, Callable, TYPE_CHECKING
@@ -43,6 +43,7 @@ if TYPE_CHECKING:
 _COMPRESSION_PROMPT_PATH = Path(__file__).parent.parent / "workspace" / "compression_memory.md"
 
 _MAX_MEMORY_SLOTS = 20
+_GUARDRAIL_NOOP: dict[str, Any] = {"verdict": "accept", "rejected": [], "checked_lines": 0}
 _MEMORY_MERGE_HINT_THRESHOLD = 15
 _SKIN_TREND_WINDOW_DAYS = 30
 
@@ -73,6 +74,7 @@ class MemoryExtractionOutcome:
     memory_actions: list[dict[str, Any]]
     memory_after: MemorySnapshot
     business_snapshot: dict[str, Any]
+    guardrail: dict[str, Any] = field(default_factory=lambda: {"verdict": "accept", "rejected": [], "checked_lines": 0})
 
 
 def load_compression_template() -> str:
@@ -273,6 +275,7 @@ def make_memory_extract_executor(
                 memory_actions=outcome.memory_actions,
                 memory_after=outcome.memory_after,
                 business_snapshot=outcome.business_snapshot,
+                metadata={"guardrail": outcome.guardrail},
                 completed=True,
             )
         return TaskExecutionResult.succeeded(
@@ -291,6 +294,28 @@ def make_memory_extract_executor(
 # ------------------------------------------------------------------
 # 提取实现
 # ------------------------------------------------------------------
+
+def _summarize_guardrail(applied_actions: list[dict[str, Any]], skin_trends: list | None) -> dict[str, Any]:
+    """汇总本次抽取的 skin 护栏判定，落点 nb_memory_ledgers.metadata['guardrail']。键名固定。"""
+    skin_actions = [a for a in applied_actions if str(a.get("memory_type") or "").strip() == "skin"]
+    checked_lines = len(skin_actions) if skin_trends else 0
+    rejected: list[str] = []
+    has_reject = has_backfill = False
+    for a in skin_actions:
+        if a.get("status") != "guardrail_rejected":
+            continue
+        outcome = a.get("guardrail_outcome") or "backfill"
+        if outcome == "reject_line":
+            has_reject = True
+        else:
+            has_backfill = True
+        label = str(a.get("topic") or (f"topic_id={a.get('topic_id')}" if a.get("topic_id") else "skin"))
+        viol = "；".join(a.get("violations") or []) or "与 profiles 趋势矛盾"
+        verb = "丢弃" if outcome == "reject_line" else "回填"
+        rejected.append(f"{label}：{viol}（已{verb}）")
+    verdict = "reject_line" if has_reject else ("backfill" if has_backfill else "accept")
+    return {"verdict": verdict, "rejected": rejected, "checked_lines": checked_lines}
+
 
 async def _run_extraction(
     *,
@@ -331,6 +356,7 @@ async def _run_extraction(
             memory_actions=[],
             memory_after=memory_before,
             business_snapshot=business_snapshot,
+            guardrail=_GUARDRAIL_NOOP,
         )
 
     used = len(current_memories)
@@ -365,6 +391,7 @@ async def _run_extraction(
             memory_actions=[],
             memory_after=memory_before,
             business_snapshot=business_snapshot,
+            guardrail=_GUARDRAIL_NOOP,
         )
 
     data = _parse_json_safe(raw)
@@ -375,6 +402,7 @@ async def _run_extraction(
             memory_actions=[],
             memory_after=memory_before,
             business_snapshot={**business_snapshot, "parse_failed": True, "raw_excerpt": raw[:500]},
+            guardrail=_GUARDRAIL_NOOP,
         )
 
     actions = (data.get("memory_actions") or [])[:4]
@@ -394,6 +422,7 @@ async def _run_extraction(
         memory_actions=applied_actions,
         memory_after=memory_after,
         business_snapshot=business_snapshot,
+        guardrail=_summarize_guardrail(applied_actions, skin_trends),
     )
 
 
@@ -419,6 +448,7 @@ async def _execute_memory_action(
             guardrail_rejected = True
             record["status"] = "guardrail_rejected"
             record["violations"] = guard.violations
+            record["guardrail_outcome"] = "reject_line" if action == "append" else "backfill"
             action_obj = dict(action_obj)
             action_obj["description"] = guard.skeleton_description
             action_obj["content"] = guard.skeleton_timeline

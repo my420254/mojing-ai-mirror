@@ -125,5 +125,86 @@ class TestSkinGuardrailHardening(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(mem.stored[-1][3], "skin")
 
 
+_SENTINEL_TRENDS = [object()]  # 非空即可，_summarize_guardrail 只判断 truthiness
+
+
+class TestSummarizeGuardrail(unittest.TestCase):
+    def test_all_applied_accept(self) -> None:
+        """所有 skin action 通过护栏 → verdict accept, checked_lines = 数量。"""
+        actions = [
+            {"memory_type": "skin", "status": "applied", "topic": "黑头"},
+            {"memory_type": "skin", "status": "applied", "topic": "痘印"},
+        ]
+        result = me._summarize_guardrail(actions, _SENTINEL_TRENDS)
+        self.assertEqual(result["verdict"], "accept")
+        self.assertEqual(result["rejected"], [])
+        self.assertEqual(result["checked_lines"], 2)
+
+    def test_backfill_verdict(self) -> None:
+        """create/update 被护栏拒绝（guardrail_outcome=backfill） → verdict backfill, rejected 含'回填'。"""
+        actions = [
+            {
+                "memory_type": "skin",
+                "status": "guardrail_rejected",
+                "guardrail_outcome": "backfill",
+                "topic": "黑头",
+                "violations": ["数字矛盾"],
+            }
+        ]
+        result = me._summarize_guardrail(actions, _SENTINEL_TRENDS)
+        self.assertEqual(result["verdict"], "backfill")
+        self.assertEqual(len(result["rejected"]), 1)
+        self.assertIn("回填", result["rejected"][0])
+
+    def test_reject_line_verdict(self) -> None:
+        """append 被护栏拒绝（guardrail_outcome=reject_line） → verdict reject_line, rejected 含'丢弃'。"""
+        actions = [
+            {
+                "memory_type": "skin",
+                "status": "guardrail_rejected",
+                "guardrail_outcome": "reject_line",
+                "topic": "痘印",
+                "violations": ["与趋势矛盾"],
+            }
+        ]
+        result = me._summarize_guardrail(actions, _SENTINEL_TRENDS)
+        self.assertEqual(result["verdict"], "reject_line")
+        self.assertEqual(len(result["rejected"]), 1)
+        self.assertIn("丢弃", result["rejected"][0])
+
+    def test_no_trends_checked_lines_zero(self) -> None:
+        """skin_trends 为空/None → checked_lines == 0，即使有 skin actions。"""
+        actions = [{"memory_type": "skin", "status": "applied", "topic": "黑头"}]
+        for trends in (None, []):
+            result = me._summarize_guardrail(actions, trends)
+            self.assertEqual(result["checked_lines"], 0)
+            self.assertEqual(result["verdict"], "accept")
+
+    def test_non_skin_actions_ignored(self) -> None:
+        """非 skin 类型（如 chitchat）不计入 checked_lines 和 rejected。"""
+        actions = [
+            {"memory_type": "chitchat", "status": "guardrail_rejected", "topic": "闲聊"},
+            {"memory_type": "skin", "status": "applied", "topic": "黑头"},
+        ]
+        result = me._summarize_guardrail(actions, _SENTINEL_TRENDS)
+        self.assertEqual(result["checked_lines"], 1)
+        self.assertEqual(result["rejected"], [])
+        self.assertEqual(result["verdict"], "accept")
+
+    def test_outcome_default_guardrail(self) -> None:
+        """MemoryExtractionOutcome 默认 guardrail 字段应是合法的 noop 结构。"""
+        from simpleclaw.memory.ledger import MemorySnapshot
+        outcome = me.MemoryExtractionOutcome(
+            memory_before=MemorySnapshot(items=[], metadata={}),
+            memory_actions=[],
+            memory_after=MemorySnapshot(items=[], metadata={}),
+            business_snapshot={},
+        )
+        g = outcome.guardrail
+        self.assertEqual(g["verdict"], "accept")
+        self.assertEqual(g["rejected"], [])
+        self.assertEqual(g["checked_lines"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()
