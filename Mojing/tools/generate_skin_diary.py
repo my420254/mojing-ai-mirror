@@ -24,6 +24,7 @@ from Mojing.storage.skin_diary_result_repo import SkinDiaryResultRepository
 from Mojing.storage.skin_profile_repo import SkinProfileRepository
 from Mojing.storage.skincare_cabinet_repo import SkincareCabinetRepository
 from Mojing.services.weather import extract_city_from_user_profile
+from Mojing.utils.skin_signals import signal_care_suggestions, signal_label, signal_regions, signal_severity
 from Mojing.utils.skin_diary_time import (
     DIARY_SLOT_EVENING,
     DIARY_SLOT_MIDDAY,
@@ -593,7 +594,7 @@ class GenerateSkinDiaryTool(Tool):
         for signal in signals:
             if not isinstance(signal, dict):
                 continue
-            label = str(signal.get("signalCode") or signal.get("signal_code") or "").strip()
+            label = signal_label(signal)
             if not label:
                 continue
             bucket = grouped.setdefault(label, {
@@ -603,33 +604,28 @@ class GenerateSkinDiaryTool(Tool):
                 "image_urls": [],
                 "severity": "",
             })
-            severity = _normalize_chip_severity(
-                signal.get("severity"),
-                fallback=signal.get("severityLevel") or signal.get("severity_level"),
-            )
+            severity = _normalize_chip_severity(signal_severity(signal))
             if _severity_rank(severity) > _severity_rank(str(bucket.get("severity") or "")):
                 bucket["severity"] = severity
-            for region in cls._split_regions(signal.get("locationText") or signal.get("location_text") or ""):
+            for region in cls._normalize_regions(signal_regions(signal)):
                 if region not in bucket["regions"]:
                     bucket["regions"].append(region)
-            tip = str(signal.get("careSuggestion") or signal.get("care_suggestion") or "").strip()
-            if tip and tip not in bucket["care_suggestions"]:
-                bucket["care_suggestions"].append(tip)
+            for tip in signal_care_suggestions(signal):
+                if tip and tip not in bucket["care_suggestions"]:
+                    bucket["care_suggestions"].append(tip)
         return list(grouped.values())
 
     @classmethod
-    def _split_regions(cls, raw: str) -> list[str]:
-        text = str(raw or "").strip()
-        if not text:
-            return []
+    def _normalize_regions(cls, values: list[str]) -> list[str]:
         regions: list[str] = []
-        for part in re.split(r"[·、,，/；;\s]+", text):
-            token = part.strip()
-            if not token:
-                continue
-            normalized = _REGION_ALIASES.get(token, token)
-            if normalized in _KNOWN_REGIONS and normalized not in regions:
-                regions.append(normalized)
+        for value in values:
+            for part in re.split(r"[·、,，/；;\s]+", str(value or "")):
+                token = part.strip()
+                if not token:
+                    continue
+                normalized = _REGION_ALIASES.get(token, token)
+                if normalized in _KNOWN_REGIONS and normalized not in regions:
+                    regions.append(normalized)
         return regions
 
 

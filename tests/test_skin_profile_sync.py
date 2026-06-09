@@ -43,16 +43,18 @@ class SkinProfileSyncSectionTest(unittest.TestCase):
             },
             "signals_json": [
                 {
-                    "signalCode": "丘疹",
+                    "code": "papules",
+                    "name": "丘疹",
                     "severity": "轻度",
-                    "locationText": "额头",
-                    "careSuggestion": "局部抗炎抑菌",
+                    "regions": ["额头"],
+                    "careSuggestions": ["局部抗炎抑菌"],
                 },
                 {
-                    "signalCode": "PIH黑痘印",
+                    "code": "pih_marks",
+                    "name": "PIH黑痘印",
                     "severity": "重度",
-                    "locationText": "额头·左面颊·右面颊",
-                    "careSuggestion": "防晒+淡印",
+                    "regions": ["额头", "左面颊", "右面颊"],
+                    "careSuggestions": ["防晒+淡印"],
                 },
             ],
             "advantages_json": ["胶原充足"],
@@ -70,8 +72,8 @@ class SkinProfileSyncSectionTest(unittest.TestCase):
         row = {
             "skin_attribute_json": {},
             "signals_json": [
-                {"signalCode": "黑头", "severity": "轻度", "locationText": "鼻子"},
-                {"signalCode": "黑头", "severityLevel": 2, "locationText": "额头"},
+                {"code": "blackheads", "name": "黑头", "severity": "轻度", "regions": ["鼻子"]},
+                {"code": "blackheads", "name": "黑头", "severity": "重度", "regions": ["额头"]},
             ],
             "advantages_json": [],
             "overall_state": "",
@@ -82,6 +84,36 @@ class SkinProfileSyncSectionTest(unittest.TestCase):
 
         self.assertEqual(summary["skin_concern"], "黑头（重度）")
         self.assertEqual(summary["skin_concern_distribution"], "鼻子：黑头（轻度）；额头：黑头（重度）")
+
+    def test_extract_skin_summary_accepts_current_signal_payload_shape(self) -> None:
+        row = {
+            "skin_attribute_json": {},
+            "signals_json": [
+                {
+                    "code": "closed_comedones",
+                    "name": "闭口",
+                    "regions": ["额头"],
+                    "severity": "轻度",
+                    "careSuggestions": ["温和代谢角质", "减少厚重叠加"],
+                },
+                {
+                    "code": "visible_pores",
+                    "name": "毛孔粗大",
+                    "regions": ["鼻子"],
+                    "severity": "重度",
+                    "careSuggestions": ["控油", "收缩毛孔"],
+                },
+            ],
+            "advantages_json": [],
+            "overall_state": "",
+            "created_at": None,
+        }
+
+        summary = extract_skin_summary(row, parse_json=lambda raw: raw)
+
+        self.assertEqual(summary["skin_concern"], "闭口（轻度）、毛孔粗大（重度）")
+        self.assertEqual(summary["skin_concern_distribution"], "额头：闭口（轻度）；鼻子：毛孔粗大（重度）")
+        self.assertEqual(summary["skin_care_focus"], "温和代谢角质、减少厚重叠加、控油、收缩毛孔")
 
 
 if __name__ == "__main__":

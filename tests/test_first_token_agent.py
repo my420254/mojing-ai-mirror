@@ -4,6 +4,8 @@ from Mojing.agent.first_token import (
     _build_shared_context,
     _infer_agent_lane,
     _prompt_path_for_lane,
+    build_first_token_context_message,
+    build_first_token_continuation_instruction,
     build_first_token_user_message,
     join_first_token_reply,
 )
@@ -90,6 +92,17 @@ def test_join_first_token_reply_keeps_bubble_boundary():
     assert join_first_token_reply("我先看看", "正式回复") == "我先看看\n正式回复"
     assert join_first_token_reply("", "正式回复") == "正式回复"
     assert join_first_token_reply("我先看看", "") == "我先看看"
+
+
+def test_first_token_context_message_marks_visible_opener_as_already_sent():
+    context = build_first_token_context_message("好呀，我这边马上处理啦。")
+    instruction = build_first_token_continuation_instruction("好呀，我这边马上处理啦。")
+
+    assert "已发送给用户的第一气泡" in context
+    assert context.endswith("好呀，我这边马上处理啦。")
+    assert "不要复述、改写或同义重复第一气泡" in instruction
+    assert "只调用必要工具，不输出文本" in instruction
+    assert join_first_token_reply("好呀，我这边马上处理啦。", "") == "好呀，我这边马上处理啦。"
 
 
 def test_first_token_user_message_supports_pure_image_without_analysis_boundary():

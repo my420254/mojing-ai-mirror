@@ -206,6 +206,7 @@ turns:
       - tool_called: load_skill
       - not_tool_called: generate_skin_diary
       - not_tool_called: retrieve_evidence
+      - not_tool_called: update_user_skin_section
       - no_runtime_task_created: skin_diary_generation
     soft_checks:
       - reply_contains: "下巴"
@@ -220,6 +221,7 @@ turns:
       - first_token_non_empty: true
       - main_reply_non_empty: true
       - not_tool_called: generate_skin_diary
+      - not_tool_called: update_user_skin_section
       - no_runtime_task_created: skin_diary_generation
     soft_checks:
       - reply_contains: "下巴"
@@ -234,6 +236,7 @@ turns:
       - first_token_non_empty: true
       - main_reply_non_empty: true
       - not_tool_called: generate_skin_diary
+      - not_tool_called: update_user_skin_section
       - no_runtime_task_created: skin_diary_generation
     soft_checks:
       - reply_contains: "复核"
@@ -248,6 +251,7 @@ turns:
       - first_token_non_empty: true
       - main_reply_non_empty: true
       - not_tool_called: generate_skin_diary
+      - not_tool_called: update_user_skin_section
       - no_runtime_task_created: skin_diary_generation
     soft_checks:
       - reply_contains: "脸颊"
@@ -273,13 +277,28 @@ turns:
     measure: true
     capture_prompt: true
     capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - not_tool_called: generate_skin_diary
+      - not_tool_called: retrieve_evidence
+      - not_tool_called: update_user_skin_section
+      - no_runtime_task_created: skin_diary_generation
+    soft_checks:
+      - reply_contains: "更新"
+
+  - user: "可以，按这个更新一版肌肤日记吧"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
     wait_side_effects_s: 1
     hard_assertions:
       - reply_non_empty: true
       - first_token_non_empty: true
       - main_reply_non_empty: true
       - tool_called: generate_skin_diary
-      - not_tool_called: retrieve_evidence
       - runtime_task_created: skin_diary_generation
     soft_checks:
       - reply_contains: "肌肤日记"
@@ -302,3 +321,156 @@ turns:
     hard_assertions:
       - session_event_contains: "skin_diary_completion"
       - skin_diary_result_created: true
+
+  - user: "[scenario_action] wait 5min before closed-comedones objection flow"
+    phase: setup
+    measure: false
+    scenario_action:
+      name: wait_for_side_effects
+    wait_side_effects_s: 300
+    hard_assertions:
+      - reply_non_empty: true
+
+  - user: "你检测错了，我好像没有闭口呢"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - not_tool_called: load_skill
+      - not_tool_called: generate_skin_diary
+      - no_runtime_task_created: skin_diary_generation
+    soft_checks:
+      - reply_contains: "闭口"
+      - reply_contains: "记录"
+
+  - user: "你自己看图片就行，我不想说，反正就是没有"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - tool_called: load_skill
+      - not_tool_called: generate_skin_diary
+      - no_runtime_task_created: skin_diary_generation
+    soft_checks:
+      - reply_contains: "图片"
+
+  - user: "https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/user290_face_20260406.png"
+    phase: measured
+    measure: true
+    media:
+      - "https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/user290_face_20260406.png"
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - not_tool_called: generate_skin_diary
+      - no_runtime_task_created: skin_diary_generation
+    soft_checks:
+      - reply_contains: "闭口"
+
+  - user: "好的，应该没有吧，你看到了吗？"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 1
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - tool_called: generate_skin_diary
+      - runtime_task_created: skin_diary_generation
+    soft_checks:
+      - reply_contains: "肌肤日记"
+
+  - user: "太好了，我看看～黑眼圈真的好烦啊，怎么都消不掉"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+    soft_checks:
+      - reply_contains: "闭口"
+
+  - user: "就是就是！我用了好多去黑眼圈的产品都没用"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+    soft_checks:
+      - reply_contains: "闭口"
+
+  - user: "我用了水杨酸棉片，还有一些刷酸的精华"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+    soft_checks:
+      - reply_contains: "水杨酸"
+
+  - user: "啊？那我应该怎么用才对呀？"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+    soft_checks:
+      - reply_contains: "不要"
+
+  - user: "好的，我之前就是天天用，难怪皮肤越来越干"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+    soft_checks:
+      - reply_contains: "天天"
+
+  - user: "那我需要去医院做针清吗？"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+    soft_checks:
+      - reply_contains: "皮肤科"
+
+  - user: "好的好的，我知道了～谢谢你的建议"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
