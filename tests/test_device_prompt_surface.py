@@ -101,6 +101,27 @@ def test_device_status_prompt_exposes_volume_and_light_state_fields() -> None:
     assert "不要用 `device_command`" in device_prompt
 
 
+def test_device_light_preset_prompt_exposes_supported_scene_modes() -> None:
+    device_prompt = _prompt("novice", "device")
+
+    assert "`light_preset_mode`" in device_prompt
+    assert "约会光 -> `dating`" in device_prompt
+    assert "卸妆光 -> `makeup_removal`" in device_prompt
+    assert "阅读光 -> `reading`" in device_prompt
+    assert "晚宴/晚艳光 -> `banquet`" in device_prompt
+    assert "不要用护肤光或其他灯光替代" in device_prompt
+    assert "不要拆成 `light_brightness_set` + `light_color_temp`" in device_prompt
+
+
+def test_device_dismiss_prompt_exposes_user_initiated_room_exit() -> None:
+    device_prompt = _prompt("novice", "device")
+
+    assert "`device_dismiss`" in device_prompt
+    assert "用户明确说退下、再见、拜拜、关机、休眠、不聊了、我走了" in device_prompt
+    assert "后端会播放告别语并退出房间" in device_prompt
+    assert "用户只是沉默时不调用" in device_prompt
+
+
 def test_device_product_ingredient_and_diary_boundaries() -> None:
     device_prompt = _prompt("novice", "device")
 

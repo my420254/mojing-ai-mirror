@@ -36,6 +36,8 @@ from Mojing.config import (
     make_deep_research_url,
     make_device_command_timeout_s,
     make_device_command_url,
+    make_device_dismiss_timeout_s,
+    make_device_dismiss_url,
     make_device_status_timeout_s,
     make_device_status_url,
     make_baidu_map_ak,
@@ -176,6 +178,7 @@ async def build_container() -> AppContainer:
     )
     from Mojing.tools.deep_report_chat import DeepReportChatTool
     from Mojing.tools.device_command import DeviceCommandTool
+    from Mojing.tools.device_dismiss import DeviceDismissTool
     from Mojing.tools.device_status import DeviceStatusTool
     from Mojing.tools.image_tools import AnalyzeImageTool
     from Mojing.tools.notify_skin_diary import NotifySkinDiaryChatTool
@@ -202,6 +205,8 @@ async def build_container() -> AppContainer:
     _photo_capture_wait_timeout_s = make_photo_capture_wait_timeout_s()
     _device_status_url        = make_device_status_url()
     _device_status_timeout_s  = make_device_status_timeout_s()
+    _device_dismiss_url       = make_device_dismiss_url()
+    _device_dismiss_timeout_s = make_device_dismiss_timeout_s()
     _baidu_weather_url        = make_baidu_weather_url()
     _baidu_map_ak             = make_baidu_map_ak()
     _weather_timeout_s        = make_weather_timeout_s()
@@ -333,6 +338,10 @@ async def build_container() -> AppContainer:
             lambda _: DeviceStatusTool(
                 api_url=_device_status_url,
                 timeout_s=_device_status_timeout_s,
+            ),
+            lambda _: DeviceDismissTool(
+                api_url=_device_dismiss_url,
+                timeout_s=_device_dismiss_timeout_s,
             ),
         ],
         staged_tool_factories=[

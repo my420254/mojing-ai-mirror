@@ -75,6 +75,18 @@ class DeviceCommandToolTest(unittest.IsolatedAsyncioTestCase):
         tool = DeviceCommandTool(api_url="http://example.invalid/device")
         self.assertEqual(tool.validate_params({"command": "light_on"}), [])
 
+    async def test_unknown_light_preset_mode_fails_without_commute_fallback(self) -> None:
+        tool = DeviceCommandTool(api_url="http://example.invalid/device")
+        tool.set_context(device_id=123)
+
+        result = await tool.execute(command="light_preset_mode", params={"mode": "moonlight"})
+        payload = json.loads(result.content)
+
+        self.assertFalse(result.ok)
+        self.assertFalse(payload["ok"])
+        self.assertEqual(payload["status"], "unsupported_preset_mode")
+        self.assertIn("moonlight", payload["error"])
+
     async def test_capture_photo_disabled_blocks_hardware_call(self) -> None:
         tool = DeviceCommandTool(api_url="http://example.invalid/device")
         tool.set_context(device_id="123", capture_photo_enabled=False)
@@ -292,6 +304,34 @@ class DeviceCommandNormalizeTest(unittest.TestCase):
         cmd, params = normalize_device_command("warm_tone", None)
         self.assertEqual(cmd, "light_color_temp")
         self.assertEqual(params["mode"], "warm")
+
+    def test_light_preset_aliases_from_user_language(self) -> None:
+        cases = {
+            "晚宴光": "banquet",
+            "晚艳光": "banquet",
+            "evening_glam": "banquet",
+            "直播光": "streaming",
+            "live": "streaming",
+            "约会光": "dating",
+            "date": "dating",
+            "date_light": "dating",
+            "卸妆光": "makeup_removal",
+            "remove_makeup_light": "makeup_removal",
+            "阅读光": "reading",
+            "reading_mode": "reading",
+        }
+
+        for raw_mode, expected in cases.items():
+            with self.subTest(raw_mode=raw_mode):
+                cmd, params = normalize_device_command("light_preset_mode", {"mode": raw_mode})
+                self.assertEqual(cmd, "light_preset_mode")
+                self.assertEqual(params["mode"], expected)
+                self.assertEqual(
+                    DeviceCommandTool(api_url="http://example.invalid/device").validate_params(
+                        {"command": "light_preset_mode", "params": {"mode": raw_mode}}
+                    ),
+                    [],
+                )
 
     def test_color_temp_mode_field_alias(self) -> None:
         cmd, params = normalize_device_command("light_color_temp", {"colorTempMode": "warm"})
