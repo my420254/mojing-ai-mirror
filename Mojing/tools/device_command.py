@@ -113,6 +113,63 @@ _LIGHT_PRESET_MODES = frozenset(
         "reading",
     }
 )
+_LIGHT_PRESET_MODE_ALIASES = {
+    "通勤": "commute",
+    "通勤光": "commute",
+    "通勤模式": "commute",
+    "commute_light": "commute",
+    "元气": "energetic",
+    "元气光": "energetic",
+    "元气模式": "energetic",
+    "energetic_light": "energetic",
+    "约会": "dating",
+    "约会光": "dating",
+    "约会模式": "dating",
+    "date": "dating",
+    "date_light": "dating",
+    "date_mode": "dating",
+    "dating_light": "dating",
+    "dating_mode": "dating",
+    "直播": "streaming",
+    "直播光": "streaming",
+    "直播模式": "streaming",
+    "live": "streaming",
+    "live_light": "streaming",
+    "livestream": "streaming",
+    "stream": "streaming",
+    "streaming_light": "streaming",
+    "护肤": "skincare",
+    "护肤光": "skincare",
+    "护肤模式": "skincare",
+    "skincare_light": "skincare",
+    "晚宴": "banquet",
+    "晚宴光": "banquet",
+    "晚宴模式": "banquet",
+    "晚艳": "banquet",
+    "晚艳光": "banquet",
+    "晚艳模式": "banquet",
+    "evening": "banquet",
+    "evening_glam": "banquet",
+    "evening_glam_light": "banquet",
+    "banquet_light": "banquet",
+    "卸妆": "makeup_removal",
+    "卸妆光": "makeup_removal",
+    "卸妆模式": "makeup_removal",
+    "makeup_removal_light": "makeup_removal",
+    "makeup_removal_mode": "makeup_removal",
+    "makeup_remove": "makeup_removal",
+    "makeup_remove_light": "makeup_removal",
+    "remove_makeup": "makeup_removal",
+    "remove_makeup_light": "makeup_removal",
+    "remove_makeup_mode": "makeup_removal",
+    "阅读": "reading",
+    "阅读光": "reading",
+    "阅读模式": "reading",
+    "reading_light": "reading",
+    "reading_mode": "reading",
+    "read_light": "reading",
+    "reader_light": "reading",
+}
 
 
 class DeviceCommandTool(Tool):
@@ -126,6 +183,9 @@ class DeviceCommandTool(Tool):
         "volume_set → {\"percentage\":0-100}；"
         "light_brightness_set → {\"percentage\":0-100}（0=关灯）；"
         "light_color_temp → {\"mode\":\"cool|warm|mixed\"}；"
+        "light_preset_mode → {\"mode\":\"commute|energetic|dating|streaming|skincare|banquet|makeup_removal|reading\"}；"
+        "用户要通勤光、元气光、约会光、直播光、护肤光、晚宴/晚艳光、卸妆光、阅读光时，"
+        "优先调用 light_preset_mode，不要用其他灯光替代，也不要拆成亮度+色温；"
         "volume_up/down、light_brightness_up/down → {\"step\":1-100}；"
         "capture_photo → {} 或 {\"quality\":\"low|medium|high\"}。"
         "禁止用 volume/brightness 作为字段名。"
@@ -139,6 +199,9 @@ class DeviceCommandTool(Tool):
                     "指令代码。标准值：volume_up、volume_down、volume_set、"
                     "light_brightness_up、light_brightness_down、light_brightness_set、"
                     "light_color_temp、light_preset_mode、capture_photo、notification。"
+                    "场景灯光必须用 light_preset_mode：通勤=commute，元气=energetic，"
+                    "约会=dating，直播=streaming，护肤=skincare，晚宴/晚艳=banquet，"
+                    "卸妆=makeup_removal，阅读=reading。"
                     "开灯/关灯/暖色调/冷色调也可用语义别名 light_on、light_off、warm_tone、cool_tone。"
                 ),
             },
@@ -148,7 +211,7 @@ class DeviceCommandTool(Tool):
                     "可选参数，字段名必须与后端 MQTT 一致。"
                     "volume_set: percentage；light_brightness_set: percentage；"
                     "light_color_temp: mode(cool/warm/mixed)；"
-                    "light_preset_mode: mode(commute/skincare/...)；"
+                    "light_preset_mode: mode(commute/energetic/dating/streaming/skincare/banquet/makeup_removal/reading)；"
                     "step 类: step。"
                 ),
             },
@@ -203,12 +266,15 @@ class DeviceCommandTool(Tool):
         command = str(params.get("command") or "").strip()
         if not command:
             return ["command is required"]
-        normalized_command, _ = normalize_device_command(command, params.get("params"))
-        if normalized_command not in SUPPORTED_COMMANDS:
-            return [f"unsupported command: {command}"]
         opt_params = params.get("params")
         if opt_params is not None and not isinstance(opt_params, dict):
             return ["params must be an object when provided"]
+        normalized_command, normalized_params = normalize_device_command(command, opt_params)
+        if normalized_command not in SUPPORTED_COMMANDS:
+            return [f"unsupported command: {command}"]
+        invalid_preset = _invalid_light_preset_mode(normalized_command, normalized_params)
+        if invalid_preset:
+            return [f"unsupported preset mode: {invalid_preset}"]
         return []
 
     async def execute(self, command: str = "", params: dict[str, Any] | None = None) -> ToolResult:
@@ -226,6 +292,13 @@ class DeviceCommandTool(Tool):
                 "unsupported_command",
                 f"不支持的指令: {command}",
                 message_focus="这次设备指令类型不支持。请用朋友口吻告诉用户没弄成，可以换种说法再试。",
+            )
+        invalid_preset = _invalid_light_preset_mode(normalized_command, normalized_params)
+        if invalid_preset:
+            return _failure_result(
+                "unsupported_preset_mode",
+                f"不支持的预设灯光模式: {invalid_preset}。支持: commute, energetic, dating, streaming, skincare, banquet, makeup_removal, reading",
+                message_focus="这次没有识别到支持的灯光预设，设备指令没有发出去。请自然告诉用户换一种说法再试。",
             )
         if normalized_command == "capture_photo" and not self._capture_photo_enabled:
             return _failure_result(
@@ -478,10 +551,19 @@ def _normalize_color_temp_mode(value: Any) -> str:
 
 
 def _normalize_preset_mode(value: Any) -> str:
-    text = str(value or "").strip().lower()
+    text = str(value or "").strip().lower().replace("-", "_").replace(" ", "_")
     if text in _LIGHT_PRESET_MODES:
         return text
-    return "commute"
+    return _LIGHT_PRESET_MODE_ALIASES.get(text, text)
+
+
+def _invalid_light_preset_mode(command: str, params: dict[str, Any]) -> str:
+    if command != "light_preset_mode":
+        return ""
+    mode = str(params.get("mode") or "").strip()
+    if mode in _LIGHT_PRESET_MODES:
+        return ""
+    return mode or "<empty>"
 
 
 def _coerce_numeric_fields(command: str, params: dict[str, Any]) -> dict[str, Any]:

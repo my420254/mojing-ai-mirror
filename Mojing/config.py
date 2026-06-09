@@ -81,6 +81,17 @@ def make_device_status_timeout_s() -> float:
     return float(os.getenv("DEVICE_STATUS_TIMEOUT_S", "10"))
 
 
+def make_device_dismiss_url() -> str:
+    return os.getenv(
+        "DEVICE_DISMISS_API_URL",
+        "https://test.onrunlab.com/mojing/app-api/agent/session/dismiss",
+    )
+
+
+def make_device_dismiss_timeout_s() -> float:
+    return float(os.getenv("DEVICE_DISMISS_TIMEOUT_S", "10"))
+
+
 def make_baidu_weather_url() -> str:
     return os.getenv("BAIDU_WEATHER_URL", "https://api.map.baidu.com/weather/v1/").strip()
 
