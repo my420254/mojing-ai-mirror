@@ -453,6 +453,14 @@ async def _apply_seed(container, *, tenant_key: str, session_key: str, scenario:
             spec=item,
         )
 
+    if seed.get("memory_ledger"):
+        await _seed_memory_ledger(
+            container,
+            tenant_key=tenant_key,
+            session_key=session_key,
+            spec=seed.get("memory_ledger"),
+        )
+
     if seed.get("skin_diary_result"):
         await _seed_skin_diary_result(
             container,
@@ -550,6 +558,24 @@ async def _seed_skin_profile(container, *, tenant_key: str, session_key: str, sp
             "- 护理关注点：屏障修护、淡印、防晒\n"
             f"- 最近图片建档时间：{now[:10]}\n",
         )
+
+
+async def _seed_memory_ledger(container, *, tenant_key: str, session_key: str, spec: Any) -> None:
+    """Seed 一条 applied/pending 的 memory ledger，让 run_dream_now 不依赖对话压缩
+    就有可调度的对象（dream 触发是基于 ledger，不是基于 memory 条目）。"""
+    from simpleclaw.memory.ledger import MemoryLedgerRecord
+
+    spec = spec if isinstance(spec, dict) else {}
+    await container.memory_ledger_repo.create_ledger(
+        MemoryLedgerRecord(
+            tenant_key=tenant_key,
+            session_key=session_key,
+            source=str(spec.get("source") or "main"),
+            status=str(spec.get("status") or "applied"),
+            dream_status=str(spec.get("dream_status") or "pending"),
+            trigger_type="context_compression",
+        )
+    )
 
 
 async def _seed_skin_diary_result(container, *, tenant_key: str, spec: Any) -> None:
@@ -2106,7 +2132,7 @@ async def _memory_entries(container, tenant_key: str) -> list[dict[str, Any]]:
         async with conn.cursor() as cur:
             await cur.execute(
                 """
-                SELECT topic, description, content, source
+                SELECT topic, description, content, source, memory_type
                   FROM nb_memory_entries
                  WHERE tenant_key = %s
                  ORDER BY source, topic
@@ -2115,14 +2141,16 @@ async def _memory_entries(container, tenant_key: str) -> list[dict[str, Any]]:
             )
             rows = await cur.fetchall()
     out: list[dict[str, Any]] = []
-    for topic, description, content, source in rows:
-        blob = f"{description or ''}\n{content or ''}"
+    for topic, description, content, source, memory_type in rows:
+        # is_skin 以 DB memory_type 列为准（seed/extract 都把 skin 写进该列），
+        # 不靠扫文本——否则 column 形态的 skin 条目会被误判成非 skin。
         out.append({
             "topic": str(topic or ""),
             "description": str(description or ""),
             "content": str(content or ""),
             "source": str(source or ""),
-            "is_skin": "memory_type: skin" in blob or "memory_type:skin" in blob,
+            "memory_type": str(memory_type or "chitchat"),
+            "is_skin": str(memory_type or "").strip() == "skin",
         })
     return out
 

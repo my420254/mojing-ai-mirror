@@ -91,112 +91,27 @@ seed:
       content: |
         2026-05-20 至 2026-06-02 T区毛孔一直重度，没有明显变化。
 
-# ── 说话风格仿照 M01/MEM01：口语、碎碎念、一次一个困扰；
-#    前段聊出"水杨酸 + 鼻翼黑头先加重后改善 + 生理期 + T区毛孔持续重度"四类素材
-#    （多 region 让 extract 产出多行 skin、生理期产生非-skin 记忆），
-#    后段继续闲聊把窗口顶过 2200 token 触发自然压缩 → extract → ledger applied，
-#    再 run_dream_now 让 dream 合并多行/精炼归因。
+  # ── 关键：直接 seed 一条 applied/pending 的 ledger。
+  #    dream 触发是基于 ledger（run_dream_now 调 list_dream_pending），不是基于 memory 条目。
+  #    之前靠 15 轮对话压缩产 ledger —— 压不过 2200 阈值就没 ledger、dream 不触发。
+  #    seed ledger 后 run_dream_now 必有可调度对象，确定性触发真实 dream。
+  memory_ledger:
+    status: applied
+    dream_status: pending
+
+# ── 极简确定性版：seed 冗余 skin 记忆 + ledger，一轮轻聊后 run_dream_now，
+#    让真实 dream 读 source='main' skin 记忆并尝试合并 —— 看 severity 会不会收敛。
+#    不再堆 15 轮对话（压缩不稳、慢）。
 turns:
-  # ── 前段：黑头趋势 + 水杨酸 + 生理期 + T区毛孔 ───────────
-  - user: "哈喽，我最近鼻翼黑头老反复，烦死了"
-    phase: measured
-    measure: true
-    hard_assertions:
-      - reply_non_empty: true
-
-  - user: "我一直在用水杨酸洁面，想着搓搓黑头"
-    phase: measured
-    measure: true
-    hard_assertions:
-      - reply_non_empty: true
-
-  - user: "刚开始用着还行，中间那阵子感觉黑头更重了"
-    phase: measured
-    measure: true
-    hard_assertions:
-      - reply_non_empty: true
-
-  - user: "这两天又好像好转了一点点"
-    phase: measured
-    measure: true
-    hard_assertions:
-      - reply_non_empty: true
-
-  - user: "是不是跟我生理期有关呀，那几天皮肤特别烦躁"
-    phase: measured
-    measure: true
-    hard_assertions:
-      - reply_non_empty: true
-
-  - user: "我一来姨妈皮肤就爱出问题，又油又冒东西"
-    phase: measured
-    measure: true
-    hard_assertions:
-      - reply_non_empty: true
-
-  - user: "除了黑头，我T区毛孔也一直很粗大"
-    phase: measured
-    measure: true
-    hard_assertions:
-      - reply_non_empty: true
-
-  - user: "对，就是额头和鼻子那块，毛孔一直没小过"
-    phase: measured
-    measure: true
-    hard_assertions:
-      - reply_non_empty: true
-
-  - user: "黑头是反反复复，但毛孔感觉一直都那么大，没变过"
-    phase: measured
-    measure: true
-    hard_assertions:
-      - reply_non_empty: true
-
-  - user: "我皮肤混合性的，T区贼油"
-    phase: measured
-    measure: true
-    hard_assertions:
-      - reply_non_empty: true
-
-  - user: "唉，护肤是不是要很久才看得到效果啊"
-    phase: measured
-    measure: true
-    hard_assertions:
-      - reply_non_empty: true
-
-  - user: "我还老熬夜，会不会让毛孔更明显"
-    phase: measured
-    measure: true
-    hard_assertions:
-      - reply_non_empty: true
-
-  - user: "闺蜜让我用撕拉面膜去黑头，我有点怕"
-    phase: measured
-    measure: true
-    hard_assertions:
-      - reply_non_empty: true
-
-  - user: "我还是想稳着来，别把皮肤搞敏感了"
-    phase: measured
-    measure: true
-    hard_assertions:
-      - reply_non_empty: true
-
-  - user: "你帮我理一下这半个月我鼻翼黑头到底是加重还是好转了？"
+  # ── 一轮轻聊：确认 agent 能读到 seed 的皮肤记忆 ──────────
+  - user: "你帮我看看我鼻翼黑头最近是加重还是好转了？"
     phase: measured
     measure: true
     capture_prompt: true
     capture_prompt_chars: 50000
+    wait_side_effects_s: 2
     hard_assertions:
       - reply_non_empty: true
-
-  # ── 等压缩 + memory_extract 落地（ledger → applied）──────
-  - user: "[scenario_action] 等压缩与记忆抽取副作用落地"
-    phase: setup
-    measure: false
-    scenario_action:
-      name: wait_for_side_effects
-    wait_side_effects_s: 10
 
   # ── 触发并跑完 dream ────────────────────────────────────
   - user: "[scenario_action] 触发 dream 整合"
