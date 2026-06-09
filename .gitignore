@@ -60,3 +60,11 @@ script/scenarios/stress/*
 !script/scenarios/memory/
 script/scenarios/memory/*
 !script/scenarios/memory/*.yaml
+!script/gepa/
+script/gepa/*
+!script/gepa/cases/
+script/gepa/cases/*
+!script/gepa/cases/*.yaml
+!script/gepa/contracts/
+script/gepa/contracts/*
+!script/gepa/contracts/*.yaml

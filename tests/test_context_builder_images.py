@@ -6,6 +6,50 @@ from simpleclaw.core.messages import AssistantMessage, ToolCall, ToolResultMessa
 
 
 class ContextBuilderImageHistoryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_first_token_opener_is_skipped_after_formal_assistant_reply(self):
+        builder = ContextBuilder(["stable"], tenant_key="tenant_a")
+        history = [
+            UserMessage("摸起来硬硬的，有点痛，还没冒白头"),
+            AssistantMessage("知道啦"),
+            AssistantMessage("我看一下之前那张照片。"),
+            UserMessage("那今天怎么处理？"),
+        ]
+
+        messages = await builder.build(history)
+        assistant_messages = [m for m in messages if m["role"] == "assistant"]
+
+        self.assertEqual([m["content"] for m in assistant_messages], ["我看一下之前那张照片。"])
+
+    async def test_current_turn_first_token_opener_is_kept_for_continuation(self):
+        builder = ContextBuilder(["stable"], tenant_key="tenant_a")
+        history = [
+            UserMessage("摸起来硬硬的，有点痛，还没冒白头"),
+            AssistantMessage("知道啦"),
+        ]
+
+        messages = await builder.build(history)
+        assistant_messages = [m for m in messages if m["role"] == "assistant"]
+
+        self.assertEqual([m["content"] for m in assistant_messages], ["知道啦"])
+
+    async def test_current_turn_first_token_opener_is_kept_across_react_followup(self):
+        builder = ContextBuilder(["stable"], tenant_key="tenant_a")
+        history = [
+            UserMessage("你漏了我下巴的痘痘啊"),
+            AssistantMessage("知道啦"),
+            AssistantMessage(
+                "",
+                [ToolCall(id="call-1", name="load_skill", arguments={"name": "skin_diary.current_concern_review"})],
+            ),
+            ToolResultMessage(call_id="call-1", content="场景 skill 已激活。"),
+        ]
+
+        messages = await builder.build(history)
+        assistant_messages = [m for m in messages if m["role"] == "assistant"]
+
+        self.assertEqual(assistant_messages[0]["content"], "知道啦")
+        self.assertEqual(assistant_messages[1]["tool_calls"][0]["function"]["name"], "load_skill")
+
     async def test_historical_images_are_replaced_with_placeholder(self):
         builder = ContextBuilder(["stable"], tenant_key="tenant_a")
         history = [

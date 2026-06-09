@@ -164,7 +164,7 @@ class DeviceCommandTool(Tool):
         api_url: str,
         timeout_s: float = 10.0,
         photo_capture_coordinator: PhotoCaptureCoordinator | None = None,
-        photo_wait_timeout_s: float = 60.0,
+        photo_wait_timeout_s: float = 15.0,
     ) -> None:
         self._api_url = api_url.strip()
         self._timeout_s = max(1.0, float(timeout_s))
@@ -331,6 +331,28 @@ class DeviceCommandTool(Tool):
                 else:
                     photo_payload = None
 
+                if photo_payload and photo_payload.get("status") == "failed":
+                    reason = str(photo_payload.get("reason") or photo_payload.get("error") or "图片没有成功返回").strip()
+                    return ToolResult(
+                        content=json.dumps(
+                            {
+                                "ok": True,
+                                "action": "photo_failed",
+                                "status": "failed",
+                                "command": normalized_command,
+                                "params": normalized_params,
+                                "captureRequestId": capture_request_id,
+                                "photoId": photo_payload.get("photoId") or photo_id,
+                                "reason": reason,
+                                "message_focus": (
+                                    "硬件已经明确返回拍照失败。请自然告诉用户这张没拍下来，"
+                                    "需要重新对准后再拍一次；不要再次调用 capture_photo。"
+                                ),
+                            },
+                            ensure_ascii=False,
+                        )
+                    )
+
                 if photo_payload and photo_payload.get("photoUrl"):
                     return ToolResult(
                         content=json.dumps(
@@ -356,16 +378,17 @@ class DeviceCommandTool(Tool):
                     content=json.dumps(
                         {
                             "ok": True,
-                            "action": "photo_pending",
+                            "action": "photo_timeout",
+                            "status": "timeout",
                             "command": normalized_command,
                             "params": normalized_params,
                             "captureRequestId": capture_request_id,
                             "photoId": photo_id or None,
+                            "timeout_s": self._photo_wait_timeout_s,
                             "message_focus": (
-                                "拍照动作已触发，但图片尚未在等待窗口内返回。"
-                                "工具结果后最终回复必须留空，不要输出任何用户可见文字，"
-                                "也不要再调用任何工具，尤其不要再次调用 device_command(capture_photo)。"
-                                "不要描述照片状态、分析状态或内部链路。"
+                                "拍照动作已触发，但图片没有在等待窗口内返回。"
+                                "请自然告诉用户这张图片暂时没回来，需要重新拍照；"
+                                "不要再次调用 capture_photo。"
                             ),
                         },
                         ensure_ascii=False,

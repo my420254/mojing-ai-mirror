@@ -96,14 +96,36 @@ def _profile_row() -> dict[str, Any]:
         "advantages_json": ["肤色均匀"],
         "signals_json": [
             {
-                "signalCode": "黑头",
-                "locationText": "鼻部",
+                "code": "blackheads",
+                "name": "黑头",
+                "regions": ["鼻子"],
                 "severity": "重度",
-                "careSuggestion": "温和清洁，减少摩擦",
+                "careSuggestions": ["温和清洁", "减少摩擦"],
             }
         ],
         "created_at": datetime(2026, 5, 1, 9, 30),
     }
+
+
+def _current_signal_profile_row() -> dict[str, Any]:
+    row = _profile_row()
+    row["signals_json"] = [
+        {
+            "code": "closed_comedones",
+            "name": "闭口",
+            "regions": ["额头"],
+            "severity": "轻度",
+            "careSuggestions": ["温和代谢角质", "减少厚重叠加"],
+        },
+        {
+            "code": "visible_pores",
+            "name": "毛孔粗大",
+            "regions": ["鼻子"],
+            "severity": "重度",
+            "careSuggestions": ["控油", "收缩毛孔"],
+        },
+    ]
+    return row
 
 
 class GenerateSkinDiaryToolTest(unittest.IsolatedAsyncioTestCase):
@@ -198,6 +220,36 @@ class GenerateSkinDiaryToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result_repo.created["chips"][0]["isNew"], True)
         self.assertEqual(result_repo.created["chips"][0]["severity"], "重度")
         self.assertEqual(result_repo.created["create_time"], datetime(2026, 5, 1, 9, 45))
+
+    async def test_current_signal_payload_shape_becomes_prompt_candidates(self) -> None:
+        result_repo = _FakeResultRepo()
+        llm = _FakeLLM({
+            "state": "stable",
+            "summary": "今日发现额头闭口和鼻部毛孔需要继续温和护理",
+            "chips": [],
+            "morning_steps": [],
+            "evening_steps": [],
+        })
+        tool = GenerateSkinDiaryTool(
+            llm=llm,
+            document_repo=_FakeDocumentRepo(),  # type: ignore[arg-type]
+            skin_profile_repo=_FakeSkinProfileRepo(_current_signal_profile_row()),  # type: ignore[arg-type]
+            result_repo=result_repo,  # type: ignore[arg-type]
+        )
+        tool.set_context(tenant_key="tenant-1", session_key="skin_diary:tenant-1")
+
+        result = await tool.execute()
+
+        self.assertTrue(result.ok)
+        prompt_text = llm.messages[1]["content"][0]["text"]
+        self.assertIn("闭口｜严重程度：轻度｜部位：额头｜护理建议：温和代谢角质、减少厚重叠加", prompt_text)
+        self.assertIn("毛孔粗大｜严重程度：重度｜部位：鼻子｜护理建议：控油、收缩毛孔", prompt_text)
+        self.assertIsNotNone(result_repo.created)
+        assert result_repo.created is not None
+        raw_targets = result_repo.created["raw_output"]["issue_targets"]
+        self.assertEqual([item["label"] for item in raw_targets], ["闭口", "毛孔粗大"])
+        self.assertEqual(raw_targets[0]["regions"], ["额头"])
+        self.assertEqual(raw_targets[0]["care_suggestions"], ["温和代谢角质", "减少厚重叠加"])
 
     async def test_missing_profile_returns_user_visible_failure(self) -> None:
         result_repo = _FakeResultRepo()

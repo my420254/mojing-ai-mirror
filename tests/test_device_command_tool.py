@@ -144,7 +144,62 @@ class DeviceCommandToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["photoId"], "photo_1")
         self.assertEqual(payload["photoUrl"], "https://example.test/photo.jpg")
 
-    async def test_capture_photo_returns_pending_when_photo_times_out(self) -> None:
+    async def test_capture_photo_returns_failed_when_hardware_reports_failure(self) -> None:
+        coordinator = PhotoCaptureCoordinator()
+
+        class _Response:
+            def raise_for_status(self) -> None:
+                return None
+
+            def json(self) -> dict:
+                return {"code": 0, "data": {"photoId": "photo_failed_1"}}
+
+        class _Client:
+            def __init__(self, timeout: float) -> None:
+                self.timeout = timeout
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args) -> None:
+                return None
+
+            async def post(self, url: str, json: dict):
+                async def _return_failure() -> None:
+                    await coordinator.resolve_failure(
+                        capture_request_id=json["captureRequestId"],
+                        photo_id="photo_failed_1",
+                        reason="拍照失败",
+                    )
+
+                import asyncio
+
+                asyncio.create_task(_return_failure())
+                return _Response()
+
+        fake_httpx = types.SimpleNamespace(
+            AsyncClient=_Client,
+            TimeoutException=TimeoutError,
+            RequestError=Exception,
+            HTTPStatusError=Exception,
+        )
+        tool = DeviceCommandTool(
+            api_url="http://example.test/agent/device/command",
+            photo_capture_coordinator=coordinator,
+            photo_wait_timeout_s=0.5,
+        )
+        tool.set_context(tenant_key="tenant-1", session_key="main:session-1", device_id=1)
+
+        with patch.dict(sys.modules, {"httpx": fake_httpx}):
+            result = await tool.execute(command="capture_photo")
+
+        payload = json.loads(result.content)
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["action"], "photo_failed")
+        self.assertEqual(payload["photoId"], "photo_failed_1")
+        self.assertEqual(payload["reason"], "拍照失败")
+
+    async def test_capture_photo_returns_timeout_when_photo_times_out(self) -> None:
         coordinator = PhotoCaptureCoordinator()
 
         class _Response:
@@ -185,8 +240,31 @@ class DeviceCommandToolTest(unittest.IsolatedAsyncioTestCase):
 
         payload = json.loads(result.content)
         self.assertTrue(payload["ok"])
-        self.assertEqual(payload["action"], "photo_pending")
+        self.assertEqual(payload["action"], "photo_timeout")
         self.assertEqual(payload["photoId"], "photo_2")
+        self.assertEqual(payload["status"], "timeout")
+
+    async def test_late_photo_after_timeout_is_recorded_only(self) -> None:
+        coordinator = PhotoCaptureCoordinator()
+        await coordinator.register(
+            capture_request_id="cap_timeout",
+            tenant_key="tenant-1",
+            session_key="main:session-1",
+        )
+        await coordinator.attach_photo_id("cap_timeout", "photo_late_1")
+
+        payload = await coordinator.wait_for_photo("cap_timeout", timeout_s=0.01)
+        self.assertIsNone(payload)
+
+        result = await coordinator.resolve_photo(
+            capture_request_id="cap_timeout",
+            photo_id="photo_late_1",
+            photo_url="https://example.test/late.jpg",
+        )
+
+        self.assertEqual(result["action"], "recorded_only")
+        self.assertEqual(result["reason"], "waiter_timeout")
+        self.assertEqual(result["photoUrl"], "https://example.test/late.jpg")
 
 
 class DeviceCommandNormalizeTest(unittest.TestCase):

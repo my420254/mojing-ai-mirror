@@ -50,6 +50,7 @@ class ImageRepository:
         status: str = "uploaded",
     ) -> dict[str, Any]:
         """创建一条图片分析业务 job，并返回可传入 runtime payload 的关键字段。"""
+        image_ref = normalize_image_ref(image_ref)
         now = _now()
         job_id = uuid.uuid4().hex
         image_id = _image_id(image_ref)
@@ -104,7 +105,7 @@ class ImageRepository:
                     (tenant_key,),
                 )
                 row = await cur.fetchone()
-        return row[0] if row else None
+        return normalize_image_ref(row[0]) if row else None
 
     async def get_latest_excluding(self, tenant_key: str, exclude_refs: list[str] | None = None) -> str | None:
         """返回排除指定图片后的最近上传图片 URL，用于重拍时取原图。"""
@@ -142,7 +143,11 @@ class ImageRepository:
         exclude_refs: list[str] | None = None,
         statuses: tuple[str, ...] = (),
     ) -> dict[str, Any] | None:
-        excluded = [str(ref).strip() for ref in (exclude_refs or []) if str(ref or "").strip()]
+        excluded = {
+            normalize_image_ref(ref)
+            for ref in (exclude_refs or [])
+            if normalize_image_ref(ref)
+        }
         clean_statuses = tuple(str(status or "").strip() for status in statuses if str(status or "").strip())
 
         where = "WHERE tenant_key = %s"
@@ -151,10 +156,7 @@ class ImageRepository:
             placeholders = ", ".join(["%s"] * len(clean_statuses))
             where += f" AND status IN ({placeholders})"
             params.extend(clean_statuses)
-        if excluded:
-            placeholders = ", ".join(["%s"] * len(excluded))
-            where += f" AND image_ref NOT IN ({placeholders})"
-            params.extend(excluded)
+        limit = 20 if excluded else 1
 
         async with self._db.acquire() as conn:
             async with conn.cursor() as cur:
@@ -165,25 +167,17 @@ class ImageRepository:
                     FROM nb_image_analysis_jobs
                     {where}
                     ORDER BY created_at DESC
-                    LIMIT 1
+                    LIMIT {limit}
                     """,
                     tuple(params),
                 )
-                row = await cur.fetchone()
-        if row is None:
-            return None
-        return {
-            "job_id": row[0],
-            "tenant_key": row[1],
-            "session_key": row[2],
-            "image_id": row[3],
-            "image_ref": row[4],
-            "status": row[5],
-            "request_payload": _parse_json(row[6]),
-            "created_at": _parse_datetime(row[7]),
-            "updated_at": _parse_datetime(row[8]),
-            "last_error": row[9],
-        }
+                rows = await cur.fetchall()
+        for row in rows:
+            image_ref = normalize_image_ref(row[4])
+            if excluded and image_ref in excluded:
+                continue
+            return _image_job_record(row, image_ref=image_ref)
+        return None
 
     async def find_latest_job(self, tenant_key: str) -> dict[str, Any] | None:
         """返回该租户最近一条图片分析 job。"""
@@ -215,7 +209,7 @@ class ImageRepository:
             "tenant_key": row[1],
             "session_key": row[2],
             "image_id": row[3],
-            "image_ref": row[4],
+            "image_ref": normalize_image_ref(row[4]),
             "status": row[5],
             "request_payload": _parse_json(row[6]),
             "created_at": _parse_datetime(row[7]),
@@ -421,7 +415,7 @@ class ImageRepository:
                             "tenant_key": row[1],
                             "session_key": row[2],
                             "image_id": row[3],
-                            "image_ref": row[4],
+                            "image_ref": normalize_image_ref(row[4]),
                             "status": row[5],
                             "request_payload": _parse_json(row[6]),
                             "created_at": _parse_datetime(row[7]),
@@ -513,10 +507,34 @@ def _now() -> str:
     return datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
 
 
+def normalize_image_ref(image_ref: Any) -> str:
+    ref = str(image_ref or "").strip()
+    if not ref:
+        return ""
+    if (".volces.com/" in ref or ".ivolces.com/" in ref) and "/photos/" in ref and "?" in ref:
+        return ref.split("?", 1)[0]
+    return ref
+
+
+def _image_job_record(row: Any, *, image_ref: str | None = None) -> dict[str, Any]:
+    return {
+        "job_id": row[0],
+        "tenant_key": row[1],
+        "session_key": row[2],
+        "image_id": row[3],
+        "image_ref": normalize_image_ref(image_ref if image_ref is not None else row[4]),
+        "status": row[5],
+        "request_payload": _parse_json(row[6]),
+        "created_at": _parse_datetime(row[7]),
+        "updated_at": _parse_datetime(row[8]),
+        "last_error": row[9],
+    }
+
+
 def _profile_job_lookup_candidates(profile: dict[str, Any]) -> list[tuple[str, str]]:
     """Return ordered WHERE candidates for mapping a skin profile back to an image job."""
     message_id = str(profile.get("message_id") or "").strip()
-    image_ref = str(profile.get("image_url") or "").strip()
+    image_ref = normalize_image_ref(profile.get("image_url"))
     analysis_id = str(profile.get("analysis_id") or "").strip()
 
     candidates: list[tuple[str, str]] = []

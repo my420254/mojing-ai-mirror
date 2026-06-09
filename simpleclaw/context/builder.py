@@ -224,6 +224,8 @@ class ContextBuilder:
                 result.append({"role": "user", "content": content})
 
             elif isinstance(msg, AssistantMessage):
+                if last_user_idx is not None and idx < last_user_idx and _is_followed_by_assistant(history, idx):
+                    continue
                 if msg.tool_calls:
                     result.append({
                         "role": "assistant",
@@ -367,6 +369,19 @@ def _replace_historical_images(content):
         )
 
     return "\n".join(text_parts).strip() or _HISTORICAL_IMAGE_PLACEHOLDER
+
+
+def _is_followed_by_assistant(messages: list, index: int) -> bool:
+    """Return whether this content-only assistant is followed by assistant output.
+
+    The caller decides whether the message belongs to a completed historical
+    turn. Current-turn first token openers must remain visible across all ReAct
+    iterations until the user turn finishes.
+    """
+    msg = messages[index] if 0 <= index < len(messages) else None
+    if not isinstance(msg, AssistantMessage) or msg.tool_calls:
+        return False
+    return index + 1 < len(messages) and isinstance(messages[index + 1], AssistantMessage)
 
 
 def _build_fetched_image_context(tool_content: str) -> dict | None:

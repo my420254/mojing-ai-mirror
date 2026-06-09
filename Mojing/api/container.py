@@ -47,6 +47,7 @@ from Mojing.config import (
     make_hook_llm_config,
     make_image_analysis_url,
     make_llm_config,
+    make_photo_capture_wait_timeout_s,
     make_skin_diary_crop_timeout_s,
     make_skin_diary_crop_url,
     make_task_consumer_group,
@@ -201,6 +202,7 @@ async def build_container() -> AppContainer:
     _skin_diary_crop_timeout_s = make_skin_diary_crop_timeout_s()
     _device_command_url       = make_device_command_url()
     _device_command_timeout_s = make_device_command_timeout_s()
+    _photo_capture_wait_timeout_s = make_photo_capture_wait_timeout_s()
     _device_status_url        = make_device_status_url()
     _device_status_timeout_s  = make_device_status_timeout_s()
     _baidu_weather_url        = make_baidu_weather_url()
@@ -329,7 +331,7 @@ async def build_container() -> AppContainer:
                 api_url=_device_command_url,
                 timeout_s=_device_command_timeout_s,
                 photo_capture_coordinator=photo_capture_coordinator,
-                photo_wait_timeout_s=60.0,
+                photo_wait_timeout_s=_photo_capture_wait_timeout_s,
             ),
             lambda _: DeviceStatusTool(
                 api_url=_device_status_url,

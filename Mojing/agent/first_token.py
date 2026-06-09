@@ -295,6 +295,23 @@ def join_first_token_reply(first_token_reply: str, assistant_reply: str) -> str:
     return opener or reply
 
 
+def build_first_token_context_message(first_token_reply: str) -> str:
+    """Build the hidden assistant message shown only to the main LLM.
+
+    The visible opener has already been streamed to the user. This wrapper
+    makes that boundary explicit so the main lane treats the next output as a
+    continuation, not as another chance to greet or acknowledge.
+    """
+
+    opener = str(first_token_reply or "").strip()
+    if not opener:
+        return ""
+    return (
+        "【已发送给用户的第一气泡，可以延续这条消息继续输出】\n"
+        f"{opener}"
+    )
+
+
 def build_first_token_continuation_instruction(first_token_reply: str) -> str:
     """Build the one-turn hidden instruction that hands control back to main LLM."""
     opener = str(first_token_reply or "").strip()
@@ -302,7 +319,8 @@ def build_first_token_continuation_instruction(first_token_reply: str) -> str:
         return ""
     return (
         "上面 assistant 内容已经作为本轮第一气泡发送给用户。\n"
-        "请继续完成同一轮回复，只输出后续新增内容，不要重复已经发送的内容。\n"
+        "你接下来必须从第一气泡之后继续，只输出后续新增内容。\n"
+        "不要复述、改写或同义重复第一气泡。\n"
         f"已发送内容：{opener}"
     )
 

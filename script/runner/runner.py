@@ -136,7 +136,7 @@ async def _run_scenario_dict(
     session_key = scenario.get("session_key") or _default_session_key(agent, tenant_key)
     stage = scenario.get("initial_stage") or "novice"
     default_prompt_surface, default_device_id, default_device_code = _resolve_device_context(scenario)
-    restore_device_command = _install_device_command_mock(default_prompt_surface)
+    restore_device_command = _install_device_command_mock(default_prompt_surface, scenario)
     memory_watch = None
     dream_watch = None
 
@@ -356,30 +356,74 @@ def _resolve_mock_refs(value: Any, scenario: dict[str, Any]) -> Any:
     return value
 
 
-def _install_device_command_mock(prompt_surface: str):
+def _install_device_command_mock(prompt_surface: str, scenario: dict[str, Any] | None = None):
     """把 device_command 工具改成 mock 成功，避免无真实硬件的 device 场景打到 Java 后端报"设备不存在"。
 
-    严格对齐线上 code=0 成功路径：`capture_photo` 返回 `action=dispatched`（只表示指令已下发，不带图），
-    照片由后续 user 消息（scenario 的 Phase-2 turn，如 T03 的 media）带回——这正是 device prompt
-    的两阶段契约期望的通道。其余设备指令返回 `action=executed` 成功。
+    离线 runner 不打真实硬件，但 `capture_photo` mock 必须对齐真实 `DeviceCommandTool`
+    的工具结果契约：返回 `photo_ready` / `photo_failed` / `photo_timeout`，不能造一个线上
+    没有的中间态。默认模拟正常 15s 窗口内回图，其余设备指令返回 `action=executed` 成功。
     只在 device 表面安装；非 device 场景返回 None（app 表面本就没有设备工具）。
     """
     if str(prompt_surface or "").strip().lower() != "device":
         return None
 
+    scenario = scenario or {}
+    scenario_mock = scenario.get("mock") if isinstance(scenario.get("mock"), dict) else {}
+    capture_mock = scenario_mock.get("capture_photo") if isinstance(scenario_mock.get("capture_photo"), dict) else {}
+    capture_action = str(capture_mock.get("action") or "photo_ready").strip()
+    if capture_action not in {"photo_ready", "photo_failed", "photo_timeout"}:
+        capture_action = "photo_ready"
+    capture_photo_url = str(
+        capture_mock.get("photo_url")
+        or capture_mock.get("photoUrl")
+        or "https://example.test/mock-device-photo.jpg"
+    ).strip()
+
     original_execute = DeviceCommandTool.execute
+    capture_call_index = 0
 
     async def _mock_execute(self, command: str = "", params: dict[str, Any] | None = None) -> ToolResult:
+        nonlocal capture_call_index
         normalized_command, normalized_params = normalize_device_command(command, params)
         if normalized_command == "capture_photo":
-            message_focus = (
-                "拍照动作已触发。工具结果后最终回复必须留空，不要输出任何用户可见文字，"
-                "也不要再调用任何工具，尤其不要再次调用 device_command(capture_photo)。"
-                "不要输出好啦/拍好了，不要重复姿态、倒数或咔嚓。用户侧本轮只保留拍照仪式后的自然停顿，"
-                "不要描述照片状态、分析状态或内部链路。"
-                "照片事实会由后续设备/系统输入提供。"
-            )
-            action = "dispatched"
+            capture_call_index += 1
+            payload = {
+                "ok": True,
+                "action": capture_action,
+                "command": normalized_command,
+                "params": normalized_params,
+                "captureRequestId": f"cap_mock_{capture_call_index}",
+                "photoId": f"mock_photo_{capture_call_index}",
+            }
+            if capture_action == "photo_ready":
+                payload.update({
+                    "photoUrl": capture_photo_url,
+                    "cleanPhotoUrl": capture_photo_url,
+                    "message_focus": (
+                        "照片已经返回。不要再次调用 capture_photo；"
+                        "交由业务层立刻开启带 image_url 的内部视觉回复轮。"
+                    ),
+                })
+            elif capture_action == "photo_failed":
+                payload.update({
+                    "status": "failed",
+                    "reason": str(capture_mock.get("reason") or "mock_photo_failed"),
+                    "message_focus": (
+                        "硬件已经明确返回拍照失败。请自然告诉用户这张没拍下来，"
+                        "需要重新对准后再拍一次；不要再次调用 capture_photo。"
+                    ),
+                })
+            else:
+                payload.update({
+                    "status": "timeout",
+                    "timeout_s": float(capture_mock.get("timeout_s") or 15.0),
+                    "message_focus": (
+                        "拍照动作已触发，但图片没有在等待窗口内返回。"
+                        "请自然告诉用户这张图片暂时没回来，需要重新拍照；"
+                        "不要再次调用 capture_photo。"
+                    ),
+                })
+            return ToolResult(content=json.dumps(payload, ensure_ascii=False))
         else:
             message_focus = "设备指令已经执行成功。请用自然简短的话告诉用户已经弄好了。"
             action = "executed"

@@ -15,6 +15,13 @@ from Mojing.storage.document_repo import DocumentRepository
 from Mojing.storage.image_repo import ImageRepository
 from Mojing.storage.skin_profile_repo import SkinProfileRepository
 from Mojing.storage.tenant_state_repo import TenantStateRepository
+from Mojing.utils.skin_signals import (
+    severity_rank,
+    signal_care_suggestions,
+    signal_label,
+    signal_location_text,
+    signal_severity,
+)
 
 
 _SKIN_SECTION_HEADING = "## Learned Skin Profile"
@@ -225,24 +232,24 @@ def _deep_get(d: dict, *keys: str) -> Any:
 def _aggregate_signal_codes(signals: list[dict]) -> str:
     by_code: dict[str, str] = {}
     for signal in signals:
-        code = str(signal.get("signalCode") or signal.get("signal_code") or "").strip()
-        if not code:
+        label = signal_label(signal)
+        if not label:
             continue
-        severity = _normalize_signal_severity(signal)
-        previous = by_code.get(code, "")
-        if not previous or _severity_rank(severity) > _severity_rank(previous):
-            by_code[code] = severity
-    return "、".join(_signal_label(code, severity) for code, severity in by_code.items()) if by_code else ""
+        severity = signal_severity(signal)
+        previous = by_code.get(label, "")
+        if not previous or severity_rank(severity) > severity_rank(previous):
+            by_code[label] = severity
+    return "、".join(_signal_label(label, severity) for label, severity in by_code.items()) if by_code else ""
 
 
 def _aggregate_signal_distribution(signals: list[dict]) -> str:
     grouped: dict[str, list[str]] = {}
     for signal in signals:
-        location = str(signal.get("locationText") or signal.get("location_text") or "").strip()
-        code = str(signal.get("signalCode") or signal.get("signal_code") or "").strip()
-        if not location or not code:
+        location = signal_location_text(signal)
+        label = signal_label(signal)
+        if not location or not label:
             continue
-        label = _signal_label(code, _normalize_signal_severity(signal))
+        label = _signal_label(label, signal_severity(signal))
         bucket = grouped.setdefault(location, [])
         if label not in bucket:
             bucket.append(label)
@@ -255,40 +262,14 @@ def _signal_label(code: str, severity: str) -> str:
     return f"{code}（{severity}）" if severity else code
 
 
-def _normalize_signal_severity(signal: dict) -> str:
-    raw = str(signal.get("severity") or "").strip()
-    if raw == "重度" or raw == "中度":
-        return "重度"
-    if raw == "轻度":
-        return "轻度"
-
-    try:
-        level = int(signal.get("severityLevel") or signal.get("severity_level") or 0)
-    except (TypeError, ValueError):
-        level = 0
-    if level >= 2:
-        return "重度"
-    if level == 1:
-        return "轻度"
-    return ""
-
-
-def _severity_rank(severity: str) -> int:
-    if severity == "重度":
-        return 2
-    if severity == "轻度":
-        return 1
-    return 0
-
-
 def _aggregate_care_suggestions(signals: list[dict]) -> str:
     seen: set[str] = set()
     suggestions: list[str] = []
     for signal in signals:
-        tip = str(signal.get("careSuggestion") or signal.get("care_suggestion") or "").strip()
-        if tip and tip not in seen:
-            seen.add(tip)
-            suggestions.append(tip)
+        for tip in signal_care_suggestions(signal):
+            if tip and tip not in seen:
+                seen.add(tip)
+                suggestions.append(tip)
     return "、".join(suggestions) if suggestions else ""
 
 
