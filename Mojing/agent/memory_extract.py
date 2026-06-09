@@ -14,7 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable, TYPE_CHECKING
 
@@ -47,6 +47,57 @@ _GUARDRAIL_NOOP: dict[str, Any] = {"verdict": "accept", "rejected": [], "checked
 _MEMORY_MERGE_HINT_THRESHOLD = 15
 _SKIN_TREND_WINDOW_DAYS = 30
 
+# 趋势块注入门控（Option A）：cursor 记录"上次已反映进 skin 记忆的最新 profile_id"，
+# 存 nb_tenant_profile_block_meta 的独立 block_name（与 skin_profile_sync 的
+# "Learned Skin Profile" 不冲突）。只有出现更新画像才重新注块，避免静态画像被反复重写。
+_SKIN_MEMORY_CURSOR_BLOCK = "memory_skin_cursor"
+_SKIN_TREND_SKIP_NOTE = "本轮皮肤画像无新增，severity 时间线维持现状（不要仅为刷新趋势而新建/改写 skin 条目）"
+
+
+async def _resolve_skin_injection(
+    skin_profile_repo: Any, tenant_key: str, skin_trends: list
+) -> tuple[bool, int | None]:
+    """门控趋势块是否注入本轮 extract prompt。
+
+    返回 (inject, latest_profile_id)：
+    - 无 repo / 无趋势 / 无画像行 → (False, None)，块保持原状（无趋势时本就为空）。
+    - 有画像但还没 cursor（首次）→ (True, latest_id)，注入并 bootstrap。
+    - latest_id > cursor（出现更新画像）→ (True, latest_id)，注入。
+    - latest_id <= cursor（画像静态）→ (False, latest_id)，跳过，避免重复重写同一组 severity。
+    """
+    if skin_profile_repo is None or not skin_trends:
+        return (False, None)
+    latest = await skin_profile_repo.get_latest(tenant_key)
+    latest_id = (latest or {}).get("profile_id") if latest else None
+    if latest_id is None:
+        return (False, None)
+    try:
+        meta = await skin_profile_repo.get_block_meta(tenant_key, _SKIN_MEMORY_CURSOR_BLOCK)
+    except Exception as exc:  # 读 cursor 失败：退化为注入（= 现状行为，安全）
+        logger.warning("skin cursor read failed tenant={}: {}", tenant_key, exc)
+        meta = None
+    last_cursor = (meta or {}).get("last_profile_id")
+    inject = last_cursor is None or int(latest_id) > int(last_cursor)
+    return (inject, int(latest_id))
+
+
+async def _advance_skin_cursor(
+    skin_profile_repo: Any, tenant_key: str, latest_profile_id: int | None
+) -> None:
+    """把 cursor 推进到本轮已反映的最新 profile_id（仅在确实写了 skin 后调用）。"""
+    if skin_profile_repo is None or latest_profile_id is None:
+        return
+    try:
+        await skin_profile_repo.upsert_block_meta(
+            tenant_key=tenant_key,
+            block_name=_SKIN_MEMORY_CURSOR_BLOCK,
+            last_writer="memory_extract",
+            last_profile_id=latest_profile_id,
+            content_hash="",
+        )
+    except Exception as exc:  # cursor 推进失败不影响主链（下次会重注，最多多写一次）
+        logger.warning("skin cursor upsert failed tenant={}: {}", tenant_key, exc)
+
 
 async def _compute_skin_trends(skin_profile_repo: Any, tenant_key: str) -> list:
     """读近 30 天 profiles → 算趋势；失败/无 repo 时返回 []（不阻断主链）。"""
@@ -68,6 +119,15 @@ async def _build_skin_trend_block(skin_profile_repo: Any, tenant_key: str) -> st
     return render_trend_facts(trends)
 
 
+_WEEKDAY_CN = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+
+
+def _now_note() -> str:
+    """当前时间锚点（北京 UTC+8），让抽取时能把对话里的'今天/昨天'换算成绝对日期。"""
+    now_cn = datetime.now(timezone(timedelta(hours=8)))
+    return f"{now_cn.strftime('%Y-%m-%d %H:%M:%S')} {_WEEKDAY_CN[now_cn.weekday()]}"
+
+
 @dataclass(slots=True)
 class MemoryExtractionOutcome:
     memory_before: MemorySnapshot
@@ -75,6 +135,7 @@ class MemoryExtractionOutcome:
     memory_after: MemorySnapshot
     business_snapshot: dict[str, Any]
     guardrail: dict[str, Any] = field(default_factory=lambda: {"verdict": "accept", "rejected": [], "checked_lines": 0})
+    skin_trends_injected: bool = False  # 本轮是否注入了皮肤趋势块（门控判定，便于观测/日志）
 
 
 def load_compression_template() -> str:
@@ -372,8 +433,31 @@ async def _run_extraction(
     else:
         memory_index = "（暂无记忆）"
 
+    # 已有 skin 条目的完整正文：update 时需要在它的完整 severity_timeline 上演进，
+    # 否则模型只看到一行 description，会把滚出当前 chunk 的历史日期行丢掉（数据丢失）。
+    skin_existing = next(
+        ((i, m) for i, m in enumerate(current_memories)
+         if "severity_timeline" in (m.content or "")),
+        None,
+    )
+    if skin_existing is not None:
+        idx, m = skin_existing
+        skin_current_block = (
+            f"（对应上面 memory 索引第 {idx + 1} 条；update 时在此完整 severity_timeline 上演进）\n"
+            + (m.content or "")
+        )
+    else:
+        skin_current_block = "（暂无已有 skin 条目）"
+
     skin_trends = await _compute_skin_trends(skin_profile_repo, tenant_key)
-    skin_trend_block = render_trend_facts(skin_trends)
+    inject_skin, latest_profile_id = await _resolve_skin_injection(
+        skin_profile_repo, tenant_key, skin_trends
+    )
+    if skin_trends and not inject_skin:
+        # 画像静态：跳过趋势块注入，提示 LLM 本轮无需刷新 severity 时间线
+        skin_trend_block = _SKIN_TREND_SKIP_NOTE
+    else:
+        skin_trend_block = render_trend_facts(skin_trends)
 
     prompt = (
         template
@@ -382,6 +466,8 @@ async def _run_extraction(
         .replace("<<<SLOT_LINE>>>", slot_line)
         .replace("<<<MEMORY_INDEX>>>", memory_index)
         .replace("<<<SKIN_TREND_FACTS>>>", skin_trend_block)
+        .replace("<<<SKIN_CURRENT>>>", skin_current_block)
+        .replace("<<<NOW>>>", _now_note())
     )
 
     raw = await _llm_complete(llm, prompt, max_tokens=4096)
@@ -392,6 +478,7 @@ async def _run_extraction(
             memory_after=memory_before,
             business_snapshot=business_snapshot,
             guardrail=_GUARDRAIL_NOOP,
+            skin_trends_injected=inject_skin,
         )
 
     data = _parse_json_safe(raw)
@@ -403,6 +490,7 @@ async def _run_extraction(
             memory_after=memory_before,
             business_snapshot={**business_snapshot, "parse_failed": True, "raw_excerpt": raw[:500]},
             guardrail=_GUARDRAIL_NOOP,
+            skin_trends_injected=inject_skin,
         )
 
     actions = (data.get("memory_actions") or [])[:4]
@@ -412,6 +500,12 @@ async def _run_extraction(
             await _execute_memory_action(action_obj, current_memories, memory, skin_trends=skin_trends)
         )
     memory_after = _memory_snapshot(await memory.retrieve(top_k=_MAX_MEMORY_SLOTS), source=source)
+
+    # 本轮注了趋势块且确实写入了 skin，说明新画像已反映 → 推进 cursor，后续静态压缩不再重注
+    if inject_skin and any(
+        str(a.get("memory_type") or "").strip() == "skin" for a in applied_actions
+    ):
+        await _advance_skin_cursor(skin_profile_repo, tenant_key, latest_profile_id)
 
     logger.info(
         "memory_extract done tenant={} source={} dropped={} actions={}",
@@ -423,6 +517,7 @@ async def _run_extraction(
         memory_after=memory_after,
         business_snapshot=business_snapshot,
         guardrail=_summarize_guardrail(applied_actions, skin_trends),
+        skin_trends_injected=inject_skin,
     )
 
 
