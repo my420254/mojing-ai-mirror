@@ -42,12 +42,21 @@ artifacts/test-runs/
 # Logs
 *.log
 
+# Docs（本地笔记/样本/设计稿，不入库）
+docs/
+
 MD/
 script/
 !script/
 script/*
 !script/runner/
 !script/runner/*.py
+# 一次性/调试脚本，不入库
+script/runner/MEM07_skin_diary_to_memory.py
+script/runner/measure_skin_redundancy.py
+script/runner/real_user_skin_trend.py
+script/runner/verify_dream_skin_apply.py
+script/runner/day_cross_memory_test.py
 !script/scenarios/
 script/scenarios/*
 !script/scenarios/main/
@@ -57,9 +66,6 @@ script/scenarios/main/*
 !script/scenarios/stress/
 script/scenarios/stress/*
 !script/scenarios/stress/*.yaml
-!script/scenarios/memory/
-script/scenarios/memory/*
-!script/scenarios/memory/*.yaml
 !script/gepa/
 script/gepa/*
 !script/gepa/cases/
