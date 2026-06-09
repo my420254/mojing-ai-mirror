@@ -60,10 +60,15 @@ from Mojing.tools.image_tools import build_image_analysis_envelope
 from Mojing.tools.device_command import DeviceCommandTool, normalize_device_command
 from simpleclaw.tools.base import ToolResult
 
+from simpleclaw.dream import DreamAdmissionContext, DreamCandidate
+from Mojing.dream.signals import memory_ledger_applied_signal
+
+from script.runner.memory_snapshot import render_memory_snapshot_md
 from script.runner.assertions import evaluate_checks
 from script.runner.capture import TurnCapture, wrap_all_tool_registries, wrap_tool_registry
 from script.runner.logger import RunLogger
 from script.runner.memory_watch import install_memory_watch
+from script.runner.dream_watch import install_dream_watch
 from script.runner.reporter import write_report
 
 _RUNNER_LOCK = asyncio.Lock()
@@ -133,6 +138,7 @@ async def _run_scenario_dict(
     default_prompt_surface, default_device_id, default_device_code = _resolve_device_context(scenario)
     restore_device_command = _install_device_command_mock(default_prompt_surface, scenario)
     memory_watch = None
+    dream_watch = None
 
     try:
         await container.tenant_state_repo.save_journey(
@@ -142,6 +148,7 @@ async def _run_scenario_dict(
         await _apply_seed(container, tenant_key=tenant_key, session_key=session_key, scenario=scenario)
         # seed 之后再装监控钩子，seed 写入不计入 memory 变化
         memory_watch = install_memory_watch(log, tenant_key=tenant_key)
+        dream_watch = install_dream_watch(log, tenant_key=tenant_key)
         await _start_scenario_session_listeners(
             container,
             tenant_key=tenant_key,
@@ -164,9 +171,14 @@ async def _run_scenario_dict(
             )
             # 更新 turn 指针：本 turn（含其等待窗口）内发生的 memory 写入归属于该 turn
             if turn.get("scenario_action"):
-                memory_watch.set_phase(f"{index}:scenario_action")
+                sa = turn.get("scenario_action")
+                action_name = str(sa.get("name") if isinstance(sa, dict) else sa).strip()
+                phase_tag = "dream" if action_name == "run_dream_now" else f"{index}:scenario_action"
+                memory_watch.set_phase(phase_tag)
+                dream_watch.set_phase(phase_tag)
             else:
                 memory_watch.set_phase(str(index))
+                dream_watch.set_phase(str(index))
             result = await _run_turn(
                 container,
                 agent=turn_agent,
@@ -202,12 +214,23 @@ async def _run_scenario_dict(
             )
             for item in _session_delta_assistant_log_lines(result):
                 log.write(item)
+            if "skin_before" in result:
+                # dream 合并前后 skin 条目数；delta<0 = 多条冗余被收敛
+                log.write(
+                    "DREAM MERGE turn={idx} skin_before={b} skin_after={a} delta={d}".format(
+                        idx=index,
+                        b=result.get("skin_before"),
+                        a=result.get("skin_after"),
+                        d=result.get("skin_merge_delta"),
+                    )
+                )
             if result["verdict"] == "FAIL":
                 for item in result["hard_assertions"]:
                     if not item["passed"]:
                         log.write(f"  FAIL {item['name']} {item['detail']}")
 
         memory_watch.set_phase("after_turns")
+        dream_watch.set_phase("after_turns")
         log.write(memory_watch.summary_line())
 
         verdict = "PASS" if all(t["verdict"] == "PASS" for t in turns) else "FAIL"
@@ -224,11 +247,24 @@ async def _run_scenario_dict(
         report_path = write_report(run_dir, report_output)
         output["report_path"] = str(report_path)
         report_output["report_path"] = str(report_path)
+        try:
+            snapshot_md = render_memory_snapshot_md(
+                scenario_id=scenario_id,
+                tenant_key=tenant_key,
+                entries=await _memory_entries(container, tenant_key),
+                ledgers=await _memory_ledgers(container, tenant_key),
+                artifacts=await _dream_artifacts(container, tenant_key),
+            )
+            (run_dir / f"{scenario_id}.memory.md").write_text(snapshot_md, encoding="utf-8")
+        except Exception as exc:
+            log.write(f"MEMORY SNAPSHOT FAILED {exc}")
         log.write(f"SCENARIO END {scenario_id} verdict={verdict} report={report_path}")
         return report_output
     finally:
         if memory_watch is not None:
             memory_watch.uninstall()
+        if dream_watch is not None:
+            dream_watch.uninstall()
         if restore_device_command is not None:
             restore_device_command()
         if owns_container:
@@ -449,6 +485,7 @@ async def _apply_seed(container, *, tenant_key: str, session_key: str, scenario:
                 topic,
                 content,
                 description=str(item.get("description") or ""),
+                memory_type=str(item.get("memory_type") or "chitchat"),
             )
 
     if seed.get("skin_profile"):
@@ -457,6 +494,25 @@ async def _apply_seed(container, *, tenant_key: str, session_key: str, scenario:
             tenant_key=tenant_key,
             session_key=session_key,
             spec=seed.get("skin_profile"),
+        )
+
+    skin_profiles = seed.get("skin_profiles") or []
+    if isinstance(skin_profiles, dict):
+        skin_profiles = [skin_profiles]
+    for item in skin_profiles:
+        await _seed_skin_profile(
+            container,
+            tenant_key=tenant_key,
+            session_key=session_key,
+            spec=item,
+        )
+
+    if seed.get("memory_ledger"):
+        await _seed_memory_ledger(
+            container,
+            tenant_key=tenant_key,
+            session_key=session_key,
+            spec=seed.get("memory_ledger"),
         )
 
     if seed.get("skin_diary_result"):
@@ -490,6 +546,7 @@ async def _apply_seed(container, *, tenant_key: str, session_key: str, scenario:
 async def _seed_skin_profile(container, *, tenant_key: str, session_key: str, spec: Any) -> None:
     spec = spec if isinstance(spec, dict) else {}
     now = _now()
+    created_at = str(spec.get("created_at") or now)
     image_url = str(spec.get("image_url") or "https://example.test/seed-face.jpg")
     skin_attribute = spec.get("skin_attribute") or {
         "stage": {"name": "年轻肌"},
@@ -535,7 +592,7 @@ async def _seed_skin_profile(container, *, tenant_key: str, session_key: str, sp
                     str(spec.get("sync_status") or "synced"),
                     str(spec.get("sync_reason") or "scenario_seed"),
                     now,
-                    now,
+                    created_at,
                     now,
                 ),
             )
@@ -555,6 +612,24 @@ async def _seed_skin_profile(container, *, tenant_key: str, session_key: str, sp
             "- 护理关注点：屏障修护、淡印、防晒\n"
             f"- 最近图片建档时间：{now[:10]}\n",
         )
+
+
+async def _seed_memory_ledger(container, *, tenant_key: str, session_key: str, spec: Any) -> None:
+    """Seed 一条 applied/pending 的 memory ledger，让 run_dream_now 不依赖对话压缩
+    就有可调度的对象（dream 触发是基于 ledger，不是基于 memory 条目）。"""
+    from simpleclaw.memory.ledger import MemoryLedgerRecord
+
+    spec = spec if isinstance(spec, dict) else {}
+    await container.memory_ledger_repo.create_ledger(
+        MemoryLedgerRecord(
+            tenant_key=tenant_key,
+            session_key=session_key,
+            source=str(spec.get("source") or "main"),
+            status=str(spec.get("status") or "applied"),
+            dream_status=str(spec.get("dream_status") or "pending"),
+            trigger_type="context_compression",
+        )
+    )
 
 
 async def _seed_skin_diary_result(container, *, tenant_key: str, spec: Any) -> None:
@@ -788,6 +863,11 @@ async def _run_scenario_action_turn(
     )
 
 
+def _dream_force_allowed(tenant_key: str, *, bypass_cooldown: bool) -> bool:
+    """仅 test_* tenant 且显式 bypass 时，允许 force admission 跳过冷却。"""
+    return bool(bypass_cooldown) and str(tenant_key or "").startswith("test_")
+
+
 async def _apply_scenario_action(
     container,
     *,
@@ -895,6 +975,14 @@ async def _apply_scenario_action(
             raise ValueError("scenario_action.age_latest_image_job days must be positive")
         await _age_latest_image_job(container, tenant_key=tenant_key, days=days)
         return
+
+    if action == "run_dream_now":
+        return await _run_dream_now(
+            container,
+            tenant_key=tenant_key,
+            bypass_cooldown=bool(spec.get("bypass_cooldown", True)),
+            timeout_s=float(spec.get("timeout_s") or 60),
+        )
 
     if action in {"wait_for_side_effects", "wait", "noop"}:
         return
@@ -1056,6 +1144,72 @@ async def _apply_scenario_action(
         return
 
     raise ValueError(f"unsupported scenario_action: {action}")
+
+
+async def _run_dream_now(
+    container,
+    *,
+    tenant_key: str,
+    bypass_cooldown: bool,
+    timeout_s: float,
+) -> dict[str, Any]:
+    """场景内同步触发 dream：调度 applied ledger 的 candidate，再轮询 job 到完成。"""
+    force = _dream_force_allowed(tenant_key, bypass_cooldown=bypass_cooldown)
+    if bypass_cooldown and not force:
+        logger.warning("run_dream_now: bypass_cooldown ignored for non-test tenant {}", tenant_key)
+
+    # dream 前 skin 条目数（用于"合并前后条目数"对比，看 severity 有没有收敛）
+    skin_before = sum(1 for e in await _memory_entries(container, tenant_key) if e.get("is_skin"))
+
+    ledgers = await container.memory_ledger_repo.list_dream_pending(
+        tenant_key=tenant_key, limit=10
+    )
+    job_ids: list[str] = []
+    for ledger in ledgers:
+        if ledger.status != "applied":
+            continue
+        signal = memory_ledger_applied_signal(ledger)
+        candidate = DreamCandidate.from_signal(signal, trigger="memory_threshold")
+        ctx = DreamAdmissionContext(force=True) if force else None
+        result = await container.dream_scheduler.schedule(candidate, context=ctx)
+        if result.admitted and result.job is not None:
+            job_ids.append(result.job.job_id)
+            await container.memory_ledger_repo.update_ledger(
+                ledger.ledger_id,
+                dream_status="candidate",
+                metadata={"dream_job_id": result.job.job_id},
+            )
+
+    # 轮询 job 到 completed / failed / 超时
+    deadline = time.monotonic() + timeout_s
+    final_status: dict[str, str] = {}
+    pending = set(job_ids)
+    while pending and time.monotonic() < deadline:
+        await asyncio.sleep(0.5)
+        for job_id in list(pending):
+            job = await container.dream_repo.get_job(job_id)
+            status = str(getattr(job, "status", "") or "")
+            if status in {"completed", "failed", "skipped"}:
+                final_status[job_id] = status
+                pending.discard(job_id)
+
+    for job_id in pending:
+        final_status[job_id] = "timeout"
+
+    # dream 后 skin 条目数；合并成功应当减少（多条冗余 → 收敛为更少的趋势条目）
+    skin_after = sum(1 for e in await _memory_entries(container, tenant_key) if e.get("is_skin"))
+
+    return {
+        "reply": (
+            f"run_dream_now scheduled={len(job_ids)} statuses={final_status} "
+            f"skin_before={skin_before} skin_after={skin_after} delta={skin_after - skin_before}"
+        ),
+        "dream_job_ids": job_ids,
+        "dream_status": final_status,
+        "skin_before": skin_before,
+        "skin_after": skin_after,
+        "skin_merge_delta": skin_after - skin_before,
+    }
 
 
 def _resolve_action_session_key(raw: Any, *, tenant_key: str, default: str) -> str:
@@ -1795,6 +1949,9 @@ def _build_turn_result(
         "skin_diary_results_before": before["skin_diary_results"],
         "skin_diary_results_after": after["skin_diary_results"],
     }
+    result["memory_entries"] = (after or {}).get("memory_entries") or []
+    result["memory_ledgers"] = (after or {}).get("memory_ledgers") or []
+    result["dream_artifacts"] = (after or {}).get("dream_artifacts") or []
     if extra:
         result.update(extra)
     return result
@@ -2036,6 +2193,87 @@ def _probe_turn_result(
     }
 
 
+async def _memory_entries(container, tenant_key: str) -> list[dict[str, Any]]:
+    async with container.db.acquire() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                """
+                SELECT topic, description, content, source, memory_type
+                  FROM nb_memory_entries
+                 WHERE tenant_key = %s
+                 ORDER BY source, topic
+                """,
+                (tenant_key,),
+            )
+            rows = await cur.fetchall()
+    out: list[dict[str, Any]] = []
+    for topic, description, content, source, memory_type in rows:
+        # is_skin 以 DB memory_type 列为准（seed/extract 都把 skin 写进该列），
+        # 不靠扫文本——否则 column 形态的 skin 条目会被误判成非 skin。
+        out.append({
+            "topic": str(topic or ""),
+            "description": str(description or ""),
+            "content": str(content or ""),
+            "source": str(source or ""),
+            "memory_type": str(memory_type or "chitchat"),
+            "is_skin": str(memory_type or "").strip() == "skin",
+        })
+    return out
+
+
+async def _memory_ledgers(container, tenant_key: str) -> list[dict[str, Any]]:
+    async with container.db.acquire() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                """
+                SELECT ledger_id, status, dream_status, metadata_json
+                  FROM nb_memory_ledgers
+                 WHERE tenant_key = %s
+                 ORDER BY created_at ASC
+                """,
+                (tenant_key,),
+            )
+            rows = await cur.fetchall()
+    out: list[dict[str, Any]] = []
+    for ledger_id, status, dream_status, metadata_json in rows:
+        try:
+            metadata = json.loads(metadata_json) if metadata_json else {}
+        except (TypeError, ValueError):
+            metadata = {}
+        out.append({
+            "ledger_id": str(ledger_id or ""),
+            "status": str(status or ""),
+            "dream_status": str(dream_status or ""),
+            "guardrail": metadata.get("guardrail") if isinstance(metadata, dict) else None,
+        })
+    return out
+
+
+async def _dream_artifacts(container, tenant_key: str) -> list[dict[str, Any]]:
+    async with container.db.acquire() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                """
+                SELECT artifact_key, status, applied_at, content
+                  FROM nb_subagent_artifacts
+                 WHERE tenant_key = %s
+                   AND artifact_key LIKE 'memory-ledger:%%'
+                 ORDER BY created_at ASC
+                """,
+                (tenant_key,),
+            )
+            rows = await cur.fetchall()
+    return [
+        {
+            "artifact_key": str(artifact_key or ""),
+            "status": str(status or ""),
+            "applied": applied_at is not None,
+            "content": str(content or ""),
+        }
+        for artifact_key, status, applied_at, content in rows
+    ]
+
+
 async def _snapshot(container, tenant_key: str, session_key: str) -> dict[str, Any]:
     docs: dict[str, Any] = {}
     for name in ("USER.md", "SOUL.md", "SKIN_DIARY_TODO.md"):
@@ -2071,6 +2309,9 @@ async def _snapshot(container, tenant_key: str, session_key: str) -> dict[str, A
             "skin_diary": await _session_messages(container, tenant_key, f"skin_diary:{tenant_key}"),
             "deep_report": await _session_messages(container, tenant_key, f"deep_report:{tenant_key}"),
         },
+        "memory_entries": await _memory_entries(container, tenant_key),
+        "memory_ledgers": await _memory_ledgers(container, tenant_key),
+        "dream_artifacts": await _dream_artifacts(container, tenant_key),
     }
 
 

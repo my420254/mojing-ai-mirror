@@ -32,26 +32,29 @@ class MySQLMemory(Memory):
         *,
         description: str = "",
         metadata: dict | None = None,
+        memory_type: str = "chitchat",
     ) -> None:
         now = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
         token_count = len(content.split())  # 粗略估算
+        memory_type = str(memory_type or "chitchat").strip() or "chitchat"
 
         async with self._db.acquire() as conn:
             async with conn.cursor() as cur:
                 await cur.execute(
                     """
                     INSERT INTO nb_memory_entries
-                        (tenant_key, source, topic, description, content, token_count, created_at, updated_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                        (tenant_key, source, topic, description, content, memory_type, token_count, created_at, updated_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                     ON DUPLICATE KEY UPDATE
                         description  = VALUES(description),
                         content      = VALUES(content),
+                        memory_type  = VALUES(memory_type),
                         token_count  = VALUES(token_count),
                         updated_at   = VALUES(updated_at)
                     """,
                     (
                         self._tenant_key, self._source, key,
-                        description, content, token_count, now, now,
+                        description, content, memory_type, token_count, now, now,
                     ),
                 )
 
@@ -69,6 +72,7 @@ class MySQLMemory(Memory):
                     FROM nb_memory_entries
                     WHERE tenant_key = %s AND source = %s
                     ORDER BY
+                        (memory_type = 'skin') DESC,
                         COALESCE(last_referenced_at, created_at) DESC,
                         created_at DESC
                     LIMIT %s

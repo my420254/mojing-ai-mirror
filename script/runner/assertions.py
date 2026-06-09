@@ -110,6 +110,51 @@ def _eval_named(name: str, expected: Any, turn: dict[str, Any]) -> CheckResult:
         ]
         return CheckResult(_fmt(name, expected), bool(matched), f"tools={tools}")
 
+    if name == "memory_entry_exists":
+        spec = expected if isinstance(expected, dict) else {"topic_contains": str(expected)}
+        entries = list(turn.get("memory_entries") or [])
+        topic_sub = str(spec.get("topic_contains") or "")
+        source = str(spec.get("source") or "")
+        desc_sub = str(spec.get("description_contains") or "")
+        skin_only = bool(spec.get("skin_only", False))
+        matched = [
+            e for e in entries
+            if (not topic_sub or topic_sub in str(e.get("topic") or ""))
+            and (not source or str(e.get("source") or "") == source)
+            and (not desc_sub or desc_sub in str(e.get("description") or ""))
+            and (not skin_only or bool(e.get("is_skin")))
+        ]
+        return CheckResult(_fmt(name, expected), bool(matched),
+                           f"matched={len(matched)} of {len(entries)} entries")
+
+    if name == "memory_entry_applied":
+        spec = expected if isinstance(expected, dict) else {"topic_contains": str(expected)}
+        topic_sub = str(spec.get("topic_contains") or "")
+        arts = [a for a in (turn.get("dream_artifacts") or [])
+                if topic_sub in str(a.get("content") or "")]
+        passed = any(bool(a.get("applied")) for a in arts)
+        return CheckResult(_fmt(name, expected), passed,
+                           f"artifacts={len(arts)} applied={[a.get('applied') for a in arts]}")
+
+    if name == "memory_entry_draft_only":
+        spec = expected if isinstance(expected, dict) else {"topic_contains": str(expected)}
+        topic_sub = str(spec.get("topic_contains") or "")
+        arts = [a for a in (turn.get("dream_artifacts") or [])
+                if topic_sub in str(a.get("content") or "")]
+        passed = bool(arts) and all(not bool(a.get("applied")) for a in arts)
+        return CheckResult(_fmt(name, expected), passed,
+                           f"artifacts={len(arts)} applied={[a.get('applied') for a in arts]}")
+
+    if name == "guardrail_verdict":
+        want = str(expected or "")
+        verdicts = [
+            str((l.get("guardrail") or {}).get("verdict") or "")
+            for l in (turn.get("memory_ledgers") or [])
+            if isinstance(l.get("guardrail"), dict)
+        ]
+        actual = verdicts[-1] if verdicts else "absent"
+        return CheckResult(_fmt(name, expected), actual == want, f"actual={actual}")
+
     if name == "reply_contains":
         passed = str(expected) in reply
         return CheckResult(_fmt(name, expected), passed)

@@ -31,6 +31,16 @@ class _LedgerRepo:
         return []
 
 
+class _SessionRepo:
+    """返回 None 表示无法判断静默时长 → 视为可调度（不阻断这些调度/admission 测试）。"""
+
+    def __init__(self, last_user_at=None) -> None:
+        self._last_user_at = last_user_at
+
+    async def get_last_user_message_at(self, tenant_key: str, session_key: str):
+        return self._last_user_at
+
+
 class _Scheduler:
     def __init__(self) -> None:
         self.candidates = []
@@ -115,6 +125,7 @@ async def test_dream_monitor_schedules_pending_applied_ledger():
     monitor = MemoryLedgerDreamMonitor(
         memory_ledger_repo=repo,
         scheduler=scheduler,
+        session_repo=_SessionRepo(),
         interval_s=60,
     )
 
@@ -140,6 +151,7 @@ async def test_dream_monitor_passes_admission_context():
     monitor = MemoryLedgerDreamMonitor(
         memory_ledger_repo=repo,
         scheduler=scheduler,
+        session_repo=_SessionRepo(),
         interval_s=60,
         admission_context_factory=_context_factory,
     )

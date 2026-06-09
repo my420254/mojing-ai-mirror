@@ -1,7 +1,8 @@
 """Mutation tools for Mojing DreamSubagent.
 
-These tools are registered only when dream mutation is enabled. Production
-defaults should remain artifact-only.
+UpsertMemoryEntryTool is always registered and authorizes memory_type='skin'
+writes to source='main' even when full mutation is off; WriteDocumentTool and
+non-skin writes remain test/explicit-env only.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ class UpsertMemoryEntryTool(Tool):
             "description": {"type": "string", "description": "Short retrieval description."},
             "content": {"type": "string", "description": "Full memory content to persist."},
             "reason": {"type": "string", "description": "Why this direct dream write is justified."},
+            "memory_type": {"type": "string", "description": "Memory type: skin or chitchat. Default chitchat."},
         },
         "required": ["topic", "description", "content", "reason"],
     }
@@ -48,12 +50,14 @@ class UpsertMemoryEntryTool(Tool):
         allowed: bool,
         job_id: str,
         default_source: str = "main",
+        skin_apply_allowed: bool = False,
     ) -> None:
         self._db = db
         self._tenant_key = tenant_key
         self._allowed = allowed
         self._job_id = job_id
         self._default_source = str(default_source or "main")
+        self._skin_apply_allowed = skin_apply_allowed
 
     async def execute(
         self,
@@ -63,8 +67,15 @@ class UpsertMemoryEntryTool(Tool):
         content: str,
         reason: str,
         source: str = "main",
+        memory_type: str = "chitchat",
     ) -> ToolResult:
-        if not self._allowed:
+        mt = str(memory_type or "chitchat").strip() or "chitchat"
+        source_text = str(source or self._default_source or "main").strip() or "main"
+        # skin 免授权 apply 仅限 source='main'（主 agent 默认注入只读 source='main'），
+        # 不放行 subagent ledger 派生的非 main source，避免写进主 agent 看不到的分区。
+        skin_ok = mt == "skin" and self._skin_apply_allowed and source_text == "main"
+        permitted = self._allowed or skin_ok
+        if not permitted:
             return json_result({"ok": False, "error": "dream memory mutation is disabled"}, ok=False)
         topic_text = str(topic or "").strip()
         content_text = str(content or "").strip()
@@ -72,19 +83,20 @@ class UpsertMemoryEntryTool(Tool):
         reason_text = str(reason or "").strip()
         if not topic_text or not content_text or not description_text or not reason_text:
             return json_result({"ok": False, "error": "topic, description, content, and reason are required"}, ok=False)
-        source_text = str(source or self._default_source or "main").strip() or "main"
         memory = MySQLMemory(db=self._db, tenant_key=self._tenant_key, source=source_text)
         await memory.store(
             topic_text,
             content_text,
             description=description_text,
             metadata={"change_source": "dream_subagent", "dream_job_id": self._job_id, "reason": reason_text},
+            memory_type=mt,
         )
         return json_result({
             "ok": True,
             "action": "memory_entry_upserted",
             "source": source_text,
             "topic": topic_text,
+            "memory_type": mt,
             "dream_job_id": self._job_id,
             "reason": reason_text,
         })

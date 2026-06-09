@@ -34,6 +34,7 @@ from Mojing.config import (
     make_cabinet_import_url,
     make_deep_research_timeout_min,
     make_deep_research_url,
+    make_dream_idle_threshold_s,
     make_device_command_timeout_s,
     make_device_command_url,
     make_device_status_timeout_s,
@@ -123,6 +124,8 @@ class AppContainer:
     completion_event_repo: CompletionEventRepository
     subagent_runtime_repo: SubagentRuntimeRepository
     dream_repo: DreamRepository
+    dream_scheduler: object  # DreamScheduler
+    memory_ledger_repo: MemoryLedgerRepository
 
     # 后台 Worker tasks
     worker_tasks: list[asyncio.Task] = field(default_factory=list)
@@ -578,6 +581,7 @@ async def build_container() -> AppContainer:
             memory_ledger_store=memory_ledger_repo,
             runtime_task_repo=task_repo,
             document_repo=doc_repo,
+            skin_profile_repo=skin_profile_repo,
         )},
     )
     cabinet_product_worker = _make_worker(
@@ -614,6 +618,7 @@ async def build_container() -> AppContainer:
                     document_repo=doc_repo,
                     runtime_task_repo=task_repo,
                     llm=hook_llm,
+                    skin_profile_repo=skin_profile_repo,
                 ),
             ),
         },
@@ -634,6 +639,8 @@ async def build_container() -> AppContainer:
     dream_monitor = MemoryLedgerDreamMonitor(
         memory_ledger_repo=memory_ledger_repo,
         scheduler=dream_scheduler,
+        session_repo=repo,
+        idle_threshold_s=make_dream_idle_threshold_s(),
         admission_context_factory=dream_admission.build,
     )
 
@@ -706,6 +713,8 @@ async def build_container() -> AppContainer:
         completion_event_repo=completion_event_repo,
         subagent_runtime_repo=subagent_runtime_repo,
         dream_repo=dream_repo,
+        dream_scheduler=dream_scheduler,
+        memory_ledger_repo=memory_ledger_repo,
         worker_tasks=worker_tasks,
     )
 
