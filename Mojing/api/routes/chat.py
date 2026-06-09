@@ -20,6 +20,7 @@ from simpleclaw.core.timing import elapsed_ms, mark_turn_start
 from Mojing.agent.capabilities import capabilities_from_device_context
 from Mojing.agent.first_token import (
     build_first_token_continuation_instruction,
+    build_first_token_context_message,
     build_first_token_user_message,
     join_first_token_reply,
 )
@@ -313,7 +314,7 @@ async def _run_main_turn(
 
     if opener_text:
         loop.messages.append(UserMessage(_build_user_content(message, media)))
-        loop.messages.append(AssistantMessage(opener_text))
+        loop.messages.append(AssistantMessage(build_first_token_context_message(opener_text)))
         continuation = build_first_token_continuation_instruction(opener_text)
         if continuation:
             attention_packets.append(AttentionPacket(

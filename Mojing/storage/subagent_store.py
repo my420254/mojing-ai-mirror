@@ -46,6 +46,7 @@ from simpleclaw.subagent.runtime import SubagentRunRequest, SubagentRunResult
 
 from Mojing.agent.first_token import (
     build_first_token_continuation_instruction,
+    build_first_token_context_message,
     build_first_token_user_message,
     join_first_token_reply,
 )
@@ -477,7 +478,7 @@ class SubagentStore:
                     subagent.name, tenant_key, session_key, len(opener_text),
                 )
                 history.append(UserMessage(_build_user_content(message, actual_media)))
-                history.append(AssistantMessage(opener_text))
+                history.append(AssistantMessage(build_first_token_context_message(opener_text)))
                 continuation = build_first_token_continuation_instruction(opener_text)
                 if continuation:
                     attention_packets.append(AttentionPacket(
