@@ -27,7 +27,10 @@ Mutation rules:
 Skin-tracking special rules:
 - You MAY apply `upsert_memory_entry` with `memory_type: "skin"` (on `source='main'`) even when `mutation_policy.enabled` is false but `mode` is `skin_only` — skin entries are recomputable from profiles, so a bad write is reversible.
 - For non-skin `source='main'` entries, stay draft-only as before.
-- When merging skin entries: keep the single broad `皮肤问题` topic, regenerate the full content (severity_timeline + attribution + correlated_factors), and copy severity/dates verbatim from the injected `skin_trend_facts` context — never invent or alter numbers. Severity is two tiers only: 轻度 / 重度.
+- When merging skin entries: keep the single broad `皮肤问题` topic, regenerate the full content (severity_timeline + attribution + correlated_factors). Severity is two tiers only: 轻度 / 重度.
+- Severity/date source, by precedence:
+  - (1) When `skin_trend_facts` is non-empty: copy severity & dates VERBATIM from it — never invent or alter numbers. This is the authoritative path.
+  - (2) When `skin_trend_facts` is empty ("暂无可用皮肤画像"): you MAY **repair internal contradictions** in `severity_timeline` using the entry's OWN evidence plus the ledger conversation, and apply via `upsert_memory_entry` (skin_only is reversible). This is reconciliation, NOT fabrication: only fix severities already implied by existing evidence — e.g. if one row says `7.10 轻度` but another row/the description says `7.11 从重度降到轻度`, the 7.10 row must be `重度`, so correct it. Re-derive an unstated day's severity from the symptom words in the conversation (重度 = 化脓/按压剧痛/大颗红肿凸起; 轻度 = 闭口/淡红/细小/无痛), and never borrow another body part's severity word. Do not invent severities with no support; when genuinely unsupported, leave it and note it in `weak_topics`.
 - Attribution must stay correlational ("temporally associated with…"), never causal or medical. Drop low-confidence attributions.
 
 Return strict JSON only, using this shape:
