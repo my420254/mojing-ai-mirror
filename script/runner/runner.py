@@ -214,6 +214,16 @@ async def _run_scenario_dict(
             )
             for item in _session_delta_assistant_log_lines(result):
                 log.write(item)
+            if "skin_before" in result:
+                # dream 合并前后 skin 条目数；delta<0 = 多条冗余被收敛
+                log.write(
+                    "DREAM MERGE turn={idx} skin_before={b} skin_after={a} delta={d}".format(
+                        idx=index,
+                        b=result.get("skin_before"),
+                        a=result.get("skin_after"),
+                        d=result.get("skin_merge_delta"),
+                    )
+                )
             if result["verdict"] == "FAIL":
                 for item in result["hard_assertions"]:
                     if not item["passed"]:
@@ -1104,6 +1114,9 @@ async def _run_dream_now(
     if bypass_cooldown and not force:
         logger.warning("run_dream_now: bypass_cooldown ignored for non-test tenant {}", tenant_key)
 
+    # dream 前 skin 条目数（用于"合并前后条目数"对比，看 severity 有没有收敛）
+    skin_before = sum(1 for e in await _memory_entries(container, tenant_key) if e.get("is_skin"))
+
     ledgers = await container.memory_ledger_repo.list_dream_pending(
         tenant_key=tenant_key, limit=10
     )
@@ -1139,10 +1152,19 @@ async def _run_dream_now(
     for job_id in pending:
         final_status[job_id] = "timeout"
 
+    # dream 后 skin 条目数；合并成功应当减少（多条冗余 → 收敛为更少的趋势条目）
+    skin_after = sum(1 for e in await _memory_entries(container, tenant_key) if e.get("is_skin"))
+
     return {
-        "reply": f"run_dream_now scheduled={len(job_ids)} statuses={final_status}",
+        "reply": (
+            f"run_dream_now scheduled={len(job_ids)} statuses={final_status} "
+            f"skin_before={skin_before} skin_after={skin_after} delta={skin_after - skin_before}"
+        ),
         "dream_job_ids": job_ids,
         "dream_status": final_status,
+        "skin_before": skin_before,
+        "skin_after": skin_after,
+        "skin_merge_delta": skin_after - skin_before,
     }
 
 
