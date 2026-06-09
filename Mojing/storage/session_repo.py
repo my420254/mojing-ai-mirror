@@ -79,6 +79,29 @@ class SessionRepository:
 
         return messages, last_consolidated
 
+    async def get_last_user_message_at(
+        self,
+        tenant_key: str,
+        session_key: str,
+    ) -> datetime | None:
+        """返回该会话最后一条用户消息的时间（UTC），无则返回 None。
+
+        用于判断 session 静默时长——不被后台写回/consolidation 误重置。
+        复用 idx_messages_role 索引。
+        """
+        async with self._db.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    """
+                    SELECT MAX(created_at)
+                    FROM nb_session_messages
+                    WHERE tenant_key = %s AND session_key = %s AND role = 'user'
+                    """,
+                    (tenant_key, session_key),
+                )
+                row = await cur.fetchone()
+        return row[0] if row else None
+
     # ------------------------------------------------------------------
     # 保存（追加本轮新消息）
     # ------------------------------------------------------------------

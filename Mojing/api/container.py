@@ -34,6 +34,7 @@ from Mojing.config import (
     make_cabinet_import_url,
     make_deep_research_timeout_min,
     make_deep_research_url,
+    make_dream_idle_threshold_s,
     make_device_command_timeout_s,
     make_device_command_url,
     make_device_status_timeout_s,
@@ -636,6 +637,8 @@ async def build_container() -> AppContainer:
     dream_monitor = MemoryLedgerDreamMonitor(
         memory_ledger_repo=memory_ledger_repo,
         scheduler=dream_scheduler,
+        session_repo=repo,
+        idle_threshold_s=make_dream_idle_threshold_s(),
         admission_context_factory=dream_admission.build,
     )
 

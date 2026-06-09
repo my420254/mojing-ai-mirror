@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 from loguru import logger
@@ -14,6 +15,7 @@ from Mojing.dream.signals import memory_ledger_applied_signal
 
 if TYPE_CHECKING:
     from Mojing.storage.memory_ledger_repo import MemoryLedgerRepository
+    from Mojing.storage.session_repo import SessionRepository
 
 DreamAdmissionContextFactory = Callable[
     [DreamCandidate],
@@ -29,14 +31,18 @@ class MemoryLedgerDreamMonitor:
         *,
         memory_ledger_repo: "MemoryLedgerRepository",
         scheduler: DreamScheduler,
+        session_repo: "SessionRepository",
         interval_s: float = 60.0,
         batch_size: int = 10,
+        idle_threshold_s: float = 3600.0,
         admission_context_factory: DreamAdmissionContextFactory | None = None,
     ) -> None:
         self._memory_ledger_repo = memory_ledger_repo
         self._scheduler = scheduler
+        self._session_repo = session_repo
         self._interval_s = max(5.0, float(interval_s))
         self._batch_size = max(1, min(int(batch_size or 10), 50))
+        self._idle_threshold_s = max(0.0, float(idle_threshold_s))
         self._admission_context_factory = admission_context_factory
         self._running = False
 
@@ -66,10 +72,13 @@ class MemoryLedgerDreamMonitor:
                     metadata={"dream_skip_reason": f"ledger status is {ledger.status}"},
                 )
                 continue
+            # 仅在该 session 静默满阈值后才触发 dream（保留 pending，下轮再判）。
+            if not await self._session_idle_enough(ledger):
+                continue
             signal = memory_ledger_applied_signal(ledger)
             candidate = DreamCandidate.from_signal(
                 signal,
-                trigger="memory_threshold",
+                trigger="idle_session",
             )
             context = await self._build_admission_context(candidate)
             result = await self._scheduler.schedule(candidate, context=context)
@@ -91,6 +100,31 @@ class MemoryLedgerDreamMonitor:
                     result.decision.reason,
                 )
         return scheduled
+
+    async def _session_idle_enough(self, ledger) -> bool:
+        """判断 ledger 所属 session 是否已静默满阈值（以最后一条用户消息时间为准）。"""
+        last_user_at = await self._session_repo.get_last_user_message_at(
+            ledger.tenant_key,
+            ledger.session_key,
+        )
+        # 无法确定静默时长（session_key 为空或无用户消息）→ 视为可调度，避免 ledger 永久卡住。
+        if last_user_at is None:
+            logger.debug(
+                "dream idle gate: no user message for ledger={} session={}, treating as eligible",
+                ledger.ledger_id,
+                ledger.session_key,
+            )
+            return True
+        idle_s = (datetime.utcnow() - last_user_at).total_seconds()
+        if idle_s < self._idle_threshold_s:
+            logger.debug(
+                "dream idle gate: ledger={} session idle {:.0f}s < {:.0f}s, defer",
+                ledger.ledger_id,
+                idle_s,
+                self._idle_threshold_s,
+            )
+            return False
+        return True
 
     async def _build_admission_context(self, candidate: DreamCandidate) -> DreamAdmissionContext | None:
         if self._admission_context_factory is None:

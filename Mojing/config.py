@@ -171,6 +171,11 @@ def make_dream_mutation_enabled(tenant_key: str = "") -> bool:
     return str(tenant_key or "").startswith("test_")
 
 
+def make_dream_idle_threshold_s() -> int:
+    """session 静默多久后才触发 dream（秒）。默认 1 小时。"""
+    return max(60, int(os.getenv("MOJING_DREAM_IDLE_THRESHOLD_S", "3600")))
+
+
 def make_db_kwargs() -> dict:
     return dict(
         host=os.environ["MYSQL_HOST"],
