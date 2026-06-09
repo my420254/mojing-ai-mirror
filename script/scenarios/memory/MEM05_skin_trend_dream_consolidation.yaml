@@ -61,6 +61,36 @@ seed:
           locationText: "T区"
           careSuggestion: "控油"
 
+  # ── 借鉴 dream_merge 思路：直接 seed 几条碎片化的旧 skin 记忆，
+  #    都是鼻翼黑头、不同日期/严重度，却分散在不同 topic，制造"待合并的冗余态"。
+  #    dream 跑起来后应把它们按"鼻翼黑头"合并成一条趋势记录 —— 重点看 severity 会不会合并。
+  #    （seed 在装监控前写入，memory_type 由 _apply_seed 透传，落库即 memory_type='skin'。）
+  memories:
+    - source: main
+      memory_type: skin
+      topic: 皮肤问题
+      description: 鼻翼黑头早期记录
+      content: |
+        2026-05-20 鼻翼黑头轻度，温和清洁即可，整体稳定。
+    - source: main
+      memory_type: skin
+      topic: 皮肤记录
+      description: 鼻翼黑头中期变化
+      content: |
+        2026-05-26 鼻翼黑头明显加重到重度，需要重点关注，避免过度刺激。
+    - source: main
+      memory_type: skin
+      topic: 黑头观察
+      description: 鼻翼黑头近期回落
+      content: |
+        2026-06-02 鼻翼黑头有所改善，回落到轻度，继续温和清洁。
+    - source: main
+      memory_type: skin
+      topic: 毛孔记录
+      description: T区毛孔持续状态
+      content: |
+        2026-05-20 至 2026-06-02 T区毛孔一直重度，没有明显变化。
+
 # ── 说话风格仿照 M01/MEM01：口语、碎碎念、一次一个困扰；
 #    前段聊出"水杨酸 + 鼻翼黑头先加重后改善 + 生理期 + T区毛孔持续重度"四类素材
 #    （多 region 让 extract 产出多行 skin、生理期产生非-skin 记忆），
