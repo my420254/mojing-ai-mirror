@@ -328,6 +328,31 @@ def make_memory_extract_executor(
                 str(exc),
                 summary=f"memory_extract failed: {exc}",
             )
+        parse_failed = bool((outcome.business_snapshot or {}).get("parse_failed"))
+        if parse_failed:
+            error = "memory_extract parse failed: LLM output is not valid JSON"
+            if ledger_id and memory_ledger_store is not None:
+                await memory_ledger_store.update_ledger(
+                    ledger_id,
+                    status="failed",
+                    memory_before=outcome.memory_before,
+                    memory_actions=outcome.memory_actions,
+                    memory_after=outcome.memory_after,
+                    business_snapshot=outcome.business_snapshot,
+                    metadata={"guardrail": outcome.guardrail},
+                    last_error=error,
+                    completed=True,
+                )
+            return TaskExecutionResult.failed(
+                error,
+                summary="memory_extract failed: parse failed",
+                details={
+                    "source": source,
+                    "dropped_count": len(serialized),
+                    "memory_actions": 0,
+                    "ledger_id": ledger_id,
+                },
+            )
         if ledger_id and memory_ledger_store is not None:
             await memory_ledger_store.update_ledger(
                 ledger_id,

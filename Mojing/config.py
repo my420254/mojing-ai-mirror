@@ -32,6 +32,26 @@ def make_deep_research_url() -> str:
     return os.environ["MOJING_DEEP_RESEARCH_URL"]
 
 
+def make_tos_config() -> dict[str, str]:
+    """火山 TOS 直传配置（/admin/lab 历史照片回填用）。
+
+    AK/SK 缺失时返回空串，由调用方（lab 路由）给出友好报错，不在启动期 fail fast——
+    该配置仅测试工具使用，不应阻塞主服务启动。
+    """
+    return {
+        "access_key": os.getenv("TOS_ACCESS_KEY", "").strip(),
+        "secret_key": os.getenv("TOS_SECRET_KEY", "").strip(),
+        "bucket": os.getenv("TOS_BUCKET", "mojing-photo-cat").strip(),
+        "region": os.getenv("TOS_REGION", "tos-cn-guangzhou").strip(),
+        "endpoint": os.getenv("TOS_ENDPOINT", "tos-cn-guangzhou.volces.com").strip(),
+    }
+
+
+def make_lab_backfill_profile_timeout_s() -> int:
+    """/admin/lab 回填时单张照片等待外部分析画像落库的超时秒数。"""
+    return max(10, int(os.getenv("LAB_BACKFILL_PROFILE_TIMEOUT_S", "120")))
+
+
 def make_cabinet_import_url() -> str:
     return os.getenv(
         "MOJING_CABINET_IMPORT_URL",

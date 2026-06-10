@@ -424,6 +424,24 @@ class ImageRepository:
                         }
         return None
 
+    async def backdate_job(self, job_id: str, *, created_at: "datetime") -> None:
+        """测试回填专用：把 job 的全部时间列整体改写为历史时刻。
+
+        /admin/lab 历史照片回填在分析完成后调用，让 probe/snapshot 视图
+        与 SelfieAgeAttentionProvider 读到的时间一致地落在目标历史日。
+        """
+        ts = created_at.strftime("%Y-%m-%d %H:%M:%S")
+        async with self._db.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    """
+                    UPDATE nb_image_analysis_jobs
+                    SET created_at=%s, updated_at=%s, started_at=%s, completed_at=%s
+                    WHERE job_id=%s
+                    """,
+                    (ts, ts, ts, ts, job_id),
+                )
+
     async def _update_job(
         self,
         job_id: str,

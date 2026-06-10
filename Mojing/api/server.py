@@ -48,7 +48,9 @@ async def startup() -> None:
         skin_diary_subagent=container.skin_diary_subagent,
         deep_report_subagent=container.deep_report_subagent,
     ))
-    logger.info("Admin 路由已挂载：/admin/editor /admin/scenario")
+    from admin.lab.routes import make_lab_router
+    app.include_router(make_lab_router())
+    logger.info("Admin 路由已挂载：/admin/editor /admin/scenario /admin/lab")
 
 
 @app.on_event("shutdown")
