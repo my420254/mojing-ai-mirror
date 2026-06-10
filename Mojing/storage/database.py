@@ -328,6 +328,7 @@ async def ensure_schema(db: "Database") -> None:
             id                 BIGINT AUTO_INCREMENT PRIMARY KEY,
             tenant_key         VARCHAR(128) NOT NULL,
             source             VARCHAR(64)  NOT NULL DEFAULT 'main',
+            memory_type        VARCHAR(32)  NOT NULL DEFAULT 'chitchat',
             topic              VARCHAR(128) NOT NULL,
             description        VARCHAR(256) NOT NULL,
             content            TEXT NOT NULL,
@@ -755,6 +756,37 @@ async def ensure_schema(db: "Database") -> None:
                 row = await cur.fetchone()
                 if row and row[0] == 0:
                     await cur.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+
+            # 迁移：memory_entries 增加 memory_type 列（皮肤趋势记忆置顶 + dream apply 授权按此判定）。
+            await cur.execute(
+                """
+                SELECT COUNT(*) FROM information_schema.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME   = 'nb_memory_entries'
+                  AND COLUMN_NAME  = 'memory_type'
+                """,
+            )
+            row = await cur.fetchone()
+            if row and row[0] == 0:
+                await cur.execute(
+                    "ALTER TABLE nb_memory_entries "
+                    "ADD COLUMN memory_type VARCHAR(32) NOT NULL DEFAULT 'chitchat' AFTER source"
+                )
+
+            await cur.execute(
+                """
+                SELECT COUNT(*) FROM information_schema.STATISTICS
+                WHERE TABLE_SCHEMA = DATABASE()
+                  AND TABLE_NAME   = 'nb_memory_entries'
+                  AND INDEX_NAME   = 'idx_memory_tenant_source_type'
+                """,
+            )
+            row = await cur.fetchone()
+            if row and row[0] == 0:
+                await cur.execute(
+                    "ALTER TABLE nb_memory_entries "
+                    "ADD KEY idx_memory_tenant_source_type (tenant_key, source, memory_type)"
+                )
 
             # 迁移：文档版本表补齐来源追踪字段，供 dream / memory ledger 追溯长期文档副作用。
             _document_version_columns: list[tuple[str, str]] = [
