@@ -5,7 +5,28 @@
 """
 from __future__ import annotations
 
+import json
 from typing import Any
+
+_ARTIFACT_CONTENT_CAP = 6000  # draft 正文渲染上限，避免快照文件过大
+
+
+def _render_artifact_content(content: str) -> list[str]:
+    """把 dream artifact 的 draft 正文（review JSON）渲染成缩进文本。
+
+    能解析成 JSON 就 pretty-print；解析失败则按原文输出（截断保护）。
+    """
+    text = (content or "").strip()
+    if not text:
+        return ["  （draft 正文为空）"]
+    try:
+        parsed = json.loads(text)
+        pretty = json.dumps(parsed, ensure_ascii=False, indent=2)
+    except (ValueError, TypeError):
+        pretty = text
+    if len(pretty) > _ARTIFACT_CONTENT_CAP:
+        pretty = pretty[:_ARTIFACT_CONTENT_CAP] + "\n…（已截断，完整内容查 nb_subagent_artifacts.content）"
+    return [f"  {line}" for line in pretty.splitlines()]
 
 
 def render_memory_snapshot_md(
@@ -16,7 +37,7 @@ def render_memory_snapshot_md(
     ledgers: list[dict[str, Any]],
     artifacts: list[dict[str, Any]],
 ) -> str:
-    lines: list[str] = [f"# Memory 终态 — {scenario_id} (tenant={tenant_key})", ""]
+    lines: list[str] = [f"# Memory — {scenario_id} (tenant={tenant_key})", ""]
 
     lines.append("## 1. 最终记忆条目 (nb_memory_entries)")
     lines.append("")
@@ -57,6 +78,9 @@ def render_memory_snapshot_md(
             lines.append(
                 f"- artifact {a.get('artifact_key') or ''}  status={a.get('status') or ''}  ({applied})"
             )
+            lines.append("  <details> draft 正文：")
+            lines.extend(_render_artifact_content(str(a.get("content") or "")))
+            lines.append("")
         if not ledgers:
             # 仅有 artifact 无 ledger 时，上面的 for-ledger 不会输出标题，补一行可读性
             pass

@@ -230,6 +230,23 @@ class SkinProfileRepository:
                 cols = [d[0] for d in cur.description] if cur.description else []
         return [dict(zip(cols, row)) for row in rows] if rows else []
 
+    async def backdate_profile(self, profile_id: int, *, created_at: datetime) -> None:
+        """测试回填专用：把画像的 created_at/updated_at 改写为历史时刻。
+
+        synced_to_user_doc_at 保留真实时间作审计痕迹（趋势/画像链路不读它）。
+        必须在 USER.md sync 完成之后调用，避免 sync 链路按时间窗找不到该画像。
+        """
+        ts = created_at.strftime("%Y-%m-%d %H:%M:%S")
+        await self._execute(
+            """
+            UPDATE nb_tenant_skin_profiles
+            SET created_at = %s,
+                updated_at = %s
+            WHERE profile_id = %s
+            """,
+            (ts, ts, profile_id),
+        )
+
     async def _fetch_one_profile(
         self,
         where_sql: str,
