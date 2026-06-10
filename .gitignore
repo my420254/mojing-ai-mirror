@@ -74,3 +74,9 @@ script/gepa/cases/*
 !script/gepa/contracts/
 script/gepa/contracts/*
 !script/gepa/contracts/*.yaml
+# admin/lab/imagegen.py 依赖 script.imagegen.spec，spec 及其配置必须入库
+!script/imagegen/
+script/imagegen/*
+!script/imagegen/__init__.py
+!script/imagegen/spec.py
+!script/imagegen/days.yaml
