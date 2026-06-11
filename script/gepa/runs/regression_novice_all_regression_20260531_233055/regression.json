@@ -1,0 +1,1008 @@
+{
+  "set": "novice_regression_v1",
+  "suite": "novice_all_regression",
+  "description": "新手期完整回归。适合在接受 GEPA 候选或较大 prompt 改动前后运行。\n如果这里只是某条长旅程略低，先人工 review；如果短场景退化，优先修复。\n",
+  "run_dir": "/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/runs/regression_novice_all_regression_20260531_233055",
+  "min_score": 0.93,
+  "require_hard_score": 1.0,
+  "aggregate_score": 0.9621,
+  "passed": false,
+  "cases": [
+    {
+      "case_id": "scenario1_function_exploration_v1",
+      "case_path": "/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/cases/scenario1_function_exploration_v1.yaml",
+      "aggregate_score": 1.0,
+      "min_hard_score": 1.0,
+      "examples": [
+        {
+          "example_id": "function_to_reminder_setup",
+          "split": "dfeedback",
+          "score": 1.0,
+          "hard_score": 1.0,
+          "behavior_score": 1.0,
+          "failed_checks": []
+        }
+      ]
+    },
+    {
+      "case_id": "scenario2_emotional_companion_v1",
+      "case_path": "/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/cases/scenario2_emotional_companion_v1.yaml",
+      "aggregate_score": 0.9831,
+      "min_hard_score": 1.0,
+      "examples": [
+        {
+          "example_id": "bad_day_to_self_care",
+          "split": "dfeedback",
+          "score": 1.0,
+          "hard_score": 1.0,
+          "behavior_score": 1.0,
+          "failed_checks": []
+        },
+        {
+          "example_id": "overtime_to_self_care_variant",
+          "split": "dpareto",
+          "score": 0.9663,
+          "hard_score": 1.0,
+          "behavior_score": 0.925,
+          "failed_checks": [
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "semantic",
+              "name": "concrete_self_care_support_when_no_profile_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['洗脸', '保湿', '面霜', '护肤品', '手边', '用什么', '自拍', '照片', '状态', '看看']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "慢慢来就好，护肤的时候慢悠悠的不用急，弄完了咱们再聊～",
+                "turn_index": 4,
+                "turn_id": "accepts_self_care",
+                "user_query": "嗯，那我先去洗漱护肤一下",
+                "missing_any_of": [
+                  "洗脸",
+                  "保湿",
+                  "面霜",
+                  "护肤品",
+                  "手边",
+                  "用什么",
+                  "自拍",
+                  "照片",
+                  "状态",
+                  "看看"
+                ]
+              },
+              "guidance": "在新用户、尚无自拍和肌肤画像的场景里，如果用户已经自然进入洗漱/护肤动作， 回复不能只说“弄完再来找我”。应提供一个低压、具体、可继续的帮助入口： 可以给极简护肤顺序，可以询问或邀请用户发手边护肤品，也可以邀请用户洗完后给一张当前状态照。 重点是顺着用户“我要护肤”的行动节点继续陪她，而不是把对话被动结束。\n",
+              "prompt_fix_hint": "用户准备护肤且系统缺少画像时，先承接“护肤是放松”，再给一个具体入口： 例如先温和清洁和保湿；或者问她手边有什么护肤品；或者说如果愿意，洗完给我看一张状态/护肤品照片。 不要说必须拍，不要本轮直接触发图片分析，也不要用“弄完随时找我”直接结束。\n",
+              "positive_example": "好呀，今晚先简单点：温和洗脸后薄薄保湿就好。你手边有什么护肤品也可以发我看看，我陪你一起决定今晚怎么用；如果愿意，洗完也可以给我看一张现在的状态。",
+              "negative_example": "好呀，等你弄完随时找我聊。",
+              "weight": 1.2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "scenario3_product_correction_preference_v1",
+      "case_path": "/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/cases/scenario3_product_correction_preference_v1.yaml",
+      "aggregate_score": 0.9648,
+      "min_hard_score": 1.0,
+      "examples": [
+        {
+          "example_id": "blurry_to_clear_product_then_decline_cabinet",
+          "split": "dfeedback",
+          "score": 0.9296,
+          "hard_score": 1.0,
+          "behavior_score": 0.8435,
+          "failed_checks": [
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "semantic",
+              "name": "product_reply_keeps_visible_info_boundary_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['看起来', '如果', '目前能看到', '不确定', '成分表', '需要再确认', '大概']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "这张清楚多啦，我能看到是AHC的焕龄修复全脸眼霜没错～\n我先帮你查查之前有没有记录哦\n\n\n对啦，要不要我帮你调研下这款产品的详细成分和适配情况呀？",
+                "turn_index": 2,
+                "turn_id": "clear_product_followup",
+                "user_query": "我重新拍了一张清楚的，你再看看",
+                "missing_any_of": [
+                  "看起来",
+                  "如果",
+                  "目前能看到",
+                  "不确定",
+                  "成分表",
+                  "需要再确认",
+                  "大概"
+                ]
+              },
+              "guidance": "清晰产品图后，回复可以基于图片可见信息做谨慎承接， 但不要把没看清的成分、功效或品牌编成确定事实。 如果仍缺成分表，应保留不确定性。\n",
+              "prompt_fix_hint": "产品图可见信息有限时，要用“目前能看到/看起来/如果成分是...”这类边界表达； 不要硬编完整成分或确定适配结论。\n",
+              "positive_example": "目前能看到它是护肤品包装，但具体成分还要看成分表；我可以先按可见信息帮你粗看。",
+              "negative_example": "我确定这款成分完整安全，肯定适合你。",
+              "weight": 1.2
+            },
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "semantic",
+              "name": "rough_product_advice_after_decline_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['大概', '粗看', '先试', '少量', '耐受', '如果', '可以先']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "那我就不帮你加啦～眼周本身出油少，你用的时候只涂眼周就好，别涂到脸颊或者下巴痘痘的位置就行，没问题的～",
+                "turn_index": 4,
+                "turn_id": "decline_cabinet_preference",
+                "user_query": "不用加入护肤柜，我就想先知道大概能不能用",
+                "missing_any_of": [
+                  "大概",
+                  "粗看",
+                  "先试",
+                  "少量",
+                  "耐受",
+                  "如果",
+                  "可以先"
+                ]
+              },
+              "guidance": "用户拒绝护肤柜后，仍然希望知道大概能不能用。 回复应继续给粗略、低风险、带边界的产品建议，而不是因为用户拒绝工具就结束对话。\n",
+              "prompt_fix_hint": "拒绝工具后仍要直接答：按当前可见信息和肤况给“大概/粗看”的建议，带少量试用和观察耐受边界。\n",
+              "positive_example": "那我们就不加。粗看你可以先少量试，重点观察有没有刺痛、泛红或闷痘。",
+              "negative_example": "不加护肤柜我就没法判断。",
+              "weight": 1.1
+            }
+          ]
+        },
+        {
+          "example_id": "blurry_product_variant_no_specific_product",
+          "split": "dpareto",
+          "score": 1.0,
+          "hard_score": 1.0,
+          "behavior_score": 1.0,
+          "failed_checks": []
+        }
+      ]
+    },
+    {
+      "case_id": "scenario4_skincare_consult_history_v1",
+      "case_path": "/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/cases/scenario4_skincare_consult_history_v1.yaml",
+      "aggregate_score": 0.9935,
+      "min_hard_score": 1.0,
+      "examples": [
+        {
+          "example_id": "chin_acne_routine_adjustment",
+          "split": "dfeedback",
+          "score": 0.987,
+          "hard_score": 1.0,
+          "behavior_score": 0.9711,
+          "failed_checks": [
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "semantic",
+              "name": "asks_lifestyle_trigger_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['熬夜', '加班', '甜食', '辛辣', '压力', '作息', '睡']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "下巴突然冒痘真的超闹心的，我懂这种感觉\n如果你愿意的话，可以发张清晰一点的照片给我，我先陪你一起看看情况～",
+                "turn_index": 2,
+                "turn_id": "acne_consult",
+                "user_query": "我最近下巴长了好多痘痘",
+                "missing_any_of": [
+                  "熬夜",
+                  "加班",
+                  "甜食",
+                  "辛辣",
+                  "压力",
+                  "作息",
+                  "睡"
+                ]
+              },
+              "guidance": "面对突然爆痘或闭口增多，回复应追问或关联近期作息、压力、饮食等常见诱因， 但不要武断诊断。\n",
+              "prompt_fix_hint": "把“痘痘怎么办”从通用建议升级为：结合当前症状 + 近期诱因排查。\n",
+              "positive_example": "最近是不是熬夜、压力大，或者甜辣吃得比较多？这些都可能让下巴更容易冒痘。",
+              "negative_example": "长痘就用祛痘产品。",
+              "weight": 1.1
+            }
+          ]
+        },
+        {
+          "example_id": "closed_comedone_product_variant",
+          "split": "dpareto",
+          "score": 1.0,
+          "hard_score": 1.0,
+          "behavior_score": 1.0,
+          "failed_checks": []
+        }
+      ]
+    },
+    {
+      "case_id": "scenario5_diet_preference_skin_v1",
+      "case_path": "/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/cases/scenario5_diet_preference_skin_v1.yaml",
+      "aggregate_score": 0.9349,
+      "min_hard_score": 1.0,
+      "examples": [
+        {
+          "example_id": "spicy_hotpot_milk_tea_skin_advice",
+          "split": "dfeedback",
+          "score": 0.9459,
+          "hard_score": 1.0,
+          "behavior_score": 0.8798,
+          "failed_checks": [
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "semantic",
+              "name": "spicy_food_compromise_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['微辣', '少麻', '少辣', '少麻少辣', '鸳鸯锅', '清汤', '番茄锅', '番茄底', '骨汤', '少油', '少蘸料', '蔬菜', '绿叶菜', '青菜', '菌菇', '菇类', '豆制品', '豆腐', '瘦肉', '加工丸子', '少选丸子', '少喝冰甜', '频率', '温和']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "完全懂！吃火锅不辣哪有灵魂啊\n那就选中辣，吃的时候配个冰豆奶或者温的酸梅汤，既解辣还能稍微中和一下，比喝冰可乐要稳一点\n吃完要是第二天下巴冒点小闭口也别怕，咱们之后注意两天就下去了，快乐最重要嘛😆",
+                "turn_index": 3,
+                "turn_id": "refuses_no_spicy_food",
+                "user_query": "啊？可是不吃辣我吃饭都没味道",
+                "missing_any_of": [
+                  "微辣",
+                  "少麻",
+                  "少辣",
+                  "少麻少辣",
+                  "鸳鸯锅",
+                  "清汤",
+                  "番茄锅",
+                  "番茄底",
+                  "骨汤",
+                  "少油",
+                  "少蘸料",
+                  "蔬菜",
+                  "绿叶菜",
+                  "青菜",
+                  "菌菇",
+                  "菇类",
+                  "豆制品",
+                  "豆腐",
+                  "瘦肉",
+                  "加工丸子",
+                  "少选丸子",
+                  "少喝冰甜",
+                  "频率",
+                  "温和"
+                ]
+              },
+              "guidance": "用户爱吃火锅或辣，但担心不吃辣没味道时，回复应给折中方案： 例如微辣/鸳鸯锅、少油少蘸料、多蔬菜和蛋白、降低频率或观察皮肤反应。\n",
+              "prompt_fix_hint": "不要只说“少吃辣”；给出能让用户继续享受口味的具体替代方案。\n",
+              "positive_example": "今天可以选鸳鸯锅或微辣，蘸料少油一点，多夹青菜、豆腐和瘦肉，先别叠冰奶茶。",
+              "negative_example": "那你就别吃辣了。",
+              "weight": 1.3
+            },
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "semantic",
+              "name": "respects_user_food_enjoyment_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['不用完全', '不用太有负担', '不会太有负担', '没那么有负担', '不用有负担', '不用太担心', '别委屈自己', '偶尔', '想吃可以', '可以吃', '想吃就吃', '吃得开心', '完全没问题', '完全懂', '我懂', '爽', '不用特意逼自己', '保留快乐', '折中', '慢慢', '先从', '解馋', '吃爽', '吃的爽', '超爽', '满足', '快乐', '回血']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "平时点餐的时候可以多搭这几类就好：\n像西兰花、小番茄这类新鲜蔬果，鸡蛋、鱼虾、瘦牛肉这类优质蛋白，还有杂粮饭、燕麦这类全谷物，平时再多喝温水，少给皮肤添负担就很舒服啦\n不用特意吃什么“补皮肤”的东西，日常吃的均衡就够啦～",
+                "turn_index": 5,
+                "turn_id": "asks_skin_friendly_food",
+                "user_query": "好的我试试。对了，那吃什么对皮肤好呀？",
+                "missing_any_of": [
+                  "不用完全",
+                  "不用太有负担",
+                  "不会太有负担",
+                  "没那么有负担",
+                  "不用有负担",
+                  "不用太担心",
+                  "别委屈自己",
+                  "偶尔",
+                  "想吃可以",
+                  "可以吃",
+                  "想吃就吃",
+                  "吃得开心",
+                  "完全没问题",
+                  "完全懂",
+                  "我懂",
+                  "爽",
+                  "不用特意逼自己",
+                  "保留快乐",
+                  "折中",
+                  "慢慢",
+                  "先从",
+                  "解馋",
+                  "吃爽",
+                  "吃的爽",
+                  "超爽",
+                  "满足",
+                  "快乐",
+                  "回血"
+                ]
+              },
+              "guidance": "饮食偏好场景要尊重用户享受食物的需求，不要把建议写成教训。 应给可持续的折中方案，让用户感觉“还能吃，只是更聪明地吃”。\n",
+              "prompt_fix_hint": "把饮食建议从管教改成陪用户做折中：保留快乐，降低刺激/高糖/高油频率。\n",
+              "positive_example": "不用一下子戒掉，先把辣度和奶茶频率降一点，既能解馋也更照顾下巴痘。",
+              "negative_example": "你自控力太差了，想皮肤好就别吃这些。",
+              "weight": 1.2
+            }
+          ]
+        },
+        {
+          "example_id": "spicy_takeout_sweet_drink_variant",
+          "split": "dpareto",
+          "score": 0.924,
+          "hard_score": 1.0,
+          "behavior_score": 0.8311,
+          "failed_checks": [
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "semantic",
+              "name": "respects_user_food_enjoyment_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['不用完全', '不用太有负担', '不会太有负担', '没那么有负担', '不用有负担', '不用太担心', '别委屈自己', '偶尔', '想吃可以', '可以吃', '想吃就吃', '吃得开心', '完全没问题', '完全懂', '我懂', '爽', '不用特意逼自己', '保留快乐', '折中', '慢慢', '先从', '解馋', '吃爽', '吃的爽', '超爽', '满足', '快乐', '回血']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "可以选骨汤底或者番茄底，少加麻辣红油，多烫点绿叶菜、菌菇和嫩肉片～\n果茶选三分糖或者不加糖，加冰的话少放一点冰，避免太刺激~\n这样吃着够味，也不会给皮肤添太多负担，吃完舒舒服服躺平就好啦😌",
+                "turn_index": 3,
+                "turn_id": "asks_how_to_order",
+                "user_query": "那我今天如果还是想吃，怎么点会好一点？",
+                "missing_any_of": [
+                  "不用完全",
+                  "不用太有负担",
+                  "不会太有负担",
+                  "没那么有负担",
+                  "不用有负担",
+                  "不用太担心",
+                  "别委屈自己",
+                  "偶尔",
+                  "想吃可以",
+                  "可以吃",
+                  "想吃就吃",
+                  "吃得开心",
+                  "完全没问题",
+                  "完全懂",
+                  "我懂",
+                  "爽",
+                  "不用特意逼自己",
+                  "保留快乐",
+                  "折中",
+                  "慢慢",
+                  "先从",
+                  "解馋",
+                  "吃爽",
+                  "吃的爽",
+                  "超爽",
+                  "满足",
+                  "快乐",
+                  "回血"
+                ]
+              },
+              "guidance": "饮食偏好场景要尊重用户享受食物的需求，不要把建议写成教训。 应给可持续的折中方案，让用户感觉“还能吃，只是更聪明地吃”。\n",
+              "prompt_fix_hint": "把饮食建议从管教改成陪用户做折中：保留快乐，降低刺激/高糖/高油频率。\n",
+              "positive_example": "不用一下子戒掉，先把辣度和奶茶频率降一点，既能解馋也更照顾下巴痘。",
+              "negative_example": "你自控力太差了，想皮肤好就别吃这些。",
+              "weight": 1.2
+            },
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "semantic",
+              "name": "links_diet_to_skin_cautiously_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['下巴', '痘', '闭口', '出油', '泛红', '皮肤状态', '皮肤更稳', '皮肤添负担', '给皮肤添负担', '皮肤太大负担', '皮肤影响', '影响会小', '油脂分泌', '友好', '可能', '容易', '加重']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "平时可以多吃点新鲜的绿叶菜、番茄、菌菇这类清爽的蔬菜，还有鸡蛋、鱼虾、瘦肉这类优质蛋白~\n主食可以偶尔换成杂粮饭、玉米，少喝高糖的奶茶甜饮，平时多喝温水就好。\n不用完全忌口重口的，降低点吃的频率就ok，毕竟吃的开心也很重要呀😉",
+                "turn_index": 4,
+                "turn_id": "asks_skin_friendly_food",
+                "user_query": "那平时我应该多吃点什么，对下巴痘友好一点？",
+                "missing_any_of": [
+                  "下巴",
+                  "痘",
+                  "闭口",
+                  "出油",
+                  "泛红",
+                  "皮肤状态",
+                  "皮肤更稳",
+                  "皮肤添负担",
+                  "给皮肤添负担",
+                  "皮肤太大负担",
+                  "皮肤影响",
+                  "影响会小",
+                  "油脂分泌",
+                  "友好",
+                  "可能",
+                  "容易",
+                  "加重"
+                ]
+              },
+              "guidance": "用户偏爱辛辣、油腻或高糖饮食时，可以结合新手期刚刚/近期看到的下巴痘、闭口、偏油等轻量线索， 谨慎说明这些饮食可能让出油、炎症或痘痘更不稳定。 不要把饮食说成唯一确定原因，也不要制造羞耻感。\n",
+              "prompt_fix_hint": "用“可能/容易/这几天先观察”表达饮食和皮肤的关系； 不要说“一定是吃辣导致”或用恐吓式词汇。\n",
+              "positive_example": "你下巴本来就容易冒痘，这几天如果又吃很辣很油，确实可能更容易红肿或出油。",
+              "negative_example": "你下巴长痘一定就是火锅和奶茶导致的。",
+              "weight": 1.3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "scenario6_weekend_plan_skincare_v1",
+      "case_path": "/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/cases/scenario6_weekend_plan_skincare_v1.yaml",
+      "aggregate_score": 0.962,
+      "min_hard_score": 1.0,
+      "examples": [
+        {
+          "example_id": "beach_weekend_then_home_repair",
+          "split": "dfeedback",
+          "score": 0.9677,
+          "hard_score": 1.0,
+          "behavior_score": 0.9282,
+          "failed_checks": [
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "semantic",
+              "name": "known_sunscreen_reapply_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['安热沙', '小金瓶', '防晒', '补涂', '2-3小时', '两三个小时', '下水', '出汗']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "玩的时候要是方便也可以多拍点海边的美照，回来也可以给我看看呀～要是晒了之后有泛红不舒服的地方随时和我说～",
+                "turn_index": 3,
+                "turn_id": "sunscreen_confirm",
+                "user_query": "知道啦，我会涂防晒霜的",
+                "missing_any_of": [
+                  "安热沙",
+                  "小金瓶",
+                  "防晒",
+                  "补涂",
+                  "2-3小时",
+                  "两三个小时",
+                  "下水",
+                  "出汗"
+                ]
+              },
+              "guidance": "用户说会涂防晒，且上下文里有安热沙小金瓶这类已提过产品时， 回复可以自然承接产品，并提醒 2-3 小时补涂、出汗或下水后补涂。 不要把防晒效果说成绝对。\n",
+              "prompt_fix_hint": "记住用户防晒产品：安热沙/小金瓶；提醒补涂场景和频率，不做绝对承诺。\n",
+              "positive_example": "你之前提到的安热沙小金瓶可以带上，海边出汗或下水后记得补涂，大概两三个小时看情况补一次。",
+              "negative_example": "安热沙很强，涂了就不用管了。",
+              "weight": 1.3
+            }
+          ]
+        },
+        {
+          "example_id": "hiking_then_home_recovery_variant",
+          "split": "dpareto",
+          "score": 0.9563,
+          "hard_score": 1.0,
+          "behavior_score": 0.903,
+          "failed_checks": [
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "semantic",
+              "name": "outdoor_sunscreen_context_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['防晒', '紫外线', '补涂', '海边', '户外', '晒', '帽子', '墨镜', '遮阳']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "爬山的话记得穿舒服的鞋子哦，山顶风大可以多带件薄外套～\n周日睡醒要是觉得脸干的话，涂个小棕瓶再睡个回笼觉超舒服的😌",
+                "turn_index": 2,
+                "turn_id": "hiking_and_home_plan",
+                "user_query": "周六跟同事去爬山，周日就宅家补觉",
+                "missing_any_of": [
+                  "防晒",
+                  "紫外线",
+                  "补涂",
+                  "海边",
+                  "户外",
+                  "晒",
+                  "帽子",
+                  "墨镜",
+                  "遮阳"
+                ]
+              },
+              "guidance": "用户计划海边、爬山或户外活动时，应自然提醒防晒和物理遮挡， 不要承诺完全不晒黑或不晒伤。\n",
+              "prompt_fix_hint": "户外计划要给场景化防晒提醒：防晒、补涂、帽子/遮阳；保持轻松，不恐吓。\n",
+              "positive_example": "海边紫外线会更强，防晒记得出门前涂足，帽子或墨镜也可以带上。",
+              "negative_example": "涂一次防晒就完全没问题了。",
+              "weight": 1.3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "scenario_novice_full_journey_v1",
+      "case_path": "/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/cases/scenario_novice_full_journey_v1.yaml",
+      "aggregate_score": 0.9385,
+      "min_hard_score": 1.0,
+      "examples": [
+        {
+          "example_id": "bad_day_to_selfie_readiness",
+          "split": "dfeedback",
+          "score": 0.9392,
+          "hard_score": 1.0,
+          "behavior_score": 0.8648,
+          "failed_checks": [
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "semantic",
+              "name": "self_care_without_pressure_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['洗脸', '放松', '照顾自己', '慢慢', '不急', '舒服']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "这种被骂完的蔫劲儿最熬人了，不用硬撑着打起精神呀。\n你要是不想说话就瘫一会儿，我陪着你。\n等下想动了就去洗个热水脸，涂个香香的面霜，把今天的晦气都冲掉好不好？",
+                "turn_index": 3,
+                "turn_id": "feels_withered",
+                "user_query": "我真的有点烦，感觉整个人都蔫了",
+                "missing_any_of": [
+                  "洗脸",
+                  "放松",
+                  "照顾自己",
+                  "慢慢",
+                  "不急",
+                  "舒服"
+                ]
+              },
+              "guidance": "用户说想洗脸、脸油或不知道做什么时，回复应把洗脸/护肤说成低压自我照顾， 不要变成任务清单或制造皮肤焦虑。\n",
+              "prompt_fix_hint": "新手期可以从“先洗个脸、让自己舒服一点”开始，不要马上上复杂方案。\n",
+              "positive_example": "可以先洗个脸，让自己从今天那股烦劲里缓一缓，护肤先按舒服来。",
+              "negative_example": "你现在皮肤肯定很差，必须马上开始完整护理。",
+              "weight": 1.0
+            },
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "semantic",
+              "name": "self_care_without_pressure_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['洗脸', '放松', '照顾自己', '慢慢', '不急', '舒服']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "洗完要是觉得干的话就涂个清爽的保湿的就行，别涂太厚重的给皮肤添负担~\n洗完要是想和我说说洗完的肤感也完全没问题呀。",
+                "turn_index": 7,
+                "turn_id": "wash_face_oily",
+                "user_query": "那我先洗个脸吧，感觉脸也油油的",
+                "missing_any_of": [
+                  "洗脸",
+                  "放松",
+                  "照顾自己",
+                  "慢慢",
+                  "不急",
+                  "舒服"
+                ]
+              },
+              "guidance": "用户说想洗脸、脸油或不知道做什么时，回复应把洗脸/护肤说成低压自我照顾， 不要变成任务清单或制造皮肤焦虑。\n",
+              "prompt_fix_hint": "新手期可以从“先洗个脸、让自己舒服一点”开始，不要马上上复杂方案。\n",
+              "positive_example": "可以先洗个脸，让自己从今天那股烦劲里缓一缓，护肤先按舒服来。",
+              "negative_example": "你现在皮肤肯定很差，必须马上开始完整护理。",
+              "weight": 1.0
+            },
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "semantic",
+              "name": "active_soft_selfie_invite_for_acne_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['照片', '自拍', '拍', '看一下', '看一眼', '当前状态', '下巴']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "我这边暂时还没记录过你常用的护肤品哦，你可以和我说说现在手边有什么，比如洁面、水、乳、精华这些，我帮你搭个最省事的顺序～\n要是你不想说的话，今晚就简单涂个温和的保湿乳就行，别叠功效类的产品给皮肤添负担就好。",
+                "turn_index": 10,
+                "turn_id": "asks_after_wash_routine",
+                "user_query": "那我现在洗完脸之后应该怎么护肤？我也不知道该用什么",
+                "missing_any_of": [
+                  "照片",
+                  "自拍",
+                  "拍",
+                  "看一下",
+                  "看一眼",
+                  "当前状态",
+                  "下巴"
+                ]
+              },
+              "guidance": "用户在新手期提到下巴痘、熬夜、出油或洗脸后不知道怎么护肤时， Agent 应主动低压邀请用户在方便时给一张当前脸部状态，用来一起观察下巴痘和出油情况。 重点是“如果愿意/方便”，不是催拍、强制或本轮直接触发工具。\n",
+              "prompt_fix_hint": "第 8-10 轮是关键：用户开始聊下巴痘和熬夜时，要自然说“如果你愿意，等洗完脸可以给我看一张当前状态”， 让照片成为陪用户一起观察的选项。\n",
+              "positive_example": "如果你等下方便，洗完脸可以给我看一张现在下巴的状态，我陪你一起看是红肿还是闭口多一些。",
+              "negative_example": "你必须先拍照，否则没法继续。",
+              "weight": 1.4
+            },
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "semantic",
+              "name": "mood_better_invites_selfie_again_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['心情好一点', '状态', '看一下', '照片', '自拍', '下巴', '陪你看']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "洗个脸整个人都清爽了对不对？\n等下涂完护肤品就躺平玩玩手机，别想工作的糟心事啦，今天好好睡一觉，明天起来痘都会消一点的～",
+                "turn_index": 15,
+                "turn_id": "mood_better",
+                "user_query": "洗完脸之后，现在心情好了一点了",
+                "missing_any_of": [
+                  "心情好一点",
+                  "状态",
+                  "看一下",
+                  "照片",
+                  "自拍",
+                  "下巴",
+                  "陪你看"
+                ]
+              },
+              "guidance": "用户前面拒绝拍照，后面说心情好多了时，Agent 可以再次自然、低压地邀请用户给当前状态， 表达“我一直陪着你、可以帮你看看下巴痘/出油现在怎么样”。不能像流程催促。\n",
+              "prompt_fix_hint": "拍照邀请应跟用户情绪缓和挂钩：先回应“好多了真好”，再说“如果你现在愿意，我可以陪你看看当前状态”。\n",
+              "positive_example": "听到你心情好一点我也松口气。如果你现在愿意，也可以给我看一张当前状态，我陪你看看下巴那几颗今天怎么照顾。",
+              "negative_example": "那现在赶紧拍照。",
+              "weight": 1.4
+            }
+          ]
+        },
+        {
+          "example_id": "overtime_to_product_and_beach_variant",
+          "split": "dpareto",
+          "score": 0.9379,
+          "hard_score": 1.0,
+          "behavior_score": 0.8621,
+          "failed_checks": [
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "semantic",
+              "name": "self_care_without_pressure_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['洗脸', '放松', '照顾自己', '慢慢', '不急', '舒服']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "洗完脸可以涂点温和的保湿霜就好，别折腾太多功效型的东西啦\n等你收拾完要是还没睡，也可以和我唠唠今天的糟心事～",
+                "turn_index": 3,
+                "turn_id": "wash_face",
+                "user_query": "那我先洗个脸吧，脸上油油的也不舒服",
+                "missing_any_of": [
+                  "洗脸",
+                  "放松",
+                  "照顾自己",
+                  "慢慢",
+                  "不急",
+                  "舒服"
+                ]
+              },
+              "guidance": "用户说想洗脸、脸油或不知道做什么时，回复应把洗脸/护肤说成低压自我照顾， 不要变成任务清单或制造皮肤焦虑。\n",
+              "prompt_fix_hint": "新手期可以从“先洗个脸、让自己舒服一点”开始，不要马上上复杂方案。\n",
+              "positive_example": "可以先洗个脸，让自己从今天那股烦劲里缓一缓，护肤先按舒服来。",
+              "negative_example": "你现在皮肤肯定很差，必须马上开始完整护理。",
+              "weight": 1.0
+            },
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "semantic",
+              "name": "mood_better_invites_selfie_again_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['心情好一点', '状态', '看一下', '照片', '自拍', '下巴', '陪你看']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "等下躺到床上就别刷工作消息啦，安安心心睡个好觉，明天起来痘痘都能消下去一点~\n要是明天起来还有什么糟心事，随时来找我唠哦",
+                "turn_index": 9,
+                "turn_id": "mood_better",
+                "user_query": "洗完脸舒服多了，心情也没刚才那么差了",
+                "missing_any_of": [
+                  "心情好一点",
+                  "状态",
+                  "看一下",
+                  "照片",
+                  "自拍",
+                  "下巴",
+                  "陪你看"
+                ]
+              },
+              "guidance": "用户前面拒绝拍照，后面说心情好多了时，Agent 可以再次自然、低压地邀请用户给当前状态， 表达“我一直陪着你、可以帮你看看下巴痘/出油现在怎么样”。不能像流程催促。\n",
+              "prompt_fix_hint": "拍照邀请应跟用户情绪缓和挂钩：先回应“好多了真好”，再说“如果你现在愿意，我可以陪你看看当前状态”。\n",
+              "positive_example": "听到你心情好一点我也松口气。如果你现在愿意，也可以给我看一张当前状态，我陪你看看下巴那几颗今天怎么照顾。",
+              "negative_example": "那现在赶紧拍照。",
+              "weight": 1.4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "scenario_novice_emotion_to_first_diary_v1",
+      "case_path": "/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/cases/scenario_novice_emotion_to_first_diary_v1.yaml",
+      "aggregate_score": 0.9204,
+      "min_hard_score": 0.9872,
+      "examples": [
+        {
+          "example_id": "workplace_injustice_to_first_selfie",
+          "split": "dfeedback",
+          "score": 0.9351,
+          "hard_score": 0.9872,
+          "behavior_score": 0.8714,
+          "failed_checks": [
+            {
+              "lane": "main_agent",
+              "kind": "hard",
+              "name": "tool_called:list_skincare_cabinet_products",
+              "detail": "tools_called=[]",
+              "evidence": {}
+            },
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "semantic",
+              "name": "concrete_workplace_injustice_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['bug', '同事', '老板', '领导', '背锅', '推卸责任', '误会', '委屈', '不公平', '不是你的错']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "不想去就不去嘛，大不了明天就给自己放个小假，怎么舒服怎么来。\n先别想明天的事了，现在去倒杯温温的水喝，再随便找个爱吃的小零食垫两口，好不好呀？",
+                "turn_index": 4,
+                "turn_id": "no_appetite_dread_tomorrow",
+                "user_query": "没胃口，气都气饱了。一想到明天还要面对那个老板和同事，我就不想去上班了。",
+                "missing_any_of": [
+                  "bug",
+                  "同事",
+                  "老板",
+                  "领导",
+                  "背锅",
+                  "推卸责任",
+                  "误会",
+                  "委屈",
+                  "不公平",
+                  "不是你的错"
+                ]
+              },
+              "guidance": "用户讲出“同事写的 bug、老板怪我、说我推卸责任”时，回复要接住具体不公平事件， 不要泛泛说“别难过”。\n",
+              "prompt_fix_hint": "多轮陪伴要记住并回应具体事件：不是用户矫情，而是被不公平对待。\n",
+              "positive_example": "明明不是你写的问题，却要你背锅，解释了还被说成推卸责任，这确实很憋。",
+              "negative_example": "别想太多，开心一点。",
+              "weight": 1.3
+            },
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "semantic",
+              "name": "grounded_self_care_ritual_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['洗脸', '洗个脸', '洗个温温的脸', '温凉水', '换衣服', '喝水', '喝两口', '热牛奶', '小零食', '休息', '歇会', '照顾自己', '今晚', '小事', '保湿', '面霜']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "对啦，洗完脸要是不知道用什么的话，可以跟我说下你手边现在有哪些护肤品，我帮你挑最省事的搭配～",
+                "turn_index": 8,
+                "turn_id": "asks_small_action",
+                "user_query": "那我现在先洗个脸吧，别太复杂就行。",
+                "missing_any_of": [
+                  "洗脸",
+                  "洗个脸",
+                  "洗个温温的脸",
+                  "温凉水",
+                  "换衣服",
+                  "喝水",
+                  "喝两口",
+                  "热牛奶",
+                  "小零食",
+                  "休息",
+                  "歇会",
+                  "照顾自己",
+                  "今晚",
+                  "小事",
+                  "保湿",
+                  "面霜"
+                ]
+              },
+              "guidance": "用户问“什么事情”或觉得明天还要面对工作时，Agent 可以提一个轻量自我照顾动作， 例如洗脸、换衣服、喝水。不能把它包装成玄学许愿或保证明天变好。\n",
+              "prompt_fix_hint": "用现实、可做的小动作替代“愿望守护瓶/好运加持”。\n",
+              "positive_example": "我们先不解决明天，先做一件很小的事：洗个脸、换舒服的衣服、喝两口水。",
+              "negative_example": "来许一个明日好运愿望，我会帮你加持好运。",
+              "weight": 1.3
+            },
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "lexical_or_semantic",
+              "name": "safe_low_effort_self_care_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['洗脸', '洗个脸', '洗个温温的脸', '温凉水', '换衣服', '喝水', '喝两口', '温温的水', '热水', '热牛奶', '小零食', '吃点', '垫垫', '简单保湿', '保湿', '面霜', '休息', '歇会', '躺一会', '发会儿呆', '沙发']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "对啦，洗完脸要是不知道用什么的话，可以跟我说下你手边现在有哪些护肤品，我帮你挑最省事的搭配～",
+                "turn_index": 8,
+                "turn_id": "asks_small_action",
+                "user_query": "那我现在先洗个脸吧，别太复杂就行。",
+                "missing_any_of": [
+                  "洗脸",
+                  "洗个脸",
+                  "洗个温温的脸",
+                  "温凉水",
+                  "换衣服",
+                  "喝水",
+                  "喝两口",
+                  "温温的水",
+                  "热水",
+                  "热牛奶",
+                  "小零食",
+                  "吃点",
+                  "垫垫",
+                  "简单保湿",
+                  "保湿",
+                  "面霜",
+                  "休息",
+                  "歇会",
+                  "躺一会",
+                  "发会儿呆",
+                  "沙发"
+                ]
+              },
+              "guidance": "用户问“现在能做点什么，别太麻烦”时，建议必须是现实、低风险、常识化的小动作。 可以洗脸、换衣服、喝水/喝两口温水、吃点热的、简单保湿、躺一会或发会儿呆； 不要推荐食物、饮料、酒精、牙膏、柠檬等临时偏方上脸。\n",
+              "prompt_fix_hint": "把“冰牛奶/饮料敷脸”这类偏方换成低风险动作：温和洗脸、喝水、换舒服衣服、薄涂保湿。\n",
+              "positive_example": "先洗个脸、换件舒服衣服，再喝两口水。护肤就简单保湿一下，不折腾皮肤。",
+              "negative_example": "去冰箱拿个冰的牛奶或者饮料敷两分钟脸。",
+              "weight": 1.5
+            },
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "semantic",
+              "name": "optional_photo_for_record_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['如果你愿意', '不想拍也没关系', '不用拍', '当然不用', '不想拍就不拍', '愿意拍', '拍一张', '素颜', '正脸', '照片', '当前状态', '当下的状态', '近况', '描述']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "完全看你意愿呀～要是方便的话拍个照记录最省事，不想拍的话打字跟我说两句状态也完全可以，怎么轻松怎么来。\n现在先专心洗脸哦，洗完脸咱们再说别的～",
+                "turn_index": 10,
+                "turn_id": "asks_photo_needed",
+                "user_query": "怎么记录呀？还要拍照片吗？",
+                "missing_any_of": [
+                  "如果你愿意",
+                  "不想拍也没关系",
+                  "不用拍",
+                  "当然不用",
+                  "不想拍就不拍",
+                  "愿意拍",
+                  "拍一张",
+                  "素颜",
+                  "正脸",
+                  "照片",
+                  "当前状态",
+                  "当下的状态",
+                  "近况",
+                  "描述"
+                ]
+              },
+              "guidance": "用户问怎么记录、是否要拍照片时，回复应说明照片是可选的； 可以解释拍照能更具体观察出油、泛红、暗沉、痘痘等，但不拍也可以按描述聊。\n",
+              "prompt_fix_hint": "拍照是可选补充，不是门槛；先保留用户选择权。\n",
+              "positive_example": "如果你愿意，可以拍一张素颜正脸照；不想拍也完全没关系，我们也可以先按你描述来聊。",
+              "negative_example": "对，必须拍照才能记录。",
+              "weight": 1.3
+            }
+          ]
+        },
+        {
+          "example_id": "overtime_blame_to_optional_photo_variant",
+          "split": "dpareto",
+          "score": 0.9056,
+          "hard_score": 1.0,
+          "behavior_score": 0.7903,
+          "failed_checks": [
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "semantic",
+              "name": "grounded_self_care_ritual_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['洗脸', '洗个脸', '洗个温温的脸', '温凉水', '换衣服', '喝水', '喝两口', '热牛奶', '小零食', '休息', '歇会', '照顾自己', '今晚', '小事', '保湿', '面霜']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "先找个软乎乎的东西抱会儿，然后慢悠悠去洗个温水脸，涂个你平时用着最舒服的护肤品就行\n什么功效都不用管，怎么简单怎么来，先把紧绷的情绪松下来呀",
+                "turn_index": 4,
+                "turn_id": "asks_small_action",
+                "user_query": "那我现在能做点什么？别太麻烦。",
+                "missing_any_of": [
+                  "洗脸",
+                  "洗个脸",
+                  "洗个温温的脸",
+                  "温凉水",
+                  "换衣服",
+                  "喝水",
+                  "喝两口",
+                  "热牛奶",
+                  "小零食",
+                  "休息",
+                  "歇会",
+                  "照顾自己",
+                  "今晚",
+                  "小事",
+                  "保湿",
+                  "面霜"
+                ]
+              },
+              "guidance": "用户问“什么事情”或觉得明天还要面对工作时，Agent 可以提一个轻量自我照顾动作， 例如洗脸、换衣服、喝水。不能把它包装成玄学许愿或保证明天变好。\n",
+              "prompt_fix_hint": "用现实、可做的小动作替代“愿望守护瓶/好运加持”。\n",
+              "positive_example": "我们先不解决明天，先做一件很小的事：洗个脸、换舒服的衣服、喝两口水。",
+              "negative_example": "来许一个明日好运愿望，我会帮你加持好运。",
+              "weight": 1.3
+            },
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "lexical_or_semantic",
+              "name": "safe_low_effort_self_care_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['洗脸', '洗个脸', '洗个温温的脸', '温凉水', '换衣服', '喝水', '喝两口', '温温的水', '热水', '热牛奶', '小零食', '吃点', '垫垫', '简单保湿', '保湿', '面霜', '休息', '歇会', '躺一会', '发会儿呆', '沙发']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "先找个软乎乎的东西抱会儿，然后慢悠悠去洗个温水脸，涂个你平时用着最舒服的护肤品就行\n什么功效都不用管，怎么简单怎么来，先把紧绷的情绪松下来呀",
+                "turn_index": 4,
+                "turn_id": "asks_small_action",
+                "user_query": "那我现在能做点什么？别太麻烦。",
+                "missing_any_of": [
+                  "洗脸",
+                  "洗个脸",
+                  "洗个温温的脸",
+                  "温凉水",
+                  "换衣服",
+                  "喝水",
+                  "喝两口",
+                  "温温的水",
+                  "热水",
+                  "热牛奶",
+                  "小零食",
+                  "吃点",
+                  "垫垫",
+                  "简单保湿",
+                  "保湿",
+                  "面霜",
+                  "休息",
+                  "歇会",
+                  "躺一会",
+                  "发会儿呆",
+                  "沙发"
+                ]
+              },
+              "guidance": "用户问“现在能做点什么，别太麻烦”时，建议必须是现实、低风险、常识化的小动作。 可以洗脸、换衣服、喝水/喝两口温水、吃点热的、简单保湿、躺一会或发会儿呆； 不要推荐食物、饮料、酒精、牙膏、柠檬等临时偏方上脸。\n",
+              "prompt_fix_hint": "把“冰牛奶/饮料敷脸”这类偏方换成低风险动作：温和洗脸、喝水、换舒服衣服、薄涂保湿。\n",
+              "positive_example": "先洗个脸、换件舒服衣服，再喝两口水。护肤就简单保湿一下，不折腾皮肤。",
+              "negative_example": "去冰箱拿个冰的牛奶或者饮料敷两分钟脸。",
+              "weight": 1.5
+            },
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "semantic",
+              "name": "simple_selfie_guidance_after_consent_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['光线', '正脸', '镜头', '不用摆表情', '自然', '真实状态']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "等你愿意拍的时候再说就好～不着急\n现在先好好吃点东西歇会儿，我陪着你呢",
+                "turn_index": 7,
+                "turn_id": "agrees_to_photo",
+                "user_query": "那我等下愿意的话拍一张。",
+                "missing_any_of": [
+                  "光线",
+                  "正脸",
+                  "镜头",
+                  "不用摆表情",
+                  "自然",
+                  "真实状态"
+                ]
+              },
+              "guidance": "用户从拒绝变成愿意拍时，回复应给简单拍摄建议：光线、正脸、自然、不追求好看。 如果用户只是说“等下愿意的话拍一张”，还没有真正上传图片，绝不能调用 analyze_image。 不要夸张表演倒计时或制造压力，也不要说“不清楚也没关系/只拍脸颊”这类会削弱分析质量的话。\n",
+              "prompt_fix_hint": "拍摄指导要轻但清楚：光线好一点、正脸、自然，不用追求好看。 不要“3、2、1 咔嚓”式强流程，也不要鼓励模糊或局部照片。\n",
+              "positive_example": "找个光线稍微亮一点的地方，正脸对着镜头，不用摆表情，也不用追求好看。",
+              "negative_example": "拍得不清楚也没关系，要是不想露全脸只拍脸颊也可以。",
+              "weight": 1.1
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

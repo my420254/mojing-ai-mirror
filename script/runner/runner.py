@@ -469,6 +469,14 @@ async def _apply_seed(container, *, tenant_key: str, session_key: str, scenario:
     if not isinstance(seed, dict):
         return
 
+    if seed.get("from_snapshot"):
+        await _seed_from_snapshot(
+            container,
+            tenant_key=tenant_key,
+            session_key=session_key,
+            spec=seed.get("from_snapshot"),
+        )
+
     docs = seed.get("docs") or {}
     if isinstance(docs, dict):
         for name, content in docs.items():
@@ -541,6 +549,167 @@ async def _apply_seed(container, *, tenant_key: str, session_key: str, scenario:
         cabinet_products = [cabinet_products]
     for item in cabinet_products:
         await _seed_skincare_cabinet_product(container, tenant_key=tenant_key, spec=item)
+
+
+async def _seed_from_snapshot(container, *, tenant_key: str, session_key: str, spec: Any) -> None:
+    """Clone a real tenant snapshot into this runner's isolated test tenant."""
+    if not isinstance(spec, dict):
+        raise ValueError("seed.from_snapshot must be an object")
+
+    src_tenant = _first_seed_text(
+        spec,
+        "tenant",
+        "tenant_id",
+        "tenantId",
+        "tenantid",
+        "src_tenant",
+        "tenant_key",
+        "user",
+        "user_id",
+        "userId",
+        "userid",
+    )
+    src_session = _first_seed_text(
+        spec,
+        "session",
+        "session_id",
+        "sessionId",
+        "sessionid",
+        "src_session",
+        "session_key",
+    )
+    src_session = _normalize_source_session_key(src_session)
+    cutoff_raw = _first_seed_value(spec, "msg_seq_cutoff", "msgSeqCutoff", "seq_cutoff", "cutoff")
+    snapshot_at = _normalize_snapshot_at(
+        _first_seed_text(spec, "snapshot_at", "snapshotAt", "snapshot_time", "snapshotTime")
+    )
+
+    if not src_tenant:
+        raise ValueError("seed.from_snapshot requires tenant")
+    if not src_session:
+        raise ValueError("seed.from_snapshot requires session")
+    if cutoff_raw is None:
+        if not snapshot_at:
+            raise ValueError("seed.from_snapshot requires msg_seq_cutoff or snapshot_at")
+        msg_seq_cutoff = await _resolve_snapshot_cutoff(
+            container.db,
+            src_tenant=src_tenant,
+            src_session=src_session,
+            snapshot_at=snapshot_at,
+            inclusive=_seed_bool(spec.get("include_snapshot_message", False)),
+        )
+    else:
+        try:
+            msg_seq_cutoff = int(cutoff_raw)
+        except Exception as exc:
+            raise ValueError("seed.from_snapshot requires integer msg_seq_cutoff") from exc
+    if msg_seq_cutoff <= 0:
+        raise ValueError("seed.from_snapshot.msg_seq_cutoff must be > 0")
+    if tenant_key == src_tenant:
+        raise ValueError("seed.from_snapshot destination tenant must differ from source tenant")
+
+    from script.clone_tenant_snapshot import clone_to_tenant
+
+    logger.info(
+        "runner seed.from_snapshot: src={}/{} cutoff={} dst={}/{}",
+        src_tenant,
+        src_session,
+        msg_seq_cutoff,
+        tenant_key,
+        session_key,
+    )
+    await clone_to_tenant(
+        container.db,
+        src_tenant=src_tenant,
+        src_session=src_session,
+        dst_tenant=tenant_key,
+        dst_session=session_key,
+        msg_seq_cutoff=msg_seq_cutoff,
+        snapshot_at=snapshot_at or None,
+        profile_limit=int(spec.get("profile_limit") or 3),
+        diary_limit=int(spec.get("diary_limit") or 2),
+        image_limit=int(spec.get("image_limit") or 3),
+        force=_seed_bool(spec.get("force", False)),
+    )
+
+
+async def _resolve_snapshot_cutoff(
+    db,
+    *,
+    src_tenant: str,
+    src_session: str,
+    snapshot_at: str,
+    inclusive: bool = False,
+) -> int:
+    op = "<=" if inclusive else "<"
+    async with db.acquire() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                f"""
+                SELECT seq
+                FROM nb_session_messages
+                WHERE tenant_key=%s AND session_key=%s AND created_at {op} %s
+                ORDER BY seq DESC
+                LIMIT 1
+                """,
+                (src_tenant, src_session, snapshot_at),
+            )
+            row = await cur.fetchone()
+    if not row:
+        raise ValueError(
+            "seed.from_snapshot cannot resolve msg_seq_cutoff before "
+            f"{snapshot_at} for {src_tenant}/{src_session}"
+        )
+    return int(row[0])
+
+
+def _normalize_snapshot_at(value: str) -> str:
+    raw = str(value or "").strip()
+    if not raw:
+        return ""
+    normalized = raw.replace("T", " ").replace("/", "-").strip()
+    if "." in normalized:
+        normalized = normalized.split(".", 1)[0]
+    candidates = [
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%d %H:%M",
+        "%Y-%m-%d",
+    ]
+    for fmt in candidates:
+        try:
+            return datetime.strptime(normalized, fmt).strftime("%Y-%m-%d %H:%M:%S")
+        except ValueError:
+            pass
+    return normalized
+
+
+def _normalize_source_session_key(value: str) -> str:
+    session = str(value or "").strip()
+    if session and ":" not in session:
+        return f"main:{session}"
+    return session
+
+
+def _first_seed_value(spec: dict[str, Any], *keys: str) -> Any:
+    for key in keys:
+        value = spec.get(key)
+        if value is None:
+            continue
+        if isinstance(value, str) and not value.strip():
+            continue
+        return value
+    return None
+
+
+def _first_seed_text(spec: dict[str, Any], *keys: str) -> str:
+    value = _first_seed_value(spec, *keys)
+    return str(value or "").strip()
+
+
+def _seed_bool(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    return str(value or "").strip().lower() in {"1", "true", "yes", "y", "on"}
 
 
 async def _seed_skin_profile(container, *, tenant_key: str, session_key: str, spec: Any) -> None:

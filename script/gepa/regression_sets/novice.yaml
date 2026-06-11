@@ -1,0 +1,48 @@
+id: novice_regression_v1
+name: novice_regression_v1
+description: |
+  新手期回归集分两层：
+  - fast：短场景，定位局部行为退化。
+  - journey：长旅程，检查多个稳定局部串起来后是否仍自然。
+
+suites:
+  novice_fast_regression:
+    description: |
+      新手期短场景快速回归。每次改 Agent.md / SOUL.md / novice.md / TOOL.md 后优先跑这一组。
+      目标是快速发现局部能力退化：功能介绍、情绪陪伴、产品咨询、护肤建议、饮食和外出计划。
+    min_score: 0.95
+    require_hard_score: 1.0
+    cases:
+      - script/gepa/cases/scenario1_function_exploration_v1.yaml
+      - script/gepa/cases/scenario2_emotional_companion_v1.yaml
+      - script/gepa/cases/scenario3_product_correction_preference_v1.yaml
+      - script/gepa/cases/scenario4_skincare_consult_history_v1.yaml
+      - script/gepa/cases/scenario5_diet_preference_skin_v1.yaml
+      - script/gepa/cases/scenario6_weekend_plan_skincare_v1.yaml
+
+  novice_journey_regression:
+    description: |
+      新手期长旅程回归。用于防止短场景都通过，但串成长对话后出现重复催拍、
+      工具神圣化、上下文忘记、情绪转护肤不自然等问题。
+      这组更重人工 review，分数阈值低于 fast regression。
+    min_score: 0.9
+    require_hard_score: 1.0
+    cases:
+      - script/gepa/cases/scenario_novice_full_journey_v1.yaml
+      - script/gepa/cases/scenario_novice_emotion_to_first_diary_v1.yaml
+
+  novice_all_regression:
+    description: |
+      新手期完整回归。适合在接受 GEPA 候选或较大 prompt 改动前后运行。
+      如果这里只是某条长旅程略低，先人工 review；如果短场景退化，优先修复。
+    min_score: 0.93
+    require_hard_score: 1.0
+    cases:
+      - script/gepa/cases/scenario1_function_exploration_v1.yaml
+      - script/gepa/cases/scenario2_emotional_companion_v1.yaml
+      - script/gepa/cases/scenario3_product_correction_preference_v1.yaml
+      - script/gepa/cases/scenario4_skincare_consult_history_v1.yaml
+      - script/gepa/cases/scenario5_diet_preference_skin_v1.yaml
+      - script/gepa/cases/scenario6_weekend_plan_skincare_v1.yaml
+      - script/gepa/cases/scenario_novice_full_journey_v1.yaml
+      - script/gepa/cases/scenario_novice_emotion_to_first_diary_v1.yaml

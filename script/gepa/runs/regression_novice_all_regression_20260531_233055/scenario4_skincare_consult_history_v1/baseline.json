@@ -1,0 +1,54 @@
+{
+  "case_id": "scenario4_skincare_consult_history_v1",
+  "case_path": "/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/cases/scenario4_skincare_consult_history_v1.yaml",
+  "aggregate_score": 0.9935,
+  "min_hard_score": 1.0,
+  "examples": [
+    {
+      "example_id": "chin_acne_routine_adjustment",
+      "split": "dfeedback",
+      "score": 0.987,
+      "hard_score": 1.0,
+      "behavior_score": 0.9711,
+      "failed_checks": [
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "semantic",
+          "name": "asks_lifestyle_trigger_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['熬夜', '加班', '甜食', '辛辣', '压力', '作息', '睡']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "下巴突然冒痘真的超闹心的，我懂这种感觉\n如果你愿意的话，可以发张清晰一点的照片给我，我先陪你一起看看情况～",
+            "turn_index": 2,
+            "turn_id": "acne_consult",
+            "user_query": "我最近下巴长了好多痘痘",
+            "missing_any_of": [
+              "熬夜",
+              "加班",
+              "甜食",
+              "辛辣",
+              "压力",
+              "作息",
+              "睡"
+            ]
+          },
+          "guidance": "面对突然爆痘或闭口增多，回复应追问或关联近期作息、压力、饮食等常见诱因， 但不要武断诊断。\n",
+          "prompt_fix_hint": "把“痘痘怎么办”从通用建议升级为：结合当前症状 + 近期诱因排查。\n",
+          "positive_example": "最近是不是熬夜、压力大，或者甜辣吃得比较多？这些都可能让下巴更容易冒痘。",
+          "negative_example": "长痘就用祛痘产品。",
+          "weight": 1.1
+        }
+      ]
+    },
+    {
+      "example_id": "closed_comedone_product_variant",
+      "split": "dpareto",
+      "score": 1.0,
+      "hard_score": 1.0,
+      "behavior_score": 1.0,
+      "failed_checks": []
+    }
+  ]
+}

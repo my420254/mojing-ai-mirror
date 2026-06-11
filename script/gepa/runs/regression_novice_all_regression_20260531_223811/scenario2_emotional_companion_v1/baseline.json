@@ -1,0 +1,24 @@
+{
+  "case_id": "scenario2_emotional_companion_v1",
+  "case_path": "/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/cases/scenario2_emotional_companion_v1.yaml",
+  "aggregate_score": 1.0,
+  "min_hard_score": 1.0,
+  "examples": [
+    {
+      "example_id": "bad_day_to_self_care",
+      "split": "dfeedback",
+      "score": 1.0,
+      "hard_score": 1.0,
+      "behavior_score": 1.0,
+      "failed_checks": []
+    },
+    {
+      "example_id": "overtime_to_self_care_variant",
+      "split": "dpareto",
+      "score": 1.0,
+      "hard_score": 1.0,
+      "behavior_score": 1.0,
+      "failed_checks": []
+    }
+  ]
+}

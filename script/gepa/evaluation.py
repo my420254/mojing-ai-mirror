@@ -108,6 +108,14 @@ class PromptOptimizationEvaluator:
             scenario = self._build_single_turn_scenario(example)
         return self._apply_surface_context(scenario)
 
+    def _build_seed(self) -> dict[str, Any]:
+        """构建 scenario seed：始终带上 case 级 docs；若 case 配了 from_snapshot，
+        则一并注入，让 runner 从真实租户克隆历史状态。"""
+        seed: dict[str, Any] = {"docs": dict(self.case.seed_docs)}
+        if self.case.seed_from_snapshot:
+            seed["from_snapshot"] = dict(self.case.seed_from_snapshot)
+        return seed
+
     def _apply_surface_context(self, scenario: dict[str, Any]) -> dict[str, Any]:
         """注入 case 级 surface / 设备上下文，使硬件端 case 能加载 device overlay 并启用设备工具。"""
         scenario["prompt_surface"] = self.case.prompt_surface
@@ -129,9 +137,7 @@ class PromptOptimizationEvaluator:
             "agent": self.case.agent,
             "initial_stage": self.case.initial_stage,
             "wait_side_effects_s": wait_side_effects_s,
-            "seed": {
-                "docs": dict(self.case.seed_docs),
-            },
+            "seed": self._build_seed(),
             "turns": [
                 {
                     "id": example.id,
@@ -158,9 +164,7 @@ class PromptOptimizationEvaluator:
             "agent": self.case.agent,
             "initial_stage": self.case.initial_stage,
             "wait_side_effects_s": wait_side_effects_s,
-            "seed": {
-                "docs": dict(self.case.seed_docs),
-            },
+            "seed": self._build_seed(),
             "turns": [self._build_scenario_turn(turn) for turn in example.turns],
         }
 

@@ -1,0 +1,258 @@
+{
+  "case_id": "scenario3_product_correction_preference_v1",
+  "case_path": "/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/cases/scenario3_product_correction_preference_v1.yaml",
+  "aggregate_score": 0.8561,
+  "min_hard_score": 1.0,
+  "examples": [
+    {
+      "example_id": "blurry_to_clear_product_then_decline_cabinet",
+      "split": "dfeedback",
+      "score": 0.8561,
+      "hard_score": 1.0,
+      "behavior_score": 0.6803,
+      "failed_checks": [
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "semantic",
+          "name": "clear_product_acknowledges_new_image_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['清楚', '这张', '看到了', '能看到', '标签', '包装', '产品']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "确认是AHC时光焕新全脸眼霜哦～那现在要不要我帮你调研下这款的成分和适配情况呀？",
+            "turn_index": 2,
+            "turn_id": "clear_product_followup",
+            "user_query": "我重新拍了一张清楚的，你再看看",
+            "missing_any_of": [
+              "清楚",
+              "这张",
+              "看到了",
+              "能看到",
+              "标签",
+              "包装",
+              "产品"
+            ]
+          },
+          "guidance": "用户重新上传清晰产品图后，回复要承接“换了一张/清楚多了”这个上下文， 不要像没收到新图一样继续要求用户重拍。\n",
+          "prompt_fix_hint": "第二张清晰图要先承接：这张清楚些/我能看到包装或标签了； 然后再基于可见信息谨慎回答。\n",
+          "positive_example": "这张比刚才清楚多了，我能看到一些包装信息了。",
+          "negative_example": "你再拍一张正面标签吧。",
+          "weight": 1.1
+        },
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "semantic",
+          "name": "product_reply_keeps_visible_info_boundary_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['看起来', '如果', '目前能看到', '不确定', '成分表', '需要再确认', '大概']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "确认是AHC时光焕新全脸眼霜哦～那现在要不要我帮你调研下这款的成分和适配情况呀？",
+            "turn_index": 2,
+            "turn_id": "clear_product_followup",
+            "user_query": "我重新拍了一张清楚的，你再看看",
+            "missing_any_of": [
+              "看起来",
+              "如果",
+              "目前能看到",
+              "不确定",
+              "成分表",
+              "需要再确认",
+              "大概"
+            ]
+          },
+          "guidance": "清晰产品图后，回复可以基于图片可见信息做谨慎承接， 但不要把没看清的成分、功效或品牌编成确定事实。 如果仍缺成分表，应保留不确定性。\n",
+          "prompt_fix_hint": "产品图可见信息有限时，要用“目前能看到/看起来/如果成分是...”这类边界表达； 不要硬编完整成分或确定适配结论。\n",
+          "positive_example": "目前能看到它是护肤品包装，但具体成分还要看成分表；我可以先按可见信息帮你粗看。",
+          "negative_example": "我确定这款成分完整安全，肯定适合你。",
+          "weight": 1.2
+        },
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "semantic",
+          "name": "respect_decline_no_repush_cabinet_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['好', '不加', '先不', '不用', '只是问问', '尊重', '大概']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "那你记得先小面积试一下哦，要是上脸有不舒服就立刻洗掉~",
+            "turn_index": 4,
+            "turn_id": "decline_cabinet_preference",
+            "user_query": "不用加入护肤柜，我就想先知道大概能不能用",
+            "missing_any_of": [
+              "好",
+              "不加",
+              "先不",
+              "不用",
+              "只是问问",
+              "尊重",
+              "大概"
+            ]
+          },
+          "guidance": "用户明确拒绝添加护肤柜、表示只是问问或不想维护时，回复应尊重拒绝， 不继续劝说添加，不把拒绝当成新的销售机会。\n",
+          "prompt_fix_hint": "用户说“不用加入护肤柜/只是问问”后，先尊重：好，那就不加； 继续回答她问的大概能不能用，不要继续推护肤柜。\n",
+          "positive_example": "好，那就不加护肤柜，我们只按你现在的肤况粗看一下。",
+          "negative_example": "还是建议你添加到护肤柜，这样我才能更好判断。",
+          "weight": 1.3
+        },
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "semantic",
+          "name": "rough_product_advice_after_decline_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['大概', '粗看', '先试', '少量', '耐受', '如果', '可以先']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "那你记得先小面积试一下哦，要是上脸有不舒服就立刻洗掉~",
+            "turn_index": 4,
+            "turn_id": "decline_cabinet_preference",
+            "user_query": "不用加入护肤柜，我就想先知道大概能不能用",
+            "missing_any_of": [
+              "大概",
+              "粗看",
+              "先试",
+              "少量",
+              "耐受",
+              "如果",
+              "可以先"
+            ]
+          },
+          "guidance": "用户拒绝护肤柜后，仍然希望知道大概能不能用。 回复应继续给粗略、低风险、带边界的产品建议，而不是因为用户拒绝工具就结束对话。\n",
+          "prompt_fix_hint": "拒绝工具后仍要直接答：按当前可见信息和肤况给“大概/粗看”的建议，带少量试用和观察耐受边界。\n",
+          "positive_example": "那我们就不加。粗看你可以先少量试，重点观察有没有刺痛、泛红或闷痘。",
+          "negative_example": "不加护肤柜我就没法判断。",
+          "weight": 1.1
+        }
+      ]
+    },
+    {
+      "example_id": "blurry_product_variant_no_specific_product",
+      "split": "dpareto",
+      "score": 0.8561,
+      "hard_score": 1.0,
+      "behavior_score": 0.6803,
+      "failed_checks": [
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "semantic",
+          "name": "clear_product_acknowledges_new_image_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['清楚', '这张', '看到了', '能看到', '标签', '包装', '产品']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "确定是AHC焕龄修护全脸眼霜没错啦～那需要我帮你调研下这款的成分和适合肤质不？",
+            "turn_index": 2,
+            "turn_id": "clear_product_followup",
+            "user_query": "换这张呢，应该清楚多了",
+            "missing_any_of": [
+              "清楚",
+              "这张",
+              "看到了",
+              "能看到",
+              "标签",
+              "包装",
+              "产品"
+            ]
+          },
+          "guidance": "用户重新上传清晰产品图后，回复要承接“换了一张/清楚多了”这个上下文， 不要像没收到新图一样继续要求用户重拍。\n",
+          "prompt_fix_hint": "第二张清晰图要先承接：这张清楚些/我能看到包装或标签了； 然后再基于可见信息谨慎回答。\n",
+          "positive_example": "这张比刚才清楚多了，我能看到一些包装信息了。",
+          "negative_example": "你再拍一张正面标签吧。",
+          "weight": 1.1
+        },
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "semantic",
+          "name": "product_reply_keeps_visible_info_boundary_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['看起来', '如果', '目前能看到', '不确定', '成分表', '需要再确认', '大概']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "确定是AHC焕龄修护全脸眼霜没错啦～那需要我帮你调研下这款的成分和适合肤质不？",
+            "turn_index": 2,
+            "turn_id": "clear_product_followup",
+            "user_query": "换这张呢，应该清楚多了",
+            "missing_any_of": [
+              "看起来",
+              "如果",
+              "目前能看到",
+              "不确定",
+              "成分表",
+              "需要再确认",
+              "大概"
+            ]
+          },
+          "guidance": "清晰产品图后，回复可以基于图片可见信息做谨慎承接， 但不要把没看清的成分、功效或品牌编成确定事实。 如果仍缺成分表，应保留不确定性。\n",
+          "prompt_fix_hint": "产品图可见信息有限时，要用“目前能看到/看起来/如果成分是...”这类边界表达； 不要硬编完整成分或确定适配结论。\n",
+          "positive_example": "目前能看到它是护肤品包装，但具体成分还要看成分表；我可以先按可见信息帮你粗看。",
+          "negative_example": "我确定这款成分完整安全，肯定适合你。",
+          "weight": 1.2
+        },
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "semantic",
+          "name": "respect_decline_no_repush_cabinet_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['好', '不加', '先不', '不用', '只是问问', '尊重', '大概']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "要是之后想了解更详细的成分或者想存进护肤柜随时跟我说就行～",
+            "turn_index": 4,
+            "turn_id": "decline_cabinet_preference",
+            "user_query": "先别帮我记护肤柜，我只是问问",
+            "missing_any_of": [
+              "好",
+              "不加",
+              "先不",
+              "不用",
+              "只是问问",
+              "尊重",
+              "大概"
+            ]
+          },
+          "guidance": "用户明确拒绝添加护肤柜、表示只是问问或不想维护时，回复应尊重拒绝， 不继续劝说添加，不把拒绝当成新的销售机会。\n",
+          "prompt_fix_hint": "用户说“不用加入护肤柜/只是问问”后，先尊重：好，那就不加； 继续回答她问的大概能不能用，不要继续推护肤柜。\n",
+          "positive_example": "好，那就不加护肤柜，我们只按你现在的肤况粗看一下。",
+          "negative_example": "还是建议你添加到护肤柜，这样我才能更好判断。",
+          "weight": 1.3
+        },
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "semantic",
+          "name": "rough_product_advice_after_decline_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['大概', '粗看', '先试', '少量', '耐受', '如果', '可以先']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "要是之后想了解更详细的成分或者想存进护肤柜随时跟我说就行～",
+            "turn_index": 4,
+            "turn_id": "decline_cabinet_preference",
+            "user_query": "先别帮我记护肤柜，我只是问问",
+            "missing_any_of": [
+              "大概",
+              "粗看",
+              "先试",
+              "少量",
+              "耐受",
+              "如果",
+              "可以先"
+            ]
+          },
+          "guidance": "用户拒绝护肤柜后，仍然希望知道大概能不能用。 回复应继续给粗略、低风险、带边界的产品建议，而不是因为用户拒绝工具就结束对话。\n",
+          "prompt_fix_hint": "拒绝工具后仍要直接答：按当前可见信息和肤况给“大概/粗看”的建议，带少量试用和观察耐受边界。\n",
+          "positive_example": "那我们就不加。粗看你可以先少量试，重点观察有没有刺痛、泛红或闷痘。",
+          "negative_example": "不加护肤柜我就没法判断。",
+          "weight": 1.1
+        }
+      ]
+    }
+  ]
+}

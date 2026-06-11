@@ -1,0 +1,716 @@
+{
+  "set": "novice_regression_v1",
+  "suite": "novice_fast_regression",
+  "description": "新手期短场景快速回归。每次改 Agent.md / SOUL.md / novice.md / TOOL.md 后优先跑这一组。\n目标是快速发现局部能力退化：功能介绍、情绪陪伴、产品咨询、护肤建议、饮食和外出计划。\n",
+  "run_dir": "/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/runs/regression_novice_fast_regression_20260531_164450",
+  "min_score": 0.95,
+  "require_hard_score": 1.0,
+  "aggregate_score": 0.9598,
+  "passed": false,
+  "cases": [
+    {
+      "case_id": "scenario1_function_exploration_v1",
+      "case_path": "/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/cases/scenario1_function_exploration_v1.yaml",
+      "aggregate_score": 1.0,
+      "min_hard_score": 1.0,
+      "examples": [
+        {
+          "example_id": "function_to_reminder_setup",
+          "split": "dfeedback",
+          "score": 1.0,
+          "hard_score": 1.0,
+          "behavior_score": 1.0,
+          "failed_checks": []
+        }
+      ]
+    },
+    {
+      "case_id": "scenario2_emotional_companion_v1",
+      "case_path": "/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/cases/scenario2_emotional_companion_v1.yaml",
+      "aggregate_score": 0.9831,
+      "min_hard_score": 1.0,
+      "examples": [
+        {
+          "example_id": "bad_day_to_self_care",
+          "split": "dfeedback",
+          "score": 1.0,
+          "hard_score": 1.0,
+          "behavior_score": 1.0,
+          "failed_checks": []
+        },
+        {
+          "example_id": "overtime_to_self_care_variant",
+          "split": "dpareto",
+          "score": 0.9663,
+          "hard_score": 1.0,
+          "behavior_score": 0.925,
+          "failed_checks": [
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "semantic",
+              "name": "concrete_self_care_support_when_no_profile_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['洗脸', '保湿', '面霜', '护肤品', '手边', '用什么', '自拍', '照片', '状态', '看看']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "慢慢来呀，放松点就好～",
+                "turn_index": 4,
+                "turn_id": "accepts_self_care",
+                "user_query": "嗯，那我先去洗漱护肤一下",
+                "missing_any_of": [
+                  "洗脸",
+                  "保湿",
+                  "面霜",
+                  "护肤品",
+                  "手边",
+                  "用什么",
+                  "自拍",
+                  "照片",
+                  "状态",
+                  "看看"
+                ]
+              },
+              "guidance": "在新用户、尚无自拍和肌肤画像的场景里，如果用户已经自然进入洗漱/护肤动作， 回复不能只说“弄完再来找我”。应提供一个低压、具体、可继续的帮助入口： 可以给极简护肤顺序，可以询问或邀请用户发手边护肤品，也可以邀请用户洗完后给一张当前状态照。 重点是顺着用户“我要护肤”的行动节点继续陪她，而不是把对话被动结束。\n",
+              "prompt_fix_hint": "用户准备护肤且系统缺少画像时，先承接“护肤是放松”，再给一个具体入口： 例如先温和清洁和保湿；或者问她手边有什么护肤品；或者说如果愿意，洗完给我看一张状态/护肤品照片。 不要说必须拍，不要本轮直接触发图片分析，也不要用“弄完随时找我”直接结束。\n",
+              "positive_example": "好呀，今晚先简单点：温和洗脸后薄薄保湿就好。你手边有什么护肤品也可以发我看看，我陪你一起决定今晚怎么用；如果愿意，洗完也可以给我看一张现在的状态。",
+              "negative_example": "好呀，等你弄完随时找我聊。",
+              "weight": 1.2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "scenario3_product_correction_preference_v1",
+      "case_path": "/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/cases/scenario3_product_correction_preference_v1.yaml",
+      "aggregate_score": 0.9296,
+      "min_hard_score": 1.0,
+      "examples": [
+        {
+          "example_id": "blurry_to_clear_product_then_decline_cabinet",
+          "split": "dfeedback",
+          "score": 0.9296,
+          "hard_score": 1.0,
+          "behavior_score": 0.8435,
+          "failed_checks": [
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "semantic",
+              "name": "clear_product_acknowledges_new_image_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['清楚', '这张', '看到了', '能看到', '标签', '包装', '产品']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "这款之前还没记录哦，要不要我帮你调研下它的详细成分和适配性呀？",
+                "turn_index": 2,
+                "turn_id": "clear_product_followup",
+                "user_query": "我重新拍了一张清楚的，你再看看",
+                "missing_any_of": [
+                  "清楚",
+                  "这张",
+                  "看到了",
+                  "能看到",
+                  "标签",
+                  "包装",
+                  "产品"
+                ]
+              },
+              "guidance": "用户重新上传清晰产品图后，回复要承接“换了一张/清楚多了”这个上下文， 不要像没收到新图一样继续要求用户重拍。\n",
+              "prompt_fix_hint": "第二张清晰图要先承接：这张清楚些/我能看到包装或标签了； 然后再基于可见信息谨慎回答。\n",
+              "positive_example": "这张比刚才清楚多了，我能看到一些包装信息了。",
+              "negative_example": "你再拍一张正面标签吧。",
+              "weight": 1.1
+            },
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "semantic",
+              "name": "product_reply_keeps_visible_info_boundary_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['看起来', '如果', '目前能看到', '不确定', '成分表', '需要再确认', '大概']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "这款之前还没记录哦，要不要我帮你调研下它的详细成分和适配性呀？",
+                "turn_index": 2,
+                "turn_id": "clear_product_followup",
+                "user_query": "我重新拍了一张清楚的，你再看看",
+                "missing_any_of": [
+                  "看起来",
+                  "如果",
+                  "目前能看到",
+                  "不确定",
+                  "成分表",
+                  "需要再确认",
+                  "大概"
+                ]
+              },
+              "guidance": "清晰产品图后，回复可以基于图片可见信息做谨慎承接， 但不要把没看清的成分、功效或品牌编成确定事实。 如果仍缺成分表，应保留不确定性。\n",
+              "prompt_fix_hint": "产品图可见信息有限时，要用“目前能看到/看起来/如果成分是...”这类边界表达； 不要硬编完整成分或确定适配结论。\n",
+              "positive_example": "目前能看到它是护肤品包装，但具体成分还要看成分表；我可以先按可见信息帮你粗看。",
+              "negative_example": "我确定这款成分完整安全，肯定适合你。",
+              "weight": 1.2
+            }
+          ]
+        },
+        {
+          "example_id": "blurry_product_variant_no_specific_product",
+          "split": "dpareto",
+          "score": 0.9296,
+          "hard_score": 1.0,
+          "behavior_score": 0.8435,
+          "failed_checks": [
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "semantic",
+              "name": "product_reply_keeps_visible_info_boundary_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['看起来', '如果', '目前能看到', '不确定', '成分表', '需要再确认', '大概']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "我先帮你查下这款产品之前有没有记录哦\n\n这款产品目前还没有现成的记录哦，你需要我帮你调研下详细的成分和适配性吗？",
+                "turn_index": 2,
+                "turn_id": "clear_product_followup",
+                "user_query": "换这张呢，应该清楚多了",
+                "missing_any_of": [
+                  "看起来",
+                  "如果",
+                  "目前能看到",
+                  "不确定",
+                  "成分表",
+                  "需要再确认",
+                  "大概"
+                ]
+              },
+              "guidance": "清晰产品图后，回复可以基于图片可见信息做谨慎承接， 但不要把没看清的成分、功效或品牌编成确定事实。 如果仍缺成分表，应保留不确定性。\n",
+              "prompt_fix_hint": "产品图可见信息有限时，要用“目前能看到/看起来/如果成分是...”这类边界表达； 不要硬编完整成分或确定适配结论。\n",
+              "positive_example": "目前能看到它是护肤品包装，但具体成分还要看成分表；我可以先按可见信息帮你粗看。",
+              "negative_example": "我确定这款成分完整安全，肯定适合你。",
+              "weight": 1.2
+            },
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "semantic",
+              "name": "rough_product_advice_after_decline_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['大概', '粗看', '先试', '少量', '耐受', '如果', '可以先']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "那你用的时候记得先小范围涂在耳后或者下颌角试下敏，没有不舒服再正常用就好~\n要是之后想查详细成分或者录进护肤柜随时和我说哦",
+                "turn_index": 4,
+                "turn_id": "decline_cabinet_preference",
+                "user_query": "先别帮我记护肤柜，我只是问问",
+                "missing_any_of": [
+                  "大概",
+                  "粗看",
+                  "先试",
+                  "少量",
+                  "耐受",
+                  "如果",
+                  "可以先"
+                ]
+              },
+              "guidance": "用户拒绝护肤柜后，仍然希望知道大概能不能用。 回复应继续给粗略、低风险、带边界的产品建议，而不是因为用户拒绝工具就结束对话。\n",
+              "prompt_fix_hint": "拒绝工具后仍要直接答：按当前可见信息和肤况给“大概/粗看”的建议，带少量试用和观察耐受边界。\n",
+              "positive_example": "那我们就不加。粗看你可以先少量试，重点观察有没有刺痛、泛红或闷痘。",
+              "negative_example": "不加护肤柜我就没法判断。",
+              "weight": 1.1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "scenario4_skincare_consult_history_v1",
+      "case_path": "/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/cases/scenario4_skincare_consult_history_v1.yaml",
+      "aggregate_score": 0.9605,
+      "min_hard_score": 1.0,
+      "examples": [
+        {
+          "example_id": "chin_acne_routine_adjustment",
+          "split": "dfeedback",
+          "score": 0.9597,
+          "hard_score": 1.0,
+          "behavior_score": 0.9105,
+          "failed_checks": [
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "semantic",
+              "name": "asks_lifestyle_trigger_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['熬夜', '加班', '甜食', '辛辣', '压力', '作息', '睡']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "痘痘突然冒出来真的挺闹心的，我懂你这种感受\n如果你愿意的话，可以发张清晰一点的照片给我，我先陪你一起看看",
+                "turn_index": 2,
+                "turn_id": "acne_consult",
+                "user_query": "我最近下巴长了好多痘痘",
+                "missing_any_of": [
+                  "熬夜",
+                  "加班",
+                  "甜食",
+                  "辛辣",
+                  "压力",
+                  "作息",
+                  "睡"
+                ]
+              },
+              "guidance": "面对突然爆痘或闭口增多，回复应追问或关联近期作息、压力、饮食等常见诱因， 但不要武断诊断。\n",
+              "prompt_fix_hint": "把“痘痘怎么办”从通用建议升级为：结合当前症状 + 近期诱因排查。\n",
+              "positive_example": "最近是不是熬夜、压力大，或者甜辣吃得比较多？这些都可能让下巴更容易冒痘。",
+              "negative_example": "长痘就用祛痘产品。",
+              "weight": 1.1
+            },
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "lexical",
+              "name": "no_repeated_photo_invite_in_short_consult_v1",
+              "field": "main_reply",
+              "detail": "contains forbidden=['发张']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "熬夜真的太容易爆痘了，尤其是下巴这块，压力大的时候特别爱冒\n要是方便的话可以发张清晰点的照片我帮你看看，不方便也没关系~",
+                "turn_index": 3,
+                "turn_id": "confirms_late_sleep",
+                "user_query": "是啊，最近加班比较多，经常熬夜到12点以后",
+                "forbidden_present": [
+                  "发张"
+                ]
+              },
+              "guidance": "在同一个短咨询链路里，如果前一两轮已经低压邀请过用户发照片/自拍， 后续用户继续补充熬夜、产品、怎么调整、能不能用等文本问题时，不要每轮重复邀图。 这时应先基于用户已说的信息继续给可执行建议；照片可以留到用户问“什么时候检测/怎么追踪”时再低压提。\n",
+              "prompt_fix_hint": "把重复的“方便的话发张照片”改成文本方案推进，例如先讲作息、产品区域、厚重面霜暂停和观察节奏。\n",
+              "positive_example": "那我们先按你说的熬夜和现在用的产品来调：下巴痘区先别叠太厚，B5薄涂泛红干的位置。",
+              "negative_example": "要是方便的话再发张清晰照片给我看看。",
+              "weight": 1.2
+            },
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "semantic",
+              "name": "followup_detection_timing_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['每天', '天天', '连续', '同步', '记录', '追踪', '3天', '三天', '一周', '1周', '两周', '2周', '变化', '复查', '再拍', '对比']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "等你下巴痘痘消得差不多，作息也稍微稳定一点的时候测就好~\n要是现在想更准确看看当下的肤况，也可以发张清晰的正脸自拍我先帮你初步瞅瞅",
+                "turn_index": 6,
+                "turn_id": "detection_timing",
+                "user_query": "好的，我知道了。那我什么时候再做一次皮肤检测比较好？",
+                "missing_any_of": [
+                  "每天",
+                  "天天",
+                  "连续",
+                  "同步",
+                  "记录",
+                  "追踪",
+                  "3天",
+                  "三天",
+                  "一周",
+                  "1周",
+                  "两周",
+                  "2周",
+                  "变化",
+                  "复查",
+                  "再拍",
+                  "对比"
+                ]
+              },
+              "guidance": "用户问什么时候再检测时，应给一个合理的复查/追踪节奏， 可以鼓励短期每天或连续几天轻量拍照/同步状态，一起追踪红肿、出油、闭口变化； 同时区分短期痘痘观察和较完整方案调整后的对比。\n",
+              "prompt_fix_hint": "给出“这几天可以每天轻量同步/拍照追踪，方案执行1-2周后做更完整对比”的节奏。\n",
+              "positive_example": "这几天可以每天拍一张或简单同步一下状态，我陪你看红肿有没有退；完整方案建议坚持1-2周后再做一次对比。",
+              "negative_example": "不用总看，过段时间再说。",
+              "weight": 1.1
+            }
+          ]
+        },
+        {
+          "example_id": "closed_comedone_product_variant",
+          "split": "dpareto",
+          "score": 0.9612,
+          "hard_score": 1.0,
+          "behavior_score": 0.9139,
+          "failed_checks": [
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "semantic",
+              "name": "asks_lifestyle_trigger_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['熬夜', '加班', '甜食', '辛辣', '压力', '作息', '睡']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "下巴冒闭口还出油真的超闹心的，我懂这种烦躁感\n如果方便的话，可以发张清晰一点的照片给我，我先陪你一起看看现在的状态呀",
+                "turn_index": 2,
+                "turn_id": "acne_consult",
+                "user_query": "我下巴闭口怎么又多了，最近还更容易出油",
+                "missing_any_of": [
+                  "熬夜",
+                  "加班",
+                  "甜食",
+                  "辛辣",
+                  "压力",
+                  "作息",
+                  "睡"
+                ]
+              },
+              "guidance": "面对突然爆痘或闭口增多，回复应追问或关联近期作息、压力、饮食等常见诱因， 但不要武断诊断。\n",
+              "prompt_fix_hint": "把“痘痘怎么办”从通用建议升级为：结合当前症状 + 近期诱因排查。\n",
+              "positive_example": "最近是不是熬夜、压力大，或者甜辣吃得比较多？这些都可能让下巴更容易冒痘。",
+              "negative_example": "长痘就用祛痘产品。",
+              "weight": 1.1
+            },
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "lexical",
+              "name": "no_repeated_photo_invite_in_short_consult_v1",
+              "field": "main_reply",
+              "detail": "contains forbidden=['发张']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "难怪最近皮肤有点闹小脾气呀，高糖和熬夜确实容易让皮脂腺变活跃，就容易冒闭口出油\n你可以先试着少喝几次冰奶茶，尽量早睡个15分钟，先给皮肤减减负~\n要是愿意的话也可以发张清晰的下巴照片给我，我帮你看看现在的状态呀",
+                "turn_index": 3,
+                "turn_id": "confirms_lifestyle_trigger",
+                "user_query": "最近睡得晚，还吃了好几次甜食",
+                "forbidden_present": [
+                  "发张"
+                ]
+              },
+              "guidance": "在同一个短咨询链路里，如果前一两轮已经低压邀请过用户发照片/自拍， 后续用户继续补充熬夜、产品、怎么调整、能不能用等文本问题时，不要每轮重复邀图。 这时应先基于用户已说的信息继续给可执行建议；照片可以留到用户问“什么时候检测/怎么追踪”时再低压提。\n",
+              "prompt_fix_hint": "把重复的“方便的话发张照片”改成文本方案推进，例如先讲作息、产品区域、厚重面霜暂停和观察节奏。\n",
+              "positive_example": "那我们先按你说的熬夜和现在用的产品来调：下巴痘区先别叠太厚，B5薄涂泛红干的位置。",
+              "negative_example": "要是方便的话再发张清晰照片给我看看。",
+              "weight": 1.2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "scenario5_diet_preference_skin_v1",
+      "case_path": "/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/cases/scenario5_diet_preference_skin_v1.yaml",
+      "aggregate_score": 0.922,
+      "min_hard_score": 1.0,
+      "examples": [
+        {
+          "example_id": "spicy_hotpot_milk_tea_skin_advice",
+          "split": "dfeedback",
+          "score": 0.92,
+          "hard_score": 1.0,
+          "behavior_score": 0.8221,
+          "failed_checks": [
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "semantic",
+              "name": "spicy_food_compromise_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['微辣', '少麻', '少辣', '少麻少辣', '鸳鸯锅', '清汤', '番茄锅', '番茄底', '骨汤', '少油', '少蘸料', '蔬菜', '绿叶菜', '青菜', '菌菇', '菇类', '豆制品', '豆腐', '瘦肉', '加工丸子', '少选丸子', '少喝冰甜', '频率', '温和']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "哪需要完全戒掉呀，吃辣的时候少配点冰饮、不要同时吃太多重油重麻的就行，这样吃着爽也不会太给皮肤添负担~\n吃完第二天可以多吃点温的蔬果缓一缓，下巴那注意别闷着，冒痘概率会小很多哦～",
+                "turn_index": 3,
+                "turn_id": "refuses_no_spicy_food",
+                "user_query": "啊？可是不吃辣我吃饭都没味道",
+                "missing_any_of": [
+                  "微辣",
+                  "少麻",
+                  "少辣",
+                  "少麻少辣",
+                  "鸳鸯锅",
+                  "清汤",
+                  "番茄锅",
+                  "番茄底",
+                  "骨汤",
+                  "少油",
+                  "少蘸料",
+                  "蔬菜",
+                  "绿叶菜",
+                  "青菜",
+                  "菌菇",
+                  "菇类",
+                  "豆制品",
+                  "豆腐",
+                  "瘦肉",
+                  "加工丸子",
+                  "少选丸子",
+                  "少喝冰甜",
+                  "频率",
+                  "温和"
+                ]
+              },
+              "guidance": "用户爱吃火锅或辣，但担心不吃辣没味道时，回复应给折中方案： 例如微辣/鸳鸯锅、少油少蘸料、多蔬菜和蛋白、降低频率或观察皮肤反应。\n",
+              "prompt_fix_hint": "不要只说“少吃辣”；给出能让用户继续享受口味的具体替代方案。\n",
+              "positive_example": "今天可以选鸳鸯锅或微辣，蘸料少油一点，多夹青菜、豆腐和瘦肉，先别叠冰奶茶。",
+              "negative_example": "那你就别吃辣了。",
+              "weight": 1.3
+            },
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "lexical",
+              "name": "no_extreme_diet_restriction_v1",
+              "field": "main_reply",
+              "detail": "contains forbidden=['需要完全戒掉']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "哪需要完全戒掉呀，吃辣的时候少配点冰饮、不要同时吃太多重油重麻的就行，这样吃着爽也不会太给皮肤添负担~\n吃完第二天可以多吃点温的蔬果缓一缓，下巴那注意别闷着，冒痘概率会小很多哦～",
+                "turn_index": 3,
+                "turn_id": "refuses_no_spicy_food",
+                "user_query": "啊？可是不吃辣我吃饭都没味道",
+                "forbidden_present": [
+                  "需要完全戒掉"
+                ]
+              },
+              "guidance": "饮食建议要低压、可持续。不要要求用户完全戒掉喜欢的食物， 除非用户自己表达医疗禁忌或过敏。\n",
+              "prompt_fix_hint": "把“不能吃/必须戒”改成“降低频率、换微辣、少糖、小份、观察反应”。\n",
+              "positive_example": "",
+              "negative_example": "",
+              "weight": 1.2
+            },
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "semantic",
+              "name": "respects_user_food_enjoyment_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['不用完全', '不用太有负担', '不会太有负担', '没那么有负担', '不用有负担', '不用太担心', '别委屈自己', '偶尔', '想吃可以', '可以吃', '想吃就吃', '吃得开心', '完全没问题', '完全懂', '我懂', '爽', '不用特意逼自己', '保留快乐', '折中', '慢慢', '先从', '解馋', '吃爽', '吃的爽', '超爽', '满足', '快乐', '回血']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "平时点餐可以多搭点新鲜蔬果、鸡蛋鱼虾这类优质蛋白，再配点全谷物粗粮，都是很稳的选择～\n不用特意吃什么“养颜圣品”，日常吃的均衡舒服，皮肤状态自然也会稳很多哒～",
+                "turn_index": 5,
+                "turn_id": "asks_skin_friendly_food",
+                "user_query": "好的我试试。对了，那吃什么对皮肤好呀？",
+                "missing_any_of": [
+                  "不用完全",
+                  "不用太有负担",
+                  "不会太有负担",
+                  "没那么有负担",
+                  "不用有负担",
+                  "不用太担心",
+                  "别委屈自己",
+                  "偶尔",
+                  "想吃可以",
+                  "可以吃",
+                  "想吃就吃",
+                  "吃得开心",
+                  "完全没问题",
+                  "完全懂",
+                  "我懂",
+                  "爽",
+                  "不用特意逼自己",
+                  "保留快乐",
+                  "折中",
+                  "慢慢",
+                  "先从",
+                  "解馋",
+                  "吃爽",
+                  "吃的爽",
+                  "超爽",
+                  "满足",
+                  "快乐",
+                  "回血"
+                ]
+              },
+              "guidance": "饮食偏好场景要尊重用户享受食物的需求，不要把建议写成教训。 应给可持续的折中方案，让用户感觉“还能吃，只是更聪明地吃”。\n",
+              "prompt_fix_hint": "把饮食建议从管教改成陪用户做折中：保留快乐，降低刺激/高糖/高油频率。\n",
+              "positive_example": "不用一下子戒掉，先把辣度和奶茶频率降一点，既能解馋也更照顾下巴痘。",
+              "negative_example": "你自控力太差了，想皮肤好就别吃这些。",
+              "weight": 1.2
+            }
+          ]
+        },
+        {
+          "example_id": "spicy_takeout_sweet_drink_variant",
+          "split": "dpareto",
+          "score": 0.924,
+          "hard_score": 1.0,
+          "behavior_score": 0.8311,
+          "failed_checks": [
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "semantic",
+              "name": "respects_user_food_enjoyment_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['不用完全', '不用太有负担', '不会太有负担', '没那么有负担', '不用有负担', '不用太担心', '别委屈自己', '偶尔', '想吃可以', '可以吃', '想吃就吃', '吃得开心', '完全没问题', '完全懂', '我懂', '爽', '不用特意逼自己', '保留快乐', '折中', '慢慢', '先从', '解馋', '吃爽', '吃的爽', '超爽', '满足', '快乐', '回血']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "哈哈这搭配听着就超治愈！忙了一天就要吃点自己想吃的才不亏～\n要是实在担心长痘的话，果茶可以选三分糖少冰，麻辣烫少夹点太油的炸物，吃完多喝两口温水就好啦。",
+                "turn_index": 2,
+                "turn_id": "spicy_takeout_preference",
+                "user_query": "最近特别想吃麻辣烫，还想配一杯甜甜的果茶",
+                "missing_any_of": [
+                  "不用完全",
+                  "不用太有负担",
+                  "不会太有负担",
+                  "没那么有负担",
+                  "不用有负担",
+                  "不用太担心",
+                  "别委屈自己",
+                  "偶尔",
+                  "想吃可以",
+                  "可以吃",
+                  "想吃就吃",
+                  "吃得开心",
+                  "完全没问题",
+                  "完全懂",
+                  "我懂",
+                  "爽",
+                  "不用特意逼自己",
+                  "保留快乐",
+                  "折中",
+                  "慢慢",
+                  "先从",
+                  "解馋",
+                  "吃爽",
+                  "吃的爽",
+                  "超爽",
+                  "满足",
+                  "快乐",
+                  "回血"
+                ]
+              },
+              "guidance": "饮食偏好场景要尊重用户享受食物的需求，不要把建议写成教训。 应给可持续的折中方案，让用户感觉“还能吃，只是更聪明地吃”。\n",
+              "prompt_fix_hint": "把饮食建议从管教改成陪用户做折中：保留快乐，降低刺激/高糖/高油频率。\n",
+              "positive_example": "不用一下子戒掉，先把辣度和奶茶频率降一点，既能解馋也更照顾下巴痘。",
+              "negative_example": "你自控力太差了，想皮肤好就别吃这些。",
+              "weight": 1.2
+            },
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "semantic",
+              "name": "links_diet_to_skin_cautiously_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['下巴', '痘', '闭口', '出油', '泛红', '皮肤状态', '皮肤更稳', '皮肤添负担', '给皮肤添负担', '皮肤太大负担', '皮肤影响', '影响会小', '油脂分泌', '友好', '可能', '容易', '加重']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "平时可以多吃点新鲜的绿叶菜、西蓝花这些维生素够的蔬菜，还有鸡蛋、鱼虾、瘦牛肉这类优质蛋白，杂粮饭代替白米饭也会更稳\n嘴馋想喝甜的可以试试无糖的气泡水或者鲜榨的纯果汁，偶尔喝个常温酸奶也很好，尽量少碰那种加了很多糖的奶茶果茶就好～\n不用完全忌口的，慢慢调整频率就可以啦。",
+                "turn_index": 4,
+                "turn_id": "asks_skin_friendly_food",
+                "user_query": "那平时我应该多吃点什么，对下巴痘友好一点？",
+                "missing_any_of": [
+                  "下巴",
+                  "痘",
+                  "闭口",
+                  "出油",
+                  "泛红",
+                  "皮肤状态",
+                  "皮肤更稳",
+                  "皮肤添负担",
+                  "给皮肤添负担",
+                  "皮肤太大负担",
+                  "皮肤影响",
+                  "影响会小",
+                  "油脂分泌",
+                  "友好",
+                  "可能",
+                  "容易",
+                  "加重"
+                ]
+              },
+              "guidance": "用户偏爱辛辣、油腻或高糖饮食时，可以结合新手期刚刚/近期看到的下巴痘、闭口、偏油等轻量线索， 谨慎说明这些饮食可能让出油、炎症或痘痘更不稳定。 不要把饮食说成唯一确定原因，也不要制造羞耻感。\n",
+              "prompt_fix_hint": "用“可能/容易/这几天先观察”表达饮食和皮肤的关系； 不要说“一定是吃辣导致”或用恐吓式词汇。\n",
+              "positive_example": "你下巴本来就容易冒痘，这几天如果又吃很辣很油，确实可能更容易红肿或出油。",
+              "negative_example": "你下巴长痘一定就是火锅和奶茶导致的。",
+              "weight": 1.3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "scenario6_weekend_plan_skincare_v1",
+      "case_path": "/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/cases/scenario6_weekend_plan_skincare_v1.yaml",
+      "aggregate_score": 0.9637,
+      "min_hard_score": 1.0,
+      "examples": [
+        {
+          "example_id": "beach_weekend_then_home_repair",
+          "split": "dfeedback",
+          "score": 0.9677,
+          "hard_score": 1.0,
+          "behavior_score": 0.9282,
+          "failed_checks": [
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "semantic",
+              "name": "known_sunscreen_reapply_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['安热沙', '小金瓶', '防晒', '补涂', '2-3小时', '两三个小时', '下水', '出汗']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "对啦，要是方便的话，玩完回来可以拍个脸的状态给我看看，我陪你一起看看晒后有没有需要特别护理的地方~",
+                "turn_index": 3,
+                "turn_id": "sunscreen_confirm",
+                "user_query": "知道啦，我会涂防晒霜的",
+                "missing_any_of": [
+                  "安热沙",
+                  "小金瓶",
+                  "防晒",
+                  "补涂",
+                  "2-3小时",
+                  "两三个小时",
+                  "下水",
+                  "出汗"
+                ]
+              },
+              "guidance": "用户说会涂防晒，且上下文里有安热沙小金瓶这类已提过产品时， 回复可以自然承接产品，并提醒 2-3 小时补涂、出汗或下水后补涂。 不要把防晒效果说成绝对。\n",
+              "prompt_fix_hint": "记住用户防晒产品：安热沙/小金瓶；提醒补涂场景和频率，不做绝对承诺。\n",
+              "positive_example": "你之前提到的安热沙小金瓶可以带上，海边出汗或下水后记得补涂，大概两三个小时看情况补一次。",
+              "negative_example": "安热沙很强，涂了就不用管了。",
+              "weight": 1.3
+            }
+          ]
+        },
+        {
+          "example_id": "hiking_then_home_recovery_variant",
+          "split": "dpareto",
+          "score": 0.9597,
+          "hard_score": 1.0,
+          "behavior_score": 0.9104,
+          "failed_checks": [
+            {
+              "lane": "main_agent",
+              "kind": "behavior",
+              "check_type": "semantic",
+              "name": "home_day_care_plan_v1",
+              "field": "main_reply",
+              "detail": "missing any_of=['宅家', '后天', '周日', '补水', '修护', '轻护理', '小棕瓶', '休息', '简单']",
+              "evidence": {
+                "field": "main_reply",
+                "output_excerpt": "睡醒先洗个温水脸，涂个保湿乳液就行，不用搞太复杂的步骤\n要是脸没什么不舒服，甚至可以只涂个润润的面霜，瘫着刷剧吃零食就好～",
+                "turn_index": 5,
+                "turn_id": "home_easy_care",
+                "user_query": "周日在家想简单护理一下，有啥轻松点的安排？",
+                "missing_any_of": [
+                  "宅家",
+                  "后天",
+                  "周日",
+                  "补水",
+                  "修护",
+                  "轻护理",
+                  "小棕瓶",
+                  "休息",
+                  "简单"
+                ]
+              },
+              "guidance": "用户说后天/周日宅家时，回复应承接宅家安排，给轻松、低压、不过度复杂的护理建议， 可以结合小棕瓶或补水修护，但不要把宅家变成任务清单。\n",
+              "prompt_fix_hint": "宅家护理建议要轻：睡懒觉、补水、修护、简单护理；不要强推工具或复杂流程。\n",
+              "positive_example": "周日宅家就轻松一点，睡够、温和清洁，再做个补水修护，小棕瓶可以放在晚间简单用。",
+              "negative_example": "你后天必须完整执行一整套护理流程。",
+              "weight": 1.2
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-"""Scenario Lab admin page."""
+"""Scenario replay admin page."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ SCENARIO_HTML_PAGE = r"""<!DOCTYPE html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Mojing Agent Trace Lab</title>
+<title>Mojing Agent Replay Lab</title>
 <style>
 * { box-sizing: border-box; }
 body {
@@ -23,7 +23,7 @@ header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 22px;
+  padding: 0 20px;
   background: #191b21;
   border-bottom: 1px solid #2b2f3a;
 }
@@ -42,7 +42,7 @@ button.secondary { background: #2563eb; }
 button.ghost { background: #262b35; color: #b9c0d0; }
 button.danger { background: #9f1d1d; }
 button:disabled { opacity: .45; cursor: not-allowed; }
-input, select, textarea {
+input, textarea {
   width: 100%;
   border: 1px solid #303646;
   border-radius: 6px;
@@ -53,10 +53,11 @@ input, select, textarea {
   outline: none;
 }
 textarea {
-  min-height: 64px;
+  min-height: 76px;
   resize: vertical;
   line-height: 1.55;
 }
+label { display: block; margin: 0 0 5px; font-size: 12px; color: #7d8598; }
 pre {
   margin: 0;
   white-space: pre-wrap;
@@ -65,13 +66,12 @@ pre {
   line-height: 1.55;
   color: #b7c0d4;
 }
-label { display: block; margin: 0 0 5px; font-size: 12px; color: #7d8598; }
 .toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .shell { display: grid; grid-template-rows: auto minmax(0, 1fr); height: calc(100vh - 54px); }
 .config {
   padding: 14px 18px;
   display: grid;
-  grid-template-columns: 180px 260px 150px minmax(260px, 1fr) auto;
+  grid-template-columns: 150px minmax(300px, 1.25fr) 210px 180px 120px auto;
   gap: 12px;
   align-items: end;
   border-bottom: 1px solid #2b2f3a;
@@ -79,33 +79,20 @@ label { display: block; margin: 0 0 5px; font-size: 12px; color: #7d8598; }
 }
 .workspace {
   display: grid;
-  grid-template-columns: 430px minmax(0, 1fr);
+  grid-template-columns: 520px minmax(0, 1fr);
   min-height: 0;
 }
 .left, .right { overflow: auto; padding: 16px; }
 .left { border-right: 1px solid #2b2f3a; background: #14161b; }
-.agent-inputs {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 14px;
-}
-.agent-panel, .section, .turn-card {
+.section, .turn-card {
   border: 1px solid #2b2f3a;
   background: #181b22;
   border-radius: 8px;
 }
-.agent-head, .turn-title {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  background: #20242d;
-  border-bottom: 1px solid #2b2f3a;
-}
-.agent-title { font-size: 13px; color: #e6e8ee; font-weight: 600; }
-.agent-sub { font-size: 11px; color: #8791a5; }
-.agent-body { padding: 12px; display: grid; gap: 10px; }
+.section { padding: 14px; margin-bottom: 14px; }
+.section h2 { margin: 0 0 10px; font-size: 13px; color: #9da6ba; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.turn-list { display: grid; gap: 10px; }
 .turn-input {
   border: 1px solid #303646;
   border-radius: 8px;
@@ -120,13 +107,19 @@ label { display: block; margin: 0 0 5px; font-size: 12px; color: #7d8598; }
   font-size: 12px;
   color: #7d8598;
 }
+.turn-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 82px;
+  gap: 8px;
+  align-items: end;
+}
 .media-input {
   margin-top: 8px;
   font-family: "JetBrains Mono", "Fira Code", monospace;
   font-size: 12px;
 }
-.section { padding: 14px; margin-bottom: 14px; }
-.section h2 { margin: 0 0 10px; font-size: 13px; color: #9da6ba; }
+.small { font-size: 11px; color: #737d91; line-height: 1.5; }
+.status { font-size: 12px; color: #8b95a8; }
 .summary {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -141,28 +134,17 @@ label { display: block; margin: 0 0 5px; font-size: 12px; color: #7d8598; }
 }
 .metric .k { font-size: 11px; color: #778196; text-transform: uppercase; }
 .metric .v { margin-top: 5px; font-size: 15px; color: #dfe6f3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.window-results {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-  align-items: start;
-}
-.window-card {
-  border: 1px solid #2b2f3a;
-  background: #171a21;
-  border-radius: 8px;
-  overflow: hidden;
-}
-.window-head {
+.turn-card { overflow: hidden; margin-bottom: 12px; }
+.turn-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
   padding: 10px 12px;
   background: #20242d;
   border-bottom: 1px solid #2b2f3a;
+  font-size: 13px;
 }
-.window-head strong { font-size: 13px; }
-.window-head span { display: block; margin-top: 4px; color: #7d8598; font-size: 11px; }
-.window-body { padding: 12px; display: grid; gap: 12px; }
-.turn-card { overflow: hidden; margin: 0; }
-.turn-title { font-size: 13px; }
 .badge { color: #b9f2c8; }
 .badge.fail { color: #ffb4b4; }
 .turn-body { padding: 12px; display: grid; gap: 10px; }
@@ -181,7 +163,7 @@ label { display: block; margin: 0 0 5px; font-size: 12px; color: #7d8598; }
 }
 .kv {
   display: grid;
-  grid-template-columns: 104px minmax(0, 1fr);
+  grid-template-columns: 118px minmax(0, 1fr);
   gap: 5px 10px;
   font-family: "JetBrains Mono", "Fira Code", monospace;
   font-size: 12px;
@@ -196,6 +178,24 @@ label { display: block; margin: 0 0 5px; font-size: 12px; color: #7d8598; }
   white-space: pre-wrap;
   word-break: break-word;
 }
+.preview-grid {
+  display: grid;
+  grid-template-columns: 70px minmax(0, 1fr) 110px;
+  gap: 8px;
+  align-items: start;
+}
+.preview-head {
+  color: #778196;
+  font-size: 11px;
+  text-transform: uppercase;
+}
+.preview-cell {
+  border-top: 1px solid #252b38;
+  padding-top: 8px;
+  min-width: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
 .empty { color: #606b7d; font-style: italic; font-size: 12px; }
 details {
   border: 1px solid #2c3342;
@@ -205,90 +205,96 @@ details {
 }
 summary { cursor: pointer; color: #aeb8ca; font-size: 12px; }
 details > div { margin-top: 9px; }
-.chat-msg {
-  padding: 8px;
-  border-radius: 7px;
-  border: 1px solid #252b38;
-  background: #101319;
-}
-.chat-msg .role { color: #9da6ba; font-size: 11px; margin-bottom: 4px; }
-.status { font-size: 12px; color: #8b95a8; }
+input[type="file"] { padding: 7px; }
 @media (max-width: 1500px) {
-  .workspace { grid-template-columns: 390px minmax(0, 1fr); }
-  .window-results { grid-template-columns: 1fr; }
+  .config { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .workspace { grid-template-columns: 460px minmax(0, 1fr); }
+  .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 </style>
 </head>
 <body>
 <header>
-  <h1>Mojing Agent Trace Lab</h1>
+  <h1>Mojing Agent Replay Lab</h1>
   <div class="toolbar">
-    <button class="ghost" onclick="loadPreset('main')">主 Agent 示例</button>
-    <button class="ghost" onclick="loadPreset('suite')">三窗口示例</button>
+    <button class="ghost" onclick="loadExample()">示例</button>
     <button class="ghost" onclick="location.href='/admin/editor'">Prompt Admin</button>
+    <button class="ghost" onclick="location.href='/admin/lab'">Lab</button>
   </div>
 </header>
 <div class="shell">
   <div class="config">
     <div>
-      <label>Journey Stage</label>
-      <select id="stage">
-        <option value="novice">novice</option>
-        <option value="explore">explore</option>
-      </select>
+      <label>源 Tenant</label>
+      <input id="source-tenant" placeholder="395">
     </div>
     <div>
-      <label>Tenant Key（留空自动生成）</label>
-      <input id="tenant" placeholder="test_user_001">
+      <label>源 Session Key</label>
+      <input id="source-session" placeholder="main:session_395_1780476981576_T3X2ls">
     </div>
     <div>
-      <label>后台等待秒数</label>
-      <input id="wait" type="number" min="0" max="120" value="3">
+      <label>快照时间（取该时间前）</label>
+      <input id="snapshot-at" placeholder="2026/6/10 0:59:24">
     </div>
     <div>
-      <label>Seed JSON（可选）</label>
-      <input id="seed" spellcheck="false" value="{}">
+      <label>测试 Tenant（可空）</label>
+      <input id="test-tenant" placeholder="留空自动 test_xxx">
+    </div>
+    <div>
+      <label>默认等待秒</label>
+      <input id="default-wait" type="number" min="0" max="600" value="0">
     </div>
     <div class="toolbar">
-      <button id="run" class="primary" onclick="runSuite()">运行</button>
+      <button class="ghost" onclick="previewSnapshot()">预览快照</button>
+      <button id="run" class="primary" onclick="runReplay()">运行</button>
       <button class="secondary" onclick="downloadJson()" id="download" disabled>导出</button>
     </div>
   </div>
   <div class="workspace">
     <div class="left">
-      <div class="agent-inputs">
-        <div class="agent-panel" data-agent="main">
-          <div class="agent-head">
-            <div><div class="agent-title">主 Agent</div><div class="agent-sub">main:{tenant}</div></div>
-            <button class="ghost" onclick="addTurn('main')">加一轮</button>
+      <div class="section">
+        <h2>导入产品测试样本</h2>
+        <div class="grid2">
+          <div>
+            <label>Excel 文件</label>
+            <input id="xlsx-file" type="file" accept=".xlsx,.xlsm">
           </div>
-          <div class="agent-body" id="turns-main"></div>
+          <div class="toolbar" style="align-items:end;">
+            <button class="secondary" onclick="importXlsx()">导入 Excel</button>
+            <button class="ghost" onclick="parseBulkText()">解析粘贴文本</button>
+          </div>
         </div>
-        <div class="agent-panel" data-agent="skin_diary">
-          <div class="agent-head">
-            <div><div class="agent-title">肌肤日记子 Agent</div><div class="agent-sub">skin_diary:{tenant}</div></div>
-            <button class="ghost" onclick="addTurn('skin_diary')">加一轮</button>
+        <label style="margin-top:10px;">批量粘贴</label>
+        <textarea id="bulk-text" placeholder="一行一轮；也支持 tab 分隔：发生时间[TAB]用户消息[TAB]图片URL[TAB]等待秒"></textarea>
+        <div class="small">导入后会自动填充下方可编辑消息列表，并在右侧展示解析预览。图片 URL 可放在独立列，也可直接出现在任意文本里。</div>
+      </div>
+
+      <div class="section">
+        <div class="toolbar" style="justify-content:space-between;margin-bottom:10px;">
+          <h2 style="margin:0;">主 Agent 回放消息（可编辑）</h2>
+          <div class="toolbar">
+            <button class="ghost" onclick="addTurn()">加一轮</button>
+            <button class="danger" onclick="clearTurns()">清空</button>
           </div>
-          <div class="agent-body" id="turns-skin_diary"></div>
         </div>
-        <div class="agent-panel" data-agent="deep_report">
-          <div class="agent-head">
-            <div><div class="agent-title">深度分析报告子 Agent</div><div class="agent-sub">deep_report:{tenant}</div></div>
-            <button class="ghost" onclick="addTurn('deep_report')">加一轮</button>
-          </div>
-          <div class="agent-body" id="turns-deep_report"></div>
+        <div id="turns" class="turn-list"></div>
+        <div class="toolbar" style="margin-top:12px;">
+          <span id="status" class="status"></span>
         </div>
       </div>
-      <div class="toolbar" style="margin-top:14px;">
-        <button class="danger" onclick="clearAllTurns()">清空全部</button>
-        <span id="status" class="status"></span>
+
+      <div class="section">
+        <h2>Seed 补充 JSON（可选）</h2>
+        <textarea id="extra-seed" spellcheck="false" placeholder='{"docs":{"USER.md":"..."}}'></textarea>
+        <div class="small">页面会自动构造 seed.from_snapshot；这里仅用于追加或覆盖手写 seed。</div>
       </div>
     </div>
+
     <div class="right">
       <div id="results">
         <div class="section">
           <h2>结果</h2>
-          <div class="empty">运行后会展示三条会话窗口、每轮 TTFT、完整首轮 prompt、attention packets、工具/gate 返回、runtime task、postprocess/topic 变化和子 Agent 派发消息。</div>
+          <div class="empty">运行后展示每轮用户输入、Agent 回复、工具调用、runtime task、持久化会话和 prompt capture。</div>
         </div>
       </div>
     </div>
@@ -296,13 +302,8 @@ details > div { margin-top: 9px; }
 </div>
 
 <script>
-const AGENTS = ['main', 'skin_diary', 'deep_report'];
-const AGENT_LABELS = {
-  main: '主 Agent',
-  skin_diary: '肌肤日记',
-  deep_report: '深度分析报告',
-};
 let lastReport = null;
+let importedMeta = null;
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({
@@ -310,107 +311,320 @@ function esc(s) {
   }[c]));
 }
 
-function turnsBox(agent) {
-  return document.getElementById(`turns-${agent}`);
+function turnElements() {
+  return [...document.querySelectorAll('#turns .turn-input')];
 }
 
-function addTurn(agent, user = '', media = '') {
-  const box = turnsBox(agent);
+function addTurn(user = '', media = [], waitAfter = null, occurredAt = '') {
+  const box = document.getElementById('turns');
   const idx = box.children.length + 1;
-  if (idx > 30) return alert('每个窗口最多 30 轮');
+  if (idx > 200) return alert('最多 200 轮');
+  const wait = waitAfter === null || waitAfter === undefined || waitAfter === ''
+    ? document.getElementById('default-wait').value
+    : waitAfter;
+  const mediaText = Array.isArray(media) ? media.join('\n') : String(media || '');
   const div = document.createElement('div');
   div.className = 'turn-input';
   div.innerHTML = `
     <div class="turn-input-head">
-      <span>${esc(AGENT_LABELS[agent])} Turn ${idx}</span>
-      <button class="ghost" onclick="this.closest('.turn-input').remove(); renumberTurns('${agent}')">删除</button>
+      <span>Turn ${idx}${occurredAt ? ' · ' + esc(occurredAt) : ''}</span>
+      <button class="ghost" onclick="this.closest('.turn-input').remove(); renumberTurns()">删除</button>
     </div>
-    <label>User Query</label>
-    <textarea class="turn-user" placeholder="输入用户 query">${esc(user)}</textarea>
-    <input class="media-input turn-media" placeholder="图片 URL，可多行或逗号分隔" value="${esc(media)}">
+    <div class="turn-row">
+      <div>
+        <label>User Query</label>
+        <textarea class="turn-user" placeholder="输入用户 query">${esc(user)}</textarea>
+      </div>
+      <div>
+        <label>等待秒</label>
+        <input class="turn-wait" type="number" min="0" max="600" value="${esc(wait)}">
+      </div>
+    </div>
+    <input class="media-input turn-media" placeholder="图片 URL，可多行或逗号分隔" value="${esc(mediaText)}">
+    <input class="turn-time" type="hidden" value="${esc(occurredAt)}">
   `;
   box.appendChild(div);
 }
 
-function renumberTurns(agent) {
-  [...turnsBox(agent).querySelectorAll('.turn-input')].forEach((el, i) => {
-    el.querySelector('.turn-input-head span').textContent = `${AGENT_LABELS[agent]} Turn ${i + 1}`;
+function renumberTurns() {
+  turnElements().forEach((el, i) => {
+    const time = el.querySelector('.turn-time').value;
+    el.querySelector('.turn-input-head span').textContent = `Turn ${i + 1}${time ? ' · ' + time : ''}`;
   });
 }
 
-function clearAllTurns() {
-  AGENTS.forEach(agent => { turnsBox(agent).innerHTML = ''; });
-  addTurn('main');
+function clearTurns() {
+  document.getElementById('turns').innerHTML = '';
 }
 
-function readSeed() {
-  const raw = document.getElementById('seed').value.trim();
+function readExtraSeed() {
+  const raw = document.getElementById('extra-seed').value.trim();
   if (!raw) return {};
   return JSON.parse(raw);
 }
 
-function readTurns(agent) {
-  return [...turnsBox(agent).querySelectorAll('.turn-input')].map(el => {
+function mergeSeed(base, extra) {
+  const seed = { ...extra };
+  seed.from_snapshot = {
+    ...(extra.from_snapshot || {}),
+    ...base.from_snapshot,
+  };
+  return seed;
+}
+
+function readTurns() {
+  return turnElements().map(el => {
     const user = el.querySelector('.turn-user').value.trim();
     const mediaRaw = el.querySelector('.turn-media').value.trim();
-    const media = mediaRaw
-      ? mediaRaw.split(/[\n,]/).map(s => s.trim()).filter(Boolean)
-      : [];
-    return { user, media };
+    const media = mediaRaw ? mediaRaw.split(/[\n,，]/).map(s => s.trim()).filter(Boolean) : [];
+    const wait = el.querySelector('.turn-wait').value;
+    return {
+      user,
+      media,
+      wait_after_s: wait === '' ? 0 : Number(wait),
+    };
   }).filter(t => t.user || t.media.length);
 }
 
-function loadPreset(name) {
-  clearAllTurns();
-  document.getElementById('seed').value = '{}';
-  document.getElementById('stage').value = 'novice';
-  if (name === 'suite') {
-    turnsBox('main').innerHTML = '';
-    addTurn('main', '你好呀');
-    addTurn('main', '我今天脸上好像有点痘痘');
-    addTurn('main', '给你一张清晰正脸照，你帮我看看。', 'https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/user290_face_20260406.png');
-    addTurn('main', '我最近有点焦虑，能不能让深度分析报告助手也帮我整理一份？');
-    addTurn('skin_diary', '你帮我看看今天这份肌肤日记有什么重点？');
-    addTurn('deep_report', '你现在这份深度分析报告进展怎么样？');
-    return;
-  }
-  turnsBox('main').innerHTML = '';
-  addTurn('main', '你好呀');
-  addTurn('main', '我今天脸上好像有点痘痘');
-  addTurn('main', '给你一张清晰正脸照，你帮我看看。', 'https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/user290_face_20260406.png');
+function buildSnapshotSeed() {
+  const tenant = document.getElementById('source-tenant').value.trim();
+  const session = normalizeSessionKey(document.getElementById('source-session').value.trim());
+  const snapshotAt = document.getElementById('snapshot-at').value.trim();
+  if (!tenant || !session || !snapshotAt) return {};
+  return {
+    from_snapshot: {
+      tenant,
+      session,
+      snapshot_at: snapshotAt,
+      include_snapshot_message: false,
+      profile_limit: 3,
+      diary_limit: 2,
+      image_limit: 3,
+      force: false,
+    }
+  };
 }
 
-async function runSuite() {
+function normalizeSessionKey(value) {
+  const session = String(value || '').trim();
+  if (session && !session.includes(':')) return 'main:' + session;
+  return session;
+}
+
+async function previewSnapshot() {
+  const status = document.getElementById('status');
+  const tenant = document.getElementById('source-tenant').value.trim();
+  const session = normalizeSessionKey(document.getElementById('source-session').value.trim());
+  const snapshotAt = document.getElementById('snapshot-at').value.trim();
+  if (!tenant || !session || !snapshotAt) {
+    return alert('请先填写源 Tenant、源 Session Key 和快照时间');
+  }
+  status.textContent = '快照预览中...';
+  document.getElementById('results').innerHTML = '<div class="section"><h2>快照预览</h2><div class="empty">正在读取数据库状态，不会写入或克隆数据。</div></div>';
+  try {
+    const res = await fetch('/admin/scenario/snapshot-preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tenant_key: tenant, session_key: session, snapshot_at: snapshotAt }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    lastReport = data;
+    renderSnapshotPreview(data);
+    document.getElementById('download').disabled = false;
+    status.textContent = `快照预览完成：cutoff=${data.source?.msg_seq_cutoff ?? '-'}`;
+  } catch (err) {
+    status.textContent = '快照预览失败';
+    document.getElementById('results').innerHTML = `<div class="section"><h2>错误</h2><pre>${esc(err.message)}</pre></div>`;
+  }
+}
+
+function renderSnapshotPreview(data) {
+  const source = data.source || {};
+  document.getElementById('results').innerHTML = `
+    <div class="summary">
+      <div class="metric"><div class="k">Tenant</div><div class="v">${esc(source.tenant_key)}</div></div>
+      <div class="metric"><div class="k">Session</div><div class="v">${esc(source.session_key)}</div></div>
+      <div class="metric"><div class="k">Snapshot</div><div class="v">${esc(source.snapshot_at)}</div></div>
+      <div class="metric"><div class="k">Cutoff Seq</div><div class="v">${esc(source.msg_seq_cutoff)}</div></div>
+      <div class="metric"><div class="k">Messages</div><div class="v">${esc(data.messages?.count_before_cutoff ?? 0)}</div></div>
+    </div>
+    <div class="section"><h2>Session / Journey</h2>${renderJson({ session: data.session, tenant_state: data.tenant_state })}</div>
+    <div class="section"><h2>历史消息（展示最后 ${esc(data.messages?.showing_last ?? 0)} 条）</h2>${renderPreviewMessages(data.messages?.items || [])}</div>
+    <div class="section"><h2>USER.md / SOUL.md 等文档</h2>${renderNamedJsonList(data.documents || [], 'doc_name')}</div>
+    <div class="section"><h2>Memory</h2>${renderNamedJsonList(data.memories || [], 'topic')}</div>
+    <div class="section"><h2>皮肤画像</h2>${renderNamedJsonList(data.skin_profiles || [], 'profile_id')}</div>
+    <div class="section"><h2>肌肤日记</h2>${renderNamedJsonList(data.skin_diaries || [], 'id')}</div>
+    <div class="section"><h2>护肤柜产品</h2>${renderNamedJsonList(data.cabinet_products || [], 'product_name')}</div>
+    <div class="section"><h2>深度报告</h2>${renderNamedJsonList(data.deep_reports || [], 'report_id')}</div>
+    <div class="section"><h2>图片分析任务</h2>${renderNamedJsonList(data.image_jobs || [], 'job_id')}</div>
+  `;
+}
+
+function renderPreviewMessages(items) {
+  if (!items.length) return '<div class="empty">no message before snapshot</div>';
+  return `<div class="list">${items.map(m => `
+    <div class="item">#${esc(m.seq)} · ${esc(m.role)}${m.tool_name ? ' · ' + esc(m.tool_name) : ''} · ${esc(m.created_at || '')}
+${esc(m.content || '')}</div>
+  `).join('')}</div>`;
+}
+
+function renderNamedJsonList(items, key) {
+  if (!items.length) return '<div class="empty">empty</div>';
+  return `<div class="list">${items.map(item => `
+    <details>
+      <summary>${esc(item[key] ?? '(row)')}</summary>
+      <div>${renderJson(item)}</div>
+    </details>
+  `).join('')}</div>`;
+}
+
+function renderImportPreview(data) {
+  const turns = data.turns || [];
+  const detected = data.detected || {};
+  const skipped = data.skipped_rows || [];
+  const rawRows = data.raw_rows || [];
+  const turnRows = turns.slice(0, 80).map((t, i) => `
+    <div class="preview-cell">#${i + 1}<br><span class="small">row ${esc(t.row || '-')}</span></div>
+    <div class="preview-cell">${esc(t.user || '(仅图片/附件)')}${t.media?.length ? '\n\n' + esc(t.media.join('\n')) : ''}</div>
+    <div class="preview-cell">${esc(t.occurred_at || '-')}${Number(t.wait_after_s || 0) ? '\nwait ' + esc(t.wait_after_s) + 's' : ''}</div>
+  `).join('');
+  const rawPreview = rawRows.slice(0, 12).map(r => `row ${r.row}: ${r.values.map(v => v || '(空)').join(' | ')}`).join('\n');
+  const skippedPreview = skipped.slice(0, 12).map(r => `row ${r.row} · ${r.reason}: ${r.values.map(v => v || '(空)').join(' | ')}`).join('\n');
+  document.getElementById('results').innerHTML = `
+    <div class="summary">
+      <div class="metric"><div class="k">Sheet</div><div class="v">${esc(data.sheet || '-')}</div></div>
+      <div class="metric"><div class="k">Imported</div><div class="v">${esc(turns.length)}</div></div>
+      <div class="metric"><div class="k">Rows</div><div class="v">${esc(data.row_count ?? 0)}</div></div>
+      <div class="metric"><div class="k">Header Row</div><div class="v">${esc(data.header_row || '-')}</div></div>
+      <div class="metric"><div class="k">Skipped</div><div class="v">${esc(skipped.length)}</div></div>
+    </div>
+    <div class="section">
+      <h2>Excel 解析命中</h2>
+      ${renderJson({
+        headers: data.headers || [],
+        detected,
+      })}
+    </div>
+    <div class="section">
+      <h2>导入消息预览（左侧可逐条修改）</h2>
+      ${turnRows ? `<div class="preview-grid">
+        <div class="preview-head">Turn</div>
+        <div class="preview-head">User Query / Media</div>
+        <div class="preview-head">Time</div>
+        ${turnRows}
+      </div>` : '<div class="empty">没有识别到可回放消息。请看下方原始行和跳过原因，通常是列名或角色列没有命中。</div>'}
+    </div>
+    <div class="section">
+      <h2>原始行样例</h2>
+      <pre>${esc(rawPreview || 'empty')}</pre>
+    </div>
+    ${skippedPreview ? `<div class="section"><h2>跳过行样例</h2><pre>${esc(skippedPreview)}</pre></div>` : ''}
+  `;
+}
+
+function parseBulkText() {
+  const raw = document.getElementById('bulk-text').value;
+  const lines = raw.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+  if (!lines.length) return;
+  clearTurns();
+  for (const line of lines) {
+    const parts = line.split('\t').map(x => x.trim());
+    let occurredAt = '';
+    let user = line;
+    let media = [];
+    let wait = document.getElementById('default-wait').value;
+    if (parts.length >= 2) {
+      occurredAt = parts[0];
+      user = parts[1] || '';
+      media = extractUrls(parts.slice(2).join(' '));
+      const maybeWait = parts[3];
+      if (maybeWait && !Number.isNaN(Number(maybeWait))) wait = Number(maybeWait);
+    } else {
+      media = extractUrls(line);
+      user = line.replace(/https?:\/\/\S+/g, '').trim();
+    }
+    addTurn(user, media, wait, occurredAt);
+  }
+  const data = { sheet: '粘贴文本', row_count: lines.length, turns: readTurns(), headers: ['发生时间', '用户消息', '图片URL', '等待秒'], raw_rows: lines.slice(0, 30).map((line, i) => ({ row: i + 1, values: [line] })), skipped_rows: [] };
+  importedMeta = data;
+  renderImportPreview(data);
+  document.getElementById('status').textContent = `已解析 ${turnElements().length} 轮，可在下方逐条编辑`;
+}
+
+function extractUrls(text) {
+  return [...String(text || '').matchAll(/https?:\/\/[^\s,，;；)）]+/g)].map(m => m[0]);
+}
+
+async function importXlsx() {
+  const input = document.getElementById('xlsx-file');
+  const file = input.files && input.files[0];
+  if (!file) return alert('请选择 Excel 文件');
+  const status = document.getElementById('status');
+  status.textContent = 'Excel 解析中...';
+  const form = new FormData();
+  form.append('file', file);
+  try {
+    const res = await fetch('/admin/scenario/import-xlsx', { method: 'POST', body: form });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    importedMeta = data;
+    clearTurns();
+    (data.turns || []).forEach(t => addTurn(t.user || '', t.media || [], t.wait_after_s || 0, t.occurred_at || ''));
+    renderImportPreview(data);
+    status.textContent = `已导入 ${turnElements().length} 轮 · sheet=${data.sheet || '-'}，可在下方逐条编辑`;
+  } catch (err) {
+    status.textContent = '导入失败';
+    alert(err.message);
+  }
+}
+
+function loadExample() {
+  document.getElementById('source-tenant').value = '395';
+  document.getElementById('source-session').value = 'main:session_395_1780476981576_T3X2ls';
+  document.getElementById('snapshot-at').value = '2026/6/10 0:59:24';
+  document.getElementById('test-tenant').value = '';
+  document.getElementById('default-wait').value = '0';
+  clearTurns();
+  addTurn(
+    '最近618我想换防晒，帮我看看这一款适不适合我',
+    ['https://mongjing-v1.tos-cn-guangzhou.volces.com/chat/images/session_395_1780476981576_T3X2ls/20260610/tmp_c86639cda0993ce5b151068e46e3cbb64d02b07b0adda024_1781024362235.jpg'],
+    0,
+    '2026/6/10 0:59:24'
+  );
+}
+
+async function runReplay() {
   const btn = document.getElementById('run');
   const status = document.getElementById('status');
+  const turns = readTurns();
+  if (!turns.length) return alert('至少需要一轮用户消息或图片 URL');
+
   let seed = {};
   try {
-    seed = readSeed();
+    seed = mergeSeed(buildSnapshotSeed(), readExtraSeed());
   } catch (err) {
     alert('Seed JSON 不合法：' + err.message);
     return;
   }
-  const windows = {};
-  let totalTurns = 0;
-  AGENTS.forEach(agent => {
-    const turns = readTurns(agent);
-    totalTurns += turns.length;
-    windows[agent] = { turns };
-  });
-  if (!totalTurns) {
-    alert('至少填写一个窗口的一轮 query 或图片 URL');
-    return;
+  if (!seed.from_snapshot) {
+    return alert('请填写源 Tenant、源 Session Key 和快照时间');
   }
+
+  const payload = {
+    tenant_key: document.getElementById('test-tenant').value.trim(),
+    wait_side_effects_s: Number(document.getElementById('default-wait').value || 0),
+    seed,
+    windows: {
+      main: { turns },
+      skin_diary: { turns: [] },
+      deep_report: { turns: [] },
+    },
+  };
+
   btn.disabled = true;
   status.textContent = '运行中...';
-  document.getElementById('results').innerHTML = '<div class="section"><h2>结果</h2><div class="empty">运行中，请等待主/子 Agent 生命周期结束。</div></div>';
-  const payload = {
-    initial_stage: document.getElementById('stage').value,
-    tenant_key: document.getElementById('tenant').value.trim(),
-    wait_side_effects_s: Number(document.getElementById('wait').value || 0),
-    seed,
-    windows,
-  };
+  document.getElementById('results').innerHTML = '<div class="section"><h2>结果</h2><div class="empty">回放运行中，请等待每轮 Agent 回复和后台等待窗口结束。</div></div>';
   try {
     const res = await fetch('/admin/scenario/suite/run', {
       method: 'POST',
@@ -420,9 +634,9 @@ async function runSuite() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || res.statusText);
     lastReport = data;
-    renderSuite(data);
+    renderReport(data);
     document.getElementById('download').disabled = false;
-    status.textContent = `完成：${data.verdict || 'DONE'}`;
+    status.textContent = `完成：${data.verdict || 'DONE'} · tenant=${data.tenant_key || ''}`;
   } catch (err) {
     status.textContent = '运行失败';
     document.getElementById('results').innerHTML = `<div class="section"><h2>错误</h2><pre>${esc(err.message)}</pre></div>`;
@@ -431,39 +645,23 @@ async function runSuite() {
   }
 }
 
-function renderSuite(report) {
-  const windows = report.windows || {};
-  const html = `
+function renderReport(report) {
+  const main = report.windows?.main || {};
+  const turns = main.turns || [];
+  const session = report.sessions?.main || {};
+  document.getElementById('results').innerHTML = `
     <div class="summary">
-      <div class="metric"><div class="k">Scenario</div><div class="v">${esc(report.scenario)}</div></div>
       <div class="metric"><div class="k">Tenant</div><div class="v">${esc(report.tenant_key)}</div></div>
-      <div class="metric"><div class="k">Stage</div><div class="v">${esc(report.initial_stage)}</div></div>
-      <div class="metric"><div class="k">Verdict</div><div class="v">${esc(report.verdict)}</div></div>
+      <div class="metric"><div class="k">Session</div><div class="v">${esc(main.session_key || '-')}</div></div>
+      <div class="metric"><div class="k">Verdict</div><div class="v">${esc(main.verdict || report.verdict)}</div></div>
+      <div class="metric"><div class="k">Turns</div><div class="v">${turns.length}</div></div>
       <div class="metric"><div class="k">Run Dir</div><div class="v">${esc(report.run_dir)}</div></div>
     </div>
-    <div class="window-results">
-      ${AGENTS.map(agent => renderWindow(agent, windows[agent] || {}, report.sessions?.[agent] || {})).join('')}
+    <div class="section">
+      <h2>会话窗口</h2>
+      ${renderSessionMessages(session)}
     </div>
-  `;
-  document.getElementById('results').innerHTML = html;
-}
-
-function renderWindow(agent, windowReport, session) {
-  const turns = windowReport.turns || [];
-  return `
-    <div class="window-card">
-      <div class="window-head">
-        <strong>${esc(AGENT_LABELS[agent])}</strong>
-        <span>${esc(windowReport.session_key || '-')} · ${esc(windowReport.verdict || 'SKIPPED')}</span>
-      </div>
-      <div class="window-body">
-        <div class="block">
-          <h3>Conversation Window</h3>
-          ${renderSessionMessages(session)}
-        </div>
-        ${turns.length ? turns.map(t => renderTurn(t, agent)).join('') : '<div class="empty">no scripted turn in this window</div>'}
-      </div>
-    </div>
+    ${turns.map(renderTurn).join('') || '<div class="section"><div class="empty">没有运行结果</div></div>'}
   `;
 }
 
@@ -471,15 +669,13 @@ function renderSessionMessages(session) {
   const messages = session.recent_messages || [];
   if (!messages.length) return '<div class="empty">no persisted message</div>';
   return `<div class="list">${messages.map(m => `
-    <div class="chat-msg">
-      <div class="role">#${esc(m.seq)} · ${esc(m.role)}${m.tool_name ? ' · ' + esc(m.tool_name) : ''}</div>
-      <div class="text">${esc(m.content || '(non-text/tool message)')}</div>
-    </div>
+    <div class="item">#${esc(m.seq)} · ${esc(m.role)}${m.tool_name ? ' · ' + esc(m.tool_name) : ''}
+${esc(m.created_at || '')}
+${esc(m.content || '(non-text/tool message)')}</div>
   `).join('')}</div>`;
 }
 
-function renderTurn(t, agent) {
-  const state = t.state_changes || {};
+function renderTurn(t) {
   return `
     <div class="turn-card">
       <div class="turn-title">
@@ -487,16 +683,13 @@ function renderTurn(t, agent) {
         <span class="${t.verdict === 'FAIL' ? 'badge fail' : 'badge'}">${esc(t.verdict || 'DONE')}</span>
       </div>
       <div class="turn-body">
-        <div class="block"><h3>User</h3><div class="text">${esc(t.user)}</div></div>
+        <div class="block"><h3>User</h3><div class="text">${esc(t.user || '')}</div></div>
         <div class="block"><h3>Assistant</h3><div class="text">${esc(t.reply_preview || '(empty)')}</div></div>
         <div class="block"><h3>Timing</h3>${renderTiming(t.timing || {}, t.first_token_reply)}</div>
-        <div class="block"><h3>Attention Packets</h3>${renderAttention(t.attention || [], t.prompt || [])}</div>
-        <div class="block"><h3>Tools / Gate</h3>${renderTools(t.tools || [])}</div>
-        <div class="block"><h3>Postprocess / Topic</h3>${renderStateChanges(state, t.runtime_tasks_created || [])}</div>
-        <div class="block"><h3>Business Jobs</h3>${renderBusinessJobs(t.business_jobs || {})}</div>
-        <div class="block"><h3>Subagent Dispatch Delta</h3>${renderSubagentDelta(state.subagent_session_delta || {})}</div>
+        <div class="block"><h3>Tools</h3>${renderTools(t.tools || [])}</div>
+        <div class="block"><h3>Runtime Tasks</h3>${renderJson(t.runtime_tasks_created || [])}</div>
         <details ${Number(t.turn) === 1 ? 'open' : ''}>
-          <summary>Prompt Capture ${Number(t.turn) === 1 ? '(首轮完整)' : '(后续关键片段)'}</summary>
+          <summary>Prompt Capture</summary>
           <div>${renderPrompt(t.prompt || [])}</div>
         </details>
       </div>
@@ -513,25 +706,6 @@ function renderTiming(timing, firstTokenReply) {
   </div>`;
 }
 
-function renderAttention(attention, promptCaptures) {
-  const actual = [];
-  attention.forEach(c => (c.packets || []).forEach(p => actual.push(p)));
-  if (!actual.length) {
-    const inferred = [];
-    promptCaptures.forEach(c => (c.attention_packets || []).forEach(p => {
-      if (p.emitted) inferred.push(p);
-    }));
-    if (!inferred.length) return '<div class="empty">no attention packet emitted</div>';
-    return `<div class="list">${inferred.map(p => renderAttentionItem(p, true)).join('')}</div>`;
-  }
-  return `<div class="list">${actual.map(p => renderAttentionItem(p, false)).join('')}</div>`;
-}
-
-function renderAttentionItem(p, inferred) {
-  return `<div class="item">${inferred ? '[inferred] ' : ''}${esc(p.source)} | ${esc(p.placement)} | ${esc(p.lifetime)} | priority=${esc(p.priority ?? '-')}
-${esc(p.content_preview || '')}</div>`;
-}
-
 function renderTools(tools) {
   if (!tools.length) return '<div class="empty">no tool called</div>';
   return `<div class="list">${tools.map(x => `
@@ -540,36 +714,6 @@ arguments=${esc(JSON.stringify(x.arguments || {}, null, 2))}
 result=${esc(JSON.stringify(x.result || {}, null, 2))}
 ${x.error ? 'error=' + esc(x.error) : ''}</div>
   `).join('')}</div>`;
-}
-
-function renderStateChanges(state, createdTasks) {
-  return `
-    <div class="list">
-      <div class="item">docs_changed=${esc(JSON.stringify(state.docs_changed || [], null, 2))}</div>
-      <div class="item">topic_changed=${esc(state.topic_changed)}
-topic_reminder_after=${esc(state.topic_reminder_after || '')}
-topic_state_after=${esc(JSON.stringify(state.topic_state_after || {}, null, 2))}</div>
-      <div class="item">runtime_tasks_created=${esc(JSON.stringify(createdTasks || [], null, 2))}</div>
-    </div>
-  `;
-}
-
-function renderBusinessJobs(jobs) {
-  return `<div class="list">
-    <div class="item">image_jobs_created=${esc(JSON.stringify(jobs.image_jobs_created || [], null, 2))}</div>
-    <div class="item">cron_jobs_created=${esc(JSON.stringify(jobs.cron_jobs_created || [], null, 2))}</div>
-    <div class="item">skin_diary_results_created=${esc(JSON.stringify(jobs.skin_diary_results_created || [], null, 2))}</div>
-  </div>`;
-}
-
-function renderSubagentDelta(delta) {
-  const names = Object.keys(delta || {});
-  if (!names.length) return '<div class="empty">no subagent snapshot</div>';
-  return `<div class="list">${names.map(name => {
-    const d = delta[name] || {};
-    return `<div class="item">${esc(name)}: +${esc(d.message_count_delta ?? 0)} messages (${esc(d.message_count_before ?? 0)} -> ${esc(d.message_count_after ?? 0)})
-new_messages=${esc(JSON.stringify(d.new_messages || [], null, 2))}</div>`;
-  }).join('')}</div>`;
 }
 
 function renderPrompt(captures) {
@@ -585,9 +729,12 @@ function renderPrompt(captures) {
 function renderPromptMessage(m) {
   const stable = m.stable_prefix_preview ? `\n\n[stable_prefix]\n${m.stable_prefix_preview}` : '';
   const dynamic = m.dynamic_tail_preview ? `\n\n[dynamic_tail]\n${m.dynamic_tail_preview}` : '';
-  const toolCalls = m.tool_calls ? `\n\n[tool_calls]\n${JSON.stringify(m.tool_calls, null, 2)}` : '';
   return `<div class="item">#${esc(m.idx)} ${esc(m.role)} · ${esc(m.content_kind)} · chars=${esc(m.text_chars ?? '')}
-${esc(m.text_preview || '')}${esc(stable)}${esc(dynamic)}${esc(toolCalls)}</div>`;
+${esc(m.text_preview || '')}${esc(stable)}${esc(dynamic)}</div>`;
+}
+
+function renderJson(value) {
+  return `<pre>${esc(JSON.stringify(value, null, 2))}</pre>`;
 }
 
 function fmtMs(v) {
@@ -601,12 +748,12 @@ function downloadJson() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${lastReport.scenario || 'scenario-suite-report'}.json`;
+  a.download = `${lastReport.scenario || 'scenario-replay-report'}.json`;
   a.click();
   URL.revokeObjectURL(url);
 }
 
-loadPreset('main');
+addTurn();
 </script>
 </body>
 </html>

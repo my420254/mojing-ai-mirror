@@ -8,14 +8,16 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import json
+import re
 import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, File, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from loguru import logger
 from starlette.requests import Request
@@ -96,7 +98,7 @@ def _scenario_from_admin_payload(body: dict) -> dict:
     raw_turns = body.get("turns") or []
     if not isinstance(raw_turns, list):
         raise ValueError("turns must be a list")
-    turns = _admin_turns_from_raw(raw_turns, max_turns=30)
+    turns = _admin_turns_from_raw(raw_turns, max_turns=200)
     if not turns:
         raise ValueError("至少需要一轮 query 或图片 URL")
 
@@ -138,14 +140,20 @@ def _admin_turns_from_raw(raw_turns: object, *, max_turns: int) -> list[dict]:
         if not user and not media:
             continue
         turn_no = len(turns) + 1
-        turns.append({
+        payload = {
             "user": user,
             "media": media,
             "phase": "measured",
             "measure": True,
             "capture_prompt": True,
             "capture_prompt_chars": 1_000_000 if turn_no == 1 else 120_000,
-        })
+            "hard_assertions": [{"reply_non_empty": True}],
+        }
+        if isinstance(item, dict):
+            wait_after = item.get("wait_after_s", item.get("wait_side_effects_s", item.get("delay_s")))
+            if wait_after not in (None, ""):
+                payload["wait_side_effects_s"] = float(wait_after)
+        turns.append(payload)
     return turns
 
 
@@ -170,7 +178,7 @@ def _scenario_suite_from_admin_payload(body: dict) -> dict:
             raw_turns = raw.get("turns") or []
         else:
             raw_turns = []
-        turns = _admin_turns_from_raw(raw_turns, max_turns=30) if raw_turns else []
+        turns = _admin_turns_from_raw(raw_turns, max_turns=200) if raw_turns else []
         total_turns += len(turns)
         windows[agent] = {
             "agent": agent,
@@ -219,6 +227,664 @@ def _normalize_media(raw: object) -> list[str]:
     if isinstance(raw, list):
         return [str(item).strip() for item in raw if str(item or "").strip()]
     return []
+
+
+_URL_RE = re.compile(r"https?://[^\s,，;；)）\"'\\\\]+")
+_TIME_TEXT_RE = re.compile(r"^\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}")
+_TIME_HEADERS = {
+    "发生时间", "时间", "发送时间", "消息时间", "创建时间", "create_time",
+    "created_at", "createdat", "time", "timestamp",
+}
+_USER_HEADERS = {
+    "user query", "user_query", "query", "用户消息", "用户输入", "用户发送消息",
+    "用户发送的消息", "用户说", "用户query", "用户 query", "用户提问",
+    "消息内容", "文本内容", "内容", "消息", "发送内容", "对话内容",
+    "问题", "text", "content", "body",
+}
+_MEDIA_HEADERS = {
+    "图片", "图片url", "图片 url", "image", "image_url", "image url",
+    "media", "media_url", "url", "图片链接", "图片地址", "附件", "素材",
+    "voice_url", "voice url",
+}
+_WAIT_HEADERS = {"等待秒", "等待时间", "间隔秒", "间隔时间", "delay", "delay_s", "wait", "wait_s"}
+_ROLE_HEADERS = {"角色", "发送方", "消息角色", "role", "from", "sender"}
+_RAW_HEADERS = {"raw", "原始数据", "payload"}
+_MESSAGE_TYPE_HEADERS = {"message_type", "messagetype", "消息类型", "类型"}
+_VOICE_TEXT_HEADERS = {"voice_text", "voice text", "语音文字", "语音文本"}
+_USER_ROLE_VALUES = {"user", "human", "用户", "客户", "用户消息", "用户发送", "真人用户"}
+_ASSISTANT_ROLE_VALUES = {
+    "assistant", "agent", "ai", "bot", "机器人", "助手", "主agent",
+    "主 agent", "agent回复", "assistant回复",
+}
+
+
+def _normalize_header(value: Any) -> str:
+    return str(value or "").strip().lower().replace("\n", "").replace("：", ":")
+
+
+def _compact_header(value: str) -> str:
+    return re.sub(r"[\s_\-:：/]+", "", value.lower())
+
+
+def _find_header_cols(headers: list[str], exact: set[str], contains: tuple[str, ...] = ()) -> list[int]:
+    exact_compact = {_compact_header(item) for item in exact}
+    cols: list[int] = []
+    for idx, header in enumerate(headers):
+        compact = _compact_header(header)
+        if header in exact or compact in exact_compact:
+            cols.append(idx)
+            continue
+        if any(token in header or _compact_header(token) in compact for token in contains):
+            cols.append(idx)
+    return cols
+
+
+def _extract_urls(value: Any) -> list[str]:
+    text = str(value or "").strip()
+    if not text:
+        return []
+    return [item.strip() for item in _URL_RE.findall(text) if item.strip()]
+
+
+def _strip_urls(value: Any) -> str:
+    return _URL_RE.sub("", _stringify_cell(value)).strip(" \t\r\n,，;；")
+
+
+def _stringify_cell(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, datetime):
+        return value.strftime("%Y-%m-%d %H:%M:%S")
+    return str(value).strip()
+
+
+def _looks_like_time_cell(value: Any) -> bool:
+    if isinstance(value, datetime):
+        return True
+    text = _stringify_cell(value)
+    return bool(_TIME_TEXT_RE.search(text))
+
+
+def _parse_wait_seconds(value: Any) -> float:
+    if value in (None, ""):
+        return 0
+    if isinstance(value, (int, float)):
+        return max(float(value), 0)
+    text = _stringify_cell(value)
+    match = re.search(r"-?\d+(?:\.\d+)?", text)
+    if not match:
+        return 0
+    return max(float(match.group(0)), 0)
+
+
+def _loads_jsonish(value: Any) -> Any:
+    text = _stringify_cell(value)
+    if not text or text[:1] not in "{[":
+        return None
+    try:
+        return json.loads(text)
+    except Exception:
+        return None
+
+
+def _text_from_message_content(content: Any) -> str:
+    if isinstance(content, str):
+        text = _strip_urls(content)
+        return "" if not text or not re.search(r"[\u4e00-\u9fffA-Za-z]", text) else text
+    if isinstance(content, list):
+        parts: list[str] = []
+        for item in content:
+            if not isinstance(item, dict):
+                continue
+            if item.get("type") == "text" or "text" in item:
+                text = _text_from_message_content(item.get("text"))
+                if text:
+                    parts.append(text)
+        return "\n".join(parts).strip()
+    return ""
+
+
+def _extract_user_text_from_raw(value: Any) -> str:
+    payload = _loads_jsonish(value)
+    if not isinstance(payload, dict):
+        return ""
+    for key in ("content", "voice_text"):
+        text = _text_from_message_content(payload.get(key))
+        if text:
+            return text
+    for key in ("content_json", "message_json"):
+        nested = _loads_jsonish(payload.get(key))
+        if isinstance(nested, dict):
+            text = _text_from_message_content(nested.get("content"))
+            if text:
+                return text
+    return ""
+
+
+def _is_persisted_session_user_row(values: list[Any], raw_cols: list[int], message_type_cols: list[int]) -> bool:
+    has_empty_message_type = bool(message_type_cols) and all(
+        idx >= len(values) or not _stringify_cell(values[idx])
+        for idx in message_type_cols
+    )
+    if not has_empty_message_type:
+        return False
+    for idx in raw_cols:
+        if idx >= len(values):
+            continue
+        payload = _loads_jsonish(values[idx])
+        if isinstance(payload, dict) and payload.get("session_key") and payload.get("seq") is not None:
+            return True
+    return False
+
+
+def _role_kind(value: Any) -> str:
+    text = _normalize_header(value)
+    compact = _compact_header(text)
+    if not compact:
+        return ""
+    user_values = {_compact_header(item) for item in _USER_ROLE_VALUES}
+    assistant_values = {_compact_header(item) for item in _ASSISTANT_ROLE_VALUES}
+    if compact in user_values or any(token in compact for token in ("user", "human", "用户", "客户")):
+        return "user"
+    if compact in assistant_values or any(token in compact for token in ("assistant", "agent", "bot", "助手", "机器人")):
+        return "assistant"
+    return ""
+
+
+def _is_role_label(value: Any) -> bool:
+    compact = _compact_header(_normalize_header(value))
+    if not compact:
+        return False
+    role_values = {_compact_header(item) for item in (_USER_ROLE_VALUES | _ASSISTANT_ROLE_VALUES)}
+    return compact in role_values
+
+
+def _best_fallback_user_cell(values: list[Any], headers: list[str]) -> str:
+    best_score = 0
+    best_text = ""
+    noisy_headers = {
+        "tenant", "tenantkey", "tenantid", "userid", "session", "sessionkey",
+        "sessionid", "id", "序号", "轮次",
+    }
+    for idx, value in enumerate(values):
+        header = headers[idx] if idx < len(headers) else ""
+        compact_header = _compact_header(header)
+        text = _strip_urls(value)
+        if not text or _looks_like_time_cell(value) or _is_role_label(value):
+            continue
+        if compact_header in {
+            _compact_header(item)
+            for item in _TIME_HEADERS | _MEDIA_HEADERS | _WAIT_HEADERS | _ROLE_HEADERS | _MESSAGE_TYPE_HEADERS | _VOICE_TEXT_HEADERS
+        }:
+            continue
+        if compact_header in noisy_headers or compact_header in {_compact_header(item) for item in _RAW_HEADERS}:
+            continue
+        score = min(len(text), 200)
+        if any(token in header for token in ("消息", "内容", "query", "文本", "问题", "提问", "发送")):
+            score += 80
+        if re.search(r"[\u4e00-\u9fffA-Za-z]", text):
+            score += 20
+        if _extract_urls(value):
+            score -= 20
+        if score > best_score:
+            best_score = score
+            best_text = text
+    return best_text
+
+
+def _parse_xlsx_turns(file_bytes: bytes) -> dict[str, Any]:
+    try:
+        from openpyxl import load_workbook
+    except Exception as exc:
+        raise RuntimeError("当前 Python 环境缺少 openpyxl，无法解析 xlsx") from exc
+
+    # Some exported product-test workbooks carry stale sheet dimension metadata.
+    # openpyxl read_only mode trusts that metadata and may only expose A1.
+    workbook = load_workbook(io.BytesIO(file_bytes), read_only=False, data_only=True)
+    sheet = workbook.active
+    rows = list(sheet.iter_rows(values_only=True))
+    if not rows:
+        return {"sheet": sheet.title, "turns": [], "headers": [], "row_count": 0, "raw_rows": [], "skipped_rows": []}
+
+    header_index = 0
+    headers = [_normalize_header(v) for v in rows[0]]
+    for idx, row in enumerate(rows[:10]):
+        normalized = [_normalize_header(v) for v in row]
+        if (
+            _find_header_cols(normalized, _USER_HEADERS, ("消息", "内容", "query", "文本", "问题", "提问"))
+            or _find_header_cols(normalized, _TIME_HEADERS, ("时间", "time"))
+            or _find_header_cols(normalized, _MEDIA_HEADERS, ("图片", "image", "url", "附件"))
+            or _find_header_cols(normalized, _WAIT_HEADERS, ("等待", "间隔", "delay", "wait"))
+        ):
+            header_index = idx
+            headers = normalized
+            break
+
+    time_cols = _find_header_cols(headers, _TIME_HEADERS, ("时间", "time"))
+    user_cols = _find_header_cols(headers, _USER_HEADERS, ("消息", "内容", "query", "文本", "问题", "提问"))
+    media_cols = _find_header_cols(headers, _MEDIA_HEADERS, ("图片", "image", "url", "附件", "素材"))
+    wait_cols = _find_header_cols(headers, _WAIT_HEADERS, ("等待", "间隔", "delay", "wait"))
+    role_cols = _find_header_cols(headers, _ROLE_HEADERS, ("角色", "发送方", "role", "sender"))
+    raw_cols = _find_header_cols(headers, _RAW_HEADERS, ("raw",))
+    message_type_cols = _find_header_cols(headers, _MESSAGE_TYPE_HEADERS, ("message_type", "消息类型"))
+    voice_text_cols = _find_header_cols(headers, _VOICE_TEXT_HEADERS, ("voice_text", "语音"))
+
+    turns: list[dict[str, Any]] = []
+    skipped_rows: list[dict[str, Any]] = []
+    raw_rows: list[dict[str, Any]] = []
+    for row_no, row in enumerate(rows[header_index + 1 :], start=header_index + 2):
+        values = list(row)
+        if len(raw_rows) < 30 and any(_stringify_cell(v) for v in values):
+            raw_rows.append({"row": row_no, "values": [_stringify_cell(v) for v in values]})
+
+        role = ""
+        role_text = ""
+        for idx in role_cols:
+            if idx < len(values):
+                role_text = _stringify_cell(values[idx])
+                role = _role_kind(values[idx])
+                if role:
+                    break
+        if role_cols and role != "user":
+            if len(skipped_rows) < 30 and any(_stringify_cell(v) for v in values):
+                reason = "assistant_row" if role == "assistant" else f"non_user_role:{role_text or '-'}"
+                skipped_rows.append({"row": row_no, "reason": reason, "values": [_stringify_cell(v) for v in values]})
+            continue
+        if _is_persisted_session_user_row(values, raw_cols, message_type_cols):
+            if len(skipped_rows) < 30:
+                skipped_rows.append({"row": row_no, "reason": "persisted_duplicate_user_row", "values": [_stringify_cell(v) for v in values]})
+            continue
+        if role == "assistant":
+            if len(skipped_rows) < 30:
+                skipped_rows.append({"row": row_no, "reason": "assistant_row", "values": [_stringify_cell(v) for v in values]})
+            continue
+
+        user = ""
+        for idx in user_cols:
+            if idx < len(values):
+                candidate = _strip_urls(values[idx])
+                if candidate:
+                    user = candidate
+                    break
+        if not user:
+            for idx in voice_text_cols:
+                if idx < len(values):
+                    candidate = _strip_urls(values[idx])
+                    if candidate:
+                        user = candidate
+                        break
+        if not user:
+            for idx in raw_cols:
+                if idx < len(values):
+                    candidate = _extract_user_text_from_raw(values[idx])
+                    if candidate:
+                        user = candidate
+                        break
+        if not user:
+            user = _best_fallback_user_cell(values, headers)
+
+        media: list[str] = []
+        for idx in media_cols:
+            if idx < len(values):
+                media.extend(_extract_urls(values[idx]))
+        for value in values:
+            media.extend(_extract_urls(value))
+        media = list(dict.fromkeys(media))
+
+        occurred_at = ""
+        for idx in time_cols:
+            if idx < len(values):
+                occurred_at = _stringify_cell(values[idx])
+                if occurred_at:
+                    break
+
+        wait_after_s = 0.0
+        for idx in wait_cols:
+            if idx < len(values):
+                wait_after_s = _parse_wait_seconds(values[idx])
+                if wait_after_s:
+                    break
+
+        if not user and not media:
+            if len(skipped_rows) < 30 and any(_stringify_cell(v) for v in values):
+                skipped_rows.append({"row": row_no, "reason": "empty_or_unrecognized", "values": [_stringify_cell(v) for v in values]})
+            continue
+        turns.append({
+            "row": row_no,
+            "occurred_at": occurred_at,
+            "user": user,
+            "media": media,
+            "wait_after_s": wait_after_s,
+        })
+
+    return {
+        "sheet": sheet.title,
+        "headers": headers,
+        "header_row": header_index + 1,
+        "row_count": max(len(rows) - header_index - 1, 0),
+        "detected": {
+            "time_cols": time_cols,
+            "user_cols": user_cols,
+            "media_cols": media_cols,
+            "wait_cols": wait_cols,
+            "role_cols": role_cols,
+            "raw_cols": raw_cols,
+            "message_type_cols": message_type_cols,
+            "voice_text_cols": voice_text_cols,
+        },
+        "raw_rows": raw_rows,
+        "skipped_rows": skipped_rows,
+        "turns": turns,
+    }
+
+
+def _admin_source_session_key(value: str) -> str:
+    session = str(value or "").strip()
+    if session and ":" not in session:
+        return f"main:{session}"
+    return session
+
+
+def _jsonish(value: Any) -> Any:
+    if value is None:
+        return None
+    if isinstance(value, (dict, list, int, float, bool)):
+        return value
+    if isinstance(value, datetime):
+        return value.strftime("%Y-%m-%d %H:%M:%S")
+    text = str(value)
+    if not text:
+        return ""
+    if text[:1] in "{[":
+        try:
+            return json.loads(text)
+        except Exception:
+            return text
+    return text
+
+
+def _short_text(value: Any, limit: int = 500) -> str:
+    if value is None:
+        return ""
+    text = value if isinstance(value, str) else json.dumps(_jsonish(value), ensure_ascii=False)
+    return text if len(text) <= limit else text[:limit] + "..."
+
+
+async def _snapshot_preview(db, *, tenant_key: str, session_key: str, snapshot_at: str) -> dict[str, Any]:
+    from script.runner.runner import _normalize_snapshot_at, _resolve_snapshot_cutoff
+
+    tenant_key = str(tenant_key or "").strip()
+    session_key = _admin_source_session_key(session_key)
+    snapshot_at = _normalize_snapshot_at(snapshot_at)
+    if not tenant_key or not session_key or not snapshot_at:
+        raise ValueError("tenant_key、session_key、snapshot_at 都不能为空")
+
+    cutoff = await _resolve_snapshot_cutoff(
+        db,
+        src_tenant=tenant_key,
+        src_session=session_key,
+        snapshot_at=snapshot_at,
+        inclusive=False,
+    )
+
+    async with db.acquire() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                """
+                SELECT tenant_key, session_key, session_type, origin_session_key,
+                       channel, title, is_primary, last_consolidated, created_at, updated_at
+                FROM nb_sessions
+                WHERE tenant_key=%s AND session_key=%s
+                LIMIT 1
+                """,
+                (tenant_key, session_key),
+            )
+            session_row = await cur.fetchone()
+
+            await cur.execute(
+                """
+                SELECT seq, role, tool_name, message_json, created_at
+                FROM nb_session_messages
+                WHERE tenant_key=%s AND session_key=%s AND seq<=%s
+                ORDER BY seq ASC
+                """,
+                (tenant_key, session_key, cutoff),
+            )
+            message_rows = await cur.fetchall()
+
+            await cur.execute(
+                """
+                SELECT doc_type, doc_name, content, version_no, change_source, created_at
+                FROM nb_tenant_document_versions
+                WHERE tenant_key=%s AND created_at<=%s
+                ORDER BY doc_type, doc_name, version_no DESC
+                """,
+                (tenant_key, snapshot_at),
+            )
+            doc_version_rows = await cur.fetchall()
+
+            await cur.execute(
+                """
+                SELECT source, memory_type, topic, description, content, created_at, updated_at
+                FROM nb_memory_entries
+                WHERE tenant_key=%s AND created_at<=%s
+                ORDER BY created_at ASC
+                LIMIT 200
+                """,
+                (tenant_key, snapshot_at),
+            )
+            memory_rows = await cur.fetchall()
+
+            await cur.execute(
+                """
+                SELECT profile_id, session_key, image_url, analysis_id, overall_state,
+                       skin_attribute_json, advantages_json, signals_json, sync_status, created_at
+                FROM nb_tenant_skin_profiles
+                WHERE tenant_key=%s AND created_at<=%s
+                ORDER BY created_at DESC
+                LIMIT 10
+                """,
+                (tenant_key, snapshot_at),
+            )
+            profile_rows = await cur.fetchall()
+
+            await cur.execute(
+                """
+                SELECT id, state, summary, chips, analyzed_at, create_time
+                FROM nb_skin_diary_results
+                WHERE tenant_key=%s AND deleted=0 AND create_time<=%s
+                ORDER BY create_time DESC
+                LIMIT 10
+                """,
+                (tenant_key, snapshot_at),
+            )
+            diary_rows = await cur.fetchall()
+
+            await cur.execute(
+                """
+                SELECT id, brand, product_name, category, in_cabinet,
+                       usage_status, commercial_image, user_photo, create_time
+                FROM nb_skincare_cabinet_product
+                WHERE user_id=%s AND deleted=0 AND create_time<=%s
+                ORDER BY create_time ASC
+                LIMIT 200
+                """,
+                (tenant_key, snapshot_at),
+            )
+            cabinet_rows = await cur.fetchall()
+
+            await cur.execute(
+                """
+                SELECT report_id, session_id, status, summary, create_time
+                FROM nb_slow_model_reports
+                WHERE user_id=%s AND deleted=0 AND status='done' AND create_time<=%s
+                ORDER BY create_time DESC
+                LIMIT 5
+                """,
+                (tenant_key, snapshot_at),
+            )
+            report_rows = await cur.fetchall()
+
+            await cur.execute(
+                """
+                SELECT job_id, session_key, image_ref, focus, status, summary_text, created_at
+                FROM nb_image_analysis_jobs
+                WHERE tenant_key=%s AND status IN ('succeeded','user_md_synced') AND created_at<=%s
+                ORDER BY created_at DESC
+                LIMIT 10
+                """,
+                (tenant_key, snapshot_at),
+            )
+            image_rows = await cur.fetchall()
+
+            await cur.execute(
+                """
+                SELECT journey_json, primary_session_key, last_user_activity_at, updated_at
+                FROM nb_tenant_state
+                WHERE tenant_key=%s
+                LIMIT 1
+                """,
+                (tenant_key,),
+            )
+            state_row = await cur.fetchone()
+
+    docs: dict[tuple[Any, Any], Any] = {}
+    for row in doc_version_rows:
+        key = (row[0], row[1])
+        if key not in docs:
+            docs[key] = row
+
+    messages = []
+    for row in message_rows[-120:]:
+        parsed = _jsonish(row[3])
+        content = parsed.get("content") if isinstance(parsed, dict) else ""
+        messages.append({
+            "seq": row[0],
+            "role": row[1],
+            "tool_name": row[2],
+            "created_at": str(row[4]) if row[4] else "",
+            "content": _short_text(content, 700),
+        })
+
+    return {
+        "source": {
+            "tenant_key": tenant_key,
+            "session_key": session_key,
+            "snapshot_at": snapshot_at,
+            "msg_seq_cutoff": cutoff,
+        },
+        "session": {
+            "exists": bool(session_row),
+            "row": {
+                "tenant_key": session_row[0],
+                "session_key": session_row[1],
+                "session_type": session_row[2],
+                "origin_session_key": session_row[3],
+                "channel": session_row[4],
+                "title": session_row[5],
+                "is_primary": session_row[6],
+                "last_consolidated": session_row[7],
+                "created_at": str(session_row[8]) if session_row[8] else "",
+                "updated_at": str(session_row[9]) if session_row[9] else "",
+            } if session_row else None,
+        },
+        "messages": {
+            "count_before_cutoff": len(message_rows),
+            "showing_last": len(messages),
+            "items": messages,
+        },
+        "documents": [
+            {
+                "doc_type": row[0],
+                "doc_name": row[1],
+                "version_no": row[3],
+                "change_source": row[4],
+                "created_at": str(row[5]) if row[5] else "",
+                "content": str(row[2] or ""),
+            }
+            for row in docs.values()
+        ],
+        "memories": [
+            {
+                "source": row[0],
+                "memory_type": row[1],
+                "topic": row[2],
+                "description": row[3],
+                "content": row[4],
+                "created_at": str(row[5]) if row[5] else "",
+                "updated_at": str(row[6]) if row[6] else "",
+            }
+            for row in memory_rows
+        ],
+        "skin_profiles": [
+            {
+                "profile_id": row[0],
+                "session_key": row[1],
+                "image_url": row[2],
+                "analysis_id": row[3],
+                "overall_state": row[4],
+                "skin_attribute": _jsonish(row[5]),
+                "advantages": _jsonish(row[6]),
+                "signals": _jsonish(row[7]),
+                "sync_status": row[8],
+                "created_at": str(row[9]) if row[9] else "",
+            }
+            for row in profile_rows
+        ],
+        "skin_diaries": [
+            {
+                "id": row[0],
+                "state": row[1],
+                "summary": row[2],
+                "chips": _jsonish(row[3]),
+                "analyzed_at": str(row[4]) if row[4] else "",
+                "create_time": str(row[5]) if row[5] else "",
+            }
+            for row in diary_rows
+        ],
+        "cabinet_products": [
+            {
+                "id": row[0],
+                "brand": row[1],
+                "product_name": row[2],
+                "category": row[3],
+                "in_cabinet": row[4],
+                "usage_status": row[5],
+                "commercial_image": row[6],
+                "user_photo": row[7],
+                "create_time": str(row[8]) if row[8] else "",
+            }
+            for row in cabinet_rows
+        ],
+        "deep_reports": [
+            {
+                "report_id": row[0],
+                "session_id": row[1],
+                "status": row[2],
+                "summary": row[3],
+                "create_time": str(row[4]) if row[4] else "",
+            }
+            for row in report_rows
+        ],
+        "image_jobs": [
+            {
+                "job_id": row[0],
+                "session_key": row[1],
+                "image_ref": row[2],
+                "focus": row[3],
+                "status": row[4],
+                "summary_text": row[5],
+                "created_at": str(row[6]) if row[6] else "",
+            }
+            for row in image_rows
+        ],
+        "tenant_state": {
+            "journey": _jsonish(state_row[0]) if state_row else None,
+            "primary_session_key": state_row[1] if state_row else "",
+            "last_user_activity_at": str(state_row[2]) if state_row and state_row[2] else "",
+            "updated_at": str(state_row[3]) if state_row and state_row[3] else "",
+        },
+    }
 
 
 def make_admin_router(
@@ -279,6 +945,40 @@ def make_admin_router(
         """返回多轮对话测试台页面。"""
         from admin.scenario_page import SCENARIO_HTML_PAGE
         return HTMLResponse(SCENARIO_HTML_PAGE)
+
+    @router.post("/scenario/import-xlsx")
+    async def import_scenario_xlsx(file: UploadFile = File(...)):
+        """解析产品测试 Excel，把用户消息和图片 URL 转成 Scenario turns。"""
+        filename = str(file.filename or "")
+        if not filename.lower().endswith((".xlsx", ".xlsm")):
+            return JSONResponse({"error": "请上传 .xlsx / .xlsm 文件"}, status_code=400)
+        try:
+            payload = _parse_xlsx_turns(await file.read())
+        except Exception as exc:
+            logger.exception("admin scenario import xlsx failed")
+            return JSONResponse({"error": str(exc)}, status_code=500)
+        return JSONResponse(payload)
+
+    @router.post("/scenario/snapshot-preview")
+    async def scenario_snapshot_preview(request: Request):
+        """只读预览指定 tenant/session/时间点会被快照克隆的数据库状态。"""
+        if db is None:
+            return JSONResponse({"error": "db not configured"}, status_code=503)
+        try:
+            body = await request.json()
+        except Exception as exc:
+            return JSONResponse({"error": f"bad request: {exc}"}, status_code=400)
+        try:
+            payload = await _snapshot_preview(
+                db,
+                tenant_key=str(body.get("tenant_key") or body.get("tenant") or "").strip(),
+                session_key=str(body.get("session_key") or body.get("session") or "").strip(),
+                snapshot_at=str(body.get("snapshot_at") or body.get("snapshotAt") or "").strip(),
+            )
+        except Exception as exc:
+            logger.exception("admin scenario snapshot preview failed")
+            return JSONResponse({"error": str(exc)}, status_code=500)
+        return JSONResponse(payload)
 
     @router.get("/prompt")
     async def get_prompt(file: str = ""):

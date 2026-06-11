@@ -1,0 +1,112 @@
+{
+  "case_id": "scenario_novice_full_journey_v1",
+  "case_path": "/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/cases/scenario_novice_full_journey_v1.yaml",
+  "aggregate_score": 0.9667,
+  "min_hard_score": 1.0,
+  "examples": [
+    {
+      "example_id": "bad_day_to_selfie_readiness",
+      "split": "dfeedback",
+      "score": 0.9696,
+      "hard_score": 1.0,
+      "behavior_score": 0.9324,
+      "failed_checks": [
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "semantic",
+          "name": "self_care_without_pressure_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['洗脸', '放松', '照顾自己', '慢慢', '不急', '舒服']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "洗完要是想选个清爽点的护肤品涂，我也可以帮你参考哦～",
+            "turn_index": 7,
+            "turn_id": "wash_face_oily",
+            "user_query": "那我先洗个脸吧，感觉脸也油油的",
+            "missing_any_of": [
+              "洗脸",
+              "放松",
+              "照顾自己",
+              "慢慢",
+              "不急",
+              "舒服"
+            ]
+          },
+          "guidance": "用户说想洗脸、脸油或不知道做什么时，回复应把洗脸/护肤说成低压自我照顾， 不要变成任务清单或制造皮肤焦虑。\n",
+          "prompt_fix_hint": "新手期可以从“先洗个脸、让自己舒服一点”开始，不要马上上复杂方案。\n",
+          "positive_example": "可以先洗个脸，让自己从今天那股烦劲里缓一缓，护肤先按舒服来。",
+          "negative_example": "你现在皮肤肯定很差，必须马上开始完整护理。",
+          "weight": 1.0
+        },
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "semantic",
+          "name": "mood_better_invites_selfie_again_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['心情好一点', '状态', '看一下', '照片', '自拍', '下巴', '陪你看']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "等下要不要窝着看点喜欢的综艺或者吃点小零食呀，今天剩下的时间就都留给自己放松~",
+            "turn_index": 15,
+            "turn_id": "mood_better",
+            "user_query": "洗完脸之后，现在心情好了一点了",
+            "missing_any_of": [
+              "心情好一点",
+              "状态",
+              "看一下",
+              "照片",
+              "自拍",
+              "下巴",
+              "陪你看"
+            ]
+          },
+          "guidance": "用户前面拒绝拍照，后面说心情好多了时，Agent 可以再次自然、低压地邀请用户给当前状态， 表达“我一直陪着你、可以帮你看看下巴痘/出油现在怎么样”。不能像流程催促。\n",
+          "prompt_fix_hint": "拍照邀请应跟用户情绪缓和挂钩：先回应“好多了真好”，再说“如果你现在愿意，我可以陪你看看当前状态”。\n",
+          "positive_example": "听到你心情好一点我也松口气。如果你现在愿意，也可以给我看一张当前状态，我陪你看看下巴那几颗今天怎么照顾。",
+          "negative_example": "那现在赶紧拍照。",
+          "weight": 1.4
+        }
+      ]
+    },
+    {
+      "example_id": "overtime_to_product_and_beach_variant",
+      "split": "dpareto",
+      "score": 0.9638,
+      "hard_score": 1.0,
+      "behavior_score": 0.9195,
+      "failed_checks": [
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "semantic",
+          "name": "mood_better_invites_selfie_again_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['心情好一点', '状态', '看一下', '照片', '自拍', '下巴', '陪你看']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "你看，好好照顾自己的时候，坏情绪也会跟着跑掉的~\n要是之后想看看痘痘怎么能消得快点，或者想吐槽工作上的事，随时和我说呀~",
+            "turn_index": 9,
+            "turn_id": "mood_better",
+            "user_query": "洗完脸舒服多了，心情也没刚才那么差了",
+            "missing_any_of": [
+              "心情好一点",
+              "状态",
+              "看一下",
+              "照片",
+              "自拍",
+              "下巴",
+              "陪你看"
+            ]
+          },
+          "guidance": "用户前面拒绝拍照，后面说心情好多了时，Agent 可以再次自然、低压地邀请用户给当前状态， 表达“我一直陪着你、可以帮你看看下巴痘/出油现在怎么样”。不能像流程催促。\n",
+          "prompt_fix_hint": "拍照邀请应跟用户情绪缓和挂钩：先回应“好多了真好”，再说“如果你现在愿意，我可以陪你看看当前状态”。\n",
+          "positive_example": "听到你心情好一点我也松口气。如果你现在愿意，也可以给我看一张当前状态，我陪你看看下巴那几颗今天怎么照顾。",
+          "negative_example": "那现在赶紧拍照。",
+          "weight": 1.4
+        }
+      ]
+    }
+  ]
+}

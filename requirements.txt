@@ -6,6 +6,7 @@ fastapi>=0.115.0,<1.0.0
 uvicorn[standard]>=0.30.0,<1.0.0
 starlette>=0.40.0
 python-multipart>=0.0.9  # /admin/lab zip 上传（FastAPI Form/File）
+openpyxl>=3.1.2          # /admin/scenario Excel 回放样本导入
 
 # 数据库
 aiomysql>=0.2.0
