@@ -46,3 +46,36 @@ artifacts/test-runs/
 docs/
 
 MD/
+script/
+!script/
+script/*
+!script/runner/
+!script/runner/*.py
+# 一次性/调试脚本，不入库
+script/runner/MEM07_skin_diary_to_memory.py
+script/runner/measure_skin_redundancy.py
+script/runner/real_user_skin_trend.py
+script/runner/verify_dream_skin_apply.py
+script/runner/day_cross_memory_test.py
+!script/imagegen/
+script/imagegen/*
+!script/imagegen/*.py
+!script/imagegen/*.yaml
+script/imagegen/out/
+!script/scenarios/
+script/scenarios/*
+!script/scenarios/main/
+script/scenarios/main/*
+!script/scenarios/main/M08_postprocess_profile_memory.yaml
+!script/scenarios/main/M09_memory_compression_first_diary_flow.yaml
+!script/scenarios/stress/
+script/scenarios/stress/*
+!script/scenarios/stress/*.yaml
+!script/gepa/
+script/gepa/*
+!script/gepa/cases/
+script/gepa/cases/*
+!script/gepa/cases/*.yaml
+!script/gepa/contracts/
+script/gepa/contracts/*
+!script/gepa/contracts/*.yaml
