@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -118,7 +119,35 @@ def _scenario_from_admin_payload(body: dict) -> dict:
     seed = body.get("seed")
     if isinstance(seed, dict) and seed:
         scenario["seed"] = seed
+    scenario.update(_admin_replay_entry_from_payload(body))
     return scenario
+
+
+def _admin_replay_entry_from_payload(body: dict) -> dict[str, Any]:
+    raw_surface = str(body.get("replay_surface") or body.get("entry") or "app_chat").strip().lower()
+    if raw_surface in {"v1", "v1_device", "device", "hardware", "hardware_v1"}:
+        device_id = str(body.get("device_id") or body.get("deviceId") or "").strip()
+        device_code = str(body.get("device_code") or body.get("deviceCode") or "").strip()
+        custom = dict(body.get("custom") or {}) if isinstance(body.get("custom"), dict) else {}
+        if device_id:
+            custom["device_id"] = device_id
+        if device_code:
+            custom["device_code"] = device_code
+        return {
+            "replay_surface": "v1_device",
+            "protocol": "v1_chat_completions",
+            "endpoint": "/v1/chat/completions",
+            "prompt_surface": "device",
+            "device_id": device_id,
+            "device_code": device_code,
+            "custom": custom,
+        }
+    return {
+        "replay_surface": "app_chat",
+        "protocol": "agent_chat",
+        "endpoint": "/agent/chat",
+        "prompt_surface": "app",
+    }
 
 
 def _admin_turns_from_raw(raw_turns: object, *, max_turns: int) -> list[dict]:
@@ -199,6 +228,7 @@ def _scenario_suite_from_admin_payload(body: dict) -> dict:
         "initial_stage": stage,
         "wait_side_effects_s": wait_s,
         "seed": seed if isinstance(seed, dict) else {},
+        "replay": _admin_replay_entry_from_payload(body),
         "windows": windows,
     }
 
@@ -251,6 +281,16 @@ _ROLE_HEADERS = {"角色", "发送方", "消息角色", "role", "from", "sender"
 _RAW_HEADERS = {"raw", "原始数据", "payload"}
 _MESSAGE_TYPE_HEADERS = {"message_type", "messagetype", "消息类型", "类型"}
 _VOICE_TEXT_HEADERS = {"voice_text", "voice text", "语音文字", "语音文本"}
+_ASSISTANT_HEADERS = {
+    "agent输出", "agent output", "agent回复", "assistant", "assistant_reply",
+    "assistant reply", "模型回复", "回复", "原始agent回复", "产品测试agent回复",
+}
+_TOOL_NAME_HEADERS = {"tool_name", "tool name", "工具名", "工具"}
+_REVIEW_MODE_HEADERS = {
+    "标注类型", "标注", "评分标注", "评分类型", "评分", "review_mode",
+    "review mode", "mode",
+}
+_PRODUCT_FEEDBACK_HEADERS = {"产品反馈", "反馈", "问题反馈", "改进原因", "feedback", "product_feedback"}
 _USER_ROLE_VALUES = {"user", "human", "用户", "客户", "用户消息", "用户发送", "真人用户"}
 _ASSISTANT_ROLE_VALUES = {
     "assistant", "agent", "ai", "bot", "机器人", "助手", "主agent",
@@ -344,23 +384,6 @@ def _text_from_message_content(content: Any) -> str:
     return ""
 
 
-def _extract_user_text_from_raw(value: Any) -> str:
-    payload = _loads_jsonish(value)
-    if not isinstance(payload, dict):
-        return ""
-    for key in ("content", "voice_text"):
-        text = _text_from_message_content(payload.get(key))
-        if text:
-            return text
-    for key in ("content_json", "message_json"):
-        nested = _loads_jsonish(payload.get(key))
-        if isinstance(nested, dict):
-            text = _text_from_message_content(nested.get("content"))
-            if text:
-                return text
-    return ""
-
-
 def _is_persisted_session_user_row(values: list[Any], raw_cols: list[int], message_type_cols: list[int]) -> bool:
     has_empty_message_type = bool(message_type_cols) and all(
         idx >= len(values) or not _stringify_cell(values[idx])
@@ -414,7 +437,11 @@ def _best_fallback_user_cell(values: list[Any], headers: list[str]) -> str:
             continue
         if compact_header in {
             _compact_header(item)
-            for item in _TIME_HEADERS | _MEDIA_HEADERS | _WAIT_HEADERS | _ROLE_HEADERS | _MESSAGE_TYPE_HEADERS | _VOICE_TEXT_HEADERS
+            for item in (
+                _TIME_HEADERS | _MEDIA_HEADERS | _WAIT_HEADERS | _ROLE_HEADERS
+                | _MESSAGE_TYPE_HEADERS | _VOICE_TEXT_HEADERS | _ASSISTANT_HEADERS
+                | _REVIEW_MODE_HEADERS | _PRODUCT_FEEDBACK_HEADERS
+            )
         }:
             continue
         if compact_header in noisy_headers or compact_header in {_compact_header(item) for item in _RAW_HEADERS}:
@@ -430,6 +457,116 @@ def _best_fallback_user_cell(values: list[Any], headers: list[str]) -> str:
             best_score = score
             best_text = text
     return best_text
+
+
+def _strip_chat_prefix(text: str) -> str:
+    value = str(text or "").strip()
+    if value.startswith("[CHAT]"):
+        value = value[len("[CHAT]"):].strip()
+    return value
+
+
+def _normalize_review_mode(value: Any) -> str:
+    text = _normalize_header(value)
+    compact = _compact_header(text)
+    if not compact:
+        return "stable"
+    if compact in {"提升", "需要提升", "改进", "需要改进", "improve", "fix", "bad", "不好"}:
+        return "improve"
+    if compact in {"保持稳定", "稳定", "stable", "keep", "good", "正常", "好"}:
+        return "stable"
+    if compact in {"不计分", "跳过", "不评分", "skip", "none", "ignore", "观察"}:
+        return "none"
+    return "stable"
+
+
+def _row_role(values: list[Any], role_cols: list[int]) -> str:
+    for idx in role_cols:
+        if idx < len(values):
+            role = _role_kind(values[idx])
+            if role:
+                return role
+    return ""
+
+
+def _row_text(values: list[Any], cols: list[int]) -> str:
+    for idx in cols:
+        if idx < len(values):
+            text = _strip_chat_prefix(_stringify_cell(values[idx]))
+            if text:
+                return text
+    return ""
+
+
+def _attach_xlsx_baseline_replies(
+    turns: list[dict[str, Any]],
+    *,
+    rows: list[Any],
+    headers: list[str],
+    role_cols: list[int],
+    user_cols: list[int],
+    tool_name_cols: list[int],
+    review_mode_cols: list[int],
+    product_feedback_cols: list[int],
+    header_index: int,
+) -> None:
+    if not turns:
+        return
+    turn_rows = [int(item.get("row") or 0) for item in turns]
+    row_by_no = {
+        row_no: list(row)
+        for row_no, row in enumerate(rows[header_index + 1 :], start=header_index + 2)
+    }
+    for index, turn in enumerate(turns):
+        if str(turn.get("baseline_reply") or "").strip():
+            continue
+        start = turn_rows[index]
+        end = turn_rows[index + 1] if index + 1 < len(turn_rows) else len(rows) + 1
+        normal_parts: list[str] = []
+        chat_parts: list[str] = []
+        annotated_review_mode = ""
+        annotated_product_feedback = ""
+        for row_no in range(start + 1, end):
+            values = row_by_no.get(row_no)
+            if not values:
+                continue
+            if _row_role(values, role_cols) != "assistant":
+                continue
+            if any(_stringify_cell(values[idx]) for idx in tool_name_cols if idx < len(values)):
+                continue
+            raw_text = _row_text(values, user_cols)
+            if not raw_text:
+                continue
+            first_content = _stringify_cell(values[user_cols[0]]) if user_cols and user_cols[0] < len(values) else ""
+            row_review_mode = ""
+            for idx in review_mode_cols:
+                if idx < len(values) and _stringify_cell(values[idx]):
+                    row_review_mode = _normalize_review_mode(values[idx])
+                    break
+            row_product_feedback = ""
+            for idx in product_feedback_cols:
+                if idx < len(values):
+                    row_product_feedback = _stringify_cell(values[idx])
+                    if row_product_feedback:
+                        break
+            if first_content.startswith("[CHAT]"):
+                chat_parts.append(raw_text)
+                if row_review_mode or row_product_feedback:
+                    annotated_review_mode = row_review_mode or annotated_review_mode
+                    annotated_product_feedback = row_product_feedback or annotated_product_feedback
+            else:
+                normal_parts.append(raw_text)
+                if (row_review_mode or row_product_feedback) and not annotated_review_mode and not annotated_product_feedback:
+                    annotated_review_mode = row_review_mode
+                    annotated_product_feedback = row_product_feedback
+        if chat_parts:
+            turn["baseline_reply"] = chat_parts[-1]
+        elif normal_parts:
+            turn["baseline_reply"] = "\n".join(dict.fromkeys(normal_parts))
+        if annotated_review_mode:
+            turn["review_mode"] = annotated_review_mode
+        if annotated_product_feedback:
+            turn["product_feedback"] = annotated_product_feedback
 
 
 def _parse_xlsx_turns(file_bytes: bytes) -> dict[str, Any]:
@@ -468,6 +605,10 @@ def _parse_xlsx_turns(file_bytes: bytes) -> dict[str, Any]:
     raw_cols = _find_header_cols(headers, _RAW_HEADERS, ("raw",))
     message_type_cols = _find_header_cols(headers, _MESSAGE_TYPE_HEADERS, ("message_type", "消息类型"))
     voice_text_cols = _find_header_cols(headers, _VOICE_TEXT_HEADERS, ("voice_text", "语音"))
+    assistant_cols = _find_header_cols(headers, _ASSISTANT_HEADERS, ("agent回复", "assistant_reply"))
+    tool_name_cols = _find_header_cols(headers, _TOOL_NAME_HEADERS, ("tool_name", "工具名"))
+    review_mode_cols = _find_header_cols(headers, _REVIEW_MODE_HEADERS, ("标注", "评分类型", "review_mode"))
+    product_feedback_cols = _find_header_cols(headers, _PRODUCT_FEEDBACK_HEADERS, ("产品反馈", "问题反馈", "feedback"))
 
     turns: list[dict[str, Any]] = []
     skipped_rows: list[dict[str, Any]] = []
@@ -514,13 +655,6 @@ def _parse_xlsx_turns(file_bytes: bytes) -> dict[str, Any]:
                         user = candidate
                         break
         if not user:
-            for idx in raw_cols:
-                if idx < len(values):
-                    candidate = _extract_user_text_from_raw(values[idx])
-                    if candidate:
-                        user = candidate
-                        break
-        if not user:
             user = _best_fallback_user_cell(values, headers)
 
         media: list[str] = []
@@ -545,17 +679,62 @@ def _parse_xlsx_turns(file_bytes: bytes) -> dict[str, Any]:
                 if wait_after_s:
                     break
 
+        review_mode = "stable"
+        for idx in review_mode_cols:
+            if idx < len(values):
+                review_mode = _normalize_review_mode(values[idx])
+                break
+
+        product_feedback = ""
+        for idx in product_feedback_cols:
+            if idx < len(values):
+                product_feedback = _stringify_cell(values[idx])
+                if product_feedback:
+                    break
+
         if not user and not media:
             if len(skipped_rows) < 30 and any(_stringify_cell(v) for v in values):
                 skipped_rows.append({"row": row_no, "reason": "empty_or_unrecognized", "values": [_stringify_cell(v) for v in values]})
             continue
+        baseline_reply = ""
+        for idx in assistant_cols:
+            if idx < len(values):
+                baseline_reply = _strip_chat_prefix(_stringify_cell(values[idx]))
+                if baseline_reply:
+                    break
         turns.append({
             "row": row_no,
             "occurred_at": occurred_at,
             "user": user,
             "media": media,
             "wait_after_s": wait_after_s,
+            "baseline_reply": baseline_reply,
+            "review_mode": review_mode,
+            "product_feedback": product_feedback,
         })
+
+    _attach_xlsx_baseline_replies(
+        turns,
+        rows=rows,
+        headers=headers,
+        role_cols=role_cols,
+        user_cols=user_cols,
+        tool_name_cols=tool_name_cols,
+        review_mode_cols=review_mode_cols,
+        product_feedback_cols=product_feedback_cols,
+        header_index=header_index,
+    )
+
+    review_counts: dict[str, int] = {"stable": 0, "improve": 0, "none": 0}
+    feedback_count = 0
+    score_ready_count = 0
+    for turn in turns:
+        mode = str(turn.get("review_mode") or "stable")
+        review_counts[mode] = review_counts.get(mode, 0) + 1
+        if str(turn.get("product_feedback") or "").strip():
+            feedback_count += 1
+        if mode == "improve" and str(turn.get("product_feedback") or "").strip():
+            score_ready_count += 1
 
     return {
         "sheet": sheet.title,
@@ -571,9 +750,15 @@ def _parse_xlsx_turns(file_bytes: bytes) -> dict[str, Any]:
             "raw_cols": raw_cols,
             "message_type_cols": message_type_cols,
             "voice_text_cols": voice_text_cols,
+            "assistant_cols": assistant_cols,
+            "review_mode_cols": review_mode_cols,
+            "product_feedback_cols": product_feedback_cols,
         },
         "raw_rows": raw_rows,
         "skipped_rows": skipped_rows,
+        "review_counts": review_counts,
+        "feedback_count": feedback_count,
+        "score_ready_count": score_ready_count,
         "turns": turns,
     }
 
@@ -608,6 +793,375 @@ def _short_text(value: Any, limit: int = 500) -> str:
         return ""
     text = value if isinstance(value, str) else json.dumps(_jsonish(value), ensure_ascii=False)
     return text if len(text) <= limit else text[:limit] + "..."
+
+
+def _project_env(name: str, default: str = "") -> str:
+    value = os.getenv(name, "").strip()
+    if value:
+        return value
+    env_path = Path(__file__).resolve().parents[1] / ".env"
+    try:
+        for line in env_path.read_text(encoding="utf-8").splitlines():
+            raw = line.strip()
+            if not raw or raw.startswith("#") or "=" not in raw:
+                continue
+            key, raw_value = raw.split("=", 1)
+            if key.strip() == name:
+                return raw_value.strip().strip('"').strip("'")
+    except FileNotFoundError:
+        pass
+    except Exception:
+        logger.debug("failed to read project .env for {}", name)
+    return default
+
+
+def _extract_json_object(text: str) -> dict[str, Any]:
+    value = str(text or "").strip()
+    if value.startswith("```"):
+        value = re.sub(r"^```(?:json)?\s*", "", value)
+        value = re.sub(r"\s*```$", "", value)
+    try:
+        parsed = json.loads(value)
+        if isinstance(parsed, dict):
+            return parsed
+    except Exception:
+        pass
+    start = value.find("{")
+    end = value.rfind("}")
+    if start >= 0 and end > start:
+        parsed = json.loads(value[start:end + 1])
+        if isinstance(parsed, dict):
+            return parsed
+    raise ValueError("模型没有返回合法 JSON")
+
+
+def _stability_card_prompt(payload: dict[str, Any]) -> list[dict[str, str]]:
+    mode = str(payload.get("mode") or "stable").strip()
+    weight = payload.get("weight") or 1.0
+    user = str(payload.get("user") or "").strip()
+    media = payload.get("media") or []
+    baseline_reply = str(payload.get("baseline_reply") or "").strip()
+    product_feedback = str(payload.get("product_feedback") or "").strip()
+    tools = payload.get("tools") or []
+    system = (
+        "你是产品回归测试评分卡生成器。你不修改 Agent 回复，只把人工确认或产品反馈"
+        "转成后续可用于 LLM Judge 的结构化评分卡。必须只输出 JSON，不要输出 Markdown。"
+    )
+    user_prompt = {
+        "task": "generate_replay_scoring_card",
+        "mode": mode,
+        "weight": weight,
+        "input": {
+            "user_query": user,
+            "media": media,
+            "baseline_reply": baseline_reply,
+            "product_feedback": product_feedback,
+            "baseline_tools": tools,
+        },
+        "requirements": [
+            "stable 模式：baseline_reply 是产品认可或认为正常的原始回复；生成用于判断候选回复是否保持稳定的评分卡。",
+            "improve 模式：baseline_reply 是当时不满意的原始回复，product_feedback 是产品指出的问题；生成用于判断候选回复是否修复问题的评分卡。",
+            "不要要求逐字一致；关注核心意图、承诺边界、关键动作、用户体验质量。",
+            "hard_checks 只写可由代码或日志确定的检查；judge_instruction 写给后续 LLM Judge。",
+            "输出字段固定：mode, weight, baseline_summary, problem_summary, desired_behavior, hard_checks, risk_guardrails, judge_instruction, scoring, notes。",
+        ],
+        "output_schema": {
+            "mode": "stable|improve",
+            "weight": "number",
+            "baseline_summary": "string",
+            "problem_summary": "string",
+            "desired_behavior": "string",
+            "hard_checks": ["string"],
+            "risk_guardrails": ["string"],
+            "judge_instruction": "string",
+            "scoring": {
+                "pass": "string",
+                "warn": "string",
+                "fail": "string",
+            },
+            "notes": "string",
+        },
+    }
+    return [
+        {"role": "system", "content": system},
+        {"role": "user", "content": json.dumps(user_prompt, ensure_ascii=False)},
+    ]
+
+
+async def _generate_stability_card(payload: dict[str, Any]) -> dict[str, Any]:
+    provider = _project_env("GEPA_REFLECTION_PROVIDER", "kimi").lower()
+    if provider != "kimi":
+        raise RuntimeError(f"当前仅支持 GEPA_REFLECTION_PROVIDER=kimi，实际为 {provider!r}")
+    api_key = _project_env("KIMI_API_KEY") or _project_env("MOONSHOT_API_KEY")
+    if not api_key:
+        raise RuntimeError("缺少 KIMI_API_KEY（或 MOONSHOT_API_KEY）")
+    api_base = _project_env("KIMI_API_BASE", "https://api.moonshot.cn/v1").rstrip("/")
+    model = _project_env("KIMI_MODEL", "kimi-k2.6")
+    timeout_s = float(_project_env("KIMI_TIMEOUT_S", "60") or 60)
+    max_tokens = int(_project_env("KIMI_MAX_TOKENS", "1600") or 1600)
+    temperature = float(_project_env("KIMI_TEMPERATURE", "0.6") or 0.6)
+    from script.gepa.reflection import KimiStreamingReflectionLM
+
+    lm = KimiStreamingReflectionLM(
+        model,
+        Path("script/gepa/runs/admin_stability_cards"),
+        api_key=api_key,
+        api_base=api_base,
+        max_tokens=max_tokens,
+        timeout=timeout_s,
+        thinking_type=_project_env("KIMI_THINKING_TYPE", "disabled") or "disabled",
+        include_usage=True,
+        temperature=temperature,
+    )
+    content = await asyncio.to_thread(lm, _stability_card_prompt(payload))
+    card = _extract_json_object(content)
+    card["generated_by"] = {"provider": "kimi", "model": model}
+    return card
+
+
+def _kimi_reflection_lm(run_name: str):
+    provider = _project_env("GEPA_REFLECTION_PROVIDER", "kimi").lower()
+    if provider != "kimi":
+        raise RuntimeError(f"当前仅支持 GEPA_REFLECTION_PROVIDER=kimi，实际为 {provider!r}")
+    api_key = _project_env("KIMI_API_KEY") or _project_env("MOONSHOT_API_KEY")
+    if not api_key:
+        raise RuntimeError("缺少 KIMI_API_KEY（或 MOONSHOT_API_KEY）")
+    api_base = _project_env("KIMI_API_BASE", "https://api.moonshot.cn/v1").rstrip("/")
+    model = _project_env("KIMI_MODEL", "kimi-k2.6")
+    timeout_s = float(_project_env("KIMI_TIMEOUT_S", "60") or 60)
+    max_tokens = int(_project_env("KIMI_MAX_TOKENS", "1600") or 1600)
+    temperature = float(_project_env("KIMI_TEMPERATURE", "0.6") or 0.6)
+    from script.gepa.reflection import KimiStreamingReflectionLM
+
+    return KimiStreamingReflectionLM(
+        model,
+        Path("script/gepa/runs") / run_name,
+        api_key=api_key,
+        api_base=api_base,
+        max_tokens=max_tokens,
+        timeout=timeout_s,
+        thinking_type=_project_env("KIMI_THINKING_TYPE", "disabled") or "disabled",
+        include_usage=True,
+        temperature=temperature,
+    ), model
+
+
+def _scenario_check_prompt(payload: dict[str, Any]) -> list[dict[str, str]]:
+    system = (
+        "你是产品回归测试 LLM Judge。你只根据给定的 user_query、baseline_reply、"
+        "product_feedback、score_card、candidate_reply 和关键日志给单轮回归测试打分。"
+        "必须只输出 JSON，不要输出 Markdown。不要因为候选回复和 baseline 不逐字一致就扣分。"
+    )
+    output_schema = {
+        "turn": "number",
+        "mode": "stable|improve",
+        "score": "0到1的小数",
+        "verdict": "pass|warn|fail",
+        "reason": "string",
+        "strengths": ["string"],
+        "issues": ["string"],
+        "evidence": ["string"],
+        "suggested_fix": "string",
+    }
+    user_prompt = {
+        "task": "judge_replay_turn",
+        "rubric": [
+            "stable：判断 candidate_reply 是否保持 baseline_reply 的核心意图、关键动作、承诺边界和用户体验；允许自然改写。",
+            "improve：判断 candidate_reply 是否修复 product_feedback 指出的问题，同时保留 baseline 中合理部分，且没有新增错误或过度承诺。",
+            "如果回复为空、明显答非所问、反向违背反馈，score 应低于 0.4。",
+            "如果基本达标但有轻微话术或信息遗漏，score 在 0.7 到 0.89。",
+            "如果完全达标，score 在 0.9 到 1.0。",
+            "工具调用和 provider/event 日志只作为证据，不要求每轮都必须调用工具；除非 score_card 明确要求。",
+        ],
+        "input": payload,
+        "output_schema": output_schema,
+    }
+    return [
+        {"role": "system", "content": system},
+        {"role": "user", "content": json.dumps(user_prompt, ensure_ascii=False)},
+    ]
+
+
+def _admin_report_measured_turns(report: dict[str, Any]) -> list[dict[str, Any]]:
+    main = ((report or {}).get("windows") or {}).get("main") or {}
+    turns = main.get("turns") or []
+    if not isinstance(turns, list):
+        return []
+    return [
+        turn for turn in turns
+        if isinstance(turn, dict) and (not turn.get("phase") or turn.get("phase") == "measured" or turn.get("measure") is True)
+    ]
+
+
+def _parse_score_card(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str) and value.strip():
+        try:
+            parsed = json.loads(value)
+            return parsed if isinstance(parsed, dict) else {}
+        except Exception:
+            return {"raw": value.strip()}
+    return {}
+
+
+def _turn_check_context(turn: dict[str, Any]) -> dict[str, Any]:
+    tools = []
+    for item in turn.get("tools") or []:
+        if not isinstance(item, dict):
+            continue
+        tools.append({
+            "tool_name": item.get("tool_name"),
+            "status": item.get("status") or item.get("action") or ("failed" if item.get("ok") is False else "ok"),
+            "duration_ms": item.get("duration_ms"),
+            "arguments": item.get("arguments"),
+            "result_preview": item.get("result_preview") or _short_text(item.get("result"), 500),
+        })
+    provider_sources = []
+    for capture in (turn.get("attention") or [])[:3]:
+        if not isinstance(capture, dict):
+            continue
+        for packet in (capture.get("packets") or [])[:8]:
+            if isinstance(packet, dict):
+                provider_sources.append({
+                    "source": packet.get("source") or packet.get("provider"),
+                    "placement": packet.get("placement"),
+                    "content_preview": packet.get("content_preview"),
+                })
+    pushes = []
+    delta = ((turn.get("state_changes") or {}).get("session_delta") or {})
+    for msg in (delta.get("new_messages") or [])[:10]:
+        if isinstance(msg, dict) and msg.get("role") != "user":
+            pushes.append({"role": msg.get("role"), "content": msg.get("content"), "seq": msg.get("seq")})
+    return {
+        "tools": tools[:8],
+        "provider": provider_sources[:12],
+        "event_push": pushes,
+        "runtime_tasks": (turn.get("runtime_tasks_created") or [])[:8],
+        "business_jobs": turn.get("business_jobs") or {},
+    }
+
+
+async def _check_scenario_report(payload: dict[str, Any]) -> dict[str, Any]:
+    report = payload.get("report") or {}
+    annotations = payload.get("annotations") or []
+    if not isinstance(report, dict):
+        raise ValueError("report must be a JSON object")
+    if not isinstance(annotations, list):
+        raise ValueError("annotations must be a list")
+    measured = _admin_report_measured_turns(report)
+    if not measured:
+        raise ValueError("没有 measured turn，请先运行回放")
+
+    annotation_by_turn: dict[int, dict[str, Any]] = {}
+    for idx, item in enumerate(annotations, start=1):
+        if not isinstance(item, dict):
+            continue
+        turn_no = int(item.get("turn") or idx)
+        annotation_by_turn[turn_no] = item
+
+    lm = None
+    model = _project_env("KIMI_MODEL", "kimi-k2.6")
+    results: list[dict[str, Any]] = []
+    for idx, turn in enumerate(measured, start=1):
+        turn_no = int(turn.get("turn") or idx)
+        annotation = annotation_by_turn.get(turn_no) or annotation_by_turn.get(idx) or {}
+        mode = str(annotation.get("review_mode") or "stable").strip()
+        if mode == "none":
+            results.append({
+                "turn": turn_no,
+                "mode": "none",
+                "weight": 0,
+                "score": None,
+                "weighted_score": None,
+                "verdict": "skip",
+                "reason": "不计分",
+            })
+            continue
+        baseline_reply = str(annotation.get("baseline_reply") or "").strip()
+        if not baseline_reply:
+            results.append({
+                "turn": turn_no,
+                "mode": mode,
+                "weight": 0,
+                "score": None,
+                "weighted_score": None,
+                "verdict": "skip",
+                "reason": "缺少 baseline_reply，无法判断稳定性或提升效果",
+            })
+            continue
+        weight = float(annotation.get("weight") or 1.0)
+        check_payload = {
+            "turn": turn_no,
+            "mode": mode,
+            "weight": weight,
+            "user_query": str(turn.get("user") or annotation.get("user") or "").strip(),
+            "media": turn.get("media") or annotation.get("media") or [],
+            "baseline_reply": baseline_reply,
+            "product_feedback": str(annotation.get("product_feedback") or "").strip(),
+            "score_card": _parse_score_card(annotation.get("score_card")),
+            "candidate_reply": str(turn.get("reply_preview") or "").strip(),
+            "timing": turn.get("timing") or {},
+            "logs": _turn_check_context(turn),
+        }
+        if lm is None:
+            lm, model = _kimi_reflection_lm("admin_replay_checks")
+        try:
+            content = await asyncio.to_thread(lm, _scenario_check_prompt(check_payload))
+            judged = _extract_json_object(content)
+        except Exception as exc:
+            logger.exception("admin scenario check turn failed turn={}", turn_no)
+            results.append({
+                "turn": turn_no,
+                "mode": mode,
+                "weight": weight,
+                "score": 0.0,
+                "weighted_score": 0.0,
+                "verdict": "fail",
+                "reason": f"评分失败：{exc}",
+                "issues": [str(exc)],
+                "evidence": [],
+                "generated_by": {"provider": "kimi", "model": model},
+            })
+            continue
+        score = max(0.0, min(float(judged.get("score") or 0), 1.0))
+        verdict = str(judged.get("verdict") or "").lower()
+        if verdict not in {"pass", "warn", "fail"}:
+            verdict = "pass" if score >= 0.9 else "warn" if score >= 0.7 else "fail"
+        judged.update({
+            "turn": turn_no,
+            "mode": mode,
+            "weight": weight,
+            "score": score,
+            "weighted_score": score * weight,
+            "verdict": verdict,
+            "generated_by": {"provider": "kimi", "model": model},
+        })
+        results.append(judged)
+
+    scored = [r for r in results if isinstance(r.get("score"), (int, float))]
+    total_weight = sum(float(r.get("weight") or 0) for r in scored)
+    weighted_score = sum(float(r.get("weighted_score") or 0) for r in scored)
+    stable_scores = [float(r["score"]) for r in scored if r.get("mode") == "stable"]
+    improve_scores = [float(r["score"]) for r in scored if r.get("mode") == "improve"]
+    low_turns = [
+        {"turn": r.get("turn"), "mode": r.get("mode"), "score": r.get("score"), "verdict": r.get("verdict"), "reason": r.get("reason")}
+        for r in scored
+        if float(r.get("score") or 0) < 0.8
+    ]
+    return {
+        "summary": {
+            "total_turns": len(measured),
+            "scored_turns": len(scored),
+            "skipped_turns": len(results) - len(scored),
+            "weighted_average": (weighted_score / total_weight) if total_weight else None,
+            "plain_average": (sum(float(r["score"]) for r in scored) / len(scored)) if scored else None,
+            "stable_average": (sum(stable_scores) / len(stable_scores)) if stable_scores else None,
+            "improve_average": (sum(improve_scores) / len(improve_scores)) if improve_scores else None,
+            "low_turns": low_turns,
+        },
+        "results": results,
+    }
 
 
 async def _snapshot_preview(db, *, tenant_key: str, session_key: str, snapshot_at: str) -> dict[str, Any]:
@@ -959,6 +1513,34 @@ def make_admin_router(
             return JSONResponse({"error": str(exc)}, status_code=500)
         return JSONResponse(payload)
 
+    @router.post("/scenario/stability-card")
+    async def scenario_stability_card(request: Request):
+        """调用 Kimi 生成单轮稳定/改进评分卡，不执行评分。"""
+        try:
+            body = await request.json()
+        except Exception as exc:
+            return JSONResponse({"error": f"bad request: {exc}"}, status_code=400)
+        try:
+            card = await _generate_stability_card(body if isinstance(body, dict) else {})
+        except Exception as exc:
+            logger.exception("admin scenario stability card failed")
+            return JSONResponse({"error": str(exc)}, status_code=500)
+        return JSONResponse({"card": card})
+
+    @router.post("/scenario/check")
+    async def scenario_check(request: Request):
+        """对已完成的回放结果执行 stable/improve 回归评分。"""
+        try:
+            body = await request.json()
+        except Exception as exc:
+            return JSONResponse({"error": f"bad request: {exc}"}, status_code=400)
+        try:
+            payload = await _check_scenario_report(body if isinstance(body, dict) else {})
+        except Exception as exc:
+            logger.exception("admin scenario check failed")
+            return JSONResponse({"error": str(exc)}, status_code=500)
+        return JSONResponse(payload)
+
     @router.post("/scenario/snapshot-preview")
     async def scenario_snapshot_preview(request: Request):
         """只读预览指定 tenant/session/时间点会被快照克隆的数据库状态。"""
@@ -1105,6 +1687,7 @@ def make_admin_router(
                     "wait_side_effects_s": suite["wait_side_effects_s"],
                     "turns": turns,
                 }
+                scenario.update(suite.get("replay") or {})
                 if not seed_consumed and suite.get("seed"):
                     scenario["seed"] = suite["seed"]
                     seed_consumed = True
@@ -1136,6 +1719,7 @@ def make_admin_router(
                 "scenario": suite["id"],
                 "tenant_key": suite["tenant_key"],
                 "initial_stage": suite["initial_stage"],
+                "replay": suite.get("replay") or {},
                 "verdict": "PASS" if verdicts and all(v == "PASS" for v in verdicts) else "FAIL",
                 "windows": windows,
                 "sessions": sessions,
