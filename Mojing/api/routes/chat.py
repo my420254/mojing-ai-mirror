@@ -26,6 +26,7 @@ from Mojing.agent.first_token import (
 )
 from Mojing.api.session_ingress import MainSessionIngressCoordinator
 from Mojing.api.request_utils import normalize_session_key, resolve_agent_chat_context, resolve_volcano_context
+from Mojing.runtime.photo_capture import build_capture_photo_problem_message
 from Mojing.runtime.post_turn import enqueue_post_turn_tasks
 from Mojing.runtime.turn_facts import collect_turn_facts
 from Mojing.storage.image_repo import normalize_image_ref
@@ -398,7 +399,11 @@ async def _run_main_turn(
                     origin_session_key=origin_session_key,
                 )
             elif photo_action in {"photo_failed", "photo_timeout", "photo_pending"}:
-                problem_reply = _capture_photo_problem_message(intercepted_photo_result)
+                problem_reply = build_capture_photo_problem_message(
+                    intercepted_photo_result,
+                    user_message=message,
+                    messages=loop.messages,
+                )
                 reply_parts.append(problem_reply)
                 loop.messages.append(AssistantMessage(problem_reply))
                 token = problem_reply
@@ -496,18 +501,6 @@ def _append_intercepted_tool_result(loop, tool_name: str, result: str) -> None:
         logger.warning("capture_photo intercept could not find tool_call_id for {}", tool_name)
         return
     loop.messages.append(ToolResultMessage(call_id=call_id, content=result))
-
-
-def _capture_photo_problem_message(photo_result: dict) -> str:
-    action = str(photo_result.get("action") or "").strip()
-    timeout_s = photo_result.get("timeout_s")
-    if action in {"photo_timeout", "photo_pending"}:
-        try:
-            timeout_text = str(int(float(timeout_s)))
-        except (TypeError, ValueError):
-            timeout_text = "15"
-        return f"我这边等了 {timeout_text} 秒还没收到图片，先不硬等了。你重新对准一下，再跟我说一声，我重新拍。"
-    return "刚才这张没拍下来，图片没有成功返回。你重新对准一下，再跟我说一声，我重新拍。"
 
 
 async def _run_internal_photo_reply(

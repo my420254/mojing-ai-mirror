@@ -410,7 +410,8 @@ def _install_device_command_mock(prompt_surface: str, scenario: dict[str, Any] |
                     "reason": str(capture_mock.get("reason") or "mock_photo_failed"),
                     "message_focus": (
                         "硬件已经明确返回拍照失败。请自然告诉用户这张没拍下来，"
-                        "需要重新对准后再拍一次；不要再次调用 capture_photo。"
+                        "不要说已经拍好，也不要调用 analyze_image。若这是首次失败可轻量重试；"
+                        "若用户本轮是在重试或前文已失败过，请改用手机清晰面部照兜底。"
                     ),
                 })
             else:
