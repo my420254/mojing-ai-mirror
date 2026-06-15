@@ -21,6 +21,7 @@ from admin.lab.backfill import (
     new_job_state,
 )
 from admin.lab.imagegen import (
+    DEFAULT_SIZE,
     IMAGEGEN_JOBS,
     get_image,
     get_imagegen_photos,
@@ -181,7 +182,7 @@ def make_lab_router() -> APIRouter:
             state = new_imagegen_job(
                 days_input=body.get("days") or [],
                 model=str(body.get("model") or ""),
-                size=str(body.get("size") or "1536x2048"),
+                size=str(body.get("size") or DEFAULT_SIZE),
                 edit_template=str(body.get("edit_template") or ""),
             )
         except ValueError as exc:

@@ -21,10 +21,11 @@ from dotenv import load_dotenv
 from loguru import logger
 
 try:
-    from script.imagegen.spec import OUT_DIR, load_spec
+    from script.imagegen.spec import DEFAULT_SIZE, OUT_DIR, load_spec
     _SPEC_IMPORT_ERROR: Exception | None = None
 except ModuleNotFoundError as exc:
     OUT_DIR = Path("script/imagegen/out")
+    DEFAULT_SIZE = "1920x2560"
     load_spec = None
     _SPEC_IMPORT_ERROR = exc
 
