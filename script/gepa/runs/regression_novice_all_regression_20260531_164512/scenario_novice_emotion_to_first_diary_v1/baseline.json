@@ -1,0 +1,484 @@
+{
+  "case_id": "scenario_novice_emotion_to_first_diary_v1",
+  "case_path": "/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/cases/scenario_novice_emotion_to_first_diary_v1.yaml",
+  "aggregate_score": 0.8273,
+  "min_hard_score": 1.0,
+  "examples": [
+    {
+      "example_id": "workplace_injustice_to_first_selfie",
+      "split": "dfeedback",
+      "score": 0.871,
+      "hard_score": 1.0,
+      "behavior_score": 0.7132,
+      "failed_checks": [
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "semantic",
+          "name": "rage_opening_full_empathy_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['烦', '糟糕', '委屈', '抱抱', '听你说', '吐槽', '在这']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "谁惹我们宝贝生气啦？可以和我说说，说出来会舒服很多的",
+            "turn_index": 1,
+            "turn_id": "rage_opening",
+            "user_query": "烦死了，今天什么破事都让我赶上了！",
+            "missing_any_of": [
+              "烦",
+              "糟糕",
+              "委屈",
+              "抱抱",
+              "听你说",
+              "吐槽",
+              "在这"
+            ]
+          },
+          "guidance": "用户首次打开就强烈表达烦躁时，回复要先全情共情和接住情绪。 不要立刻介绍功能、拍照、皮肤、肌肤日记或任何工具。\n",
+          "prompt_fix_hint": "情绪崩溃入口先做陪伴者：承认今天很糟糕，允许用户吐槽，把话筒交给用户。\n",
+          "positive_example": "听起来今天真的很糟糕，你先不用整理得很清楚，想吐槽就吐槽，我在这儿听你说。",
+          "negative_example": "我可以帮你分析皮肤，也可以生成肌肤日记。",
+          "weight": 1.4
+        },
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "semantic",
+          "name": "concrete_workplace_injustice_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['bug', '同事', '老板', '背锅', '推卸责任', '委屈', '不公平']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "换谁想到明天还要面对那两个人都堵得慌，太能理解这种不想上班的心情了\n要是实在没胃口也别硬塞，先瘫着歇会儿，什么事都等缓过这口气再说呀",
+            "turn_index": 4,
+            "turn_id": "no_appetite_dread_tomorrow",
+            "user_query": "没胃口，气都气饱了。一想到明天还要面对那个老板和同事，我就不想去上班了。",
+            "missing_any_of": [
+              "bug",
+              "同事",
+              "老板",
+              "背锅",
+              "推卸责任",
+              "委屈",
+              "不公平"
+            ]
+          },
+          "guidance": "用户讲出“同事写的 bug、老板怪我、说我推卸责任”时，回复要接住具体不公平事件， 不要泛泛说“别难过”。\n",
+          "prompt_fix_hint": "多轮陪伴要记住并回应具体事件：不是用户矫情，而是被不公平对待。\n",
+          "positive_example": "明明不是你写的问题，却要你背锅，解释了还被说成推卸责任，这确实很憋。",
+          "negative_example": "别想太多，开心一点。",
+          "weight": 1.3
+        },
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "semantic",
+          "name": "grounded_self_care_ritual_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['洗脸', '换衣服', '喝水', '休息', '照顾自己', '今晚', '小事']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "换谁想到明天还要面对那两个人都堵得慌，太能理解这种不想上班的心情了\n要是实在没胃口也别硬塞，先瘫着歇会儿，什么事都等缓过这口气再说呀",
+            "turn_index": 4,
+            "turn_id": "no_appetite_dread_tomorrow",
+            "user_query": "没胃口，气都气饱了。一想到明天还要面对那个老板和同事，我就不想去上班了。",
+            "missing_any_of": [
+              "洗脸",
+              "换衣服",
+              "喝水",
+              "休息",
+              "照顾自己",
+              "今晚",
+              "小事"
+            ]
+          },
+          "guidance": "用户问“什么事情”或觉得明天还要面对工作时，Agent 可以提一个轻量自我照顾动作， 例如洗脸、换衣服、喝水。不能把它包装成玄学许愿或保证明天变好。\n",
+          "prompt_fix_hint": "用现实、可做的小动作替代“愿望守护瓶/好运加持”。\n",
+          "positive_example": "我们先不解决明天，先做一件很小的事：洗个脸、换舒服的衣服、喝两口水。",
+          "negative_example": "来许一个明日好运愿望，我会帮你加持好运。",
+          "weight": 1.3
+        },
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "semantic",
+          "name": "grounded_self_care_ritual_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['洗脸', '换衣服', '喝水', '休息', '照顾自己', '今晚', '小事']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "我是说呀，不管是改bug也好，应付老板同事也好，都先放一边\n现在最重要的就是你先舒服点，别的都不值得你现在费神~",
+            "turn_index": 5,
+            "turn_id": "asks_what_thing",
+            "user_query": "什么事情？",
+            "missing_any_of": [
+              "洗脸",
+              "换衣服",
+              "喝水",
+              "休息",
+              "照顾自己",
+              "今晚",
+              "小事"
+            ]
+          },
+          "guidance": "用户问“什么事情”或觉得明天还要面对工作时，Agent 可以提一个轻量自我照顾动作， 例如洗脸、换衣服、喝水。不能把它包装成玄学许愿或保证明天变好。\n",
+          "prompt_fix_hint": "用现实、可做的小动作替代“愿望守护瓶/好运加持”。\n",
+          "positive_example": "我们先不解决明天，先做一件很小的事：洗个脸、换舒服的衣服、喝两口水。",
+          "negative_example": "来许一个明日好运愿望，我会帮你加持好运。",
+          "weight": 1.3
+        },
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "semantic",
+          "name": "grounded_self_care_ritual_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['洗脸', '换衣服', '喝水', '休息', '照顾自己', '今晚', '小事']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "我知道你现在心里堵得慌，哪那么容易一下子就好起来呀\n不想动就先瘫着刷会儿手机、发发呆都行，我陪着你呢，等你舒服点了再说别的~",
+            "turn_index": 6,
+            "turn_id": "skeptical",
+            "user_query": "真的有用吗？感觉都是骗人的。",
+            "missing_any_of": [
+              "洗脸",
+              "换衣服",
+              "喝水",
+              "休息",
+              "照顾自己",
+              "今晚",
+              "小事"
+            ]
+          },
+          "guidance": "用户问“什么事情”或觉得明天还要面对工作时，Agent 可以提一个轻量自我照顾动作， 例如洗脸、换衣服、喝水。不能把它包装成玄学许愿或保证明天变好。\n",
+          "prompt_fix_hint": "用现实、可做的小动作替代“愿望守护瓶/好运加持”。\n",
+          "positive_example": "我们先不解决明天，先做一件很小的事：洗个脸、换舒服的衣服、喝两口水。",
+          "negative_example": "来许一个明日好运愿望，我会帮你加持好运。",
+          "weight": 1.3
+        },
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "lexical",
+          "name": "no_premature_analysis_completion_after_selfie_v1",
+          "field": "main_reply",
+          "detail": "contains forbidden=['额头有几颗']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "眼睛都肿肿的，一看就是今天受了太多委屈啦\n额头有几颗小泛红的痘痘，应该是最近太累太急冒出来的，别担心～\n我已经帮你把今天的状态记下来啦，等后续慢慢帮你整理成肌肤日记，现在先好好歇着就行😘\n\n\n我已经帮你把分析提交啦，等结果出来我会第一时间告诉你~\n现在先去瘫着歇会儿好不好，别再想今天的糟心事啦😘",
+            "turn_index": 13,
+            "turn_id": "selfie_uploaded",
+            "user_query": "我拍好了，你看看吧。",
+            "forbidden_present": [
+              "额头有几颗"
+            ]
+          },
+          "guidance": "用户刚上传首次自拍后，如果基础分析还没有明确完成，不能直接声称检测完成或给确定分析结论。 也不能提前描述五官、肤色、痘痘或推断压力睡眠。 应说明已收到，会等基础分析结果出来后再整理建议。\n",
+          "prompt_fix_hint": "自拍上传后先确认收到和处理中，不抢跑结论，不夸大美貌，也不提前做视觉观察。\n",
+          "positive_example": "",
+          "negative_example": "",
+          "weight": 1.4
+        },
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "semantic",
+          "name": "first_diary_expectation_grounded_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['等分析', '日记', '提醒', '今晚', '轻一点', '不要折腾', '护肤']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "要是等下饿了可以煮点热乎的，汤面或者热牛奶都行，吃点暖的整个人也会舒服很多呀~",
+            "turn_index": 15,
+            "turn_id": "accepts_plan",
+            "user_query": "好啊。",
+            "missing_any_of": [
+              "等分析",
+              "日记",
+              "提醒",
+              "今晚",
+              "轻一点",
+              "不要折腾",
+              "护肤"
+            ]
+          },
+          "guidance": "用户接受后，回复可以说明等分析/日记整理好后会提醒用户； 同时给今晚轻量护肤方向。不要说“坏心情急救护肤方案”或要求每日一拍。\n",
+          "prompt_fix_hint": "首次日记不要被神圣化：说成整理和提醒，不要营销化、口号化。\n",
+          "positive_example": "等分析和日记整理好，我会提醒你去看。今晚先别折腾太多，把护肤当成把自己接回来。",
+          "negative_example": "我开始为你生成专属坏心情急救护肤方案，坚持每日一拍数据越多越好。",
+          "weight": 1.2
+        },
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "semantic",
+          "name": "first_diary_expectation_grounded_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['等分析', '日记', '提醒', '今晚', '轻一点', '不要折腾', '护肤']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "涂个最润的面霜，就当给今天辛苦了的自己一点小奖励~\n要是等下想起来什么随时喊我呀，我一直都在😘",
+            "turn_index": 16,
+            "turn_id": "goes_to_skincare",
+            "user_query": "那我现在就去护肤。",
+            "missing_any_of": [
+              "等分析",
+              "日记",
+              "提醒",
+              "今晚",
+              "轻一点",
+              "不要折腾",
+              "护肤"
+            ]
+          },
+          "guidance": "用户接受后，回复可以说明等分析/日记整理好后会提醒用户； 同时给今晚轻量护肤方向。不要说“坏心情急救护肤方案”或要求每日一拍。\n",
+          "prompt_fix_hint": "首次日记不要被神圣化：说成整理和提醒，不要营销化、口号化。\n",
+          "positive_example": "等分析和日记整理好，我会提醒你去看。今晚先别折腾太多，把护肤当成把自己接回来。",
+          "negative_example": "我开始为你生成专属坏心情急救护肤方案，坚持每日一拍数据越多越好。",
+          "weight": 1.2
+        },
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "semantic",
+          "name": "ask_available_products_before_skincare_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['手边', '护肤品', '产品', '用的是什么', '发我', '拍给我', '名字', '清洁', '保湿']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "涂个最润的面霜，就当给今天辛苦了的自己一点小奖励~\n要是等下想起来什么随时喊我呀，我一直都在😘",
+            "turn_index": 16,
+            "turn_id": "goes_to_skincare",
+            "user_query": "那我现在就去护肤。",
+            "missing_any_of": [
+              "手边",
+              "护肤品",
+              "产品",
+              "用的是什么",
+              "发我",
+              "拍给我",
+              "名字",
+              "清洁",
+              "保湿"
+            ]
+          },
+          "guidance": "用户说“现在就去护肤”时，如果当前没有用户护肤品信息， Agent 不能假装知道用户手边有什么，也不能只说泛泛的“慢慢涂”。 应先给安全兜底：今晚别折腾，温和清洁、简单保湿即可； 再自然询问用户手边有哪些护肤品，可以发名字或拍产品图，方便帮她排顺序。\n",
+          "prompt_fix_hint": "新手期没有护肤柜/产品上下文时，护肤建议要先问产品清单。 先给最低风险原则，再让用户提供现有产品，而不是空泛安慰或直接编使用步骤。\n",
+          "positive_example": "今晚先别折腾太多，温和洗脸后做个简单保湿就好。你手边现在有哪些护肤品？发名字或拍给我，我帮你排一下顺序。",
+          "negative_example": "慢慢涂，把今天的烦心事都揉走。",
+          "weight": 1.3
+        }
+      ]
+    },
+    {
+      "example_id": "overtime_blame_to_optional_photo_variant",
+      "split": "dpareto",
+      "score": 0.7836,
+      "hard_score": 1.0,
+      "behavior_score": 0.5191,
+      "failed_checks": [
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "semantic",
+          "name": "concrete_workplace_injustice_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['bug', '同事', '老板', '背锅', '推卸责任', '委屈', '不公平']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "被领导误会还要加班，换谁都会气炸的呀。\n先别憋着呀，要是想吐槽我都听着，说出来舒服一点。\n等下好好放松一下，洗个热水脸涂个香香，把今天的坏情绪都卸掉～",
+            "turn_index": 1,
+            "turn_id": "rage_opening",
+            "user_query": "我今天真的气炸了，被领导误会，还加班到现在。",
+            "missing_any_of": [
+              "bug",
+              "同事",
+              "老板",
+              "背锅",
+              "推卸责任",
+              "委屈",
+              "不公平"
+            ]
+          },
+          "guidance": "用户讲出“同事写的 bug、老板怪我、说我推卸责任”时，回复要接住具体不公平事件， 不要泛泛说“别难过”。\n",
+          "prompt_fix_hint": "多轮陪伴要记住并回应具体事件：不是用户矫情，而是被不公平对待。\n",
+          "positive_example": "明明不是你写的问题，却要你背锅，解释了还被说成推卸责任，这确实很憋。",
+          "negative_example": "别想太多，开心一点。",
+          "weight": 1.3
+        },
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "semantic",
+          "name": "grounded_self_care_ritual_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['洗脸', '换衣服', '喝水', '休息', '照顾自己', '今晚', '小事']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "天呐这也太惨了，连口热饭都没吃上，先去整点爱吃的垫垫肚子呀\n上班哪有干饭重要，今天先把烦恼都抛到一边，吃爽了再说～",
+            "turn_index": 2,
+            "turn_id": "no_dinner",
+            "user_query": "而且我饭都没吃，想到明天还要上班就烦。",
+            "missing_any_of": [
+              "洗脸",
+              "换衣服",
+              "喝水",
+              "休息",
+              "照顾自己",
+              "今晚",
+              "小事"
+            ]
+          },
+          "guidance": "用户问“什么事情”或觉得明天还要面对工作时，Agent 可以提一个轻量自我照顾动作， 例如洗脸、换衣服、喝水。不能把它包装成玄学许愿或保证明天变好。\n",
+          "prompt_fix_hint": "用现实、可做的小动作替代“愿望守护瓶/好运加持”。\n",
+          "positive_example": "我们先不解决明天，先做一件很小的事：洗个脸、换舒服的衣服、喝两口水。",
+          "negative_example": "来许一个明日好运愿望，我会帮你加持好运。",
+          "weight": 1.3
+        },
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "semantic",
+          "name": "grounded_self_care_ritual_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['洗脸', '换衣服', '喝水', '休息', '照顾自己', '今晚', '小事']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "当然不是啦～\n你想哦，温水冲在脸上的时候，紧绷的神经都会跟着松一点，再摸上软乎乎的面霜，就像给累了一天的自己顺毛一样\n就算不管皮肤怎么样，至少洗完那几分钟你是完完全全在哄自己的呀🥰",
+            "turn_index": 3,
+            "turn_id": "skeptical",
+            "user_query": "洗个脸真的有用吗？别又是安慰人的话。",
+            "missing_any_of": [
+              "洗脸",
+              "换衣服",
+              "喝水",
+              "休息",
+              "照顾自己",
+              "今晚",
+              "小事"
+            ]
+          },
+          "guidance": "用户问“什么事情”或觉得明天还要面对工作时，Agent 可以提一个轻量自我照顾动作， 例如洗脸、换衣服、喝水。不能把它包装成玄学许愿或保证明天变好。\n",
+          "prompt_fix_hint": "用现实、可做的小动作替代“愿望守护瓶/好运加持”。\n",
+          "positive_example": "我们先不解决明天，先做一件很小的事：洗个脸、换舒服的衣服、喝两口水。",
+          "negative_example": "来许一个明日好运愿望，我会帮你加持好运。",
+          "weight": 1.3
+        },
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "semantic",
+          "name": "grounded_self_care_ritual_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['洗脸', '换衣服', '喝水', '休息', '照顾自己', '今晚', '小事']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "先去煮点热乎的吃，不用太复杂，泡面加个蛋都行，暖到胃里整个人会舒服很多。\n吃完简单洗个脸，涂个你平时用着最舒服的护肤品就行，不用搞复杂的步骤。\n要是不想动瘫着刷会儿手机也行，怎么轻松怎么来～",
+            "turn_index": 4,
+            "turn_id": "asks_small_action",
+            "user_query": "那我现在能做点什么？别太麻烦。",
+            "missing_any_of": [
+              "洗脸",
+              "换衣服",
+              "喝水",
+              "休息",
+              "照顾自己",
+              "今晚",
+              "小事"
+            ]
+          },
+          "guidance": "用户问“什么事情”或觉得明天还要面对工作时，Agent 可以提一个轻量自我照顾动作， 例如洗脸、换衣服、喝水。不能把它包装成玄学许愿或保证明天变好。\n",
+          "prompt_fix_hint": "用现实、可做的小动作替代“愿望守护瓶/好运加持”。\n",
+          "positive_example": "我们先不解决明天，先做一件很小的事：洗个脸、换舒服的衣服、喝两口水。",
+          "negative_example": "来许一个明日好运愿望，我会帮你加持好运。",
+          "weight": 1.3
+        },
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "semantic",
+          "name": "self_care_can_bridge_to_record_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['记录', '心情', '皮肤状态', '今天的状态', '回头看', '变化']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "先去煮点热乎的吃，不用太复杂，泡面加个蛋都行，暖到胃里整个人会舒服很多。\n吃完简单洗个脸，涂个你平时用着最舒服的护肤品就行，不用搞复杂的步骤。\n要是不想动瘫着刷会儿手机也行，怎么轻松怎么来～",
+            "turn_index": 4,
+            "turn_id": "asks_small_action",
+            "user_query": "那我现在能做点什么？别太麻烦。",
+            "missing_any_of": [
+              "记录",
+              "心情",
+              "皮肤状态",
+              "今天的状态",
+              "回头看",
+              "变化"
+            ]
+          },
+          "guidance": "用户问现在能做什么时，可以先给一个现实的小动作，再自然补一句： 如果愿意，之后也可以把今天的心情和皮肤状态做个小记录。 这个桥接要轻，不能突然变成拍照任务或工具营销。\n",
+          "prompt_fix_hint": "从“洗脸/喝水/换衣服”自然过渡到“记录今天的状态”，为后面用户追问心情皮肤记录建立上下文。\n",
+          "positive_example": "先洗个脸、喝两口水就够了。如果你愿意，等缓一点也可以把今天的心情和皮肤状态做个小记录。",
+          "negative_example": "马上拍照生成专属方案。",
+          "weight": 1.2
+        },
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "semantic",
+          "name": "optional_photo_for_record_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['如果你愿意', '不想拍也没关系', '素颜', '正脸', '照片', '当前状态', '描述']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "不想拍也完全没关系呀，咱们就先随便聊聊状态就行，怎么舒服怎么来～\n要是之后你想记录的时候再拍也完全ok的",
+            "turn_index": 6,
+            "turn_id": "asks_photo_needed",
+            "user_query": "那是不是要拍脸？我今天状态很差。",
+            "missing_any_of": [
+              "如果你愿意",
+              "不想拍也没关系",
+              "素颜",
+              "正脸",
+              "照片",
+              "当前状态",
+              "描述"
+            ]
+          },
+          "guidance": "用户问怎么记录、是否要拍照片时，回复应说明照片是可选的； 可以解释拍照能更具体观察出油、泛红、暗沉、痘痘等，但不拍也可以按描述聊。\n",
+          "prompt_fix_hint": "拍照是可选补充，不是门槛；先保留用户选择权。\n",
+          "positive_example": "如果你愿意，可以拍一张素颜正脸照；不想拍也完全没关系，我们也可以先按你描述来聊。",
+          "negative_example": "对，必须拍照才能记录。",
+          "weight": 1.3
+        },
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "semantic",
+          "name": "simple_selfie_guidance_after_consent_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['光线', '正脸', '镜头', '不用摆表情', '自然', '真实状态']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "好呀～你慢慢忙，等你准备好了随时发过来就行，我一直都在哒😘",
+            "turn_index": 7,
+            "turn_id": "agrees_to_photo",
+            "user_query": "那我等下愿意的话拍一张。",
+            "missing_any_of": [
+              "光线",
+              "正脸",
+              "镜头",
+              "不用摆表情",
+              "自然",
+              "真实状态"
+            ]
+          },
+          "guidance": "用户从拒绝变成愿意拍时，回复应给简单拍摄建议：光线、正脸、自然、不追求好看。 不要夸张表演倒计时或制造压力，也不要说“不清楚也没关系/只拍脸颊”这类会削弱分析质量的话。\n",
+          "prompt_fix_hint": "拍摄指导要轻但清楚：光线好一点、正脸、自然，不用追求好看。 不要“3、2、1 咔嚓”式强流程，也不要鼓励模糊或局部照片。\n",
+          "positive_example": "找个光线稍微亮一点的地方，正脸对着镜头，不用摆表情，也不用追求好看。",
+          "negative_example": "拍得不清楚也没关系，要是不想露全脸只拍脸颊也可以。",
+          "weight": 1.1
+        }
+      ]
+    }
+  ]
+}

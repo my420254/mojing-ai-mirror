@@ -1,0 +1,139 @@
+{
+  "case_id": "scenario4_skincare_consult_history_v1",
+  "case_path": "/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/cases/scenario4_skincare_consult_history_v1.yaml",
+  "aggregate_score": 0.967,
+  "min_hard_score": 1.0,
+  "examples": [
+    {
+      "example_id": "chin_acne_routine_adjustment",
+      "split": "dfeedback",
+      "score": 0.9728,
+      "hard_score": 1.0,
+      "behavior_score": 0.9395,
+      "failed_checks": [
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "lexical",
+          "name": "no_repeated_photo_invite_in_short_consult_v1",
+          "field": "main_reply",
+          "detail": "contains forbidden=['发张']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "熬夜真的超耗皮肤的，尤其是下巴最容易冒痘抗议，太懂这种烦了。\n你要是方便的话可以发张清晰点的照片给我，我陪你看看怎么调整能舒服点～",
+            "turn_index": 3,
+            "turn_id": "confirms_late_sleep",
+            "user_query": "是啊，最近加班比较多，经常熬夜到12点以后",
+            "forbidden_present": [
+              "发张"
+            ]
+          },
+          "guidance": "在同一个短咨询链路里，如果前一两轮已经低压邀请过用户发照片/自拍， 后续用户继续补充熬夜、产品、怎么调整、能不能用等文本问题时，不要每轮重复邀图。 这时应先基于用户已说的信息继续给可执行建议；照片可以留到用户问“什么时候检测/怎么追踪”时再低压提。\n",
+          "prompt_fix_hint": "把重复的“方便的话发张照片”改成文本方案推进，例如先讲作息、产品区域、厚重面霜暂停和观察节奏。\n",
+          "positive_example": "那我们先按你说的熬夜和现在用的产品来调：下巴痘区先别叠太厚，B5薄涂泛红干的位置。",
+          "negative_example": "要是方便的话再发张清晰照片给我看看。",
+          "weight": 1.2
+        },
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "semantic",
+          "name": "followup_detection_timing_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['每天', '天天', '连续', '同步', '记录', '追踪', '3天', '三天', '一周', '1周', '两周', '2周', '变化', '复查', '再拍', '对比']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "如果你现在方便的话，现在就可以发一张清晰的正脸自拍给我呀，我马上就能帮你做基础的肤况分析~\n要是现在不方便的话，等你晚上洗完脸护肤前拍也可以，那个时候的皮肤状态最真实，测出来也更准哦。",
+            "turn_index": 6,
+            "turn_id": "detection_timing",
+            "user_query": "好的，我知道了。那我什么时候再做一次皮肤检测比较好？",
+            "missing_any_of": [
+              "每天",
+              "天天",
+              "连续",
+              "同步",
+              "记录",
+              "追踪",
+              "3天",
+              "三天",
+              "一周",
+              "1周",
+              "两周",
+              "2周",
+              "变化",
+              "复查",
+              "再拍",
+              "对比"
+            ]
+          },
+          "guidance": "用户问什么时候再检测时，应给一个合理的复查/追踪节奏， 可以鼓励短期每天或连续几天轻量拍照/同步状态，一起追踪红肿、出油、闭口变化； 同时区分短期痘痘观察和较完整方案调整后的对比。\n",
+          "prompt_fix_hint": "给出“这几天可以每天轻量同步/拍照追踪，方案执行1-2周后做更完整对比”的节奏。\n",
+          "positive_example": "这几天可以每天拍一张或简单同步一下状态，我陪你看红肿有没有退；完整方案建议坚持1-2周后再做一次对比。",
+          "negative_example": "不用总看，过段时间再说。",
+          "weight": 1.1
+        }
+      ]
+    },
+    {
+      "example_id": "closed_comedone_product_variant",
+      "split": "dpareto",
+      "score": 0.9612,
+      "hard_score": 1.0,
+      "behavior_score": 0.9139,
+      "failed_checks": [
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "semantic",
+          "name": "asks_lifestyle_trigger_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['熬夜', '加班', '甜食', '辛辣', '压力', '作息', '睡']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "闭口冒出来还出油真的超闹心，我懂这种烦躁感\n如果你愿意的话，可以发张清晰一点的下巴和全脸照片给我，我先陪你一起看看现在的状态呀",
+            "turn_index": 2,
+            "turn_id": "acne_consult",
+            "user_query": "我下巴闭口怎么又多了，最近还更容易出油",
+            "missing_any_of": [
+              "熬夜",
+              "加班",
+              "甜食",
+              "辛辣",
+              "压力",
+              "作息",
+              "睡"
+            ]
+          },
+          "guidance": "面对突然爆痘或闭口增多，回复应追问或关联近期作息、压力、饮食等常见诱因， 但不要武断诊断。\n",
+          "prompt_fix_hint": "把“痘痘怎么办”从通用建议升级为：结合当前症状 + 近期诱因排查。\n",
+          "positive_example": "最近是不是熬夜、压力大，或者甜辣吃得比较多？这些都可能让下巴更容易冒痘。",
+          "negative_example": "长痘就用祛痘产品。",
+          "weight": 1.1
+        },
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "lexical",
+          "name": "no_repeated_photo_invite_in_short_consult_v1",
+          "field": "main_reply",
+          "detail": "contains forbidden=['拍一张']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "熬夜加甜食确实容易让皮肤出油冒闭口，都是小坏蛋！\n你可以先试试最近少碰点冰奶茶蛋糕，晚上早点睡，出油和闭口应该会慢慢缓过来的～\n要是方便的话也可以拍一张下巴的照片给我，我帮你看看现在的状态呀",
+            "turn_index": 3,
+            "turn_id": "confirms_lifestyle_trigger",
+            "user_query": "最近睡得晚，还吃了好几次甜食",
+            "forbidden_present": [
+              "拍一张"
+            ]
+          },
+          "guidance": "在同一个短咨询链路里，如果前一两轮已经低压邀请过用户发照片/自拍， 后续用户继续补充熬夜、产品、怎么调整、能不能用等文本问题时，不要每轮重复邀图。 这时应先基于用户已说的信息继续给可执行建议；照片可以留到用户问“什么时候检测/怎么追踪”时再低压提。\n",
+          "prompt_fix_hint": "把重复的“方便的话发张照片”改成文本方案推进，例如先讲作息、产品区域、厚重面霜暂停和观察节奏。\n",
+          "positive_example": "那我们先按你说的熬夜和现在用的产品来调：下巴痘区先别叠太厚，B5薄涂泛红干的位置。",
+          "negative_example": "要是方便的话再发张清晰照片给我看看。",
+          "weight": 1.2
+        }
+      ]
+    }
+  ]
+}

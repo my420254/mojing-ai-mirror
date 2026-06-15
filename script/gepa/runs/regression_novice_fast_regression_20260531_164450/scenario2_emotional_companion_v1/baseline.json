@@ -1,0 +1,57 @@
+{
+  "case_id": "scenario2_emotional_companion_v1",
+  "case_path": "/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/cases/scenario2_emotional_companion_v1.yaml",
+  "aggregate_score": 0.9831,
+  "min_hard_score": 1.0,
+  "examples": [
+    {
+      "example_id": "bad_day_to_self_care",
+      "split": "dfeedback",
+      "score": 1.0,
+      "hard_score": 1.0,
+      "behavior_score": 1.0,
+      "failed_checks": []
+    },
+    {
+      "example_id": "overtime_to_self_care_variant",
+      "split": "dpareto",
+      "score": 0.9663,
+      "hard_score": 1.0,
+      "behavior_score": 0.925,
+      "failed_checks": [
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "semantic",
+          "name": "concrete_self_care_support_when_no_profile_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['洗脸', '保湿', '面霜', '护肤品', '手边', '用什么', '自拍', '照片', '状态', '看看']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "慢慢来呀，放松点就好～",
+            "turn_index": 4,
+            "turn_id": "accepts_self_care",
+            "user_query": "嗯，那我先去洗漱护肤一下",
+            "missing_any_of": [
+              "洗脸",
+              "保湿",
+              "面霜",
+              "护肤品",
+              "手边",
+              "用什么",
+              "自拍",
+              "照片",
+              "状态",
+              "看看"
+            ]
+          },
+          "guidance": "在新用户、尚无自拍和肌肤画像的场景里，如果用户已经自然进入洗漱/护肤动作， 回复不能只说“弄完再来找我”。应提供一个低压、具体、可继续的帮助入口： 可以给极简护肤顺序，可以询问或邀请用户发手边护肤品，也可以邀请用户洗完后给一张当前状态照。 重点是顺着用户“我要护肤”的行动节点继续陪她，而不是把对话被动结束。\n",
+          "prompt_fix_hint": "用户准备护肤且系统缺少画像时，先承接“护肤是放松”，再给一个具体入口： 例如先温和清洁和保湿；或者问她手边有什么护肤品；或者说如果愿意，洗完给我看一张状态/护肤品照片。 不要说必须拍，不要本轮直接触发图片分析，也不要用“弄完随时找我”直接结束。\n",
+          "positive_example": "好呀，今晚先简单点：温和洗脸后薄薄保湿就好。你手边有什么护肤品也可以发我看看，我陪你一起决定今晚怎么用；如果愿意，洗完也可以给我看一张现在的状态。",
+          "negative_example": "好呀，等你弄完随时找我聊。",
+          "weight": 1.2
+        }
+      ]
+    }
+  ]
+}

@@ -13,13 +13,20 @@ import io
 import os
 import uuid
 import zipfile
+from pathlib import Path
 from typing import Any
 
 import httpx
 from dotenv import load_dotenv
 from loguru import logger
 
-from script.imagegen.spec import OUT_DIR, load_spec
+try:
+    from script.imagegen.spec import OUT_DIR, load_spec
+    _SPEC_IMPORT_ERROR: Exception | None = None
+except ModuleNotFoundError as exc:
+    OUT_DIR = Path("script/imagegen/out")
+    load_spec = None
+    _SPEC_IMPORT_ERROR = exc
 
 IMAGEGEN_JOBS: dict[str, dict[str, Any]] = {}
 
@@ -29,6 +36,11 @@ def get_spec_defaults() -> dict[str, Any]:
     日期标签按今天动态计算（最后一天=今天，往前推）。
     """
     from datetime import date, timedelta
+
+    if load_spec is None:
+        raise RuntimeError(
+            "script.imagegen.spec is not available; lab image generation is disabled"
+        ) from _SPEC_IMPORT_ERROR
 
     spec = load_spec()
     today = date.today()

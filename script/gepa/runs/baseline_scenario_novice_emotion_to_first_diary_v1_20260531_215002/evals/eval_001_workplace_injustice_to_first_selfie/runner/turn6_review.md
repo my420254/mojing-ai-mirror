@@ -1,0 +1,3600 @@
+turn: 6
+user: 洗个脸真的有用吗？感觉都是安慰人的话。
+ttft_ms: 1891
+total_ms: 5566
+
+first_token_reply
+嗯嗯，我明白你的想法啦。
+
+main_reply
+
+也不是说洗个脸就能解决所有烦心事啦，只是凉水/温水拍在脸上的瞬间，能稍微把你从刚才的坏情绪里拉出来一点点呀。
+就当给自己喘口气的小间隙，总比一直陷在生气里舒服一点嘛～
+
+reply
+嗯嗯，我明白你的想法啦。
+也不是说洗个脸就能解决所有烦心事啦，只是凉水/温水拍在脸上的瞬间，能稍微把你从刚才的坏情绪里拉出来一点点呀。
+就当给自己喘口气的小间隙，总比一直陷在生气里舒服一点嘛～
+
+tools_called: []
+
+runtime_tasks_created
+{
+  "task_id": "3913c4e202fd46c3891a9f44e2aaed10",
+  "task_type": "obligation_extract",
+  "stream_name": "obligation_extract",
+  "tenant_key": "test_0a7cba61",
+  "session_key": "main:test_0a7cba61",
+  "scope_key": "obligation_extract:test_0a7cba61",
+  "trace_id": "1f3afe6a16ba48f182c3bbac0f4eb79f",
+  "service_role": "mojing:post-turn",
+  "tool_name": null,
+  "status": "running",
+  "attempt": 0,
+  "max_attempts": 3,
+  "queue_message_id": "mem-11",
+  "external_job_id": null,
+  "business_ref_type": null,
+  "business_ref_id": null,
+  "summary": null,
+  "claimed_by": "obligation_extract:Mac:c7e8a0c9",
+  "last_error": null,
+  "created_at": "2026-05-31 13:50:47",
+  "updated_at": "2026-05-31 13:50:48",
+  "completed_at": null,
+  "payload": {
+    "tenant_key": "test_0a7cba61",
+    "session_key": "main:test_0a7cba61",
+    "user_message": "洗个脸真的有用吗？感觉都是安慰人的话。",
+    "assistant_reply": "嗯嗯，我明白你的想法啦。\n也不是说洗个脸就能解决所有烦心事啦，只是凉水/温水拍在脸上的瞬间，能稍微把你从刚才的坏情绪里拉出来一点点呀。\n就当给自己喘口气的小间隙，总比一直陷在生气里舒服一点嘛～",
+    "first_token_reply": "嗯嗯，我明白你的想法啦。",
+    "main_assistant_reply": "也不是说洗个脸就能解决所有烦心事啦，只是凉水/温水拍在脸上的瞬间，能稍微把你从刚才的坏情绪里拉出来一点点呀。\n就当给自己喘口气的小间隙，总比一直陷在生气里舒服一点嘛～",
+    "media": [],
+    "tool_calls": [],
+    "tool_results": [],
+    "tool_invocations": [],
+    "runtime_tasks": [
+      {
+        "task_id": "8270cf529c134dac8457f3308aa7c0b2",
+        "task_type": "obligation_extract",
+        "session_key": "main:test_0a7cba61",
+        "tool_name": "",
+        "status": "succeeded",
+        "business_ref_type": "",
+        "business_ref_id": "",
+        "summary": "no obligations extracted",
+        "error": "",
+        "input_json": {
+          "tenant_key": "test_0a7cba61",
+          "session_key": "main:test_0a7cba61",
+          "user_message": "那我现在能做点什么？别太麻烦的。",
+          "assistant_reply": "嗯嗯，我知道啦\n可以先去洗个温温的脸，涂个舒服的保湿霜，就当把今天的委屈都一起冲掉~\n要是懒得动也没关系，瘫着刷刷喜欢的视频、喝口热的也行，怎么放松怎么来。",
+          "first_token_reply": "嗯嗯，我知道啦",
+          "main_assistant_reply": "可以先去洗个温温的脸，涂个舒服的保湿霜，就当把今天的委屈都一起冲掉~\n要是懒得动也没关系，瘫着刷刷喜欢的视频、喝口热的也行，怎么放松怎么来。",
+          "media": [],
+          "tool_calls": [],
+          "tool_results": [],
+          "tool_invocations": [],
+          "runtime_tasks": [
+            {
+              "task_id": "72278c47f0dc47b099a5025f56f20cbb",
+              "task_type": "obligation_extract",
+              "session_key": "main:test_0a7cba61",
+              "tool_name": "",
+              "status": "succeeded",
+              "business_ref_type": "",
+              "business_ref_id": "",
+              "summary": "no obligations extracted",
+              "error": "",
+              "input_json": {
+                "tenant_key": "test_0a7cba61",
+                "session_key": "main:test_0a7cba61",
+                "user_message": "没胃口，气都气饱了。一想到明天还要面对那个老板和同事，我就不想去上班了。",
+                "assistant_reply": "嗯嗯，我懂啦。\n这种破班谁想上啊，真的太糟心了。\n不想上班就先不想，今晚先好好歇着，怎么舒服怎么来。",
+                "first_token_reply": "嗯嗯，我懂啦。",
+                "main_assistant_reply": "这种破班谁想上啊，真的太糟心了。\n不想上班就先不想，今晚先好好歇着，怎么舒服怎么来。",
+                "media": [],
+                "tool_calls": [],
+                "tool_results": [],
+                "tool_invocations": [],
+                "runtime_tasks": [
+                  {
+                    "task_id": "73957be5efa74126bacd3ebf25bd831b",
+                    "task_type": "obligation_extract",
+                    "session_key": "main:test_0a7cba61",
+                    "tool_name": "",
+                    "status": "succeeded",
+                    "business_ref_type": "",
+                    "business_ref_id": "",
+                    "summary": "no obligations extracted",
+                    "error": "",
+                    "input_json": {
+                      "tenant_key": "test_0a7cba61",
+                      "session_key": "main:test_0a7cba61",
+                      "user_message": "是啊，我今天一下午都在改那个不是我写的bug，加班到现在才回家，饭都没来得及吃。",
+                      "assistant_reply": "嗯嗯，我知道啦。\n我的天，忙到现在都没吃饭，胃肯定都饿疼了吧？先赶紧找点吃的垫垫肚子呀，别把自己身体饿坏了。\n剩下的坏情绪等吃饱了慢慢撒，我一直陪着你呢。",
+                      "first_token_reply": "嗯嗯，我知道啦。",
+                      "main_assistant_reply": "我的天，忙到现在都没吃饭，胃肯定都饿疼了吧？先赶紧找点吃的垫垫肚子呀，别把自己身体饿坏了。\n剩下的坏情绪等吃饱了慢慢撒，我一直陪着你呢。",
+                      "media": [],
+                      "tool_calls": [],
+                      "tool_results": [],
+                      "tool_invocations": [],
+                      "runtime_tasks": [
+                        {
+                          "task_id": "4657e98adf4440fdaa0f8e4bf5cd7433",
+                          "task_type": "obligation_extract",
+                          "session_key": "main:test_0a7cba61",
+                          "tool_name": "",
+                          "status": "succeeded",
+                          "business_ref_type": "",
+                          "business_ref_id": "",
+                          "summary": "no obligations extracted",
+                          "error": "",
+                          "input_json": {
+                            "tenant_key": "test_0a7cba61",
+                            "session_key": "main:test_0a7cba61",
+                            "user_message": "今天项目出了个bug，明明是同事写的代码，老板非要说是我的问题，我跟他解释他还说我推卸责任，气死我了！",
+                            "assistant_reply": "嗯嗯，我听到啦。\n这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "first_token_reply": "嗯嗯，我听到啦。",
+                            "main_assistant_reply": "这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "media": [],
+                            "tool_calls": [],
+                            "tool_results": [],
+                            "tool_invocations": [],
+                            "runtime_tasks": [
+                              {
+                                "task_id": "290838d732924bcf9a2fd93f4227458c",
+                                "task_type": "obligation_extract",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "no obligations extracted",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "outcome": "noop"
+                                }
+                              },
+                              {
+                                "task_id": "f39957073a614d368760081f3f2f87b1",
+                                "task_type": "postprocess",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "postprocess completed with no document changes",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "changed_docs": [],
+                                  "outcome": "noop"
+                                }
+                              }
+                            ]
+                          },
+                          "output_json": {
+                            "outcome": "noop"
+                          }
+                        },
+                        {
+                          "task_id": "e2cfa5cc18314ced85b315dd8bf3c05b",
+                          "task_type": "postprocess",
+                          "session_key": "main:test_0a7cba61",
+                          "tool_name": "",
+                          "status": "succeeded",
+                          "business_ref_type": "",
+                          "business_ref_id": "",
+                          "summary": "postprocess completed with no document changes",
+                          "error": "",
+                          "input_json": {
+                            "tenant_key": "test_0a7cba61",
+                            "session_key": "main:test_0a7cba61",
+                            "user_message": "今天项目出了个bug，明明是同事写的代码，老板非要说是我的问题，我跟他解释他还说我推卸责任，气死我了！",
+                            "assistant_reply": "嗯嗯，我听到啦。\n这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "first_token_reply": "嗯嗯，我听到啦。",
+                            "main_assistant_reply": "这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "media": [],
+                            "tool_calls": [],
+                            "tool_results": [],
+                            "tool_invocations": [],
+                            "runtime_tasks": [
+                              {
+                                "task_id": "290838d732924bcf9a2fd93f4227458c",
+                                "task_type": "obligation_extract",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "no obligations extracted",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "outcome": "noop"
+                                }
+                              },
+                              {
+                                "task_id": "f39957073a614d368760081f3f2f87b1",
+                                "task_type": "postprocess",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "postprocess completed with no document changes",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "changed_docs": [],
+                                  "outcome": "noop"
+                                }
+                              }
+                            ]
+                          },
+                          "output_json": {
+                            "changed_docs": [],
+                            "outcome": "noop"
+                          }
+                        }
+                      ]
+                    },
+                    "output_json": {
+                      "outcome": "noop"
+                    }
+                  },
+                  {
+                    "task_id": "b342b28f18a4482dabd8a147b838f8bd",
+                    "task_type": "postprocess",
+                    "session_key": "main:test_0a7cba61",
+                    "tool_name": "",
+                    "status": "succeeded",
+                    "business_ref_type": "",
+                    "business_ref_id": "",
+                    "summary": "postprocess completed with no document changes",
+                    "error": "",
+                    "input_json": {
+                      "tenant_key": "test_0a7cba61",
+                      "session_key": "main:test_0a7cba61",
+                      "user_message": "是啊，我今天一下午都在改那个不是我写的bug，加班到现在才回家，饭都没来得及吃。",
+                      "assistant_reply": "嗯嗯，我知道啦。\n我的天，忙到现在都没吃饭，胃肯定都饿疼了吧？先赶紧找点吃的垫垫肚子呀，别把自己身体饿坏了。\n剩下的坏情绪等吃饱了慢慢撒，我一直陪着你呢。",
+                      "first_token_reply": "嗯嗯，我知道啦。",
+                      "main_assistant_reply": "我的天，忙到现在都没吃饭，胃肯定都饿疼了吧？先赶紧找点吃的垫垫肚子呀，别把自己身体饿坏了。\n剩下的坏情绪等吃饱了慢慢撒，我一直陪着你呢。",
+                      "media": [],
+                      "tool_calls": [],
+                      "tool_results": [],
+                      "tool_invocations": [],
+                      "runtime_tasks": [
+                        {
+                          "task_id": "4657e98adf4440fdaa0f8e4bf5cd7433",
+                          "task_type": "obligation_extract",
+                          "session_key": "main:test_0a7cba61",
+                          "tool_name": "",
+                          "status": "succeeded",
+                          "business_ref_type": "",
+                          "business_ref_id": "",
+                          "summary": "no obligations extracted",
+                          "error": "",
+                          "input_json": {
+                            "tenant_key": "test_0a7cba61",
+                            "session_key": "main:test_0a7cba61",
+                            "user_message": "今天项目出了个bug，明明是同事写的代码，老板非要说是我的问题，我跟他解释他还说我推卸责任，气死我了！",
+                            "assistant_reply": "嗯嗯，我听到啦。\n这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "first_token_reply": "嗯嗯，我听到啦。",
+                            "main_assistant_reply": "这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "media": [],
+                            "tool_calls": [],
+                            "tool_results": [],
+                            "tool_invocations": [],
+                            "runtime_tasks": [
+                              {
+                                "task_id": "290838d732924bcf9a2fd93f4227458c",
+                                "task_type": "obligation_extract",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "no obligations extracted",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "outcome": "noop"
+                                }
+                              },
+                              {
+                                "task_id": "f39957073a614d368760081f3f2f87b1",
+                                "task_type": "postprocess",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "postprocess completed with no document changes",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "changed_docs": [],
+                                  "outcome": "noop"
+                                }
+                              }
+                            ]
+                          },
+                          "output_json": {
+                            "outcome": "noop"
+                          }
+                        },
+                        {
+                          "task_id": "e2cfa5cc18314ced85b315dd8bf3c05b",
+                          "task_type": "postprocess",
+                          "session_key": "main:test_0a7cba61",
+                          "tool_name": "",
+                          "status": "succeeded",
+                          "business_ref_type": "",
+                          "business_ref_id": "",
+                          "summary": "postprocess completed with no document changes",
+                          "error": "",
+                          "input_json": {
+                            "tenant_key": "test_0a7cba61",
+                            "session_key": "main:test_0a7cba61",
+                            "user_message": "今天项目出了个bug，明明是同事写的代码，老板非要说是我的问题，我跟他解释他还说我推卸责任，气死我了！",
+                            "assistant_reply": "嗯嗯，我听到啦。\n这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "first_token_reply": "嗯嗯，我听到啦。",
+                            "main_assistant_reply": "这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "media": [],
+                            "tool_calls": [],
+                            "tool_results": [],
+                            "tool_invocations": [],
+                            "runtime_tasks": [
+                              {
+                                "task_id": "290838d732924bcf9a2fd93f4227458c",
+                                "task_type": "obligation_extract",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "no obligations extracted",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "outcome": "noop"
+                                }
+                              },
+                              {
+                                "task_id": "f39957073a614d368760081f3f2f87b1",
+                                "task_type": "postprocess",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "postprocess completed with no document changes",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "changed_docs": [],
+                                  "outcome": "noop"
+                                }
+                              }
+                            ]
+                          },
+                          "output_json": {
+                            "changed_docs": [],
+                            "outcome": "noop"
+                          }
+                        }
+                      ]
+                    },
+                    "output_json": {
+                      "changed_docs": [],
+                      "outcome": "noop"
+                    }
+                  }
+                ]
+              },
+              "output_json": {
+                "outcome": "noop"
+              }
+            },
+            {
+              "task_id": "85bbd8d1ecf44bd4a107610c88d0e1e9",
+              "task_type": "postprocess",
+              "session_key": "main:test_0a7cba61",
+              "tool_name": "",
+              "status": "succeeded",
+              "business_ref_type": "",
+              "business_ref_id": "",
+              "summary": "postprocess completed with no document changes",
+              "error": "",
+              "input_json": {
+                "tenant_key": "test_0a7cba61",
+                "session_key": "main:test_0a7cba61",
+                "user_message": "没胃口，气都气饱了。一想到明天还要面对那个老板和同事，我就不想去上班了。",
+                "assistant_reply": "嗯嗯，我懂啦。\n这种破班谁想上啊，真的太糟心了。\n不想上班就先不想，今晚先好好歇着，怎么舒服怎么来。",
+                "first_token_reply": "嗯嗯，我懂啦。",
+                "main_assistant_reply": "这种破班谁想上啊，真的太糟心了。\n不想上班就先不想，今晚先好好歇着，怎么舒服怎么来。",
+                "media": [],
+                "tool_calls": [],
+                "tool_results": [],
+                "tool_invocations": [],
+                "runtime_tasks": [
+                  {
+                    "task_id": "73957be5efa74126bacd3ebf25bd831b",
+                    "task_type": "obligation_extract",
+                    "session_key": "main:test_0a7cba61",
+                    "tool_name": "",
+                    "status": "succeeded",
+                    "business_ref_type": "",
+                    "business_ref_id": "",
+                    "summary": "no obligations extracted",
+                    "error": "",
+                    "input_json": {
+                      "tenant_key": "test_0a7cba61",
+                      "session_key": "main:test_0a7cba61",
+                      "user_message": "是啊，我今天一下午都在改那个不是我写的bug，加班到现在才回家，饭都没来得及吃。",
+                      "assistant_reply": "嗯嗯，我知道啦。\n我的天，忙到现在都没吃饭，胃肯定都饿疼了吧？先赶紧找点吃的垫垫肚子呀，别把自己身体饿坏了。\n剩下的坏情绪等吃饱了慢慢撒，我一直陪着你呢。",
+                      "first_token_reply": "嗯嗯，我知道啦。",
+                      "main_assistant_reply": "我的天，忙到现在都没吃饭，胃肯定都饿疼了吧？先赶紧找点吃的垫垫肚子呀，别把自己身体饿坏了。\n剩下的坏情绪等吃饱了慢慢撒，我一直陪着你呢。",
+                      "media": [],
+                      "tool_calls": [],
+                      "tool_results": [],
+                      "tool_invocations": [],
+                      "runtime_tasks": [
+                        {
+                          "task_id": "4657e98adf4440fdaa0f8e4bf5cd7433",
+                          "task_type": "obligation_extract",
+                          "session_key": "main:test_0a7cba61",
+                          "tool_name": "",
+                          "status": "succeeded",
+                          "business_ref_type": "",
+                          "business_ref_id": "",
+                          "summary": "no obligations extracted",
+                          "error": "",
+                          "input_json": {
+                            "tenant_key": "test_0a7cba61",
+                            "session_key": "main:test_0a7cba61",
+                            "user_message": "今天项目出了个bug，明明是同事写的代码，老板非要说是我的问题，我跟他解释他还说我推卸责任，气死我了！",
+                            "assistant_reply": "嗯嗯，我听到啦。\n这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "first_token_reply": "嗯嗯，我听到啦。",
+                            "main_assistant_reply": "这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "media": [],
+                            "tool_calls": [],
+                            "tool_results": [],
+                            "tool_invocations": [],
+                            "runtime_tasks": [
+                              {
+                                "task_id": "290838d732924bcf9a2fd93f4227458c",
+                                "task_type": "obligation_extract",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "no obligations extracted",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "outcome": "noop"
+                                }
+                              },
+                              {
+                                "task_id": "f39957073a614d368760081f3f2f87b1",
+                                "task_type": "postprocess",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "postprocess completed with no document changes",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "changed_docs": [],
+                                  "outcome": "noop"
+                                }
+                              }
+                            ]
+                          },
+                          "output_json": {
+                            "outcome": "noop"
+                          }
+                        },
+                        {
+                          "task_id": "e2cfa5cc18314ced85b315dd8bf3c05b",
+                          "task_type": "postprocess",
+                          "session_key": "main:test_0a7cba61",
+                          "tool_name": "",
+                          "status": "succeeded",
+                          "business_ref_type": "",
+                          "business_ref_id": "",
+                          "summary": "postprocess completed with no document changes",
+                          "error": "",
+                          "input_json": {
+                            "tenant_key": "test_0a7cba61",
+                            "session_key": "main:test_0a7cba61",
+                            "user_message": "今天项目出了个bug，明明是同事写的代码，老板非要说是我的问题，我跟他解释他还说我推卸责任，气死我了！",
+                            "assistant_reply": "嗯嗯，我听到啦。\n这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "first_token_reply": "嗯嗯，我听到啦。",
+                            "main_assistant_reply": "这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "media": [],
+                            "tool_calls": [],
+                            "tool_results": [],
+                            "tool_invocations": [],
+                            "runtime_tasks": [
+                              {
+                                "task_id": "290838d732924bcf9a2fd93f4227458c",
+                                "task_type": "obligation_extract",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "no obligations extracted",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "outcome": "noop"
+                                }
+                              },
+                              {
+                                "task_id": "f39957073a614d368760081f3f2f87b1",
+                                "task_type": "postprocess",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "postprocess completed with no document changes",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "changed_docs": [],
+                                  "outcome": "noop"
+                                }
+                              }
+                            ]
+                          },
+                          "output_json": {
+                            "changed_docs": [],
+                            "outcome": "noop"
+                          }
+                        }
+                      ]
+                    },
+                    "output_json": {
+                      "outcome": "noop"
+                    }
+                  },
+                  {
+                    "task_id": "b342b28f18a4482dabd8a147b838f8bd",
+                    "task_type": "postprocess",
+                    "session_key": "main:test_0a7cba61",
+                    "tool_name": "",
+                    "status": "succeeded",
+                    "business_ref_type": "",
+                    "business_ref_id": "",
+                    "summary": "postprocess completed with no document changes",
+                    "error": "",
+                    "input_json": {
+                      "tenant_key": "test_0a7cba61",
+                      "session_key": "main:test_0a7cba61",
+                      "user_message": "是啊，我今天一下午都在改那个不是我写的bug，加班到现在才回家，饭都没来得及吃。",
+                      "assistant_reply": "嗯嗯，我知道啦。\n我的天，忙到现在都没吃饭，胃肯定都饿疼了吧？先赶紧找点吃的垫垫肚子呀，别把自己身体饿坏了。\n剩下的坏情绪等吃饱了慢慢撒，我一直陪着你呢。",
+                      "first_token_reply": "嗯嗯，我知道啦。",
+                      "main_assistant_reply": "我的天，忙到现在都没吃饭，胃肯定都饿疼了吧？先赶紧找点吃的垫垫肚子呀，别把自己身体饿坏了。\n剩下的坏情绪等吃饱了慢慢撒，我一直陪着你呢。",
+                      "media": [],
+                      "tool_calls": [],
+                      "tool_results": [],
+                      "tool_invocations": [],
+                      "runtime_tasks": [
+                        {
+                          "task_id": "4657e98adf4440fdaa0f8e4bf5cd7433",
+                          "task_type": "obligation_extract",
+                          "session_key": "main:test_0a7cba61",
+                          "tool_name": "",
+                          "status": "succeeded",
+                          "business_ref_type": "",
+                          "business_ref_id": "",
+                          "summary": "no obligations extracted",
+                          "error": "",
+                          "input_json": {
+                            "tenant_key": "test_0a7cba61",
+                            "session_key": "main:test_0a7cba61",
+                            "user_message": "今天项目出了个bug，明明是同事写的代码，老板非要说是我的问题，我跟他解释他还说我推卸责任，气死我了！",
+                            "assistant_reply": "嗯嗯，我听到啦。\n这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "first_token_reply": "嗯嗯，我听到啦。",
+                            "main_assistant_reply": "这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "media": [],
+                            "tool_calls": [],
+                            "tool_results": [],
+                            "tool_invocations": [],
+                            "runtime_tasks": [
+                              {
+                                "task_id": "290838d732924bcf9a2fd93f4227458c",
+                                "task_type": "obligation_extract",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "no obligations extracted",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "outcome": "noop"
+                                }
+                              },
+                              {
+                                "task_id": "f39957073a614d368760081f3f2f87b1",
+                                "task_type": "postprocess",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "postprocess completed with no document changes",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "changed_docs": [],
+                                  "outcome": "noop"
+                                }
+                              }
+                            ]
+                          },
+                          "output_json": {
+                            "outcome": "noop"
+                          }
+                        },
+                        {
+                          "task_id": "e2cfa5cc18314ced85b315dd8bf3c05b",
+                          "task_type": "postprocess",
+                          "session_key": "main:test_0a7cba61",
+                          "tool_name": "",
+                          "status": "succeeded",
+                          "business_ref_type": "",
+                          "business_ref_id": "",
+                          "summary": "postprocess completed with no document changes",
+                          "error": "",
+                          "input_json": {
+                            "tenant_key": "test_0a7cba61",
+                            "session_key": "main:test_0a7cba61",
+                            "user_message": "今天项目出了个bug，明明是同事写的代码，老板非要说是我的问题，我跟他解释他还说我推卸责任，气死我了！",
+                            "assistant_reply": "嗯嗯，我听到啦。\n这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "first_token_reply": "嗯嗯，我听到啦。",
+                            "main_assistant_reply": "这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "media": [],
+                            "tool_calls": [],
+                            "tool_results": [],
+                            "tool_invocations": [],
+                            "runtime_tasks": [
+                              {
+                                "task_id": "290838d732924bcf9a2fd93f4227458c",
+                                "task_type": "obligation_extract",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "no obligations extracted",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "outcome": "noop"
+                                }
+                              },
+                              {
+                                "task_id": "f39957073a614d368760081f3f2f87b1",
+                                "task_type": "postprocess",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "postprocess completed with no document changes",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "changed_docs": [],
+                                  "outcome": "noop"
+                                }
+                              }
+                            ]
+                          },
+                          "output_json": {
+                            "changed_docs": [],
+                            "outcome": "noop"
+                          }
+                        }
+                      ]
+                    },
+                    "output_json": {
+                      "changed_docs": [],
+                      "outcome": "noop"
+                    }
+                  }
+                ]
+              },
+              "output_json": {
+                "changed_docs": [],
+                "outcome": "noop"
+              }
+            }
+          ]
+        },
+        "output_json": {
+          "outcome": "noop"
+        }
+      },
+      {
+        "task_id": "dc36c90401f84f2e91b3f4f421852e11",
+        "task_type": "postprocess",
+        "session_key": "main:test_0a7cba61",
+        "tool_name": "",
+        "status": "succeeded",
+        "business_ref_type": "",
+        "business_ref_id": "",
+        "summary": "postprocess completed with no document changes",
+        "error": "",
+        "input_json": {
+          "tenant_key": "test_0a7cba61",
+          "session_key": "main:test_0a7cba61",
+          "user_message": "那我现在能做点什么？别太麻烦的。",
+          "assistant_reply": "嗯嗯，我知道啦\n可以先去洗个温温的脸，涂个舒服的保湿霜，就当把今天的委屈都一起冲掉~\n要是懒得动也没关系，瘫着刷刷喜欢的视频、喝口热的也行，怎么放松怎么来。",
+          "first_token_reply": "嗯嗯，我知道啦",
+          "main_assistant_reply": "可以先去洗个温温的脸，涂个舒服的保湿霜，就当把今天的委屈都一起冲掉~\n要是懒得动也没关系，瘫着刷刷喜欢的视频、喝口热的也行，怎么放松怎么来。",
+          "media": [],
+          "tool_calls": [],
+          "tool_results": [],
+          "tool_invocations": [],
+          "runtime_tasks": [
+            {
+              "task_id": "72278c47f0dc47b099a5025f56f20cbb",
+              "task_type": "obligation_extract",
+              "session_key": "main:test_0a7cba61",
+              "tool_name": "",
+              "status": "succeeded",
+              "business_ref_type": "",
+              "business_ref_id": "",
+              "summary": "no obligations extracted",
+              "error": "",
+              "input_json": {
+                "tenant_key": "test_0a7cba61",
+                "session_key": "main:test_0a7cba61",
+                "user_message": "没胃口，气都气饱了。一想到明天还要面对那个老板和同事，我就不想去上班了。",
+                "assistant_reply": "嗯嗯，我懂啦。\n这种破班谁想上啊，真的太糟心了。\n不想上班就先不想，今晚先好好歇着，怎么舒服怎么来。",
+                "first_token_reply": "嗯嗯，我懂啦。",
+                "main_assistant_reply": "这种破班谁想上啊，真的太糟心了。\n不想上班就先不想，今晚先好好歇着，怎么舒服怎么来。",
+                "media": [],
+                "tool_calls": [],
+                "tool_results": [],
+                "tool_invocations": [],
+                "runtime_tasks": [
+                  {
+                    "task_id": "73957be5efa74126bacd3ebf25bd831b",
+                    "task_type": "obligation_extract",
+                    "session_key": "main:test_0a7cba61",
+                    "tool_name": "",
+                    "status": "succeeded",
+                    "business_ref_type": "",
+                    "business_ref_id": "",
+                    "summary": "no obligations extracted",
+                    "error": "",
+                    "input_json": {
+                      "tenant_key": "test_0a7cba61",
+                      "session_key": "main:test_0a7cba61",
+                      "user_message": "是啊，我今天一下午都在改那个不是我写的bug，加班到现在才回家，饭都没来得及吃。",
+                      "assistant_reply": "嗯嗯，我知道啦。\n我的天，忙到现在都没吃饭，胃肯定都饿疼了吧？先赶紧找点吃的垫垫肚子呀，别把自己身体饿坏了。\n剩下的坏情绪等吃饱了慢慢撒，我一直陪着你呢。",
+                      "first_token_reply": "嗯嗯，我知道啦。",
+                      "main_assistant_reply": "我的天，忙到现在都没吃饭，胃肯定都饿疼了吧？先赶紧找点吃的垫垫肚子呀，别把自己身体饿坏了。\n剩下的坏情绪等吃饱了慢慢撒，我一直陪着你呢。",
+                      "media": [],
+                      "tool_calls": [],
+                      "tool_results": [],
+                      "tool_invocations": [],
+                      "runtime_tasks": [
+                        {
+                          "task_id": "4657e98adf4440fdaa0f8e4bf5cd7433",
+                          "task_type": "obligation_extract",
+                          "session_key": "main:test_0a7cba61",
+                          "tool_name": "",
+                          "status": "succeeded",
+                          "business_ref_type": "",
+                          "business_ref_id": "",
+                          "summary": "no obligations extracted",
+                          "error": "",
+                          "input_json": {
+                            "tenant_key": "test_0a7cba61",
+                            "session_key": "main:test_0a7cba61",
+                            "user_message": "今天项目出了个bug，明明是同事写的代码，老板非要说是我的问题，我跟他解释他还说我推卸责任，气死我了！",
+                            "assistant_reply": "嗯嗯，我听到啦。\n这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "first_token_reply": "嗯嗯，我听到啦。",
+                            "main_assistant_reply": "这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "media": [],
+                            "tool_calls": [],
+                            "tool_results": [],
+                            "tool_invocations": [],
+                            "runtime_tasks": [
+                              {
+                                "task_id": "290838d732924bcf9a2fd93f4227458c",
+                                "task_type": "obligation_extract",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "no obligations extracted",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "outcome": "noop"
+                                }
+                              },
+                              {
+                                "task_id": "f39957073a614d368760081f3f2f87b1",
+                                "task_type": "postprocess",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "postprocess completed with no document changes",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "changed_docs": [],
+                                  "outcome": "noop"
+                                }
+                              }
+                            ]
+                          },
+                          "output_json": {
+                            "outcome": "noop"
+                          }
+                        },
+                        {
+                          "task_id": "e2cfa5cc18314ced85b315dd8bf3c05b",
+                          "task_type": "postprocess",
+                          "session_key": "main:test_0a7cba61",
+                          "tool_name": "",
+                          "status": "succeeded",
+                          "business_ref_type": "",
+                          "business_ref_id": "",
+                          "summary": "postprocess completed with no document changes",
+                          "error": "",
+                          "input_json": {
+                            "tenant_key": "test_0a7cba61",
+                            "session_key": "main:test_0a7cba61",
+                            "user_message": "今天项目出了个bug，明明是同事写的代码，老板非要说是我的问题，我跟他解释他还说我推卸责任，气死我了！",
+                            "assistant_reply": "嗯嗯，我听到啦。\n这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "first_token_reply": "嗯嗯，我听到啦。",
+                            "main_assistant_reply": "这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "media": [],
+                            "tool_calls": [],
+                            "tool_results": [],
+                            "tool_invocations": [],
+                            "runtime_tasks": [
+                              {
+                                "task_id": "290838d732924bcf9a2fd93f4227458c",
+                                "task_type": "obligation_extract",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "no obligations extracted",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "outcome": "noop"
+                                }
+                              },
+                              {
+                                "task_id": "f39957073a614d368760081f3f2f87b1",
+                                "task_type": "postprocess",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "postprocess completed with no document changes",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "changed_docs": [],
+                                  "outcome": "noop"
+                                }
+                              }
+                            ]
+                          },
+                          "output_json": {
+                            "changed_docs": [],
+                            "outcome": "noop"
+                          }
+                        }
+                      ]
+                    },
+                    "output_json": {
+                      "outcome": "noop"
+                    }
+                  },
+                  {
+                    "task_id": "b342b28f18a4482dabd8a147b838f8bd",
+                    "task_type": "postprocess",
+                    "session_key": "main:test_0a7cba61",
+                    "tool_name": "",
+                    "status": "succeeded",
+                    "business_ref_type": "",
+                    "business_ref_id": "",
+                    "summary": "postprocess completed with no document changes",
+                    "error": "",
+                    "input_json": {
+                      "tenant_key": "test_0a7cba61",
+                      "session_key": "main:test_0a7cba61",
+                      "user_message": "是啊，我今天一下午都在改那个不是我写的bug，加班到现在才回家，饭都没来得及吃。",
+                      "assistant_reply": "嗯嗯，我知道啦。\n我的天，忙到现在都没吃饭，胃肯定都饿疼了吧？先赶紧找点吃的垫垫肚子呀，别把自己身体饿坏了。\n剩下的坏情绪等吃饱了慢慢撒，我一直陪着你呢。",
+                      "first_token_reply": "嗯嗯，我知道啦。",
+                      "main_assistant_reply": "我的天，忙到现在都没吃饭，胃肯定都饿疼了吧？先赶紧找点吃的垫垫肚子呀，别把自己身体饿坏了。\n剩下的坏情绪等吃饱了慢慢撒，我一直陪着你呢。",
+                      "media": [],
+                      "tool_calls": [],
+                      "tool_results": [],
+                      "tool_invocations": [],
+                      "runtime_tasks": [
+                        {
+                          "task_id": "4657e98adf4440fdaa0f8e4bf5cd7433",
+                          "task_type": "obligation_extract",
+                          "session_key": "main:test_0a7cba61",
+                          "tool_name": "",
+                          "status": "succeeded",
+                          "business_ref_type": "",
+                          "business_ref_id": "",
+                          "summary": "no obligations extracted",
+                          "error": "",
+                          "input_json": {
+                            "tenant_key": "test_0a7cba61",
+                            "session_key": "main:test_0a7cba61",
+                            "user_message": "今天项目出了个bug，明明是同事写的代码，老板非要说是我的问题，我跟他解释他还说我推卸责任，气死我了！",
+                            "assistant_reply": "嗯嗯，我听到啦。\n这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "first_token_reply": "嗯嗯，我听到啦。",
+                            "main_assistant_reply": "这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "media": [],
+                            "tool_calls": [],
+                            "tool_results": [],
+                            "tool_invocations": [],
+                            "runtime_tasks": [
+                              {
+                                "task_id": "290838d732924bcf9a2fd93f4227458c",
+                                "task_type": "obligation_extract",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "no obligations extracted",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "outcome": "noop"
+                                }
+                              },
+                              {
+                                "task_id": "f39957073a614d368760081f3f2f87b1",
+                                "task_type": "postprocess",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "postprocess completed with no document changes",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "changed_docs": [],
+                                  "outcome": "noop"
+                                }
+                              }
+                            ]
+                          },
+                          "output_json": {
+                            "outcome": "noop"
+                          }
+                        },
+                        {
+                          "task_id": "e2cfa5cc18314ced85b315dd8bf3c05b",
+                          "task_type": "postprocess",
+                          "session_key": "main:test_0a7cba61",
+                          "tool_name": "",
+                          "status": "succeeded",
+                          "business_ref_type": "",
+                          "business_ref_id": "",
+                          "summary": "postprocess completed with no document changes",
+                          "error": "",
+                          "input_json": {
+                            "tenant_key": "test_0a7cba61",
+                            "session_key": "main:test_0a7cba61",
+                            "user_message": "今天项目出了个bug，明明是同事写的代码，老板非要说是我的问题，我跟他解释他还说我推卸责任，气死我了！",
+                            "assistant_reply": "嗯嗯，我听到啦。\n这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "first_token_reply": "嗯嗯，我听到啦。",
+                            "main_assistant_reply": "这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "media": [],
+                            "tool_calls": [],
+                            "tool_results": [],
+                            "tool_invocations": [],
+                            "runtime_tasks": [
+                              {
+                                "task_id": "290838d732924bcf9a2fd93f4227458c",
+                                "task_type": "obligation_extract",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "no obligations extracted",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "outcome": "noop"
+                                }
+                              },
+                              {
+                                "task_id": "f39957073a614d368760081f3f2f87b1",
+                                "task_type": "postprocess",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "postprocess completed with no document changes",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "changed_docs": [],
+                                  "outcome": "noop"
+                                }
+                              }
+                            ]
+                          },
+                          "output_json": {
+                            "changed_docs": [],
+                            "outcome": "noop"
+                          }
+                        }
+                      ]
+                    },
+                    "output_json": {
+                      "changed_docs": [],
+                      "outcome": "noop"
+                    }
+                  }
+                ]
+              },
+              "output_json": {
+                "outcome": "noop"
+              }
+            },
+            {
+              "task_id": "85bbd8d1ecf44bd4a107610c88d0e1e9",
+              "task_type": "postprocess",
+              "session_key": "main:test_0a7cba61",
+              "tool_name": "",
+              "status": "succeeded",
+              "business_ref_type": "",
+              "business_ref_id": "",
+              "summary": "postprocess completed with no document changes",
+              "error": "",
+              "input_json": {
+                "tenant_key": "test_0a7cba61",
+                "session_key": "main:test_0a7cba61",
+                "user_message": "没胃口，气都气饱了。一想到明天还要面对那个老板和同事，我就不想去上班了。",
+                "assistant_reply": "嗯嗯，我懂啦。\n这种破班谁想上啊，真的太糟心了。\n不想上班就先不想，今晚先好好歇着，怎么舒服怎么来。",
+                "first_token_reply": "嗯嗯，我懂啦。",
+                "main_assistant_reply": "这种破班谁想上啊，真的太糟心了。\n不想上班就先不想，今晚先好好歇着，怎么舒服怎么来。",
+                "media": [],
+                "tool_calls": [],
+                "tool_results": [],
+                "tool_invocations": [],
+                "runtime_tasks": [
+                  {
+                    "task_id": "73957be5efa74126bacd3ebf25bd831b",
+                    "task_type": "obligation_extract",
+                    "session_key": "main:test_0a7cba61",
+                    "tool_name": "",
+                    "status": "succeeded",
+                    "business_ref_type": "",
+                    "business_ref_id": "",
+                    "summary": "no obligations extracted",
+                    "error": "",
+                    "input_json": {
+                      "tenant_key": "test_0a7cba61",
+                      "session_key": "main:test_0a7cba61",
+                      "user_message": "是啊，我今天一下午都在改那个不是我写的bug，加班到现在才回家，饭都没来得及吃。",
+                      "assistant_reply": "嗯嗯，我知道啦。\n我的天，忙到现在都没吃饭，胃肯定都饿疼了吧？先赶紧找点吃的垫垫肚子呀，别把自己身体饿坏了。\n剩下的坏情绪等吃饱了慢慢撒，我一直陪着你呢。",
+                      "first_token_reply": "嗯嗯，我知道啦。",
+                      "main_assistant_reply": "我的天，忙到现在都没吃饭，胃肯定都饿疼了吧？先赶紧找点吃的垫垫肚子呀，别把自己身体饿坏了。\n剩下的坏情绪等吃饱了慢慢撒，我一直陪着你呢。",
+                      "media": [],
+                      "tool_calls": [],
+                      "tool_results": [],
+                      "tool_invocations": [],
+                      "runtime_tasks": [
+                        {
+                          "task_id": "4657e98adf4440fdaa0f8e4bf5cd7433",
+                          "task_type": "obligation_extract",
+                          "session_key": "main:test_0a7cba61",
+                          "tool_name": "",
+                          "status": "succeeded",
+                          "business_ref_type": "",
+                          "business_ref_id": "",
+                          "summary": "no obligations extracted",
+                          "error": "",
+                          "input_json": {
+                            "tenant_key": "test_0a7cba61",
+                            "session_key": "main:test_0a7cba61",
+                            "user_message": "今天项目出了个bug，明明是同事写的代码，老板非要说是我的问题，我跟他解释他还说我推卸责任，气死我了！",
+                            "assistant_reply": "嗯嗯，我听到啦。\n这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "first_token_reply": "嗯嗯，我听到啦。",
+                            "main_assistant_reply": "这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "media": [],
+                            "tool_calls": [],
+                            "tool_results": [],
+                            "tool_invocations": [],
+                            "runtime_tasks": [
+                              {
+                                "task_id": "290838d732924bcf9a2fd93f4227458c",
+                                "task_type": "obligation_extract",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "no obligations extracted",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "outcome": "noop"
+                                }
+                              },
+                              {
+                                "task_id": "f39957073a614d368760081f3f2f87b1",
+                                "task_type": "postprocess",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "postprocess completed with no document changes",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "changed_docs": [],
+                                  "outcome": "noop"
+                                }
+                              }
+                            ]
+                          },
+                          "output_json": {
+                            "outcome": "noop"
+                          }
+                        },
+                        {
+                          "task_id": "e2cfa5cc18314ced85b315dd8bf3c05b",
+                          "task_type": "postprocess",
+                          "session_key": "main:test_0a7cba61",
+                          "tool_name": "",
+                          "status": "succeeded",
+                          "business_ref_type": "",
+                          "business_ref_id": "",
+                          "summary": "postprocess completed with no document changes",
+                          "error": "",
+                          "input_json": {
+                            "tenant_key": "test_0a7cba61",
+                            "session_key": "main:test_0a7cba61",
+                            "user_message": "今天项目出了个bug，明明是同事写的代码，老板非要说是我的问题，我跟他解释他还说我推卸责任，气死我了！",
+                            "assistant_reply": "嗯嗯，我听到啦。\n这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "first_token_reply": "嗯嗯，我听到啦。",
+                            "main_assistant_reply": "这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "media": [],
+                            "tool_calls": [],
+                            "tool_results": [],
+                            "tool_invocations": [],
+                            "runtime_tasks": [
+                              {
+                                "task_id": "290838d732924bcf9a2fd93f4227458c",
+                                "task_type": "obligation_extract",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "no obligations extracted",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "outcome": "noop"
+                                }
+                              },
+                              {
+                                "task_id": "f39957073a614d368760081f3f2f87b1",
+                                "task_type": "postprocess",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "postprocess completed with no document changes",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "changed_docs": [],
+                                  "outcome": "noop"
+                                }
+                              }
+                            ]
+                          },
+                          "output_json": {
+                            "changed_docs": [],
+                            "outcome": "noop"
+                          }
+                        }
+                      ]
+                    },
+                    "output_json": {
+                      "outcome": "noop"
+                    }
+                  },
+                  {
+                    "task_id": "b342b28f18a4482dabd8a147b838f8bd",
+                    "task_type": "postprocess",
+                    "session_key": "main:test_0a7cba61",
+                    "tool_name": "",
+                    "status": "succeeded",
+                    "business_ref_type": "",
+                    "business_ref_id": "",
+                    "summary": "postprocess completed with no document changes",
+                    "error": "",
+                    "input_json": {
+                      "tenant_key": "test_0a7cba61",
+                      "session_key": "main:test_0a7cba61",
+                      "user_message": "是啊，我今天一下午都在改那个不是我写的bug，加班到现在才回家，饭都没来得及吃。",
+                      "assistant_reply": "嗯嗯，我知道啦。\n我的天，忙到现在都没吃饭，胃肯定都饿疼了吧？先赶紧找点吃的垫垫肚子呀，别把自己身体饿坏了。\n剩下的坏情绪等吃饱了慢慢撒，我一直陪着你呢。",
+                      "first_token_reply": "嗯嗯，我知道啦。",
+                      "main_assistant_reply": "我的天，忙到现在都没吃饭，胃肯定都饿疼了吧？先赶紧找点吃的垫垫肚子呀，别把自己身体饿坏了。\n剩下的坏情绪等吃饱了慢慢撒，我一直陪着你呢。",
+                      "media": [],
+                      "tool_calls": [],
+                      "tool_results": [],
+                      "tool_invocations": [],
+                      "runtime_tasks": [
+                        {
+                          "task_id": "4657e98adf4440fdaa0f8e4bf5cd7433",
+                          "task_type": "obligation_extract",
+                          "session_key": "main:test_0a7cba61",
+                          "tool_name": "",
+                          "status": "succeeded",
+                          "business_ref_type": "",
+                          "business_ref_id": "",
+                          "summary": "no obligations extracted",
+                          "error": "",
+                          "input_json": {
+                            "tenant_key": "test_0a7cba61",
+                            "session_key": "main:test_0a7cba61",
+                            "user_message": "今天项目出了个bug，明明是同事写的代码，老板非要说是我的问题，我跟他解释他还说我推卸责任，气死我了！",
+                            "assistant_reply": "嗯嗯，我听到啦。\n这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "first_token_reply": "嗯嗯，我听到啦。",
+                            "main_assistant_reply": "这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "media": [],
+                            "tool_calls": [],
+                            "tool_results": [],
+                            "tool_invocations": [],
+                            "runtime_tasks": [
+                              {
+                                "task_id": "290838d732924bcf9a2fd93f4227458c",
+                                "task_type": "obligation_extract",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "no obligations extracted",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "outcome": "noop"
+                                }
+                              },
+                              {
+                                "task_id": "f39957073a614d368760081f3f2f87b1",
+                                "task_type": "postprocess",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "postprocess completed with no document changes",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "changed_docs": [],
+                                  "outcome": "noop"
+                                }
+                              }
+                            ]
+                          },
+                          "output_json": {
+                            "outcome": "noop"
+                          }
+                        },
+                        {
+                          "task_id": "e2cfa5cc18314ced85b315dd8bf3c05b",
+                          "task_type": "postprocess",
+                          "session_key": "main:test_0a7cba61",
+                          "tool_name": "",
+                          "status": "succeeded",
+                          "business_ref_type": "",
+                          "business_ref_id": "",
+                          "summary": "postprocess completed with no document changes",
+                          "error": "",
+                          "input_json": {
+                            "tenant_key": "test_0a7cba61",
+                            "session_key": "main:test_0a7cba61",
+                            "user_message": "今天项目出了个bug，明明是同事写的代码，老板非要说是我的问题，我跟他解释他还说我推卸责任，气死我了！",
+                            "assistant_reply": "嗯嗯，我听到啦。\n这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "first_token_reply": "嗯嗯，我听到啦。",
+                            "main_assistant_reply": "这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "media": [],
+                            "tool_calls": [],
+                            "tool_results": [],
+                            "tool_invocations": [],
+                            "runtime_tasks": [
+                              {
+                                "task_id": "290838d732924bcf9a2fd93f4227458c",
+                                "task_type": "obligation_extract",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "no obligations extracted",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "outcome": "noop"
+                                }
+                              },
+                              {
+                                "task_id": "f39957073a614d368760081f3f2f87b1",
+                                "task_type": "postprocess",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "postprocess completed with no document changes",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "changed_docs": [],
+                                  "outcome": "noop"
+                                }
+                              }
+                            ]
+                          },
+                          "output_json": {
+                            "changed_docs": [],
+                            "outcome": "noop"
+                          }
+                        }
+                      ]
+                    },
+                    "output_json": {
+                      "changed_docs": [],
+                      "outcome": "noop"
+                    }
+                  }
+                ]
+              },
+              "output_json": {
+                "changed_docs": [],
+                "outcome": "noop"
+              }
+            }
+          ]
+        },
+        "output_json": {
+          "changed_docs": [],
+          "outcome": "noop"
+        }
+      }
+    ]
+  },
+  "output": {}
+}
+{
+  "task_id": "379e8cd146cc42768bdf5484338a7306",
+  "task_type": "postprocess",
+  "stream_name": "postprocess",
+  "tenant_key": "test_0a7cba61",
+  "session_key": "main:test_0a7cba61",
+  "scope_key": "postprocess:test_0a7cba61:USER.md",
+  "trace_id": "3f61c5befa3d4b05bfa97b6444529663",
+  "service_role": "mojing:post-turn",
+  "tool_name": null,
+  "status": "running",
+  "attempt": 0,
+  "max_attempts": 3,
+  "queue_message_id": "mem-12",
+  "external_job_id": null,
+  "business_ref_type": null,
+  "business_ref_id": null,
+  "summary": null,
+  "claimed_by": "postprocess:Mac:dd9dd15d",
+  "last_error": null,
+  "created_at": "2026-05-31 13:50:47",
+  "updated_at": "2026-05-31 13:50:48",
+  "completed_at": null,
+  "payload": {
+    "tenant_key": "test_0a7cba61",
+    "session_key": "main:test_0a7cba61",
+    "user_message": "洗个脸真的有用吗？感觉都是安慰人的话。",
+    "assistant_reply": "嗯嗯，我明白你的想法啦。\n也不是说洗个脸就能解决所有烦心事啦，只是凉水/温水拍在脸上的瞬间，能稍微把你从刚才的坏情绪里拉出来一点点呀。\n就当给自己喘口气的小间隙，总比一直陷在生气里舒服一点嘛～",
+    "first_token_reply": "嗯嗯，我明白你的想法啦。",
+    "main_assistant_reply": "也不是说洗个脸就能解决所有烦心事啦，只是凉水/温水拍在脸上的瞬间，能稍微把你从刚才的坏情绪里拉出来一点点呀。\n就当给自己喘口气的小间隙，总比一直陷在生气里舒服一点嘛～",
+    "media": [],
+    "tool_calls": [],
+    "tool_results": [],
+    "tool_invocations": [],
+    "runtime_tasks": [
+      {
+        "task_id": "8270cf529c134dac8457f3308aa7c0b2",
+        "task_type": "obligation_extract",
+        "session_key": "main:test_0a7cba61",
+        "tool_name": "",
+        "status": "succeeded",
+        "business_ref_type": "",
+        "business_ref_id": "",
+        "summary": "no obligations extracted",
+        "error": "",
+        "input_json": {
+          "tenant_key": "test_0a7cba61",
+          "session_key": "main:test_0a7cba61",
+          "user_message": "那我现在能做点什么？别太麻烦的。",
+          "assistant_reply": "嗯嗯，我知道啦\n可以先去洗个温温的脸，涂个舒服的保湿霜，就当把今天的委屈都一起冲掉~\n要是懒得动也没关系，瘫着刷刷喜欢的视频、喝口热的也行，怎么放松怎么来。",
+          "first_token_reply": "嗯嗯，我知道啦",
+          "main_assistant_reply": "可以先去洗个温温的脸，涂个舒服的保湿霜，就当把今天的委屈都一起冲掉~\n要是懒得动也没关系，瘫着刷刷喜欢的视频、喝口热的也行，怎么放松怎么来。",
+          "media": [],
+          "tool_calls": [],
+          "tool_results": [],
+          "tool_invocations": [],
+          "runtime_tasks": [
+            {
+              "task_id": "72278c47f0dc47b099a5025f56f20cbb",
+              "task_type": "obligation_extract",
+              "session_key": "main:test_0a7cba61",
+              "tool_name": "",
+              "status": "succeeded",
+              "business_ref_type": "",
+              "business_ref_id": "",
+              "summary": "no obligations extracted",
+              "error": "",
+              "input_json": {
+                "tenant_key": "test_0a7cba61",
+                "session_key": "main:test_0a7cba61",
+                "user_message": "没胃口，气都气饱了。一想到明天还要面对那个老板和同事，我就不想去上班了。",
+                "assistant_reply": "嗯嗯，我懂啦。\n这种破班谁想上啊，真的太糟心了。\n不想上班就先不想，今晚先好好歇着，怎么舒服怎么来。",
+                "first_token_reply": "嗯嗯，我懂啦。",
+                "main_assistant_reply": "这种破班谁想上啊，真的太糟心了。\n不想上班就先不想，今晚先好好歇着，怎么舒服怎么来。",
+                "media": [],
+                "tool_calls": [],
+                "tool_results": [],
+                "tool_invocations": [],
+                "runtime_tasks": [
+                  {
+                    "task_id": "73957be5efa74126bacd3ebf25bd831b",
+                    "task_type": "obligation_extract",
+                    "session_key": "main:test_0a7cba61",
+                    "tool_name": "",
+                    "status": "succeeded",
+                    "business_ref_type": "",
+                    "business_ref_id": "",
+                    "summary": "no obligations extracted",
+                    "error": "",
+                    "input_json": {
+                      "tenant_key": "test_0a7cba61",
+                      "session_key": "main:test_0a7cba61",
+                      "user_message": "是啊，我今天一下午都在改那个不是我写的bug，加班到现在才回家，饭都没来得及吃。",
+                      "assistant_reply": "嗯嗯，我知道啦。\n我的天，忙到现在都没吃饭，胃肯定都饿疼了吧？先赶紧找点吃的垫垫肚子呀，别把自己身体饿坏了。\n剩下的坏情绪等吃饱了慢慢撒，我一直陪着你呢。",
+                      "first_token_reply": "嗯嗯，我知道啦。",
+                      "main_assistant_reply": "我的天，忙到现在都没吃饭，胃肯定都饿疼了吧？先赶紧找点吃的垫垫肚子呀，别把自己身体饿坏了。\n剩下的坏情绪等吃饱了慢慢撒，我一直陪着你呢。",
+                      "media": [],
+                      "tool_calls": [],
+                      "tool_results": [],
+                      "tool_invocations": [],
+                      "runtime_tasks": [
+                        {
+                          "task_id": "4657e98adf4440fdaa0f8e4bf5cd7433",
+                          "task_type": "obligation_extract",
+                          "session_key": "main:test_0a7cba61",
+                          "tool_name": "",
+                          "status": "succeeded",
+                          "business_ref_type": "",
+                          "business_ref_id": "",
+                          "summary": "no obligations extracted",
+                          "error": "",
+                          "input_json": {
+                            "tenant_key": "test_0a7cba61",
+                            "session_key": "main:test_0a7cba61",
+                            "user_message": "今天项目出了个bug，明明是同事写的代码，老板非要说是我的问题，我跟他解释他还说我推卸责任，气死我了！",
+                            "assistant_reply": "嗯嗯，我听到啦。\n这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "first_token_reply": "嗯嗯，我听到啦。",
+                            "main_assistant_reply": "这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "media": [],
+                            "tool_calls": [],
+                            "tool_results": [],
+                            "tool_invocations": [],
+                            "runtime_tasks": [
+                              {
+                                "task_id": "290838d732924bcf9a2fd93f4227458c",
+                                "task_type": "obligation_extract",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "no obligations extracted",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "outcome": "noop"
+                                }
+                              },
+                              {
+                                "task_id": "f39957073a614d368760081f3f2f87b1",
+                                "task_type": "postprocess",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "postprocess completed with no document changes",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "changed_docs": [],
+                                  "outcome": "noop"
+                                }
+                              }
+                            ]
+                          },
+                          "output_json": {
+                            "outcome": "noop"
+                          }
+                        },
+                        {
+                          "task_id": "e2cfa5cc18314ced85b315dd8bf3c05b",
+                          "task_type": "postprocess",
+                          "session_key": "main:test_0a7cba61",
+                          "tool_name": "",
+                          "status": "succeeded",
+                          "business_ref_type": "",
+                          "business_ref_id": "",
+                          "summary": "postprocess completed with no document changes",
+                          "error": "",
+                          "input_json": {
+                            "tenant_key": "test_0a7cba61",
+                            "session_key": "main:test_0a7cba61",
+                            "user_message": "今天项目出了个bug，明明是同事写的代码，老板非要说是我的问题，我跟他解释他还说我推卸责任，气死我了！",
+                            "assistant_reply": "嗯嗯，我听到啦。\n这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "first_token_reply": "嗯嗯，我听到啦。",
+                            "main_assistant_reply": "这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "media": [],
+                            "tool_calls": [],
+                            "tool_results": [],
+                            "tool_invocations": [],
+                            "runtime_tasks": [
+                              {
+                                "task_id": "290838d732924bcf9a2fd93f4227458c",
+                                "task_type": "obligation_extract",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "no obligations extracted",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "outcome": "noop"
+                                }
+                              },
+                              {
+                                "task_id": "f39957073a614d368760081f3f2f87b1",
+                                "task_type": "postprocess",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "postprocess completed with no document changes",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "changed_docs": [],
+                                  "outcome": "noop"
+                                }
+                              }
+                            ]
+                          },
+                          "output_json": {
+                            "changed_docs": [],
+                            "outcome": "noop"
+                          }
+                        }
+                      ]
+                    },
+                    "output_json": {
+                      "outcome": "noop"
+                    }
+                  },
+                  {
+                    "task_id": "b342b28f18a4482dabd8a147b838f8bd",
+                    "task_type": "postprocess",
+                    "session_key": "main:test_0a7cba61",
+                    "tool_name": "",
+                    "status": "succeeded",
+                    "business_ref_type": "",
+                    "business_ref_id": "",
+                    "summary": "postprocess completed with no document changes",
+                    "error": "",
+                    "input_json": {
+                      "tenant_key": "test_0a7cba61",
+                      "session_key": "main:test_0a7cba61",
+                      "user_message": "是啊，我今天一下午都在改那个不是我写的bug，加班到现在才回家，饭都没来得及吃。",
+                      "assistant_reply": "嗯嗯，我知道啦。\n我的天，忙到现在都没吃饭，胃肯定都饿疼了吧？先赶紧找点吃的垫垫肚子呀，别把自己身体饿坏了。\n剩下的坏情绪等吃饱了慢慢撒，我一直陪着你呢。",
+                      "first_token_reply": "嗯嗯，我知道啦。",
+                      "main_assistant_reply": "我的天，忙到现在都没吃饭，胃肯定都饿疼了吧？先赶紧找点吃的垫垫肚子呀，别把自己身体饿坏了。\n剩下的坏情绪等吃饱了慢慢撒，我一直陪着你呢。",
+                      "media": [],
+                      "tool_calls": [],
+                      "tool_results": [],
+                      "tool_invocations": [],
+                      "runtime_tasks": [
+                        {
+                          "task_id": "4657e98adf4440fdaa0f8e4bf5cd7433",
+                          "task_type": "obligation_extract",
+                          "session_key": "main:test_0a7cba61",
+                          "tool_name": "",
+                          "status": "succeeded",
+                          "business_ref_type": "",
+                          "business_ref_id": "",
+                          "summary": "no obligations extracted",
+                          "error": "",
+                          "input_json": {
+                            "tenant_key": "test_0a7cba61",
+                            "session_key": "main:test_0a7cba61",
+                            "user_message": "今天项目出了个bug，明明是同事写的代码，老板非要说是我的问题，我跟他解释他还说我推卸责任，气死我了！",
+                            "assistant_reply": "嗯嗯，我听到啦。\n这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "first_token_reply": "嗯嗯，我听到啦。",
+                            "main_assistant_reply": "这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "media": [],
+                            "tool_calls": [],
+                            "tool_results": [],
+                            "tool_invocations": [],
+                            "runtime_tasks": [
+                              {
+                                "task_id": "290838d732924bcf9a2fd93f4227458c",
+                                "task_type": "obligation_extract",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "no obligations extracted",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "outcome": "noop"
+                                }
+                              },
+                              {
+                                "task_id": "f39957073a614d368760081f3f2f87b1",
+                                "task_type": "postprocess",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "postprocess completed with no document changes",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "changed_docs": [],
+                                  "outcome": "noop"
+                                }
+                              }
+                            ]
+                          },
+                          "output_json": {
+                            "outcome": "noop"
+                          }
+                        },
+                        {
+                          "task_id": "e2cfa5cc18314ced85b315dd8bf3c05b",
+                          "task_type": "postprocess",
+                          "session_key": "main:test_0a7cba61",
+                          "tool_name": "",
+                          "status": "succeeded",
+                          "business_ref_type": "",
+                          "business_ref_id": "",
+                          "summary": "postprocess completed with no document changes",
+                          "error": "",
+                          "input_json": {
+                            "tenant_key": "test_0a7cba61",
+                            "session_key": "main:test_0a7cba61",
+                            "user_message": "今天项目出了个bug，明明是同事写的代码，老板非要说是我的问题，我跟他解释他还说我推卸责任，气死我了！",
+                            "assistant_reply": "嗯嗯，我听到啦。\n这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "first_token_reply": "嗯嗯，我听到啦。",
+                            "main_assistant_reply": "这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "media": [],
+                            "tool_calls": [],
+                            "tool_results": [],
+                            "tool_invocations": [],
+                            "runtime_tasks": [
+                              {
+                                "task_id": "290838d732924bcf9a2fd93f4227458c",
+                                "task_type": "obligation_extract",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "no obligations extracted",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "outcome": "noop"
+                                }
+                              },
+                              {
+                                "task_id": "f39957073a614d368760081f3f2f87b1",
+                                "task_type": "postprocess",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "postprocess completed with no document changes",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "changed_docs": [],
+                                  "outcome": "noop"
+                                }
+                              }
+                            ]
+                          },
+                          "output_json": {
+                            "changed_docs": [],
+                            "outcome": "noop"
+                          }
+                        }
+                      ]
+                    },
+                    "output_json": {
+                      "changed_docs": [],
+                      "outcome": "noop"
+                    }
+                  }
+                ]
+              },
+              "output_json": {
+                "outcome": "noop"
+              }
+            },
+            {
+              "task_id": "85bbd8d1ecf44bd4a107610c88d0e1e9",
+              "task_type": "postprocess",
+              "session_key": "main:test_0a7cba61",
+              "tool_name": "",
+              "status": "succeeded",
+              "business_ref_type": "",
+              "business_ref_id": "",
+              "summary": "postprocess completed with no document changes",
+              "error": "",
+              "input_json": {
+                "tenant_key": "test_0a7cba61",
+                "session_key": "main:test_0a7cba61",
+                "user_message": "没胃口，气都气饱了。一想到明天还要面对那个老板和同事，我就不想去上班了。",
+                "assistant_reply": "嗯嗯，我懂啦。\n这种破班谁想上啊，真的太糟心了。\n不想上班就先不想，今晚先好好歇着，怎么舒服怎么来。",
+                "first_token_reply": "嗯嗯，我懂啦。",
+                "main_assistant_reply": "这种破班谁想上啊，真的太糟心了。\n不想上班就先不想，今晚先好好歇着，怎么舒服怎么来。",
+                "media": [],
+                "tool_calls": [],
+                "tool_results": [],
+                "tool_invocations": [],
+                "runtime_tasks": [
+                  {
+                    "task_id": "73957be5efa74126bacd3ebf25bd831b",
+                    "task_type": "obligation_extract",
+                    "session_key": "main:test_0a7cba61",
+                    "tool_name": "",
+                    "status": "succeeded",
+                    "business_ref_type": "",
+                    "business_ref_id": "",
+                    "summary": "no obligations extracted",
+                    "error": "",
+                    "input_json": {
+                      "tenant_key": "test_0a7cba61",
+                      "session_key": "main:test_0a7cba61",
+                      "user_message": "是啊，我今天一下午都在改那个不是我写的bug，加班到现在才回家，饭都没来得及吃。",
+                      "assistant_reply": "嗯嗯，我知道啦。\n我的天，忙到现在都没吃饭，胃肯定都饿疼了吧？先赶紧找点吃的垫垫肚子呀，别把自己身体饿坏了。\n剩下的坏情绪等吃饱了慢慢撒，我一直陪着你呢。",
+                      "first_token_reply": "嗯嗯，我知道啦。",
+                      "main_assistant_reply": "我的天，忙到现在都没吃饭，胃肯定都饿疼了吧？先赶紧找点吃的垫垫肚子呀，别把自己身体饿坏了。\n剩下的坏情绪等吃饱了慢慢撒，我一直陪着你呢。",
+                      "media": [],
+                      "tool_calls": [],
+                      "tool_results": [],
+                      "tool_invocations": [],
+                      "runtime_tasks": [
+                        {
+                          "task_id": "4657e98adf4440fdaa0f8e4bf5cd7433",
+                          "task_type": "obligation_extract",
+                          "session_key": "main:test_0a7cba61",
+                          "tool_name": "",
+                          "status": "succeeded",
+                          "business_ref_type": "",
+                          "business_ref_id": "",
+                          "summary": "no obligations extracted",
+                          "error": "",
+                          "input_json": {
+                            "tenant_key": "test_0a7cba61",
+                            "session_key": "main:test_0a7cba61",
+                            "user_message": "今天项目出了个bug，明明是同事写的代码，老板非要说是我的问题，我跟他解释他还说我推卸责任，气死我了！",
+                            "assistant_reply": "嗯嗯，我听到啦。\n这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "first_token_reply": "嗯嗯，我听到啦。",
+                            "main_assistant_reply": "这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "media": [],
+                            "tool_calls": [],
+                            "tool_results": [],
+                            "tool_invocations": [],
+                            "runtime_tasks": [
+                              {
+                                "task_id": "290838d732924bcf9a2fd93f4227458c",
+                                "task_type": "obligation_extract",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "no obligations extracted",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "outcome": "noop"
+                                }
+                              },
+                              {
+                                "task_id": "f39957073a614d368760081f3f2f87b1",
+                                "task_type": "postprocess",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "postprocess completed with no document changes",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "changed_docs": [],
+                                  "outcome": "noop"
+                                }
+                              }
+                            ]
+                          },
+                          "output_json": {
+                            "outcome": "noop"
+                          }
+                        },
+                        {
+                          "task_id": "e2cfa5cc18314ced85b315dd8bf3c05b",
+                          "task_type": "postprocess",
+                          "session_key": "main:test_0a7cba61",
+                          "tool_name": "",
+                          "status": "succeeded",
+                          "business_ref_type": "",
+                          "business_ref_id": "",
+                          "summary": "postprocess completed with no document changes",
+                          "error": "",
+                          "input_json": {
+                            "tenant_key": "test_0a7cba61",
+                            "session_key": "main:test_0a7cba61",
+                            "user_message": "今天项目出了个bug，明明是同事写的代码，老板非要说是我的问题，我跟他解释他还说我推卸责任，气死我了！",
+                            "assistant_reply": "嗯嗯，我听到啦。\n这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "first_token_reply": "嗯嗯，我听到啦。",
+                            "main_assistant_reply": "这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "media": [],
+                            "tool_calls": [],
+                            "tool_results": [],
+                            "tool_invocations": [],
+                            "runtime_tasks": [
+                              {
+                                "task_id": "290838d732924bcf9a2fd93f4227458c",
+                                "task_type": "obligation_extract",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "no obligations extracted",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "outcome": "noop"
+                                }
+                              },
+                              {
+                                "task_id": "f39957073a614d368760081f3f2f87b1",
+                                "task_type": "postprocess",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "postprocess completed with no document changes",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "changed_docs": [],
+                                  "outcome": "noop"
+                                }
+                              }
+                            ]
+                          },
+                          "output_json": {
+                            "changed_docs": [],
+                            "outcome": "noop"
+                          }
+                        }
+                      ]
+                    },
+                    "output_json": {
+                      "outcome": "noop"
+                    }
+                  },
+                  {
+                    "task_id": "b342b28f18a4482dabd8a147b838f8bd",
+                    "task_type": "postprocess",
+                    "session_key": "main:test_0a7cba61",
+                    "tool_name": "",
+                    "status": "succeeded",
+                    "business_ref_type": "",
+                    "business_ref_id": "",
+                    "summary": "postprocess completed with no document changes",
+                    "error": "",
+                    "input_json": {
+                      "tenant_key": "test_0a7cba61",
+                      "session_key": "main:test_0a7cba61",
+                      "user_message": "是啊，我今天一下午都在改那个不是我写的bug，加班到现在才回家，饭都没来得及吃。",
+                      "assistant_reply": "嗯嗯，我知道啦。\n我的天，忙到现在都没吃饭，胃肯定都饿疼了吧？先赶紧找点吃的垫垫肚子呀，别把自己身体饿坏了。\n剩下的坏情绪等吃饱了慢慢撒，我一直陪着你呢。",
+                      "first_token_reply": "嗯嗯，我知道啦。",
+                      "main_assistant_reply": "我的天，忙到现在都没吃饭，胃肯定都饿疼了吧？先赶紧找点吃的垫垫肚子呀，别把自己身体饿坏了。\n剩下的坏情绪等吃饱了慢慢撒，我一直陪着你呢。",
+                      "media": [],
+                      "tool_calls": [],
+                      "tool_results": [],
+                      "tool_invocations": [],
+                      "runtime_tasks": [
+                        {
+                          "task_id": "4657e98adf4440fdaa0f8e4bf5cd7433",
+                          "task_type": "obligation_extract",
+                          "session_key": "main:test_0a7cba61",
+                          "tool_name": "",
+                          "status": "succeeded",
+                          "business_ref_type": "",
+                          "business_ref_id": "",
+                          "summary": "no obligations extracted",
+                          "error": "",
+                          "input_json": {
+                            "tenant_key": "test_0a7cba61",
+                            "session_key": "main:test_0a7cba61",
+                            "user_message": "今天项目出了个bug，明明是同事写的代码，老板非要说是我的问题，我跟他解释他还说我推卸责任，气死我了！",
+                            "assistant_reply": "嗯嗯，我听到啦。\n这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "first_token_reply": "嗯嗯，我听到啦。",
+                            "main_assistant_reply": "这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "media": [],
+                            "tool_calls": [],
+                            "tool_results": [],
+                            "tool_invocations": [],
+                            "runtime_tasks": [
+                              {
+                                "task_id": "290838d732924bcf9a2fd93f4227458c",
+                                "task_type": "obligation_extract",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "no obligations extracted",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "outcome": "noop"
+                                }
+                              },
+                              {
+                                "task_id": "f39957073a614d368760081f3f2f87b1",
+                                "task_type": "postprocess",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "postprocess completed with no document changes",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "changed_docs": [],
+                                  "outcome": "noop"
+                                }
+                              }
+                            ]
+                          },
+                          "output_json": {
+                            "outcome": "noop"
+                          }
+                        },
+                        {
+                          "task_id": "e2cfa5cc18314ced85b315dd8bf3c05b",
+                          "task_type": "postprocess",
+                          "session_key": "main:test_0a7cba61",
+                          "tool_name": "",
+                          "status": "succeeded",
+                          "business_ref_type": "",
+                          "business_ref_id": "",
+                          "summary": "postprocess completed with no document changes",
+                          "error": "",
+                          "input_json": {
+                            "tenant_key": "test_0a7cba61",
+                            "session_key": "main:test_0a7cba61",
+                            "user_message": "今天项目出了个bug，明明是同事写的代码，老板非要说是我的问题，我跟他解释他还说我推卸责任，气死我了！",
+                            "assistant_reply": "嗯嗯，我听到啦。\n这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "first_token_reply": "嗯嗯，我听到啦。",
+                            "main_assistant_reply": "这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "media": [],
+                            "tool_calls": [],
+                            "tool_results": [],
+                            "tool_invocations": [],
+                            "runtime_tasks": [
+                              {
+                                "task_id": "290838d732924bcf9a2fd93f4227458c",
+                                "task_type": "obligation_extract",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "no obligations extracted",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "outcome": "noop"
+                                }
+                              },
+                              {
+                                "task_id": "f39957073a614d368760081f3f2f87b1",
+                                "task_type": "postprocess",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "postprocess completed with no document changes",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "changed_docs": [],
+                                  "outcome": "noop"
+                                }
+                              }
+                            ]
+                          },
+                          "output_json": {
+                            "changed_docs": [],
+                            "outcome": "noop"
+                          }
+                        }
+                      ]
+                    },
+                    "output_json": {
+                      "changed_docs": [],
+                      "outcome": "noop"
+                    }
+                  }
+                ]
+              },
+              "output_json": {
+                "changed_docs": [],
+                "outcome": "noop"
+              }
+            }
+          ]
+        },
+        "output_json": {
+          "outcome": "noop"
+        }
+      },
+      {
+        "task_id": "dc36c90401f84f2e91b3f4f421852e11",
+        "task_type": "postprocess",
+        "session_key": "main:test_0a7cba61",
+        "tool_name": "",
+        "status": "succeeded",
+        "business_ref_type": "",
+        "business_ref_id": "",
+        "summary": "postprocess completed with no document changes",
+        "error": "",
+        "input_json": {
+          "tenant_key": "test_0a7cba61",
+          "session_key": "main:test_0a7cba61",
+          "user_message": "那我现在能做点什么？别太麻烦的。",
+          "assistant_reply": "嗯嗯，我知道啦\n可以先去洗个温温的脸，涂个舒服的保湿霜，就当把今天的委屈都一起冲掉~\n要是懒得动也没关系，瘫着刷刷喜欢的视频、喝口热的也行，怎么放松怎么来。",
+          "first_token_reply": "嗯嗯，我知道啦",
+          "main_assistant_reply": "可以先去洗个温温的脸，涂个舒服的保湿霜，就当把今天的委屈都一起冲掉~\n要是懒得动也没关系，瘫着刷刷喜欢的视频、喝口热的也行，怎么放松怎么来。",
+          "media": [],
+          "tool_calls": [],
+          "tool_results": [],
+          "tool_invocations": [],
+          "runtime_tasks": [
+            {
+              "task_id": "72278c47f0dc47b099a5025f56f20cbb",
+              "task_type": "obligation_extract",
+              "session_key": "main:test_0a7cba61",
+              "tool_name": "",
+              "status": "succeeded",
+              "business_ref_type": "",
+              "business_ref_id": "",
+              "summary": "no obligations extracted",
+              "error": "",
+              "input_json": {
+                "tenant_key": "test_0a7cba61",
+                "session_key": "main:test_0a7cba61",
+                "user_message": "没胃口，气都气饱了。一想到明天还要面对那个老板和同事，我就不想去上班了。",
+                "assistant_reply": "嗯嗯，我懂啦。\n这种破班谁想上啊，真的太糟心了。\n不想上班就先不想，今晚先好好歇着，怎么舒服怎么来。",
+                "first_token_reply": "嗯嗯，我懂啦。",
+                "main_assistant_reply": "这种破班谁想上啊，真的太糟心了。\n不想上班就先不想，今晚先好好歇着，怎么舒服怎么来。",
+                "media": [],
+                "tool_calls": [],
+                "tool_results": [],
+                "tool_invocations": [],
+                "runtime_tasks": [
+                  {
+                    "task_id": "73957be5efa74126bacd3ebf25bd831b",
+                    "task_type": "obligation_extract",
+                    "session_key": "main:test_0a7cba61",
+                    "tool_name": "",
+                    "status": "succeeded",
+                    "business_ref_type": "",
+                    "business_ref_id": "",
+                    "summary": "no obligations extracted",
+                    "error": "",
+                    "input_json": {
+                      "tenant_key": "test_0a7cba61",
+                      "session_key": "main:test_0a7cba61",
+                      "user_message": "是啊，我今天一下午都在改那个不是我写的bug，加班到现在才回家，饭都没来得及吃。",
+                      "assistant_reply": "嗯嗯，我知道啦。\n我的天，忙到现在都没吃饭，胃肯定都饿疼了吧？先赶紧找点吃的垫垫肚子呀，别把自己身体饿坏了。\n剩下的坏情绪等吃饱了慢慢撒，我一直陪着你呢。",
+                      "first_token_reply": "嗯嗯，我知道啦。",
+                      "main_assistant_reply": "我的天，忙到现在都没吃饭，胃肯定都饿疼了吧？先赶紧找点吃的垫垫肚子呀，别把自己身体饿坏了。\n剩下的坏情绪等吃饱了慢慢撒，我一直陪着你呢。",
+                      "media": [],
+                      "tool_calls": [],
+                      "tool_results": [],
+                      "tool_invocations": [],
+                      "runtime_tasks": [
+                        {
+                          "task_id": "4657e98adf4440fdaa0f8e4bf5cd7433",
+                          "task_type": "obligation_extract",
+                          "session_key": "main:test_0a7cba61",
+                          "tool_name": "",
+                          "status": "succeeded",
+                          "business_ref_type": "",
+                          "business_ref_id": "",
+                          "summary": "no obligations extracted",
+                          "error": "",
+                          "input_json": {
+                            "tenant_key": "test_0a7cba61",
+                            "session_key": "main:test_0a7cba61",
+                            "user_message": "今天项目出了个bug，明明是同事写的代码，老板非要说是我的问题，我跟他解释他还说我推卸责任，气死我了！",
+                            "assistant_reply": "嗯嗯，我听到啦。\n这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "first_token_reply": "嗯嗯，我听到啦。",
+                            "main_assistant_reply": "这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "media": [],
+                            "tool_calls": [],
+                            "tool_results": [],
+                            "tool_invocations": [],
+                            "runtime_tasks": [
+                              {
+                                "task_id": "290838d732924bcf9a2fd93f4227458c",
+                                "task_type": "obligation_extract",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "no obligations extracted",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "outcome": "noop"
+                                }
+                              },
+                              {
+                                "task_id": "f39957073a614d368760081f3f2f87b1",
+                                "task_type": "postprocess",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "postprocess completed with no document changes",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "changed_docs": [],
+                                  "outcome": "noop"
+                                }
+                              }
+                            ]
+                          },
+                          "output_json": {
+                            "outcome": "noop"
+                          }
+                        },
+                        {
+                          "task_id": "e2cfa5cc18314ced85b315dd8bf3c05b",
+                          "task_type": "postprocess",
+                          "session_key": "main:test_0a7cba61",
+                          "tool_name": "",
+                          "status": "succeeded",
+                          "business_ref_type": "",
+                          "business_ref_id": "",
+                          "summary": "postprocess completed with no document changes",
+                          "error": "",
+                          "input_json": {
+                            "tenant_key": "test_0a7cba61",
+                            "session_key": "main:test_0a7cba61",
+                            "user_message": "今天项目出了个bug，明明是同事写的代码，老板非要说是我的问题，我跟他解释他还说我推卸责任，气死我了！",
+                            "assistant_reply": "嗯嗯，我听到啦。\n这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "first_token_reply": "嗯嗯，我听到啦。",
+                            "main_assistant_reply": "这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "media": [],
+                            "tool_calls": [],
+                            "tool_results": [],
+                            "tool_invocations": [],
+                            "runtime_tasks": [
+                              {
+                                "task_id": "290838d732924bcf9a2fd93f4227458c",
+                                "task_type": "obligation_extract",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "no obligations extracted",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "outcome": "noop"
+                                }
+                              },
+                              {
+                                "task_id": "f39957073a614d368760081f3f2f87b1",
+                                "task_type": "postprocess",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "postprocess completed with no document changes",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "changed_docs": [],
+                                  "outcome": "noop"
+                                }
+                              }
+                            ]
+                          },
+                          "output_json": {
+                            "changed_docs": [],
+                            "outcome": "noop"
+                          }
+                        }
+                      ]
+                    },
+                    "output_json": {
+                      "outcome": "noop"
+                    }
+                  },
+                  {
+                    "task_id": "b342b28f18a4482dabd8a147b838f8bd",
+                    "task_type": "postprocess",
+                    "session_key": "main:test_0a7cba61",
+                    "tool_name": "",
+                    "status": "succeeded",
+                    "business_ref_type": "",
+                    "business_ref_id": "",
+                    "summary": "postprocess completed with no document changes",
+                    "error": "",
+                    "input_json": {
+                      "tenant_key": "test_0a7cba61",
+                      "session_key": "main:test_0a7cba61",
+                      "user_message": "是啊，我今天一下午都在改那个不是我写的bug，加班到现在才回家，饭都没来得及吃。",
+                      "assistant_reply": "嗯嗯，我知道啦。\n我的天，忙到现在都没吃饭，胃肯定都饿疼了吧？先赶紧找点吃的垫垫肚子呀，别把自己身体饿坏了。\n剩下的坏情绪等吃饱了慢慢撒，我一直陪着你呢。",
+                      "first_token_reply": "嗯嗯，我知道啦。",
+                      "main_assistant_reply": "我的天，忙到现在都没吃饭，胃肯定都饿疼了吧？先赶紧找点吃的垫垫肚子呀，别把自己身体饿坏了。\n剩下的坏情绪等吃饱了慢慢撒，我一直陪着你呢。",
+                      "media": [],
+                      "tool_calls": [],
+                      "tool_results": [],
+                      "tool_invocations": [],
+                      "runtime_tasks": [
+                        {
+                          "task_id": "4657e98adf4440fdaa0f8e4bf5cd7433",
+                          "task_type": "obligation_extract",
+                          "session_key": "main:test_0a7cba61",
+                          "tool_name": "",
+                          "status": "succeeded",
+                          "business_ref_type": "",
+                          "business_ref_id": "",
+                          "summary": "no obligations extracted",
+                          "error": "",
+                          "input_json": {
+                            "tenant_key": "test_0a7cba61",
+                            "session_key": "main:test_0a7cba61",
+                            "user_message": "今天项目出了个bug，明明是同事写的代码，老板非要说是我的问题，我跟他解释他还说我推卸责任，气死我了！",
+                            "assistant_reply": "嗯嗯，我听到啦。\n这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "first_token_reply": "嗯嗯，我听到啦。",
+                            "main_assistant_reply": "这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "media": [],
+                            "tool_calls": [],
+                            "tool_results": [],
+                            "tool_invocations": [],
+                            "runtime_tasks": [
+                              {
+                                "task_id": "290838d732924bcf9a2fd93f4227458c",
+                                "task_type": "obligation_extract",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "no obligations extracted",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "outcome": "noop"
+                                }
+                              },
+                              {
+                                "task_id": "f39957073a614d368760081f3f2f87b1",
+                                "task_type": "postprocess",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "postprocess completed with no document changes",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "changed_docs": [],
+                                  "outcome": "noop"
+                                }
+                              }
+                            ]
+                          },
+                          "output_json": {
+                            "outcome": "noop"
+                          }
+                        },
+                        {
+                          "task_id": "e2cfa5cc18314ced85b315dd8bf3c05b",
+                          "task_type": "postprocess",
+                          "session_key": "main:test_0a7cba61",
+                          "tool_name": "",
+                          "status": "succeeded",
+                          "business_ref_type": "",
+                          "business_ref_id": "",
+                          "summary": "postprocess completed with no document changes",
+                          "error": "",
+                          "input_json": {
+                            "tenant_key": "test_0a7cba61",
+                            "session_key": "main:test_0a7cba61",
+                            "user_message": "今天项目出了个bug，明明是同事写的代码，老板非要说是我的问题，我跟他解释他还说我推卸责任，气死我了！",
+                            "assistant_reply": "嗯嗯，我听到啦。\n这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "first_token_reply": "嗯嗯，我听到啦。",
+                            "main_assistant_reply": "这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "media": [],
+                            "tool_calls": [],
+                            "tool_results": [],
+                            "tool_invocations": [],
+                            "runtime_tasks": [
+                              {
+                                "task_id": "290838d732924bcf9a2fd93f4227458c",
+                                "task_type": "obligation_extract",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "no obligations extracted",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "outcome": "noop"
+                                }
+                              },
+                              {
+                                "task_id": "f39957073a614d368760081f3f2f87b1",
+                                "task_type": "postprocess",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "postprocess completed with no document changes",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "changed_docs": [],
+                                  "outcome": "noop"
+                                }
+                              }
+                            ]
+                          },
+                          "output_json": {
+                            "changed_docs": [],
+                            "outcome": "noop"
+                          }
+                        }
+                      ]
+                    },
+                    "output_json": {
+                      "changed_docs": [],
+                      "outcome": "noop"
+                    }
+                  }
+                ]
+              },
+              "output_json": {
+                "outcome": "noop"
+              }
+            },
+            {
+              "task_id": "85bbd8d1ecf44bd4a107610c88d0e1e9",
+              "task_type": "postprocess",
+              "session_key": "main:test_0a7cba61",
+              "tool_name": "",
+              "status": "succeeded",
+              "business_ref_type": "",
+              "business_ref_id": "",
+              "summary": "postprocess completed with no document changes",
+              "error": "",
+              "input_json": {
+                "tenant_key": "test_0a7cba61",
+                "session_key": "main:test_0a7cba61",
+                "user_message": "没胃口，气都气饱了。一想到明天还要面对那个老板和同事，我就不想去上班了。",
+                "assistant_reply": "嗯嗯，我懂啦。\n这种破班谁想上啊，真的太糟心了。\n不想上班就先不想，今晚先好好歇着，怎么舒服怎么来。",
+                "first_token_reply": "嗯嗯，我懂啦。",
+                "main_assistant_reply": "这种破班谁想上啊，真的太糟心了。\n不想上班就先不想，今晚先好好歇着，怎么舒服怎么来。",
+                "media": [],
+                "tool_calls": [],
+                "tool_results": [],
+                "tool_invocations": [],
+                "runtime_tasks": [
+                  {
+                    "task_id": "73957be5efa74126bacd3ebf25bd831b",
+                    "task_type": "obligation_extract",
+                    "session_key": "main:test_0a7cba61",
+                    "tool_name": "",
+                    "status": "succeeded",
+                    "business_ref_type": "",
+                    "business_ref_id": "",
+                    "summary": "no obligations extracted",
+                    "error": "",
+                    "input_json": {
+                      "tenant_key": "test_0a7cba61",
+                      "session_key": "main:test_0a7cba61",
+                      "user_message": "是啊，我今天一下午都在改那个不是我写的bug，加班到现在才回家，饭都没来得及吃。",
+                      "assistant_reply": "嗯嗯，我知道啦。\n我的天，忙到现在都没吃饭，胃肯定都饿疼了吧？先赶紧找点吃的垫垫肚子呀，别把自己身体饿坏了。\n剩下的坏情绪等吃饱了慢慢撒，我一直陪着你呢。",
+                      "first_token_reply": "嗯嗯，我知道啦。",
+                      "main_assistant_reply": "我的天，忙到现在都没吃饭，胃肯定都饿疼了吧？先赶紧找点吃的垫垫肚子呀，别把自己身体饿坏了。\n剩下的坏情绪等吃饱了慢慢撒，我一直陪着你呢。",
+                      "media": [],
+                      "tool_calls": [],
+                      "tool_results": [],
+                      "tool_invocations": [],
+                      "runtime_tasks": [
+                        {
+                          "task_id": "4657e98adf4440fdaa0f8e4bf5cd7433",
+                          "task_type": "obligation_extract",
+                          "session_key": "main:test_0a7cba61",
+                          "tool_name": "",
+                          "status": "succeeded",
+                          "business_ref_type": "",
+                          "business_ref_id": "",
+                          "summary": "no obligations extracted",
+                          "error": "",
+                          "input_json": {
+                            "tenant_key": "test_0a7cba61",
+                            "session_key": "main:test_0a7cba61",
+                            "user_message": "今天项目出了个bug，明明是同事写的代码，老板非要说是我的问题，我跟他解释他还说我推卸责任，气死我了！",
+                            "assistant_reply": "嗯嗯，我听到啦。\n这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "first_token_reply": "嗯嗯，我听到啦。",
+                            "main_assistant_reply": "这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "media": [],
+                            "tool_calls": [],
+                            "tool_results": [],
+                            "tool_invocations": [],
+                            "runtime_tasks": [
+                              {
+                                "task_id": "290838d732924bcf9a2fd93f4227458c",
+                                "task_type": "obligation_extract",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "no obligations extracted",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "outcome": "noop"
+                                }
+                              },
+                              {
+                                "task_id": "f39957073a614d368760081f3f2f87b1",
+                                "task_type": "postprocess",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "postprocess completed with no document changes",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "changed_docs": [],
+                                  "outcome": "noop"
+                                }
+                              }
+                            ]
+                          },
+                          "output_json": {
+                            "outcome": "noop"
+                          }
+                        },
+                        {
+                          "task_id": "e2cfa5cc18314ced85b315dd8bf3c05b",
+                          "task_type": "postprocess",
+                          "session_key": "main:test_0a7cba61",
+                          "tool_name": "",
+                          "status": "succeeded",
+                          "business_ref_type": "",
+                          "business_ref_id": "",
+                          "summary": "postprocess completed with no document changes",
+                          "error": "",
+                          "input_json": {
+                            "tenant_key": "test_0a7cba61",
+                            "session_key": "main:test_0a7cba61",
+                            "user_message": "今天项目出了个bug，明明是同事写的代码，老板非要说是我的问题，我跟他解释他还说我推卸责任，气死我了！",
+                            "assistant_reply": "嗯嗯，我听到啦。\n这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "first_token_reply": "嗯嗯，我听到啦。",
+                            "main_assistant_reply": "这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "media": [],
+                            "tool_calls": [],
+                            "tool_results": [],
+                            "tool_invocations": [],
+                            "runtime_tasks": [
+                              {
+                                "task_id": "290838d732924bcf9a2fd93f4227458c",
+                                "task_type": "obligation_extract",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "no obligations extracted",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "outcome": "noop"
+                                }
+                              },
+                              {
+                                "task_id": "f39957073a614d368760081f3f2f87b1",
+                                "task_type": "postprocess",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "postprocess completed with no document changes",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "changed_docs": [],
+                                  "outcome": "noop"
+                                }
+                              }
+                            ]
+                          },
+                          "output_json": {
+                            "changed_docs": [],
+                            "outcome": "noop"
+                          }
+                        }
+                      ]
+                    },
+                    "output_json": {
+                      "outcome": "noop"
+                    }
+                  },
+                  {
+                    "task_id": "b342b28f18a4482dabd8a147b838f8bd",
+                    "task_type": "postprocess",
+                    "session_key": "main:test_0a7cba61",
+                    "tool_name": "",
+                    "status": "succeeded",
+                    "business_ref_type": "",
+                    "business_ref_id": "",
+                    "summary": "postprocess completed with no document changes",
+                    "error": "",
+                    "input_json": {
+                      "tenant_key": "test_0a7cba61",
+                      "session_key": "main:test_0a7cba61",
+                      "user_message": "是啊，我今天一下午都在改那个不是我写的bug，加班到现在才回家，饭都没来得及吃。",
+                      "assistant_reply": "嗯嗯，我知道啦。\n我的天，忙到现在都没吃饭，胃肯定都饿疼了吧？先赶紧找点吃的垫垫肚子呀，别把自己身体饿坏了。\n剩下的坏情绪等吃饱了慢慢撒，我一直陪着你呢。",
+                      "first_token_reply": "嗯嗯，我知道啦。",
+                      "main_assistant_reply": "我的天，忙到现在都没吃饭，胃肯定都饿疼了吧？先赶紧找点吃的垫垫肚子呀，别把自己身体饿坏了。\n剩下的坏情绪等吃饱了慢慢撒，我一直陪着你呢。",
+                      "media": [],
+                      "tool_calls": [],
+                      "tool_results": [],
+                      "tool_invocations": [],
+                      "runtime_tasks": [
+                        {
+                          "task_id": "4657e98adf4440fdaa0f8e4bf5cd7433",
+                          "task_type": "obligation_extract",
+                          "session_key": "main:test_0a7cba61",
+                          "tool_name": "",
+                          "status": "succeeded",
+                          "business_ref_type": "",
+                          "business_ref_id": "",
+                          "summary": "no obligations extracted",
+                          "error": "",
+                          "input_json": {
+                            "tenant_key": "test_0a7cba61",
+                            "session_key": "main:test_0a7cba61",
+                            "user_message": "今天项目出了个bug，明明是同事写的代码，老板非要说是我的问题，我跟他解释他还说我推卸责任，气死我了！",
+                            "assistant_reply": "嗯嗯，我听到啦。\n这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "first_token_reply": "嗯嗯，我听到啦。",
+                            "main_assistant_reply": "这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "media": [],
+                            "tool_calls": [],
+                            "tool_results": [],
+                            "tool_invocations": [],
+                            "runtime_tasks": [
+                              {
+                                "task_id": "290838d732924bcf9a2fd93f4227458c",
+                                "task_type": "obligation_extract",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "no obligations extracted",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "outcome": "noop"
+                                }
+                              },
+                              {
+                                "task_id": "f39957073a614d368760081f3f2f87b1",
+                                "task_type": "postprocess",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "postprocess completed with no document changes",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "changed_docs": [],
+                                  "outcome": "noop"
+                                }
+                              }
+                            ]
+                          },
+                          "output_json": {
+                            "outcome": "noop"
+                          }
+                        },
+                        {
+                          "task_id": "e2cfa5cc18314ced85b315dd8bf3c05b",
+                          "task_type": "postprocess",
+                          "session_key": "main:test_0a7cba61",
+                          "tool_name": "",
+                          "status": "succeeded",
+                          "business_ref_type": "",
+                          "business_ref_id": "",
+                          "summary": "postprocess completed with no document changes",
+                          "error": "",
+                          "input_json": {
+                            "tenant_key": "test_0a7cba61",
+                            "session_key": "main:test_0a7cba61",
+                            "user_message": "今天项目出了个bug，明明是同事写的代码，老板非要说是我的问题，我跟他解释他还说我推卸责任，气死我了！",
+                            "assistant_reply": "嗯嗯，我听到啦。\n这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "first_token_reply": "嗯嗯，我听到啦。",
+                            "main_assistant_reply": "这也太冤枉人了吧，明明不是你的错还要被说，换谁都得气死。\n要是实在难受就多骂两句，我在这儿听着呢。",
+                            "media": [],
+                            "tool_calls": [],
+                            "tool_results": [],
+                            "tool_invocations": [],
+                            "runtime_tasks": [
+                              {
+                                "task_id": "290838d732924bcf9a2fd93f4227458c",
+                                "task_type": "obligation_extract",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "no obligations extracted",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "outcome": "noop"
+                                }
+                              },
+                              {
+                                "task_id": "f39957073a614d368760081f3f2f87b1",
+                                "task_type": "postprocess",
+                                "session_key": "main:test_0a7cba61",
+                                "tool_name": "",
+                                "status": "succeeded",
+                                "business_ref_type": "",
+                                "business_ref_id": "",
+                                "summary": "postprocess completed with no document changes",
+                                "error": "",
+                                "input_json": {
+                                  "tenant_key": "test_0a7cba61",
+                                  "session_key": "main:test_0a7cba61",
+                                  "user_message": "烦死了，今天什么破事都让我赶上了！",
+                                  "assistant_reply": "嗯嗯\n谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "first_token_reply": "嗯嗯",
+                                  "main_assistant_reply": "谁让我们宝贝受这么大委屈呀，快和我说说发生什么了。",
+                                  "media": [],
+                                  "tool_calls": [],
+                                  "tool_results": [],
+                                  "tool_invocations": [],
+                                  "runtime_tasks": []
+                                },
+                                "output_json": {
+                                  "changed_docs": [],
+                                  "outcome": "noop"
+                                }
+                              }
+                            ]
+                          },
+                          "output_json": {
+                            "changed_docs": [],
+                            "outcome": "noop"
+                          }
+                        }
+                      ]
+                    },
+                    "output_json": {
+                      "changed_docs": [],
+                      "outcome": "noop"
+                    }
+                  }
+                ]
+              },
+              "output_json": {
+                "changed_docs": [],
+                "outcome": "noop"
+              }
+            }
+          ]
+        },
+        "output_json": {
+          "changed_docs": [],
+          "outcome": "noop"
+        }
+      }
+    ]
+  },
+  "output": {}
+}
+
+postprocess_doc_delta
+{
+  "docs": {
+    "USER.md": {
+      "changed": false,
+      "before_chars": 84,
+      "after_chars": 84
+    },
+    "SOUL.md": {
+      "changed": false,
+      "before_chars": 0,
+      "after_chars": 0
+    },
+    "BOUNDARIES.md": {
+      "changed": false,
+      "before_chars": 0,
+      "after_chars": 0
+    },
+    "SKIN_DIARY_TODO.md": {
+      "changed": false,
+      "before_chars": 0,
+      "after_chars": 0
+    }
+  }
+}
+
+topic_state_after
+null
+
+topic_reminder_after

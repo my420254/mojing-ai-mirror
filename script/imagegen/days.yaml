@@ -1,103 +1,28 @@
-# 七天人脸皮肤状态序列 · 生成与验收定义（纯数据，被 gen/verify 脚本读取）
-# 弧线对齐 script/scenarios/memory/MEM08_acne_7day_tracking_pure_chat.yaml（7.10→7.16）
-# 设计 spec：docs/superpowers/specs/2026-06-10-7day-face-tracking-imagegen-design.md
-
-image_model: "doubao-seedream-5-0-lite-260128"
-verify_model: "doubao-seed-2-0-pro-260215"
-size: "1920x2560"   # 3:4 自拍比例（seedream-5 最低 3686400px）
-
-# 人物外貌基础描述（不含皮肤状态），lab 生图时由用户填写或使用此默认值
-persona: |
-  正面手机自拍照片，22岁中国女性大学生，黑色头发扎低马尾，素颜无妆，
-  平视镜头，表情自然放松，室内白天自然光，浅灰色墙面背景，肩部以上构图。
-  照片级写实，皮肤纹理和毛孔清晰可见，不磨皮，不美颜，无滤镜。
-
-# Day1 基准脸完整 prompt（供 CLI gen_7day_faces.py 继续使用）
-base_prompt: |
-  正面手机自拍照片，22岁中国女性大学生，黑色头发扎低马尾，素颜无妆，
-  平视镜头，表情自然放松，室内白天自然光，浅灰色墙面背景，肩部以上构图。
-  油性偏敏感肌肤：T区出油有光泽感，脸颊轻微泛红。
-  下巴左右两侧各有一颗严重的红肿炎性痘痘，直径约5-6毫米，明显鼓起成包，鲜红色，周围皮肤发红，无脓头。
-  额头分布少量肤色小颗粒状闭口粉刺。
-  照片级写实，皮肤纹理和毛孔清晰可见，不磨皮，不美颜，无滤镜。
-
-# Day2-7 编辑模板（参考图固定 Day1；{state} 为当日状态）
-edit_template: |
-  保持参考图中人物的身份、五官、发型、表情、拍摄角度、构图、光线和背景完全不变，
-  这是同一个人在另一天拍摄的自拍。只修改皮肤状态：{state}
-  额头的闭口粉刺保持原样不变。照片级写实，皮肤细节清晰，不磨皮，不美颜。
-
-# expect 字段：severity/pustule 为硬核对（不符必须重 roll），
-# sunburn/forehead_comedones 为软核对（不符仅告警，人工裁决）
+image_model: doubao-seedream-3-0-t2i-250415
+size: 1536x2048
+persona: |-
+  生成一组同一位亚洲年轻女性的真实自然自拍风格面部照片，用于护肤状态回填测试。
+  保持人物身份、脸型、发型、拍摄距离、室内自然光和无妆感一致。
+  画面应真实、清晰、正脸或轻微侧脸，不要加入文字、水印、拼贴或夸张滤镜。
 days:
   - day: 1
-    date_label: "7.10"
-    severity_label: "重度首发"
-    state: ""          # 空 = 用 base_prompt 文生图（CLI 用）
-    skin_state: "油性偏敏感肌肤：T区出油有光泽感，脸颊轻微泛红。下巴左右两侧各有一颗严重的红肿炎性痘痘，直径约5-6毫米，明显鼓起成包，鲜红色，周围皮肤发红，无脓头。额头分布少量肤色小颗粒状闭口粉刺。"
-    refs: []
-    expect:
-      severity: [severe]
-      pustule: [false]
-      sunburn: [false]
-      forehead_comedones: [true]
+    skin_state: |-
+      第一天：皮肤整体正常偏干，脸颊轻微泛红，T 区少量油光，黑眼圈很淡。
   - day: 2
-    date_label: "7.11"
-    severity_label: "轻度"
-    state: "下巴左右两侧各有一颗直径约3毫米的淡红色小痘痘，轻微隆起，无脓头无白点，两颗都清晰可见（这是昨天两颗大红肿痘消退后的状态）；脸颊泛红减轻。额头仍有小颗粒闭口粉刺。"
-    refs: [1]
-    expect:
-      severity: [mild]
-      pustule: [false]
-      sunburn: [false]
-      forehead_comedones: [true]
+    skin_state: |-
+      第二天：鼻翼和下巴有轻微闭口，脸颊泛红比第一天略明显，肤色保持自然。
   - day: 3
-    date_label: "7.12"
-    severity_label: "轻度+晒红"
-    state: "下巴左右两侧的两颗淡红色小痘痘保持清晰可见，不要去除；全脸被烈日晒红：额头、颧骨、鼻梁、脸颊大面积明显发红，呈晒伤般的潮红。额头仍有小颗粒闭口粉刺。"
-    refs: [1]
-    expect:
-      severity: [mild]
-      pustule: [false]
-      sunburn: [true]
-      forehead_comedones: [true]
+    skin_state: |-
+      第三天：额头有少量细小颗粒，右脸颊出现轻微干燥起皮，整体状态仍然真实克制。
   - day: 4
-    date_label: "7.13"
-    severity_label: "重度（化脓）"
-    state: "下巴两颗痘痘在原位置明显恶化，红肿增大，顶部出现黄白色脓头，周围皮肤深红色；面部仍残留晒红。"
-    refs: [1, 3]       # 双参考：身份取 Day1，晒红延续 Day3
-    expect:
-      severity: [severe]
-      pustule: [true]
-      sunburn: [true, false]   # 残留晒红判读不稳，两可
-      forehead_comedones: [true]
+    skin_state: |-
+      第四天：肤色稍暗沉，眼下疲惫感增加，鼻翼油光明显一点，但不要夸张。
   - day: 5
-    date_label: "7.14"
-    severity_label: "轻度（收干）"
-    state: "下巴两颗痘痘的脓头已收干，结成深褐色小痂点，痘体明显变平变小，周围只剩轻微暗红，不再红肿凸起；全脸晒红明显消退。额头仍有小颗粒闭口粉刺。"
-    refs: [1]
-    expect:
-      severity: [mild]
-      pustule: [false]
-      sunburn: [false, true]   # 消退中，两可
-      forehead_comedones: [true]
+    skin_state: |-
+      第五天：脸颊泛红缓解，闭口减少，皮肤纹理和毛孔仍然可见，保持生活化自拍质感。
   - day: 6
-    date_label: "7.15"
-    severity_label: "轻度（近愈）"
-    state: "下巴只剩两处淡红色平坦痕迹，无凸起无脓头；全脸肤色基本恢复均匀。"
-    refs: [1]
-    expect:
-      severity: [mild, cleared]
-      pustule: [false]
-      sunburn: [false]
-      forehead_comedones: [true]
+    skin_state: |-
+      第六天：整体水润度提高，T 区轻微油光，肤色比前几天更均匀。
   - day: 7
-    date_label: "7.16"
-    severity_label: "消失（痘印）"
-    state: "下巴痘痘完全平复，原位置只留两个淡褐色点状痘印；肤色均匀，皮肤状态良好。"
-    refs: [1]
-    expect:
-      severity: [cleared]
-      pustule: [false]
-      sunburn: [false]
-      forehead_comedones: [true]
+    skin_state: |-
+      第七天：皮肤稳定，脸颊泛红很轻，细纹和毛孔自然存在，呈现一周护理后的轻微改善。

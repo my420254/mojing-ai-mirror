@@ -96,6 +96,7 @@ class CaseSpec:
     target_score: float = 0.85
     prompt_candidates: tuple[PromptCandidateSpec, ...] = ()
     seed_docs: dict[str, str] = field(default_factory=dict)
+    seed_from_snapshot: dict[str, Any] = field(default_factory=dict)
     examples: tuple[ExampleSpec, ...] = ()
     score_weights: ScoreWeights = field(default_factory=ScoreWeights)
 
@@ -136,6 +137,7 @@ class CaseSpec:
             "case_path": str(self.case_path),
             "prompt_candidates": [asdict(spec) for spec in self.prompt_candidates],
             "seed_docs": dict(self.seed_docs),
+            "seed_from_snapshot": dict(self.seed_from_snapshot),
             "examples": [example_to_dict(item) for item in self.examples],
             "score_weights": asdict(self.score_weights),
         }
@@ -194,6 +196,7 @@ def load_case_file(path: str | Path) -> CaseSpec:
 
     seed = raw.get("seed") or {}
     docs = seed.get("docs") or {}
+    from_snapshot = seed.get("from_snapshot") or {}
 
     return CaseSpec(
         id=str(raw["id"]),
@@ -211,6 +214,7 @@ def load_case_file(path: str | Path) -> CaseSpec:
         target_score=float(raw.get("target_score") or 0.85),
         prompt_candidates=prompt_candidates,
         seed_docs={str(key): str(value) for key, value in docs.items()},
+        seed_from_snapshot=dict(from_snapshot) if isinstance(from_snapshot, dict) else {},
         examples=examples,
         score_weights=score_weights,
     )

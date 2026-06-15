@@ -1,0 +1,126 @@
+turn: 17
+user: 谢谢你，小镜。跟你聊完，我真的没那么生气了。
+ttft_ms: 1403
+total_ms: 4530
+
+first_token_reply
+嗯嗯，能帮到你就好啦。
+
+main_reply
+
+我一直都在这儿陪着你呀，快去把自己哄得舒舒服服的~
+
+reply
+嗯嗯，能帮到你就好啦。
+我一直都在这儿陪着你呀，快去把自己哄得舒舒服服的~
+
+tools_called: []
+
+runtime_tasks_created
+{
+  "task_id": "319a894ffd1a4a229738e1265f426c3a",
+  "task_type": "postprocess",
+  "stream_name": "postprocess",
+  "tenant_key": "test_106b4cac",
+  "session_key": "main:test_106b4cac",
+  "scope_key": "postprocess:test_106b4cac:USER.md",
+  "trace_id": "419ba48672894b46af2f95c032700f68",
+  "service_role": "mojing:post-turn",
+  "tool_name": null,
+  "status": "running",
+  "attempt": 0,
+  "max_attempts": 3,
+  "queue_message_id": "mem-35",
+  "external_job_id": null,
+  "business_ref_type": null,
+  "business_ref_id": null,
+  "summary": null,
+  "claimed_by": "postprocess:Mac:a1801553",
+  "last_error": null,
+  "created_at": "2026-05-31 12:43:00",
+  "updated_at": "2026-05-31 12:43:00",
+  "completed_at": null,
+  "payload": {
+    "tenant_key": "test_106b4cac",
+    "session_key": "main:test_106b4cac",
+    "user_message": "谢谢你，小镜。跟你聊完，我真的没那么生气了。",
+    "assistant_reply": "嗯嗯，能帮到你就好啦。\n我一直都在这儿陪着你呀，快去把自己哄得舒舒服服的~",
+    "first_token_reply": "嗯嗯，能帮到你就好啦。",
+    "main_assistant_reply": "我一直都在这儿陪着你呀，快去把自己哄得舒舒服服的~",
+    "media": [],
+    "tool_calls": [],
+    "tool_results": [],
+    "tool_invocations": [],
+    "runtime_tasks": []
+  },
+  "output": {}
+}
+{
+  "task_id": "f32ecf471170426a84489c71c6ad04e8",
+  "task_type": "obligation_extract",
+  "stream_name": "obligation_extract",
+  "tenant_key": "test_106b4cac",
+  "session_key": "main:test_106b4cac",
+  "scope_key": "obligation_extract:test_106b4cac",
+  "trace_id": "62c1e81439d247d89604bd2f7804ad53",
+  "service_role": "mojing:post-turn",
+  "tool_name": null,
+  "status": "running",
+  "attempt": 0,
+  "max_attempts": 3,
+  "queue_message_id": "mem-34",
+  "external_job_id": null,
+  "business_ref_type": null,
+  "business_ref_id": null,
+  "summary": null,
+  "claimed_by": "obligation_extract:Mac:05b47bed",
+  "last_error": null,
+  "created_at": "2026-05-31 12:43:00",
+  "updated_at": "2026-05-31 12:43:00",
+  "completed_at": null,
+  "payload": {
+    "tenant_key": "test_106b4cac",
+    "session_key": "main:test_106b4cac",
+    "user_message": "谢谢你，小镜。跟你聊完，我真的没那么生气了。",
+    "assistant_reply": "嗯嗯，能帮到你就好啦。\n我一直都在这儿陪着你呀，快去把自己哄得舒舒服服的~",
+    "first_token_reply": "嗯嗯，能帮到你就好啦。",
+    "main_assistant_reply": "我一直都在这儿陪着你呀，快去把自己哄得舒舒服服的~",
+    "media": [],
+    "tool_calls": [],
+    "tool_results": [],
+    "tool_invocations": [],
+    "runtime_tasks": []
+  },
+  "output": {}
+}
+
+postprocess_doc_delta
+{
+  "docs": {
+    "USER.md": {
+      "changed": false,
+      "before_chars": 84,
+      "after_chars": 84
+    },
+    "SOUL.md": {
+      "changed": false,
+      "before_chars": 0,
+      "after_chars": 0
+    },
+    "BOUNDARIES.md": {
+      "changed": false,
+      "before_chars": 0,
+      "after_chars": 0
+    },
+    "SKIN_DIARY_TODO.md": {
+      "changed": false,
+      "before_chars": 0,
+      "after_chars": 0
+    }
+  }
+}
+
+topic_state_after
+null
+
+topic_reminder_after

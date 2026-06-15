@@ -157,6 +157,8 @@ def _runtime_status_description(*, include_deep_report: bool, include_skin_diary
     return (
         "查询当前用户最近异步任务的进度或结果状态。"
         f"当用户询问{subject_text}是否完成、失败、还要多久或在哪里看时使用。"
+        "当用户说好了没、现在完成了吗、生成了吗、同步了吗、记录好了吗、出来了吗、进度怎么样时必须使用。"
+        "不要根据历史对话、记忆或上一轮进行态话术猜状态。"
         "这是只读工具，只基于 runtime task 事实回答，不会触发新任务。"
     )
 

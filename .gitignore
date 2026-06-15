@@ -57,6 +57,11 @@ script/runner/measure_skin_redundancy.py
 script/runner/real_user_skin_trend.py
 script/runner/verify_dream_skin_apply.py
 script/runner/day_cross_memory_test.py
+!script/imagegen/
+script/imagegen/*
+!script/imagegen/*.py
+!script/imagegen/*.yaml
+script/imagegen/out/
 !script/scenarios/
 script/scenarios/*
 !script/scenarios/main/

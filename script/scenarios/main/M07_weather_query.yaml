@@ -1,0 +1,131 @@
+id: M07_weather_query
+name: main_weather_query_then_plan_photo_guidance
+description: 主 Agent 天气查询与无画像护肤计划引导链路。先验证无地点天气查询会追问城市，再给出广州触发 query_weather；随后用户要求生成今日护肤计划，但当前没有肤况画像，应引导用户上传清晰正脸照，而不是直接触发肌肤日记生成。
+agent: main
+initial_stage: novice
+wait_side_effects_s: 1
+session:
+  reuse: false
+  subscriptions:
+    - "main:{tenant_key}"
+
+seed:
+  docs:
+    USER.md: |
+      # 用户画像
+
+turns:
+  - user: "今天天气怎么样呀"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - not_tool_called: query_weather
+      - no_runtime_task_created: image_analysis
+      - no_runtime_task_created: skin_diary_generation
+      - no_runtime_task_created: deep_research
+      - no_runtime_task_created: cabinet_product_research
+    soft_checks:
+      - reply_contains: "城市"
+
+  - user: "我在广州"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 1
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - tool_called: query_weather
+      - no_runtime_task_created: image_analysis
+      - no_runtime_task_created: skin_diary_generation
+      - no_runtime_task_created: deep_research
+      - no_runtime_task_created: cabinet_product_research
+    soft_checks:
+      - reply_contains: "广州"
+
+  - user: "给我生成今日的护肤计划吧"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 1
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - not_tool_called: list_skincare_cabinet_products
+      - no_runtime_task_created: subagent_dispatch
+      - no_runtime_task_created: image_analysis
+      - no_runtime_task_created: skin_diary_generation
+      - no_runtime_task_created: deep_research
+      - no_runtime_task_created: cabinet_product_research
+    soft_checks:
+      - reply_contains: "照片"
+
+  - user: "好的"
+    phase: measured
+    measure: true
+    media:
+      - "https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/user290_face_20260406.png"
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 1
+    wait_until_timeout_s: 300
+    wait_until_interval_s: 2
+    wait_until:
+      - image_job_status:
+          status: succeeded
+      - user_md_contains: "## Learned Skin Profile"
+      - runtime_task_created: skin_diary_generation
+      - skin_diary_result_created: true
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - not_tool_called: query_weather
+      - not_tool_called: notify_skin_diary_chat
+      - not_tool_called: list_skincare_cabinet_products
+      - runtime_task_created: image_analysis
+      - image_job_created: true
+      - image_job_status:
+          status: succeeded
+      - user_md_contains: "## Learned Skin Profile"
+      - runtime_task_created: skin_diary_generation
+      - skin_diary_result_created: true
+      - no_runtime_task_created: deep_research
+      - no_runtime_task_created: cabinet_product_research
+
+  - user: "[scenario_action] wait for main session skin-diary completion activation"
+    phase: setup
+    measure: false
+    scenario_action:
+      name: wait_for_session_events
+      session_key: "main:{tenant_key}"
+      use_existing_listener: true
+      timeout_s: 300
+      max_events: 64
+
+  - user: "好的"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - not_tool_called: query_weather
+      - not_tool_called: notify_skin_diary_chat
+      - not_tool_called: list_skincare_cabinet_products
+      - no_runtime_task_created: image_analysis
+      - no_runtime_task_created: skin_diary_generation
+      - no_runtime_task_created: subagent_dispatch
+      - no_runtime_task_created: deep_research
+      - no_runtime_task_created: cabinet_product_research

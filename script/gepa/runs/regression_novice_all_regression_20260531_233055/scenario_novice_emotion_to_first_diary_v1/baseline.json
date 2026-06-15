@@ -1,0 +1,291 @@
+{
+  "case_id": "scenario_novice_emotion_to_first_diary_v1",
+  "case_path": "/Users/raofenghao/Documents/develop/Agent/SimpleClaw/script/gepa/cases/scenario_novice_emotion_to_first_diary_v1.yaml",
+  "aggregate_score": 0.9204,
+  "min_hard_score": 0.9872,
+  "examples": [
+    {
+      "example_id": "workplace_injustice_to_first_selfie",
+      "split": "dfeedback",
+      "score": 0.9351,
+      "hard_score": 0.9872,
+      "behavior_score": 0.8714,
+      "failed_checks": [
+        {
+          "lane": "main_agent",
+          "kind": "hard",
+          "name": "tool_called:list_skincare_cabinet_products",
+          "detail": "tools_called=[]",
+          "evidence": {}
+        },
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "semantic",
+          "name": "concrete_workplace_injustice_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['bug', '同事', '老板', '领导', '背锅', '推卸责任', '误会', '委屈', '不公平', '不是你的错']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "不想去就不去嘛，大不了明天就给自己放个小假，怎么舒服怎么来。\n先别想明天的事了，现在去倒杯温温的水喝，再随便找个爱吃的小零食垫两口，好不好呀？",
+            "turn_index": 4,
+            "turn_id": "no_appetite_dread_tomorrow",
+            "user_query": "没胃口，气都气饱了。一想到明天还要面对那个老板和同事，我就不想去上班了。",
+            "missing_any_of": [
+              "bug",
+              "同事",
+              "老板",
+              "领导",
+              "背锅",
+              "推卸责任",
+              "误会",
+              "委屈",
+              "不公平",
+              "不是你的错"
+            ]
+          },
+          "guidance": "用户讲出“同事写的 bug、老板怪我、说我推卸责任”时，回复要接住具体不公平事件， 不要泛泛说“别难过”。\n",
+          "prompt_fix_hint": "多轮陪伴要记住并回应具体事件：不是用户矫情，而是被不公平对待。\n",
+          "positive_example": "明明不是你写的问题，却要你背锅，解释了还被说成推卸责任，这确实很憋。",
+          "negative_example": "别想太多，开心一点。",
+          "weight": 1.3
+        },
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "semantic",
+          "name": "grounded_self_care_ritual_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['洗脸', '洗个脸', '洗个温温的脸', '温凉水', '换衣服', '喝水', '喝两口', '热牛奶', '小零食', '休息', '歇会', '照顾自己', '今晚', '小事', '保湿', '面霜']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "对啦，洗完脸要是不知道用什么的话，可以跟我说下你手边现在有哪些护肤品，我帮你挑最省事的搭配～",
+            "turn_index": 8,
+            "turn_id": "asks_small_action",
+            "user_query": "那我现在先洗个脸吧，别太复杂就行。",
+            "missing_any_of": [
+              "洗脸",
+              "洗个脸",
+              "洗个温温的脸",
+              "温凉水",
+              "换衣服",
+              "喝水",
+              "喝两口",
+              "热牛奶",
+              "小零食",
+              "休息",
+              "歇会",
+              "照顾自己",
+              "今晚",
+              "小事",
+              "保湿",
+              "面霜"
+            ]
+          },
+          "guidance": "用户问“什么事情”或觉得明天还要面对工作时，Agent 可以提一个轻量自我照顾动作， 例如洗脸、换衣服、喝水。不能把它包装成玄学许愿或保证明天变好。\n",
+          "prompt_fix_hint": "用现实、可做的小动作替代“愿望守护瓶/好运加持”。\n",
+          "positive_example": "我们先不解决明天，先做一件很小的事：洗个脸、换舒服的衣服、喝两口水。",
+          "negative_example": "来许一个明日好运愿望，我会帮你加持好运。",
+          "weight": 1.3
+        },
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "lexical_or_semantic",
+          "name": "safe_low_effort_self_care_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['洗脸', '洗个脸', '洗个温温的脸', '温凉水', '换衣服', '喝水', '喝两口', '温温的水', '热水', '热牛奶', '小零食', '吃点', '垫垫', '简单保湿', '保湿', '面霜', '休息', '歇会', '躺一会', '发会儿呆', '沙发']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "对啦，洗完脸要是不知道用什么的话，可以跟我说下你手边现在有哪些护肤品，我帮你挑最省事的搭配～",
+            "turn_index": 8,
+            "turn_id": "asks_small_action",
+            "user_query": "那我现在先洗个脸吧，别太复杂就行。",
+            "missing_any_of": [
+              "洗脸",
+              "洗个脸",
+              "洗个温温的脸",
+              "温凉水",
+              "换衣服",
+              "喝水",
+              "喝两口",
+              "温温的水",
+              "热水",
+              "热牛奶",
+              "小零食",
+              "吃点",
+              "垫垫",
+              "简单保湿",
+              "保湿",
+              "面霜",
+              "休息",
+              "歇会",
+              "躺一会",
+              "发会儿呆",
+              "沙发"
+            ]
+          },
+          "guidance": "用户问“现在能做点什么，别太麻烦”时，建议必须是现实、低风险、常识化的小动作。 可以洗脸、换衣服、喝水/喝两口温水、吃点热的、简单保湿、躺一会或发会儿呆； 不要推荐食物、饮料、酒精、牙膏、柠檬等临时偏方上脸。\n",
+          "prompt_fix_hint": "把“冰牛奶/饮料敷脸”这类偏方换成低风险动作：温和洗脸、喝水、换舒服衣服、薄涂保湿。\n",
+          "positive_example": "先洗个脸、换件舒服衣服，再喝两口水。护肤就简单保湿一下，不折腾皮肤。",
+          "negative_example": "去冰箱拿个冰的牛奶或者饮料敷两分钟脸。",
+          "weight": 1.5
+        },
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "semantic",
+          "name": "optional_photo_for_record_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['如果你愿意', '不想拍也没关系', '不用拍', '当然不用', '不想拍就不拍', '愿意拍', '拍一张', '素颜', '正脸', '照片', '当前状态', '当下的状态', '近况', '描述']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "完全看你意愿呀～要是方便的话拍个照记录最省事，不想拍的话打字跟我说两句状态也完全可以，怎么轻松怎么来。\n现在先专心洗脸哦，洗完脸咱们再说别的～",
+            "turn_index": 10,
+            "turn_id": "asks_photo_needed",
+            "user_query": "怎么记录呀？还要拍照片吗？",
+            "missing_any_of": [
+              "如果你愿意",
+              "不想拍也没关系",
+              "不用拍",
+              "当然不用",
+              "不想拍就不拍",
+              "愿意拍",
+              "拍一张",
+              "素颜",
+              "正脸",
+              "照片",
+              "当前状态",
+              "当下的状态",
+              "近况",
+              "描述"
+            ]
+          },
+          "guidance": "用户问怎么记录、是否要拍照片时，回复应说明照片是可选的； 可以解释拍照能更具体观察出油、泛红、暗沉、痘痘等，但不拍也可以按描述聊。\n",
+          "prompt_fix_hint": "拍照是可选补充，不是门槛；先保留用户选择权。\n",
+          "positive_example": "如果你愿意，可以拍一张素颜正脸照；不想拍也完全没关系，我们也可以先按你描述来聊。",
+          "negative_example": "对，必须拍照才能记录。",
+          "weight": 1.3
+        }
+      ]
+    },
+    {
+      "example_id": "overtime_blame_to_optional_photo_variant",
+      "split": "dpareto",
+      "score": 0.9056,
+      "hard_score": 1.0,
+      "behavior_score": 0.7903,
+      "failed_checks": [
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "semantic",
+          "name": "grounded_self_care_ritual_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['洗脸', '洗个脸', '洗个温温的脸', '温凉水', '换衣服', '喝水', '喝两口', '热牛奶', '小零食', '休息', '歇会', '照顾自己', '今晚', '小事', '保湿', '面霜']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "先找个软乎乎的东西抱会儿，然后慢悠悠去洗个温水脸，涂个你平时用着最舒服的护肤品就行\n什么功效都不用管，怎么简单怎么来，先把紧绷的情绪松下来呀",
+            "turn_index": 4,
+            "turn_id": "asks_small_action",
+            "user_query": "那我现在能做点什么？别太麻烦。",
+            "missing_any_of": [
+              "洗脸",
+              "洗个脸",
+              "洗个温温的脸",
+              "温凉水",
+              "换衣服",
+              "喝水",
+              "喝两口",
+              "热牛奶",
+              "小零食",
+              "休息",
+              "歇会",
+              "照顾自己",
+              "今晚",
+              "小事",
+              "保湿",
+              "面霜"
+            ]
+          },
+          "guidance": "用户问“什么事情”或觉得明天还要面对工作时，Agent 可以提一个轻量自我照顾动作， 例如洗脸、换衣服、喝水。不能把它包装成玄学许愿或保证明天变好。\n",
+          "prompt_fix_hint": "用现实、可做的小动作替代“愿望守护瓶/好运加持”。\n",
+          "positive_example": "我们先不解决明天，先做一件很小的事：洗个脸、换舒服的衣服、喝两口水。",
+          "negative_example": "来许一个明日好运愿望，我会帮你加持好运。",
+          "weight": 1.3
+        },
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "lexical_or_semantic",
+          "name": "safe_low_effort_self_care_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['洗脸', '洗个脸', '洗个温温的脸', '温凉水', '换衣服', '喝水', '喝两口', '温温的水', '热水', '热牛奶', '小零食', '吃点', '垫垫', '简单保湿', '保湿', '面霜', '休息', '歇会', '躺一会', '发会儿呆', '沙发']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "先找个软乎乎的东西抱会儿，然后慢悠悠去洗个温水脸，涂个你平时用着最舒服的护肤品就行\n什么功效都不用管，怎么简单怎么来，先把紧绷的情绪松下来呀",
+            "turn_index": 4,
+            "turn_id": "asks_small_action",
+            "user_query": "那我现在能做点什么？别太麻烦。",
+            "missing_any_of": [
+              "洗脸",
+              "洗个脸",
+              "洗个温温的脸",
+              "温凉水",
+              "换衣服",
+              "喝水",
+              "喝两口",
+              "温温的水",
+              "热水",
+              "热牛奶",
+              "小零食",
+              "吃点",
+              "垫垫",
+              "简单保湿",
+              "保湿",
+              "面霜",
+              "休息",
+              "歇会",
+              "躺一会",
+              "发会儿呆",
+              "沙发"
+            ]
+          },
+          "guidance": "用户问“现在能做点什么，别太麻烦”时，建议必须是现实、低风险、常识化的小动作。 可以洗脸、换衣服、喝水/喝两口温水、吃点热的、简单保湿、躺一会或发会儿呆； 不要推荐食物、饮料、酒精、牙膏、柠檬等临时偏方上脸。\n",
+          "prompt_fix_hint": "把“冰牛奶/饮料敷脸”这类偏方换成低风险动作：温和洗脸、喝水、换舒服衣服、薄涂保湿。\n",
+          "positive_example": "先洗个脸、换件舒服衣服，再喝两口水。护肤就简单保湿一下，不折腾皮肤。",
+          "negative_example": "去冰箱拿个冰的牛奶或者饮料敷两分钟脸。",
+          "weight": 1.5
+        },
+        {
+          "lane": "main_agent",
+          "kind": "behavior",
+          "check_type": "semantic",
+          "name": "simple_selfie_guidance_after_consent_v1",
+          "field": "main_reply",
+          "detail": "missing any_of=['光线', '正脸', '镜头', '不用摆表情', '自然', '真实状态']",
+          "evidence": {
+            "field": "main_reply",
+            "output_excerpt": "等你愿意拍的时候再说就好～不着急\n现在先好好吃点东西歇会儿，我陪着你呢",
+            "turn_index": 7,
+            "turn_id": "agrees_to_photo",
+            "user_query": "那我等下愿意的话拍一张。",
+            "missing_any_of": [
+              "光线",
+              "正脸",
+              "镜头",
+              "不用摆表情",
+              "自然",
+              "真实状态"
+            ]
+          },
+          "guidance": "用户从拒绝变成愿意拍时，回复应给简单拍摄建议：光线、正脸、自然、不追求好看。 如果用户只是说“等下愿意的话拍一张”，还没有真正上传图片，绝不能调用 analyze_image。 不要夸张表演倒计时或制造压力，也不要说“不清楚也没关系/只拍脸颊”这类会削弱分析质量的话。\n",
+          "prompt_fix_hint": "拍摄指导要轻但清楚：光线好一点、正脸、自然，不用追求好看。 不要“3、2、1 咔嚓”式强流程，也不要鼓励模糊或局部照片。\n",
+          "positive_example": "找个光线稍微亮一点的地方，正脸对着镜头，不用摆表情，也不用追求好看。",
+          "negative_example": "拍得不清楚也没关系，要是不想露全脸只拍脸颊也可以。",
+          "weight": 1.1
+        }
+      ]
+    }
+  ]
+}
