@@ -188,6 +188,14 @@ details pre { background: #1a1a22; border: 1px solid #2d2d3a; border-radius: 6px
       <textarea id="chat-input" placeholder="输入消息，Enter 发送，Shift+Enter 换行"></textarea>
       <button id="btn-send">发送</button>
     </div>
+    <div class="chat-input-bar" style="padding-top:0;border-top:none;gap:6px">
+      <input type="file" id="batch-file" accept=".txt" style="display:none">
+      <button class="ghost" id="btn-batch-pick" style="padding:5px 10px;font-size:12px;white-space:nowrap">批量 .txt</button>
+      <span id="batch-filename" class="hint" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+      <span id="batch-progress" style="font-size:11px;color:#7070a0;white-space:nowrap"></span>
+      <button id="btn-batch-run" disabled style="padding:5px 12px;font-size:12px">发送</button>
+      <button id="btn-batch-stop" class="ghost" style="padding:5px 12px;font-size:12px;display:none">停止</button>
+    </div>
   </div>
 
   <!-- ═══ Memory 监控 ═══ -->
@@ -489,19 +497,10 @@ function appendMsg(role, text) {
   return { bubble, meta };
 }
 
-document.getElementById('btn-send').onclick = sendChat;
-document.getElementById('chat-input').addEventListener('keydown', e => {
-  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); }
-});
-
-async function sendChat() {
-  const input = document.getElementById('chat-input');
-  const msg = input.value.trim();
-  if (!msg || !userId()) return;
-  input.value = '';
+/* 发送单条消息并等待 SSE 流结束，返回最终回复文本 */
+async function sendOneMessage(msg) {
+  if (!userId()) return;
   appendMsg('user', msg);
-  const btn = document.getElementById('btn-send');
-  btn.disabled = true;
   const start = performance.now();
   let firstAt = null, firstSource = null, text = '';
   const reply = appendMsg('assistant', '…');
@@ -545,10 +544,65 @@ async function sendChat() {
     if (!text && reply.bubble.textContent === '…') reply.bubble.textContent = '(无回复)';
   } catch(e) {
     reply.bubble.textContent = '(请求失败) '+e.message;
-  } finally {
-    btn.disabled = false;
   }
+  return text;
 }
+
+document.getElementById('btn-send').onclick = sendChat;
+document.getElementById('chat-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); }
+});
+
+async function sendChat() {
+  const input = document.getElementById('chat-input');
+  const msg = input.value.trim();
+  if (!msg) return;
+  input.value = '';
+  const btn = document.getElementById('btn-send');
+  btn.disabled = true;
+  await sendOneMessage(msg);
+  btn.disabled = false;
+}
+
+/* ═══ 批量对话 ═══ */
+let batchStop = false;
+
+document.getElementById('btn-batch-pick').onclick = () => {
+  document.getElementById('batch-file').click();
+};
+document.getElementById('batch-file').onchange = function() {
+  const f = this.files[0];
+  document.getElementById('batch-filename').textContent = f ? f.name : '';
+  document.getElementById('batch-progress').textContent = '';
+  document.getElementById('btn-batch-run').disabled = !f;
+};
+
+document.getElementById('btn-batch-run').onclick = async () => {
+  const file = document.getElementById('batch-file').files[0];
+  if (!file || !userId()) return;
+  const lines = (await file.text())
+    .split('\n').map(l => l.trim()).filter(l => l.length > 0);
+  if (!lines.length) return;
+
+  batchStop = false;
+  document.getElementById('btn-batch-run').disabled = true;
+  document.getElementById('btn-send').disabled = true;
+  document.getElementById('btn-batch-stop').style.display = '';
+  document.getElementById('batch-progress').textContent = '0/'+lines.length;
+
+  for (let i = 0; i < lines.length; i++) {
+    if (batchStop) break;
+    document.getElementById('batch-progress').textContent = (i+1)+'/'+lines.length;
+    await sendOneMessage(lines[i]);
+  }
+
+  document.getElementById('btn-batch-run').disabled = false;
+  document.getElementById('btn-send').disabled = false;
+  document.getElementById('btn-batch-stop').style.display = 'none';
+  document.getElementById('batch-progress').textContent = batchStop ? '已停止' : '✓ 完成';
+};
+
+document.getElementById('btn-batch-stop').onclick = () => { batchStop = true; };
 
 /* ═══════════════════════════════════════════
    Memory 监控（轮询 + 客户端 diff）
