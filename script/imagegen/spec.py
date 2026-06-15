@@ -11,6 +11,11 @@ import yaml
 SPEC_PATH = Path(__file__).with_name("days.yaml")
 OUT_DIR = Path(__file__).with_name("out")
 
+# 生图模型与尺寸属于配置，固定在代码里（不再放 days.yaml，避免被数据文件 merge 带歪）。
+# size 须 ≥3,686,400px，否则 seedream-5 会拒绝（1920x2560 = 4,915,200px）。
+DEFAULT_IMAGE_MODEL = "doubao-seedream-5-0-lite-260128"
+DEFAULT_SIZE = "1920x2560"
+
 
 @dataclass(frozen=True)
 class DaySpec:
@@ -36,8 +41,8 @@ def load_spec(path: Path = SPEC_PATH) -> ImagegenSpec:
     if not days:
         raise ValueError(f"{path} must define at least one image generation day")
     return ImagegenSpec(
-        image_model=str(raw.get("image_model") or "doubao-seedream-3-0-t2i-250415"),
-        size=str(raw.get("size") or "1536x2048"),
+        image_model=str(raw.get("image_model") or DEFAULT_IMAGE_MODEL),
+        size=str(raw.get("size") or DEFAULT_SIZE),
         persona=str(raw.get("persona") or ""),
         days=days,
     )

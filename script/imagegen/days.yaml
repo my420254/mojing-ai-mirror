@@ -1,5 +1,4 @@
-image_model: doubao-seedream-3-0-t2i-250415
-size: 1536x2048
+# 仅含生图数据（persona + 七天皮肤状态）。模型/尺寸是配置，固定在 script/imagegen/spec.py。
 persona: |-
   生成一组同一位亚洲年轻女性的真实自然自拍风格面部照片，用于护肤状态回填测试。
   保持人物身份、脸型、发型、拍摄距离、室内自然光和无妆感一致。
