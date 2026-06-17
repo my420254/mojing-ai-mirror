@@ -20,6 +20,8 @@ build/
 venv/
 env/
 
+write/
+
 # IDE
 .idea/
 .vscode/

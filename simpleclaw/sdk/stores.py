@@ -1,0 +1,39 @@
+"""Store and queue dependencies consumed by the Runtime SDK."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from simpleclaw.runtime.session_ingress_state import InMemorySessionIngressStore
+from simpleclaw.runtime.task_queue import InMemoryTaskQueue
+from simpleclaw.runtime.task_state import InMemoryRuntimeTaskStore
+
+if TYPE_CHECKING:
+    from simpleclaw.runtime.session_ingress_state import SessionIngressStore
+    from simpleclaw.runtime.task_queue import RedisTaskQueue
+    from simpleclaw.runtime.task_state import RuntimeTaskStore
+    from simpleclaw.tools.invocation import ToolInvocationStore
+
+
+@dataclass(slots=True)
+class RuntimeStoreBundle:
+    """SDK-level dependency bundle for stores and queues.
+
+    Applications can provide durable implementations. The default bundle is
+    intentionally process-local and suitable only for development/tests.
+    """
+
+    task_queue: "InMemoryTaskQueue | RedisTaskQueue"
+    task_state_store: "RuntimeTaskStore | None" = None
+    session_ingress_store: "SessionIngressStore | None" = None
+    invocation_store: "ToolInvocationStore | None" = None
+    action_usage_store: object | None = None
+
+    @classmethod
+    def in_memory(cls) -> "RuntimeStoreBundle":
+        return cls(
+            task_queue=InMemoryTaskQueue(),
+            task_state_store=InMemoryRuntimeTaskStore(),
+            session_ingress_store=InMemorySessionIngressStore(),
+        )

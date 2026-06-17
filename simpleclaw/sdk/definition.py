@@ -1,0 +1,73 @@
+"""Declarative agent definitions for the Runtime SDK."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+from simpleclaw.context.providers import (
+    AttentionProvider,
+    DynamicContextProvider,
+    StablePromptProvider,
+)
+
+if TYPE_CHECKING:
+    from simpleclaw.context.compressor import ContextCompressor
+    from simpleclaw.harness.lifecycle import ToolLifecycle
+    from simpleclaw.llm.base import LLMProvider
+    from simpleclaw.mcp import MCPHub, MCPResourceBinding
+    from simpleclaw.skills import SkillRegistry
+    from simpleclaw.subagent.base import SubagentBase
+    from simpleclaw.tools.base import Tool
+    from simpleclaw.tools.catalog import ToolExposureState
+    from simpleclaw.tools.invocation import ToolInvocationStore
+
+
+@dataclass(slots=True)
+class AgentDefinition:
+    """A declarative description of one agent lane.
+
+    This object is intentionally not executable. It declares what harness
+    capabilities the agent needs; the SDK builder/assembly layer turns those
+    declarations into ContextBuilder, ToolRegistry, RuntimeServices, MCP
+    proxies, and session entries.
+    """
+
+    name: str
+    llm: "LLMProvider"
+    stable_sections: list[str] = field(default_factory=list)
+
+    stable_prompt_providers: list[StablePromptProvider] = field(default_factory=list)
+    dynamic_context_providers: list[DynamicContextProvider] = field(default_factory=list)
+    attention_providers: list[AttentionProvider] = field(default_factory=list)
+
+    tools: list["Tool"] = field(default_factory=list)
+    tool_lifecycle: "ToolLifecycle | None" = None
+    invocation_store: "ToolInvocationStore | None" = None
+    tool_exposure_state: "ToolExposureState | None" = None
+
+    skill_registry: "SkillRegistry | None" = None
+    include_skill_index: bool = False
+
+    mcp_hub: "MCPHub | None" = None
+    mcp_resource_bindings: list["MCPResourceBinding"] = field(default_factory=list)
+
+    subagents: list["SubagentBase"] = field(default_factory=list)
+    compressor: "ContextCompressor | None" = None
+
+    cache_lane: str | None = None
+    max_iterations: int = 20
+    metadata: dict = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        name = str(self.name or "").strip()
+        if not name:
+            raise ValueError("AgentDefinition.name is required")
+        self.name = name
+        self.stable_sections = [s for s in self.stable_sections if str(s or "").strip()]
+        if self.max_iterations <= 0:
+            raise ValueError("AgentDefinition.max_iterations must be positive")
+
+    @property
+    def effective_cache_lane(self) -> str:
+        return str(self.cache_lane or self.name).strip() or "agent"

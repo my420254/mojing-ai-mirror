@@ -1,0 +1,98 @@
+"""Builder for assembling AgentRuntime from declarative definitions."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from simpleclaw.runtime.session_ingress_queue import SessionIngressQueue
+from simpleclaw.runtime.session_ingress_scheduler import SessionTurnExecutor
+from simpleclaw.runtime.services import RuntimeServices
+
+from simpleclaw.sdk.definition import AgentDefinition
+from simpleclaw.sdk.runtime import AgentRuntime
+from simpleclaw.sdk.stores import RuntimeStoreBundle
+
+if TYPE_CHECKING:
+    from simpleclaw.runtime.task_queue import InMemoryTaskQueue, RedisTaskQueue
+    from simpleclaw.runtime.task_state import RuntimeTaskStore
+    from simpleclaw.tools.invocation import ToolInvocationStore
+
+
+class AgentRuntimeBuilder:
+    """Collect definitions and infrastructure, then build AgentRuntime."""
+
+    def __init__(self) -> None:
+        self._definitions: dict[str, AgentDefinition] = {}
+        self._stores: RuntimeStoreBundle | None = None
+        self._runtime_services: RuntimeServices | None = None
+        self._turn_executor: SessionTurnExecutor | None = None
+
+    def add_agent(self, definition: AgentDefinition) -> "AgentRuntimeBuilder":
+        if definition.name in self._definitions:
+            raise ValueError(f"duplicate agent definition: {definition.name}")
+        self._definitions[definition.name] = definition
+        return self
+
+    def with_stores(self, stores: RuntimeStoreBundle) -> "AgentRuntimeBuilder":
+        self._stores = stores
+        return self
+
+    def with_task_queue(
+        self,
+        task_queue: "InMemoryTaskQueue | RedisTaskQueue",
+        *,
+        task_state_store: "RuntimeTaskStore | None" = None,
+        action_usage_store: object | None = None,
+    ) -> "AgentRuntimeBuilder":
+        current = self._stores or RuntimeStoreBundle.in_memory()
+        self._stores = RuntimeStoreBundle(
+            task_queue=task_queue,
+            task_state_store=task_state_store if task_state_store is not None else current.task_state_store,
+            session_ingress_store=current.session_ingress_store,
+            invocation_store=current.invocation_store,
+            action_usage_store=action_usage_store if action_usage_store is not None else current.action_usage_store,
+        )
+        return self
+
+    def with_runtime_services(self, services: RuntimeServices) -> "AgentRuntimeBuilder":
+        self._runtime_services = services
+        return self
+
+    def with_invocation_store(self, store: "ToolInvocationStore | None") -> "AgentRuntimeBuilder":
+        current = self._stores or RuntimeStoreBundle.in_memory()
+        self._stores = RuntimeStoreBundle(
+            task_queue=current.task_queue,
+            task_state_store=current.task_state_store,
+            session_ingress_store=current.session_ingress_store,
+            invocation_store=store,
+            action_usage_store=current.action_usage_store,
+        )
+        return self
+
+    def with_turn_executor(self, executor: SessionTurnExecutor) -> "AgentRuntimeBuilder":
+        self._turn_executor = executor
+        return self
+
+    def build(self) -> AgentRuntime:
+        if not self._definitions:
+            raise ValueError("AgentRuntimeBuilder requires at least one AgentDefinition")
+
+        stores = self._stores or RuntimeStoreBundle.in_memory()
+        runtime_services = self._runtime_services or RuntimeServices(
+            task_queue=stores.task_queue,
+            task_state_store=stores.task_state_store,
+            action_usage_store=stores.action_usage_store,
+        )
+        session_ingress_store = stores.session_ingress_store
+        if session_ingress_store is None:
+            session_ingress_store = RuntimeStoreBundle.in_memory().session_ingress_store
+        if session_ingress_store is None:
+            raise RuntimeError("session ingress store is not configured")
+
+        return AgentRuntime(
+            definitions=dict(self._definitions),
+            stores=stores,
+            runtime_services=runtime_services,
+            ingress_queue=SessionIngressQueue(session_ingress_store),
+            turn_executor=self._turn_executor,
+        )
