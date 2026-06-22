@@ -8,11 +8,15 @@ from typing import TYPE_CHECKING
 from simpleclaw.runtime.session_ingress_state import InMemorySessionIngressStore
 from simpleclaw.runtime.task_queue import InMemoryTaskQueue
 from simpleclaw.runtime.task_state import InMemoryRuntimeTaskStore
+from simpleclaw.sdk.history import InMemorySessionHistoryStore
+from simpleclaw.runtime.session_turn_result import InMemorySessionTurnResultStore
 
 if TYPE_CHECKING:
     from simpleclaw.runtime.session_ingress_state import SessionIngressStore
     from simpleclaw.runtime.task_queue import RedisTaskQueue
     from simpleclaw.runtime.task_state import RuntimeTaskStore
+    from simpleclaw.runtime.session_turn_result import SessionTurnResultStore
+    from simpleclaw.sdk.history import SessionHistoryStore
     from simpleclaw.tools.invocation import ToolInvocationStore
 
 
@@ -27,6 +31,8 @@ class RuntimeStoreBundle:
     task_queue: "InMemoryTaskQueue | RedisTaskQueue"
     task_state_store: "RuntimeTaskStore | None" = None
     session_ingress_store: "SessionIngressStore | None" = None
+    session_history_store: "SessionHistoryStore | None" = None
+    session_turn_result_store: "SessionTurnResultStore | None" = None
     invocation_store: "ToolInvocationStore | None" = None
     action_usage_store: object | None = None
 
@@ -36,4 +42,6 @@ class RuntimeStoreBundle:
             task_queue=InMemoryTaskQueue(),
             task_state_store=InMemoryRuntimeTaskStore(),
             session_ingress_store=InMemorySessionIngressStore(),
+            session_history_store=InMemorySessionHistoryStore(),
+            session_turn_result_store=InMemorySessionTurnResultStore(),
         )

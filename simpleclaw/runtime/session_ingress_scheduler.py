@@ -13,10 +13,19 @@ from simpleclaw.runtime.session_ingress_protocol import (
     SessionIngressItem,
 )
 from simpleclaw.runtime.session_ingress_queue import SessionIngressQueue
+from simpleclaw.runtime.session_turn_result import SessionTurnResult, SessionTurnResultStore
+
+_TURN_RESULT_TO_INGRESS_MARKER = {
+    "delivered": "mark_delivered",
+    "dropped": "mark_dropped",
+    "superseded": "mark_superseded",
+    "expired": "mark_expired",
+    "failed": "mark_failed",
+}
 
 SessionTurnExecutor = Callable[
     [SessionIngressItem],
-    Awaitable[SessionIngressDispatchResult | None],
+    Awaitable[SessionIngressDispatchResult | SessionTurnResult | None],
 ]
 IngressTerminalCallback = Callable[[SessionIngressItem, str], Awaitable[None]]
 
@@ -39,13 +48,16 @@ class SessionTurnScheduler:
         *,
         drain_locks: ScopeLockRegistry | None = None,
         on_terminal: IngressTerminalCallback | None = None,
+        result_store: SessionTurnResultStore | None = None,
     ) -> None:
         self._queue = ingress_queue
         self._execute_turn = execute_turn
         self._drain_locks = drain_locks or ScopeLockRegistry()
         self._on_terminal = on_terminal
+        self._result_store = result_store
         self._busy_sessions: set[str] = set()
         self._busy_lock = asyncio.Lock()
+        self._queue.add_admission_hook(self.should_drop_on_enqueue)
 
     async def is_idle(self, session_key: str) -> bool:
         async with self._busy_lock:
@@ -121,19 +133,38 @@ class SessionTurnScheduler:
                 try:
                     result = await self._execute_turn(item)
                 except Exception as exc:
+                    error = str(exc) or exc.__class__.__name__
+                    await self._save_result(SessionTurnResult(
+                        ingress_id=item.ingress_id,
+                        status="failed",
+                        error=error,
+                    ))
                     await self._queue.store.mark_failed(
                         item.ingress_id,
-                        str(exc) or exc.__class__.__name__,
+                        error,
                         summary="session turn execution failed",
                     )
                 else:
+                    if isinstance(result, SessionTurnResult):
+                        await self._save_result(result)
+                        delivered += await self._mark_from_turn_result(item, result)
+                        continue
+
                     outcome = result or SessionIngressDispatchResult.delivered()
                     if outcome.status == "dropped":
+                        await self._save_result(SessionTurnResult(
+                            ingress_id=item.ingress_id,
+                            status="dropped",
+                        ))
                         await self._queue.store.mark_dropped(
                             item.ingress_id,
                             summary=outcome.summary or "session turn dropped by executor",
                         )
                     else:
+                        await self._save_result(SessionTurnResult(
+                            ingress_id=item.ingress_id,
+                            status="delivered",
+                        ))
                         await self._queue.store.mark_delivered(
                             item.ingress_id,
                             summary=outcome.summary or f"{item.turn_kind} delivered",
@@ -179,3 +210,43 @@ class SessionTurnScheduler:
         if self._on_terminal is None:
             return
         await self._on_terminal(item, status)
+
+    async def _save_result(self, result: SessionTurnResult) -> None:
+        if self._result_store is None:
+            return
+        await self._result_store.save(result)
+
+    async def _mark_from_turn_result(
+        self,
+        item: SessionIngressItem,
+        result: SessionTurnResult,
+    ) -> int:
+        marker_name = _TURN_RESULT_TO_INGRESS_MARKER.get(result.status)
+        if marker_name is None:
+            await self._queue.store.mark_failed(
+                item.ingress_id,
+                f"unsupported session turn result status: {result.status}",
+                summary="session turn execution failed",
+            )
+            return 0
+
+        if result.status == "failed":
+            await self._queue.store.mark_failed(
+                item.ingress_id,
+                result.error or "session turn failed",
+                summary="session turn execution failed",
+            )
+            return 0
+
+        marker = getattr(self._queue.store, marker_name)
+        await marker(
+            item.ingress_id,
+            summary=_turn_result_summary(item, result),
+        )
+        return 1 if result.status == "delivered" else 0
+
+
+def _turn_result_summary(item: SessionIngressItem, result: SessionTurnResult) -> str:
+    if result.status == "delivered":
+        return f"{item.turn_kind} delivered"
+    return f"session turn {result.status}"

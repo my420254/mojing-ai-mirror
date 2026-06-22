@@ -23,6 +23,7 @@ import json
 from typing import Any
 
 from simpleclaw.core.messages import AssistantMessage, ToolResultMessage, UserMessage
+from simpleclaw.context.emission import AttentionEmissionRecord, AttentionEmissionStore, now_ms
 from simpleclaw.context.providers import (
     AttentionPacket,
     AttentionProvider,
@@ -51,6 +52,7 @@ class ContextBuilder:
         attention_providers: list[AttentionProvider] | None = None,
         skill_registry: SkillRegistry | None = None,
         include_skill_index: bool = False,
+        attention_emission_store: AttentionEmissionStore | None = None,
         tenant_key: str = "__default__",
         cache_lane: str = "agent",
         cache_session_key: str = "",
@@ -61,6 +63,7 @@ class ContextBuilder:
         self._attention_providers = list(attention_providers or [])
         self._skill_registry = skill_registry
         self._include_skill_index = include_skill_index
+        self._attention_emission_store = attention_emission_store
         self._tenant_key = tenant_key
         self._cache_lane = cache_lane
         self._cache_session_key = cache_session_key
@@ -103,6 +106,9 @@ class ContextBuilder:
         if self._skill_registry is None:
             raise RuntimeError("skill registry is not configured on this ContextBuilder")
         return self._skill_registry.render_skill_body(name)
+
+    def set_attention_emission_store(self, store: AttentionEmissionStore | None) -> None:
+        self._attention_emission_store = store
 
     async def build(
         self,
@@ -293,10 +299,19 @@ class ContextBuilder:
         return [
             packet
             for packet in sorted_packets
-            if self._should_emit_attention_packet(packet)
+            if await self._should_emit_attention_packet(ctx, packet)
         ]
 
-    def _should_emit_attention_packet(self, packet: AttentionPacket) -> bool:
+    async def _should_emit_attention_packet(
+        self,
+        ctx: ContextBuildContext,
+        packet: AttentionPacket,
+    ) -> bool:
+        if self._attention_emission_store is not None:
+            return await self._should_emit_attention_packet_with_store(ctx, packet)
+        return self._should_emit_attention_packet_in_memory(packet)
+
+    def _should_emit_attention_packet_in_memory(self, packet: AttentionPacket) -> bool:
         lifetime = packet.lifetime
         if lifetime in {"one_turn", "always"}:
             return True
@@ -324,6 +339,54 @@ class ContextBuilder:
             return False
 
         return True
+
+    async def _should_emit_attention_packet_with_store(
+        self,
+        ctx: ContextBuildContext,
+        packet: AttentionPacket,
+    ) -> bool:
+        lifetime = packet.lifetime
+        if lifetime in {"one_turn", "always"}:
+            return True
+
+        store = self._attention_emission_store
+        if store is None:
+            return self._should_emit_attention_packet_in_memory(packet)
+
+        key = _attention_emission_key(ctx, packet)
+        signature = _attention_packet_signature(packet)
+        previous = await store.get(key)
+        seen_count = int(previous.seen_count if previous else 0) + 1
+        emitted_count = int(previous.emitted_count if previous else 0)
+        previous_signature = previous.signature if previous else ""
+        changed = previous_signature != signature
+
+        if lifetime == "until_changed":
+            should_emit = previous is None or changed
+        elif lifetime == "periodic":
+            interval = _attention_packet_interval(packet)
+            should_emit = previous is None or changed or interval <= 1 or seen_count % interval == 0
+        else:
+            should_emit = True
+
+        emitted_at = now_ms() if should_emit else previous.last_emitted_at_ms if previous else None
+        record = AttentionEmissionRecord(
+            key=key,
+            tenant_key=ctx.tenant_key,
+            session_key=ctx.cache_session_key,
+            cache_lane=ctx.cache_lane,
+            source=packet.source,
+            placement=packet.placement,
+            role=packet.role,
+            signature=signature if should_emit or previous is None else previous_signature,
+            seen_count=seen_count,
+            emitted_count=emitted_count + (1 if should_emit else 0),
+            last_seen_at_ms=now_ms(),
+            last_emitted_at_ms=emitted_at,
+            metadata=dict(packet.metadata or {}),
+        )
+        await store.save(record)
+        return should_emit
 
 
 def _replace_historical_images(content):
@@ -446,6 +509,13 @@ def _render_attention_packet(packet: AttentionPacket) -> dict:
 
 def _attention_packet_key(packet: AttentionPacket) -> str:
     return f"{packet.source}:{packet.placement}:{packet.role}"
+
+
+def _attention_emission_key(ctx: ContextBuildContext, packet: AttentionPacket) -> str:
+    tenant = str(ctx.tenant_key or "__default__").strip() or "__default__"
+    session = str(ctx.cache_session_key or "__global__").strip() or "__global__"
+    lane = str(ctx.cache_lane or "agent").strip() or "agent"
+    return f"{tenant}:{session}:{lane}:{_attention_packet_key(packet)}"
 
 
 def _attention_packet_signature(packet: AttentionPacket) -> str:

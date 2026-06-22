@@ -13,6 +13,7 @@ from simpleclaw.context.providers import (
 
 if TYPE_CHECKING:
     from simpleclaw.context.compressor import ContextCompressor
+    from simpleclaw.context.emission import AttentionEmissionStore
     from simpleclaw.harness.lifecycle import ToolLifecycle
     from simpleclaw.llm.base import LLMProvider
     from simpleclaw.mcp import MCPHub, MCPResourceBinding
@@ -40,6 +41,7 @@ class AgentDefinition:
     stable_prompt_providers: list[StablePromptProvider] = field(default_factory=list)
     dynamic_context_providers: list[DynamicContextProvider] = field(default_factory=list)
     attention_providers: list[AttentionProvider] = field(default_factory=list)
+    attention_emission_store: "AttentionEmissionStore | None" = None
 
     tools: list["Tool"] = field(default_factory=list)
     tool_lifecycle: "ToolLifecycle | None" = None

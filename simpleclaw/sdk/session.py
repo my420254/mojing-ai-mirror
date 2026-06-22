@@ -2,35 +2,15 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, AsyncIterator
+from typing import TYPE_CHECKING
 
-from simpleclaw.context.providers import AttentionPacket, ContextSection
-from simpleclaw.core.events import DoneEvent, ErrorEvent, Event, TextEvent
-from simpleclaw.core.loop import ReactLoop
-from simpleclaw.core.messages import Message
 from simpleclaw.runtime.session_ingress_protocol import SessionIngressItem
+from simpleclaw.runtime.session_turn_result import SessionTurnResult, SessionTurnResultStatus
 from simpleclaw.runtime.system_activation import SystemActivationRequest
-
-from simpleclaw.sdk.assembly import build_context_builder, build_tool_registry
 
 if TYPE_CHECKING:
     from simpleclaw.sdk.definition import AgentDefinition
     from simpleclaw.sdk.runtime import AgentRuntime
-
-
-@dataclass(slots=True)
-class AgentSessionRunResult:
-    """Convenience result for non-streaming SDK session runs."""
-
-    messages: list[Message]
-    reply_text: str
-    error: str | None = None
-    events: list[Event] = field(default_factory=list)
-
-    @property
-    def ok(self) -> bool:
-        return self.error is None
 
 
 class AgentSession:
@@ -64,7 +44,7 @@ class AgentSession:
         source: str = "sdk",
         payload_json: dict | None = None,
         drain: bool = True,
-    ) -> SessionIngressItem:
+    ) -> SessionTurnResult:
         item = SessionIngressItem.user_message(
             session_key=self.session_key,
             tenant_key=self.tenant_key,
@@ -78,14 +58,14 @@ class AgentSession:
         queued = await self._runtime.ingress_queue.enqueue(item)
         if drain and self._runtime.scheduler is not None:
             await self._runtime.scheduler.drain(self.session_key)
-        return queued
+        return await self._result_for_ingress(queued)
 
     async def submit_system_activation(
         self,
         request: SystemActivationRequest,
         *,
         drain: bool = True,
-    ) -> SessionIngressItem:
+    ) -> SessionTurnResult:
         payload = request.to_payload()
         payload.setdefault("agent", self.agent_name)
         item = SessionIngressItem.system_activation(
@@ -103,126 +83,25 @@ class AgentSession:
         queued = await self._runtime.ingress_queue.enqueue(item)
         if drain and self._runtime.scheduler is not None:
             await self._runtime.scheduler.drain(request.session_key)
-        return queued
+        return await self._result_for_ingress(queued)
 
-    async def stream_react(
-        self,
-        user_input: str,
-        *,
-        history: list[Message] | None = None,
-        query: str | None = None,
-        media: list[str] | None = None,
-        model_media: list[str] | None = None,
-        persist_user_input: bool = True,
-        dynamic_context_sections: list[ContextSection] | None = None,
-        attention_packets: list[AttentionPacket] | None = None,
-        context_metadata: dict | None = None,
-        history_offset: int = 0,
-        consolidated_from: int = 0,
-    ) -> AsyncIterator[Event]:
-        """Run one ReAct execution directly through the assembled harness.
-
-        This is a convenience entry for tests and simple integrations. Production
-        applications should usually enter through SessionIngress so user/system
-        competition remains governed by the scheduler.
-        """
-
-        loop = ReactLoop(
-            llm=self._definition.llm,
-            tool_registry=build_tool_registry(
-                self._definition,
-                runtime_services=self._runtime.runtime_services,
-                tenant_key=self.tenant_key,
-                session_key=self.session_key,
-                invocation_store=self._runtime.stores.invocation_store,
-            ),
-            max_iterations=self._definition.max_iterations,
-            context_builder=build_context_builder(
-                self._definition,
-                tenant_key=self.tenant_key,
-                session_key=self.session_key,
-            ),
-            compressor=self._definition.compressor,
-        )
-        loop.messages = list(history or [])
-        loop.history_offset = history_offset
-        loop.consolidated_from = consolidated_from
-
-        metadata = {
-            "agent": self.agent_name,
-            "tenant_key": self.tenant_key,
-            "session_key": self.session_key,
-            **dict(self._definition.metadata or {}),
-            **dict(context_metadata or {}),
-        }
-        async for event in loop.run(
-            user_input,
-            query=query,
-            media=media,
-            model_media=model_media,
-            persist_user_input=persist_user_input,
-            dynamic_context_sections=dynamic_context_sections,
-            attention_packets=attention_packets,
-            context_metadata=metadata,
-        ):
-            yield event
-
-    async def run_react(
-        self,
-        user_input: str,
-        *,
-        history: list[Message] | None = None,
-        **kwargs,
-    ) -> AgentSessionRunResult:
-        events: list[Event] = []
-        text: list[str] = []
-        error: str | None = None
-        loop = self._make_loop()
-        loop.messages = list(history or [])
-        loop.history_offset = int(kwargs.pop("history_offset", 0) or 0)
-        loop.consolidated_from = int(kwargs.pop("consolidated_from", 0) or 0)
-
-        metadata = {
-            "agent": self.agent_name,
-            "tenant_key": self.tenant_key,
-            "session_key": self.session_key,
-            **dict(self._definition.metadata or {}),
-            **dict(kwargs.pop("context_metadata", None) or {}),
-        }
-        async for event in loop.run(
-            user_input,
-            context_metadata=metadata,
-            **kwargs,
-        ):
-            events.append(event)
-            if isinstance(event, TextEvent):
-                text.append(event.token)
-            elif isinstance(event, ErrorEvent):
-                error = event.message
-            elif isinstance(event, DoneEvent):
-                pass
-        return AgentSessionRunResult(
-            messages=loop.messages,
-            reply_text="".join(text),
+    async def _result_for_ingress(self, item: SessionIngressItem) -> SessionTurnResult:
+        result_store = self._runtime.stores.session_turn_result_store
+        if result_store is not None:
+            result = await result_store.get(item.ingress_id)
+            if result is not None:
+                return result
+        stored = await self._runtime.ingress_queue.store.get(item.ingress_id)
+        status = stored.status if stored is not None else item.status
+        error = stored.error if stored is not None else item.error
+        return SessionTurnResult(
+            ingress_id=item.ingress_id,
+            status=_turn_result_status(status),
             error=error,
-            events=events,
         )
 
-    def _make_loop(self) -> ReactLoop:
-        return ReactLoop(
-            llm=self._definition.llm,
-            tool_registry=build_tool_registry(
-                self._definition,
-                runtime_services=self._runtime.runtime_services,
-                tenant_key=self.tenant_key,
-                session_key=self.session_key,
-                invocation_store=self._runtime.stores.invocation_store,
-            ),
-            max_iterations=self._definition.max_iterations,
-            context_builder=build_context_builder(
-                self._definition,
-                tenant_key=self.tenant_key,
-                session_key=self.session_key,
-            ),
-            compressor=self._definition.compressor,
-        )
+
+def _turn_result_status(status: str) -> SessionTurnResultStatus:
+    if status in {"delivered", "dropped", "superseded", "expired", "failed"}:
+        return status  # type: ignore[return-value]
+    return "failed"

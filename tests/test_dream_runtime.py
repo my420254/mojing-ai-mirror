@@ -1,8 +1,23 @@
 from __future__ import annotations
 
 import unittest
+import sys
+import types
 from datetime import datetime, timedelta
 from types import SimpleNamespace
+
+sys.modules.setdefault("loguru", types.SimpleNamespace(logger=types.SimpleNamespace(
+    info=lambda *_, **__: None,
+    debug=lambda *_, **__: None,
+    warning=lambda *_, **__: None,
+    error=lambda *_, **__: None,
+)))
+sys.modules.setdefault("yaml", types.SimpleNamespace(
+    safe_load=lambda *_args, **_kwargs: {},
+    safe_dump=lambda *_args, **_kwargs: "",
+))
+sys.modules.setdefault("aiomysql", types.SimpleNamespace(create_pool=lambda *_, **__: None))
+sys.modules.setdefault("dotenv", types.SimpleNamespace(load_dotenv=lambda *_, **__: None))
 
 from simpleclaw.dream import (
     DreamAdmissionContext,
@@ -107,6 +122,30 @@ class DreamRuntimeTest(unittest.IsolatedAsyncioTestCase):
         artifact = next(iter(store.artifacts.values()))
         self.assertEqual(artifact.artifact_type, "memory_summary")
         self.assertEqual(artifact.status, "validated")
+
+    async def test_executor_drains_admitted_jobs_without_runtime_queue(self) -> None:
+        store = InMemoryDreamStore()
+        candidate = DreamCandidate(
+            tenant_key="tenant-1",
+            session_key="main:tenant-1",
+            trigger="manual",
+            reason="manual dream",
+        )
+        scheduled = await DreamScheduler(store=store).schedule(
+            candidate,
+            context=DreamAdmissionContext(force=True),
+        )
+        job = scheduled.job
+        assert job is not None
+
+        async def runner(job):
+            return DreamResult.succeeded(job.job_id, summary="drained dream")
+
+        results = await DreamExecutor(store=store, runner=runner).drain_ready()
+
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].status, "succeeded")
+        self.assertEqual(store.jobs[job.job_id].status, "succeeded")
 
 
 class _FakeLedgerRepo:

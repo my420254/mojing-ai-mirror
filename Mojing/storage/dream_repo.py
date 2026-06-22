@@ -188,6 +188,39 @@ class DreamRepository(DreamStore):
                         ),
                     )
 
+    async def list_jobs(
+        self,
+        *,
+        statuses: set[DreamStatus] | None = None,
+        limit: int = 10,
+    ) -> list[DreamJob]:
+        selected = list(statuses or {"admitted", "queued"})
+        run_statuses = sorted({_run_status(status) for status in selected})
+        if not run_statuses:
+            return []
+        placeholders = ", ".join(["%s"] * len(run_statuses))
+        async with self._db.acquire() as conn:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    f"""
+                    SELECT run_id
+                    FROM nb_subagent_runs
+                    WHERE subagent_name='dream'
+                      AND status IN ({placeholders})
+                      AND JSON_UNQUOTE(JSON_EXTRACT(metadata_json, '$.kind'))='dream_job'
+                    ORDER BY created_at ASC
+                    LIMIT %s
+                    """,
+                    tuple(run_statuses + [max(0, int(limit or 0))]),
+                )
+                rows = await cur.fetchall()
+        jobs: list[DreamJob] = []
+        for (run_id,) in rows:
+            job = await self.get_job(str(run_id))
+            if job is not None:
+                jobs.append(job)
+        return jobs
+
     async def running_scope_keys(self) -> set[str]:
         async with self._db.acquire() as conn:
             async with conn.cursor() as cur:

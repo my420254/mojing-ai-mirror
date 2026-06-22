@@ -57,6 +57,21 @@ class DreamStore(ABC):
     async def save_artifacts(self, artifacts: list[DreamArtifact]) -> None:
         ...
 
+    async def list_jobs(
+        self,
+        *,
+        statuses: set[DreamStatus] | None = None,
+        limit: int = 10,
+    ) -> list[DreamJob]:
+        """Return dream jobs ready for framework-managed draining.
+
+        Persistent stores should override this for efficient indexed queries.
+        The default keeps older custom stores source-compatible: no jobs are
+        drained unless the store explicitly supports listing.
+        """
+        del statuses, limit
+        return []
+
     @abstractmethod
     async def running_scope_keys(self) -> set[str]:
         ...
@@ -124,6 +139,17 @@ class InMemoryDreamStore(DreamStore):
     async def save_artifacts(self, artifacts: list[DreamArtifact]) -> None:
         for artifact in artifacts:
             self.artifacts[artifact.artifact_id] = artifact
+
+    async def list_jobs(
+        self,
+        *,
+        statuses: set[DreamStatus] | None = None,
+        limit: int = 10,
+    ) -> list[DreamJob]:
+        selected = set(statuses or {"admitted", "queued"})
+        jobs = [job for job in self.jobs.values() if job.status in selected]
+        jobs.sort(key=lambda job: job.admitted_at_ms)
+        return jobs[: max(0, int(limit or 0))]
 
     async def running_scope_keys(self) -> set[str]:
         return {

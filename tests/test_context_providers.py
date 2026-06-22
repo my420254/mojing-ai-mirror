@@ -1,13 +1,33 @@
 import unittest
+import sys
+import types
+
+sys.modules.setdefault("yaml", types.SimpleNamespace(
+    safe_load=lambda *_args, **_kwargs: {},
+    safe_dump=lambda *_args, **_kwargs: "",
+))
+sys.modules.setdefault("loguru", types.SimpleNamespace(logger=types.SimpleNamespace(
+    info=lambda *_, **__: None,
+    debug=lambda *_, **__: None,
+    warning=lambda *_, **__: None,
+    error=lambda *_, **__: None,
+)))
+sys.modules.setdefault("httpx", types.SimpleNamespace(AsyncClient=object))
 
 from simpleclaw.context import (
     AttentionPacket,
+    InMemoryAttentionEmissionStore,
     ContextBuildContext,
     ContextBuilder,
     ContextSection,
     PromptSection,
 )
-from simpleclaw.core.messages import UserMessage
+from simpleclaw.core.messages import ToolCall, UserMessage
+from simpleclaw.sdk.assembly import build_context_builder, build_tool_registry
+from simpleclaw.sdk.definition import AgentDefinition
+from simpleclaw.skills.base import SkillDescriptor, SkillDocument
+from simpleclaw.skills.registry import SkillRegistry
+from simpleclaw.tools.builtin.skill import LoadSkillTool
 from Mojing.evidence import route_evidence_query
 
 
@@ -169,6 +189,105 @@ class ContextProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any(m.get("content") == "periodic note" for m in first))
         self.assertTrue(any(m.get("content") == "periodic note" for m in second))
         self.assertFalse(any(m.get("content") == "periodic note" for m in third))
+
+    async def test_until_changed_attention_store_persists_across_builders(self):
+        store = InMemoryAttentionEmissionStore()
+        provider = ChangingAttentionProvider()
+
+        first_builder = ContextBuilder(
+            ["stable"],
+            attention_providers=[provider],
+            attention_emission_store=store,
+            tenant_key="tenant_a",
+            cache_session_key="main:tenant_a",
+        )
+        second_builder = ContextBuilder(
+            ["stable"],
+            attention_providers=[provider],
+            attention_emission_store=store,
+            tenant_key="tenant_a",
+            cache_session_key="main:tenant_a",
+        )
+
+        first = await first_builder.build([UserMessage("hello")])
+        second = await second_builder.build([UserMessage("again")])
+        provider.value = "v2"
+        third = await second_builder.build([UserMessage("changed")])
+
+        self.assertTrue(any(m.get("content") == "topic reminder v1" for m in first))
+        self.assertFalse(any(m.get("content") == "topic reminder v1" for m in second))
+        self.assertTrue(any(m.get("content") == "topic reminder v2" for m in third))
+
+        record = next(iter(store.records.values()))
+        self.assertEqual(record.seen_count, 3)
+        self.assertEqual(record.emitted_count, 2)
+
+    async def test_periodic_attention_store_persists_count_across_builders(self):
+        store = InMemoryAttentionEmissionStore()
+
+        async def build_once(text: str):
+            builder = ContextBuilder(
+                ["stable"],
+                attention_providers=[PeriodicAttentionProvider()],
+                attention_emission_store=store,
+                tenant_key="tenant_a",
+                cache_session_key="main:tenant_a",
+            )
+            return await builder.build([UserMessage(text)])
+
+        first = await build_once("one")
+        second = await build_once("two")
+        third = await build_once("three")
+
+        self.assertTrue(any(m.get("content") == "periodic note" for m in first))
+        self.assertTrue(any(m.get("content") == "periodic note" for m in second))
+        self.assertFalse(any(m.get("content") == "periodic note" for m in third))
+
+        record = next(iter(store.records.values()))
+        self.assertEqual(record.seen_count, 3)
+        self.assertEqual(record.emitted_count, 2)
+
+    async def test_sdk_tool_registry_binds_load_skill_to_context_builder(self):
+        skill_registry = SkillRegistry()
+        skill_registry.register_document(
+            SkillDocument(
+                descriptor=SkillDescriptor(
+                    name="test_scene",
+                    description="Test scene skill.",
+                    when_to_use="When the test scene starts.",
+                    path="/tmp/test_scene/SKILL.md",
+                    materialization="scene",
+                ),
+                body="Follow the test scene protocol.",
+            )
+        )
+        definition = AgentDefinition(
+            name="main_agent",
+            llm=object(),
+            stable_sections=["stable"],
+            tools=[LoadSkillTool()],
+            skill_registry=skill_registry,
+            include_skill_index=True,
+        )
+        builder = build_context_builder(
+            definition,
+            tenant_key="tenant_a",
+            session_key="main:tenant_a",
+        )
+        registry = build_tool_registry(
+            definition,
+            runtime_services=None,
+            tenant_key="tenant_a",
+            session_key="main:tenant_a",
+            context_builder=builder,
+        )
+
+        result = await registry.execute(ToolCall(id="call_1", name="load_skill", arguments={"name": "test_scene"}))
+        messages = await builder.build([UserMessage("continue")])
+
+        self.assertTrue(result.ok)
+        self.assertEqual(builder.active_skill_names, ["test_scene"])
+        self.assertTrue(any("当前已激活 Skill：test_scene" in str(message.get("content", "")) for message in messages))
 
     async def test_historical_image_query_is_not_memory_recall(self):
         self.assertNotEqual(route_evidence_query("你再看一下我之前那张照片，我是不是有痘印？").kind, "text_memory")

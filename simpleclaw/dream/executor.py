@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Protocol
 
-from simpleclaw.dream.protocol import DreamJob, DreamResult, now_ms
+from simpleclaw.dream.protocol import DreamJob, DreamResult, DreamStatus, now_ms
 from simpleclaw.dream.store import DreamStore
 from simpleclaw.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
 
@@ -29,6 +29,27 @@ class DreamExecutor:
 
     async def __call__(self, task: TaskEnvelope) -> TaskExecutionResult:
         return await self.execute(task)
+
+    async def drain_ready(
+        self,
+        *,
+        limit: int = 10,
+        statuses: set[DreamStatus] | None = None,
+    ) -> list[TaskExecutionResult]:
+        """Execute admitted/queued dream jobs directly from the store.
+
+        This is the framework-managed path for local SDK/tests or deployments
+        that do not want to wire dream through a separate runtime queue.
+        """
+        selected = set(statuses or {"admitted", "queued"})
+        jobs = await self._store.list_jobs(statuses=selected, limit=limit)
+        results: list[TaskExecutionResult] = []
+        for job in jobs:
+            if job.status == "admitted":
+                await self._store.update_job_status(job.job_id, "queued", queued_at_ms=now_ms())
+                job = await self._store.get_job(job.job_id) or job
+            results.append(await self.execute(job.to_task_envelope()))
+        return results
 
     async def execute(self, task: TaskEnvelope) -> TaskExecutionResult:
         job = await self._store.get_job(task.task_id)

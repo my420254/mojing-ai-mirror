@@ -4,6 +4,11 @@ from simpleclaw.context.compressor import (
     ContextCompressionResult,
     ContextCompressor,
 )
+from simpleclaw.context.emission import (
+    AttentionEmissionRecord,
+    AttentionEmissionStore,
+    InMemoryAttentionEmissionStore,
+)
 from simpleclaw.context.providers import (
     AttentionPacket,
     AttentionProvider,
@@ -17,6 +22,8 @@ from simpleclaw.context.providers import (
 
 __all__ = [
     "AttentionPacket",
+    "AttentionEmissionRecord",
+    "AttentionEmissionStore",
     "AttentionProvider",
     "ContextBuildContext",
     "ContextBuilder",
@@ -25,6 +32,7 @@ __all__ = [
     "ContextCompressor",
     "ContextSection",
     "DynamicContextProvider",
+    "InMemoryAttentionEmissionStore",
     "MemoryDynamicContextProvider",
     "PromptSection",
     "StablePromptProvider",

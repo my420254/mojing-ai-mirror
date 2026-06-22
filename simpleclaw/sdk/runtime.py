@@ -35,7 +35,11 @@ class AgentRuntime:
         self._runtime_services = runtime_services
         self._ingress_queue = ingress_queue
         self._scheduler = (
-            SessionTurnScheduler(ingress_queue, turn_executor)
+            SessionTurnScheduler(
+                ingress_queue,
+                turn_executor,
+                result_store=stores.session_turn_result_store,
+            )
             if turn_executor is not None
             else None
         )

@@ -1,5 +1,24 @@
-from simpleclaw.subagent.runtime import (
+from __future__ import annotations
+
+import sys
+import types
+import unittest
+
+sys.modules.setdefault("loguru", types.SimpleNamespace(logger=types.SimpleNamespace(
+    info=lambda *_, **__: None,
+    debug=lambda *_, **__: None,
+    warning=lambda *_, **__: None,
+    error=lambda *_, **__: None,
+)))
+sys.modules.setdefault("yaml", types.SimpleNamespace(
+    safe_load=lambda *_args, **_kwargs: {},
+    safe_dump=lambda *_args, **_kwargs: "",
+))
+
+from simpleclaw.subagent import (
+    InMemorySubagentRunStore,
     SubagentArtifact,
+    SubagentRunExecutor,
     SubagentRunRequest,
     SubagentRunResult,
     subagent_run_scope_key,
@@ -72,3 +91,59 @@ def test_subagent_run_result_factories():
     assert completed.read_refs["memory_ledger_ids"] == ["memledger_1"]
     assert not failed.ok
     assert failed.last_error == "tool denied"
+
+
+class SubagentRunExecutorTest(unittest.IsolatedAsyncioTestCase):
+    async def test_executor_drains_admitted_run_and_persists_artifact(self):
+        store = InMemorySubagentRunStore()
+        request = SubagentRunRequest(
+            tenant_key="tenant-1",
+            session_key="main:tenant-1",
+            subagent_name="dream",
+            objective="Review memory ledger",
+            run_mode="dream",
+            owner_type="memory_ledger",
+            owner_id="memledger_1",
+            status="admitted",
+        )
+        await store.save_run(request)
+
+        async def runner(req):
+            artifact = SubagentArtifact(
+                run_id=req.run_id,
+                artifact_type="memory_summary",
+                content="memory update draft",
+                owner_type=req.owner_type,
+                owner_id=req.owner_id,
+            )
+            return SubagentRunResult.completed(
+                req.run_id,
+                summary="subagent produced artifact",
+                artifacts=[artifact],
+            )
+
+        results = await SubagentRunExecutor(store=store, runner=runner).drain_ready()
+
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].status, "completed")
+        self.assertEqual((await store.get_run(request.run_id)).status, "completed")  # type: ignore[union-attr]
+        self.assertEqual(len(store.artifacts), 1)
+
+    async def test_executor_marks_failed_when_runner_raises(self):
+        store = InMemorySubagentRunStore()
+        request = SubagentRunRequest(
+            tenant_key="tenant-1",
+            session_key="main:tenant-1",
+            subagent_name="skin_diary",
+            objective="Generate diary",
+            status="admitted",
+        )
+
+        async def runner(_req):
+            raise RuntimeError("boom")
+
+        result = await SubagentRunExecutor(store=store, runner=runner).execute(request)
+
+        self.assertEqual(result.status, "failed")
+        self.assertEqual(result.last_error, "boom")
+        self.assertEqual((await store.get_run(request.run_id)).status, "failed")  # type: ignore[union-attr]

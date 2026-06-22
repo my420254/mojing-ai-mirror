@@ -35,6 +35,7 @@ def build_context_builder(
         stable_prompt_providers=list(definition.stable_prompt_providers),
         dynamic_context_providers=dynamic_providers,
         attention_providers=list(definition.attention_providers),
+        attention_emission_store=definition.attention_emission_store,
         skill_registry=definition.skill_registry,
         include_skill_index=definition.include_skill_index,
         tenant_key=tenant_key,
@@ -49,6 +50,7 @@ def build_tool_registry(
     runtime_services: RuntimeServices | None,
     tenant_key: str,
     session_key: str,
+    context_builder: ContextBuilder | None = None,
     origin_session_key: str | None = None,
     invocation_store: "ToolInvocationStore | None" = None,
 ) -> ToolRegistry:
@@ -63,6 +65,7 @@ def build_tool_registry(
             tool,
             tenant_key=tenant_key,
             session_key=session_key,
+            context_builder=context_builder,
             origin_session_key=origin_session_key or session_key,
         )
         registry.register(tool)
@@ -76,6 +79,7 @@ def bind_tool_context(
     *,
     tenant_key: str,
     session_key: str,
+    context_builder: ContextBuilder | None = None,
     origin_session_key: str | None = None,
 ) -> None:
     """Attach tenant/session facts to a tool before it enters the registry.
@@ -87,6 +91,8 @@ def bind_tool_context(
     setattr(tool, "_tenant_key", tenant_key)
     setattr(tool, "_session_key", session_key)
     setattr(tool, "_origin_session_key", origin_session_key or session_key)
+    if context_builder is not None:
+        setattr(tool, "_context_builder", context_builder)
 
     setter = getattr(tool, "set_context", None)
     if not callable(setter):
@@ -96,6 +102,7 @@ def bind_tool_context(
         "tenant_key": tenant_key,
         "session_key": session_key,
         "origin_session_key": origin_session_key or session_key,
+        "context_builder": context_builder,
     }
     try:
         signature = inspect.signature(setter)
