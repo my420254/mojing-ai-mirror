@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -16,6 +17,7 @@ if TYPE_CHECKING:
     from simpleclaw.context.emission import AttentionEmissionStore
     from simpleclaw.harness.lifecycle import ToolLifecycle
     from simpleclaw.llm.base import LLMProvider
+    from simpleclaw.memory.base import Memory
     from simpleclaw.mcp import MCPHub, MCPResourceBinding
     from simpleclaw.skills import SkillRegistry
     from simpleclaw.subagent.base import SubagentBase
@@ -43,6 +45,13 @@ class AgentDefinition:
     attention_providers: list[AttentionProvider] = field(default_factory=list)
     attention_emission_store: "AttentionEmissionStore | None" = None
 
+    # Long-term memory read path. The factory is called at session assembly time
+    # so applications can bind tenant/session scoped stores without making
+    # AgentDefinition itself tenant-specific.
+    memory_factory: Callable[..., "Memory | None"] | None = None
+    memory_top_k: int = 20
+    memory_context_source: str = "memory"
+
     tools: list["Tool"] = field(default_factory=list)
     tool_lifecycle: "ToolLifecycle | None" = None
     invocation_store: "ToolInvocationStore | None" = None
@@ -69,6 +78,9 @@ class AgentDefinition:
         self.stable_sections = [s for s in self.stable_sections if str(s or "").strip()]
         if self.max_iterations <= 0:
             raise ValueError("AgentDefinition.max_iterations must be positive")
+        if self.memory_top_k <= 0:
+            raise ValueError("AgentDefinition.memory_top_k must be positive")
+        self.memory_context_source = str(self.memory_context_source or "memory").strip() or "memory"
 
     @property
     def effective_cache_lane(self) -> str:

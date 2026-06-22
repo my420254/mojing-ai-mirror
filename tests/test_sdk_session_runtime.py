@@ -42,6 +42,15 @@ class FailingLLM:
         raise RuntimeError("llm exploded")
 
 
+class FakeMemory:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, int]] = []
+
+    async def as_section(self, query: str = "", top_k: int = 20) -> str:
+        self.calls.append((query, top_k))
+        return "# Memory\n\n- skin — remembered dry skin preference"
+
+
 class SDKSessionRuntimeTest(unittest.IsolatedAsyncioTestCase):
     async def test_submit_user_message_runs_default_turn_and_persists_history(self) -> None:
         llm = FakeLLM(["hello back"])
@@ -71,6 +80,44 @@ class SDKSessionRuntimeTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(snapshot.messages[0].content, "hello")
         self.assertIsInstance(snapshot.messages[1], AssistantMessage)
         self.assertEqual(snapshot.messages[1].content, "hello back")
+
+    async def test_memory_factory_is_assembled_into_dynamic_context(self) -> None:
+        llm = FakeLLM(["memory aware"])
+        memory = FakeMemory()
+        factory_calls: list[dict] = []
+
+        def memory_factory(*, tenant_key: str, session_key: str, agent_name: str):
+            factory_calls.append({
+                "tenant_key": tenant_key,
+                "session_key": session_key,
+                "agent_name": agent_name,
+            })
+            return memory
+
+        runtime = AgentRuntimeBuilder().add_agent(
+            AgentDefinition(
+                name="demo",
+                llm=llm,
+                stable_sections=["You are a concise test agent."],
+                memory_factory=memory_factory,
+                memory_top_k=3,
+                memory_context_source="test_memory",
+            )
+        ).build()
+        session = runtime.session(agent="demo", tenant_key="tenant-1", session_key="main:tenant-1")
+
+        result = await session.submit_user_message("dry skin")
+
+        self.assertEqual(result.status, "delivered")
+        self.assertEqual(factory_calls, [{
+            "tenant_key": "tenant-1",
+            "session_key": "main:tenant-1",
+            "agent_name": "demo",
+        }])
+        self.assertEqual(memory.calls, [("dry skin", 3)])
+        system_messages = [msg for msg in llm.calls[0] if msg.get("role") == "system"]
+        self.assertEqual(len(system_messages), 1)
+        self.assertIn("remembered dry skin preference", system_messages[0]["content"])
 
     async def test_system_activation_uses_same_ingress_scheduler_path(self) -> None:
         runtime = AgentRuntimeBuilder().add_agent(

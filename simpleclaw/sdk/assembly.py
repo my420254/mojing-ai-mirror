@@ -6,6 +6,7 @@ import inspect
 from typing import TYPE_CHECKING
 
 from simpleclaw.context.builder import ContextBuilder
+from simpleclaw.context.providers import MemoryDynamicContextProvider
 from simpleclaw.mcp import MCPResourceProvider, register_mcp_tools
 from simpleclaw.runtime.services import RuntimeServices
 from simpleclaw.tools.base import Tool
@@ -14,6 +15,7 @@ from simpleclaw.tools.registry import ToolRegistry
 from simpleclaw.sdk.definition import AgentDefinition
 
 if TYPE_CHECKING:
+    from simpleclaw.memory.base import Memory
     from simpleclaw.tools.invocation import ToolInvocationStore
 
 
@@ -24,6 +26,13 @@ def build_context_builder(
     session_key: str,
 ) -> ContextBuilder:
     dynamic_providers = list(definition.dynamic_context_providers)
+    memory_provider = _build_memory_provider(
+        definition,
+        tenant_key=tenant_key,
+        session_key=session_key,
+    )
+    if memory_provider is not None:
+        dynamic_providers.append(memory_provider)
     if definition.mcp_hub is not None and definition.mcp_resource_bindings:
         dynamic_providers.append(MCPResourceProvider(
             hub=definition.mcp_hub,
@@ -42,6 +51,76 @@ def build_context_builder(
         cache_lane=definition.effective_cache_lane,
         cache_session_key=session_key,
     )
+
+
+def _build_memory_provider(
+    definition: AgentDefinition,
+    *,
+    tenant_key: str,
+    session_key: str,
+) -> MemoryDynamicContextProvider | None:
+    factory = definition.memory_factory
+    if factory is None:
+        return None
+    memory = _call_memory_factory(
+        factory,
+        tenant_key=tenant_key,
+        session_key=session_key,
+        agent_name=definition.name,
+        cache_lane=definition.effective_cache_lane,
+    )
+    if memory is None:
+        return None
+    return MemoryDynamicContextProvider(
+        memory=memory,
+        top_k=definition.memory_top_k,
+        source=definition.memory_context_source,
+    )
+
+
+def _call_memory_factory(factory, **kwargs) -> "Memory | None":
+    """Call memory factories with stable keyword names and a small positional fallback."""
+
+    try:
+        signature = inspect.signature(factory)
+    except (TypeError, ValueError):
+        return factory(**kwargs)
+
+    params = list(signature.parameters.values())
+    if any(param.kind == inspect.Parameter.VAR_KEYWORD for param in params):
+        return factory(**kwargs)
+
+    accepted = {
+        param.name
+        for param in params
+        if param.kind in {
+            inspect.Parameter.KEYWORD_ONLY,
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+        }
+    }
+    call_kwargs = {key: value for key, value in kwargs.items() if key in accepted}
+
+    missing_required_positionals = [
+        param
+        for param in params
+        if param.kind in {
+            inspect.Parameter.POSITIONAL_ONLY,
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+        }
+        and param.default is inspect.Parameter.empty
+        and param.name not in call_kwargs
+    ]
+    if missing_required_positionals:
+        fallback_values = [
+            kwargs["tenant_key"],
+            kwargs["session_key"],
+            kwargs["agent_name"],
+            kwargs["cache_lane"],
+        ]
+        args = fallback_values[:len(missing_required_positionals)]
+        return factory(*args, **call_kwargs)
+
+    return factory(**call_kwargs)
 
 
 def build_tool_registry(
