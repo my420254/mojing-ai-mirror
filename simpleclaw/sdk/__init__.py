@@ -17,6 +17,7 @@ from simpleclaw.subagent.definition import SubagentDefinition, SubagentToolPolic
 from simpleclaw.subagent.ephemeral import DefaultEphemeralSubagentRunner
 from simpleclaw.subagent.execution import SubagentExecutionAdapter, SubagentExecutionRouter
 from simpleclaw.subagent.registry import SubagentRegistry
+from simpleclaw.runtime.session_ingress_protocol import SessionIngressReceipt
 from simpleclaw.runtime.session_turn_result import (
     InMemorySessionTurnResultStore,
     SessionTurnResult,
@@ -35,6 +36,7 @@ __all__ = [
     "RuntimeStoreBundle",
     "SessionHistorySnapshot",
     "SessionHistoryStore",
+    "SessionIngressReceipt",
     "SessionTurnResult",
     "SessionTurnResultStore",
     "SubagentDefinition",

@@ -18,7 +18,7 @@ sys.modules.setdefault("loguru", types.SimpleNamespace(logger=types.SimpleNamesp
 sys.modules.setdefault("httpx", types.SimpleNamespace(AsyncClient=object))
 
 from simpleclaw.core.messages import AssistantMessage, UserMessage
-from simpleclaw.llm.chunks import TextChunk
+from simpleclaw.llm.chunks import TextChunk, ToolCallChunk
 from simpleclaw.runtime.system_activation import SystemActivationRequest
 from simpleclaw.subagent.runtime import SubagentRunRequest, SubagentRunResult
 from simpleclaw.context.builder import ContextBuilder
@@ -30,6 +30,7 @@ from simpleclaw.sdk import (
     SubagentToolPolicy,
 )
 from simpleclaw.subagent.base import SubagentBase
+from simpleclaw.tools.base import Tool, ToolResult
 from simpleclaw.tools.registry import ToolRegistry
 
 
@@ -52,6 +53,30 @@ class FailingLLM:
         if False:
             yield TextChunk("")
         raise RuntimeError("llm exploded")
+
+
+class ToolCallingLLM:
+    async def stream_with_retry(self, messages, tools=None, **_kwargs):
+        del tools
+        if any(msg.get("role") == "tool" for msg in messages):
+            yield TextChunk("tool observed")
+            return
+        yield ToolCallChunk(id="call_1", name="context_echo", arguments={})
+
+
+class ContextEchoTool(Tool):
+    name = "context_echo"
+    description = "echo bound runtime context"
+    parameters = {"type": "object", "properties": {}, "required": []}
+
+    def __init__(self) -> None:
+        self.seen: list[tuple[str | None, str | None]] = []
+
+    async def execute(self, **_) -> ToolResult:
+        tenant_key = getattr(self, "_tenant_key", None)
+        session_key = getattr(self, "_session_key", None)
+        self.seen.append((tenant_key, session_key))
+        return ToolResult(content=f"{tenant_key}:{session_key}")
 
 
 class FakeMemory:
@@ -155,6 +180,53 @@ class SDKSessionRuntimeTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(snapshot.messages[0].content, "hello")
         self.assertIsInstance(snapshot.messages[1], AssistantMessage)
         self.assertEqual(snapshot.messages[1].content, "hello back")
+
+    async def test_submit_user_message_without_drain_returns_queued_receipt(self) -> None:
+        runtime = AgentRuntimeBuilder().add_agent(
+            AgentDefinition(
+                name="demo",
+                llm=FakeLLM(["should not run yet"]),
+                stable_sections=["You are a concise test agent."],
+            )
+        ).build()
+        session = runtime.session(agent="demo", tenant_key="tenant-1", session_key="main:tenant-1")
+
+        receipt = await session.submit_user_message("hello", drain=False)
+        stored = await runtime.ingress_queue.store.get(receipt.ingress_id)
+        snapshot = await runtime.stores.session_history_store.load_messages(
+            tenant_key="tenant-1",
+            session_key="main:tenant-1",
+        )
+
+        self.assertEqual(receipt.status, "queued")
+        self.assertEqual(receipt.message_type, "user_message")
+        self.assertEqual(stored.status, "queued")  # type: ignore[union-attr]
+        self.assertEqual(snapshot.messages, [])
+
+    async def test_tool_context_binding_does_not_mutate_definition_tool(self) -> None:
+        tool = ContextEchoTool()
+        runtime = AgentRuntimeBuilder().add_agent(
+            AgentDefinition(
+                name="demo",
+                llm=ToolCallingLLM(),
+                stable_sections=["You are a concise test agent."],
+                tools=[tool],
+            )
+        ).build()
+
+        session_a = runtime.session(agent="demo", tenant_key="tenant-a", session_key="main:tenant-a")
+        session_b = runtime.session(agent="demo", tenant_key="tenant-b", session_key="main:tenant-b")
+        result_a = await session_a.submit_user_message("call tool")
+        result_b = await session_b.submit_user_message("call tool")
+
+        self.assertEqual(result_a.status, "delivered")
+        self.assertEqual(result_b.status, "delivered")
+        self.assertEqual(tool.seen, [
+            ("tenant-a", "main:tenant-a"),
+            ("tenant-b", "main:tenant-b"),
+        ])
+        self.assertFalse(hasattr(tool, "_tenant_key"))
+        self.assertFalse(hasattr(tool, "_session_key"))
 
     async def test_memory_factory_is_assembled_into_dynamic_context(self) -> None:
         llm = FakeLLM(["memory aware"])

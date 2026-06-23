@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import inspect
 from typing import TYPE_CHECKING
 
@@ -158,14 +159,14 @@ def build_tool_registry(
         exposure_state=definition.tool_exposure_state,
     )
     for tool in definition.tools:
-        bind_tool_context(
+        bound_tool = bind_tool_for_context(
             tool,
             tenant_key=tenant_key,
             session_key=session_key,
             context_builder=context_builder,
             origin_session_key=origin_session_key or session_key,
         )
-        registry.register(tool)
+        registry.register(bound_tool)
     if definition.mcp_hub is not None:
         register_mcp_tools(registry, definition.mcp_hub)
     effective_work_item_store = _effective_work_item_store(definition, work_item_store)
@@ -192,6 +193,44 @@ def _effective_work_item_store(
     if definition.enable_work_items:
         return store
     return None
+
+
+def bind_tool_for_context(
+    tool: Tool,
+    *,
+    tenant_key: str,
+    session_key: str,
+    context_builder: ContextBuilder | None = None,
+    origin_session_key: str | None = None,
+) -> Tool:
+    """Return a session-bound tool instance without mutating the definition tool.
+
+    AgentDefinition.tools can be shared across sessions. Binding tenant/session
+    context directly onto those original instances would make concurrent sessions
+    race on _tenant_key/_session_key. A shallow copy keeps configuration and
+    backing clients shared while making runtime context attributes request-local.
+    """
+
+    bound = clone_tool_for_context(tool)
+    bind_tool_context(
+        bound,
+        tenant_key=tenant_key,
+        session_key=session_key,
+        context_builder=context_builder,
+        origin_session_key=origin_session_key,
+    )
+    return bound
+
+
+def clone_tool_for_context(tool: Tool) -> Tool:
+    cloner = getattr(tool, "clone_for_context", None)
+    if callable(cloner):
+        cloned = cloner()
+    else:
+        cloned = copy.copy(tool)
+    if cloned is tool:
+        raise RuntimeError(f"Tool '{tool.name}' clone_for_context returned the original instance")
+    return cloned
 
 
 def bind_tool_context(

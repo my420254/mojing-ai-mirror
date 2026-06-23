@@ -10,7 +10,7 @@ from simpleclaw.core.events import ErrorEvent, TextEvent
 from simpleclaw.core.loop import ReactLoop
 from simpleclaw.core.messages import Message
 from simpleclaw.runtime.services import RuntimeServices
-from simpleclaw.sdk.assembly import bind_tool_context, build_context_builder
+from simpleclaw.sdk.assembly import bind_tool_context, bind_tool_for_context, build_context_builder
 from simpleclaw.sdk.definition import AgentDefinition
 from simpleclaw.sdk.history import SessionHistoryStore
 from simpleclaw.subagent.definition import SubagentDefinition
@@ -170,14 +170,14 @@ class DefaultEphemeralSubagentRunner:
             exposure_state=self._parent_definition.tool_exposure_state,
         )
         for tool in _select_tools(self._parent_definition, definition):
-            bind_tool_context(
+            bound_tool = bind_tool_for_context(
                 tool,
                 tenant_key=request.tenant_key,
                 session_key=request.session_key,
                 context_builder=context_builder,
                 origin_session_key=str(request.input_refs.get("parent_session_key") or request.session_key),
             )
-            registry.register(tool)
+            registry.register(bound_tool)
         effective_work_item_store = self._parent_definition.work_item_store or (
             self._work_item_store if self._parent_definition.enable_work_items else None
         )

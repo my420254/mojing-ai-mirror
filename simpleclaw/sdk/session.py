@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from simpleclaw.runtime.session_ingress_protocol import SessionIngressItem
+from simpleclaw.runtime.session_ingress_protocol import SessionIngressItem, SessionIngressReceipt
 from simpleclaw.runtime.session_turn_result import SessionTurnResult, SessionTurnResultStatus
 from simpleclaw.runtime.system_activation import SystemActivationRequest
 
@@ -44,7 +44,7 @@ class AgentSession:
         source: str = "sdk",
         payload_json: dict | None = None,
         drain: bool = True,
-    ) -> SessionTurnResult:
+    ) -> SessionTurnResult | SessionIngressReceipt:
         item = SessionIngressItem.user_message(
             session_key=self.session_key,
             tenant_key=self.tenant_key,
@@ -56,8 +56,9 @@ class AgentSession:
             },
         )
         queued = await self._runtime.ingress_queue.enqueue(item)
-        if drain and self._runtime.scheduler is not None:
-            await self._runtime.scheduler.drain(self.session_key)
+        if not drain or self._runtime.scheduler is None:
+            return await self._receipt_for_ingress(queued)
+        await self._runtime.scheduler.drain(self.session_key)
         return await self._result_for_ingress(queued)
 
     async def submit_system_activation(
@@ -65,7 +66,7 @@ class AgentSession:
         request: SystemActivationRequest,
         *,
         drain: bool = True,
-    ) -> SessionTurnResult:
+    ) -> SessionTurnResult | SessionIngressReceipt:
         payload = request.to_payload()
         payload.setdefault("agent", self.agent_name)
         item = SessionIngressItem.system_activation(
@@ -81,9 +82,14 @@ class AgentSession:
             summary=request.summary,
         )
         queued = await self._runtime.ingress_queue.enqueue(item)
-        if drain and self._runtime.scheduler is not None:
-            await self._runtime.scheduler.drain(request.session_key)
+        if not drain or self._runtime.scheduler is None:
+            return await self._receipt_for_ingress(queued)
+        await self._runtime.scheduler.drain(request.session_key)
         return await self._result_for_ingress(queued)
+
+    async def _receipt_for_ingress(self, item: SessionIngressItem) -> SessionIngressReceipt:
+        stored = await self._runtime.ingress_queue.store.get(item.ingress_id)
+        return SessionIngressReceipt.from_item(stored or item)
 
     async def _result_for_ingress(self, item: SessionIngressItem) -> SessionTurnResult:
         result_store = self._runtime.stores.session_turn_result_store

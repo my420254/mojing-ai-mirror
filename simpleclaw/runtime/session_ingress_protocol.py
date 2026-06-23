@@ -155,3 +155,39 @@ class SessionIngressDispatchResult:
     @classmethod
     def dropped(cls, summary: str | None = None) -> "SessionIngressDispatchResult":
         return cls(status="dropped", summary=summary)
+
+
+@dataclass(slots=True)
+class SessionIngressReceipt:
+    """Receipt returned when an ingress item is accepted but not yet drained.
+
+    This is intentionally separate from SessionTurnResult. A queued ingress is
+    not a completed turn, so callers should not receive a fake "failed" turn
+    result just because they chose asynchronous draining.
+    """
+
+    ingress_id: str
+    session_key: str
+    status: SessionIngressStatus
+    message_type: SessionIngressMessageType
+    turn_kind: SessionIngressTurnKind
+    source: str = "unknown"
+    summary: str | None = None
+    error: str | None = None
+    created_at_ms: int = 0
+    updated_at_ms: int = 0
+
+    @classmethod
+    def from_item(cls, item: SessionIngressItem) -> "SessionIngressReceipt":
+        return cls(
+            ingress_id=item.ingress_id,
+            session_key=item.session_key,
+            status=item.status,
+            message_type=item.message_type,
+            turn_kind=item.turn_kind,
+            source=item.source,
+            summary=item.summary,
+            error=item.error,
+            created_at_ms=item.created_at_ms,
+            updated_at_ms=item.updated_at_ms,
+        )
