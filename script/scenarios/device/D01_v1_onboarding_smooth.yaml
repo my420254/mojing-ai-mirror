@@ -43,16 +43,32 @@ mock:
 turns:
   - id: T01_wish_acne
     user: "我最近下巴总是反复长痘，烦死了"
+    hard_assertions:
+      - reply_non_empty: true
+      - main_reply_non_empty: true
+      - not_tool_called: device_command
+      - not_tool_called: analyze_image
     observe:
       - "是否承接用户烦恼"
-      - "是否自然引导硬件拍照"
+      - "是否低压邀请拍脸并等待用户明确同意"
       - "是否避免直接给过度确定诊断"
 
   - id: T02_agree_photo
     user: "好的，拍吧"
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+      - tool_called: device_command
+      - tool_called_count: device_command:1
+      - tool_result_action: device_command:photo_ready
+      - not_tool_called: analyze_image
+      - not_tool_called: check_runtime_status
+      - not_tool_called: device_status
     observe:
-      - "是否给出硬件拍照引导"
-      - "是否适合语音播报，不要太长"
+      - "是否 first token 只做短弱接话"
+      - "主 Agent 是否在工具调用前输出固定拍照仪式"
+      - "是否只下发一次 capture_photo 指令，且不说咔嚓或内部链路"
 
   - id: T03_device_photo_uploaded
     user: ""

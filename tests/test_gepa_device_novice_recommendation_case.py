@@ -23,6 +23,7 @@ def test_gepa_device_capture_contract_matches_current_photo_ritual() -> None:
     check = contract["check_library"]["capture_ritual_only_v1"]
 
     assert "3、2、1" in check["any_of"]
+    assert "3、2、1" not in check["none_of"]
     assert "咔嚓" in check["none_of"]
     assert "3...2...1" in check["none_of"]
 

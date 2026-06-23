@@ -302,6 +302,7 @@ async def _run_main_turn(
     main_completed = False
     terminal_done_pending = False
     terminal_error_sent = False
+
     opener_text, opener_status, opener_detail = await _resolve_opener_text(opener_task, c, opener_buffer)
     if on_first_token_status is not None and opener_task is not None:
         await queue.put(on_first_token_status(
@@ -581,6 +582,7 @@ def _photo_returned_message() -> str:
     return (
         "【设备照片返回】刚才拍照结果回来了。请直接基于这张图片回应用户刚才的拍照意图。"
         "不要再次调用拍照工具；如果确实需要设备辅助，只能使用非拍照设备能力。"
+        "不要复读拍照前口播。"
     )
 
 

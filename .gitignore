@@ -44,8 +44,11 @@ artifacts/test-runs/
 # Logs
 *.log
 
-# Docs（本地笔记/样本/设计稿，不入库）
-docs/
+# Docs（本地笔记/样本/设计稿，不入库；agent 配置例外）
+docs/*
+!docs/agents/
+docs/agents/*
+!docs/agents/*.md
 
 MD/
 script/

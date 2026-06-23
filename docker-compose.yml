@@ -12,12 +12,12 @@ services:
       context: .
       dockerfile: Dockerfile
       args:
-        HTTP_PROXY: ""
-        HTTPS_PROXY: ""
-        http_proxy: ""
-        https_proxy: ""
-        NO_PROXY: "*"
-        no_proxy: "*"
+        HTTP_PROXY: "${DOCKER_BUILD_HTTP_PROXY:-http://http.docker.internal:3128}"
+        HTTPS_PROXY: "${DOCKER_BUILD_HTTPS_PROXY:-http://http.docker.internal:3128}"
+        http_proxy: "${DOCKER_BUILD_HTTP_PROXY:-http://http.docker.internal:3128}"
+        https_proxy: "${DOCKER_BUILD_HTTPS_PROXY:-http://http.docker.internal:3128}"
+        NO_PROXY: "${DOCKER_BUILD_NO_PROXY:-localhost,127.0.0.1,::1}"
+        no_proxy: "${DOCKER_BUILD_NO_PROXY:-localhost,127.0.0.1,::1}"
     restart: unless-stopped
     ports:
       - "${APP_PORT:-8000}:8000"

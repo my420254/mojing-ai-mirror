@@ -44,10 +44,24 @@ def test_device_photo_ritual_and_returned_photo_constraints() -> None:
     assert "咔嚓" not in device_prompt
     assert "3...2...1" not in device_prompt
     assert "3、2、1" in device_prompt
+    assert "把脸正对我，让光自然落在脸上，3、2、1。" in device_prompt
+    assert "后端只在收到拍照指令后延迟下发真实 MQTT 拍照" in device_prompt
+    assert "ExternalTextToSpeech" in device_prompt
+    assert "后端会在收到拍照指令后统一播报并触发拍照" not in device_prompt
+    assert 'device_command(command="capture_photo", params={"quality":"medium"})' in device_prompt
     assert "照片事实必须等下一轮设备/系统输入给出" in device_prompt
-    assert "照片或快分析事实返回前，不要追问" in device_prompt
+    assert "工具结果回来后最终回复留空" in device_prompt
     assert "第一次回图" in device_prompt
     assert "问一个相关短问题" in device_prompt
+
+
+def test_device_prompt_handles_countdown_questions_without_overpromising() -> None:
+    device_prompt = _prompt("novice", "device")
+
+    assert "为什么没有 321" in device_prompt
+    assert "快门声" in device_prompt
+    assert "拍照前会有 321 倒数" in device_prompt
+    assert "不要说后台设置、反馈调整或下次补上" in device_prompt
 
 
 def test_device_novice_wish_entry_and_intent_recovery_constraints() -> None:
@@ -55,23 +69,19 @@ def test_device_novice_wish_entry_and_intent_recovery_constraints() -> None:
 
     assert "没有心愿" in device_prompt
     assert "拒绝许愿提示" in device_prompt
-    assert "不视为拒绝整个新手期" in device_prompt
-    assert "低压力邀请用户查看今天皮肤状态" in device_prompt
-    assert "等待明确同意" in device_prompt
-    assert "由用户当前意图决定" in device_prompt
+    assert "不代表拒绝整个新手期" in device_prompt
+    assert "低压邀请看看今天皮肤状态" in device_prompt
+    assert "她说好之前" in device_prompt
+    assert "只有用户当前话题自然给出开口时" in device_prompt
     assert "你能干什么" in device_prompt
-    assert "首次拍照前的能力介绍" in device_prompt
-    assert "不能直接倒数" in device_prompt
-    assert "不能给拍照姿态或光线指令" in device_prompt
+    assert "能力介绍本身不是同意" in device_prompt
+    assert "拍照仪式" in device_prompt
     assert "不能触发拍照" in device_prompt
-    assert "要不要先看一下晒红范围" in device_prompt
-    assert "你要不要看看我现在脸上状态" in device_prompt
     assert "那先看看今天出油区域" in device_prompt
-    assert "可以当作同意拍照" in device_prompt
-    assert "不必机械再问一次" in device_prompt
-    assert "具体肤况烦恼本身不是同意" in device_prompt
-    assert "鼻翼脱皮" in device_prompt
-    assert "运动完脸油" in device_prompt
+    assert "可以视为同意" in device_prompt
+    assert "具体肤况烦恼不是拍照同意" in device_prompt
+    assert "晒红" in device_prompt
+    assert "妆前" in device_prompt
     assert "不要让用户上传照片" in device_prompt
     assert "从相册选" in device_prompt
 
@@ -81,13 +91,15 @@ def test_device_skin_and_lifestyle_recommendation_touchpoints() -> None:
 
     assert "肤况触点" in device_prompt
     assert "生活场景触点" in device_prompt
-    assert "主动发起只读护肤柜查询" in device_prompt
-    assert "不必每次只读查护肤柜前都先问许可" in device_prompt
-    assert "真实查询结果或已提供护肤柜事实" in device_prompt
-    assert "不编造天气、周期、睡眠、旅行或运动事实" in device_prompt
+    assert "只读查询" in device_prompt
+    assert "不必每次先问许可" in device_prompt
+    assert "本轮真实查询结果" in device_prompt
+    assert "不编造天气、周期、行程" in device_prompt
     assert "成分方向、质地、品类或使用标准" in device_prompt
-    assert "不能推荐具体品牌或 SKU" in device_prompt
-    assert "首次拍照闭环尚未建立" in device_prompt
+    assert "不主动推荐具体品牌、SKU" in device_prompt
+    assert "首次拍照闭环还没建立" in device_prompt
+    assert "拒绝提供城市" in device_prompt
+    assert "不承诺永久记住" in device_prompt
 
 
 def test_device_status_prompt_exposes_volume_and_light_state_fields() -> None:
@@ -97,20 +109,18 @@ def test_device_status_prompt_exposes_volume_and_light_state_fields() -> None:
     assert "`current_volume`" in device_prompt
     assert "`current_brightness`" in device_prompt
     assert "`color_temp_percentage`" in device_prompt
-    assert "问当前音量、灯光状态、灯光亮度或色温时调用 `device_status`" in device_prompt
-    assert "不要用 `device_command`" in device_prompt
+    assert "查询状态不要用 `device_command`" in device_prompt
 
 
 def test_device_light_preset_prompt_exposes_supported_scene_modes() -> None:
     device_prompt = _prompt("novice", "device")
 
     assert "`light_preset_mode`" in device_prompt
-    assert "约会光 -> `dating`" in device_prompt
-    assert "卸妆光 -> `makeup_removal`" in device_prompt
-    assert "阅读光 -> `reading`" in device_prompt
-    assert "晚宴/晚艳光 -> `banquet`" in device_prompt
-    assert "不要用护肤光或其他灯光替代" in device_prompt
-    assert "不要拆成 `light_brightness_set` + `light_color_temp`" in device_prompt
+    assert "约会光 `dating`" in device_prompt
+    assert "卸妆光 `makeup_removal`" in device_prompt
+    assert "阅读光 `reading`" in device_prompt
+    assert "晚宴/晚艳光 `banquet`" in device_prompt
+    assert "不要拆成亮度和色温" in device_prompt
 
 
 def test_device_dismiss_prompt_exposes_user_initiated_room_exit() -> None:
@@ -118,7 +128,6 @@ def test_device_dismiss_prompt_exposes_user_initiated_room_exit() -> None:
 
     assert "`device_dismiss`" in device_prompt
     assert "用户明确说退下、再见、拜拜、关机、休眠、不聊了、我走了" in device_prompt
-    assert "后端会播放告别语并退出房间" in device_prompt
     assert "用户只是沉默时不调用" in device_prompt
 
 
@@ -127,21 +136,17 @@ def test_device_product_ingredient_and_diary_boundaries() -> None:
 
     assert "在用产品触点" in device_prompt
     assert "成分触点" in device_prompt
-    assert "区分使用方法、产品质地、搭配关系和皮肤反应风险" in device_prompt
-    assert "不使用“黑名单”“买错了”“永久禁用”" in device_prompt
-    assert "低风险即时建议" in device_prompt
-    assert "成分持续监控" in device_prompt
-    assert "主要作用和重要冲突边界" in device_prompt
-    assert "护肤品瓶身" in device_prompt
-    assert "现在不想拿，先说晒后护理" in device_prompt
+    assert "先拆使用方法、质地、搭配和反应风险" in device_prompt
+    assert "不说“买错了”“黑名单”“永久禁用”" in device_prompt
+    assert "即时低风险处理" in device_prompt
+    assert "成分表" in device_prompt
+    assert "把瓶身给镜子看" in device_prompt
     assert "不想拍瓶身" in device_prompt
-    assert "产品已经保存、分析、持续监控或加入护肤柜" in device_prompt
-    assert "不承诺会自动或持续监控某个产品" in device_prompt
     assert "功能完成触点" in device_prompt
-    assert "不编造打卡连续天数" in device_prompt
-    assert "首次肌肤日记话术只能是未来态或进行态" in device_prompt
-    assert "刷新或更新已有肌肤日记，需要用户明确同意" in device_prompt
-    assert "操作已完成，去查看" in device_prompt
+    assert "没有事实时不编造" in device_prompt
+    assert "完成事实返回前，只能说" in device_prompt
+    assert "用户明确同意刷新" in device_prompt
+    assert "好了，今天的肌肤日记出来了" in device_prompt
 
 
 def test_device_novice_recommendation_dialogue_log_covers_prd_scenarios() -> None:
@@ -151,7 +156,7 @@ def test_device_novice_recommendation_dialogue_log_covers_prd_scenarios() -> Non
         "S01 拒绝许愿",
         "S02 拒绝许愿",
         "S03 首次拍照前能力询问",
-        "S04 明确同意后的拍照仪式",
+        "S04 明确同意后的拍照工具调用",
         "S05 照片回传后的续聊",
         "S06 肤况触点和主动只读查护肤柜",
         "S07 护肤柜无合适产品后的新品方向",
@@ -167,10 +172,10 @@ def test_device_novice_recommendation_dialogue_log_covers_prd_scenarios() -> Non
         "User: 没有心愿",
         "User: 随便吧",
         "User: 你能干什么",
-        "Mirror: 把镜子摆正一点，脸自然看向我。3、2、1。",
+        "Mirror: 把脸正对我，让光自然落在脸上，3、2、1。",
         "Post-tool visible reply: [empty]",
         "System: [设备/系统事件] 照片已回传",
-        "Tool: device_command(capture_photo)",
+        'Tool: device_command(command="capture_photo", params={"quality":"medium"})',
         "Tool: list_skincare_cabinet_products(scope=\"in_cabinet\", limit=5)",
         "Tool: check_runtime_status(target=\"skin_diary\")",
     ]:

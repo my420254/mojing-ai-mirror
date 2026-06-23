@@ -104,25 +104,40 @@ def test_device_first_token_prompt_does_not_confirm_countdown_questions():
 
     assert "为什么没有321" in prompt
     assert "不要说“我帮你确认下”" in prompt
-    assert "不要承诺会加倒计时" in prompt
+    assert "不要把责任说成后端/后台" in prompt
+    assert "不要在第一气泡承诺调整流程" in prompt
 
 
-def test_device_first_token_prompt_keeps_photo_consent_as_short_opener():
+def test_device_first_token_prompt_keeps_photo_consent_generic():
     prompt = Path("Mojing/workspace/device/first_token.md").read_text(encoding="utf-8")
 
     assert "最近主对话已经邀拍" in prompt
     assert "本轮用户明确同意拍照" in prompt
-    assert "只输出“好呀。 / 收到啦。 / 我知道啦。”这类弱接话" in prompt
-    assert "主 Agent 只下发拍照指令" in prompt
-    assert "拍照口播由后端负责" in prompt
+    assert "第一气泡也只输出通用可播报短句" in prompt
+    assert "我收到啦。" in prompt
+    assert "好的，我收到啦。" in prompt
+    assert "不要识别或推进拍照意图" in prompt
+    assert "固定拍照仪式“把脸正对我，让光自然落在脸上，3、2、1。”由主 Agent 正式回复在工具调用前完成" in prompt
+    assert "好呀，先看向镜子这边。" not in prompt
+    assert "拍照口播由后端负责" not in prompt
 
 
 def test_device_first_token_prompt_avoids_filler_only_opener():
     prompt = Path("Mojing/workspace/device/first_token.md").read_text(encoding="utf-8")
 
     assert "嗯嗯" not in prompt
+    assert "硬件端不要输出只有 1 到 2 个字的独立语气词" in prompt
     assert "我在呢。" in prompt
-    assert "我先看看。" in prompt
+    assert "我听到你的需求啦。" in prompt
+    assert "我先看看这张照片。" in prompt
+
+
+def test_device_first_token_prompt_blocks_businessy_opener():
+    prompt = Path("Mojing/workspace/device/first_token.md").read_text(encoding="utf-8")
+
+    assert "不要提皮肤、痘、泛红、护肤、产品、成分、报告、分析、建议、护理重点等业务词" in prompt
+    assert "不要说“帮你梳理”" in prompt
+    assert "用户说“好的，麻烦你了” -> “我收到啦。”" in prompt
 
 
 def test_join_first_token_reply_keeps_bubble_boundary():

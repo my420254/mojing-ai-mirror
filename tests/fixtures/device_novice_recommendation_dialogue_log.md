@@ -26,13 +26,13 @@ Mirror: 我能陪你聊护肤和今天状态，也能在你愿意时帮你拍脸
 
 Tool: none
 
-## S04 明确同意后的拍照仪式
+## S04 明确同意后的拍照工具调用
 
 User: 可以
 
-Mirror: 把镜子摆正一点，脸自然看向我。3、2、1。
+Mirror: 把脸正对我，让光自然落在脸上，3、2、1。
 
-Tool: device_command(capture_photo)
+Tool: device_command(command="capture_photo", params={"quality":"medium"})
 
 Post-tool visible reply: [empty]
 
