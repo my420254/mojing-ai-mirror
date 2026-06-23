@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from typing import Any
 
 from simpleclaw.tools.base import Tool, ToolResult
 from simpleclaw.workitem.protocol import (
     ActionEventRecord,
+    ChecklistItem,
     WorkEvidenceRecord,
     WorkItemRecord,
+    now_ms,
 )
-from simpleclaw.workitem.store import WorkItemStore, checklist_items_from_payload
+from simpleclaw.workitem.store import WorkItemStore
 
 
 class _WorkItemTool(Tool):
@@ -140,8 +143,10 @@ class CreateWorkItemTool(_WorkItemTool):
 class UpdateChecklistTool(_WorkItemTool):
     name = "update_checklist"
     description = (
-        "Replace the current local checklist for an existing WorkItem. Use this "
-        "for the executor's local steps, not for creating new WorkItems."
+        "Create or patch the current local checklist for an existing WorkItem. "
+        "Use text-only items to create initial todos. For existing todos, prefer "
+        "updating a single item by item_id with status and optional note instead "
+        "of rewriting the entire checklist."
     )
     parameters = {
         "type": "object",
@@ -160,7 +165,6 @@ class UpdateChecklistTool(_WorkItemTool):
                         },
                         "note": {"type": "string"},
                     },
-                    "required": ["text"],
                     "additionalProperties": False,
                 },
             },
@@ -172,7 +176,7 @@ class UpdateChecklistTool(_WorkItemTool):
     def cast_params(self, params: dict[str, Any]) -> dict[str, Any]:
         normalized = dict(params)
         normalized["work_item_id"] = str(normalized.get("work_item_id") or "").strip()
-        normalized["items"] = checklist_items_from_payload(normalized.get("items"))
+        normalized["items"] = _checklist_item_patches_from_payload(normalized.get("items"))
         return normalized
 
     def validate_params(self, params: dict[str, Any]) -> list[str]:
@@ -181,10 +185,37 @@ class UpdateChecklistTool(_WorkItemTool):
             errors.append("work_item_id is required")
         if not params.get("items"):
             errors.append("items must contain at least one checklist item")
+        for index, item in enumerate(params.get("items") or [], start=1):
+            if not item.get("item_id") and not item.get("text"):
+                errors.append(f"items[{index}] must include item_id for patching or text for creating")
         return errors
 
     async def execute(self, *, work_item_id: str, items: list) -> ToolResult:
-        checklist = await self._store.update_checklist(work_item_id, items)
+        if await self._store.get_work_item(work_item_id) is None:
+            return ToolResult(content=f"Error: unknown work_item_id: {work_item_id}", ok=False)
+        current = await self._store.get_checklist(work_item_id)
+        current_ids = {
+            item.item_id
+            for item in (current.items if current is not None else [])
+            if item.item_id
+        }
+        for item in items:
+            item_id = _optional_str(item.get("item_id"))
+            if item_id and item_id not in current_ids and not _optional_str(item.get("text")):
+                return ToolResult(
+                    content=(
+                        f"Error: unknown checklist item_id: {item_id}. "
+                        "Use an existing item_id or provide text to create a new checklist item."
+                    ),
+                    ok=False,
+                )
+        merged_items = _merge_checklist_items(
+            list(current.items) if current is not None else [],
+            items,
+        )
+        if not merged_items:
+            return ToolResult(content="Error: checklist update produced no items", ok=False)
+        checklist = await self._store.update_checklist(work_item_id, merged_items)
         if checklist is None:
             return ToolResult(content=f"Error: unknown work_item_id: {work_item_id}", ok=False)
         event = ActionEventRecord(
@@ -367,6 +398,88 @@ def _string_list(value: Any) -> list[str]:
         if text:
             result.append(text)
     return result
+
+
+def _checklist_item_patches_from_payload(raw_items: Any) -> list[dict[str, Any]]:
+    """Normalize tool JSON payload into checklist item patches.
+
+    A patch can either create a new item with text, or update an existing item
+    with item_id plus status/note/text.
+    """
+
+    if not isinstance(raw_items, list):
+        return []
+    items: list[dict[str, Any]] = []
+    for raw in raw_items:
+        if isinstance(raw, str):
+            text = raw.strip()
+            if text:
+                items.append({"text": text})
+            continue
+        if not isinstance(raw, dict):
+            continue
+        patch: dict[str, Any] = {}
+        item_id = _optional_str(raw.get("item_id"))
+        text = _optional_str(raw.get("text"))
+        status = _checklist_status_or_none(raw.get("status"))
+        if item_id:
+            patch["item_id"] = item_id
+        if text:
+            patch["text"] = text
+        if status is not None:
+            patch["status"] = status
+        if "note" in raw:
+            patch["note"] = _optional_str(raw.get("note"))
+        if patch:
+            items.append(patch)
+    return items
+
+
+def _merge_checklist_items(
+    existing_items: list[ChecklistItem],
+    patches: list[dict[str, Any]],
+) -> list[ChecklistItem]:
+    merged = list(existing_items)
+    index_by_id = {
+        item.item_id: index
+        for index, item in enumerate(merged)
+        if item.item_id
+    }
+    for patch in patches:
+        item_id = _optional_str(patch.get("item_id"))
+        if item_id and item_id in index_by_id:
+            index = index_by_id[item_id]
+            current = merged[index]
+            merged[index] = replace(
+                current,
+                text=_optional_str(patch.get("text")) or current.text,
+                status=patch.get("status") or current.status,
+                note=patch["note"] if "note" in patch else current.note,
+                updated_at_ms=now_ms(),
+            )
+            continue
+
+        text = _optional_str(patch.get("text"))
+        if not text:
+            continue
+        item_kwargs = {
+            "text": text,
+            "status": patch.get("status") or "pending",
+            "note": patch.get("note"),
+        }
+        if item_id:
+            item_kwargs["item_id"] = item_id
+        item = ChecklistItem(**item_kwargs)
+        index_by_id[item.item_id] = len(merged)
+        merged.append(item)
+    return merged
+
+
+def _checklist_status_or_none(value: Any) -> str | None:
+    text = str(value or "").strip().lower()
+    if text in {"pending", "in_progress", "done", "skipped", "blocked"}:
+        return text
+    return None
 
 
 def _risk_level(value: Any) -> str:

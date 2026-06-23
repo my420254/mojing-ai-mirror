@@ -37,9 +37,11 @@ class FakeLLM:
     def __init__(self, replies: list[str]) -> None:
         self.replies = list(replies)
         self.calls: list[list[dict]] = []
+        self.tool_schemas: list[list[dict]] = []
 
     async def stream_with_retry(self, messages, tools=None, **_kwargs):
         self.calls.append(list(messages))
+        self.tool_schemas.append(list(tools or []))
         reply = self.replies.pop(0) if self.replies else "ok"
         yield TextChunk(reply)
 
@@ -191,6 +193,34 @@ class SDKSessionRuntimeTest(unittest.IsolatedAsyncioTestCase):
         system_messages = [msg for msg in llm.calls[0] if msg.get("role") == "system"]
         self.assertEqual(len(system_messages), 1)
         self.assertIn("remembered dry skin preference", system_messages[0]["content"])
+
+    async def test_work_items_are_assembled_into_prompt_attention_and_tools(self) -> None:
+        llm = FakeLLM(["ready"])
+        runtime = AgentRuntimeBuilder().add_agent(
+            AgentDefinition(
+                name="demo",
+                llm=llm,
+                stable_sections=["You are a concise test agent."],
+                enable_work_items=True,
+            )
+        ).build()
+        session = runtime.session(agent="demo", tenant_key="tenant-1", session_key="main:tenant-1")
+
+        result = await session.submit_user_message("plan a complex task")
+
+        self.assertEqual(result.status, "delivered")
+        self.assertIsNotNone(runtime.stores.work_item_store)
+        system_messages = [msg for msg in llm.calls[0] if msg.get("role") == "system"]
+        self.assertEqual(len(system_messages), 1)
+        self.assertIn("WorkItem 治理规则", system_messages[0]["content"])
+        tool_names = [
+            schema.get("function", {}).get("name")
+            for schema in llm.tool_schemas[0]
+        ]
+        self.assertIn("create_work_item", tool_names)
+        self.assertIn("update_checklist", tool_names)
+        self.assertIn("attach_evidence", tool_names)
+        self.assertIn("complete_work_item", tool_names)
 
     async def test_subagent_base_is_wrapped_into_runtime_registry(self) -> None:
         subagent = FakeSubagent()

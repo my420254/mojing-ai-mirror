@@ -16,7 +16,9 @@ from simpleclaw.sdk.history import SessionHistoryStore
 from simpleclaw.subagent.definition import SubagentDefinition
 from simpleclaw.subagent.registry import SubagentRegistry
 from simpleclaw.subagent.runtime import SubagentArtifact, SubagentRunRequest, SubagentRunResult
+from simpleclaw.tools.builtin import register_work_item_tools
 from simpleclaw.tools.registry import ToolRegistry
+from simpleclaw.workitem.store import WorkItemStore
 
 
 class DefaultEphemeralSubagentRunner:
@@ -34,12 +36,14 @@ class DefaultEphemeralSubagentRunner:
         history_store: SessionHistoryStore,
         runtime_services: RuntimeServices,
         invocation_store=None,
+        work_item_store: WorkItemStore | None = None,
     ) -> None:
         self._parent_definition = parent_definition
         self._registry = registry
         self._history_store = history_store
         self._runtime_services = runtime_services
         self._invocation_store = invocation_store
+        self._work_item_store = work_item_store
 
     def supports(self, definition: SubagentDefinition) -> bool:
         return definition.kind == "ephemeral"
@@ -142,6 +146,7 @@ class DefaultEphemeralSubagentRunner:
                 self._parent_definition,
                 tenant_key=request.tenant_key,
                 session_key=request.session_key,
+                work_item_store=self._work_item_store,
             )
         return ContextBuilder(
             stable_sections=[
@@ -173,6 +178,20 @@ class DefaultEphemeralSubagentRunner:
                 origin_session_key=str(request.input_refs.get("parent_session_key") or request.session_key),
             )
             registry.register(tool)
+        effective_work_item_store = self._parent_definition.work_item_store or (
+            self._work_item_store if self._parent_definition.enable_work_items else None
+        )
+        if effective_work_item_store is not None:
+            register_work_item_tools(registry, effective_work_item_store)
+            for tool in registry.tools:
+                if getattr(tool, "tool_category", "") == "runtime_governance":
+                    bind_tool_context(
+                        tool,
+                        tenant_key=request.tenant_key,
+                        session_key=request.session_key,
+                        context_builder=context_builder,
+                        origin_session_key=str(request.input_refs.get("parent_session_key") or request.session_key),
+                    )
         return registry
 
 

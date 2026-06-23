@@ -49,6 +49,7 @@ class DefaultSessionTurnExecutor:
             definition,
             tenant_key=tenant_key,
             session_key=session_key,
+            work_item_store=self._stores.work_item_store,
         )
         tool_registry = build_tool_registry(
             definition,
@@ -57,6 +58,7 @@ class DefaultSessionTurnExecutor:
             session_key=session_key,
             context_builder=context_builder,
             invocation_store=self._stores.invocation_store,
+            work_item_store=self._stores.work_item_store,
         )
         loop = ReactLoop(
             llm=definition.llm,

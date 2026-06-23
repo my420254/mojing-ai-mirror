@@ -11,13 +11,16 @@ from simpleclaw.mcp import MCPResourceProvider, register_mcp_tools
 from simpleclaw.runtime.services import RuntimeServices
 from simpleclaw.subagent.registry import SubagentRegistry
 from simpleclaw.tools.base import Tool
+from simpleclaw.tools.builtin import register_work_item_tools
 from simpleclaw.tools.registry import ToolRegistry
+from simpleclaw.workitem import WorkItemAttentionProvider, WorkItemPromptProvider
 
 from simpleclaw.sdk.definition import AgentDefinition
 
 if TYPE_CHECKING:
     from simpleclaw.memory.base import Memory
     from simpleclaw.tools.invocation import ToolInvocationStore
+    from simpleclaw.workitem.store import WorkItemStore
 
 
 def build_context_builder(
@@ -25,8 +28,15 @@ def build_context_builder(
     *,
     tenant_key: str,
     session_key: str,
+    work_item_store: "WorkItemStore | None" = None,
 ) -> ContextBuilder:
+    stable_prompt_providers = list(definition.stable_prompt_providers)
     dynamic_providers = list(definition.dynamic_context_providers)
+    attention_providers = list(definition.attention_providers)
+    effective_work_item_store = _effective_work_item_store(definition, work_item_store)
+    if effective_work_item_store is not None:
+        stable_prompt_providers.append(WorkItemPromptProvider())
+        attention_providers.append(WorkItemAttentionProvider(effective_work_item_store))
     memory_provider = _build_memory_provider(
         definition,
         tenant_key=tenant_key,
@@ -42,9 +52,9 @@ def build_context_builder(
 
     return ContextBuilder(
         stable_sections=list(definition.stable_sections),
-        stable_prompt_providers=list(definition.stable_prompt_providers),
+        stable_prompt_providers=stable_prompt_providers,
         dynamic_context_providers=dynamic_providers,
-        attention_providers=list(definition.attention_providers),
+        attention_providers=attention_providers,
         attention_emission_store=definition.attention_emission_store,
         skill_registry=definition.skill_registry,
         include_skill_index=definition.include_skill_index,
@@ -139,6 +149,7 @@ def build_tool_registry(
     context_builder: ContextBuilder | None = None,
     origin_session_key: str | None = None,
     invocation_store: "ToolInvocationStore | None" = None,
+    work_item_store: "WorkItemStore | None" = None,
 ) -> ToolRegistry:
     registry = ToolRegistry(
         runtime_services=runtime_services,
@@ -157,7 +168,30 @@ def build_tool_registry(
         registry.register(tool)
     if definition.mcp_hub is not None:
         register_mcp_tools(registry, definition.mcp_hub)
+    effective_work_item_store = _effective_work_item_store(definition, work_item_store)
+    if effective_work_item_store is not None:
+        register_work_item_tools(registry, effective_work_item_store)
+        for tool in registry.tools:
+            if getattr(tool, "tool_category", "") == "runtime_governance":
+                bind_tool_context(
+                    tool,
+                    tenant_key=tenant_key,
+                    session_key=session_key,
+                    context_builder=context_builder,
+                    origin_session_key=origin_session_key or session_key,
+                )
     return registry
+
+
+def _effective_work_item_store(
+    definition: AgentDefinition,
+    store: "WorkItemStore | None",
+) -> "WorkItemStore | None":
+    if definition.work_item_store is not None:
+        return definition.work_item_store
+    if definition.enable_work_items:
+        return store
+    return None
 
 
 def bind_tool_context(

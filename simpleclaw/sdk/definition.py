@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from simpleclaw.tools.base import Tool
     from simpleclaw.tools.catalog import ToolExposureState
     from simpleclaw.tools.invocation import ToolInvocationStore
+    from simpleclaw.workitem.store import WorkItemStore
 
 
 @dataclass(slots=True)
@@ -52,6 +53,9 @@ class AgentDefinition:
     memory_factory: Callable[..., "Memory | None"] | None = None
     memory_top_k: int = 20
     memory_context_source: str = "memory"
+
+    enable_work_items: bool = False
+    work_item_store: "WorkItemStore | None" = None
 
     tools: list["Tool"] = field(default_factory=list)
     tool_lifecycle: "ToolLifecycle | None" = None

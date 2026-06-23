@@ -79,4 +79,6 @@ def register_work_item_tools(
         AttachEvidenceTool,
         CompleteWorkItemTool,
     ):
-        registry.register(tool_cls(store))
+        tool = tool_cls(store)
+        if tool.name not in registry.tool_names:
+            registry.register(tool)

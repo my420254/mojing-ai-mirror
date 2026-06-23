@@ -115,6 +115,7 @@ class AgentRuntime:
             history_store=history_store,
             runtime_services=self._runtime_services,
             invocation_store=self._stores.invocation_store,
+            work_item_store=self._stores.work_item_store,
         )
         router = SubagentExecutionRouter(
             registry=self.subagent_registry(key),

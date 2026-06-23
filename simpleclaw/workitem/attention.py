@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from loguru import logger
 
 from simpleclaw.context.providers import AttentionPacket, ContextBuildContext
-from simpleclaw.workitem.protocol import WorkEvidenceRecord, WorkItemRecord
+from simpleclaw.workitem.protocol import ChecklistRecord, WorkEvidenceRecord, WorkItemRecord
 from simpleclaw.workitem.store import WorkItemStore
 
 
@@ -36,7 +36,15 @@ class WorkItemAttentionProvider:
             return []
 
         evidence_by_item: dict[str, list[WorkEvidenceRecord]] = {}
+        checklist_by_item: dict[str, ChecklistRecord | None] = {}
         for item in items:
+            try:
+                checklist_by_item[item.work_item_id] = await self.store.get_checklist(
+                    item.work_item_id,
+                )
+            except Exception as exc:
+                logger.warning("WorkItemAttentionProvider.get_checklist failed: {}", exc)
+                checklist_by_item[item.work_item_id] = None
             try:
                 evidence_by_item[item.work_item_id] = await self.store.list_evidence(
                     item.work_item_id,
@@ -48,7 +56,7 @@ class WorkItemAttentionProvider:
 
         return [
             AttentionPacket(
-                content=_render_work_item_notice(items, evidence_by_item),
+                content=_render_work_item_notice(items, checklist_by_item, evidence_by_item),
                 source=self.source,
                 priority=self.priority,
                 lifetime="until_changed",
@@ -56,6 +64,7 @@ class WorkItemAttentionProvider:
                 metadata={
                     "work_items": [
                         _work_item_signature(item, evidence_by_item.get(item.work_item_id, []))
+                        | _checklist_signature(checklist_by_item.get(item.work_item_id))
                         for item in items
                     ],
                 },
@@ -65,11 +74,20 @@ class WorkItemAttentionProvider:
 
 def _render_work_item_notice(
     items: list[WorkItemRecord],
+    checklist_by_item: dict[str, ChecklistRecord | None],
     evidence_by_item: dict[str, list[WorkEvidenceRecord]],
 ) -> str:
-    lines = ["当前任务状态："]
+    lines = [
+        "当前 WorkItem / Checklist 状态：",
+        "请根据 checklist 继续推进任务；完成步骤后调用 update_checklist 更新状态，必要时调用 attach_evidence 记录证据。",
+    ]
     for item in items:
         lines.append(_work_item_line(item))
+        checklist = checklist_by_item.get(item.work_item_id)
+        if checklist is not None and checklist.items:
+            lines.append("  Checklist:")
+            for index, checklist_item in enumerate(checklist.items, start=1):
+                lines.append(f"  {index}. {_checklist_item_line(checklist_item)}")
         evidence = evidence_by_item.get(item.work_item_id, [])
         if evidence:
             lines.append(f"  Evidence: {_evidence_line(evidence[0])}")
@@ -82,6 +100,11 @@ def _work_item_line(item: WorkItemRecord) -> str:
         f"- {item.title}({item.work_item_id}) "
         f"status={item.status}, goal={item.goal}{summary}"
     )
+
+
+def _checklist_item_line(item) -> str:
+    note = f", note={item.note}" if item.note else ""
+    return f"[{item.status}] {item.text} ({item.item_id}){note}"
 
 
 def _evidence_line(evidence: WorkEvidenceRecord) -> str:
@@ -110,6 +133,27 @@ def _work_item_signature(
             }
             for ev in evidence
         ],
+    }
+
+
+def _checklist_signature(checklist: ChecklistRecord | None) -> dict:
+    if checklist is None:
+        return {"checklist": None}
+    return {
+        "checklist": {
+            "checklist_id": checklist.checklist_id,
+            "updated_at_ms": checklist.updated_at_ms,
+            "items": [
+                {
+                    "item_id": item.item_id,
+                    "status": item.status,
+                    "text": item.text,
+                    "note": item.note,
+                    "updated_at_ms": item.updated_at_ms,
+                }
+                for item in checklist.items
+            ],
+        }
     }
 
 

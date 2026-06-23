@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from simpleclaw.subagent.execution import SubagentExecutionAdapter
     from simpleclaw.subagent.store import SubagentRunStore
     from simpleclaw.tools.invocation import ToolInvocationStore
+    from simpleclaw.workitem.store import WorkItemStore
 
 
 class AgentRuntimeBuilder:
@@ -59,6 +60,7 @@ class AgentRuntimeBuilder:
             session_turn_result_store=current.session_turn_result_store,
             subagent_run_store=current.subagent_run_store,
             invocation_store=current.invocation_store,
+            work_item_store=current.work_item_store,
             action_usage_store=action_usage_store if action_usage_store is not None else current.action_usage_store,
         )
         return self
@@ -77,6 +79,22 @@ class AgentRuntimeBuilder:
             session_turn_result_store=current.session_turn_result_store,
             subagent_run_store=current.subagent_run_store,
             invocation_store=store,
+            work_item_store=current.work_item_store,
+            action_usage_store=current.action_usage_store,
+        )
+        return self
+
+    def with_work_item_store(self, store: "WorkItemStore | None") -> "AgentRuntimeBuilder":
+        current = self._stores or RuntimeStoreBundle.in_memory()
+        self._stores = RuntimeStoreBundle(
+            task_queue=current.task_queue,
+            task_state_store=current.task_state_store,
+            session_ingress_store=current.session_ingress_store,
+            session_history_store=current.session_history_store,
+            session_turn_result_store=current.session_turn_result_store,
+            subagent_run_store=current.subagent_run_store,
+            invocation_store=current.invocation_store,
+            work_item_store=store,
             action_usage_store=current.action_usage_store,
         )
         return self
@@ -91,6 +109,7 @@ class AgentRuntimeBuilder:
             session_turn_result_store=current.session_turn_result_store,
             subagent_run_store=current.subagent_run_store,
             invocation_store=current.invocation_store,
+            work_item_store=current.work_item_store,
             action_usage_store=current.action_usage_store,
         )
         return self
@@ -105,6 +124,7 @@ class AgentRuntimeBuilder:
             session_turn_result_store=current.session_turn_result_store,
             subagent_run_store=store,
             invocation_store=current.invocation_store,
+            work_item_store=current.work_item_store,
             action_usage_store=current.action_usage_store,
         )
         return self
@@ -141,6 +161,7 @@ class AgentRuntimeBuilder:
         session_history_store = stores.session_history_store or fallback_stores.session_history_store
         session_turn_result_store = stores.session_turn_result_store or fallback_stores.session_turn_result_store
         subagent_run_store = stores.subagent_run_store or fallback_stores.subagent_run_store
+        work_item_store = stores.work_item_store or fallback_stores.work_item_store
         stores = RuntimeStoreBundle(
             task_queue=stores.task_queue,
             task_state_store=stores.task_state_store,
@@ -149,6 +170,7 @@ class AgentRuntimeBuilder:
             session_turn_result_store=session_turn_result_store,
             subagent_run_store=subagent_run_store,
             invocation_store=stores.invocation_store,
+            work_item_store=work_item_store,
             action_usage_store=stores.action_usage_store,
         )
         turn_executor = self._turn_executor or DefaultSessionTurnExecutor(
