@@ -1,8 +1,10 @@
 import asyncio
+from pathlib import Path
 
 from Mojing.agent.first_token import (
     _build_shared_context,
     _infer_agent_lane,
+    _normalize_opener,
     _prompt_path_for_lane,
     build_first_token_context_message,
     build_first_token_continuation_instruction,
@@ -88,10 +90,51 @@ def test_first_token_prompt_path_uses_agent_lane_files():
     assert _prompt_path_for_lane("main", "device").name == "first_token.md"
 
 
+def test_device_first_token_prompt_blocks_brand_sku_promises():
+    prompt = Path("Mojing/workspace/device/first_token.md").read_text(encoding="utf-8")
+
+    assert "具体品牌" in prompt
+    assert "SKU" in prompt
+    assert "不要说“帮你推荐品牌" in prompt
+    assert "我先按方向说" in prompt
+
+
+def test_device_first_token_prompt_does_not_confirm_countdown_questions():
+    prompt = Path("Mojing/workspace/device/first_token.md").read_text(encoding="utf-8")
+
+    assert "为什么没有321" in prompt
+    assert "不要说“我帮你确认下”" in prompt
+    assert "不要承诺会加倒计时" in prompt
+
+
+def test_device_first_token_prompt_keeps_photo_consent_as_short_opener():
+    prompt = Path("Mojing/workspace/device/first_token.md").read_text(encoding="utf-8")
+
+    assert "最近主对话已经邀拍" in prompt
+    assert "本轮用户明确同意拍照" in prompt
+    assert "只输出“好呀。 / 收到啦。 / 我知道啦。”这类弱接话" in prompt
+    assert "主 Agent 只下发拍照指令" in prompt
+    assert "拍照口播由后端负责" in prompt
+
+
+def test_device_first_token_prompt_avoids_filler_only_opener():
+    prompt = Path("Mojing/workspace/device/first_token.md").read_text(encoding="utf-8")
+
+    assert "嗯嗯" not in prompt
+    assert "我在呢。" in prompt
+    assert "我先看看。" in prompt
+
+
 def test_join_first_token_reply_keeps_bubble_boundary():
     assert join_first_token_reply("我先看看", "正式回复") == "我先看看\n正式回复"
     assert join_first_token_reply("", "正式回复") == "正式回复"
     assert join_first_token_reply("我先看看", "") == "我先看看"
+
+
+def test_normalize_opener_adds_sentence_end_for_short_hardware_playback():
+    assert _normalize_opener("好") == "好。"
+    assert _normalize_opener("好呀") == "好呀。"
+    assert _normalize_opener("好呀。") == "好呀。"
 
 
 def test_first_token_context_message_marks_visible_opener_as_already_sent():
@@ -101,7 +144,7 @@ def test_first_token_context_message_marks_visible_opener_as_already_sent():
     assert "已发送给用户的第一气泡" in context
     assert context.endswith("好呀，我这边马上处理啦。")
     assert "不要复述、改写或同义重复第一气泡" in instruction
-    assert "只调用必要工具，不输出文本" in instruction
+    assert "只输出后续新增内容" in instruction
     assert join_first_token_reply("好呀，我这边马上处理啦。", "") == "好呀，我这边马上处理啦。"
 
 

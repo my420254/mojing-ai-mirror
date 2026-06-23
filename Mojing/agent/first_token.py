@@ -421,4 +421,7 @@ def _normalize_opener(text: str) -> str:
     if not text:
         return ""
     # Keep this lane visibly short even if the model ignores max_output_tokens.
-    return text[:80]
+    text = text[:80]
+    if text[-1] not in "。！？!?.":
+        text = (text[:79] + "。") if len(text) >= 80 else text + "。"
+    return text
