@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from simpleclaw.mcp import MCPHub, MCPResourceBinding
     from simpleclaw.skills import SkillRegistry
     from simpleclaw.subagent.base import SubagentBase
+    from simpleclaw.subagent.definition import SubagentDefinition
     from simpleclaw.tools.base import Tool
     from simpleclaw.tools.catalog import ToolExposureState
     from simpleclaw.tools.invocation import ToolInvocationStore
@@ -63,7 +64,7 @@ class AgentDefinition:
     mcp_hub: "MCPHub | None" = None
     mcp_resource_bindings: list["MCPResourceBinding"] = field(default_factory=list)
 
-    subagents: list["SubagentBase"] = field(default_factory=list)
+    subagents: list["SubagentBase | SubagentDefinition"] = field(default_factory=list)
     compressor: "ContextCompressor | None" = None
 
     cache_lane: str | None = None

@@ -10,6 +10,7 @@ from simpleclaw.runtime.task_queue import InMemoryTaskQueue
 from simpleclaw.runtime.task_state import InMemoryRuntimeTaskStore
 from simpleclaw.sdk.history import InMemorySessionHistoryStore
 from simpleclaw.runtime.session_turn_result import InMemorySessionTurnResultStore
+from simpleclaw.subagent.store import InMemorySubagentRunStore
 
 if TYPE_CHECKING:
     from simpleclaw.runtime.session_ingress_state import SessionIngressStore
@@ -17,6 +18,7 @@ if TYPE_CHECKING:
     from simpleclaw.runtime.task_state import RuntimeTaskStore
     from simpleclaw.runtime.session_turn_result import SessionTurnResultStore
     from simpleclaw.sdk.history import SessionHistoryStore
+    from simpleclaw.subagent.store import SubagentRunStore
     from simpleclaw.tools.invocation import ToolInvocationStore
 
 
@@ -33,6 +35,7 @@ class RuntimeStoreBundle:
     session_ingress_store: "SessionIngressStore | None" = None
     session_history_store: "SessionHistoryStore | None" = None
     session_turn_result_store: "SessionTurnResultStore | None" = None
+    subagent_run_store: "SubagentRunStore | None" = None
     invocation_store: "ToolInvocationStore | None" = None
     action_usage_store: object | None = None
 
@@ -44,4 +47,5 @@ class RuntimeStoreBundle:
             session_ingress_store=InMemorySessionIngressStore(),
             session_history_store=InMemorySessionHistoryStore(),
             session_turn_result_store=InMemorySessionTurnResultStore(),
+            subagent_run_store=InMemorySubagentRunStore(),
         )

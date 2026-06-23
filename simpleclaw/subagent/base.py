@@ -1,12 +1,13 @@
-"""SubagentBase — 持久化子 Agent 类型的抽象接口。
+"""SubagentBase — 子 Agent 能力基类。
 
-每种子 Agent 类型（如肌肤日记）继承此类，声明：
-  - 如何根据 tenant_key 派生 session_key
-  - 如何识别某个 session_key 属于本类型（用于路由）
-  - 如何为某个租户构建 ContextBuilder（可读 DB）
-  - 如何为某个租户构建 ToolRegistry
+SubagentBase 负责承载子 Agent 能力定义。它可以表达三种形态：
+  - persistent: 长期存在，有固定 session/context/tool 的业务子 Agent
+  - ephemeral: 临时 worker，由 SDK 默认执行器按 definition 运行
+  - external: 外部托管 Agent，由外部 adapter/client 执行
 
-SubagentRunner 只依赖这些接口，不关心具体业务。
+persistent 子 Agent 需要覆盖 session_key_for / matches /
+make_context_builder / make_tool_registry。ephemeral/external 不需要这些
+长期路由接口。
 """
 
 from __future__ import annotations
@@ -22,6 +23,13 @@ from simpleclaw.context.providers import (
     DynamicContextProvider,
     StablePromptProvider,
 )
+from simpleclaw.subagent.definition import (
+    SubagentContextPolicy,
+    SubagentKind,
+    SubagentResultContract,
+    SubagentToolPolicy,
+)
+from simpleclaw.subagent.runtime import SubagentPermission, SubagentRunMode
 from simpleclaw.tools.registry import ToolRegistry
 
 if TYPE_CHECKING:
@@ -31,14 +39,18 @@ if TYPE_CHECKING:
 
 
 class SubagentBase(ABC):
-    """持久化子 Agent 类型的抽象基类。
+    """子 Agent 能力基类。
 
-    子类在 Mojing 业务层实现，SimpleClaw 框架层只用接口。
+    框架层通过这些字段生成 SubagentDefinition。persistent 子类可继续
+    覆盖长期会话相关方法；ephemeral/external 子类通常只需要声明能力
+    元数据，不需要实现长期会话接口。
 
-    必须实现的抽象方法（5个）：name / session_key_for / matches /
-    make_context_builder / make_tool_registry。
+    必须实现：name。
 
-    可选覆盖的方法：fetch_dynamic_context_sections / fetch_attention_packets /
+    persistent 子类应覆盖：session_key_for / matches / make_context_builder /
+    make_tool_registry。
+
+    可选覆盖：fetch_dynamic_context_sections / fetch_attention_packets /
     prepare_turn_media / make_postprocess_hook / make_cold_path_hook /
     make_post_turn_effects / on_turn_completed。
     默认实现均为空操作，子 Agent 按需覆盖以获得完整的"mini 主 Agent"能力。
@@ -50,30 +62,84 @@ class SubagentBase(ABC):
         """子 Agent 类型的唯一名称，如 'skin_diary'。"""
         ...
 
-    @abstractmethod
+    @property
+    def kind(self) -> SubagentKind:
+        """子 Agent 形态。默认是长期存在的 persistent 子 Agent。"""
+        return "persistent"
+
+    @property
+    def description(self) -> str:
+        """能力描述，面向 registry/tool/prompt 展示。"""
+        return ""
+
+    @property
+    def when_to_use(self) -> str:
+        """何时使用该子 Agent 的自然语言说明。"""
+        return ""
+
+    @property
+    def default_run_mode(self) -> SubagentRunMode:
+        return "handoff" if self.kind == "persistent" else "background"
+
+    @property
+    def context_policy(self) -> SubagentContextPolicy:
+        if self.kind == "persistent":
+            return "own_session"
+        if self.kind == "ephemeral":
+            return "inherit_parent_summary"
+        return "none"
+
+    @property
+    def result_contract(self) -> SubagentResultContract:
+        if self.kind == "ephemeral":
+            return "artifact_summary"
+        if self.kind == "external":
+            return "external"
+        return "reply_text"
+
+    @property
+    def tool_policy(self) -> SubagentToolPolicy:
+        return SubagentToolPolicy()
+
+    @property
+    def permission_profile(self) -> list[SubagentPermission]:
+        return []
+
+    @property
+    def model(self) -> str | None:
+        return None
+
+    @property
+    def max_turns(self) -> int | None:
+        return None
+
+    @property
+    def metadata(self) -> dict:
+        return {}
+
     def session_key_for(self, tenant_key: str) -> str:
         """根据 tenant_key 派生该子 Agent 的 session_key。
 
         例：skin_diary:{tenant_key}
         """
-        ...
+        raise NotImplementedError(f"subagent {self.name!r} does not define a persistent session_key")
 
-    @abstractmethod
     def matches(self, session_key: str) -> bool:
         """判断 session_key 是否属于本子 Agent 类型（用于路由判断）。
 
         例：return session_key.startswith("skin_diary:")
         """
-        ...
+        del session_key
+        return False
 
-    @abstractmethod
     async def make_context_builder(self, tenant_key: str) -> ContextBuilder:
         """为指定租户创建 ContextBuilder（稳定前缀，适合 Anthropic cache）。
 
         只放真正稳定的内容（子 Agent prompt、工具产出快照等），
         每轮变化的内容（USER.md 等）通过 fetch_dynamic_context_sections() 注入。
         """
-        ...
+        del tenant_key
+        raise NotImplementedError(f"subagent {self.name!r} does not define a context builder")
 
     def make_stable_prompt_providers(
         self,
@@ -103,10 +169,10 @@ class SubagentBase(ABC):
         del tenant_key
         return []
 
-    @abstractmethod
     def make_tool_registry(self, tenant_key: str) -> ToolRegistry:
         """为指定租户创建 ToolRegistry（仅包含子 Agent 可用的工具）。"""
-        ...
+        del tenant_key
+        raise NotImplementedError(f"subagent {self.name!r} does not define a tool registry")
 
     # ------------------------------------------------------------------
     # 可选方法：默认为空操作，子 Agent 按需覆盖

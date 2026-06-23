@@ -12,6 +12,11 @@ from simpleclaw.sdk.runtime import AgentRuntime
 from simpleclaw.sdk.session import AgentSession
 from simpleclaw.sdk.stores import RuntimeStoreBundle
 from simpleclaw.sdk.turn_executor import DefaultSessionTurnExecutor
+from simpleclaw.subagent.dispatch import SubagentDispatchRequest, SubagentDispatcher
+from simpleclaw.subagent.definition import SubagentDefinition, SubagentToolPolicy
+from simpleclaw.subagent.ephemeral import DefaultEphemeralSubagentRunner
+from simpleclaw.subagent.execution import SubagentExecutionAdapter, SubagentExecutionRouter
+from simpleclaw.subagent.registry import SubagentRegistry
 from simpleclaw.runtime.session_turn_result import (
     InMemorySessionTurnResultStore,
     SessionTurnResult,
@@ -24,6 +29,7 @@ __all__ = [
     "AgentRuntimeBuilder",
     "AgentSession",
     "DefaultSessionTurnExecutor",
+    "DefaultEphemeralSubagentRunner",
     "InMemorySessionHistoryStore",
     "InMemorySessionTurnResultStore",
     "RuntimeStoreBundle",
@@ -31,4 +37,11 @@ __all__ = [
     "SessionHistoryStore",
     "SessionTurnResult",
     "SessionTurnResultStore",
+    "SubagentDefinition",
+    "SubagentDispatcher",
+    "SubagentDispatchRequest",
+    "SubagentExecutionAdapter",
+    "SubagentExecutionRouter",
+    "SubagentRegistry",
+    "SubagentToolPolicy",
 ]

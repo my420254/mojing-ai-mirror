@@ -20,7 +20,17 @@ sys.modules.setdefault("httpx", types.SimpleNamespace(AsyncClient=object))
 from simpleclaw.core.messages import AssistantMessage, UserMessage
 from simpleclaw.llm.chunks import TextChunk
 from simpleclaw.runtime.system_activation import SystemActivationRequest
-from simpleclaw.sdk import AgentDefinition, AgentRuntimeBuilder
+from simpleclaw.subagent.runtime import SubagentRunRequest, SubagentRunResult
+from simpleclaw.context.builder import ContextBuilder
+from simpleclaw.sdk import (
+    AgentDefinition,
+    AgentRuntimeBuilder,
+    SubagentDefinition,
+    SubagentDispatchRequest,
+    SubagentToolPolicy,
+)
+from simpleclaw.subagent.base import SubagentBase
+from simpleclaw.tools.registry import ToolRegistry
 
 
 class FakeLLM:
@@ -49,6 +59,69 @@ class FakeMemory:
     async def as_section(self, query: str = "", top_k: int = 20) -> str:
         self.calls.append((query, top_k))
         return "# Memory\n\n- skin — remembered dry skin preference"
+
+
+class FakeSubagent(SubagentBase):
+    @property
+    def name(self) -> str:
+        return "skin_diary"
+
+    def session_key_for(self, tenant_key: str) -> str:
+        return f"skin_diary:{tenant_key}"
+
+    def matches(self, session_key: str) -> bool:
+        return session_key.startswith("skin_diary:")
+
+    async def make_context_builder(self, tenant_key: str) -> ContextBuilder:
+        del tenant_key
+        return ContextBuilder(stable_sections=["skin diary subagent"])
+
+    def make_tool_registry(self, tenant_key: str) -> ToolRegistry:
+        del tenant_key
+        return ToolRegistry()
+
+
+class FakeEphemeralSubagent(SubagentBase):
+    @property
+    def name(self) -> str:
+        return "research_worker"
+
+    @property
+    def kind(self):
+        return "ephemeral"
+
+    @property
+    def description(self) -> str:
+        return "parallel research worker"
+
+    @property
+    def when_to_use(self) -> str:
+        return "Use for isolated background research."
+
+    @property
+    def tool_policy(self) -> SubagentToolPolicy:
+        return SubagentToolPolicy(inherit_parent_tools=True, disallowed_tools=["notify_user"])
+
+    @property
+    def max_turns(self) -> int:
+        return 12
+
+
+class FakePersistentExecutionAdapter:
+    def supports(self, definition: SubagentDefinition) -> bool:
+        return definition.kind == "persistent"
+
+    async def execute(
+        self,
+        request: SubagentRunRequest,
+        definition: SubagentDefinition,
+    ) -> SubagentRunResult:
+        return SubagentRunResult.completed(
+            request.run_id,
+            summary=f"persistent handled by {definition.name}",
+            reply_text="persistent done",
+            metadata={"adapter": "fake_persistent"},
+        )
 
 
 class SDKSessionRuntimeTest(unittest.IsolatedAsyncioTestCase):
@@ -118,6 +191,268 @@ class SDKSessionRuntimeTest(unittest.IsolatedAsyncioTestCase):
         system_messages = [msg for msg in llm.calls[0] if msg.get("role") == "system"]
         self.assertEqual(len(system_messages), 1)
         self.assertIn("remembered dry skin preference", system_messages[0]["content"])
+
+    async def test_subagent_base_is_wrapped_into_runtime_registry(self) -> None:
+        subagent = FakeSubagent()
+        runtime = AgentRuntimeBuilder().add_agent(
+            AgentDefinition(
+                name="demo",
+                llm=FakeLLM(["ok"]),
+                subagents=[subagent],
+            )
+        ).build()
+
+        registry = runtime.subagent_registry("demo")
+        definition = registry.require("skin_diary")
+
+        self.assertEqual(registry.names(), ["skin_diary"])
+        self.assertEqual(definition.kind, "persistent")
+        self.assertIs(definition.adapter, subagent)
+        self.assertEqual(definition.session_key_for("tenant-1"), "skin_diary:tenant-1")
+        self.assertIs(registry.find_by_session_key("skin_diary:tenant-1"), definition)
+
+    async def test_ephemeral_subagent_base_is_wrapped_into_runtime_registry(self) -> None:
+        subagent = FakeEphemeralSubagent()
+        runtime = AgentRuntimeBuilder().add_agent(
+            AgentDefinition(
+                name="demo",
+                llm=FakeLLM(["ok"]),
+                subagents=[subagent],
+            )
+        ).build()
+
+        definition = runtime.subagent_registry("demo").require("research_worker")
+        descriptor = definition.to_descriptor()
+
+        self.assertEqual(definition.kind, "ephemeral")
+        self.assertIs(definition.adapter, subagent)
+        self.assertEqual(definition.context_policy, "inherit_parent_summary")
+        self.assertEqual(definition.result_contract, "artifact_summary")
+        self.assertEqual(definition.default_run_mode, "background")
+        self.assertEqual(definition.max_turns, 12)
+        self.assertEqual(descriptor["tool_policy"]["disallowed_tools"], ["notify_user"])
+        self.assertIsNone(definition.session_key_for("tenant-1"))
+        self.assertFalse(definition.matches_session_key("research_worker:tenant-1"))
+
+    async def test_explicit_subagent_definition_is_registered(self) -> None:
+        runtime = AgentRuntimeBuilder().add_agent(
+            AgentDefinition(
+                name="demo",
+                llm=FakeLLM(["ok"]),
+                subagents=[
+                    SubagentDefinition(
+                        name="research_worker",
+                        description="parallel research worker",
+                        when_to_use="Use for independent background research.",
+                        kind="ephemeral",
+                        default_run_mode="background",
+                        context_policy="inherit_parent_summary",
+                        result_contract="artifact_summary",
+                        tool_policy=SubagentToolPolicy(
+                            inherit_parent_tools=True,
+                            disallowed_tools=["notify_user"],
+                        ),
+                        max_turns=12,
+                    )
+                ],
+            )
+        ).build()
+
+        descriptor = runtime.subagent_registry("demo").descriptors()[0]
+
+        self.assertEqual(descriptor["name"], "research_worker")
+        self.assertEqual(descriptor["kind"], "ephemeral")
+        self.assertEqual(descriptor["context_policy"], "inherit_parent_summary")
+        self.assertEqual(descriptor["result_contract"], "artifact_summary")
+        self.assertTrue(descriptor["tool_policy"]["inherit_parent_tools"])
+        self.assertEqual(descriptor["tool_policy"]["disallowed_tools"], ["notify_user"])
+
+    async def test_duplicate_subagent_definitions_are_rejected_at_build_time(self) -> None:
+        builder = AgentRuntimeBuilder().add_agent(
+            AgentDefinition(
+                name="demo",
+                llm=FakeLLM(["ok"]),
+                subagents=[
+                    FakeSubagent(),
+                    SubagentDefinition(name="skin_diary", kind="external", result_contract="external"),
+                ],
+            )
+        )
+
+        with self.assertRaisesRegex(ValueError, "duplicate subagent definition"):
+            builder.build()
+
+    async def test_ephemeral_subagent_dispatch_creates_admitted_run(self) -> None:
+        runtime = AgentRuntimeBuilder().add_agent(
+            AgentDefinition(
+                name="demo",
+                llm=FakeLLM(["ok"]),
+                subagents=[
+                    SubagentDefinition(
+                        name="research_worker",
+                        kind="ephemeral",
+                        default_run_mode="background",
+                        context_policy="inherit_parent_summary",
+                        result_contract="artifact_summary",
+                        tool_policy=SubagentToolPolicy(inherit_parent_tools=True),
+                    )
+                ],
+            )
+        ).build()
+
+        run = await runtime.subagent_dispatcher("demo").dispatch(
+            SubagentDispatchRequest(
+                tenant_key="tenant-1",
+                parent_session_key="main:tenant-1",
+                subagent_name="research_worker",
+                objective="research sunscreen product claims",
+                source="main_agent",
+                input_refs={"cursor": "12:18"},
+            )
+        )
+        stored = await runtime.stores.subagent_run_store.get_run(run.run_id)  # type: ignore[union-attr]
+
+        self.assertEqual(run.status, "admitted")
+        self.assertEqual(run.session_key, "main:tenant-1")
+        self.assertEqual(run.run_mode, "background")
+        self.assertEqual(run.delivery_policy, "best_effort")
+        self.assertEqual(run.expected_artifacts, ["summary"])
+        self.assertEqual(run.input_refs["parent_session_key"], "main:tenant-1")
+        self.assertEqual(run.input_refs["context_policy"], "inherit_parent_summary")
+        self.assertEqual(run.payload["subagent_kind"], "ephemeral")
+        self.assertIsNotNone(stored)
+        self.assertEqual(stored.run_id, run.run_id)  # type: ignore[union-attr]
+
+    async def test_persistent_subagent_dispatch_targets_own_session(self) -> None:
+        runtime = AgentRuntimeBuilder().add_agent(
+            AgentDefinition(
+                name="demo",
+                llm=FakeLLM(["ok"]),
+                subagents=[
+                    SubagentDefinition.from_base(
+                        FakeSubagent(),
+                        result_contract="runtime_task_completion",
+                    )
+                ],
+            )
+        ).build()
+
+        run = await runtime.subagent_dispatcher("demo").dispatch(
+            SubagentDispatchRequest(
+                tenant_key="tenant-1",
+                parent_session_key="main:tenant-1",
+                subagent_name="skin_diary",
+                objective="generate today's skin diary",
+                owner_type="runtime_task",
+                owner_id="task_1",
+            )
+        )
+
+        self.assertEqual(run.status, "admitted")
+        self.assertEqual(run.session_key, "skin_diary:tenant-1")
+        self.assertEqual(run.delivery_policy, "must_run")
+        self.assertEqual(run.owner_type, "runtime_task")
+        self.assertEqual(run.owner_id, "task_1")
+        self.assertEqual(run.payload["result_contract"], "runtime_task_completion")
+
+    async def test_ephemeral_subagent_executor_produces_artifact_summary(self) -> None:
+        llm = FakeLLM(["Scope: sunscreen claims\nResult: evidence is mixed"])
+        runtime = AgentRuntimeBuilder().add_agent(
+            AgentDefinition(
+                name="demo",
+                llm=llm,
+                stable_sections=["You are the parent agent."],
+                subagents=[
+                    SubagentDefinition(
+                        name="research_worker",
+                        description="parallel research worker",
+                        when_to_use="Use for isolated research.",
+                        kind="ephemeral",
+                        default_run_mode="background",
+                        context_policy="inherit_parent_summary",
+                        result_contract="artifact_summary",
+                        tool_policy=SubagentToolPolicy(inherit_parent_tools=False),
+                    )
+                ],
+            )
+        ).build()
+        run = await runtime.subagent_dispatcher("demo").dispatch(
+            SubagentDispatchRequest(
+                tenant_key="tenant-1",
+                parent_session_key="main:tenant-1",
+                subagent_name="research_worker",
+                objective="research sunscreen product claims",
+                source="main_agent",
+            )
+        )
+
+        result = await runtime.subagent_executor("demo").execute(run.run_id)
+        stored = await runtime.stores.subagent_run_store.get_run(run.run_id)  # type: ignore[union-attr]
+
+        self.assertEqual(result.status, "completed")
+        self.assertEqual(result.reply_text, "")
+        self.assertEqual(result.summary, "Scope: sunscreen claims Result: evidence is mixed")
+        self.assertEqual(len(result.artifacts), 1)
+        self.assertEqual(result.artifacts[0].artifact_type, "summary")
+        self.assertIn("evidence is mixed", result.artifacts[0].content)
+        self.assertEqual(stored.status, "completed")  # type: ignore[union-attr]
+        system_messages = [msg for msg in llm.calls[0] if msg.get("role") == "system"]
+        self.assertEqual(len(system_messages), 1)
+        self.assertIn("Ephemeral Subagent", system_messages[0]["content"])
+        user_messages = [msg for msg in llm.calls[0] if msg.get("role") == "user"]
+        self.assertEqual(len(user_messages), 1)
+        self.assertIn("research sunscreen product claims", user_messages[0]["content"])
+
+    async def test_default_subagent_executor_skips_persistent_subagent(self) -> None:
+        runtime = AgentRuntimeBuilder().add_agent(
+            AgentDefinition(
+                name="demo",
+                llm=FakeLLM(["should not run"]),
+                subagents=[SubagentDefinition.from_base(FakeSubagent())],
+            )
+        ).build()
+        run = await runtime.subagent_dispatcher("demo").dispatch(
+            SubagentDispatchRequest(
+                tenant_key="tenant-1",
+                parent_session_key="main:tenant-1",
+                subagent_name="skin_diary",
+                objective="generate diary",
+            )
+        )
+
+        result = await runtime.subagent_executor("demo").execute(run.run_id)
+
+        self.assertEqual(result.status, "skipped")
+        self.assertIn("persistent subagent execution is not wired", result.summary)
+
+    async def test_custom_persistent_adapter_runs_through_subagent_executor_router(self) -> None:
+        runtime = (
+            AgentRuntimeBuilder()
+            .add_agent(
+                AgentDefinition(
+                    name="demo",
+                    llm=FakeLLM(["should not run"]),
+                    subagents=[SubagentDefinition.from_base(FakeSubagent())],
+                )
+            )
+            .with_subagent_execution_adapter("demo", FakePersistentExecutionAdapter())
+            .build()
+        )
+        run = await runtime.subagent_dispatcher("demo").dispatch(
+            SubagentDispatchRequest(
+                tenant_key="tenant-1",
+                parent_session_key="main:tenant-1",
+                subagent_name="skin_diary",
+                objective="generate diary",
+            )
+        )
+
+        result = await runtime.subagent_executor("demo").execute(run.run_id)
+
+        self.assertEqual(result.status, "completed")
+        self.assertEqual(result.reply_text, "persistent done")
+        self.assertEqual(result.summary, "persistent handled by skin_diary")
+        self.assertEqual(result.metadata["adapter"], "fake_persistent")
 
     async def test_system_activation_uses_same_ingress_scheduler_path(self) -> None:
         runtime = AgentRuntimeBuilder().add_agent(

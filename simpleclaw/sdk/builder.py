@@ -8,6 +8,7 @@ from simpleclaw.runtime.session_ingress_queue import SessionIngressQueue
 from simpleclaw.runtime.session_ingress_scheduler import SessionTurnExecutor
 from simpleclaw.runtime.services import RuntimeServices
 
+from simpleclaw.sdk.assembly import build_subagent_registry
 from simpleclaw.sdk.definition import AgentDefinition
 from simpleclaw.sdk.runtime import AgentRuntime
 from simpleclaw.sdk.stores import RuntimeStoreBundle
@@ -17,6 +18,8 @@ if TYPE_CHECKING:
     from simpleclaw.runtime.task_queue import InMemoryTaskQueue, RedisTaskQueue
     from simpleclaw.runtime.task_state import RuntimeTaskStore
     from simpleclaw.sdk.history import SessionHistoryStore
+    from simpleclaw.subagent.execution import SubagentExecutionAdapter
+    from simpleclaw.subagent.store import SubagentRunStore
     from simpleclaw.tools.invocation import ToolInvocationStore
 
 
@@ -28,6 +31,7 @@ class AgentRuntimeBuilder:
         self._stores: RuntimeStoreBundle | None = None
         self._runtime_services: RuntimeServices | None = None
         self._turn_executor: SessionTurnExecutor | None = None
+        self._subagent_execution_adapters: dict[str, list["SubagentExecutionAdapter"]] = {}
 
     def add_agent(self, definition: AgentDefinition) -> "AgentRuntimeBuilder":
         if definition.name in self._definitions:
@@ -53,6 +57,7 @@ class AgentRuntimeBuilder:
             session_ingress_store=current.session_ingress_store,
             session_history_store=current.session_history_store,
             session_turn_result_store=current.session_turn_result_store,
+            subagent_run_store=current.subagent_run_store,
             invocation_store=current.invocation_store,
             action_usage_store=action_usage_store if action_usage_store is not None else current.action_usage_store,
         )
@@ -70,6 +75,7 @@ class AgentRuntimeBuilder:
             session_ingress_store=current.session_ingress_store,
             session_history_store=current.session_history_store,
             session_turn_result_store=current.session_turn_result_store,
+            subagent_run_store=current.subagent_run_store,
             invocation_store=store,
             action_usage_store=current.action_usage_store,
         )
@@ -83,6 +89,21 @@ class AgentRuntimeBuilder:
             session_ingress_store=current.session_ingress_store,
             session_history_store=store,
             session_turn_result_store=current.session_turn_result_store,
+            subagent_run_store=current.subagent_run_store,
+            invocation_store=current.invocation_store,
+            action_usage_store=current.action_usage_store,
+        )
+        return self
+
+    def with_subagent_run_store(self, store: "SubagentRunStore | None") -> "AgentRuntimeBuilder":
+        current = self._stores or RuntimeStoreBundle.in_memory()
+        self._stores = RuntimeStoreBundle(
+            task_queue=current.task_queue,
+            task_state_store=current.task_state_store,
+            session_ingress_store=current.session_ingress_store,
+            session_history_store=current.session_history_store,
+            session_turn_result_store=current.session_turn_result_store,
+            subagent_run_store=store,
             invocation_store=current.invocation_store,
             action_usage_store=current.action_usage_store,
         )
@@ -90,6 +111,17 @@ class AgentRuntimeBuilder:
 
     def with_turn_executor(self, executor: SessionTurnExecutor) -> "AgentRuntimeBuilder":
         self._turn_executor = executor
+        return self
+
+    def with_subagent_execution_adapter(
+        self,
+        agent: str,
+        adapter: "SubagentExecutionAdapter",
+    ) -> "AgentRuntimeBuilder":
+        key = str(agent or "").strip()
+        if not key:
+            raise ValueError("agent is required for subagent execution adapter")
+        self._subagent_execution_adapters.setdefault(key, []).append(adapter)
         return self
 
     def build(self) -> AgentRuntime:
@@ -108,12 +140,14 @@ class AgentRuntimeBuilder:
             raise RuntimeError("session ingress store is not configured")
         session_history_store = stores.session_history_store or fallback_stores.session_history_store
         session_turn_result_store = stores.session_turn_result_store or fallback_stores.session_turn_result_store
+        subagent_run_store = stores.subagent_run_store or fallback_stores.subagent_run_store
         stores = RuntimeStoreBundle(
             task_queue=stores.task_queue,
             task_state_store=stores.task_state_store,
             session_ingress_store=session_ingress_store,
             session_history_store=session_history_store,
             session_turn_result_store=session_turn_result_store,
+            subagent_run_store=subagent_run_store,
             invocation_store=stores.invocation_store,
             action_usage_store=stores.action_usage_store,
         )
@@ -122,11 +156,17 @@ class AgentRuntimeBuilder:
             stores=stores,
             runtime_services=runtime_services,
         )
+        subagent_registries = {
+            name: build_subagent_registry(definition)
+            for name, definition in self._definitions.items()
+        }
 
         return AgentRuntime(
             definitions=dict(self._definitions),
             stores=stores,
             runtime_services=runtime_services,
             ingress_queue=SessionIngressQueue(session_ingress_store),
+            subagent_registries=subagent_registries,
+            subagent_execution_adapters=self._subagent_execution_adapters,
             turn_executor=turn_executor,
         )

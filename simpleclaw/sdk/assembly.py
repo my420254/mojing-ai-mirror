@@ -9,6 +9,7 @@ from simpleclaw.context.builder import ContextBuilder
 from simpleclaw.context.providers import MemoryDynamicContextProvider
 from simpleclaw.mcp import MCPResourceProvider, register_mcp_tools
 from simpleclaw.runtime.services import RuntimeServices
+from simpleclaw.subagent.registry import SubagentRegistry
 from simpleclaw.tools.base import Tool
 from simpleclaw.tools.registry import ToolRegistry
 
@@ -51,6 +52,12 @@ def build_context_builder(
         cache_lane=definition.effective_cache_lane,
         cache_session_key=session_key,
     )
+
+
+def build_subagent_registry(definition: AgentDefinition) -> SubagentRegistry:
+    """Build the capability registry for an agent definition."""
+
+    return SubagentRegistry(definition.subagents)
 
 
 def _build_memory_provider(

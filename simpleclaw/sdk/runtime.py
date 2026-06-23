@@ -16,6 +16,15 @@ from simpleclaw.runtime.task_protocol import TaskEnvelope
 from simpleclaw.sdk.definition import AgentDefinition
 from simpleclaw.sdk.session import AgentSession
 from simpleclaw.sdk.stores import RuntimeStoreBundle
+from simpleclaw.subagent.dispatch import SubagentDispatcher
+from simpleclaw.subagent.ephemeral import DefaultEphemeralSubagentRunner
+from simpleclaw.subagent.executor import SubagentRunExecutor
+from simpleclaw.subagent.execution import (
+    SubagentExecutionAdapter,
+    SubagentExecutionRouter,
+    UnsupportedSubagentExecutionAdapter,
+)
+from simpleclaw.subagent.registry import SubagentRegistry
 
 
 class AgentRuntime:
@@ -28,9 +37,16 @@ class AgentRuntime:
         stores: RuntimeStoreBundle,
         runtime_services: RuntimeServices,
         ingress_queue: SessionIngressQueue,
+        subagent_registries: dict[str, SubagentRegistry] | None = None,
+        subagent_execution_adapters: dict[str, list[SubagentExecutionAdapter]] | None = None,
         turn_executor: SessionTurnExecutor | None = None,
     ) -> None:
         self._definitions = definitions
+        self._subagent_registries = dict(subagent_registries or {})
+        self._subagent_execution_adapters = {
+            name: list(adapters)
+            for name, adapters in dict(subagent_execution_adapters or {}).items()
+        }
         self._stores = stores
         self._runtime_services = runtime_services
         self._ingress_queue = ingress_queue
@@ -69,6 +85,53 @@ class AgentRuntime:
             return self._definitions[key]
         except KeyError as exc:
             raise KeyError(f"unknown agent definition: {key}") from exc
+
+    def subagent_registry(self, agent: str) -> SubagentRegistry:
+        key = str(agent or "").strip()
+        if key not in self._definitions:
+            raise KeyError(f"unknown agent definition: {key}")
+        return self._subagent_registries.get(key, SubagentRegistry())
+
+    def subagent_dispatcher(self, agent: str) -> SubagentDispatcher:
+        store = self._stores.subagent_run_store
+        if store is None:
+            raise RuntimeError("subagent run store is not configured")
+        return SubagentDispatcher(
+            registry=self.subagent_registry(agent),
+            store=store,
+        )
+
+    def subagent_executor(self, agent: str) -> SubagentRunExecutor:
+        store = self._stores.subagent_run_store
+        history_store = self._stores.session_history_store
+        if store is None:
+            raise RuntimeError("subagent run store is not configured")
+        if history_store is None:
+            raise RuntimeError("session history store is not configured")
+        key = str(agent or "").strip()
+        ephemeral_adapter = DefaultEphemeralSubagentRunner(
+            parent_definition=self.get_agent(key),
+            registry=self.subagent_registry(key),
+            history_store=history_store,
+            runtime_services=self._runtime_services,
+            invocation_store=self._stores.invocation_store,
+        )
+        router = SubagentExecutionRouter(
+            registry=self.subagent_registry(key),
+            adapters=[
+                *self._subagent_execution_adapters.get(key, []),
+                ephemeral_adapter,
+                UnsupportedSubagentExecutionAdapter(
+                    kind="persistent",
+                    summary="persistent subagent execution is not wired in this runtime",
+                ),
+                UnsupportedSubagentExecutionAdapter(
+                    kind="external",
+                    summary="external subagent execution is not wired in this runtime",
+                ),
+            ],
+        )
+        return SubagentRunExecutor(store=store, runner=router)
 
     def session(
         self,
