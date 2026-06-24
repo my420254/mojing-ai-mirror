@@ -13,7 +13,7 @@
 
     load_dotenv()
     config = VolcengineConfig(
-        api_key=os.environ["VOLCENGINE_API_KEY"],
+        api_key=os.getenv("VOLCENGINE_MISC_API_KEY", "").strip() or os.environ["VOLCENGINE_API_KEY"],
         api_base=os.getenv("VOLCENGINE_API_BASE"),
         model=os.getenv("VOLCENGINE_MODEL", "doubao-seed-2-0-pro-260215"),
     )

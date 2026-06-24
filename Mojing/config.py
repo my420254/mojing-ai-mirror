@@ -127,8 +127,9 @@ def make_weather_timeout_s() -> float:
 def make_llm_config() -> VolcengineConfig:
     """主 Agent / 子 Agent 用的 pro 模型，启用 prefix cache。
     """
+    api_key = os.getenv("VOLCENGINE_MAIN_API_KEY", "").strip() or os.environ["VOLCENGINE_API_KEY"]
     return VolcengineConfig(
-        api_key=os.environ["VOLCENGINE_API_KEY"],
+        api_key=api_key,
         api_base=os.getenv("VOLCENGINE_API_BASE"),
         model=os.getenv("VOLCENGINE_MODEL", "doubao-seed-2-0-pro-260215"),
         thinking=False,
@@ -139,8 +140,9 @@ def make_hook_llm_config() -> VolcengineConfig:
     """后台异步任务（postprocess / cold path）用的 lite 模型，独立实例。
 
     """
+    api_key = os.getenv("VOLCENGINE_HOOK_API_KEY", "").strip() or os.environ["VOLCENGINE_API_KEY"]
     return VolcengineConfig(
-        api_key=os.environ["VOLCENGINE_API_KEY"],
+        api_key=api_key,
         api_base=os.getenv("VOLCENGINE_API_BASE"),
         model=os.getenv("VOLCENGINE_HOOK_MODEL", "doubao-seed-2-0-lite-260428"),
         thinking=False,

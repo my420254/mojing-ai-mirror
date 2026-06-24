@@ -58,7 +58,11 @@ cp .env.example .env
 
 | 变量 | 说明 |
 |------|------|
-| `VOLCENGINE_API_KEY` | 火山 / 豆包模型 API Key |
+| `VOLCENGINE_API_KEY` | 兼容保底 API Key（建议保留，供 fallback 使用） |
+| `VOLCENGINE_MAIN_API_KEY` | Mojing 主对话 / 主生成 lane 专用 Key |
+| `VOLCENGINE_HOOK_API_KEY` | Mojing hook / 后台任务 lane 专用 Key |
+| `VOLCENGINE_FIRST_TOKEN_API_KEY` | first token lane 专用 Key |
+| `VOLCENGINE_MISC_API_KEY` | admin / simpleclaw 通用脚本 / smoke test 使用的 Key |
 | `VOLCENGINE_API_BASE` | 模型服务地址 |
 | `VOLCENGINE_MODEL` | 默认主模型 |
 | `VOLCENGINE_HOOK_MODEL` | hook / 轻量任务模型 |

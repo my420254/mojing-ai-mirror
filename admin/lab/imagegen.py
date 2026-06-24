@@ -109,7 +109,7 @@ def _generate_png_sync(
     model: str, size: str, prompt: str, ref_data_urls: list[str]
 ) -> bytes:
     load_dotenv()
-    api_key = os.environ["VOLCENGINE_API_KEY"]
+    api_key = os.getenv("VOLCENGINE_MISC_API_KEY", "").strip() or os.environ["VOLCENGINE_API_KEY"]
     api_base = os.environ.get(
         "VOLCENGINE_API_BASE", "https://ark.cn-beijing.volces.com/api/v3"
     ).rstrip("/")
