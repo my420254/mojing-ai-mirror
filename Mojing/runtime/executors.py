@@ -37,6 +37,7 @@ from Mojing.runtime.activations import (
 )
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.runtime.task_types import MojingTaskType
+from Mojing.journey.stages import DEFAULT_JOURNEY_STAGE, is_valid_journey_stage
 from Mojing.utils.skin_diary_time import (
     DIARY_SLOT_MIDDAY,
     resolve_skin_diary_generation_window,
@@ -245,7 +246,7 @@ def make_skin_profile_sync_executor(
     obligation_repo: Any | None = None,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
     """把 pending 皮肤画像同步进 USER.md。"""
-    from Mojing.agent.skin_profile_sync import SkinProfileSyncer, SyncOutcome
+    from Mojing.agent.skin.skin_profile_sync import SkinProfileSyncer, SyncOutcome
 
     _trigger_outcomes = {
         SyncOutcome.FIRST_SEED,
@@ -484,8 +485,8 @@ async def _maybe_enqueue_skin_diary_generation(
         return "skipped:not_first_skin_diary"
 
     journey = await tenant_state_repo.get_journey(tenant_key)
-    stage = str(journey.get("stage") or "novice").strip()
-    if stage not in {"novice", "explore", "mature"}:
+    stage = str(journey.get("stage") or DEFAULT_JOURNEY_STAGE).strip()
+    if not is_valid_journey_stage(stage):
         return "skipped:not_supported_stage"
 
     window = resolve_skin_diary_generation_window(now)

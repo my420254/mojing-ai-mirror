@@ -1,7 +1,7 @@
 import unittest
 from datetime import datetime
 
-from Mojing.agent.skin_trend import (
+from Mojing.agent.skin.skin_trend import (
     severity_to_level,
     compute_trends,
     render_trend_facts,

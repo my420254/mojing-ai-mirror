@@ -2,11 +2,11 @@ id: D01_v1_onboarding_smooth
 name: v1_device_onboarding_smooth
 description: >
   硬件端新手期场景一：用户有明确下巴反复长痘烦恼，并全程配合拍照。
-  本场景只定义真实 /v1/chat/completions 多轮 user query 和必要 mock 节点，
+  本场景只定义真实 /agent/ingress 多轮 user query 和必要 mock 节点，
   用于观察当前硬件 prompt 的实际输出，再手工调整 prompt。
 
-protocol: v1_chat_completions
-endpoint: /v1/chat/completions
+protocol: agent_ingress
+endpoint: /agent/ingress
 model: mojing-agent
 stream: true
 

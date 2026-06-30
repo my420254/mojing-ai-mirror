@@ -30,7 +30,7 @@ class ScaffoldClient:
         self._timeout = timeout
 
     # ------------------------------------------------------------------
-    # /agent/chat  (SSE)
+    # /agent/ingress  (SSE)
     # ------------------------------------------------------------------
 
     async def chat(
@@ -39,10 +39,16 @@ class ScaffoldClient:
         message: str,
         session_id: str | None = None,
     ) -> ChatResult:
-        """向 /agent/chat 发送消息，解析 SSE 流，返回 ChatResult。"""
-        payload: dict[str, Any] = {"user_id": user_id, "message": message}
+        """向 /agent/ingress 发送消息，解析 SSE 流，返回 ChatResult。"""
+        payload: dict[str, Any] = {
+            "message_type": "user_message",
+            "source": "app",
+            "tenant_key": user_id,
+            "message": message,
+            "delivery": {"mode": "sse", "format": "mojing"},
+        }
         if session_id:
-            payload["session_id"] = session_id
+            payload["session_key"] = session_id
 
         chunks: list[str] = []
         done = False
@@ -51,7 +57,7 @@ class ScaffoldClient:
         async with httpx.AsyncClient(timeout=self._timeout) as client:
             async with client.stream(
                 "POST",
-                f"{self._base}/agent/chat",
+                f"{self._base}/agent/ingress",
                 json=payload,
                 headers={"Accept": "text/event-stream"},
             ) as resp:

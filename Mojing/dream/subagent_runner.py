@@ -162,7 +162,7 @@ class MojingDreamSubagentRunner:
         if self._skin_profile_repo is not None:
             try:
                 from datetime import datetime, timedelta
-                from Mojing.agent.skin_trend import compute_trends, render_trend_facts
+                from Mojing.agent.skin.skin_trend import compute_trends, render_trend_facts
                 end = datetime.utcnow()
                 start = end - timedelta(days=30)
                 rows = await self._skin_profile_repo.list_profiles_in_range(job.tenant_key, start, end)

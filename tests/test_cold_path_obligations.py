@@ -1,6 +1,6 @@
 import pytest
 
-from Mojing.agent.cold_path import (
+from Mojing.agent.main.cold_path import (
     ColdPathHook,
     _action_already_submitted,
     _build_evidence,

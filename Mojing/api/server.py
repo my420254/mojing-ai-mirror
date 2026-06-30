@@ -1,8 +1,7 @@
 """Mojing API Server — V3 兼容 V2 接口规范
 
 Endpoints:
-  POST /agent/chat          — 小程序后端，魔镜自定义 SSE 格式
-  POST /v1/chat/completions — 火山硬件设备，OpenAI 兼容 SSE 格式
+  POST /agent/ingress       — 统一 Agent ingress，支持 app / device / system_activation
   GET  /admin               — Dev 调试页面
   GET  /health              — 健康检查
 """

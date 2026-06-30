@@ -1,6 +1,6 @@
 import pytest
 
-from Mojing.agent.cold_path import _llm_complete_system_user
+from Mojing.agent.main.cold_path import _llm_complete_system_user
 from simpleclaw.llm.chunks import TextChunk
 
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from Mojing.agent.postprocess import (
+from Mojing.agent.main.postprocess import (
     _AppendSoulNoteTool,
     _RemoveSoulNoteTool,
     _UpdateUserSectionTool,

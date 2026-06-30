@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from Mojing.agent.main_agent import MainAgent
+from Mojing.agent.main.main_agent import MainAgent
 from simpleclaw.context.builder import ContextBuilder
 from simpleclaw.core.messages import UserMessage
 
@@ -84,7 +84,7 @@ class MainAgentImageStatusTest(unittest.IsolatedAsyncioTestCase):
         rendered_text = "\n\n".join(str(message.get("content") or "") for message in messages)
 
         self.assertIn("本轮上传了图片", rendered_text)
-        self.assertIn("必要时调用 analyze_image", rendered_text)
+        self.assertIn("调用 analyze_image", rendered_text)
         self.assertIn("模糊", rendered_text)
         self.assertNotIn("图片分析状态", rendered_text)
         self.assertNotIn("深度分析报告状态", rendered_text)

@@ -28,8 +28,8 @@ from simpleclaw.memory.ledger_store import MemoryLedgerStore
 from simpleclaw.runtime.services import RuntimeServices
 from simpleclaw.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
 
-from Mojing.agent.skin_guardrail import verify_skin_memory
-from Mojing.agent.skin_trend import compute_trends, render_trend_facts
+from Mojing.agent.skin.skin_guardrail import verify_skin_memory
+from Mojing.agent.skin.skin_trend import compute_trends, render_trend_facts
 from Mojing.memory.business_snapshot import MojingMemoryBusinessSnapshotBuilder
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.storage.memory_repo import MySQLMemory
@@ -40,7 +40,8 @@ if TYPE_CHECKING:
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
 
 
-_COMPRESSION_PROMPT_PATH = Path(__file__).parent.parent / "workspace" / "compression_memory.md"
+_MOJING_ROOT = Path(__file__).resolve().parents[2]
+_COMPRESSION_PROMPT_PATH = _MOJING_ROOT / "workspace" / "compression_memory.md"
 
 _MAX_MEMORY_SLOTS = 20
 _GUARDRAIL_NOOP: dict[str, Any] = {"verdict": "accept", "rejected": [], "checked_lines": 0}

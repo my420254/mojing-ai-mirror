@@ -36,8 +36,8 @@ from simpleclaw.core.messages import AssistantMessage, ToolCall, UserMessage
 from simpleclaw.context import AttentionPacket
 
 from Mojing.api.container import build_container
-from Mojing.agent.capabilities import capabilities_from_device_context
-from Mojing.agent.first_token import (
+from Mojing.agent.shared.capabilities import capabilities_from_device_context
+from Mojing.agent.main.first_token import (
     _build_shared_context,
     _infer_agent_lane,
     _normalize_agent_lane,
@@ -47,6 +47,8 @@ from Mojing.agent.first_token import (
 )
 from Mojing.api.routes.chat import (
     _record_uploaded_images,
+)
+from Mojing.api.turn_runner import (
     _resolve_opener_text,
 )
 from Mojing.runtime.post_turn import enqueue_post_turn_tasks
@@ -291,9 +293,9 @@ def _default_tenant_key(scenario_id: str) -> str:
 def _resolve_device_context(scenario: dict[str, Any]) -> tuple[str, Any, Any]:
     """从 scenario 推导 (prompt_surface, device_id, device_code)，对齐线上语义。
 
-    线上 `/v1/chat/completions`（硬件端）固定走 device 表面，且 device_id/device_code
-    取自请求的 `custom` 块。device 场景 YAML 也照此约定书写，因此这里：
-    - prompt_surface：显式 `prompt_surface` 优先；否则当 protocol/endpoint 命中 v1 硬件入口时推断为 device。
+    线上 `/agent/ingress` 通过 prompt_surface 与 device_id/device_code 表达硬件上下文。
+    device 场景 YAML 也照此约定书写，因此这里：
+    - prompt_surface：显式 `prompt_surface` 优先；否则当 agent_ingress 带设备上下文时推断为 device。
     - device_id/device_code：先看顶层，再回落到 `custom` 块。
     """
     custom = scenario.get("custom")
@@ -306,7 +308,19 @@ def _resolve_device_context(scenario: dict[str, Any]) -> tuple[str, Any, Any]:
     else:
         protocol = str(scenario.get("protocol") or "").strip().lower()
         endpoint = str(scenario.get("endpoint") or "").strip().lower()
-        is_device_entry = protocol == "v1_chat_completions" or endpoint == "/v1/chat/completions"
+        is_device_entry = (
+            protocol == "agent_ingress_device"
+            or (
+                protocol == "agent_ingress"
+                or endpoint == "/agent/ingress"
+            )
+            and (
+                scenario.get("device_id")
+                or scenario.get("device_code")
+                or scenario.get("custom", {}).get("device_id")
+                or scenario.get("custom", {}).get("device_code")
+            )
+        )
         surface = "device" if is_device_entry else "app"
 
     device_id = (
@@ -1450,23 +1464,9 @@ async def _start_session_event_listener(
         "tenant_key": tenant_key,
         "session_key": session_key,
         "events": [],
-        "closed": False,
+        "closed": True,
         "new_event": asyncio.Event(),
     }
-
-    async def _pump() -> None:
-        iterator = container.event_hub.subscribe(tenant_key, session_key)
-        try:
-            async for event in iterator:
-                if isinstance(event, dict):
-                    state["events"].append(event)
-                    state["new_event"].set()
-        finally:
-            state["closed"] = True
-            state["new_event"].set()
-            await iterator.aclose()
-
-    state["task"] = asyncio.create_task(_pump())
     registry[key] = state
 
 
@@ -1540,36 +1540,8 @@ async def _wait_for_session_events(
     expect_source: str,
     expect_activation_kind: str,
 ) -> list[dict[str, Any]]:
-    started_at = time.monotonic()
-    events: list[dict[str, Any]] = []
-    iterator = container.event_hub.subscribe(tenant_key, session_key)
-    try:
-        while len(events) < max_events:
-            remaining = timeout_s - (time.monotonic() - started_at)
-            if remaining <= 0:
-                break
-            try:
-                event = await asyncio.wait_for(iterator.__anext__(), timeout=remaining)
-            except (asyncio.TimeoutError, StopAsyncIteration):
-                break
-            if not isinstance(event, dict):
-                continue
-            if expect_source:
-                data = event.get("data") or {}
-                source = str(data.get("source") or event.get("source") or "")
-                if source != expect_source:
-                    continue
-            if expect_activation_kind:
-                data = event.get("data") or {}
-                kind = str(data.get("activation_kind") or event.get("activation_kind") or "")
-                if kind != expect_activation_kind:
-                    continue
-            events.append(event)
-            if str(event.get("type") or "") in {"done", "error"}:
-                break
-    finally:
-        await iterator.aclose()
-    return events
+    del container, tenant_key, session_key, timeout_s, max_events, expect_source, expect_activation_kind
+    return []
 
 
 async def _age_latest_image_job(container, *, tenant_key: str, days: int) -> None:

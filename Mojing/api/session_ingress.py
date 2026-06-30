@@ -34,7 +34,6 @@ if TYPE_CHECKING:
 
 TextFormatter = Callable[[str], str]
 StatusFormatter = Callable[..., str]
-PublishEvent = Callable[[str, str, dict[str, Any]], Awaitable[int]]
 PromptMessagesCallback = Callable[[list[dict[str, Any]]], None]
 AttentionPacketsCallback = Callable[[list[AttentionPacket]], None]
 
@@ -93,7 +92,6 @@ class MainSessionIngressCoordinator:
         run_turn: TurnRunner,
         *,
         sessions: "SessionStore | None" = None,
-        publish_event: PublishEvent | None = None,
         completion_event_repo: "CompletionEventRepository | None" = None,
     ) -> None:
         self._store = InMemorySessionIngressStore()
@@ -107,7 +105,6 @@ class MainSessionIngressCoordinator:
         )
         self._run_turn = run_turn
         self._sessions = sessions
-        self._publish_event = publish_event
         self._completion_event_repo = completion_event_repo
 
     @property
@@ -382,7 +379,7 @@ class MainSessionIngressCoordinator:
         await self._cleanup_context(item.ingress_id)
 
     async def _run_system_activation(self, ctx: SystemActivationExecutionContext) -> None:
-        if self._sessions is None or self._publish_event is None:
+        if self._sessions is None:
             raise RuntimeError("system activation runtime dependencies are not configured")
 
         session_lock = self._sessions.get_lock(ctx.session_key)
@@ -469,19 +466,6 @@ class MainSessionIngressCoordinator:
             async for chunk in loop.llm.stream_with_retry(messages, tools=None):
                 if isinstance(chunk, TextChunk):
                     text_parts.append(chunk.token)
-                    await self._publish_event(
-                        ctx.tenant_key,
-                        ctx.session_key,
-                        {
-                            "type": "chunk",
-                            "node": "expert",
-                            "data": {
-                                "text": chunk.token,
-                                "source": "system_activation",
-                                "activation_kind": ctx.activation_kind,
-                            },
-                        },
-                    )
                 elif isinstance(chunk, ToolCallChunk):
                     logger.warning(
                         "system activation ignored tool call: tenant={} session={} kind={} tool={}",
@@ -493,19 +477,6 @@ class MainSessionIngressCoordinator:
             reply_text = "".join(text_parts).strip()
             if reply_text:
                 loop.messages.append(AssistantMessage(reply_text))
-            await self._publish_event(
-                ctx.tenant_key,
-                ctx.session_key,
-                {
-                    "type": "done",
-                    "node": None,
-                    "data": {
-                        "current_state": "expert",
-                        "source": "system_activation",
-                        "activation_kind": ctx.activation_kind,
-                    },
-                },
-            )
             if self._completion_event_repo is not None:
                 await self._completion_event_repo.mark_consumed_by_activation(
                     tenant_key=ctx.tenant_key,
@@ -514,19 +485,14 @@ class MainSessionIngressCoordinator:
                 )
         except Exception as exc:
             message = str(exc) or exc.__class__.__name__
-            await self._publish_event(
+            logger.warning(
+                "system activation generation failed: tenant={} session={} kind={} err={}",
                 ctx.tenant_key,
                 ctx.session_key,
-                {
-                    "type": "error",
-                    "node": None,
-                    "data": {
-                        "error": message,
-                        "source": "system_activation",
-                        "activation_kind": ctx.activation_kind,
-                    },
-                },
+                ctx.activation_kind,
+                message,
             )
+            raise
 
     async def _drain(self, ingress_id: str, session_key: str) -> None:
         try:

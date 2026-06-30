@@ -134,14 +134,19 @@ class ColdPathHook(PostrunHook):
                 )
                 continue
             dependency_type = item.get("dependency_type") or ""
-            if not await self._can_create_obligation(ctx, action_type, dependency_type):
-                continue
             evidence = _build_evidence(ctx, item)
             payload = _build_payload(ctx, item)
             if dependency_type == DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED:
                 await self._bind_recent_active_image_dependency(payload, ctx)
             elif dependency_type == DEPENDENCY_CABINET_PRODUCT_RESEARCH_SUCCEEDED:
                 _bind_current_cabinet_research_dependency(payload, ctx)
+            if not await self._can_create_obligation(
+                ctx,
+                action_type,
+                dependency_type,
+                payload=payload,
+            ):
+                continue
             _copy_dependency_binding_to_evidence(evidence, payload)
             existing = await self._obligation_repo.find_pending_action(
                 tenant_key=ctx.tenant_key,
@@ -184,11 +189,15 @@ class ColdPathHook(PostrunHook):
         ctx: TurnContext,
         action_type: str,
         dependency_type: str,
+        *,
+        payload: dict[str, Any] | None = None,
     ) -> bool:
         if (
             action_type != ACTION_GENERATE_SKIN_DIARY
             or dependency_type != DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED
         ):
+            return True
+        if payload and payload.get("dependency_ref_id"):
             return True
         finder = getattr(self._runtime_task_repo, "has_succeeded_task_for", None)
         if not callable(finder):

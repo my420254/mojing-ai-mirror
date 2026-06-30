@@ -1,8 +1,8 @@
 import unittest
 from datetime import datetime
 
-from Mojing.agent.skin_trend import compute_trends
-from Mojing.agent.skin_guardrail import verify_skin_memory
+from Mojing.agent.skin.skin_trend import compute_trends
+from Mojing.agent.skin.skin_guardrail import verify_skin_memory
 
 
 def _worsen_then_improve_trends():

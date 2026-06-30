@@ -22,11 +22,10 @@ from simpleclaw.runtime.scope_lock import ScopeLockRegistry
 from simpleclaw.runtime.services import RuntimeServices
 from simpleclaw.tools.registry import ToolRegistry
 
-from Mojing.agent.cold_path import ColdPathHook
-from Mojing.agent.first_token import FirstTokenAgent
-from Mojing.agent.main_agent import MainAgent
-from Mojing.agent.postprocess import PostprocessHook
-from Mojing.api.event_hub import EventHub
+from Mojing.agent.main.cold_path import ColdPathHook
+from Mojing.agent.main.first_token import FirstTokenAgent
+from Mojing.agent.main.main_agent import MainAgent
+from Mojing.agent.main.postprocess import PostprocessHook
 from Mojing.api.session_ingress import MainSessionIngressCoordinator, UserTurnExecutionContext
 from Mojing.config import (
     make_cabinet_product_research_timeout_min,
@@ -49,7 +48,6 @@ from Mojing.config import (
     make_hook_llm_config,
     make_image_analysis_url,
     make_llm_config,
-    make_photo_capture_wait_timeout_s,
     make_skin_diary_crop_timeout_s,
     make_skin_diary_crop_url,
     make_task_consumer_group,
@@ -57,11 +55,16 @@ from Mojing.config import (
     make_task_stream_prefix,
     make_weather_timeout_s,
 )
-from Mojing.runtime.activations import RuntimeActivationService, build_runtime_task_failure_activation
+from Mojing.runtime.activations import ActivationRequest, RuntimeActivationService, build_runtime_task_failure_activation
 from Mojing.runtime.dream_admission import MojingDreamAdmissionContextBuilder
-from Mojing.runtime.photo_capture import PhotoCaptureCoordinator
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.runtime.task_types import MojingTaskType
+from Mojing.journey.stages import (
+    JOURNEY_STAGE_EXPLORE,
+    JOURNEY_STAGE_MATURE,
+    JOURNEY_STAGE_NOVICE,
+    VALID_JOURNEY_STAGE_SET,
+)
 from Mojing.storage.cron_repo import CronRepository
 from Mojing.storage.completion_event_repo import CompletionEventRepository
 from Mojing.storage.database import Database
@@ -93,9 +96,7 @@ class AppContainer:
     db: Database
     llm: VolcengineLLM
     runtime: RuntimeServices
-    event_hub: EventHub
     task_scope_locks: ScopeLockRegistry
-    photo_capture_coordinator: PhotoCaptureCoordinator
 
     # Agent
     main_agent: MainAgent
@@ -169,7 +170,7 @@ async def build_container() -> AppContainer:
     action_usage_repo      = ActionUsageRepository(db)
     subagent_runtime_repo  = SubagentRuntimeRepository(db)
 
-    from Mojing.agent.cron_scheduler import CronScheduler
+    from Mojing.agent.background.cron_scheduler import CronScheduler
     from Mojing.subagent.deep_report import DeepReportSubagent
     from Mojing.subagent.skin_diary import SkinDiarySubagent
     from Mojing.tools.cron_tools import (
@@ -205,7 +206,6 @@ async def build_container() -> AppContainer:
     _skin_diary_crop_timeout_s = make_skin_diary_crop_timeout_s()
     _device_command_url       = make_device_command_url()
     _device_command_timeout_s = make_device_command_timeout_s()
-    _photo_capture_wait_timeout_s = make_photo_capture_wait_timeout_s()
     _device_status_url        = make_device_status_url()
     _device_status_timeout_s  = make_device_status_timeout_s()
     _device_dismiss_url       = make_device_dismiss_url()
@@ -233,7 +233,6 @@ async def build_container() -> AppContainer:
         action_usage_store=action_usage_repo,
     )
     task_scope_locks = ScopeLockRegistry()
-    photo_capture_coordinator = PhotoCaptureCoordinator()
     registry.set_runtime_services(runtime)
     logger.info(
         "TaskQueue configured: type={} stream_prefix={} consumer_group={}",
@@ -272,9 +271,9 @@ async def build_container() -> AppContainer:
     )
     subagents = [skin_diary_subagent, deep_report_subagent]
 
-    _ALL_STAGES = frozenset({"novice", "explore", "mature"})
-    _NOVICE_ONLY = frozenset({"novice"})
-    _EXPLORE_AND_ABOVE = frozenset({"explore", "mature"})
+    _ALL_STAGES = VALID_JOURNEY_STAGE_SET
+    _NOVICE_ONLY = frozenset({JOURNEY_STAGE_NOVICE})
+    _EXPLORE_AND_ABOVE = frozenset({JOURNEY_STAGE_EXPLORE, JOURNEY_STAGE_MATURE})
 
     def _runtime_status_tool(*, include_deep_report: bool, include_skin_diary: bool) -> CheckRuntimeStatusTool:
         return CheckRuntimeStatusTool(
@@ -335,8 +334,6 @@ async def build_container() -> AppContainer:
             lambda _: DeviceCommandTool(
                 api_url=_device_command_url,
                 timeout_s=_device_command_timeout_s,
-                photo_capture_coordinator=photo_capture_coordinator,
-                photo_wait_timeout_s=_photo_capture_wait_timeout_s,
             ),
             lambda _: DeviceStatusTool(
                 api_url=_device_status_url,
@@ -379,7 +376,7 @@ async def build_container() -> AppContainer:
     logger.info("FirstTokenAgent {}", "enabled" if first_token_agent else "disabled")
 
     from simpleclaw.context.compressor import ContextCompressor
-    from Mojing.agent.memory_extract import (
+    from Mojing.agent.memory.memory_extract import (
         make_memory_extract_executor,
         make_memory_extract_submitter,
     )
@@ -399,8 +396,6 @@ async def build_container() -> AppContainer:
         )
         for sub in subagents
     }
-
-    event_hub = EventHub()
 
     sessions = SessionStore(
         llm=llm,
@@ -423,19 +418,60 @@ async def build_container() -> AppContainer:
         memory_extractors=subagent_memory_extractors,
         memory_ledger_store=memory_ledger_repo,
         subagent_runtime_repo=subagent_runtime_repo,
-        publish_fn=event_hub.publish,
     )
     logger.info("SubagentStore 就绪：subagents={}", [a.name for a in subagents])
 
     app_container: AppContainer | None = None
 
-    async def _enqueue_skin_diary_activation(**kwargs):
+    async def _enqueue_activation(**kwargs):
         if app_container is None or app_container.main_session_ingress is None:
             raise RuntimeError("main_session_ingress is not ready")
+        session_key = str(kwargs.get("session_key") or "").strip()
+        tenant_key = str(kwargs.get("tenant_key") or "").strip()
+        delivery_policy = str(kwargs.get("delivery_policy") or "best_effort")
+        preempt_policy = str(kwargs.get("preempt_policy") or "drop_if_session_busy_or_user_arrives")
+        persist_completion_event = bool(kwargs.get("persist_completion_event", True))
+        should_defer_to_provider = (
+            persist_completion_event
+            and delivery_policy == "best_effort"
+            and preempt_policy in {"drop_if_session_busy", "drop_if_session_busy_or_user_arrives"}
+            and await app_container.main_session_ingress.scheduler.is_busy(session_key)
+        )
+        if should_defer_to_provider:
+            await completion_event_repo.upsert_from_activation(
+                ActivationRequest(
+                    session_key=session_key,
+                    tenant_key=tenant_key,
+                    activation_kind=str(kwargs.get("activation_kind") or ""),
+                    task_id=str(kwargs.get("task_id") or ""),
+                    summary=str(kwargs.get("summary") or ""),
+                    reminder_text=str(kwargs.get("reminder_text") or ""),
+                    source_type=kwargs.get("source_type", "runtime_task"),
+                    source_id=kwargs.get("source_id"),
+                    source_session_key=kwargs.get("source_session_key"),
+                    business_ref_type=kwargs.get("business_ref_type"),
+                    business_ref_id=kwargs.get("business_ref_id"),
+                    priority=kwargs.get("priority", "low"),
+                    delivery_policy=delivery_policy,
+                    preempt_policy=preempt_policy,
+                    expires_at_ms=kwargs.get("expires_at_ms"),
+                    dedupe_key=kwargs.get("dedupe_key"),
+                    persist_completion_event=persist_completion_event,
+                    payload_json=kwargs.get("payload_json") or {},
+                )
+            )
+            logger.info(
+                "activation deferred to provider: tenant={} session={} kind={} task_id={}",
+                tenant_key,
+                session_key,
+                kwargs.get("activation_kind"),
+                kwargs.get("task_id"),
+            )
+            return None
         return await app_container.main_session_ingress.submit_system_activation(**kwargs)
 
     activation_service = RuntimeActivationService(
-        enqueue_fn=_enqueue_skin_diary_activation,
+        enqueue_fn=_enqueue_activation,
     )
 
     async def _enqueue_runtime_task_failure_activation(task, error: str) -> None:
@@ -463,7 +499,6 @@ async def build_container() -> AppContainer:
     cron_scheduler = CronScheduler(
         cron_repo=cron_repo,
         session_store=sessions,
-        publish_fn=event_hub.publish,
         activation_service=activation_service,
     )
     cron_scheduler.start()
@@ -572,7 +607,6 @@ async def build_container() -> AppContainer:
                 skin_diary_result_repo=skin_diary_result_repo,
                 skincare_cabinet_repo=skincare_cabinet_repo,
                 runtime_task_repo=task_repo,
-                publish_fn=event_hub.publish,
                 activation_service=activation_service,
                 tenant_state_repo=tenant_state_repo,
                 sessions=sessions,
@@ -695,9 +729,7 @@ async def build_container() -> AppContainer:
         db=db,
         llm=llm,
         runtime=runtime,
-        event_hub=event_hub,
         task_scope_locks=task_scope_locks,
-        photo_capture_coordinator=photo_capture_coordinator,
         main_agent=main_agent,
         main_session_ingress=None,
         first_token_agent=first_token_agent,
@@ -727,7 +759,7 @@ async def build_container() -> AppContainer:
         worker_tasks=worker_tasks,
     )
 
-    from Mojing.api.routes.chat import _run_turn
+    from Mojing.api.turn_runner import _run_turn
 
     async def _run_ctx(ctx: UserTurnExecutionContext) -> None:
         await _run_turn(
@@ -757,7 +789,6 @@ async def build_container() -> AppContainer:
     app_container.main_session_ingress = MainSessionIngressCoordinator(
         _run_ctx,
         sessions=sessions,
-        publish_event=event_hub.publish,
         completion_event_repo=completion_event_repo,
     )
     app_container_ref["container"] = app_container

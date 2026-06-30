@@ -21,7 +21,8 @@ from simpleclaw.llm.config import VolcengineConfig
 from simpleclaw.llm.chunks import TextChunk
 from simpleclaw.llm.volcengine import VolcengineLLM
 
-_FIRST_TOKEN_PROMPT_DIR = Path(__file__).parent.parent / "workspace"
+_MOJING_ROOT = Path(__file__).resolve().parents[2]
+_FIRST_TOKEN_PROMPT_DIR = _MOJING_ROOT / "workspace"
 _DEFAULT_FIRST_TOKEN_PROMPT_PATH = _FIRST_TOKEN_PROMPT_DIR / "first_token.md"
 _DEVICE_FIRST_TOKEN_PROMPT_DIR = _FIRST_TOKEN_PROMPT_DIR / "device"
 _MAX_ACTIVE_WINDOW_CHARS = 3200

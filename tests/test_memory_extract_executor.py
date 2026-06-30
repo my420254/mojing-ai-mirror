@@ -11,7 +11,7 @@ import unittest
 from simpleclaw.llm.chunks import TextChunk
 from simpleclaw.runtime.task_protocol import TaskEnvelope
 
-from Mojing.agent.memory_extract import make_memory_extract_executor
+from Mojing.agent.memory.memory_extract import make_memory_extract_executor
 from Mojing.runtime.streams import MojingTaskStream
 
 

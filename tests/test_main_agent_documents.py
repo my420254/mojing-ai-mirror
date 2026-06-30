@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from Mojing.agent.main_agent import MainAgent
+from Mojing.agent.main.main_agent import MainAgent
 from simpleclaw.context.builder import ContextBuilder
 from simpleclaw.core.messages import UserMessage
 

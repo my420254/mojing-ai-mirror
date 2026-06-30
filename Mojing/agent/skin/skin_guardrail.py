@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from Mojing.agent.skin_trend import ConcernTrend, render_trend_facts, render_timeline
+from Mojing.agent.skin.skin_trend import ConcernTrend, render_trend_facts, render_timeline
 
 # 叙述方向家族 → 在 LLM 文本里命中该家族的关键词。
 _CLAIM_TOKENS: dict[str, list[str]] = {

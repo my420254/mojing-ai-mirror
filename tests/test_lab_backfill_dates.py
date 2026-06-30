@@ -3,7 +3,7 @@ import unittest
 from datetime import date, timedelta
 
 from admin.lab.backfill import backfill_dates, job_timestamp, profile_timestamp
-from Mojing.agent.skin_trend import business_date_of
+from Mojing.agent.skin.skin_trend import business_date_of
 
 
 class BackfillDatesTest(unittest.TestCase):

@@ -17,14 +17,14 @@ from datetime import datetime
 from simpleclaw.core.messages import AssistantMessage, UserMessage
 from simpleclaw.llm.chunks import TextChunk
 
-from Mojing.agent.memory_extract import (
+from Mojing.agent.memory.memory_extract import (
     _SKIN_MEMORY_CURSOR_BLOCK,
     _SKIN_TREND_SKIP_NOTE,
     _resolve_skin_injection,
     _run_extraction,
     load_compression_template,
 )
-from Mojing.agent.skin_trend import render_trend_facts, compute_trends
+from Mojing.agent.skin.skin_trend import render_trend_facts, compute_trends
 
 
 class _FakeSkinRepo:

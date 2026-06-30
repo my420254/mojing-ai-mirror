@@ -23,7 +23,7 @@ except ImportError:  # pragma: no cover - local fallback for minimal test enviro
 
 from simpleclaw.tools.base import Tool, ToolResult
 
-from Mojing.runtime.photo_capture import PhotoCaptureCoordinator
+from Mojing.storage.image_repo import normalize_image_ref
 
 
 ERROR_CODE_HINTS: dict[int, str] = {
@@ -226,13 +226,9 @@ class DeviceCommandTool(Tool):
         *,
         api_url: str,
         timeout_s: float = 10.0,
-        photo_capture_coordinator: PhotoCaptureCoordinator | None = None,
-        photo_wait_timeout_s: float = 15.0,
     ) -> None:
         self._api_url = api_url.strip()
         self._timeout_s = max(1.0, float(timeout_s))
-        self._photo_capture_coordinator = photo_capture_coordinator
-        self._photo_wait_timeout_s = max(0.1, float(photo_wait_timeout_s))
         self._device_id: int | None = None
         self._device_code: str | None = None
         self._session_key = ""
@@ -323,16 +319,6 @@ class DeviceCommandTool(Tool):
             body["tenantKey"] = self._tenant_key
             body["originSessionKey"] = self._origin_session_key
             body["captureRequestId"] = capture_request_id
-            if self._photo_capture_coordinator is not None:
-                await self._photo_capture_coordinator.register(
-                    capture_request_id=capture_request_id,
-                    tenant_key=self._tenant_key,
-                    session_key=self._session_key,
-                    origin_session_key=self._origin_session_key,
-                    device_id=self._device_id,
-                    device_code=self._device_code,
-                    message_id=self._message_id,
-                )
 
         logger.info(
             "device_command POST {} session_key={} message_id={} command={} raw={} deviceId={} deviceCode={} params={}",
@@ -393,79 +379,11 @@ class DeviceCommandTool(Tool):
         code = int(result.get("code", -1))
         if code == 0:
             if normalized_command == "capture_photo":
-                data = result.get("data") if isinstance(result.get("data"), dict) else {}
-                photo_id = str(data.get("photoId") or data.get("photo_id") or "").strip()
-                if self._photo_capture_coordinator is not None:
-                    await self._photo_capture_coordinator.attach_photo_id(capture_request_id, photo_id)
-                    photo_payload = await self._photo_capture_coordinator.wait_for_photo(
-                        capture_request_id,
-                        timeout_s=self._photo_wait_timeout_s,
-                    )
-                else:
-                    photo_payload = None
-
-                if photo_payload and photo_payload.get("status") == "failed":
-                    reason = str(photo_payload.get("reason") or photo_payload.get("error") or "图片没有成功返回").strip()
-                    return ToolResult(
-                        content=json.dumps(
-                            {
-                                "ok": True,
-                                "action": "photo_failed",
-                                "status": "failed",
-                                "command": normalized_command,
-                                "params": normalized_params,
-                                "captureRequestId": capture_request_id,
-                                "photoId": photo_payload.get("photoId") or photo_id,
-                                "reason": reason,
-                                "message_focus": (
-                                    "硬件已经明确返回拍照失败。请自然告诉用户这张没拍下来，"
-                                    "需要重新对准后再拍一次；不要再次调用 capture_photo。"
-                                ),
-                            },
-                            ensure_ascii=False,
-                        )
-                    )
-
-                if photo_payload and photo_payload.get("photoUrl"):
-                    return ToolResult(
-                        content=json.dumps(
-                            {
-                                "ok": True,
-                                "action": "photo_ready",
-                                "command": normalized_command,
-                                "params": normalized_params,
-                                "captureRequestId": capture_request_id,
-                                "photoId": photo_payload.get("photoId") or photo_id,
-                                "photoUrl": photo_payload.get("photoUrl"),
-                                "cleanPhotoUrl": photo_payload.get("cleanPhotoUrl"),
-                                "message_focus": (
-                                    "照片已经返回。不要再次调用 capture_photo；"
-                                    "交由业务层立刻开启带 image_url 的内部视觉回复轮。"
-                                ),
-                            },
-                            ensure_ascii=False,
-                        )
-                    )
-
-                return ToolResult(
-                    content=json.dumps(
-                        {
-                            "ok": True,
-                            "action": "photo_timeout",
-                            "status": "timeout",
-                            "command": normalized_command,
-                            "params": normalized_params,
-                            "captureRequestId": capture_request_id,
-                            "photoId": photo_id or None,
-                            "timeout_s": self._photo_wait_timeout_s,
-                            "message_focus": (
-                                "拍照动作已触发，但图片没有在等待窗口内返回。"
-                                "请自然告诉用户这张图片暂时没回来，需要重新拍照；"
-                                "不要再次调用 capture_photo。"
-                            ),
-                        },
-                        ensure_ascii=False,
-                    )
+                return _capture_photo_result(
+                    result,
+                    command=normalized_command,
+                    params=normalized_params,
+                    capture_request_id=capture_request_id,
                 )
             else:
                 message_focus = "设备指令已经执行成功。请用自然简短的话告诉用户已经弄好了。"
@@ -492,6 +410,104 @@ class DeviceCommandTool(Tool):
             code=code,
             message_focus=f"设备指令没有执行成功：{hint}。请用朋友口吻告诉用户，不要暴露技术细节。",
         )
+
+
+def _capture_photo_result(
+    result: dict[str, Any],
+    *,
+    command: str,
+    params: dict[str, Any],
+    capture_request_id: str,
+) -> ToolResult:
+    data = result.get("data") if isinstance(result.get("data"), dict) else {}
+    photo_id = _first_text(
+        data,
+        result,
+        keys=("photoId", "photo_id", "id"),
+    )
+    photo_url = normalize_image_ref(_first_text(
+        data,
+        result,
+        keys=("cleanPhotoUrl", "clean_photo_url", "photoUrl", "signedPhotoUrl", "photo_url", "url"),
+    ))
+    clean_photo_url = normalize_image_ref(_first_text(
+        data,
+        result,
+        keys=("cleanPhotoUrl", "clean_photo_url"),
+    )) or photo_url
+    status = _first_text(data, result, keys=("status", "action", "state")).lower()
+    reason = _first_text(data, result, keys=("reason", "error", "message", "msg"))
+
+    if photo_url:
+        return ToolResult(
+            content=json.dumps(
+                {
+                    "ok": True,
+                    "action": "photo_ready",
+                    "command": command,
+                    "params": params,
+                    "captureRequestId": capture_request_id,
+                    "photoId": photo_id or None,
+                    "photoUrl": photo_url,
+                    "cleanPhotoUrl": clean_photo_url,
+                    "message_focus": (
+                        "照片已经返回。不要再次调用 capture_photo；"
+                        "交由业务层立刻开启带 image_url 的内部视觉回复轮。"
+                    ),
+                },
+                ensure_ascii=False,
+            )
+        )
+
+    if status in {"failed", "fail", "error", "photo_failed", "capture_failed"} or reason:
+        return ToolResult(
+            content=json.dumps(
+                {
+                    "ok": True,
+                    "action": "photo_failed",
+                    "status": "failed",
+                    "command": command,
+                    "params": params,
+                    "captureRequestId": capture_request_id,
+                    "photoId": photo_id or None,
+                    "reason": reason or "图片没有成功返回",
+                    "message_focus": (
+                        "硬件已经明确返回拍照失败。请自然告诉用户这张没拍下来，"
+                        "需要重新对准后再拍一次；不要再次调用 capture_photo。"
+                    ),
+                },
+                ensure_ascii=False,
+            )
+        )
+
+    return ToolResult(
+        content=json.dumps(
+            {
+                "ok": True,
+                "action": "photo_timeout",
+                "status": "timeout",
+                "command": command,
+                "params": params,
+                "captureRequestId": capture_request_id,
+                "photoId": photo_id or None,
+                "message_focus": (
+                    "拍照动作已触发，但图片没有原路返回。"
+                    "请自然告诉用户这张图片暂时没回来，需要重新拍照；"
+                    "不要再次调用 capture_photo。"
+                ),
+            },
+            ensure_ascii=False,
+        )
+    )
+
+
+def _first_text(*objects: dict[str, Any], keys: tuple[str, ...]) -> str:
+    for obj in objects:
+        for key in keys:
+            value = obj.get(key)
+            if value is not None and str(value).strip():
+                return str(value).strip()
+    return ""
 
 
 def normalize_device_command(

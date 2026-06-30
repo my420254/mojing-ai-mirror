@@ -2,10 +2,11 @@
 
 Mojing Agent 是魔镜业务的 Agent 服务，基于 FastAPI + Uvicorn 提供对话、设备回调、场景化子 Agent、记忆处理和后台任务调度能力。
 
-服务同时兼容两类调用入口：
+服务统一通过 Agent Ingress 接入：
 
-- 小程序 / 业务后端：`POST /agent/chat`
-- 硬件 / 火山通道：`POST /v1/chat/completions`，返回 OpenAI 兼容 SSE 流
+- App / 业务后端：`POST /agent/ingress`，`delivery.format=mojing`
+- 硬件 / 设备通道：`POST /agent/ingress`，`delivery.format=openai_compatible`
+- 后台主动触发：`POST /agent/ingress`，`message_type=system_activation`
 
 ## 核心能力
 
@@ -97,8 +98,7 @@ pip install -r requirements.txt
 
 - 健康检查：<http://127.0.0.1:8000/health>
 - Admin 页面：<http://127.0.0.1:8000/admin>
-- Chat Completions：`POST http://127.0.0.1:8000/v1/chat/completions`
-- Agent Chat：`POST http://127.0.0.1:8000/agent/chat`
+- Agent Ingress：`POST http://127.0.0.1:8000/agent/ingress`
 
 ## Docker 部署
 
@@ -190,7 +190,7 @@ MOJING_AGENT_BACKEND_URL=http://127.0.0.1:8000
 后端会将请求转发到：
 
 ```text
-{MOJING_AGENT_BACKEND_URL}/v1/chat/completions
+{MOJING_AGENT_BACKEND_URL}/agent/ingress
 ```
 
 修改 Agent 地址后，需要重启后端服务。

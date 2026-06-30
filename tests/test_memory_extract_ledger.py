@@ -10,8 +10,8 @@ from simpleclaw.memory.ledger import MemoryLedgerRecord
 from simpleclaw.memory.ledger_store import InMemoryMemoryLedgerStore
 from simpleclaw.runtime.task_protocol import TaskEnvelope
 
-from Mojing.agent import memory_extract as memory_extract_module
-from Mojing.agent.memory_extract import make_memory_extract_executor, make_memory_extract_submitter
+from Mojing.agent.memory import memory_extract as memory_extract_module
+from Mojing.agent.memory.memory_extract import make_memory_extract_executor, make_memory_extract_submitter
 from Mojing.runtime.streams import MojingTaskStream
 
 
@@ -39,7 +39,16 @@ class _Memory:
     async def retrieve(self, query: str = "", top_k: int = 20) -> list[MemoryItem]:
         return list(self.items[:top_k])
 
-    async def store(self, key: str, content: str, *, description: str = "", metadata=None) -> None:
+    async def store(
+        self,
+        key: str,
+        content: str,
+        *,
+        description: str = "",
+        metadata=None,
+        memory_type: str = "chitchat",
+    ) -> None:
+        del memory_type
         self.items = [
             item for item in self.items
             if item.key != key

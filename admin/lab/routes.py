@@ -1,7 +1,7 @@
 """/admin/lab 路由：历史照片回填 + memory 监控快照。
 
 依赖在请求时从 request.app.state.container 取（学 /admin/scenario/run），
-工厂零参数；聊天面板直接走既有 POST /agent/chat，不在此重复。
+工厂零参数；聊天面板直接走既有 POST /agent/ingress，不在此重复。
 """
 
 from __future__ import annotations

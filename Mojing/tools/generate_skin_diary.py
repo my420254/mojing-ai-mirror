@@ -16,7 +16,7 @@ from loguru import logger
 from simpleclaw.llm.chunks import TextChunk
 from simpleclaw.runtime.task_protocol import TaskEnvelope
 from simpleclaw.tools.base import Tool, ToolResult
-from Mojing.agent.skin_profile_sync import extract_skin_summary
+from Mojing.agent.skin.skin_profile_sync import extract_skin_summary
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.runtime.task_types import MojingTaskType
 from Mojing.runtime.tool_results import tool_deduped, tool_submitted

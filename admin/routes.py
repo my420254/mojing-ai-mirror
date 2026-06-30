@@ -135,8 +135,8 @@ def _admin_replay_entry_from_payload(body: dict) -> dict[str, Any]:
             custom["device_code"] = device_code
         return {
             "replay_surface": "v1_device",
-            "protocol": "v1_chat_completions",
-            "endpoint": "/v1/chat/completions",
+            "protocol": "agent_ingress",
+            "endpoint": "/agent/ingress",
             "prompt_surface": "device",
             "device_id": device_id,
             "device_code": device_code,
@@ -144,8 +144,8 @@ def _admin_replay_entry_from_payload(body: dict) -> dict[str, Any]:
         }
     return {
         "replay_surface": "app_chat",
-        "protocol": "agent_chat",
-        "endpoint": "/agent/chat",
+        "protocol": "agent_ingress",
+        "endpoint": "/agent/ingress",
         "prompt_surface": "app",
     }
 

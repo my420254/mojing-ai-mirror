@@ -2,8 +2,8 @@ import types
 import unittest
 from datetime import datetime
 
-from Mojing.agent import memory_extract as me
-from Mojing.agent.skin_trend import compute_trends
+from Mojing.agent.memory import memory_extract as me
+from Mojing.agent.skin.skin_trend import compute_trends
 
 
 class _Profile:

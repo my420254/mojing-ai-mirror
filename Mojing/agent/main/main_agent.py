@@ -21,8 +21,10 @@ from simpleclaw.context.providers import MemoryDynamicContextProvider
 from simpleclaw.tools.base import Tool
 from simpleclaw.tools.registry import ToolRegistry
 
-from Mojing.agent.capabilities import AgentCapabilities
+from Mojing.agent.shared.capabilities import AgentCapabilities
 from Mojing.config import load_stable_sections
+from Mojing.journey.stages import DEFAULT_JOURNEY_STAGE, VALID_JOURNEY_STAGES
+from Mojing.runtime.tool_registry_factory import MojingToolRegistryFactory
 from Mojing.context import (
     CurrentTimeContextProvider,
     DeepReportGateAttentionProvider,
@@ -63,7 +65,7 @@ class MainAgent:
     不需要知道 USER.md / 自拍时距 / 话题 attention / stable_sections 的具体来源。
     """
 
-    _VALID_STAGES: tuple[str, ...] = ("novice", "explore", "mature")
+    _VALID_STAGES: tuple[str, ...] = VALID_JOURNEY_STAGES
 
     def __init__(
         self,
@@ -107,6 +109,18 @@ class MainAgent:
         self._image_analysis_completion_attention_state: dict[str, object] = {}
         self._image_analysis_failure_attention_state: dict[str, object] = {}
         self._skill_registry = get_main_skill_registry()
+        self._tool_registry_factory = MojingToolRegistryFactory(
+            base_registry=self._base_registry,
+            tool_factories=self._tool_factories,
+            device_tool_factories=self._device_tool_factories,
+            staged_tool_factories=self._staged_tool_factories,
+            document_repo=self._document_repo,
+            image_repo=self._image_repo,
+            runtime_task_repo=self._runtime_task_repo,
+            deep_report_repo=self._deep_report_repo,
+            skin_profile_repo=self._skin_profile_repo,
+            tool_invocation_store=self._tool_invocation_store,
+        )
 
         # 启动时预热所有合法阶段的 stable_sections（文件 I/O 只发生一次）
         self._stable_cache: dict[tuple[str, str], list[str]] = {
@@ -122,7 +136,7 @@ class MainAgent:
     async def make_context_builder(
         self,
         tenant_key: str,
-        stage: str = "novice",
+        stage: str = DEFAULT_JOURNEY_STAGE,
         capabilities: AgentCapabilities | None = None,
     ) -> ContextBuilder:
         """为指定租户 + 阶段创建 ContextBuilder。
@@ -133,9 +147,9 @@ class MainAgent:
         prompt_surface = str(capabilities.prompt_surface or "app").strip().lower()
         stable = (
             self._stable_cache.get((stage, prompt_surface))
-            or self._stable_cache.get(("novice", prompt_surface))
+            or self._stable_cache.get((DEFAULT_JOURNEY_STAGE, prompt_surface))
             or self._stable_cache.get((stage, "app"))
-            or self._stable_cache[("novice", "app")]
+            or self._stable_cache[(DEFAULT_JOURNEY_STAGE, "app")]
         )
         return ContextBuilder(
             stable_sections=stable,
@@ -202,6 +216,7 @@ class MainAgent:
     def _runtime_task_attention_providers(self):
         if self._runtime_task_repo is None:
             return []
+        completion_event_repo = getattr(self, "_completion_event_repo", None)
         providers = [
             ObligationRuntimeTaskAttentionProvider(
                 runtime_task_repo=self._runtime_task_repo,
@@ -218,27 +233,34 @@ class MainAgent:
         providers.extend([
             SkinDiaryCompletionAttentionProvider(
                 runtime_task_repo=self._runtime_task_repo,
-                emission_state=self._skin_diary_completion_attention_state,
-                completion_event_repo=self._completion_event_repo,
+                emission_state=self._get_attention_state("_skin_diary_completion_attention_state"),
+                completion_event_repo=completion_event_repo,
             ),
             ImageAnalysisCompletionAttentionProvider(
                 runtime_task_repo=self._runtime_task_repo,
-                emission_state=self._image_analysis_completion_attention_state,
-                completion_event_repo=self._completion_event_repo,
+                emission_state=self._get_attention_state("_image_analysis_completion_attention_state"),
+                completion_event_repo=completion_event_repo,
             ),
             ImageAnalysisFailureAttentionProvider(
                 runtime_task_repo=self._runtime_task_repo,
-                emission_state=self._image_analysis_failure_attention_state,
-                completion_event_repo=self._completion_event_repo,
+                emission_state=self._get_attention_state("_image_analysis_failure_attention_state"),
+                completion_event_repo=completion_event_repo,
             ),
             DeepReportOutcomeAttentionProvider(
                 runtime_task_repo=self._runtime_task_repo,
                 report_repo=self._deep_report_repo,
-                emission_state=self._deep_report_outcome_attention_state,
-                completion_event_repo=self._completion_event_repo,
+                emission_state=self._get_attention_state("_deep_report_outcome_attention_state"),
+                completion_event_repo=completion_event_repo,
             ),
         ])
         return providers
+
+    def _get_attention_state(self, attr: str) -> dict[str, object]:
+        state = getattr(self, attr, None)
+        if state is None:
+            state = {}
+            setattr(self, attr, state)
+        return state
 
     def _deep_report_gate_attention_provider(self):
         if self._tool_invocation_store is None:
@@ -271,7 +293,7 @@ class MainAgent:
     def make_tool_registry(
         self,
         tenant_key: str,
-        stage: str = "novice",
+        stage: str = DEFAULT_JOURNEY_STAGE,
         capabilities: AgentCapabilities | None = None,
     ) -> ToolRegistry:
         """为指定租户 + 阶段组装 ToolRegistry。
@@ -280,58 +302,12 @@ class MainAgent:
         device_tool_factories 只在本轮具备设备上下文时实例化；
         staged_tool_factories 只在当前 stage 命中时实例化。
         """
-        capabilities = capabilities or AgentCapabilities()
-        reg = ToolRegistry(
-            runtime_services=self._base_registry.runtime_services,
+        return self._tool_registry_factory.make_tool_registry(
+            tenant_key,
+            stage=stage,
+            capabilities=capabilities,
             tool_lifecycle=self._make_tool_lifecycle(),
-            invocation_store=self._tool_invocation_store,
         )
-        for tool in self._base_registry.tools:
-            if hasattr(tool, "set_context"):
-                raise ValueError(
-                    f"Contextual base tool '{tool.name}' must be registered via tool_factories"
-                )
-            reg.register(tool)
-        for factory in self._tool_factories:
-            reg.register(factory(tenant_key))
-        if capabilities.device_enabled:
-            for factory in self._device_tool_factories:
-                reg.register(factory(tenant_key))
-        for allowed_stages, factory in self._staged_tool_factories:
-            if stage in allowed_stages:
-                reg.register(factory(tenant_key))
-        return reg
 
     def _make_tool_lifecycle(self):
-        from simpleclaw.harness.lifecycle import ToolLifecycle
-        from Mojing.harness.readiness import (
-            DeepReportReadiness,
-            HistoricalImageReadiness,
-            ImageAnalysisReadiness,
-            SkinDiaryGenerationReadiness,
-        )
-        from Mojing.harness.tool_gates import DeepReportGate, HistoricalImageGate, SkinDiaryGenerationGate
-
-        image_analysis_readiness = ImageAnalysisReadiness(
-            image_repo=self._image_repo,
-            document_repo=self._document_repo,
-            runtime_task_repo=self._runtime_task_repo,
-            skin_profile_repo=self._skin_profile_repo,
-        )
-        deep_report_readiness = DeepReportReadiness(
-            document_repo=self._document_repo,
-            image_repo=self._image_repo,
-            skin_profile_repo=self._skin_profile_repo,
-            image_analysis_readiness=image_analysis_readiness,
-            runtime_task_repo=self._runtime_task_repo,
-            deep_report_repo=self._deep_report_repo,
-        )
-        historical_image_readiness = HistoricalImageReadiness(image_repo=self._image_repo)
-        skin_diary_generation_readiness = SkinDiaryGenerationReadiness(
-            runtime_task_repo=self._runtime_task_repo,
-        )
-        return ToolLifecycle(before_tool_hooks=[
-            HistoricalImageGate(historical_image_readiness),
-            DeepReportGate(deep_report_readiness),
-            SkinDiaryGenerationGate(skin_diary_generation_readiness),
-        ])
+        return self._tool_registry_factory.make_tool_lifecycle()

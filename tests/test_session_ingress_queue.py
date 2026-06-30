@@ -80,6 +80,29 @@ class SessionIngressQueueAdmissionTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(stored.status, "queued")
 
+    async def test_claim_next_queued_marks_dispatching_atomically(self) -> None:
+        store = InMemorySessionIngressStore()
+        queue = SessionIngressQueue(store)
+        item = SessionIngressItem.user_message(
+            session_key="main:tenant-1",
+            tenant_key="tenant-1",
+            content="你好",
+        )
+        queued = await queue.enqueue(item)
+
+        claimed = await queue.claim_next_queued(
+            "main:tenant-1",
+            summary="dispatching session turn",
+        )
+        second = await queue.claim_next_queued("main:tenant-1")
+        persisted = await store.get(queued.ingress_id)
+
+        self.assertIsNotNone(claimed)
+        self.assertEqual(claimed.ingress_id, queued.ingress_id)  # type: ignore[union-attr]
+        self.assertEqual(claimed.status, "dispatching")  # type: ignore[union-attr]
+        self.assertIsNone(second)
+        self.assertEqual(persisted.status, "dispatching")  # type: ignore[union-attr]
+
     async def test_turn_result_status_projects_to_ingress_terminal_status(self) -> None:
         for result_status in ("delivered", "dropped", "superseded", "expired", "failed"):
             store = InMemorySessionIngressStore()

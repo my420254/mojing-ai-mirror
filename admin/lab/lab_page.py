@@ -182,7 +182,7 @@ details pre { background: #1a1a22; border: 1px solid #2d2d3a; border-radius: 6px
 
   <!-- ═══ 真实链路聊天 ═══ -->
   <div class="panel" id="panel-chat">
-    <div class="panel-title">真实链路聊天（POST /agent/chat）</div>
+    <div class="panel-title">真实链路聊天（POST /agent/ingress）</div>
     <div id="chat-messages"></div>
     <div class="chat-input-bar">
       <textarea id="chat-input" placeholder="输入消息，Enter 发送，Shift+Enter 换行"></textarea>
@@ -505,12 +505,15 @@ async function sendOneMessage(msg) {
   let firstAt = null, firstSource = null, text = '';
   const reply = appendMsg('assistant', '…');
   try {
-    const r = await fetch('/agent/chat', {
+    const r = await fetch('/agent/ingress', {
       method: 'POST', headers: {'Content-Type':'application/json'},
       body: JSON.stringify({
-        user_id: userId(),
-        session_id: document.getElementById('session-id').value.trim() || undefined,
+        message_type: 'user_message',
+        source: 'app',
+        tenant_key: userId(),
+        session_key: document.getElementById('session-id').value.trim() || undefined,
         message: msg,
+        delivery: { mode: 'sse', format: 'mojing' },
       }),
     });
     if (!r.ok) { reply.bubble.textContent = '(错误) HTTP '+r.status+' '+(await r.text()); return; }

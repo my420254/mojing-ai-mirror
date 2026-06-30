@@ -11,12 +11,10 @@ from unittest.mock import patch
 from Mojing.api.request_utils import (
     normalize_origin_session_key,
     normalize_session_key,
-    resolve_agent_chat_context,
-    resolve_volcano_context,
+    resolve_agent_ingress_context,
 )
-from Mojing.agent.capabilities import AgentCapabilities, capabilities_from_device_context
-from Mojing.agent.main_agent import MainAgent
-from Mojing.runtime.photo_capture import PhotoCaptureCoordinator
+from Mojing.agent.shared.capabilities import AgentCapabilities, capabilities_from_device_context
+from Mojing.agent.main.main_agent import MainAgent
 from Mojing.tools.device_command import DeviceCommandTool, normalize_device_command
 from simpleclaw.tools.base import Tool, ToolResult
 from simpleclaw.tools.registry import ToolRegistry
@@ -98,14 +96,18 @@ class DeviceCommandToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["status"], "capture_photo_disabled")
 
     async def test_capture_photo_returns_photo_ready_when_photo_arrives(self) -> None:
-        coordinator = PhotoCaptureCoordinator()
-
         class _Response:
             def raise_for_status(self) -> None:
                 return None
 
             def json(self) -> dict:
-                return {"code": 0, "data": {"photoId": "photo_1"}}
+                return {
+                    "code": 0,
+                    "data": {
+                        "photoId": "photo_1",
+                        "photoUrl": "https://example.test/photo.jpg",
+                    },
+                }
 
         class _Client:
             def __init__(self, timeout: float) -> None:
@@ -118,16 +120,6 @@ class DeviceCommandToolTest(unittest.IsolatedAsyncioTestCase):
                 return None
 
             async def post(self, url: str, json: dict):
-                async def _return_photo() -> None:
-                    await coordinator.resolve_photo(
-                        capture_request_id=json["captureRequestId"],
-                        photo_id="photo_1",
-                        photo_url="https://example.test/photo.jpg",
-                    )
-
-                import asyncio
-
-                asyncio.create_task(_return_photo())
                 return _Response()
 
         fake_httpx = types.SimpleNamespace(
@@ -138,8 +130,6 @@ class DeviceCommandToolTest(unittest.IsolatedAsyncioTestCase):
         )
         tool = DeviceCommandTool(
             api_url="http://example.test/agent/device/command",
-            photo_capture_coordinator=coordinator,
-            photo_wait_timeout_s=0.5,
         )
         tool.set_context(
             tenant_key="tenant-1",
@@ -157,14 +147,19 @@ class DeviceCommandToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["photoUrl"], "https://example.test/photo.jpg")
 
     async def test_capture_photo_returns_failed_when_hardware_reports_failure(self) -> None:
-        coordinator = PhotoCaptureCoordinator()
-
         class _Response:
             def raise_for_status(self) -> None:
                 return None
 
             def json(self) -> dict:
-                return {"code": 0, "data": {"photoId": "photo_failed_1"}}
+                return {
+                    "code": 0,
+                    "data": {
+                        "photoId": "photo_failed_1",
+                        "status": "failed",
+                        "reason": "拍照失败",
+                    },
+                }
 
         class _Client:
             def __init__(self, timeout: float) -> None:
@@ -177,16 +172,6 @@ class DeviceCommandToolTest(unittest.IsolatedAsyncioTestCase):
                 return None
 
             async def post(self, url: str, json: dict):
-                async def _return_failure() -> None:
-                    await coordinator.resolve_failure(
-                        capture_request_id=json["captureRequestId"],
-                        photo_id="photo_failed_1",
-                        reason="拍照失败",
-                    )
-
-                import asyncio
-
-                asyncio.create_task(_return_failure())
                 return _Response()
 
         fake_httpx = types.SimpleNamespace(
@@ -197,8 +182,6 @@ class DeviceCommandToolTest(unittest.IsolatedAsyncioTestCase):
         )
         tool = DeviceCommandTool(
             api_url="http://example.test/agent/device/command",
-            photo_capture_coordinator=coordinator,
-            photo_wait_timeout_s=0.5,
         )
         tool.set_context(tenant_key="tenant-1", session_key="main:session-1", device_id=1)
 
@@ -212,8 +195,6 @@ class DeviceCommandToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["reason"], "拍照失败")
 
     async def test_capture_photo_returns_timeout_when_photo_times_out(self) -> None:
-        coordinator = PhotoCaptureCoordinator()
-
         class _Response:
             def raise_for_status(self) -> None:
                 return None
@@ -242,8 +223,6 @@ class DeviceCommandToolTest(unittest.IsolatedAsyncioTestCase):
         )
         tool = DeviceCommandTool(
             api_url="http://example.test/agent/device/command",
-            photo_capture_coordinator=coordinator,
-            photo_wait_timeout_s=0.01,
         )
         tool.set_context(tenant_key="tenant-1", session_key="main:session-1", device_id=1)
 
@@ -255,28 +234,6 @@ class DeviceCommandToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["action"], "photo_timeout")
         self.assertEqual(payload["photoId"], "photo_2")
         self.assertEqual(payload["status"], "timeout")
-
-    async def test_late_photo_after_timeout_is_recorded_only(self) -> None:
-        coordinator = PhotoCaptureCoordinator()
-        await coordinator.register(
-            capture_request_id="cap_timeout",
-            tenant_key="tenant-1",
-            session_key="main:session-1",
-        )
-        await coordinator.attach_photo_id("cap_timeout", "photo_late_1")
-
-        payload = await coordinator.wait_for_photo("cap_timeout", timeout_s=0.01)
-        self.assertIsNone(payload)
-
-        result = await coordinator.resolve_photo(
-            capture_request_id="cap_timeout",
-            photo_id="photo_late_1",
-            photo_url="https://example.test/late.jpg",
-        )
-
-        self.assertEqual(result["action"], "recorded_only")
-        self.assertEqual(result["reason"], "waiter_timeout")
-        self.assertEqual(result["photoUrl"], "https://example.test/late.jpg")
 
 
 class DeviceCommandNormalizeTest(unittest.TestCase):
@@ -343,118 +300,88 @@ class DeviceCommandNormalizeTest(unittest.TestCase):
 
 
 class DeviceContextParsingTest(unittest.TestCase):
-    def test_agent_chat_reads_device_fields(self) -> None:
-        ctx = resolve_agent_chat_context(
-            {
-                "tenant_key": "tenant-1",
-                "message": "把灯调亮一点",
-                "user_context": {"deviceCode": "mirror-1"},
-            }
-        )
+    def test_agent_ingress_reads_device_fields(self) -> None:
+        ctx = resolve_agent_ingress_context({
+            "message_type": "user_message",
+            "tenant_key": "tenant-1",
+            "message": "把灯调亮一点",
+            "device": {"deviceCode": "mirror-1"},
+        })
 
         self.assertEqual(ctx["device_code"], "mirror-1")
+        self.assertEqual(ctx["source"], "device")
+        self.assertEqual(ctx["prompt_surface"], "device")
 
-    def test_volcano_custom_reads_camel_case_device_fields(self) -> None:
-        ctx = resolve_volcano_context(
-            {
-                "custom": json.dumps({"user_id": "u1", "deviceId": "42", "deviceCode": "mirror-42"}),
-                "messages": [{"role": "user", "content": "拍一张照片"}],
-            },
-            {},
-        )
+    def test_agent_ingress_reads_camel_case_device_fields(self) -> None:
+        ctx = resolve_agent_ingress_context({
+            "message_type": "user_message",
+            "userId": "u1",
+            "message": "拍一张照片",
+            "device": {"deviceId": "42", "deviceCode": "mirror-42"},
+            "delivery": {"format": "openai_compatible"},
+        })
 
         self.assertEqual(ctx["device_id"], "42")
         self.assertEqual(ctx["device_code"], "mirror-42")
+        self.assertEqual(ctx["delivery_format"], "openai_compatible")
 
-    def test_volcano_internal_photo_return_disables_capture_photo(self) -> None:
-        ctx = resolve_volcano_context(
-            {
-                "custom": json.dumps({"user_id": "u1", "deviceId": "42"}),
-                "messages": [{"role": "user", "content": "【设备照片返回】刚才拍照结果回来了。"}],
-            },
-            {},
-        )
-
-        self.assertFalse(ctx["capture_photo_enabled"])
-
-    def test_volcano_custom_keeps_internal_main_session_id(self) -> None:
-        ctx = resolve_volcano_context(
-            {
-                "custom": json.dumps({"user_id": "334", "session_id": "main:session_334_x"}),
-                "messages": [{"role": "user", "content": "拍一张照片"}],
-            },
-            {},
-        )
+    def test_agent_ingress_keeps_internal_main_session_id(self) -> None:
+        ctx = resolve_agent_ingress_context({
+            "message_type": "user_message",
+            "tenant_key": "334",
+            "session_key": "main:session_334_x",
+            "message": "拍一张照片",
+        })
 
         self.assertEqual(ctx["tenant_key"], "334")
         self.assertEqual(ctx["session_key"], "main:session_334_x")
         self.assertEqual(ctx["origin_session_key"], "main:session_334_x")
 
-    def test_agent_chat_context_wraps_frontend_session_id_as_main_session(self) -> None:
-        ctx = resolve_agent_chat_context(
-            {
-                "user_id": "334",
-                "user_context": {"session_id": "session_334_1777472228080"},
-                "message": "拍一张照片",
-            }
-        )
+    def test_agent_ingress_wraps_frontend_session_id_as_main_session(self) -> None:
+        ctx = resolve_agent_ingress_context({
+            "message_type": "user_message",
+            "user_id": "334",
+            "session_id": "session_334_1777472228080",
+            "message": "拍一张照片",
+        })
 
         self.assertEqual(ctx["tenant_key"], "334")
         self.assertEqual(ctx["session_key"], "main:session_334_1777472228080")
         self.assertEqual(ctx["origin_session_key"], "main:session_334_1777472228080")
 
-    def test_agent_chat_context_wraps_numeric_tenant_frontend_session(self) -> None:
-        ctx = resolve_agent_chat_context(
-            {
-                "user_id": "290",
-                "session_id": "session_290_1770106399774_U992Dj",
-                "message": "拍一张照片",
-            }
-        )
+    def test_agent_ingress_wraps_numeric_tenant_frontend_session(self) -> None:
+        ctx = resolve_agent_ingress_context({
+            "message_type": "user_message",
+            "user_id": "290",
+            "session_id": "session_290_1770106399774_U992Dj",
+            "message": "拍一张照片",
+        })
 
         self.assertEqual(ctx["tenant_key"], "290")
         self.assertEqual(ctx["session_key"], "main:session_290_1770106399774_U992Dj")
         self.assertEqual(ctx["origin_session_key"], "main:session_290_1770106399774_U992Dj")
 
-    def test_agent_chat_context_does_not_double_wrap_internal_session_key(self) -> None:
-        ctx = resolve_agent_chat_context(
-            {
-                "user_id": "334",
-                "session_id": "skin_diary:334",
-                "message": "看看肌肤日记",
-            }
-        )
+    def test_agent_ingress_does_not_double_wrap_internal_session_key(self) -> None:
+        ctx = resolve_agent_ingress_context({
+            "message_type": "user_message",
+            "user_id": "334",
+            "session_id": "skin_diary:334",
+            "message": "看看肌肤日记",
+        })
 
         self.assertEqual(ctx["session_key"], "skin_diary:334")
         self.assertEqual(ctx["origin_session_key"], "main:334")
 
-    def test_agent_chat_subagent_context_uses_explicit_parent_main_session(self) -> None:
-        ctx = resolve_agent_chat_context(
-            {
-                "user_id": "290",
-                "session_id": "skin_diary:290",
-                "origin_session_id": "session_290_1770106399774_U992Dj",
-                "message": "看看肌肤日记",
-            }
-        )
+    def test_agent_ingress_subagent_context_uses_explicit_origin_main_session(self) -> None:
+        ctx = resolve_agent_ingress_context({
+            "message_type": "user_message",
+            "user_id": "290",
+            "session_id": "skin_diary:290",
+            "origin_session_id": "session_290_1770106399774_U992Dj",
+            "message": "看看肌肤日记",
+        })
 
         self.assertEqual(ctx["session_key"], "skin_diary:290")
-        self.assertEqual(ctx["origin_session_key"], "main:session_290_1770106399774_U992Dj")
-
-    def test_volcano_subagent_context_uses_explicit_parent_main_session(self) -> None:
-        ctx = resolve_volcano_context(
-            {
-                "custom": json.dumps({
-                    "user_id": "290",
-                    "session_id": "deep_report:290",
-                    "originSessionId": "session_290_1770106399774_U992Dj",
-                }),
-                "messages": [{"role": "user", "content": "解读报告"}],
-            },
-            {},
-        )
-
-        self.assertEqual(ctx["session_key"], "deep_report:290")
         self.assertEqual(ctx["origin_session_key"], "main:session_290_1770106399774_U992Dj")
 
     def test_event_stream_can_share_session_normalization_contract(self) -> None:

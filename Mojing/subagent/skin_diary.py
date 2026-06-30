@@ -90,7 +90,7 @@ class SkinDiarySubagent(SubagentBase):
         self._workspace_soul = load_workspace_section("SOUL.md")
         self._compliance = load_compliance()
 
-        from Mojing.agent.cold_path import ColdPathHook
+        from Mojing.agent.main.cold_path import ColdPathHook
         from Mojing.subagent.skin_diary_postprocess import SkinDiaryPostprocessHook
 
         self._postprocess_hook: PostrunHook = SkinDiaryPostprocessHook(
@@ -176,7 +176,7 @@ class SkinDiarySubagent(SubagentBase):
             skin_profile_repo=self._skin_profile_repo,
             result_repo=self._result_repo,
             cabinet_repo=self._skincare_cabinet_repo,
-            weather_service=self._weather_service,
+            weather_service=getattr(self, "_weather_service", None),
             crop_endpoint_url=self._crop_endpoint_url,
             crop_timeout_s=self._crop_timeout_s,
         ))

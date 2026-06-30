@@ -27,13 +27,13 @@ from simpleclaw.core.messages import AssistantMessage, ToolCall, ToolResultMessa
 from simpleclaw.llm.base import LLMProvider
 from simpleclaw.memory.ledger import MemoryLedgerRecord
 from simpleclaw.memory.ledger_store import MemoryLedgerStore
-from Mojing.agent.capabilities import AgentCapabilities
+from Mojing.agent.shared.capabilities import AgentCapabilities
 from Mojing.storage.session_repo import SessionRepository
 from Mojing.storage.tenant_state_repo import TenantStateRepository
 
 if TYPE_CHECKING:
-    from Mojing.agent.main_agent import MainAgent
-    from Mojing.agent.memory_extract import ExtractCallback
+    from Mojing.agent.main.main_agent import MainAgent
+    from Mojing.agent.memory.memory_extract import ExtractCallback
 
 class SessionStore:
     def __init__(

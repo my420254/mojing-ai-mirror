@@ -44,7 +44,7 @@ from simpleclaw.subagent.base import SubagentBase
 from simpleclaw.subagent.runner import SubagentRunner
 from simpleclaw.subagent.runtime import SubagentRunRequest, SubagentRunResult
 
-from Mojing.agent.first_token import (
+from Mojing.agent.main.first_token import (
     build_first_token_continuation_instruction,
     build_first_token_context_message,
     build_first_token_user_message,
@@ -55,7 +55,7 @@ from Mojing.storage.session_repo import SessionRepository
 
 if TYPE_CHECKING:
     from simpleclaw.runtime.services import RuntimeServices
-    from Mojing.agent.memory_extract import ExtractCallback
+    from Mojing.agent.memory.memory_extract import ExtractCallback
     from Mojing.storage.session_store import SessionStore
 
 
@@ -326,7 +326,7 @@ class SubagentStore:
             report_id:    可选的深度报告 ID；仅深度报告子 Agent 会消费，
                           其他子 Agent 忽略。缺省时子 Agent 走 latest fallback。
             first_token_agent:
-                          可选的旁路 first_token_llm；仅直连 /agent/chat 传入，
+                          可选的旁路 first_token_llm；仅直连 /agent/ingress 传入，
                           后台 subagent_dispatch 不启用。
             on_prompt_messages:
                           可选调试观察回调。每次子 Agent 调用主模型前，
@@ -500,8 +500,8 @@ class SubagentStore:
                     main_separator_pending = False
                 if on_token is not None:
                     await on_token(visible_token)
-                # Direct /agent/chat calls already stream tokens through on_token.
-                # EventHub is only for background subagent_dispatch output.
+                # Direct /agent/ingress calls already stream tokens through on_token.
+                # Background callers may optionally provide their own progress sink.
                 if on_token is None and self._publish_fn is not None:
                     await self._publish_fn(
                         tenant_key,

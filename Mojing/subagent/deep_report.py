@@ -81,7 +81,7 @@ class DeepReportSubagent(SubagentBase):
         self._workspace_soul = load_workspace_section("SOUL.md")
         self._compliance = load_compliance()
 
-        from Mojing.agent.cold_path import ColdPathHook
+        from Mojing.agent.main.cold_path import ColdPathHook
         from Mojing.subagent.deep_report_postprocess import DeepReportPostprocessHook
 
         self._postprocess_hook: PostrunHook = DeepReportPostprocessHook(

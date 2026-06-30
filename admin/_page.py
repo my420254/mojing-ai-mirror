@@ -819,10 +819,6 @@ async function putPrompt(key, content) {
 
 // ── Tab 2: chat ────────────────────────────────────────────────────────────
 function ms(t) { return t.toFixed(0) + ' ms'; }
-let _chatEventsSource = null;
-let _cronBubble = null;
-let _cronText = '';
-
 function setText(id, text) {
   const el = document.getElementById(id);
   if (el) el.textContent = text;
@@ -900,47 +896,6 @@ function chatSessionKey() {
   return 'main:' + t;
 }
 
-function connectChatEvents() {
-  const tenant = (document.getElementById('chat-tenant').value || '').trim() || 'admin_debug';
-  const sessionKey = chatSessionKey();
-  if (_chatEventsSource) {
-    _chatEventsSource.close();
-    _chatEventsSource = null;
-  }
-  _cronBubble = null;
-  _cronText = '';
-  const url = '/events/stream?tenant_key=' + encodeURIComponent(tenant)
-    + '&session_key=' + encodeURIComponent(sessionKey);
-  _chatEventsSource = new EventSource(url);
-  _chatEventsSource.onopen = () => {
-    console.debug('[chat-events] connected', {tenant, sessionKey});
-  };
-  _chatEventsSource.onerror = () => {
-    console.debug('[chat-events] disconnected/retrying', {tenant, sessionKey});
-  };
-  _chatEventsSource.onmessage = e => {
-    let evt;
-    try { evt = JSON.parse(e.data); } catch(_) { return; }
-    if (evt.source !== 'cron') return;
-    if (evt.type === 'chunk' && evt.text) {
-      if (!_cronBubble) {
-        const row = appendMsgRow('assistant');
-        _cronBubble = row.bubbleEl;
-        if (row.metaEl) row.metaEl.textContent = 'cron reminder';
-      }
-      _cronText += evt.text;
-      _cronBubble.textContent = _cronText;
-      document.getElementById('chat-messages').scrollTop = 9999;
-    } else if (evt.type === 'done') {
-      _cronBubble = null;
-      _cronText = '';
-      setTimeout(() => { loadChatHistory(); refreshDynamicState(); }, 800);
-    } else if (evt.type === 'error') {
-      appendMsg('system', 'Cron error: ' + (evt.error || 'unknown'));
-    }
-  };
-}
-
 async function sendChat() {
   const input = document.getElementById('chat-input');
   const mediaInput = document.getElementById('chat-media');
@@ -965,11 +920,17 @@ async function sendChat() {
   let ftChunks = 0;
   let mainChunks = 0;
 
-  const requestBody = { user_id: tenant, message: msg };
+  const requestBody = {
+    message_type: 'user_message',
+    source: 'app',
+    tenant_key: tenant,
+    message: msg,
+    delivery: { mode: 'sse', format: 'mojing' },
+  };
   if (mediaUrl) requestBody.media = [mediaUrl];
 
   try {
-    const r = await fetch('/agent/chat', {
+    const r = await fetch('/agent/ingress', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify(requestBody),
@@ -1297,7 +1258,6 @@ function updateSessionLabel() {
   const sk = chatSessionKey();
   const el = document.getElementById('chat-session-label');
   if (el) el.textContent = 'session: ' + sk;
-  connectChatEvents();
   refreshProfile();
   loadChatHistory();
   refreshContextHistory();
@@ -1718,10 +1678,17 @@ async function sendSkinDiaryChat() {
   document.getElementById('sd-send-btn').disabled = true;
 
   try {
-    const r = await fetch('/agent/chat', {
+    const r = await fetch('/agent/ingress', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ user_id: tenant, message: msg, session_id: 'skin_diary:' + tenant }),
+      body: JSON.stringify({
+        message_type: 'user_message',
+        source: 'app',
+        tenant_key: tenant,
+        message: msg,
+        session_key: 'skin_diary:' + tenant,
+        delivery: { mode: 'sse', format: 'mojing' },
+      }),
     });
     sysRow.remove();
     if (!r.ok) {
@@ -1948,9 +1915,16 @@ async function sendDeepReportChat() {
   document.getElementById('dr-send-btn').disabled = true;
 
   try {
-    const payload = { user_id: tenant, message: msg, session_id: 'deep_report:' + tenant };
+    const payload = {
+      message_type: 'user_message',
+      source: 'app',
+      tenant_key: tenant,
+      message: msg,
+      session_key: 'deep_report:' + tenant,
+      delivery: { mode: 'sse', format: 'mojing' },
+    };
     if (reportId) payload.report_id = reportId;
-    const r = await fetch('/agent/chat', {
+    const r = await fetch('/agent/ingress', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify(payload),

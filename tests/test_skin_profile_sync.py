@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from Mojing.agent.skin_profile_sync import (
+from Mojing.agent.skin.skin_profile_sync import (
     extract_existing_block,
     extract_skin_summary,
     merge_skin_section,

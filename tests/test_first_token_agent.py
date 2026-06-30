@@ -1,7 +1,7 @@
 import asyncio
 from pathlib import Path
 
-from Mojing.agent.first_token import (
+from Mojing.agent.main.first_token import (
     _build_shared_context,
     _infer_agent_lane,
     _normalize_opener,

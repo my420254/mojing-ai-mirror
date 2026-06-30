@@ -214,8 +214,8 @@ def test_scenario_suite_payload_supports_v1_device_entry() -> None:
 
     assert payload["replay"] == {
         "replay_surface": "v1_device",
-        "protocol": "v1_chat_completions",
-        "endpoint": "/v1/chat/completions",
+        "protocol": "agent_ingress",
+        "endpoint": "/agent/ingress",
         "prompt_surface": "device",
         "device_id": "dev_001",
         "device_code": "mirror_001",

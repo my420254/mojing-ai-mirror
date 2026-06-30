@@ -13,8 +13,8 @@ def test_device_onboarding_photo_consent_turn_only_dispatches_capture() -> None:
     assertions = consent_turn["hard_assertions"]
     observe_text = "\n".join(consent_turn["observe"])
 
-    assert scenario["protocol"] == "v1_chat_completions"
-    assert scenario["endpoint"] == "/v1/chat/completions"
+    assert scenario["protocol"] == "agent_ingress"
+    assert scenario["endpoint"] == "/agent/ingress"
     assert {"reply_non_empty": True} in assertions
     assert {"first_token_non_empty": True} in assertions
     assert {"main_reply_non_empty": True} in assertions

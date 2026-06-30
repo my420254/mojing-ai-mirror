@@ -75,6 +75,27 @@ class ChangingAttentionProvider:
         ]
 
 
+class MultiSubjectAttentionProvider:
+    def __init__(self) -> None:
+        self.values = {
+            "task_a": "v1",
+            "task_b": "v1",
+        }
+
+    async def collect_attention(self, ctx: ContextBuildContext) -> list[AttentionPacket]:
+        del ctx
+        return [
+            AttentionPacket(
+                content=f"{subject} {value}",
+                source="runtime_task",
+                placement="after_history",
+                lifetime="until_changed",
+                metadata={"emission_key": subject},
+            )
+            for subject, value in self.values.items()
+        ]
+
+
 class PeriodicAttentionProvider:
     async def collect_attention(self, ctx: ContextBuildContext) -> list[AttentionPacket]:
         del ctx
@@ -174,6 +195,26 @@ class ContextProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any(m.get("content") == "topic reminder v1" for m in first))
         self.assertFalse(any(m.get("content") == "topic reminder v1" for m in second))
         self.assertTrue(any(m.get("content") == "topic reminder v2" for m in third))
+
+    async def test_until_changed_attention_uses_subject_key(self):
+        provider = MultiSubjectAttentionProvider()
+        builder = ContextBuilder(
+            ["stable"],
+            attention_providers=[provider],
+            tenant_key="tenant_a",
+        )
+
+        first = await builder.build([UserMessage("hello")])
+        second = await builder.build([UserMessage("again")])
+        provider.values["task_b"] = "v2"
+        third = await builder.build([UserMessage("changed")])
+
+        self.assertTrue(any(m.get("content") == "task_a v1" for m in first))
+        self.assertTrue(any(m.get("content") == "task_b v1" for m in first))
+        self.assertFalse(any(m.get("content") == "task_a v1" for m in second))
+        self.assertFalse(any(m.get("content") == "task_b v1" for m in second))
+        self.assertFalse(any(m.get("content") == "task_a v1" for m in third))
+        self.assertTrue(any(m.get("content") == "task_b v2" for m in third))
 
     async def test_periodic_attention_is_emitted_on_interval(self):
         builder = ContextBuilder(

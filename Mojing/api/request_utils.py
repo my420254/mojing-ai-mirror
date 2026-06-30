@@ -1,20 +1,25 @@
-"""Mojing API 端点的请求载荷标准化处理。
-
-两个入口函数：
-  resolve_agent_chat_context(payload)          — 用于 POST /agent/chat
-  resolve_volcano_context(payload, headers)    — 用于 POST /v1/chat/completions
-"""
+"""Request payload normalization for POST /agent/ingress."""
 
 from __future__ import annotations
 
-import base64
-import json
 import re
 from typing import Any
 
 _IMAGE_LINE_RE = re.compile(r"^(?:\s*\[图片\]\s*)+(\S+)\s*$")
 _INTERNAL_SESSION_PREFIXES = ("main:", "skin_diary:", "deep_report:")
 _MAIN_SESSION_PREFIX = "main:"
+
+
+def _pick(mapping: dict[str, Any], *keys: str) -> Any:
+    for key in keys:
+        value = mapping.get(key)
+        if value is not None and str(value).strip():
+            return value
+    return None
+
+
+def _as_dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
 
 
 def _dedupe_media(media: list[str]) -> list[str]:
@@ -30,7 +35,7 @@ def _dedupe_media(media: list[str]) -> list[str]:
 
 
 def _split_image_markers(message: str, media: list[str]) -> tuple[str, list[str]]:
-    """把 admin UI 里显示用的 [图片] URL 行归一化到 media 字段。"""
+    """Normalize admin/debug `[图片] URL` lines into the media field."""
     text_lines: list[str] = []
     merged_media = list(media)
     for line in str(message or "").splitlines():
@@ -42,235 +47,158 @@ def _split_image_markers(message: str, media: list[str]) -> tuple[str, list[str]
     return "\n".join(text_lines).strip(), _dedupe_media(merged_media)
 
 
-def normalize_session_key(raw_session: Any, user_id: str) -> str:
+def normalize_session_key(raw_session: Any, tenant_key: str) -> str:
     """Normalize a route/session id to the internal session namespace."""
     raw = str(raw_session or "").strip()
     if not raw:
-        return f"main:{user_id}"
+        return f"main:{tenant_key}"
     if raw.startswith(_INTERNAL_SESSION_PREFIXES):
         return raw
     return f"main:{raw}"
 
 
-def normalize_origin_session_key(raw_origin_session: Any, user_id: str, *, session_key: str = "") -> str:
-    """Normalize the parent business session used by external tools.
-
-    `session_key` routes the current turn and may point at a subagent lane.
-    `origin_session_key` is always the main session external services should
-    bind to, such as image analysis and deep report generation.
-    """
+def normalize_origin_session_key(raw_origin_session: Any, tenant_key: str, *, session_key: str = "") -> str:
+    """Normalize the main business session used by external tools."""
     raw = str(raw_origin_session or "").strip()
     if raw:
         if raw.startswith(_MAIN_SESSION_PREFIX):
             return raw
         if raw.startswith(_INTERNAL_SESSION_PREFIXES):
-            return f"main:{user_id}"
+            return f"main:{tenant_key}"
         return f"main:{raw}"
 
     current = str(session_key or "").strip()
     if current.startswith(_MAIN_SESSION_PREFIX):
         return current
-    return f"main:{user_id}"
+    return f"main:{tenant_key}"
 
 
-# ---------------------------------------------------------------------------
-# /agent/chat
-# ---------------------------------------------------------------------------
+def resolve_agent_ingress_context(payload: dict[str, Any]) -> dict[str, Any]:
+    """Normalize the unified Mojing ingress request.
 
-def resolve_agent_chat_context(payload: dict[str, Any]) -> dict[str, Any]:
-    """将 /agent/chat 请求体标准化为统一的上下文字典。
+    The public ingress contract intentionally accepts only:
+      - user_message
+      - system_activation
 
-    tenant_key = user_id（在魔镜模型中，用户即租户）
-    session_key = main:{session_id}；未传 session_id 时为 "main:{user_id}"。
-    已经带 main:/skin_diary:/deep_report: 前缀的内部 session_key 不重复拼接。
+    Legacy `/agent/chat` and `/v1/chat/completions` payload shapes are no
+    longer normalized here.
     """
-    user_id = str(payload.get("user_id") or payload.get("tenant_key") or "__default__")
-    user_context = payload.get("user_context") or {}
-    raw_session = (
-        payload.get("session_id")
-        or payload.get("session_key")
-        or payload.get("backend_session_id")
-        or payload.get("backendSessionId")
-        or user_context.get("session_id")
-        or user_context.get("session_key")
-        or user_context.get("backend_session_id")
-        or user_context.get("backendSessionId")
+    message_type = str(_pick(payload, "message_type", "messageType") or "user_message").strip()
+    if message_type not in {"user_message", "system_activation"}:
+        raise ValueError(f"unsupported message_type: {message_type}")
+
+    if message_type == "system_activation":
+        return _resolve_system_activation_ingress_context(payload)
+    return _resolve_user_message_ingress_context(payload)
+
+
+def _resolve_user_message_ingress_context(payload: dict[str, Any]) -> dict[str, Any]:
+    device = _as_dict(payload.get("device"))
+    delivery = _as_dict(payload.get("delivery"))
+
+    tenant_key = str(_pick(payload, "tenant_key", "tenantKey", "user_id", "userId") or "__default__")
+    session_key = normalize_session_key(
+        _pick(payload, "session_key", "sessionKey", "session_id", "sessionId"),
+        tenant_key,
     )
-    session_key = normalize_session_key(raw_session, user_id)
-    raw_origin_session = (
-        payload.get("origin_session_id")
-        or payload.get("originSessionId")
-        or payload.get("origin_session_key")
-        or payload.get("originSessionKey")
-        or payload.get("backend_session_id")
-        or payload.get("backendSessionId")
-        or payload.get("parent_session_id")
-        or payload.get("parentSessionId")
-        or payload.get("parent_session_key")
-        or payload.get("parentSessionKey")
-        or user_context.get("origin_session_id")
-        or user_context.get("originSessionId")
-        or user_context.get("origin_session_key")
-        or user_context.get("originSessionKey")
-        or user_context.get("backend_session_id")
-        or user_context.get("backendSessionId")
-        or user_context.get("parent_session_id")
-        or user_context.get("parentSessionId")
-        or user_context.get("parent_session_key")
-        or user_context.get("parentSessionKey")
+    origin_session_key = normalize_origin_session_key(
+        _pick(payload, "origin_session_key", "originSessionKey", "origin_session_id", "originSessionId"),
+        tenant_key,
+        session_key=session_key,
     )
-    origin_session_key = normalize_origin_session_key(raw_origin_session, user_id, session_key=session_key)
 
     media: list[str] = []
-    # 兼容三种字段名（向后兼容，逐步统一）：
-    #   payload["image"]        — 单条 URL（旧字段）
-    #   payload["image_base64"] — 单条 base64（旧字段）
-    #   payload["media"]        — URL 数组（admin 前端 / 通用客户端）
-    if payload.get("image"):
-        media.append(str(payload["image"]))
-    if payload.get("image_base64"):
-        media.append(f"data:image/jpeg;base64,{payload['image_base64']}")
-    if isinstance(payload.get("media"), list):
-        for item in payload["media"]:
+    for key in ("media", "images"):
+        value = payload.get(key)
+        if not isinstance(value, list):
+            continue
+        for item in value:
             if isinstance(item, str) and item.strip():
                 media.append(item.strip())
 
-    message, media = _split_image_markers(str(payload.get("message") or ""), media)
-    device_id = payload.get("device_id") or payload.get("deviceId") or user_context.get("device_id") or user_context.get("deviceId")
-    device_code = payload.get("device_code") or payload.get("deviceCode") or user_context.get("device_code") or user_context.get("deviceCode")
+    message = str(_pick(payload, "message", "content", "text") or "")
+    message, media = _split_image_markers(message, media)
 
-    # 深度报告子 Agent 专用：前端可显式指定要解读的报告 ID（兼容 snake / camel）
-    # 一次性归一化：兼容字面 "0"、空白字符串、None、缺省键。
-    raw_report_id = payload.get("report_id") or payload.get("reportId") or ""
-    report_id = str(raw_report_id).strip() or None
+    device_id = _pick(payload, "device_id", "deviceId") or _pick(device, "device_id", "deviceId")
+    device_code = _pick(payload, "device_code", "deviceCode") or _pick(device, "device_code", "deviceCode")
+
+    source = str(payload.get("source") or ("device" if device_id or device_code else "app")).strip() or "app"
+    delivery_format = str(
+        _pick(delivery, "format")
+        or _pick(payload, "delivery_format", "deliveryFormat")
+        or ("openai_compatible" if source == "device" else "mojing")
+    ).strip()
+    delivery_mode = str(
+        _pick(delivery, "mode")
+        or _pick(payload, "delivery_mode", "deliveryMode")
+        or "sse"
+    ).strip()
+    prompt_surface = str(
+        _pick(payload, "prompt_surface", "promptSurface")
+        or ("device" if source == "device" else "app")
+    ).strip() or "app"
 
     return {
-        "tenant_key":   user_id,
-        "session_key":  session_key,
+        "message_type": "user_message",
+        "source": source,
+        "tenant_key": tenant_key,
+        "session_key": session_key,
         "origin_session_key": origin_session_key,
-        "message":      message,
-        "message_id":   payload.get("message_id"),
-        "media":        media,
-        "device_id":    device_id,
-        "device_code":  device_code,
-        "prompt_surface": "app",
-        "user_context": user_context,
-        "report_id":    report_id,
-        "stream":       payload.get("stream", True),
+        "message": message,
+        "message_id": _pick(payload, "message_id", "messageId"),
+        "media": _dedupe_media(media),
+        "device_id": device_id,
+        "device_code": device_code,
+        "prompt_surface": prompt_surface,
+        "capture_photo_enabled": _coerce_bool(
+            _pick(payload, "capture_photo_enabled", "capturePhotoEnabled"),
+            default=True,
+        ),
+        "report_id": str(_pick(payload, "report_id", "reportId") or "").strip() or None,
+        "delivery_mode": delivery_mode,
+        "delivery_format": delivery_format,
+        "model": str(_pick(payload, "model") or _pick(delivery, "model") or ""),
+        "metadata": payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {},
     }
 
 
-# ---------------------------------------------------------------------------
-# /v1/chat/completions
-# ---------------------------------------------------------------------------
-
-def resolve_volcano_context(
-    payload: dict[str, Any],
-    headers: dict[str, str],
-) -> dict[str, Any]:
-    """将 /v1/chat/completions 请求标准化为统一的上下文字典。
-
-    user_id 和 device_id 来自 `custom` 字段（JSON 字符串）。
-    用户消息从 messages 数组中提取（取最后一条 user 轮次）。
-    """
-    # --- custom 字段（JSON 字符串）---
-    custom_raw = payload.get("custom") or "{}"
-    try:
-        custom: dict = json.loads(custom_raw) if isinstance(custom_raw, str) else custom_raw
-    except Exception:
-        custom = {}
-
-    user_id = str(custom.get("user_id") or "__default__")
-    device_id = custom.get("device_id") or custom.get("deviceId")
-    device_code = custom.get("device_code") or custom.get("deviceCode")
-    capture_photo_enabled = _coerce_bool(
-        custom.get("capture_photo_enabled", custom.get("capturePhotoEnabled", True)),
-        default=True,
+def _resolve_system_activation_ingress_context(payload: dict[str, Any]) -> dict[str, Any]:
+    tenant_key = str(_pick(payload, "tenant_key", "tenantKey", "user_id", "userId") or "__default__")
+    session_key = normalize_session_key(
+        _pick(payload, "session_key", "sessionKey", "session_id", "sessionId"),
+        tenant_key,
     )
-    raw_session = (
-        custom.get("session_id")
-        or custom.get("session_key")
-        or custom.get("backend_session_id")
-        or custom.get("backendSessionId")
-        or payload.get("session_id")
-        or payload.get("session_key")
-        or payload.get("backend_session_id")
-        or payload.get("backendSessionId")
-    )
-    session_key = normalize_session_key(raw_session, user_id)
-    raw_origin_session = (
-        custom.get("origin_session_id")
-        or custom.get("originSessionId")
-        or custom.get("origin_session_key")
-        or custom.get("originSessionKey")
-        or custom.get("backend_session_id")
-        or custom.get("backendSessionId")
-        or custom.get("parent_session_id")
-        or custom.get("parentSessionId")
-        or custom.get("parent_session_key")
-        or custom.get("parentSessionKey")
-        or payload.get("origin_session_id")
-        or payload.get("originSessionId")
-        or payload.get("origin_session_key")
-        or payload.get("originSessionKey")
-        or payload.get("backend_session_id")
-        or payload.get("backendSessionId")
-        or payload.get("parent_session_id")
-        or payload.get("parentSessionId")
-        or payload.get("parent_session_key")
-        or payload.get("parentSessionKey")
-    )
-    origin_session_key = normalize_origin_session_key(raw_origin_session, user_id, session_key=session_key)
-
-    # --- 从 messages 数组中提取最后一条用户消息 ---
-    message = ""
-    media: list[str] = []
-    for msg in reversed(payload.get("messages") or []):
-        if not isinstance(msg, dict) or msg.get("role") != "user":
-            continue
-        content = msg.get("content")
-        if isinstance(content, str):
-            message = content.strip()
-        elif isinstance(content, list):
-            texts: list[str] = []
-            for part in content:
-                if not isinstance(part, dict):
-                    continue
-                if part.get("type") == "text":
-                    texts.append(part.get("text") or "")
-                elif part.get("type") == "image_url":
-                    url = (part.get("image_url") or {}).get("url") or ""
-                    if url:
-                        media.append(url)
-            message = " ".join(texts).strip()
-        break
-
-    message, media = _split_image_markers(message, media)
-    if "【设备照片返回】" in message:
-        capture_photo_enabled = False
-
-    # --- X-Biz-Trace-Info 请求头（base64 编码的 JSON）---
-    trace_info = None
-    raw_trace = headers.get("x-biz-trace-info") or headers.get("X-Biz-Trace-Info")
-    if raw_trace:
-        try:
-            trace_info = json.loads(base64.b64decode(raw_trace).decode())
-        except Exception:
-            pass
+    activation_payload = _as_dict(payload.get("payload_json") or payload.get("payload"))
+    source_type = str(_pick(payload, "source_type", "sourceType", "source") or "system").strip()
+    task_id = str(_pick(payload, "task_id", "taskId", "source_id", "sourceId") or "").strip()
+    activation_kind = str(_pick(payload, "activation_kind", "activationKind") or "system_activation").strip()
 
     return {
-        "tenant_key":  user_id,
+        "message_type": "system_activation",
+        "source": source_type,
+        "tenant_key": tenant_key,
         "session_key": session_key,
-        "origin_session_key": origin_session_key,
-        "user_id":     user_id,
-        "device_id":   device_id,
-        "device_code": device_code,
-        "capture_photo_enabled": capture_photo_enabled,
-        "prompt_surface": "device",
-        "message":     message,
-        "media":       media,
-        "trace_info":  trace_info,
-        "model":       payload.get("model") or "",
+        "activation_kind": activation_kind,
+        "task_id": task_id,
+        "summary": str(payload.get("summary") or activation_payload.get("summary") or activation_kind),
+        "reminder_text": str(
+            _pick(payload, "reminder_text", "reminderText", "message", "content")
+            or _pick(activation_payload, "reminder_text", "reminderText")
+            or ""
+        ),
+        "source_type": source_type,
+        "source_id": _pick(payload, "source_id", "sourceId") or task_id or None,
+        "source_session_key": _pick(payload, "source_session_key", "sourceSessionKey"),
+        "business_ref_type": _pick(payload, "business_ref_type", "businessRefType"),
+        "business_ref_id": _pick(payload, "business_ref_id", "businessRefId"),
+        "priority": str(payload.get("priority") or "low"),
+        "delivery_policy": str(_pick(payload, "delivery_policy", "deliveryPolicy") or "best_effort"),
+        "preempt_policy": str(
+            _pick(payload, "preempt_policy", "preemptPolicy")
+            or "drop_if_session_busy_or_user_arrives"
+        ),
+        "dedupe_key": _pick(payload, "dedupe_key", "dedupeKey"),
+        "payload_json": activation_payload,
     }
 
 

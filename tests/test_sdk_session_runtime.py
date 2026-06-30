@@ -19,12 +19,14 @@ sys.modules.setdefault("httpx", types.SimpleNamespace(AsyncClient=object))
 
 from simpleclaw.core.messages import AssistantMessage, UserMessage
 from simpleclaw.llm.chunks import TextChunk, ToolCallChunk
+from simpleclaw.runtime.completion import RuntimeCompletionEvent
 from simpleclaw.runtime.system_activation import SystemActivationRequest
 from simpleclaw.subagent.runtime import SubagentRunRequest, SubagentRunResult
 from simpleclaw.context.builder import ContextBuilder
 from simpleclaw.sdk import (
     AgentDefinition,
     AgentRuntimeBuilder,
+    AgentTurnContext,
     SubagentDefinition,
     SubagentDispatchRequest,
     SubagentToolPolicy,
@@ -77,6 +79,36 @@ class ContextEchoTool(Tool):
         session_key = getattr(self, "_session_key", None)
         self.seen.append((tenant_key, session_key))
         return ToolResult(content=f"{tenant_key}:{session_key}")
+
+
+class ProfileAwareAssembler:
+    def __init__(self) -> None:
+        self.turn_contexts: list[AgentTurnContext] = []
+
+    async def build_context_builder(
+        self,
+        definition: AgentDefinition,
+        turn_context: AgentTurnContext,
+        **_,
+    ) -> ContextBuilder:
+        del definition
+        self.turn_contexts.append(turn_context)
+        surface = str(turn_context.metadata.get("surface") or "app")
+        return ContextBuilder(
+            stable_sections=[f"You are running on {surface} surface."],
+            tenant_key=turn_context.tenant_key,
+            cache_lane=turn_context.agent_name,
+            cache_session_key=turn_context.session_key,
+        )
+
+    async def build_tool_registry(
+        self,
+        definition: AgentDefinition,
+        turn_context: AgentTurnContext,
+        **_,
+    ) -> ToolRegistry:
+        del definition, turn_context
+        return ToolRegistry()
 
 
 class FakeMemory:
@@ -181,6 +213,79 @@ class SDKSessionRuntimeTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(snapshot.messages[1], AssistantMessage)
         self.assertEqual(snapshot.messages[1].content, "hello back")
 
+    async def test_runtime_completion_attention_is_sdk_assembled(self) -> None:
+        llm = FakeLLM(["completion noted"])
+        runtime = AgentRuntimeBuilder().add_agent(
+            AgentDefinition(
+                name="demo",
+                llm=llm,
+                stable_sections=["You are a concise test agent."],
+                enable_runtime_completions=True,
+            )
+        ).build()
+        event = RuntimeCompletionEvent(
+            tenant_key="tenant-1",
+            session_key="main:tenant-1",
+            task_id="task-1",
+            task_type="deep_report",
+            status="succeeded",
+            summary="deep report is ready",
+            reminder_text="tell user the report is ready",
+            dedupe_key="deep_report:tenant-1:task-1",
+            delivery_policy="notify_or_next_turn",
+        )
+        await runtime.stores.completion_event_store.upsert(event)
+        session = runtime.session(agent="demo", tenant_key="tenant-1", session_key="main:tenant-1")
+
+        result = await session.submit_user_message("any updates?")
+        stored = await runtime.stores.completion_event_store.get(event.event_id)
+
+        self.assertEqual(result.status, "delivered")
+        self.assertTrue(any(
+            "后台任务完成状态" in str(message.get("content"))
+            for message in llm.calls[0]
+        ))
+        self.assertIsNotNone(stored)
+        self.assertEqual(stored.consume_status, "consumed")
+        self.assertEqual(stored.consumed_by, "provider")
+
+    async def test_runtime_completion_router_uses_sdk_activation_ingress(self) -> None:
+        runtime = AgentRuntimeBuilder().add_agent(
+            AgentDefinition(
+                name="demo",
+                llm=FakeLLM(["activation should not drain"]),
+                stable_sections=["You are a concise test agent."],
+            )
+        ).build()
+        router = runtime.completion_router()
+
+        routed = await router.publish(RuntimeCompletionEvent(
+            tenant_key="tenant-1",
+            session_key="main:tenant-1",
+            task_id="task-1",
+            task_type="deep_report",
+            status="succeeded",
+            summary="deep report is ready",
+            reminder_text="tell user the report is ready",
+            dedupe_key="deep_report:tenant-1:task-1",
+            delivery_policy="notify_or_next_turn",
+        ))
+        ingress = await runtime.ingress_queue.store.get(routed.activation_ingress_id)
+        stored = await runtime.stores.completion_event_store.get(routed.event.event_id)
+
+        self.assertEqual(routed.decision.action, "system_activation")
+        self.assertIsNotNone(ingress)
+        self.assertEqual(ingress.status, "queued")  # type: ignore[union-attr]
+        self.assertEqual(ingress.message_type, "system_activation")  # type: ignore[union-attr]
+        self.assertIsNotNone(stored)
+        self.assertEqual(stored.consume_status, "routed")
+
+        await runtime.scheduler.drain("main:tenant-1")
+        consumed = await runtime.stores.completion_event_store.get(routed.event.event_id)
+        self.assertIsNotNone(consumed)
+        self.assertEqual(consumed.consume_status, "consumed")
+        self.assertEqual(consumed.consumed_by, "system_activation")
+
     async def test_submit_user_message_without_drain_returns_queued_receipt(self) -> None:
         runtime = AgentRuntimeBuilder().add_agent(
             AgentDefinition(
@@ -265,6 +370,38 @@ class SDKSessionRuntimeTest(unittest.IsolatedAsyncioTestCase):
         system_messages = [msg for msg in llm.calls[0] if msg.get("role") == "system"]
         self.assertEqual(len(system_messages), 1)
         self.assertIn("remembered dry skin preference", system_messages[0]["content"])
+
+    async def test_custom_agent_assembler_can_use_turn_metadata(self) -> None:
+        llm = FakeLLM(["profile aware"])
+        assembler = ProfileAwareAssembler()
+        runtime = AgentRuntimeBuilder().add_agent(
+            AgentDefinition(
+                name="demo",
+                llm=llm,
+                stable_sections=["This should be replaced by custom assembler."],
+                metadata={"business": "test"},
+            )
+        ).with_agent_assembler(assembler).build()
+        session = runtime.session(agent="demo", tenant_key="tenant-1", session_key="main:tenant-1")
+
+        result = await session.submit_user_message(
+            "hello",
+            payload_json={
+                "metadata": {"surface": "device"},
+                "origin_session_key": "main:origin",
+            },
+        )
+
+        self.assertEqual(result.status, "delivered")
+        self.assertEqual(len(assembler.turn_contexts), 1)
+        self.assertEqual(assembler.turn_contexts[0].agent_name, "demo")
+        self.assertEqual(assembler.turn_contexts[0].tenant_key, "tenant-1")
+        self.assertEqual(assembler.turn_contexts[0].session_key, "main:tenant-1")
+        self.assertEqual(assembler.turn_contexts[0].metadata["business"], "test")
+        self.assertEqual(assembler.turn_contexts[0].metadata["surface"], "device")
+        system_messages = [msg for msg in llm.calls[0] if msg.get("role") == "system"]
+        self.assertEqual(len(system_messages), 1)
+        self.assertIn("device surface", system_messages[0]["content"])
 
     async def test_work_items_are_assembled_into_prompt_attention_and_tools(self) -> None:
         llm = FakeLLM(["ready"])

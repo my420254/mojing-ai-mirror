@@ -86,10 +86,6 @@ def make_device_command_timeout_s() -> float:
     return float(os.getenv("DEVICE_COMMAND_TIMEOUT_S", "90"))
 
 
-def make_photo_capture_wait_timeout_s() -> float:
-    return max(1.0, float(os.getenv("PHOTO_CAPTURE_WAIT_TIMEOUT_S", "15")))
-
-
 def make_device_status_url() -> str:
     return os.getenv(
         "DEVICE_STATUS_API_URL",

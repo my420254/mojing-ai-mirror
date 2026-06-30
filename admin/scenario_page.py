@@ -350,8 +350,8 @@ input[type="file"] { padding: 7px; }
       <div>
         <label>测试入口</label>
         <select id="replay-surface" onchange="toggleReplaySurface()">
-          <option value="app_chat">App /agent/chat</option>
-          <option value="v1_device">硬件 V1 /v1/chat/completions</option>
+          <option value="app_chat">App /agent/ingress</option>
+          <option value="v1_device">硬件 /agent/ingress</option>
         </select>
       </div>
       <div>
@@ -558,8 +558,8 @@ function buildReplayEntryPayload() {
   if (surface === 'v1_device') {
     return {
       replay_surface: 'v1_device',
-      protocol: 'v1_chat_completions',
-      endpoint: '/v1/chat/completions',
+      protocol: 'agent_ingress',
+      endpoint: '/agent/ingress',
       prompt_surface: 'device',
       device_id: document.getElementById('device-id').value.trim(),
       device_code: document.getElementById('device-code').value.trim(),
@@ -567,8 +567,8 @@ function buildReplayEntryPayload() {
   }
   return {
     replay_surface: 'app_chat',
-    protocol: 'agent_chat',
-    endpoint: '/agent/chat',
+    protocol: 'agent_ingress',
+    endpoint: '/agent/ingress',
     prompt_surface: 'app',
   };
 }
@@ -1149,8 +1149,8 @@ function renderReport(report) {
   const turns = measuredTurns(report);
   const replay = report.replay || {};
   const entryLabel = replay.replay_surface === 'v1_device'
-    ? `硬件 V1 · ${replay.endpoint || '/v1/chat/completions'} · surface=${replay.prompt_surface || 'device'}`
-    : `App · ${replay.endpoint || '/agent/chat'} · surface=${replay.prompt_surface || 'app'}`;
+    ? `硬件 · ${replay.endpoint || '/agent/ingress'} · surface=${replay.prompt_surface || 'device'}`
+    : `App · ${replay.endpoint || '/agent/ingress'} · surface=${replay.prompt_surface || 'app'}`;
   document.getElementById('results').innerHTML = `
     <div class="section">
       <h2>Measured 对话</h2>
