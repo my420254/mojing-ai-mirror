@@ -47,3 +47,11 @@ class SessionIngressQueue:
 
     async def get_next_queued(self, session_key: str) -> SessionIngressItem | None:
         return await self._store.get_next_queued(session_key)
+
+    async def claim_next_queued(
+        self,
+        session_key: str,
+        *,
+        summary: str | None = None,
+    ) -> SessionIngressItem | None:
+        return await self._store.claim_next_queued(session_key, summary=summary)

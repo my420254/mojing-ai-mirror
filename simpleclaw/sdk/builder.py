@@ -15,8 +15,10 @@ from simpleclaw.sdk.stores import RuntimeStoreBundle
 from simpleclaw.sdk.turn_executor import DefaultSessionTurnExecutor
 
 if TYPE_CHECKING:
+    from simpleclaw.sdk.assembler import AgentAssembler
     from simpleclaw.runtime.task_queue import InMemoryTaskQueue, RedisTaskQueue
     from simpleclaw.runtime.task_state import RuntimeTaskStore
+    from simpleclaw.runtime.completion import RuntimeCompletionEventStore
     from simpleclaw.sdk.history import SessionHistoryStore
     from simpleclaw.subagent.execution import SubagentExecutionAdapter
     from simpleclaw.subagent.store import SubagentRunStore
@@ -32,6 +34,7 @@ class AgentRuntimeBuilder:
         self._stores: RuntimeStoreBundle | None = None
         self._runtime_services: RuntimeServices | None = None
         self._turn_executor: SessionTurnExecutor | None = None
+        self._agent_assembler: "AgentAssembler | None" = None
         self._subagent_execution_adapters: dict[str, list["SubagentExecutionAdapter"]] = {}
 
     def add_agent(self, definition: AgentDefinition) -> "AgentRuntimeBuilder":
@@ -58,6 +61,7 @@ class AgentRuntimeBuilder:
             session_ingress_store=current.session_ingress_store,
             session_history_store=current.session_history_store,
             session_turn_result_store=current.session_turn_result_store,
+            completion_event_store=current.completion_event_store,
             subagent_run_store=current.subagent_run_store,
             invocation_store=current.invocation_store,
             work_item_store=current.work_item_store,
@@ -77,6 +81,7 @@ class AgentRuntimeBuilder:
             session_ingress_store=current.session_ingress_store,
             session_history_store=current.session_history_store,
             session_turn_result_store=current.session_turn_result_store,
+            completion_event_store=current.completion_event_store,
             subagent_run_store=current.subagent_run_store,
             invocation_store=store,
             work_item_store=current.work_item_store,
@@ -92,6 +97,7 @@ class AgentRuntimeBuilder:
             session_ingress_store=current.session_ingress_store,
             session_history_store=current.session_history_store,
             session_turn_result_store=current.session_turn_result_store,
+            completion_event_store=current.completion_event_store,
             subagent_run_store=current.subagent_run_store,
             invocation_store=current.invocation_store,
             work_item_store=store,
@@ -107,6 +113,7 @@ class AgentRuntimeBuilder:
             session_ingress_store=current.session_ingress_store,
             session_history_store=store,
             session_turn_result_store=current.session_turn_result_store,
+            completion_event_store=current.completion_event_store,
             subagent_run_store=current.subagent_run_store,
             invocation_store=current.invocation_store,
             work_item_store=current.work_item_store,
@@ -122,7 +129,27 @@ class AgentRuntimeBuilder:
             session_ingress_store=current.session_ingress_store,
             session_history_store=current.session_history_store,
             session_turn_result_store=current.session_turn_result_store,
+            completion_event_store=current.completion_event_store,
             subagent_run_store=store,
+            invocation_store=current.invocation_store,
+            work_item_store=current.work_item_store,
+            action_usage_store=current.action_usage_store,
+        )
+        return self
+
+    def with_completion_event_store(
+        self,
+        store: "RuntimeCompletionEventStore | None",
+    ) -> "AgentRuntimeBuilder":
+        current = self._stores or RuntimeStoreBundle.in_memory()
+        self._stores = RuntimeStoreBundle(
+            task_queue=current.task_queue,
+            task_state_store=current.task_state_store,
+            session_ingress_store=current.session_ingress_store,
+            session_history_store=current.session_history_store,
+            session_turn_result_store=current.session_turn_result_store,
+            completion_event_store=store,
+            subagent_run_store=current.subagent_run_store,
             invocation_store=current.invocation_store,
             work_item_store=current.work_item_store,
             action_usage_store=current.action_usage_store,
@@ -131,6 +158,17 @@ class AgentRuntimeBuilder:
 
     def with_turn_executor(self, executor: SessionTurnExecutor) -> "AgentRuntimeBuilder":
         self._turn_executor = executor
+        return self
+
+    def with_agent_assembler(self, assembler: "AgentAssembler") -> "AgentRuntimeBuilder":
+        """Use a custom per-turn assembler for default SDK turn execution.
+
+        Applications with business-specific runtime profiles can use this hook
+        to decide how ContextBuilder and ToolRegistry are built for each turn.
+        It is ignored when with_turn_executor() supplies a fully custom turn
+        executor.
+        """
+        self._agent_assembler = assembler
         return self
 
     def with_subagent_execution_adapter(
@@ -160,6 +198,7 @@ class AgentRuntimeBuilder:
             raise RuntimeError("session ingress store is not configured")
         session_history_store = stores.session_history_store or fallback_stores.session_history_store
         session_turn_result_store = stores.session_turn_result_store or fallback_stores.session_turn_result_store
+        completion_event_store = stores.completion_event_store or fallback_stores.completion_event_store
         subagent_run_store = stores.subagent_run_store or fallback_stores.subagent_run_store
         work_item_store = stores.work_item_store or fallback_stores.work_item_store
         stores = RuntimeStoreBundle(
@@ -168,6 +207,7 @@ class AgentRuntimeBuilder:
             session_ingress_store=session_ingress_store,
             session_history_store=session_history_store,
             session_turn_result_store=session_turn_result_store,
+            completion_event_store=completion_event_store,
             subagent_run_store=subagent_run_store,
             invocation_store=stores.invocation_store,
             work_item_store=work_item_store,
@@ -177,6 +217,7 @@ class AgentRuntimeBuilder:
             definitions=self._definitions,
             stores=stores,
             runtime_services=runtime_services,
+            assembler=self._agent_assembler,
         )
         subagent_registries = {
             name: build_subagent_registry(definition)

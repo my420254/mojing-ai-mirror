@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from simpleclaw.llm.base import LLMProvider
     from simpleclaw.memory.base import Memory
     from simpleclaw.mcp import MCPHub, MCPResourceBinding
+    from simpleclaw.runtime.completion import RuntimeCompletionRenderer
     from simpleclaw.skills import SkillRegistry
     from simpleclaw.subagent.base import SubagentBase
     from simpleclaw.subagent.definition import SubagentDefinition
@@ -46,6 +47,8 @@ class AgentDefinition:
     dynamic_context_providers: list[DynamicContextProvider] = field(default_factory=list)
     attention_providers: list[AttentionProvider] = field(default_factory=list)
     attention_emission_store: "AttentionEmissionStore | None" = None
+    enable_runtime_completions: bool = False
+    runtime_completion_renderer: "RuntimeCompletionRenderer | None" = None
 
     # Long-term memory read path. The factory is called at session assembly time
     # so applications can bind tenant/session scoped stores without making

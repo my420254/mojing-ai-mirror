@@ -9,7 +9,7 @@ from simpleclaw.core.loop import ReactLoop
 from simpleclaw.runtime.session_ingress_protocol import SessionIngressItem
 from simpleclaw.runtime.services import RuntimeServices
 from simpleclaw.runtime.session_turn_result import SessionTurnResult
-from simpleclaw.sdk.assembly import build_context_builder, build_tool_registry
+from simpleclaw.sdk.assembler import AgentAssembler, AgentTurnContext, DefaultAgentAssembler
 from simpleclaw.sdk.definition import AgentDefinition
 from simpleclaw.sdk.stores import RuntimeStoreBundle
 
@@ -28,15 +28,18 @@ class DefaultSessionTurnExecutor:
         definitions: Mapping[str, AgentDefinition],
         stores: RuntimeStoreBundle,
         runtime_services: RuntimeServices,
+        assembler: AgentAssembler | None = None,
     ) -> None:
         self._definitions = dict(definitions)
         self._stores = stores
         self._runtime_services = runtime_services
+        self._assembler = assembler or DefaultAgentAssembler()
 
     async def __call__(self, item: SessionIngressItem) -> SessionTurnResult:
         definition = self._resolve_definition(item)
         tenant_key = str(item.tenant_key or "")
         session_key = item.session_key
+        turn_context = AgentTurnContext.from_ingress(item, definition=definition)
         history_store = self._stores.session_history_store
         if history_store is None:
             raise RuntimeError("session history store is not configured")
@@ -45,18 +48,17 @@ class DefaultSessionTurnExecutor:
             tenant_key=tenant_key,
             session_key=session_key,
         )
-        context_builder = build_context_builder(
+        context_builder = await self._assembler.build_context_builder(
             definition,
-            tenant_key=tenant_key,
-            session_key=session_key,
             work_item_store=self._stores.work_item_store,
+            completion_event_store=self._stores.completion_event_store,
+            turn_context=turn_context,
         )
-        tool_registry = build_tool_registry(
+        tool_registry = await self._assembler.build_tool_registry(
             definition,
             runtime_services=self._runtime_services,
-            tenant_key=tenant_key,
-            session_key=session_key,
             context_builder=context_builder,
+            turn_context=turn_context,
             invocation_store=self._stores.invocation_store,
             work_item_store=self._stores.work_item_store,
         )
@@ -73,17 +75,6 @@ class DefaultSessionTurnExecutor:
         before_abs = loop.absolute_message_count
 
         user_input = _input_from_item(item)
-        metadata = {
-            "agent": definition.name,
-            "tenant_key": tenant_key,
-            "session_key": session_key,
-            "ingress_id": item.ingress_id,
-            "message_type": item.message_type,
-            "turn_kind": item.turn_kind,
-            "source": item.source,
-            **dict(definition.metadata or {}),
-            **dict(item.payload_json.get("metadata") or {}),
-        }
         error: str | None = None
         async for event in loop.run(
             user_input,
@@ -91,7 +82,7 @@ class DefaultSessionTurnExecutor:
             media=_string_list(item.payload_json.get("media")),
             model_media=_string_list(item.payload_json.get("model_media")) or None,
             persist_user_input=True,
-            context_metadata=metadata,
+            context_metadata=dict(turn_context.metadata),
         ):
             if isinstance(event, ErrorEvent):
                 error = event.message

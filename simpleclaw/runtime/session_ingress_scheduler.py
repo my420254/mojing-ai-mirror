@@ -88,7 +88,10 @@ class SessionTurnScheduler:
                     logger.info("session_scheduler.drain.busy session={} delivered={}", session_key, delivered)
                     return delivered
 
-                item = await self._queue.get_next_queued(session_key)
+                item = await self._queue.claim_next_queued(
+                    session_key,
+                    summary="dispatching session turn",
+                )
                 if item is None:
                     logger.info("session_scheduler.drain.empty session={} delivered={}", session_key, delivered)
                     return delivered
@@ -124,10 +127,6 @@ class SessionTurnScheduler:
                     await self._notify_terminal(item, "dropped")
                     continue
 
-                await self._queue.store.mark_dispatching(
-                    item.ingress_id,
-                    summary="dispatching session turn",
-                )
                 logger.info("session_scheduler.drain.dispatching session={} ingress={}", session_key, item.ingress_id)
                 await self._set_busy(session_key, True)
                 try:
@@ -144,10 +143,13 @@ class SessionTurnScheduler:
                         error,
                         summary="session turn execution failed",
                     )
+                    await self._notify_terminal(item, "failed")
                 else:
                     if isinstance(result, SessionTurnResult):
                         await self._save_result(result)
-                        delivered += await self._mark_from_turn_result(item, result)
+                        delivered_delta = await self._mark_from_turn_result(item, result)
+                        delivered += delivered_delta
+                        await self._notify_terminal(item, result.status)
                         continue
 
                     outcome = result or SessionIngressDispatchResult.delivered()
@@ -160,6 +162,7 @@ class SessionTurnScheduler:
                             item.ingress_id,
                             summary=outcome.summary or "session turn dropped by executor",
                         )
+                        await self._notify_terminal(item, "dropped")
                     else:
                         await self._save_result(SessionTurnResult(
                             ingress_id=item.ingress_id,
@@ -169,6 +172,7 @@ class SessionTurnScheduler:
                             item.ingress_id,
                             summary=outcome.summary or f"{item.turn_kind} delivered",
                         )
+                        await self._notify_terminal(item, "delivered")
                         delivered += 1
                 finally:
                     await self._set_busy(session_key, False)

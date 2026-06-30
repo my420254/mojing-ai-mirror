@@ -22,6 +22,13 @@ class SessionIngressStore(Protocol):
 
     async def get_next_queued(self, session_key: str) -> SessionIngressItem | None: ...
 
+    async def claim_next_queued(
+        self,
+        session_key: str,
+        *,
+        summary: str | None = None,
+    ) -> SessionIngressItem | None: ...
+
     async def list_pending(
         self,
         *,
@@ -120,6 +127,32 @@ class InMemorySessionIngressStore:
                 return None
             queued.sort(key=_pending_sort_key)
             return queued[0]
+
+    async def claim_next_queued(
+        self,
+        session_key: str,
+        *,
+        summary: str | None = None,
+    ) -> SessionIngressItem | None:
+        async with self._lock:
+            queued = [
+                item
+                for item in self._items.values()
+                if item.session_key == session_key and item.status == "queued"
+            ]
+            if not queued:
+                return None
+            queued.sort(key=_pending_sort_key)
+            item = queued[0]
+            updated = replace(
+                item,
+                status="dispatching",
+                summary=summary if summary is not None else item.summary,
+                error=None,
+                updated_at_ms=_now_ms(),
+            )
+            self._items[item.ingress_id] = updated
+            return updated
 
     async def list_pending(
         self,

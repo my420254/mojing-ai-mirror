@@ -9,6 +9,11 @@ from simpleclaw.runtime.session_ingress_scheduler import (
     SessionTurnExecutor,
     SessionTurnScheduler,
 )
+from simpleclaw.runtime.completion import (
+    RuntimeCompletionActivationTerminalHandler,
+    RuntimeCompletionRoutePolicy,
+    RuntimeCompletionRouter,
+)
 from simpleclaw.runtime.services import RuntimeServices
 from simpleclaw.runtime.system_activation import SystemActivationRequest
 from simpleclaw.runtime.task_protocol import TaskEnvelope
@@ -54,6 +59,11 @@ class AgentRuntime:
             SessionTurnScheduler(
                 ingress_queue,
                 turn_executor,
+                on_terminal=(
+                    RuntimeCompletionActivationTerminalHandler(stores.completion_event_store)
+                    if stores.completion_event_store is not None
+                    else None
+                ),
                 result_store=stores.session_turn_result_store,
             )
             if turn_executor is not None
@@ -134,6 +144,21 @@ class AgentRuntime:
         )
         return SubagentRunExecutor(store=store, runner=router)
 
+    def completion_router(
+        self,
+        *,
+        policy: RuntimeCompletionRoutePolicy | None = None,
+    ) -> RuntimeCompletionRouter:
+        store = self._stores.completion_event_store
+        if store is None:
+            raise RuntimeError("completion event store is not configured")
+        return RuntimeCompletionRouter(
+            store=store,
+            session_state=_RuntimeSessionStateReader(self),
+            activation_sink=_RuntimeSystemActivationSink(self),
+            policy=policy,
+        )
+
     def session(
         self,
         *,
@@ -187,3 +212,28 @@ def _agent_from_activation(request: SystemActivationRequest, names: list[str]) -
     raise ValueError(
         "system activation must include payload_json.agent when runtime has multiple agents"
     )
+
+
+class _RuntimeSessionStateReader:
+    def __init__(self, runtime: AgentRuntime) -> None:
+        self._runtime = runtime
+
+    async def is_busy(self, session_key: str) -> bool:
+        scheduler = self._runtime.scheduler
+        if scheduler is None:
+            return False
+        return await scheduler.is_busy(session_key)
+
+
+class _RuntimeSystemActivationSink:
+    def __init__(self, runtime: AgentRuntime) -> None:
+        self._runtime = runtime
+
+    async def enqueue(self, request: SystemActivationRequest) -> str | None:
+        session = self._runtime.session(
+            agent=_agent_from_activation(request, self._runtime.agent_names()),
+            tenant_key=request.tenant_key,
+            session_key=request.session_key,
+        )
+        receipt = await session.submit_system_activation(request, drain=False)
+        return getattr(receipt, "ingress_id", None)

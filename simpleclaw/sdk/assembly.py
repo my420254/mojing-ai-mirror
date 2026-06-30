@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from simpleclaw.context.builder import ContextBuilder
 from simpleclaw.context.providers import MemoryDynamicContextProvider
 from simpleclaw.mcp import MCPResourceProvider, register_mcp_tools
+from simpleclaw.runtime.completion import RuntimeCompletionAttentionProvider
 from simpleclaw.runtime.services import RuntimeServices
 from simpleclaw.subagent.registry import SubagentRegistry
 from simpleclaw.tools.base import Tool
@@ -20,6 +21,7 @@ from simpleclaw.sdk.definition import AgentDefinition
 
 if TYPE_CHECKING:
     from simpleclaw.memory.base import Memory
+    from simpleclaw.runtime.completion import RuntimeCompletionEventStore
     from simpleclaw.tools.invocation import ToolInvocationStore
     from simpleclaw.workitem.store import WorkItemStore
 
@@ -30,6 +32,7 @@ def build_context_builder(
     tenant_key: str,
     session_key: str,
     work_item_store: "WorkItemStore | None" = None,
+    completion_event_store: "RuntimeCompletionEventStore | None" = None,
 ) -> ContextBuilder:
     stable_prompt_providers = list(definition.stable_prompt_providers)
     dynamic_providers = list(definition.dynamic_context_providers)
@@ -38,6 +41,11 @@ def build_context_builder(
     if effective_work_item_store is not None:
         stable_prompt_providers.append(WorkItemPromptProvider())
         attention_providers.append(WorkItemAttentionProvider(effective_work_item_store))
+    if definition.enable_runtime_completions and completion_event_store is not None:
+        attention_providers.append(RuntimeCompletionAttentionProvider(
+            store=completion_event_store,
+            renderer=definition.runtime_completion_renderer,
+        ))
     memory_provider = _build_memory_provider(
         definition,
         tenant_key=tenant_key,

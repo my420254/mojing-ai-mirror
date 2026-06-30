@@ -6,6 +6,7 @@ enter sessions without hiding the underlying extension points.
 """
 
 from simpleclaw.sdk.definition import AgentDefinition
+from simpleclaw.sdk.assembler import AgentAssembler, AgentTurnContext, DefaultAgentAssembler
 from simpleclaw.sdk.builder import AgentRuntimeBuilder
 from simpleclaw.sdk.history import InMemorySessionHistoryStore, SessionHistorySnapshot, SessionHistoryStore
 from simpleclaw.sdk.runtime import AgentRuntime
@@ -18,6 +19,12 @@ from simpleclaw.subagent.ephemeral import DefaultEphemeralSubagentRunner
 from simpleclaw.subagent.execution import SubagentExecutionAdapter, SubagentExecutionRouter
 from simpleclaw.subagent.registry import SubagentRegistry
 from simpleclaw.runtime.session_ingress_protocol import SessionIngressReceipt
+from simpleclaw.runtime.completion import (
+    InMemoryRuntimeCompletionEventStore,
+    RuntimeCompletionEvent,
+    RuntimeCompletionEventStore,
+    RuntimeCompletionRouter,
+)
 from simpleclaw.runtime.session_turn_result import (
     InMemorySessionTurnResultStore,
     SessionTurnResult,
@@ -26,14 +33,21 @@ from simpleclaw.runtime.session_turn_result import (
 
 __all__ = [
     "AgentDefinition",
+    "AgentAssembler",
     "AgentRuntime",
     "AgentRuntimeBuilder",
     "AgentSession",
+    "AgentTurnContext",
+    "DefaultAgentAssembler",
     "DefaultSessionTurnExecutor",
     "DefaultEphemeralSubagentRunner",
     "InMemorySessionHistoryStore",
     "InMemorySessionTurnResultStore",
+    "InMemoryRuntimeCompletionEventStore",
     "RuntimeStoreBundle",
+    "RuntimeCompletionEvent",
+    "RuntimeCompletionEventStore",
+    "RuntimeCompletionRouter",
     "SessionHistorySnapshot",
     "SessionHistoryStore",
     "SessionIngressReceipt",

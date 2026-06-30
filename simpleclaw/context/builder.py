@@ -508,7 +508,18 @@ def _render_attention_packet(packet: AttentionPacket) -> dict:
 
 
 def _attention_packet_key(packet: AttentionPacket) -> str:
-    return f"{packet.source}:{packet.placement}:{packet.role}"
+    subject_key = _attention_packet_subject_key(packet)
+    base = f"{packet.source}:{packet.placement}:{packet.role}"
+    return f"{base}:{subject_key}" if subject_key else base
+
+
+def _attention_packet_subject_key(packet: AttentionPacket) -> str:
+    metadata = packet.metadata or {}
+    for key in ("emission_key", "subject_id", "task_id", "event_id", "work_item_id"):
+        value = str(metadata.get(key) or "").strip()
+        if value:
+            return f"{key}={value}"
+    return ""
 
 
 def _attention_emission_key(ctx: ContextBuildContext, packet: AttentionPacket) -> str:

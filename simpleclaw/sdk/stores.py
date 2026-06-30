@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from simpleclaw.runtime.completion import InMemoryRuntimeCompletionEventStore
 from simpleclaw.runtime.session_ingress_state import InMemorySessionIngressStore
 from simpleclaw.runtime.task_queue import InMemoryTaskQueue
 from simpleclaw.runtime.task_state import InMemoryRuntimeTaskStore
@@ -14,6 +15,7 @@ from simpleclaw.subagent.store import InMemorySubagentRunStore
 from simpleclaw.workitem.store import InMemoryWorkItemStore
 
 if TYPE_CHECKING:
+    from simpleclaw.runtime.completion import RuntimeCompletionEventStore
     from simpleclaw.runtime.session_ingress_state import SessionIngressStore
     from simpleclaw.runtime.task_queue import RedisTaskQueue
     from simpleclaw.runtime.task_state import RuntimeTaskStore
@@ -37,6 +39,7 @@ class RuntimeStoreBundle:
     session_ingress_store: "SessionIngressStore | None" = None
     session_history_store: "SessionHistoryStore | None" = None
     session_turn_result_store: "SessionTurnResultStore | None" = None
+    completion_event_store: "RuntimeCompletionEventStore | None" = None
     subagent_run_store: "SubagentRunStore | None" = None
     invocation_store: "ToolInvocationStore | None" = None
     work_item_store: "WorkItemStore | None" = None
@@ -50,6 +53,7 @@ class RuntimeStoreBundle:
             session_ingress_store=InMemorySessionIngressStore(),
             session_history_store=InMemorySessionHistoryStore(),
             session_turn_result_store=InMemorySessionTurnResultStore(),
+            completion_event_store=InMemoryRuntimeCompletionEventStore(),
             subagent_run_store=InMemorySubagentRunStore(),
             work_item_store=InMemoryWorkItemStore(),
         )
