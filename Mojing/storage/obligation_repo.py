@@ -7,26 +7,21 @@ be dispatched into a runtime task after its dependency becomes true.
 from __future__ import annotations
 
 import json
-import uuid
-from datetime import datetime
+import hashlib
 from typing import Any
 
 from Mojing.storage.database import Database
 
 
-_SELECT_COLUMNS = """
-    obligation_id, tenant_key, session_key, status, action_type,
-    dependency_type, payload_json, evidence_json, dispatched_task_id,
-    dedupe_key, created_at, updated_at
+_PG_SELECT_COLUMNS = """
+    obligation_id, COALESCE(tenant_key, user_id) AS tenant_key, session_id AS session_key,
+    status, action_type, dependency_type, payload_json, evidence_json,
+    dispatched_task_id, dedupe_key, created_at, updated_at
 """
 
 
-def _now() -> str:
-    return datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
-
-
 class ObligationRepository:
-    """Thin MySQL wrapper around nb_agent_obligations."""
+    """PostgreSQL repository for delayed agent obligations."""
 
     def __init__(self, db: Database) -> None:
         self._db = db
@@ -48,58 +43,44 @@ class ObligationRepository:
         if not tenant_key or not action_type or not dedupe_key:
             return None
 
-        obligation_id = uuid.uuid4().hex
-        now = _now()
+        obligation_id = _pg_obligation_id(tenant_key, dedupe_key)
         async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                await cur.execute(
-                    """
-                    INSERT IGNORE INTO nb_agent_obligations
-                        (obligation_id, tenant_key, session_key, status, action_type,
-                         dependency_type, payload_json, evidence_json,
-                         dispatched_task_id, dedupe_key, created_at, updated_at)
-                    VALUES
-                        (%s, %s, %s, 'pending', %s, %s, %s, %s, NULL, %s, %s, %s)
-                    """,
-                    (
-                        obligation_id,
-                        tenant_key,
-                        str(session_key or "").strip() or None,
-                        action_type,
-                        str(dependency_type or "").strip() or None,
-                        _json_or_none(payload or {}),
-                        _json_or_none(evidence or {}),
-                        dedupe_key,
-                        now,
-                        now,
-                    ),
-                )
-                inserted = cur.rowcount > 0
-        if inserted:
-            return await self.get(obligation_id)
-        return await self.get_by_dedupe_key(tenant_key=tenant_key, dedupe_key=dedupe_key)
-
+            await conn.execute(
+                """
+                INSERT INTO agent.agent_obligations
+                    (obligation_id, user_id, tenant_key, session_id, status, action_type,
+                     dependency_type, payload_json, evidence_json, dispatched_task_id,
+                     dedupe_key, created_at, updated_at, deleted)
+                VALUES
+                    ($1, $2, $2, $3, 'pending', $4,
+                     $5, $6::jsonb, $7::jsonb, NULL,
+                     $8, now(), now(), false)
+                ON CONFLICT (obligation_id) DO NOTHING
+                """,
+                obligation_id,
+                tenant_key,
+                str(session_key or "").strip() or f"main:{tenant_key}",
+                action_type,
+                str(dependency_type or "").strip() or None,
+                _json_or_none(payload or {}) or "{}",
+                _json_or_none(evidence or {}) or "{}",
+                dedupe_key,
+            )
+        return await self.get(obligation_id)
     async def get(self, obligation_id: str) -> dict[str, Any] | None:
         obligation_id = str(obligation_id or "").strip()
         if not obligation_id:
             return None
-        async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                await cur.execute(
-                    f"""
-                    SELECT {_SELECT_COLUMNS}
-                    FROM nb_agent_obligations
-                    WHERE obligation_id=%s
-                    LIMIT 1
-                    """,
-                    (obligation_id,),
-                )
-                row = await cur.fetchone()
-                if row is None:
-                    return None
-                cols = [d[0] for d in cur.description]
-        return _dict_from_row(dict(zip(cols, row)))
-
+        return await self._pg_fetch_one(
+            """
+            SELECT {cols}
+            FROM agent.agent_obligations
+            WHERE obligation_id = $1
+              AND deleted = false
+            LIMIT 1
+            """,
+            obligation_id,
+        )
     async def get_by_dedupe_key(
         self,
         *,
@@ -110,23 +91,18 @@ class ObligationRepository:
         dedupe_key = str(dedupe_key or "").strip()
         if not tenant_key or not dedupe_key:
             return None
-        async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                await cur.execute(
-                    f"""
-                    SELECT {_SELECT_COLUMNS}
-                    FROM nb_agent_obligations
-                    WHERE tenant_key=%s AND dedupe_key=%s
-                    LIMIT 1
-                    """,
-                    (tenant_key, dedupe_key),
-                )
-                row = await cur.fetchone()
-                if row is None:
-                    return None
-                cols = [d[0] for d in cur.description]
-        return _dict_from_row(dict(zip(cols, row)))
-
+        return await self._pg_fetch_one(
+            """
+            SELECT {cols}
+            FROM agent.agent_obligations
+            WHERE user_id = $1
+              AND dedupe_key = $2
+              AND deleted = false
+            LIMIT 1
+            """,
+            tenant_key,
+            dedupe_key,
+        )
     async def list_pending_for_dependency(
         self,
         *,
@@ -143,28 +119,23 @@ class ObligationRepository:
         params: list[Any] = [tenant_key, dependency_type]
         action_clause = ""
         if action_type:
-            action_clause = " AND action_type=%s"
             params.append(str(action_type).strip())
+            action_clause = f" AND action_type = ${len(params)}"
         params.append(limit)
-        async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                await cur.execute(
-                    f"""
-                    SELECT {_SELECT_COLUMNS}
-                    FROM nb_agent_obligations
-                    WHERE tenant_key=%s
-                      AND status='pending'
-                      AND dependency_type=%s
-                      {action_clause}
-                    ORDER BY created_at ASC
-                    LIMIT %s
-                    """,
-                    tuple(params),
-                )
-                rows = await cur.fetchall()
-                cols = [d[0] for d in cur.description]
-        return [_dict_from_row(dict(zip(cols, row))) for row in rows]
-
+        return await self._pg_fetch_many(
+            f"""
+            SELECT {{cols}}
+            FROM agent.agent_obligations
+            WHERE user_id = $1
+              AND status = 'pending'
+              AND dependency_type = $2
+              {action_clause}
+              AND deleted = false
+            ORDER BY created_at ASC
+            LIMIT ${len(params)}
+            """,
+            *params,
+        )
     async def find_pending_action(
         self,
         *,
@@ -180,34 +151,27 @@ class ObligationRepository:
         params: list[Any] = [tenant_key, action_type]
         session_clause = ""
         if session_key:
-            session_clause = " AND session_key=%s"
             params.append(str(session_key).strip())
+            session_clause = f" AND session_id = ${len(params)}"
         dependency_clause = ""
         if dependency_type:
-            dependency_clause = " AND dependency_type=%s"
             params.append(str(dependency_type).strip())
-        async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                await cur.execute(
-                    f"""
-                    SELECT {_SELECT_COLUMNS}
-                    FROM nb_agent_obligations
-                    WHERE tenant_key=%s
-                      AND action_type=%s
-                      AND status='pending'
-                      {session_clause}
-                      {dependency_clause}
-                    ORDER BY created_at ASC
-                    LIMIT 1
-                    """,
-                    tuple(params),
-                )
-                row = await cur.fetchone()
-                if row is None:
-                    return None
-                cols = [d[0] for d in cur.description]
-        return _dict_from_row(dict(zip(cols, row)))
-
+            dependency_clause = f" AND dependency_type = ${len(params)}"
+        return await self._pg_fetch_one(
+            f"""
+            SELECT {{cols}}
+            FROM agent.agent_obligations
+            WHERE user_id = $1
+              AND action_type = $2
+              AND status = 'pending'
+              {session_clause}
+              {dependency_clause}
+              AND deleted = false
+            ORDER BY created_at ASC
+            LIMIT 1
+            """,
+            *params,
+        )
     async def mark_dispatched_if_pending(
         self,
         *,
@@ -218,21 +182,21 @@ class ObligationRepository:
         dispatched_task_id = str(dispatched_task_id or "").strip()
         if not obligation_id or not dispatched_task_id:
             return False
-        now = _now()
         async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                await cur.execute(
-                    """
-                    UPDATE nb_agent_obligations
-                    SET status='dispatched',
-                        dispatched_task_id=%s,
-                        updated_at=%s
-                    WHERE obligation_id=%s AND status='pending'
-                    """,
-                    (dispatched_task_id, now, obligation_id),
-                )
-                return cur.rowcount > 0
-
+            status = await conn.execute(
+                """
+                UPDATE agent.agent_obligations
+                SET status = 'dispatched',
+                    dispatched_task_id = $1,
+                    updated_at = now()
+                WHERE obligation_id = $2
+                  AND status = 'pending'
+                  AND deleted = false
+                """,
+                dispatched_task_id,
+                obligation_id,
+            )
+        return _updated_count(status) > 0
     async def revert_dispatched_to_pending(
         self,
         *,
@@ -243,23 +207,22 @@ class ObligationRepository:
         dispatched_task_id = str(dispatched_task_id or "").strip()
         if not obligation_id or not dispatched_task_id:
             return False
-        now = _now()
         async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                await cur.execute(
-                    """
-                    UPDATE nb_agent_obligations
-                    SET status='pending',
-                        dispatched_task_id=NULL,
-                        updated_at=%s
-                    WHERE obligation_id=%s
-                      AND status='dispatched'
-                      AND dispatched_task_id=%s
-                    """,
-                    (now, obligation_id, dispatched_task_id),
-                )
-                return cur.rowcount > 0
-
+            status = await conn.execute(
+                """
+                UPDATE agent.agent_obligations
+                SET status = 'pending',
+                    dispatched_task_id = NULL,
+                    updated_at = now()
+                WHERE obligation_id = $1
+                  AND status = 'dispatched'
+                  AND dispatched_task_id = $2
+                  AND deleted = false
+                """,
+                obligation_id,
+                dispatched_task_id,
+            )
+        return _updated_count(status) > 0
     async def cancel_pending(
         self,
         *,
@@ -271,47 +234,43 @@ class ObligationRepository:
         action_type = str(action_type or "").strip()
         if not tenant_key or not action_type:
             return 0
-        now = _now()
-        params: list[Any] = [now, tenant_key, action_type]
+        params: list[Any] = [tenant_key, action_type]
         session_clause = ""
         if session_key:
-            session_clause = " AND session_key=%s"
             params.append(str(session_key).strip())
+            session_clause = f" AND session_id = ${len(params)}"
         async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                await cur.execute(
-                    f"""
-                    UPDATE nb_agent_obligations
-                    SET status='cancelled',
-                        updated_at=%s
-                    WHERE tenant_key=%s
-                      AND action_type=%s
-                      AND status='pending'
-                      {session_clause}
-                    """,
-                    tuple(params),
-                )
-                return int(cur.rowcount or 0)
-
+            status = await conn.execute(
+                f"""
+                UPDATE agent.agent_obligations
+                SET status = 'cancelled',
+                    updated_at = now()
+                WHERE user_id = $1
+                  AND action_type = $2
+                  AND status = 'pending'
+                  {session_clause}
+                  AND deleted = false
+                """,
+                *params,
+            )
+        return _updated_count(status)
     async def cancel_pending_obligation(self, *, obligation_id: str) -> bool:
         obligation_id = str(obligation_id or "").strip()
         if not obligation_id:
             return False
-        now = _now()
         async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                await cur.execute(
-                    """
-                    UPDATE nb_agent_obligations
-                    SET status='cancelled',
-                        updated_at=%s
-                    WHERE obligation_id=%s
-                      AND status='pending'
-                    """,
-                    (now, obligation_id),
-                )
-                return cur.rowcount > 0
-
+            status = await conn.execute(
+                """
+                UPDATE agent.agent_obligations
+                SET status = 'cancelled',
+                    updated_at = now()
+                WHERE obligation_id = $1
+                  AND status = 'pending'
+                  AND deleted = false
+                """,
+                obligation_id,
+            )
+        return _updated_count(status) > 0
     async def list_recent(
         self,
         *,
@@ -319,27 +278,31 @@ class ObligationRepository:
         limit: int = 50,
     ) -> list[dict[str, Any]]:
         limit = max(1, min(int(limit or 50), 200))
-        params: list[Any] = []
-        where = ""
+        pg_params: list[Any] = []
+        where = "WHERE deleted = false"
         if tenant_key:
-            where = "WHERE tenant_key=%s"
-            params.append(str(tenant_key).strip())
-        params.append(limit)
+            pg_params.append(str(tenant_key).strip())
+            where += f" AND user_id = ${len(pg_params)}"
+        pg_params.append(limit)
+        return await self._pg_fetch_many(
+            f"""
+            SELECT {{cols}}
+            FROM agent.agent_obligations
+            {where}
+            ORDER BY created_at DESC
+            LIMIT ${len(pg_params)}
+            """,
+            *pg_params,
+        )
+    async def _pg_fetch_one(self, sql_template: str, *params: Any) -> dict[str, Any] | None:
+        rows = await self._pg_fetch_many(sql_template, *params)
+        return rows[0] if rows else None
+
+    async def _pg_fetch_many(self, sql_template: str, *params: Any) -> list[dict[str, Any]]:
+        sql = sql_template.format(cols=_PG_SELECT_COLUMNS)
         async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                await cur.execute(
-                    f"""
-                    SELECT {_SELECT_COLUMNS}
-                    FROM nb_agent_obligations
-                    {where}
-                    ORDER BY created_at DESC
-                    LIMIT %s
-                    """,
-                    tuple(params),
-                )
-                rows = await cur.fetchall()
-                cols = [d[0] for d in cur.description]
-        return [_dict_from_row(dict(zip(cols, row))) for row in rows]
+            rows = await conn.fetch(sql, *params)
+        return [_dict_from_row(dict(row)) for row in rows]
 
 
 def _dict_from_row(row: dict[str, Any]) -> dict[str, Any]:
@@ -363,3 +326,14 @@ def _decode_json(value: Any) -> Any:
         except Exception:
             return None
     return value
+
+
+def _pg_obligation_id(tenant_key: str, dedupe_key: str) -> str:
+    return hashlib.sha256(f"{tenant_key}:{dedupe_key}".encode("utf-8")).hexdigest()[:32]
+
+
+def _updated_count(status: str) -> int:
+    try:
+        return int(str(status).split()[-1])
+    except Exception:
+        return 0

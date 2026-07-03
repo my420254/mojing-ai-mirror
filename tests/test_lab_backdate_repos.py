@@ -1,10 +1,10 @@
-"""/admin/lab 回填用的 created_at 改写方法测试（无真实 MySQL）。"""
+"""/admin/lab 回填用的 created_at 改写方法测试（无真实 PostgreSQL）。"""
 import unittest
 from datetime import datetime
 from typing import Any
 
 from Mojing.storage.image_repo import ImageRepository
-from Mojing.storage.skin_profile_repo import SkinProfileRepository
+from Mojing.services.skin_processor import SkinProcessorProfileService
 
 
 class _RecordingCursor:
@@ -25,8 +25,8 @@ class _RecordingConn:
     def __init__(self, log: list[tuple[str, Any]]) -> None:
         self._log = log
 
-    def cursor(self) -> _RecordingCursor:
-        return _RecordingCursor(self._log)
+    async def execute(self, sql: str, *params: Any) -> None:
+        self._log.append((sql, params))
 
 
 class _RecordingDb:
@@ -47,14 +47,6 @@ class _RecordingDb:
             return None
 
 
-class _ProbeSkinProfileRepository(SkinProfileRepository):
-    def __init__(self) -> None:
-        self.calls: list[tuple[str, tuple[Any, ...]]] = []
-
-    async def _execute(self, sql: str, params: tuple[Any, ...]) -> None:
-        self.calls.append((sql, params))
-
-
 class BackdateJobTest(unittest.IsolatedAsyncioTestCase):
     async def test_backdate_job_rewrites_all_four_time_columns(self) -> None:
         db = _RecordingDb()
@@ -65,26 +57,18 @@ class BackdateJobTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(len(db.executed), 1)
         sql, params = db.executed[0]
-        self.assertIn("UPDATE nb_image_analysis_jobs", sql)
-        for col in ("created_at=%s", "updated_at=%s", "started_at=%s", "completed_at=%s"):
+        self.assertIn("UPDATE agent.agent_media_assets", sql)
+        for col in ("created_at = $1", "updated_at = $1", "started_at = $1", "completed_at = $1"):
             self.assertIn(col, sql)
-        ts = "2026-06-01 04:00:00"
-        self.assertEqual(params, (ts, ts, ts, ts, "job-1"))
+        self.assertEqual(params, (hist, "job-1"))
 
 
 class BackdateProfileTest(unittest.IsolatedAsyncioTestCase):
-    async def test_backdate_profile_rewrites_created_and_updated_only(self) -> None:
-        repo = _ProbeSkinProfileRepository()
+    async def test_backdate_profile_is_noop_for_external_profile_storage(self) -> None:
+        db = _RecordingDb()
+        repo = SkinProcessorProfileService(db)  # type: ignore[arg-type]
         hist = datetime(2026, 6, 1, 4, 0, 0)
 
         await repo.backdate_profile(42, created_at=hist)
 
-        self.assertEqual(len(repo.calls), 1)
-        sql, params = repo.calls[0]
-        self.assertIn("UPDATE nb_tenant_skin_profiles", sql)
-        self.assertIn("created_at = %s", sql)
-        self.assertIn("updated_at = %s", sql)
-        # sync 时间戳保留真实值作审计，不应被改写
-        self.assertNotIn("synced_to_user_doc_at", sql)
-        ts = "2026-06-01 04:00:00"
-        self.assertEqual(params, (ts, ts, 42))
+        self.assertEqual(db.executed, [])

@@ -6,7 +6,7 @@ from typing import Any
 
 from simpleclaw.tools.base import Tool, ToolResult
 from Mojing.dream.tools.common import json_result, ledger_to_dict
-from Mojing.storage.memory_repo import MySQLMemory
+from Mojing.storage.memory_repo import AgentMemory
 
 
 class ReadMemoryLedgerTool(Tool):
@@ -102,7 +102,7 @@ class ReadMemoryEntriesTool(Tool):
         self._tenant_key = tenant_key
 
     async def execute(self, *, source: str = "main", top_k: int = 20) -> ToolResult:
-        memory = MySQLMemory(db=self._db, tenant_key=self._tenant_key, source=str(source or "main"))
+        memory = AgentMemory(db=self._db, tenant_key=self._tenant_key, source=str(source or "main"))
         items = await memory.retrieve(top_k=max(1, min(int(top_k or 20), 50)))
         return json_result({
             "ok": True,

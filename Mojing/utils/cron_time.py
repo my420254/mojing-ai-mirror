@@ -13,12 +13,12 @@ def now_local() -> datetime:
 
 
 def now_local_str() -> str:
-    """返回北京时间字符串，供 MySQL DATETIME 写入。"""
+    """返回北京时间字符串，供数据库时间字段写入。"""
     return now_local().strftime("%Y-%m-%d %H:%M:%S")
 
 
 def dt_str(dt: datetime) -> str:
-    """把 naive datetime 序列化为 MySQL DATETIME 字符串。"""
+    """把 naive datetime 序列化为数据库时间字符串。"""
     return dt.strftime("%Y-%m-%d %H:%M:%S")
 
 

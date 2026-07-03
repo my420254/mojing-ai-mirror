@@ -17,7 +17,7 @@
   - TTL 淘汰：不活跃超过 session_ttl 秒后下次冷启动
   - 冷启动：从 DB 读完整历史；热路径：直接取内存
 
-消息持久化复用 SessionRepository（nb_session_messages 表），
+消息持久化复用 SessionRepository（agent_messages 表），
 通过不同的 session_key 前缀与主 Agent 隔离。
 """
 
@@ -596,7 +596,7 @@ class SubagentStore:
             # 三档优先级（从最优到 fallback）：
             #   1. effects.dispatch() 自定义副作用 —— 当前未注入，预留扩展点
             #   2. runtime task queue —— 生产路径走这一档：post-turn 任务进
-            #      nb_runtime_tasks，失败可重试、admin 可见
+            #      agent_runtime_tasks，失败可重试、admin 可见
             #   3. asyncio.create_task fire-and-forget —— 兜底降级，仅在未注入
             #      runtime 时走（生产环境必然注入，不会走）；保留给本地调试或
             #      未来新子 Agent 迁移期的过渡形态

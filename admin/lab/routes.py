@@ -64,7 +64,6 @@ def make_lab_router() -> APIRouter:
             )
 
         from Mojing.config import (
-            make_image_analysis_url,
             make_lab_backfill_profile_timeout_s,
             make_tos_config,
         )
@@ -93,8 +92,8 @@ def make_lab_router() -> APIRouter:
             skin_profile_repo=container.skin_profile_repo,
             runtime=container.runtime,
             analysis_execute=make_image_analysis_executor(
-                make_image_analysis_url(),
-                container.image_repo,
+                image_repo=container.image_repo,
+                mq_submitter=container.skin_analysis_mq_submitter,
             ),
             profile_timeout_s=float(make_lab_backfill_profile_timeout_s()),
         )
@@ -265,7 +264,6 @@ def make_lab_router() -> APIRouter:
             return JSONResponse({"error": "imagegen job 不存在或尚未完成"}, status_code=400)
 
         from Mojing.config import (
-            make_image_analysis_url,
             make_lab_backfill_profile_timeout_s,
             make_tos_config,
         )
@@ -288,8 +286,8 @@ def make_lab_router() -> APIRouter:
             skin_profile_repo=container.skin_profile_repo,
             runtime=container.runtime,
             analysis_execute=make_image_analysis_executor(
-                make_image_analysis_url(),
-                container.image_repo,
+                image_repo=container.image_repo,
+                mq_submitter=container.skin_analysis_mq_submitter,
             ),
             profile_timeout_s=float(make_lab_backfill_profile_timeout_s()),
         )

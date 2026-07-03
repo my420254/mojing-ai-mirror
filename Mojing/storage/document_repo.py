@@ -1,8 +1,8 @@
-"""DocumentRepository — 从 nb_tenant_documents 读取按租户存储的文档。
+"""DocumentRepository — 从 agent.agent_documents 读取按用户存储的文档。
 
 表结构关键字段：
-  tenant_key, doc_type (e.g. "user"), doc_name (e.g. "USER.md"), content
-  唯一键：(tenant_key, doc_type, doc_name)
+  user_id, document_type (e.g. "user"), document_name (e.g. "USER.md"), content_markdown
+  唯一键：(user_id, document_type, document_name)
 
 doc_name → doc_type 映射：
   USER.md      → user
@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextvars
 import hashlib
+import json
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -84,7 +85,7 @@ def document_write_context(
 
 
 class DocumentRepository:
-    """对 nb_tenant_documents 的轻量读写封装层。"""
+    """对 agent.agent_documents 的轻量读写封装层。"""
 
     def __init__(self, db: Database) -> None:
         self._db = db
@@ -92,45 +93,45 @@ class DocumentRepository:
     async def get(self, tenant_key: str, doc_name: str) -> str | None:
         """返回文档内容，若文档不存在则返回 None。"""
         async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                await cur.execute(
-                    """
-                    SELECT content
-                    FROM nb_tenant_documents
-                    WHERE tenant_key = %s AND doc_name = %s AND is_active = 1
-                    ORDER BY updated_at DESC
-                    LIMIT 1
-                    """,
-                    (tenant_key, doc_name),
-                )
-                row = await cur.fetchone()
-        return row[0] if row else None
-
+            row = await conn.fetchrow(
+                """
+                SELECT content_markdown
+                FROM agent.agent_documents
+                WHERE user_id = $1
+                  AND document_name = $2
+                  AND deleted = false
+                ORDER BY updated_at DESC
+                LIMIT 1
+                """,
+                tenant_key,
+                doc_name,
+            )
+        return row["content_markdown"] if row else None
     async def get_metadata(self, tenant_key: str, doc_name: str) -> dict[str, Any] | None:
         """Return lightweight document metadata without loading large content."""
         async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                await cur.execute(
-                    """
-                    SELECT content_hash, updated_at, created_at
-                    FROM nb_tenant_documents
-                    WHERE tenant_key = %s AND doc_name = %s AND is_active = 1
-                    ORDER BY updated_at DESC
-                    LIMIT 1
-                    """,
-                    (tenant_key, doc_name),
-                )
-                row = await cur.fetchone()
-                cols = [d[0] for d in cur.description] if cur.description else []
+            row = await conn.fetchrow(
+                """
+                SELECT metadata_json, updated_at, created_at
+                FROM agent.agent_documents
+                WHERE user_id = $1
+                  AND document_name = $2
+                  AND deleted = false
+                ORDER BY updated_at DESC
+                LIMIT 1
+                """,
+                tenant_key,
+                doc_name,
+            )
         if row is None:
             return None
-        item = dict(zip(cols, row))
-        for key in ("updated_at", "created_at"):
-            value = item.get(key)
-            if isinstance(value, datetime):
-                item[key] = value.strftime("%Y-%m-%d %H:%M:%S")
-        return item
-
+        metadata = _parse_json(row["metadata_json"])
+        item = {
+            "content_hash": metadata.get("content_hash"),
+            "updated_at": row["updated_at"],
+            "created_at": row["created_at"],
+        }
+        return _format_datetime_fields(item, ("updated_at", "created_at"))
     async def list_versions_by_source_tasks(
         self,
         *,
@@ -145,27 +146,26 @@ class DocumentRepository:
             return []
         task_ids = task_ids[:50]
         limit = max(1, min(int(limit or 20), 100))
-        placeholders = ",".join(["%s"] * len(task_ids))
         async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                await cur.execute(
-                    f"""
-                    SELECT version_id, doc_id, tenant_key, doc_type, doc_name, version_no,
-                           content_hash, change_summary, change_source, source_task_id,
-                           session_key, trace_id, message_seq_start, message_seq_end,
-                           operator_id, created_at
-                    FROM nb_tenant_document_versions
-                    WHERE tenant_key=%s
-                      AND source_task_id IN ({placeholders})
-                    ORDER BY created_at DESC, version_id DESC
-                    LIMIT %s
-                    """,
-                    (tenant_key, *task_ids, limit),
-                )
-                rows = await cur.fetchall()
-                cols = [d[0] for d in cur.description] if cur.description else []
-        return [_format_version_row(dict(zip(cols, row))) for row in rows]
-
+            rows = await conn.fetch(
+                """
+                SELECT version_id, document_id AS doc_id, COALESCE(tenant_key, user_id) AS tenant_key,
+                       doc_type, doc_name, version AS version_no, content_hash,
+                       change_summary, change_source, source_task_id,
+                       session_id AS session_key, trace_id, message_seq_start,
+                       message_seq_end, operator_id, created_at
+                FROM agent.agent_document_versions
+                WHERE user_id = $1
+                  AND source_task_id = ANY($2::text[])
+                  AND deleted = false
+                ORDER BY created_at DESC, version DESC
+                LIMIT $3
+                """,
+                tenant_key,
+                task_ids,
+                limit,
+            )
+        return [_format_version_row(dict(row)) for row in rows]
     async def list_recent_versions_for_session(
         self,
         *,
@@ -180,25 +180,25 @@ class DocumentRepository:
             return []
         limit = max(1, min(int(limit or 10), 50))
         async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                await cur.execute(
-                    """
-                    SELECT version_id, doc_id, tenant_key, doc_type, doc_name, version_no,
-                           content_hash, change_summary, change_source, source_task_id,
-                           session_key, trace_id, message_seq_start, message_seq_end,
-                           operator_id, created_at
-                    FROM nb_tenant_document_versions
-                    WHERE tenant_key=%s
-                      AND session_key=%s
-                    ORDER BY created_at DESC, version_id DESC
-                    LIMIT %s
-                    """,
-                    (tenant_key, session_key, limit),
-                )
-                rows = await cur.fetchall()
-                cols = [d[0] for d in cur.description] if cur.description else []
-        return [_format_version_row(dict(zip(cols, row))) for row in rows]
-
+            rows = await conn.fetch(
+                """
+                SELECT version_id, document_id AS doc_id, COALESCE(tenant_key, user_id) AS tenant_key,
+                       doc_type, doc_name, version AS version_no, content_hash,
+                       change_summary, change_source, source_task_id,
+                       session_id AS session_key, trace_id, message_seq_start,
+                       message_seq_end, operator_id, created_at
+                FROM agent.agent_document_versions
+                WHERE user_id = $1
+                  AND session_id = $2
+                  AND deleted = false
+                ORDER BY created_at DESC, version DESC
+                LIMIT $3
+                """,
+                tenant_key,
+                session_key,
+                limit,
+            )
+        return [_format_version_row(dict(row)) for row in rows]
     async def set(
         self,
         tenant_key: str,
@@ -230,92 +230,108 @@ class DocumentRepository:
             operator_id=operator_id or (ctx.operator_id if ctx else None) or "agent",
         )
 
+        await self._pg_set(
+            tenant_key=tenant_key,
+            doc_name=doc_name,
+            doc_type=doc_type,
+            content=content,
+            content_hash=content_hash,
+            meta=meta,
+        )
+    async def _pg_set(
+        self,
+        *,
+        tenant_key: str,
+        doc_name: str,
+        doc_type: str,
+        content: str,
+        content_hash: str,
+        meta: DocumentWriteContext,
+    ) -> None:
+        document_id = _document_id(tenant_key, doc_type, doc_name)
+        metadata = {
+            "content_hash": content_hash,
+            "format": "markdown",
+            "change_source": _trim(meta.change_source, 64),
+            "session_key": _trim(meta.session_key, 256),
+            "message_seq_start": meta.message_seq_start,
+            "message_seq_end": meta.message_seq_end,
+            "operator_id": _trim(meta.operator_id, 255),
+        }
         async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                await cur.execute(
+            async with conn.transaction():
+                row = await conn.fetchrow(
                     """
-                    SELECT doc_id, content_hash, version_no
-                    FROM nb_tenant_documents
-                    WHERE tenant_key = %s AND doc_name = %s AND is_active = 1
-                    ORDER BY updated_at DESC
+                    SELECT version, metadata_json
+                    FROM agent.agent_documents
+                    WHERE document_id = $1 AND deleted = false
                     LIMIT 1
                     """,
-                    (tenant_key, doc_name),
+                    document_id,
                 )
-                row = await cur.fetchone()
-                if row and str(row[1] or "") == content_hash:
+                if row and _parse_json(row["metadata_json"]).get("content_hash") == content_hash:
                     return
-                next_version = int(row[2] or 0) + 1 if row else 1
-                await cur.execute(
+                next_version = int(row["version"] or 0) + 1 if row else 1
+                await conn.execute(
                     """
-                    INSERT INTO nb_tenant_documents
-                        (tenant_key, doc_type, doc_name, content, content_hash,
-                         format, version_no, is_active, created_by, updated_by,
-                         created_at, updated_at)
-                    VALUES (%s, %s, %s, %s, %s, 'markdown', %s, 1, 'agent', 'agent', %s, %s)
-                    ON DUPLICATE KEY UPDATE
-                        content      = VALUES(content),
-                        content_hash = VALUES(content_hash),
-                        version_no   = VALUES(version_no),
-                        updated_by   = VALUES(updated_by),
-                        updated_at   = VALUES(updated_at)
+                    INSERT INTO agent.agent_documents
+                        (document_id, user_id, tenant_key, document_type, document_name,
+                         content_markdown, content_json, version, source_task_id,
+                         metadata_json, created_at, updated_at, deleted)
+                    VALUES
+                        ($1, $2, $2, $3, $4,
+                         $5, '{}'::jsonb, $6, $7,
+                         $8::jsonb, now(), now(), false)
+                    ON CONFLICT (document_id) DO UPDATE SET
+                        content_markdown = EXCLUDED.content_markdown,
+                        version = EXCLUDED.version,
+                        source_task_id = EXCLUDED.source_task_id,
+                        metadata_json = EXCLUDED.metadata_json,
+                        updated_at = now(),
+                        deleted = false
                     """,
-                    (tenant_key, doc_type, doc_name, content, content_hash, next_version, now, now),
+                    document_id,
+                    tenant_key,
+                    doc_type,
+                    doc_name,
+                    content,
+                    next_version,
+                    _trim(meta.source_task_id, 64),
+                    json.dumps(metadata, ensure_ascii=False, default=str),
                 )
-                await cur.execute(
+                await conn.execute(
                     """
-                    SELECT doc_id, version_no
-                    FROM nb_tenant_documents
-                    WHERE tenant_key = %s AND doc_name = %s AND is_active = 1
-                    ORDER BY updated_at DESC
-                    LIMIT 1
+                    INSERT INTO agent.agent_document_versions
+                        (version_id, document_id, user_id, tenant_key, doc_type, doc_name,
+                         version, content_markdown, content_hash, change_summary,
+                         change_source, source_task_id, session_id, trace_id,
+                         message_seq_start, message_seq_end, operator_id,
+                         created_at, updated_at, deleted)
+                    VALUES
+                        ($1, $2, $3, $3, $4, $5,
+                         $6, $7, $8, $9,
+                         $10, $11, $12, $13,
+                         $14, $15, $16,
+                         now(), now(), false)
+                    ON CONFLICT (version_id) DO NOTHING
                     """,
-                    (tenant_key, doc_name),
+                    f"{document_id}:{next_version}",
+                    document_id,
+                    tenant_key,
+                    doc_type,
+                    doc_name,
+                    next_version,
+                    content,
+                    content_hash,
+                    _trim(meta.change_summary, 512),
+                    _trim(meta.change_source, 64),
+                    _trim(meta.source_task_id, 64),
+                    _trim(meta.session_key, 256),
+                    _trim(meta.trace_id, 64),
+                    meta.message_seq_start,
+                    meta.message_seq_end,
+                    _trim(meta.operator_id, 255),
                 )
-                doc_row = await cur.fetchone()
-                if not doc_row:
-                    return
-                try:
-                    await cur.execute(
-                        """
-                        INSERT INTO nb_tenant_document_versions
-                            (doc_id, tenant_key, doc_type, doc_name, version_no,
-                             content, content_hash, change_summary, change_source,
-                             source_task_id, session_key, trace_id, message_seq_start,
-                             message_seq_end, operator_id, created_at)
-                        VALUES
-                            (%s, %s, %s, %s, %s,
-                             %s, %s, %s, %s,
-                             %s, %s, %s, %s,
-                             %s, %s, %s)
-                        """,
-                        (
-                            int(doc_row[0]),
-                            tenant_key,
-                            doc_type,
-                            doc_name,
-                            int(doc_row[1] or next_version),
-                            content,
-                            content_hash,
-                            _trim(meta.change_summary, 512),
-                            _trim(meta.change_source, 64),
-                            _trim(meta.source_task_id, 64),
-                            _trim(meta.session_key, 256),
-                            _trim(meta.trace_id, 64),
-                            meta.message_seq_start,
-                            meta.message_seq_end,
-                            _trim(meta.operator_id, 255),
-                            now,
-                        ),
-                    )
-                except Exception as exc:
-                    logger.warning(
-                        "document version write failed tenant={} doc={} version={} err={}",
-                        tenant_key,
-                        doc_name,
-                        int(doc_row[1] or next_version),
-                        exc,
-                    )
 
 
 def _trim(value: str | None, limit: int) -> str | None:
@@ -331,3 +347,25 @@ def _format_version_row(row: dict[str, Any]) -> dict[str, Any]:
         if isinstance(value, datetime):
             row[key] = value.strftime("%Y-%m-%d %H:%M:%S")
     return row
+
+
+def _document_id(tenant_key: str, doc_type: str, doc_name: str) -> str:
+    return hashlib.sha256(f"{tenant_key}:{doc_type}:{doc_name}".encode("utf-8")).hexdigest()[:32]
+
+
+def _parse_json(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict):
+        return value
+    try:
+        parsed = json.loads(value or "{}")
+    except (TypeError, json.JSONDecodeError):
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _format_datetime_fields(item: dict[str, Any], keys: tuple[str, ...]) -> dict[str, Any]:
+    for key in keys:
+        value = item.get(key)
+        if isinstance(value, datetime):
+            item[key] = value.strftime("%Y-%m-%d %H:%M:%S")
+    return item

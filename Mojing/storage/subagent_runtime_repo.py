@@ -1,4 +1,4 @@
-"""MySQL persistence for governed subagent runs and artifacts."""
+"""PostgreSQL persistence for governed subagent runs and artifacts."""
 
 from __future__ import annotations
 
@@ -28,53 +28,48 @@ class SubagentRuntimeRepository:
         *,
         runtime_task_id: str | None = None,
     ) -> None:
-        now = _dt(request.created_at_ms)
+        input_json = {
+            "tenant_key": request.tenant_key,
+            "session_key": request.session_key,
+            "run_mode": request.run_mode,
+            "owner_type": request.owner_type,
+            "owner_id": request.owner_id,
+            "runtime_task_id": runtime_task_id,
+            "objective": request.objective,
+            "input_refs": request.input_refs,
+            "payload": request.payload,
+            "permission_profile": request.permission_profile,
+            "expected_artifacts": request.expected_artifacts,
+            "dedupe_key": request.effective_dedupe_key,
+        }
         async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                await cur.execute(
-                    """
-                    INSERT INTO nb_subagent_runs
-                        (run_id, tenant_key, session_key, subagent_name, run_mode, status,
-                         owner_type, owner_id, runtime_task_id, trace_id, objective,
-                         input_refs_json, payload_json, permission_profile_json,
-                         expected_artifacts_json, summary, reply_text, last_error,
-                         metadata_json, created_at, updated_at)
-                    VALUES
-                        (%s, %s, %s, %s, %s, %s,
-                         %s, %s, %s, %s, %s,
-                         %s, %s, %s,
-                         %s, %s, %s, %s,
-                         %s, %s, %s)
-                    ON DUPLICATE KEY UPDATE
-                        status=VALUES(status),
-                        runtime_task_id=COALESCE(VALUES(runtime_task_id), runtime_task_id),
-                        updated_at=VALUES(updated_at)
-                    """,
-                    (
-                        request.run_id,
-                        request.tenant_key,
-                        request.session_key,
-                        request.subagent_name,
-                        request.run_mode,
-                        request.status,
-                        request.owner_type,
-                        request.owner_id,
-                        runtime_task_id,
-                        request.trace_id,
-                        request.objective,
-                        _json_or_none(request.input_refs),
-                        _json_or_none(request.payload),
-                        _json_or_none(request.permission_profile),
-                        _json_or_none(request.expected_artifacts),
-                        None,
-                        None,
-                        None,
-                        _json_or_none({"dedupe_key": request.effective_dedupe_key}),
-                        now,
-                        now,
-                    ),
-                )
-
+            await conn.execute(
+                """
+                INSERT INTO agent.agent_subagent_runs
+                    (run_id, user_id, session_id, parent_task_id, subagent_name,
+                     status, input_json, output_summary, output_json, last_error,
+                     trace_id, created_at, updated_at, completed_at, deleted)
+                VALUES
+                    ($1, $2, $3, $4, $5,
+                     $6, $7::jsonb, NULL, '{}'::jsonb, NULL,
+                     $8, $9, $9, NULL, false)
+                ON CONFLICT (run_id) DO UPDATE SET
+                    status = EXCLUDED.status,
+                    parent_task_id = COALESCE(EXCLUDED.parent_task_id, agent.agent_subagent_runs.parent_task_id),
+                    input_json = agent.agent_subagent_runs.input_json || EXCLUDED.input_json,
+                    updated_at = EXCLUDED.updated_at,
+                    deleted = false
+                """,
+                request.run_id,
+                request.tenant_key,
+                request.session_key,
+                runtime_task_id,
+                request.subagent_name,
+                request.status,
+                _json_or_none(input_json) or "{}",
+                request.trace_id,
+                _dt_pg(request.created_at_ms),
+            )
     async def mark_run_status(
         self,
         run_id: str,
@@ -87,35 +82,33 @@ class SubagentRuntimeRepository:
         run_id = str(run_id or "").strip()
         if not run_id:
             return
-        assignments = ["status=%s", "updated_at=%s"]
-        params: list[Any] = [status, _dt(now_ms())]
+        completed_at = _dt_pg(now_ms()) if status in {"completed", "failed", "skipped", "cancelled", "superseded"} else None
+        output_json = await self._pg_output_json(run_id)
         if status == "running":
-            assignments.append("started_at=COALESCE(started_at, %s)")
-            params.append(_dt(now_ms()))
-        if status in {"completed", "failed", "skipped", "cancelled", "superseded"}:
-            assignments.append("completed_at=COALESCE(completed_at, %s)")
-            params.append(_dt(now_ms()))
+            output_json.setdefault("started_at", datetime.fromtimestamp(now_ms() / 1000, tz=UTC).isoformat())
         if summary is not None:
-            assignments.append("summary=%s")
-            params.append(summary)
-        if last_error is not None:
-            assignments.append("last_error=%s")
-            params.append(last_error)
+            output_json["summary"] = summary
         if metadata is not None:
-            assignments.append("metadata_json=%s")
-            params.append(_json_or_none(metadata))
-        params.append(run_id)
+            output_json["metadata"] = metadata
         async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                await cur.execute(
-                    f"""
-                    UPDATE nb_subagent_runs
-                    SET {', '.join(assignments)}
-                    WHERE run_id=%s
-                    """,
-                    tuple(params),
-                )
-
+            await conn.execute(
+                """
+                UPDATE agent.agent_subagent_runs
+                SET status=$1,
+                    output_summary=COALESCE($2, output_summary),
+                    output_json=$3::jsonb,
+                    last_error=COALESCE($4, last_error),
+                    updated_at=now(),
+                    completed_at=COALESCE($5, completed_at)
+                WHERE run_id=$6 AND deleted=false
+                """,
+                status,
+                summary,
+                _json_or_none(output_json) or "{}",
+                last_error,
+                completed_at,
+                run_id,
+            )
     async def complete_run(self, result: SubagentRunResult) -> None:
         status = result.status
         summary = result.summary
@@ -128,76 +121,99 @@ class SubagentRuntimeRepository:
             metadata["tool_invocations"] = result.tool_invocations
         if result.side_effects:
             metadata["side_effects"] = result.side_effects
+        output_json = await self._pg_output_json(result.run_id)
+        output_json.update({
+            "summary": summary,
+            "reply_text": result.reply_text or None,
+            "metadata": metadata,
+        })
         async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                await cur.execute(
-                    """
-                    UPDATE nb_subagent_runs
-                    SET status=%s,
-                        summary=%s,
-                        reply_text=%s,
-                        last_error=%s,
-                        metadata_json=%s,
-                        completed_at=%s,
-                        updated_at=%s
-                    WHERE run_id=%s
-                    """,
-                    (
-                        status,
-                        summary,
-                        result.reply_text or None,
-                        result.last_error,
-                        _json_or_none(metadata),
-                        _dt(result.completed_at_ms),
-                        _dt(now_ms()),
-                        result.run_id,
-                    ),
-                )
+            await conn.execute(
+                """
+                UPDATE agent.agent_subagent_runs
+                SET status=$1,
+                    output_summary=$2,
+                    output_json=$3::jsonb,
+                    last_error=$4,
+                    completed_at=$5,
+                    updated_at=now()
+                WHERE run_id=$6 AND deleted=false
+                """,
+                status,
+                summary,
+                _json_or_none(output_json) or "{}",
+                result.last_error,
+                _dt_pg(result.completed_at_ms),
+                result.run_id,
+            )
         if result.artifacts:
             await self.save_artifacts(result.artifacts)
-
     async def save_artifacts(self, artifacts: list[SubagentArtifact]) -> None:
         if not artifacts:
             return
         async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                for artifact in artifacts:
-                    await cur.execute(
-                        """
-                        INSERT INTO nb_subagent_artifacts
-                            (artifact_id, run_id, tenant_key, session_key, artifact_type,
-                             status, owner_type, owner_id, artifact_key, content,
-                             source_refs_json, metadata_json, created_at, updated_at, applied_at)
-                        VALUES
-                            (%s, %s, %s, %s, %s,
-                             %s, %s, %s, %s, %s,
-                             %s, %s, %s, %s, %s)
-                        ON DUPLICATE KEY UPDATE
-                            status=VALUES(status),
-                            content=VALUES(content),
-                            metadata_json=VALUES(metadata_json),
-                            source_refs_json=VALUES(source_refs_json),
-                            updated_at=VALUES(updated_at),
-                            applied_at=VALUES(applied_at)
-                        """,
-                        (
-                            artifact.artifact_id,
-                            artifact.run_id,
-                            str(artifact.metadata.get("tenant_key") or ""),
-                            str(artifact.metadata.get("session_key") or ""),
-                            artifact.artifact_type,
-                            artifact.status,
-                            artifact.owner_type,
-                            artifact.owner_id,
-                            artifact.key,
-                            artifact.content,
-                            _json_or_none(artifact.source_refs),
-                            _json_or_none(artifact.metadata),
-                            _dt(artifact.created_at_ms),
-                            _dt(artifact.updated_at_ms),
-                            _dt(artifact.updated_at_ms) if artifact.status == "applied" else None,
-                        ),
-                    )
+            for artifact in artifacts:
+                metadata = dict(artifact.metadata or {})
+                tenant_key = str(metadata.get("tenant_key") or "")
+                content_json = {
+                    "status": artifact.status,
+                    "owner_type": artifact.owner_type,
+                    "owner_id": artifact.owner_id,
+                    "artifact_key": artifact.key,
+                    "source_refs": artifact.source_refs,
+                    "metadata": metadata,
+                }
+                await conn.execute(
+                    """
+                    INSERT INTO agent.agent_subagent_artifacts
+                        (artifact_id, run_id, user_id, artifact_type, title,
+                         content_text, content_json, object_ref,
+                         created_at, updated_at, deleted)
+                    VALUES
+                        ($1, $2, $3, $4, $5,
+                         $6, $7::jsonb, $8,
+                         $9, $10, false)
+                    ON CONFLICT (artifact_id) DO UPDATE SET
+                        content_text=EXCLUDED.content_text,
+                        content_json=EXCLUDED.content_json,
+                        object_ref=EXCLUDED.object_ref,
+                        updated_at=EXCLUDED.updated_at,
+                        deleted=false
+                    """,
+                    artifact.artifact_id,
+                    artifact.run_id,
+                    tenant_key,
+                    artifact.artifact_type,
+                    artifact.key,
+                    artifact.content,
+                    _json_or_none(content_json) or "{}",
+                    metadata.get("object_ref"),
+                    _dt_pg(artifact.created_at_ms),
+                    _dt_pg(artifact.updated_at_ms),
+                )
+    async def _pg_output_json(self, run_id: str) -> dict[str, Any]:
+        async with self._db.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT output_json
+                FROM agent.agent_subagent_runs
+                WHERE run_id=$1 AND deleted=false
+                LIMIT 1
+                """,
+                run_id,
+            )
+        if not row:
+            return {}
+        value = row["output_json"]
+        if isinstance(value, dict):
+            return value
+        if isinstance(value, str):
+            try:
+                parsed = json.loads(value)
+                return parsed if isinstance(parsed, dict) else {}
+            except json.JSONDecodeError:
+                return {}
+        return {}
 
 
 def _json_or_none(value: Any) -> str | None:
@@ -210,3 +226,9 @@ def _dt(ms: int | None) -> datetime | None:
     if not ms:
         return None
     return datetime.fromtimestamp(ms / 1000, tz=UTC).replace(tzinfo=None)
+
+
+def _dt_pg(ms: int | None) -> datetime | None:
+    if not ms:
+        return None
+    return datetime.fromtimestamp(ms / 1000, tz=UTC)

@@ -1,16 +1,18 @@
 """LLM provider cache state repositories.
 
 These tables store provider-side runtime cache ids. They are intentionally
-separate from business conversation history (`nb_sessions` /
-`nb_session_messages`).
+separate from business conversation history (`agent_sessions` /
+`agent_messages`).
 """
 
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import time
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 
 from Mojing.storage.database import Database
@@ -63,56 +65,47 @@ class LLMCacheRepository:
     ) -> PrefixCacheRecord | None:
         """Return the active provider prefix cache row, if still valid."""
         now_ts = int(now_ts if now_ts is not None else time.time())
+        cache_key = _prefix_cache_key(
+            provider=provider,
+            lane=lane,
+            tenant_key=tenant_key,
+            session_key=session_key,
+            model=model,
+            thinking_type=thinking_type,
+            prompt_fingerprint=prompt_fingerprint,
+            tools_fingerprint=tools_fingerprint,
+        )
         async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                await cur.execute(
+            row = await conn.fetchrow(
+                """
+                SELECT cache_id, payload_json
+                FROM agent.agent_llm_prefix_caches
+                WHERE cache_key = $1
+                  AND deleted = false
+                  AND (expires_at IS NULL OR expires_at > $2)
+                LIMIT 1
+                """,
+                cache_key,
+                _ts_datetime(now_ts),
+            )
+            if row is not None:
+                await conn.execute(
                     """
-                    SELECT id, response_id, expire_at, metadata_json
-                    FROM nb_llm_prefix_caches
-                    WHERE provider = %s
-                      AND lane = %s
-                      AND tenant_key = %s
-                      AND session_key = %s
-                      AND model = %s
-                      AND thinking_type = %s
-                      AND prompt_fingerprint = %s
-                      AND tools_fingerprint = %s
-                      AND status = 'active'
-                      AND (expire_at IS NULL OR expire_at > %s)
-                    LIMIT 1
+                    UPDATE agent.agent_llm_prefix_caches
+                    SET updated_at = now()
+                    WHERE cache_id = $1
                     """,
-                    (
-                        provider,
-                        lane,
-                        tenant_key,
-                        session_key,
-                        model,
-                        thinking_type,
-                        prompt_fingerprint,
-                        tools_fingerprint,
-                        now_ts,
-                    ),
+                    row["cache_id"],
                 )
-                row = await cur.fetchone()
-                if row is not None:
-                    await cur.execute(
-                        """
-                        UPDATE nb_llm_prefix_caches
-                        SET last_used_at = CURRENT_TIMESTAMP,
-                            updated_at = CURRENT_TIMESTAMP
-                        WHERE id = %s
-                        """,
-                        (row[0],),
-                    )
         if row is None:
             return None
+        payload = _decode_metadata(row["payload_json"])
         return PrefixCacheRecord(
-            id=int(row[0]),
-            response_id=str(row[1] or ""),
-            expire_at=int(row[2]) if row[2] is not None else None,
-            metadata=_decode_metadata(row[3]),
+            id=0,
+            response_id=str(payload.get("response_id") or ""),
+            expire_at=int(payload["expire_at"]) if payload.get("expire_at") is not None else None,
+            metadata=dict(payload.get("metadata") or {}),
         )
-
     async def upsert_prefix_cache(
         self,
         *,
@@ -130,41 +123,54 @@ class LLMCacheRepository:
     ) -> None:
         """Create or update one provider prefix cache row."""
         metadata_json = json.dumps(metadata or {}, ensure_ascii=False)
+        cache_key = _prefix_cache_key(
+            provider=provider,
+            lane=lane,
+            tenant_key=tenant_key,
+            session_key=session_key,
+            model=model,
+            thinking_type=thinking_type,
+            prompt_fingerprint=prompt_fingerprint,
+            tools_fingerprint=tools_fingerprint,
+        )
+        payload = {
+            "provider": provider,
+            "lane": lane,
+            "tenant_key": tenant_key,
+            "session_key": session_key,
+            "model": model,
+            "thinking_type": thinking_type,
+            "prompt_fingerprint": prompt_fingerprint,
+            "tools_fingerprint": tools_fingerprint,
+            "response_id": response_id,
+            "expire_at": expire_at,
+            "metadata": metadata or {},
+        }
         async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                await cur.execute(
-                    """
-                    INSERT INTO nb_llm_prefix_caches
-                        (provider, lane, tenant_key, session_key, model, thinking_type,
-                         prompt_fingerprint, tools_fingerprint, response_id,
-                         expire_at, status, metadata_json, last_used_at)
-                    VALUES
-                        (%s, %s, %s, %s, %s, %s,
-                         %s, %s, %s,
-                         %s, 'active', %s, CURRENT_TIMESTAMP)
-                    ON DUPLICATE KEY UPDATE
-                        response_id   = VALUES(response_id),
-                        expire_at     = VALUES(expire_at),
-                        status        = 'active',
-                        metadata_json = VALUES(metadata_json),
-                        last_used_at  = CURRENT_TIMESTAMP,
-                        updated_at    = CURRENT_TIMESTAMP
-                    """,
-                    (
-                        provider,
-                        lane,
-                        tenant_key,
-                        session_key,
-                        model,
-                        thinking_type,
-                        prompt_fingerprint,
-                        tools_fingerprint,
-                        response_id,
-                        expire_at,
-                        metadata_json,
-                    ),
-                )
-
+            await conn.execute(
+                """
+                INSERT INTO agent.agent_llm_prefix_caches
+                    (cache_id, cache_key, model, provider, payload_json,
+                     expires_at, created_at, updated_at, deleted)
+                VALUES
+                    ($1, $2, $3, $4, $5::jsonb,
+                     $6, now(), now(), false)
+                ON CONFLICT (cache_id) DO UPDATE SET
+                    cache_key = EXCLUDED.cache_key,
+                    model = EXCLUDED.model,
+                    provider = EXCLUDED.provider,
+                    payload_json = EXCLUDED.payload_json,
+                    expires_at = EXCLUDED.expires_at,
+                    updated_at = now(),
+                    deleted = false
+                """,
+                cache_key,
+                cache_key,
+                model,
+                provider,
+                json.dumps(payload, ensure_ascii=False, default=str),
+                _ts_datetime(expire_at),
+            )
     async def get_session_cache(
         self,
         *,
@@ -199,66 +205,45 @@ class LLMCacheRepository:
             if cached is not None:
                 self._session_cache.pop(cache_key, None)
 
+        pg_cache_key = _pg_session_cache_id(cache_key)
         async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                await cur.execute(
+            row = await conn.fetchrow(
+                """
+                SELECT cache_id, payload_json
+                FROM agent.agent_llm_session_caches
+                WHERE cache_id = $1
+                  AND deleted = false
+                  AND (expires_at IS NULL OR expires_at > $2)
+                LIMIT 1
+                """,
+                pg_cache_key,
+                _ts_datetime(now_ts),
+            )
+            if row is not None:
+                await conn.execute(
                     """
-                    SELECT id, response_id, base_response_id, turn_count, expire_at,
-                           main_consolidated_from, context_fingerprint, metadata_json
-                    FROM nb_llm_session_caches
-                    WHERE provider = %s
-                      AND lane = %s
-                      AND tenant_key = %s
-                      AND session_key = %s
-                      AND model = %s
-                      AND thinking_type = %s
-                      AND cache_mode = %s
-                      AND prompt_fingerprint = %s
-                      AND context_version = %s
-                      AND status = 'active'
-                      AND (expire_at IS NULL OR expire_at > %s)
-                    LIMIT 1
+                    UPDATE agent.agent_llm_session_caches
+                    SET updated_at = now()
+                    WHERE cache_id = $1
                     """,
-                    (
-                        provider,
-                        lane,
-                        tenant_key,
-                        session_key,
-                        model,
-                        thinking_type,
-                        cache_mode,
-                        prompt_fingerprint,
-                        context_version,
-                        now_ts,
-                    ),
+                    row["cache_id"],
                 )
-                row = await cur.fetchone()
-                if row is not None:
-                    await cur.execute(
-                        """
-                        UPDATE nb_llm_session_caches
-                        SET last_used_at = CURRENT_TIMESTAMP,
-                            updated_at = CURRENT_TIMESTAMP
-                        WHERE id = %s
-                        """,
-                        (row[0],),
-                    )
         if row is None:
             return None
+        payload = _decode_metadata(row["payload_json"])
         record = SessionCacheRecord(
-            id=int(row[0]),
-            response_id=str(row[1] or ""),
-            base_response_id=str(row[2]) if row[2] else None,
-            turn_count=int(row[3] or 0),
-            expire_at=int(row[4]) if row[4] is not None else None,
-            main_consolidated_from=int(row[5] or 0),
-            context_fingerprint=str(row[6]) if row[6] else None,
-            metadata=_decode_metadata(row[7]),
+            id=0,
+            response_id=str(payload.get("response_id") or ""),
+            base_response_id=str(payload["base_response_id"]) if payload.get("base_response_id") else None,
+            turn_count=int(payload.get("turn_count") or 0),
+            expire_at=int(payload["expire_at"]) if payload.get("expire_at") is not None else None,
+            main_consolidated_from=int(payload.get("main_consolidated_from") or 0),
+            context_fingerprint=str(payload["context_fingerprint"]) if payload.get("context_fingerprint") else None,
+            metadata=dict(payload.get("metadata") or {}),
         )
         async with self._session_lock:
             self._session_cache[cache_key] = record
         return record
-
     async def upsert_session_cache(
         self,
         *,
@@ -292,53 +277,52 @@ class LLMCacheRepository:
             prompt_fingerprint=prompt_fingerprint,
             context_version=context_version,
         )
+        pg_cache_id = _pg_session_cache_id(cache_key)
+        payload = {
+            "provider": provider,
+            "lane": lane,
+            "tenant_key": tenant_key,
+            "session_key": session_key,
+            "model": model,
+            "thinking_type": thinking_type,
+            "cache_mode": cache_mode,
+            "prompt_fingerprint": prompt_fingerprint,
+            "context_version": int(context_version or 0),
+            "main_consolidated_from": int(main_consolidated_from or 0),
+            "context_fingerprint": context_fingerprint,
+            "response_id": response_id,
+            "base_response_id": base_response_id,
+            "turn_count": int(turn_count or 0),
+            "expire_at": expire_at,
+            "metadata": metadata or {},
+        }
         async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                await cur.execute(
-                    """
-                    INSERT INTO nb_llm_session_caches
-                        (provider, lane, tenant_key, session_key, model, thinking_type,
-                         cache_mode, prompt_fingerprint, context_version,
-                         main_consolidated_from, context_fingerprint, response_id,
-                         base_response_id, turn_count, expire_at, status,
-                         metadata_json, last_used_at)
-                    VALUES
-                        (%s, %s, %s, %s, %s, %s,
-                         %s, %s, %s,
-                         %s, %s, %s,
-                         %s, %s, %s, 'active',
-                         %s, CURRENT_TIMESTAMP)
-                    ON DUPLICATE KEY UPDATE
-                        main_consolidated_from = VALUES(main_consolidated_from),
-                        context_fingerprint    = VALUES(context_fingerprint),
-                        response_id            = VALUES(response_id),
-                        base_response_id       = VALUES(base_response_id),
-                        turn_count             = VALUES(turn_count),
-                        expire_at              = VALUES(expire_at),
-                        status                 = 'active',
-                        metadata_json          = VALUES(metadata_json),
-                        last_used_at           = CURRENT_TIMESTAMP,
-                        updated_at             = CURRENT_TIMESTAMP
-                    """,
-                    (
-                        provider,
-                        lane,
-                        tenant_key,
-                        session_key,
-                        model,
-                        thinking_type,
-                        cache_mode,
-                        prompt_fingerprint,
-                        context_version,
-                        main_consolidated_from,
-                        context_fingerprint,
-                        response_id,
-                        base_response_id,
-                        turn_count,
-                        expire_at,
-                        metadata_json,
-                    ),
-                )
+            await conn.execute(
+                """
+                INSERT INTO agent.agent_llm_session_caches
+                    (cache_id, user_id, session_id, cache_key, model,
+                     payload_json, expires_at, created_at, updated_at, deleted)
+                VALUES
+                    ($1, $2, $3, $4, $5,
+                     $6::jsonb, $7, now(), now(), false)
+                ON CONFLICT (cache_id) DO UPDATE SET
+                    user_id = EXCLUDED.user_id,
+                    session_id = EXCLUDED.session_id,
+                    cache_key = EXCLUDED.cache_key,
+                    model = EXCLUDED.model,
+                    payload_json = EXCLUDED.payload_json,
+                    expires_at = EXCLUDED.expires_at,
+                    updated_at = now(),
+                    deleted = false
+                """,
+                pg_cache_id,
+                tenant_key,
+                session_key,
+                pg_cache_id,
+                model,
+                json.dumps(payload, ensure_ascii=False, default=str),
+                _ts_datetime(expire_at),
+            )
         async with self._session_lock:
             self._session_cache[cache_key] = SessionCacheRecord(
                 id=0,
@@ -350,7 +334,6 @@ class LLMCacheRepository:
                 context_fingerprint=context_fingerprint,
                 metadata=dict(metadata or {}),
             )
-
     async def invalidate_session_cache(
         self,
         *,
@@ -362,20 +345,24 @@ class LLMCacheRepository:
     ) -> None:
         """Mark a session cache lane stale without touching business history."""
         async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                await cur.execute(
-                    """
-                    UPDATE nb_llm_session_caches
-                    SET status = 'stale', updated_at = CURRENT_TIMESTAMP
-                    WHERE provider = %s
-                      AND lane = %s
-                      AND tenant_key = %s
-                      AND session_key = %s
-                      AND cache_mode = %s
-                      AND status = 'active'
-                    """,
-                    (provider, lane, tenant_key, session_key, cache_mode),
-                )
+            await conn.execute(
+                """
+                UPDATE agent.agent_llm_session_caches
+                SET deleted = true,
+                    updated_at = now()
+                WHERE user_id = $1
+                  AND session_id = $2
+                  AND payload_json->>'provider' = $3
+                  AND payload_json->>'lane' = $4
+                  AND payload_json->>'cache_mode' = $5
+                  AND deleted = false
+                """,
+                tenant_key,
+                session_key,
+                provider,
+                lane,
+                cache_mode,
+            )
         async with self._session_lock:
             stale_keys = [
                 key for key in self._session_cache
@@ -387,8 +374,6 @@ class LLMCacheRepository:
             ]
             for key in stale_keys:
                 self._session_cache.pop(key, None)
-
-
 def _decode_metadata(metadata_raw: Any) -> dict[str, Any]:
     if not metadata_raw:
         return {}
@@ -424,3 +409,37 @@ def _session_cache_key(
         prompt_fingerprint,
         str(int(context_version or 0)),
     )
+
+
+def _prefix_cache_key(
+    *,
+    provider: str,
+    lane: str,
+    tenant_key: str,
+    session_key: str,
+    model: str,
+    thinking_type: str,
+    prompt_fingerprint: str,
+    tools_fingerprint: str,
+) -> str:
+    raw = ":".join([
+        provider,
+        lane,
+        tenant_key,
+        session_key,
+        model,
+        thinking_type,
+        prompt_fingerprint,
+        tools_fingerprint,
+    ])
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
+
+
+def _pg_session_cache_id(cache_key: tuple[str, ...]) -> str:
+    return hashlib.sha256(":".join(cache_key).encode("utf-8")).hexdigest()[:32]
+
+
+def _ts_datetime(ts: int | None) -> datetime | None:
+    if ts is None:
+        return None
+    return datetime.fromtimestamp(int(ts), UTC)

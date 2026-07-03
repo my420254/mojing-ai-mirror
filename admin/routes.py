@@ -28,7 +28,7 @@ from admin.prompt_files import make_prompt_file_map
 if TYPE_CHECKING:
     from simpleclaw.llm.base import LLMProvider
     from Mojing.storage.document_repo import DocumentRepository
-    from Mojing.storage.memory_repo import MySQLMemory
+    from Mojing.storage.memory_repo import AgentMemory
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
     from Mojing.storage.session_repo import SessionRepository
     from Mojing.storage.tenant_state_repo import TenantStateRepository
@@ -1182,125 +1182,89 @@ async def _snapshot_preview(db, *, tenant_key: str, session_key: str, snapshot_a
     )
 
     async with db.acquire() as conn:
-        async with conn.cursor() as cur:
-            await cur.execute(
-                """
-                SELECT tenant_key, session_key, session_type, origin_session_key,
-                       channel, title, is_primary, last_consolidated, created_at, updated_at
-                FROM nb_sessions
-                WHERE tenant_key=%s AND session_key=%s
-                LIMIT 1
-                """,
-                (tenant_key, session_key),
-            )
-            session_row = await cur.fetchone()
-
-            await cur.execute(
-                """
-                SELECT seq, role, tool_name, message_json, created_at
-                FROM nb_session_messages
-                WHERE tenant_key=%s AND session_key=%s AND seq<=%s
-                ORDER BY seq ASC
-                """,
-                (tenant_key, session_key, cutoff),
-            )
-            message_rows = await cur.fetchall()
-
-            await cur.execute(
-                """
-                SELECT doc_type, doc_name, content, version_no, change_source, created_at
-                FROM nb_tenant_document_versions
-                WHERE tenant_key=%s AND created_at<=%s
-                ORDER BY doc_type, doc_name, version_no DESC
-                """,
-                (tenant_key, snapshot_at),
-            )
-            doc_version_rows = await cur.fetchall()
-
-            await cur.execute(
-                """
-                SELECT source, memory_type, topic, description, content, created_at, updated_at
-                FROM nb_memory_entries
-                WHERE tenant_key=%s AND created_at<=%s
-                ORDER BY created_at ASC
-                LIMIT 200
-                """,
-                (tenant_key, snapshot_at),
-            )
-            memory_rows = await cur.fetchall()
-
-            await cur.execute(
-                """
-                SELECT profile_id, session_key, image_url, analysis_id, overall_state,
-                       skin_attribute_json, advantages_json, signals_json, sync_status, created_at
-                FROM nb_tenant_skin_profiles
-                WHERE tenant_key=%s AND created_at<=%s
-                ORDER BY created_at DESC
-                LIMIT 10
-                """,
-                (tenant_key, snapshot_at),
-            )
-            profile_rows = await cur.fetchall()
-
-            await cur.execute(
-                """
-                SELECT id, state, summary, chips, analyzed_at, create_time
-                FROM nb_skin_diary_results
-                WHERE tenant_key=%s AND deleted=0 AND create_time<=%s
-                ORDER BY create_time DESC
-                LIMIT 10
-                """,
-                (tenant_key, snapshot_at),
-            )
-            diary_rows = await cur.fetchall()
-
-            await cur.execute(
-                """
-                SELECT id, brand, product_name, category, in_cabinet,
-                       usage_status, commercial_image, user_photo, create_time
-                FROM nb_skincare_cabinet_product
-                WHERE user_id=%s AND deleted=0 AND create_time<=%s
-                ORDER BY create_time ASC
-                LIMIT 200
-                """,
-                (tenant_key, snapshot_at),
-            )
-            cabinet_rows = await cur.fetchall()
-
-            await cur.execute(
-                """
-                SELECT report_id, session_id, status, summary, create_time
-                FROM nb_slow_model_reports
-                WHERE user_id=%s AND deleted=0 AND status='done' AND create_time<=%s
-                ORDER BY create_time DESC
-                LIMIT 5
-                """,
-                (tenant_key, snapshot_at),
-            )
-            report_rows = await cur.fetchall()
-
-            await cur.execute(
-                """
-                SELECT job_id, session_key, image_ref, focus, status, summary_text, created_at
-                FROM nb_image_analysis_jobs
-                WHERE tenant_key=%s AND status IN ('succeeded','user_md_synced') AND created_at<=%s
-                ORDER BY created_at DESC
-                LIMIT 10
-                """,
-                (tenant_key, snapshot_at),
-            )
-            image_rows = await cur.fetchall()
-
-            await cur.execute(
-                """
-                SELECT journey_json, primary_session_key, last_user_activity_at, updated_at
-                FROM nb_tenant_state
-                WHERE tenant_key=%s
-                LIMIT 1
-                """,
-                (tenant_key,),
-            )
-            state_row = await cur.fetchone()
+        session_row = await conn.fetchrow(
+            """
+            SELECT tenant_key, session_id AS session_key, session_type, origin_session_id AS origin_session_key,
+                   channel, ''::text AS title, is_primary, last_consolidated_seq AS last_consolidated,
+                   created_at, updated_at
+            FROM agent.agent_sessions
+            WHERE user_id = $1
+              AND session_id = $2
+              AND deleted = false
+            LIMIT 1
+            """,
+            tenant_key,
+            session_key,
+        )
+        message_rows = await conn.fetch(
+            """
+            SELECT seq, role, tool_name, message_json, created_at
+            FROM agent.agent_messages
+            WHERE user_id = $1
+              AND session_id = $2
+              AND seq <= $3
+              AND deleted = false
+            ORDER BY seq ASC
+            """,
+            tenant_key,
+            session_key,
+            cutoff,
+        )
+        doc_version_rows = await conn.fetch(
+            """
+            SELECT doc_type, doc_name, content_markdown AS content, version AS version_no,
+                   change_source, created_at
+            FROM agent.agent_document_versions
+            WHERE user_id = $1
+              AND created_at <= $2
+            ORDER BY doc_type, doc_name, version DESC
+            """,
+            tenant_key,
+            snapshot_at,
+        )
+        memory_rows = await conn.fetch(
+            """
+            SELECT source, memory_type, topic, description, content, created_at, updated_at
+            FROM agent.agent_memory_entries
+            WHERE user_id = $1
+              AND created_at <= $2
+              AND deleted = false
+            ORDER BY created_at ASC
+            LIMIT 200
+            """,
+            tenant_key,
+            snapshot_at,
+        )
+        profile_rows = []
+        diary_rows = []
+        cabinet_rows = []
+        report_rows = []
+        image_rows = await conn.fetch(
+            """
+            SELECT media_id AS job_id, session_id AS session_key, media_url AS image_ref,
+                   focus, latest_analysis_status AS status, summary_text, created_at
+            FROM agent.agent_media_assets
+            WHERE user_id = $1
+              AND latest_analysis_status IN ('succeeded', 'user_md_synced')
+              AND created_at <= $2
+              AND deleted = false
+            ORDER BY created_at DESC
+            LIMIT 10
+            """,
+            tenant_key,
+            snapshot_at,
+        )
+        state_row = await conn.fetchrow(
+            """
+            SELECT state_json AS journey_json, NULL::text AS primary_session_key,
+                   NULL::timestamptz AS last_user_activity_at, updated_at
+            FROM agent.agent_user_state
+            WHERE user_id = $1
+              AND deleted = false
+            LIMIT 1
+            """,
+            tenant_key,
+        )
 
     docs: dict[tuple[Any, Any], Any] = {}
     for row in doc_version_rows:
@@ -1460,7 +1424,7 @@ def make_admin_router(
     Args:
         workspace:            Mojing/workspace/ 目录
         subagent_prompt:      Mojing/subagent/prompt/ 目录
-        db:                   Database 实例（用于 MySQLMemory）
+        db:                   Database 实例（用于 AgentMemory）
         document_repo:        DocumentRepository（USER.md 读写）
         runtime_task_repo:    RuntimeTaskRepository（后台任务状态）
         session_repo:         SessionRepository（历史消息）
@@ -1740,12 +1704,16 @@ def make_admin_router(
             return JSONResponse({"tenants": []})
         try:
             async with db.acquire() as conn:
-                async with conn.cursor() as cur:
-                    await cur.execute(
-                        "SELECT DISTINCT tenant_key FROM nb_session_messages ORDER BY tenant_key LIMIT 200"
-                    )
-                    rows = await cur.fetchall()
-            return JSONResponse({"tenants": [r[0] for r in rows if r[0]]})
+                rows = await conn.fetch(
+                    """
+                    SELECT DISTINCT COALESCE(tenant_key, user_id) AS tenant_key
+                    FROM agent.agent_messages
+                    WHERE deleted = false
+                    ORDER BY tenant_key
+                    LIMIT 200
+                    """
+                )
+            return JSONResponse({"tenants": [row["tenant_key"] for row in rows if row["tenant_key"]]})
         except Exception as exc:
             logger.warning("admin list_tenants: {}", exc)
             return JSONResponse({"tenants": []})
@@ -1763,8 +1731,8 @@ def make_admin_router(
                 soul_md = await document_repo.get(tenant_key, "SOUL.md")
                 result["soul_md"] = soul_md or ""
             if db is not None:
-                from Mojing.storage.memory_repo import MySQLMemory
-                memory = MySQLMemory(db=db, tenant_key=tenant_key, source="main")
+                from Mojing.storage.memory_repo import AgentMemory
+                memory = AgentMemory(db=db, tenant_key=tenant_key, source="main")
                 items = await memory.retrieve(top_k=20)
                 result["memory_index"] = [
                     {"key": it.key, "description": it.description or it.content[:60]}
@@ -2176,108 +2144,33 @@ def make_admin_router(
 
     @router.get("/tenant/skin_diary_result")
     async def tenant_skin_diary_result(tenant_key: str = "", diary_date: str = ""):
-        """返回该租户肌肤日记分析结果，包含最新结果和指定业务日期历史。"""
+        """External skin diary storage is not attached to the Agent DB."""
         if not tenant_key:
             return JSONResponse({"error": "missing tenant_key"}, status_code=400)
-        if db is None:
-            return JSONResponse({"result": None})
-        try:
-            from Mojing.storage.skin_diary_result_repo import SkinDiaryResultRepository
-            from Mojing.subagent.skin_diary import _format_analysis, _format_analysis_history
-            result_repo = SkinDiaryResultRepository(db)
-            latest = await result_repo.get_latest(tenant_key)
-            if latest is None:
-                return JSONResponse({"result": None})
-            results = []
-            if diary_date:
-                from datetime import datetime
-                parsed_date = datetime.strptime(diary_date, "%Y-%m-%d").date()
-                results = await result_repo.get_results_for_business_date(tenant_key, parsed_date)
-            elif latest.get("diary_date"):
-                from datetime import datetime
-                parsed_date = datetime.strptime(str(latest["diary_date"]), "%Y-%m-%d").date()
-                results = await result_repo.get_results_for_business_date(tenant_key, parsed_date)
-            return JSONResponse({
-                "result": latest,
-                "results": results,
-                "formatted": _format_analysis(latest),
-                "formatted_history": _format_analysis_history(results),
-            })
-        except Exception as exc:
-            logger.warning("admin tenant_skin_diary_result: {}", exc)
-            return JSONResponse({"error": str(exc)}, status_code=500)
+        del diary_date
+        return JSONResponse({
+            "result": None,
+            "results": [],
+            "reason": "skin_diary_results_are_owned_by_external_service_storage",
+        })
 
     @router.get("/tenant/deep_report_list")
     async def tenant_deep_report_list(tenant_key: str = "", limit: int = 20):
-        """返回该租户所有 status=done 的报告列表（admin 测试用，仅 slow 表元信息）。"""
+        """返回该租户深度报告列表；报告结果由外部服务持有，Agent DB 不再本地查询。"""
         if not tenant_key:
             return JSONResponse({"error": "missing tenant_key"}, status_code=400)
-        if db is None:
-            return JSONResponse({"results": []})
-        try:
-            limit = max(1, min(int(limit), 100))
-            sql = (
-                "SELECT report_id, status, summary, create_time "
-                "FROM nb_slow_model_reports "
-                "WHERE user_id=%s AND deleted=0 AND status='done' "
-                "ORDER BY create_time DESC LIMIT %s"
-            )
-            async with db.acquire() as conn:
-                async with conn.cursor() as cur:
-                    await cur.execute(sql, (tenant_key, limit))
-                    rows = await cur.fetchall()
-            results = [
-                {
-                    "report_id": r[0],
-                    "status": r[1],
-                    "summary": r[2],
-                    "create_time": r[3].strftime("%Y-%m-%d %H:%M:%S") if r[3] else None,
-                }
-                for r in rows
-            ]
-            return JSONResponse({"results": results})
-        except Exception as exc:
-            logger.warning("admin tenant_deep_report_list: {}", exc)
-            return JSONResponse({"error": str(exc)}, status_code=500)
+        del limit
+        return JSONResponse({"results": []})
 
     @router.get("/tenant/deep_report")
     async def tenant_deep_report(tenant_key: str = "", report_id: str = ""):
-        """返回该租户的深度分析报告（V2 三表 JOIN）。
-
-        - 传了 report_id：按 reportId 命中（双校验 user_id + report_id）；不命中也不 fallback，
-          直接返回 None 让前端能区分"找不到"vs"未传"。
-        - 没传 report_id：返回该用户最新一条 status=done 报告。
-        """
+        """External deep report storage is not attached to the Agent DB."""
         if not tenant_key:
             return JSONResponse({"error": "missing tenant_key"}, status_code=400)
-        if db is None:
-            return JSONResponse({"result": None})
-        try:
-            from Mojing.storage.deep_report_repo import DeepReportRepository
-            from Mojing.subagent.deep_report import _format_deep_report
-            repo = DeepReportRepository(db)
-            rid = (report_id or "").strip()
-            if rid:
-                row = await repo.find_by_report_id_full(tenant_key, rid)
-                source = f"by_report_id={rid}"
-            else:
-                row = await repo.find_latest_full(tenant_key)
-                source = "latest"
-            if row is None:
-                return JSONResponse({"result": None, "source": source})
-            formatted = ""
-            try:
-                formatted = _format_deep_report(row)
-            except Exception as exc:
-                logger.warning("admin _format_deep_report failed: {}", exc)
-
-            return JSONResponse({
-                "result": row,
-                "formatted": formatted,
-                "source": source,
-            })
-        except Exception as exc:
-            logger.warning("admin tenant_deep_report: {}", exc)
-            return JSONResponse({"error": str(exc)}, status_code=500)
+        del report_id
+        return JSONResponse({
+            "result": None,
+            "reason": "deep_report_results_are_owned_by_external_service_storage",
+        })
 
     return router

@@ -2,17 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+import hashlib
 
 from Mojing.storage.database import Database
 
 
-def _now() -> str:
-    return datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
-
-
 class ActionUsageRepository:
-    """Read/write nb_tenant_action_usage aggregated counters."""
+    """Read/write PostgreSQL action usage counters."""
 
     def __init__(self, db: Database) -> None:
         self._db = db
@@ -28,17 +24,16 @@ class ActionUsageRepository:
 
     async def get_counts(self, tenant_key: str, action_key: str) -> dict[str, int]:
         async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                await cur.execute(
-                    """
-                    SELECT submitted_count, succeeded_count, failed_count
-                    FROM nb_tenant_action_usage
-                    WHERE tenant_key=%s AND action_key=%s
-                    LIMIT 1
-                    """,
-                    (tenant_key, action_key),
-                )
-                row = await cur.fetchone()
+            row = await conn.fetchrow(
+                """
+                SELECT submitted_count, succeeded_count, failed_count
+                FROM agent.agent_action_usage
+                WHERE usage_id = $1
+                  AND deleted = false
+                LIMIT 1
+                """,
+                _usage_id(tenant_key, action_key),
+            )
         if not row:
             return {
                 "submitted_count": 0,
@@ -46,34 +41,46 @@ class ActionUsageRepository:
                 "failed_count": 0,
             }
         return {
-            "submitted_count": int(row[0] or 0),
-            "succeeded_count": int(row[1] or 0),
-            "failed_count": int(row[2] or 0),
+            "submitted_count": int(row["submitted_count"] or 0),
+            "succeeded_count": int(row["succeeded_count"] or 0),
+            "failed_count": int(row["failed_count"] or 0),
         }
-
     async def _incr(self, tenant_key: str, action_key: str, *, column: str) -> None:
         if not tenant_key or not action_key:
             return
-        now = _now()
+        if column not in {"submitted_count", "succeeded_count", "failed_count"}:
+            return
         async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                await cur.execute(
-                    f"""
-                    INSERT INTO nb_tenant_action_usage
-                        (tenant_key, action_key, submitted_count, succeeded_count, failed_count, created_at, updated_at)
-                    VALUES
-                        (%s, %s, 0, 0, 0, %s, %s)
-                    ON DUPLICATE KEY UPDATE
-                        updated_at=VALUES(updated_at)
-                    """,
-                    (tenant_key, action_key, now, now),
-                )
-                await cur.execute(
-                    f"""
-                    UPDATE nb_tenant_action_usage
-                    SET {column} = {column} + 1,
-                        updated_at = %s
-                    WHERE tenant_key = %s AND action_key = %s
-                    """,
-                    (now, tenant_key, action_key),
-                )
+            await conn.execute(
+                f"""
+                INSERT INTO agent.agent_action_usage
+                    (usage_id, user_id, action_key, usage_count,
+                     submitted_count, succeeded_count, failed_count,
+                     metadata_json, created_at, updated_at, deleted)
+                VALUES
+                    ($1, $2, $3, 0,
+                     0, 0, 0,
+                     '{{}}'::jsonb, now(), now(), false)
+                ON CONFLICT (usage_id) DO UPDATE SET
+                    deleted = false,
+                    updated_at = now()
+                """,
+                _usage_id(tenant_key, action_key),
+                tenant_key,
+                action_key,
+            )
+            await conn.execute(
+                f"""
+                UPDATE agent.agent_action_usage
+                SET {column} = {column} + 1,
+                    usage_count = usage_count + 1,
+                    updated_at = now()
+                WHERE usage_id = $1
+                  AND deleted = false
+                """,
+                _usage_id(tenant_key, action_key),
+            )
+
+
+def _usage_id(tenant_key: str, action_key: str) -> str:
+    return hashlib.sha256(f"{tenant_key}:{action_key}".encode("utf-8")).hexdigest()[:32]

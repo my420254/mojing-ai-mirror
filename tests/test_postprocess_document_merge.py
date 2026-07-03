@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from Mojing.agent.main.postprocess import append_markdown_item, remove_markdown_item, update_user_section
+from Mojing.agent.background.postprocess import append_markdown_item, remove_markdown_item, update_user_section
 
 
 class PostprocessPatchHelpersTest(unittest.TestCase):

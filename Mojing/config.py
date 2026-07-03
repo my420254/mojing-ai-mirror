@@ -8,6 +8,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from simpleclaw.llm.config import VolcengineConfig
+from Mojing.runtime.kafka.kafka_adapter import AgentKafkaMqSettings
 
 load_dotenv()
 
@@ -24,12 +25,72 @@ _DEVICE_PROMPT_DIR = _WORKSPACE / "device"
 _DEVICE_JOURNEY_DIR = _DEVICE_PROMPT_DIR / "journey"
 
 
-def make_image_analysis_url() -> str:
-    return os.environ["MOJING_IMAGE_ANALYSIS_URL"]
-
-
 def make_deep_research_url() -> str:
     return os.environ["MOJING_DEEP_RESEARCH_URL"]
+
+
+def make_agent_skin_analysis_mq_settings() -> AgentKafkaMqSettings:
+    return AgentKafkaMqSettings(
+        driver=os.getenv("AGENT_MQ_DRIVER", "disabled").strip(),
+        bootstrap_servers=os.getenv("AGENT_KAFKA_BOOTSTRAP_SERVERS", "").strip(),
+        consumer_group=os.getenv("AGENT_KAFKA_CONSUMER_GROUP", "").strip(),
+        producer_client_id=os.getenv("AGENT_KAFKA_PRODUCER_CLIENT_ID", "mojing-agent-producer").strip(),
+        consumer_client_id=os.getenv("AGENT_KAFKA_CONSUMER_CLIENT_ID", "mojing-agent-consumer").strip(),
+        topic=os.getenv("AGENT_SKIN_ANALYSIS_TOPIC", "skin_analysis").strip() or "skin_analysis",
+        security_protocol=os.getenv("AGENT_KAFKA_SECURITY_PROTOCOL", "SASL_SSL").strip() or "SASL_SSL",
+        sasl_mechanism=os.getenv("AGENT_KAFKA_SASL_MECHANISM", "SCRAM-SHA-256").strip() or "SCRAM-SHA-256",
+        username=(
+            os.getenv("AGENT_KAFKA_USERNAME")
+            or os.getenv("AGENT_KAFKA_SASL_USERNAME")
+            or ""
+        ).strip(),
+        password=(
+            os.getenv("AGENT_KAFKA_PASSWORD")
+            or os.getenv("AGENT_KAFKA_SASL_PASSWORD")
+            or ""
+        ).strip(),
+        ssl_ca_location=os.getenv("AGENT_KAFKA_SSL_CA_LOCATION", "").strip(),
+        ssl_verify=_env_bool("AGENT_KAFKA_SSL_VERIFY", True),
+        request_timeout_s=float(os.getenv("AGENT_KAFKA_REQUEST_TIMEOUT_S", "30")),
+        poll_timeout_s=float(os.getenv("AGENT_KAFKA_POLL_TIMEOUT_S", "1")),
+        batch_max_messages=int(os.getenv("AGENT_KAFKA_BATCH_MAX_MESSAGES", "8")),
+        auto_offset_reset=os.getenv("AGENT_KAFKA_AUTO_OFFSET_RESET", "latest").strip() or "latest",
+    )
+
+
+def make_agent_skin_diary_mq_settings() -> AgentKafkaMqSettings:
+    base = make_agent_skin_analysis_mq_settings()
+    return AgentKafkaMqSettings(
+        driver=base.driver,
+        bootstrap_servers=base.bootstrap_servers,
+        consumer_group=os.getenv("AGENT_SKIN_DIARY_KAFKA_CONSUMER_GROUP", base.consumer_group).strip(),
+        producer_client_id=os.getenv(
+            "AGENT_SKIN_DIARY_KAFKA_PRODUCER_CLIENT_ID",
+            f"{base.producer_client_id}-skin-diary",
+        ).strip(),
+        consumer_client_id=os.getenv(
+            "AGENT_SKIN_DIARY_KAFKA_CONSUMER_CLIENT_ID",
+            f"{base.consumer_client_id}-skin-diary",
+        ).strip(),
+        topic=os.getenv("AGENT_SKIN_DIARY_TOPIC", "skin_diary").strip() or "skin_diary",
+        security_protocol=base.security_protocol,
+        sasl_mechanism=base.sasl_mechanism,
+        username=base.username,
+        password=base.password,
+        ssl_ca_location=base.ssl_ca_location,
+        ssl_verify=base.ssl_verify,
+        request_timeout_s=base.request_timeout_s,
+        poll_timeout_s=base.poll_timeout_s,
+        batch_max_messages=base.batch_max_messages,
+        auto_offset_reset=base.auto_offset_reset,
+    )
+
+
+def _env_bool(key: str, default: bool) -> bool:
+    value = os.getenv(key)
+    if value is None or str(value).strip() == "":
+        return default
+    return str(value).strip().lower() in {"1", "true", "yes", "y", "on"}
 
 
 def make_tos_config() -> dict[str, str]:
@@ -65,6 +126,22 @@ def make_skin_diary_crop_url() -> str:
 
 def make_skin_diary_crop_timeout_s() -> int:
     return max(1, int(os.getenv("SKIN_DIARY_CROP_TIMEOUT_S", "20")))
+
+
+def make_skin_diary_service_base_url() -> str:
+    return os.getenv("SKIN_DIARY_SERVICE_BASE_URL", "").strip().rstrip("/")
+
+
+def make_skin_diary_service_timeout_s() -> float:
+    return max(1.0, float(os.getenv("SKIN_DIARY_SERVICE_TIMEOUT_S", "5")))
+
+
+def make_skin_processor_service_base_url() -> str:
+    return os.getenv("SKIN_PROCESSOR_SERVICE_BASE_URL", "").strip().rstrip("/")
+
+
+def make_skin_processor_service_timeout_s() -> float:
+    return max(1.0, float(os.getenv("SKIN_PROCESSOR_SERVICE_TIMEOUT_S", "5")))
 
 
 def make_cabinet_product_research_timeout_min() -> int:
@@ -209,16 +286,12 @@ def make_dream_idle_threshold_s() -> int:
     return max(60, int(os.getenv("MOJING_DREAM_IDLE_THRESHOLD_S", "3600")))
 
 
-def make_db_kwargs() -> dict:
+def make_agent_postgres_kwargs() -> dict:
     return dict(
-        host=os.environ["MYSQL_HOST"],
-        port=int(os.getenv("MYSQL_PORT", "3306")),
-        user=os.environ["MYSQL_USER"],
-        password=os.environ["MYSQL_PASSWORD"],
-        db=os.environ["MYSQL_DB"],
-        minsize=int(os.getenv("MYSQL_POOL_MIN", "2")),
-        maxsize=int(os.getenv("MYSQL_POOL_MAX", "30")),
-        pool_recycle=int(os.getenv("MYSQL_POOL_RECYCLE", "3600")),
+        dsn=os.environ["AGENT_POSTGRES_DSN"],
+        min_size=int(os.getenv("AGENT_POSTGRES_POOL_MIN", "1")),
+        max_size=int(os.getenv("AGENT_POSTGRES_POOL_MAX", "10")),
+        command_timeout=float(os.getenv("AGENT_POSTGRES_COMMAND_TIMEOUT", "30")),
     )
 
 

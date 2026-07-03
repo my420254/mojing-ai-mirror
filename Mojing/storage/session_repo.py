@@ -1,12 +1,12 @@
-"""会话仓库 — 读写 nb_sessions 与 nb_session_messages 表。
+"""会话仓库 — 读写 agent.agent_sessions 与 agent.agent_messages 表。
 
-复用 nanobot 已有的表结构，不做任何 Schema 变更。
+使用 PostgreSQL agent schema 中的会话与消息表。
 
 last_consolidated
 -----------------
-nb_sessions.last_consolidated 是定义 LLM 工作窗口的指针：
+agent_sessions.last_consolidated_seq 是定义 LLM 工作窗口的指针：
 仅 seq >= last_consolidated 的消息才会送入模型。
-指针之前的消息已被提取到 nb_memory_entries，不再属于活跃上下文。
+指针之前的消息已被提取到 agent_memory_entries，不再属于活跃上下文。
 """
 
 from __future__ import annotations
@@ -16,13 +16,14 @@ from datetime import datetime
 from typing import Any
 
 from Mojing.storage.database import Database
+from Mojing.storage.postgres_database import PostgresDatabase
 from simpleclaw.context.compressor import estimate_content_tokens
 
 
 class SessionRepository:
-    """从 MySQL 读写会话消息历史。"""
+    """从 PostgreSQL 读写会话消息历史。"""
 
-    def __init__(self, db: Database) -> None:
+    def __init__(self, db: Database | PostgresDatabase) -> None:
         self._db = db
 
     # ------------------------------------------------------------------
@@ -37,37 +38,44 @@ class SessionRepository:
         """返回该会话的 (messages, last_consolidated)。
 
         messages          — 按 seq ASC 排序的全部已存储消息（OpenAI 字典格式）
-        last_consolidated — 来自 nb_sessions 的工作窗口起始指针
+        last_consolidated — 来自 agent_sessions 的工作窗口起始指针
         """
+        return await self._pg_load_messages(tenant_key, session_key)
+    async def _pg_load_messages(
+        self,
+        tenant_key: str,
+        session_key: str,
+    ) -> tuple[list[dict], int]:
         async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                # 从会话记录中读取 consolidated 指针
-                await cur.execute(
-                    """
-                    SELECT last_consolidated
-                    FROM nb_sessions
-                    WHERE tenant_key = %s AND session_key = %s
-                    LIMIT 1
-                    """,
-                    (tenant_key, session_key),
-                )
-                row = await cur.fetchone()
-                last_consolidated = row[0] if row else 0
-
-                # 读取完整消息历史
-                await cur.execute(
-                    """
-                    SELECT message_json
-                    FROM nb_session_messages
-                    WHERE tenant_key = %s AND session_key = %s
-                    ORDER BY seq ASC
-                    """,
-                    (tenant_key, session_key),
-                )
-                rows = await cur.fetchall()
+            session_row = await conn.fetchrow(
+                """
+                SELECT last_consolidated_seq
+                FROM agent.agent_sessions
+                WHERE user_id = $1
+                  AND session_id = $2
+                  AND deleted = false
+                LIMIT 1
+                """,
+                tenant_key,
+                session_key,
+            )
+            last_consolidated = int(session_row["last_consolidated_seq"] or 0) if session_row else 0
+            rows = await conn.fetch(
+                """
+                SELECT message_json
+                FROM agent.agent_messages
+                WHERE user_id = $1
+                  AND session_id = $2
+                  AND deleted = false
+                ORDER BY seq ASC
+                """,
+                tenant_key,
+                session_key,
+            )
 
         messages: list[dict] = []
-        for (raw,) in rows:
+        for row in rows:
+            raw = row["message_json"]
             if not raw:
                 continue
             try:
@@ -76,7 +84,6 @@ class SessionRepository:
                     messages.append(msg)
             except Exception:
                 pass
-
         return messages, last_consolidated
 
     async def get_last_user_message_at(
@@ -90,22 +97,19 @@ class SessionRepository:
         复用 idx_messages_role 索引。
         """
         async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                await cur.execute(
-                    """
-                    SELECT MAX(created_at)
-                    FROM nb_session_messages
-                    WHERE tenant_key = %s AND session_key = %s AND role = 'user'
-                    """,
-                    (tenant_key, session_key),
-                )
-                row = await cur.fetchone()
-        return row[0] if row else None
-
-    # ------------------------------------------------------------------
-    # 保存（追加本轮新消息）
-    # ------------------------------------------------------------------
-
+            row = await conn.fetchrow(
+                """
+                SELECT MAX(created_at) AS last_user_message_at
+                FROM agent.agent_messages
+                WHERE user_id = $1
+                  AND session_id = $2
+                  AND role = 'user'
+                  AND deleted = false
+                """,
+                tenant_key,
+                session_key,
+            )
+        return row["last_user_message_at"] if row else None
     async def append_messages(
         self,
         tenant_key: str,
@@ -117,50 +121,84 @@ class SessionRepository:
         """仅追加本轮新产生的消息。
 
         对于长会话比全量保存更高效。
-        last_consolidated 同步写入 nb_sessions，确保指针持久化。
+        last_consolidated 同步写入 agent_sessions，确保指针持久化。
         """
         if not new_messages:
             return
 
-        now = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
-
+        await self._pg_append_messages(
+            tenant_key=tenant_key,
+            session_key=session_key,
+            new_messages=new_messages,
+            start_seq=start_seq,
+            last_consolidated=last_consolidated,
+        )
+    async def _pg_append_messages(
+        self,
+        *,
+        tenant_key: str,
+        session_key: str,
+        new_messages: list[dict],
+        start_seq: int,
+        last_consolidated: int,
+    ) -> None:
         async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                # Upsert 会话记录，保留 last_consolidated
-                await cur.execute(
+            async with conn.transaction():
+                await conn.execute(
                     """
-                    INSERT INTO nb_sessions
-                        (tenant_key, session_key, session_type, is_primary,
-                         last_consolidated, created_at, updated_at)
-                    VALUES (%s, %s, 'main', 0, %s, %s, %s)
-                    ON DUPLICATE KEY UPDATE
-                        last_consolidated = VALUES(last_consolidated),
-                        updated_at        = VALUES(updated_at)
+                    INSERT INTO agent.agent_sessions
+                        (session_id, user_id, tenant_key, session_type, is_primary,
+                         last_consolidated_seq, created_at, updated_at, deleted)
+                    VALUES
+                        ($1, $2, $2, 'main', false, $3, now(), now(), false)
+                    ON CONFLICT (session_id) DO UPDATE SET
+                        last_consolidated_seq = EXCLUDED.last_consolidated_seq,
+                        updated_at = now(),
+                        deleted = false
                     """,
-                    (tenant_key, session_key, last_consolidated, now, now),
+                    session_key,
+                    tenant_key,
+                    int(last_consolidated or 0),
                 )
 
                 for i, msg in enumerate(new_messages):
-                    seq = start_seq + i
-                    role = msg.get("role", "")
+                    seq = int(start_seq + i)
+                    role = str(msg.get("role") or "")
                     tool_call_id = msg.get("tool_call_id")
                     tool_name = None
                     tool_calls = msg.get("tool_calls") or []
                     if tool_calls:
                         fn = (tool_calls[0].get("function") or {})
                         tool_name = fn.get("name")
-
                     msg_json = json.dumps(msg, ensure_ascii=False)
                     tokens_estimate = _estimate_message_tokens(msg)
-                    await cur.execute(
+                    message_id = _message_id(tenant_key, session_key, seq)
+                    await conn.execute(
                         """
-                        INSERT IGNORE INTO nb_session_messages
-                            (tenant_key, session_key, seq, message_json, content_json,
-                             role, tool_name, tool_call_id, tokens_estimate, created_at)
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        INSERT INTO agent.agent_messages
+                            (message_id, user_id, tenant_key, session_id, seq,
+                             role, message_type, source_type, tool_call_id, tool_name,
+                             text_content, content_json, message_json, tokens_estimate,
+                             visible_to_user, created_at, updated_at, deleted)
+                        VALUES
+                            ($1, $2, $2, $3, $4,
+                             $5, $6, $7, $8, $9,
+                             $10, $11::jsonb, $11::jsonb, $12,
+                             true, now(), now(), false)
+                        ON CONFLICT (session_id, seq) DO NOTHING
                         """,
-                        (tenant_key, session_key, seq, msg_json, msg_json,
-                         role, tool_name, tool_call_id, tokens_estimate, now),
+                        message_id,
+                        tenant_key,
+                        session_key,
+                        seq,
+                        role,
+                        _message_type(msg),
+                        _source_type(msg),
+                        tool_call_id,
+                        tool_name,
+                        _text_content(msg),
+                        msg_json,
+                        tokens_estimate,
                     )
 
     # ------------------------------------------------------------------
@@ -177,22 +215,61 @@ class SessionRepository:
 
         当记忆被提取、旧消息被淘汰时，仅需执行此写操作——不从数据库删除任何消息。
         """
-        now = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
         async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                await cur.execute(
-                    """
-                    UPDATE nb_sessions
-                    SET last_consolidated = %s, updated_at = %s
-                    WHERE tenant_key = %s AND session_key = %s
-                    """,
-                    (last_consolidated, now, tenant_key, session_key),
-                )
-
-
+            await conn.execute(
+                """
+                UPDATE agent.agent_sessions
+                SET last_consolidated_seq = $1,
+                    updated_at = now()
+                WHERE user_id = $2
+                  AND session_id = $3
+                  AND deleted = false
+                """,
+                int(last_consolidated or 0),
+                tenant_key,
+                session_key,
+            )
 def _estimate_message_tokens(msg: dict[str, Any]) -> int:
     total = estimate_content_tokens(msg.get("content") or "")
     for tc in msg.get("tool_calls") or []:
         fn = tc.get("function") or {}
         total += estimate_content_tokens(fn.get("arguments") or "")
     return max(total, 1)
+
+
+def _message_id(tenant_key: str, session_key: str, seq: int) -> str:
+    return f"{tenant_key}:{session_key}:{seq}"
+
+
+def _message_type(msg: dict[str, Any]) -> str:
+    role = str(msg.get("role") or "").strip()
+    if role == "tool":
+        return "tool_result"
+    if role == "assistant":
+        return "assistant_reply"
+    if role == "user":
+        return "user_message"
+    if role == "system":
+        return "system"
+    return role or "message"
+
+
+def _source_type(msg: dict[str, Any]) -> str | None:
+    role = str(msg.get("role") or "").strip()
+    if role == "user":
+        return "app"
+    if role == "tool":
+        return "tool"
+    if role == "assistant":
+        return "agent"
+    if role == "system":
+        return "system"
+    return None
+
+
+def _text_content(msg: dict[str, Any]) -> str | None:
+    content = msg.get("content")
+    if isinstance(content, str):
+        text = content.strip()
+        return text or None
+    return None

@@ -11,7 +11,7 @@ from typing import Any
 
 from simpleclaw.tools.base import Tool, ToolResult
 from Mojing.dream.tools.common import json_result
-from Mojing.storage.memory_repo import MySQLMemory
+from Mojing.storage.memory_repo import AgentMemory
 
 
 class UpsertMemoryEntryTool(Tool):
@@ -83,7 +83,7 @@ class UpsertMemoryEntryTool(Tool):
         reason_text = str(reason or "").strip()
         if not topic_text or not content_text or not description_text or not reason_text:
             return json_result({"ok": False, "error": "topic, description, content, and reason are required"}, ok=False)
-        memory = MySQLMemory(db=self._db, tenant_key=self._tenant_key, source=source_text)
+        memory = AgentMemory(db=self._db, tenant_key=self._tenant_key, source=source_text)
         await memory.store(
             topic_text,
             content_text,

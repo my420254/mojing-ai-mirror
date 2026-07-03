@@ -79,7 +79,7 @@ def backfill_dates(n: int, *, today: date | None = None) -> list[date]:
 
 
 def job_timestamp(day: date) -> datetime:
-    """nb_image_analysis_jobs 用的历史时刻：UTC naive（与 repo 的 utcnow 约定一致）。
+    """agent_media_assets 用的历史时刻：UTC naive（与 repo 的 utcnow 约定一致）。
 
     取 UTC 04:00 == 北京 12:00，与 profile_timestamp 是同一瞬间。
     """
@@ -87,7 +87,7 @@ def job_timestamp(day: date) -> datetime:
 
 
 def profile_timestamp(day: date) -> datetime:
-    """nb_tenant_skin_profiles 用的历史时刻：北京 naive（business_date_of 把 naive 当北京时间）。
+    """外部皮肤画像结果用的历史时刻：北京 naive（business_date_of 把 naive 当北京时间）。
 
     取北京 12:00，远离 business_date_of 的凌晨 4 点业务日边界。
     """

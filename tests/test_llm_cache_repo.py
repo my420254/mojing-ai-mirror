@@ -29,6 +29,7 @@ class _Cursor:
 class _Connection:
     def __init__(self, cursor: _Cursor) -> None:
         self._cursor = cursor
+        self.executed = cursor.executed
 
     async def __aenter__(self):
         return self
@@ -36,8 +37,12 @@ class _Connection:
     async def __aexit__(self, exc_type, exc, tb) -> None:
         return None
 
-    def cursor(self) -> _Cursor:
-        return self._cursor
+    async def fetchrow(self, sql: str, *params):
+        self.executed.append((sql, params))
+        return None
+
+    async def execute(self, sql: str, *params) -> None:
+        self.executed.append((sql, params))
 
 
 class _Database:
@@ -66,7 +71,7 @@ class LLMCacheRepositoryTest(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertIsNone(result)
-        self.assertEqual(db.cursor_obj.executed[0][1][-1], 1777517009)
+        self.assertEqual(int(db.cursor_obj.executed[0][1][-1].timestamp()), 1777517009)
 
     async def test_session_memory_cache_expires_against_unix_time(self) -> None:
         db = _Database()
@@ -108,7 +113,7 @@ class LLMCacheRepositoryTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertIsNone(result)
         self.assertNotIn(key, repo._session_cache)
-        self.assertEqual(db.cursor_obj.executed[0][1][-1], 1777517009)
+        self.assertEqual(int(db.cursor_obj.executed[0][1][-1].timestamp()), 1777517009)
 
 
 if __name__ == "__main__":

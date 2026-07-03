@@ -7,7 +7,6 @@ ReactLoop orchestration.
 from __future__ import annotations
 
 import asyncio
-import json
 import time
 from typing import Callable
 
@@ -15,7 +14,7 @@ from loguru import logger
 
 from simpleclaw.context import AttentionPacket
 from simpleclaw.core.events import DoneEvent, ErrorEvent, TextEvent, ToolResultEvent
-from simpleclaw.core.messages import AssistantMessage, ToolResultMessage, UserMessage
+from simpleclaw.core.messages import AssistantMessage, UserMessage
 from simpleclaw.core.loop import _build_user_content
 from simpleclaw.core.timing import elapsed_ms, mark_turn_start
 
@@ -26,7 +25,6 @@ from Mojing.agent.main.first_token import (
     build_first_token_user_message,
     join_first_token_reply,
 )
-from Mojing.agent.main.device_photo_reply import build_device_photo_problem_message
 from Mojing.runtime.post_turn import enqueue_post_turn_tasks
 from Mojing.runtime.turn_facts import collect_turn_facts
 from Mojing.storage.image_repo import normalize_image_ref
@@ -236,7 +234,6 @@ async def _run_main_turn(
 
     reply_parts: list[str] = []
     tool_result_events: list[dict] = []
-    intercepted_photo_result: dict | None = None
     first_token_logged = False
     main_completed = False
     terminal_done_pending = False
@@ -306,11 +303,6 @@ async def _run_main_turn(
                     "result": event.result,
                     "source": "react_loop_event",
                 })
-                photo_result = _parse_capture_photo_result(event)
-                if photo_result is not None:
-                    _append_intercepted_tool_result(loop, event.tool_name, event.result)
-                    intercepted_photo_result = photo_result
-                    break
             elif isinstance(event, DoneEvent):
                 main_completed = True
                 logger.info("⏱ ttft stream.done +{}ms reply_chars={}",
@@ -319,47 +311,6 @@ async def _run_main_turn(
             elif isinstance(event, ErrorEvent):
                 terminal_error_sent = True
                 await queue.put(on_error(event.message))
-        if intercepted_photo_result is not None:
-            photo_action = intercepted_photo_result.get("action")
-            if photo_action == "photo_ready":
-                await _run_internal_photo_reply(
-                    c,
-                    session_key=session_key,
-                    tenant_key=tenant_key,
-                    loop=loop,
-                    queue=queue,
-                    on_text=on_text,
-                    on_error=on_error,
-                    reply_parts=reply_parts,
-                    tool_result_events=tool_result_events,
-                    photo_result=intercepted_photo_result,
-                    device_id=device_id,
-                    device_code=device_code,
-                    prompt_surface=prompt_surface,
-                    origin_session_key=origin_session_key,
-                )
-            elif photo_action in {"photo_failed", "photo_timeout", "photo_pending"}:
-                problem_reply = build_device_photo_problem_message(
-                    intercepted_photo_result,
-                    user_message=message,
-                    messages=loop.messages,
-                )
-                reply_parts.append(problem_reply)
-                loop.messages.append(AssistantMessage(problem_reply))
-                token = problem_reply
-                if main_separator_pending:
-                    token = "\n" + token
-                    main_separator_pending = False
-                await queue.put(on_text(token))
-            main_completed = True
-            terminal_done_pending = True
-            logger.info(
-                "capture_photo terminal turn intercepted session={} action={} captureRequestId={} photoId={}",
-                session_key,
-                intercepted_photo_result.get("action"),
-                intercepted_photo_result.get("captureRequestId"),
-                intercepted_photo_result.get("photoId"),
-            )
     except Exception as exc:
         terminal_error_sent = True
         await queue.put(on_error(str(exc)))
@@ -408,121 +359,6 @@ async def _run_main_turn(
         if terminal_done_pending and not terminal_error_sent:
             await queue.put(on_done())
         await queue.put(None)
-
-
-def _parse_capture_photo_result(event: ToolResultEvent) -> dict | None:
-    if event.tool_name != "device_command":
-        return None
-    try:
-        payload = json.loads(event.result)
-    except Exception:
-        return None
-    if not isinstance(payload, dict):
-        return None
-    if payload.get("command") != "capture_photo":
-        return None
-    if payload.get("action") not in {"photo_ready", "photo_failed", "photo_timeout", "photo_pending"}:
-        return None
-    return payload
-
-
-def _append_intercepted_tool_result(loop, tool_name: str, result: str) -> None:
-    call_id = None
-    for message in reversed(loop.messages):
-        if not isinstance(message, AssistantMessage):
-            continue
-        for tool_call in reversed(message.tool_calls or []):
-            if tool_call.name == tool_name:
-                call_id = tool_call.id
-                break
-        if call_id:
-            break
-    if not call_id:
-        logger.warning("capture_photo intercept could not find tool_call_id for {}", tool_name)
-        return
-    loop.messages.append(ToolResultMessage(call_id=call_id, content=result))
-
-
-async def _run_internal_photo_reply(
-    c,
-    *,
-    session_key: str,
-    tenant_key: str,
-    loop,
-    queue: asyncio.Queue,
-    on_text,
-    on_error,
-    reply_parts: list[str],
-    tool_result_events: list[dict],
-    photo_result: dict,
-    device_id: int | str | None,
-    device_code: str | None,
-    prompt_surface: str,
-    origin_session_key: str | None,
-) -> None:
-    photo_url = normalize_image_ref(photo_result.get("cleanPhotoUrl") or photo_result.get("photoUrl"))
-    if not photo_url:
-        return
-    capabilities = capabilities_from_device_context(
-        device_id=device_id,
-        device_code=device_code,
-        prompt_surface=prompt_surface,
-        capture_photo_enabled=False,
-    )
-    loop = await c.sessions.get_or_create(session_key, tenant_key, capabilities=capabilities)
-    visual_message = _photo_returned_message()
-    c.sessions.set_turn_context(
-        session_key,
-        tenant_key=tenant_key,
-        query=visual_message,
-        media=[photo_url],
-        device_id=device_id,
-        device_code=device_code,
-        origin_session_key=origin_session_key,
-        capture_photo_enabled=False,
-    )
-    async for event in loop.run(
-        visual_message,
-        media=[photo_url],
-        persist_user_input=True,
-        context_metadata={
-            "tenant_key": tenant_key,
-            "session_key": session_key,
-            "device_id": device_id,
-            "device_code": device_code,
-            "device_enabled": capabilities.device_enabled,
-            "capture_photo_enabled": False,
-            "prompt_surface": capabilities.prompt_surface,
-            "origin_session_key": origin_session_key,
-            "entrypoint": "internal_photo_reply",
-            "image_just_uploaded": True,
-            "media": [photo_url],
-            "capture_request_id": photo_result.get("captureRequestId"),
-            "photo_id": photo_result.get("photoId"),
-        },
-    ):
-        if isinstance(event, TextEvent):
-            reply_parts.append(event.token)
-            await queue.put(on_text(event.token))
-        elif isinstance(event, ToolResultEvent):
-            tool_result_events.append({
-                "tool_name": event.tool_name,
-                "result": event.result,
-                "source": "internal_photo_reply",
-            })
-        elif isinstance(event, ErrorEvent):
-            await queue.put(on_error(event.message))
-            break
-        elif isinstance(event, DoneEvent):
-            break
-
-
-def _photo_returned_message() -> str:
-    return (
-        "【设备照片返回】刚才拍照结果回来了。请直接基于这张图片回应用户刚才的拍照意图。"
-        "不要再次调用拍照工具；如果确实需要设备辅助，只能使用非拍照设备能力。"
-        "不要复读拍照前口播。"
-    )
 
 
 def _maybe_wrap_prompt_debug(loop, callback):

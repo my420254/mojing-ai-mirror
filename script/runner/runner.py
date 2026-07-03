@@ -57,7 +57,7 @@ from Mojing.runtime.obligations import (
     DEPENDENCY_CABINET_PRODUCT_RESEARCH_SUCCEEDED,
     dispatch_obligations_for_dependency,
 )
-from Mojing.storage.memory_repo import MySQLMemory
+from Mojing.storage.memory_repo import AgentMemory
 from Mojing.tools.image_tools import build_image_analysis_envelope
 from Mojing.tools.device_command import DeviceCommandTool, normalize_device_command
 from simpleclaw.tools.base import ToolResult
@@ -230,6 +230,20 @@ async def _run_scenario_dict(
                 for item in result["hard_assertions"]:
                     if not item["passed"]:
                         log.write(f"  FAIL {item['name']} {item['detail']}")
+            try:
+                _write_turn_artifacts(
+                    run_dir,
+                    {
+                        "scenario": scenario_id,
+                        "agent": agent,
+                        "tenant_key": tenant_key,
+                        "session_key": session_key,
+                        "verdict": "RUNNING",
+                        "turns": turns,
+                    },
+                )
+            except Exception as exc:
+                log.write(f"TURN ARTIFACTS FAILED turn={index} error={exc}")
 
         memory_watch.set_phase("after_turns")
         dream_watch.set_phase("after_turns")
@@ -504,7 +518,7 @@ async def _apply_seed(container, *, tenant_key: str, session_key: str, scenario:
         topic = str(item.get("topic") or "seed")
         content = str(item.get("content") or "")
         if content:
-            await MySQLMemory(container.db, tenant_key, source=source).store(
+            await AgentMemory(container.db, tenant_key, source=source).store(
                 topic,
                 content,
                 description=str(item.get("description") or ""),
@@ -2340,19 +2354,23 @@ def _probe_turn_result(
 
 async def _memory_entries(container, tenant_key: str) -> list[dict[str, Any]]:
     async with container.db.acquire() as conn:
-        async with conn.cursor() as cur:
-            await cur.execute(
-                """
-                SELECT topic, description, content, source, memory_type
-                  FROM nb_memory_entries
-                 WHERE tenant_key = %s
-                 ORDER BY source, topic
-                """,
-                (tenant_key,),
-            )
-            rows = await cur.fetchall()
+        rows = await conn.fetch(
+            """
+            SELECT topic, description, content, source, memory_type
+              FROM agent.agent_memory_entries
+             WHERE user_id = $1
+               AND deleted = false
+             ORDER BY source, topic
+            """,
+            tenant_key,
+        )
     out: list[dict[str, Any]] = []
-    for topic, description, content, source, memory_type in rows:
+    for row in rows:
+        topic = row["topic"]
+        description = row["description"]
+        content = row["content"]
+        source = row["source"]
+        memory_type = row["memory_type"]
         # is_skin 以 DB memory_type 列为准（seed/extract 都把 skin 写进该列），
         # 不靠扫文本——否则 column 形态的 skin 条目会被误判成非 skin。
         out.append({
@@ -2368,19 +2386,22 @@ async def _memory_entries(container, tenant_key: str) -> list[dict[str, Any]]:
 
 async def _memory_ledgers(container, tenant_key: str) -> list[dict[str, Any]]:
     async with container.db.acquire() as conn:
-        async with conn.cursor() as cur:
-            await cur.execute(
-                """
-                SELECT ledger_id, status, dream_status, metadata_json
-                  FROM nb_memory_ledgers
-                 WHERE tenant_key = %s
-                 ORDER BY created_at ASC
-                """,
-                (tenant_key,),
-            )
-            rows = await cur.fetchall()
+        rows = await conn.fetch(
+            """
+            SELECT ledger_id, status, dream_status, metadata_json
+              FROM agent.agent_memory_ledgers
+             WHERE user_id = $1
+               AND deleted = false
+             ORDER BY created_at ASC
+            """,
+            tenant_key,
+        )
     out: list[dict[str, Any]] = []
-    for ledger_id, status, dream_status, metadata_json in rows:
+    for row in rows:
+        ledger_id = row["ledger_id"]
+        status = row["status"]
+        dream_status = row["dream_status"]
+        metadata_json = row["metadata_json"]
         try:
             metadata = json.loads(metadata_json) if metadata_json else {}
         except (TypeError, ValueError):
@@ -2396,26 +2417,25 @@ async def _memory_ledgers(container, tenant_key: str) -> list[dict[str, Any]]:
 
 async def _dream_artifacts(container, tenant_key: str) -> list[dict[str, Any]]:
     async with container.db.acquire() as conn:
-        async with conn.cursor() as cur:
-            await cur.execute(
-                """
-                SELECT artifact_key, status, applied_at, content
-                  FROM nb_subagent_artifacts
-                 WHERE tenant_key = %s
-                   AND artifact_key LIKE 'memory-ledger:%%'
-                 ORDER BY created_at ASC
-                """,
-                (tenant_key,),
-            )
-            rows = await cur.fetchall()
+        rows = await conn.fetch(
+            """
+            SELECT title AS artifact_key, content_json, content_text AS content, created_at
+              FROM agent.agent_subagent_artifacts
+             WHERE user_id = $1
+               AND title LIKE 'memory-ledger:%'
+               AND deleted = false
+             ORDER BY created_at ASC
+            """,
+            tenant_key,
+        )
     return [
         {
-            "artifact_key": str(artifact_key or ""),
-            "status": str(status or ""),
-            "applied": applied_at is not None,
-            "content": str(content or ""),
+            "artifact_key": str(row["artifact_key"] or ""),
+            "status": str(((row["content_json"] or {}) if isinstance(row["content_json"], dict) else {}).get("status") or ""),
+            "applied": bool(((row["content_json"] or {}) if isinstance(row["content_json"], dict) else {}).get("applied_at")),
+            "content": str(row["content"] or ""),
         }
-        for artifact_key, status, applied_at, content in rows
+        for row in rows
     ]
 
 
@@ -3430,34 +3450,36 @@ def _write_turn_artifacts(run_dir: Path, output: dict[str, Any]) -> None:
 
 async def _image_jobs(container, tenant_key: str) -> list[dict[str, Any]]:
     async with container.db.acquire() as conn:
-        async with conn.cursor() as cur:
-            await cur.execute(
-                """
-                SELECT job_id, session_key, image_id, image_ref, focus, status,
-                       external_job_id, last_error, created_at, updated_at,
-                       started_at, completed_at
-                FROM nb_image_analysis_jobs
-                WHERE tenant_key = %s
-                ORDER BY created_at DESC
-                LIMIT 100
-                """,
-                (tenant_key,),
-            )
-            rows = await cur.fetchall()
+        rows = await conn.fetch(
+            """
+            SELECT media_id AS job_id, session_id AS session_key, image_id,
+                   media_url AS image_ref, focus, latest_analysis_status AS status,
+                   latest_analysis_external_task_id AS external_job_id,
+                   last_error, created_at, updated_at,
+                   started_at, completed_at
+              FROM agent.agent_media_assets
+             WHERE user_id = $1
+               AND media_type = 'image'
+               AND deleted = false
+             ORDER BY created_at DESC
+             LIMIT 100
+            """,
+            tenant_key,
+        )
     return [
         {
-            "job_id": row[0],
-            "session_key": row[1],
-            "image_id": row[2],
-            "image_ref": row[3],
-            "focus": row[4],
-            "status": row[5],
-            "external_job_id": row[6],
-            "last_error": row[7],
-            "created_at": str(row[8]) if row[8] else None,
-            "updated_at": str(row[9]) if row[9] else None,
-            "started_at": str(row[10]) if row[10] else None,
-            "completed_at": str(row[11]) if row[11] else None,
+            "job_id": row["job_id"],
+            "session_key": row["session_key"],
+            "image_id": row["image_id"],
+            "image_ref": row["image_ref"],
+            "focus": row["focus"],
+            "status": row["status"],
+            "external_job_id": row["external_job_id"],
+            "last_error": row["last_error"],
+            "created_at": str(row["created_at"]) if row["created_at"] else None,
+            "updated_at": str(row["updated_at"]) if row["updated_at"] else None,
+            "started_at": str(row["started_at"]) if row["started_at"] else None,
+            "completed_at": str(row["completed_at"]) if row["completed_at"] else None,
         }
         for row in rows
     ]
@@ -3465,81 +3487,62 @@ async def _image_jobs(container, tenant_key: str) -> list[dict[str, Any]]:
 
 async def _cron_jobs(container, tenant_key: str) -> list[dict[str, Any]]:
     async with container.db.acquire() as conn:
-        async with conn.cursor() as cur:
-            await cur.execute(
-                """
-                SELECT id, session_key, cron_type, cron_expr, interval_s,
-                       run_at, task, status, last_run_at, created_at, updated_at
-                FROM nb_cron_jobs
-                WHERE tenant_key = %s
-                ORDER BY created_at ASC
-                LIMIT 100
-                """,
-                (tenant_key,),
-            )
-            rows = await cur.fetchall()
+        rows = await conn.fetch(
+            """
+            SELECT cron_job_id, job_type, schedule_expr, next_run_at, payload_json,
+                   status, last_run_at, created_at, updated_at
+              FROM agent.agent_cron_jobs
+             WHERE user_id = $1
+               AND deleted = false
+             ORDER BY created_at ASC
+             LIMIT 100
+            """,
+            tenant_key,
+        )
     return [
         {
-            "id": row[0],
-            "session_key": row[1],
-            "cron_type": row[2],
-            "cron_expr": row[3],
-            "interval_s": row[4],
-            "run_at": str(row[5]) if row[5] else None,
-            "task": row[6],
-            "status": row[7],
-            "last_run_at": str(row[8]) if row[8] else None,
-            "created_at": str(row[9]) if row[9] else None,
-            "updated_at": str(row[10]) if row[10] else None,
+            "id": row["cron_job_id"],
+            "session_key": _json_dict(row["payload_json"]).get("session_key"),
+            "cron_type": row["job_type"],
+            "cron_expr": row["schedule_expr"],
+            "interval_s": _json_dict(row["payload_json"]).get("interval_s"),
+            "run_at": str(row["next_run_at"]) if row["next_run_at"] else None,
+            "task": _json_dict(row["payload_json"]).get("task"),
+            "status": row["status"],
+            "last_run_at": str(row["last_run_at"]) if row["last_run_at"] else None,
+            "created_at": str(row["created_at"]) if row["created_at"] else None,
+            "updated_at": str(row["updated_at"]) if row["updated_at"] else None,
         }
         for row in rows
     ]
 
 
 async def _skin_diary_results(container, tenant_key: str) -> list[dict[str, Any]]:
-    async with container.db.acquire() as conn:
-        async with conn.cursor() as cur:
-            await cur.execute(
-                """
-                SELECT id, state, summary, analyzed_at, create_time, creator
-                FROM nb_skin_diary_results
-                WHERE tenant_key = %s AND deleted = 0
-                ORDER BY COALESCE(create_time, analyzed_at) DESC
-                LIMIT 100
-                """,
-                (tenant_key,),
-            )
-            rows = await cur.fetchall()
-    return [
-        {
-            "id": row[0],
-            "state": row[1],
-            "summary": row[2],
-            "analyzed_at": str(row[3]) if row[3] else None,
-            "create_time": str(row[4]) if row[4] else None,
-            "creator": row[5],
-        }
-        for row in rows
-    ]
+    # SkinDiary results are owned by the external SkinDiary service. The runner
+    # keeps runtime-task snapshots for this scenario and does not cross-read the
+    # service schema here.
+    del container, tenant_key
+    return []
 
 
 async def _session_messages(container, tenant_key: str, session_key: str) -> dict[str, Any]:
     async with container.db.acquire() as conn:
-        async with conn.cursor() as cur:
-            await cur.execute(
-                """
-                SELECT seq, role, tool_name, message_json, created_at
-                FROM nb_session_messages
-                WHERE tenant_key = %s AND session_key = %s
-                ORDER BY seq ASC
-                """,
-                (tenant_key, session_key),
-            )
-            rows = await cur.fetchall()
+        rows = await conn.fetch(
+            """
+            SELECT seq, role, tool_name, message_json, created_at
+              FROM agent.agent_messages
+             WHERE user_id = $1
+               AND session_id = $2
+               AND deleted = false
+             ORDER BY seq ASC
+            """,
+            tenant_key,
+            session_key,
+        )
 
     messages = []
     for row in rows[-20:]:
-        raw_message = row[3]
+        raw_message = row["message_json"]
         parsed = None
         if raw_message:
             try:
@@ -3549,19 +3552,31 @@ async def _session_messages(container, tenant_key: str, session_key: str) -> dic
         content = parsed.get("content") if isinstance(parsed, dict) else None
         messages.append(
             {
-                "seq": row[0],
-                "role": row[1],
-                "tool_name": row[2],
+                "seq": row["seq"],
+                "role": row["role"],
+                "tool_name": row["tool_name"],
                 "content": content if isinstance(content, str) else "",
-                "created_at": str(row[4]) if row[4] else None,
+                "created_at": str(row["created_at"]) if row["created_at"] else None,
             }
         )
 
     return {
         "message_count": len(rows),
-        "last_seq": rows[-1][0] if rows else None,
+        "last_seq": rows[-1]["seq"] if rows else None,
         "recent_messages": messages,
     }
+
+
+def _json_dict(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+            return parsed if isinstance(parsed, dict) else {}
+        except Exception:
+            return {}
+    return {}
 
 
 async def _shutdown_container(container) -> None:

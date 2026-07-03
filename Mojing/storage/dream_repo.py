@@ -1,4 +1,4 @@
-"""MySQL-backed DreamStore using subagent runtime governance tables."""
+"""PostgreSQL-backed DreamStore using subagent runtime governance tables."""
 
 from __future__ import annotations
 
@@ -141,53 +141,51 @@ class DreamRepository(DreamStore):
             if artifact.job_id not in run_rows:
                 run_rows[artifact.job_id] = await self._get_run(artifact.job_id) or {}
         async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                for artifact in artifacts:
-                    run = run_rows.get(artifact.job_id) or {}
-                    tenant_key = str((run or {}).get("tenant_key") or "")
-                    session_key = str((run or {}).get("session_key") or "")
-                    owner_type = str((run or {}).get("owner_type") or "dream_job")
-                    owner_id = str((run or {}).get("owner_id") or artifact.job_id)
-                    metadata = dict(artifact.metadata or {})
-                    metadata.setdefault("tenant_key", tenant_key)
-                    metadata.setdefault("session_key", session_key)
-                    metadata.setdefault("dream_job_id", artifact.job_id)
-                    await cur.execute(
-                        """
-                        INSERT INTO nb_subagent_artifacts
-                            (artifact_id, run_id, tenant_key, session_key, artifact_type,
-                             status, owner_type, owner_id, artifact_key, content,
-                             source_refs_json, metadata_json, created_at, updated_at, applied_at)
-                        VALUES
-                            (%s, %s, %s, %s, %s,
-                             %s, %s, %s, %s, %s,
-                             %s, %s, %s, %s, %s)
-                        ON DUPLICATE KEY UPDATE
-                            status=VALUES(status),
-                            content=VALUES(content),
-                            metadata_json=VALUES(metadata_json),
-                            updated_at=VALUES(updated_at),
-                            applied_at=VALUES(applied_at)
-                        """,
-                        (
-                            artifact.artifact_id,
-                            artifact.job_id,
-                            tenant_key,
-                            session_key,
-                            artifact.artifact_type,
-                            artifact.status,
-                            owner_type,
-                            owner_id,
-                            artifact.key,
-                            artifact.content,
-                            _json_or_none(metadata.get("source_refs") or {}),
-                            _json_or_none(metadata),
-                            _dt(artifact.created_at_ms),
-                            _dt(artifact.updated_at_ms),
-                            _dt(artifact.updated_at_ms) if artifact.status == "applied" else None,
-                        ),
-                    )
-
+            for artifact in artifacts:
+                run = run_rows.get(artifact.job_id) or {}
+                tenant_key = str((run or {}).get("tenant_key") or "")
+                owner_type = str((run or {}).get("owner_type") or "dream_job")
+                owner_id = str((run or {}).get("owner_id") or artifact.job_id)
+                metadata = dict(artifact.metadata or {})
+                metadata.setdefault("tenant_key", tenant_key)
+                metadata.setdefault("session_key", str((run or {}).get("session_key") or ""))
+                metadata.setdefault("dream_job_id", artifact.job_id)
+                content_json = {
+                    "status": artifact.status,
+                    "owner_type": owner_type,
+                    "owner_id": owner_id,
+                    "artifact_key": artifact.key,
+                    "source_refs": metadata.get("source_refs") or {},
+                    "metadata": metadata,
+                }
+                await conn.execute(
+                    """
+                    INSERT INTO agent.agent_subagent_artifacts
+                        (artifact_id, run_id, user_id, artifact_type, title,
+                         content_text, content_json, object_ref,
+                         created_at, updated_at, deleted)
+                    VALUES
+                        ($1, $2, $3, $4, $5,
+                         $6, $7::jsonb, $8,
+                         $9, $10, false)
+                    ON CONFLICT (artifact_id) DO UPDATE SET
+                        content_text=EXCLUDED.content_text,
+                        content_json=EXCLUDED.content_json,
+                        object_ref=EXCLUDED.object_ref,
+                        updated_at=EXCLUDED.updated_at,
+                        deleted=false
+                    """,
+                    artifact.artifact_id,
+                    artifact.job_id,
+                    tenant_key,
+                    artifact.artifact_type,
+                    artifact.key,
+                    artifact.content,
+                    _json_or_none(content_json) or "{}",
+                    metadata.get("object_ref"),
+                    _dt_pg(artifact.created_at_ms),
+                    _dt_pg(artifact.updated_at_ms),
+                )
     async def list_jobs(
         self,
         *,
@@ -198,68 +196,62 @@ class DreamRepository(DreamStore):
         run_statuses = sorted({_run_status(status) for status in selected})
         if not run_statuses:
             return []
-        placeholders = ", ".join(["%s"] * len(run_statuses))
         async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                await cur.execute(
-                    f"""
-                    SELECT run_id
-                    FROM nb_subagent_runs
-                    WHERE subagent_name='dream'
-                      AND status IN ({placeholders})
-                      AND JSON_UNQUOTE(JSON_EXTRACT(metadata_json, '$.kind'))='dream_job'
-                    ORDER BY created_at ASC
-                    LIMIT %s
-                    """,
-                    tuple(run_statuses + [max(0, int(limit or 0))]),
-                )
-                rows = await cur.fetchall()
+            rows = await conn.fetch(
+                """
+                SELECT run_id
+                FROM agent.agent_subagent_runs
+                WHERE subagent_name='dream'
+                  AND status = ANY($1::text[])
+                  AND input_json->>'kind' = 'dream_job'
+                  AND deleted=false
+                ORDER BY created_at ASC
+                LIMIT $2
+                """,
+                run_statuses,
+                max(0, int(limit or 0)),
+            )
         jobs: list[DreamJob] = []
-        for (run_id,) in rows:
-            job = await self.get_job(str(run_id))
+        for row in rows:
+            job = await self.get_job(str(row["run_id"]))
             if job is not None:
                 jobs.append(job)
         return jobs
-
     async def running_scope_keys(self) -> set[str]:
         async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                await cur.execute(
-                    """
-                    SELECT metadata_json
-                    FROM nb_subagent_runs
-                    WHERE subagent_name='dream'
-                      AND status IN ('admitted', 'running')
-                      AND JSON_UNQUOTE(JSON_EXTRACT(metadata_json, '$.kind'))='dream_job'
-                    """
-                )
-                rows = await cur.fetchall()
+            rows = await conn.fetch(
+                """
+                SELECT input_json
+                FROM agent.agent_subagent_runs
+                WHERE subagent_name='dream'
+                  AND status IN ('admitted', 'running')
+                  AND input_json->>'kind' = 'dream_job'
+                  AND deleted=false
+                """
+            )
         scope_keys: set[str] = set()
-        for (metadata_json,) in rows:
-            metadata = _decode_json(metadata_json) or {}
+        for row in rows:
+            metadata = _decode_json(row["input_json"]) or {}
             scope_key = str(metadata.get("scope_key") or "").strip()
             if scope_key:
                 scope_keys.add(scope_key)
         return scope_keys
-
     async def last_succeeded_at_ms(self, scope_key: str) -> int | None:
         async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                await cur.execute(
-                    """
-                    SELECT completed_at
-                    FROM nb_subagent_runs
-                    WHERE subagent_name='dream'
-                      AND status='completed'
-                      AND JSON_UNQUOTE(JSON_EXTRACT(metadata_json, '$.scope_key'))=%s
-                    ORDER BY completed_at DESC
-                    LIMIT 1
-                    """,
-                    (scope_key,),
-                )
-                row = await cur.fetchone()
-        return _ms(row[0]) if row else None
-
+            row = await conn.fetchrow(
+                """
+                SELECT completed_at
+                FROM agent.agent_subagent_runs
+                WHERE subagent_name='dream'
+                  AND status='completed'
+                  AND input_json->>'scope_key'=$1
+                  AND deleted=false
+                ORDER BY completed_at DESC
+                LIMIT 1
+                """,
+                scope_key,
+            )
+        return _ms(row["completed_at"]) if row else None
     async def _upsert_run(
         self,
         *,
@@ -278,54 +270,55 @@ class DreamRepository(DreamStore):
         created_at_ms: int,
     ) -> None:
         now = _dt(created_at_ms)
+        input_json = {
+            "tenant_key": tenant_key,
+            "session_key": session_key,
+            "run_mode": "dream",
+            "owner_type": owner_type,
+            "owner_id": owner_id,
+            "runtime_task_id": runtime_task_id,
+            "objective": objective,
+            "input_refs": input_refs,
+            "payload": payload,
+            "permission_profile": [
+                "read_memory",
+                "read_memory_ledger",
+                "read_runtime_task",
+                "read_document_version",
+                "read_session_messages",
+                "write_artifact",
+            ],
+            "expected_artifacts": ["memory_summary"],
+            **metadata,
+        }
         async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                await cur.execute(
-                    """
-                    INSERT INTO nb_subagent_runs
-                        (run_id, tenant_key, session_key, subagent_name, run_mode, status,
-                         owner_type, owner_id, runtime_task_id, trace_id, objective,
-                         input_refs_json, payload_json, permission_profile_json,
-                         expected_artifacts_json, metadata_json, created_at, updated_at)
-                    VALUES
-                        (%s, %s, %s, 'dream', 'dream', %s,
-                         %s, %s, %s, %s, %s,
-                         %s, %s, %s,
-                         %s, %s, %s, %s)
-                    ON DUPLICATE KEY UPDATE
-                        status=VALUES(status),
-                        runtime_task_id=COALESCE(VALUES(runtime_task_id), runtime_task_id),
-                        trace_id=COALESCE(VALUES(trace_id), trace_id),
-                        metadata_json=VALUES(metadata_json),
-                        updated_at=VALUES(updated_at)
-                    """,
-                    (
-                        run_id,
-                        tenant_key,
-                        session_key,
-                        status,
-                        owner_type,
-                        owner_id,
-                        runtime_task_id,
-                        trace_id,
-                        objective,
-                        _json_or_none(input_refs),
-                        _json_or_none(payload),
-                        _json_or_none([
-                            "read_memory",
-                            "read_memory_ledger",
-                            "read_runtime_task",
-                            "read_document_version",
-                            "read_session_messages",
-                            "write_artifact",
-                        ]),
-                        _json_or_none(["memory_summary"]),
-                        _json_or_none(metadata),
-                        now,
-                        now,
-                    ),
-                )
-
+            await conn.execute(
+                """
+                INSERT INTO agent.agent_subagent_runs
+                    (run_id, user_id, session_id, parent_task_id, subagent_name,
+                     status, input_json, output_summary, output_json, last_error,
+                     trace_id, created_at, updated_at, completed_at, deleted)
+                VALUES
+                    ($1, $2, $3, $4, 'dream',
+                     $5, $6::jsonb, NULL, '{}'::jsonb, NULL,
+                     $7, $8, $8, NULL, false)
+                ON CONFLICT (run_id) DO UPDATE SET
+                    status=EXCLUDED.status,
+                    parent_task_id=COALESCE(EXCLUDED.parent_task_id, agent.agent_subagent_runs.parent_task_id),
+                    trace_id=COALESCE(EXCLUDED.trace_id, agent.agent_subagent_runs.trace_id),
+                    input_json=agent.agent_subagent_runs.input_json || EXCLUDED.input_json,
+                    updated_at=EXCLUDED.updated_at,
+                    deleted=false
+                """,
+                run_id,
+                tenant_key,
+                session_key,
+                runtime_task_id,
+                status,
+                _json_or_none(input_json) or "{}",
+                trace_id,
+                _dt_pg(created_at_ms),
+            )
     async def _update_run_status(
         self,
         run_id: str,
@@ -337,49 +330,85 @@ class DreamRepository(DreamStore):
         started_at_ms: int | None = None,
         completed_at_ms: int | None = None,
     ) -> None:
-        assignments = ["status=%s", "updated_at=%s"]
-        params: list[Any] = [status, _dt(updated_at_ms or now_ms())]
+        output_json = await self._pg_output_json(run_id)
         if queued_at_ms:
-            assignments.append("started_at=COALESCE(started_at, %s)")
-            params.append(_dt(queued_at_ms))
+            output_json["queued_at"] = _dt_pg(queued_at_ms).isoformat() if _dt_pg(queued_at_ms) else None
         if started_at_ms:
-            assignments.append("started_at=COALESCE(started_at, %s)")
-            params.append(_dt(started_at_ms))
-        if completed_at_ms:
-            assignments.append("completed_at=%s")
-            params.append(_dt(completed_at_ms))
-        if last_error is not None:
-            assignments.append("last_error=%s")
-            params.append(last_error)
-        params.append(run_id)
+            output_json["started_at"] = _dt_pg(started_at_ms).isoformat() if _dt_pg(started_at_ms) else None
+        completed_at = _dt_pg(completed_at_ms) if completed_at_ms else None
         async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                await cur.execute(
-                    f"""
-                    UPDATE nb_subagent_runs
-                    SET {', '.join(assignments)}
-                    WHERE run_id=%s
-                    """,
-                    tuple(params),
-                )
+            await conn.execute(
+                """
+                UPDATE agent.agent_subagent_runs
+                SET status=$1,
+                    output_json=$2::jsonb,
+                    last_error=COALESCE($3, last_error),
+                    completed_at=COALESCE($4, completed_at),
+                    updated_at=$5
+                WHERE run_id=$6 AND deleted=false
+                """,
+                status,
+                _json_or_none(output_json) or "{}",
+                last_error,
+                completed_at,
+                _dt_pg(updated_at_ms or now_ms()),
+                run_id,
+            )
+    async def _pg_output_json(self, run_id: str) -> dict[str, Any]:
+        async with self._db.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT output_json
+                FROM agent.agent_subagent_runs
+                WHERE run_id=$1 AND deleted=false
+                LIMIT 1
+                """,
+                run_id,
+            )
+        if not row:
+            return {}
+        value = row["output_json"]
+        parsed = _decode_json(value)
+        return parsed if isinstance(parsed, dict) else {}
 
     async def _get_run(self, run_id: str) -> dict[str, Any] | None:
         async with self._db.acquire() as conn:
-            async with conn.cursor() as cur:
-                await cur.execute(
-                    """
-                    SELECT *
-                    FROM nb_subagent_runs
-                    WHERE run_id=%s
-                    LIMIT 1
-                    """,
-                    (run_id,),
-                )
-                row = await cur.fetchone()
-                cols = [d[0] for d in cur.description] if cur.description else []
-        return dict(zip(cols, row)) if row else None
-
-
+            row = await conn.fetchrow(
+                """
+                SELECT run_id, user_id, session_id, parent_task_id, status,
+                       input_json, output_json, output_summary, last_error,
+                       trace_id, created_at, updated_at, completed_at
+                FROM agent.agent_subagent_runs
+                WHERE run_id=$1 AND deleted=false
+                LIMIT 1
+                """,
+                run_id,
+            )
+        if row is None:
+            return None
+        input_json = _decode_json(row["input_json"]) or {}
+        output_json = _decode_json(row["output_json"]) or {}
+        return {
+            "run_id": row["run_id"],
+            "tenant_key": input_json.get("tenant_key") or row["user_id"],
+            "session_key": input_json.get("session_key") or row["session_id"],
+            "status": row["status"],
+            "owner_type": input_json.get("owner_type"),
+            "owner_id": input_json.get("owner_id"),
+            "runtime_task_id": input_json.get("runtime_task_id") or row["parent_task_id"],
+            "trace_id": row["trace_id"],
+            "objective": input_json.get("objective"),
+            "payload_json": _json_or_none(input_json.get("payload") or {}),
+            "input_refs_json": _json_or_none(input_json.get("input_refs") or {}),
+            "metadata_json": _json_or_none(input_json),
+            "summary": row["output_summary"] or output_json.get("summary"),
+            "reply_text": output_json.get("reply_text"),
+            "last_error": row["last_error"],
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+            "started_at": output_json.get("started_at"),
+            "completed_at": row["completed_at"],
+        }
 def _owner_type(source_id: str | None) -> str:
     source = str(source_id or "")
     if source.startswith("memledger_"):
@@ -438,6 +467,12 @@ def _dt(ms: int | None) -> datetime | None:
     if not ms:
         return None
     return datetime.fromtimestamp(ms / 1000, tz=UTC).replace(tzinfo=None)
+
+
+def _dt_pg(ms: int | None) -> datetime | None:
+    if not ms:
+        return None
+    return datetime.fromtimestamp(ms / 1000, tz=UTC)
 
 
 def _ms(value: Any) -> int | None:

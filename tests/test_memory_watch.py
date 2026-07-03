@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from Mojing.storage.memory_repo import MySQLMemory
+from Mojing.storage.memory_repo import AgentMemory
 from script.runner.memory_watch import MemoryWatcher, install_memory_watch
 
 
@@ -70,7 +70,7 @@ class MemoryWatchTest(unittest.IsolatedAsyncioTestCase):
         watcher = install_memory_watch(self.logger, tenant_key="tenant-1")
         try:
             watcher.set_phase("2")
-            memory = MySQLMemory(db, tenant_key="tenant-1", source="main")  # type: ignore[arg-type]
+            memory = AgentMemory(db, tenant_key="tenant-1", source="main")  # type: ignore[arg-type]
             await memory.store("skin_type", "油性皮肤", description="用户为油性皮肤")
         finally:
             watcher.uninstall()
@@ -95,7 +95,7 @@ class MemoryWatchTest(unittest.IsolatedAsyncioTestCase):
         db = _Database(fetchone_results=[None])
         watcher = install_memory_watch(self.logger, tenant_key="tenant-1")
         try:
-            memory = MySQLMemory(db, tenant_key="tenant-1", source="main")  # type: ignore[arg-type]
+            memory = AgentMemory(db, tenant_key="tenant-1", source="main")  # type: ignore[arg-type]
             await memory.store("skin_type", "鼻翼黑头先加重后改善", description="趋势", memory_type="skin")
         finally:
             watcher.uninstall()
@@ -110,7 +110,7 @@ class MemoryWatchTest(unittest.IsolatedAsyncioTestCase):
         db = _Database(fetchone_results=[(1,)])  # 存在性检查：已存在
         watcher = install_memory_watch(self.logger, tenant_key="tenant-1")
         try:
-            memory = MySQLMemory(db, tenant_key="tenant-1", source="main")  # type: ignore[arg-type]
+            memory = AgentMemory(db, tenant_key="tenant-1", source="main")  # type: ignore[arg-type]
             await memory.store("skin_type", "混合皮", description="更新后的描述")
         finally:
             watcher.uninstall()
@@ -122,7 +122,7 @@ class MemoryWatchTest(unittest.IsolatedAsyncioTestCase):
         watcher = install_memory_watch(self.logger, tenant_key="tenant-1")
         try:
             watcher.set_phase("3")
-            memory = MySQLMemory(db, tenant_key="tenant-1", source="main")  # type: ignore[arg-type]
+            memory = AgentMemory(db, tenant_key="tenant-1", source="main")  # type: ignore[arg-type]
             await memory.delete("skin_type")
         finally:
             watcher.uninstall()
@@ -135,7 +135,7 @@ class MemoryWatchTest(unittest.IsolatedAsyncioTestCase):
         db = _Database(fetchone_results=[None])
         watcher = install_memory_watch(self.logger, tenant_key="tenant-1")
         try:
-            memory = MySQLMemory(db, tenant_key="other-tenant", source="main")  # type: ignore[arg-type]
+            memory = AgentMemory(db, tenant_key="other-tenant", source="main")  # type: ignore[arg-type]
             await memory.store("skin_type", "油性皮肤", description="desc")
         finally:
             watcher.uninstall()
@@ -146,21 +146,21 @@ class MemoryWatchTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(db.cursor_obj.executed), 1)
 
     async def test_uninstall_restores_originals(self) -> None:
-        original_store = MySQLMemory.store
-        original_delete = MySQLMemory.delete
+        original_store = AgentMemory.store
+        original_delete = AgentMemory.delete
 
         watcher = install_memory_watch(self.logger, tenant_key="tenant-1")
-        self.assertIsNot(MySQLMemory.store, original_store)
+        self.assertIsNot(AgentMemory.store, original_store)
         watcher.uninstall()
 
-        self.assertIs(MySQLMemory.store, original_store)
-        self.assertIs(MySQLMemory.delete, original_delete)
+        self.assertIs(AgentMemory.store, original_store)
+        self.assertIs(AgentMemory.delete, original_delete)
 
     async def test_summary_line(self) -> None:
         db = _Database(fetchone_results=[None, (1,)])
         watcher = install_memory_watch(self.logger, tenant_key="tenant-1")
         try:
-            memory = MySQLMemory(db, tenant_key="tenant-1", source="main")  # type: ignore[arg-type]
+            memory = AgentMemory(db, tenant_key="tenant-1", source="main")  # type: ignore[arg-type]
             watcher.set_phase("1")
             await memory.store("topic_a", "content", description="d1")
             watcher.set_phase("3")

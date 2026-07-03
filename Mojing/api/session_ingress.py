@@ -240,10 +240,10 @@ class MainSessionIngressCoordinator:
         )
         stored = await self._queue.enqueue(item)
         if persist_completion_event and self._completion_event_repo is not None:
-            from Mojing.runtime.activations.models import ActivationRequest
+            from simpleclaw.runtime import SystemActivationRequest
 
             await self._completion_event_repo.upsert_from_activation(
-                ActivationRequest(
+                SystemActivationRequest(
                     session_key=session_key,
                     tenant_key=tenant_key,
                     activation_kind=activation_kind,

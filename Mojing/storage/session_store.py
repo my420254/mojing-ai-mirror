@@ -1,4 +1,4 @@
-"""SessionStore — 将 session_key 映射到 ReactLoop 实例，以 MySQL 作为持久化后端。
+"""SessionStore — 将 session_key 映射到 ReactLoop 实例，以 PostgreSQL 作为持久化后端。
 
 职责：
   - get_or_create：按 session_key 返回 ReactLoop，冷启动时调 MainAgent 装配
@@ -92,7 +92,7 @@ class SessionStore:
     ) -> ReactLoop:
         """返回该会话对应的 ReactLoop，必要时从数据库加载历史记录。
 
-        冷启动时从 nb_tenant_state 读取该租户的当前 journey stage，
+        冷启动时从 agent_tenant_state 读取该租户的当前 journey stage，
         再委托 MainAgent 装配 ContextBuilder 和 ToolRegistry。
         TTL 到期的会话会被驱逐，下次访问时重新冷启动。
         """

@@ -100,7 +100,7 @@ async def test_submitter_binds_runtime_task_to_ledger() -> None:
 @pytest.mark.asyncio
 async def test_executor_writes_memory_outcome_to_ledger(monkeypatch: pytest.MonkeyPatch) -> None:
     _Memory.items = [MemoryItem(key="old_topic", description="旧摘要", content="旧内容")]
-    monkeypatch.setattr(memory_extract_module, "MySQLMemory", _Memory)
+    monkeypatch.setattr(memory_extract_module, "AgentMemory", _Memory)
 
     async def fake_complete(*_, **__) -> str:
         return (

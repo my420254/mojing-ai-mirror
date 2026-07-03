@@ -152,7 +152,7 @@ details pre { background: #1a1a22; border: 1px solid #2d2d3a; border-radius: 6px
     <div class="panel-body">
       <p class="hint" style="margin-bottom:10px">
         上传 zip（jpg/png/webp，按文件名排序：最后一张=今天，往前每张一天）。
-        每张走真实链路：TOS 上传 → 外部图片分析 → 画像落库 → USER.md 同步 → 日期回写。
+        每张走真实链路：TOS 上传 → 外部图片分析 → 画像结果回传 → USER.md 同步 → 日期回写。
       </p>
       <input type="file" id="zip-file" accept=".zip"><br><br>
       <button id="btn-backfill">开始回填</button>
@@ -164,7 +164,7 @@ details pre { background: #1a1a22; border: 1px solid #2d2d3a; border-radius: 6px
         <tbody></tbody>
       </table>
       <div id="profiles-area" style="display:none">
-        <h3 style="font-size:12px;color:#9090a8;margin:16px 0 4px">落库验证（nb_tenant_skin_profiles）</h3>
+        <h3 style="font-size:12px;color:#9090a8;margin:16px 0 4px">画像回传验证</h3>
         <table id="profiles-table">
           <thead><tr><th>profile</th><th>created_at</th><th>状态</th><th>sync</th></tr></thead>
           <tbody></tbody>
@@ -212,11 +212,11 @@ details pre { background: #1a1a22; border: 1px solid #2d2d3a; border-radius: 6px
         <div class="change-log" id="mem-changes">（尚未加载）</div>
       </div>
       <div class="mem-section">
-        <h3>记忆条目 (nb_memory_entries)</h3>
+        <h3>记忆条目 (agent_memory_entries)</h3>
         <div id="mem-entries">（尚未加载）</div>
       </div>
       <div class="mem-section">
-        <h3>Ledgers (nb_memory_ledgers)</h3>
+        <h3>Ledgers (agent_memory_ledgers)</h3>
         <div id="mem-ledgers">（尚未加载）</div>
       </div>
       <div class="mem-section">

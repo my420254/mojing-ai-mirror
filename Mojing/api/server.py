@@ -58,6 +58,12 @@ async def shutdown() -> None:
     if container is None:
         return
 
+    for consumer in getattr(container, "mq_consumers", []):
+        try:
+            consumer.stop()
+        except Exception as exc:
+            logger.warning("MQ consumer stop failed: {}", exc)
+
     for t in container.worker_tasks:
         t.cancel()
     if container.worker_tasks:
@@ -67,6 +73,21 @@ async def shutdown() -> None:
     if container.cron_scheduler:
         await container.cron_scheduler.stop()
 
-    if container.db:
-        await container.db.close()
-        logger.info("MySQL 已断开")
+    for publisher in getattr(container, "mq_publishers", []):
+        try:
+            publisher.shutdown()
+        except Exception as exc:
+            logger.warning("MQ publisher shutdown failed: {}", exc)
+    if getattr(container, "mq_publishers", []):
+        logger.info("MQ publishers 已停止")
+
+    for consumer in getattr(container, "mq_consumers", []):
+        try:
+            consumer.shutdown()
+        except Exception as exc:
+            logger.warning("MQ consumer shutdown failed: {}", exc)
+    if getattr(container, "mq_consumers", []):
+        logger.info("MQ consumers 已停止")
+
+    await container.agent_pg_db.close()
+    logger.info("PostgreSQL Agent DB 已断开")

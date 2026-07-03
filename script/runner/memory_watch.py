@@ -1,6 +1,6 @@
-"""Memory 写入监控：场景测试中实时捕获 nb_memory_entries 的写入。
+"""Memory 写入监控：场景测试中实时捕获 agent_memory_entries 的写入。
 
-通过 class-level monkeypatch 包装 MySQLMemory.store/delete，
+通过 class-level monkeypatch 包装 AgentMemory.store/delete，
 每次写入按"当前 turn 指针"归属，并立刻写入 {scenario_id}.log。
 参考 capture.wrap_all_tool_registries 的 patch + restore 风格；
 卸载后类方法恢复原引用，同进程多场景不串扰。
@@ -12,8 +12,8 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 _EXISTS_SQL = (
-    "SELECT 1 FROM nb_memory_entries "
-    "WHERE tenant_key = %s AND source = %s AND topic = %s LIMIT 1"
+    "SELECT 1 FROM agent.agent_memory_entries "
+    "WHERE tenant_key = $1 AND source = $2 AND topic = $3 AND deleted = false LIMIT 1"
 )
 
 
@@ -45,11 +45,11 @@ class MemoryWatcher:
     # ------------------------------------------------------------------
 
     def install(self) -> None:
-        from Mojing.storage.memory_repo import MySQLMemory
+        from Mojing.storage.memory_repo import AgentMemory
 
         watcher = self
-        original_store = MySQLMemory.store
-        original_delete = MySQLMemory.delete
+        original_store = AgentMemory.store
+        original_delete = AgentMemory.delete
 
         async def wrapped_store(mem_self, key, content, *, description="", metadata=None, **kwargs):
             # **kwargs 透传 memory_type 等新增参数；少一个就 TypeError → 上游吞掉 → 记忆写不进库
@@ -84,11 +84,11 @@ class MemoryWatcher:
                 )
             )
 
-        MySQLMemory.store = wrapped_store
-        MySQLMemory.delete = wrapped_delete
+        AgentMemory.store = wrapped_store
+        AgentMemory.delete = wrapped_delete
         self._restores = [
-            lambda: setattr(MySQLMemory, "store", original_store),
-            lambda: setattr(MySQLMemory, "delete", original_delete),
+            lambda: setattr(AgentMemory, "store", original_store),
+            lambda: setattr(AgentMemory, "delete", original_delete),
         ]
 
     def uninstall(self) -> None:
@@ -108,12 +108,12 @@ class MemoryWatcher:
         """用一条存在性 SELECT 区分 create/update；查询失败降级为 store。"""
         try:
             async with mem_self._db.acquire() as conn:
-                async with conn.cursor() as cur:
-                    await cur.execute(
-                        _EXISTS_SQL,
-                        (mem_self._tenant_key, mem_self._source, key),
-                    )
-                    row = await cur.fetchone()
+                row = await conn.fetchrow(
+                    _EXISTS_SQL,
+                    mem_self._tenant_key,
+                    mem_self._source,
+                    key,
+                )
             return "update" if row else "create"
         except Exception:
             return "store"
