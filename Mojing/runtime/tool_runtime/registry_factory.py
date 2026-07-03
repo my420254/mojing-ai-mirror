@@ -11,11 +11,10 @@ from Mojing.agent.shared.capabilities import AgentCapabilities
 from Mojing.journey.stages import DEFAULT_JOURNEY_STAGE
 
 if TYPE_CHECKING:
-    from Mojing.storage.deep_report_repo import DeepReportRepository
     from Mojing.storage.document_repo import DocumentRepository
     from Mojing.storage.image_repo import ImageRepository
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
-    from Mojing.storage.skin_profile_repo import SkinProfileRepository
+    from Mojing.services.skin_processor import SkinProcessorProfileService
     from simpleclaw.harness.lifecycle import ToolLifecycle
     from simpleclaw.tools.invocation import ToolInvocationStore
 
@@ -38,8 +37,8 @@ class MojingToolRegistryFactory:
         document_repo: "DocumentRepository | None" = None,
         image_repo: "ImageRepository | None" = None,
         runtime_task_repo: "RuntimeTaskRepository | None" = None,
-        deep_report_repo: "DeepReportRepository | None" = None,
-        skin_profile_repo: "SkinProfileRepository | None" = None,
+        deep_report_repo: object | None = None,
+        skin_profile_repo: "SkinProcessorProfileService | None" = None,
         tool_invocation_store: "ToolInvocationStore | None" = None,
     ) -> None:
         self._base_registry = base_registry
@@ -92,13 +91,12 @@ class MojingToolRegistryFactory:
         from simpleclaw.harness.lifecycle import ToolLifecycle
         from Mojing.harness.readiness import (
             DeepReportReadiness,
-            HistoricalImageReadiness,
             ImageAnalysisReadiness,
             SkinDiaryGenerationReadiness,
         )
         from Mojing.harness.tool_gates import (
             DeepReportGate,
-            HistoricalImageGate,
+            ImageAnalysisGate,
             SkinDiaryGenerationGate,
         )
 
@@ -116,12 +114,11 @@ class MojingToolRegistryFactory:
             runtime_task_repo=self._runtime_task_repo,
             deep_report_repo=self._deep_report_repo,
         )
-        historical_image_readiness = HistoricalImageReadiness(image_repo=self._image_repo)
         skin_diary_generation_readiness = SkinDiaryGenerationReadiness(
             runtime_task_repo=self._runtime_task_repo,
         )
         return ToolLifecycle(before_tool_hooks=[
-            HistoricalImageGate(historical_image_readiness),
+            ImageAnalysisGate(image_analysis_readiness),
             DeepReportGate(deep_report_readiness),
             SkinDiaryGenerationGate(skin_diary_generation_readiness),
         ])

@@ -10,7 +10,7 @@ from simpleclaw.runtime.task_protocol import TaskEnvelope
 from simpleclaw.tools.base import Tool, ToolResult
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.runtime.task_types import MojingTaskType
-from Mojing.runtime.tool_results import json_tool_result, tool_no_change, tool_submitted
+from Mojing.runtime.tool_runtime.results import json_tool_result, tool_no_change, tool_submitted
 from Mojing.storage.image_repo import ImageRepository
 from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
 from Mojing.storage.skincare_cabinet_repo import SkincareCabinetRepository

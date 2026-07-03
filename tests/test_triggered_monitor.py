@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import unittest
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any
 
 from Mojing.runtime.task_types import MojingTaskType
@@ -129,43 +129,21 @@ class _SkincareCabinetRepo:
 
 
 class WaitExternalTaskMonitorTest(unittest.IsolatedAsyncioTestCase):
-    async def test_image_profile_finalizes_runtime_task_and_image_job(self) -> None:
-        task = {
-            "task_id": "task-1",
-            "task_type": MojingTaskType.IMAGE_ANALYSIS,
-            "tenant_key": "tenant-1",
-            "created_at": datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S"),
-            "payload": {
-                "job_id": "job-1",
-                "image_id": "image-1",
-                "image": "https://example.com/a.jpg",
-                "message_id": "msg-1",
-            },
-        }
-        runtime_repo = _RuntimeTaskRepo([task])
-        skin_repo = _SkinProfileRepo({"profile_id": 123, "sync_status": "synced"})
-        image_repo = _ImageRepo()
-        activation_service = _ActivationService()
+    async def test_monitor_no_longer_polls_image_analysis_tasks(self) -> None:
+        runtime_repo = _RuntimeTaskRepo([])
         monitor = WaitExternalTaskMonitor(
             runtime_task_repo=runtime_repo,  # type: ignore[arg-type]
             deep_report_repo=_DeepReportRepo(),  # type: ignore[arg-type]
-            skin_profile_repo=skin_repo,  # type: ignore[arg-type]
+            skin_profile_repo=_SkinProfileRepo(),  # type: ignore[arg-type]
             skincare_cabinet_repo=_SkincareCabinetRepo(),  # type: ignore[arg-type]
-            image_repo=image_repo,  # type: ignore[arg-type]
-            activation_service=activation_service,  # type: ignore[arg-type]
         )
 
         await monitor.check_once()
 
-        self.assertTrue(runtime_repo.list_wait_external_calls[0]["claimed_by_hosts"])
-        self.assertEqual(runtime_repo.list_wait_external_calls[0]["claimed_by_values"], ())
-        self.assertEqual(runtime_repo.succeeded, [("task-1", "image analysis profile synced to USER.md")])
-        self.assertEqual(image_repo.succeeded, [("job-1", 123)])
-        self.assertEqual(skin_repo.calls[0]["message_id"], "msg-1")
-        self.assertEqual(skin_repo.calls[0]["image_ref"], "https://example.com/a.jpg")
-        self.assertEqual(len(activation_service.requests), 1)
-        self.assertEqual(activation_service.requests[0].activation_kind, "image_analysis_completion")
-        self.assertEqual(activation_service.requests[0].business_ref_id, "123")
+        requested = runtime_repo.list_wait_external_calls[0]["task_types"]
+        self.assertNotIn(MojingTaskType.IMAGE_ANALYSIS, requested)
+        self.assertIn(MojingTaskType.DEEP_RESEARCH, requested)
+        self.assertIn(MojingTaskType.CABINET_PRODUCT_RESEARCH, requested)
 
     async def test_monitor_passes_exact_claimed_by_values_when_configured(self) -> None:
         runtime_repo = _RuntimeTaskRepo([])
@@ -184,102 +162,6 @@ class WaitExternalTaskMonitorTest(unittest.IsolatedAsyncioTestCase):
             runtime_repo.list_wait_external_calls[0]["claimed_by_values"],
             ("image_analysis:host:abc", "deep_research:host:abc"),
         )
-
-    async def test_image_profile_enqueues_skin_profile_sync_when_runtime_is_available(self) -> None:
-        task = {
-            "task_id": "task-1",
-            "task_type": MojingTaskType.IMAGE_ANALYSIS,
-            "tenant_key": "tenant-1",
-            "session_key": "main:tenant-1",
-            "trace_id": "trace-1",
-            "created_at": datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S"),
-            "payload": {
-                "job_id": "job-1",
-                "image_id": "image-1",
-                "image": "https://example.com/a.jpg",
-                "message_id": "msg-1",
-            },
-        }
-        runtime_repo = _RuntimeTaskRepo([task])
-        runtime = _RuntimeServices()
-        monitor = WaitExternalTaskMonitor(
-            runtime_task_repo=runtime_repo,  # type: ignore[arg-type]
-            deep_report_repo=_DeepReportRepo(),  # type: ignore[arg-type]
-            skin_profile_repo=_SkinProfileRepo({"profile_id": 123, "sync_status": "pending"}),  # type: ignore[arg-type]
-            skincare_cabinet_repo=_SkincareCabinetRepo(),  # type: ignore[arg-type]
-            image_repo=_ImageRepo(),  # type: ignore[arg-type]
-            runtime=runtime,  # type: ignore[arg-type]
-        )
-
-        await monitor.check_once()
-
-        self.assertEqual(runtime_repo.succeeded, [])
-        self.assertEqual(runtime_repo.failed, [])
-        self.assertEqual(len(runtime.submitted), 1)
-        submitted, tool_name, summary = runtime.submitted[0]
-        self.assertEqual(submitted.task_type, MojingTaskType.SKIN_PROFILE_SYNC)
-        self.assertEqual(submitted.stream, "postprocess")
-        self.assertEqual(submitted.tenant_key, "tenant-1")
-        self.assertEqual(submitted.session_key, "main:tenant-1")
-        self.assertEqual(submitted.scope_key, "postprocess:tenant-1:USER.md")
-        self.assertEqual(submitted.trace_id, "trace-1")
-        self.assertEqual(submitted.payload["profile_id"], 123)
-        self.assertEqual(submitted.payload["source"], "image_analysis_monitor")
-        self.assertIsNone(tool_name)
-        self.assertEqual(summary, "auto sync image analysis profile to USER.md")
-
-    async def test_image_profile_sync_failed_marks_runtime_task_failed(self) -> None:
-        task = {
-            "task_id": "task-1",
-            "task_type": MojingTaskType.IMAGE_ANALYSIS,
-            "tenant_key": "tenant-1",
-            "created_at": datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S"),
-            "payload": {
-                "job_id": "job-1",
-                "image_id": "image-1",
-                "image": "https://example.com/a.jpg",
-                "message_id": "msg-1",
-            },
-        }
-        runtime_repo = _RuntimeTaskRepo([task])
-        image_repo = _ImageRepo()
-        monitor = WaitExternalTaskMonitor(
-            runtime_task_repo=runtime_repo,  # type: ignore[arg-type]
-            deep_report_repo=_DeepReportRepo(),  # type: ignore[arg-type]
-            skin_profile_repo=_SkinProfileRepo({"profile_id": 123, "sync_status": "failed"}),  # type: ignore[arg-type]
-            skincare_cabinet_repo=_SkincareCabinetRepo(),  # type: ignore[arg-type]
-            image_repo=image_repo,  # type: ignore[arg-type]
-        )
-
-        await monitor.check_once()
-
-        self.assertEqual(runtime_repo.succeeded, [])
-        self.assertEqual(runtime_repo.failed, [("task-1", "skin profile sync failed")])
-        self.assertEqual(image_repo.succeeded, [("job-1", 123)])
-
-    async def test_image_timeout_marks_runtime_task_and_image_job_failed(self) -> None:
-        task = {
-            "task_id": "task-1",
-            "task_type": MojingTaskType.IMAGE_ANALYSIS,
-            "tenant_key": "tenant-1",
-            "created_at": (datetime.utcnow() - timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S"),
-            "payload": {"job_id": "job-1"},
-        }
-        runtime_repo = _RuntimeTaskRepo([task])
-        image_repo = _ImageRepo()
-        monitor = WaitExternalTaskMonitor(
-            runtime_task_repo=runtime_repo,  # type: ignore[arg-type]
-            deep_report_repo=_DeepReportRepo(),  # type: ignore[arg-type]
-            skin_profile_repo=_SkinProfileRepo(),  # type: ignore[arg-type]
-            skincare_cabinet_repo=_SkincareCabinetRepo(),  # type: ignore[arg-type]
-            image_repo=image_repo,  # type: ignore[arg-type]
-            image_timeout_min=5,
-        )
-
-        await monitor.check_once()
-
-        self.assertEqual(runtime_repo.failed, [("task-1", "image analysis completion timeout")])
-        self.assertEqual(image_repo.failed, [("job-1", "image analysis completion timeout")])
 
     async def test_deep_report_done_finalizes_runtime_task(self) -> None:
         task = {

@@ -13,7 +13,7 @@ from loguru import logger
 
 from Mojing.storage.document_repo import DocumentRepository
 from Mojing.storage.image_repo import ImageRepository
-from Mojing.storage.skin_profile_repo import SkinProfileRepository
+from Mojing.services.skin_processor import SkinProcessorProfileService
 from Mojing.storage.tenant_state_repo import TenantStateRepository
 from Mojing.utils.skin_signals import (
     severity_rank,
@@ -42,18 +42,19 @@ class SyncOutcome(str, Enum):
 @dataclass(frozen=True, slots=True)
 class SyncResult:
     outcome: SyncOutcome
-    profile_id: int | None = None
+    profile_id: int | str | None = None
     detail: str = ""
 
 
 def extract_skin_summary(row: dict[str, Any], *, parse_json: Any = None) -> dict[str, str]:
-    """从 nb_tenant_skin_profiles 行提取 USER.md 需要的扁平摘要。"""
+    """从外部皮肤画像结果提取 USER.md 需要的扁平摘要。"""
     if parse_json is None:
         parse_json = _parse_json_field
 
     attr = parse_json(row.get("skin_attribute_json")) or {}
     signals = parse_json(row.get("signals_json")) or []
     advantages = parse_json(row.get("advantages_json")) or []
+    radar_dimensions = parse_json(row.get("radar_dimensions_json")) or []
 
     skin_stage = _deep_get(attr, "stage", "name") or ""
     skin_tone_type = _deep_get(attr, "toneType", "name") or ""
@@ -63,6 +64,7 @@ def extract_skin_summary(row: dict[str, Any], *, parse_json: Any = None) -> dict
     overall_state = str(row.get("overall_state") or "")
     skin_advantages = "、".join(advantages) if isinstance(advantages, list) else str(advantages)
     care_focus = _aggregate_care_suggestions(signals)
+    status_dimensions = _aggregate_radar_dimensions(radar_dimensions)
     seeded_at = _format_date(row.get("created_at"))
 
     return {
@@ -74,6 +76,7 @@ def extract_skin_summary(row: dict[str, Any], *, parse_json: Any = None) -> dict
         "skin_overall_state": overall_state,
         "skin_advantages": skin_advantages,
         "skin_care_focus": care_focus,
+        "skin_status_dimensions": status_dimensions,
         "skin_profile_seeded_at": seeded_at,
     }
 
@@ -89,6 +92,7 @@ def render_skin_block(summary: dict[str, str]) -> str:
         f"- 皮肤总评：{summary.get('skin_overall_state') or '暂无'}",
         f"- 皮肤优势：{summary.get('skin_advantages') or '暂无'}",
         f"- 护理关注点：{summary.get('skin_care_focus') or '暂无'}",
+        f"- 状态维度：{summary.get('skin_status_dimensions') or '暂无'}",
         f"- 最近图片建档时间：{summary.get('skin_profile_seeded_at') or '未知'}",
     ]
     return "\n".join(lines)
@@ -138,7 +142,7 @@ class SkinProfileSyncer:
     def __init__(
         self,
         *,
-        skin_repo: SkinProfileRepository,
+        skin_repo: SkinProcessorProfileService,
         document_repo: DocumentRepository,
         image_repo: ImageRepository | None = None,
         tenant_state_repo: TenantStateRepository | None = None,
@@ -146,16 +150,15 @@ class SkinProfileSyncer:
         self._skin_repo = skin_repo
         self._document_repo = document_repo
         self._tenant_state_repo = tenant_state_repo
-        # image job 状态只表达图片分析本身；USER.md 同步由 skin_profile_sync task
-        # 和 nb_tenant_skin_profiles.sync_status 单独表达。
+        # image job 状态只表达图片分析本身；USER.md 同步由 skin_profile_sync task 表达。
         del image_repo
 
-    async def sync(self, tenant_key: str) -> SyncResult:
-        row = await self._skin_repo.find_pending(tenant_key)
+    async def sync(self, tenant_key: str, *, lookup: dict[str, Any] | None = None) -> SyncResult:
+        row = await self._find_pending_profile(tenant_key, lookup=lookup)
         if row is None:
             return SyncResult(SyncOutcome.NO_PENDING)
 
-        profile_id = int(row["profile_id"])
+        profile_id = row["profile_id"]
         try:
             return await self._do_sync(tenant_key, profile_id, row)
         except Exception as exc:
@@ -166,10 +169,31 @@ class SkinProfileSyncer:
             await self._skin_repo.mark_failed(profile_id, error=str(exc))
             return SyncResult(SyncOutcome.FAILED, profile_id=profile_id, detail=str(exc))
 
+    async def _find_pending_profile(
+        self,
+        tenant_key: str,
+        *,
+        lookup: dict[str, Any] | None = None,
+    ) -> dict[str, Any] | None:
+        lookup = dict(lookup or {})
+        task_id = str(lookup.get("task_id") or "").strip()
+        session_id = str(lookup.get("session_id") or "").strip()
+        message_id = str(lookup.get("message_id") or "").strip()
+        if task_id and session_id and message_id:
+            finder = getattr(self._skin_repo, "find_pending_for_request", None)
+            if callable(finder):
+                return await finder(
+                    tenant_key=tenant_key,
+                    task_id=task_id,
+                    session_id=session_id,
+                    message_id=message_id,
+                )
+        return await self._skin_repo.find_pending(tenant_key)
+
     async def _do_sync(
         self,
         tenant_key: str,
-        profile_id: int,
+        profile_id: int | str,
         row: dict[str, Any],
     ) -> SyncResult:
         summary = extract_skin_summary(row, parse_json=self._skin_repo.parse_json_field)
@@ -271,6 +295,24 @@ def _aggregate_care_suggestions(signals: list[dict]) -> str:
                 seen.add(tip)
                 suggestions.append(tip)
     return "、".join(suggestions) if suggestions else ""
+
+
+def _aggregate_radar_dimensions(dimensions: list[dict]) -> str:
+    parts: list[str] = []
+    for dimension in dimensions:
+        if not isinstance(dimension, dict):
+            continue
+        name = str(dimension.get("name") or "").strip()
+        level = dimension.get("level")
+        level_text = str(level).strip() if level not in (None, "") else ""
+        if not name or not level_text:
+            continue
+        image_desc = str(dimension.get("imageDesc") or "").strip()
+        if image_desc:
+            parts.append(f"{name}{level_text}（{image_desc}）")
+        else:
+            parts.append(f"{name}{level_text}")
+    return "、".join(parts)
 
 
 def _format_date(dt: Any) -> str:

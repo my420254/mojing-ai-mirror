@@ -27,11 +27,9 @@ from Mojing.context.skin_diary import (
 from Mojing.skills import get_skin_diary_skill_registry
 from Mojing.storage.database import Database
 from Mojing.storage.document_repo import DocumentRepository
-from Mojing.storage.memory_repo import MySQLMemory
+from Mojing.storage.memory_repo import AgentMemory
 from Mojing.storage.obligation_repo import ObligationRepository
 from Mojing.storage.session_repo import SessionRepository
-from Mojing.storage.skin_diary_result_repo import SkinDiaryResultRepository
-from Mojing.storage.skin_profile_repo import SkinProfileRepository
 
 if TYPE_CHECKING:
     from simpleclaw.llm.base import LLMProvider
@@ -39,6 +37,7 @@ if TYPE_CHECKING:
     from Mojing.storage.image_repo import ImageRepository
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
     from Mojing.storage.skincare_cabinet_repo import SkincareCabinetRepository
+    from Mojing.services.skin_diary import SkinDiaryServiceClient
     from Mojing.services.weather import BaiduWeatherService
 
 
@@ -70,19 +69,19 @@ class SkinDiarySubagent(SubagentBase):
         runtime_task_repo: "RuntimeTaskRepository | None" = None,
         skincare_cabinet_repo: "SkincareCabinetRepository | None" = None,
         weather_service: "BaiduWeatherService | None" = None,
+        skin_diary_service: "SkinDiaryServiceClient | None" = None,
         post_turn_effects: "PostTurnEffects | None" = None,
     ) -> None:
         self._db = db
         self._document_repo = document_repo
         self._llm = llm
-        self._result_repo = SkinDiaryResultRepository(db)
-        self._skin_profile_repo = SkinProfileRepository(db)
         self._image_repo = image_repo
         self._skincare_cabinet_repo = skincare_cabinet_repo
         self._crop_endpoint_url = str(crop_endpoint_url or "").strip()
         self._crop_timeout_s = max(1, int(crop_timeout_s))
         self._runtime_task_repo = runtime_task_repo
         self._weather_service = weather_service
+        self._skin_diary_service = skin_diary_service
         self._prompt = _load_prompt()
         self._skill_registry = get_skin_diary_skill_registry()
 
@@ -90,7 +89,7 @@ class SkinDiarySubagent(SubagentBase):
         self._workspace_soul = load_workspace_section("SOUL.md")
         self._compliance = load_compliance()
 
-        from Mojing.agent.main.cold_path import ColdPathHook
+        from Mojing.agent.background.cold_path import ColdPathHook
         from Mojing.subagent.skin_diary_postprocess import SkinDiaryPostprocessHook
 
         self._postprocess_hook: PostrunHook = SkinDiaryPostprocessHook(
@@ -134,8 +133,8 @@ class SkinDiarySubagent(SubagentBase):
         return [
             skin_diary_document_provider(self._document_repo),
             SkinDiaryResultContextProvider(
-                self._result_repo,
                 runtime_task_repo=getattr(self, "_runtime_task_repo", None),
+                skin_diary_service=getattr(self, "_skin_diary_service", None),
             ),
         ]
 
@@ -147,43 +146,31 @@ class SkinDiarySubagent(SubagentBase):
         ]
 
     def make_tool_registry(self, tenant_key: str) -> ToolRegistry:
-        from Mojing.tools.generate_skin_diary import GenerateSkinDiaryTool
         from Mojing.tools.retrieve_evidence import RetrieveEvidenceTool
+        from Mojing.tools.skin_diary_generation import GenerateSkinDiaryTool
         from simpleclaw.harness.lifecycle import ToolLifecycle
-        from Mojing.harness.readiness import HistoricalImageReadiness, SkinDiaryGenerationReadiness
-        from Mojing.harness.tool_gates import HistoricalImageGate, SkinDiaryGenerationGate
+        from Mojing.harness.readiness import SkinDiaryGenerationReadiness
+        from Mojing.harness.tool_gates import SkinDiaryGenerationGate
         from simpleclaw.tools.builtin.skill import LoadSkillTool, UnloadSkillTool
 
         before_tool_hooks = [
             SkinDiaryGenerationGate(SkinDiaryGenerationReadiness(
                 document_repo=self._document_repo,
-                skin_profile_repo=self._skin_profile_repo,
-                skin_diary_result_repo=self._result_repo,
                 runtime_task_repo=self._runtime_task_repo,
+                skin_diary_service=self._skin_diary_service,
             )),
         ]
-        if self._image_repo is not None:
-            before_tool_hooks.append(
-                HistoricalImageGate(HistoricalImageReadiness(image_repo=self._image_repo)),
-            )
-
         registry = ToolRegistry(tool_lifecycle=ToolLifecycle(before_tool_hooks=before_tool_hooks))
         registry.register(LoadSkillTool())
         registry.register(UnloadSkillTool())
         registry.register(GenerateSkinDiaryTool(
-            llm=self._llm,
             document_repo=self._document_repo,
-            skin_profile_repo=self._skin_profile_repo,
-            result_repo=self._result_repo,
-            cabinet_repo=self._skincare_cabinet_repo,
-            weather_service=getattr(self, "_weather_service", None),
-            crop_endpoint_url=self._crop_endpoint_url,
-            crop_timeout_s=self._crop_timeout_s,
+            runtime_task_repo=self._runtime_task_repo,
         ))
         if self._image_repo is not None:
             registry.register(RetrieveEvidenceTool(
                 llm=self._llm,
-                memory=MySQLMemory(db=self._db, tenant_key=tenant_key, source="skin_diary"),
+                memory=AgentMemory(db=self._db, tenant_key=tenant_key, source="skin_diary"),
                 image_repo=self._image_repo,
             ))
         return registry

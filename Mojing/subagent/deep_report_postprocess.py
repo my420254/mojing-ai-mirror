@@ -15,7 +15,7 @@ from simpleclaw.runtime.task_protocol import TaskExecutionResult
 from simpleclaw.tools.base import Tool, ToolResult
 from simpleclaw.tools.registry import ToolRegistry
 
-from Mojing.agent.main.postprocess import append_markdown_item, remove_markdown_item, update_user_section
+from Mojing.agent.background.postprocess import append_markdown_item, remove_markdown_item, update_user_section
 from Mojing.storage.document_repo import DocumentRepository
 
 _PROMPT_PATH = Path(__file__).parent / "prompt" / "postprocess_deep_report.md"

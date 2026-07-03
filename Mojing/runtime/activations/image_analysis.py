@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import time
 
-from Mojing.runtime.activations.models import ActivationRequest
+from simpleclaw.runtime import SystemActivationRequest
 
 
 def build_image_analysis_completion_activation(
@@ -12,7 +12,7 @@ def build_image_analysis_completion_activation(
     task_id: str,
     profile_id: str = "",
     expires_after_s: int = 600,
-) -> ActivationRequest | None:
+) -> SystemActivationRequest | None:
     tenant_key = str(tenant_key or "").strip()
     task_id = str(task_id or "").strip()
     if not tenant_key or not task_id:
@@ -20,7 +20,7 @@ def build_image_analysis_completion_activation(
 
     profile_id = str(profile_id or "").strip()
     expires_at_ms = int(time.time() * 1000) + max(60, int(expires_after_s)) * 1000
-    return ActivationRequest(
+    return SystemActivationRequest(
         session_key=f"main:{tenant_key}",
         tenant_key=tenant_key,
         activation_kind="image_analysis_completion",

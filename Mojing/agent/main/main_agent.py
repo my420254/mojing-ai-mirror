@@ -24,7 +24,7 @@ from simpleclaw.tools.registry import ToolRegistry
 from Mojing.agent.shared.capabilities import AgentCapabilities
 from Mojing.config import load_stable_sections
 from Mojing.journey.stages import DEFAULT_JOURNEY_STAGE, VALID_JOURNEY_STAGES
-from Mojing.runtime.tool_registry_factory import MojingToolRegistryFactory
+from Mojing.runtime.tool_runtime.registry_factory import MojingToolRegistryFactory
 from Mojing.context import (
     CurrentTimeContextProvider,
     DeepReportGateAttentionProvider,
@@ -42,18 +42,17 @@ from Mojing.context import (
     main_agent_document_specs,
 )
 from Mojing.skills import get_main_skill_registry
-from Mojing.storage.memory_repo import MySQLMemory
+from Mojing.storage.memory_repo import AgentMemory
 
 if TYPE_CHECKING:
     from Mojing.storage.skincare_cabinet_repo import SkincareCabinetRepository
     from Mojing.storage.database import Database
     from Mojing.storage.document_repo import DocumentRepository
-    from Mojing.storage.deep_report_repo import DeepReportRepository
     from Mojing.storage.image_repo import ImageRepository
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
     from Mojing.storage.action_usage_repo import ActionUsageRepository
     from Mojing.storage.completion_event_repo import CompletionEventRepository
-    from Mojing.storage.skin_profile_repo import SkinProfileRepository
+    from Mojing.services.skin_processor import SkinProcessorProfileService
     from Mojing.storage.tenant_state_repo import TenantStateRepository
     from simpleclaw.tools.invocation import ToolInvocationStore
 
@@ -81,8 +80,8 @@ class MainAgent:
         action_usage_repo: "ActionUsageRepository | None" = None,
         completion_event_repo: "CompletionEventRepository | None" = None,
         skincare_cabinet_repo: "SkincareCabinetRepository | None" = None,
-        deep_report_repo: "DeepReportRepository | None" = None,
-        skin_profile_repo: "SkinProfileRepository | None" = None,
+        deep_report_repo: object | None = None,
+        skin_profile_repo: "SkinProcessorProfileService | None" = None,
         tenant_state_repo: "TenantStateRepository | None" = None,
         tool_invocation_store: "ToolInvocationStore | None" = None,
     ) -> None:
@@ -167,7 +166,7 @@ class MainAgent:
         return []
 
     def make_dynamic_context_providers(self, tenant_key: str):
-        memory = MySQLMemory(db=self._db, tenant_key=tenant_key, source="main")
+        memory = AgentMemory(db=self._db, tenant_key=tenant_key, source="main")
         return [
             *self._base_dynamic_context_providers(),
             MemoryDynamicContextProvider(memory),

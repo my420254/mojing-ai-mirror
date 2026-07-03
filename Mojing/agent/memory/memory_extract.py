@@ -32,7 +32,7 @@ from Mojing.agent.skin.skin_guardrail import verify_skin_memory
 from Mojing.agent.skin.skin_trend import compute_trends, render_trend_facts
 from Mojing.memory.business_snapshot import MojingMemoryBusinessSnapshotBuilder
 from Mojing.runtime.streams import MojingTaskStream
-from Mojing.storage.memory_repo import MySQLMemory
+from Mojing.storage.memory_repo import AgentMemory
 
 if TYPE_CHECKING:
     from Mojing.storage.database import Database
@@ -48,9 +48,8 @@ _GUARDRAIL_NOOP: dict[str, Any] = {"verdict": "accept", "rejected": [], "checked
 _MEMORY_MERGE_HINT_THRESHOLD = 15
 _SKIN_TREND_WINDOW_DAYS = 30
 
-# 趋势块注入门控（Option A）：cursor 记录"上次已反映进 skin 记忆的最新 profile_id"，
-# 存 nb_tenant_profile_block_meta 的独立 block_name（与 skin_profile_sync 的
-# "Learned Skin Profile" 不冲突）。只有出现更新画像才重新注块，避免静态画像被反复重写。
+# 趋势块注入门控：cursor 记录"上次已反映进 skin 记忆的最新 profile_id"。
+# 当前外部画像存储未接入 Agent DB，本地 repo 会返回空 cursor/空画像。
 _SKIN_MEMORY_CURSOR_BLOCK = "memory_skin_cursor"
 _SKIN_TREND_SKIP_NOTE = "本轮皮肤画像无新增，severity 时间线维持现状（不要仅为刷新趋势而新建/改写 skin 条目）"
 
@@ -383,7 +382,7 @@ def make_memory_extract_executor(
 # ------------------------------------------------------------------
 
 def _summarize_guardrail(applied_actions: list[dict[str, Any]], skin_trends: list | None) -> dict[str, Any]:
-    """汇总本次抽取的 skin 护栏判定，落点 nb_memory_ledgers.metadata['guardrail']。键名固定。"""
+    """汇总本次抽取的 skin 护栏判定，落点 agent_memory_ledgers.metadata_json['guardrail']。键名固定。"""
     skin_actions = [a for a in applied_actions if str(a.get("memory_type") or "").strip() == "skin"]
     checked_lines = len(skin_actions) if skin_trends else 0
     rejected: list[str] = []
@@ -432,7 +431,7 @@ async def _run_extraction(
             source_chunk=serialized_messages,
             base_snapshot=business_snapshot,
         )
-    memory = MySQLMemory(db=db, tenant_key=tenant_key, source=source)
+    memory = AgentMemory(db=db, tenant_key=tenant_key, source=source)
     current_memories = await memory.retrieve(top_k=_MAX_MEMORY_SLOTS)
     memory_before = _memory_snapshot(current_memories, source=source)
 
@@ -550,7 +549,7 @@ async def _run_extraction(
 async def _execute_memory_action(
     action_obj: dict[str, Any],
     current_memories: list,
-    memory: MySQLMemory,
+    memory: AgentMemory,
     *,
     skin_trends: list | None = None,
 ) -> dict[str, Any]:

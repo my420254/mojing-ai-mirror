@@ -22,8 +22,8 @@ from Mojing.runtime.task_types import MojingTaskType
 from Mojing.subagent.skin_diary_postprocess import SKIN_DIARY_TODO_DOC
 
 if TYPE_CHECKING:
+    from Mojing.services.skin_diary import SkinDiaryServiceClient
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
-    from Mojing.storage.skin_diary_result_repo import SkinDiaryResultRepository
 
 
 _ACTIVE_GENERATION_STATUSES = {"queued", "running", "wait_external"}
@@ -47,20 +47,24 @@ def skin_diary_document_provider(document_repo) -> DocumentContextProvider:
 class SkinDiaryResultContextProvider:
     """Inject only the latest skin diary result as lightweight dynamic context."""
 
-    result_repo: "SkinDiaryResultRepository"
     runtime_task_repo: "RuntimeTaskRepository | None" = None
+    skin_diary_service: "SkinDiaryServiceClient | None" = None
     source: str = "skin_diary_result"
 
     async def collect_dynamic_context(
         self,
         ctx: ContextBuildContext,
     ) -> list[ContextSection]:
-        latest = await self.result_repo.get_latest(ctx.tenant_key)
-        if not latest:
-            return []
-
         latest_task = await self._latest_generation_task(ctx.tenant_key)
         generation_active = _task_status(latest_task) in _ACTIVE_GENERATION_STATUSES
+
+        latest = await self._latest_external_result(
+            tenant_key=ctx.tenant_key,
+            latest_task=latest_task,
+            generation_active=generation_active,
+        )
+        if not latest:
+            return []
 
         content = _format_analysis(latest, generation_active=generation_active)
         if not content.strip():
@@ -77,6 +81,46 @@ class SkinDiaryResultContextProvider:
             )
         except Exception:
             return None
+
+    async def _latest_succeeded_generation_task(self, tenant_key: str) -> dict[str, Any] | None:
+        if self.runtime_task_repo is None:
+            return None
+        finder = getattr(self.runtime_task_repo, "find_latest_succeeded_task_for", None)
+        if finder is None:
+            return None
+        try:
+            return await finder(
+                tenant_key=tenant_key,
+                task_type=MojingTaskType.SKIN_DIARY_GENERATION,
+            )
+        except Exception:
+            return None
+
+    async def _latest_external_result(
+        self,
+        *,
+        tenant_key: str,
+        latest_task: dict[str, Any] | None,
+        generation_active: bool,
+    ) -> dict[str, Any] | None:
+        if self.skin_diary_service is None:
+            return None
+
+        result_task = await self._result_task(tenant_key, latest_task, generation_active=generation_active)
+        return await self.skin_diary_service.get_latest_result_for_task(result_task, tenant_key=tenant_key)
+
+    async def _result_task(
+        self,
+        tenant_key: str,
+        latest_task: dict[str, Any] | None,
+        *,
+        generation_active: bool,
+    ) -> dict[str, Any] | None:
+        if generation_active:
+            return await self._latest_succeeded_generation_task(tenant_key)
+        if _task_status(latest_task) == "succeeded":
+            return latest_task
+        return await self._latest_succeeded_generation_task(tenant_key)
 
 
 @dataclass(slots=True)

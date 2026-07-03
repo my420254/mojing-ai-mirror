@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 
-EvidenceRouteKind = Literal["none", "text_memory", "historical_image"]
+EvidenceRouteKind = Literal["none", "text_memory", "historical_image", "recent_analysis_image"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,6 +29,13 @@ _HISTORY_ANCHORS = frozenset({
     "你之前", "我们之前", "我之前",
 })
 
+_RECENT_IMAGE_ANCHORS = frozenset({
+    "刚刚", "刚才", "刚发", "刚传", "刚上传", "刚拍",
+    "刚刚发", "刚刚传", "刚刚上传", "刚刚拍",
+    "刚才发", "刚才传", "刚才上传", "刚才拍",
+    "刚那张", "这次上传", "这次传",
+})
+
 _TEXT_MEMORY_CUES = frozenset({
     "记得", "记不得", "记不住", "忘了", "忘记",
     "你说过", "你推荐的", "你提过", "说的那个", "推荐过",
@@ -40,6 +47,10 @@ _IMAGE_OBJECT_CUES = frozenset({
     "原图", "历史图",
 })
 
+_SELFIE_IMAGE_CUES = frozenset({
+    "自拍", "正脸", "脸照", "皮肤照", "肤况图",
+})
+
 _SKIN_VISUAL_CUES = frozenset({
     "脸", "面颊", "脸颊", "额头", "鼻子", "鼻翼",
     "痘", "痘痘", "痘印", "泛红", "肤况", "皮肤状态",
@@ -48,6 +59,7 @@ _SKIN_VISUAL_CUES = frozenset({
 _VISUAL_ACTION_CUES = frozenset({
     "看", "看看", "看一下", "看出来", "看得出",
     "发现", "明显", "明显吗", "有吗", "是不是", "像不像",
+    "怎么样", "清晰", "模糊", "糊",
 })
 
 
@@ -62,9 +74,20 @@ def route_evidence_query(query: str, *, has_current_media: bool = False) -> Evid
     text = str(query or "")
     history = _matches(text, _HISTORY_ANCHORS)
     image_objects = _matches(text, _IMAGE_OBJECT_CUES)
+    selfie_objects = _matches(text, _SELFIE_IMAGE_CUES)
     skin_visuals = _matches(text, _SKIN_VISUAL_CUES)
     visual_actions = _matches(text, _VISUAL_ACTION_CUES)
     text_memory = _matches(text, _TEXT_MEMORY_CUES)
+    recent_image = _matches(text, _RECENT_IMAGE_ANCHORS)
+
+    if not has_current_media and recent_image and (selfie_objects or skin_visuals):
+        return EvidenceRoute(
+            kind="recent_analysis_image",
+            reason="recent_upload_visual_question",
+            matched_history=recent_image,
+            matched_visual=tuple(dict.fromkeys((*image_objects, *selfie_objects, *skin_visuals, *visual_actions))),
+            matched_text_memory=text_memory,
+        )
 
     if history and image_objects:
         return EvidenceRoute(

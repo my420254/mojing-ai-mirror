@@ -3,27 +3,25 @@
 from __future__ import annotations
 
 import asyncio
-import socket
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
+import socket
 
 from loguru import logger
 
-from simpleclaw.runtime.task_protocol import TaskEnvelope
 from Mojing.runtime.activations import (
     build_deep_report_completion_activation,
-    build_image_analysis_completion_activation,
     build_runtime_task_failure_activation,
 )
 from Mojing.runtime.task_types import MojingTaskType
-from Mojing.runtime.streams import MojingTaskStream
-from Mojing.runtime.obligation_actions import DEPENDENCY_CABINET_PRODUCT_RESEARCH_SUCCEEDED
-from Mojing.runtime.obligation_dispatcher import dispatch_obligations_for_dependency
-from Mojing.storage.deep_report_repo import DeepReportRepository
+from Mojing.runtime.obligations import (
+    DEPENDENCY_CABINET_PRODUCT_RESEARCH_SUCCEEDED,
+    dispatch_obligations_for_dependency,
+)
 from Mojing.storage.image_repo import ImageRepository
 from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
 from Mojing.storage.skincare_cabinet_repo import SkincareCabinetRepository
-from Mojing.storage.skin_profile_repo import SkinProfileRepository
+from Mojing.services.skin_processor import SkinProcessorProfileService
 
 if TYPE_CHECKING:
     from Mojing.runtime.activations import RuntimeActivationService
@@ -39,8 +37,8 @@ class WaitExternalTaskMonitor:
         self,
         *,
         runtime_task_repo: RuntimeTaskRepository,
-        deep_report_repo: DeepReportRepository,
-        skin_profile_repo: SkinProfileRepository,
+        deep_report_repo: Any | None = None,
+        skin_profile_repo: SkinProcessorProfileService,
         skincare_cabinet_repo: SkincareCabinetRepository,
         image_repo: ImageRepository | None = None,
         document_repo: "DocumentRepository | None" = None,
@@ -102,7 +100,6 @@ class WaitExternalTaskMonitor:
     async def check_once(self) -> None:
         tasks = await self._runtime_task_repo.list_wait_external(
             task_types=[
-                MojingTaskType.IMAGE_ANALYSIS,
                 MojingTaskType.DEEP_RESEARCH,
                 MojingTaskType.CABINET_PRODUCT_RESEARCH,
             ],
@@ -117,8 +114,6 @@ class WaitExternalTaskMonitor:
         task_type = str(task.get("task_type") or "")
         if task_type == MojingTaskType.DEEP_RESEARCH:
             await self._check_deep_research(task)
-        elif task_type == MojingTaskType.IMAGE_ANALYSIS:
-            await self._check_image_analysis(task)
         elif task_type == MojingTaskType.CABINET_PRODUCT_RESEARCH:
             await self._check_cabinet_product_research(task)
 
@@ -132,99 +127,40 @@ class WaitExternalTaskMonitor:
         report_id = str(payload.get("report_id") or "").strip() or None
         session_id = str(payload.get("session_id") or task.get("session_key") or "").strip() or None
 
-        error_row = await self._deep_report_repo.find_error_since(
-            tenant_key=report_user_id,
-            since=created_at,
-            trace_id=trace_id,
-            report_id=report_id,
-            session_id=session_id,
-        )
-        if error_row is not None:
-            error = "deep research business status=error"
-            await self._runtime_task_repo.mark_failed(str(task["task_id"]), error, summary="final_failure")
-            await self._notify_task_failed(task, error)
-            return
-
-        done_row = await self._deep_report_repo.find_done_since(
-            tenant_key=report_user_id,
-            since=created_at,
-            trace_id=trace_id,
-            report_id=report_id,
-            session_id=session_id,
-        )
-        if done_row is not None:
-            resolved_report_id = str(done_row.get("report_id") or report_id or "").strip()
-            await self._runtime_task_repo.mark_succeeded(
-                str(task["task_id"]),
-                summary="deep research report is available",
-                business_ref_type="deep_report",
-                business_ref_id=resolved_report_id or None,
+        if self._deep_report_repo is not None:
+            error_row = await self._deep_report_repo.find_error_since(
+                tenant_key=report_user_id,
+                since=created_at,
+                trace_id=trace_id,
+                report_id=report_id,
+                session_id=session_id,
             )
-            await self._notify_deep_report_succeeded(task, report_id=resolved_report_id)
-            return
-
-        if _is_timeout(created_at, self._deep_timeout):
-            error = "deep research completion timeout"
-            await self._runtime_task_repo.mark_failed(str(task["task_id"]), error, summary="final_failure")
-            await self._notify_task_failed(task, error)
-
-    async def _check_image_analysis(self, task: dict[str, Any]) -> None:
-        payload = task.get("payload") or {}
-        tenant_key = str(task.get("tenant_key") or payload.get("tenant_key") or "")
-        if not tenant_key:
-            return
-        created_at = task.get("created_at") or ""
-        profile = await self._skin_profile_repo.find_profile_since(
-            tenant_key=tenant_key,
-            since=created_at,
-            image_id=str(payload.get("image_id") or "").strip() or None,
-            image_ref=str(payload.get("image") or payload.get("image_ref") or "").strip() or None,
-            message_id=str(payload.get("message_id") or "").strip() or None,
-        )
-        if profile is not None:
-            sync_status = str(profile.get("sync_status") or "").strip().lower()
-            if self._image_repo is not None:
-                job_id = str(payload.get("job_id") or "").strip()
-                try:
-                    if job_id:
-                        await self._image_repo.mark_succeeded(
-                            job_id,
-                            profile_id=profile.get("profile_id"),
-                        )
-                    else:
-                        await self._image_repo.mark_succeeded_for_profile(
-                            tenant_key,
-                            profile,
-                        )
-                except Exception as exc:
-                    logger.warning("WaitExternalTaskMonitor image job mark_succeeded failed: {}", exc)
-            if sync_status in {"synced", "skipped"}:
-                await self._runtime_task_repo.mark_task_succeeded(
-                    str(task["task_id"]),
-                    summary="image analysis profile synced to USER.md",
-                )
-                await self._dispatch_image_analysis_obligations(task, profile)
-                await self._notify_image_analysis_succeeded(task, profile)
-                return
-            if sync_status == "failed":
-                error = "skin profile sync failed"
+            if error_row is not None:
+                error = "deep research business status=error"
                 await self._runtime_task_repo.mark_failed(str(task["task_id"]), error, summary="final_failure")
                 await self._notify_task_failed(task, error)
                 return
-            sync_enqueued = await self._enqueue_skin_profile_sync(task, profile)
-            if not sync_enqueued:
-                return
-            return
 
-        if _is_timeout(created_at, self._image_timeout):
-            if self._image_repo is not None:
-                job_id = str(payload.get("job_id") or "").strip()
-                if job_id:
-                    try:
-                        await self._image_repo.mark_failed(job_id, error="image analysis completion timeout")
-                    except Exception as exc:
-                        logger.warning("WaitExternalTaskMonitor image job mark_failed failed: {}", exc)
-            error = "image analysis completion timeout"
+            done_row = await self._deep_report_repo.find_done_since(
+                tenant_key=report_user_id,
+                since=created_at,
+                trace_id=trace_id,
+                report_id=report_id,
+                session_id=session_id,
+            )
+            if done_row is not None:
+                resolved_report_id = str(done_row.get("report_id") or report_id or "").strip()
+                await self._runtime_task_repo.mark_succeeded(
+                    str(task["task_id"]),
+                    summary="deep research report is available",
+                    business_ref_type="deep_report",
+                    business_ref_id=resolved_report_id or None,
+                )
+                await self._notify_deep_report_succeeded(task, report_id=resolved_report_id)
+                return
+
+        if _is_timeout(created_at, self._deep_timeout):
+            error = "deep research completion timeout"
             await self._runtime_task_repo.mark_failed(str(task["task_id"]), error, summary="final_failure")
             await self._notify_task_failed(task, error)
 
@@ -318,128 +254,6 @@ class WaitExternalTaskMonitor:
                 task.get("task_id"),
                 exc,
             )
-
-    async def _notify_image_analysis_succeeded(
-        self,
-        task: dict[str, Any],
-        profile: dict[str, Any],
-    ) -> None:
-        if self._activation_service is None:
-            return
-        payload = task.get("payload") or {}
-        request = build_image_analysis_completion_activation(
-            tenant_key=str(task.get("tenant_key") or payload.get("tenant_key") or "").strip(),
-            source_session_key=str(task.get("session_key") or payload.get("session_key") or ""),
-            task_id=str(task.get("task_id") or ""),
-            profile_id=str(profile.get("profile_id") or ""),
-        )
-        if request is None:
-            return
-        try:
-            await self._activation_service.enqueue(request)
-        except Exception as exc:
-            logger.warning(
-                "WaitExternalTaskMonitor image analysis completion activation enqueue failed: task_id={} err={}",
-                task.get("task_id"),
-                exc,
-            )
-
-    async def _dispatch_image_analysis_obligations(
-        self,
-        task: dict[str, Any],
-        profile: dict[str, Any],
-    ) -> None:
-        from Mojing.runtime.obligations import (
-            DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED,
-            dispatch_obligations_for_dependency,
-        )
-
-        payload = task.get("payload") or {}
-        tenant_key = str(task.get("tenant_key") or payload.get("tenant_key") or "").strip()
-        if not tenant_key:
-            return
-        try:
-            await dispatch_obligations_for_dependency(
-                obligation_repo=self._obligation_repo,
-                runtime=self._runtime,
-                tenant_key=tenant_key,
-                dependency_type=DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED,
-                source_session_key=str(task.get("session_key") or payload.get("session_key") or ""),
-                profile_id=profile.get("profile_id"),
-                source_task_id=str(task.get("task_id") or ""),
-                document_repo=self._document_repo,
-            )
-        except Exception as exc:
-            logger.warning(
-                "WaitExternalTaskMonitor obligation dispatch failed: task_id={} err={}",
-                task.get("task_id"),
-                exc,
-            )
-
-    async def _enqueue_skin_profile_sync(
-        self,
-        task: dict[str, Any],
-        profile: dict[str, Any],
-    ) -> bool:
-        """After image analysis succeeds, enqueue USER.md sync as its own runtime task."""
-        if self._runtime is None:
-            return False
-        sync_status = str(profile.get("sync_status") or "").strip().lower()
-        if sync_status and sync_status != "pending":
-            return True
-
-        payload = task.get("payload") or {}
-        tenant_key = str(task.get("tenant_key") or payload.get("tenant_key") or profile.get("tenant_key") or "").strip()
-        if not tenant_key:
-            return True
-        session_key = str(
-            task.get("session_key")
-            or payload.get("session_key")
-            or profile.get("session_key")
-            or f"main:{tenant_key}"
-        ).strip()
-        profile_id = profile.get("profile_id")
-
-        trace_id = str(task.get("trace_id") or "").strip()
-        task_kwargs = {
-            "task_type": MojingTaskType.SKIN_PROFILE_SYNC,
-            "payload": {
-                "tenant_key": tenant_key,
-                "session_key": session_key,
-                "profile_id": profile_id,
-                "source": "image_analysis_monitor",
-                "source_task_id": task.get("task_id"),
-            },
-            "stream": MojingTaskStream.POSTPROCESS,
-            "tenant_key": tenant_key,
-            "session_key": session_key,
-            "scope_key": f"postprocess:{tenant_key}:USER.md",
-            "service_role": "mojing:skin-profile-sync:auto",
-        }
-        if trace_id:
-            task_kwargs["trace_id"] = trace_id
-        sync_task = TaskEnvelope(**task_kwargs)
-        try:
-            queue_id = await self._runtime.submit_task(
-                sync_task,
-                summary="auto sync image analysis profile to USER.md",
-            )
-        except Exception as exc:
-            logger.warning(
-                "WaitExternalTaskMonitor enqueue skin_profile_sync failed: tenant={} profile={} err={}",
-                tenant_key,
-                profile_id,
-                exc,
-            )
-            return False
-        logger.info(
-            "WaitExternalTaskMonitor enqueued skin_profile_sync: tenant={} profile={} queue_id={}",
-            tenant_key,
-            profile_id,
-            queue_id,
-        )
-        return True
-
 
 def _is_timeout(created_at: Any, timeout: timedelta) -> bool:
     parsed = _parse_datetime(created_at)

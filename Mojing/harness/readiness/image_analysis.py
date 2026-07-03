@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 from Mojing.harness.readiness.base import (
     ACTIVE_STATUSES,
+    CapabilityDecision,
     normalize_status,
     parse_time,
     status_of,
@@ -20,7 +21,7 @@ if TYPE_CHECKING:
     from Mojing.storage.document_repo import DocumentRepository
     from Mojing.storage.image_repo import ImageRepository
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
-    from Mojing.storage.skin_profile_repo import SkinProfileRepository
+    from Mojing.services.skin_processor import SkinProcessorProfileService
 
 
 _LEARNED_SKIN_PROFILE_HEADING = "## Learned Skin Profile"
@@ -66,7 +67,7 @@ class ImageAnalysisReadiness:
         image_repo: "ImageRepository | None" = None,
         document_repo: "DocumentRepository | None" = None,
         runtime_task_repo: "RuntimeTaskRepository | None" = None,
-        skin_profile_repo: "SkinProfileRepository | None" = None,
+        skin_profile_repo: "SkinProcessorProfileService | None" = None,
         timezone_name: str = "Asia/Shanghai",
     ) -> None:
         self._image_repo = image_repo
@@ -75,13 +76,68 @@ class ImageAnalysisReadiness:
         self._skin_profile_repo = skin_profile_repo
         self._tz = ZoneInfo(timezone_name)
 
+    async def check_analyze_image_submission(self, tenant_key: str) -> CapabilityDecision:
+        tenant_key = str(tenant_key or "").strip()
+        facts: dict[str, Any] = {"tenant_key": tenant_key}
+        if not tenant_key or tenant_key == "__default__":
+            return CapabilityDecision(
+                allowed=False,
+                capability="image_analysis",
+                reason="missing_context",
+                phase="blocked",
+                message_focus="当前缺少用户上下文，先不要触发图片分析。",
+                facts=facts,
+            )
+
+        latest_task = await self._latest_task(tenant_key)
+        task_status = status_of(latest_task)
+        facts["image_analysis_task_status"] = task_status
+        facts["image_analysis_task_id"] = (latest_task or {}).get("task_id")
+        if task_status in ACTIVE_STATUSES:
+            return CapabilityDecision(
+                allowed=False,
+                capability="image_analysis",
+                reason="image_analysis_running",
+                phase=task_status,
+                message_focus=(
+                    "上一张图片正在进行完整图片分析，不要重复触发 analyze_image。"
+                    "可以基于本轮图片做简短视觉反馈，但不要承诺已经更新长期肌肤画像或 USER.md。"
+                ),
+                facts=facts,
+            )
+
+        status = await self.get_latest_status(tenant_key)
+        facts.update(status.facts)
+        active_phase = _active_image_analysis_phase(status)
+        if active_phase:
+            return CapabilityDecision(
+                allowed=False,
+                capability="image_analysis",
+                reason="image_analysis_running",
+                phase=active_phase,
+                message_focus=(
+                    "上一张图片正在进行完整图片分析，不要重复触发 analyze_image。"
+                    "可以基于本轮图片做简短视觉反馈，但不要承诺已经更新长期肌肤画像或 USER.md。"
+                ),
+                facts=facts,
+            )
+
+        return CapabilityDecision(
+            allowed=True,
+            capability="image_analysis",
+            reason="ready",
+            phase="ready",
+            message_focus="图片分析可触发。",
+            facts=facts,
+        )
+
     async def get_latest_status(self, tenant_key: str) -> ImageAnalysisStatus:
         tenant_key = str(tenant_key or "").strip()
         latest_task = await self._latest_task(tenant_key)
         task_status = status_of(latest_task)
         has_task_image = _task_has_image(latest_task)
         latest_job = await self._job_for_task(tenant_key, latest_task)
-        if latest_task is None:
+        if latest_job is None:
             latest_job = await self._latest_job(tenant_key)
         task_matches_job = _task_matches_job(latest_task, latest_job)
         user_md = await self._user_md(tenant_key)
@@ -234,6 +290,16 @@ def _phase_from_runtime_task(task_status: str) -> str:
     if status == "failed":
         return "failed"
     return status or "asset_available"
+
+
+def _active_image_analysis_phase(status: ImageAnalysisStatus) -> str:
+    phase = normalize_status(status.phase)
+    if phase in ACTIVE_STATUSES:
+        return phase
+    sync_status = normalize_status(status.facts.get("latest_profile_sync_status"))
+    if sync_status in {"pending", "running", "syncing", "queued"}:
+        return "profile_syncing"
+    return ""
 
 
 def _task_matches_job(task: dict[str, Any] | None, job: dict[str, Any] | None) -> bool:

@@ -6,7 +6,7 @@ import json
 import unittest
 from datetime import datetime, timedelta
 
-from Mojing.runtime.tool_policies import time_window_dedupe
+from Mojing.runtime.tool_runtime.policies import time_window_dedupe
 
 
 class _Repo:

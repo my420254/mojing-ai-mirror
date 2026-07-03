@@ -18,9 +18,8 @@ from Mojing.context.deep_report import (
 )
 from Mojing.skills import get_deep_report_skill_registry
 from Mojing.storage.database import Database
-from Mojing.storage.deep_report_repo import DeepReportRepository
 from Mojing.storage.document_repo import DocumentRepository
-from Mojing.storage.memory_repo import MySQLMemory
+from Mojing.storage.memory_repo import AgentMemory
 from Mojing.storage.obligation_repo import ObligationRepository
 from Mojing.storage.session_repo import SessionRepository
 
@@ -29,7 +28,7 @@ if TYPE_CHECKING:
     from simpleclaw.runtime.side_effects import PostTurnEffects
     from Mojing.storage.image_repo import ImageRepository
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
-    from Mojing.storage.skin_profile_repo import SkinProfileRepository
+    from Mojing.services.skin_processor import SkinProcessorProfileService
 
 _PROMPT_PATH = Path(__file__).parent / "prompt" / "deep_report.md"
 
@@ -63,13 +62,13 @@ class DeepReportSubagent(SubagentBase):
         endpoint_url: str = "",
         runtime_task_repo: "RuntimeTaskRepository | None" = None,
         image_repo: "ImageRepository | None" = None,
-        skin_profile_repo: "SkinProfileRepository | None" = None,
+        skin_profile_repo: "SkinProcessorProfileService | None" = None,
         post_turn_effects: "PostTurnEffects | None" = None,
     ) -> None:
         self._db = db
         self._document_repo = document_repo
         self._llm = llm
-        self._report_repo = DeepReportRepository(db)
+        self._report_repo = None
         self._endpoint_url = endpoint_url
         self._runtime_task_repo = runtime_task_repo
         self._image_repo = image_repo
@@ -81,7 +80,7 @@ class DeepReportSubagent(SubagentBase):
         self._workspace_soul = load_workspace_section("SOUL.md")
         self._compliance = load_compliance()
 
-        from Mojing.agent.main.cold_path import ColdPathHook
+        from Mojing.agent.background.cold_path import ColdPathHook
         from Mojing.subagent.deep_report_postprocess import DeepReportPostprocessHook
 
         self._postprocess_hook: PostrunHook = DeepReportPostprocessHook(
@@ -163,10 +162,9 @@ class DeepReportSubagent(SubagentBase):
     def make_tool_registry(self, tenant_key: str) -> ToolRegistry:
         from Mojing.harness.readiness import (
             DeepReportReadiness,
-            HistoricalImageReadiness,
             ImageAnalysisReadiness,
         )
-        from Mojing.harness.tool_gates import DeepReportGate, HistoricalImageGate
+        from Mojing.harness.tool_gates import DeepReportGate
         from Mojing.tools.deep_research import DeepResearchTool
         from Mojing.tools.retrieve_evidence import RetrieveEvidenceTool
         from Mojing.tools.runtime_status import CheckRuntimeStatusTool
@@ -188,11 +186,6 @@ class DeepReportSubagent(SubagentBase):
         )
 
         before_tool_hooks = [DeepReportGate(deep_report_readiness)]
-        if self._image_repo is not None:
-            before_tool_hooks.append(
-                HistoricalImageGate(HistoricalImageReadiness(image_repo=self._image_repo)),
-            )
-
         registry = ToolRegistry(
             tool_lifecycle=ToolLifecycle(before_tool_hooks=before_tool_hooks),
         )
@@ -214,7 +207,7 @@ class DeepReportSubagent(SubagentBase):
         if self._image_repo is not None:
             registry.register(RetrieveEvidenceTool(
                 llm=self._llm,
-                memory=MySQLMemory(db=self._db, tenant_key=tenant_key, source="deep_report"),
+                memory=AgentMemory(db=self._db, tenant_key=tenant_key, source="deep_report"),
                 image_repo=self._image_repo,
             ))
         return registry

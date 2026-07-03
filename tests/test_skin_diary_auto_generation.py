@@ -82,21 +82,10 @@ class _TenantStateRepo:
         return {"stage": self.stage, "milestones": {}}
 
 
-class _SkinDiaryResultRepo:
-    def __init__(self) -> None:
-        self.business_dates: set[date] = set()
-        self.slots: set[tuple[date, str]] = set()
-
-    async def has_result_for_business_date(self, _: str, business_date: date) -> bool:
-        return business_date in self.business_dates
-
-    async def has_result_for_business_date_slot(
-        self,
-        _: str,
-        business_date: date,
-        diary_slot: str,
-    ) -> bool:
-        return (business_date, diary_slot) in self.slots
+class _DocRepo:
+    async def get(self, tenant_key: str, doc_name: str) -> str | None:
+        del tenant_key, doc_name
+        return "# USER.md\n已完成图片分析。"
 
 
 class _ActionUsageRepo:
@@ -131,8 +120,8 @@ class SkinDiaryAutoDispatchTest(unittest.IsolatedAsyncioTestCase):
             source_task_id="image-task-1",
             tenant_state_repo=_TenantStateRepo(stage="novice"),
             action_usage_repo=_ActionUsageRepo(submitted_count=0),
-            skin_diary_result_repo=_SkinDiaryResultRepo(),
             runtime=runtime,
+            document_repo=_DocRepo(),
             now=datetime(2026, 4, 28, 8, 0),
         )
 
@@ -153,8 +142,8 @@ class SkinDiaryAutoDispatchTest(unittest.IsolatedAsyncioTestCase):
             profile_id=1,
             tenant_state_repo=_TenantStateRepo(stage="novice"),
             action_usage_repo=_ActionUsageRepo(submitted_count=1),
-            skin_diary_result_repo=_SkinDiaryResultRepo(),
             runtime=_Runtime(),
+            document_repo=_DocRepo(),
             now=datetime(2026, 4, 28, 8, 0),
         )
 
@@ -166,8 +155,8 @@ class SkinDiaryAutoDispatchTest(unittest.IsolatedAsyncioTestCase):
             profile_id=1,
             tenant_state_repo=_TenantStateRepo(),
             action_usage_repo=_ActionUsageRepo(),
-            skin_diary_result_repo=_SkinDiaryResultRepo(),
             runtime=_Runtime(),
+            document_repo=_DocRepo(),
             now=datetime(2026, 4, 28, 3, 30),
         )
 
@@ -181,8 +170,8 @@ class SkinDiaryAutoDispatchTest(unittest.IsolatedAsyncioTestCase):
             profile_id=1,
             tenant_state_repo=_TenantStateRepo(),
             action_usage_repo=_ActionUsageRepo(),
-            skin_diary_result_repo=_SkinDiaryResultRepo(),
             runtime=runtime,
+            document_repo=_DocRepo(),
             now=datetime(2026, 4, 28, 10, 59),
         )
 
@@ -191,37 +180,34 @@ class SkinDiaryAutoDispatchTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(runtime.tasks[0].payload["diary_slot"], DIARY_SLOT_MORNING)
         self.assertEqual(runtime.tasks[0].payload["generation_reason"], GENERATION_REASON_AUTO_MORNING)
 
-    async def test_skips_morning_when_slot_already_exists(self) -> None:
-        repo = _SkinDiaryResultRepo()
-        repo.slots.add((date(2026, 4, 28), DIARY_SLOT_MORNING))
-
+    async def test_auto_dispatch_no_longer_queries_agent_owned_result_table(self) -> None:
+        runtime = _Runtime()
         result = await _maybe_enqueue_skin_diary_generation(
             tenant_key="tenant-1",
             profile_id=1,
             tenant_state_repo=_TenantStateRepo(),
             action_usage_repo=_ActionUsageRepo(),
-            skin_diary_result_repo=repo,
-            runtime=_Runtime(),
+            runtime=runtime,
+            document_repo=_DocRepo(),
             now=datetime(2026, 4, 28, 8, 0),
         )
 
-        self.assertEqual(result, "skipped:already_has_business_date_slot_result")
+        self.assertEqual(result, "queued:2026-04-28:morning")
+        self.assertEqual(runtime.tasks[0].payload["user_md"], "# USER.md\n已完成图片分析。")
 
-    async def test_midday_skips_when_business_day_has_any_result(self) -> None:
-        repo = _SkinDiaryResultRepo()
-        repo.business_dates.add(date(2026, 4, 28))
-
+    async def test_midday_queues_without_agent_owned_result_table(self) -> None:
+        runtime = _Runtime()
         result = await _maybe_enqueue_skin_diary_generation(
             tenant_key="tenant-1",
             profile_id=1,
             tenant_state_repo=_TenantStateRepo(),
             action_usage_repo=_ActionUsageRepo(),
-            skin_diary_result_repo=repo,
-            runtime=_Runtime(),
+            runtime=runtime,
+            document_repo=_DocRepo(),
             now=datetime(2026, 4, 28, 11, 0),
         )
 
-        self.assertEqual(result, "skipped:already_has_business_date_result")
+        self.assertEqual(result, "queued:2026-04-28:midday")
 
     async def test_midday_queues_when_business_day_has_no_result(self) -> None:
         runtime = _Runtime()
@@ -231,8 +217,8 @@ class SkinDiaryAutoDispatchTest(unittest.IsolatedAsyncioTestCase):
             profile_id=1,
             tenant_state_repo=_TenantStateRepo(),
             action_usage_repo=_ActionUsageRepo(),
-            skin_diary_result_repo=_SkinDiaryResultRepo(),
             runtime=runtime,
+            document_repo=_DocRepo(),
             now=datetime(2026, 4, 28, 12, 0),
         )
 
@@ -247,8 +233,8 @@ class SkinDiaryAutoDispatchTest(unittest.IsolatedAsyncioTestCase):
             profile_id=1,
             tenant_state_repo=_TenantStateRepo(),
             action_usage_repo=_ActionUsageRepo(),
-            skin_diary_result_repo=_SkinDiaryResultRepo(),
             runtime=runtime,
+            document_repo=_DocRepo(),
             now=datetime(2026, 4, 29, 0, 30),
         )
 

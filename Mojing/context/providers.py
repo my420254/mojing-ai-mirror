@@ -22,7 +22,6 @@ from Mojing.runtime.task_types import MojingTaskType
 if TYPE_CHECKING:
     from Mojing.storage.completion_event_repo import CompletionEventRepository
     from Mojing.harness.readiness.deep_report import DeepReportReadiness
-    from Mojing.storage.deep_report_repo import DeepReportRepository
     from Mojing.storage.document_repo import DocumentRepository
     from Mojing.storage.image_repo import ImageRepository
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
@@ -177,6 +176,13 @@ class EvidenceAttentionProvider:
                 "用户的问题需要查看历史图片证据后再回答。"
                 "请先用一句温暖简短的话告知用户稍等，然后调用 retrieve_evidence。"
                 "不要先调用文字记忆；工具返回历史图片后，再基于图片回答。"
+            )
+        elif route.kind == "recent_analysis_image":
+            focus = (
+                "用户的问题需要查看刚刚上传并进入图片分析流程的自拍候选图。"
+                "请先用一句温暖简短的话告知用户稍等，然后调用 retrieve_evidence。"
+                "工具返回图片后，可以判断清晰度和做简短视觉反馈；"
+                "如果 analysis_status 不是 succeeded，不要声称完整图片分析已经完成。"
             )
         else:
             focus = (
@@ -574,7 +580,7 @@ class DeepReportOutcomeAttentionProvider:
 
     runtime_task_repo: "RuntimeTaskRepository"
     emission_state: dict[str, Any]
-    report_repo: "DeepReportRepository | None" = None
+    report_repo: Any | None = None
     completion_event_repo: "CompletionEventRepository | None" = None
     source: str = "deep_report_outcome_state"
     priority: int = 19

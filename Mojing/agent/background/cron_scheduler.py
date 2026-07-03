@@ -1,6 +1,6 @@
 """CronScheduler — 后台定时任务轮询执行器。
 
-每 30 分钟查询一次 nb_cron_jobs，对所有到期任务发起一次 system activation。
+每 30 分钟查询一次 agent_cron_jobs，对所有到期任务发起一次 system activation。
 配置 activation_service 时，cron 只负责把到期事实转换为统一激活协议；
 未配置时保留旧的直接 ReactLoop.run() fallback。
 
@@ -156,7 +156,7 @@ class CronScheduler:
 
     async def _enqueue_activation(self, job: dict) -> None:
         """Convert a due cron job into the unified system activation protocol."""
-        from Mojing.runtime.activations import ActivationRequest
+        from simpleclaw.runtime import SystemActivationRequest
 
         job_id = str(job.get("id") or "").strip()
         tenant_key = str(job.get("tenant_key") or "").strip()
@@ -169,7 +169,7 @@ class CronScheduler:
             raise RuntimeError("activation service is not configured")
 
         await self._activation_service.enqueue(
-            ActivationRequest(
+            SystemActivationRequest(
                 session_key=session_key,
                 tenant_key=tenant_key,
                 activation_kind="cron_due",

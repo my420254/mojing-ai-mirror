@@ -11,7 +11,7 @@ from Mojing.subagent.deep_report import (
 
 
 def _build_full_report(report_id: str = "RPT-1") -> dict[str, Any]:
-    """构造一份三表都齐全的 dict，模拟 DeepReportRepository._fetch_one_full 输出。"""
+    """构造一份报告投影 dict，模拟外部深度报告服务返回。"""
     return {
         "report_id": report_id,
         "user_id": "tenant-A",
@@ -114,7 +114,7 @@ def _build_full_report(report_id: str = "RPT-1") -> dict[str, Any]:
 
 
 class _FakeReportRepo:
-    """假 DeepReportRepository：仅实现 V2 子 Agent 用到的两个方法。"""
+    """假报告投影读取器：仅实现 V2 子 Agent 用到的两个方法。"""
 
     def __init__(
         self,

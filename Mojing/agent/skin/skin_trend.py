@@ -1,6 +1,6 @@
 """皮肤趋势计算器（纯函数）。
 
-输入 nb_tenant_skin_profiles 多行，输出每 (concern, region) 的 severity 序列、
+输入外部皮肤画像多行，输出每 (concern, region) 的 severity 序列、
 方向、窗口、coverage，并渲染"趋势事实块"（喂 memory_extract prompt）与
 "逐日时间线"（写入 memory content）。
 

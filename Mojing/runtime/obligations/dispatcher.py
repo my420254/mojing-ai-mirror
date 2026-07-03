@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 
-from Mojing.runtime.obligation_actions import build_obligation_runtime_task
+from Mojing.runtime.obligations.actions import build_obligation_runtime_task
 
 if TYPE_CHECKING:
     from simpleclaw.runtime.services import RuntimeServices

@@ -10,6 +10,7 @@ from simpleclaw.tools.base import Tool, ToolResult
 from Mojing.evidence import (
     EvidenceRoute,
     HistoricalImageRetriever,
+    RecentAnalysisImageRetriever,
     TextMemoryRetriever,
     route_evidence_query,
 )
@@ -17,7 +18,7 @@ from Mojing.evidence import (
 if TYPE_CHECKING:
     from simpleclaw.llm.base import LLMProvider
     from Mojing.storage.image_repo import ImageRepository
-    from Mojing.storage.memory_repo import MySQLMemory
+    from Mojing.storage.memory_repo import AgentMemory
 
 
 class RetrieveEvidenceTool(Tool):
@@ -30,8 +31,9 @@ class RetrieveEvidenceTool(Tool):
     name = "retrieve_evidence"
     description = (
         "当用户的问题需要补充历史证据后再回答时调用。"
-        "默认自动判断应取回文字记忆还是历史图片证据；"
+        "默认自动判断应取回文字记忆、历史图片证据，还是最近进入图片分析流程的自拍候选图；"
         "如果业务 prompt 已经明确要求历史图片证据，可以把 route 设为 historical_image。"
+        "如果用户问刚刚上传的自拍是否清晰、能否看出来，可以把 route 设为 recent_analysis_image。"
         "适用于用户询问之前聊过/推荐过的内容，或要求查看之前照片、判断历史图片中的皮肤状态。"
         "不要用于泛泛护肤知识、普通闲聊，或当前上下文已经足够回答的情况。"
     )
@@ -40,7 +42,7 @@ class RetrieveEvidenceTool(Tool):
         "properties": {
             "route": {
                 "type": "string",
-                "enum": ["auto", "text_memory", "historical_image"],
+                "enum": ["auto", "text_memory", "historical_image", "recent_analysis_image"],
                 "description": "证据类型。默认 auto；只有在 prompt 明确要求时才指定。",
                 "default": "auto",
             },
@@ -57,11 +59,12 @@ class RetrieveEvidenceTool(Tool):
         self,
         *,
         llm: "LLMProvider",
-        memory: "MySQLMemory",
+        memory: "AgentMemory",
         image_repo: "ImageRepository",
     ) -> None:
         self._text_memory = TextMemoryRetriever(llm=llm, memory=memory)
         self._historical_image = HistoricalImageRetriever(image_repo=image_repo)
+        self._recent_analysis_image = RecentAnalysisImageRetriever(image_repo=image_repo)
         self._tenant_key = "__default__"
         self._session_key = "cli:direct"
         self._origin_session_key = ""
@@ -111,6 +114,10 @@ class RetrieveEvidenceTool(Tool):
             **context,
             should_prefetch=self._route.kind == "historical_image",
         )
+        self._recent_analysis_image.set_context(
+            **context,
+            should_prefetch=self._route.kind == "recent_analysis_image",
+        )
 
     async def execute(self, route: str = "auto", **_) -> ToolResult:
         resolved_route = self._resolve_route(route)
@@ -118,6 +125,8 @@ class RetrieveEvidenceTool(Tool):
             return await self._retrieve_text_memory(resolved_route)
         if resolved_route.kind == "historical_image":
             return await self._retrieve_historical_image(resolved_route)
+        if resolved_route.kind == "recent_analysis_image":
+            return await self._retrieve_recent_analysis_image(resolved_route)
         return _json_result({
             "ok": True,
             "action": "no_evidence_needed",
@@ -143,6 +152,14 @@ class RetrieveEvidenceTool(Tool):
                     should_prefetch=True,
                 )
             return EvidenceRoute(kind="historical_image", reason="tool_argument")
+        if explicit == "recent_analysis_image":
+            if self._route.kind != "recent_analysis_image":
+                self._recent_analysis_image.set_context(
+                    tenant_key=self._tenant_key,
+                    media=self._media,
+                    should_prefetch=True,
+                )
+            return EvidenceRoute(kind="recent_analysis_image", reason="tool_argument")
         return self._route or route_evidence_query(self._query)
 
     async def _retrieve_text_memory(self, route: EvidenceRoute) -> ToolResult:
@@ -166,6 +183,15 @@ class RetrieveEvidenceTool(Tool):
     async def _retrieve_historical_image(self, route: EvidenceRoute) -> ToolResult:
         payload = await self._historical_image.retrieve()
         payload["route"] = "historical_image"
+        payload["evidence_type"] = "image"
+        payload["reason"] = route.reason
+        payload["matched_history"] = list(route.matched_history)
+        payload["matched_visual"] = list(route.matched_visual)
+        return _json_result(payload, ok=bool(payload.get("ok", True)))
+
+    async def _retrieve_recent_analysis_image(self, route: EvidenceRoute) -> ToolResult:
+        payload = await self._recent_analysis_image.retrieve()
+        payload["route"] = "recent_analysis_image"
         payload["evidence_type"] = "image"
         payload["reason"] = route.reason
         payload["matched_history"] = list(route.matched_history)

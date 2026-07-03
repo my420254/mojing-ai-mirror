@@ -152,6 +152,6 @@ def infer_skin_diary_metadata_from_create_time(
 
 
 def strip_tz(moment: datetime) -> datetime:
-    """Return a naive datetime for MySQL DATETIME comparisons."""
+    """Return a naive datetime for database timestamp comparisons."""
 
     return moment.replace(tzinfo=None)

@@ -25,7 +25,6 @@ from Mojing.harness.readiness.base import normalize_status
 from Mojing.runtime.task_types import MojingTaskType
 
 if TYPE_CHECKING:
-    from Mojing.storage.deep_report_repo import DeepReportRepository
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
 
 
@@ -51,7 +50,7 @@ def deep_report_document_provider(document_repo) -> DocumentContextProvider:
 class DeepReportContextProvider:
     """Inject the selected/latest deep report, without stale-report leakage."""
 
-    report_repo: "DeepReportRepository"
+    report_repo: Any | None = None
     runtime_task_repo: "RuntimeTaskRepository | None" = None
     source: str = "deep_report"
 
@@ -100,6 +99,8 @@ class DeepReportContextProvider:
         *,
         report_id: str,
     ) -> dict[str, Any] | None:
+        if self.report_repo is None:
+            return None
         if report_id:
             try:
                 return await self.report_repo.find_by_report_id_full(tenant_key, report_id)

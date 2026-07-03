@@ -19,7 +19,7 @@ from simpleclaw.llm.chunks import TextChunk
 if TYPE_CHECKING:
     from simpleclaw.llm.base import LLMProvider
     from Mojing.storage.image_repo import ImageRepository
-    from Mojing.storage.memory_repo import MySQLMemory
+    from Mojing.storage.memory_repo import AgentMemory
 
 
 _MAX_RECALL_TOPICS = 3
@@ -49,7 +49,7 @@ class TextMemoryRetriever:
         self,
         *,
         llm: "LLMProvider",
-        memory: "MySQLMemory",
+        memory: "AgentMemory",
     ) -> None:
         self._llm = llm
         self._memory = memory
@@ -256,6 +256,103 @@ class HistoricalImageRetriever:
                 "但不要说成本轮新拍或新检测结论。"
             ),
         }
+
+
+class RecentAnalysisImageRetriever:
+    """Retrieve the latest image that has entered the image analysis flow."""
+
+    def __init__(self, *, image_repo: "ImageRepository") -> None:
+        self._image_repo = image_repo
+        self._tenant_key = "__default__"
+        self._media: list[str] = []
+        self._prefetch_task: asyncio.Task | None = None
+
+    def set_context(
+        self,
+        *,
+        tenant_key: str = "",
+        media: list[str] | None = None,
+        should_prefetch: bool = False,
+        **_,
+    ) -> None:
+        if tenant_key:
+            self._tenant_key = tenant_key
+        self._media = [str(ref).strip() for ref in (media or []) if str(ref or "").strip()]
+        self._prefetch_task = None
+        if should_prefetch:
+            logger.info(
+                "recent analysis image evidence prefetch start: tenant={} exclude_refs_n={}",
+                self._tenant_key,
+                len(self._media),
+            )
+            self._prefetch_task = asyncio.create_task(self._lookup())
+
+    async def retrieve(self) -> dict[str, Any]:
+        if self._prefetch_task is not None:
+            prefetch_done = self._prefetch_task.done()
+            logger.info(
+                "recent analysis image evidence retrieve: awaiting prefetch (already_done={})",
+                prefetch_done,
+            )
+            try:
+                return await self._prefetch_task
+            except Exception as exc:
+                logger.warning("recent analysis image evidence prefetch failed: {}", exc)
+                return _recent_image_unavailable("image_lookup_failed")
+        return await self._lookup()
+
+    async def _lookup(self) -> dict[str, Any]:
+        tenant_key = str(self._tenant_key or "").strip()
+        if not tenant_key or tenant_key == "__default__":
+            return _recent_image_unavailable("missing_tenant")
+
+        try:
+            record = await self._image_repo.get_latest_analysis_record_excluding(
+                tenant_key,
+                exclude_refs=self._media,
+            )
+        except Exception as exc:
+            logger.warning("recent analysis image evidence lookup failed: tenant={} err={}", tenant_key, exc)
+            return _recent_image_unavailable("image_lookup_failed")
+
+        image_url = str((record or {}).get("image_ref") or "").strip()
+        if not image_url:
+            return _recent_image_unavailable("recent_analysis_image_unavailable")
+
+        status = str(record.get("status") or "").strip()
+        result_ready = status == "succeeded"
+        return {
+            "ok": True,
+            "action": "image_fetched",
+            "image_url": image_url,
+            "image_id": str(record.get("image_id") or ""),
+            "job_id": str(record.get("job_id") or ""),
+            "uploaded_at": _format_datetime(record.get("created_at")),
+            "image_status": status,
+            "analysis_status": status,
+            "analysis_result_ready": result_ready,
+            "source": "latest_analysis_candidate",
+            "excluded_current_turn": bool(self._media),
+            "message_focus": (
+                "已取到用户最近一张进入图片分析流程的自拍候选图。"
+                if result_ready else
+                "已取到用户最近一张进入图片分析流程的自拍候选图；完整图片分析仍在处理中。"
+                "你可以基于图片本身判断清晰度和做简短视觉反馈，"
+                "但不要声称图片分析结果、长期肌肤画像或 USER.md 已经完成更新。"
+            ),
+        }
+
+
+def _recent_image_unavailable(reason: str) -> dict[str, Any]:
+    return {
+        "ok": True,
+        "action": "image_unavailable",
+        "reason": reason,
+        "message_focus": (
+            "没有找到最近已提交图片分析的自拍候选图。请不要声称已经看过刚刚那张自拍；"
+            "如果当前对话历史里仍可见图片，就基于当前上下文回答，否则请用户重新上传清晰正脸照。"
+        ),
+    }
 
 
 async def _keyword_match_async(query: str, items: list) -> list[int]:

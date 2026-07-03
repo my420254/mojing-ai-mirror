@@ -7,7 +7,7 @@ LLM 调用后等待工具返回，Agent 可在第 2 轮向用户确认「报告�
   1. prepare_task() 构造 durable task
   2. ToolExecutionRuntime 统一 submit_task()
   3. 立即返回 {"ok": true, "action": "submitted", "runtime_task_status": "queued"}
-  4. Worker 消费 deep_research stream → 发 HTTP → 写 nb_runtime_tasks
+  4. Worker 消费 deep_research stream → 发 HTTP → 写 agent_runtime_tasks
 
 去重双层：
   1. 同 turn 内：_submitted_this_turn 内存标志，避免一次 LLM 调用里多次提交。
@@ -25,8 +25,8 @@ from simpleclaw.runtime.task_protocol import TaskEnvelope, make_trace_id
 from simpleclaw.tools.base import Tool, ToolResult
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.runtime.task_types import MojingTaskType
-from Mojing.runtime.tool_policies import time_window_dedupe
-from Mojing.runtime.tool_results import tool_deduped, tool_submitted
+from Mojing.runtime.tool_runtime.policies import time_window_dedupe
+from Mojing.runtime.tool_runtime.results import tool_deduped, tool_submitted
 from Mojing.storage.document_repo import DocumentRepository
 from Mojing.storage.image_repo import ImageRepository
 from Mojing.storage.runtime_task_repo import RuntimeTaskRepository

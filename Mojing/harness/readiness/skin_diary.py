@@ -19,8 +19,8 @@ from Mojing.utils.skin_diary_time import (
 if TYPE_CHECKING:
     from Mojing.storage.document_repo import DocumentRepository
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
-    from Mojing.storage.skin_diary_result_repo import SkinDiaryResultRepository
-    from Mojing.storage.skin_profile_repo import SkinProfileRepository
+    from Mojing.services.skin_processor import SkinProcessorProfileService
+    from Mojing.services.skin_diary import SkinDiaryServiceClient
 
 
 class SkinDiaryGenerationReadiness:
@@ -30,14 +30,14 @@ class SkinDiaryGenerationReadiness:
         self,
         *,
         document_repo: "DocumentRepository | None" = None,
-        skin_profile_repo: "SkinProfileRepository | None" = None,
-        skin_diary_result_repo: "SkinDiaryResultRepository | None" = None,
+        skin_profile_repo: "SkinProcessorProfileService | None" = None,
+        skin_diary_service: "SkinDiaryServiceClient | None" = None,
         runtime_task_repo: "RuntimeTaskRepository | None" = None,
         now_fn: Any | None = None,
     ) -> None:
         # Profile readiness is owned by the image-analysis/sync pipeline.
         del document_repo, skin_profile_repo
-        self._skin_diary_result_repo = skin_diary_result_repo
+        self._skin_diary_service = skin_diary_service
         self._runtime_task_repo = runtime_task_repo
         self._now_fn = now_fn
 
@@ -119,17 +119,12 @@ class SkinDiaryGenerationReadiness:
 
         has_business_date_result = False
         has_slot_result = False
-        if window.business_date is not None and self._skin_diary_result_repo is not None:
-            has_business_date_result = await self._skin_diary_result_repo.has_result_for_business_date(
-                tenant_key,
-                window.business_date,
-            )
-            if window.diary_slot:
-                has_slot_result = await self._skin_diary_result_repo.has_result_for_business_date_slot(
-                    tenant_key,
-                    window.business_date,
-                    window.diary_slot,
-                )
+        latest_result = await self._latest_skin_diary_result(tenant_key)
+        if window.business_date is not None and latest_result is not None:
+            result_date = str(latest_result.get("diary_date") or "").strip()
+            result_slot = str(latest_result.get("diary_slot") or "").strip()
+            has_business_date_result = result_date == window.business_date.isoformat()
+            has_slot_result = has_business_date_result and bool(window.diary_slot) and result_slot == window.diary_slot
         facts["has_business_date_result"] = has_business_date_result
         facts["has_slot_result"] = has_slot_result
 
@@ -167,6 +162,25 @@ class SkinDiaryGenerationReadiness:
             tenant_key=tenant_key,
             task_type=MojingTaskType.SKIN_DIARY_GENERATION,
         )
+
+    async def _latest_succeeded_task(self, tenant_key: str) -> dict[str, Any] | None:
+        if self._runtime_task_repo is None:
+            return None
+        finder = getattr(self._runtime_task_repo, "find_latest_succeeded_task_for", None)
+        if not callable(finder):
+            return None
+        return await finder(
+            tenant_key=tenant_key,
+            task_type=MojingTaskType.SKIN_DIARY_GENERATION,
+        )
+
+    async def _latest_skin_diary_result(self, tenant_key: str) -> dict[str, Any] | None:
+        if self._skin_diary_service is None:
+            return None
+        task = await self._latest_succeeded_task(tenant_key)
+        if task is None:
+            return None
+        return await self._skin_diary_service.get_latest_result_for_task(task, tenant_key=tenant_key)
 
     async def _check_image_analysis_history(
         self,

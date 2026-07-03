@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from Mojing.runtime.obligation_actions import (
+from Mojing.runtime.obligations.actions import (
     ACTION_CONFIRM_SKINCARE_CABINET_RECORD,
     ACTION_GENERATE_DEEP_REPORT,
     ACTION_GENERATE_SKIN_DIARY,
@@ -11,7 +11,7 @@ from Mojing.runtime.obligation_actions import (
     ObligationRuntimeTask,
     build_obligation_runtime_task,
 )
-from Mojing.runtime.obligation_dispatcher import dispatch_obligations_for_dependency
+from Mojing.runtime.obligations.dispatcher import dispatch_obligations_for_dependency
 
 __all__ = [
     "ACTION_GENERATE_SKIN_DIARY",

@@ -28,9 +28,10 @@ from simpleclaw.tools.registry import ToolRegistry
 
 from Mojing.storage.document_repo import DocumentRepository
 
-_POSTPROCESS_PROMPT_PATH = Path(__file__).parent.parent / "workspace" / "postprocess.md"
+_MOJING_ROOT = Path(__file__).parents[2]
+_POSTPROCESS_PROMPT_PATH = _MOJING_ROOT / "workspace" / "postprocess.md"
 
-_USER_MD_TEMPLATE_PATH  = Path(__file__).parent.parent / "workspace" / "USER.md.skeleton"
+_USER_MD_TEMPLATE_PATH = _MOJING_ROOT / "workspace" / "USER.md.skeleton"
 _USER_SECTION_KEYS = ("identity", "style", "skin", "lifestyle", "goals")
 _MANAGED_USER_SECTIONS = ("## Learned Skin Profile",)
 _LEARNED_PROFILE_LABELS = (

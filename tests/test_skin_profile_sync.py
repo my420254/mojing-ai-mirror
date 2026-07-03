@@ -115,6 +115,53 @@ class SkinProfileSyncSectionTest(unittest.TestCase):
         self.assertEqual(summary["skin_concern_distribution"], "额头：闭口（轻度）；鼻子：毛孔粗大（重度）")
         self.assertEqual(summary["skin_care_focus"], "温和代谢角质、减少厚重叠加、控油、收缩毛孔")
 
+    def test_extract_skin_summary_accepts_skin_processor_service_shape(self) -> None:
+        row = {
+            "skin_attribute_json": {
+                "stage": {"name": "年轻肌"},
+                "toneType": {"name": "暖调二白"},
+                "oilType": {"name": "混合性皮肤"},
+            },
+            "signals_json": [
+                {
+                    "type": "texture",
+                    "areas": ["鼻子"],
+                    "severity": "重度",
+                    "imageDesc": "鼻翼密集深色点状堵塞",
+                    "signalCode": "黑头",
+                    "locationText": "鼻子",
+                    "severityLevel": 2,
+                    "care_suggestion": "清洁毛孔+控油",
+                },
+                {
+                    "type": "texture",
+                    "areas": ["额头"],
+                    "severity": "轻度",
+                    "imageDesc": "额头微小肤色颗粒隆起",
+                    "signalCode": "闭口",
+                    "locationText": "额头",
+                    "severityLevel": 1,
+                    "care_suggestion": "温和代谢角质",
+                },
+            ],
+            "radar_dimensions_json": [
+                {"name": "水油平衡", "level": 80, "imageDesc": "T区油光，少量黑头"},
+                {"name": "健康度", "level": "超棒", "imageDesc": "无炎性痘痘红斑"},
+            ],
+            "advantages_json": ["胶原充足", "轮廓紧致"],
+            "overall_state": "年轻底子好，重点控油淡印",
+            "created_at": "2026-07-03T12:05:29.932300+08:00",
+        }
+
+        summary = extract_skin_summary(row, parse_json=lambda raw: raw)
+        block = render_skin_block(summary)
+
+        self.assertIn("- 肤龄阶段：年轻肌", block)
+        self.assertIn("- 主要肤况：黑头（重度）、闭口（轻度）", block)
+        self.assertIn("- 问题分布：鼻子：黑头（重度）；额头：闭口（轻度）", block)
+        self.assertIn("- 护理关注点：清洁毛孔、控油、温和代谢角质", block)
+        self.assertIn("- 状态维度：水油平衡80（T区油光，少量黑头）、健康度超棒（无炎性痘痘红斑）", block)
+
 
 if __name__ == "__main__":
     unittest.main()

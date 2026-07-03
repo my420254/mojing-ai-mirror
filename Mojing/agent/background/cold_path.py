@@ -28,7 +28,8 @@ from Mojing.runtime.obligations import (
 )
 from Mojing.storage.obligation_repo import ObligationRepository
 
-_COLD_PATH_PROMPT_PATH = Path(__file__).parent.parent / "workspace" / "cold_path.md"
+_MOJING_ROOT = Path(__file__).parents[2]
+_COLD_PATH_PROMPT_PATH = _MOJING_ROOT / "workspace" / "cold_path.md"
 _SPLIT_MARKER = "===SPLIT_SYSTEM_USER==="
 
 

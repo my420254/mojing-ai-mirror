@@ -7,7 +7,7 @@ from datetime import datetime
 
 from simpleclaw.tools.base import ToolResult
 from Mojing.harness.readiness.base import ACTIVE_STATUSES, normalize_status
-from Mojing.runtime.tool_results import tool_deduped
+from Mojing.runtime.tool_runtime.results import tool_deduped
 from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
 
 

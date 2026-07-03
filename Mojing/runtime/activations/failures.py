@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from Mojing.runtime.activations.models import ActivationRequest
+from simpleclaw.runtime import SystemActivationRequest
 from Mojing.runtime.task_types import MojingTaskType
 
 
@@ -13,7 +13,7 @@ def build_runtime_task_failure_activation(
     error: str = "",
     business_ref_type: str | None = None,
     business_ref_id: str | None = None,
-) -> ActivationRequest | None:
+) -> SystemActivationRequest | None:
     tenant_key = str(tenant_key or "").strip()
     task_id = str(task_id or "").strip()
     task_type = str(task_type or "").strip()
@@ -24,7 +24,7 @@ def build_runtime_task_failure_activation(
     if not reminder_text:
         return None
 
-    return ActivationRequest(
+    return SystemActivationRequest(
         session_key=f"main:{tenant_key}",
         tenant_key=tenant_key,
         activation_kind=f"{task_type}_failure",

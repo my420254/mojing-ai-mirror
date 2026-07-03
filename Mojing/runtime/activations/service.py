@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Awaitable, Callable
 
-from Mojing.runtime.activations.models import ActivationRequest
+from simpleclaw.runtime import SystemActivationRequest
 
 
 class RuntimeActivationService:
@@ -13,7 +13,7 @@ class RuntimeActivationService:
     ) -> None:
         self._enqueue_fn = enqueue_fn
 
-    async def enqueue(self, request: ActivationRequest) -> str | None:
+    async def enqueue(self, request: SystemActivationRequest) -> str | None:
         return await self._enqueue_fn(
             session_key=request.session_key,
             tenant_key=request.tenant_key,

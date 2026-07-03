@@ -16,11 +16,10 @@ from Mojing.harness.readiness.image_analysis import ImageAnalysisReadiness
 from Mojing.runtime.task_types import MojingTaskType
 
 if TYPE_CHECKING:
-    from Mojing.storage.deep_report_repo import DeepReportRepository
     from Mojing.storage.document_repo import DocumentRepository
     from Mojing.storage.image_repo import ImageRepository
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
-    from Mojing.storage.skin_profile_repo import SkinProfileRepository
+    from Mojing.services.skin_processor import SkinProcessorProfileService
 
 
 _REPORT_READY_IMAGE_PHASE = "ready"
@@ -34,10 +33,10 @@ class DeepReportReadiness:
         *,
         document_repo: "DocumentRepository | None" = None,
         image_repo: "ImageRepository | None" = None,
-        skin_profile_repo: "SkinProfileRepository | None" = None,
+        skin_profile_repo: "SkinProcessorProfileService | None" = None,
         image_analysis_readiness: "ImageAnalysisReadiness | None" = None,
         runtime_task_repo: "RuntimeTaskRepository | None" = None,
-        deep_report_repo: "DeepReportRepository | None" = None,
+        deep_report_repo: Any | None = None,
         timezone_name: str = "Asia/Shanghai",
     ) -> None:
         self._document_repo = document_repo
@@ -105,6 +104,18 @@ class DeepReportReadiness:
                 phase=deep_status,
                 message_focus=(
                     "已有深度分析报告任务正在处理中，不要重复触发。"
+                    "请告诉用户报告还在处理，稍后去报告页或深度报告会话查看。"
+                ),
+                facts=facts,
+            )
+        if dispatch_status in ACTIVE_STATUSES:
+            return CapabilityDecision(
+                allowed=False,
+                capability="deep_report",
+                reason="deep_report_running",
+                phase=dispatch_status,
+                message_focus=(
+                    "已有深度分析报告会话派发任务正在处理中，不要重复触发。"
                     "请告诉用户报告还在处理，稍后去报告页或深度报告会话查看。"
                 ),
                 facts=facts,
