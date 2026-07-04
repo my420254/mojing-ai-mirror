@@ -345,6 +345,7 @@ async def build_container() -> AppContainer:
         skincare_cabinet_repo=skincare_cabinet_repo,
         weather_service=weather_service,
         skin_diary_service=skin_diary_service,
+        skin_profile_repo=skin_profile_repo,
     )
     deep_report_subagent = DeepReportSubagent(
         db=agent_state_db,
@@ -645,6 +646,7 @@ async def build_container() -> AppContainer:
             obligation_repo=obligation_repo,
             runtime=runtime,
             skin_profile_repo=skin_profile_repo,
+            document_repo=doc_repo,
         ),
         # 兼容旧队列中尚未消费的 structured_memory 任务。
         "structured_memory": make_structured_memory_executor(
@@ -653,6 +655,7 @@ async def build_container() -> AppContainer:
             obligation_repo=obligation_repo,
             runtime=runtime,
             skin_profile_repo=skin_profile_repo,
+            document_repo=doc_repo,
         ),
     }
     for sub in subagents:

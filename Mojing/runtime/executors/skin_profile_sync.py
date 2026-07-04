@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable
 from loguru import logger
 
 from simpleclaw.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
+from Mojing.services.skin_profile_context import skin_profile_context_from_profile
 from Mojing.journey.stages import DEFAULT_JOURNEY_STAGE, is_valid_journey_stage
 from Mojing.runtime.activations import (
     RuntimeActivationService,
@@ -80,6 +81,7 @@ def make_skin_profile_sync_executor(
                 obligation_repo=obligation_repo,
                 runtime=runtime,
                 document_repo=document_repo,
+                skin_profile=result.profile,
             )
             return TaskExecutionResult.noop(
                 summary="skin_profile_sync no pending profile",
@@ -97,6 +99,7 @@ def make_skin_profile_sync_executor(
                 obligation_repo=obligation_repo,
                 runtime=runtime,
                 document_repo=document_repo,
+                skin_profile=result.profile,
             )
             return TaskExecutionResult.noop(
                 summary="skin_profile_sync no change",
@@ -121,7 +124,9 @@ def make_skin_profile_sync_executor(
             dispatched = await _maybe_enqueue_skin_diary_generation(
                 tenant_key=tenant_key,
                 profile_id=result.profile_id,
+                skin_profile=result.profile,
                 source_task_id=str(task.payload.get("source_task_id") or "").strip(),
+                source_session_key=str(task.payload.get("session_key") or task.session_key or "").strip(),
                 tenant_state_repo=tenant_state_repo,
                 action_usage_repo=action_usage_repo,
                 runtime=runtime,
@@ -139,6 +144,7 @@ def make_skin_profile_sync_executor(
             obligation_repo=obligation_repo,
             runtime=runtime,
             document_repo=document_repo,
+            skin_profile=result.profile,
         )
         return TaskExecutionResult.succeeded(
             summary=f"skin_profile_sync outcome={result.outcome.value}",
@@ -161,6 +167,7 @@ async def _finalize_source_image_analysis(
     obligation_repo: Any | None = None,
     runtime: "RuntimeServices | None" = None,
     document_repo: "DocumentRepository | None" = None,
+    skin_profile: dict[str, Any] | None = None,
 ) -> None:
     if runtime_task_repo is None:
         return
@@ -186,6 +193,7 @@ async def _finalize_source_image_analysis(
             obligation_repo=obligation_repo,
             runtime=runtime,
             document_repo=document_repo,
+            skin_profile=skin_profile,
         )
         return
     await runtime_task_repo.mark_task_failed(
@@ -203,6 +211,7 @@ async def _notify_image_analysis_succeeded(
     obligation_repo: Any | None = None,
     runtime: "RuntimeServices | None" = None,
     document_repo: "DocumentRepository | None" = None,
+    skin_profile: dict[str, Any] | None = None,
 ) -> None:
     tenant_key = str(task.payload.get("tenant_key") or task.tenant_key or "").strip()
     if tenant_key:
@@ -221,6 +230,7 @@ async def _notify_image_analysis_succeeded(
                 profile_id=profile_id,
                 source_task_id=source_task_id,
                 document_repo=document_repo,
+                skin_profile_context=skin_profile_context_from_profile(skin_profile),
             )
         except Exception as exc:
             logger.warning(
@@ -260,7 +270,9 @@ async def _maybe_enqueue_skin_diary_generation(
     action_usage_repo: Any | None = None,
     runtime: "RuntimeServices | None",
     document_repo: "DocumentRepository | None" = None,
+    skin_profile: dict[str, Any] | None = None,
     source_task_id: str = "",
+    source_session_key: str = "",
     now: datetime | None = None,
 ) -> str:
     """Auto-generate the first skin diary after profile sync completes."""
@@ -295,10 +307,13 @@ async def _maybe_enqueue_skin_diary_generation(
     session_key = f"skin_diary:{tenant_key}"
     business_date_text = window.business_date.isoformat()
     triggered_at_beijing = window.local_time.strftime("%Y-%m-%d %H:%M:%S")
+    skin_profile_context = skin_profile_context_from_profile(skin_profile)
     task = TaskEnvelope(
         task_type=MojingTaskType.SKIN_DIARY_GENERATION,
         payload={
             "session_key": session_key,
+            "session_id": source_session_key,
+            "origin_session_key": source_session_key,
             "tenant_key": tenant_key,
             "source": "skin_profile_sync",
             "action_key": "skin_diary.handoff",
@@ -310,6 +325,7 @@ async def _maybe_enqueue_skin_diary_generation(
             "generation_reason": window.generation_reason,
             "triggered_at_beijing": triggered_at_beijing,
             "user_md": user_md,
+            "skin_profile": skin_profile_context,
             "query": "[系统通知] 用户刚完成了一次新的肌肤检测，皮肤画像已更新。",
             "generation_input": {
                 "diary_date": business_date_text,

@@ -10,6 +10,7 @@ from loguru import logger
 from simpleclaw.runtime.task_protocol import TaskEnvelope, make_trace_id
 from simpleclaw.tools.base import Tool, ToolResult
 
+from Mojing.services.skin_profile_context import resolve_latest_skin_profile_context
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.runtime.task_types import MojingTaskType
 from Mojing.runtime.tool_runtime.results import tool_submitted
@@ -53,10 +54,12 @@ class GenerateSkinDiaryTool(Tool):
         *,
         document_repo: DocumentRepository,
         runtime_task_repo: Any | None = None,
+        skin_profile_repo: Any | None = None,
         estimated_total_min: int = 3,
     ) -> None:
         self._document_repo = document_repo
         self._runtime_task_repo = runtime_task_repo
+        self._skin_profile_repo = skin_profile_repo
         self._estimated_total_min = max(1, int(estimated_total_min))
         self._tenant_key = "__default__"
         self._session_key = "skin_diary:__default__"
@@ -126,6 +129,15 @@ class GenerateSkinDiaryTool(Tool):
         source_task_id = str(self._handoff_contract.get("source_task_id") or "").strip()
         if source_task_id:
             payload["source_task_id"] = source_task_id
+        skin_profile_context = await resolve_latest_skin_profile_context(
+            tenant_key=tenant_key,
+            runtime_task_repo=self._runtime_task_repo,
+            skin_profile_repo=self._skin_profile_repo,
+            source_task_id=source_task_id,
+        )
+        if skin_profile_context:
+            payload["skin_profile"] = skin_profile_context
+            payload.setdefault("profile_id", skin_profile_context.get("profile_id"))
 
         return TaskEnvelope(
             task_type=MojingTaskType.SKIN_DIARY_GENERATION,

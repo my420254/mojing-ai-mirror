@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable
 from loguru import logger
 
 from simpleclaw.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
+from Mojing.services.skin_profile_context import resolve_latest_skin_profile_context
 from Mojing.runtime.task_types import MojingTaskType
 
 if TYPE_CHECKING:
@@ -21,6 +22,7 @@ def make_obligation_extract_executor(
     obligation_repo: Any | None = None,
     runtime: "RuntimeServices | None" = None,
     skin_profile_repo: Any | None = None,
+    document_repo: Any | None = None,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
     """ColdPathHook：逐轮提取用户待办 / agent 承诺。
 
@@ -53,6 +55,7 @@ def make_obligation_extract_executor(
                     obligation_repo=obligation_repo,
                     runtime=runtime,
                     skin_profile_repo=skin_profile_repo,
+                    document_repo=document_repo,
                     tenant_key=p["tenant_key"],
                     source_session_key=p["session_key"],
                 )
@@ -82,6 +85,7 @@ def make_structured_memory_executor(
     obligation_repo: Any | None = None,
     runtime: "RuntimeServices | None" = None,
     skin_profile_repo: Any | None = None,
+    document_repo: Any | None = None,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
     """Legacy alias for queued structured_memory tasks."""
     return make_obligation_extract_executor(
@@ -90,6 +94,7 @@ def make_structured_memory_executor(
         obligation_repo=obligation_repo,
         runtime=runtime,
         skin_profile_repo=skin_profile_repo,
+        document_repo=document_repo,
     )
 
 
@@ -99,6 +104,7 @@ async def _dispatch_ready_image_obligations(
     obligation_repo: Any | None,
     runtime: "RuntimeServices | None",
     skin_profile_repo: Any | None,
+    document_repo: Any | None,
     tenant_key: str,
     source_session_key: str,
 ) -> list[dict[str, Any]]:
@@ -125,6 +131,15 @@ async def _dispatch_ready_image_obligations(
     if not profile_id and skin_profile_repo is not None:
         profile = await skin_profile_repo.get_latest(tenant_key)
         profile_id = (profile or {}).get("profile_id")
+    source_task_id = str((latest or {}).get("task_id") or "")
+    skin_profile_context = await resolve_latest_skin_profile_context(
+        tenant_key=tenant_key,
+        runtime_task_repo=runtime_task_repo,
+        skin_profile_repo=skin_profile_repo,
+        source_task_id=source_task_id,
+    )
+    if not profile_id:
+        profile_id = skin_profile_context.get("profile_id")
 
     from Mojing.runtime.obligations import (
         DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED,
@@ -138,5 +153,7 @@ async def _dispatch_ready_image_obligations(
         dependency_type=DEPENDENCY_IMAGE_ANALYSIS_SUCCEEDED,
         source_session_key=str((latest or {}).get("session_key") or source_session_key or ""),
         profile_id=profile_id,
-        source_task_id=str((latest or {}).get("task_id") or ""),
+        source_task_id=source_task_id,
+        document_repo=document_repo,
+        skin_profile_context=skin_profile_context,
     )

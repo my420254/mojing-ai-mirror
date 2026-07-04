@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     from Mojing.storage.image_repo import ImageRepository
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
     from Mojing.storage.skincare_cabinet_repo import SkincareCabinetRepository
+    from Mojing.services.skin_processor import SkinProcessorProfileService
     from Mojing.services.skin_diary import SkinDiaryServiceClient
     from Mojing.services.weather import BaiduWeatherService
 
@@ -70,6 +71,7 @@ class SkinDiarySubagent(SubagentBase):
         skincare_cabinet_repo: "SkincareCabinetRepository | None" = None,
         weather_service: "BaiduWeatherService | None" = None,
         skin_diary_service: "SkinDiaryServiceClient | None" = None,
+        skin_profile_repo: "SkinProcessorProfileService | None" = None,
         post_turn_effects: "PostTurnEffects | None" = None,
     ) -> None:
         self._db = db
@@ -82,6 +84,7 @@ class SkinDiarySubagent(SubagentBase):
         self._runtime_task_repo = runtime_task_repo
         self._weather_service = weather_service
         self._skin_diary_service = skin_diary_service
+        self._skin_profile_repo = skin_profile_repo
         self._prompt = _load_prompt()
         self._skill_registry = get_skin_diary_skill_registry()
 
@@ -166,6 +169,7 @@ class SkinDiarySubagent(SubagentBase):
         registry.register(GenerateSkinDiaryTool(
             document_repo=self._document_repo,
             runtime_task_repo=self._runtime_task_repo,
+            skin_profile_repo=self._skin_profile_repo,
         ))
         if self._image_repo is not None:
             registry.register(RetrieveEvidenceTool(

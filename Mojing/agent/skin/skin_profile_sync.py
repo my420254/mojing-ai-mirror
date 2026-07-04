@@ -44,6 +44,7 @@ class SyncResult:
     outcome: SyncOutcome
     profile_id: int | str | None = None
     detail: str = ""
+    profile: dict[str, Any] | None = None
 
 
 def extract_skin_summary(row: dict[str, Any], *, parse_json: Any = None) -> dict[str, str]:
@@ -207,7 +208,7 @@ class SkinProfileSyncer:
             outcome = SyncOutcome.FIRST_SEED
         elif _content_hash(existing_body) == new_hash:
             await self._skin_repo.mark_skipped(profile_id, sync_reason="no_change")
-            return SyncResult(SyncOutcome.NO_CHANGE, profile_id=profile_id)
+            return SyncResult(SyncOutcome.NO_CHANGE, profile_id=profile_id, profile=row)
         else:
             meta = await self._skin_repo.get_block_meta(tenant_key, _BLOCK_NAME)
             if meta and meta.get("content_hash") == _content_hash(existing_body):
@@ -231,7 +232,7 @@ class SkinProfileSyncer:
             "skin_profile_sync done: tenant={} profile={} outcome={}",
             tenant_key, profile_id, outcome.value,
         )
-        return SyncResult(outcome, profile_id=profile_id)
+        return SyncResult(outcome, profile_id=profile_id, profile=row)
 
 
 def _parse_json_field(raw: Any) -> Any:

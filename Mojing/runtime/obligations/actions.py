@@ -32,6 +32,7 @@ def build_obligation_runtime_task(
     profile_id: int | str | None,
     source_task_id: str,
     user_profile: str = "",
+    skin_profile_context: dict[str, Any] | None = None,
 ) -> ObligationRuntimeTask | None:
     """Build the runtime task for an obligation action."""
     action_type = str(obligation.get("action_type") or "").strip()
@@ -42,6 +43,8 @@ def build_obligation_runtime_task(
             source_session_key=source_session_key,
             profile_id=profile_id,
             source_task_id=source_task_id,
+            user_profile=user_profile,
+            skin_profile_context=skin_profile_context,
         )
     if action_type == ACTION_GENERATE_DEEP_REPORT:
         return _build_deep_report_task(
@@ -69,6 +72,8 @@ def _build_skin_diary_generation_task(
     source_session_key: str,
     profile_id: int | str | None,
     source_task_id: str,
+    user_profile: str = "",
+    skin_profile_context: dict[str, Any] | None = None,
 ) -> ObligationRuntimeTask | None:
     obligation_id = str(obligation.get("obligation_id") or "").strip()
     if not obligation_id:
@@ -91,17 +96,29 @@ def _build_skin_diary_generation_task(
     generation_input["notes"] = f"{notes} {context_note}".strip()[:600]
 
     task_id = f"obl_{obligation_id}"[:64]
+    origin_session_key = str(
+        payload.get("origin_session_key")
+        or payload.get("session_id")
+        or source_session_key
+        or f"main:{tenant_key}"
+    ).strip()
     task = TaskEnvelope(
         task_type=MojingTaskType.SKIN_DIARY_GENERATION,
         payload={
             "tenant_key": tenant_key,
+            "user_id": tenant_key,
             "session_key": session_key,
+            "session_id": origin_session_key,
+            "origin_session_key": origin_session_key,
+            "message_id": str(payload.get("message_id") or source_task_id or "").strip(),
             "source": "obligation",
             "action_key": "skin_diary.handoff",
             "profile_id": profile_id,
             "source_task_id": source_task_id,
             "obligation_id": obligation_id,
             "query": "[系统通知] 用户之前要求图片分析完成后同步今日护肤计划，当前图片分析已完成。",
+            "user_md": str(user_profile or ""),
+            "skin_profile": dict(skin_profile_context or {}),
             "generation_input": generation_input,
         },
         stream=MojingTaskStream.SKIN_DIARY,

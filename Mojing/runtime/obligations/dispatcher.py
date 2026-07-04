@@ -26,6 +26,7 @@ async def dispatch_obligations_for_dependency(
     dependency_business_ref_type: str = "",
     dependency_business_ref_id: str = "",
     document_repo: "DocumentRepository | None" = None,
+    skin_profile_context: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Dispatch pending obligations whose dependency has just become true."""
     tenant_key = str(tenant_key or "").strip()
@@ -70,6 +71,7 @@ async def dispatch_obligations_for_dependency(
             profile_id=profile_id,
             source_task_id=source_task_id,
             user_profile=user_profile,
+            skin_profile_context=skin_profile_context,
         )
         if built is None:
             continue
