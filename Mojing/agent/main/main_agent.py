@@ -45,7 +45,7 @@ from Mojing.skills import get_main_skill_registry
 from Mojing.storage.memory_repo import AgentMemory
 
 if TYPE_CHECKING:
-    from Mojing.storage.skincare_cabinet_repo import SkincareCabinetRepository
+    from Mojing.services.skincare_cabinet import SkincareCabinetServiceClient
     from Mojing.storage.database import Database
     from Mojing.storage.document_repo import DocumentRepository
     from Mojing.storage.image_repo import ImageRepository
@@ -79,8 +79,7 @@ class MainAgent:
         runtime_task_repo: "RuntimeTaskRepository | None" = None,
         action_usage_repo: "ActionUsageRepository | None" = None,
         completion_event_repo: "CompletionEventRepository | None" = None,
-        skincare_cabinet_repo: "SkincareCabinetRepository | None" = None,
-        deep_report_repo: object | None = None,
+        skincare_cabinet_repo: "SkincareCabinetServiceClient | None" = None,
         skin_profile_repo: "SkinProcessorProfileService | None" = None,
         tenant_state_repo: "TenantStateRepository | None" = None,
         tool_invocation_store: "ToolInvocationStore | None" = None,
@@ -96,7 +95,6 @@ class MainAgent:
         self._action_usage_repo = action_usage_repo
         self._completion_event_repo = completion_event_repo
         self._skincare_cabinet_repo = skincare_cabinet_repo
-        self._deep_report_repo = deep_report_repo
         self._skin_profile_repo = skin_profile_repo
         self._tenant_state_repo = tenant_state_repo
         self._tool_invocation_store = tool_invocation_store
@@ -116,7 +114,6 @@ class MainAgent:
             document_repo=self._document_repo,
             image_repo=self._image_repo,
             runtime_task_repo=self._runtime_task_repo,
-            deep_report_repo=self._deep_report_repo,
             skin_profile_repo=self._skin_profile_repo,
             tool_invocation_store=self._tool_invocation_store,
         )
@@ -247,7 +244,6 @@ class MainAgent:
             ),
             DeepReportOutcomeAttentionProvider(
                 runtime_task_repo=self._runtime_task_repo,
-                report_repo=self._deep_report_repo,
                 emission_state=self._get_attention_state("_deep_report_outcome_attention_state"),
                 completion_event_repo=completion_event_repo,
             ),
@@ -281,7 +277,6 @@ class MainAgent:
             skin_profile_repo=self._skin_profile_repo,
             image_analysis_readiness=image_analysis_readiness,
             runtime_task_repo=self._runtime_task_repo,
-            deep_report_repo=self._deep_report_repo,
         )
         return DeepReportGateAttentionProvider(
             tool_invocation_repo=self._tool_invocation_store,

@@ -57,6 +57,11 @@ class _Runtime:
         return "queue-1"
 
 
+class _DocRepo:
+    async def get(self, tenant_key: str, name: str) -> str:
+        return "# USER.md\n肤况画像"
+
+
 class ObligationDispatchTest(unittest.IsolatedAsyncioTestCase):
     async def test_dispatches_skin_diary_generation_after_image_analysis(self) -> None:
         repo = _ObligationRepo([
@@ -84,6 +89,8 @@ class ObligationDispatchTest(unittest.IsolatedAsyncioTestCase):
             source_session_key="main:tenant-1",
             profile_id=123,
             source_task_id="image-task-1",
+            document_repo=_DocRepo(),  # type: ignore[arg-type]
+            skin_profile_context={"source_image_url": "https://example.com/face.jpg"},
         )
 
         self.assertEqual(len(dispatched), 1)
@@ -122,6 +129,8 @@ class ObligationDispatchTest(unittest.IsolatedAsyncioTestCase):
             source_session_key="main:tenant-1",
             profile_id=123,
             source_task_id="image-task-1",
+            document_repo=_DocRepo(),  # type: ignore[arg-type]
+            skin_profile_context={"source_image_url": "https://example.com/face.jpg"},
         )
 
         self.assertEqual(len(dispatched), 1)
@@ -138,6 +147,9 @@ class ObligationDispatchTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(task.payload["origin_session_key"], "main:tenant-1")
         self.assertEqual(task.payload["profile_id"], 123)
         self.assertEqual(task.payload["source_task_id"], "image-task-1")
+        self.assertEqual(task.payload["user_md"], "# USER.md\n肤况画像")
+        self.assertEqual(task.payload["source_image_url"], "https://example.com/face.jpg")
+        self.assertEqual(task.payload["image_analysis_task_id"], "image-task-1")
         self.assertEqual(task.payload["obligation_id"], "obl-deep-1")
         self.assertIn("深度分析报告", task.payload["user_query"])
         self.assertEqual(summary, "obligation dispatched deep report generation")

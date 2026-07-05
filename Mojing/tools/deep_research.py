@@ -1,4 +1,4 @@
-"""深度分析工具 — 向深度报告服务发起异步生成请求。
+"""深度分析工具 — 通过 Kafka 向深度报告服务发起异步生成请求。
 
 DeepResearchTool 是耦合工具（needs_followup=True）：
 LLM 调用后等待工具返回，Agent 可在第 2 轮向用户确认「报告生成中」。
@@ -7,7 +7,7 @@ LLM 调用后等待工具返回，Agent 可在第 2 轮向用户确认「报告�
   1. prepare_task() 构造 durable task
   2. ToolExecutionRuntime 统一 submit_task()
   3. 立即返回 {"ok": true, "action": "submitted", "runtime_task_status": "queued"}
-  4. Worker 消费 deep_research stream → 发 HTTP → 写 agent_runtime_tasks
+  4. Worker 消费 deep_research stream → 发布 deep_research.requested → 等外部状态回推
 
 去重双层：
   1. 同 turn 内：_submitted_this_turn 内存标志，避免一次 LLM 调用里多次提交。
@@ -27,6 +27,7 @@ from Mojing.runtime.streams import MojingTaskStream
 from Mojing.runtime.task_types import MojingTaskType
 from Mojing.runtime.tool_runtime.policies import time_window_dedupe
 from Mojing.runtime.tool_runtime.results import tool_deduped, tool_submitted
+from Mojing.services.skin_profile_context import resolve_latest_skin_profile_context
 from Mojing.storage.document_repo import DocumentRepository
 from Mojing.storage.image_repo import ImageRepository
 from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
@@ -55,17 +56,17 @@ class DeepResearchTool(Tool):
     def __init__(
         self,
         *,
-        endpoint_url: str,
         document_repo: DocumentRepository,
         image_repo: ImageRepository | None = None,
         runtime_task_repo: RuntimeTaskRepository | None = None,
+        skin_profile_repo: Any | None = None,
         dedupe_window_s: int = _DEFAULT_DEDUPE_WINDOW_S,
         estimated_total_min: int = _DEFAULT_ESTIMATED_TOTAL_MIN,
     ) -> None:
-        self._endpoint_url = endpoint_url
         self._document_repo = document_repo
         self._image_repo = image_repo
         self._runtime_task_repo = runtime_task_repo
+        self._skin_profile_repo = skin_profile_repo
         self._dedupe_window_s = max(0, int(dedupe_window_s))
         self._estimated_total_min = max(1, int(estimated_total_min))
         self._tenant_key = "__default__"
@@ -116,12 +117,7 @@ class DeepResearchTool(Tool):
         # 加载用户画像
         user_profile = await self._document_repo.get(self._tenant_key, "USER.md") or ""
 
-        parts: list[str] = []
-        if self._query:
-            parts.append(f"用户当前问题：{self._query}")
-        if user_profile.strip():
-            parts.append(f"用户画像：\n{user_profile.strip()}")
-        user_query = "\n\n".join(parts)[:_MAX_USER_QUERY_CHARS].strip()
+        user_query = str(self._query or "").strip()[:_MAX_USER_QUERY_CHARS]
 
         if not self._tenant_key or not user_query:
             return ToolResult(
@@ -132,13 +128,36 @@ class DeepResearchTool(Tool):
         trace_id = make_trace_id()
         payload_user_id = str(self._tenant_key or "").strip()
         payload_session_id = await self._resolve_payload_session_id()
+        lineage = _handoff_lineage_payload(self._handoff_contract)
+        skin_profile_context = await resolve_latest_skin_profile_context(
+            tenant_key=self._tenant_key,
+            runtime_task_repo=self._runtime_task_repo,
+            skin_profile_repo=self._skin_profile_repo,
+            source_task_id=str(lineage.get("source_task_id") or "").strip(),
+        )
+        image_analysis_task_id = _first_text(
+            lineage.get("source_task_id"),
+            skin_profile_context.get("image_analysis_task_id"),
+        )
+        source_image_url = _first_text(
+            skin_profile_context.get("source_image_url"),
+            skin_profile_context.get("image_url"),
+            lineage.get("source_image_ref"),
+        )
         payload = {
             "user_id":    payload_user_id,
             "session_id": payload_session_id,
             "user_query": user_query,
+            "user_md":    user_profile.strip(),
+            "source_image_url": source_image_url,
+            "image_analysis_task_id": image_analysis_task_id,
             "trace_id":   trace_id,
+            "message_id": self._message_id or "",
+            "tenant_key": self._tenant_key,
+            "origin_session_key": self._origin_session_key or payload_session_id,
+            "source": "deep_report_subagent",
         }
-        payload.update(_handoff_lineage_payload(self._handoff_contract))
+        payload.update(lineage)
 
         return TaskEnvelope(
             task_type=MojingTaskType.DEEP_RESEARCH,
@@ -238,6 +257,14 @@ def _handoff_lineage_payload(contract: dict[str, Any]) -> dict[str, str]:
         if value:
             out[key] = value
     return out
+
+
+def _first_text(*values: Any) -> str:
+    for value in values:
+        text = str(value or "").strip()
+        if text:
+            return text
+    return ""
 
 
 def _image_job_external_session_id(job: dict[str, Any] | None) -> str:

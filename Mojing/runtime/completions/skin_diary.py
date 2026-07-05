@@ -22,9 +22,11 @@ class SkinDiaryCompletionCoordinator:
         *,
         runtime_task_repo: Any,
         activation_service: RuntimeActivationService | None = None,
+        journey_progression: Any | None = None,
     ) -> None:
         self.runtime_task_repo = runtime_task_repo
         self.activation_service = activation_service
+        self.journey_progression = journey_progression
 
     async def handle_completed(
         self,
@@ -44,6 +46,7 @@ class SkinDiaryCompletionCoordinator:
             business_ref_id=result_id or None,
             output_json=output_patch,
         )
+        await self._publish_skin_diary_generated_event(envelope=envelope, payload=payload, task=updated)
         await self._enqueue_completion_activation(
             envelope=envelope,
             payload=payload,
@@ -53,6 +56,27 @@ class SkinDiaryCompletionCoordinator:
             result_summary=result_summary,
         )
         return updated
+
+    async def _publish_skin_diary_generated_event(
+        self,
+        *,
+        envelope: dict[str, Any],
+        payload: dict[str, Any],
+        task: Any,
+    ) -> None:
+        if self.journey_progression is None:
+            return
+        tenant_key = _tenant_key(envelope=envelope, payload=payload, task=task)
+        if not tenant_key:
+            return
+        try:
+            await self.journey_progression.record_skin_diary_generated(tenant_key)
+        except Exception as exc:
+            logger.warning(
+                "skin_diary journey event publish failed: tenant={} err={}",
+                tenant_key,
+                exc,
+            )
 
     async def handle_failed(
         self,

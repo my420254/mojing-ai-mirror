@@ -68,7 +68,6 @@ cp .env.example .env
 | `VOLCENGINE_MODEL` | 默认主模型 |
 | `VOLCENGINE_HOOK_MODEL` | hook / 轻量任务模型 |
 | `VOLCENGINE_FIRST_TOKEN_MODEL` | first token 模型 |
-| `SKIN_DIARY_CROP_ENDPOINT_URL` | 肌肤日记裁剪服务地址 |
 
 `.env` 已被 `.gitignore` 排除，不要提交真实密钥。
 

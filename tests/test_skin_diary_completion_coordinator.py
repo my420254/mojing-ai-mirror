@@ -48,13 +48,23 @@ class _ActivationService:
         return "activation-1"
 
 
+class _JourneyProgression:
+    def __init__(self) -> None:
+        self.skin_diary_generated: list[str] = []
+
+    async def record_skin_diary_generated(self, tenant_key: str) -> None:
+        self.skin_diary_generated.append(tenant_key)
+
+
 class SkinDiaryCompletionCoordinatorTest(unittest.IsolatedAsyncioTestCase):
     async def test_completed_marks_succeeded_and_enqueues_activation(self) -> None:
         runtime_repo = _RuntimeTaskRepo()
         activation_service = _ActivationService()
+        journey_progression = _JourneyProgression()
         coordinator = SkinDiaryCompletionCoordinator(
             runtime_task_repo=runtime_repo,
             activation_service=activation_service,  # type: ignore[arg-type]
+            journey_progression=journey_progression,
         )
 
         await coordinator.handle_completed(
@@ -82,6 +92,7 @@ class SkinDiaryCompletionCoordinatorTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(request.task_id, "diary-task-1")
         self.assertEqual(request.business_ref_type, "service_content")
         self.assertEqual(request.business_ref_id, "content-1")
+        self.assertEqual(journey_progression.skin_diary_generated, ["tenant-1"])
 
     async def test_failed_marks_failed_and_enqueues_failure_activation(self) -> None:
         runtime_repo = _RuntimeTaskRepo()

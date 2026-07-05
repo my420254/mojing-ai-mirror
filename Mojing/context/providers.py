@@ -580,7 +580,6 @@ class DeepReportOutcomeAttentionProvider:
 
     runtime_task_repo: "RuntimeTaskRepository"
     emission_state: dict[str, Any]
-    report_repo: Any | None = None
     completion_event_repo: "CompletionEventRepository | None" = None
     source: str = "deep_report_outcome_state"
     priority: int = 19
@@ -607,10 +606,9 @@ class DeepReportOutcomeAttentionProvider:
             status = normalize_status(latest.get("status"))
             if status != "succeeded" and not _is_final_failed_outcome(latest, status):
                 return []
-            latest_report = await self._latest_report(tenant_key) if status == "succeeded" else None
             await _consume_completion_event(self.completion_event_repo, event)
             return [AttentionPacket(
-                content=_deep_report_outcome_content(latest, status, latest_report=latest_report),
+                content=_deep_report_outcome_content(latest, status),
                 source=self.source,
                 priority=self.priority,
                 lifetime="one_turn",
@@ -641,9 +639,8 @@ class DeepReportOutcomeAttentionProvider:
         if not self._should_emit(tenant_key, signature=signature):
             return []
 
-        latest_report = await self._latest_report(tenant_key) if status == "succeeded" else None
         return [AttentionPacket(
-            content=_deep_report_outcome_content(latest, status, latest_report=latest_report),
+            content=_deep_report_outcome_content(latest, status),
             source=self.source,
             priority=self.priority,
             lifetime="one_turn",
@@ -689,14 +686,6 @@ class DeepReportOutcomeAttentionProvider:
         except Exception:
             return None
         return _task_record_to_dict(task)
-
-    async def _latest_report(self, tenant_key: str) -> dict[str, Any] | None:
-        if self.report_repo is None:
-            return None
-        try:
-            return await self.report_repo.find_latest(tenant_key)
-        except Exception:
-            return None
 
     def _should_emit(self, tenant_key: str, *, signature: str) -> bool:
         key = f"{tenant_key}:{self.source}:signature"
@@ -750,8 +739,6 @@ def _image_analysis_failure_content(task: dict[str, Any]) -> str:
 def _deep_report_outcome_content(
     task: dict[str, Any],
     status: str,
-    *,
-    latest_report: dict[str, Any] | None,
 ) -> str:
     if status == "failed":
         error = str(task.get("last_error") or "").strip()
@@ -763,9 +750,9 @@ def _deep_report_outcome_content(
             "请自然告诉用户这次没有生成出来，并询问是否需要重新生成一次；不要说还在生成中，也不要编造报告内容。"
         )
     report_time = ""
-    if latest_report:
-        raw_time = str(latest_report.get("create_time") or latest_report.get("update_time") or "").strip()
-        report_time = f"最近报告时间：{raw_time}。" if raw_time else ""
+    raw_time = str(task.get("completed_at") or task.get("updated_at") or "").strip()
+    if raw_time:
+        report_time = f"最近报告时间：{raw_time}。"
     return (
         "【深度分析报告完成状态】最近一次深度分析报告已经生成完成。"
         f"{report_time}"

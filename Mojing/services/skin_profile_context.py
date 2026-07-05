@@ -37,7 +37,11 @@ async def resolve_latest_skin_profile_context(
         task=task,
         source_task_id=source_task_id,
     )
-    return skin_profile_context_from_profile(profile)
+    context = skin_profile_context_from_profile(profile)
+    task_id = _text(_field(task, "task_id") or source_task_id)
+    if context and task_id:
+        context.setdefault("image_analysis_task_id", task_id)
+    return context
 
 
 def skin_profile_context_from_profile(profile: dict[str, Any] | None) -> dict[str, Any]:

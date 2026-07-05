@@ -12,8 +12,8 @@ from simpleclaw.subagent.base import SubagentBase
 from simpleclaw.tools.registry import ToolRegistry
 
 from Mojing.context.deep_report import (
-    DeepReportContextProvider,
     DeepReportHandoffContractAttentionProvider,
+    DeepReportResultContextProvider,
     deep_report_document_provider,
 )
 from Mojing.skills import get_deep_report_skill_registry
@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from Mojing.storage.image_repo import ImageRepository
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
     from Mojing.services.skin_processor import SkinProcessorProfileService
+    from Mojing.services.deep_research import DeepResearchServiceClient
 
 _PROMPT_PATH = Path(__file__).parent / "prompt" / "deep_report.md"
 
@@ -59,20 +60,19 @@ class DeepReportSubagent(SubagentBase):
         obligation_repo: ObligationRepository,
         session_repo: SessionRepository,
         llm_cache_repo: object | None = None,
-        endpoint_url: str = "",
         runtime_task_repo: "RuntimeTaskRepository | None" = None,
         image_repo: "ImageRepository | None" = None,
         skin_profile_repo: "SkinProcessorProfileService | None" = None,
+        deep_research_service: "DeepResearchServiceClient | None" = None,
         post_turn_effects: "PostTurnEffects | None" = None,
     ) -> None:
         self._db = db
         self._document_repo = document_repo
         self._llm = llm
-        self._report_repo = None
-        self._endpoint_url = endpoint_url
         self._runtime_task_repo = runtime_task_repo
         self._image_repo = image_repo
         self._skin_profile_repo = skin_profile_repo
+        self._deep_research_service = deep_research_service
         self._prompt = _load_prompt()
         self._skill_registry = get_deep_report_skill_registry()
 
@@ -123,9 +123,9 @@ class DeepReportSubagent(SubagentBase):
         del tenant_key
         return [
             deep_report_document_provider(self._document_repo),
-            DeepReportContextProvider(
-                report_repo=self._report_repo,
-                runtime_task_repo=self._runtime_task_repo,
+            DeepReportResultContextProvider(
+                runtime_task_repo=getattr(self, "_runtime_task_repo", None),
+                deep_research_service=getattr(self, "_deep_research_service", None),
             ),
         ]
 
@@ -182,7 +182,6 @@ class DeepReportSubagent(SubagentBase):
             skin_profile_repo=self._skin_profile_repo,
             image_analysis_readiness=image_analysis_readiness,
             runtime_task_repo=self._runtime_task_repo,
-            deep_report_repo=self._report_repo,
         )
 
         before_tool_hooks = [DeepReportGate(deep_report_readiness)]
@@ -191,10 +190,10 @@ class DeepReportSubagent(SubagentBase):
         )
         registry.register(
             DeepResearchTool(
-                endpoint_url=self._endpoint_url,
                 document_repo=self._document_repo,
                 image_repo=self._image_repo,
                 runtime_task_repo=self._runtime_task_repo,
+                skin_profile_repo=self._skin_profile_repo,
             )
         )
         if self._runtime_task_repo is not None:

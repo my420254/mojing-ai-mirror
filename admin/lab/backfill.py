@@ -133,9 +133,8 @@ class BackfillRunner:
     """串行处理每张照片：TOS 上传 → 真实分析 → 等画像 → USER.md sync → 改写历史日期。
 
     绕过 runtime 任务队列直接调用 analysis executor 函数：payload/job 状态机
-    与真实链路完全一致，但不产生 wait_external runtime task——避免
-    WaitExternalTaskMonitor 与"改写 created_at"竞态（匹配不到 → 超时 →
-    failure activation 灌进聊天会话）。sync 仍走真实 SKIN_PROFILE_SYNC 任务。
+    与真实链路完全一致，但不产生 wait_external runtime task。sync 仍走
+    真实 SKIN_PROFILE_SYNC 任务。
     """
 
     def __init__(
@@ -290,7 +289,7 @@ class BackfillRunner:
         since: str,
         message_id: str,
     ) -> bool:
-        """与 WaitExternalTaskMonitor._enqueue_skin_profile_sync 同构地入队真实 sync 任务。"""
+        """按真实链路入队 SKIN_PROFILE_SYNC 任务。"""
         from simpleclaw.runtime.task_protocol import TaskEnvelope
         from Mojing.runtime.streams import MojingTaskStream
         from Mojing.runtime.task_types import MojingTaskType

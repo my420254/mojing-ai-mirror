@@ -20,12 +20,6 @@ class _RuntimeTaskRepo:
         return self.latest
 
 
-class _DeepReportRepo:
-    async def find_latest(self, tenant_key: str):
-        del tenant_key
-        return {"create_time": "2026-05-19 16:00:00"}
-
-
 class SkinDiaryCompletionAttentionProviderTest(unittest.IsolatedAsyncioTestCase):
     async def test_emits_once_when_generation_succeeds(self) -> None:
         provider = SkinDiaryCompletionAttentionProvider(
@@ -152,7 +146,6 @@ class SkinDiaryCompletionAttentionProviderTest(unittest.IsolatedAsyncioTestCase)
                 "status": "succeeded",
                 "updated_at": "2026-05-19 16:00:00",
             }),
-            report_repo=_DeepReportRepo(),  # type: ignore[arg-type]
             emission_state={},
         )
         ctx = ContextBuildContext(

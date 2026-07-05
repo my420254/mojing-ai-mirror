@@ -29,10 +29,10 @@ from Mojing.agent.background.postprocess import PostprocessHook
 from Mojing.api.session_ingress import MainSessionIngressCoordinator, UserTurnExecutionContext
 from Mojing.config import (
     make_agent_postgres_kwargs,
-    make_cabinet_product_research_timeout_min,
-    make_cabinet_import_url,
-    make_deep_research_timeout_min,
-    make_deep_research_url,
+    make_agent_deep_research_mq_settings,
+    make_agent_skincare_cabinet_mq_settings,
+    make_deep_research_service_base_url,
+    make_deep_research_service_timeout_s,
     make_dream_idle_threshold_s,
     make_device_command_timeout_s,
     make_device_command_url,
@@ -49,12 +49,12 @@ from Mojing.config import (
     make_agent_skin_analysis_mq_settings,
     make_agent_skin_diary_mq_settings,
     make_llm_config,
-    make_skin_diary_crop_timeout_s,
-    make_skin_diary_crop_url,
     make_skin_diary_service_base_url,
     make_skin_diary_service_timeout_s,
     make_skin_processor_service_base_url,
     make_skin_processor_service_timeout_s,
+    make_skincare_cabinet_service_base_url,
+    make_skincare_cabinet_service_timeout_s,
     make_task_consumer_group,
     make_task_queue,
     make_task_stream_prefix,
@@ -85,13 +85,14 @@ from Mojing.storage.llm_cache_repo import LLMCacheRepository
 from Mojing.storage.memory_ledger_repo import MemoryLedgerRepository
 from Mojing.storage.memory_repo import AgentMemory
 from Mojing.storage.obligation_repo import ObligationRepository
-from Mojing.storage.skincare_cabinet_repo import SkincareCabinetRepository
+from Mojing.services.skincare_cabinet import SkincareCabinetServiceClient
 from Mojing.storage.session_repo import SessionRepository
 from Mojing.storage.session_store import SessionStore
 from Mojing.services.skin_processor import SkinProcessorProfileService
 from Mojing.storage.subagent_runtime_repo import SubagentRuntimeRepository
 from Mojing.storage.subagent_store import SubagentStore
 from Mojing.storage.tenant_state_repo import TenantStateRepository
+from Mojing.services.deep_research import DeepResearchServiceClient
 from Mojing.services.skin_diary import SkinDiaryServiceClient
 from Mojing.tools.retrieve_evidence import RetrieveEvidenceTool
 
@@ -123,7 +124,7 @@ class AppContainer:
     session_repo: SessionRepository
     runtime_task_repo: PostgresRuntimeTaskRepository
     image_repo: ImageRepository
-    skincare_cabinet_repo: SkincareCabinetRepository
+    skincare_cabinet_repo: SkincareCabinetServiceClient
     skin_profile_repo: SkinProcessorProfileService
     tenant_state_repo: TenantStateRepository
     llm_cache_repo: LLMCacheRepository
@@ -138,6 +139,7 @@ class AppContainer:
     # Business MQ
     skin_analysis_mq_submitter: object | None = None
     skin_diary_mq_submitter: object | None = None
+    deep_research_mq_submitter: object | None = None
     mq_publishers: list[object] = field(default_factory=list)
     mq_consumers: list[object] = field(default_factory=list)
 
@@ -173,7 +175,12 @@ async def build_container() -> AppContainer:
     doc_repo               = DocumentRepository(agent_state_db)
     obligation_repo        = ObligationRepository(agent_state_db)
     image_repo             = ImageRepository(agent_state_db)
-    skincare_cabinet_repo  = SkincareCabinetRepository(agent_state_db)
+    _skincare_cabinet_service_url = make_skincare_cabinet_service_base_url()
+    _skincare_cabinet_service_timeout_s = make_skincare_cabinet_service_timeout_s()
+    skincare_cabinet_repo  = SkincareCabinetServiceClient(
+        base_url=_skincare_cabinet_service_url,
+        timeout_s=_skincare_cabinet_service_timeout_s,
+    )
     _skin_processor_service_url = make_skin_processor_service_base_url()
     _skin_processor_service_timeout_s = make_skin_processor_service_timeout_s()
     skin_profile_repo      = SkinProcessorProfileService(
@@ -213,12 +220,8 @@ async def build_container() -> AppContainer:
     from Mojing.services.weather import BaiduWeatherService
     from simpleclaw.tools.builtin.skill import LoadSkillTool, UnloadSkillTool
 
-    _cabinet_import_url       = make_cabinet_import_url()
-    _cabinet_product_timeout_min = make_cabinet_product_research_timeout_min()
-    _deep_research_timeout_min = make_deep_research_timeout_min()
-    _deep_research_url        = make_deep_research_url()
-    _skin_diary_crop_url      = make_skin_diary_crop_url()
-    _skin_diary_crop_timeout_s = make_skin_diary_crop_timeout_s()
+    _deep_research_service_url = make_deep_research_service_base_url()
+    _deep_research_service_timeout_s = make_deep_research_service_timeout_s()
     _skin_diary_service_url   = make_skin_diary_service_base_url()
     _skin_diary_service_timeout_s = make_skin_diary_service_timeout_s()
     _device_command_url       = make_device_command_url()
@@ -239,6 +242,10 @@ async def build_container() -> AppContainer:
         base_url=_skin_diary_service_url,
         timeout_s=_skin_diary_service_timeout_s,
     )
+    deep_research_service = DeepResearchServiceClient(
+        base_url=_deep_research_service_url,
+        timeout_s=_deep_research_service_timeout_s,
+    )
 
     cron_repo        = CronRepository(agent_state_db)
     task_repo        = PostgresRuntimeTaskRepository(agent_pg_db)
@@ -247,17 +254,25 @@ async def build_container() -> AppContainer:
     dream_repo = DreamRepository(agent_state_db)
     skin_analysis_mq_submitter = None
     skin_diary_mq_submitter = None
+    deep_research_mq_submitter = None
+    skincare_cabinet_mq_submitter = None
     skin_analysis_mq_publishers: list[object] = []
     skin_analysis_mq_consumers: list[object] = []
     worker_tasks: list[asyncio.Task] = []
     from Mojing.runtime.kafka.kafka_adapter import (
+        build_agent_deep_research_publisher,
+        build_agent_deep_research_status_consumer,
+        build_agent_skincare_cabinet_publisher,
+        build_agent_skincare_cabinet_status_consumer,
         build_agent_skin_analysis_publisher,
         build_agent_skin_analysis_status_consumer,
         build_agent_skin_diary_publisher,
         build_agent_skin_diary_status_consumer,
     )
+    from Mojing.runtime.kafka.deep_research_contract import DeepResearchRequestedSubmitter
     from Mojing.runtime.kafka.skin_analysis_contract import SkinAnalysisRequestedSubmitter
     from Mojing.runtime.kafka.skin_diary_contract import SkinDiaryRequestedSubmitter
+    from Mojing.runtime.kafka.skincare_cabinet_contract import SkincareCabinetRequestedSubmitter
 
     skin_analysis_mq_settings = make_agent_skin_analysis_mq_settings()
     skin_analysis_mq_publisher = build_agent_skin_analysis_publisher(skin_analysis_mq_settings)
@@ -286,6 +301,7 @@ async def build_container() -> AppContainer:
     task_scope_locks = ScopeLockRegistry()
     registry.set_runtime_services(runtime)
     from Mojing.runtime.completions.image_analysis import ImageAnalysisCompletionCoordinator
+    from Mojing.runtime.completions.skincare_cabinet import SkincareCabinetCompletionCoordinator
 
     skin_analysis_completion_handler = ImageAnalysisCompletionCoordinator(
         runtime_task_repo=task_repo,
@@ -323,6 +339,61 @@ async def build_container() -> AppContainer:
         )
     else:
         logger.warning("skin_diary Agent MQ producer disabled; generate_skin_diary will fail until enabled")
+
+    deep_research_mq_settings = make_agent_deep_research_mq_settings()
+    deep_research_mq_publisher = build_agent_deep_research_publisher(deep_research_mq_settings)
+    if deep_research_mq_publisher is not None:
+        skin_analysis_mq_publishers.append(deep_research_mq_publisher)
+        deep_research_mq_submitter = DeepResearchRequestedSubmitter(
+            deep_research_mq_publisher,
+            topic=deep_research_mq_settings.topic,
+        )
+        logger.info(
+            "deep_research Agent MQ producer started: driver={} topic={} client_id={}",
+            deep_research_mq_settings.driver,
+            deep_research_mq_settings.topic,
+            deep_research_mq_settings.producer_client_id,
+        )
+    else:
+        logger.warning("deep_research Agent MQ producer disabled; deep_research will fail until enabled")
+
+    skincare_cabinet_mq_settings = make_agent_skincare_cabinet_mq_settings()
+    skincare_cabinet_mq_publisher = build_agent_skincare_cabinet_publisher(skincare_cabinet_mq_settings)
+    if skincare_cabinet_mq_publisher is not None:
+        skin_analysis_mq_publishers.append(skincare_cabinet_mq_publisher)
+        skincare_cabinet_mq_submitter = SkincareCabinetRequestedSubmitter(
+            skincare_cabinet_mq_publisher,
+            topic=skincare_cabinet_mq_settings.topic,
+        )
+        logger.info(
+            "skincare_cabinet Agent MQ producer started: driver={} topic={} client_id={}",
+            skincare_cabinet_mq_settings.driver,
+            skincare_cabinet_mq_settings.topic,
+            skincare_cabinet_mq_settings.producer_client_id,
+        )
+    else:
+        logger.warning("skincare_cabinet Agent MQ producer disabled; research_skincare_product will fail until enabled")
+
+    skincare_cabinet_completion_handler = SkincareCabinetCompletionCoordinator(
+        runtime_task_repo=task_repo,
+        skincare_cabinet_service=skincare_cabinet_repo,
+        runtime=runtime,
+        obligation_repo=obligation_repo,
+        document_repo=doc_repo,
+    )
+    skincare_cabinet_status_worker = build_agent_skincare_cabinet_status_consumer(
+        skincare_cabinet_mq_settings,
+        runtime_task_repo=task_repo,
+        status_handler=skincare_cabinet_completion_handler,
+    )
+    if skincare_cabinet_status_worker is not None:
+        skin_analysis_mq_consumers.append(skincare_cabinet_status_worker)
+        worker_tasks.append(asyncio.create_task(skincare_cabinet_status_worker.run_forever()))
+        logger.info(
+            "skincare_cabinet Agent MQ status consumer started: topic={} group={}",
+            skincare_cabinet_mq_settings.topic,
+            skincare_cabinet_mq_settings.consumer_group,
+        )
     logger.info(
         "TaskQueue configured: type={} stream_prefix={} consumer_group={}",
         task_queue.__class__.__name__,
@@ -339,8 +410,6 @@ async def build_container() -> AppContainer:
         session_repo=repo,
         llm_cache_repo=llm_cache_repo,
         image_repo=image_repo,
-        crop_endpoint_url=_skin_diary_crop_url,
-        crop_timeout_s=_skin_diary_crop_timeout_s,
         runtime_task_repo=task_repo,
         skincare_cabinet_repo=skincare_cabinet_repo,
         weather_service=weather_service,
@@ -355,10 +424,10 @@ async def build_container() -> AppContainer:
         obligation_repo=obligation_repo,
         session_repo=repo,
         llm_cache_repo=llm_cache_repo,
-        endpoint_url=_deep_research_url,
         runtime_task_repo=task_repo,
         image_repo=image_repo,
         skin_profile_repo=skin_profile_repo,
+        deep_research_service=deep_research_service,
     )
     subagents = [skin_diary_subagent, deep_report_subagent]
 
@@ -383,7 +452,6 @@ async def build_container() -> AppContainer:
         action_usage_repo=action_usage_repo,
         completion_event_repo=completion_event_repo,
         skincare_cabinet_repo=skincare_cabinet_repo,
-        deep_report_repo=None,
         skin_profile_repo=skin_profile_repo,
         tenant_state_repo=tenant_state_repo,
         tool_invocation_store=tool_invocation_repo,
@@ -622,7 +690,6 @@ async def build_container() -> AppContainer:
     from simpleclaw.dream import DreamExecutor, DreamScheduler
     from Mojing.dream import MojingDreamSubagentRunner
     from Mojing.runtime.dream_monitor import MemoryLedgerDreamMonitor
-    from Mojing.runtime.triggered_monitor import WaitExternalTaskMonitor
     from Mojing.runtime.worker import TaskWorker
 
     postprocess_executors = {
@@ -712,8 +779,7 @@ async def build_container() -> AppContainer:
         MojingTaskStream.CABINET_PRODUCT,
         {
             "cabinet_product_research": make_cabinet_product_research_executor(
-                endpoint_url=_cabinet_import_url,
-                cabinet_repo=skincare_cabinet_repo,
+                mq_submitter=skincare_cabinet_mq_submitter,
             ),
             "cabinet_product_record": make_cabinet_product_record_executor(
                 cabinet_repo=skincare_cabinet_repo,
@@ -722,7 +788,7 @@ async def build_container() -> AppContainer:
     )
     deep_research_worker = _make_worker(
         MojingTaskStream.DEEP_RESEARCH,
-        {"deep_research": make_deep_research_executor(endpoint_url=_deep_research_url)},
+        {"deep_research": make_deep_research_executor(submitter=deep_research_mq_submitter)},
     )
     subagent_dispatch_worker = _make_worker(
         MojingTaskStream.SUBAGENT_DISPATCH,
@@ -731,7 +797,7 @@ async def build_container() -> AppContainer:
     background_worker = _make_worker(
         MojingTaskStream.BACKGROUND,
         {
-            "deep_research":    make_deep_research_executor(endpoint_url=_deep_research_url),
+            "deep_research":    make_deep_research_executor(submitter=deep_research_mq_submitter),
             "subagent_dispatch": make_subagent_dispatch_executor(subagent_store),
             "dream": DreamExecutor(
                 store=dream_repo,
@@ -768,24 +834,6 @@ async def build_container() -> AppContainer:
         admission_context_factory=dream_admission.build,
     )
 
-    wait_external_task_monitor = WaitExternalTaskMonitor(
-        runtime_task_repo=task_repo,
-        deep_report_repo=None,
-        skin_profile_repo=skin_profile_repo,
-        skincare_cabinet_repo=skincare_cabinet_repo,
-        image_repo=image_repo,
-        document_repo=doc_repo,
-        runtime=runtime,
-        activation_service=activation_service,
-        obligation_repo=obligation_repo,
-        cabinet_product_timeout_min=_cabinet_product_timeout_min,
-        deep_research_timeout_min=_deep_research_timeout_min,
-        claimed_by_values=(
-            cabinet_product_worker.consumer_name,
-            deep_research_worker.consumer_name,
-        ),
-    )
-
     worker_tasks.extend([
         asyncio.create_task(postprocess_worker.run(), name="worker-postprocess"),
         asyncio.create_task(obligation_extract_worker.run(), name="worker-obligation-extract"),
@@ -797,12 +845,11 @@ async def build_container() -> AppContainer:
         asyncio.create_task(subagent_dispatch_worker.run(), name="worker-subagent-dispatch"),
         asyncio.create_task(background_worker.run(), name="worker-background-legacy"),
         asyncio.create_task(dream_monitor.run(), name="worker-dream-monitor"),
-        asyncio.create_task(wait_external_task_monitor.run(), name="worker-wait-external-monitor"),
     ])
     logger.info(
         "TaskWorkers 已启动：postprocess / obligation_extract / image_analysis / memory_extract / "
         "skin_diary / cabinet_product / deep_research / subagent_dispatch / dream-monitor / "
-        "wait_external-monitor / background(legacy)"
+        "background(legacy)"
     )
 
     app_container = AppContainer(
@@ -825,7 +872,6 @@ async def build_container() -> AppContainer:
         runtime_task_repo=task_repo,
         image_repo=image_repo,
         skincare_cabinet_repo=skincare_cabinet_repo,
-        skin_diary_mq_submitter=skin_diary_mq_submitter,
         skin_profile_repo=skin_profile_repo,
         tenant_state_repo=tenant_state_repo,
         llm_cache_repo=llm_cache_repo,
@@ -837,6 +883,8 @@ async def build_container() -> AppContainer:
         dream_scheduler=dream_scheduler,
         memory_ledger_repo=memory_ledger_repo,
         skin_analysis_mq_submitter=skin_analysis_mq_submitter,
+        skin_diary_mq_submitter=skin_diary_mq_submitter,
+        deep_research_mq_submitter=deep_research_mq_submitter,
         mq_publishers=skin_analysis_mq_publishers,
         mq_consumers=skin_analysis_mq_consumers,
         worker_tasks=worker_tasks,
@@ -874,11 +922,18 @@ async def build_container() -> AppContainer:
         sessions=sessions,
         completion_event_repo=completion_event_repo,
     )
+    from Mojing.journey.progression import JourneyProgressionService
+    from Mojing.runtime.completions.deep_research import DeepResearchCompletionCoordinator
     from Mojing.runtime.completions.skin_diary import SkinDiaryCompletionCoordinator
 
+    journey_progression = JourneyProgressionService(
+        tenant_state_repo=tenant_state_repo,
+        sessions=sessions,
+    )
     skin_diary_completion_handler = SkinDiaryCompletionCoordinator(
         runtime_task_repo=task_repo,
         activation_service=activation_service,
+        journey_progression=journey_progression,
     )
     skin_diary_status_worker = build_agent_skin_diary_status_consumer(
         skin_diary_mq_settings,
@@ -892,6 +947,24 @@ async def build_container() -> AppContainer:
             "skin_diary Agent MQ status consumer started: topic={} group={}",
             skin_diary_mq_settings.topic,
             skin_diary_mq_settings.consumer_group,
+        )
+    deep_research_completion_handler = DeepResearchCompletionCoordinator(
+        runtime_task_repo=task_repo,
+        activation_service=activation_service,
+        deep_research_service=deep_research_service,
+    )
+    deep_research_status_worker = build_agent_deep_research_status_consumer(
+        deep_research_mq_settings,
+        runtime_task_repo=task_repo,
+        status_handler=deep_research_completion_handler,
+    )
+    if deep_research_status_worker is not None:
+        skin_analysis_mq_consumers.append(deep_research_status_worker)
+        worker_tasks.append(asyncio.create_task(deep_research_status_worker.run_forever()))
+        logger.info(
+            "deep_research Agent MQ status consumer started: topic={} group={}",
+            deep_research_mq_settings.topic,
+            deep_research_mq_settings.consumer_group,
         )
     app_container_ref["container"] = app_container
     return app_container

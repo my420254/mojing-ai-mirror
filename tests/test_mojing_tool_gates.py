@@ -111,15 +111,6 @@ class _TaskRepo:
         return self.tasks.get(task_type)
 
 
-class _ReportRepo:
-    def __init__(self, latest: dict | None = None) -> None:
-        self.latest = latest
-
-    async def find_latest(self, tenant_key: str) -> dict | None:
-        del tenant_key
-        return self.latest
-
-
 class _SkinProfileRepo:
     def __init__(self, profile: dict | None = None) -> None:
         self.profile = profile
@@ -324,7 +315,6 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
             document_repo=_DocRepo("## Learned Skin Profile\n- acne: mild"),
             image_repo=_ImageRepo(None),
             runtime_task_repo=_TaskRepo(),
-            deep_report_repo=_ReportRepo(),
         )
 
         decision = await service.check_deep_report("tenant-1")
@@ -339,7 +329,6 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
             image_repo=_ImageRepo(_today_utc_naive()),
             skin_profile_repo=_SkinProfileRepo({"profile_id": 1, "sync_status": "synced"}),
             runtime_task_repo=_TaskRepo({"image_analysis": {"status": "succeeded"}}),
-            deep_report_repo=_ReportRepo(),
         )
 
         decision = await service.check_deep_report("tenant-1")
@@ -362,7 +351,6 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
                 },
             ),
             runtime_task_repo=_TaskRepo({"image_analysis": {"status": "succeeded"}}),
-            deep_report_repo=_ReportRepo(),
         )
 
         decision = await service.check_deep_report("tenant-1")
@@ -382,8 +370,18 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
             ),
             image_repo=_ImageRepo(datetime(2026, 5, 2, 10, 0, 0)),
             skin_profile_repo=_SkinProfileRepo({"profile_id": 1, "sync_status": "synced"}),
-            runtime_task_repo=_TaskRepo({"image_analysis": {"status": "succeeded"}}),
-            deep_report_repo=_ReportRepo({"report_id": "r1", "create_time": "2026-05-02 10:00:00"}),
+            runtime_task_repo=_TaskRepo(
+                {
+                    "image_analysis": {"status": "succeeded"},
+                    str(MojingTaskType.DEEP_RESEARCH): {
+                        "status": "succeeded",
+                        "task_id": "r1",
+                        "business_ref_id": "r1",
+                        "completed_at": "2026-05-02 10:00:00",
+                    },
+                },
+                succeeded_task_types={str(MojingTaskType.IMAGE_ANALYSIS), str(MojingTaskType.DEEP_RESEARCH)},
+            ),
         )
 
         decision = await service.check_deep_report("tenant-1")
@@ -411,7 +409,6 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
                     "task_id": "dispatch-1",
                 }
             }),
-            deep_report_repo=_ReportRepo(),
         )
         gate = DeepReportGate(service)
         ctx = ToolInvocationContext(
@@ -431,6 +428,41 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(decision.reason, "deep_report_running")
         self.assertEqual(decision.phase, "queued")
 
+    async def test_gate_allows_deep_research_when_only_handoff_dispatch_is_running(self) -> None:
+        now = _today_utc_naive()
+        service = DeepReportReadiness(
+            document_repo=_DocRepo("## Learned Skin Profile\n- acne: mild"),
+            image_repo=_ImageRepo(
+                now,
+                latest_record={
+                    "job_id": "image-job-1",
+                    "status": "succeeded",
+                    "created_at": now,
+                    "updated_at": now,
+                },
+            ),
+            skin_profile_repo=_SkinProfileRepo({"profile_id": 1, "sync_status": "pending"}),
+            runtime_task_repo=_TaskRepo({
+                "subagent_dispatch:subagent_dispatch:deep_report:tenant-1": {
+                    "status": "running",
+                    "task_id": "dispatch-1",
+                }
+            }),
+        )
+        gate = DeepReportGate(service)
+        ctx = ToolInvocationContext(
+            call=ToolCall(id="1", name="deep_research", arguments={}),
+            tool=None,
+            tool_name="deep_research",
+            params={},
+            tenant_key="tenant-1",
+            session_key="deep_report:tenant-1",
+        )
+
+        decision = await gate.before_tool(ctx)
+
+        self.assertIsNone(decision)
+
     async def test_gate_dedupes_when_report_is_running(self) -> None:
         service = DeepReportReadiness(
             document_repo=_DocRepo("## Learned Skin Profile\n- acne: mild"),
@@ -440,7 +472,6 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
                 "image_analysis": {"status": "succeeded"},
                 "deep_research": {"status": "wait_external", "task_id": "task-1"},
             }),
-            deep_report_repo=_ReportRepo(),
         )
         gate = DeepReportGate(service)
         ctx = ToolInvocationContext(
@@ -449,6 +480,35 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
             tool_name="deep_report_chat",
             params={},
             tenant_key="tenant-1",
+        )
+
+        decision = await gate.before_tool(ctx)
+
+        self.assertIsNotNone(decision)
+        assert decision is not None
+        self.assertFalse(decision.allowed)
+        self.assertEqual(decision.action, "deduped")
+        self.assertEqual(decision.reason, "deep_report_running")
+        self.assertEqual(decision.phase, "wait_external")
+
+    async def test_gate_dedupes_deep_research_when_report_task_is_running(self) -> None:
+        service = DeepReportReadiness(
+            document_repo=_DocRepo("## Learned Skin Profile\n- acne: mild"),
+            image_repo=_ImageRepo(_today_utc_naive()),
+            skin_profile_repo=_SkinProfileRepo({"profile_id": 1, "sync_status": "synced"}),
+            runtime_task_repo=_TaskRepo({
+                "image_analysis": {"status": "succeeded"},
+                "deep_research": {"status": "wait_external", "task_id": "task-1"},
+            }),
+        )
+        gate = DeepReportGate(service)
+        ctx = ToolInvocationContext(
+            call=ToolCall(id="1", name="deep_research", arguments={}),
+            tool=None,
+            tool_name="deep_research",
+            params={},
+            tenant_key="tenant-1",
+            session_key="deep_report:tenant-1",
         )
 
         decision = await gate.before_tool(ctx)
@@ -474,7 +534,6 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
                 },
             ),
             runtime_task_repo=_TaskRepo({"image_analysis": {"status": "wait_external"}}),
-            deep_report_repo=_ReportRepo(),
         )
         gate = DeepReportGate(service)
         ctx = ToolInvocationContext(

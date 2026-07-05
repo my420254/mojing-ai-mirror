@@ -1,10 +1,7 @@
 from __future__ import annotations
 
-import json
-from types import SimpleNamespace
 import unittest
 
-from Mojing.api.routes.journey import journey_event
 from Mojing.journey.rules import record_journey_event
 
 
@@ -28,50 +25,7 @@ class _TenantStateRepo:
         }
 
 
-class _Sessions:
-    def __init__(self) -> None:
-        self.swaps: list[tuple[str, str]] = []
-
-    async def swap_tenant_overlay(self, tenant_key: str, stage: str) -> int:
-        self.swaps.append((tenant_key, stage))
-        return 1
-
-
-class _Request:
-    def __init__(self, payload: dict, repo: _TenantStateRepo, sessions: _Sessions | None = None) -> None:
-        self._payload = payload
-        self.app = SimpleNamespace(
-            state=SimpleNamespace(
-                container=SimpleNamespace(
-                    tenant_state_repo=repo,
-                    sessions=sessions,
-                ),
-            ),
-        )
-
-    async def json(self) -> dict:
-        return dict(self._payload)
-
-
 class JourneyRulesTest(unittest.IsolatedAsyncioTestCase):
-    async def test_explore_entered_promotes_novice_to_explore(self) -> None:
-        repo = _TenantStateRepo()
-
-        stage_before, stage_after = await record_journey_event(
-            repo,
-            "298",
-            "explore_entered",
-        )
-
-        self.assertEqual(stage_before, "novice")
-        self.assertEqual(stage_after, "explore")
-        self.assertEqual(repo.saved, [
-            ("298", {
-                "stage": "explore",
-                "milestones": {"explore_entered": True},
-            }),
-        ])
-
     async def test_skin_diary_generated_promotes_novice_to_explore(self) -> None:
         repo = _TenantStateRepo()
 
@@ -90,38 +44,21 @@ class JourneyRulesTest(unittest.IsolatedAsyncioTestCase):
             }),
         ])
 
-    async def test_explore_entered_is_idempotent_after_promotion(self) -> None:
+    async def test_skin_diary_generated_is_idempotent_after_promotion(self) -> None:
         repo = _TenantStateRepo({
             "stage": "explore",
-            "milestones": {"explore_entered": True},
+            "milestones": {"skin_diary_generated": True},
         })
 
         stage_before, stage_after = await record_journey_event(
             repo,
             "298",
-            "explore_entered",
+            "skin_diary_generated",
         )
 
         self.assertEqual(stage_before, "explore")
         self.assertEqual(stage_after, "explore")
         self.assertEqual(repo.saved, [])
-
-    async def test_journey_event_route_promotes_and_swaps_overlay(self) -> None:
-        repo = _TenantStateRepo()
-        sessions = _Sessions()
-
-        response = await journey_event(_Request(
-            {"tenant_key": "298", "event": "explore_entered"},
-            repo,
-            sessions,
-        ))
-        payload = json.loads(response.body)
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(payload["stage_before"], "novice")
-        self.assertEqual(payload["stage_after"], "explore")
-        self.assertTrue(payload["promoted"])
-        self.assertEqual(sessions.swaps, [("298", "explore")])
 
 
 if __name__ == "__main__":

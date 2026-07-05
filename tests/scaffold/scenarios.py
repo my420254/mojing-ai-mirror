@@ -199,31 +199,6 @@ class S03SkinDiarySubagent(ScenarioBase):
 
 
 # ------------------------------------------------------------------
-# S04: Journey 阶段升级
-# ------------------------------------------------------------------
-
-class S04JourneyPromotion(ScenarioBase):
-    name = "S04_journey_promotion"
-    description = "POST /journey/event → stage 升级为 explore"
-
-    async def run(self) -> ScenarioResult:
-        r = ScenarioResult(self.name)
-
-        before = await self.c.get_tenant_docs(self.uid)
-        stage_before = before.get("journey_stage", "novice")
-
-        result = await self.c.journey_event(self.uid, "explore_entered")
-        r.check("journey_event 接口返回 ok",
-                result.get("ok") is True,
-                f"result={result}")
-        r.check("阶段已升级（promoted=true 或 stage 变化）",
-                result.get("promoted") is True or result.get("stage_after") != stage_before,
-                f"stage_before={stage_before} stage_after={result.get('stage_after')}")
-
-        return r
-
-
-# ------------------------------------------------------------------
 # S05: Admin Prompt 读写
 # ------------------------------------------------------------------
 
@@ -277,5 +252,4 @@ ALL_SCENARIOS: list[type[ScenarioBase]] = [
     S01MainAgentBasic,
     S02MainAgentMultiTurn,
     S03SkinDiarySubagent,
-    S04JourneyPromotion,
 ]

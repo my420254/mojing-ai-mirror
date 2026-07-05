@@ -115,6 +115,11 @@ class DeepReportChatTool(Tool):
                 "allow_natural_reply_only_on": ["deferred", "deduped", "failed"],
                 "forbid_claiming_completion_without_tool": True,
             })
+            if not self._media:
+                latest_image_task = await self._latest_succeeded_image_analysis_task()
+                source_task_id = str((latest_image_task or {}).get("task_id") or "").strip()
+                if source_task_id:
+                    handoff_contract["source_task_id"] = source_task_id
         dispatch_message = _handoff_message(query) if intent == "handoff" else query
         return TaskEnvelope(
             task_type=MojingTaskType.SUBAGENT_DISPATCH,

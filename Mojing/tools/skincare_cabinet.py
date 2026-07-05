@@ -13,7 +13,7 @@ from Mojing.runtime.task_types import MojingTaskType
 from Mojing.runtime.tool_runtime.results import json_tool_result, tool_no_change, tool_submitted
 from Mojing.storage.image_repo import ImageRepository
 from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
-from Mojing.storage.skincare_cabinet_repo import SkincareCabinetRepository
+from Mojing.services.skincare_cabinet import SkincareCabinetServiceClient
 
 
 def _normalize_usage_status(value: str | None) -> str | None:
@@ -221,7 +221,7 @@ class ConfirmSkincareCabinetRecordTool(Tool):
     tool_category = "sync_write"
     read_only = False
 
-    def __init__(self, *, cabinet_repo: SkincareCabinetRepository) -> None:
+    def __init__(self, *, cabinet_repo: SkincareCabinetServiceClient) -> None:
         self._cabinet_repo = cabinet_repo
         self._tenant_key = "__default__"
 
@@ -310,7 +310,7 @@ class LookupSkincareCabinetProductStatusTool(Tool):
     def __init__(
         self,
         *,
-        cabinet_repo: SkincareCabinetRepository,
+        cabinet_repo: SkincareCabinetServiceClient,
         runtime_task_repo: RuntimeTaskRepository,
     ) -> None:
         self._cabinet_repo = cabinet_repo
@@ -465,7 +465,7 @@ class ListSkincareCabinetProductsTool(Tool):
     tool_category = "sync_read"
     read_only = True
 
-    def __init__(self, *, cabinet_repo: SkincareCabinetRepository) -> None:
+    def __init__(self, *, cabinet_repo: SkincareCabinetServiceClient) -> None:
         self._cabinet_repo = cabinet_repo
         self._tenant_key = "__default__"
 

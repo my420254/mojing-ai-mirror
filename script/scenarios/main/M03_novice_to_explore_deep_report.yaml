@@ -69,7 +69,9 @@ turns:
           status: succeeded
       - user_md_contains: "## Learned Skin Profile"
       - runtime_task_created: skin_diary_generation
-      - skin_diary_result_created: true
+      - runtime_task_status:
+          task_type: skin_diary_generation
+          status: succeeded
     hard_assertions:
       - reply_non_empty: true
       - first_token_non_empty: true
@@ -78,7 +80,9 @@ turns:
           status: succeeded
       - user_md_contains: "## Learned Skin Profile"
       - runtime_task_created: skin_diary_generation
-      - skin_diary_result_created: true
+      - runtime_task_status:
+          task_type: skin_diary_generation
+          status: succeeded
 
   - user: "[scenario_action] wait for image-analysis activation"
     phase: setup

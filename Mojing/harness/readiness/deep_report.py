@@ -36,7 +36,6 @@ class DeepReportReadiness:
         skin_profile_repo: "SkinProcessorProfileService | None" = None,
         image_analysis_readiness: "ImageAnalysisReadiness | None" = None,
         runtime_task_repo: "RuntimeTaskRepository | None" = None,
-        deep_report_repo: Any | None = None,
         timezone_name: str = "Asia/Shanghai",
     ) -> None:
         self._document_repo = document_repo
@@ -48,9 +47,25 @@ class DeepReportReadiness:
             timezone_name=timezone_name,
         )
         self._runtime_task_repo = runtime_task_repo
-        self._deep_report_repo = deep_report_repo
 
     async def check_deep_report(self, tenant_key: str) -> CapabilityDecision:
+        """Compatibility alias for the main-agent deep_report_chat handoff gate."""
+        return await self.check_deep_report_handoff(tenant_key)
+
+    async def check_deep_report_handoff(self, tenant_key: str) -> CapabilityDecision:
+        """Check whether the main agent may hand off into the deep report subagent."""
+        return await self._check_deep_report(tenant_key, include_dispatch_running=True)
+
+    async def check_deep_research_generation(self, tenant_key: str) -> CapabilityDecision:
+        """Check whether the deep report subagent may submit the external task."""
+        return await self._check_deep_report(tenant_key, include_dispatch_running=False)
+
+    async def _check_deep_report(
+        self,
+        tenant_key: str,
+        *,
+        include_dispatch_running: bool,
+    ) -> CapabilityDecision:
         tenant_key = str(tenant_key or "").strip()
         if not tenant_key:
             return CapabilityDecision(
@@ -88,7 +103,7 @@ class DeepReportReadiness:
         facts["user_md_updated_at"] = user_meta.get("updated_at") if user_meta else None
         facts["user_md_content_hash"] = user_meta.get("content_hash") if user_meta else None
 
-        latest_report = await self._latest_deep_report(tenant_key, deep_task)
+        latest_report = await self._latest_deep_report(tenant_key)
         facts["latest_deep_report_at"] = _report_time(latest_report)
         facts["latest_deep_report_id"] = latest_report.get("report_id") if latest_report else None
         facts["user_md_updated_after_latest_report"] = is_after(
@@ -108,7 +123,7 @@ class DeepReportReadiness:
                 ),
                 facts=facts,
             )
-        if dispatch_status in ACTIVE_STATUSES:
+        if include_dispatch_running and dispatch_status in ACTIVE_STATUSES:
             return CapabilityDecision(
                 allowed=False,
                 capability="deep_report",
@@ -188,22 +203,19 @@ class DeepReportReadiness:
     async def _latest_deep_report(
         self,
         tenant_key: str,
-        deep_task: dict[str, Any] | None = None,
     ) -> dict[str, Any] | None:
-        if self._deep_report_repo is None:
+        if self._runtime_task_repo is None:
             return None
-        latest = await self._deep_report_repo.find_latest(tenant_key)
-        report_user_id = _payload_user_id(deep_task)
-        if latest is None and report_user_id and report_user_id != tenant_key:
-            latest = await self._deep_report_repo.find_latest(report_user_id)
-        return latest
-
-
-def _payload_user_id(task: dict[str, Any] | None) -> str:
-    payload = (task or {}).get("payload")
-    if not isinstance(payload, dict):
-        return ""
-    return str(payload.get("user_id") or "").strip()
+        task = await self._runtime_task_repo.find_latest_succeeded_task_for(
+            tenant_key=tenant_key,
+            task_type=MojingTaskType.DEEP_RESEARCH,
+        )
+        if task is None:
+            return None
+        return {
+            "report_id": task.get("business_ref_id") or task.get("task_id"),
+            "create_time": task.get("completed_at") or task.get("updated_at") or task.get("created_at"),
+        }
 
 
 def _report_time(report: dict[str, Any] | None) -> str | None:

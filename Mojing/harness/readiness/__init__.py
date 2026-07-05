@@ -30,7 +30,6 @@ class CapabilityReadinessService:
         image_repo: "ImageRepository | None" = None,
         skin_profile_repo: "SkinProcessorProfileService | None" = None,
         runtime_task_repo: "RuntimeTaskRepository | None" = None,
-        deep_report_repo: object | None = None,
         timezone_name: str = "Asia/Shanghai",
     ) -> None:
         self.deep_report = DeepReportReadiness(
@@ -44,7 +43,6 @@ class CapabilityReadinessService:
                 timezone_name=timezone_name,
             ),
             runtime_task_repo=runtime_task_repo,
-            deep_report_repo=deep_report_repo,
             timezone_name=timezone_name,
         )
 

@@ -48,7 +48,10 @@ class DeepReportGate:
         if ctx.tool_name not in _DEEP_REPORT_TOOLS:
             return None
         tenant_key = str(ctx.tenant_key or ctx.metadata.get("tenant_key") or "").strip()
-        decision = await self._readiness.check_deep_report(tenant_key)
+        if ctx.tool_name == "deep_research":
+            decision = await self._readiness.check_deep_research_generation(tenant_key)
+        else:
+            decision = await self._readiness.check_deep_report_handoff(tenant_key)
         if decision.allowed:
             return None
         return _to_gate_decision(decision)

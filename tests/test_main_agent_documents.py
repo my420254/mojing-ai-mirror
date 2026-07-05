@@ -35,7 +35,6 @@ class MainAgentDocumentsTest(unittest.IsolatedAsyncioTestCase):
         )
         agent._image_repo = _ImageRepo()
         agent._runtime_task_repo = None
-        agent._deep_report_repo = None
 
         builder = ContextBuilder(
             [],

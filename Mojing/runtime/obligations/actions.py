@@ -54,6 +54,7 @@ def build_obligation_runtime_task(
             profile_id=profile_id,
             source_task_id=source_task_id,
             user_profile=user_profile,
+            skin_profile_context=skin_profile_context,
         )
     if action_type == ACTION_CONFIRM_SKINCARE_CABINET_RECORD:
         return _build_cabinet_product_record_task(
@@ -142,6 +143,7 @@ def _build_deep_report_task(
     profile_id: int | str | None,
     source_task_id: str,
     user_profile: str = "",
+    skin_profile_context: dict[str, Any] | None = None,
 ) -> ObligationRuntimeTask | None:
     obligation_id = str(obligation.get("obligation_id") or "").strip()
     if not obligation_id:
@@ -163,17 +165,14 @@ def _build_deep_report_task(
     user_query = str(payload.get("user_query") or "").strip()
     if not user_query:
         user_query = evidence_text or "用户之前要求在图片分析完成后生成深度分析报告。"
-    context_note = _compact_json({
-        "obligation_id": obligation_id,
-        "source_task_id": source_task_id,
-        "profile_id": str(profile_id or ""),
-    })
     user_profile = str(user_profile or "").strip()
-    parts = [f"用户当前问题：{user_query}"]
-    if user_profile:
-        parts.append(f"用户画像：\n{user_profile}")
-    parts.append(f"系统待办上下文：{context_note}")
-    user_query = "\n\n".join(parts)[:4000]
+    user_query = user_query[:4000]
+    skin_context = dict(skin_profile_context or {})
+    source_image_url = str(
+        skin_context.get("source_image_url")
+        or skin_context.get("image_url")
+        or ""
+    ).strip()
 
     task_id = f"obl_{obligation_id}"[:64]
     task = TaskEnvelope(
@@ -186,6 +185,9 @@ def _build_deep_report_task(
             "session_id": origin_session_key,
             "origin_session_key": origin_session_key,
             "user_query": user_query,
+            "user_md": user_profile,
+            "source_image_url": source_image_url,
+            "image_analysis_task_id": source_task_id,
             "trace_id": trace_id,
             "profile_id": profile_id,
             "source_task_id": source_task_id,

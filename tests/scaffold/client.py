@@ -146,15 +146,6 @@ class ScaffoldClient:
             )
             return r.status_code == 204
 
-    async def journey_event(self, tenant_key: str, event: str) -> dict:
-        async with httpx.AsyncClient(timeout=10) as client:
-            r = await client.post(
-                f"{self._base}/journey/event",
-                json={"tenant_key": tenant_key, "event": event},
-            )
-            r.raise_for_status()
-            return r.json()
-
     async def health(self) -> bool:
         try:
             async with httpx.AsyncClient(timeout=5) as client:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 
@@ -23,10 +24,6 @@ _JOURNEY_DIR = _WORKSPACE / " journey"   # App 阶段策略目录（注意前置
 _COMPLIANCE_FILE = "compliance.md"
 _DEVICE_PROMPT_DIR = _WORKSPACE / "device"
 _DEVICE_JOURNEY_DIR = _DEVICE_PROMPT_DIR / "journey"
-
-
-def make_deep_research_url() -> str:
-    return os.environ["MOJING_DEEP_RESEARCH_URL"]
 
 
 def make_agent_skin_analysis_mq_settings() -> AgentKafkaMqSettings:
@@ -86,6 +83,62 @@ def make_agent_skin_diary_mq_settings() -> AgentKafkaMqSettings:
     )
 
 
+def make_agent_deep_research_mq_settings() -> AgentKafkaMqSettings:
+    base = make_agent_skin_analysis_mq_settings()
+    return AgentKafkaMqSettings(
+        driver=base.driver,
+        bootstrap_servers=base.bootstrap_servers,
+        consumer_group=os.getenv("AGENT_DEEP_RESEARCH_KAFKA_CONSUMER_GROUP", base.consumer_group).strip(),
+        producer_client_id=os.getenv(
+            "AGENT_DEEP_RESEARCH_KAFKA_PRODUCER_CLIENT_ID",
+            f"{base.producer_client_id}-deep-research",
+        ).strip(),
+        consumer_client_id=os.getenv(
+            "AGENT_DEEP_RESEARCH_KAFKA_CONSUMER_CLIENT_ID",
+            f"{base.consumer_client_id}-deep-research",
+        ).strip(),
+        topic=os.getenv("AGENT_DEEP_RESEARCH_TOPIC", "deep_research").strip() or "deep_research",
+        security_protocol=base.security_protocol,
+        sasl_mechanism=base.sasl_mechanism,
+        username=base.username,
+        password=base.password,
+        ssl_ca_location=base.ssl_ca_location,
+        ssl_verify=base.ssl_verify,
+        request_timeout_s=base.request_timeout_s,
+        poll_timeout_s=base.poll_timeout_s,
+        batch_max_messages=base.batch_max_messages,
+        auto_offset_reset=base.auto_offset_reset,
+    )
+
+
+def make_agent_skincare_cabinet_mq_settings() -> AgentKafkaMqSettings:
+    base = make_agent_skin_analysis_mq_settings()
+    return AgentKafkaMqSettings(
+        driver=base.driver,
+        bootstrap_servers=base.bootstrap_servers,
+        consumer_group=os.getenv("AGENT_SKINCARE_CABINET_KAFKA_CONSUMER_GROUP", base.consumer_group).strip(),
+        producer_client_id=os.getenv(
+            "AGENT_SKINCARE_CABINET_KAFKA_PRODUCER_CLIENT_ID",
+            f"{base.producer_client_id}-skincare-cabinet",
+        ).strip(),
+        consumer_client_id=os.getenv(
+            "AGENT_SKINCARE_CABINET_KAFKA_CONSUMER_CLIENT_ID",
+            f"{base.consumer_client_id}-skincare-cabinet",
+        ).strip(),
+        topic=os.getenv("AGENT_SKINCARE_CABINET_TOPIC", "skincare_cabinet").strip() or "skincare_cabinet",
+        security_protocol=base.security_protocol,
+        sasl_mechanism=base.sasl_mechanism,
+        username=base.username,
+        password=base.password,
+        ssl_ca_location=base.ssl_ca_location,
+        ssl_verify=base.ssl_verify,
+        request_timeout_s=base.request_timeout_s,
+        poll_timeout_s=base.poll_timeout_s,
+        batch_max_messages=base.batch_max_messages,
+        auto_offset_reset=base.auto_offset_reset,
+    )
+
+
 def _env_bool(key: str, default: bool) -> bool:
     value = os.getenv(key)
     if value is None or str(value).strip() == "":
@@ -120,12 +173,26 @@ def make_cabinet_import_url() -> str:
     ).strip()
 
 
-def make_skin_diary_crop_url() -> str:
-    return os.getenv("SKIN_DIARY_CROP_ENDPOINT_URL", "").strip()
+def make_skincare_cabinet_service_base_url() -> str:
+    value = (
+        os.getenv("SKINCARE_CABINET_SERVICE_BASE_URL")
+        or os.getenv("SKINVAULT_SERVICE_BASE_URL")
+        or ""
+    ).strip().rstrip("/")
+    if value:
+        return value
+
+    legacy_import_url = make_cabinet_import_url()
+    if "/api/" not in legacy_import_url:
+        return legacy_import_url.rstrip("/")
+    parsed = urlsplit(legacy_import_url)
+    if not parsed.scheme or not parsed.netloc:
+        return ""
+    return f"{parsed.scheme}://{parsed.netloc}"
 
 
-def make_skin_diary_crop_timeout_s() -> int:
-    return max(1, int(os.getenv("SKIN_DIARY_CROP_TIMEOUT_S", "20")))
+def make_skincare_cabinet_service_timeout_s() -> float:
+    return max(1.0, float(os.getenv("SKINCARE_CABINET_SERVICE_TIMEOUT_S", "5")))
 
 
 def make_skin_diary_service_base_url() -> str:
@@ -144,12 +211,12 @@ def make_skin_processor_service_timeout_s() -> float:
     return max(1.0, float(os.getenv("SKIN_PROCESSOR_SERVICE_TIMEOUT_S", "5")))
 
 
-def make_cabinet_product_research_timeout_min() -> int:
-    return max(1, int(os.getenv("CABINET_PRODUCT_RESEARCH_TIMEOUT_MIN", "3")))
+def make_deep_research_service_base_url() -> str:
+    return os.getenv("DEEP_RESEARCH_SERVICE_BASE_URL", "").strip().rstrip("/")
 
 
-def make_deep_research_timeout_min() -> int:
-    return max(1, int(os.getenv("DEEP_RESEARCH_TIMEOUT_MIN", "30")))
+def make_deep_research_service_timeout_s() -> float:
+    return max(1.0, float(os.getenv("DEEP_RESEARCH_SERVICE_TIMEOUT_S", "5")))
 
 
 def make_device_command_url() -> str:

@@ -1,18 +1,9 @@
-"""Deep report context and attention providers.
-
-This module mirrors the skin diary sub-agent shape: the sub-agent only wires
-provider groups, while this module owns deep-report-specific DB reads and
-wording.
-"""
+"""Deep report context and attention providers."""
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
-from datetime import datetime
 from typing import TYPE_CHECKING, Any
-
-from loguru import logger
 
 from simpleclaw.context.providers import (
     AttentionPacket,
@@ -23,17 +14,17 @@ from simpleclaw.context.providers import (
 from Mojing.context.providers import DocumentContextProvider, DocumentContextSpec
 from Mojing.harness.readiness.base import normalize_status
 from Mojing.runtime.task_types import MojingTaskType
+from Mojing.services.deep_research import compact_deep_research_content
 
 if TYPE_CHECKING:
+    from Mojing.services.deep_research import DeepResearchServiceClient
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
 
 
-_MAX_TEXT = 900
-_MAX_LIST_ITEMS = 8
-_MAX_DEPTH = 4
-_REPORT_BLOCKING_STATUSES = {"queued", "running", "wait_external", "failed"}
+_ACTIVE_DEEP_RESEARCH_STATUSES = {"queued", "running", "wait_external"}
 
-def deep_report_document_provider(document_repo) -> DocumentContextProvider:
+
+def deep_report_document_provider(document_repo: Any) -> DocumentContextProvider:
     """Dynamic tenant documents used by the deep report sub-agent."""
 
     return DocumentContextProvider(
@@ -47,41 +38,36 @@ def deep_report_document_provider(document_repo) -> DocumentContextProvider:
 
 
 @dataclass(slots=True)
-class DeepReportContextProvider:
-    """Inject the selected/latest deep report, without stale-report leakage."""
+class DeepReportResultContextProvider:
+    """Inject the latest DeepResearch result as lightweight dynamic context."""
 
-    report_repo: Any | None = None
     runtime_task_repo: "RuntimeTaskRepository | None" = None
-    source: str = "deep_report"
+    deep_research_service: "DeepResearchServiceClient | None" = None
+    source: str = "deep_report_result"
 
     async def collect_dynamic_context(
         self,
         ctx: ContextBuildContext,
     ) -> list[ContextSection]:
-        report_id = str(ctx.metadata.get("report_id") or "").strip()
-
-        if not report_id:
-            task = await self._latest_task(ctx.tenant_key)
-            status = _task_status(task)
-            if status in _REPORT_BLOCKING_STATUSES:
-                return []
-
-        report = await self._load_report(ctx.tenant_key, report_id=report_id)
-        if report is None:
+        latest_task = await self._latest_deep_research_task(ctx.tenant_key)
+        generation_active = _task_status(latest_task) in _ACTIVE_DEEP_RESEARCH_STATUSES
+        result_task = await self._result_task(
+            tenant_key=ctx.tenant_key,
+            latest_task=latest_task,
+            generation_active=generation_active,
+        )
+        if result_task is None:
             return []
 
-        sections = [
-            _format_deep_report_session_state(report),
-            _format_deep_report_freshness(report),
-            _format_deep_report(report),
-        ]
-        return [
-            ContextSection(content=section, source=self.source)
-            for section in sections
-            if section and section.strip()
-        ]
+        content = await self._external_content(ctx.tenant_key, result_task)
+        if not content:
+            return []
+        formatted = _format_deep_report_result(content, generation_active=generation_active)
+        if not formatted.strip():
+            return []
+        return [ContextSection(content=formatted, source=self.source)]
 
-    async def _latest_task(self, tenant_key: str) -> dict[str, Any] | None:
+    async def _latest_deep_research_task(self, tenant_key: str) -> dict[str, Any] | None:
         if self.runtime_task_repo is None:
             return None
         try:
@@ -89,33 +75,59 @@ class DeepReportContextProvider:
                 tenant_key=tenant_key,
                 task_type=MojingTaskType.DEEP_RESEARCH,
             )
-        except Exception as exc:
-            logger.warning("deep_report context fetch runtime task failed: tenant={} err={}", tenant_key, exc)
+        except Exception:
             return None
 
-    async def _load_report(
-        self,
-        tenant_key: str,
-        *,
-        report_id: str,
-    ) -> dict[str, Any] | None:
-        if self.report_repo is None:
+    async def _latest_succeeded_deep_research_task(self, tenant_key: str) -> dict[str, Any] | None:
+        if self.runtime_task_repo is None:
             return None
-        if report_id:
-            try:
-                return await self.report_repo.find_by_report_id_full(tenant_key, report_id)
-            except Exception as exc:
-                logger.warning(
-                    "deep_report find_by_report_id_full failed: tenant={} report_id={} err={}",
-                    tenant_key, report_id, exc,
-                )
-                return None
-
+        finder = getattr(self.runtime_task_repo, "find_latest_succeeded_task_for", None)
+        if finder is None:
+            return None
         try:
-            return await self.report_repo.find_latest_full(tenant_key)
-        except Exception as exc:
-            logger.warning("deep_report find_latest_full failed: tenant={} err={}", tenant_key, exc)
+            return await finder(
+                tenant_key=tenant_key,
+                task_type=MojingTaskType.DEEP_RESEARCH,
+            )
+        except Exception:
             return None
+
+    async def _result_task(
+        self,
+        *,
+        tenant_key: str,
+        latest_task: dict[str, Any] | None,
+        generation_active: bool,
+    ) -> dict[str, Any] | None:
+        if generation_active:
+            return await self._latest_succeeded_deep_research_task(tenant_key)
+        if _task_status(latest_task) == "succeeded":
+            return latest_task
+        return await self._latest_succeeded_deep_research_task(tenant_key)
+
+    async def _external_content(self, tenant_key: str, task: dict[str, Any]) -> dict[str, Any]:
+        compact = _compact_from_task_output(task)
+        if compact:
+            return compact
+        if self.deep_research_service is None:
+            return {}
+        task_id = _text(task.get("task_id"))
+        payload = _dict(task.get("payload") or task.get("payload_json") or task.get("input_json"))
+        session_id = _text(
+            payload.get("session_id")
+            or payload.get("origin_session_key")
+            or task.get("session_key")
+        )
+        message_id = _text(payload.get("message_id") or payload.get("source_message_id") or task.get("message_id"))
+        if not task_id or not tenant_key or not session_id or not message_id:
+            return {}
+        raw = await self.deep_research_service.get_service_content(
+            task_id=task_id,
+            user_id=tenant_key,
+            session_id=session_id,
+            message_id=message_id,
+        )
+        return compact_deep_research_content(raw)
 
 
 @dataclass(slots=True)
@@ -142,7 +154,7 @@ class DeepReportHandoffContractAttentionProvider:
             content = (
                 "【当前深度报告转交】主 Agent 把用户这句话转交给深度报告助手继续回答。"
                 f"当前意图是 {intent}。"
-                "请基于已注入的用户画像、当前可用深度报告和用户原话回答。"
+                "请基于已注入的用户画像、当前可用工具状态和用户原话回答。"
                 "不要主动调用 `deep_research`。"
             )
             return [AttentionPacket(
@@ -194,463 +206,52 @@ def _format_soul_document(content: str) -> str:
     )
 
 
-def _format_deep_report_session_state(report: dict[str, Any]) -> str:
-    report_id = str(report.get("report_id") or "").strip()
-    suffix = f"报告 ID：{report_id}。" if report_id else ""
-    return (
-        "【深度报告会话状态】报告已完成，当前会话应解读这份报告。"
-        f"{suffix}"
-        "如果用户问报告里的问题，直接基于报告回答；"
-        "不要再说正在安排、生成、调取报告，也不要主动收集生成前信息。"
-    )
-
-
-def _format_deep_report_freshness(report: dict[str, Any]) -> str:
-    raw = str(report.get("create_time") or report.get("update_time") or "").strip()
-    if not raw:
-        return (
-            "当前已读取到一份可用的深度分析报告。"
-            "如果用户问报告内容/解读，可以基于这份报告回答；"
-            "如果用户问生成进度、刷新或重新生成，必须以运行任务状态或工具返回为准，"
-            "不要把这份报告当成新任务完成。"
-        )
-
-    parsed: datetime | None = None
-    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"):
-        try:
-            parsed = datetime.strptime(raw, fmt)
-            break
-        except ValueError:
-            continue
-    if parsed is None:
-        return (
-            f"当前可用深度分析报告生成时间：{raw}。"
-            "如果用户问报告内容/解读，可以基于这份报告回答；"
-            "如果用户问生成进度、刷新或重新生成，必须以运行任务状态或工具返回为准。"
-        )
-
-    days = (datetime.now().date() - parsed.date()).days
-    if days <= 0:
-        return (
-            f"当前可用深度分析报告：今天生成（{raw}）。"
-            "如果用户问报告内容/解读，可以基于这份报告回答；"
-            "如果用户问生成进度、刷新或重新生成，必须以运行任务状态或工具返回为准，"
-            "不要把这份报告当成新任务完成。"
-        )
-
-    freshness = "昨天生成" if days == 1 else f"{days}天前生成"
-    return (
-        f"当前可用深度分析报告：{freshness}（{raw}）。"
-        "如果用户问报告内容/解读，可以说明这是历史报告并基于它回答；"
-        "如果用户问今天最新状态、生成进度、刷新或重新生成，不要把这份历史报告说成当前新报告，"
-        "请以运行任务状态或工具 gate 为准。"
-    )
-
-
-def _format_deep_report(report: dict[str, Any]) -> str:
+def _format_deep_report_result(content: dict[str, Any], *, generation_active: bool) -> str:
     lines = ["【当前可用深度分析报告】"]
-    report_id = str(report.get("report_id") or "").strip()
-    if report_id:
-        lines.append(f"报告 ID：{report_id}")
-    if report.get("create_time"):
-        lines.append(f"生成时间：{report['create_time']}")
-
-    overview = _merge_overview(
-        slow=report.get("slow_overview"),
-        agent=report.get("agent_overview"),
-    )
-    decode = _merge_decode(
-        slow=report.get("slow_decode"),
-        deep=report.get("deep_decode"),
-        agent=report.get("agent_decode"),
-    )
-    secret = _merge_secret(
-        deep=report.get("deep_secret"),
-        agent=report.get("agent_secret"),
-    )
-
-    radar_lines = _format_report_radar(overview)
-    if radar_lines:
-        lines.append("\n【五维状态】")
-        lines.extend(radar_lines)
-
-    skin_line = _format_report_skin_attribute(overview)
-    if skin_line:
-        lines.append("\n【肤质画像】")
-        lines.append(skin_line)
-
-    signal_lines = _format_report_signals(decode)
-    if signal_lines:
-        lines.append("\n【重点信号】")
-        lines.extend(signal_lines)
-
-    care_lines = _format_report_care_directions(secret)
-    if care_lines:
-        lines.append("\n【长期护理方向】")
-        lines.extend(care_lines)
-
+    if generation_active:
+        lines.append("当前还有一份新的深度报告正在生成中；以下是最近一份已完成报告的轻量摘要。")
+    title = _text(content.get("title"))
+    summary = _text(content.get("summary"))
+    content_date = _text(content.get("content_date"))
+    version = _text(content.get("version"))
+    markdown_preview = _text(content.get("content_markdown_preview"))
+    selected_preview = _text(content.get("selected_content_preview"))
+    if title:
+        lines.append(f"- 标题：{title}")
+    if content_date:
+        lines.append(f"- 报告日期：{content_date}")
+    if version:
+        lines.append(f"- 版本：{version}")
+    if summary:
+        lines.append(f"- 摘要：{summary}")
+    if markdown_preview:
+        lines.append("\n报告正文预览：")
+        lines.append(markdown_preview[:1500])
+    if selected_preview:
+        lines.append("\n报告裁剪内容：")
+        lines.append(selected_preview[:5000])
+    lines.append("\n使用要求：如果用户询问已有深度报告，可以基于以上内容回答；如果用户明确要求生成新版，仍需调用 `deep_research`。")
     return "\n".join(lines)
 
 
-def _format_report_radar(overview: dict[str, Any]) -> list[str]:
-    items = overview.get("radarDimensions")
-    if not isinstance(items, list):
-        return []
-
-    lines: list[str] = []
-    for item in items:
-        if not isinstance(item, dict):
-            continue
-        name = _short_text(item.get("name") or item.get("dimensionName") or item.get("dimensionCode"), limit=12)
-        if not name:
-            continue
-        level = _short_text(
-            item.get("status") or item.get("level") or item.get("score") or item.get("statusType"),
-            limit=12,
-        )
-        image_desc = _short_text(item.get("imageDesc") or item.get("desc"), limit=28)
-        parts = [part for part in (level, image_desc) if part]
-        lines.append(f"- {name}：{'，'.join(parts)}" if parts else f"- {name}")
-    return lines
-
-
-def _format_report_skin_attribute(overview: dict[str, Any]) -> str:
-    skin_attr = _coerce_dict(overview.get("skinAttribute"))
-    if not skin_attr:
-        return ""
-
-    parts = [
-        _short_attr(skin_attr.get("stage")),
-        _short_attr(skin_attr.get("toneType") or skin_attr.get("tone")),
-        _short_attr(skin_attr.get("oilType")),
-        _short_text(skin_attr.get("oilDesc") or skin_attr.get("desc"), limit=28),
-    ]
-    parts = [part for part in parts if part]
-    return f"- {'，'.join(parts)}" if parts else ""
-
-
-def _format_report_signals(decode: dict[str, Any]) -> list[str]:
-    items = decode.get("signals")
-    if not isinstance(items, list):
-        return []
-
-    lines: list[str] = []
-    for item in items:
-        if not isinstance(item, dict):
-            continue
-        label = _short_text(item.get("name") or item.get("signalCode") or item.get("label"), limit=12)
-        if not label:
-            continue
-        location = _short_text(
-            item.get("locationText") or _join_list_text(item.get("areas"), sep="、"),
-            limit=32,
-        )
-        detail, care = _signal_detail_and_care(item)
-        parts = [part for part in (location, detail, care) if part]
-        lines.append(f"- {label}：{'；'.join(parts)}" if parts else f"- {label}")
-    return lines
-
-
-def _format_report_care_directions(secret: dict[str, Any]) -> list[str]:
-    mapping = (
-        ("早上", secret.get("morningTitle")),
-        ("晚上", secret.get("eveningTitle")),
-        ("内调", secret.get("internalTitle")),
-    )
-    lines = []
-    for label, value in mapping:
-        text = _short_text(value, limit=36)
-        if text:
-            lines.append(f"- {label}：{text}")
-    return lines
-
-
-def _signal_detail_and_care(item: dict[str, Any]) -> tuple[str, str]:
-    detail = _short_text(
-        item.get("imageDesc")
-        or item.get("aiLevelDetail")
-        or item.get("levelDetail")
-        or item.get("desc"),
-        limit=30,
-    )
-    care = _short_text(
-        item.get("careSuggestion")
-        or item.get("care_suggestion")
-        or item.get("suggestion")
-        or item.get("care"),
-        limit=22,
-    )
-
-    if detail and "；" in detail:
-        left, _, right = detail.partition("；")
-        detail = _short_text(left, limit=30)
-        care = care or _short_text(right, limit=22)
-    return detail, care
-
-
-def _short_attr(value: Any) -> str:
-    if isinstance(value, dict):
-        return _short_text(value.get("name") or value.get("label") or value.get("value"), limit=16)
-    return _short_text(value, limit=16)
-
-
-def _join_list_text(value: Any, *, sep: str) -> str:
-    if not isinstance(value, list):
-        return ""
-    texts = []
-    for item in value:
-        if isinstance(item, dict):
-            text = item.get("label") or item.get("name") or item.get("area")
-        else:
-            text = item
-        text = _short_text(text, limit=16)
-        if text:
-            texts.append(text)
-    return sep.join(texts)
-
-
-def _short_text(value: Any, *, limit: int) -> str:
-    text = " ".join(str(value or "").split()).strip()
-    if not text:
-        return ""
-    text = text.replace("✨", "").replace("～", "").strip()
-    return text if len(text) <= limit else text[:limit]
-
-
-def _merge_overview(*, slow: Any, agent: Any) -> dict[str, Any]:
-    slow_o = _coerce_dict(slow)
-    agent_o = _coerce_dict(agent)
-    merged: dict[str, Any] = {}
-
-    radar = _merge_dim_list(
-        slow_o.get("radarDimensions"),
-        agent_o.get("radarDimensions"),
-        key="dimensionCode",
-    )
-    if radar:
-        merged["radarDimensions"] = radar
-
-    for key in ("introText",):
-        value = agent_o.get(key)
-        if not _is_empty(value):
-            merged[key] = value
-
-    signal = _merge_dict(slow_o.get("signal"), agent_o.get("signal"))
-    if not _is_empty(signal):
-        merged["signal"] = signal
-
-    skin_attr = _merge_dict(slow_o.get("skinAttribute"), agent_o.get("skinAttribute"))
-    if not _is_empty(skin_attr):
-        merged["skinAttribute"] = skin_attr
-
-    return merged
-
-
-def _merge_decode(*, slow: Any, deep: Any, agent: Any) -> dict[str, Any]:
-    slow_d = _coerce_dict(slow)
-    deep_d = _coerce_dict(deep)
-    agent_d = _coerce_dict(agent)
-
-    merged: dict[str, Any] = {}
-    banner = agent_d.get("bannerText")
-    if not _is_empty(banner):
-        merged["bannerText"] = banner
-
-    signals = _merge_signals(
-        slow_d.get("signals"),
-        deep_d.get("signals"),
-        agent_d.get("signals"),
-    )
-    if signals:
-        merged["signals"] = signals
-    return merged
-
-
-def _merge_secret(*, deep: Any, agent: Any) -> dict[str, Any]:
-    deep_s = _coerce_dict(deep)
-    agent_s = _coerce_dict(agent)
-
-    merged: dict[str, Any] = {}
-    for key in ("introText", "focusTags", "morningTitle", "eveningTitle", "internalTitle"):
-        value = agent_s.get(key)
-        if not _is_empty(value):
-            merged[key] = value
-    for key in ("morningSteps", "eveningSteps", "internalSteps"):
-        value = deep_s.get(key)
-        if not _is_empty(value):
-            merged[key] = value
-    return merged
-
-
-def _merge_track(*, slow: Any, agent: Any) -> dict[str, Any]:
-    slow_t = _coerce_dict(slow)
-    agent_t = _coerce_dict(agent)
-
-    merged: dict[str, Any] = {}
-    items = slow_t.get("signalItems")
-    if not _is_empty(items):
-        merged["signalItems"] = items
-    day = agent_t.get("dayProgress")
-    if not _is_empty(day):
-        merged["dayProgress"] = day
-    return merged
-
-
-def _merge_dim_list(primary: Any, secondary: Any, *, key: str) -> list[dict[str, Any]]:
-    primary_list = primary if isinstance(primary, list) else []
-    secondary_list = secondary if isinstance(secondary, list) else []
-    secondary_idx: dict[str, dict[str, Any]] = {}
-    for item in secondary_list:
-        if isinstance(item, dict) and item.get(key):
-            secondary_idx[str(item[key])] = item
-
-    merged: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    for item in primary_list:
-        if not isinstance(item, dict):
-            continue
-        code = str(item.get(key) or "")
-        combined = dict(item)
-        if code and code in secondary_idx:
-            for k, v in secondary_idx[code].items():
-                if not _is_empty(v):
-                    combined[k] = v
-            seen.add(code)
-        merged.append(combined)
-    for code, item in secondary_idx.items():
-        if code not in seen:
-            merged.append(dict(item))
-    return merged
-
-
-def _merge_signals(
-    slow_signals: Any,
-    deep_signals: Any,
-    agent_signals: Any,
-) -> list[dict[str, Any]]:
-    def _index(items: Any) -> dict[str, dict[str, Any]]:
-        result: dict[str, dict[str, Any]] = {}
-        if not isinstance(items, list):
-            return result
-        for item in items:
-            if isinstance(item, dict) and item.get("name"):
-                result[str(item["name"])] = item
-        return result
-
-    slow_idx = _index(slow_signals)
-    deep_idx = _index(deep_signals)
-    agent_idx = _index(agent_signals)
-
-    names: list[str] = []
-    seen: set[str] = set()
-    for src in (slow_signals, deep_signals, agent_signals):
-        if not isinstance(src, list):
-            continue
-        for item in src:
-            if isinstance(item, dict) and item.get("name"):
-                name = str(item["name"])
-                if name not in seen:
-                    seen.add(name)
-                    names.append(name)
-
-    merged: list[dict[str, Any]] = []
-    for name in names:
-        combined: dict[str, Any] = {}
-        for src in (slow_idx, deep_idx, agent_idx):
-            payload = src.get(name) or {}
-            for k, v in payload.items():
-                if not _is_empty(v):
-                    combined[k] = v
-        analysis_imgs = combined.pop("analysisImages", None)
-        if isinstance(analysis_imgs, list) and analysis_imgs:
-            base_images = combined.get("images") if isinstance(combined.get("images"), list) else []
-            combined["images"] = list(analysis_imgs) + list(base_images)
-        merged.append(combined)
-    return merged
-
-
-def _merge_dict(primary: Any, secondary: Any) -> dict[str, Any]:
-    primary_d = _coerce_dict(primary)
-    secondary_d = _coerce_dict(secondary)
-    merged: dict[str, Any] = {}
-    for k, v in primary_d.items():
-        if not _is_empty(v):
-            merged[k] = v
-    for k, v in secondary_d.items():
-        if not _is_empty(v):
-            merged[k] = v
-    return merged
-
-
-def _coerce_dict(value: Any) -> dict[str, Any]:
-    if isinstance(value, dict):
-        return value
-    if isinstance(value, str):
-        try:
-            parsed = json.loads(value)
-        except (TypeError, json.JSONDecodeError):
-            return {}
-        return parsed if isinstance(parsed, dict) else {}
-    return {}
-
-
-def _render_value(value: Any, *, depth: int = 0) -> list[str]:
-    if depth > _MAX_DEPTH:
-        return ["- ..."]
-    if isinstance(value, dict):
-        lines: list[str] = []
-        for key, item in value.items():
-            if _is_empty(item):
-                continue
-            label = _label(key)
-            if isinstance(item, (dict, list)):
-                lines.append(f"- **{label}**")
-                for child in _render_value(item, depth=depth + 1):
-                    lines.append(f"  {child}")
-            else:
-                lines.append(f"- **{label}**：{_clip(str(item))}")
-        return lines
-    if isinstance(value, list):
-        lines = []
-        for idx, item in enumerate(value[:_MAX_LIST_ITEMS], start=1):
-            if _is_empty(item):
-                continue
-            if isinstance(item, (dict, list)):
-                lines.append(f"- 第 {idx} 项")
-                for child in _render_value(item, depth=depth + 1):
-                    lines.append(f"  {child}")
-            else:
-                lines.append(f"- {_clip(str(item))}")
-        if len(value) > _MAX_LIST_ITEMS:
-            lines.append(f"- ...（还有 {len(value) - _MAX_LIST_ITEMS} 项未展开）")
-        return lines
-    if isinstance(value, str):
-        parsed = _try_json(value)
-        if parsed is not value:
-            return _render_value(parsed, depth=depth)
-    return [f"- {_clip(str(value))}"]
+def _compact_from_task_output(task: dict[str, Any]) -> dict[str, Any]:
+    output = _dict(task.get("output_json") or task.get("output"))
+    deep_output = _dict(output.get("deepResearch"))
+    content = _dict(deep_output.get("serviceContent"))
+    return content
 
 
 def _task_status(task: dict[str, Any] | None) -> str:
-    return normalize_status((task or {}).get("status"))
+    if not task:
+        return ""
+    return normalize_status(task.get("status"))
 
 
-def _label(key: Any) -> str:
-    text = str(key)
-    return text.replace("_", " ").strip() or "字段"
+def _dict(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict):
+        return value
+    return {}
 
 
-def _clip(text: str) -> str:
-    text = " ".join(str(text).split())
-    return text if len(text) <= _MAX_TEXT else text[:_MAX_TEXT] + "..."
-
-
-def _is_empty(value: Any) -> bool:
-    return value is None or value == "" or value == [] or value == {}
-
-
-def _try_json(text: str) -> Any:
-    try:
-        return json.loads(text)
-    except (TypeError, json.JSONDecodeError):
-        return text
+def _text(value: Any) -> str:
+    return str(value or "").strip()

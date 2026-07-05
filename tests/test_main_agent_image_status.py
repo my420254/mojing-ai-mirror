@@ -60,7 +60,6 @@ class MainAgentImageStatusTest(unittest.IsolatedAsyncioTestCase):
         )
         agent._action_usage_repo = None
         agent._skincare_cabinet_repo = None
-        agent._deep_report_repo = None
         agent._skin_profile_repo = None
         agent._tool_invocation_store = None
         agent._deep_report_gate_attention_state = {}

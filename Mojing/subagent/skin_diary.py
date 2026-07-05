@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     from simpleclaw.runtime.side_effects import PostTurnEffects
     from Mojing.storage.image_repo import ImageRepository
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
-    from Mojing.storage.skincare_cabinet_repo import SkincareCabinetRepository
+    from Mojing.services.skincare_cabinet import SkincareCabinetServiceClient
     from Mojing.services.skin_processor import SkinProcessorProfileService
     from Mojing.services.skin_diary import SkinDiaryServiceClient
     from Mojing.services.weather import BaiduWeatherService
@@ -65,10 +65,8 @@ class SkinDiarySubagent(SubagentBase):
         session_repo: SessionRepository,
         llm_cache_repo: object | None = None,
         image_repo: "ImageRepository | None" = None,
-        crop_endpoint_url: str = "",
-        crop_timeout_s: int = 20,
         runtime_task_repo: "RuntimeTaskRepository | None" = None,
-        skincare_cabinet_repo: "SkincareCabinetRepository | None" = None,
+        skincare_cabinet_repo: "SkincareCabinetServiceClient | None" = None,
         weather_service: "BaiduWeatherService | None" = None,
         skin_diary_service: "SkinDiaryServiceClient | None" = None,
         skin_profile_repo: "SkinProcessorProfileService | None" = None,
@@ -79,8 +77,6 @@ class SkinDiarySubagent(SubagentBase):
         self._llm = llm
         self._image_repo = image_repo
         self._skincare_cabinet_repo = skincare_cabinet_repo
-        self._crop_endpoint_url = str(crop_endpoint_url or "").strip()
-        self._crop_timeout_s = max(1, int(crop_timeout_s))
         self._runtime_task_repo = runtime_task_repo
         self._weather_service = weather_service
         self._skin_diary_service = skin_diary_service

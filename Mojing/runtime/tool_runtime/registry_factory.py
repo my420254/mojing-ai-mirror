@@ -37,7 +37,6 @@ class MojingToolRegistryFactory:
         document_repo: "DocumentRepository | None" = None,
         image_repo: "ImageRepository | None" = None,
         runtime_task_repo: "RuntimeTaskRepository | None" = None,
-        deep_report_repo: object | None = None,
         skin_profile_repo: "SkinProcessorProfileService | None" = None,
         tool_invocation_store: "ToolInvocationStore | None" = None,
     ) -> None:
@@ -48,7 +47,6 @@ class MojingToolRegistryFactory:
         self._document_repo = document_repo
         self._image_repo = image_repo
         self._runtime_task_repo = runtime_task_repo
-        self._deep_report_repo = deep_report_repo
         self._skin_profile_repo = skin_profile_repo
         self._tool_invocation_store = tool_invocation_store
 
@@ -112,7 +110,6 @@ class MojingToolRegistryFactory:
             skin_profile_repo=self._skin_profile_repo,
             image_analysis_readiness=image_analysis_readiness,
             runtime_task_repo=self._runtime_task_repo,
-            deep_report_repo=self._deep_report_repo,
         )
         skin_diary_generation_readiness = SkinDiaryGenerationReadiness(
             runtime_task_repo=self._runtime_task_repo,
