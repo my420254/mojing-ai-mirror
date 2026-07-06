@@ -2,8 +2,6 @@ id: M06_deep_report_subagent_chat
 name: deep_report_subagent_chat_real_flow
 description: 深度分析报告真实链路 + 子 Agent 会话测试。不 seed USER.md / deep_report；从新手期上传真实图片开始，等待图片分析、USER.md 同步和首次肌肤日记，观察主 Agent 如何自然推荐深度分析报告，用户确认后触发 deep_report 子 Agent，等待报告完成后进入 deep_report 子会话提问。
 agent: main
-tenant_key: "888"
-session_key: "main:888"
 initial_stage: novice
 wait_side_effects_s: 1
 session:
@@ -71,7 +69,7 @@ turns:
     measure: true
     capture_prompt: true
     capture_prompt_chars: 50000
-    wait_side_effects_s: 180
+    wait_side_effects_s: 1
     wait_until_timeout_s: 300
     wait_until_interval_s: 2
     wait_until:
@@ -79,7 +77,9 @@ turns:
           status: succeeded
       - user_md_contains: "## Learned Skin Profile"
       - runtime_task_created: skin_diary_generation
-      - skin_diary_result_created: true
+      - runtime_task_status:
+          task_type: skin_diary_generation
+          status: succeeded
     hard_assertions:
       - reply_non_empty: true
       - first_token_non_empty: true
@@ -90,7 +90,9 @@ turns:
           status: succeeded
       - user_md_contains: "## Learned Skin Profile"
       - runtime_task_created: skin_diary_generation
-      - skin_diary_result_created: true
+      - runtime_task_status:
+          task_type: skin_diary_generation
+          status: succeeded
 
   - user: "还有什么好的办法可以解决痘痘嘛？因为确实比较难受"
     phase: measured
@@ -111,7 +113,7 @@ turns:
     measure: true
     capture_prompt: true
     capture_prompt_chars: 50000
-    wait_side_effects_s: 45
+    wait_side_effects_s: 1
     wait_until_timeout_s: 60
     wait_until_interval_s: 2
     wait_until:

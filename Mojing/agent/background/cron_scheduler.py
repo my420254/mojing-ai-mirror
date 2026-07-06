@@ -119,38 +119,39 @@ class CronScheduler:
         task       = job["task"]
 
         try:
-            logger.info(
-                "CronScheduler: 执行 job={} type={} tenant={} session={}",
-                job_id, cron_type, tenant_key, session_key,
-            )
-            if self._activation_service is not None:
-                await self._enqueue_activation(job)
-            else:
-                await self._execute_turn(tenant_key, session_key, task)
-        except Exception as exc:
-            logger.error("CronScheduler: job={} 执行失败: {}", job_id, exc)
-            await self._repo.release_claim(job_id)
-            return
-
-        try:
-            # 执行后更新状态；若这里失败，宁可暂留 running 交给 stale recovery，
-            # 也不要立刻 release 回 active 导致 once 任务重复触发。
-            if cron_type == "once":
-                await self._repo.mark_done(job_id)
-            elif cron_type == "interval":
-                interval_s = job.get("interval_s") or 0
-                next_run = now_local() + timedelta(seconds=max(interval_s, 1))
-                await self._repo.update_next_run(job_id, next_run)
-            elif cron_type == "cron":
-                next_run = next_cron_run(job.get("cron_expr") or "")
-                if next_run:
-                    await self._repo.update_next_run(job_id, next_run)
+            try:
+                logger.info(
+                    "CronScheduler: 执行 job={} type={} tenant={} session={}",
+                    job_id, cron_type, tenant_key, session_key,
+                )
+                if self._activation_service is not None:
+                    await self._enqueue_activation(job)
                 else:
-                    # cron 表达式异常时降级为 mark_done，避免永久卡死
-                    logger.warning("CronScheduler: cron_expr 解析失败，job={} 标记为 done", job_id)
+                    await self._execute_turn(tenant_key, session_key, task)
+            except Exception as exc:
+                logger.error("CronScheduler: job={} 执行失败: {}", job_id, exc)
+                await self._repo.release_claim(job_id)
+                return
+
+            try:
+                # 执行后更新状态；若这里失败，宁可暂留 running 交给 stale recovery，
+                # 也不要立刻 release 回 active 导致 once 任务重复触发。
+                if cron_type == "once":
                     await self._repo.mark_done(job_id)
-        except Exception as exc:
-            logger.error("CronScheduler: job={} 状态更新失败（已执行）: {}", job_id, exc)
+                elif cron_type == "interval":
+                    interval_s = job.get("interval_s") or 0
+                    next_run = now_local() + timedelta(seconds=max(interval_s, 1))
+                    await self._repo.update_next_run(job_id, next_run)
+                elif cron_type == "cron":
+                    next_run = next_cron_run(job.get("cron_expr") or "")
+                    if next_run:
+                        await self._repo.update_next_run(job_id, next_run)
+                    else:
+                        # cron 表达式异常时降级为 mark_done，避免永久卡死
+                        logger.warning("CronScheduler: cron_expr 解析失败，job={} 标记为 done", job_id)
+                        await self._repo.mark_done(job_id)
+            except Exception as exc:
+                logger.error("CronScheduler: job={} 状态更新失败（已执行）: {}", job_id, exc)
         finally:
             self._running_sessions.discard(session_key)
 

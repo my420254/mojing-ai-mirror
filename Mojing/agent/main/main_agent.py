@@ -224,6 +224,7 @@ class MainAgent:
                     runtime_task_repo=self._runtime_task_repo,
                     action_usage_repo=self._action_usage_repo,
                     emission_state=self._skin_diary_task_attention_state,
+                    completion_event_repo=completion_event_repo,
                 )
             )
         providers.extend([

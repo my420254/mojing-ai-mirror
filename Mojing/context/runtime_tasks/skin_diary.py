@@ -19,6 +19,7 @@ class SkinDiaryHandoffRuntimeTaskAttentionProvider:
     runtime_task_repo: Any
     action_usage_repo: Any
     emission_state: dict[str, Any]
+    completion_event_repo: Any | None = None
     source: str = "skin_diary_runtime_task"
     priority: int = 19
     placement: str = "after_history"
@@ -40,6 +41,14 @@ class SkinDiaryHandoffRuntimeTaskAttentionProvider:
         if status != "succeeded":
             self._clear_state(tenant_key)
             return []
+
+        if self.completion_event_repo is not None:
+            event = await self._pending_image_analysis_completion_event(
+                tenant_key=tenant_key,
+                session_key=str(ctx.metadata.get("session_key") or ""),
+            )
+            if not _completion_event_covers_image_analysis(event, latest):
+                return []
 
         counts = await self._handoff_counts(tenant_key)
         submitted_count = int(counts.get("submitted_count") or 0)
@@ -82,6 +91,21 @@ class SkinDiaryHandoffRuntimeTaskAttentionProvider:
             return await self.runtime_task_repo.find_latest_task_for(
                 tenant_key=tenant_key,
                 task_type=MojingTaskType.IMAGE_ANALYSIS,
+            )
+        except Exception:
+            return None
+
+    async def _pending_image_analysis_completion_event(
+        self,
+        *,
+        tenant_key: str,
+        session_key: str,
+    ) -> dict[str, Any] | None:
+        try:
+            return await self.completion_event_repo.find_oldest_pending(
+                tenant_key=tenant_key,
+                session_key=session_key or None,
+                activation_kinds=("image_analysis_completion",),
             )
         except Exception:
             return None
@@ -129,18 +153,28 @@ class SkinDiaryHandoffRuntimeTaskAttentionProvider:
 def _build_skin_diary_route_fact(*, submitted_count: int) -> str:
     if submitted_count <= 0:
         return (
-            "【肌肤日记路由事实】图片分析工具已完成。"
-            "首次肌肤日记应由系统在 USER.md 同步完成后自动生成；"
-            "当前尚未看到肌肤日记派发记录。"
-            "不要自行触发肌肤日记。"
-            "如果用户问进度，先调用 `check_runtime_status(target=\"skin_diary\")`。"
+            "【首次肌肤日记同步提示】"
+            "肌肤日记已经由系统自动开始触发。"
+            "如果此前没有向用户同步过，可以在回应当前问题后自然告诉用户："
+            "新的肤况同步后会自动整理今天的肌肤日记。"
         )
     return (
-        "【肌肤日记路由事实】图片分析工具已完成。"
+        "【肌肤日记更新引导】"
         f"用户已使用过肌肤日记（skin_diary.handoff.submitted_count={submitted_count}）。"
-        "如需更新肌肤日记，先使用 `skin_diary.offer_refresh`。"
-        "触发前必须先回应用户当前问题，不要跳过当前问题直接刷新。"
+        "先回应用户当前问题；回应后可以自然询问是否要基于最新肤况更新肌肤日记。"
+        "只有用户明确同意或主动要求更新时，才使用 `skin_diary.offer_refresh`。"
     )
+
+
+def _completion_event_covers_image_analysis(
+    event: dict[str, Any] | None,
+    image_task: dict[str, Any] | None,
+) -> bool:
+    if not event or not image_task:
+        return False
+    event_task_id = str(event.get("task_id") or "").strip()
+    image_task_id = str(image_task.get("task_id") or "").strip()
+    return bool(event_task_id and image_task_id and event_task_id == image_task_id)
 
 
 def _task_covers_image_analysis(

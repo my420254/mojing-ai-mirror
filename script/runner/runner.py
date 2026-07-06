@@ -582,83 +582,10 @@ async def _apply_seed(container, *, tenant_key: str, session_key: str, scenario:
 
 async def _seed_from_snapshot(container, *, tenant_key: str, session_key: str, spec: Any) -> None:
     """Clone a real tenant snapshot into this runner's isolated test tenant."""
-    if not isinstance(spec, dict):
-        raise ValueError("seed.from_snapshot must be an object")
-
-    src_tenant = _first_seed_text(
-        spec,
-        "tenant",
-        "tenant_id",
-        "tenantId",
-        "tenantid",
-        "src_tenant",
-        "tenant_key",
-        "user",
-        "user_id",
-        "userId",
-        "userid",
-    )
-    src_session = _first_seed_text(
-        spec,
-        "session",
-        "session_id",
-        "sessionId",
-        "sessionid",
-        "src_session",
-        "session_key",
-    )
-    src_session = _normalize_source_session_key(src_session)
-    cutoff_raw = _first_seed_value(spec, "msg_seq_cutoff", "msgSeqCutoff", "seq_cutoff", "cutoff")
-    snapshot_at = _normalize_snapshot_at(
-        _first_seed_text(spec, "snapshot_at", "snapshotAt", "snapshot_time", "snapshotTime")
-    )
-
-    if not src_tenant:
-        raise ValueError("seed.from_snapshot requires tenant")
-    if not src_session:
-        raise ValueError("seed.from_snapshot requires session")
-    if cutoff_raw is None:
-        if not snapshot_at:
-            raise ValueError("seed.from_snapshot requires msg_seq_cutoff or snapshot_at")
-        msg_seq_cutoff = await _resolve_snapshot_cutoff(
-            container.db,
-            src_tenant=src_tenant,
-            src_session=src_session,
-            snapshot_at=snapshot_at,
-            inclusive=_seed_bool(spec.get("include_snapshot_message", False)),
-        )
-    else:
-        try:
-            msg_seq_cutoff = int(cutoff_raw)
-        except Exception as exc:
-            raise ValueError("seed.from_snapshot requires integer msg_seq_cutoff") from exc
-    if msg_seq_cutoff <= 0:
-        raise ValueError("seed.from_snapshot.msg_seq_cutoff must be > 0")
-    if tenant_key == src_tenant:
-        raise ValueError("seed.from_snapshot destination tenant must differ from source tenant")
-
-    from script.clone_tenant_snapshot import clone_to_tenant
-
-    logger.info(
-        "runner seed.from_snapshot: src={}/{} cutoff={} dst={}/{}",
-        src_tenant,
-        src_session,
-        msg_seq_cutoff,
-        tenant_key,
-        session_key,
-    )
-    await clone_to_tenant(
-        container.db,
-        src_tenant=src_tenant,
-        src_session=src_session,
-        dst_tenant=tenant_key,
-        dst_session=session_key,
-        msg_seq_cutoff=msg_seq_cutoff,
-        snapshot_at=snapshot_at or None,
-        profile_limit=int(spec.get("profile_limit") or 3),
-        diary_limit=int(spec.get("diary_limit") or 2),
-        image_limit=int(spec.get("image_limit") or 3),
-        force=_seed_bool(spec.get("force", False)),
+    del container, tenant_key, session_key, spec
+    raise ValueError(
+        "seed.from_snapshot is disabled after the Agent PostgreSQL migration; "
+        "seed explicit docs/images/memory instead."
     )
 
 
@@ -672,24 +599,27 @@ async def _resolve_snapshot_cutoff(
 ) -> int:
     op = "<=" if inclusive else "<"
     async with db.acquire() as conn:
-        async with conn.cursor() as cur:
-            await cur.execute(
-                f"""
-                SELECT seq
-                FROM nb_session_messages
-                WHERE tenant_key=%s AND session_key=%s AND created_at {op} %s
-                ORDER BY seq DESC
-                LIMIT 1
-                """,
-                (src_tenant, src_session, snapshot_at),
-            )
-            row = await cur.fetchone()
+        row = await conn.fetchrow(
+            f"""
+            SELECT seq
+              FROM agent.agent_messages
+             WHERE user_id = $1
+               AND session_id = $2
+               AND created_at {op} $3
+               AND deleted = false
+             ORDER BY seq DESC
+             LIMIT 1
+            """,
+            src_tenant,
+            src_session,
+            snapshot_at,
+        )
     if not row:
         raise ValueError(
             "seed.from_snapshot cannot resolve msg_seq_cutoff before "
             f"{snapshot_at} for {src_tenant}/{src_session}"
         )
-    return int(row[0])
+    return int(row["seq"])
 
 
 def _normalize_snapshot_at(value: str) -> str:
@@ -744,7 +674,6 @@ def _seed_bool(value: Any) -> bool:
 async def _seed_skin_profile(container, *, tenant_key: str, session_key: str, spec: Any) -> None:
     spec = spec if isinstance(spec, dict) else {}
     now = _now()
-    created_at = str(spec.get("created_at") or now)
     image_url = str(spec.get("image_url") or "https://example.test/seed-face.jpg")
     skin_attribute = spec.get("skin_attribute") or {
         "stage": {"name": "年轻肌"},
@@ -766,34 +695,16 @@ async def _seed_skin_profile(container, *, tenant_key: str, session_key: str, sp
         },
     ]
     advantages = spec.get("advantages") or ["轮廓紧致", "胶原充足"]
-
-    async with container.db.acquire() as conn:
-        async with conn.cursor() as cur:
-            await cur.execute(
-                """
-                INSERT INTO nb_tenant_skin_profiles
-                    (tenant_key, session_key, message_id, image_url, analysis_id,
-                     skin_attribute_json, overall_state, advantages_json, signals_json,
-                     sync_status, sync_reason, synced_to_user_doc_at, created_at, updated_at)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                """,
-                (
-                    tenant_key,
-                    session_key,
-                    str(spec.get("message_id") or ""),
-                    image_url,
-                    str(spec.get("analysis_id") or hashlib.md5(image_url.encode("utf-8")).hexdigest()),
-                    json.dumps(skin_attribute, ensure_ascii=False),
-                    str(spec.get("overall_state") or "整体稳定，重点关注脸颊泛红与痘印。"),
-                    json.dumps(advantages, ensure_ascii=False),
-                    json.dumps(signals, ensure_ascii=False),
-                    str(spec.get("sync_status") or "synced"),
-                    str(spec.get("sync_reason") or "scenario_seed"),
-                    now,
-                    created_at,
-                    now,
-                ),
-            )
+    existing_job = await container.image_repo.find_latest_job(tenant_key)
+    if not existing_job:
+        await container.image_repo.create_job(
+            tenant_key=tenant_key,
+            session_key=session_key,
+            image_ref=image_url,
+            message_id=str(spec.get("message_id") or "") or None,
+            focus="image_full",
+            status=str(spec.get("image_status") or "succeeded"),
+        )
 
     if not await container.doc_repo.get(tenant_key, "USER.md"):
         await container.doc_repo.set(
@@ -831,19 +742,9 @@ async def _seed_memory_ledger(container, *, tenant_key: str, session_key: str, s
 
 
 async def _seed_skin_diary_result(container, *, tenant_key: str, spec: Any) -> None:
-    spec = spec if isinstance(spec, dict) else {}
-    now = _now()
-    await container.skin_diary_result_repo.create_result(
-        tenant_key=tenant_key,
-        analyzed_at=str(spec.get("analyzed_at") or now),
-        create_time=str(spec.get("create_time") or now),
-        state=str(spec.get("state") or "stable"),
-        summary=str(spec.get("summary") or "最近皮肤整体稳定，重点关注保湿和防晒。"),
-        chips=list(spec.get("chips") or [{"label": "稳定", "tone": "neutral"}]),
-        morning_steps=list(spec.get("morning_steps") or [{"title": "温和清洁", "detail": "避免过度清洁"}]),
-        evening_steps=list(spec.get("evening_steps") or [{"title": "保湿修护", "detail": "面霜薄涂"}]),
-        raw_output=dict(spec.get("raw_output") or {"source": "scenario_seed"}),
-        creator="scenario_seed",
+    del container, tenant_key, spec
+    raise ValueError(
+        "seed.skin_diary_result is disabled; SkinDiary results are owned by the external SkinDiary service."
     )
 
 
@@ -867,44 +768,10 @@ async def _seed_image_job(container, *, tenant_key: str, session_key: str, spec:
 
 
 async def _seed_deep_report(container, *, tenant_key: str, session_key: str, spec: Any) -> None:
-    spec = spec if isinstance(spec, dict) else {}
-    now = _now()
-    report_id = str(spec.get("report_id") or f"seed_{hashlib.md5((tenant_key + now).encode()).hexdigest()[:16]}")
-    overview = {"summary": str(spec.get("overview") or "屏障状态略弱，需减少刺激并加强修护。")}
-    decode = {"summary": str(spec.get("decode") or "主要关注泛红、干燥和痘印。")}
-    secret = {"steps": [{"name": "温和修护", "detail": "洁面后保湿，白天防晒。"}]}
-    track = {"items": [{"name": "泛红", "trend": "观察中"}]}
-    async with container.db.acquire() as conn:
-        async with conn.cursor() as cur:
-            await cur.execute(
-                """
-                INSERT INTO nb_slow_model_reports
-                    (report_id, user_id, session_id, status, model_name, model_version,
-                     trace_id, overview_json, decode_json, secret_json, track_json,
-                     raw_input_json, summary, creator, create_time, updater, update_time)
-                VALUES (%s, %s, %s, %s, 'scenario', 'seed', %s, %s, %s, %s, %s, %s, %s,
-                        'scenario_seed', %s, 'scenario_seed', %s)
-                ON DUPLICATE KEY UPDATE
-                    status=VALUES(status), overview_json=VALUES(overview_json),
-                    decode_json=VALUES(decode_json), summary=VALUES(summary),
-                    update_time=VALUES(update_time)
-                """,
-                (
-                    report_id,
-                    tenant_key,
-                    session_key,
-                    str(spec.get("status") or "done"),
-                    report_id,
-                    json.dumps(overview, ensure_ascii=False),
-                    json.dumps(decode, ensure_ascii=False),
-                    json.dumps(secret, ensure_ascii=False),
-                    json.dumps(track, ensure_ascii=False),
-                    json.dumps({"source": "scenario_seed"}, ensure_ascii=False),
-                    str(spec.get("summary") or overview["summary"]),
-                    now,
-                    now,
-                ),
-            )
+    del container, tenant_key, session_key, spec
+    raise ValueError(
+        "seed.deep_report is disabled; DeepResearch content is owned by the external DeepResearch service."
+    )
 
 
 async def _seed_skincare_cabinet_product(container, *, tenant_key: str, spec: Any) -> None:
@@ -1560,49 +1427,47 @@ async def _wait_for_session_events(
 
 async def _age_latest_image_job(container, *, tenant_key: str, days: int) -> None:
     async with container.db.acquire() as conn:
-        async with conn.cursor() as cur:
-            await cur.execute(
-                """
-                SELECT job_id, created_at, updated_at, started_at, completed_at
-                  FROM nb_image_analysis_jobs
-                 WHERE tenant_key = %s
-                   AND status = 'succeeded'
-                 ORDER BY created_at DESC
-                 LIMIT 1
-                """,
-                (tenant_key,),
-            )
-            row = await cur.fetchone()
+        row = await conn.fetchrow(
+            """
+            SELECT media_id, created_at, updated_at, started_at, completed_at
+              FROM agent.agent_media_assets
+             WHERE user_id = $1
+               AND media_type = 'image'
+               AND latest_analysis_status = 'succeeded'
+               AND deleted = false
+             ORDER BY created_at DESC
+             LIMIT 1
+            """,
+            tenant_key,
+        )
     if row is None:
         return
-    job_id = str(row[0] or "")
+    job_id = str(row["media_id"] or "")
     shifted = {
-        "created_at": _shift_mysql_time(row[1], days=days),
-        "updated_at": _shift_mysql_time(row[2], days=days),
-        "started_at": _shift_mysql_time(row[3], days=days),
-        "completed_at": _shift_mysql_time(row[4], days=days),
+        "created_at": _shift_pg_time(row["created_at"], days=days),
+        "updated_at": _shift_pg_time(row["updated_at"], days=days),
+        "started_at": _shift_pg_time(row["started_at"], days=days),
+        "completed_at": _shift_pg_time(row["completed_at"], days=days),
     }
     async with container.db.acquire() as conn:
-        async with conn.cursor() as cur:
-            await cur.execute(
-                """
-                UPDATE nb_image_analysis_jobs
-                   SET created_at = %s,
-                       updated_at = %s,
-                       started_at = %s,
-                       completed_at = %s
-                 WHERE tenant_key = %s
-                   AND job_id = %s
-                """,
-                (
-                    shifted["created_at"],
-                    shifted["updated_at"],
-                    shifted["started_at"],
-                    shifted["completed_at"],
-                    tenant_key,
-                    job_id,
-                ),
-            )
+        await conn.execute(
+            """
+            UPDATE agent.agent_media_assets
+               SET created_at = $1,
+                   updated_at = $2,
+                   started_at = $3,
+                   completed_at = $4
+             WHERE user_id = $5
+               AND media_id = $6
+               AND deleted = false
+            """,
+            shifted["created_at"],
+            shifted["updated_at"],
+            shifted["started_at"],
+            shifted["completed_at"],
+            tenant_key,
+            job_id,
+        )
 
 
 def _scenario_time_delta_seconds(spec: dict[str, Any]) -> int:
@@ -1616,67 +1481,111 @@ def _scenario_time_delta_seconds(spec: dict[str, Any]) -> int:
 async def _advance_runtime_time(container, *, tenant_key: str, seconds: int) -> dict[str, Any]:
     """Age tenant-scoped records so later turns observe elapsed time without sleeping."""
     table_specs: list[tuple[str, str, tuple[str, ...]]] = [
-        ("nb_sessions", "tenant_key", ("created_at", "updated_at")),
-        ("nb_session_messages", "tenant_key", ("created_at",)),
-        ("nb_tenant_documents", "tenant_key", ("created_at", "updated_at")),
-        ("nb_tenant_document_versions", "tenant_key", ("created_at",)),
-        ("nb_image_analysis_jobs", "tenant_key", ("created_at", "updated_at", "started_at", "completed_at")),
-        ("nb_runtime_tasks", "tenant_key", ("created_at", "updated_at", "completed_at")),
-        ("nb_runtime_completion_events", "tenant_key", ("created_at", "updated_at", "consumed_at")),
-        ("nb_agent_tool_invocations", "tenant_key", ("created_at", "updated_at", "completed_at")),
-        ("nb_agent_obligations", "tenant_key", ("created_at", "updated_at")),
-        ("nb_tenant_skin_profiles", "tenant_key", ("synced_to_user_doc_at", "created_at", "updated_at")),
-        ("nb_tenant_profile_block_meta", "tenant_key", ("last_synced_at", "created_at", "updated_at")),
-        ("nb_tenant_memory_events", "tenant_key", ("created_at",)),
-        ("nb_memory_entries", "tenant_key", ("last_referenced_at", "created_at", "updated_at")),
-        ("nb_skin_diary_results", "tenant_key", ("analyzed_at", "create_time", "update_time")),
-        ("nb_skin_diary_sessions", "tenant_key", ("last_active_at", "created_at", "updated_at")),
-        ("nb_slow_model_reports", "user_id", ("create_time", "update_time")),
-        ("nb_deep_analysis_reports", "user_id", ("create_time", "update_time")),
-        ("nb_agent_field_reports", "user_id", ("create_time", "update_time")),
+        ("agent.agent_sessions", "user_id", ("created_at", "updated_at")),
+        ("agent.agent_messages", "user_id", ("created_at", "updated_at")),
+        ("agent.agent_media_assets", "user_id", ("created_at", "updated_at", "started_at", "completed_at")),
+        ("agent.agent_runtime_tasks", "user_id", ("created_at", "updated_at", "completed_at")),
+        ("agent.agent_completion_events", "user_id", ("created_at", "updated_at", "consumed_at")),
+        ("agent.agent_tool_invocations", "user_id", ("created_at", "updated_at", "completed_at")),
+        ("agent.agent_obligations", "user_id", ("created_at", "updated_at")),
+        ("agent.agent_documents", "user_id", ("created_at", "updated_at")),
+        ("agent.agent_document_versions", "user_id", ("created_at",)),
+        ("agent.agent_document_block_meta", "user_id", ("last_synced_at", "created_at", "updated_at")),
+        ("agent.agent_memory_entries", "user_id", ("last_referenced_at", "created_at", "updated_at")),
+        ("agent.agent_memory_ledgers", "user_id", ("created_at", "updated_at")),
+        ("agent.agent_cron_jobs", "user_id", ("created_at", "updated_at", "next_run_at", "last_run_at")),
+        ("agent.agent_action_usage", "user_id", ("created_at", "updated_at")),
+        ("agent.agent_subagent_runs", "user_id", ("created_at", "updated_at", "completed_at")),
+        ("agent.agent_subagent_artifacts", "user_id", ("created_at", "updated_at")),
     ]
     updated: dict[str, int] = {}
     async with container.db.acquire() as conn:
-        async with conn.cursor() as cur:
-            for table, tenant_column, columns in table_specs:
-                assignments = ", ".join(
-                    f"{column} = CASE WHEN {column} IS NULL THEN NULL ELSE DATE_SUB({column}, INTERVAL %s SECOND) END"
-                    for column in columns
-                )
-                params: list[Any] = [seconds for _ in columns]
-                params.append(tenant_key)
-                await cur.execute(
-                    f"""
-                    UPDATE {table}
-                       SET {assignments}
-                     WHERE {tenant_column} = %s
-                    """,
-                    tuple(params),
-                )
-                updated[table] = int(cur.rowcount or 0)
+        for table, tenant_column, columns in table_specs:
+            existing_columns = await _pg_existing_columns(conn, table)
+            if not existing_columns:
+                updated[table] = 0
+                continue
+            if tenant_column not in existing_columns:
+                updated[table] = 0
+                continue
+            active_columns = [column for column in columns if column in existing_columns]
+            if not active_columns:
+                updated[table] = 0
+                continue
+            assignments = ", ".join(
+                f"{column} = CASE WHEN {column} IS NULL THEN NULL ELSE {column} - ($1 * interval '1 second') END"
+                for column in active_columns
+            )
+            deleted_filter = " AND deleted = false" if "deleted" in existing_columns else ""
+            result = await conn.execute(
+                f"""
+                UPDATE {table}
+                   SET {assignments}
+                 WHERE {tenant_column} = $2
+                   {deleted_filter}
+                """,
+                seconds,
+                tenant_key,
+            )
+            updated[table] = _pg_command_rowcount(result)
     return {
         "advanced_seconds": seconds,
         "advanced_tables": updated,
     }
 
 
-def _shift_mysql_time(value: Any, *, days: int) -> str | None:
+def _shift_pg_time(value: Any, *, days: int) -> datetime | None:
     if value is None:
         return None
     if isinstance(value, datetime):
-        return (value - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
+        return value - timedelta(days=days)
     text = str(value or "").strip()
     if not text:
         return None
     for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"):
         try:
-            return (datetime.strptime(text, fmt) - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
+            return datetime.strptime(text, fmt) - timedelta(days=days)
         except ValueError:
             continue
     try:
-        return (datetime.fromisoformat(text) - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
+        return datetime.fromisoformat(text) - timedelta(days=days)
     except ValueError:
-        return text
+        return None
+
+
+def _pg_command_rowcount(result: Any) -> int:
+    parts = str(result or "").strip().split()
+    if not parts:
+        return 0
+    try:
+        return int(parts[-1])
+    except ValueError:
+        return 0
+
+
+async def _pg_existing_columns(conn: Any, relation: str) -> set[str]:
+    schema, table = _split_pg_relation(relation)
+    row = await conn.fetchrow("SELECT to_regclass($1) AS oid", relation)
+    if not row or row["oid"] is None:
+        return set()
+    rows = await conn.fetch(
+        """
+        SELECT column_name
+          FROM information_schema.columns
+         WHERE table_schema = $1
+           AND table_name = $2
+        """,
+        schema,
+        table,
+    )
+    return {str(item["column_name"]) for item in rows}
+
+
+def _split_pg_relation(relation: str) -> tuple[str, str]:
+    parts = str(relation or "").split(".", 1)
+    if len(parts) == 2:
+        return parts[0], parts[1]
+    return "public", parts[0]
 
 
 async def _run_tool_turn(

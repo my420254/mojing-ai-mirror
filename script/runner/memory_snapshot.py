@@ -25,7 +25,7 @@ def _render_artifact_content(content: str) -> list[str]:
     except (ValueError, TypeError):
         pretty = text
     if len(pretty) > _ARTIFACT_CONTENT_CAP:
-        pretty = pretty[:_ARTIFACT_CONTENT_CAP] + "\n…（已截断，完整内容查 nb_subagent_artifacts.content）"
+        pretty = pretty[:_ARTIFACT_CONTENT_CAP] + "\n…（已截断，完整内容查 agent_subagent_artifacts.content）"
     return [f"  {line}" for line in pretty.splitlines()]
 
 
@@ -39,7 +39,7 @@ def render_memory_snapshot_md(
 ) -> str:
     lines: list[str] = [f"# Memory — {scenario_id} (tenant={tenant_key})", ""]
 
-    lines.append("## 1. 最终记忆条目 (nb_memory_entries)")
+    lines.append("## 1. 最终记忆条目 (agent_memory_entries)")
     lines.append("")
     if not entries:
         lines.append("（无记忆条目）")

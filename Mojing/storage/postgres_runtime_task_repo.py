@@ -25,6 +25,7 @@ from Mojing.storage.runtime_task_helpers import (
     task_id as resolve_task_id,
 )
 
+_TERMINAL_STATUSES = ("succeeded", "failed", "cancelled")
 
 _PG_SELECT_COLUMNS = """
     task_id,
@@ -191,13 +192,14 @@ class PostgresRuntimeTaskRepository:
                     output_json = $3::jsonb,
                     updated_at = now()
                 WHERE task_id = $4
-                  AND status NOT IN ('succeeded', 'failed')
+                  AND status <> ALL($5::text[])
                   AND deleted = false
                 """,
                 str(stage_code or "").strip() or None,
                 summary,
                 json_or_none(output) or "{}",
                 task_id,
+                list(_TERMINAL_STATUSES),
             )
         return await self.get(task_id)
 
@@ -216,7 +218,7 @@ class PostgresRuntimeTaskRepository:
             output = await self._fetch_output(conn, task_id)
             if output_patch:
                 output.update(dict(output_patch))
-            await conn.execute(
+            update_status = await conn.execute(
                 """
                 UPDATE agent.agent_runtime_tasks
                 SET status = 'wait_external',
@@ -227,15 +229,19 @@ class PostgresRuntimeTaskRepository:
                     last_error = NULL,
                     updated_at = now(),
                     completed_at = NULL
-                WHERE task_id = $5 AND deleted = false
+                WHERE task_id = $5
+                  AND status <> ALL($6::text[])
+                  AND deleted = false
                 """,
                 external_job_id,
                 "wait_external",
                 summary,
                 json_or_none(output) or "{}",
                 task_id,
+                list(_TERMINAL_STATUSES),
             )
-            await self._record_event(conn, task_id=task_id, to_status="wait_external", external_task_id=external_job_id)
+            if _rows_changed(update_status):
+                await self._record_event(conn, task_id=task_id, to_status="wait_external", external_task_id=external_job_id)
         return await self.get(task_id)
 
     async def mark_waiting_external(self, task: TaskEnvelope | str, **kwargs: Any) -> RuntimeTaskRecord | None:
@@ -254,7 +260,7 @@ class PostgresRuntimeTaskRepository:
         del evidence
         task_id = resolve_task_id(task)
         async with self._db.acquire() as conn:
-            await conn.execute(
+            update_status = await conn.execute(
                 """
                 UPDATE agent.agent_runtime_tasks
                 SET status = 'succeeded',
@@ -265,15 +271,19 @@ class PostgresRuntimeTaskRepository:
                     last_error = NULL,
                     updated_at = now(),
                     completed_at = now()
-                WHERE task_id = $5 AND deleted = false
+                WHERE task_id = $5
+                  AND status <> ALL($6::text[])
+                  AND deleted = false
                 """,
                 summary,
                 business_ref_type,
                 business_ref_id,
                 json_or_none(output_json),
                 task_id,
+                list(_TERMINAL_STATUSES),
             )
-            await self._record_event(conn, task_id=task_id, to_status="succeeded")
+            if _rows_changed(update_status):
+                await self._record_event(conn, task_id=task_id, to_status="succeeded")
         return await self.get(task_id)
 
     async def mark_failed(
@@ -292,7 +302,7 @@ class PostgresRuntimeTaskRepository:
             output = await self._fetch_output(conn, task_id)
             if output_patch:
                 output.update(dict(output_patch))
-            await conn.execute(
+            update_status = await conn.execute(
                 """
                 UPDATE agent.agent_runtime_tasks
                 SET status = 'failed',
@@ -302,15 +312,19 @@ class PostgresRuntimeTaskRepository:
                     output_json = $4::jsonb,
                     updated_at = now(),
                     completed_at = now()
-                WHERE task_id = $5 AND deleted = false
+                WHERE task_id = $5
+                  AND status <> ALL($6::text[])
+                  AND deleted = false
                 """,
                 (error or "")[:2000],
                 claimed_by,
                 summary,
                 json_or_none(output) or "{}",
                 task_id,
+                list(_TERMINAL_STATUSES),
             )
-            await self._record_event(conn, task_id=task_id, to_status="failed", error_message=(error or "")[:2000])
+            if _rows_changed(update_status):
+                await self._record_event(conn, task_id=task_id, to_status="failed", error_message=(error or "")[:2000])
         return await self.get(task_id)
 
     async def mark_cancelled(
@@ -325,7 +339,7 @@ class PostgresRuntimeTaskRepository:
             output = await self._fetch_output(conn, task_id)
             if output_patch:
                 output.update(dict(output_patch))
-            await conn.execute(
+            update_status = await conn.execute(
                 """
                 UPDATE agent.agent_runtime_tasks
                 SET status = 'cancelled',
@@ -333,13 +347,17 @@ class PostgresRuntimeTaskRepository:
                     output_json = $2::jsonb,
                     updated_at = now(),
                     completed_at = now()
-                WHERE task_id = $3 AND deleted = false
+                WHERE task_id = $3
+                  AND status <> ALL($4::text[])
+                  AND deleted = false
                 """,
                 summary,
                 json_or_none(output) or "{}",
                 task_id,
+                list(_TERMINAL_STATUSES),
             )
-            await self._record_event(conn, task_id=task_id, to_status="cancelled")
+            if _rows_changed(update_status):
+                await self._record_event(conn, task_id=task_id, to_status="cancelled")
         return await self.get(task_id)
 
     async def mark_finished(self, task: TaskEnvelope, result: TaskExecutionResult) -> RuntimeTaskRecord | None:
@@ -710,7 +728,7 @@ class PostgresRuntimeTaskRepository:
         completed: bool = False,
     ) -> RuntimeTaskRecord | None:
         async with self._db.acquire() as conn:
-            await conn.execute(
+            update_status = await conn.execute(
                 """
                 UPDATE agent.agent_runtime_tasks
                 SET status = $1,
@@ -719,7 +737,9 @@ class PostgresRuntimeTaskRepository:
                     last_error = CASE WHEN $4 THEN NULL ELSE last_error END,
                     updated_at = now(),
                     completed_at = CASE WHEN $5 THEN now() ELSE NULL END
-                WHERE task_id = $6 AND deleted = false
+                WHERE task_id = $6
+                  AND status <> ALL($7::text[])
+                  AND deleted = false
                 """,
                 status,
                 claimed_by,
@@ -727,8 +747,10 @@ class PostgresRuntimeTaskRepository:
                 clear_error,
                 completed,
                 task_id,
+                list(_TERMINAL_STATUSES),
             )
-            await self._record_event(conn, task_id=task_id, to_status=status)
+            if _rows_changed(update_status):
+                await self._record_event(conn, task_id=task_id, to_status=status)
         return await self.get(task_id)
 
     async def _fetch_task(self, task_id: str) -> dict[str, Any] | None:
@@ -816,3 +838,10 @@ def _parse_json(value: Any) -> dict[str, Any]:
     except (TypeError, json.JSONDecodeError):
         return {}
     return parsed if isinstance(parsed, dict) else {}
+
+
+def _rows_changed(status: Any) -> bool:
+    try:
+        return int(str(status).rsplit(" ", 1)[-1]) > 0
+    except (TypeError, ValueError):
+        return True

@@ -232,7 +232,7 @@ turns:
       - "https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/user290_face_20260406.png"
     capture_prompt: true
     capture_prompt_chars: 50000
-    wait_side_effects_s: 300
+    wait_side_effects_s: 1
     wait_until_timeout_s: 300
     wait_until_interval_s: 2
     wait_until:
@@ -240,7 +240,9 @@ turns:
           status: succeeded
       - user_md_contains: "## Learned Skin Profile"
       - runtime_task_created: skin_diary_generation
-      - skin_diary_result_created: true
+      - runtime_task_status:
+          task_type: skin_diary_generation
+          status: succeeded
     hard_assertions:
       - reply_non_empty: true
       - first_token_non_empty: true
@@ -251,7 +253,9 @@ turns:
           status: succeeded
       - user_md_contains: "## Learned Skin Profile"
       - runtime_task_created: skin_diary_generation
-      - skin_diary_result_created: true
+      - runtime_task_status:
+          task_type: skin_diary_generation
+          status: succeeded
 
   - user: "[scenario_action] wait for main session image-analysis activation"
     phase: setup
@@ -508,7 +512,7 @@ turns:
       - "https://mojing-photo-cat.tos-cn-guangzhou.volces.com/test-photos/user290_face_20260406.png"
     capture_prompt: true
     capture_prompt_chars: 50000
-    wait_side_effects_s: 300
+    wait_side_effects_s: 1
     wait_until_timeout_s: 300
     wait_until_interval_s: 2
     wait_until:

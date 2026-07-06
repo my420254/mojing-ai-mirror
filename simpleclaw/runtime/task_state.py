@@ -19,6 +19,8 @@ from simpleclaw.runtime.task_protocol import (
     TaskExecutionResult,
 )
 
+TERMINAL_RUNTIME_TASK_STATUSES: set[str] = {"succeeded", "failed", "cancelled"}
+
 
 class RuntimeTaskStore(Protocol):
     """Storage protocol for runtime task facts."""
@@ -81,6 +83,14 @@ class RuntimeTaskStore(Protocol):
         error: str,
         *,
         claimed_by: str | None = None,
+        summary: str | None = None,
+        evidence: RuntimeEvidence | list[RuntimeEvidence] | None = None,
+    ) -> RuntimeTaskRecord | None: ...
+
+    async def mark_cancelled(
+        self,
+        task: TaskEnvelope | str,
+        *,
         summary: str | None = None,
         evidence: RuntimeEvidence | list[RuntimeEvidence] | None = None,
     ) -> RuntimeTaskRecord | None: ...
@@ -177,6 +187,8 @@ class InMemoryRuntimeTaskStore:
         del claimed_by
         async with self._lock:
             record = self._ensure_record(task)
+            if _is_terminal(record):
+                return record
             record = _update_record(
                 record,
                 status="running",
@@ -196,6 +208,8 @@ class InMemoryRuntimeTaskStore:
     ) -> RuntimeTaskRecord:
         async with self._lock:
             record = self._ensure_record(task)
+            if _is_terminal(record):
+                return record
             record = _update_record(
                 record,
                 status="wait_external",
@@ -234,6 +248,8 @@ class InMemoryRuntimeTaskStore:
     ) -> RuntimeTaskRecord:
         async with self._lock:
             record = self._ensure_record(task)
+            if _is_terminal(record):
+                return record
             inferred = _last_evidence(evidence)
             record = _update_record(
                 record,
@@ -260,11 +276,34 @@ class InMemoryRuntimeTaskStore:
         del claimed_by
         async with self._lock:
             record = self._ensure_record(task)
+            if _is_terminal(record):
+                return record
             record = _update_record(
                 record,
                 status="failed",
                 summary=summary,
                 error=error,
+            )
+            self._tasks[record.task_id] = record
+            self._record_evidence_locked(record.task_id, evidence, record)
+            return record
+
+    async def mark_cancelled(
+        self,
+        task: TaskEnvelope | str,
+        *,
+        summary: str | None = None,
+        evidence: RuntimeEvidence | list[RuntimeEvidence] | None = None,
+    ) -> RuntimeTaskRecord:
+        async with self._lock:
+            record = self._ensure_record(task)
+            if _is_terminal(record):
+                return record
+            record = _update_record(
+                record,
+                status="cancelled",
+                summary=summary,
+                error=None,
             )
             self._tasks[record.task_id] = record
             self._record_evidence_locked(record.task_id, evidence, record)
@@ -402,6 +441,10 @@ def _update_record(
         output_json=output_json if output_json is not None else record.output_json,
         updated_at_ms=_now_ms(),
     )
+
+
+def _is_terminal(record: RuntimeTaskRecord) -> bool:
+    return str(record.status or "").strip() in TERMINAL_RUNTIME_TASK_STATUSES
 
 
 def _normalize_evidence(

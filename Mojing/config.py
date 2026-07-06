@@ -313,13 +313,19 @@ def make_first_token_timeout_s() -> float:
 
 
 def make_task_queue():
-    """返回 InMemoryTaskQueue 或 RedisTaskQueue，取决于 REDIS_URL 是否配置。
+    """Return the internal RuntimeTask queue backend.
 
-    本地开发无需 Redis，留空 REDIS_URL 即可用内存队列。
+    External async tool lifecycle events are handled by AGENT_MQ_DRIVER
+    (Kafka in production). This queue is only the Agent-internal RuntimeTask
+    dispatch queue. Prefer RUNTIME_TASK_REDIS_URL; REDIS_URL remains as a
+    compatibility fallback for older deployments.
     """
     from simpleclaw.runtime.task_queue import InMemoryTaskQueue, RedisTaskQueue
 
-    redis_url = os.getenv("REDIS_URL", "").strip()
+    redis_url = (
+        os.getenv("RUNTIME_TASK_REDIS_URL", "").strip()
+        or os.getenv("REDIS_URL", "").strip()
+    )
     if redis_url:
         return RedisTaskQueue(url=redis_url, stream_prefix=make_task_stream_prefix())
     return InMemoryTaskQueue()

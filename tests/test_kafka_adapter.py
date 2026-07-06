@@ -5,7 +5,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-from Mojing.config import make_agent_skin_analysis_mq_settings
+from Mojing.config import make_agent_skin_analysis_mq_settings, make_task_queue
 from Mojing.runtime.kafka.kafka_adapter import KafkaEnvelopePublisher, KafkaStatusConsumerWorker
 from tests.test_skin_analysis_mq_contract import _RuntimeTaskRepo, _status_envelope
 
@@ -201,6 +201,33 @@ class AgentMqConfigTest(unittest.TestCase):
         self.assertEqual(settings.password, "pass")
         self.assertFalse(settings.ssl_verify)
         self.assertEqual(settings.topic, "skin_analysis")
+
+    def test_runtime_task_queue_prefers_dedicated_redis_url(self) -> None:
+        with patch.dict(
+            os.environ,
+            {
+                "RUNTIME_TASK_REDIS_URL": "redis://runtime-task/0",
+                "REDIS_URL": "redis://legacy/0",
+            },
+            clear=False,
+        ):
+            queue = make_task_queue()
+
+        self.assertEqual(queue.__class__.__name__, "RedisTaskQueue")
+        self.assertEqual(queue._url, "redis://runtime-task/0")
+
+    def test_runtime_task_queue_uses_memory_when_redis_urls_are_empty(self) -> None:
+        with patch.dict(
+            os.environ,
+            {
+                "RUNTIME_TASK_REDIS_URL": "",
+                "REDIS_URL": "",
+            },
+            clear=False,
+        ):
+            queue = make_task_queue()
+
+        self.assertEqual(queue.__class__.__name__, "InMemoryTaskQueue")
 
 
 if __name__ == "__main__":

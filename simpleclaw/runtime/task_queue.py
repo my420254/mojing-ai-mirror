@@ -1,4 +1,8 @@
-"""任务队列抽象 — InMemory（开发环境）和 Redis Streams（生产环境）。
+"""Internal RuntimeTask queue abstraction.
+
+InMemory is for single-process development/tests; Redis Streams is the durable
+worker-dispatch backend. External business tool MQ is configured separately by
+the application layer, for example Mojing's Kafka lifecycle envelopes.
 
 使用方式：
     # 开发环境（无 Redis）

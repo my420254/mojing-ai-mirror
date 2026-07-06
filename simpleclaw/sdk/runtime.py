@@ -182,8 +182,18 @@ class AgentRuntime:
         for hub in self._iter_mcp_hubs():
             await hub.close()
 
-    async def submit_task(self, task: TaskEnvelope, *, tool_name: str | None = None) -> str:
-        return await self._runtime_services.submit_task(task, tool_name=tool_name)
+    async def submit_task(
+        self,
+        task: TaskEnvelope,
+        *,
+        tool_name: str | None = None,
+        summary: str | None = None,
+    ) -> str:
+        return await self._runtime_services.submit_task(
+            task,
+            tool_name=tool_name,
+            summary=summary,
+        )
 
     async def submit_system_activation(self, request: SystemActivationRequest):
         session = self.session(

@@ -32,6 +32,7 @@ RuntimeTaskStatus = Literal[
     "wait_external",
     "succeeded",
     "failed",
+    "cancelled",
 ]
 
 

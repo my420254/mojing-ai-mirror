@@ -19,6 +19,7 @@ sys.modules.setdefault("httpx", types.SimpleNamespace(AsyncClient=object))
 
 from simpleclaw.core.messages import AssistantMessage, UserMessage
 from simpleclaw.llm.chunks import TextChunk, ToolCallChunk
+from simpleclaw.runtime.task_protocol import TaskEnvelope
 from simpleclaw.runtime.completion import RuntimeCompletionEvent
 from simpleclaw.runtime.system_activation import SystemActivationRequest
 from simpleclaw.subagent.runtime import SubagentRunRequest, SubagentRunResult
@@ -184,6 +185,29 @@ class FakePersistentExecutionAdapter:
 
 
 class SDKSessionRuntimeTest(unittest.IsolatedAsyncioTestCase):
+    async def test_runtime_submit_task_facade_accepts_summary(self) -> None:
+        runtime = AgentRuntimeBuilder().add_agent(
+            AgentDefinition(
+                name="demo",
+                llm=FakeLLM(["unused"]),
+                stable_sections=["You are a concise test agent."],
+            )
+        ).build()
+        task = TaskEnvelope(
+            task_type="dream",
+            payload={"tenant_key": "tenant-1"},
+            stream="background",
+            tenant_key="tenant-1",
+            session_key="main:tenant-1",
+        )
+
+        queue_id = await runtime.submit_task(task, summary="dream admitted: idle session")
+        record = await runtime.stores.task_state_store.get(task.task_id)
+
+        self.assertEqual(queue_id, "mem-1")
+        self.assertIsNotNone(record)
+        self.assertEqual(record.summary, "dream admitted: idle session")
+
     async def test_submit_user_message_runs_default_turn_and_persists_history(self) -> None:
         llm = FakeLLM(["hello back"])
         runtime = AgentRuntimeBuilder().add_agent(

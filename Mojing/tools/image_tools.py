@@ -330,27 +330,23 @@ class AnalyzeImageTool(Tool):
             business_ref_id=task.payload.get("job_id"),
             message_focus=self._submitted_message_focus(),
             model_guidance=(
-                "只表示图片分析已提交；不要说分析或肌肤日记已经完成。"
+                "如果工具调用前已经对用户自拍做过简单观察或分析，工具返回后不要复述这些观察；"
+                "只需要告知用户已经帮她提交/开始图片分析，结果回来会同步。"
+                "如果工具调用前还没有对用户自拍做简单观察，可以先补一句轻量看图观察，再告知图片分析已提交。"
+                "不要说图片分析、肌肤日记或报告已经完成。"
             ),
         )
 
     def _submitted_message_focus(self) -> str:
         if not self._has_succeeded_image_analysis:
-            selfie_context = "first_selfie"
-            plan_policy = (
-                "首次自拍可告知用户：等图片分析完成并同步肤况后，会继续给她同步生成今天的护肤建议；"
-                "若用户已明确要肌肤日记，别再反问。"
-            )
-        else:
-            selfie_context = "repeat_selfie"
-            plan_policy = (
-                "重复自拍默认不承诺更新肌肤日记；"
-                "若用户已明确要求，就确认结果回来后接着生成或更新。"
+            return (
+                "这是用户第一次上传自拍；告知用户等图片分析完成并同步肤况后，"
+                "会自动生成今日护肤建议/肌肤日记。若用户已明确要肌肤日记，不要反问。"
             )
         return (
-            f"图片分析已提交，selfie_context={selfie_context}。"
-            "自然确认已提交，反馈回来会告诉用户。"
-            f"{plan_policy}"
+            "用户当前上传了新的自拍；告知用户已经帮她提交图片分析。"
+            "可以自然询问是否需要基于这次新肤况同步更新肌肤日记；"
+            "用户明确同意后再进入更新流程。"
         )
 
 

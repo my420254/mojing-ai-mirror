@@ -105,10 +105,12 @@ class AnalyzeImageToolPayloadTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertTrue(tool.needs_followup)
         self.assertEqual(payload["action"], "submitted")
-        self.assertIn("图片分析已提交", payload["message_focus"])
-        self.assertIn("反馈回来会告诉用户", payload["message_focus"])
+        self.assertNotIn("图片分析请求已提交", payload["message_focus"])
+        self.assertNotIn("selfie_context", payload["message_focus"])
         self.assertNotIn("我已经把这张照片交给图片分析啦", payload["message_focus"])
-        self.assertIn("不要说分析或肌肤日记已经完成", payload["model_guidance"])
+        self.assertIn("工具调用前已经对用户自拍做过简单观察", payload["model_guidance"])
+        self.assertIn("不要复述这些观察", payload["model_guidance"])
+        self.assertIn("不要说图片分析、肌肤日记或报告已经完成", payload["model_guidance"])
 
     async def test_tool_followup_ack_allows_first_successful_analysis_intro(self) -> None:
         repo = _FakeImageRepo()
@@ -127,9 +129,11 @@ class AnalyzeImageToolPayloadTest(unittest.IsolatedAsyncioTestCase):
         result = tool.durable_result(task, "queue-1")
         payload = json.loads(result.content)
 
-        self.assertIn("selfie_context=first_selfie", payload["message_focus"])
-        self.assertIn("首次自拍", payload["message_focus"])
-        self.assertIn("继续整理护肤安排", payload["message_focus"])
+        self.assertIn("第一次上传自拍", payload["message_focus"])
+        self.assertIn("自动生成今日护肤建议/肌肤日记", payload["message_focus"])
+        self.assertIn("若用户已明确要肌肤日记，不要反问", payload["message_focus"])
+        self.assertNotIn("selfie_context", payload["message_focus"])
+        self.assertNotIn("图片分析请求已提交", payload["message_focus"])
         self.assertNotIn("继续陪你把今天的护理计划接上", payload["message_focus"])
 
     async def test_tool_followup_ack_offers_plan_after_existing_successful_analysis(self) -> None:
@@ -149,9 +153,11 @@ class AnalyzeImageToolPayloadTest(unittest.IsolatedAsyncioTestCase):
         result = tool.durable_result(task, "queue-1")
         payload = json.loads(result.content)
 
-        self.assertIn("selfie_context=repeat_selfie", payload["message_focus"])
-        self.assertIn("默认不承诺更新肌肤日记", payload["message_focus"])
-        self.assertIn("若用户已明确要求", payload["message_focus"])
+        self.assertIn("当前上传了新的自拍", payload["message_focus"])
+        self.assertIn("是否需要基于这次新肤况同步更新肌肤日记", payload["message_focus"])
+        self.assertIn("用户明确同意后再进入更新流程", payload["message_focus"])
+        self.assertNotIn("selfie_context", payload["message_focus"])
+        self.assertNotIn("图片分析请求已提交", payload["message_focus"])
         self.assertNotIn("我又帮你把这张照片交给图片分析啦", payload["message_focus"])
         self.assertNotIn("顺手帮用户整理一份今天的护肤安排", payload["message_focus"])
 
@@ -172,8 +178,9 @@ class AnalyzeImageToolPayloadTest(unittest.IsolatedAsyncioTestCase):
         result = tool.durable_result(task, "queue-1")
         payload = json.loads(result.content)
 
-        self.assertIn("selfie_context=repeat_selfie", payload["message_focus"])
-        self.assertIn("默认不承诺更新肌肤日记", payload["message_focus"])
+        self.assertIn("当前上传了新的自拍", payload["message_focus"])
+        self.assertIn("同步更新肌肤日记", payload["message_focus"])
+        self.assertNotIn("selfie_context", payload["message_focus"])
 
     async def test_failed_latest_analysis_without_success_history_uses_first_selfie(self) -> None:
         repo = _FakeImageRepo()
@@ -192,7 +199,8 @@ class AnalyzeImageToolPayloadTest(unittest.IsolatedAsyncioTestCase):
         result = tool.durable_result(task, "queue-1")
         payload = json.loads(result.content)
 
-        self.assertIn("selfie_context=first_selfie", payload["message_focus"])
+        self.assertIn("第一次上传自拍", payload["message_focus"])
+        self.assertNotIn("selfie_context", payload["message_focus"])
 
     async def test_tool_context_uses_origin_session_for_external_payload(self) -> None:
         repo = _FakeImageRepo()

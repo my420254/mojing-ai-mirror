@@ -17,6 +17,7 @@ from Mojing.runtime.worker import TaskWorker
 from simpleclaw.runtime.services import RuntimeServices
 from simpleclaw.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
 from simpleclaw.runtime.task_queue import InMemoryTaskQueue, RedisTaskQueue
+from simpleclaw.runtime.task_state import InMemoryRuntimeTaskStore
 
 
 class _RecordingTaskStateStore:
@@ -187,6 +188,73 @@ class RuntimeServicesTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual([event["kind"] for event in state_store.events], ["queued", "failed"])
         self.assertEqual(state_store.events[-1]["summary"], "runtime task enqueue failed")
+
+
+class RuntimeTaskStoreTerminalSafetyTest(unittest.IsolatedAsyncioTestCase):
+    async def test_terminal_status_does_not_regress_to_wait_external(self) -> None:
+        store = InMemoryRuntimeTaskStore()
+        task = TaskEnvelope(
+            task_type="image_analysis",
+            payload={"tenant_key": "tenant-1"},
+            stream="image_analysis",
+            tenant_key="tenant-1",
+            session_key="main:tenant-1",
+        )
+
+        await store.record_queued(task)
+        succeeded = await store.mark_succeeded(task, summary="completed")
+        late = await store.mark_wait_external(task, summary="late accepted")
+
+        self.assertEqual(succeeded.status, "succeeded")
+        self.assertEqual(late.status, "succeeded")
+        self.assertEqual(late.summary, "completed")
+
+    async def test_terminal_status_does_not_regress_to_late_failure(self) -> None:
+        store = InMemoryRuntimeTaskStore()
+        task = TaskEnvelope(
+            task_type="skin_diary_generation",
+            payload={"tenant_key": "tenant-1"},
+            stream="skin_diary",
+            tenant_key="tenant-1",
+            session_key="main:tenant-1",
+        )
+
+        await store.record_queued(task)
+        await store.mark_succeeded(task, summary="completed")
+        late = await store.mark_failed(task, "late failed", summary="late failure")
+
+        self.assertEqual(late.status, "succeeded")
+        self.assertIsNone(late.error)
+        self.assertEqual(late.summary, "completed")
+
+    async def test_record_queued_starts_new_attempt_after_terminal_status(self) -> None:
+        store = InMemoryRuntimeTaskStore()
+        task = TaskEnvelope(
+            task_type="postprocess",
+            payload={"tenant_key": "tenant-1"},
+            stream="postprocess",
+            tenant_key="tenant-1",
+            session_key="main:tenant-1",
+            task_id="task-1",
+        )
+        retry = TaskEnvelope(
+            task_type=task.task_type,
+            payload=task.payload,
+            stream=task.stream,
+            tenant_key=task.tenant_key,
+            session_key=task.session_key,
+            task_id=task.task_id,
+            attempt=1,
+        )
+
+        await store.record_queued(task)
+        await store.mark_failed(task, "first attempt failed")
+        queued = await store.record_queued(retry, summary="retry queued")
+        running = await store.mark_running(retry, summary="retry running")
+
+        self.assertEqual(queued.status, "queued")
+        self.assertEqual(running.status, "running")
+        self.assertEqual(running.summary, "retry running")
 
 
 class RedisTaskQueueReclaimTest(unittest.IsolatedAsyncioTestCase):

@@ -61,7 +61,7 @@ turns:
     measure: true
     capture_prompt: true
     capture_prompt_chars: 50000
-    wait_side_effects_s: 300
+    wait_side_effects_s: 1
     wait_until_timeout_s: 300
     wait_until_interval_s: 2
     wait_until:
@@ -149,7 +149,7 @@ turns:
     measure: true
     capture_prompt: true
     capture_prompt_chars: 50000
-    wait_side_effects_s: 45
+    wait_side_effects_s: 1
     wait_until_timeout_s: 60
     wait_until_interval_s: 2
     wait_until:
