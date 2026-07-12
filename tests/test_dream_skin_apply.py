@@ -1,6 +1,6 @@
 import unittest
 
-from Mojing.dream.tools.write import UpsertMemoryEntryTool
+from Mojing.subagent.dream.tools.write import UpsertMemoryEntryTool
 
 
 class _StubCursor:
@@ -19,6 +19,8 @@ class _StubConn:
         self._cur = cur
     def cursor(self):
         return self._cur
+    async def execute(self, sql, *params):
+        self._cur.executed.append((sql, params))
     async def __aenter__(self):
         return self
     async def __aexit__(self, *exc):
@@ -124,7 +126,7 @@ class TestDreamSkinApply(unittest.IsolatedAsyncioTestCase):
 
 class TestDreamRunnerTrend(unittest.IsolatedAsyncioTestCase):
     async def test_runner_accepts_skin_profile_repo(self) -> None:
-        from Mojing.dream.subagent_runner import MojingDreamSubagentRunner
+        from Mojing.subagent.dream.subagent_runner import MojingDreamSubagentRunner
 
         class _P:
             async def list_profiles_in_range(self, *a, **k):

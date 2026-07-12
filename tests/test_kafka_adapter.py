@@ -6,7 +6,12 @@ import unittest
 from unittest.mock import patch
 
 from Mojing.config import make_agent_skin_analysis_mq_settings, make_task_queue
-from Mojing.runtime.kafka.kafka_adapter import KafkaEnvelopePublisher, KafkaStatusConsumerWorker
+from Mojing.runtime.kafka.kafka_adapter import (
+    AgentKafkaMqSettings,
+    KafkaEnvelopePublisher,
+    KafkaStatusConsumerWorker,
+    build_agent_kafka_publisher,
+)
 from tests.test_skin_analysis_mq_contract import _RuntimeTaskRepo, _status_envelope
 
 
@@ -82,6 +87,19 @@ class _FakeConsumer:
 
 
 class KafkaEnvelopePublisherTest(unittest.TestCase):
+    def test_builder_does_not_start_publisher(self) -> None:
+        settings = AgentKafkaMqSettings(
+            driver="kafka",
+            bootstrap_servers="127.0.0.1:9092",
+            topic="skin_analysis",
+            consumer_group="status-test",
+        )
+
+        publisher = build_agent_kafka_publisher(settings)
+
+        self.assertIsNotNone(publisher)
+        self.assertIsNone(publisher._producer)
+
     def test_publish_sends_json_with_task_key_and_headers(self) -> None:
         producers: list[_FakeProducer] = []
 

@@ -1423,7 +1423,7 @@ def make_admin_router(
 
     Args:
         workspace:            Mojing/workspace/ 目录
-        subagent_prompt:      Mojing/subagent/prompt/ 目录
+        subagent_prompt:      Mojing/subagent/ 目录
         db:                   Database 实例（用于 AgentMemory）
         document_repo:        DocumentRepository（USER.md 读写）
         runtime_task_repo:    RuntimeTaskRepository（后台任务状态）

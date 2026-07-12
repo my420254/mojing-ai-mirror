@@ -271,6 +271,7 @@ def make_memory_extract_executor(
     runtime_task_repo: "RuntimeTaskRepository | None" = None,
     document_repo: "DocumentRepository | None" = None,
     skin_profile_repo: Any = None,
+    dream_wakeup: Any = None,
 ) -> Callable[[TaskEnvelope], Awaitable[TaskExecutionResult]]:
     """消费 memory_extract durable task。"""
 
@@ -364,6 +365,11 @@ def make_memory_extract_executor(
                 metadata={"guardrail": outcome.guardrail},
                 completed=True,
             )
+            if dream_wakeup is not None:
+                try:
+                    await dream_wakeup.emit_memory_ledger_applied(ledger_id)
+                except Exception as exc:
+                    logger.warning("memory_extract dream wakeup failed ledger={} err={}", ledger_id, exc)
         return TaskExecutionResult.succeeded(
             summary=f"memory_extract completed for source={source}",
             details={

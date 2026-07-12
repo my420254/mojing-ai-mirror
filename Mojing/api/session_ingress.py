@@ -93,6 +93,7 @@ class MainSessionIngressCoordinator:
         *,
         sessions: "SessionStore | None" = None,
         completion_event_repo: "CompletionEventRepository | None" = None,
+        dream_wakeup: Any | None = None,
     ) -> None:
         self._store = InMemorySessionIngressStore()
         self._queue = SessionIngressQueue(self._store)
@@ -106,6 +107,7 @@ class MainSessionIngressCoordinator:
         self._run_turn = run_turn
         self._sessions = sessions
         self._completion_event_repo = completion_event_repo
+        self._dream_wakeup = dream_wakeup
 
     @property
     def scheduler(self) -> SessionTurnScheduler:
@@ -186,7 +188,7 @@ class MainSessionIngressCoordinator:
             session_key,
             tenant_key,
         )
-        asyncio.create_task(self._drain(stored.ingress_id, session_key))
+        asyncio.create_task(self._drain(stored.ingress_id, session_key, tenant_key))
         return stored.ingress_id
 
     async def submit_system_activation(
@@ -300,7 +302,7 @@ class MainSessionIngressCoordinator:
             )
             return stored.ingress_id
 
-        asyncio.create_task(self._drain(stored.ingress_id, session_key))
+        asyncio.create_task(self._drain(stored.ingress_id, session_key, tenant_key))
         return stored.ingress_id
 
     async def cancel(self, ingress_id: str) -> None:
@@ -494,11 +496,26 @@ class MainSessionIngressCoordinator:
             )
             raise
 
-    async def _drain(self, ingress_id: str, session_key: str) -> None:
+    async def _drain(self, ingress_id: str, session_key: str, tenant_key: str) -> None:
         try:
             logger.info("session_ingress.drain.start ingress={} session={}", ingress_id, session_key)
             await self._scheduler.drain(session_key)
             logger.info("session_ingress.drain.done ingress={} session={}", ingress_id, session_key)
+            if self._dream_wakeup is not None:
+                try:
+                    await self._dream_wakeup.try_schedule_for_session(
+                        tenant_key=tenant_key,
+                        session_key=session_key,
+                        source="main",
+                        reason="session ingress drain completed",
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "session ingress dream wakeup failed: tenant={} session={} err={}",
+                        tenant_key,
+                        session_key,
+                        exc,
+                    )
         except Exception as exc:
             logger.exception("session ingress drain failed: session={} err={}", session_key, exc)
             await self._store.mark_failed(

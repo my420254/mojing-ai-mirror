@@ -5,7 +5,8 @@ import pytest
 from simpleclaw.dream import DreamJob
 from simpleclaw.llm.chunks import TextChunk, ToolCallChunk
 from simpleclaw.memory.ledger import MemoryLedgerRecord, MemorySnapshot
-from Mojing.dream import MojingDreamSubagentRunner
+from Mojing.subagent.dream.protocol import DreamWorkset
+from Mojing.subagent.dream import MojingDreamSubagentRunner
 
 
 class _LedgerRepo:
@@ -22,6 +23,8 @@ class _LedgerRepo:
         self.updates.append((ledger_id, kwargs))
         if self.ledger and self.ledger.ledger_id == ledger_id and "dream_status" in kwargs:
             self.ledger.dream_status = kwargs["dream_status"]
+        if self.ledger and self.ledger.ledger_id == ledger_id and "metadata" in kwargs:
+            self.ledger.metadata.update(kwargs["metadata"] or {})
         return self.ledger
 
 
@@ -133,6 +136,15 @@ def _runner(*, ledger_repo, llm=None):
     )
 
 
+class _WaitingWorksetBuilder:
+    async def build(self, *, tenant_key: str, ledgers):
+        return DreamWorkset(
+            tenant_key=tenant_key,
+            ledger_ids=[ledger.ledger_id for ledger in ledgers],
+            unresolved_task_ids=["task_waiting"],
+        )
+
+
 @pytest.mark.asyncio
 async def test_dream_subagent_runner_fallback_writes_draft_artifact_without_llm():
     repo = _LedgerRepo(_ledger())
@@ -159,8 +171,9 @@ async def test_dream_subagent_runner_uses_subagent_loop_and_tools():
     assert result.status == "succeeded"
     assert llm.calls == 2
     assert "read_memory_ledger" in llm.seen_tools[0]
-    # upsert_memory_entry 现在始终注册（skin 类型写入对非测试租户也开放），但 write_document 仍仅限测试租户
-    assert "upsert_memory_entry" in llm.seen_tools[0]
+    assert "apply_memory_changeset" in llm.seen_tools[0]
+    assert "read_business_result" in llm.seen_tools[0]
+    assert "upsert_memory_entry" not in llm.seen_tools[0]
     assert "write_document" not in llm.seen_tools[0]
     content = json.loads(result.artifacts[0].content)
     assert content["summary"] == "ledger reviewed with tool evidence"
@@ -169,14 +182,35 @@ async def test_dream_subagent_runner_uses_subagent_loop_and_tools():
 
 
 @pytest.mark.asyncio
-async def test_dream_subagent_exposes_write_tools_only_for_test_tenants():
+async def test_dream_subagent_keeps_documents_read_only_for_test_tenants():
     repo = _LedgerRepo(_ledger())
     llm = _FakeDreamLLM()
 
     result = await _runner(ledger_repo=repo, llm=llm)(_test_job())
 
     assert result.status == "succeeded"
-    assert "upsert_memory_entry" in llm.seen_tools[0]
-    assert "write_document" in llm.seen_tools[0]
+    assert "apply_memory_changeset" in llm.seen_tools[0]
+    assert "write_document" not in llm.seen_tools[0]
     content = json.loads(result.artifacts[0].content)
     assert content["summary"] == "ledger reviewed with tool evidence"
+
+
+@pytest.mark.asyncio
+async def test_dream_subagent_defers_until_related_business_tasks_finish():
+    repo = _LedgerRepo(_ledger())
+    runner = MojingDreamSubagentRunner(
+        db=object(),
+        llm=None,
+        memory_ledger_repo=repo,
+        session_repo=_SessionRepo(),
+        document_repo=_DocumentRepo(),
+        runtime_task_repo=_RuntimeTaskRepo(),
+        workset_builder=_WaitingWorksetBuilder(),
+    )
+
+    result = await runner(_job())
+
+    assert result.status == "skipped"
+    assert repo.ledger.dream_status == "pending"
+    assert repo.ledger.metadata["dream_defer_reason"] == "waiting_business_results"
+    assert repo.ledger.metadata["dream_pending_task_ids"] == ["task_waiting"]

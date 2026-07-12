@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import unittest
 
-from Mojing.api.container import AppContainer
+from Mojing.api.composition import AppContainer
 
 
 class TestContainerExposesDream(unittest.TestCase):

@@ -22,7 +22,7 @@ def make_prompt_file_map(
     """根据工作区路径构建 prompt 文件注册表。
 
     workspace:       Mojing/workspace/
-    subagent_prompt: Mojing/subagent/prompt/
+    subagent_prompt: Mojing/subagent/
     """
     # journey 目录名含前置空格（历史遗留）
     journey = workspace / " journey"
@@ -58,11 +58,13 @@ def make_prompt_file_map(
         PromptFileEntry("postprocess",        "postprocess.md",        "冷链路", workspace / "postprocess.md"),
 
         # ── 肌肤日记子 Agent ───────────────────────────────────────
-        PromptFileEntry("skin_diary",      "skin_diary.md",      "肌肤日记", subagent_prompt / "skin_diary.md",      hot_reload=False),
-        PromptFileEntry("skin_diary_tool", "skin_diary_tool.md", "肌肤日记", subagent_prompt / "skin_diary_tool.md", hot_reload=False),
+        PromptFileEntry("skin_diary",             "system.md",      "肌肤日记", subagent_prompt / "skin_diary" / "prompt" / "system.md",      hot_reload=False),
+        PromptFileEntry("skin_diary_tool",        "tool.md",        "肌肤日记", subagent_prompt / "skin_diary" / "prompt" / "tool.md",        hot_reload=False),
+        PromptFileEntry("skin_diary_postprocess", "postprocess.md", "肌肤日记", subagent_prompt / "skin_diary" / "prompt" / "postprocess.md", hot_reload=False),
 
         # ── 深度报告子 Agent ───────────────────────────────────────
-        PromptFileEntry("deep_report", "deep_report.md", "深度报告", subagent_prompt / "deep_report.md", hot_reload=False),
+        PromptFileEntry("deep_report",             "system.md",      "深度报告", subagent_prompt / "deep_report" / "prompt" / "system.md",      hot_reload=False),
+        PromptFileEntry("deep_report_postprocess", "postprocess.md", "深度报告", subagent_prompt / "deep_report" / "prompt" / "postprocess.md", hot_reload=False),
     ]
 
     return {e.key: e for e in entries}

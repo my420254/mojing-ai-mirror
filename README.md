@@ -14,14 +14,14 @@ Mojing Agent 是魔镜业务的 Agent 服务，基于 FastAPI + Uvicorn 提供�
 - 场景化子 Agent：支持肌肤日记、深度报告、设备新手期、设备连接帮助等业务场景。
 - 记忆与状态管理：维护租户、会话、画像、动态状态和业务快照。
 - 设备事件接入：处理设备拍照成功、失败等内部回调。
-- 后台任务调度：基于 Redis / MySQL 执行异步任务、cron 轮询和结果回写。
+- 后台任务调度：Redis Stream 负责 Agent 内部 RuntimeTask worker 调度，Kafka 负责外部异步工具 requested/status 事件，DB 负责状态与审计。
 - Admin 调试页：提供 prompt、场景、会话、租户状态和任务运行的本地调试入口。
 
 ## 技术栈
 
 - Python 3.11+
 - FastAPI / Uvicorn
-- MySQL / Redis
+- MySQL / Redis / Kafka
 - OpenAI SDK 兼容接口
 - Pytest
 - Docker / Docker Compose
@@ -101,7 +101,7 @@ pip install -r requirements.txt
 
 ## Docker 部署
 
-生产或联调环境推荐使用 Docker Compose 运行 Agent 与 Redis。
+生产或联调环境推荐使用 Docker Compose 运行 Agent 与 Redis；外部异步工具事件通过 Kafka 配置接入。
 
 前置条件：
 
@@ -133,7 +133,7 @@ Compose 组件：
 | 组件 | 容器名 | 说明 |
 |------|--------|------|
 | Agent | `agent` | 镜像 `simpleclaw-agent:latest`，对外暴露 `8000` |
-| Redis | `simpleclaw-redis-1` | Agent 队列与任务调度依赖 |
+| Redis | `simpleclaw-redis-1` | Agent 内部 RuntimeTask worker 调度、缓存和锁 |
 
 可选环境变量：
 
@@ -211,4 +211,4 @@ git pull
 
 - 不要提交 `.env`、真实 API Key、数据库密码或生产日志。
 - 管理后台仅用于开发和内部调试，不应直接暴露到公网。
-- 外部模型、裁剪服务、MySQL 和 Redis 地址应通过环境变量注入。
+- 外部模型、裁剪服务、MySQL、Redis 和 Kafka 地址应通过环境变量注入。

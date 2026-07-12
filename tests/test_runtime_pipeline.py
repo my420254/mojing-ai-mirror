@@ -7,7 +7,7 @@ import unittest
 from simpleclaw.runtime.services import RuntimeServices
 from simpleclaw.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
 from simpleclaw.runtime.task_queue import TaskMessage
-from Mojing.runtime.worker import TaskWorker
+from Mojing.runtime.hosting import TaskWorker
 
 
 class _FakeQueue:

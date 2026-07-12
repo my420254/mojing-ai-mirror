@@ -7,13 +7,12 @@ Endpoints:
 """
 from __future__ import annotations
 
-import asyncio
 from pathlib import Path
 
 from fastapi import FastAPI
 from loguru import logger
 
-from Mojing.api.container import build_container
+from Mojing.api.composition import build_container
 from Mojing.api.routes.chat import router as chat_router
 from Mojing.api.routes.health import router as health_router
 
@@ -31,7 +30,7 @@ async def startup() -> None:
     from admin.routes import make_admin_router
     from Mojing.config import _WORKSPACE
 
-    _subagent_prompt_dir = Path(__file__).parent.parent / "subagent" / "prompt"
+    _subagent_prompt_dir = Path(__file__).parent.parent / "subagent"
     app.include_router(make_admin_router(
         workspace=_WORKSPACE,
         subagent_prompt=_subagent_prompt_dir,
@@ -47,6 +46,7 @@ async def startup() -> None:
     ))
     from admin.lab.routes import make_lab_router
     app.include_router(make_lab_router())
+    await container.start()
     logger.info("Admin 路由已挂载：/admin/editor /admin/scenario /admin/lab")
 
 
@@ -56,36 +56,4 @@ async def shutdown() -> None:
     if container is None:
         return
 
-    for consumer in getattr(container, "mq_consumers", []):
-        try:
-            consumer.stop()
-        except Exception as exc:
-            logger.warning("MQ consumer stop failed: {}", exc)
-
-    for t in container.worker_tasks:
-        t.cancel()
-    if container.worker_tasks:
-        await asyncio.gather(*container.worker_tasks, return_exceptions=True)
-        logger.info("TaskWorkers 已停止")
-
-    if container.cron_scheduler:
-        await container.cron_scheduler.stop()
-
-    for publisher in getattr(container, "mq_publishers", []):
-        try:
-            publisher.shutdown()
-        except Exception as exc:
-            logger.warning("MQ publisher shutdown failed: {}", exc)
-    if getattr(container, "mq_publishers", []):
-        logger.info("MQ publishers 已停止")
-
-    for consumer in getattr(container, "mq_consumers", []):
-        try:
-            consumer.shutdown()
-        except Exception as exc:
-            logger.warning("MQ consumer shutdown failed: {}", exc)
-    if getattr(container, "mq_consumers", []):
-        logger.info("MQ consumers 已停止")
-
-    await container.agent_pg_db.close()
-    logger.info("PostgreSQL Agent DB 已断开")
+    await container.stop()

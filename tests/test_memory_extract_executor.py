@@ -33,6 +33,12 @@ class _FakeConn:
     def cursor(self) -> _FakeCursor:
         return _FakeCursor()
 
+    async def fetch(self, *args, **kwargs) -> list:
+        return []
+
+    async def execute(self, *args, **kwargs) -> None:
+        pass
+
 
 class _FakeAcquire:
     async def __aenter__(self) -> _FakeConn:

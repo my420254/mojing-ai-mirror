@@ -69,6 +69,32 @@ class SkinProcessorProfileService:
             return None
         return row
 
+    async def get_service_contents_for_task(
+        self,
+        task: Any,
+        *,
+        tenant_key: str,
+    ) -> dict[str, Any] | None:
+        """Read the SkinProcessor-owned full service-content response for a task."""
+
+        payload = _task_payload(task)
+        task_id = _task_text(task, "task_id")
+        user_id = _task_text(task, "tenant_key") or str(tenant_key or "").strip()
+        session_id = (
+            _text(payload.get("origin_session_key"))
+            or _text(payload.get("session_id"))
+            or _task_text(task, "session_key")
+        )
+        message_id = _text(payload.get("message_id")) or _text(payload.get("job_id")) or task_id
+        if not task_id or not user_id or not session_id or not message_id:
+            return None
+        return await self._get_service_contents(
+            task_id=task_id,
+            user_id=user_id,
+            session_id=session_id,
+            message_id=message_id,
+        )
+
     async def get_latest(self, tenant_key: str) -> dict[str, Any] | None:
         # No broad latest endpoint exists in SkinProcessor yet.
         del tenant_key
@@ -412,3 +438,24 @@ def _coerce_json_object(raw: Any) -> dict[str, Any]:
     except json.JSONDecodeError:
         return {}
     return parsed if isinstance(parsed, dict) else {}
+
+
+def _task_payload(task: Any) -> dict[str, Any]:
+    value = _task_value(task, "input_json")
+    if not isinstance(value, dict):
+        value = _task_value(task, "payload")
+    return value if isinstance(value, dict) else {}
+
+
+def _task_text(task: Any, key: str) -> str:
+    return _text(_task_value(task, key))
+
+
+def _task_value(task: Any, key: str) -> Any:
+    if isinstance(task, dict):
+        return task.get(key)
+    return getattr(task, key, None)
+
+
+def _text(value: Any) -> str:
+    return str(value or "").strip()

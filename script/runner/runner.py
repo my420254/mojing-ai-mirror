@@ -35,7 +35,7 @@ from simpleclaw.core.loop import _build_user_content
 from simpleclaw.core.messages import AssistantMessage, ToolCall, UserMessage
 from simpleclaw.context import AttentionPacket
 
-from Mojing.api.container import build_container
+from Mojing.api.composition import build_container
 from Mojing.agent.shared.capabilities import capabilities_from_device_context
 from Mojing.agent.main.first_token import (
     _build_shared_context,
@@ -63,7 +63,7 @@ from Mojing.tools.device_command import DeviceCommandTool, normalize_device_comm
 from simpleclaw.tools.base import ToolResult
 
 from simpleclaw.dream import DreamAdmissionContext, DreamCandidate
-from Mojing.dream.signals import memory_ledger_applied_signal
+from Mojing.subagent.dream.signals import memory_ledger_applied_signal
 
 from script.runner.memory_snapshot import render_memory_snapshot_md
 from script.runner.assertions import evaluate_checks
@@ -134,6 +134,7 @@ async def _run_scenario_dict(
     if owns_container:
         _isolate_task_queue_for_runner()
         container = await build_container()
+        await container.start()
     tenant_key = scenario.get("tenant_key") or _default_tenant_key(scenario_id)
     session_key = scenario.get("session_key") or _default_session_key(agent, tenant_key)
     stage = scenario.get("initial_stage") or "novice"
@@ -1218,7 +1219,7 @@ async def _run_dream_now(
     bypass_cooldown: bool,
     timeout_s: float,
 ) -> dict[str, Any]:
-    """场景内同步触发 dream：调度 applied ledger 的 candidate，再轮询 job 到完成。"""
+    """场景内同步触发 dream：claim applied ledger，调度 job，再轮询 job 到完成。"""
     force = _dream_force_allowed(tenant_key, bypass_cooldown=bypass_cooldown)
     if bypass_cooldown and not force:
         logger.warning("run_dream_now: bypass_cooldown ignored for non-test tenant {}", tenant_key)
@@ -1235,14 +1236,51 @@ async def _run_dream_now(
             continue
         signal = memory_ledger_applied_signal(ledger)
         candidate = DreamCandidate.from_signal(signal, trigger="memory_threshold")
+        claimed = await container.memory_ledger_repo.claim_pending_for_dream(
+            ledger_ids=[ledger.ledger_id],
+            candidate_id=candidate.candidate_id,
+            metadata={
+                "dream_candidate_id": candidate.candidate_id,
+                "dream_signal_type": "memory_ledger_applied",
+                "dream_manual_run": True,
+            },
+        )
+        if not claimed:
+            continue
         ctx = DreamAdmissionContext(force=True) if force else None
-        result = await container.dream_scheduler.schedule(candidate, context=ctx)
+        try:
+            result = await container.dream_scheduler.schedule(candidate, context=ctx)
+        except Exception as exc:
+            await container.memory_ledger_repo.update_ledger(
+                ledger.ledger_id,
+                dream_status="pending",
+                metadata={
+                    "dream_schedule_error": str(exc) or exc.__class__.__name__,
+                    "dream_last_candidate_id": candidate.candidate_id,
+                    "dream_manual_run": True,
+                },
+            )
+            continue
         if result.admitted and result.job is not None:
             job_ids.append(result.job.job_id)
             await container.memory_ledger_repo.update_ledger(
                 ledger.ledger_id,
-                dream_status="candidate",
-                metadata={"dream_job_id": result.job.job_id},
+                dream_status="scheduled",
+                metadata={
+                    "dream_job_id": result.job.job_id,
+                    "dream_queue_message_id": result.queue_message_id,
+                    "dream_manual_run": True,
+                },
+            )
+        else:
+            await container.memory_ledger_repo.update_ledger(
+                ledger.ledger_id,
+                dream_status="pending",
+                metadata={
+                    "dream_defer_reason": result.decision.reason,
+                    "dream_last_candidate_id": candidate.candidate_id,
+                    "dream_manual_run": True,
+                },
             )
 
     # 轮询 job 到 completed / failed / 超时
@@ -3499,11 +3537,7 @@ async def _shutdown_container(container) -> None:
             *[state.get("task") for state in listener_registry.values() if state.get("task") is not None],
             return_exceptions=True,
         )
-    for task in getattr(container, "worker_tasks", []) or []:
-        task.cancel()
-    if getattr(container, "worker_tasks", None):
-        await asyncio.gather(*container.worker_tasks, return_exceptions=True)
-    await container.db.close()
+    await container.stop()
 
 
 def _default_run_dir(scenario_id: str = "") -> Path:

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from Mojing.dream.signals import (
+from Mojing.subagent.dream.signals import (
     deep_report_completed_signal,
     skin_diary_generated_signal,
 )

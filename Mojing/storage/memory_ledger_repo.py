@@ -198,6 +198,97 @@ class MemoryLedgerRepository:
                 *params,
             )
         return [_record_from_row(dict(row)) for row in rows]
+
+    async def list_applied_pending_for_session(
+        self,
+        *,
+        tenant_key: str,
+        session_key: str,
+        source: str = "main",
+        limit: int = 20,
+    ) -> list[MemoryLedgerRecord]:
+        tenant = str(tenant_key or "").strip()
+        session = str(session_key or "").strip()
+        source_text = str(source or "main").strip() or "main"
+        if not tenant or not session:
+            return []
+        async with self._db.acquire() as conn:
+            rows = await conn.fetch(
+                f"""
+                SELECT {_PG_SELECT_COLUMNS}
+                FROM agent.agent_memory_ledgers
+                WHERE user_id = $1
+                  AND session_id = $2
+                  AND source = $3
+                  AND status = 'applied'
+                  AND dream_status = 'pending'
+                  AND deleted = false
+                ORDER BY created_at ASC
+                LIMIT $4
+                """,
+                tenant,
+                session,
+                source_text,
+                max(1, min(int(limit or 20), 200)),
+            )
+        return [_record_from_row(dict(row)) for row in rows]
+
+    async def list_applied_pending_for_tenant(
+        self,
+        *,
+        tenant_key: str,
+        limit: int = 20,
+    ) -> list[MemoryLedgerRecord]:
+        tenant = str(tenant_key or "").strip()
+        if not tenant:
+            return []
+        async with self._db.acquire() as conn:
+            rows = await conn.fetch(
+                f"""
+                SELECT {_PG_SELECT_COLUMNS}
+                FROM agent.agent_memory_ledgers
+                WHERE user_id = $1
+                  AND status = 'applied'
+                  AND dream_status = 'pending'
+                  AND deleted = false
+                ORDER BY created_at ASC
+                LIMIT $2
+                """,
+                tenant,
+                max(1, min(int(limit or 20), 200)),
+            )
+        return [_record_from_row(dict(row)) for row in rows]
+
+    async def claim_pending_for_dream(
+        self,
+        *,
+        ledger_ids: list[str] | tuple[str, ...],
+        candidate_id: str,
+        metadata: dict[str, Any] | None = None,
+    ) -> list[MemoryLedgerRecord]:
+        ids = [str(item or "").strip() for item in ledger_ids if str(item or "").strip()]
+        if not ids:
+            return []
+        merged_metadata = dict(metadata or {})
+        if candidate_id:
+            merged_metadata["dream_candidate_id"] = candidate_id
+        async with self._db.acquire() as conn:
+            rows = await conn.fetch(
+                f"""
+                UPDATE agent.agent_memory_ledgers
+                SET dream_status = 'claimed',
+                    metadata_json = COALESCE(metadata_json, '{{}}'::jsonb) || $2::jsonb,
+                    updated_at = now()
+                WHERE ledger_id = ANY($1::text[])
+                  AND status = 'applied'
+                  AND dream_status = 'pending'
+                  AND deleted = false
+                RETURNING {_PG_SELECT_COLUMNS}
+                """,
+                ids,
+                _json_or_none(merged_metadata) or "{}",
+            )
+        return [_record_from_row(dict(row)) for row in rows]
 def _record_from_row(row: dict[str, Any]) -> MemoryLedgerRecord:
     return MemoryLedgerRecord(
         ledger_id=str(row.get("ledger_id") or ""),

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from Mojing.subagent.skin_diary_postprocess import (
+from Mojing.subagent.skin_diary.postprocess import (
     SKIN_DIARY_TODO_DOC,
     _AppendSoulNoteTool,
     _RemoveSoulNoteTool,

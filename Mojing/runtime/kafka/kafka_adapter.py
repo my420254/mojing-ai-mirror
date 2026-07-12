@@ -267,24 +267,42 @@ def build_agent_kafka_publisher(settings: AgentKafkaMqSettings) -> KafkaEnvelope
         producer_config=kafka_client_config(settings, client_id=settings.producer_client_id, consumer=False),
         flush_timeout_s=settings.request_timeout_s,
     )
-    publisher.start()
     return publisher
 
 
-def build_agent_skin_analysis_publisher(settings: AgentKafkaMqSettings) -> KafkaEnvelopePublisher | None:
-    return build_agent_kafka_publisher(settings)
-
-
-def build_agent_skin_diary_publisher(settings: AgentKafkaMqSettings) -> KafkaEnvelopePublisher | None:
-    return build_agent_kafka_publisher(settings)
-
-
-def build_agent_deep_research_publisher(settings: AgentKafkaMqSettings) -> KafkaEnvelopePublisher | None:
-    return build_agent_kafka_publisher(settings)
-
-
-def build_agent_skincare_cabinet_publisher(settings: AgentKafkaMqSettings) -> KafkaEnvelopePublisher | None:
-    return build_agent_kafka_publisher(settings)
+def build_agent_status_consumer(
+    settings: AgentKafkaMqSettings,
+    *,
+    runtime_task_repo: Any,
+    status_handler: Any | None = None,
+    status_consumer_factory: Callable[[Any, Any | None], Any] | None = None,
+    consumer_group_error: str = "AGENT_KAFKA_CONSUMER_GROUP is required when AGENT_MQ_DRIVER=kafka",
+) -> KafkaStatusConsumerWorker | None:
+    driver = settings.driver.strip().lower()
+    if driver in {"", "disabled", "none", "off", "false"}:
+        return None
+    if driver != "kafka":
+        raise ValueError(f"unsupported AGENT_MQ_DRIVER: {settings.driver}")
+    if Consumer is None:
+        raise RuntimeError("confluent-kafka is required when AGENT_MQ_DRIVER=kafka")
+    if not settings.bootstrap_servers.strip():
+        raise ValueError("AGENT_KAFKA_BOOTSTRAP_SERVERS is required when AGENT_MQ_DRIVER=kafka")
+    if not settings.consumer_group.strip():
+        raise ValueError(consumer_group_error)
+    status_consumer = (
+        status_consumer_factory(runtime_task_repo, status_handler)
+        if status_consumer_factory is not None
+        else None
+    )
+    return KafkaStatusConsumerWorker(
+        consumer=Consumer(kafka_client_config(settings, client_id=settings.consumer_client_id, consumer=True)),
+        status_consumer_repo=runtime_task_repo,
+        status_handler=status_handler if status_consumer is None else None,
+        status_consumer=status_consumer,
+        topic=settings.topic,
+        poll_timeout_s=settings.poll_timeout_s,
+        batch_max_messages=settings.batch_max_messages,
+    )
 
 
 def build_agent_skin_analysis_status_consumer(
@@ -293,27 +311,11 @@ def build_agent_skin_analysis_status_consumer(
     runtime_task_repo: Any,
     status_handler: Any | None = None,
 ) -> KafkaStatusConsumerWorker | None:
-    driver = settings.driver.strip().lower()
-    if driver in {"", "disabled", "none", "off", "false"}:
-        return None
-    if driver != "kafka":
-        raise ValueError(f"unsupported AGENT_MQ_DRIVER: {settings.driver}")
-    if Consumer is None:
-        raise RuntimeError("confluent-kafka is required when AGENT_MQ_DRIVER=kafka")
-    if not settings.bootstrap_servers.strip():
-        raise ValueError("AGENT_KAFKA_BOOTSTRAP_SERVERS is required when AGENT_MQ_DRIVER=kafka")
-    if not settings.consumer_group.strip():
-        raise ValueError("AGENT_KAFKA_CONSUMER_GROUP is required when AGENT_MQ_DRIVER=kafka")
-    worker = KafkaStatusConsumerWorker(
-        consumer=Consumer(kafka_client_config(settings, client_id=settings.consumer_client_id, consumer=True)),
-        status_consumer_repo=runtime_task_repo,
+    return build_agent_status_consumer(
+        settings,
+        runtime_task_repo=runtime_task_repo,
         status_handler=status_handler,
-        topic=settings.topic,
-        poll_timeout_s=settings.poll_timeout_s,
-        batch_max_messages=settings.batch_max_messages,
     )
-    worker.start()
-    return worker
 
 
 def build_agent_skin_diary_status_consumer(
@@ -322,28 +324,13 @@ def build_agent_skin_diary_status_consumer(
     runtime_task_repo: Any,
     status_handler: Any | None = None,
 ) -> KafkaStatusConsumerWorker | None:
-    driver = settings.driver.strip().lower()
-    if driver in {"", "disabled", "none", "off", "false"}:
-        return None
-    if driver != "kafka":
-        raise ValueError(f"unsupported AGENT_MQ_DRIVER: {settings.driver}")
-    if Consumer is None:
-        raise RuntimeError("confluent-kafka is required when AGENT_MQ_DRIVER=kafka")
-    if not settings.bootstrap_servers.strip():
-        raise ValueError("AGENT_KAFKA_BOOTSTRAP_SERVERS is required when AGENT_MQ_DRIVER=kafka")
-    if not settings.consumer_group.strip():
-        raise ValueError("AGENT_SKIN_DIARY_KAFKA_CONSUMER_GROUP or AGENT_KAFKA_CONSUMER_GROUP is required")
-    worker = KafkaStatusConsumerWorker(
-        consumer=Consumer(kafka_client_config(settings, client_id=settings.consumer_client_id, consumer=True)),
-        status_consumer_repo=runtime_task_repo,
-        status_handler=None,
-        status_consumer=SkinDiaryStatusConsumer(runtime_task_repo, status_handler=status_handler),
-        topic=settings.topic,
-        poll_timeout_s=settings.poll_timeout_s,
-        batch_max_messages=settings.batch_max_messages,
+    return build_agent_status_consumer(
+        settings,
+        runtime_task_repo=runtime_task_repo,
+        status_handler=status_handler,
+        status_consumer_factory=lambda repo, handler: SkinDiaryStatusConsumer(repo, status_handler=handler),
+        consumer_group_error="AGENT_SKIN_DIARY_KAFKA_CONSUMER_GROUP or AGENT_KAFKA_CONSUMER_GROUP is required",
     )
-    worker.start()
-    return worker
 
 
 def build_agent_deep_research_status_consumer(
@@ -352,28 +339,13 @@ def build_agent_deep_research_status_consumer(
     runtime_task_repo: Any,
     status_handler: Any | None = None,
 ) -> KafkaStatusConsumerWorker | None:
-    driver = settings.driver.strip().lower()
-    if driver in {"", "disabled", "none", "off", "false"}:
-        return None
-    if driver != "kafka":
-        raise ValueError(f"unsupported AGENT_MQ_DRIVER: {settings.driver}")
-    if Consumer is None:
-        raise RuntimeError("confluent-kafka is required when AGENT_MQ_DRIVER=kafka")
-    if not settings.bootstrap_servers.strip():
-        raise ValueError("AGENT_KAFKA_BOOTSTRAP_SERVERS is required when AGENT_MQ_DRIVER=kafka")
-    if not settings.consumer_group.strip():
-        raise ValueError("AGENT_DEEP_RESEARCH_KAFKA_CONSUMER_GROUP or AGENT_KAFKA_CONSUMER_GROUP is required")
-    worker = KafkaStatusConsumerWorker(
-        consumer=Consumer(kafka_client_config(settings, client_id=settings.consumer_client_id, consumer=True)),
-        status_consumer_repo=runtime_task_repo,
-        status_handler=None,
-        status_consumer=DeepResearchStatusConsumer(runtime_task_repo, status_handler=status_handler),
-        topic=settings.topic,
-        poll_timeout_s=settings.poll_timeout_s,
-        batch_max_messages=settings.batch_max_messages,
+    return build_agent_status_consumer(
+        settings,
+        runtime_task_repo=runtime_task_repo,
+        status_handler=status_handler,
+        status_consumer_factory=lambda repo, handler: DeepResearchStatusConsumer(repo, status_handler=handler),
+        consumer_group_error="AGENT_DEEP_RESEARCH_KAFKA_CONSUMER_GROUP or AGENT_KAFKA_CONSUMER_GROUP is required",
     )
-    worker.start()
-    return worker
 
 
 def build_agent_skincare_cabinet_status_consumer(
@@ -382,28 +354,13 @@ def build_agent_skincare_cabinet_status_consumer(
     runtime_task_repo: Any,
     status_handler: Any | None = None,
 ) -> KafkaStatusConsumerWorker | None:
-    driver = settings.driver.strip().lower()
-    if driver in {"", "disabled", "none", "off", "false"}:
-        return None
-    if driver != "kafka":
-        raise ValueError(f"unsupported AGENT_MQ_DRIVER: {settings.driver}")
-    if Consumer is None:
-        raise RuntimeError("confluent-kafka is required when AGENT_MQ_DRIVER=kafka")
-    if not settings.bootstrap_servers.strip():
-        raise ValueError("AGENT_KAFKA_BOOTSTRAP_SERVERS is required when AGENT_MQ_DRIVER=kafka")
-    if not settings.consumer_group.strip():
-        raise ValueError("AGENT_SKINCARE_CABINET_KAFKA_CONSUMER_GROUP or AGENT_KAFKA_CONSUMER_GROUP is required")
-    worker = KafkaStatusConsumerWorker(
-        consumer=Consumer(kafka_client_config(settings, client_id=settings.consumer_client_id, consumer=True)),
-        status_consumer_repo=runtime_task_repo,
-        status_handler=None,
-        status_consumer=SkincareCabinetStatusConsumer(runtime_task_repo, status_handler=status_handler),
-        topic=settings.topic,
-        poll_timeout_s=settings.poll_timeout_s,
-        batch_max_messages=settings.batch_max_messages,
+    return build_agent_status_consumer(
+        settings,
+        runtime_task_repo=runtime_task_repo,
+        status_handler=status_handler,
+        status_consumer_factory=lambda repo, handler: SkincareCabinetStatusConsumer(repo, status_handler=handler),
+        consumer_group_error="AGENT_SKINCARE_CABINET_KAFKA_CONSUMER_GROUP or AGENT_KAFKA_CONSUMER_GROUP is required",
     )
-    worker.start()
-    return worker
 
 
 def decode_message_value(message: Any) -> dict[str, Any]:

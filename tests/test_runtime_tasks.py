@@ -13,7 +13,7 @@ sys.modules.setdefault("loguru", types.SimpleNamespace(logger=types.SimpleNamesp
     error=lambda *_, **__: None,
 )))
 
-from Mojing.runtime.worker import TaskWorker
+from Mojing.runtime.hosting import TaskWorker
 from simpleclaw.runtime.services import RuntimeServices
 from simpleclaw.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
 from simpleclaw.runtime.task_queue import InMemoryTaskQueue, RedisTaskQueue

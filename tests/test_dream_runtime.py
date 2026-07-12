@@ -3,7 +3,6 @@ from __future__ import annotations
 import unittest
 import sys
 import types
-from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 sys.modules.setdefault("loguru", types.SimpleNamespace(logger=types.SimpleNamespace(
@@ -28,7 +27,7 @@ from simpleclaw.dream import (
     DreamScheduler,
     InMemoryDreamStore,
 )
-from Mojing.runtime.dream_monitor import MemoryLedgerDreamMonitor
+from Mojing.runtime.dream import DreamWakeupService
 
 
 class _Runtime:
@@ -149,28 +148,55 @@ class DreamRuntimeTest(unittest.IsolatedAsyncioTestCase):
 
 
 class _FakeLedgerRepo:
-    """最小化 MemoryLedgerRepository：返回固定的 pending 列表并记录 update。"""
+    """最小化 MemoryLedgerRepository：返回固定的 pending 列表并记录 update/claim。"""
 
     def __init__(self, ledgers) -> None:
         self._ledgers = ledgers
         self.updates: list[tuple[str, dict]] = []
 
-    async def list_dream_pending(self, limit: int = 10):
-        return list(self._ledgers)[:limit]
+    async def get_ledger(self, ledger_id: str):
+        for ledger in self._ledgers:
+            if ledger.ledger_id == ledger_id:
+                return ledger
+        return None
+
+    async def list_applied_pending_for_session(self, *, tenant_key: str, session_key: str, source: str = "main", limit: int = 20):
+        return [
+            ledger for ledger in self._ledgers
+            if ledger.tenant_key == tenant_key
+            and ledger.session_key == session_key
+            and ledger.source == source
+            and ledger.status == "applied"
+            and getattr(ledger, "dream_status", "pending") == "pending"
+        ][:limit]
+
+    async def list_applied_pending_for_tenant(self, *, tenant_key: str, limit: int = 20):
+        return [
+            ledger for ledger in self._ledgers
+            if ledger.tenant_key == tenant_key
+            and ledger.status == "applied"
+            and getattr(ledger, "dream_status", "pending") == "pending"
+        ][:limit]
+
+    async def claim_pending_for_dream(self, *, ledger_ids, candidate_id: str, metadata=None):
+        claimed = []
+        for ledger in self._ledgers:
+            if ledger.ledger_id in ledger_ids and getattr(ledger, "dream_status", "pending") == "pending":
+                ledger.dream_status = "claimed"
+                ledger.metadata = {**getattr(ledger, "metadata", {}), **(metadata or {})}
+                claimed.append(ledger)
+        return claimed
 
     async def update_ledger(self, ledger_id: str, **kwargs):
         self.updates.append((ledger_id, kwargs))
+        for ledger in self._ledgers:
+            if ledger.ledger_id == ledger_id:
+                if "dream_status" in kwargs:
+                    ledger.dream_status = kwargs["dream_status"]
+                if "metadata" in kwargs:
+                    ledger.metadata = {**getattr(ledger, "metadata", {}), **(kwargs["metadata"] or {})}
+                return ledger
         return None
-
-
-class _FakeSessionRepo:
-    def __init__(self, last_user_at) -> None:
-        self._last_user_at = last_user_at
-        self.calls: list[tuple[str, str]] = []
-
-    async def get_last_user_message_at(self, tenant_key: str, session_key: str):
-        self.calls.append((tenant_key, session_key))
-        return self._last_user_at
 
 
 def _ledger(**overrides):
@@ -180,6 +206,8 @@ def _ledger(**overrides):
         session_key="main:tenant-1",
         source="main",
         status="applied",
+        dream_status="pending",
+        metadata={},
         input_cursor="msg:42",
         message_seq_start=1,
         message_seq_end=9,
@@ -188,56 +216,108 @@ def _ledger(**overrides):
     return SimpleNamespace(**base)
 
 
-class DreamIdleGateTest(unittest.IsolatedAsyncioTestCase):
-    """MemoryLedgerDreamMonitor 的「session 静默后才触发」闸门。"""
+class DreamWakeupTest(unittest.IsolatedAsyncioTestCase):
+    """DreamWakeupService 的事件驱动调度闸门。"""
 
-    def _monitor(self, ledger_repo, session_repo, *, runtime=None):
+    def _wakeup(self, ledger_repo, *, runtime=None, context=None):
         store = InMemoryDreamStore()
         scheduler = DreamScheduler(store=store, runtime=runtime)
-        monitor = MemoryLedgerDreamMonitor(
+        async def _context_factory(_candidate):
+            return context or DreamAdmissionContext()
+        wakeup = DreamWakeupService(
             memory_ledger_repo=ledger_repo,
             scheduler=scheduler,
-            session_repo=session_repo,
-            idle_threshold_s=3600.0,
+            admission_context_factory=_context_factory,
         )
-        return monitor, store
+        return wakeup, store
 
-    async def test_recent_user_message_skips_scheduling(self) -> None:
+    async def test_busy_session_defers_without_scheduling(self) -> None:
         ledger_repo = _FakeLedgerRepo([_ledger()])
-        session_repo = _FakeSessionRepo(datetime.utcnow() - timedelta(minutes=5))
-        monitor, store = self._monitor(ledger_repo, session_repo)
+        wakeup, store = self._wakeup(
+            ledger_repo,
+            context=DreamAdmissionContext(session_busy=True),
+        )
 
-        scheduled = await monitor.check_once()
+        result = await wakeup.try_schedule_for_session(
+            tenant_key="tenant-1",
+            session_key="main:tenant-1",
+            source="main",
+        )
 
-        self.assertEqual(scheduled, 0)
+        self.assertEqual(result, "deferred")
         self.assertEqual(store.jobs, {})
-        self.assertEqual(ledger_repo.updates, [])  # 仍保留 pending，不改状态
+        self.assertEqual(ledger_repo._ledgers[0].dream_status, "pending")
+        self.assertEqual(ledger_repo._ledgers[0].metadata["dream_defer_reason"], "session_busy")
 
-    async def test_idle_long_enough_schedules_with_idle_trigger(self) -> None:
+    async def test_applied_ledger_schedules_with_memory_threshold_trigger(self) -> None:
         ledger_repo = _FakeLedgerRepo([_ledger()])
-        session_repo = _FakeSessionRepo(datetime.utcnow() - timedelta(hours=2))
         runtime = _Runtime()
-        monitor, store = self._monitor(ledger_repo, session_repo, runtime=runtime)
+        wakeup, store = self._wakeup(ledger_repo, runtime=runtime)
 
-        scheduled = await monitor.check_once()
+        result = await wakeup.emit_memory_ledger_applied("led-1")
 
-        self.assertEqual(scheduled, 1)
+        self.assertEqual(result, "scheduled")
         self.assertEqual(len(store.candidates), 1)
         candidate = next(iter(store.candidates.values()))
-        self.assertEqual(candidate.trigger, "idle_session")
-        self.assertEqual(len(ledger_repo.updates), 1)
-        _, kwargs = ledger_repo.updates[0]
-        self.assertEqual(kwargs.get("dream_status"), "candidate")
+        self.assertEqual(candidate.trigger, "memory_threshold")
+        self.assertEqual(candidate.payload["signal"]["signal_type"], "memory_ledger_batch_applied")
+        self.assertEqual(candidate.payload["signal"]["payload"]["memory_ledger_ids"], ["led-1"])
+        self.assertEqual(ledger_repo._ledgers[0].dream_status, "scheduled")
+        self.assertIn("dream_job_id", ledger_repo._ledgers[0].metadata)
 
-    async def test_no_user_message_falls_back_to_eligible(self) -> None:
+    async def test_schedule_failure_rolls_claim_back_to_pending(self) -> None:
+        class _FailingRuntime:
+            async def submit_task(self, task, *, summary=None):
+                del task, summary
+                raise RuntimeError("queue offline")
+
         ledger_repo = _FakeLedgerRepo([_ledger()])
-        session_repo = _FakeSessionRepo(None)
+        wakeup, store = self._wakeup(ledger_repo, runtime=_FailingRuntime())
+
+        result = await wakeup.emit_memory_ledger_applied("led-1")
+
+        self.assertEqual(result, "schedule_failed")
+        self.assertEqual(ledger_repo._ledgers[0].dream_status, "pending")
+        self.assertEqual(ledger_repo._ledgers[0].metadata["dream_schedule_error"], "queue offline")
+        self.assertEqual(len(store.jobs), 1)
+
+    async def test_passes_admission_context_to_scheduler(self) -> None:
+        ledger_repo = _FakeLedgerRepo([_ledger()])
         runtime = _Runtime()
-        monitor, _ = self._monitor(ledger_repo, session_repo, runtime=runtime)
+        context = DreamAdmissionContext(metadata={"from_test": True})
+        wakeup, store = self._wakeup(ledger_repo, runtime=runtime, context=context)
 
-        scheduled = await monitor.check_once()
+        result = await wakeup.try_schedule_for_session(
+            tenant_key="tenant-1",
+            session_key="main:tenant-1",
+            source="main",
+        )
 
-        self.assertEqual(scheduled, 1)
+        self.assertEqual(result, "scheduled")
+        candidate = next(iter(store.candidates.values()))
+        self.assertIsNone(candidate.session_key)
+        self.assertEqual(candidate.namespace, "global_memory")
+
+    async def test_tenant_global_batch_includes_multiple_sessions_and_sources(self) -> None:
+        ledger_repo = _FakeLedgerRepo([
+            _ledger(ledger_id="led-main", session_key="main:tenant-1", source="main"),
+            _ledger(ledger_id="led-diary", session_key="skin_diary:tenant-1", source="skin_diary"),
+            _ledger(ledger_id="led-report", session_key="deep_report:tenant-1", source="deep_report"),
+        ])
+        wakeup, store = self._wakeup(ledger_repo, runtime=_Runtime())
+
+        result = await wakeup.try_schedule_for_tenant(tenant_key="tenant-1")
+
+        self.assertEqual(result, "scheduled")
+        candidate = next(iter(store.candidates.values()))
+        signal_payload = candidate.payload["signal"]["payload"]
+        self.assertEqual(signal_payload["memory_ledger_ids"], ["led-main", "led-diary", "led-report"])
+        self.assertEqual(signal_payload["session_keys"], [
+            "deep_report:tenant-1",
+            "main:tenant-1",
+            "skin_diary:tenant-1",
+        ])
+        self.assertEqual(signal_payload["sources"], ["deep_report", "main", "skin_diary"])
 
 
 if __name__ == "__main__":

@@ -1,7 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 
-# 若未配置外部 REDIS_URL，则在容器内后台启动 Redis
+# 若未配置 Redis，则在容器内后台启动 Redis。
+# Redis 仅用于 Agent 内部 RuntimeTask worker 调度/缓存/锁；外部异步工具事件走 Kafka。
 if [ -z "${REDIS_URL:-}" ]; then
     echo "[entrypoint] 未检测到 REDIS_URL，启动内置 Redis..."
     redis-server --daemonize yes --bind 127.0.0.1

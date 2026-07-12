@@ -73,6 +73,7 @@ class SubagentStore:
         memory_extractors: dict[str, "ExtractCallback"] | None = None,
         memory_ledger_store: MemoryLedgerStore | None = None,
         subagent_runtime_repo: Any | None = None,
+        dream_wakeup: Any | None = None,
         publish_fn: Callable[[str, str, dict[str, Any]], Awaitable[int]] | None = None,
         session_ttl: int = 1800,
     ) -> None:
@@ -85,6 +86,7 @@ class SubagentStore:
         self._memory_extractors = memory_extractors or {}
         self._memory_ledger_store = memory_ledger_store
         self._subagent_runtime_repo = subagent_runtime_repo
+        self._dream_wakeup = dream_wakeup
         self._publish_fn = publish_fn
         self._session_ttl = session_ttl
         # session_key → (messages, last_consolidated)
@@ -296,7 +298,31 @@ class SubagentStore:
                 "origin_session_key": str(origin_session_key or ""),
             },
         )
+        await self._try_dream_wakeup(
+            tenant_key=tenant_key,
+            session_key=session_key,
+            source=subagent.memory_source(),
+        )
         return reply
+
+    async def _try_dream_wakeup(self, *, tenant_key: str, session_key: str, source: str) -> None:
+        if self._dream_wakeup is None:
+            return
+        try:
+            await self._dream_wakeup.try_schedule_for_session(
+                tenant_key=tenant_key,
+                session_key=session_key,
+                source=source,
+                reason="subagent turn completed",
+            )
+        except Exception as exc:
+            logger.warning(
+                "subagent dream wakeup failed: tenant={} session={} source={} err={}",
+                tenant_key,
+                session_key,
+                source,
+                exc,
+            )
 
     async def _run_turn_impl(
         self,
