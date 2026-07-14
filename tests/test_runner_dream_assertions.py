@@ -58,6 +58,26 @@ class TestDreamAssertions(unittest.TestCase):
         r = _eval_named("memory_entry_draft_only", {"topic_contains": "用户情绪"}, turn)
         self.assertFalse(r.passed)
 
+    def test_dream_ledger_terminal(self) -> None:
+        turn = _turn(memory_ledgers=[{"dream_status": "applied"}])
+        r = _eval_named("dream_ledger_terminal", True, turn)
+        self.assertTrue(r.passed, r.detail)
+
+    def test_dream_ledger_running_is_not_terminal(self) -> None:
+        turn = _turn(memory_ledgers=[{"dream_status": "running"}])
+        r = _eval_named("dream_ledger_terminal", True, turn)
+        self.assertFalse(r.passed)
+
+    def test_dream_artifact_created(self) -> None:
+        turn = _turn(dream_artifacts_created=[{"artifact_key": "memory-ledger:m1"}])
+        r = _eval_named("dream_artifact_created", True, turn)
+        self.assertTrue(r.passed, r.detail)
+
+    def test_dream_artifact_exists(self) -> None:
+        turn = _turn(dream_artifacts=[{"artifact_key": "memory-ledger:m1"}])
+        r = _eval_named("dream_artifact_exists", True, turn)
+        self.assertTrue(r.passed, r.detail)
+
     def test_guardrail_verdict_absent(self) -> None:
         r = _eval_named("guardrail_verdict", "absent", _turn())
         self.assertTrue(r.passed, r.detail)

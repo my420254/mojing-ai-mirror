@@ -12,6 +12,7 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from contextlib import asynccontextmanager, contextmanager
 from datetime import UTC, datetime, timedelta
@@ -66,12 +67,13 @@ from simpleclaw.dream import DreamAdmissionContext, DreamCandidate
 from Mojing.subagent.dream.signals import memory_ledger_applied_signal
 
 from script.runner.memory_snapshot import render_memory_snapshot_md
-from script.runner.assertions import evaluate_checks
+from script.runner.assertions import CheckResult, evaluate_observable_checks
 from script.runner.capture import TurnCapture, wrap_all_tool_registries, wrap_tool_registry
 from script.runner.logger import RunLogger
 from script.runner.memory_watch import install_memory_watch
 from script.runner.dream_watch import install_dream_watch
 from script.runner.reporter import write_report
+from script.runner.snapshot_observer import ScenarioSnapshotObserver, SnapshotField
 
 _RUNNER_LOCK = asyncio.Lock()
 
@@ -142,6 +144,8 @@ async def _run_scenario_dict(
     restore_device_command = _install_device_command_mock(default_prompt_surface, scenario)
     memory_watch = None
     dream_watch = None
+    active_turn_index: int | None = None
+    snapshot_observer = ScenarioSnapshotObserver.from_env()
 
     try:
         await container.tenant_state_repo.save_journey(
@@ -161,6 +165,7 @@ async def _run_scenario_dict(
 
         turns: list[dict[str, Any]] = []
         for index, turn in enumerate(scenario.get("turns") or [], start=1):
+            active_turn_index = index
             if turn.get("media"):
                 turn = {**turn, "media": _resolve_mock_refs(turn.get("media"), scenario)}
             turn_agent = str(turn.get("agent") or agent).strip()
@@ -182,22 +187,62 @@ async def _run_scenario_dict(
             else:
                 memory_watch.set_phase(str(index))
                 dream_watch.set_phase(str(index))
-            result = await _run_turn(
-                container,
-                agent=turn_agent,
-                tenant_key=tenant_key,
-                session_key=turn_session_key,
-                turn=turn,
-                index=index,
-                default_wait_s=float(scenario.get("wait_side_effects_s") or 0),
-                default_prompt_surface=default_prompt_surface,
-                default_device_id=default_device_id,
-                default_device_code=default_device_code,
+            log.write(
+                f"TURN {index} START phase={turn.get('phase') or 'measured'} "
+                f"agent={turn_agent} session={turn_session_key}"
             )
+            turn_execution_error: str | None = None
+            try:
+                result = await _run_turn(
+                    container,
+                    agent=turn_agent,
+                    tenant_key=tenant_key,
+                    session_key=turn_session_key,
+                    turn=turn,
+                    index=index,
+                    default_wait_s=float(scenario.get("wait_side_effects_s") or 0),
+                    default_prompt_surface=default_prompt_surface,
+                    default_device_id=default_device_id,
+                    default_device_code=default_device_code,
+                    snapshot_observer=snapshot_observer,
+                )
+            except Exception as exc:
+                turn_execution_error = f"{type(exc).__name__}: {exc}"
+                logger.exception(
+                    "scenario.turn.failed idx={} tenant={} session={} err={}",
+                    index,
+                    tenant_key,
+                    turn_session_key,
+                    turn_execution_error,
+                )
+                result = _failed_turn_result(
+                    index=index,
+                    turn=turn,
+                    error=turn_execution_error,
+                )
             result.setdefault("agent", turn_agent)
             result.setdefault("session_key", turn_session_key)
-            hard = evaluate_checks(turn.get("hard_assertions"), result)
-            soft = evaluate_checks(turn.get("soft_checks"), result)
+            snapshot_errors = list(result.get("snapshot_errors") or [])
+            hard, hard_unavailable = evaluate_observable_checks(
+                turn.get("hard_assertions"),
+                result,
+                snapshot_errors=snapshot_errors,
+            )
+            soft, soft_unavailable = evaluate_observable_checks(
+                turn.get("soft_checks"),
+                result,
+                snapshot_errors=snapshot_errors,
+            )
+            hard.extend(hard_unavailable)
+            soft.extend(soft_unavailable)
+            if turn_execution_error:
+                hard.append(CheckResult("turn_execution", False, turn_execution_error))
+            if snapshot_errors:
+                soft.append(CheckResult(
+                    "snapshot_observation",
+                    False,
+                    f"degraded_stages={[item.get('stage') for item in snapshot_errors]}",
+                ))
             result["hard_assertions"] = [r.__dict__ for r in hard]
             result["soft_checks"] = [r.__dict__ for r in soft]
             result["verdict"] = "PASS" if all(r.passed for r in hard) else "FAIL"
@@ -217,6 +262,17 @@ async def _run_scenario_dict(
             )
             for item in _session_delta_assistant_log_lines(result):
                 log.write(item)
+            for item in snapshot_errors:
+                log.write(
+                    "  SNAPSHOT DEGRADED phase={phase} stage={stage} type={error_type} "
+                    "stale={stale} skipped={skipped}".format(
+                        phase=item.get("phase"),
+                        stage=item.get("stage"),
+                        error_type=item.get("error_type"),
+                        stale=item.get("stale"),
+                        skipped=item.get("skipped"),
+                    )
+                )
             if "skin_before" in result:
                 # dream 合并前后 skin 条目数；delta<0 = 多条冗余被收敛
                 log.write(
@@ -245,6 +301,7 @@ async def _run_scenario_dict(
                 )
             except Exception as exc:
                 log.write(f"TURN ARTIFACTS FAILED turn={index} error={exc}")
+            active_turn_index = None
 
         memory_watch.set_phase("after_turns")
         dream_watch.set_phase("after_turns")
@@ -277,6 +334,12 @@ async def _run_scenario_dict(
             log.write(f"MEMORY SNAPSHOT FAILED {exc}")
         log.write(f"SCENARIO END {scenario_id} verdict={verdict} report={report_path}")
         return report_output
+    except BaseException as exc:
+        log.write(
+            f"SCENARIO ABORT {scenario_id} turn={active_turn_index or '-'} "
+            f"error={type(exc).__name__}: {exc}"
+        )
+        raise
     finally:
         if memory_watch is not None:
             memory_watch.uninstall()
@@ -285,7 +348,9 @@ async def _run_scenario_dict(
         if restore_device_command is not None:
             restore_device_command()
         if owns_container:
+            log.write("CONTAINER SHUTDOWN START")
             await _shutdown_container(container)
+            log.write("CONTAINER SHUTDOWN END")
 
 
 def _default_session_key(agent: str, tenant_key: str) -> str:
@@ -296,6 +361,37 @@ def _default_session_key(agent: str, tenant_key: str) -> str:
     if agent == "deep_report":
         return f"deep_report:{tenant_key}"
     return f"{agent}:{tenant_key}"
+
+
+def _failed_turn_result(*, index: int, turn: dict[str, Any], error: str) -> dict[str, Any]:
+    phase = str(turn.get("phase") or "measured")
+    return {
+        "turn": index,
+        "user": str(turn.get("user") or ""),
+        "media": list(turn.get("media") or []),
+        "phase": phase,
+        "measure": bool(turn.get("measure", phase == "measured")),
+        "reply": "",
+        "first_token_reply": "",
+        "first_token_status": "",
+        "first_token_detail": "",
+        "main_reply": "",
+        "error": error,
+        "ttft_ms": 0,
+        "total_ms": 0,
+        "tools_called": [],
+        "tools": [],
+        "prompt_captures": [],
+        "attention_captures": [],
+        "runtime_tasks_created": [],
+        "image_jobs_created": [],
+        "cron_jobs_created": [],
+        "memory_entries": [],
+        "memory_ledgers": [],
+        "dream_artifacts": [],
+        "dream_artifacts_created": [],
+        "snapshot_errors": [],
+    }
 
 
 def _default_tenant_key(scenario_id: str) -> str:
@@ -817,6 +913,7 @@ async def _run_turn(
     default_prompt_surface: str = "app",
     default_device_id: Any = None,
     default_device_code: Any = None,
+    snapshot_observer: ScenarioSnapshotObserver,
 ) -> dict[str, Any]:
     if turn.get("scenario_action"):
         return await _run_scenario_action_turn(
@@ -826,6 +923,7 @@ async def _run_turn(
             turn=turn,
             index=index,
             default_wait_s=default_wait_s,
+            snapshot_observer=snapshot_observer,
         )
     if turn.get("tool"):
         return await _run_tool_turn(
@@ -836,6 +934,7 @@ async def _run_turn(
             turn=turn,
             index=index,
             default_wait_s=default_wait_s,
+            snapshot_observer=snapshot_observer,
         )
     if agent == "main":
         result = await _run_main_turn(
@@ -848,6 +947,7 @@ async def _run_turn(
             default_prompt_surface=default_prompt_surface,
             default_device_id=default_device_id,
             default_device_code=default_device_code,
+            snapshot_observer=snapshot_observer,
         )
     else:
         result = await _run_subagent_turn(
@@ -857,6 +957,7 @@ async def _run_turn(
             turn=turn,
             index=index,
             default_wait_s=default_wait_s,
+            snapshot_observer=snapshot_observer,
         )
     return result
 
@@ -869,12 +970,13 @@ async def _run_scenario_action_turn(
     turn: dict[str, Any],
     index: int,
     default_wait_s: float,
+    snapshot_observer: ScenarioSnapshotObserver,
 ) -> dict[str, Any]:
     spec = turn.get("scenario_action") or {}
     action = str(spec.get("name") if isinstance(spec, dict) else spec).strip()
     phase = turn.get("phase") or "setup"
     measure = bool(turn.get("measure", False))
-    before = await _snapshot(container, tenant_key, session_key)
+    before = await _snapshot(snapshot_observer, container, tenant_key, session_key)
     capture = TurnCapture()
     error: str | None = None
     reply = ""
@@ -902,7 +1004,7 @@ async def _run_scenario_action_turn(
     wait_s = float(turn.get("wait_side_effects_s", default_wait_s) or 0)
     if wait_s > 0:
         await asyncio.sleep(wait_s)
-    after = await _snapshot(container, tenant_key, session_key)
+    after = await _snapshot(snapshot_observer, container, tenant_key, session_key)
     after = await _wait_until_checks(
         container,
         tenant_key=tenant_key,
@@ -913,6 +1015,7 @@ async def _run_scenario_action_turn(
         reply=reply,
         error=error,
         capture=capture,
+        snapshot_observer=snapshot_observer,
     )
 
     return _build_turn_result(
@@ -1379,12 +1482,25 @@ async def _start_session_event_listener(
     if existing is not None:
         return
 
+    baseline_events = await _observe_session_completion_events(
+        container,
+        tenant_key=tenant_key,
+        session_key=session_key,
+    )
     state: dict[str, Any] = {
         "tenant_key": tenant_key,
         "session_key": session_key,
         "events": [],
-        "closed": True,
-        "new_event": asyncio.Event(),
+        "baseline_event_ids": {
+            str(item.get("event_id") or "")
+            for item in baseline_events or []
+            if str(item.get("event_id") or "")
+            and str(item.get("status") or "") in {"activated", "provider_consumed"}
+        },
+        "baseline_ready": baseline_events is not None,
+        "buffered_event_ids": set(),
+        "delivered_event_ids": set(),
+        "closed": False,
     }
     registry[key] = state
 
@@ -1416,6 +1532,7 @@ async def _wait_for_buffered_session_events(
     events: list[dict[str, Any]] = []
 
     while len(events) < max_events:
+        await _refresh_session_event_listener(container, state)
         buffered = state.get("events") or []
         while cursor < len(buffered) and len(events) < max_events:
             event = buffered[cursor]
@@ -1432,19 +1549,19 @@ async def _wait_for_buffered_session_events(
                 kind = str(data.get("activation_kind") or event.get("activation_kind") or "")
                 if kind != expect_activation_kind:
                     continue
+            event_id = str((event.get("data") or {}).get("event_id") or event.get("event_id") or "")
+            if event_id and event_id in state["delivered_event_ids"]:
+                continue
+            if event_id:
+                state["delivered_event_ids"].add(event_id)
             events.append(event)
-            if str(event.get("type") or "") in {"done", "error"}:
-                return events
+        if events:
+            return events
 
         remaining = timeout_s - (time.monotonic() - started_at)
         if remaining <= 0 or state.get("closed"):
             break
-        trigger = state["new_event"]
-        trigger.clear()
-        try:
-            await asyncio.wait_for(trigger.wait(), timeout=remaining)
-        except asyncio.TimeoutError:
-            break
+        await asyncio.sleep(min(0.5, remaining))
 
     return events
 
@@ -1459,8 +1576,137 @@ async def _wait_for_session_events(
     expect_source: str,
     expect_activation_kind: str,
 ) -> list[dict[str, Any]]:
-    del container, tenant_key, session_key, timeout_s, max_events, expect_source, expect_activation_kind
-    return []
+    await _start_session_event_listener(
+        container,
+        tenant_key=tenant_key,
+        session_key=session_key,
+    )
+    return await _wait_for_buffered_session_events(
+        container,
+        tenant_key=tenant_key,
+        session_key=session_key,
+        timeout_s=timeout_s,
+        max_events=max_events,
+        expect_source=expect_source,
+        expect_activation_kind=expect_activation_kind,
+    )
+
+
+async def _refresh_session_event_listener(container, state: dict[str, Any]) -> None:
+    rows = await _observe_session_completion_events(
+        container,
+        tenant_key=str(state.get("tenant_key") or ""),
+        session_key=str(state.get("session_key") or ""),
+    )
+    if rows is None:
+        return
+    baseline_ids = state["baseline_event_ids"]
+    if not state.get("baseline_ready"):
+        baseline_ids.update(
+            str(row.get("event_id") or "")
+            for row in rows
+            if str(row.get("event_id") or "")
+            and str(row.get("status") or "") in {"activated", "provider_consumed"}
+        )
+        state["baseline_ready"] = True
+        return
+    buffered_ids = state["buffered_event_ids"]
+    for row in rows:
+        event_id = str(row.get("event_id") or "")
+        if not event_id or event_id in baseline_ids or event_id in buffered_ids:
+            continue
+        status = str(row.get("status") or "").strip()
+        consumed_by = str(row.get("consumed_by") or "").strip()
+        if status not in {"activated", "provider_consumed"}:
+            continue
+        source = "provider" if status == "provider_consumed" or consumed_by == "provider" else "system_activation"
+        payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+        state["events"].append({
+            "type": "activation",
+            "data": {
+                "event_id": event_id,
+                "source": source,
+                "activation_kind": str(row.get("activation_kind") or ""),
+                "status": status,
+                "consumed_by": consumed_by,
+                "task_id": str(row.get("task_id") or ""),
+                "summary": str(row.get("summary") or ""),
+                "text": str(row.get("reminder_text") or ""),
+                "payload": payload,
+            },
+        })
+        buffered_ids.add(event_id)
+
+
+async def _observe_session_completion_events(
+    container,
+    *,
+    tenant_key: str,
+    session_key: str,
+) -> list[dict[str, Any]] | None:
+    timeout_s = max(
+        0.1,
+        float(os.getenv("SCENARIO_EVENT_QUERY_TIMEOUT_S", "2")),
+    )
+    try:
+        return await asyncio.wait_for(
+            _read_session_completion_events(
+                container,
+                tenant_key=tenant_key,
+                session_key=session_key,
+            ),
+            timeout=timeout_s,
+        )
+    except Exception as exc:
+        logger.warning(
+            "scenario.session_event_observation.degraded tenant={} session={} type={} err={}",
+            tenant_key,
+            session_key,
+            type(exc).__name__,
+            exc,
+        )
+        return None
+
+
+async def _read_session_completion_events(
+    container,
+    *,
+    tenant_key: str,
+    session_key: str,
+) -> list[dict[str, Any]]:
+    async with container.db.acquire() as conn:
+        rows = await conn.fetch(
+            """
+            SELECT event_id, task_id, activation_kind, status, consumed_by,
+                   summary, reminder_text, payload_json, created_at, updated_at
+              FROM (
+                    SELECT event_id, task_id, activation_kind, status, consumed_by,
+                           summary, reminder_text, payload_json, created_at, updated_at
+                      FROM agent.agent_completion_events
+                     WHERE user_id = $1
+                       AND session_id = $2
+                       AND deleted = false
+                     ORDER BY updated_at DESC, created_at DESC
+                     LIMIT 200
+                   ) recent
+             ORDER BY updated_at ASC, created_at ASC
+            """,
+            tenant_key,
+            session_key,
+        )
+    return [
+        {
+            "event_id": str(row["event_id"] or ""),
+            "task_id": str(row["task_id"] or ""),
+            "activation_kind": str(row["activation_kind"] or ""),
+            "status": str(row["status"] or ""),
+            "consumed_by": str(row["consumed_by"] or ""),
+            "summary": str(row["summary"] or ""),
+            "reminder_text": str(row["reminder_text"] or ""),
+            "payload": _json_dict(row["payload_json"]),
+        }
+        for row in rows
+    ]
 
 
 async def _age_latest_image_job(container, *, tenant_key: str, days: int) -> None:
@@ -1635,6 +1881,7 @@ async def _run_tool_turn(
     turn: dict[str, Any],
     index: int,
     default_wait_s: float,
+    snapshot_observer: ScenarioSnapshotObserver,
 ) -> dict[str, Any]:
     spec = turn.get("tool") or {}
     if isinstance(spec, str):
@@ -1647,7 +1894,7 @@ async def _run_tool_turn(
     media = list(turn.get("media") or [])
     phase = turn.get("phase") or "tool"
     measure = bool(turn.get("measure", phase == "measured"))
-    before = await _snapshot(container, tenant_key, session_key)
+    before = await _snapshot(snapshot_observer, container, tenant_key, session_key)
 
     if media:
         await _record_uploaded_images(
@@ -1692,7 +1939,7 @@ async def _run_tool_turn(
     wait_s = float(turn.get("wait_side_effects_s", default_wait_s) or 0)
     if wait_s > 0:
         await asyncio.sleep(wait_s)
-    after = await _snapshot(container, tenant_key, session_key)
+    after = await _snapshot(snapshot_observer, container, tenant_key, session_key)
     after = await _wait_until_checks(
         container,
         tenant_key=tenant_key,
@@ -1703,6 +1950,7 @@ async def _run_tool_turn(
         reply=reply,
         error=error,
         capture=capture,
+        snapshot_observer=snapshot_observer,
     )
 
     return _build_turn_result(
@@ -1764,6 +2012,7 @@ async def _run_main_turn(
     default_prompt_surface: str = "app",
     default_device_id: Any = None,
     default_device_code: Any = None,
+    snapshot_observer: ScenarioSnapshotObserver,
 ) -> dict[str, Any]:
     turn_started_ms = int(time.time() * 1000)
     message = str(turn.get("user") or "")
@@ -1777,7 +2026,7 @@ async def _run_main_turn(
         "scenario.turn.start idx={} tenant={} session={} msg_len={} media_n={}",
         index, tenant_key, session_key, len(message), len(media),
     )
-    before = await _snapshot(container, tenant_key, session_key)
+    before = await _snapshot(snapshot_observer, container, tenant_key, session_key)
     logger.info("scenario.turn.snapshot_before.done idx={}", index)
 
     if media:
@@ -1934,7 +2183,7 @@ async def _run_main_turn(
     wait_s = float(turn.get("wait_side_effects_s", default_wait_s) or 0)
     if wait_s > 0:
         await asyncio.sleep(wait_s)
-    after = await _snapshot(container, tenant_key, session_key)
+    after = await _snapshot(snapshot_observer, container, tenant_key, session_key)
     after = await _wait_until_checks(
         container,
         tenant_key=tenant_key,
@@ -1945,6 +2194,7 @@ async def _run_main_turn(
         reply=reply,
         error=error,
         capture=capture,
+        snapshot_observer=snapshot_observer,
     )
     doc_delta = _doc_delta(before, after)
     runtime_tasks_created = _runtime_tasks_created(before, after)
@@ -1997,6 +2247,7 @@ async def _run_main_turn(
         "skin_diary_results_created": _skin_diary_results_created(before, after),
         "skin_diary_results_before": before["skin_diary_results"],
         "skin_diary_results_after": after["skin_diary_results"],
+        "snapshot_errors": _snapshot_errors(before, after),
     }
 
 
@@ -2054,10 +2305,12 @@ def _build_turn_result(
         "skin_diary_results_created": _skin_diary_results_created(before, after),
         "skin_diary_results_before": before["skin_diary_results"],
         "skin_diary_results_after": after["skin_diary_results"],
+        "snapshot_errors": _snapshot_errors(before, after),
     }
     result["memory_entries"] = (after or {}).get("memory_entries") or []
     result["memory_ledgers"] = (after or {}).get("memory_ledgers") or []
     result["dream_artifacts"] = (after or {}).get("dream_artifacts") or []
+    result["dream_artifacts_created"] = _dream_artifacts_created(before, after)
     if extra:
         result.update(extra)
     return result
@@ -2071,12 +2324,13 @@ async def _run_subagent_turn(
     turn: dict[str, Any],
     index: int,
     default_wait_s: float,
+    snapshot_observer: ScenarioSnapshotObserver,
 ) -> dict[str, Any]:
     message = str(turn.get("user") or "")
     media = list(turn.get("media") or [])
     phase = turn.get("phase") or "measured"
     measure = bool(turn.get("measure", phase == "measured"))
-    before = await _snapshot(container, tenant_key, session_key)
+    before = await _snapshot(snapshot_observer, container, tenant_key, session_key)
 
     if media:
         await _record_uploaded_images(
@@ -2156,7 +2410,7 @@ async def _run_subagent_turn(
     wait_s = float(turn.get("wait_side_effects_s", default_wait_s) or 0)
     if wait_s > 0:
         await asyncio.sleep(wait_s)
-    after = await _snapshot(container, tenant_key, session_key)
+    after = await _snapshot(snapshot_observer, container, tenant_key, session_key)
     after = await _wait_until_checks(
         container,
         tenant_key=tenant_key,
@@ -2167,6 +2421,7 @@ async def _run_subagent_turn(
         reply=reply,
         error=error,
         capture=capture,
+        snapshot_observer=snapshot_observer,
     )
     doc_delta = _doc_delta(before, after)
     runtime_tasks_created = _runtime_tasks_created(before, after)
@@ -2215,6 +2470,11 @@ async def _run_subagent_turn(
         "skin_diary_results_created": _skin_diary_results_created(before, after),
         "skin_diary_results_before": before["skin_diary_results"],
         "skin_diary_results_after": after["skin_diary_results"],
+        "memory_entries": after.get("memory_entries") or [],
+        "memory_ledgers": after.get("memory_ledgers") or [],
+        "dream_artifacts": after.get("dream_artifacts") or [],
+        "dream_artifacts_created": _dream_artifacts_created(before, after),
+        "snapshot_errors": _snapshot_errors(before, after),
     }
 
 
@@ -2229,6 +2489,7 @@ async def _wait_until_checks(
     reply: str,
     error: str | None,
     capture: TurnCapture,
+    snapshot_observer: ScenarioSnapshotObserver,
 ) -> dict[str, Any]:
     wait_until = turn.get("wait_until") or []
     if not wait_until:
@@ -2246,13 +2507,17 @@ async def _wait_until_checks(
             error=error,
             capture=capture,
         )
-        checks = evaluate_checks(wait_until, probe)
-        if checks and all(item.passed for item in checks):
+        checks, unavailable = evaluate_observable_checks(
+            wait_until,
+            probe,
+            snapshot_errors=probe.get("snapshot_errors") or [],
+        )
+        if not unavailable and checks and all(item.passed for item in checks):
             return after
         if time.monotonic() >= deadline:
             return after
         await asyncio.sleep(max(0.1, interval_s))
-        after = await _snapshot(container, tenant_key, session_key)
+        after = await _snapshot(snapshot_observer, container, tenant_key, session_key)
 
 
 def _probe_turn_result(
@@ -2296,6 +2561,11 @@ def _probe_turn_result(
         "skin_diary_results_created": _skin_diary_results_created(before, after),
         "skin_diary_results_before": before["skin_diary_results"],
         "skin_diary_results_after": after["skin_diary_results"],
+        "memory_entries": after.get("memory_entries") or [],
+        "memory_ledgers": after.get("memory_ledgers") or [],
+        "dream_artifacts": after.get("dream_artifacts") or [],
+        "dream_artifacts_created": _dream_artifacts_created(before, after),
+        "snapshot_errors": _snapshot_errors(before, after),
     }
 
 
@@ -2386,45 +2656,120 @@ async def _dream_artifacts(container, tenant_key: str) -> list[dict[str, Any]]:
     ]
 
 
-async def _snapshot(container, tenant_key: str, session_key: str) -> dict[str, Any]:
-    docs: dict[str, Any] = {}
-    for name in ("USER.md", "SOUL.md", "SKIN_DIARY_TODO.md"):
-        content = await container.doc_repo.get(tenant_key, name)
+async def _snapshot(
+    observer: ScenarioSnapshotObserver,
+    container,
+    tenant_key: str,
+    session_key: str,
+) -> dict[str, Any]:
+    topic_state_reader = None
+    topic_repo = getattr(container, "topic_repo", None)
+    if topic_repo is not None:
+        async def _read_topic_state() -> Any:
+            topic_state = await topic_repo.get(tenant_key)
+            if topic_state is None and session_key != tenant_key:
+                topic_state = await topic_repo.get(session_key)
+            return topic_state
+
+        topic_state_reader = _read_topic_state
+
+    document_names = ("USER.md", "SOUL.md", "SKIN_DIARY_TODO.md")
+    fields = [
+        SnapshotField(
+            name=f"document:{name}",
+            reader=lambda name=name: container.doc_repo.get(tenant_key, name),
+            default=None,
+        )
+        for name in document_names
+    ]
+    fields.extend([
+        SnapshotField(
+            name="runtime_tasks",
+            reader=lambda: container.runtime_task_repo.list_recent(tenant_key=tenant_key, limit=100),
+            default=[],
+        ),
+        SnapshotField(
+            name="image_jobs",
+            reader=lambda: _image_jobs(container, tenant_key),
+            default=[],
+        ),
+        SnapshotField(
+            name="cron_jobs",
+            reader=lambda: _cron_jobs(container, tenant_key),
+            default=[],
+        ),
+        SnapshotField(
+            name=f"session:{session_key}",
+            reader=lambda: _session_messages(container, tenant_key, session_key),
+            default=_empty_session_snapshot(),
+        ),
+        SnapshotField(
+            name=f"session:skin_diary:{tenant_key}",
+            reader=lambda: _session_messages(container, tenant_key, f"skin_diary:{tenant_key}"),
+            default=_empty_session_snapshot(),
+        ),
+        SnapshotField(
+            name=f"session:deep_report:{tenant_key}",
+            reader=lambda: _session_messages(container, tenant_key, f"deep_report:{tenant_key}"),
+            default=_empty_session_snapshot(),
+        ),
+        SnapshotField(
+            name="memory_entries",
+            reader=lambda: _memory_entries(container, tenant_key),
+            default=[],
+        ),
+        SnapshotField(
+            name="memory_ledgers",
+            reader=lambda: _memory_ledgers(container, tenant_key),
+            default=[],
+        ),
+        SnapshotField(
+            name="dream_artifacts",
+            reader=lambda: _dream_artifacts(container, tenant_key),
+            default=[],
+        ),
+    ])
+    if topic_state_reader is not None:
+        fields.append(SnapshotField(name="topic_state", reader=topic_state_reader, default=None))
+
+    values, errors = await observer.capture(scope_key=tenant_key, fields=fields)
+    docs = {}
+    for name in document_names:
+        content = values[f"document:{name}"]
         docs[name] = {
             "exists": content is not None,
             "chars": len(content or ""),
             "content": content or "",
         }
+    if errors:
+        logger.warning(
+            "scenario.snapshot.degraded tenant={} session={} errors={}",
+            tenant_key,
+            session_key,
+            [{"stage": item["stage"], "type": item["error_type"]} for item in errors],
+        )
 
-    tasks = await container.runtime_task_repo.list_recent(
-        tenant_key=tenant_key,
-        limit=100,
-    )
-    topic_state = None
-    topic_repo = getattr(container, "topic_repo", None)
-    if topic_repo is not None:
-        try:
-            topic_state = await topic_repo.get(tenant_key)
-            if topic_state is None and session_key != tenant_key:
-                topic_state = await topic_repo.get(session_key)
-        except Exception:
-            topic_state = None
     return {
         "docs": docs,
-        "runtime_tasks": tasks,
-        "topic_state": topic_state,
-        "image_jobs": await _image_jobs(container, tenant_key),
-        "cron_jobs": await _cron_jobs(container, tenant_key),
-        "skin_diary_results": await _skin_diary_results(container, tenant_key),
-        "session": await _session_messages(container, tenant_key, session_key),
+        "runtime_tasks": values["runtime_tasks"],
+        "topic_state": values.get("topic_state"),
+        "image_jobs": values["image_jobs"],
+        "cron_jobs": values["cron_jobs"],
+        "skin_diary_results": [],
+        "session": values[f"session:{session_key}"],
         "subagent_sessions": {
-            "skin_diary": await _session_messages(container, tenant_key, f"skin_diary:{tenant_key}"),
-            "deep_report": await _session_messages(container, tenant_key, f"deep_report:{tenant_key}"),
+            "skin_diary": values[f"session:skin_diary:{tenant_key}"],
+            "deep_report": values[f"session:deep_report:{tenant_key}"],
         },
-        "memory_entries": await _memory_entries(container, tenant_key),
-        "memory_ledgers": await _memory_ledgers(container, tenant_key),
-        "dream_artifacts": await _dream_artifacts(container, tenant_key),
+        "memory_entries": values["memory_entries"],
+        "memory_ledgers": values["memory_ledgers"],
+        "dream_artifacts": values["dream_artifacts"],
+        "snapshot_errors": errors,
     }
+
+
+def _empty_session_snapshot() -> dict[str, Any]:
+    return {"message_count": 0, "last_seq": None, "recent_messages": []}
 
 
 def _doc_delta(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
@@ -2439,6 +2784,14 @@ def _doc_delta(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
             "after_chars": len(after_content),
         }
     return out
+
+
+def _snapshot_errors(before: dict[str, Any], after: dict[str, Any]) -> list[dict[str, Any]]:
+    errors: list[dict[str, Any]] = []
+    for phase, snapshot in (("before", before), ("after", after)):
+        for item in snapshot.get("snapshot_errors") or []:
+            errors.append({"phase": phase, **item})
+    return errors
 
 
 def _runtime_tasks_created(before: dict[str, Any], after: dict[str, Any]) -> list[dict[str, Any]]:
@@ -2457,6 +2810,15 @@ def _image_jobs_created(before: dict[str, Any], after: dict[str, Any]) -> list[d
         if item.get("job_id") not in before_ids:
             created.append(item)
     return list(reversed(created))
+
+
+def _dream_artifacts_created(before: dict[str, Any], after: dict[str, Any]) -> list[dict[str, Any]]:
+    before_keys = {item.get("artifact_key") for item in before.get("dream_artifacts", [])}
+    return [
+        item
+        for item in after.get("dream_artifacts", [])
+        if item.get("artifact_key") not in before_keys
+    ]
 
 
 def _cron_jobs_created(before: dict[str, Any], after: dict[str, Any]) -> list[dict[str, Any]]:
@@ -2818,6 +3180,7 @@ def _compact_turn_for_report(turn: dict[str, Any]) -> dict[str, Any]:
             "session_delta": turn.get("session_delta") or {},
             "subagent_session_delta": turn.get("subagent_session_delta") or {},
         },
+        "snapshot_errors": turn.get("snapshot_errors") or [],
         "prompt": _compact_prompt_captures_for_report(
             turn.get("prompt_captures") or [],
             full=turn.get("turn") == 1,
@@ -3464,14 +3827,6 @@ async def _cron_jobs(container, tenant_key: str) -> list[dict[str, Any]]:
     ]
 
 
-async def _skin_diary_results(container, tenant_key: str) -> list[dict[str, Any]]:
-    # SkinDiary results are owned by the external SkinDiary service. The runner
-    # keeps runtime-task snapshots for this scenario and does not cross-read the
-    # service schema here.
-    del container, tenant_key
-    return []
-
-
 async def _session_messages(container, tenant_key: str, session_key: str) -> dict[str, Any]:
     async with container.db.acquire() as conn:
         rows = await conn.fetch(
@@ -3567,10 +3922,21 @@ async def _run_scenario_with_timeout(
     run_dir: Path | None,
     max_seconds: float,
 ) -> dict[str, Any]:
-    coro = run_scenario(scenario, run_dir=run_dir)
+    task = asyncio.create_task(run_scenario(scenario, run_dir=run_dir))
     if max_seconds <= 0:
-        return await coro
-    return await asyncio.wait_for(coro, timeout=max_seconds)
+        return await task
+    done, _ = await asyncio.wait({task}, timeout=max_seconds)
+    if task in done:
+        return task.result()
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+    raise ScenarioDeadlineExceeded(max_seconds)
+
+
+class ScenarioDeadlineExceeded(RuntimeError):
+    def __init__(self, max_seconds: float) -> None:
+        super().__init__(f"scenario exceeded max_seconds={max_seconds:.1f}")
+        self.max_seconds = max_seconds
 
 
 def _sanitize_lock_token(token: str) -> str:
@@ -3649,7 +4015,7 @@ def _runner_process_lock(*, kill_stale: bool, scenario_token: str):
 
     # 锁按 scenario 粒度：同一脚本防重复跑，不同脚本可并行
     lock_name = f".scenario_runner.{_sanitize_lock_token(scenario_token)}.lock"
-    lock_path = ROOT / "script" / "logs" / lock_name
+    lock_path = Path(tempfile.gettempdir()) / "simpleclaw-scenario-locks" / lock_name
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     lock_file = lock_path.open("a+", encoding="utf-8")
     try:
@@ -3683,6 +4049,10 @@ def _runner_process_lock(*, kill_stale: bool, scenario_token: str):
             except Exception:
                 pass
         lock_file.close()
+        try:
+            lock_path.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def main() -> None:
@@ -3713,11 +4083,11 @@ def main() -> None:
                     max_seconds=float(args.max_seconds or 0),
                 )
             )
-        except TimeoutError as exc:
+        except ScenarioDeadlineExceeded as exc:
             elapsed = time.perf_counter() - start
             print(
                 f"scenario timed out after {elapsed:.1f}s "
-                f"(max_seconds={float(args.max_seconds or 0):.1f})",
+                f"(max_seconds={exc.max_seconds:.1f})",
                 file=sys.stderr,
             )
             raise SystemExit(124) from exc

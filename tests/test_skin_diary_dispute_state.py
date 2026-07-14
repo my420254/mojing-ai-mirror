@@ -53,22 +53,13 @@ class _FakeDocumentRepo:
         return self.docs.get(doc_name)
 
 
-class _FakeResultRepo:
-    def __init__(
-        self,
-        latest: dict | None = None,
-        history: list[dict] | None = None,
-    ) -> None:
+class _FakeSkinDiaryService:
+    def __init__(self, latest: dict | None = None) -> None:
         self.latest = latest
-        self.history = history or ([latest] if latest else [])
 
-    async def get_latest(self, tenant_key: str):
-        del tenant_key
+    async def get_latest_result_for_task(self, task, *, tenant_key: str):
+        del task, tenant_key
         return self.latest
-
-    async def get_results_for_business_date(self, tenant_key: str, business_date):
-        del tenant_key, business_date
-        return list(self.history)
 
 
 class _FakeRuntimeTaskRepo:
@@ -82,6 +73,16 @@ class _FakeRuntimeTaskRepo:
             "status": self.status,
             "updated_at": "2026-05-01 10:00:00",
             "completed_at": "2026-05-01 10:00:00" if self.status == "succeeded" else None,
+            "last_error": None,
+        }
+
+    async def find_latest_succeeded_task_for(self, *, tenant_key: str, task_type: str):
+        del tenant_key, task_type
+        return {
+            "task_id": "task-succeeded",
+            "status": "succeeded",
+            "updated_at": "2026-05-01 09:00:00",
+            "completed_at": "2026-05-01 09:00:00",
             "last_error": None,
         }
 
@@ -115,7 +116,7 @@ class SkinDiaryMarkdownStateTest(unittest.IsolatedAsyncioTestCase):
         agent._db = None  # type: ignore[attr-defined]
         agent._document_repo = _FakeDocumentRepo()  # type: ignore[attr-defined]
         agent._skin_profile_repo = object()  # type: ignore[attr-defined]
-        agent._result_repo = _FakeResultRepo()  # type: ignore[attr-defined]
+        agent._skin_diary_service = None  # type: ignore[attr-defined]
         agent._image_repo = _FakeImageRepo()  # type: ignore[attr-defined]
         agent._runtime_task_repo = None  # type: ignore[attr-defined]
         agent._skincare_cabinet_repo = None  # type: ignore[attr-defined]
@@ -138,7 +139,7 @@ class SkinDiaryMarkdownStateTest(unittest.IsolatedAsyncioTestCase):
         agent._db = None  # type: ignore[attr-defined]
         agent._document_repo = _FakeDocumentRepo()  # type: ignore[attr-defined]
         agent._skin_profile_repo = object()  # type: ignore[attr-defined]
-        agent._result_repo = _FakeResultRepo()  # type: ignore[attr-defined]
+        agent._skin_diary_service = None  # type: ignore[attr-defined]
         agent._image_repo = None  # type: ignore[attr-defined]
         agent._runtime_task_repo = None  # type: ignore[attr-defined]
         agent._skincare_cabinet_repo = None  # type: ignore[attr-defined]
@@ -153,7 +154,7 @@ class SkinDiaryMarkdownStateTest(unittest.IsolatedAsyncioTestCase):
     async def test_user_md_current_concerns_are_injected_from_markdown(self) -> None:
         agent = object.__new__(SkinDiarySubagent)
         agent._document_repo = _FakeDocumentRepo()  # type: ignore[attr-defined]
-        agent._result_repo = _FakeResultRepo()  # type: ignore[attr-defined]
+        agent._skin_diary_service = None  # type: ignore[attr-defined]
 
         sections = await _collect_dynamic_sections(agent)
 
@@ -167,7 +168,7 @@ class SkinDiaryMarkdownStateTest(unittest.IsolatedAsyncioTestCase):
             "USER.md": "## skin\n\n（无内容）",
             "SKIN_DIARY_TODO.md": "## active\n\n- [ ] due: tonight｜观察下巴闭口",
         })  # type: ignore[attr-defined]
-        agent._result_repo = _FakeResultRepo()  # type: ignore[attr-defined]
+        agent._skin_diary_service = None  # type: ignore[attr-defined]
 
         sections = await _collect_dynamic_sections(agent)
 
@@ -178,7 +179,7 @@ class SkinDiaryMarkdownStateTest(unittest.IsolatedAsyncioTestCase):
     async def test_first_generation_without_result_injects_no_diary_result(self) -> None:
         agent = object.__new__(SkinDiarySubagent)
         agent._document_repo = _FakeDocumentRepo()  # type: ignore[attr-defined]
-        agent._result_repo = _FakeResultRepo()  # type: ignore[attr-defined]
+        agent._skin_diary_service = _FakeSkinDiaryService()  # type: ignore[attr-defined]
         agent._runtime_task_repo = _FakeRuntimeTaskRepo(status="wait_external")  # type: ignore[attr-defined]
 
         sections = await _collect_dynamic_sections(agent)
@@ -198,7 +199,7 @@ class SkinDiaryMarkdownStateTest(unittest.IsolatedAsyncioTestCase):
         }
         agent = object.__new__(SkinDiarySubagent)
         agent._document_repo = _FakeDocumentRepo()  # type: ignore[attr-defined]
-        agent._result_repo = _FakeResultRepo(latest=latest)  # type: ignore[attr-defined]
+        agent._skin_diary_service = _FakeSkinDiaryService(latest=latest)  # type: ignore[attr-defined]
         agent._runtime_task_repo = _FakeRuntimeTaskRepo(status="succeeded")  # type: ignore[attr-defined]
 
         sections = await _collect_dynamic_sections(agent)
@@ -219,14 +220,14 @@ class SkinDiaryMarkdownStateTest(unittest.IsolatedAsyncioTestCase):
         }
         agent = object.__new__(SkinDiarySubagent)
         agent._document_repo = _FakeDocumentRepo()  # type: ignore[attr-defined]
-        agent._result_repo = _FakeResultRepo(latest=latest)  # type: ignore[attr-defined]
+        agent._skin_diary_service = _FakeSkinDiaryService(latest=latest)  # type: ignore[attr-defined]
         agent._runtime_task_repo = _FakeRuntimeTaskRepo(status="wait_external")  # type: ignore[attr-defined]
 
         sections = await _collect_dynamic_sections(agent)
 
         joined = "\n".join(section.content for section in sections)
-        self.assertIn("这份是新版生成任务完成前的现有结果", joined)
-        self.assertIn("不代表新版已经生成完成", joined)
+        self.assertIn("新版生成任务完成前的上一版完整结果", joined)
+        self.assertIn("不要说成新版结果或新版已经完成", joined)
         self.assertIn("当前可用肌肤日记分析（新版生成中）", joined)
         self.assertNotIn("## 最新肌肤日记分析", joined)
 

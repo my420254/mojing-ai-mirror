@@ -236,18 +236,29 @@ def _format_skin_diary_todo_document(content: str) -> str:
 
 
 def _format_analysis(result: dict[str, Any], *, generation_active: bool = False) -> str:
+    result_id = result.get("result_id", "")
+    version = result.get("version", "")
+    state = result.get("state", "")
     summary = result.get("summary", "")
     analyzed_at = result.get("analyzed_at", "")
     diary_date = result.get("diary_date", "")
     diary_slot = result.get("diary_slot", "")
     generation_reason = result.get("generation_reason", "")
+    chips: list[dict] = result.get("chips") or []
     morning: list[dict] = result.get("morning_steps") or []
     evening: list[dict] = result.get("evening_steps") or []
 
     title = "## 当前可用肌肤日记分析（新版生成中）" if generation_active else "## 当前可用肌肤日记分析"
     lines = [title]
     if generation_active:
-        lines.append("- 注入边界：这份是新版生成任务完成前的现有结果，不代表新版已经生成完成。")
+        lines.append(
+            "- 注入边界：以下是新版生成任务完成前的上一版完整结果，"
+            "可以继续用于回答，但不要说成新版结果或新版已经完成。"
+        )
+    if result_id:
+        lines.append(f"- 结果标识：{result_id}")
+    if version:
+        lines.append(f"- 版本：{version}")
     if analyzed_at:
         lines.append(f"- 生成时间：{analyzed_at}")
     if diary_date:
@@ -260,21 +271,48 @@ def _format_analysis(result: dict[str, Any], *, generation_active: bool = False)
         lines.append(f"- 归属日记：{diary_date} {slot_text}")
     if generation_reason:
         lines.append(f"- 推导生成窗口：{generation_reason}")
+    if state:
+        lines.append(f"- 状态：{state}")
     if summary:
         lines.append(f"- 总结：{summary}")
 
-    if generation_active:
-        return "\n".join(lines)
+    if chips:
+        lines.append("\n### 当前关注（chips）")
+        for chip in chips:
+            label = str(chip.get("label") or "未命名关注").strip()
+            severity = str(chip.get("severity") or "").strip()
+            is_new = chip.get("isNew")
+            attributes = []
+            if severity:
+                attributes.append(f"程度：{severity}")
+            if isinstance(is_new, bool):
+                attributes.append(f"相对上一版：{'新增' if is_new else '延续'}")
+            suffix = f"（{'；'.join(attributes)}）" if attributes else ""
+            lines.append(f"- {label}{suffix}")
+            analysis = _compact_text(chip.get("analysis"))
+            suggestion = _compact_text(chip.get("suggestion"))
+            if analysis:
+                lines.append(f"  - 分析：{analysis}")
+            if suggestion:
+                lines.append(f"  - 建议：{suggestion}")
 
     def _fmt_steps(steps: list[dict], title: str) -> None:
         if not steps:
             return
         lines.append(f"\n### {title}")
-        for step in steps[:4]:
-            t = step.get("title", "")
-            effect = _short_step_effect(str(step.get("effect") or ""))
-            detail = f"：{effect}" if effect else ""
-            lines.append(f"{step.get('order', '')}. {t}{detail}")
+        for index, step in enumerate(steps, start=1):
+            order = step.get("order") or index
+            step_title = _compact_text(step.get("title")) or "未命名步骤"
+            lines.append(f"{order}. {step_title}")
+            usage = _compact_text(step.get("usage"))
+            effect = _compact_text(step.get("effect"))
+            focus_area = _compact_text(step.get("focus_area"))
+            if usage:
+                lines.append(f"   - 用法：{usage}")
+            if effect:
+                lines.append(f"   - 作用：{effect}")
+            if focus_area:
+                lines.append(f"   - 关注区域：{focus_area}")
 
     _fmt_steps(morning, "晨间护肤步骤")
     _fmt_steps(evening, "晚间护肤步骤")
@@ -286,8 +324,5 @@ def _task_status(task: dict[str, Any] | None) -> str:
     return normalize_status((task or {}).get("status"))
 
 
-def _short_step_effect(text: str, *, limit: int = 28) -> str:
-    text = " ".join(str(text or "").split()).strip()
-    if not text:
-        return ""
-    return text if len(text) <= limit else text[:limit].rstrip("，。；、 ") + "..."
+def _compact_text(value: Any) -> str:
+    return " ".join(str(value or "").split()).strip()

@@ -25,7 +25,8 @@ class ApplicationLifecycle:
         self._cron_scheduler = cron_scheduler
         self._mq_publishers = list(mq_publishers or [])
         self._mq_consumers = list(mq_consumers or [])
-        self.tasks: list[asyncio.Task] = []
+        self._worker_tasks: list[asyncio.Task] = []
+        self._consumer_tasks: list[asyncio.Task] = []
         self._started = False
         self._closed = False
 
@@ -39,11 +40,11 @@ class ApplicationLifecycle:
                 publisher.start()
             if self._cron_scheduler is not None:
                 self._cron_scheduler.start()
-            self.tasks.extend(
+            self._worker_tasks.extend(
                 asyncio.create_task(item.worker.run(), name=item.name)
                 for item in self._workers.items
             )
-            self.tasks.extend(
+            self._consumer_tasks.extend(
                 asyncio.create_task(consumer.run_forever(), name=f"kafka-{consumer.topic}")
                 for consumer in self._mq_consumers
             )
@@ -68,11 +69,14 @@ class ApplicationLifecycle:
                 logger.warning("MQ consumer stop failed: {}", exc)
         for item in self._workers.items:
             item.worker.stop()
-        for task in self.tasks:
+        for task in self._worker_tasks:
             task.cancel()
-        if self.tasks:
-            await asyncio.gather(*self.tasks, return_exceptions=True)
-            self.tasks.clear()
+        if self._worker_tasks:
+            await asyncio.gather(*self._worker_tasks, return_exceptions=True)
+            self._worker_tasks.clear()
+        if self._consumer_tasks:
+            await asyncio.gather(*self._consumer_tasks, return_exceptions=True)
+            self._consumer_tasks.clear()
         if self._cron_scheduler is not None:
             await self._cron_scheduler.stop()
         for consumer in self._mq_consumers:

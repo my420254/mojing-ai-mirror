@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import os
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -84,6 +86,27 @@ class _FakeConsumer:
 
     def close(self) -> None:
         self.closed = True
+
+
+class _BlockingConsumer(_FakeConsumer):
+    def __init__(self) -> None:
+        super().__init__([])
+        self.poll_started = threading.Event()
+        self.poll_release = threading.Event()
+        self.polling = False
+        self.closed_while_polling = False
+
+    def poll(self, timeout: float):
+        del timeout
+        self.polling = True
+        self.poll_started.set()
+        self.poll_release.wait(timeout=5)
+        self.polling = False
+        return None
+
+    def close(self) -> None:
+        self.closed_while_polling = self.polling
+        super().close()
 
 
 class KafkaEnvelopePublisherTest(unittest.TestCase):
@@ -189,6 +212,32 @@ class KafkaStatusConsumerWorkerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(repo.wait_external_calls[0][0], "runtime-task-1")
         self.assertEqual(len(consumer.committed), 1)
         self.assertTrue(consumer.closed)
+
+    async def test_cancellation_waits_for_native_poll_before_shutdown(self) -> None:
+        consumer = _BlockingConsumer()
+        worker = KafkaStatusConsumerWorker(
+            consumer=consumer,
+            status_consumer_repo=_RuntimeTaskRepo(),
+            status_handler=None,
+            topic="skin_analysis",
+        )
+        run_task = asyncio.create_task(worker.run_forever())
+
+        while not consumer.poll_started.is_set():
+            await asyncio.sleep(0.01)
+        run_task.cancel()
+        await asyncio.sleep(0)
+
+        self.assertFalse(run_task.done())
+        self.assertFalse(consumer.closed)
+
+        consumer.poll_release.set()
+        with self.assertRaises(asyncio.CancelledError):
+            await run_task
+        worker.shutdown()
+
+        self.assertTrue(consumer.closed)
+        self.assertFalse(consumer.closed_while_polling)
 
 
 class AgentMqConfigTest(unittest.TestCase):

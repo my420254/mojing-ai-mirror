@@ -26,6 +26,123 @@ def evaluate_checks(checks: list[Any] | None, turn: dict[str, Any]) -> list[Chec
     return results
 
 
+def evaluate_observable_checks(
+    checks: list[Any] | None,
+    turn: dict[str, Any],
+    *,
+    snapshot_errors: list[dict[str, Any]] | None = None,
+) -> tuple[list[CheckResult], list[CheckResult]]:
+    """Evaluate checks whose backing snapshot fields are fresh.
+
+    The second result contains checks that could not be evaluated without using
+    stale/default observation data. Callers may retry those checks or report
+    them as observation failures without misclassifying the business state.
+    """
+    unavailable_observations = {
+        (
+            str(item.get("phase") or "after"),
+            str(item.get("stage") or ""),
+        )
+        for item in snapshot_errors or []
+        if str(item.get("stage") or "")
+    }
+    observed: list[CheckResult] = []
+    blocked: list[CheckResult] = []
+    for name, expected in _iter_checks(checks):
+        dependencies = _snapshot_dependencies(name, expected)
+        unavailable = sorted({
+            f"{phase}:{stage}"
+            for phase, stage in unavailable_observations
+            if any(
+                phase == dependency_phase
+                and _stage_matches(stage, dependency_stage)
+                for dependency_phase, dependency_stage in dependencies
+            )
+        })
+        if unavailable:
+            blocked.append(CheckResult(
+                _fmt(name, expected),
+                False,
+                f"snapshot unavailable stages={unavailable}",
+            ))
+            continue
+        observed.append(_eval_named(name, expected, turn))
+    return observed, blocked
+
+
+def _iter_checks(checks: list[Any] | None):
+    for item in checks or []:
+        if isinstance(item, str):
+            yield item, None
+        elif isinstance(item, dict):
+            for name, expected in item.items():
+                yield str(name), expected
+        else:
+            yield str(item), None
+
+
+def _snapshot_dependencies(name: str, expected: Any) -> tuple[tuple[str, str], ...]:
+    before_after = (("before", "runtime_tasks"), ("after", "runtime_tasks"))
+    if name in {
+        "runtime_task_created",
+        "no_runtime_task_created",
+        "runtime_task_succeeded",
+        "runtime_task_status",
+    }:
+        return before_after
+    if name in {"latest_runtime_task_status", "runtime_task_count_at_least"}:
+        return (("after", "runtime_tasks"),)
+    if name == "image_job_created":
+        return (("before", "image_jobs"), ("after", "image_jobs"))
+    if name == "image_job_status":
+        _, source = _parse_image_job_status(expected)
+        if source == "created":
+            return (("before", "image_jobs"), ("after", "image_jobs"))
+        return (("after", "image_jobs"),)
+    if name == "latest_image_job_status":
+        return (("after", "image_jobs"),)
+    if name == "cron_job_created":
+        return (("before", "cron_jobs"), ("after", "cron_jobs"))
+    if name.startswith("cron_job_"):
+        return (("after", "cron_jobs"),)
+    if name == "memory_entry_exists":
+        return (("after", "memory_entries"),)
+    if name in {"memory_entry_applied", "memory_entry_draft_only", "dream_artifact_exists"}:
+        return (("after", "dream_artifacts"),)
+    if name == "dream_artifact_created":
+        return (("before", "dream_artifacts"), ("after", "dream_artifacts"))
+    if name in {"dream_ledger_terminal", "guardrail_verdict"}:
+        return (("after", "memory_ledgers"),)
+    if name == "postprocess_user_md_changed":
+        return (("before", "document:USER.md"), ("after", "document:USER.md"))
+    if name == "user_md_contains":
+        return (("after", "document:USER.md"),)
+    if name in {"doc_contains", "doc_not_contains"}:
+        doc_name, _ = _parse_doc_contains(expected)
+        return (("after", f"document:{doc_name}"),) if doc_name else ()
+    if name == "session_messages_increased_by_at_least":
+        return (("before", "session:"), ("after", "session:"))
+    if name == "session_assistant_after_contains":
+        return (("after", "session:"),)
+    if name.startswith("subagent_session_"):
+        agent = ""
+        if isinstance(expected, dict):
+            agent = str(expected.get("agent") or expected.get("name") or "")
+        elif ":" in str(expected or ""):
+            agent = str(expected).split(":", 1)[0].strip()
+        stage = f"session:{agent}:" if agent else "session:"
+        if name == "subagent_session_messages_increased_by_at_least":
+            return (("before", stage), ("after", stage))
+        return (("after", stage),)
+    return ()
+
+
+def _stage_matches(stage: str, dependency: str) -> bool:
+    if dependency.endswith(":"):
+        return stage.startswith(dependency)
+    return stage == dependency
+
+
 def _eval_named(name: str, expected: Any, turn: dict[str, Any]) -> CheckResult:
     reply = str(turn.get("reply") or "")
     first_token_reply = str(turn.get("first_token_reply") or "")
@@ -145,12 +262,29 @@ def _eval_named(name: str, expected: Any, turn: dict[str, Any]) -> CheckResult:
         return CheckResult(_fmt(name, expected), passed,
                            f"artifacts={len(arts)} applied={[a.get('applied') for a in arts]}")
 
+    if name == "dream_ledger_terminal":
+        ledgers = list(turn.get("memory_ledgers") or [])
+        actual = str((ledgers[-1] if ledgers else {}).get("dream_status") or "absent")
+        terminal = actual in {"reviewed", "applied", "not_needed"}
+        passed = terminal is bool(expected)
+        return CheckResult(_fmt(name, expected), passed, f"latest_dream_status={actual}")
+
+    if name == "dream_artifact_created":
+        artifacts = list(turn.get("dream_artifacts_created") or [])
+        passed = bool(artifacts) is bool(expected)
+        return CheckResult(_fmt(name, expected), passed, f"created_artifacts={len(artifacts)}")
+
+    if name == "dream_artifact_exists":
+        artifacts = list(turn.get("dream_artifacts") or [])
+        passed = bool(artifacts) is bool(expected)
+        return CheckResult(_fmt(name, expected), passed, f"artifacts={len(artifacts)}")
+
     if name == "guardrail_verdict":
         want = str(expected or "")
         verdicts = [
-            str((l.get("guardrail") or {}).get("verdict") or "")
-            for l in (turn.get("memory_ledgers") or [])
-            if isinstance(l.get("guardrail"), dict)
+            str((ledger.get("guardrail") or {}).get("verdict") or "")
+            for ledger in (turn.get("memory_ledgers") or [])
+            if isinstance(ledger.get("guardrail"), dict)
         ]
         actual = verdicts[-1] if verdicts else "absent"
         return CheckResult(_fmt(name, expected), actual == want, f"actual={actual}")
@@ -230,6 +364,27 @@ def _eval_named(name: str, expected: Any, turn: dict[str, Any]) -> CheckResult:
         ]
         return CheckResult(_fmt(name, expected), bool(matched), f"created={created}")
 
+    if name == "latest_runtime_task_status":
+        task_type, status = _parse_task_status(expected)
+        if not task_type or not status:
+            return CheckResult(_fmt(name, expected), False, "expected must include task_type and status")
+        tasks = [
+            task for task in (turn.get("runtime_tasks_after") or [])
+            if task.get("task_type") == task_type
+        ]
+        actual = str((tasks[0] if tasks else {}).get("status") or "absent")
+        return CheckResult(_fmt(name, expected), actual == status, f"latest_status={actual}")
+
+    if name == "runtime_task_count_at_least":
+        task_type, minimum = _parse_task_count(expected)
+        if not task_type:
+            return CheckResult(_fmt(name, expected), False, "expected must include task_type")
+        actual = sum(
+            1 for task in (turn.get("runtime_tasks_after") or [])
+            if task.get("task_type") == task_type
+        )
+        return CheckResult(_fmt(name, expected), actual >= minimum, f"count={actual}")
+
     if name == "image_job_created":
         created = list(turn.get("image_jobs_created") or [])
         if expected in (None, True, "*"):
@@ -253,6 +408,12 @@ def _eval_named(name: str, expected: Any, turn: dict[str, Any]) -> CheckResult:
         jobs = list(turn.get("image_jobs_created") if source == "created" else turn.get("image_jobs_after") or [])
         matched = [job for job in jobs if job.get("status") == status]
         return CheckResult(_fmt(name, expected), bool(matched), f"jobs={jobs}")
+
+    if name == "latest_image_job_status":
+        jobs = list(turn.get("image_jobs_after") or [])
+        actual = str((jobs[0] if jobs else {}).get("status") or "absent")
+        expected_status = str(expected.get("status") if isinstance(expected, dict) else expected or "")
+        return CheckResult(_fmt(name, expected), actual == expected_status, f"latest_status={actual}")
 
     if name == "cron_job_created":
         created = list(turn.get("cron_jobs_created") or [])
@@ -429,6 +590,18 @@ def _parse_task_status(expected: Any) -> tuple[str | None, str | None]:
         task_type, status = text.split(":", 1)
         return task_type.strip(), status.strip()
     return None, None
+
+
+def _parse_task_count(expected: Any) -> tuple[str | None, int]:
+    if isinstance(expected, dict):
+        task_type = expected.get("task_type") or expected.get("type") or expected.get("name")
+        minimum = int(expected.get("count") or expected.get("minimum") or 0)
+        return (str(task_type) if task_type else None), minimum
+    text = str(expected or "")
+    if ":" in text:
+        task_type, minimum = text.split(":", 1)
+        return task_type.strip() or None, int(minimum)
+    return None, 0
 
 
 def _parse_tool_result_route(expected: Any) -> tuple[str | None, str]:

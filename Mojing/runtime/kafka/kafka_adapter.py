@@ -156,11 +156,15 @@ class KafkaStatusConsumerWorker:
         self.batch_max_messages = max(1, int(batch_max_messages))
         self.subscribe_on_start = subscribe_on_start
         self._started = False
+        self._running = False
         self._stopping = False
+        self._closed = False
 
     def start(self) -> None:
         if self._started:
             return
+        if self._closed:
+            raise RuntimeError("Agent Kafka status consumer is already closed")
         if self.subscribe_on_start:
             self.consumer.subscribe([self.topic])
         self._started = True
@@ -176,7 +180,9 @@ class KafkaStatusConsumerWorker:
         rejected_message_ids: list[str] = []
 
         for _ in range(self.batch_max_messages):
-            message = await asyncio.to_thread(self.consumer.poll, self.poll_timeout_s)
+            if self._stopping:
+                break
+            message = await _await_native_call(self.consumer.poll, self.poll_timeout_s)
             if message is None:
                 break
             error = message.error() if hasattr(message, "error") else None
@@ -191,7 +197,7 @@ class KafkaStatusConsumerWorker:
                 envelope = decode_message_value(message)
                 await self.status_consumer.handle_envelope(envelope)
                 handled += 1
-                await asyncio.to_thread(self.consumer.commit, message=message, asynchronous=False)
+                await _await_native_call(self.consumer.commit, message=message, asynchronous=False)
                 committed += 1
             except Exception:
                 rejected += 1
@@ -208,22 +214,48 @@ class KafkaStatusConsumerWorker:
         )
 
     async def run_forever(self) -> None:
+        if self._running:
+            raise RuntimeError("Agent Kafka status consumer is already running")
         self.start()
-        while not self._stopping:
-            try:
-                await self.poll_once()
-            except Exception as exc:
-                logger.exception("Kafka status consumer poll failed: topic={} err={}", self.topic, exc)
-            await asyncio.sleep(max(self.poll_timeout_s, 0.2))
+        self._running = True
+        logger.info("Kafka status consumer started: topic={}", self.topic)
+        try:
+            while not self._stopping:
+                try:
+                    await self.poll_once()
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    logger.exception("Kafka status consumer poll failed: topic={} err={}", self.topic, exc)
+                    if not self._stopping:
+                        await asyncio.sleep(max(self.poll_timeout_s, 0.2))
+        finally:
+            self._running = False
+            logger.info("Kafka status consumer loop exited: topic={}", self.topic)
 
     def stop(self) -> None:
         self._stopping = True
 
     def shutdown(self) -> None:
         self.stop()
-        if self._started:
-            self.consumer.close()
-            self._started = False
+        if self._running:
+            raise RuntimeError("Agent Kafka status consumer must exit before shutdown")
+        if self._closed:
+            return
+        self.consumer.close()
+        self._closed = True
+        self._started = False
+        logger.info("Kafka status consumer closed: topic={}", self.topic)
+
+
+async def _await_native_call(call: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Any:
+    """Do not let coroutine cancellation detach a still-running native call."""
+    task = asyncio.create_task(asyncio.to_thread(call, *args, **kwargs))
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        await asyncio.gather(task, return_exceptions=True)
+        raise
 
 
 def kafka_client_config(settings: AgentKafkaMqSettings, *, client_id: str, consumer: bool) -> dict[str, Any]:

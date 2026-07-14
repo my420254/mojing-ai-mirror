@@ -38,16 +38,42 @@ class _Consumer:
         self.runs = 0
         self.stops = 0
         self.shutdowns = 0
+        self.running = False
+        self.stop_requested = asyncio.Event()
 
     async def run_forever(self) -> None:
         self.runs += 1
-        await asyncio.Event().wait()
+        self.running = True
+        await self.stop_requested.wait()
+        self.running = False
 
     def stop(self) -> None:
         self.stops += 1
+        self.stop_requested.set()
 
     def shutdown(self) -> None:
+        if self.running:
+            raise RuntimeError("consumer is still running")
         self.shutdowns += 1
+
+
+class _BlockingStopConsumer(_Consumer):
+    def __init__(self) -> None:
+        super().__init__()
+        self.started = asyncio.Event()
+        self.release = asyncio.Event()
+        self.shutdown_while_running = False
+
+    async def run_forever(self) -> None:
+        self.runs += 1
+        self.running = True
+        self.started.set()
+        await self.release.wait()
+        self.running = False
+
+    def shutdown(self) -> None:
+        self.shutdown_while_running = self.running
+        super().shutdown()
 
 
 class _Cron:
@@ -85,17 +111,20 @@ class ApplicationLifecycleTest(unittest.IsolatedAsyncioTestCase):
             mq_consumers=[consumer],
         )
 
-        tasks = lifecycle.tasks
+        worker_tasks = lifecycle._worker_tasks
+        consumer_tasks = lifecycle._consumer_tasks
         await lifecycle.start()
         await lifecycle.start()
         await asyncio.sleep(0)
 
-        self.assertIs(tasks, lifecycle.tasks)
+        self.assertIs(worker_tasks, lifecycle._worker_tasks)
+        self.assertIs(consumer_tasks, lifecycle._consumer_tasks)
         self.assertEqual(worker.runs, 1)
         self.assertEqual(publisher.starts, 1)
         self.assertEqual(consumer.runs, 1)
         self.assertEqual(cron.starts, 1)
-        self.assertEqual(len(tasks), 2)
+        self.assertEqual(len(worker_tasks), 1)
+        self.assertEqual(len(consumer_tasks), 1)
 
         await lifecycle.stop()
         await lifecycle.stop()
@@ -106,7 +135,30 @@ class ApplicationLifecycleTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(publisher.shutdowns, 1)
         self.assertEqual(cron.stops, 1)
         self.assertEqual(db.closes, 1)
-        self.assertEqual(tasks, [])
+        self.assertEqual(worker_tasks, [])
+        self.assertEqual(consumer_tasks, [])
+
+    async def test_stop_waits_for_consumer_loop_before_shutdown(self) -> None:
+        consumer = _BlockingStopConsumer()
+        lifecycle = ApplicationLifecycle(
+            db=_Db(),
+            workers=WorkerBundle([]),
+            mq_consumers=[consumer],
+        )
+        await lifecycle.start()
+        await consumer.started.wait()
+
+        stop_task = asyncio.create_task(lifecycle.stop())
+        await asyncio.sleep(0)
+
+        self.assertFalse(stop_task.done())
+        self.assertEqual(consumer.shutdowns, 0)
+
+        consumer.release.set()
+        await stop_task
+
+        self.assertEqual(consumer.shutdowns, 1)
+        self.assertFalse(consumer.shutdown_while_running)
 
     async def test_closed_lifecycle_cannot_restart(self) -> None:
         lifecycle = ApplicationLifecycle(db=_Db(), workers=WorkerBundle([]))

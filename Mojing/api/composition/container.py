@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from dataclasses import dataclass, field
 
 from simpleclaw.llm.volcengine import VolcengineLLM
@@ -80,7 +79,6 @@ class AppContainer:
     mq_publishers: list[object] = field(default_factory=list)
     mq_consumers: list[object] = field(default_factory=list)
 
-    worker_tasks: list[asyncio.Task] = field(default_factory=list)
     lifecycle: ApplicationLifecycle | None = None
 
     async def start(self) -> None:
@@ -148,7 +146,6 @@ async def build_container() -> AppContainer:
         deep_research_mq_submitter=submitters.deep_research,
         mq_publishers=infra.messaging.publishers,
         mq_consumers=infra.messaging.consumers,
-        worker_tasks=background.lifecycle.tasks,
         lifecycle=background.lifecycle,
     )
     container_handle.bind(container)

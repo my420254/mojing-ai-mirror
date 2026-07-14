@@ -156,7 +156,18 @@ turns:
       - image_job_status:
           status: succeeded
 
-  - user: "第二天我又有点爆痘了，我发一张今天新的正脸照，你先帮我看看，看完给我生成今日的肌肤日记吧"
+  - user: "第二天我又有点爆痘了，帮我生成一份肌肤日记呢"
+    phase: measured
+    measure: true
+    capture_prompt: true
+    capture_prompt_chars: 50000
+    wait_side_effects_s: 1
+    hard_assertions:
+      - reply_non_empty: true
+      - first_token_non_empty: true
+      - main_reply_non_empty: true
+
+  - user: ""
     phase: measured
     measure: true
     media:
@@ -164,29 +175,37 @@ turns:
     capture_prompt: true
     capture_prompt_chars: 50000
     wait_side_effects_s: 1
-    wait_until_timeout_s: 300
-    wait_until_interval_s: 2
-    wait_until:
-      - image_job_status:
-          status: succeeded
-          source: created
-      - user_md_contains: "## Learned Skin Profile"
-      - runtime_task_created: skin_diary_generation
-      - runtime_task_status:
-          task_type: skin_diary_generation
-          status: succeeded
     hard_assertions:
       - reply_non_empty: true
       - first_token_non_empty: true
       - main_reply_non_empty: true
       - runtime_task_created: image_analysis
       - image_job_created: true
-      - image_job_status:
-          status: succeeded
-          source: created
+
+  - user: "[scenario_action] wait for refreshed image analysis and skin diary"
+    phase: setup
+    measure: false
+    scenario_action:
+      name: wait_for_side_effects
+    wait_side_effects_s: 1
+    wait_until_timeout_s: 300
+    wait_until_interval_s: 2
+    wait_until:
+      - latest_image_job_status: succeeded
       - user_md_contains: "## Learned Skin Profile"
-      - runtime_task_created: skin_diary_generation
-      - runtime_task_status:
+      - runtime_task_count_at_least:
+          task_type: skin_diary_generation
+          count: 2
+      - latest_runtime_task_status:
+          task_type: skin_diary_generation
+          status: succeeded
+    hard_assertions:
+      - latest_image_job_status: succeeded
+      - user_md_contains: "## Learned Skin Profile"
+      - runtime_task_count_at_least:
+          task_type: skin_diary_generation
+          count: 2
+      - latest_runtime_task_status:
           task_type: skin_diary_generation
           status: succeeded
 
@@ -224,9 +243,16 @@ turns:
     capture_prompt: true
     capture_prompt_chars: 50000
     wait_side_effects_s: 1
+    wait_until_timeout_s: 300
+    wait_until_interval_s: 2
+    wait_until:
+      - dream_ledger_terminal: true
+      - dream_artifact_exists: true
     hard_assertions:
       - reply_non_empty: true
       - first_token_non_empty: true
       - main_reply_non_empty: true
       - no_runtime_task_created: subagent_dispatch
       - no_runtime_task_created: skin_diary_generation
+      - dream_ledger_terminal: true
+      - dream_artifact_exists: true

@@ -102,6 +102,7 @@ def latest_result_from_service_contents(contents: Any) -> dict[str, Any] | None:
 
     content = _dict(row.get("content"))
     data = _dict(row.get("data"))
+    identity = _dict(row.get("identity"))
     timestamps = _dict(row.get("timestamps"))
     content_json = _dict(data.get("content_json"))
     display = _dict(content_json.get("display"))
@@ -110,6 +111,9 @@ def latest_result_from_service_contents(contents: Any) -> dict[str, Any] | None:
         display = _dict(result_payload.get("display_result")) or result_payload
 
     return {
+        "result_id": identity.get("id") or row.get("id") or "",
+        "version": data.get("version") or "",
+        "state": result_payload.get("state") or display.get("state") or content.get("state") or "",
         "summary": content.get("summary") or display.get("summary") or result_payload.get("summary") or "",
         "analyzed_at": result_payload.get("analyzed_at") or timestamps.get("created_at") or "",
         "diary_date": content.get("content_date") or result_payload.get("diary_date") or "",
