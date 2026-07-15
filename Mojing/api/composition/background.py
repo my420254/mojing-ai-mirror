@@ -283,6 +283,7 @@ def build_background(
         cron_scheduler=cron_scheduler,
         mq_publishers=infra.messaging.publishers,
         mq_consumers=infra.messaging.consumers,
+        managed_services=[infra.delivery.activation_service],
     )
     return BackgroundBundle(cron_scheduler=cron_scheduler, lifecycle=lifecycle)
 

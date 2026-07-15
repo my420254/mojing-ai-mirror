@@ -31,6 +31,7 @@ from Mojing.config import (
     make_task_stream_prefix,
     make_weather_timeout_s,
 )
+from Mojing.api.composition.delivery import DeliveryBundle, build_delivery
 from Mojing.runtime.kafka.wiring import MessagingBundle, build_business_messaging
 from Mojing.services.deep_research import DeepResearchServiceClient
 from Mojing.services.skin_diary import SkinDiaryServiceClient
@@ -84,6 +85,7 @@ class InfrastructureBundle:
     task_consumer_group: str
     runtime: RuntimeServices
     task_scope_locks: ScopeLockRegistry
+    delivery: DeliveryBundle
 
 
 async def build_infrastructure() -> InfrastructureBundle:
@@ -152,6 +154,7 @@ async def build_infrastructure() -> InfrastructureBundle:
     )
     task_scope_locks = ScopeLockRegistry()
     registry.set_runtime_services(runtime)
+    delivery = await build_delivery(session_repo=session_repo)
 
     logger.info(
         "TaskQueue configured: type={} stream_prefix={} consumer_group={}",
@@ -188,6 +191,7 @@ async def build_infrastructure() -> InfrastructureBundle:
         task_consumer_group=task_consumer_group,
         runtime=runtime,
         task_scope_locks=task_scope_locks,
+        delivery=delivery,
     )
 
 

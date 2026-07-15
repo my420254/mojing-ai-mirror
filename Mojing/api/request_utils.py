@@ -96,6 +96,11 @@ def _resolve_user_message_ingress_context(payload: dict[str, Any]) -> dict[str, 
     device = _as_dict(payload.get("device"))
     delivery = _as_dict(payload.get("delivery"))
 
+    # Keep external frontend identifiers separate from Agent's internal keys.
+    # They are optional because device/debug callers do not necessarily use HotGo.
+    external_user_id = str(_pick(payload, "user_id", "userId") or "").strip() or None
+    external_session_id = str(_pick(payload, "session_id", "sessionId") or "").strip() or None
+
     tenant_key = str(_pick(payload, "tenant_key", "tenantKey", "user_id", "userId") or "__default__")
     session_key = normalize_session_key(
         _pick(payload, "session_key", "sessionKey", "session_id", "sessionId"),
@@ -144,6 +149,8 @@ def _resolve_user_message_ingress_context(payload: dict[str, Any]) -> dict[str, 
         "tenant_key": tenant_key,
         "session_key": session_key,
         "origin_session_key": origin_session_key,
+        "external_user_id": external_user_id,
+        "external_session_id": external_session_id,
         "message": message,
         "message_id": _pick(payload, "message_id", "messageId"),
         "media": _dedupe_media(media),

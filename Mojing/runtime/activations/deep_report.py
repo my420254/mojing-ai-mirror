@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from simpleclaw.runtime import SystemActivationRequest
+from Mojing.runtime.activations.targeting import resolve_main_activation_session
 
 
 def build_deep_report_completion_activation(
@@ -17,7 +18,10 @@ def build_deep_report_completion_activation(
 
     report_id = str(report_id or "").strip()
     return SystemActivationRequest(
-        session_key=f"main:{tenant_key}",
+        session_key=resolve_main_activation_session(
+            tenant_key=tenant_key,
+            source_session_key=source_session_key,
+        ),
         tenant_key=tenant_key,
         activation_kind="deep_report_completion",
         task_id=task_id,

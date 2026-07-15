@@ -69,6 +69,33 @@ async def _record_uploaded_images(
         )
 
 
+async def _register_hotgo_delivery_route(c, ctx: dict) -> None:
+    if not str(ctx.get("session_key") or "").startswith("main:"):
+        return
+    external_user_id = str(ctx.get("external_user_id") or "").strip()
+    external_session_id = str(ctx.get("external_session_id") or "").strip()
+    if not external_user_id or not external_session_id:
+        return
+    delivery = getattr(c, "delivery", None)
+    if delivery is None:
+        return
+    try:
+        await delivery.activation_service.register_hotgo_route(
+            tenant_key=ctx["tenant_key"],
+            internal_session_key=ctx["session_key"],
+            external_user_id=external_user_id,
+            external_session_id=external_session_id,
+        )
+    except Exception as exc:
+        # Route refresh must not block the user's normal SSE request.
+        logger.warning(
+            "HotGo delivery route registration failed: tenant={} session={} err={}",
+            ctx.get("tenant_key"),
+            ctx.get("session_key"),
+            exc,
+        )
+
+
 # ---------------------------------------------------------------------------
 # Routes
 # ---------------------------------------------------------------------------
@@ -135,6 +162,8 @@ async def agent_ingress(request: Request) -> StreamingResponse | JSONResponse:
             {"ok": False, "error": "Only delivery.mode=sse is supported for user_message in V0.1"},
             status_code=400,
         )
+
+    await _register_hotgo_delivery_route(c, ctx)
 
     await _record_uploaded_images(
         c,

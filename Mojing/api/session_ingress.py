@@ -94,6 +94,7 @@ class MainSessionIngressCoordinator:
         sessions: "SessionStore | None" = None,
         completion_event_repo: "CompletionEventRepository | None" = None,
         dream_wakeup: Any | None = None,
+        activation_delivery: Any | None = None,
     ) -> None:
         self._store = InMemorySessionIngressStore()
         self._queue = SessionIngressQueue(self._store)
@@ -108,6 +109,7 @@ class MainSessionIngressCoordinator:
         self._sessions = sessions
         self._completion_event_repo = completion_event_repo
         self._dream_wakeup = dream_wakeup
+        self._activation_delivery = activation_delivery
 
     @property
     def scheduler(self) -> SessionTurnScheduler:
@@ -384,6 +386,7 @@ class MainSessionIngressCoordinator:
         if self._sessions is None:
             raise RuntimeError("system activation runtime dependencies are not configured")
 
+        projection_args: dict[str, str] | None = None
         session_lock = self._sessions.get_lock(ctx.session_key)
         async with session_lock:
             loop = await self._sessions.get_or_create(ctx.session_key, ctx.tenant_key)
@@ -417,19 +420,50 @@ class MainSessionIngressCoordinator:
                     },
                 )
             ]
-            try:
-                await self._run_activation_generation(
-                    ctx,
-                    loop=loop,
-                    attention_packets=attention_packets,
-                    source_type=source_type,
-                    source_id=source_id,
-                )
-            finally:
-                try:
-                    await self._sessions.save_turn(ctx.session_key, ctx.tenant_key, messages_before)
-                except Exception as exc:
-                    logger.warning("system activation save_turn failed: session={} err={}", ctx.session_key, exc)
+            reply_text = await self._run_activation_generation(
+                ctx,
+                loop=loop,
+                attention_packets=attention_packets,
+                source_type=source_type,
+                source_id=source_id,
+            )
+            if not reply_text:
+                raise RuntimeError("system activation generated an empty reply")
+
+            task_id = str(ctx.payload_json.get("task_id") or "")
+            trace_id = str(
+                ctx.payload_json.get("trace_id")
+                or ctx.payload_json.get("traceId")
+                or ""
+            )
+            dedupe_key = str(ctx.payload_json.get("dedupe_key") or "").strip() or (
+                f"system_activation:{ctx.tenant_key}:{ctx.session_key}:{source_id or task_id or ctx.ingress_id}"
+            )
+            persisted = await self._sessions.commit_system_activation(
+                session_key=ctx.session_key,
+                tenant_key=ctx.tenant_key,
+                seq=messages_before,
+                content=reply_text,
+                activation_kind=ctx.activation_kind,
+                task_id=task_id,
+                source_id=source_id,
+                trace_id=trace_id,
+                dedupe_key=dedupe_key,
+                ingress_id=ctx.ingress_id,
+            )
+            if bool(persisted.get("created")):
+                loop.messages.append(AssistantMessage(str(persisted.get("content") or reply_text)))
+            projection_args = {
+                "tenant_key": ctx.tenant_key,
+                "internal_session_key": ctx.session_key,
+                "content": str(persisted.get("content") or reply_text),
+                "source_id": source_id,
+                "trace_id": trace_id,
+                "dedupe_key": dedupe_key,
+            }
+
+        if self._activation_delivery is not None and projection_args is not None:
+            self._activation_delivery.schedule_activation_reply(**projection_args)
 
     async def _run_activation_generation(
         self,
@@ -439,7 +473,7 @@ class MainSessionIngressCoordinator:
         attention_packets: list[AttentionPacket],
         source_type: str,
         source_id: str,
-    ) -> None:
+    ) -> str:
         """Generate a read-only proactive notification without exposing tools."""
         context_metadata = {
             "tenant_key": ctx.tenant_key,
@@ -477,14 +511,7 @@ class MainSessionIngressCoordinator:
                         chunk.name,
                     )
             reply_text = "".join(text_parts).strip()
-            if reply_text:
-                loop.messages.append(AssistantMessage(reply_text))
-            if self._completion_event_repo is not None:
-                await self._completion_event_repo.mark_consumed_by_activation(
-                    tenant_key=ctx.tenant_key,
-                    dedupe_key=str(ctx.payload_json.get("dedupe_key") or "") or None,
-                    ingress_id=ctx.ingress_id,
-                )
+            return reply_text
         except Exception as exc:
             message = str(exc) or exc.__class__.__name__
             logger.warning(

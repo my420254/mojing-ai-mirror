@@ -13,6 +13,7 @@ from Mojing.agent.main.main_agent import MainAgent
 from Mojing.api.composition.agents import build_agents
 from Mojing.api.composition.background import build_background
 from Mojing.api.composition.bindings import BindingHandle
+from Mojing.api.composition.delivery import DeliveryBundle
 from Mojing.api.composition.infrastructure import build_infrastructure
 from Mojing.api.composition.sessions import build_sessions
 from Mojing.api.session_ingress import MainSessionIngressCoordinator, UserTurnExecutionContext
@@ -72,6 +73,7 @@ class AppContainer:
     dream_scheduler: object
     dream_wakeup: object
     memory_ledger_repo: MemoryLedgerRepository
+    delivery: DeliveryBundle
 
     skin_analysis_mq_submitter: object | None = None
     skin_diary_mq_submitter: object | None = None
@@ -141,6 +143,7 @@ async def build_container() -> AppContainer:
         dream_scheduler=session_bundle.dream_scheduler,
         dream_wakeup=session_bundle.dream_wakeup,
         memory_ledger_repo=infra.memory_ledger_repo,
+        delivery=infra.delivery,
         skin_analysis_mq_submitter=submitters.skin_analysis,
         skin_diary_mq_submitter=submitters.skin_diary,
         deep_research_mq_submitter=submitters.deep_research,
@@ -182,6 +185,7 @@ async def build_container() -> AppContainer:
         sessions=session_bundle.sessions,
         completion_event_repo=infra.completion_event_repo,
         dream_wakeup=session_bundle.dream_wakeup,
+        activation_delivery=infra.delivery.activation_service,
     )
     container.main_session_ingress = ingress
     ingress_handle.bind(ingress)

@@ -26,6 +26,7 @@ from Mojing.config import load_stable_sections
 from Mojing.journey.stages import DEFAULT_JOURNEY_STAGE, VALID_JOURNEY_STAGES
 from Mojing.runtime.tool_runtime.registry_factory import MojingToolRegistryFactory
 from Mojing.context import (
+    AsyncOutcomeAttentionDispatcher,
     CurrentTimeContextProvider,
     DeepReportGateAttentionProvider,
     DeepReportOutcomeAttentionProvider,
@@ -190,7 +191,6 @@ class MainAgent:
                 image_repo=self._image_repo,
             ),
             *self._runtime_task_attention_providers(),
-            *self._skincare_cabinet_runtime_task_providers(),
             EvidenceAttentionProvider(),
         ]
         deep_report_gate_provider = self._deep_report_gate_attention_provider()
@@ -218,8 +218,9 @@ class MainAgent:
                 runtime_task_repo=self._runtime_task_repo,
             )
         ]
+        async_outcome_providers = []
         if self._action_usage_repo is not None:
-            providers.append(
+            async_outcome_providers.append(
                 SkinDiaryHandoffRuntimeTaskAttentionProvider(
                     runtime_task_repo=self._runtime_task_repo,
                     action_usage_repo=self._action_usage_repo,
@@ -227,7 +228,7 @@ class MainAgent:
                     completion_event_repo=completion_event_repo,
                 )
             )
-        providers.extend([
+        async_outcome_providers.extend([
             SkinDiaryCompletionAttentionProvider(
                 runtime_task_repo=self._runtime_task_repo,
                 emission_state=self._get_attention_state("_skin_diary_completion_attention_state"),
@@ -249,6 +250,8 @@ class MainAgent:
                 completion_event_repo=completion_event_repo,
             ),
         ])
+        async_outcome_providers.extend(self._skincare_cabinet_runtime_task_providers())
+        providers.append(AsyncOutcomeAttentionDispatcher(async_outcome_providers))
         return providers
 
     def _get_attention_state(self, attr: str) -> dict[str, object]:

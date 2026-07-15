@@ -19,8 +19,54 @@ class _RuntimeTaskRepo:
         del tenant_key, task_type
         return self.latest
 
+    async def get(self, task_id: str):
+        if self.latest and self.latest.get("task_id") == task_id:
+            return self.latest
+        return None
+
+
+class _CompletionEventRepo:
+    def __init__(self, event: dict | None) -> None:
+        self.event = event
+        self.consumed: list[str] = []
+
+    async def find_oldest_pending(self, **kwargs):
+        del kwargs
+        return self.event
+
+    async def mark_consumed_by_provider(self, *, event_id: str) -> None:
+        self.consumed.append(event_id)
+
 
 class SkinDiaryCompletionAttentionProviderTest(unittest.IsolatedAsyncioTestCase):
+    async def test_context_build_exposes_event_without_consuming_it(self) -> None:
+        completion_events = _CompletionEventRepo({
+            "event_id": "event-1",
+            "task_id": "g1",
+            "status": "pending",
+        })
+        provider = SkinDiaryCompletionAttentionProvider(
+            runtime_task_repo=_RuntimeTaskRepo({
+                "task_id": "g1",
+                "status": "succeeded",
+                "updated_at": "2026-05-19 15:00:00",
+            }),
+            emission_state={},
+            completion_event_repo=completion_events,
+        )
+        ctx = ContextBuildContext(
+            tenant_key="tenant-1",
+            history=[],
+            query="",
+            metadata={"session_key": "main:tenant-1", "entrypoint": "chat"},
+        )
+
+        packets = await provider.collect_attention(ctx)
+
+        self.assertEqual(len(packets), 1)
+        self.assertEqual(packets[0].metadata["event_id"], "event-1")
+        self.assertEqual(completion_events.consumed, [])
+
     async def test_emits_once_when_generation_succeeds(self) -> None:
         provider = SkinDiaryCompletionAttentionProvider(
             runtime_task_repo=_RuntimeTaskRepo({

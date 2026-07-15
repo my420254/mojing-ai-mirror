@@ -110,6 +110,219 @@ class SessionRepository:
                 session_key,
             )
         return row["last_user_message_at"] if row else None
+
+    async def upsert_hotgo_delivery_target(
+        self,
+        *,
+        tenant_key: str,
+        session_key: str,
+        external_user_id: str,
+        external_session_id: str,
+    ) -> None:
+        tenant_key = str(tenant_key or "").strip()
+        session_key = str(session_key or "").strip()
+        external_user_id = str(external_user_id or "").strip()
+        external_session_id = str(external_session_id or "").strip()
+        target = json.dumps({
+            "user_id": external_user_id,
+            "session_id": external_session_id,
+        }, ensure_ascii=False)
+        if not tenant_key or not session_key or not external_user_id or not external_session_id:
+            raise ValueError("HotGo delivery target fields must be non-empty")
+        async with self._db.acquire() as conn:
+            await conn.execute(
+                """
+                INSERT INTO agent.agent_sessions
+                    (session_id, user_id, tenant_key, session_type, is_primary,
+                     last_consolidated_seq, metadata_json, created_at, updated_at, deleted)
+                VALUES
+                    ($1, $2, $2, 'main', true,
+                     0, jsonb_build_object('delivery', jsonb_build_object('hotgo', $3::jsonb)),
+                     now(), now(), false)
+                ON CONFLICT (session_id) DO UPDATE SET
+                    metadata_json = COALESCE(agent.agent_sessions.metadata_json, '{}'::jsonb)
+                        || jsonb_build_object(
+                            'delivery',
+                            COALESCE(agent.agent_sessions.metadata_json->'delivery', '{}'::jsonb)
+                                || jsonb_build_object('hotgo', $3::jsonb)
+                        ),
+                    updated_at = now(),
+                    deleted = false
+                """,
+                session_key,
+                tenant_key,
+                target,
+            )
+
+    async def get_hotgo_delivery_target(
+        self,
+        *,
+        tenant_key: str,
+        session_key: str,
+    ) -> dict[str, str] | None:
+        async with self._db.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT
+                    metadata_json #>> '{delivery,hotgo,user_id}' AS external_user_id,
+                    metadata_json #>> '{delivery,hotgo,session_id}' AS external_session_id
+                FROM agent.agent_sessions
+                WHERE user_id = $1
+                  AND session_id = $2
+                  AND deleted = false
+                LIMIT 1
+                """,
+                tenant_key,
+                session_key,
+            )
+        if row is None:
+            return None
+        external_user_id = str(row["external_user_id"] or "").strip()
+        external_session_id = str(row["external_session_id"] or "").strip()
+        if not external_user_id or not external_session_id:
+            return None
+        return {
+            "external_user_id": external_user_id,
+            "external_session_id": external_session_id,
+        }
+
+    async def commit_system_activation(
+        self,
+        *,
+        tenant_key: str,
+        session_key: str,
+        seq: int,
+        content: str,
+        activation_kind: str,
+        task_id: str,
+        source_id: str,
+        trace_id: str,
+        dedupe_key: str,
+        ingress_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Atomically persist one activation message and consume its event."""
+        content = str(content or "").strip()
+        dedupe_key = str(dedupe_key or "").strip()
+        if not tenant_key or not session_key or not content or not dedupe_key:
+            raise ValueError("system activation message fields must be non-empty")
+        seq = max(0, int(seq))
+        message_id = _message_id(tenant_key, session_key, seq)
+        message = {
+            "role": "assistant",
+            "content": content,
+            "metadata": {
+                "entrypoint": "system_activation",
+                "activation_kind": activation_kind,
+                "task_id": task_id,
+                "source_id": source_id,
+                "dedupe_key": dedupe_key,
+            },
+        }
+        message_json = json.dumps(message, ensure_ascii=False, default=str)
+        persisted: dict[str, Any]
+
+        async with self._db.acquire() as conn:
+            async with conn.transaction():
+                await conn.execute(
+                    """
+                    INSERT INTO agent.agent_sessions
+                        (session_id, user_id, tenant_key, session_type, is_primary,
+                         last_consolidated_seq, created_at, updated_at, deleted)
+                    VALUES ($1, $2, $2, 'main', true, 0, now(), now(), false)
+                    ON CONFLICT (session_id) DO UPDATE SET
+                        updated_at = now(),
+                        deleted = false
+                    """,
+                    session_key,
+                    tenant_key,
+                )
+                await conn.execute(
+                    "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+                    f"system_activation:{tenant_key}:{dedupe_key}",
+                )
+                existing = await conn.fetchrow(
+                    """
+                    SELECT message_id, seq, text_content
+                    FROM agent.agent_messages
+                    WHERE user_id = $1
+                      AND session_id = $2
+                      AND message_type = 'system_activation'
+                      AND message_json->'metadata'->>'dedupe_key' = $3
+                      AND deleted = false
+                    ORDER BY seq ASC
+                    LIMIT 1
+                    """,
+                    tenant_key,
+                    session_key,
+                    dedupe_key,
+                )
+                if existing is not None:
+                    persisted = {
+                        "message_id": str(existing["message_id"]),
+                        "seq": int(existing["seq"]),
+                        "content": str(existing["text_content"] or content),
+                        "created": False,
+                    }
+                else:
+                    inserted = await conn.fetchrow(
+                        """
+                        INSERT INTO agent.agent_messages
+                            (message_id, user_id, tenant_key, session_id, seq,
+                             role, message_type, source_type, source_id,
+                             activation_kind, runtime_task_id, text_content,
+                             content_json, message_json, tokens_estimate,
+                             visible_to_user, trace_id, created_at, updated_at, deleted)
+                        VALUES
+                            ($1, $2, $2, $3, $4,
+                             'assistant', 'system_activation', 'system', $5,
+                             $6, $7, $8,
+                             $9::jsonb, $9::jsonb, $10,
+                             true, $11, now(), now(), false)
+                        ON CONFLICT (session_id, seq) DO NOTHING
+                        RETURNING message_id
+                        """,
+                        message_id,
+                        tenant_key,
+                        session_key,
+                        seq,
+                        source_id or None,
+                        activation_kind,
+                        task_id or None,
+                        content,
+                        message_json,
+                        _estimate_message_tokens(message),
+                        trace_id or None,
+                    )
+                    if inserted is None:
+                        raise RuntimeError(
+                            f"activation message sequence conflict: session={session_key} seq={seq}"
+                        )
+                    persisted = {
+                        "message_id": message_id,
+                        "seq": seq,
+                        "content": content,
+                        "created": True,
+                    }
+
+                await conn.execute(
+                    """
+                    UPDATE agent.agent_completion_events
+                    SET status = 'activated',
+                        consumed_by = 'system_activation',
+                        consumed_at = now(),
+                        activation_ingress_id = COALESCE($1, activation_ingress_id),
+                        updated_at = now()
+                    WHERE user_id = $2
+                      AND dedupe_key = $3
+                      AND status = 'pending'
+                      AND deleted = false
+                    """,
+                    ingress_id,
+                    tenant_key,
+                    dedupe_key,
+                )
+        return persisted
+
     async def append_messages(
         self,
         tenant_key: str,

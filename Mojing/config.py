@@ -219,6 +219,30 @@ def make_deep_research_service_timeout_s() -> float:
     return max(1.0, float(os.getenv("DEEP_RESEARCH_SERVICE_TIMEOUT_S", "5")))
 
 
+def make_hotgo_agent_message_enabled() -> bool:
+    return _env_bool("HOTGO_AGENT_MESSAGE_ENABLED", False)
+
+
+def make_hotgo_agent_message_base_url() -> str:
+    return os.getenv("HOTGO_AGENT_MESSAGE_BASE_URL", "").strip().rstrip("/")
+
+
+def make_hotgo_agent_projection_token() -> str:
+    return (
+        os.getenv("MOJING_AGENT_PROJECTION_TOKEN")
+        or os.getenv("HOTGO_AGENT_PROJECTION_TOKEN")
+        or ""
+    ).strip()
+
+
+def make_hotgo_agent_message_timeout_s() -> float:
+    return max(1.0, float(os.getenv("HOTGO_AGENT_MESSAGE_TIMEOUT_S", "5")))
+
+
+def make_hotgo_agent_message_max_attempts() -> int:
+    return max(1, int(os.getenv("HOTGO_AGENT_MESSAGE_MAX_ATTEMPTS", "3")))
+
+
 def make_device_command_url() -> str:
     return os.getenv(
         "DEVICE_COMMAND_API_URL",

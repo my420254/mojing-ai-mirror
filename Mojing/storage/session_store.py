@@ -17,7 +17,7 @@ import asyncio
 import hashlib
 import json
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 
@@ -396,6 +396,33 @@ class SessionStore:
                 session_key,
                 loop.history_offset,
             )
+
+    async def commit_system_activation(
+        self,
+        *,
+        session_key: str,
+        tenant_key: str,
+        seq: int,
+        content: str,
+        activation_kind: str,
+        task_id: str,
+        source_id: str,
+        trace_id: str,
+        dedupe_key: str,
+        ingress_id: str | None = None,
+    ) -> dict[str, Any]:
+        return await self._repo.commit_system_activation(
+            tenant_key=tenant_key,
+            session_key=session_key,
+            seq=seq,
+            content=content,
+            activation_kind=activation_kind,
+            task_id=task_id,
+            source_id=source_id,
+            trace_id=trace_id,
+            dedupe_key=dedupe_key,
+            ingress_id=ingress_id,
+        )
 
     def set_turn_context(
         self,

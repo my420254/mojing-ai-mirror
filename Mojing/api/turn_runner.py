@@ -321,13 +321,20 @@ async def _run_main_turn(
         if not main_completed and main_reply:
             loop.messages.append(AssistantMessage(main_reply))
 
+        turn_saved = False
         try:
             await asyncio.shield(c.sessions.save_turn(session_key, tenant_key, messages_before))
+            turn_saved = True
         except Exception as e:
             logger.warning("save_turn 失败：{}", e)
 
         visible_reply = join_first_token_reply(opener_text, main_reply)
-        if main_reply.strip() and provider_completion_event_ids and getattr(c, "completion_event_repo", None) is not None:
+        if (
+            turn_saved
+            and main_reply.strip()
+            and provider_completion_event_ids
+            and getattr(c, "completion_event_repo", None) is not None
+        ):
             for event_id in provider_completion_event_ids:
                 try:
                     await c.completion_event_repo.mark_consumed_by_provider(event_id=event_id)

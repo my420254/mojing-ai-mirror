@@ -36,6 +36,30 @@ class BackendSessionPropagationTest(unittest.TestCase):
         self.assertEqual(ctx["prompt_surface"], "device")
         self.assertEqual(ctx["delivery_format"], "openai_compatible")
 
+    def test_agent_ingress_keeps_explicit_hotgo_route_identifiers(self) -> None:
+        ctx = resolve_agent_ingress_context({
+            "message_type": "user_message",
+            "user_id": "frontend-user",
+            "session_id": "frontend-session",
+            "message": "继续",
+        })
+
+        self.assertEqual(ctx["tenant_key"], "frontend-user")
+        self.assertEqual(ctx["session_key"], "main:frontend-session")
+        self.assertEqual(ctx["external_user_id"], "frontend-user")
+        self.assertEqual(ctx["external_session_id"], "frontend-session")
+
+    def test_internal_keys_are_not_guessed_as_hotgo_identifiers(self) -> None:
+        ctx = resolve_agent_ingress_context({
+            "message_type": "user_message",
+            "tenant_key": "tenant-1",
+            "session_key": "main:internal-session",
+            "message": "继续",
+        })
+
+        self.assertIsNone(ctx["external_user_id"])
+        self.assertIsNone(ctx["external_session_id"])
+
     def test_agent_ingress_user_message_accepts_explicit_origin_session(self) -> None:
         ctx = resolve_agent_ingress_context({
             "message_type": "user_message",

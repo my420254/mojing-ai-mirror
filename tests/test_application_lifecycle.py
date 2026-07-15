@@ -96,6 +96,17 @@ class _Db:
         self.closes += 1
 
 
+class _ManagedService:
+    def __init__(self, db: _Db) -> None:
+        self.db = db
+        self.stops = 0
+
+    async def stop(self) -> None:
+        if self.db.closes:
+            raise AssertionError("managed service stopped after database close")
+        self.stops += 1
+
+
 class ApplicationLifecycleTest(unittest.IsolatedAsyncioTestCase):
     async def test_start_and_stop_all_resources_once(self) -> None:
         worker = _Worker()
@@ -103,12 +114,14 @@ class ApplicationLifecycleTest(unittest.IsolatedAsyncioTestCase):
         consumer = _Consumer()
         cron = _Cron()
         db = _Db()
+        managed_service = _ManagedService(db)
         lifecycle = ApplicationLifecycle(
             db=db,
             workers=WorkerBundle([ManagedTaskWorker("worker-test", worker)]),
             cron_scheduler=cron,
             mq_publishers=[publisher],
             mq_consumers=[consumer],
+            managed_services=[managed_service],
         )
 
         worker_tasks = lifecycle._worker_tasks
@@ -134,6 +147,7 @@ class ApplicationLifecycleTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(consumer.shutdowns, 1)
         self.assertEqual(publisher.shutdowns, 1)
         self.assertEqual(cron.stops, 1)
+        self.assertEqual(managed_service.stops, 1)
         self.assertEqual(db.closes, 1)
         self.assertEqual(worker_tasks, [])
         self.assertEqual(consumer_tasks, [])

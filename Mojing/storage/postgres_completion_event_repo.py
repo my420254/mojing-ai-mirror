@@ -140,20 +140,6 @@ class PostgresCompletionEventRepository:
                 dedupe_key,
             )
 
-    async def mark_consumed_by_activation(
-        self,
-        *,
-        tenant_key: str,
-        dedupe_key: str | None,
-        ingress_id: str | None = None,
-    ) -> None:
-        await self._mark_consumed(
-            tenant_key=tenant_key,
-            dedupe_key=dedupe_key,
-            consumed_by="system_activation",
-            ingress_id=ingress_id,
-        )
-
     async def mark_consumed_by_provider(self, *, event_id: str) -> None:
         if not event_id:
             return
@@ -222,37 +208,6 @@ class PostgresCompletionEventRepository:
                 *params,
             )
         return _dict_from_row(dict(row)) if row else None
-
-    async def _mark_consumed(
-        self,
-        *,
-        tenant_key: str,
-        dedupe_key: str | None,
-        consumed_by: str,
-        ingress_id: str | None = None,
-    ) -> None:
-        if not tenant_key or not dedupe_key:
-            return
-        async with self._db.acquire() as conn:
-            await conn.execute(
-                """
-                UPDATE agent.agent_completion_events
-                SET status = 'activated',
-                    consumed_by = $1,
-                    consumed_at = now(),
-                    activation_ingress_id = COALESCE($2, activation_ingress_id),
-                    updated_at = now()
-                WHERE user_id = $3
-                  AND dedupe_key = $4
-                  AND status = 'pending'
-                  AND deleted = false
-                """,
-                consumed_by,
-                ingress_id,
-                tenant_key,
-                dedupe_key,
-            )
-
 
 def _event_id(tenant_key: str, dedupe_key: str) -> str:
     return hashlib.sha256(f"{tenant_key}:{dedupe_key}".encode("utf-8")).hexdigest()[:32]

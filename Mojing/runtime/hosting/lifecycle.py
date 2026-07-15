@@ -19,12 +19,14 @@ class ApplicationLifecycle:
         cron_scheduler: Any | None = None,
         mq_publishers: list[Any] | None = None,
         mq_consumers: list[Any] | None = None,
+        managed_services: list[Any] | None = None,
     ) -> None:
         self._db = db
         self._workers = workers
         self._cron_scheduler = cron_scheduler
         self._mq_publishers = list(mq_publishers or [])
         self._mq_consumers = list(mq_consumers or [])
+        self._managed_services = list(managed_services or [])
         self._worker_tasks: list[asyncio.Task] = []
         self._consumer_tasks: list[asyncio.Task] = []
         self._started = False
@@ -89,6 +91,14 @@ class ApplicationLifecycle:
                 publisher.shutdown()
             except Exception as exc:
                 logger.warning("MQ publisher shutdown failed: {}", exc)
+        for service in reversed(self._managed_services):
+            stop = getattr(service, "stop", None)
+            if not callable(stop):
+                continue
+            try:
+                await stop()
+            except Exception as exc:
+                logger.warning("Managed service stop failed: {}", exc)
         await self._db.close()
         self._started = False
         self._closed = True

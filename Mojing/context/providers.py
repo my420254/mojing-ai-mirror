@@ -25,26 +25,9 @@ if TYPE_CHECKING:
     from Mojing.storage.document_repo import DocumentRepository
     from Mojing.storage.image_repo import ImageRepository
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
-    from Mojing.storage.tenant_state_repo import TenantStateRepository
 
 
 DocumentFormatter = Callable[[str], str]
-
-
-async def _consume_completion_event(
-    repo: "CompletionEventRepository | None",
-    event: dict[str, Any],
-) -> None:
-    """Consume a completion event once it is exposed through provider context."""
-    if repo is None:
-        return
-    event_id = str(event.get("event_id") or "").strip()
-    if not event_id:
-        return
-    try:
-        await repo.mark_consumed_by_provider(event_id=event_id)
-    except Exception:
-        return
 
 
 @dataclass(frozen=True, slots=True)
@@ -233,7 +216,6 @@ class SkinDiaryCompletionAttentionProvider:
             status = normalize_status(latest.get("status"))
             if status != "succeeded" and not _is_final_failed_outcome(latest, status):
                 return []
-            await _consume_completion_event(self.completion_event_repo, event)
             return [AttentionPacket(
                 content=_skin_diary_outcome_content(latest, status),
                 source=self.source,
@@ -357,7 +339,6 @@ class ImageAnalysisCompletionAttentionProvider:
             status = normalize_status(latest.get("status"))
             if status != "succeeded":
                 return []
-            await _consume_completion_event(self.completion_event_repo, event)
             return [AttentionPacket(
                 content=_image_analysis_completion_content(latest),
                 source=self.source,
@@ -481,7 +462,6 @@ class ImageAnalysisFailureAttentionProvider:
             status = normalize_status(latest.get("status"))
             if not _is_final_failed_outcome(latest, status):
                 return []
-            await _consume_completion_event(self.completion_event_repo, event)
             return [AttentionPacket(
                 content=_image_analysis_failure_content(latest),
                 source=self.source,
@@ -606,7 +586,6 @@ class DeepReportOutcomeAttentionProvider:
             status = normalize_status(latest.get("status"))
             if status != "succeeded" and not _is_final_failed_outcome(latest, status):
                 return []
-            await _consume_completion_event(self.completion_event_repo, event)
             return [AttentionPacket(
                 content=_deep_report_outcome_content(latest, status),
                 source=self.source,

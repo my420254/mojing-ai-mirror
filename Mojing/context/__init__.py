@@ -1,5 +1,6 @@
 """Mojing context and attention providers."""
 
+from Mojing.context.async_outcomes import AsyncOutcomeAttentionDispatcher
 from Mojing.context.providers import (
     CurrentTimeContextProvider,
     DeepReportGateAttentionProvider,
@@ -21,6 +22,7 @@ from Mojing.context.runtime_tasks import (
 )
 
 __all__ = [
+    "AsyncOutcomeAttentionDispatcher",
     "CurrentTimeContextProvider",
     "DeepReportGateAttentionProvider",
     "DeepReportOutcomeAttentionProvider",

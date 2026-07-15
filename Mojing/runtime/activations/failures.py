@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from simpleclaw.runtime import SystemActivationRequest
 from Mojing.runtime.task_types import MojingTaskType
+from Mojing.runtime.activations.targeting import resolve_main_activation_session
 
 
 def build_runtime_task_failure_activation(
@@ -25,7 +26,10 @@ def build_runtime_task_failure_activation(
         return None
 
     return SystemActivationRequest(
-        session_key=f"main:{tenant_key}",
+        session_key=resolve_main_activation_session(
+            tenant_key=tenant_key,
+            source_session_key=source_session_key,
+        ),
         tenant_key=tenant_key,
         activation_kind=f"{task_type}_failure",
         task_id=task_id,
