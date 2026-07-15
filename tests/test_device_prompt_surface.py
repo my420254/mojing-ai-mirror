@@ -41,16 +41,13 @@ def test_device_journey_falls_back_only_inside_device_bundle() -> None:
 def test_device_photo_ritual_and_returned_photo_constraints() -> None:
     device_prompt = _prompt("novice", "device")
 
-    assert "咔嚓" not in device_prompt
     assert "3...2...1" not in device_prompt
-    assert "3、2、1" in device_prompt
-    assert "把脸正对我，让光自然落在脸上，3、2、1。" in device_prompt
-    assert "后端只在收到拍照指令后延迟下发真实 MQTT 拍照" in device_prompt
-    assert "ExternalTextToSpeech" in device_prompt
-    assert "后端会在收到拍照指令后统一播报并触发拍照" not in device_prompt
+    assert "主 Agent 直接调用拍照工具" in device_prompt
+    assert "姿态提醒、倒数和快门提示由硬件负责" in device_prompt
+    assert "自动补充 `voiceMode`" in device_prompt
     assert 'device_command(command="capture_photo", params={"quality":"medium"})' in device_prompt
-    assert "照片事实必须等下一轮设备/系统输入给出" in device_prompt
-    assert "工具结果回来后最终回复留空" in device_prompt
+    assert "同一 Turn 的下一次 ReAct" in device_prompt
+    assert "FC 文本保持不变" in device_prompt
     assert "第一次回图" in device_prompt
     assert "问一个相关短问题" in device_prompt
 
@@ -60,7 +57,8 @@ def test_device_prompt_handles_countdown_questions_without_overpromising() -> No
 
     assert "为什么没有 321" in device_prompt
     assert "快门声" in device_prompt
-    assert "拍照前会有 321 倒数" in device_prompt
+    assert "前三次拍照会有完整引导" in device_prompt
+    assert "熟悉后会简化为快门提示" in device_prompt
     assert "不要说后台设置、反馈调整或下次补上" in device_prompt
 
 
@@ -75,7 +73,7 @@ def test_device_novice_wish_entry_and_intent_recovery_constraints() -> None:
     assert "只有用户当前话题自然给出开口时" in device_prompt
     assert "你能干什么" in device_prompt
     assert "能力介绍本身不是同意" in device_prompt
-    assert "拍照仪式" in device_prompt
+    assert "拍照执行" in device_prompt
     assert "不能触发拍照" in device_prompt
     assert "那先看看今天出油区域" in device_prompt
     assert "可以视为同意" in device_prompt
@@ -172,9 +170,11 @@ def test_device_novice_recommendation_dialogue_log_covers_prd_scenarios() -> Non
         "User: 没有心愿",
         "User: 随便吧",
         "User: 你能干什么",
-        "Mirror: 把脸正对我，让光自然落在脸上，3、2、1。",
-        "Post-tool visible reply: [empty]",
-        "System: [设备/系统事件] 照片已回传",
+        "Mirror: 我收到啦。",
+        "Hardware (`voiceMode=guided`): 把脸正对镜子，三二一，咔嚓。",
+        "Post-tool: photo_ready + model-visible media",
+        "Tool result: photo_ready + image_url",
+        "Tool: analyze_image()",
         'Tool: device_command(command="capture_photo", params={"quality":"medium"})',
         "Tool: list_skincare_cabinet_products(scope=\"in_cabinet\", limit=5)",
         "Tool: check_runtime_status(target=\"skin_diary\")",
@@ -182,7 +182,6 @@ def test_device_novice_recommendation_dialogue_log_covers_prd_scenarios() -> Non
         assert expected in log
 
     for forbidden in [
-        "咔嚓",
         "黑名单",
         "买错了",
         "永久禁用",

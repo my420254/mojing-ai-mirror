@@ -1,8 +1,10 @@
 import json
 import unittest
 
+from Mojing.context.device import DeviceCapturedPhotoAttentionProvider
 from simpleclaw.context.builder import ContextBuilder
 from simpleclaw.core.messages import AssistantMessage, ToolCall, ToolResultMessage, UserMessage
+from simpleclaw.llm.volcengine import VolcengineLLM
 
 
 class ContextBuilderImageHistoryTests(unittest.IsolatedAsyncioTestCase):
@@ -138,6 +140,96 @@ class ContextBuilderImageHistoryTests(unittest.IsolatedAsyncioTestCase):
                     for part in m["content"] if isinstance(part, dict))
         ]
         self.assertEqual(image_contexts, [])
+
+
+class DeviceCapturedPhotoAttentionProviderTests(unittest.IsolatedAsyncioTestCase):
+    async def test_photo_ready_result_keeps_fc_text_and_adds_model_visible_image(self):
+        builder = ContextBuilder(
+            ["stable"],
+            attention_providers=[DeviceCapturedPhotoAttentionProvider()],
+            tenant_key="tenant_a",
+        )
+        payload = {
+            "ok": True,
+            "action": "photo_ready",
+            "command": "capture_photo",
+            "captureRequestId": "capture-1",
+            "photoUrl": "https://example.com/device-photo.png",
+            "cleanPhotoUrl": "https://example.com/device-photo-clean.png",
+        }
+        history = [
+            UserMessage("可以，拍吧"),
+            AssistantMessage(
+                "",
+                [ToolCall(id="call-photo", name="device_command", arguments={"command": "capture_photo"})],
+            ),
+            ToolResultMessage(call_id="call-photo", content=json.dumps(payload, ensure_ascii=False)),
+        ]
+
+        messages = await builder.build(history)
+
+        tool_messages = [message for message in messages if message["role"] == "tool"]
+        self.assertEqual(tool_messages[0]["content"], json.dumps(payload, ensure_ascii=False))
+        self.assertEqual(messages[-1]["role"], "user")
+        self.assertEqual(
+            messages[-1]["content"][0]["image_url"]["url"],
+            "https://example.com/device-photo-clean.png",
+        )
+        converted = VolcengineLLM._convert_messages(messages)
+        self.assertTrue(any(item.get("type") == "function_call_output" for item in converted))
+        self.assertTrue(
+            any(
+                block.get("type") == "input_image"
+                and block.get("image_url") == "https://example.com/device-photo-clean.png"
+                for item in converted
+                for block in (item.get("content") if isinstance(item.get("content"), list) else [])
+            )
+        )
+
+        repeated_messages = await builder.build(history)
+        self.assertFalse(
+            any(
+                isinstance(message.get("content"), list)
+                and any(
+                    isinstance(part, dict) and part.get("type") == "image_url"
+                    for part in message["content"]
+                )
+                for message in repeated_messages
+            )
+        )
+
+    async def test_old_photo_ready_result_is_not_reinjected_after_new_user_turn(self):
+        builder = ContextBuilder(
+            ["stable"],
+            attention_providers=[DeviceCapturedPhotoAttentionProvider()],
+            tenant_key="tenant_a",
+        )
+        payload = {
+            "ok": True,
+            "action": "photo_ready",
+            "command": "capture_photo",
+            "photoUrl": "https://example.com/device-photo.png",
+        }
+        history = [
+            UserMessage("可以，拍吧"),
+            AssistantMessage("", [ToolCall(id="call-photo", name="device_command", arguments={})]),
+            ToolResultMessage(call_id="call-photo", content=json.dumps(payload)),
+            AssistantMessage("我看到照片了。"),
+            UserMessage("那今晚怎么护理？"),
+        ]
+
+        messages = await builder.build(history)
+
+        image_messages = [
+            message
+            for message in messages
+            if isinstance(message.get("content"), list)
+            and any(
+                isinstance(part, dict) and part.get("type") == "image_url"
+                for part in message["content"]
+            )
+        ]
+        self.assertEqual(image_messages, [])
 
 
 if __name__ == "__main__":

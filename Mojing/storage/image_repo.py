@@ -95,6 +95,30 @@ class ImageRepository:
                 tenant_key,
             )
         return normalize_image_ref(row["media_url"]) if row else None
+
+    async def get_latest_for_message(self, tenant_key: str, message_id: str) -> str | None:
+        """Return the newest image registered by one user turn."""
+        tenant_key = str(tenant_key or "").strip()
+        message_id = str(message_id or "").strip()
+        if not tenant_key or not message_id:
+            return None
+        async with self._db.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT media_url
+                FROM agent.agent_media_assets
+                WHERE user_id = $1
+                  AND message_id = $2
+                  AND media_type = 'image'
+                  AND deleted = false
+                ORDER BY created_at DESC
+                LIMIT 1
+                """,
+                tenant_key,
+                message_id,
+            )
+        return normalize_image_ref(row["media_url"]) if row else None
+
     async def get_latest_excluding(self, tenant_key: str, exclude_refs: list[str] | None = None) -> str | None:
         """返回排除指定图片后的最近上传图片 URL，用于重拍时取原图。"""
         row = await self.get_latest_record_excluding(tenant_key, exclude_refs)

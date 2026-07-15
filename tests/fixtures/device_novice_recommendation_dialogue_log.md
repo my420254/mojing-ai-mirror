@@ -30,19 +30,21 @@ Tool: none
 
 User: 可以
 
-Mirror: 把脸正对我，让光自然落在脸上，3、2、1。
+Mirror: 我收到啦。
 
 Tool: device_command(command="capture_photo", params={"quality":"medium"})
 
-Post-tool visible reply: [empty]
+Hardware (`voiceMode=guided`): 把脸正对镜子，三二一，咔嚓。
 
-## S05 照片回传后的续聊
+Post-tool: photo_ready + model-visible media
 
-System: [设备/系统事件] 照片已回传；快分析事实：脸颊泛红偏明显，T 区轻微出油。
+## S05 照片回传后的续聊（同一 Turn 原路回图）
+
+Tool result: photo_ready + image_url
 
 Mirror: 我看到脸颊有些泛红，T 区有点出油。今天先别叠酸或高浓度美白，保湿修护放前面。今天分析会帮你把哪些先停、哪些保留排清楚。最近脸颊会刺痛或发热吗？
 
-Tool: none
+Tool: analyze_image()
 
 ## S06 肤况触点和主动只读查护肤柜
 

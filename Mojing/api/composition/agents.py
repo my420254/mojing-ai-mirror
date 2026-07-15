@@ -157,6 +157,8 @@ def build_agents(infra: InfrastructureBundle) -> AgentBundle:
             lambda _: DeviceCommandTool(
                 api_url=device_command_url,
                 timeout_s=device_command_timeout_s,
+                image_repo=infra.image_repo,
+                action_usage_repo=infra.action_usage_repo,
             ),
             lambda _: DeviceStatusTool(
                 api_url=device_status_url,

@@ -11,7 +11,7 @@ from Mojing.agent.main.first_token import (
     build_first_token_user_message,
     join_first_token_reply,
 )
-from Mojing.api.routes.chat import _insert_opener_message, _resolve_opener_text
+from Mojing.api.turn_runner import _insert_opener_message, _resolve_opener_text
 from Mojing.storage.subagent_store import _resolve_opener_text as _resolve_subagent_opener_text
 from simpleclaw.core.messages import AssistantMessage, ToolResultMessage, UserMessage
 
@@ -117,9 +117,9 @@ def test_device_first_token_prompt_keeps_photo_consent_generic():
     assert "我收到啦。" in prompt
     assert "好的，我收到啦。" in prompt
     assert "不要识别或推进拍照意图" in prompt
-    assert "固定拍照仪式“把脸正对我，让光自然落在脸上，3、2、1。”由主 Agent 正式回复在工具调用前完成" in prompt
+    assert "姿态提醒、倒数和快门提示由硬件负责" in prompt
+    assert "主 Agent 只调用拍照工具" in prompt
     assert "好呀，先看向镜子这边。" not in prompt
-    assert "拍照口播由后端负责" not in prompt
 
 
 def test_device_first_token_prompt_avoids_filler_only_opener():

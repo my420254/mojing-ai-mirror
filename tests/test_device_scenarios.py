@@ -21,9 +21,8 @@ def test_device_onboarding_photo_consent_turn_only_dispatches_capture() -> None:
     assert {"tool_called": "device_command"} in assertions
     assert {"tool_called_count": "device_command:1"} in assertions
     assert {"tool_result_action": "device_command:photo_ready"} in assertions
-    assert {"not_tool_called": "analyze_image"} in assertions
+    assert {"tool_called": "analyze_image"} in assertions
     assert "first token 只做短弱接话" in observe_text
-    assert "固定拍照仪式" in observe_text
+    assert "不复述硬件负责的姿态提醒" in observe_text
     assert "只下发一次 capture_photo 指令" in observe_text
-    assert "拍照口播由后端负责" not in observe_text
-    assert "硬件拍照引导" not in observe_text
+    assert "原路回图后调用 analyze_image" in observe_text

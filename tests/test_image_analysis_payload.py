@@ -37,6 +37,7 @@ class _FakeImageRepo:
         self.queued = []
         self.created = []
         self.latest_job = None
+        self.current_message_ref = None
 
     async def create_job(
         self,
@@ -63,6 +64,10 @@ class _FakeImageRepo:
 
     async def get_latest(self, tenant_key: str) -> str | None:
         return "https://example.com/latest.png"
+
+    async def get_latest_for_message(self, tenant_key: str, message_id: str) -> str | None:
+        self.message_lookup = (tenant_key, message_id)
+        return self.current_message_ref
 
     async def find_latest_job(self, tenant_key: str) -> dict | None:
         del tenant_key
@@ -223,6 +228,23 @@ class AnalyzeImageToolPayloadTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(repo.queued[0][0], "job-1")
         self.assertEqual(repo.queued[0][2], "queue-1")
+
+    async def test_hardware_capture_uses_image_registered_for_current_message(self) -> None:
+        repo = _FakeImageRepo()
+        repo.current_message_ref = "https://example.com/device-capture.png"
+        tool = AnalyzeImageTool(image_repo=repo)  # type: ignore[arg-type]
+        tool.set_context(
+            tenant_key="tenant-1",
+            session_key="main:tenant-1",
+            message_id="message-capture-1",
+            media=[],
+        )
+
+        task = await tool.prepare_task()
+
+        self.assertEqual(repo.message_lookup, ("tenant-1", "message-capture-1"))
+        self.assertEqual(task.payload["image"], "https://example.com/device-capture.png")
+        self.assertEqual(task.payload["source"], "current_turn_capture")
 
     async def test_dedupes_recent_same_image_job(self) -> None:
         repo = _FakeImageRepo()

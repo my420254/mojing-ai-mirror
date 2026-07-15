@@ -147,12 +147,25 @@ class AnalyzeImageTool(Tool):
         self._has_succeeded_image_analysis = False
 
     async def prepare_task(self, **_) -> TaskEnvelope | ToolResult:
-        # 解析图片：本轮上传 → 最近存库
+        # 解析图片：本轮上传 → 本轮硬件回图 → 最近存库
         image_ref = ""
         source = "explicit"
         if self._media:
             image_ref = normalize_image_ref(self._media[-1])
             source = "current_turn"
+        if (
+            not image_ref
+            and self._message_id
+            and hasattr(self._image_repo, "get_latest_for_message")
+        ):
+            image_ref = normalize_image_ref(
+                await self._image_repo.get_latest_for_message(
+                    self._tenant_key,
+                    self._message_id,
+                ) or ""
+            )
+            if image_ref:
+                source = "current_turn_capture"
         if not image_ref:
             image_ref = await self._image_repo.get_latest(self._tenant_key) or ""
             source = "latest_known"

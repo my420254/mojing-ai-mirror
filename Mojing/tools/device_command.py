@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 try:
     from loguru import logger
@@ -24,6 +24,17 @@ except ImportError:  # pragma: no cover - local fallback for minimal test enviro
 from simpleclaw.tools.base import Tool, ToolResult
 
 from Mojing.storage.image_repo import normalize_image_ref
+
+if TYPE_CHECKING:
+    from Mojing.storage.action_usage_repo import ActionUsageRepository
+    from Mojing.storage.image_repo import ImageRepository
+
+
+_CAPTURE_USAGE_ACTION_KEY = "device.capture_photo"
+_CAPTURE_VOICE_MODE_PARAM = "voiceMode"
+_CAPTURE_VOICE_MODE_GUIDED = "guided"
+_CAPTURE_VOICE_MODE_SHUTTER_ONLY = "shutter_only"
+_CAPTURE_GUIDED_SUCCESS_LIMIT = 3
 
 
 ERROR_CODE_HINTS: dict[int, str] = {
@@ -187,7 +198,8 @@ class DeviceCommandTool(Tool):
         "用户要通勤光、元气光、约会光、直播光、护肤光、晚宴/晚艳光、卸妆光、阅读光时，"
         "优先调用 light_preset_mode，不要用其他灯光替代，也不要拆成亮度+色温；"
         "volume_up/down、light_brightness_up/down → {\"step\":1-100}；"
-        "capture_photo → {} 或 {\"quality\":\"low|medium|high\"}。"
+        "capture_photo → {} 或 {\"quality\":\"low|medium|high\"}；"
+        "不要填写 voiceMode，该字段由服务端根据用户历史拍照次数决定。"
         "禁止用 volume/brightness 作为字段名。"
     )
     parameters = {
@@ -226,9 +238,13 @@ class DeviceCommandTool(Tool):
         *,
         api_url: str,
         timeout_s: float = 10.0,
+        image_repo: "ImageRepository | None" = None,
+        action_usage_repo: "ActionUsageRepository | None" = None,
     ) -> None:
         self._api_url = api_url.strip()
         self._timeout_s = max(1.0, float(timeout_s))
+        self._image_repo = image_repo
+        self._action_usage_repo = action_usage_repo
         self._device_id: int | None = None
         self._device_code: str | None = None
         self._session_key = ""
@@ -302,6 +318,10 @@ class DeviceCommandTool(Tool):
                 "当前内部回图轮不允许再次触发拍照。",
                 message_focus="不要再次拍照。请只基于当前图片完成回应。",
             )
+
+        if normalized_command == "capture_photo":
+            normalized_params = dict(normalized_params)
+            normalized_params[_CAPTURE_VOICE_MODE_PARAM] = await self._capture_voice_mode()
 
         body: dict[str, Any] = {"command": normalized_command}
         if self._device_id is not None:
@@ -379,12 +399,13 @@ class DeviceCommandTool(Tool):
         code = int(result.get("code", -1))
         if code == 0:
             if normalized_command == "capture_photo":
-                return _capture_photo_result(
+                capture_result = _capture_photo_result(
                     result,
                     command=normalized_command,
                     params=normalized_params,
                     capture_request_id=capture_request_id,
                 )
+                return await self._finalize_capture_result(capture_result)
             else:
                 message_focus = "设备指令已经执行成功。请用自然简短的话告诉用户已经弄好了。"
                 action = "executed"
@@ -410,6 +431,73 @@ class DeviceCommandTool(Tool):
             code=code,
             message_focus=f"设备指令没有执行成功：{hint}。请用朋友口吻告诉用户，不要暴露技术细节。",
         )
+
+    async def _capture_voice_mode(self) -> str:
+        if self._action_usage_repo is None or not self._tenant_key:
+            return _CAPTURE_VOICE_MODE_GUIDED
+        try:
+            counts = await self._action_usage_repo.get_counts(
+                self._tenant_key,
+                _CAPTURE_USAGE_ACTION_KEY,
+            )
+        except Exception as exc:
+            logger.warning(
+                "capture_photo usage lookup failed: tenant={} err={}",
+                self._tenant_key,
+                exc,
+            )
+            return _CAPTURE_VOICE_MODE_GUIDED
+        succeeded_count = int(counts.get("succeeded_count") or 0)
+        if succeeded_count < _CAPTURE_GUIDED_SUCCESS_LIMIT:
+            return _CAPTURE_VOICE_MODE_GUIDED
+        return _CAPTURE_VOICE_MODE_SHUTTER_ONLY
+
+    async def _finalize_capture_result(self, result: ToolResult) -> ToolResult:
+        payload = _parse_result_object(result.content)
+        if payload is None or str(payload.get("action") or "") != "photo_ready":
+            return result
+
+        image_ref = normalize_image_ref(
+            str(payload.get("cleanPhotoUrl") or payload.get("photoUrl") or "")
+        )
+        if not image_ref:
+            return result
+
+        if self._image_repo is not None and self._tenant_key and self._session_key:
+            try:
+                job = await self._image_repo.create_job(
+                    tenant_key=self._tenant_key,
+                    session_key=self._session_key,
+                    image_ref=image_ref,
+                    message_id=self._message_id,
+                    status="uploaded",
+                )
+                payload["imageJobId"] = str(job.get("job_id") or "") or None
+                payload["imageRegistered"] = True
+            except Exception as exc:
+                payload["imageRegistered"] = False
+                logger.warning(
+                    "capture_photo image registration failed: tenant={} session={} err={}",
+                    self._tenant_key,
+                    self._session_key,
+                    exc,
+                )
+
+        if self._action_usage_repo is not None and self._tenant_key:
+            try:
+                await self._action_usage_repo.incr_succeeded(
+                    self._tenant_key,
+                    _CAPTURE_USAGE_ACTION_KEY,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "capture_photo usage increment failed: tenant={} err={}",
+                    self._tenant_key,
+                    exc,
+                )
+
+        result.content = json.dumps(payload, ensure_ascii=False)
+        return result
 
 
 def _capture_photo_result(
@@ -499,6 +587,14 @@ def _capture_photo_result(
             ensure_ascii=False,
         )
     )
+
+
+def _parse_result_object(content: str) -> dict[str, Any] | None:
+    try:
+        value = json.loads(content)
+    except (TypeError, json.JSONDecodeError):
+        return None
+    return value if isinstance(value, dict) else None
 
 
 def _first_text(*objects: dict[str, Any], keys: tuple[str, ...]) -> str:

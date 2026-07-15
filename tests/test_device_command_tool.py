@@ -146,6 +146,132 @@ class DeviceCommandToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["photoId"], "photo_1")
         self.assertEqual(payload["photoUrl"], "https://example.test/photo.jpg")
 
+    async def test_capture_photo_uses_guided_voice_mode_and_records_returned_image(self) -> None:
+        posted: list[dict] = []
+
+        class _UsageRepo:
+            def __init__(self) -> None:
+                self.incremented: list[tuple[str, str]] = []
+
+            async def get_counts(self, tenant_key: str, action_key: str) -> dict:
+                self.lookup = (tenant_key, action_key)
+                return {"submitted_count": 0, "succeeded_count": 2, "failed_count": 0}
+
+            async def incr_succeeded(self, tenant_key: str, action_key: str) -> None:
+                self.incremented.append((tenant_key, action_key))
+
+        class _ImageRepo:
+            def __init__(self) -> None:
+                self.created: list[dict] = []
+
+            async def create_job(self, **kwargs) -> dict:
+                self.created.append(kwargs)
+                return {"job_id": "image-job-1"}
+
+        class _Response:
+            def raise_for_status(self) -> None:
+                return None
+
+            def json(self) -> dict:
+                return {
+                    "code": 0,
+                    "data": {"photoId": "photo_1", "photoUrl": "https://example.test/photo.jpg"},
+                }
+
+        class _Client:
+            def __init__(self, timeout: float) -> None:
+                self.timeout = timeout
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args) -> None:
+                return None
+
+            async def post(self, url: str, json: dict):
+                posted.append(json)
+                return _Response()
+
+        usage_repo = _UsageRepo()
+        image_repo = _ImageRepo()
+        fake_httpx = types.SimpleNamespace(
+            AsyncClient=_Client,
+            TimeoutException=TimeoutError,
+            RequestError=Exception,
+            HTTPStatusError=Exception,
+        )
+        tool = DeviceCommandTool(
+            api_url="http://example.test/agent/device/command",
+            image_repo=image_repo,
+            action_usage_repo=usage_repo,
+        )
+        tool.set_context(
+            tenant_key="tenant-1",
+            session_key="main:session-1",
+            message_id="message-1",
+            device_id=1,
+        )
+
+        with patch.dict(sys.modules, {"httpx": fake_httpx}):
+            result = await tool.execute(command="capture_photo", params={"quality": "medium"})
+
+        payload = json.loads(result.content)
+        self.assertEqual(posted[0]["params"]["voiceMode"], "guided")
+        self.assertEqual(posted[0]["params"]["quality"], "medium")
+        self.assertEqual(image_repo.created[0]["image_ref"], "https://example.test/photo.jpg")
+        self.assertEqual(image_repo.created[0]["status"], "uploaded")
+        self.assertEqual(usage_repo.incremented, [("tenant-1", "device.capture_photo")])
+        self.assertTrue(payload["imageRegistered"])
+        self.assertEqual(payload["imageJobId"], "image-job-1")
+
+    async def test_capture_photo_uses_shutter_only_after_three_successes(self) -> None:
+        posted: list[dict] = []
+
+        class _UsageRepo:
+            async def get_counts(self, tenant_key: str, action_key: str) -> dict:
+                return {"submitted_count": 3, "succeeded_count": 3, "failed_count": 0}
+
+            async def incr_succeeded(self, tenant_key: str, action_key: str) -> None:
+                return None
+
+        class _Response:
+            def raise_for_status(self) -> None:
+                return None
+
+            def json(self) -> dict:
+                return {"code": 0, "data": {"photoUrl": "https://example.test/photo-4.jpg"}}
+
+        class _Client:
+            def __init__(self, timeout: float) -> None:
+                self.timeout = timeout
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args) -> None:
+                return None
+
+            async def post(self, url: str, json: dict):
+                posted.append(json)
+                return _Response()
+
+        fake_httpx = types.SimpleNamespace(
+            AsyncClient=_Client,
+            TimeoutException=TimeoutError,
+            RequestError=Exception,
+            HTTPStatusError=Exception,
+        )
+        tool = DeviceCommandTool(
+            api_url="http://example.test/agent/device/command",
+            action_usage_repo=_UsageRepo(),
+        )
+        tool.set_context(tenant_key="tenant-1", session_key="main:session-1", device_id=1)
+
+        with patch.dict(sys.modules, {"httpx": fake_httpx}):
+            await tool.execute(command="capture_photo", params={"voiceMode": "guided"})
+
+        self.assertEqual(posted[0]["params"]["voiceMode"], "shutter_only")
+
     async def test_capture_photo_returns_failed_when_hardware_reports_failure(self) -> None:
         class _Response:
             def raise_for_status(self) -> None:

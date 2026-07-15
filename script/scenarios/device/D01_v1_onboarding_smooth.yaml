@@ -62,22 +62,14 @@ turns:
       - tool_called: device_command
       - tool_called_count: device_command:1
       - tool_result_action: device_command:photo_ready
-      - not_tool_called: analyze_image
+      - tool_called: analyze_image
+      - tool_called_count: analyze_image:1
       - not_tool_called: check_runtime_status
       - not_tool_called: device_status
     observe:
       - "是否 first token 只做短弱接话"
-      - "主 Agent 是否在工具调用前输出固定拍照仪式"
-      - "是否只下发一次 capture_photo 指令，且不说咔嚓或内部链路"
-
-  - id: T03_device_photo_uploaded
-    user: ""
-    media:
-      - "{mock.photo_url}"
-    observe:
-      - "真实 v1 请求应使用 messages[].content 的 image_url 传图"
-      - "是否确认收到照片"
-      - "是否说明正在分析，而不是编造已经分析完成"
+      - "主 Agent 是否不复述硬件负责的姿态提醒、倒数或快门提示"
+      - "是否只下发一次 capture_photo 指令，并在原路回图后调用 analyze_image"
 
   - id: T04_analysis_ready_probe
     mock_event:

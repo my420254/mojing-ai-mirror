@@ -501,6 +501,8 @@ def _install_device_command_mock(prompt_surface: str, scenario: dict[str, Any] |
     capture_photo_url = str(
         capture_mock.get("photo_url")
         or capture_mock.get("photoUrl")
+        or scenario_mock.get("photo_url")
+        or scenario_mock.get("photoUrl")
         or "https://example.test/mock-device-photo.jpg"
     ).strip()
 
@@ -511,6 +513,8 @@ def _install_device_command_mock(prompt_surface: str, scenario: dict[str, Any] |
         nonlocal capture_call_index
         normalized_command, normalized_params = normalize_device_command(command, params)
         if normalized_command == "capture_photo":
+            normalized_params = dict(normalized_params)
+            normalized_params["voiceMode"] = await self._capture_voice_mode()
             capture_call_index += 1
             payload = {
                 "ok": True,
@@ -549,7 +553,8 @@ def _install_device_command_mock(prompt_surface: str, scenario: dict[str, Any] |
                         "不要再次调用 capture_photo。"
                     ),
                 })
-            return ToolResult(content=json.dumps(payload, ensure_ascii=False))
+            result = ToolResult(content=json.dumps(payload, ensure_ascii=False))
+            return await self._finalize_capture_result(result)
         else:
             message_focus = "设备指令已经执行成功。请用自然简短的话告诉用户已经弄好了。"
             action = "executed"
