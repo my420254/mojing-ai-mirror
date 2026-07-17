@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
+from simpleclaw.core.messages import MediaRef
 from simpleclaw.tools.base import Tool, ToolResult
 
 from Mojing.evidence import (
@@ -187,7 +188,11 @@ class RetrieveEvidenceTool(Tool):
         payload["reason"] = route.reason
         payload["matched_history"] = list(route.matched_history)
         payload["matched_visual"] = list(route.matched_visual)
-        return _json_result(payload, ok=bool(payload.get("ok", True)))
+        return _json_result(
+            payload,
+            ok=bool(payload.get("ok", True)),
+            media=_image_media_from_payload(payload, source="retrieve_evidence.historical_image"),
+        )
 
     async def _retrieve_recent_analysis_image(self, route: EvidenceRoute) -> ToolResult:
         payload = await self._recent_analysis_image.retrieve()
@@ -196,8 +201,45 @@ class RetrieveEvidenceTool(Tool):
         payload["reason"] = route.reason
         payload["matched_history"] = list(route.matched_history)
         payload["matched_visual"] = list(route.matched_visual)
-        return _json_result(payload, ok=bool(payload.get("ok", True)))
+        return _json_result(
+            payload,
+            ok=bool(payload.get("ok", True)),
+            media=_image_media_from_payload(payload, source="retrieve_evidence.recent_analysis_image"),
+        )
 
 
-def _json_result(payload: dict[str, Any], *, ok: bool = True) -> ToolResult:
-    return ToolResult(content=json.dumps(payload, ensure_ascii=False), ok=ok)
+def _json_result(
+    payload: dict[str, Any],
+    *,
+    ok: bool = True,
+    media: list[MediaRef] | None = None,
+) -> ToolResult:
+    return ToolResult(content=json.dumps(payload, ensure_ascii=False), ok=ok, media=list(media or []))
+
+
+def _image_media_from_payload(payload: dict[str, Any], *, source: str) -> list[MediaRef]:
+    if str(payload.get("action") or "").strip() != "image_fetched":
+        return []
+
+    image_url = str(payload.get("image_url") or "").strip()
+    if not image_url:
+        return []
+
+    media_id = str(payload.get("image_id") or payload.get("job_id") or "").strip()
+    detail_parts = []
+    uploaded_at = str(payload.get("uploaded_at") or "").strip()
+    image_status = str(payload.get("image_status") or payload.get("analysis_status") or "").strip()
+    if uploaded_at:
+        detail_parts.append(f"uploaded_at={uploaded_at}")
+    if image_status:
+        detail_parts.append(f"status={image_status}")
+
+    return [
+        MediaRef(
+            type="image",
+            url=image_url,
+            media_id=media_id or None,
+            source=source,
+            detail=" ".join(detail_parts) or None,
+        )
+    ]

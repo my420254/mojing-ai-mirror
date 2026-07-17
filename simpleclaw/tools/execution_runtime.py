@@ -300,6 +300,7 @@ class ToolExecutionRuntime:
                 ok=False,
                 persist_to_history=result.persist_to_history,
                 metadata=dict(result.metadata),
+                media=list(result.media),
             )
 
         ok = self._payload_indicates_success(payload)
@@ -309,6 +310,7 @@ class ToolExecutionRuntime:
                 ok=True,
                 persist_to_history=result.persist_to_history,
                 metadata=dict(result.metadata),
+                media=list(result.media),
             )
 
         error = payload.get("error")
@@ -321,6 +323,7 @@ class ToolExecutionRuntime:
             ok=False,
             persist_to_history=result.persist_to_history,
             metadata=dict(result.metadata),
+            media=list(result.media),
         )
 
     @classmethod

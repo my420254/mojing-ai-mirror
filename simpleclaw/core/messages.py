@@ -3,7 +3,23 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
+
+
+MediaKind = Literal["image", "audio", "video", "file"]
+
+
+@dataclass
+class MediaRef:
+    """Model-visible media produced by users, tools, or runtime adapters."""
+
+    type: MediaKind
+    url: str | None = None
+    data: str | None = None
+    mime_type: str | None = None
+    media_id: str | None = None
+    source: str | None = None
+    detail: str | None = None
 
 
 @dataclass
@@ -36,6 +52,7 @@ class ToolResultMessage:
 
     call_id: str
     content: str
+    media: list[MediaRef] = field(default_factory=list)
 
 
 Message = UserMessage | AssistantMessage | ToolResultMessage

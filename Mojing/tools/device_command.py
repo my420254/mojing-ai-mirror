@@ -21,6 +21,7 @@ except ImportError:  # pragma: no cover - local fallback for minimal test enviro
 
     logger = _FallbackLogger()
 
+from simpleclaw.core.messages import MediaRef
 from simpleclaw.tools.base import Tool, ToolResult
 
 from Mojing.storage.image_repo import normalize_image_ref
@@ -540,11 +541,19 @@ def _capture_photo_result(
                     "cleanPhotoUrl": clean_photo_url,
                     "message_focus": (
                         "照片已经返回。不要再次调用 capture_photo；"
-                        "交由业务层立刻开启带 image_url 的内部视觉回复轮。"
+                        "请基于随工具结果返回的图片继续分析。"
                     ),
                 },
                 ensure_ascii=False,
-            )
+            ),
+            media=[
+                MediaRef(
+                    type="image",
+                    url=clean_photo_url,
+                    media_id=photo_id or capture_request_id,
+                    source="device_command.capture_photo",
+                )
+            ],
         )
 
     if status in {"failed", "fail", "error", "photo_failed", "capture_failed"} or reason:

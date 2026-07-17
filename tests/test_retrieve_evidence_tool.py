@@ -117,7 +117,7 @@ class RetrieveEvidenceToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("适合日常通勤", llm.prompts[0])
         self.assertIn("召回理由", payload["content"])
 
-    async def test_historical_image_route_returns_image_fetched_payload(self):
+    async def test_historical_image_route_returns_image_fetched_payload_with_media(self):
         image_repo = FakeImageRepo()
         tool = RetrieveEvidenceTool(
             llm=FakeLLM(),  # type: ignore[arg-type]
@@ -137,6 +137,11 @@ class RetrieveEvidenceToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["route"], "historical_image")
         self.assertEqual(payload["evidence_type"], "image")
         self.assertEqual(payload["image_url"], "https://example.com/history.png")
+        self.assertEqual(len(result.media), 1)
+        self.assertEqual(result.media[0].type, "image")
+        self.assertEqual(result.media[0].url, "https://example.com/history.png")
+        self.assertEqual(result.media[0].media_id, "img_1")
+        self.assertEqual(result.media[0].source, "retrieve_evidence.historical_image")
         self.assertEqual(image_repo.calls, 1)
 
     async def test_explicit_historical_image_route_supports_subagent_prompt(self):
@@ -158,8 +163,9 @@ class RetrieveEvidenceToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["route"], "historical_image")
         self.assertEqual(payload["reason"], "tool_argument")
         self.assertEqual(payload["image_url"], "https://example.com/history.png")
+        self.assertEqual(result.media[0].url, "https://example.com/history.png")
 
-    async def test_recent_analysis_image_route_returns_active_image_payload(self):
+    async def test_recent_analysis_image_route_returns_active_image_payload_with_media(self):
         image_repo = FakeImageRepo()
         tool = RetrieveEvidenceTool(
             llm=FakeLLM(),  # type: ignore[arg-type]
@@ -181,6 +187,11 @@ class RetrieveEvidenceToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["image_url"], "https://example.com/recent-selfie.png")
         self.assertEqual(payload["analysis_status"], "wait_external")
         self.assertFalse(payload["analysis_result_ready"])
+        self.assertEqual(len(result.media), 1)
+        self.assertEqual(result.media[0].type, "image")
+        self.assertEqual(result.media[0].url, "https://example.com/recent-selfie.png")
+        self.assertEqual(result.media[0].media_id, "img_recent")
+        self.assertEqual(result.media[0].source, "retrieve_evidence.recent_analysis_image")
         self.assertEqual(image_repo.analysis_calls, 1)
         self.assertEqual(image_repo.calls, 0)
 
@@ -202,6 +213,7 @@ class RetrieveEvidenceToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["route"], "recent_analysis_image")
         self.assertEqual(payload["reason"], "tool_argument")
         self.assertEqual(payload["image_url"], "https://example.com/recent-selfie.png")
+        self.assertEqual(result.media[0].url, "https://example.com/recent-selfie.png")
 
 
 if __name__ == "__main__":

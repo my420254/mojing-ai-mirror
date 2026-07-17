@@ -1,9 +1,8 @@
 import json
 import unittest
 
-from Mojing.context.device import DeviceCapturedPhotoAttentionProvider
 from simpleclaw.context.builder import ContextBuilder
-from simpleclaw.core.messages import AssistantMessage, ToolCall, ToolResultMessage, UserMessage
+from simpleclaw.core.messages import AssistantMessage, MediaRef, ToolCall, ToolResultMessage, UserMessage
 from simpleclaw.llm.volcengine import VolcengineLLM
 
 
@@ -88,7 +87,7 @@ class ContextBuilderImageHistoryTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIs(user_messages[0]["content"], image_content)
 
-    async def test_retrieve_evidence_image_result_injects_model_visible_image(self):
+    async def test_retrieve_evidence_image_result_with_media_injects_model_visible_image(self):
         builder = ContextBuilder(["stable"], tenant_key="tenant_a")
         payload = {
             "ok": True,
@@ -104,7 +103,18 @@ class ContextBuilderImageHistoryTests(unittest.IsolatedAsyncioTestCase):
                 "我看一下之前那张照片。",
                 [ToolCall(id="call-1", name="retrieve_evidence", arguments={"route": "historical_image"})],
             ),
-            ToolResultMessage(call_id="call-1", content=json.dumps(payload, ensure_ascii=False)),
+            ToolResultMessage(
+                call_id="call-1",
+                content=json.dumps(payload, ensure_ascii=False),
+                media=[
+                    MediaRef(
+                        type="image",
+                        url="https://example.com/history.png",
+                        media_id="img-1",
+                        source="retrieve_evidence.historical_image",
+                    )
+                ],
+            ),
         ]
 
         messages = await builder.build(history)
@@ -112,6 +122,65 @@ class ContextBuilderImageHistoryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(messages[-1]["role"], "user")
         self.assertIsInstance(messages[-1]["content"], list)
         self.assertEqual(messages[-1]["content"][1]["image_url"]["url"], "https://example.com/history.png")
+
+    async def test_tool_result_media_injects_model_visible_image(self):
+        builder = ContextBuilder(["stable"], tenant_key="tenant_a")
+        payload = {
+            "ok": True,
+            "action": "photo_ready",
+            "message_focus": "照片已经返回，请基于图片继续分析。",
+        }
+        history = [
+            UserMessage("拍一张照片看看"),
+            AssistantMessage(
+                "",
+                [ToolCall(id="call-1", name="capture_photo", arguments={})],
+            ),
+            ToolResultMessage(
+                call_id="call-1",
+                content=json.dumps(payload, ensure_ascii=False),
+                media=[
+                    MediaRef(
+                        type="image",
+                        url="https://example.com/photo.png",
+                        media_id="photo-1",
+                        source="capture_photo",
+                    )
+                ],
+            ),
+        ]
+
+        messages = await builder.build(history)
+
+        self.assertEqual(messages[-1]["role"], "user")
+        self.assertIsInstance(messages[-1]["content"], list)
+        self.assertEqual(messages[-1]["content"][1]["image_url"]["url"], "https://example.com/photo.png")
+
+    async def test_json_only_retrieve_evidence_image_result_does_not_inject_image(self):
+        builder = ContextBuilder(["stable"], tenant_key="tenant_a")
+        payload = {
+            "ok": True,
+            "action": "image_fetched",
+            "image_url": "https://example.com/history.png",
+        }
+        history = [
+            UserMessage("你看一下我之前那张图，痘印还明显吗？"),
+            AssistantMessage(
+                "我看一下之前那张照片。",
+                [ToolCall(id="call-1", name="retrieve_evidence", arguments={"route": "historical_image"})],
+            ),
+            ToolResultMessage(call_id="call-1", content=json.dumps(payload, ensure_ascii=False)),
+        ]
+
+        messages = await builder.build(history)
+
+        image_contexts = [
+            m for m in messages
+            if isinstance(m.get("content"), list)
+            and any(part.get("image_url", {}).get("url") == "https://example.com/history.png"
+                    for part in m["content"] if isinstance(part, dict))
+        ]
+        self.assertEqual(image_contexts, [])
 
     async def test_old_retrieve_evidence_image_result_does_not_reinject_image_after_new_user_turn(self):
         builder = ContextBuilder(["stable"], tenant_key="tenant_a")
@@ -126,7 +195,18 @@ class ContextBuilderImageHistoryTests(unittest.IsolatedAsyncioTestCase):
                 "我看一下之前那张照片。",
                 [ToolCall(id="call-1", name="retrieve_evidence", arguments={"route": "historical_image"})],
             ),
-            ToolResultMessage(call_id="call-1", content=json.dumps(payload, ensure_ascii=False)),
+            ToolResultMessage(
+                call_id="call-1",
+                content=json.dumps(payload, ensure_ascii=False),
+                media=[
+                    MediaRef(
+                        type="image",
+                        url="https://example.com/history.png",
+                        media_id="img-1",
+                        source="retrieve_evidence.historical_image",
+                    )
+                ],
+            ),
             AssistantMessage("看到了，痘印不算突兀。"),
             UserMessage("那我今天怎么护肤？"),
         ]
@@ -142,11 +222,10 @@ class ContextBuilderImageHistoryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(image_contexts, [])
 
 
-class DeviceCapturedPhotoAttentionProviderTests(unittest.IsolatedAsyncioTestCase):
+class ToolResultMediaBridgeTests(unittest.IsolatedAsyncioTestCase):
     async def test_photo_ready_result_keeps_fc_text_and_adds_model_visible_image(self):
         builder = ContextBuilder(
             ["stable"],
-            attention_providers=[DeviceCapturedPhotoAttentionProvider()],
             tenant_key="tenant_a",
         )
         payload = {
@@ -165,6 +244,12 @@ class DeviceCapturedPhotoAttentionProviderTests(unittest.IsolatedAsyncioTestCase
             ),
             ToolResultMessage(call_id="call-photo", content=json.dumps(payload, ensure_ascii=False)),
         ]
+        history[-1].media.append(MediaRef(
+            type="image",
+            url="https://example.com/device-photo-clean.png",
+            media_id="capture-1",
+            source="device_command.capture_photo",
+        ))
 
         messages = await builder.build(history)
 
@@ -172,7 +257,7 @@ class DeviceCapturedPhotoAttentionProviderTests(unittest.IsolatedAsyncioTestCase
         self.assertEqual(tool_messages[0]["content"], json.dumps(payload, ensure_ascii=False))
         self.assertEqual(messages[-1]["role"], "user")
         self.assertEqual(
-            messages[-1]["content"][0]["image_url"]["url"],
+            messages[-1]["content"][1]["image_url"]["url"],
             "https://example.com/device-photo-clean.png",
         )
         converted = VolcengineLLM._convert_messages(messages)
@@ -186,22 +271,9 @@ class DeviceCapturedPhotoAttentionProviderTests(unittest.IsolatedAsyncioTestCase
             )
         )
 
-        repeated_messages = await builder.build(history)
-        self.assertFalse(
-            any(
-                isinstance(message.get("content"), list)
-                and any(
-                    isinstance(part, dict) and part.get("type") == "image_url"
-                    for part in message["content"]
-                )
-                for message in repeated_messages
-            )
-        )
-
     async def test_old_photo_ready_result_is_not_reinjected_after_new_user_turn(self):
         builder = ContextBuilder(
             ["stable"],
-            attention_providers=[DeviceCapturedPhotoAttentionProvider()],
             tenant_key="tenant_a",
         )
         payload = {
@@ -213,7 +285,18 @@ class DeviceCapturedPhotoAttentionProviderTests(unittest.IsolatedAsyncioTestCase
         history = [
             UserMessage("可以，拍吧"),
             AssistantMessage("", [ToolCall(id="call-photo", name="device_command", arguments={})]),
-            ToolResultMessage(call_id="call-photo", content=json.dumps(payload)),
+            ToolResultMessage(
+                call_id="call-photo",
+                content=json.dumps(payload),
+                media=[
+                    MediaRef(
+                        type="image",
+                        url="https://example.com/device-photo.png",
+                        media_id="capture-1",
+                        source="device_command.capture_photo",
+                    )
+                ],
+            ),
             AssistantMessage("我看到照片了。"),
             UserMessage("那今晚怎么护理？"),
         ]

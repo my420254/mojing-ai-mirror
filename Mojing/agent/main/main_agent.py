@@ -30,7 +30,6 @@ from Mojing.context import (
     CurrentTimeContextProvider,
     DeepReportGateAttentionProvider,
     DeepReportOutcomeAttentionProvider,
-    DeviceCapturedPhotoAttentionProvider,
     DocumentContextProvider,
     EvidenceAttentionProvider,
     ImageAnalysisCompletionAttentionProvider,
@@ -187,7 +186,6 @@ class MainAgent:
 
     def _attention_providers(self):
         providers = [
-            DeviceCapturedPhotoAttentionProvider(),
             ImageUploadAttentionProvider(),
             SelfieAgeAttentionProvider(
                 image_repo=self._image_repo,

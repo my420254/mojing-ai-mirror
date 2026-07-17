@@ -145,6 +145,11 @@ class DeviceCommandToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["action"], "photo_ready")
         self.assertEqual(payload["photoId"], "photo_1")
         self.assertEqual(payload["photoUrl"], "https://example.test/photo.jpg")
+        self.assertEqual(len(result.media), 1)
+        self.assertEqual(result.media[0].type, "image")
+        self.assertEqual(result.media[0].url, "https://example.test/photo.jpg")
+        self.assertEqual(result.media[0].media_id, "photo_1")
+        self.assertEqual(result.media[0].source, "device_command.capture_photo")
 
     async def test_capture_photo_uses_guided_voice_mode_and_records_returned_image(self) -> None:
         posted: list[dict] = []

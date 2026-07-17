@@ -225,6 +225,7 @@ class ReactLoop:
                     self.messages.append(ToolResultMessage(
                         call_id=call.id,
                         content=result.content,
+                        media=list(result.media),
                     ))
 
             # 回到循环顶部 → 下次 LLM 调用时工具结果已在历史中。

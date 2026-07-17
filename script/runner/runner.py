@@ -33,7 +33,7 @@ if str(ROOT) not in sys.path:
 
 from simpleclaw.core.events import DoneEvent, ErrorEvent, TextEvent, ToolResultEvent
 from simpleclaw.core.loop import _build_user_content
-from simpleclaw.core.messages import AssistantMessage, ToolCall, UserMessage
+from simpleclaw.core.messages import AssistantMessage, MediaRef, ToolCall, UserMessage
 from simpleclaw.context import AttentionPacket
 
 from Mojing.api.composition import build_container
@@ -530,7 +530,7 @@ def _install_device_command_mock(prompt_surface: str, scenario: dict[str, Any] |
                     "cleanPhotoUrl": capture_photo_url,
                     "message_focus": (
                         "照片已经返回。不要再次调用 capture_photo；"
-                        "交由业务层立刻开启带 image_url 的内部视觉回复轮。"
+                        "请基于随工具结果返回的图片继续分析。"
                     ),
                 })
             elif capture_action == "photo_failed":
@@ -553,7 +553,17 @@ def _install_device_command_mock(prompt_surface: str, scenario: dict[str, Any] |
                         "不要再次调用 capture_photo。"
                     ),
                 })
-            result = ToolResult(content=json.dumps(payload, ensure_ascii=False))
+            media = []
+            if capture_action == "photo_ready" and capture_photo_url:
+                media.append(
+                    MediaRef(
+                        type="image",
+                        url=capture_photo_url,
+                        media_id=str(payload.get("photoId") or payload.get("captureRequestId") or ""),
+                        source="scenario.device_command.capture_photo",
+                    )
+                )
+            result = ToolResult(content=json.dumps(payload, ensure_ascii=False), media=media)
             return await self._finalize_capture_result(result)
         else:
             message_focus = "设备指令已经执行成功。请用自然简短的话告诉用户已经弄好了。"

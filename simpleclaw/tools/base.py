@@ -41,6 +41,8 @@ from abc import ABC
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
+from simpleclaw.core.messages import MediaRef
+
 if TYPE_CHECKING:
     from simpleclaw.runtime.task_protocol import TaskEnvelope
 
@@ -64,6 +66,7 @@ class ToolResult:
     ok: bool = True       # False 表示工具级错误；Loop 仍会将 content 注入对话
     persist_to_history: bool = True
     metadata: dict[str, Any] = field(default_factory=dict)
+    media: list[MediaRef] = field(default_factory=list)
 
 
 class Tool(ABC):

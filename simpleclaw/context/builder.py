@@ -22,7 +22,7 @@ import hashlib
 import json
 from typing import Any
 
-from simpleclaw.core.messages import AssistantMessage, ToolResultMessage, UserMessage
+from simpleclaw.core.messages import AssistantMessage, MediaRef, ToolResultMessage, UserMessage
 from simpleclaw.context.emission import AttentionEmissionRecord, AttentionEmissionStore, now_ms
 from simpleclaw.context.providers import (
     AttentionPacket,
@@ -35,7 +35,6 @@ from simpleclaw.context.providers import (
 from simpleclaw.skills import SkillRegistry
 
 _HISTORICAL_IMAGE_PLACEHOLDER = "[用户已上传图片]"
-_FETCHED_IMAGE_ACTION = "image_fetched"
 
 
 class ContextBuilder:
@@ -218,7 +217,7 @@ class ContextBuilder:
         ]
 
         # --- 对话历史 ---
-        fetched_image_contexts: list[dict] = []
+        tool_media_contexts: list[dict] = []
         for idx, msg in enumerate(history):
             if isinstance(msg, UserMessage):
                 # Attention 冒泡：紧贴生成点，插在最后一条用户消息之前
@@ -258,12 +257,12 @@ class ContextBuilder:
                     "content": msg.content,
                 })
                 if last_user_idx is not None and idx > last_user_idx:
-                    image_context = _build_fetched_image_context(msg.content)
-                    if image_context:
-                        fetched_image_contexts.append(image_context)
+                    media_context = _build_tool_media_context(msg.content, msg.media)
+                    if media_context:
+                        tool_media_contexts.append(media_context)
 
-        for image_context in fetched_image_contexts:
-            result.append(image_context)
+        for media_context in tool_media_contexts:
+            result.append(media_context)
 
         result.extend(_render_attention_packets(after_history_packets))
         result.extend(_render_attention_packets(tail_packets))
@@ -447,40 +446,61 @@ def _is_followed_by_assistant(messages: list, index: int) -> bool:
     return index + 1 < len(messages) and isinstance(messages[index + 1], AssistantMessage)
 
 
-def _build_fetched_image_context(tool_content: str) -> dict | None:
-    payload = _parse_json_object(tool_content)
-    if not payload:
-        return None
-    if str(payload.get("action") or "").strip() != _FETCHED_IMAGE_ACTION:
+def _build_tool_media_context(tool_content: str, media: list[MediaRef]) -> dict | None:
+    """Render tool media as a model-visible multimodal observation.
+
+    Semantically this media belongs to the tool result. Some providers cannot
+    carry images inside tool/function outputs, so the framework lowers it to a
+    companion user-role multimodal message at the context boundary.
+    """
+
+    if not media:
         return None
 
-    image_url = str(payload.get("image_url") or "").strip()
-    if not image_url:
-        return None
-
+    payload = _parse_json_object(tool_content) or {}
     focus = str(payload.get("message_focus") or "").strip()
-    uploaded_at = str(payload.get("uploaded_at") or "").strip()
-    source = str(payload.get("source") or "").strip()
-    details = []
-    if uploaded_at:
-        details.append(f"上传时间：{uploaded_at}")
-    if source:
-        details.append(f"来源：{source}")
-    detail_text = "\n".join(details)
-    text = (
-        "【系统补充的历史图片】\n"
-        f"{focus or '这是一张用户之前上传的历史图片，请结合当前问题看图回答。'}"
-    )
-    if detail_text:
-        text += "\n" + detail_text
+    action = str(payload.get("action") or "").strip()
+    text = focus or "工具返回了新的媒体，请结合这些媒体继续完成当前任务。"
+    if action:
+        text += f"\n工具动作：{action}"
 
-    return {
-        "role": "user",
-        "content": [
-            {"type": "text", "text": text},
-            {"type": "image_url", "image_url": {"url": image_url}},
-        ],
-    }
+    content: list[dict[str, Any]] = [{"type": "text", "text": f"【工具返回的媒体】\n{text}"}]
+    unsupported: list[str] = []
+    for item in media:
+        if item.type == "image":
+            image_url = _media_image_url(item)
+            if image_url:
+                content.append({"type": "image_url", "image_url": {"url": image_url}})
+                continue
+        unsupported.append(_summarize_media_ref(item))
+
+    if unsupported:
+        content.append({
+            "type": "text",
+            "text": "未直接注入的媒体：\n" + "\n".join(f"- {line}" for line in unsupported),
+        })
+
+    return {"role": "user", "content": content}
+
+
+def _media_image_url(media: MediaRef) -> str:
+    if media.url:
+        return str(media.url).strip()
+    data = str(media.data or "").strip()
+    if data.startswith("data:image/"):
+        return data
+    return ""
+
+
+def _summarize_media_ref(media: MediaRef) -> str:
+    parts = [f"type={media.type}"]
+    if media.media_id:
+        parts.append(f"id={media.media_id}")
+    if media.source:
+        parts.append(f"source={media.source}")
+    if media.detail:
+        parts.append(str(media.detail))
+    return " ".join(parts)
 
 
 def _has_attention_content(packet: AttentionPacket) -> bool:
