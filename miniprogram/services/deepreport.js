@@ -9,10 +9,10 @@ const request = require('../utils/request').default
  * 获取最新报告（不限已读/未读，取列表第一条）
  */
 function getLatestReport() {
-  return request({ url: '/report/list', method: 'GET', params: { limit: 1 }, custom: { showLoading: false } })
+  return request({ url: '/mojing/deep-reports', method: 'GET', params: { limit: 1 }, custom: { showLoading: false } })
     .then(function(res) {
-      console.log('[deepreport] /report/list raw res:', JSON.stringify(res))
-      var list = res.data
+      console.log('[deepreport] /mojing/deep-reports raw res:', JSON.stringify(res))
+      var list = res.data && Array.isArray(res.data.reports) ? res.data.reports : []
       return Array.isArray(list) && list.length > 0 ? list[0] : null
     })
 }
@@ -22,7 +22,7 @@ function getLatestReport() {
  * @param {string} reportId
  */
 function getReport(reportId) {
-  return request({ url: '/report/' + reportId, method: 'GET' })
+  return request({ url: '/mojing/deep-reports/' + encodeURIComponent(reportId), method: 'GET' })
     .then(function(res) { return res.data })
 }
 
@@ -32,7 +32,7 @@ function getReport(reportId) {
  * @param {string} reportId
  */
 function getReportOverview(reportId) {
-  return request({ url: '/report/' + reportId + '/overview', method: 'GET' })
+  return request({ url: '/mojing/deep-reports/' + encodeURIComponent(reportId), method: 'GET', custom: { showLoading: false } })
     .then(function(res) { return res.data })
 }
 
@@ -41,7 +41,7 @@ function getReportOverview(reportId) {
  * @param {string} reportId
  */
 function markRead(reportId) {
-  return request({ url: '/report/' + reportId + '/read', method: 'PUT', custom: { showLoading: false, showError: false } })
+  return request({ url: '/mojing/deep-reports/' + encodeURIComponent(reportId) + '/read', method: 'POST', custom: { showLoading: false, showError: false } })
     .then(function(res) { return res.data })
 }
 
@@ -50,8 +50,10 @@ function markRead(reportId) {
  * @param {number} limit
  */
 function getReportList(limit) {
-  return request({ url: '/report/list', method: 'GET', params: { limit: limit || 20 }, custom: { showLoading: false } })
-    .then(function(res) { return Array.isArray(res.data) ? res.data : [] })
+  return request({ url: '/mojing/deep-reports', method: 'GET', params: { limit: limit || 20 }, custom: { showLoading: false } })
+    .then(function(res) {
+      return res.data && Array.isArray(res.data.reports) ? res.data.reports : []
+    })
 }
 
 /**
@@ -63,7 +65,7 @@ function getReportList(limit) {
 function getGrowthChart(reportId, limit) {
   var params = { limit: limit || 50 }
   if (reportId) params.reportId = reportId
-  return request({ url: '/report/growth-chart', method: 'GET', params: params, custom: { showLoading: false } })
+  return request({ url: '/mojing/deep-reports/' + encodeURIComponent(reportId || 'latest') + '/growth-chart', method: 'GET', params: params, custom: { showLoading: false } })
     .then(function(res) {
       var data = res.data || {}
       return {
@@ -82,9 +84,9 @@ function getGrowthChart(reportId, limit) {
  */
 function regenerateReport(reportId, focusTags) {
   return request({
-    url: '/report/regenerate',
+    url: '/mojing/deep-reports/' + encodeURIComponent(reportId) + '/regenerate',
     method: 'POST',
-    data: { reportId: reportId, focusTags: focusTags || [] },
+    data: { focusTags: focusTags || [] },
     custom: { showLoading: false, showError: false },
   }).then(function(res) { return res.data })
 }

@@ -1,9 +1,6 @@
 import authApi from '../../api/auth'
 import { getBindStatusForEntry } from '../../utils/device-binding'
 
-/** 与后端 SmsSceneEnum.MEMBER_LOGIN 一致 */
-const SMS_SCENE_MEMBER_LOGIN = 1
-
 Page({
   data: {
     statusBarHeight: 44,
@@ -112,7 +109,7 @@ Page({
     }
 
     try {
-      const res = await authApi.member.sendSmsCode(phone, SMS_SCENE_MEMBER_LOGIN)
+      const res = await authApi.mojing.sendVerificationCode(phone, 'login')
       if (res.code !== 0) return
       this._startSmsCountdown()
     } catch (e) {

@@ -1,7 +1,8 @@
-import { configureRequestAuth, setHttpBaseUrl } from './utils/request'
+import { configureRequestAuth, getAccessToken, setHttpBaseUrl } from './utils/request'
 import { resolveHttpBaseUrl } from './config/api'
 import { fetchAndPromptAccountCancellationIfNeeded } from './utils/account-cancel-guard'
 import { clearAuthSessionStorage } from './utils/session-cleanup'
+import { centrifugeClient } from './utils/centrifuge-client'
 
 const ACCOUNT_GUARD_SKIP_ROUTES = new Set([
   'pages/splash/index',
@@ -40,6 +41,9 @@ App<IAppOption>({
         if (refreshToken) {
           wx.setStorageSync('refresh-token', refreshToken)
         }
+        void centrifugeClient.connect().catch(() => {
+          /* 页面首次同步仍可通过 HTTP 完成，连接会统一重试 */
+        })
       },
       logout: () => {
         clearAuthSessionStorage()
@@ -52,6 +56,11 @@ App<IAppOption>({
   },
   onShow() {
     // 从后台切回与冷启动后都会走 onShow；不再在此处 reLaunch splash
+    if (getAccessToken()) {
+      void centrifugeClient.connect().catch(() => {
+        /* 连接失败不阻塞页面，领域页面仍会执行一次 HTTP 权威同步 */
+      })
+    }
     setTimeout(() => {
       try {
         const pages = getCurrentPages()

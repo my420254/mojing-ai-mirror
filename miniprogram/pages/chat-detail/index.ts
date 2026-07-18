@@ -20,12 +20,14 @@ import {
   type AiProtocolStreamHandle,
   type AiProtocolStreamMessage,
 } from '../../utils/ai-protocol-stream'
+import { mapDeepReportChatHistory } from '../../utils/deep-report-chat-presentation'
 import DeviceApi from '../../api/device'
 import DeepReportApi, { DeepReportChatApi, type DeepReportProgressRespVO } from '../../api/deep-report'
 import SkinDiaryApi, {
   type SkinDiaryProgressRespVO,
   type SkinDiaryRespVO,
 } from '../../api/skin-diary'
+import TaskApi, { type MojingTask } from '../../api/task'
 import { mapDeviceListToSheetItems } from '../../utils/device-display-names'
 import { setGenieLastReadMessageId } from '../../utils/genie-read-state'
 import { getStoredUserDisplayName, substituteUserPlaceholders } from '../../utils/user-info'
@@ -34,6 +36,19 @@ import { bumpChatListActivityForConversationType } from '../../utils/chat-list-a
 import { sseDiag } from '../../utils/sse-diagnostics'
 import { wsManager } from '../../utils/ws-manager'
 import {
+  createDeferredMessageSync,
+  type DeferredMessageSync,
+} from '../../utils/deferred-message-sync'
+import {
+  createDeferredTaskSync,
+  type DeferredTaskSync,
+} from '../../utils/deferred-task-sync'
+import {
+  taskRealtimeManager,
+  type TaskChangedEvent,
+  type TaskSyncSignal,
+} from '../../utils/task-realtime-manager'
+import {
   GENERATION_PROGRESS_DISPLAY_STAGE_CODE,
   GENERATION_PROGRESS_DISPLAY_SURFACE,
   getGenerationProgressDisplayStorageKey,
@@ -41,11 +56,15 @@ import {
   saveDeepReportDisplayProgress,
 } from '../../utils/generation-progress-display'
 import {
+  getGenerationProgressCardPresentation,
+  resolveDeepReportDetailId,
+  resolveSkinDiaryDetailId,
+} from '../../utils/generation-progress-card'
+import { externalTaskProgressTarget } from '../../utils/external-task-progress'
+import {
   buildCompletedProgressViewKeys,
-  clearPendingSkinDiaryProgressView,
   hasViewedCompletedProgress,
   markCompletedProgressViewed,
-  requestPendingSkinDiaryProgressView,
 } from '../../utils/generation-progress-viewed'
 import { unlockSkinDiaryTabBar } from '../../utils/skin-diary-tab'
 
@@ -390,26 +409,26 @@ interface ChatMessage {
   mirrorThinkingUi?: boolean
 }
 
-type GenerationProgressKind = 'deep-report' | 'skin-diary'
+type GenerationProgressKind = 'deep-report' | 'skin-diary' | 'skincare-cabinet'
 
 interface GenerationProgressCard {
   kind: GenerationProgressKind
   title: string
   label: string
   progress: number
-  tone: 'deep' | 'diary'
+  tone: 'deep' | 'diary' | 'cabinet'
   status?: string
   taskId?: string
   reportId?: string
   resultId?: string
+  updatedAt?: string
+  interactive: boolean
 }
 
 const GENERATION_DISPLAY_INITIAL_PROGRESS = 2
 const GENERATION_DISPLAY_CHASE_STEP = 3
 const GENERATION_DISPLAY_CHASE_INTERVAL_MS = 1200
 
-const SKIN_DIARY_PROGRESS_BOOST_INTERVAL_MS = 3000
-const SKIN_DIARY_PROGRESS_BOOST_DURATION_MS = 90000
 
 type GenerationProgressDisplayTarget = {
   storageKey: string
@@ -424,6 +443,7 @@ function isCompletedGenerationProgressCard(card?: GenerationProgressCard | null)
 function completedGenerationProgressViewKeys(card?: GenerationProgressCard | null): string[] {
   if (!card) return []
   if (!isCompletedGenerationProgressCard(card)) return []
+  if (card.kind === 'skincare-cabinet') return []
   return buildCompletedProgressViewKeys(card.kind, {
     taskId: card.taskId,
     reportId: card.reportId,
@@ -443,37 +463,42 @@ function buildGenerationProgressCards(
   deepDisplayPercent?: number,
   skinProgress?: SkinDiaryProgressRespVO | null,
   skinDisplayPercent?: number,
+  cabinetTask?: MojingTask | null,
 ): GenerationProgressCard[] {
   const cards: GenerationProgressCard[] = []
   const deepPercent = normalizePercent(
-    deepDisplayPercent ?? deepProgress?.progressPercent ?? deepProgress?.progress,
+    deepDisplayPercent ?? generationTargetPercentForProgress('deep-report', deepProgress),
   )
-  const deepFailed = deepProgress?.status === 'failed'
+  const deepFailed = isGenerationProgressFailed(deepProgress?.status)
   const shouldShowDeep =
     !!deepProgress &&
     !deepFailed &&
     Boolean(deepProgress.taskId || deepProgress.reportId || deepProgress.resultId)
   if (shouldShowDeep) {
+    const presentation = getGenerationProgressCardPresentation('deep-report', deepProgress.title)
     cards.push({
       kind: 'deep-report',
-      title: deepProgress.title || '深度报告',
-      label: `${deepProgress.title || '深度报告'} · ${deepPercent}%`,
+      title: presentation.title,
+      label: `${presentation.title} · ${deepPercent}%`,
       progress: deepPercent,
       tone: 'deep',
       status: deepProgress.status,
       taskId: deepProgress.taskId,
       reportId: deepProgress.reportId || deepProgress.resultId,
       resultId: deepProgress.resultId,
+      updatedAt: deepProgress.updatedAt,
+      interactive: presentation.interactive,
     })
   }
   const skinPercent = normalizePercent(
-    skinDisplayPercent ?? skinProgress?.progressPercent ?? skinProgress?.progress,
+    skinDisplayPercent ?? generationTargetPercentForProgress('skin-diary', skinProgress),
   )
   const shouldShowSkin =
     !!skinProgress &&
     Boolean(skinProgress.taskId || skinProgress.resultId)
   if (shouldShowSkin) {
-    const skinTitle = skinProgress.title || '肌肤日记'
+    const presentation = getGenerationProgressCardPresentation('skin-diary', skinProgress.title)
+    const skinTitle = presentation.title
     const skinCompleted = skinProgress.status === 'completed'
     const skinFailed = skinProgress.status === 'failed'
     const skinDisplayProgress = skinCompleted ? 100 : Math.min(skinPercent, 99)
@@ -490,6 +515,32 @@ function buildGenerationProgressCards(
       status: skinProgress.status,
       taskId: skinProgress.taskId,
       resultId: skinProgress.resultId,
+      updatedAt: skinProgress.updatedAt,
+      interactive: presentation.interactive,
+    })
+  }
+  if (cabinetTask) {
+    const presentation = getGenerationProgressCardPresentation('skincare-cabinet', cabinetTask.title)
+    const progress = externalTaskProgressTarget(
+      'skincare-cabinet',
+      cabinetTask.stage,
+      cabinetTask.status,
+    )
+    const statusText = cabinetTask.status === 'completed'
+      ? '识别完成'
+      : cabinetTask.status === 'failed' || cabinetTask.status === 'cancelled'
+        ? (cabinetTask.failureMessage || '识别失败')
+        : (cabinetTask.message || cabinetTask.stageLabel || '正在识别')
+    cards.push({
+      kind: 'skincare-cabinet',
+      title: presentation.title,
+      label: `护肤品识别 · ${statusText}`,
+      progress,
+      tone: 'cabinet',
+      status: cabinetTask.status,
+      taskId: cabinetTask.taskId,
+      updatedAt: cabinetTask.updatedAt,
+      interactive: presentation.interactive,
     })
   }
   return cards
@@ -506,9 +557,6 @@ function buildCompletedSkinProgressFromLatest(
     status: 'completed',
     stageCode: 'completed',
     stageName: '生成完成',
-    progress: 100,
-    progressPercent: 100,
-    remainingSeconds: 0,
     resultId: String(latest.id),
     title: '今日肌肤日记',
     statusLabel: '已完成',
@@ -521,6 +569,22 @@ function buildCompletedSkinProgressFromLatest(
 function normalizePercent(raw: unknown): number {
   const value = typeof raw === 'number' && Number.isFinite(raw) ? raw : 0
   return Math.max(0, Math.min(100, Math.round(value)))
+}
+
+function isGenerationProgressCompleted(status?: string): boolean {
+  return status === 'completed'
+}
+
+function isGenerationProgressFailed(status?: string): boolean {
+  return status === 'failed' || status === 'cancelled'
+}
+
+function generationTargetPercentForProgress(
+  kind: GenerationProgressKind,
+  progress?: DeepReportProgressRespVO | SkinDiaryProgressRespVO | null,
+): number {
+  if (!progress) return 0
+  return externalTaskProgressTarget(kind, progress.stageCode, progress.status)
 }
 
 function isSkinDiaryGenerationIntent(text: string): boolean {
@@ -754,6 +818,10 @@ Page({
   _keyboardHeightHandler: null as ((res: WechatMiniprogram.OnKeyboardHeightChangeCallbackResult) => void) | null,
   /** WebSocket 新消息监听卸载函数 */
   _unsubscribeWs: null as (() => void) | null,
+  /** SSE 期间合并 messages.changed，结束后只补一次增量同步 */
+  _messageSyncGate: null as DeferredMessageSync | null,
+  /** SSE 期间合并 task.changed，结束后只补一次权威任务快照 */
+  _taskSyncGate: null as DeferredTaskSync | null,
   /** Event Hub SSE 监听卸载函数 */
   /** 页面可见态；开发者工具/快速返回时 onShow 可能连发，用它避免重复注册监听 */
   _pageVisible: false,
@@ -763,9 +831,7 @@ Page({
   _historySessionId: '',
   /** 上滑加载锁，防止并发 */
   _loadingMoreLock: false,
-  _generationProgressTimer: 0,
-  _generationProgressBoostTimer: 0,
-  _generationProgressBoostStopAt: 0,
+  _unsubscribeTaskRealtime: null as (() => void) | null,
   _generationProgressAnimateTimer: 0,
   _generationProgressRequestSeq: 0,
   _generationProgressDisplayTargets: {} as Record<string, GenerationProgressDisplayTarget>,
@@ -898,7 +964,7 @@ Page({
 
     // 魔镜精灵：已登录才拉历史；未登录仅展示登录引导
     if (isGenie && genieLoggedIn) {
-      this.startGenerationProgressPolling()
+      this.startGenerationProgressSubscription()
       void this.loadChatHistoryForGenie()
     }
     // 深度报告：加载历史对话
@@ -979,45 +1045,73 @@ Page({
     }
   },
 
-  startGenerationProgressPolling() {
-    if (this._generationProgressTimer) return
+  startGenerationProgressSubscription() {
     if (this.data.type !== 'genie' || this.data.genieChatNeedLogin || !getAccessToken()) return
-    void this.refreshGenerationProgressCards()
-    this._generationProgressTimer = setInterval(() => {
-      void this.refreshGenerationProgressCards()
-    }, 30000) as unknown as number
+    this._requestGenerationProgressSync()
+    if (!this._unsubscribeTaskRealtime) {
+      this._unsubscribeTaskRealtime = taskRealtimeManager.onSyncRequired((signal: TaskSyncSignal) => {
+        if (!this._pageVisible || this.data.type !== 'genie') return
+        if (signal.reason === 'reconnected' || (
+          signal.reason === 'task.changed' && this.shouldRefreshGenerationProgress(signal.event)
+        )) {
+          this._requestGenerationProgressSync(
+            signal.reason === 'task.changed' ? signal.event?.taskId : undefined,
+          )
+        }
+      })
+    }
+    void taskRealtimeManager.connect().catch((err: unknown) => {
+      console.warn('[chat-detail][generation-progress] connect task realtime failed', err)
+    })
   },
 
-  stopGenerationProgressPolling() {
-    if (this._generationProgressTimer) {
-      clearInterval(this._generationProgressTimer)
-      this._generationProgressTimer = 0
+  shouldRefreshGenerationProgress(event: TaskChangedEvent | undefined) {
+    if (!event || !event.serviceDomain) return true
+    return event.serviceDomain === 'deep_research' ||
+      event.serviceDomain === 'skin_diary' ||
+      event.serviceDomain === 'skincare_cabinet'
+  },
+
+  stopGenerationProgressSubscription() {
+    if (this._unsubscribeTaskRealtime) {
+      this._unsubscribeTaskRealtime()
+      this._unsubscribeTaskRealtime = null
     }
-    this.stopGenerationProgressBoostPolling()
     this.stopGenerationProgressAnimation()
+    this._taskSyncGate?.reset()
     this._generationProgressRequestSeq += 1
   },
 
-  startGenerationProgressBoostPolling() {
-    if (this.data.type !== 'genie' || this.data.genieChatNeedLogin || !getAccessToken()) return
-    this.stopGenerationProgressBoostPolling()
-    this._generationProgressBoostStopAt = Date.now() + SKIN_DIARY_PROGRESS_BOOST_DURATION_MS
-    void this.refreshGenerationProgressCards()
-    this._generationProgressBoostTimer = setInterval(() => {
-      if (Date.now() >= this._generationProgressBoostStopAt) {
-        this.stopGenerationProgressBoostPolling()
-        return
-      }
-      void this.refreshGenerationProgressCards()
-    }, SKIN_DIARY_PROGRESS_BOOST_INTERVAL_MS) as unknown as number
+  _ensureTaskSyncGate(): DeferredTaskSync {
+    if (!this._taskSyncGate) {
+      this._taskSyncGate = createDeferredTaskSync({
+        isBlocked: () => Boolean(
+          this.data.genieSending || this._activeSseTask || this._activeAiStream,
+        ),
+        refresh: async (request) => {
+          if (this._isUnloading || !this._pageVisible || this.data.type !== 'genie') return
+          if (request.fullSync || !request.taskIds.length) {
+            await this.refreshGenerationProgressCards()
+            return
+          }
+          await Promise.all(request.taskIds.map((taskId) => this.refreshGenerationProgressTask(taskId)))
+        },
+      })
+    }
+    return this._taskSyncGate
   },
 
-  stopGenerationProgressBoostPolling() {
-    if (this._generationProgressBoostTimer) {
-      clearInterval(this._generationProgressBoostTimer)
-      this._generationProgressBoostTimer = 0
-    }
-    this._generationProgressBoostStopAt = 0
+  _requestGenerationProgressSync(taskId?: string) {
+    void this._ensureTaskSyncGate().request(taskId).catch((error: unknown) => {
+      console.warn('[chat-detail][generation-progress] deferred task sync failed', error)
+    })
+  },
+
+  _flushGenerationProgressSync() {
+    if (!this._taskSyncGate) return
+    void this._taskSyncGate.flush().catch((error: unknown) => {
+      console.warn('[chat-detail][generation-progress] deferred task sync failed', error)
+    })
   },
 
   startGenerationProgressAnimation() {
@@ -1055,9 +1149,121 @@ Page({
     }
   },
 
+  async refreshGenerationProgressTask(taskId: string) {
+    const response = await TaskApi.get(taskId, { showLoading: false, showError: false })
+    const task = response.code === 0 ? response.data : null
+    if (!task) return
+
+    const kind: GenerationProgressKind | '' = task.taskType === 'skin_diary'
+      ? 'skin-diary'
+      : task.taskType === 'skincare_cabinet'
+        ? 'skincare-cabinet'
+        : task.taskType === 'deep_report' || task.taskType === 'deep_research'
+          ? 'deep-report'
+          : ''
+    if (!kind) return
+
+    const existingCard = (this.data.generationProgressCards || [])
+      .find((item) => item.kind === kind)
+    const incomingTime = Date.parse(task.updatedAt || task.createdAt || '')
+    const existingTime = Date.parse(existingCard?.updatedAt || '')
+    if (
+      existingCard?.taskId !== task.taskId &&
+      Number.isFinite(incomingTime) &&
+      Number.isFinite(existingTime) &&
+      incomingTime < existingTime
+    ) return
+
+    const completed = isGenerationProgressCompleted(task.status)
+    const failed = isGenerationProgressFailed(task.status)
+    const rawTarget = externalTaskProgressTarget(kind, task.stage, task.status)
+    const target = completed ? 100 : generationDisplayTargetPercent(rawTarget)
+    const storageKey = kind !== 'skincare-cabinet' && !completed && !failed
+      ? getGenerationProgressDisplayStorageKey(kind, {
+        taskId: task.taskId,
+        reportId: kind === 'deep-report' ? task.taskId : undefined,
+        resultId: task.renderViewId || task.contentId,
+        stageCode: GENERATION_PROGRESS_DISPLAY_STAGE_CODE,
+        surface: GENERATION_PROGRESS_DISPLAY_SURFACE,
+      })
+      : ''
+    const storedProgress = readDeepReportDisplayProgress(storageKey)
+    const currentProgress = existingCard?.taskId === task.taskId
+      ? normalizePercent(existingCard.progress)
+      : 0
+    const displayProgress = completed
+      ? 100
+      : failed
+        ? rawTarget
+        : saveDeepReportDisplayProgress(
+          storageKey,
+          generationDisplayStartPercent(Math.max(currentProgress, storedProgress), target),
+          target,
+        )
+
+    const deepProgress: DeepReportProgressRespVO | null = kind === 'deep-report' ? {
+      taskId: task.taskId,
+      taskType: task.taskType,
+      status: task.status,
+      stageCode: task.stage,
+      stageName: task.stageLabel,
+      reportId: task.taskId,
+      resultId: task.renderViewId || task.taskId,
+      title: task.title,
+      statusLabel: task.statusLabel,
+      currentTitle: task.stageLabel || task.message,
+      createdAt: task.createdAt,
+      updatedAt: task.updatedAt,
+    } : null
+    const skinProgress: SkinDiaryProgressRespVO | null = kind === 'skin-diary' ? {
+      taskId: task.taskId,
+      taskType: task.taskType,
+      status: task.status,
+      stageCode: task.stage,
+      stageName: task.stageLabel,
+      resultId: task.renderViewId || task.contentId,
+      contentId: task.contentId,
+      renderViewId: task.renderViewId,
+      title: task.title,
+      statusLabel: task.statusLabel,
+      currentTitle: task.stageLabel || task.message,
+      createdAt: task.createdAt,
+      updatedAt: task.updatedAt,
+    } : null
+    const incomingCards = buildGenerationProgressCards(
+      deepProgress,
+      kind === 'deep-report' ? displayProgress : undefined,
+      skinProgress,
+      kind === 'skin-diary' ? displayProgress : undefined,
+      kind === 'skincare-cabinet' ? task : null,
+    )
+    const incomingCard = incomingCards.find((item) => item.kind === kind)
+    const cards = filterViewedCompletedProgressCards([
+      ...(this.data.generationProgressCards || []).filter((item) => item.kind !== kind),
+      ...(incomingCard ? [incomingCard] : []),
+    ])
+
+    const displayTargets = { ...this._generationProgressDisplayTargets }
+    if (!completed && !failed && storageKey && incomingCard) {
+      displayTargets[kind] = { storageKey, target }
+    } else {
+      delete displayTargets[kind]
+    }
+    this._generationProgressDisplayTargets = displayTargets
+    this.setData({
+      generationProgressCards: cards,
+      ...this._msgListHeightsDataForInputStrip(this.data.pendingImages.length > 0, cards.length > 0),
+    })
+    if (Object.keys(displayTargets).length) this.startGenerationProgressAnimation()
+    else this.stopGenerationProgressAnimation()
+  },
+
   async refreshGenerationProgressCards() {
     if (this.data.type !== 'genie' || this.data.genieChatNeedLogin || !getAccessToken()) return
-    if (this.data.genieSending || this._activeSseTask || this._activeAiStream) return
+    if (this.data.genieSending || this._activeSseTask || this._activeAiStream) {
+      this._requestGenerationProgressSync()
+      return
+    }
     const seq = ++this._generationProgressRequestSeq
     try {
       const currentCards = this.data.generationProgressCards || []
@@ -1066,7 +1272,7 @@ Page({
         currentDeepCard && currentDeepCard.status !== 'completed' && currentDeepCard.status !== 'failed'
           ? String(currentDeepCard.reportId || '').trim()
           : ''
-      const [deepResult, skinResult] = await Promise.all([
+      const [deepResult, skinResult, cabinetResult] = await Promise.all([
         (
           requestedDeepReportId
             ? DeepReportApi.getProgress(requestedDeepReportId, { showLoading: false, showError: false })
@@ -1075,6 +1281,9 @@ Page({
           .then((res) => ({ ok: true as const, res }))
           .catch((err) => ({ ok: false as const, err })),
         SkinDiaryApi.getProgress({ showLoading: false, showError: false })
+          .then((res) => ({ ok: true as const, res }))
+          .catch((err) => ({ ok: false as const, err })),
+        TaskApi.getLatestForType('skincare_cabinet')
           .then((res) => ({ ok: true as const, res }))
           .catch((err) => ({ ok: false as const, err })),
       ])
@@ -1086,8 +1295,12 @@ Page({
       if (!skinResult.ok) {
         console.warn('[chat-detail][generation-progress] refresh skin diary failed', skinResult.err)
       }
+      if (!cabinetResult.ok) {
+        console.warn('[chat-detail][generation-progress] refresh skincare cabinet failed', cabinetResult.err)
+      }
       const deepProgress = deepResult.ok && deepResult.res.code === 0 ? deepResult.res.data : null
       const skinProgress = skinResult.ok && skinResult.res.code === 0 ? skinResult.res.data : null
+      const cabinetTask = cabinetResult.ok && cabinetResult.res.code === 0 ? cabinetResult.res.data : null
       let skinLatest: SkinDiaryRespVO | null = null
       let skinLatestFailed = false
       if (!skinProgress) {
@@ -1103,15 +1316,15 @@ Page({
       }
       const effectiveSkinProgress = skinProgress || buildCompletedSkinProgressFromLatest(skinLatest)
       const rawDeepPercent = normalizePercent(
-        deepProgress?.progressPercent ?? deepProgress?.progress,
+        generationTargetPercentForProgress('deep-report', deepProgress),
       )
       const rawSkinPercent = normalizePercent(
-        effectiveSkinProgress?.progressPercent ?? effectiveSkinProgress?.progress,
+        generationTargetPercentForProgress('skin-diary', effectiveSkinProgress),
       )
       const currentSkinCard = currentCards
         .find((item) => item.kind === 'skin-diary')
-      const deepDone = deepProgress?.status === 'completed' || rawDeepPercent >= 100
-      const deepFailed = deepProgress?.status === 'failed'
+      const deepDone = isGenerationProgressCompleted(deepProgress?.status)
+      const deepFailed = isGenerationProgressFailed(deepProgress?.status)
       const deepTerminal = deepDone || deepFailed
       const deepStorageKey = deepProgress
         ? getGenerationProgressDisplayStorageKey('deep-report', {
@@ -1143,8 +1356,8 @@ Page({
               )
               : rawDeepPercent
         : undefined
-      const skinCompleted = effectiveSkinProgress?.status === 'completed'
-      const skinFailed = effectiveSkinProgress?.status === 'failed'
+      const skinCompleted = isGenerationProgressCompleted(effectiveSkinProgress?.status)
+      const skinFailed = isGenerationProgressFailed(effectiveSkinProgress?.status)
       const skinStorageKey = effectiveSkinProgress && !skinCompleted && !skinFailed
         ? getGenerationProgressDisplayStorageKey('skin-diary', {
           taskId: effectiveSkinProgress.taskId,
@@ -1174,6 +1387,7 @@ Page({
         effectiveDeepDisplayPercent,
         effectiveSkinProgress || null,
         skinDisplayPercent,
+        cabinetTask,
       ))
       if ((!skinResult.ok || skinLatestFailed) && !cards.some((item) => item.kind === 'skin-diary')) {
         const existingSkinCard = (this.data.generationProgressCards || [])
@@ -1215,7 +1429,7 @@ Page({
 
   onUnload() {
     this._isUnloading = true
-    this.stopGenerationProgressPolling()
+    this.stopGenerationProgressSubscription()
     wx.hideToast()
     try {
       if (this._voiceRecordStarted && this._recorderManager) {
@@ -1514,7 +1728,7 @@ Page({
     if (this.data.type === 'genie') {
       const loggedIn = Boolean(getAccessToken())
       if (!loggedIn) {
-        this.stopGenerationProgressPolling()
+        this.stopGenerationProgressSubscription()
         this.setData({
           genieChatNeedLogin: true,
           historyLoading: false,
@@ -1536,7 +1750,7 @@ Page({
           genieChatNeedLogin: false,
           ...this._msgListHeightsDataForInputStrip(this.data.pendingImages.length > 0, hasGenerationProgress),
         })
-        this.startGenerationProgressPolling()
+        this.startGenerationProgressSubscription()
         if (wasNeedLogin) {
           this.setData({ historyLoading: true })
           void this.loadChatHistoryForGenie()
@@ -1601,13 +1815,40 @@ Page({
           console.log('[chat-detail onShow] 开始连接 WebSocket')
         }
         this._unsubscribeWs = wsManager.onNewMessage(() => {
-          if (!this.data.genieSending && !this._activeSseTask && !this._activeAiStream) {
-            void this.refreshMessagesIncremental()
-          }
+          this._requestRealtimeMessageSync()
         })
       }
       wsManager.connect()
+      this._flushRealtimeMessageSync()
     }
+  },
+
+  _ensureMessageSyncGate(): DeferredMessageSync {
+    if (!this._messageSyncGate) {
+      this._messageSyncGate = createDeferredMessageSync({
+        isBlocked: () => Boolean(
+          this.data.genieSending || this._activeSseTask || this._activeAiStream,
+        ),
+        sync: async () => {
+          if (this._isUnloading || this.data.type !== 'genie') return
+          await this.refreshMessagesIncremental()
+        },
+      })
+    }
+    return this._messageSyncGate
+  },
+
+  _requestRealtimeMessageSync() {
+    void this._ensureMessageSyncGate().request().catch((error: unknown) => {
+      console.warn('[chat-detail] deferred message sync failed', error)
+    })
+  },
+
+  _flushRealtimeMessageSync() {
+    if (!this._messageSyncGate) return
+    void this._messageSyncGate.flush().catch((error: unknown) => {
+      console.warn('[chat-detail] deferred message sync failed', error)
+    })
   },
 
   /** 与设备管理页同源：拉取用户设备列表供底部设备条使用 */
@@ -1642,7 +1883,7 @@ Page({
       clearTimeout(this._onShowSetupTimer)
       this._onShowSetupTimer = 0
     }
-    this.stopGenerationProgressPolling()
+    this.stopGenerationProgressSubscription()
     // 页面隐藏时注销键盘监听，防止在其他页面误触发
     if (this._keyboardHeightHandler) {
       wx.offKeyboardHeightChange(this._keyboardHeightHandler)
@@ -1672,7 +1913,7 @@ Page({
       generationProgressCards,
       ...this._msgListHeightsDataForInputStrip(false, generationProgressCards.length > 0),
     })
-    this.startGenerationProgressPolling()
+    this.startGenerationProgressSubscription()
     void this.loadChatHistoryForGenie()
   },
 
@@ -1897,22 +2138,44 @@ Page({
     const resetNavigationLock = () => {
       this._generationProgressNavigating = false
     }
-    const viewKeys = completedGenerationProgressViewKeys(card)
-
     wx.showLoading({ title: '打开中', mask: false })
     try {
       unlockSkinDiaryTabBar()
-      requestPendingSkinDiaryProgressView(viewKeys, card?.resultId)
-      wx.switchTab({
-        url: '/pages/skin-diary/index',
+      if (!card?.taskId) {
+        throw new Error('SKIN_DIARY_TASK_ID_MISSING')
+      }
+      const taskResultResp = await TaskApi.getResult(card.taskId, {
+        showLoading: false,
+        showError: false,
+      })
+      const taskResult = taskResultResp.code === 0 ? taskResultResp.data : null
+      if (!taskResult) {
+        throw new Error('SKIN_DIARY_TASK_RESULT_UNAVAILABLE')
+      }
+      const detailId = resolveSkinDiaryDetailId(
+        taskResult?.renderViewId,
+        taskResult?.contentId,
+      )
+      if (!detailId) {
+        throw new Error('SKIN_DIARY_DETAIL_ID_MISSING')
+      }
+      const detailRes = await SkinDiaryApi.getDetail(detailId, {
+        showLoading: false,
+        showError: false,
+      })
+      if (detailRes.code !== 0 || !detailRes.data) {
+        throw new Error('SKIN_DIARY_DETAIL_UNAVAILABLE')
+      }
+      wx.navigateTo({
+        url: `/pages/skin-diary-history-detail/index?historyRecordId=${encodeURIComponent(detailId)}`,
         success: () => {
           wx.hideLoading()
+          this.hideCompletedProgressCardAfterView(card)
         },
         fail: (err) => {
-          clearPendingSkinDiaryProgressView()
           wx.hideLoading()
           resetNavigationLock()
-          console.error('[chat-detail][generation-progress] switch skin diary tab failed', err)
+          console.error('[chat-detail][generation-progress] open skin diary detail failed', err)
           wx.showToast({ title: '暂时无法打开肌肤日记', icon: 'none' })
         },
       })
@@ -1924,27 +2187,84 @@ Page({
     }
   },
 
+  async openCompletedDeepReport(card?: GenerationProgressCard) {
+    const resetNavigationLock = () => {
+      this._generationProgressNavigating = false
+    }
+    wx.showLoading({ title: '打开中', mask: false })
+    try {
+      if (!card?.taskId) throw new Error('DEEP_REPORT_TASK_ID_MISSING')
+      const taskResultResp = await TaskApi.getResult(card.taskId, {
+        showLoading: false,
+        showError: false,
+      })
+      const taskResult = taskResultResp.code === 0 ? taskResultResp.data : null
+      if (!taskResult) throw new Error('DEEP_REPORT_TASK_RESULT_UNAVAILABLE')
+      const detailId = resolveDeepReportDetailId(
+        taskResult.renderViewId,
+        taskResult.taskId || card.taskId,
+      )
+      if (!detailId) throw new Error('DEEP_REPORT_DETAIL_ID_MISSING')
+      const detailResp = await DeepReportApi.getReport(detailId, {
+        showLoading: false,
+        showError: false,
+      })
+      if (detailResp.code !== 0 || !detailResp.data) {
+        throw new Error('DEEP_REPORT_DETAIL_UNAVAILABLE')
+      }
+      wx.navigateTo({
+        url: `/pages/deep-report/index?reportId=${encodeURIComponent(detailId)}`,
+        success: () => {
+          wx.hideLoading()
+          this.hideCompletedProgressCardAfterView(card)
+        },
+        fail: () => {
+          wx.hideLoading()
+          resetNavigationLock()
+          wx.showToast({ title: '暂时无法打开报告', icon: 'none' })
+        },
+      })
+    } catch (err) {
+      wx.hideLoading()
+      resetNavigationLock()
+      console.error('[chat-detail][generation-progress] open completed deep report failed', err)
+      wx.showToast({ title: '暂时无法打开报告', icon: 'none' })
+    }
+  },
+
   onGenerationProgressTap(e: WechatMiniprogram.TouchEvent) {
     const kind = String(e.currentTarget.dataset.kind || '') as GenerationProgressKind
-    if (kind !== 'deep-report' && kind !== 'skin-diary') return
+    if (kind !== 'deep-report' && kind !== 'skin-diary' && kind !== 'skincare-cabinet') return
+    const card = (this.data.generationProgressCards || []).find((item) => item.kind === kind)
+    if (!card?.interactive) return
     if (this._generationProgressNavigating) return
     this._generationProgressNavigating = true
     const resetNavigationLock = () => {
       this._generationProgressNavigating = false
     }
     this.setData({ showAttach: false })
-    const card = (this.data.generationProgressCards || []).find((item) => item.kind === kind)
-    if (kind === 'deep-report' && card?.status === 'completed' && card.reportId) {
-      wx.navigateTo({
-        url: `/pages/deep-report/index?reportId=${encodeURIComponent(card.reportId)}`,
-        success: () => {
-          this.hideCompletedProgressCardAfterView(card)
-        },
-        fail: () => {
-          resetNavigationLock()
-          wx.showToast({ title: '暂时无法打开报告', icon: 'none' })
-        },
-      })
+    if (kind === 'skincare-cabinet') {
+      if (card?.status === 'completed') {
+        wx.switchTab({
+          url: '/pages/skincare-cabinet/index',
+          fail: () => {
+            resetNavigationLock()
+            wx.showToast({ title: '暂时无法打开护肤柜', icon: 'none' })
+          },
+        })
+      } else if (card?.status === 'failed' || card?.status === 'cancelled') {
+        wx.navigateTo({
+          url: '/pages/skincare-cabinet/recognize/index',
+          fail: resetNavigationLock,
+        })
+      } else {
+        resetNavigationLock()
+        wx.showToast({ title: card?.label || '正在识别护肤品', icon: 'none' })
+      }
+      return
+    }
+    if (kind === 'deep-report' && card?.status === 'completed') {
+      void this.openCompletedDeepReport(card)
       return
     }
     if (kind === 'skin-diary' && card?.status === 'completed') {
@@ -2032,6 +2352,8 @@ Page({
       geniePreparingRequest: false,
       genieAwaitingFirstVisibleToken: false,
       inputCanSend: this.computeInputCanSend(this.data.inputValue),
+    }, () => {
+      this._flushRealtimeMessageSync()
     })
   },
 
@@ -2300,14 +2622,6 @@ Page({
         }).filter((m) =>
           !(m.role === 'ai' && nextHasVisibleOutput && !isVisibleAiStreamContent(m.content)),
         ) as ChatMessage[]
-        // [DIAG] 检查最终展示的 AI 消息内容是否含换行符
-        for (const m of display) {
-          if (m.role === 'ai' && m.content && m.content.indexOf('\n') !== -1) {
-            console.log('[chat-detail][DIAG] onChange AI 内容含 \\n, len=', m.content.length,
-              'content=', JSON.stringify(m.content).slice(0, 500))
-            break
-          }
-        }
         const displayWithTime = withTimeDividers(
           enrichAiBubbleFlags(display, {
             genieSending: this.data.genieSending,
@@ -2391,12 +2705,6 @@ Page({
               const visible = chunk.replace(/^\[(CHAT|TOOL|BREAK|NEED_TOOL)\]\d*/g, '').trim()
               if (visible) sseDiag.markFirstContentShown()
             }
-            // [DIAG-v2] 每条 chunk 都打日志（发完看控制台）
-            console.log('[chat-detail][DIAG-v2] onData chunk len=' + chunk.length,
-              'preview=' + JSON.stringify(chunk).slice(0, 150))
-            if (chunk.indexOf('\n') !== -1) {
-              console.log('[chat-detail][DIAG] onData 收到含 \\n 的 chunk:', JSON.stringify(chunk).slice(0, 300))
-            }
             stream.feed(chunk)
           },
           onTask: (task) => {
@@ -2436,13 +2744,14 @@ Page({
           genieAwaitingFirstVisibleToken: false,
           inputCanSend: this.computeInputCanSend(this.data.inputValue),
           messages: enrichAiBubbleFlags(this.data.messages as ChatMessage[], { genieSending: false }),
+        }, () => {
+          this._flushRealtimeMessageSync()
         })
       }
       // 不要在 SSE 刚结束立刻拉历史：后端此时可能尚未把本轮 AI 回复落库，getHistory 仍是旧数据，
       // 会把界面覆盖成「最后一条还是旧乱码」。退出再进由 onLoad 拉取即可；若需对齐 msgId 可改延迟刷新。
-      if (shouldBoostSkinDiaryProgress) {
-        this.startGenerationProgressBoostPolling()
-      }
+      if (shouldBoostSkinDiaryProgress) this._requestGenerationProgressSync()
+      this._flushGenerationProgressSync()
     }
   },
 
@@ -2451,14 +2760,14 @@ Page({
   /** 加载深度报告历史消息（/deep-report/chat/init） */
   async loadDeepReportHistory() {
     try {
-      const res = await DeepReportChatApi.init()
+      const res = await DeepReportChatApi.init({ reportId: this.data.reportId })
       const { recentMessages } = res
       if (!recentMessages || recentMessages.length === 0) {
         this.setData({ historyLoading: false })
         return
       }
-      const messages = recentMessages.map((m, i) => ({
-        role: m.role === 'user' ? 'user' as const : 'ai' as const,
+      const messages = mapDeepReportChatHistory(recentMessages).map((m, i) => ({
+        role: m.role,
         msgType: 'text' as const,
         msgKey: `hist-${i}`,
         content: m.content,
@@ -2491,36 +2800,58 @@ Page({
       reportSending: true,
     })
 
-    let accumulated = ''
+    this._activeAiStream?.destroy()
+    const protocolStream = createAiProtocolStream({
+      initialMessages: withPlaceholder as AiProtocolStreamMessage[],
+      firstAiMsgKey: aiMsgKey,
+      onChange: (next) => {
+        const messages = next as ChatMessage[]
+        this.setData({
+          messages,
+          scrollToId: `msg-${messages.length - 1}`,
+        })
+      },
+    })
+    this._activeAiStream = protocolStream
+
+    const showReportStreamError = (message: string) => {
+      const currentReplyStartIndex = withPlaceholder.length - 1
+      const hasVisibleAiContent = (this.data.messages as ChatMessage[])
+        .slice(currentReplyStartIndex)
+        .some((item) => item.role === 'ai' && String(item.content || '').trim())
+      if (hasVisibleAiContent) return
+      const messages = (this.data.messages as ChatMessage[]).map((item) =>
+        item.msgKey === aiMsgKey ? { ...item, content: message } : item,
+      )
+      this.setData({ messages })
+    }
 
     try {
       await DeepReportChatApi.sendMessageStream(text, { reportId: this.data.reportId }, {
         onData: (chunk) => {
           // 过滤 nanobot 工具调用明文（如 fetch_deep_report("get_latest")）
           if (/^[a-z_]+\(/.test(chunk.trim())) return
-          accumulated += chunk
-          const msgs = this.data.messages.map((m) =>
-            m.msgKey === aiMsgKey ? { ...m, content: accumulated } : m,
-          )
-          this.setData({ messages: msgs, scrollToId: `msg-${msgs.length - 1}` })
+          protocolStream.feed(chunk)
         },
         onDone: () => {
+          protocolStream.flush()
+          this._activeAiStream = null
           this.setData({ reportSending: false })
         },
         onError: (err) => {
           console.error('[chat-detail][report] SSE error', err)
-          const msgs = this.data.messages.map((m) =>
-            m.msgKey === aiMsgKey ? { ...m, content: accumulated || '回复出错，请重试' } : m,
-          )
-          this.setData({ messages: msgs, reportSending: false })
+          protocolStream.destroy()
+          this._activeAiStream = null
+          showReportStreamError('回复出错，请重试')
+          this.setData({ reportSending: false })
         },
       })
     } catch (e) {
       console.error('[chat-detail][report] sendReportTextMessage 异常', e)
-      const msgs = this.data.messages.map((m) =>
-        m.msgKey === aiMsgKey ? { ...m, content: accumulated || '网络异常，请重试' } : m,
-      )
-      this.setData({ messages: msgs, reportSending: false })
+      protocolStream.destroy()
+      this._activeAiStream = null
+      showReportStreamError('网络异常，请重试')
+      this.setData({ reportSending: false })
     }
   },
 
@@ -2982,6 +3313,7 @@ Page({
         sessionId,
         messageType: 'image',
         content: queryText,
+        mediaAssetId: uploadRes.data?.fileId,
         imageUrl: remoteImageUrl,
       }
       assertSafeImageSendPayload(sendPayload, fileToUpload)
@@ -3079,6 +3411,8 @@ Page({
         genieAwaitingFirstVisibleToken: false,
         inputCanSend: this.computeInputCanSend(this.data.inputValue),
         messages: enrichAiBubbleFlags(this.data.messages as ChatMessage[], { genieSending: false }),
+      }, () => {
+        this._flushRealtimeMessageSync()
       })
     }
   },

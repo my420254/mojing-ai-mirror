@@ -253,9 +253,11 @@ Component({
 
       let up: Awaited<ReturnType<typeof SkincareCabinetApi.updateProduct>>
       try {
-        up = await SkincareCabinetApi.updateProduct(p.id, {
-          usageStatus: next,
-        })
+        up = next === 'finished'
+          ? await SkincareCabinetApi.confirmProduct(p.id, next)
+          : await SkincareCabinetApi.updateProduct(p.id, {
+            usageStatus: next,
+          })
       } catch (e) {
         console.error('[product-detail-modal] 更新状态失败', e)
         wx.showToast({ title: '网络异常，更新失败', icon: 'none' })

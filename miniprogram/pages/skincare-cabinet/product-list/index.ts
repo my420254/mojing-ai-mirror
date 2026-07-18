@@ -219,7 +219,7 @@ Page({
     let ok = 0
     for (const id of ids) {
       try {
-        const res = await SkincareCabinetApi.updateProduct(id, { usageStatus: 'finished' })
+        const res = await SkincareCabinetApi.confirmProduct(id, 'finished')
         if (res.code === 0) ok += 1
       } catch (e) {
         console.error('[product-list] 标记用完失败', id, e)

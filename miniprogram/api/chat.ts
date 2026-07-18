@@ -49,13 +49,14 @@ import request, {
   type RequestCustom,
 } from '../utils/request'
 import { sseDiag } from '../utils/sse-diagnostics'
+import { uploadLocalFileToApi } from '../utils/signed-media-upload'
 
 // ---------------------------------------------------------------------------
 // 路径（与后端 @RequestMapping + 方法映射一致）
 // ---------------------------------------------------------------------------
 
-/** POST /chat/message/send — produces text/event-stream */
-export const CHAT_MESSAGE_SEND_PATH = '/chat/message/send'
+/** POST /mojing/chat/sessions/{sessionId}/send — produces text/event-stream */
+export const CHAT_MESSAGE_SEND_PATH = '/mojing/chat/sessions'
 
 /** POST /guest/chat/message/send — produces text/event-stream */
 export const GUEST_CHAT_MESSAGE_SEND_PATH = '/guest/chat/message/send'
@@ -66,41 +67,8 @@ export const GUEST_CHAT_MESSAGE_SEND_PATH = '/guest/chat/message/send'
  */
 export const AGENT_FORWARD_V1_CHAT_COMPLETIONS_PATH = '/agent/forward/v1/chat/completions'
 
-const CHAT_IMAGE_UPLOAD_PATH = '/chat/image/upload'
-const CHAT_VOICE_UPLOAD_PATH = '/chat/voice/upload'
-
-/**
- * `wx.uploadFile` 的 success 回调里，**必须先看 statusCode** 再 `JSON.parse`：
- * 网关 503/502 等常返回 HTML，解析会得到 `Unexpected token <`。
- */
-function parseUploadFileSuccessBodyAsJson<T>(res: WechatMiniprogram.UploadFileSuccessCallbackResult): ApiResponse<T> {
-  const sc = res.statusCode
-  if (typeof sc === 'number' && (sc < 200 || sc >= 300)) {
-    const body = String(res.data ?? '')
-    const isHtml = body.trimStart().startsWith('<')
-    throw new Error(
-      isHtml
-        ? `上传失败（HTTP ${sc}，服务返回了错误页）`
-        : `上传失败（HTTP ${sc}）`,
-    )
-  }
-  const raw = res.data
-  if (typeof raw !== 'string') {
-    throw new Error('上传失败：响应类型异常')
-  }
-  const trimmed = raw.trim()
-  if (!trimmed) {
-    throw new Error('上传失败：响应为空')
-  }
-  if (trimmed.startsWith('<')) {
-    throw new Error('上传失败：服务返回了 HTML 而非 JSON')
-  }
-  try {
-    return JSON.parse(trimmed) as ApiResponse<T>
-  } catch {
-    throw new Error('上传失败：无法解析 JSON')
-  }
-}
+const MOJING_CHAT_SESSIONS_PATH = '/mojing/chat/sessions'
+const MOJING_MEDIA_ASSETS_PATH = '/mojing/media/assets'
 
 /** 后端 `LocalDateTime` JSON 序列化一般为 ISO-8601 字符串 */
 export type JsonLocalDateTime = string
@@ -117,10 +85,12 @@ export interface ChatAgentMessageSendReqVO {
   sessionId: string
   messageType: string
   content?: string
+  mediaAssetId?: string
   imageUrl?: string
   voiceUrl?: string
   voiceDuration?: number
   analysisId?: string
+  reportId?: string
 }
 
 /**
@@ -188,6 +158,8 @@ export interface ChatImageUploadRespVO {
   imageUrl?: string
   /** 若后端改为返回文件 ID 而非直链，需在前端拼 URL 后再传入 send（当前 Java 实现只设 imageUrl） */
   fileId?: string
+  /** 创建媒体资产后返回的对象存储签名 PUT 地址，仅用于上传阶段 */
+  uploadUrl?: string
   thumbnailUrl?: string
   width?: number
   height?: number
@@ -381,6 +353,41 @@ function tryLogSseAgentFieldsFromJsonDataLine(data: string, eventName: string) {
   }
 }
 
+function tryEmitMojingAgentJsonDataLine(
+  data: string,
+  onData: SseStreamHandlers['onData'],
+  onDone: SseStreamHandlers['onDone'],
+): boolean {
+  const s = String(data ?? '').trim()
+  if (!s.startsWith('{')) return false
+  try {
+    const o = JSON.parse(s) as Record<string, unknown>
+    const type = String(o.type || '')
+    const payload = asRecord(o.data)
+    if (type === 'chunk') {
+      const text = stringValue(payload.text || payload.content || o.text)
+      if (text) onData?.(text)
+      return true
+    }
+    if (type === 'done') {
+      onDone?.()
+      return true
+    }
+    if (type === 'first_token_status' || type === 'status') {
+      return true
+    }
+    if (type === 'error') {
+      const message = stringValue(payload.error || payload.message || o.error || o.message)
+      if (message) onData?.(message)
+      onDone?.()
+      return true
+    }
+    return false
+  } catch {
+    return false
+  }
+}
+
 export function parseAndEmitSse(
   buffer: string,
   onData: SseStreamHandlers['onData'],
@@ -407,15 +414,6 @@ export function parseAndEmitSse(
     }
     if (dataLines.length === 0) continue
     const joinedData = dataLines.join('\n')
-    // [DIAG] 每条 SSE 事件都打日志，确认解析器在运行
-    console.log('[chat.ts][DIAG-v2] SSE event, dataLines=', dataLines.length,
-      'joinedLen=', joinedData.length,
-      'joinedPreview=', JSON.stringify(joinedData).slice(0, 120))
-    // [DIAG] 多行 data (SSE 中的换行) 或单行含 \n 时输出日志
-    if (dataLines.length > 1) {
-      console.log('[chat.ts][DIAG] parseAndEmitSse 多行 data 拼接, 行数=', dataLines.length,
-        'joinedData=', JSON.stringify(joinedData).slice(0, 300))
-    }
     if (joinedData === '[DONE]' || eventName === 'done') {
       onDone?.()
       continue
@@ -423,6 +421,9 @@ export function parseAndEmitSse(
     if (eventName === 'analysisId') {
       console.log('[chat/message/send SSE] analysisId event (for backend screenshot):', joinedData)
       onAnalysisId?.(joinedData)
+      continue
+    }
+    if (tryEmitMojingAgentJsonDataLine(joinedData, onData, onDone)) {
       continue
     }
     tryLogSseAgentFieldsFromJsonDataLine(joinedData, eventName)
@@ -557,6 +558,171 @@ function createSseApiError(body: ApiResponse): Error {
   return new Error(body.msg || `业务错误（code=${body.code}）`)
 }
 
+type AnyRecord = Record<string, unknown>
+
+function asRecord(value: unknown): AnyRecord {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as AnyRecord
+    : {}
+}
+
+function unwrapHotGoResult(value: unknown): AnyRecord {
+  const root = asRecord(value)
+  const result = asRecord(root.result)
+  return Object.keys(result).length > 0 ? result : root
+}
+
+function stringValue(value: unknown): string {
+  if (value === undefined || value === null) return ''
+  return String(value)
+}
+
+function numberValue(value: unknown): number | undefined {
+  if (value === undefined || value === null || value === '') return undefined
+  const n = Number(value)
+  return Number.isFinite(n) ? n : undefined
+}
+
+function chatTypeToSessionType(type?: number): string {
+  switch (type) {
+    case 3:
+      return 'skin_diary'
+    case 2:
+      return 'deep_report'
+    case 1:
+      return 'hardware_dialogue'
+    default:
+      return 'app_chat'
+  }
+}
+
+function sessionTypeToChatType(sessionType: string): number {
+  switch (sessionType) {
+    case 'skin_diary':
+      return 3
+    case 'deep_report':
+      return 2
+    case 'hardware_dialogue':
+      return 1
+    default:
+      return 0
+  }
+}
+
+function normalizeChatSession(raw: unknown): ChatSessionVO {
+  const item = asRecord(raw)
+  const sessionType = stringValue(item.session_type || item.sessionType)
+  const last = asRecord(item.lastMessage || item.last_message)
+  return {
+    sessionId: stringValue(item.sessionId || item.session_id),
+    title: stringValue(item.title),
+    type: numberValue(item.type) ?? sessionTypeToChatType(sessionType),
+    status: numberValue(item.status) ?? 0,
+    deviceId: numberValue(item.deviceId || item.device_id),
+    lastMessage: Object.keys(last).length
+      ? {
+          content: stringValue(last.content),
+          messageType: stringValue(last.messageType || last.message_type),
+          sendTime: stringValue(last.sendTime || last.send_time || last.created_at),
+        }
+      : undefined,
+    createTime: stringValue(item.createTime || item.created_at || item.createdAt),
+    updateTime: stringValue(item.updateTime || item.updated_at || item.updatedAt),
+  }
+}
+
+function normalizeChatMessage(raw: unknown): ChatMessageVO {
+  const item = asRecord(raw)
+  return {
+    messageId: stringValue(item.messageId || item.message_id),
+    senderType: stringValue(item.senderType || item.sender_type),
+    messageType: stringValue(item.messageType || item.message_type),
+    content: stringValue(item.content),
+    imageUrl: stringValue(item.imageUrl || item.image_url),
+    thumbnailUrl: stringValue(item.thumbnailUrl || item.thumbnail_url),
+    voiceUrl: stringValue(item.voiceUrl || item.voice_url),
+    voiceDuration: numberValue(item.voiceDuration || item.voice_duration),
+    voiceText: stringValue(item.voiceText || item.voice_text),
+    sendTime: stringValue(item.sendTime || item.created_at || item.createdAt),
+  }
+}
+
+function normalizeCreateSessionResponse(resp: ApiResponse<unknown>): ApiResponse<ChatSessionCreateRespVO> {
+  const root = unwrapHotGoResult(resp.data)
+  const session = Object.keys(asRecord(root.session)).length > 0 ? asRecord(root.session) : root
+  return {
+    ...resp,
+    data: {
+      sessionId: stringValue(session.sessionId || session.session_id),
+      title: stringValue(session.title),
+    },
+  }
+}
+
+function normalizeSessionListResponse(resp: ApiResponse<unknown>): ApiResponse<ChatSessionListRespVO> {
+  const root = unwrapHotGoResult(resp.data)
+  const rawList = Array.isArray(root.list) ? root.list : []
+  return {
+    ...resp,
+    data: {
+      total: numberValue(root.total) ?? rawList.length,
+      list: rawList.map(normalizeChatSession),
+    },
+  }
+}
+
+function normalizeHistoryResponse(resp: ApiResponse<unknown>): ApiResponse<ChatHistoryRespVO> {
+  const root = unwrapHotGoResult(resp.data)
+  const rawList = Array.isArray(root.messages)
+    ? root.messages
+    : Array.isArray(root.list)
+      ? root.list
+      : []
+  return {
+    ...resp,
+    data: {
+      total: numberValue(root.total) ?? rawList.length,
+      list: rawList.map(normalizeChatMessage),
+    },
+  }
+}
+
+function normalizeMediaAssetResponse(resp: ApiResponse<unknown>): ApiResponse<ChatImageUploadRespVO> {
+  const root = unwrapHotGoResult(resp.data)
+  const asset = asRecord(root.asset)
+  const imageUrl = stringValue(root.stable_url || asset.media_url || root.media_url)
+  const assetId = stringValue(asset.asset_id || root.asset_id)
+  const uploadUrl = stringValue(root.upload_url)
+  return {
+    ...resp,
+    data: {
+      imageUrl,
+      fileId: assetId,
+      uploadUrl,
+    },
+  }
+}
+
+function mediaObjectKey(kind: 'image' | 'voice', filePath: string, sessionId?: string): string {
+  const cleanName = String(filePath || '')
+    .split(/[\\/]/)
+    .pop()
+    ?.replace(/[^\w.-]+/g, '_') || `${Date.now()}`
+  return `app-chat/${sessionId || 'sessionless'}/${kind}/${Date.now()}-${cleanName}`
+}
+
+function inferMimeType(kind: 'image' | 'voice', filePath: string): string {
+  const lower = String(filePath || '').toLowerCase()
+  if (kind === 'voice') {
+    if (lower.endsWith('.mp3')) return 'audio/mpeg'
+    if (lower.endsWith('.wav')) return 'audio/wav'
+    return 'audio/mp4'
+  }
+  if (lower.endsWith('.png')) return 'image/png'
+  if (lower.endsWith('.webp')) return 'image/webp'
+  return 'image/jpeg'
+}
+
 // ---------------------------------------------------------------------------
 // 已登录用户 — ChatApi
 // ---------------------------------------------------------------------------
@@ -574,10 +740,14 @@ const CHAT_SSE_TIMEOUT_MS = 600000
 export const ChatApi = {
   /** POST /chat/session/create */
   createSession(data: ChatSessionCreateReqVO, custom?: Partial<RequestCustom>) {
-    return request<ChatSessionCreateRespVO>({
-      url: '/chat/session/create',
+    return request<unknown>({
+      url: MOJING_CHAT_SESSIONS_PATH,
       method: 'POST',
-      data: { ...data },
+      data: {
+        title: data.title,
+        session_type: chatTypeToSessionType(data.type),
+        device_id: data.deviceId === undefined || data.deviceId === null ? '' : String(data.deviceId),
+      },
       timeout: CHAT_JSON_TIMEOUT_MS,
       custom: {
         showLoading: false,
@@ -585,13 +755,13 @@ export const ChatApi = {
         auth: true,
         ...custom,
       },
-    })
+    }).then(normalizeCreateSessionResponse)
   },
 
   /** GET /chat/session/list?pageNo=&pageSize=&type= */
   listSessions(params?: ChatSessionListQuery, custom?: Partial<RequestCustom>) {
-    return request<ChatSessionListRespVO>({
-      url: '/chat/session/list',
+    return request<unknown>({
+      url: MOJING_CHAT_SESSIONS_PATH,
       method: 'GET',
       params: {
         pageNo: params?.pageNo,
@@ -605,15 +775,14 @@ export const ChatApi = {
         auth: true,
         ...custom,
       },
-    })
+    }).then(normalizeSessionListResponse)
   },
 
   /** DELETE /chat/session/delete?sessionId= */
   deleteSession(sessionId: string, custom?: Partial<RequestCustom>) {
     return request<boolean>({
-      url: '/chat/session/delete',
+      url: `${MOJING_CHAT_SESSIONS_PATH}/${encodeURIComponent(sessionId)}`,
       method: 'DELETE',
-      params: { sessionId },
       timeout: CHAT_JSON_TIMEOUT_MS,
       custom: {
         showLoading: false,
@@ -626,11 +795,10 @@ export const ChatApi = {
 
   /** GET /chat/history?sessionId=&pageNo=&pageSize= */
   getHistory(params: ChatHistoryQuery, custom?: Partial<RequestCustom>) {
-    return request<ChatHistoryRespVO>({
-      url: '/chat/history',
+    return request<unknown>({
+      url: `${MOJING_CHAT_SESSIONS_PATH}/${encodeURIComponent(params.sessionId)}/messages`,
       method: 'GET',
       params: {
-        sessionId: params.sessionId,
         pageNo: params.pageNo,
         pageSize: params.pageSize,
       },
@@ -641,7 +809,7 @@ export const ChatApi = {
         auth: true,
         ...custom,
       },
-    })
+    }).then(normalizeHistoryResponse)
   },
 
   /** POST /chat/quick-question */
@@ -658,40 +826,26 @@ export const ChatApi = {
    * POST /chat/image/upload — multipart，字段名 file；可选 sessionId
    * 返回完整 CommonResult（与 wx.uploadFile 一致，非 request 封装）
    */
-  uploadImage(options: { filePath: string; sessionId?: string }): Promise<ApiResponse<ChatImageUploadRespVO>> {
+  async uploadImage(options: { filePath: string; sessionId?: string }): Promise<ApiResponse<ChatImageUploadRespVO>> {
     const { filePath, sessionId } = options
     if (!filePath) {
       return Promise.reject(new Error('filePath is required'))
     }
-    /** 真机 wx.uploadFile 不会走 request 封装；无 token 时后端 401，提前提示便于排查 */
-    if (!getAccessToken()) {
-      return Promise.reject(new Error('未登录，无法上传图片'))
-    }
-    const url = buildApiUrl(CHAT_IMAGE_UPLOAD_PATH)
-    const header = buildSseOrUploadHeaders({ includeAuth: true })
-    delete header['Content-Type']
-
-    return new Promise((resolve, reject) => {
-      wx.uploadFile({
-        url,
-        filePath,
-        name: 'file',
-        formData: sessionId ? { sessionId } : {},
-        header,
-        success(res) {
-          try {
-            resolve(parseUploadFileSuccessBodyAsJson<ChatImageUploadRespVO>(res))
-          } catch (e) {
-            reject(e)
-          }
-        },
-        fail: reject,
-      })
+    const uploaded = await uploadLocalFileToApi({
+      wxApi: wx,
+      filePath,
+      url: buildApiUrl(`${MOJING_MEDIA_ASSETS_PATH}/upload`),
+      header: buildSseOrUploadHeaders({ includeAuth: true }),
+      formData: {
+        source_type: 'app_chat_upload',
+        session_id: sessionId || '',
+      },
     })
+    return normalizeMediaAssetResponse(uploaded as ApiResponse<unknown>)
   },
 
   /**
-   * POST /chat/voice/upload — multipart：file；可选 duration、sessionId
+   * POST /mojing/media/assets — 为语音消息创建媒体资产，返回稳定 URL。
    */
   uploadVoice(options: {
     filePath: string
@@ -702,34 +856,30 @@ export const ChatApi = {
     if (!filePath) {
       return Promise.reject(new Error('filePath is required'))
     }
-    const url = buildApiUrl(CHAT_VOICE_UPLOAD_PATH)
-    const header = buildSseOrUploadHeaders({ includeAuth: true })
-    delete header['Content-Type']
-
-    const formData: Record<string, string | number> = {}
-    if (duration !== undefined && duration !== null) {
-      formData.duration = duration
-    }
-    if (sessionId) {
-      formData.sessionId = sessionId
-    }
-
-    return new Promise((resolve, reject) => {
-      wx.uploadFile({
-        url,
-        filePath,
-        name: 'file',
-        formData,
-        header,
-        success(res) {
-          try {
-            resolve(parseUploadFileSuccessBodyAsJson<ChatVoiceUploadRespVO>(res))
-          } catch (e) {
-            reject(e)
-          }
+    return request<unknown>({
+      url: MOJING_MEDIA_ASSETS_PATH,
+      method: 'POST',
+      data: {
+        source_type: 'app_chat_upload',
+        media_type: 'voice',
+        object_key: mediaObjectKey('voice', filePath, sessionId),
+        mime_type: inferMimeType('voice', filePath),
+      },
+      timeout: CHAT_JSON_TIMEOUT_MS,
+      custom: {
+        showLoading: false,
+        showError: false,
+        auth: true,
+      },
+    }).then((resp) => {
+      const media = normalizeMediaAssetResponse(resp)
+      return {
+        ...resp,
+        data: {
+          voiceUrl: media.data?.imageUrl || '',
+          duration,
         },
-        fail: reject,
-      })
+      }
     })
   },
 
@@ -743,7 +893,16 @@ export const ChatApi = {
    */
   sendMessageStream(payload: ChatAgentMessageSendReqVO, handlers: SseStreamHandlers = {}): Promise<void> {
     const { onData, onDone, onError, onFirstChunk, onTask, onAnalysisId } = handlers
-    const url = buildApiUrl(CHAT_MESSAGE_SEND_PATH)
+    const url = buildApiUrl(`${MOJING_CHAT_SESSIONS_PATH}/${encodeURIComponent(payload.sessionId)}/send`)
+    const data = {
+      content: payload.content || '',
+      message_type: payload.messageType || 'text',
+      media_asset_id: payload.mediaAssetId || '',
+      image_url: payload.imageUrl || '',
+      voice_url: payload.voiceUrl || '',
+      analysis_id: payload.analysisId || '',
+      report_id: payload.reportId || '',
+    }
     let firstChunkNotified = false
     let doneEmitted = false
     const notifyFirstChunk = () => {
@@ -792,7 +951,7 @@ export const ChatApi = {
         const task = wx.request({
           url,
           method: 'POST',
-          data: payload,
+          data,
           header: headers,
           enableChunked: true,
           /** 流式 SSE：避免 HTTP/2 帧与 chunked 在 ngrok 等链路上触发 PROTOCOL_ERROR */

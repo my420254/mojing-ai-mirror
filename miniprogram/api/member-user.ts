@@ -15,10 +15,11 @@ import request, {
   getTenantId,
   type ApiResponse,
 } from '../utils/request'
+import { mergeStoredUserProfile } from '../utils/user-info'
 
 /** 与 `AppMemberUserInfoRespVO` 字段一致 */
 export interface AppMemberUserInfoRespVO {
-  id?: number
+  id?: number | string
   nickname?: string
   avatar?: string
   mobile?: string
@@ -85,6 +86,41 @@ function millisToLocalIsoDate(ms: number): string {
 
 const INFRA_FILE_UPLOAD_PATH = '/infra/file/upload'
 
+type AnyRecord = Record<string, unknown>
+
+function asRecord(value: unknown): AnyRecord {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as AnyRecord
+    : {}
+}
+
+function unwrapHotGoResult(value: unknown): AnyRecord {
+  const root = asRecord(value)
+  const result = asRecord(root.result)
+  return Object.keys(result).length > 0 ? result : root
+}
+
+function stringValue(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined
+}
+
+function normalizeMojingProfileResponse(resp: ApiResponse<unknown>): ApiResponse<AppMemberUserInfoRespVO> {
+  const result = unwrapHotGoResult(resp.data)
+  const profile = asRecord(result.profile)
+  const identity = asRecord(result.identity_summary)
+  const data: AppMemberUserInfoRespVO = {
+    id: stringValue(result.user_id),
+    nickname: stringValue(profile.nickname),
+    avatar: stringValue(profile.avatar_url),
+    mobile: stringValue(identity.mobile_masked),
+  }
+  mergeStoredUserProfile({
+    nickname: data.nickname,
+    avatar: data.avatar,
+  })
+  return { ...resp, data }
+}
+
 function buildAppApiUrl(path: string): string {
   const base = `${HTTP_BASE_URL.replace(/\/$/, '')}${HTTP_API_PATH}`
   const p = path.startsWith('/') ? path : `/${path}`
@@ -137,30 +173,39 @@ function parseUploadFileBodyAsJson<T>(res: WechatMiniprogram.UploadFileSuccessCa
   }
 }
 
-/** GET /member/user/get */
+/** GET /mojing/user/profile */
 export function getMemberUserInfo() {
-  return request<AppMemberUserInfoRespVO>({
-    url: '/member/user/get',
+  return request<unknown>({
+    url: '/mojing/user/profile',
     method: 'GET',
     custom: {
       auth: true,
       showLoading: false,
       showError: false,
     },
-  })
+  }).then(normalizeMojingProfileResponse)
 }
 
-/** PUT /member/user/update */
+/** POST /mojing/user/profile */
 export function updateMemberUser(data: AppMemberUserUpdateReq) {
-  return request<boolean>({
-    url: '/member/user/update',
-    method: 'PUT',
-    data: { ...data },
+  return request<unknown>({
+    url: '/mojing/user/profile',
+    method: 'POST',
+    data: {
+      nickname: data.nickname,
+      avatar_url: data.avatar,
+    },
     custom: {
       auth: true,
       showLoading: false,
       showError: false,
     },
+  }).then((resp) => {
+    const normalized = normalizeMojingProfileResponse(resp)
+    return {
+      ...normalized,
+      data: normalized.code === 0,
+    } as ApiResponse<boolean>
   })
 }
 

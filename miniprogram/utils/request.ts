@@ -16,11 +16,12 @@
  * - Header：Authorization(Bearer)、terminal、tenant-id、platform、Accept、Content-Type
  * - Token：wx.getStorageSync('token') / 'refresh-token'；租户 wx.getStorageSync('tenant-id') 或 DEFAULT_TENANT_ID
  * - 登录成功：`/member/auth/*`、`/mojing/auth/*` 且业务 code===0 时，本文件内会 **直接** `wx.setStorageSync` 写入 token（不依赖是否注入 setToken）；后续请求由 buildRequestHeaders 自动带 `Authorization: Bearer <token>`
- * - 业务码：code === 0 成功；code === 401 刷新令牌队列 + 重试；其它错误 toast
+ * - 业务码：code === 0 成功；401 或 HotGo 61 + AUTH_TOKEN_INVALID/EXPIRED 刷新令牌队列 + 重试；其它错误 toast
  * - 可继续通过 configureRequestAuth 注入 setToken / logout / 登录跳转（用于额外业务态）
  */
 
 import { resolveHttpBaseUrl } from '../config/api'
+import { shouldRefreshAccessToken } from './auth-response'
 import { persistUserInfoFromAuthData } from './user-info'
 
 /** 与旧版 sheep/helper/const TerminalEnum.WECHAT_MINI_PROGRAM 一致 */
@@ -35,8 +36,8 @@ export const PLATFORM_HEADER = 'WechatMiniProgram';
  */
 export let HTTP_BASE_URL = resolveHttpBaseUrl()
 
-/** 芋道 App API 前缀，与后端一致，固定为 `/app-api` */
-export const HTTP_API_PATH = '/app-api';
+/** HotGo App API 前缀；当前原生路由为 `/api`。 */
+export const HTTP_API_PATH = '/api';
 
 /** 对应 .env MOJING_TENANT_ID */
 export let DEFAULT_TENANT_ID = '1';
@@ -54,6 +55,7 @@ const DEFAULT_TIMEOUT_MS = 8000;
 export interface ApiResponse<T = unknown> {
   code: number;
   msg?: string;
+  message?: string;
   data?: T;
 }
 
@@ -292,9 +294,28 @@ function getTerminal(): number {
   return TERMINAL_WECHAT_MINI_PROGRAM;
 }
 
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+}
+
+function unwrapHotGoResult(value: unknown): Record<string, unknown> {
+  const root = asRecord(value);
+  const result = asRecord(root.result);
+  return Object.keys(result).length > 0 ? result : root;
+}
+
+function normalizeApiResponse(body: ApiResponse): ApiResponse {
+  if (body && typeof body === 'object' && body.msg === undefined && typeof body.message === 'string') {
+    return { ...body, msg: body.message };
+  }
+  return body;
+}
+
 /**
  * 登录/刷新令牌类接口成功后，将 accessToken、refreshToken 写入本地；
- * 与芋道 CommonResult 一致：令牌在响应体的 `data.accessToken`（非 wx.request 原始 res.data）。
+ * 兼容旧芋道 `data.accessToken` 和 HotGo `data.result.access_token`。
  */
 function trySaveTokenFromLoginResponse(url: string, body: ApiResponse): void {
   if (body.code !== 0 || !body.data || typeof body.data !== 'object' || body.data === null) {
@@ -304,12 +325,13 @@ function trySaveTokenFromLoginResponse(url: string, body: ApiResponse): void {
   if (!isAuthUrl) {
     return;
   }
-  const d = body.data as Record<string, unknown>;
-  const accessToken = d.accessToken;
+  const d = unwrapHotGoResult(body.data);
+  const accessToken = d.accessToken ?? d.access_token;
   if (typeof accessToken !== 'string' || !accessToken) {
     return;
   }
-  const refreshToken = typeof d.refreshToken === 'string' ? d.refreshToken : undefined;
+  const refreshTokenRaw = d.refreshToken ?? d.refresh_token;
+  const refreshToken = typeof refreshTokenRaw === 'string' ? refreshTokenRaw : undefined;
   try {
     wx.setStorageSync(TOKEN_KEY, accessToken);
     if (refreshToken) {
@@ -403,12 +425,12 @@ function buildRequestHeaders(
  */
 function parseJsonResponse(data: unknown): ApiResponse {
   if (typeof data === 'object' && data !== null && 'code' in (data as Record<string, unknown>)) {
-    return data as ApiResponse;
+    return normalizeApiResponse(data as ApiResponse);
   }
 
   if (typeof data === 'object' && data !== null) {
     try {
-      return JSON.parse(JSON.stringify(data)) as ApiResponse;
+      return normalizeApiResponse(JSON.parse(JSON.stringify(data)) as ApiResponse);
     } catch {
       /* fallthrough */
     }
@@ -428,18 +450,18 @@ function parseJsonResponse(data: unknown): ApiResponse {
   }
 
   try {
-    return JSON.parse(raw) as ApiResponse;
+    return normalizeApiResponse(JSON.parse(raw) as ApiResponse);
   } catch {
     throw new Error(`响应非合法 JSON，片段：${raw.slice(0, 120)}`);
   }
 }
 
 /**
- * 对齐旧版 refreshToken：POST /member/auth/refresh-token?refreshToken=
+ * 对齐 HotGo：POST /mojing/auth/refresh
  * 成功后需写入 token（trySaveTokenFromLoginResponse 或业务 setToken）
  */
 async function callRefreshTokenApi(refreshTokenValue: string): Promise<ApiResponse> {
-  const url = buildFullUrl('/member/auth/refresh-token', { refreshToken: refreshTokenValue });
+  const url = buildFullUrl('/mojing/auth/refresh');
   const custom = mergeCustom({ showLoading: false, showError: false, isToken: true });
   const header = buildRequestHeaders(custom);
 
@@ -447,6 +469,7 @@ async function callRefreshTokenApi(refreshTokenValue: string): Promise<ApiRespon
     wx.request({
       url,
       method: 'POST',
+      data: { refresh_token: refreshTokenValue } as WechatMiniprogram.IAnyObject,
       header,
       timeout: DEFAULT_TIMEOUT_MS,
       success(res) {
@@ -456,7 +479,7 @@ async function callRefreshTokenApi(refreshTokenValue: string): Promise<ApiRespon
         }
         try {
           const body = parseJsonResponse(res.data);
-          trySaveTokenFromLoginResponse('/member/auth/refresh-token', body);
+          trySaveTokenFromLoginResponse('/mojing/auth/refresh', body);
           resolve(body);
         } catch {
           reject(new Error('刷新响应解析失败'));
@@ -556,7 +579,7 @@ function applyBusinessCodeHandling<T>(
   options: RequestOptions,
 ): Promise<ApiResponse<T>> {
   if (body.code !== 0) {
-    if (body.code === 401) {
+    if (shouldRefreshAccessToken(body.code, body.msg ?? body.message)) {
       return refreshTokenAndReplay<T>(options);
     }
     if (String(body.code).includes('1011007')) {

@@ -349,17 +349,15 @@ export function createAiProtocolStream(options: CreateAiProtocolStreamOptions): 
       _resetTyping()
       current.content = ''
     }
-    const newTarget = stripMarkdownEmphasisForDisplay(_typingTarget + t)
+    const bubbleHasNoText = !_typingTarget && !String(current.content || '').trim()
+    const visibleText = bubbleHasNoText ? t.replace(/^[\r\n]+/, '') : t
+    if (!visibleText) return
+    const newTarget = stripMarkdownEmphasisForDisplay(_typingTarget + visibleText)
     if (newTarget.length >= _typingTarget.length) {
       _typingTarget = newTarget
     } else {
       _typingTarget = newTarget
       _typingShown = Math.min(_typingShown, countVisibleChars(_typingTarget))
-    }
-    // [DIAG] 检测到 \n 时输出日志，便于排查分段问题
-    if (t.indexOf('\n') !== -1) {
-      console.log('[ai-protocol-stream][DIAG] appendText 含换行符:', JSON.stringify(t).slice(0, 200),
-        'targetLen=', _typingTarget.length, 'shown=', _typingShown)
     }
     _startTypingTimer()
   }
@@ -618,6 +616,20 @@ function splitProtocolStringIntoBubbles(rawIn: string): string[] {
   let result = pieces.map((p) => stripMojingAiProtocolForDisplay(p).trim())
   while (result.length > 1 && !result[result.length - 1]) result.pop()
   result = result.filter(Boolean)
+
+  // 兼容 HotGo 写入显式 [BREAK] 之前的历史记录：first_token_llm 的开场白
+  // 最长 80 字，随后以首个换行衔接 main_agent 正文。只切这一处，保留正文内部换行。
+  if (result.length === 1 && !MARKS.some((mark) => raw0.includes(mark))) {
+    const normalized = raw0.replace(/\r\n/g, '\n')
+    const newlineIndex = normalized.indexOf('\n')
+    if (newlineIndex > 0) {
+      const opener = stripMojingAiProtocolForDisplay(normalized.slice(0, newlineIndex)).trim()
+      const main = stripMojingAiProtocolForDisplay(normalized.slice(newlineIndex + 1)).trim()
+      if (opener && main && Array.from(opener).length <= 80) {
+        return [opener, main]
+      }
+    }
+  }
   return result
 }
 

@@ -1,4 +1,5 @@
 import { USER_INFO_STORAGE_KEY } from './user-info'
+import { centrifugeClient } from './centrifuge-client'
 
 const TOKEN_KEY = 'token'
 const REFRESH_TOKEN_KEY = 'refresh-token'
@@ -10,6 +11,7 @@ const AUTH_LOCK_KEY = 'auth-lock'
  * 不调用 `wx.clearStorageSync`，以保留租户、聊天列表本地状态等非敏感缓存。
  */
 export function clearAuthSessionStorage(): void {
+  centrifugeClient.disconnect()
   try {
     wx.removeStorageSync(TOKEN_KEY)
     wx.removeStorageSync(REFRESH_TOKEN_KEY)

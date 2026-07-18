@@ -1,21 +1,19 @@
 /**
- * 肌肤日记 API —— 对齐 AppSkinDiaryController（@RequestMapping("/skin-diary")）
- * 完整路径：HTTP_BASE_URL + HTTP_API_PATH + /skin-diary/...
+ * 肌肤日记 API —— HotGo `/api/mojing/skin-diaries*`
+ * 页面内容保持不变，本文件只负责把 HotGo DTO 适配成现有页面使用的字段。
  *
  * 注意：chips[].image_url 和 steps[].focus_area 在后端以 snake_case 返回
  * （JacksonTypeHandler 原样返回 DB JSON 键名，不会转 camelCase）
  */
 
 import request, {
-  HTTP_BASE_URL,
-  HTTP_API_PATH,
+  type ApiResponse,
   type RequestCustom,
 } from '../utils/request'
+import { latestRawTaskForType } from '../utils/task-model'
 
 import {
-  buildSseOrUploadHeaders,
-  createUtf8StreamDecoder,
-  parseAndEmitSse,
+  ChatApi,
   type SseStreamHandlers,
 } from './chat'
 
@@ -42,7 +40,7 @@ export interface ChipVO {
 }
 
 export interface SkinDiaryRespVO {
-  id?: number
+  id?: string | number
   state: 'concern' | 'fluctuating' | 'stable' | 'improving' | 'excellent'
   stateLabel: string
   summary: string
@@ -62,6 +60,8 @@ export interface SkinDiaryChatInitRespVO {
   }>
 }
 
+const SKIN_DIARY_CHAT_SESSION_STORAGE_KEY = 'mojing-skin-diary-chat-session'
+
 export interface SkinDiaryHistoryQuery {
   pageNo?: number
   pageSize?: number
@@ -73,7 +73,7 @@ export interface PageResult<T> {
 }
 
 export interface SkinDiaryHistoryItemRespVO {
-  id: number
+  id: string | number
   analyzedAt: string | number
   state: SkinDiaryRespVO['state']
   stateLabel?: string | null
@@ -84,7 +84,7 @@ export interface SkinDiaryHistoryItemRespVO {
 }
 
 export interface HistoryListItem {
-  historyRecordId: number
+  historyRecordId: string | number
   diaryDate: string
   generatedAt: string
   generatedTimeLabel: string
@@ -106,14 +106,12 @@ export interface SkinDiaryProgressStepVO {
 export interface SkinDiaryProgressRespVO {
   taskId?: string
   taskType?: string
-  status?: 'running' | 'completed' | 'failed' | string
+  status?: 'requested' | 'accepted' | 'progress' | 'completed' | 'failed' | 'cancelled' | string
   stageCode?: string
   stageName?: string
-  progress?: number
-  progressPercent?: number
-  estimatedSeconds?: number
-  remainingSeconds?: number
   resultId?: string
+  contentId?: string
+  renderViewId?: string
   errorCode?: string
   errorMessage?: string
   title?: string
@@ -303,7 +301,7 @@ function pad2(value: number): string {
 }
 
 export function toHistoryListItem(item: SkinDiaryHistoryItemRespVO): HistoryListItem | null {
-  if (!item || typeof item.id !== 'number' || !item.analyzedAt || !item.state) {
+  if (!item || (typeof item.id !== 'number' && typeof item.id !== 'string') || !String(item.id).trim() || !item.analyzedAt || !item.state) {
     return null
   }
   if (!(item.state in HISTORY_STATE_LABELS)) {
@@ -337,11 +335,65 @@ const defaultCustom: Partial<RequestCustom> = {
   loadingMsg: '加载中',
 }
 
+function normalizeTaskProgress(raw: unknown): SkinDiaryProgressRespVO | null {
+  if (!raw || typeof raw !== 'object') return null
+  const obj = raw as Record<string, unknown>
+  const task = (obj.task && typeof obj.task === 'object' ? obj.task : obj) as Record<string, unknown>
+  const taskId = String(task.taskId || task.task_id || '').trim()
+  if (!taskId) return null
+  const stageName = String(task.stageName || task.stage_label || '').trim()
+  const message = String(task.message || '').trim()
+  const contentId = String(task.contentId || task.content_id || '').trim()
+  const renderViewId = String(task.renderViewId || task.render_view_id || '').trim()
+  return {
+    taskId,
+    taskType: String(task.taskType || task.task_type || '').trim(),
+    status: String(task.status || '').trim(),
+    stageCode: String(task.stageCode || task.stage || '').trim(),
+    stageName,
+    resultId: renderViewId || contentId,
+    contentId,
+    renderViewId,
+    errorCode: String(task.errorCode || task.failure_code || '').trim(),
+    errorMessage: String(task.errorMessage || task.failure_message || '').trim(),
+    title: String(task.title || '').trim(),
+    statusLabel: String(task.statusLabel || task.status_label || '').trim(),
+    currentTitle: stageName || message,
+    tipLines: message ? [message] : undefined,
+    createdAt: String(task.createdAt || task.created_at || '').trim(),
+    updatedAt: String(task.updatedAt || task.updated_at || '').trim(),
+  }
+}
+
+async function ensureSkinDiaryConversation(): Promise<string> {
+  try {
+    const existing = wx.getStorageSync(SKIN_DIARY_CHAT_SESSION_STORAGE_KEY)
+    if (typeof existing === 'string' && existing.trim()) return existing.trim()
+  } catch {
+    /* ignore */
+  }
+
+  const createRes = await ChatApi.createSession(
+    { type: 3, title: '肌肤日记助手' },
+    { showLoading: false, showError: false, auth: true },
+  )
+  const sessionId = createRes.code === 0 ? createRes.data?.sessionId || '' : ''
+  if (!sessionId) {
+    throw new Error(createRes.msg || '创建肌肤日记对话失败')
+  }
+  try {
+    wx.setStorageSync(SKIN_DIARY_CHAT_SESSION_STORAGE_KEY, sessionId)
+  } catch {
+    /* ignore */
+  }
+  return sessionId
+}
+
 export const SkinDiaryApi = {
-  /** GET /skin-diary/latest */
+  /** GET /mojing/skin-diaries/latest */
   getLatest(custom?: Partial<RequestCustom>) {
     return request<SkinDiaryRespVO | null>({
-      url: '/skin-diary/latest',
+      url: '/mojing/skin-diaries/latest',
       method: 'GET',
       custom: { ...defaultCustom, ...custom },
     }).then((resp) => ({
@@ -352,9 +404,10 @@ export const SkinDiaryApi = {
 
   /** GET /skin-diary/progress — 当前用户最新肌肤日记生成进度 */
   getProgress(custom?: Partial<RequestCustom>) {
-    return request<SkinDiaryProgressRespVO | null>({
-      url: '/skin-diary/progress',
+    return request<unknown>({
+      url: '/mojing/tasks',
       method: 'GET',
+      params: { limit: 20 },
       custom: {
         showLoading: false,
         showSuccess: false,
@@ -362,13 +415,19 @@ export const SkinDiaryApi = {
         auth: true,
         ...custom,
       },
+    }).then((resp) => {
+      const raw = latestRawTaskForType(resp.data, 'skin_diary')
+      return {
+        ...resp,
+        data: normalizeTaskProgress(raw),
+      }
     })
   },
 
-  /** GET /skin-diary/history?pageNo=&pageSize= */
+  /** GET /mojing/skin-diaries/history?pageNo=&pageSize= */
   listHistory(params: SkinDiaryHistoryQuery = {}, custom?: Partial<RequestCustom>) {
     return request<PageResult<SkinDiaryHistoryItemRespVO>>({
-      url: '/skin-diary/history',
+      url: '/mojing/skin-diaries/history',
       method: 'GET',
       params: {
         pageNo: params.pageNo ?? 1,
@@ -389,10 +448,10 @@ export const SkinDiaryApi = {
     }))
   },
 
-  /** GET /skin-diary/chat/init — 初始化对话，返回 conversationId 和历史消息 */
-  chatInit(custom?: Partial<RequestCustom>) {
-    return request<SkinDiaryChatInitRespVO>({
-      url: '/skin-diary/chat/init',
+  /** GET /mojing/skin-diaries/{id} */
+  getDetail(id: string | number, custom?: Partial<RequestCustom>) {
+    return request<SkinDiaryRespVO | null>({
+      url: `/mojing/skin-diaries/${encodeURIComponent(String(id))}`,
       method: 'GET',
       custom: {
         showLoading: false,
@@ -400,106 +459,43 @@ export const SkinDiaryApi = {
         auth: true,
         ...custom,
       },
-    })
+    }).then((resp) => ({
+      ...resp,
+      data: normalizeSkinDiaryResp(resp.data),
+    }))
+  },
+
+  /** 复用 HotGo skin_diary 会话，返回 conversationId 和历史消息 */
+  async chatInit(custom?: Partial<RequestCustom>): Promise<ApiResponse<SkinDiaryChatInitRespVO>> {
+    const conversationId = await ensureSkinDiaryConversation()
+    const histRes = await ChatApi.getHistory(
+      { sessionId: conversationId, pageNo: 1, pageSize: 40 },
+      { showLoading: false, showError: false, auth: true, ...custom },
+    )
+    const recentMessages = histRes.code === 0 && Array.isArray(histRes.data?.list)
+      ? histRes.data.list.map((item) => ({
+          role: item.senderType === 'user' ? 'user' : 'assistant',
+          content: item.content || '',
+        })).filter((item) => item.content)
+      : []
+    return {
+      code: histRes.code,
+      msg: histRes.msg,
+      data: { conversationId, recentMessages },
+    }
   },
 
   /**
-   * POST /skin-diary/chat/message/send — SSE 流式对话
-   * 复用 api/chat.ts 中已导出的 SSE 工具函数
+   * POST /mojing/chat/sessions/{sessionId}/send — SSE 流式对话
    */
   skinDiaryChat(message: string, handlers: SseStreamHandlers): void {
-    const base = HTTP_BASE_URL.replace(/\/$/, '')
-    const url = `${base}${HTTP_API_PATH}/skin-diary/chat/message/send`
-    const headers = buildSseOrUploadHeaders({ includeAuth: true })
-    const utf8 = createUtf8StreamDecoder()
-    let buf = ''
-    let doneFired = false
-
-    const safeOnDone = () => {
-      if (!doneFired) {
-        doneFired = true
-        handlers.onDone?.()
-      }
-    }
-
-    const safeOnError = (err: unknown) => {
-      if (!doneFired) {
-        doneFired = true
-        handlers.onError?.(err)
-      }
-    }
-
-    /** 自定义 buffer 处理：先检测 event: error，再调用 parseAndEmitSse */
-    const processBuf = (buffer: string): string => {
-      // 完整事件块以 \n\n 分隔，找到 event: error 时触发 onError
-      const parts = buffer.replace(/\r\n/g, '\n').split('\n\n')
-      const tail = parts.pop() ?? ''
-      let errorFound = false
-      const normalParts: string[] = []
-
-      for (const part of parts) {
-        const trimmedPart = part.trimEnd()
-        if (/(?:^|\n)event:\s*error(?:\s|$)/.test(trimmedPart)) {
-          const dataMatch = trimmedPart.match(/\ndata:\s*(.*)/) ?? trimmedPart.match(/^data:\s*(.*)/)
-          const msg = dataMatch?.[1]?.trim() || '服务异常'
-          safeOnError(new Error(msg))
-          errorFound = true
-          break
-        }
-        normalParts.push(part)
-      }
-
-      if (errorFound) return ''
-      // 重组非错误的完整事件块 + 未完整的尾部
-      const reassembled = normalParts.length > 0 ? normalParts.join('\n\n') + '\n\n' + tail : tail
-      return parseAndEmitSse(reassembled, handlers.onData, safeOnDone, undefined)
-    }
-
-    const task = wx.request({
-      url,
-      method: 'POST',
-      data: { message },
-      header: headers,
-      enableChunked: true,
-      enableHttp2: false,
-      enableQuic: false,
-      responseType: 'arraybuffer',
-      timeout: 600000,
-      success(res) {
-        try {
-          if (res && typeof res.statusCode === 'number' && res.statusCode >= 400) {
-            safeOnError(new Error(`HTTP ${res.statusCode}`))
-            return
-          }
-          if (res?.data) {
-            const all =
-              typeof res.data === 'string'
-                ? res.data
-                : utf8.decode(res.data as ArrayBuffer, true)
-            buf += all
-            buf = processBuf(buf)
-          }
-          const rest = utf8.decode(undefined, true)
-          if (rest) {
-            buf += rest
-            buf = processBuf(buf)
-          }
-        } catch (e) {
-          safeOnError(e)
-          return
-        }
-        safeOnDone()
-      },
-      fail(err) {
-        safeOnError(err)
-      },
-    })
-
-    task.onChunkReceived((res) => {
-      const chunk = utf8.decode(res.data, false)
-      buf += chunk
-      buf = processBuf(buf)
-    })
+    ensureSkinDiaryConversation()
+      .then((sessionId) => ChatApi.sendMessageStream({
+        sessionId,
+        messageType: 'text',
+        content: message,
+      }, handlers))
+      .catch((err) => handlers.onError?.(err))
   },
 }
 

@@ -79,6 +79,59 @@ observers: {
 
 ---
 
+## 坑三：旧基础库重建 PageFrame 时出现 `getGlobalStorage:fail too early`
+
+### 现象
+
+开发者工具 Console 同时出现：
+
+- `getGlobalStorage/setGlobalStorage/removeGlobalStorage fail: too early`
+- `Expected updated data but get first rendering data`
+- 页面事件被错误归到另一个页面，例如把 splash 的 `onTapActivateIntro` 报成 provisioning-choice 缺少方法
+
+错误栈只指向开发者工具的 `WAWebview.js`，没有小程序业务文件。
+
+### 原因与处理
+
+当前开发者工具 `2.01.2510290` + 基础库 `2.32.3` 下，点击重新编译会先执行 `reInitWebview`，随后重新加载 `mainframe?v=2.32.3`。旧 PageFrame 在 Storage 桥接尚未准备完成时调用全局存储，因而抛出 `too early`。`compileHotReLoad` 和 `lazyCodeLoading` 会放大重建竞态，但关闭二者后仍可复现，不能把它们当成根因。
+
+项目统一使用开发者工具本机清单中标记为可用的基础库 `3.12.0`：
+
+```json
+"libVersion": "3.12.0"
+```
+
+同时保留以下两个规避项：
+
+1. `project.private.config.json` 会覆盖 `project.config.json`。如果公共配置关闭了 `compileHotReLoad`，私有配置却重新设为 `true`，自动热重载可能在 PageFrame Storage 尚未准备好时重建页面。
+2. 即使关闭热重载，`app.json` 开启 `"lazyCodeLoading": "requiredComponents"` 后，手动点击“重新编译”仍可能在懒注入 PageFrame 时触发同一竞态。
+
+两处 `compileHotReLoad` 都应保持：
+
+```json
+"compileHotReLoad": false
+```
+
+并从 `app.json` 移除：
+
+```json
+"lazyCodeLoading": "requiredComponents"
+```
+
+修改基础库版本后需要完整构建并关闭、重新打开项目，不能只点一次“编译”，否则当前窗口会继续使用已经启动的旧 PageFrame。这会增加启动时注入的组件代码，但不改变业务行为、页面或分包结构。不要为了消除错误而给错误页面增加同名空事件处理器。
+
+`SharedArrayBuffer will require cross-origin isolation` 是开发者工具内置 Chromium 的弃用警告，与本问题无关。
+
+### 排查 checklist
+
+1. 确认两份项目配置的 `libVersion` 都是 `3.12.0`，并比较 `compileHotReLoad`。
+2. 检查 `app.json` 是否仍配置 `lazyCodeLoading: requiredComponents`。
+3. 确认错误栈是否只有 `WAWebview.js`；若有业务文件，再按业务调用栈排查。
+4. 完整构建，关闭并重新打开项目，清空 Console 后冷启动。
+5. 再执行一次 IDE 编译，连续进入相关页面并实际点击原事件，确认 Console 仍为 0 错误。
+
+---
+
 ## 相关文件
 
 | 文件 | 说明 |

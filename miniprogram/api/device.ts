@@ -6,6 +6,107 @@
 
 import request, { type ApiResponse, type RequestCustom } from '../utils/request'
 
+type AnyRecord = Record<string, unknown>
+
+const DEVICE_ID_ALIAS_STORAGE_KEY = 'mojing_hotgo_device_id_aliases'
+const DEVICE_CODE_ALIAS_STORAGE_KEY = 'mojing_hotgo_device_code_aliases'
+const COMMAND_DEVICE_ALIAS_STORAGE_KEY = 'mojing_hotgo_command_device_aliases'
+
+function asRecord(value: unknown): AnyRecord {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as AnyRecord
+    : {}
+}
+
+function unwrapHotGoResult(value: unknown): AnyRecord {
+  const root = asRecord(value)
+  const result = asRecord(root.result)
+  return Object.keys(result).length > 0 ? result : root
+}
+
+function readStorageMap(key: string): Record<string, string> {
+  try {
+    const raw = wx.getStorageSync(key)
+    return raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? raw as Record<string, string>
+      : {}
+  } catch {
+    return {}
+  }
+}
+
+function writeStorageMap(key: string, map: Record<string, string>): void {
+  try {
+    wx.setStorageSync(key, map)
+  } catch {
+    /* ignore */
+  }
+}
+
+function stringValue(value: unknown): string {
+  if (value === undefined || value === null) return ''
+  return String(value).trim()
+}
+
+function numberValue(value: unknown): number | undefined {
+  if (value === undefined || value === null || value === '') return undefined
+  const n = Number(value)
+  return Number.isFinite(n) ? n : undefined
+}
+
+function hashDeviceId(raw: string): number {
+  let h = 2166136261
+  for (let i = 0; i < raw.length; i++) {
+    h ^= raw.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  return Math.abs(h >>> 0) || 1
+}
+
+function rememberDeviceAliases(frontendId: number, backendId: string, deviceCode?: string): void {
+  const idMap = readStorageMap(DEVICE_ID_ALIAS_STORAGE_KEY)
+  idMap[String(frontendId)] = backendId
+  writeStorageMap(DEVICE_ID_ALIAS_STORAGE_KEY, idMap)
+  if (deviceCode) {
+    const codeMap = readStorageMap(DEVICE_CODE_ALIAS_STORAGE_KEY)
+    codeMap[deviceCode] = backendId
+    writeStorageMap(DEVICE_CODE_ALIAS_STORAGE_KEY, codeMap)
+  }
+}
+
+function frontendDeviceId(raw: unknown, deviceCode?: string): number {
+  const backendId = stringValue(raw)
+  const numeric = numberValue(backendId)
+  const id = numeric && numeric > 0 ? numeric : hashDeviceId(backendId)
+  if (backendId) {
+    rememberDeviceAliases(id, backendId, deviceCode)
+  }
+  return id
+}
+
+function backendDeviceId(deviceId: number | string): string {
+  const id = stringValue(deviceId)
+  const idMap = readStorageMap(DEVICE_ID_ALIAS_STORAGE_KEY)
+  return idMap[id] || id
+}
+
+function backendDeviceIdByCode(deviceCode: string): string {
+  const codeMap = readStorageMap(DEVICE_CODE_ALIAS_STORAGE_KEY)
+  return codeMap[deviceCode] || deviceCode
+}
+
+function rememberCommandDevice(commandId: string, deviceId: number | string): void {
+  if (!commandId) return
+  const map = readStorageMap(COMMAND_DEVICE_ALIAS_STORAGE_KEY)
+  map[commandId] = String(deviceId)
+  writeStorageMap(COMMAND_DEVICE_ALIAS_STORAGE_KEY, map)
+}
+
+function commandDeviceId(commandId: string): string {
+  const map = readStorageMap(COMMAND_DEVICE_ALIAS_STORAGE_KEY)
+  return map[commandId] || ''
+}
+
 // ---------------------------------------------------------------------------
 // Request VO（与后端 Java 字段名一致）
 // ---------------------------------------------------------------------------
@@ -88,7 +189,7 @@ export interface DeviceCommandStatusData {
   commandId: string
   deviceId: number
   command: string
-  status: 'sent' | 'ack_success' | 'ack_failed' | 'timeout' | 'unknown'
+  status: 'created' | 'accepted' | 'published' | 'sent' | 'executing' | 'publish_failed' | 'ack_success' | 'ack_failed' | 'timeout' | 'unknown'
   errorMsg?: string
   /** 兼容后端未来扩展：命令参数快照（可能是对象或 JSON 字符串） */
   paramsJson?: Record<string, unknown> | string
@@ -105,23 +206,149 @@ const defaultDeviceCustom: Partial<RequestCustom> = {
   loadingMsg: '加载中',
 }
 
+function normalizeOnlineStatus(value: unknown): number {
+  const s = stringValue(value)
+  return s === 'online' || s === 'connected' ? 1 : 0
+}
+
+function normalizeMqttStatus(value: unknown): number {
+  const s = stringValue(value)
+  return s === 'connected' || s === 'online' ? 1 : 0
+}
+
+function normalizeDeviceListItem(raw: unknown): DeviceListItem {
+  const item = asRecord(raw)
+  const runtime = asRecord(item.runtime)
+  const deviceCode = stringValue(item.device_code || item.deviceCode)
+  return {
+    deviceId: frontendDeviceId(item.device_id || item.deviceId, deviceCode),
+    deviceCode,
+    deviceName: stringValue(item.display_name || item.deviceName || item.device_name),
+    status: normalizeOnlineStatus(item.online_state || runtime.online_state),
+    batteryLevel: numberValue(item.battery_percent || runtime.battery_percent),
+    signalStrength: numberValue(item.signal_percent || runtime.signal_percent),
+    firmwareVersion: stringValue(item.firmware || item.firmware_version),
+    lastConnectTime: stringValue(item.last_connected_at || runtime.last_connected_at),
+    mqttStatus: normalizeMqttStatus(item.mqtt_state || runtime.mqtt_state),
+    lastMqttMessageTime: stringValue(item.last_message_at || runtime.last_message_at),
+    bindAt: stringValue(item.bound_at),
+  }
+}
+
+function normalizeDeviceListResponse(resp: ApiResponse<unknown>): ApiResponse<DeviceListItem[]> {
+  const result = unwrapHotGoResult(resp.data)
+  const list = Array.isArray(result.devices) ? result.devices : []
+  return {
+    ...resp,
+    data: list.map(normalizeDeviceListItem),
+  }
+}
+
+function normalizeDeviceStatusResponse(resp: ApiResponse<unknown>): ApiResponse<DeviceStatusData> {
+  const item = unwrapHotGoResult(resp.data)
+  const runtime = asRecord(item.runtime)
+  const normalized = normalizeDeviceListItem({
+    ...item,
+    online_state: runtime.online_state,
+    mqtt_state: runtime.mqtt_state,
+    battery_percent: runtime.battery_percent,
+    signal_percent: runtime.signal_percent,
+    last_connected_at: runtime.last_connected_at,
+    last_message_at: runtime.last_message_at,
+  })
+  return {
+    ...resp,
+    data: {
+      deviceId: normalized.deviceId,
+      deviceName: normalized.deviceName,
+      status: normalized.status,
+      batteryLevel: normalized.batteryLevel,
+      signalStrength: normalized.signalStrength,
+      firmwareVersion: normalized.firmwareVersion,
+      lastConnectTime: normalized.lastConnectTime,
+      mqttStatus: normalized.mqttStatus,
+      lastMqttMessageTime: normalized.lastMqttMessageTime,
+    },
+  }
+}
+
+function normalizeCommandSubmitResponse(
+  resp: ApiResponse<unknown>,
+  deviceId: number | string,
+  requestedCommandId: string,
+): ApiResponse<DeviceCommandSubmitData> {
+  const result = unwrapHotGoResult(resp.data)
+  const commandId = stringValue(result.command_id || result.commandId || requestedCommandId)
+  rememberCommandDevice(commandId, deviceId)
+  return {
+    ...resp,
+    data: {
+      accepted: resp.code === 0,
+      commandId,
+      status: 'sent',
+    },
+  }
+}
+
+function normalizeCommandStatusResponse(resp: ApiResponse<unknown>): ApiResponse<DeviceCommandStatusData> {
+  const result = unwrapHotGoResult(resp.data)
+  const response = asRecord(result.response)
+  return {
+    ...resp,
+    data: {
+      commandId: stringValue(result.command_id || result.commandId),
+      deviceId: frontendDeviceId(result.device_id || result.deviceId),
+      command: stringValue(result.command),
+      status: stringValue(result.status) as DeviceCommandStatusData['status'],
+      errorMsg: stringValue(result.error_message || result.errorMsg),
+      paramsJson: response,
+      params: response,
+      payload: response,
+      sentAt: stringValue(result.created_at),
+      ackedAt: stringValue(result.updated_at),
+    },
+  }
+}
+
+function createDeviceCommand(
+  deviceId: number | string,
+  command: string,
+  data: Record<string, unknown>,
+  custom?: Partial<RequestCustom>,
+) {
+  const backendId = backendDeviceId(deviceId)
+  const commandId = `app_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
+  rememberCommandDevice(commandId, deviceId)
+  return request<unknown>({
+    url: `/mojing/devices/${encodeURIComponent(backendId)}/commands`,
+    method: 'POST',
+    data: { command_id: commandId, command, data },
+    custom: {
+      showLoading: true,
+      loadingMsg: '发送指令中',
+      showSuccess: true,
+      successMsg: '指令发送成功',
+      ...custom,
+    },
+  }).then((resp) => normalizeCommandSubmitResponse(resp, deviceId, commandId))
+}
+
 /** 与 mojing-uniapp/sheep/api/mojing/device.js 一致 */
 export const DeviceApi = {
-  /** GET /device/list */
+  /** GET /mojing/devices/my */
   getDeviceList(custom?: Partial<RequestCustom>) {
-    return request<DeviceListItem[]>({
-      url: '/device/list',
+    return request<unknown>({
+      url: '/mojing/devices/my',
       method: 'GET',
       custom: { ...defaultDeviceCustom, ...custom },
-    })
+    }).then(normalizeDeviceListResponse)
   },
 
   /** DELETE /device/unbind?deviceId= — 直接 DB 解绑，不经硬件确认 */
   unbindDevice(deviceId: number, custom?: Partial<RequestCustom>) {
     return request<boolean>({
-      url: '/device/unbind',
+      url: `/mojing/devices/${encodeURIComponent(backendDeviceId(deviceId))}/bind`,
       method: 'DELETE',
-      params: { deviceId },
       custom: {
         showLoading: true,
         loadingMsg: '解绑中',
@@ -136,12 +363,8 @@ export const DeviceApi = {
   unbindDeviceWithMqtt(deviceCode: string, waitTimeoutMs?: number, custom?: Partial<RequestCustom>) {
     const timeout = waitTimeoutMs ?? 20000
     return request<boolean>({
-      url: '/device/unbind/hardware',
-      method: 'POST',
-      data: {
-        deviceCode,
-        ...(waitTimeoutMs !== undefined ? { waitTimeoutMs } : {}),
-      },
+      url: `/mojing/devices/${encodeURIComponent(backendDeviceIdByCode(deviceCode))}/bind`,
+      method: 'DELETE',
       timeout: Math.max(timeout + 10000, 30000),
       custom: {
         showLoading: true,
@@ -153,147 +376,69 @@ export const DeviceApi = {
     })
   },
 
-  /** GET /device/status?deviceId= */
+  /** GET /mojing/devices/{deviceId}/snapshot */
   getDeviceStatus(deviceId: number, custom?: Partial<RequestCustom>) {
-    return request<DeviceStatusData>({
-      url: '/device/status',
+    return request<unknown>({
+      url: `/mojing/devices/${encodeURIComponent(backendDeviceId(deviceId))}/snapshot`,
       method: 'GET',
-      params: { deviceId },
       custom: {
         showLoading: false,
         ...custom,
       },
-    })
+    }).then(normalizeDeviceStatusResponse)
   },
 
-  /** POST /device/control */
+  /** POST /mojing/devices/{deviceId}/commands */
   controlDevice(data: DeviceControlReq, custom?: Partial<RequestCustom>) {
-    return request<DeviceCommandSubmitData>({
-      url: '/device/control',
-      method: 'POST',
-      data: { ...data },
-      custom: {
-        showLoading: true,
-        loadingMsg: '发送指令中',
-        showSuccess: true,
-        successMsg: '指令发送成功',
-        ...custom,
-      },
-    })
+    return createDeviceCommand(data.deviceId, data.command, data.params || {}, custom)
   },
 
   /** POST /device/volume/up */
   volumeUp(data: VolumeControlReq, custom?: Partial<RequestCustom>) {
-    return request<DeviceCommandSubmitData>({
-      url: '/device/volume/up',
-      method: 'POST',
-      data: {
-        deviceId: data.deviceId,
-        step: data.step ?? 10,
-      },
-      custom: { showLoading: false, showSuccess: false, ...custom },
-    })
+    return createDeviceCommand(data.deviceId, 'volume_up', { step: data.step ?? 10 }, { showLoading: false, showSuccess: false, ...custom })
   },
 
   /** POST /device/volume/down */
   volumeDown(data: VolumeControlReq, custom?: Partial<RequestCustom>) {
-    return request<DeviceCommandSubmitData>({
-      url: '/device/volume/down',
-      method: 'POST',
-      data: {
-        deviceId: data.deviceId,
-        step: data.step ?? 10,
-      },
-      custom: { showLoading: false, showSuccess: false, ...custom },
-    })
+    return createDeviceCommand(data.deviceId, 'volume_down', { step: data.step ?? 10 }, { showLoading: false, showSuccess: false, ...custom })
   },
 
   /** POST /device/volume/set */
   volumeSet(data: VolumeControlReq, custom?: Partial<RequestCustom>) {
-    return request<DeviceCommandSubmitData>({
-      url: '/device/volume/set',
-      method: 'POST',
-      data: {
-        deviceId: data.deviceId,
-        percentage: data.percentage,
-      },
-      custom: { showLoading: false, showSuccess: false, ...custom },
-    })
+    return createDeviceCommand(data.deviceId, 'volume_set', { percentage: data.percentage }, { showLoading: false, showSuccess: false, ...custom })
   },
 
   /** POST /device/photo/capture */
   capturePhoto(data: CapturePhotoReq, custom?: Partial<RequestCustom>) {
-    return request<DeviceCommandSubmitData>({
-      url: '/device/photo/capture',
-      method: 'POST',
-      data: { ...data },
-      custom: { showLoading: true, loadingMsg: '发送指令中', ...custom },
-    })
+    return createDeviceCommand(data.deviceId, 'capture_photo', {
+      upload_url: data.uploadUrl,
+      quality: data.quality,
+    }, { showLoading: true, loadingMsg: '发送指令中', ...custom })
   },
 
   /** POST /device/light/color-temp */
   lightColorTemp(data: LightControlReq, custom?: Partial<RequestCustom>) {
-    return request<DeviceCommandSubmitData>({
-      url: '/device/light/color-temp',
-      method: 'POST',
-      data: {
-        deviceId: data.deviceId,
-        colorTempMode: data.colorTempMode,
-      },
-      custom: { showLoading: false, showSuccess: false, ...custom },
-    })
+    return createDeviceCommand(data.deviceId, 'light_color_temp', { mode: data.colorTempMode }, { showLoading: false, showSuccess: false, ...custom })
   },
 
   /** POST /device/light/brightness/up */
   lightBrightnessUp(data: LightControlReq, custom?: Partial<RequestCustom>) {
-    return request<DeviceCommandSubmitData>({
-      url: '/device/light/brightness/up',
-      method: 'POST',
-      data: {
-        deviceId: data.deviceId,
-        step: data.step ?? 10,
-      },
-      custom: { showLoading: false, showSuccess: false, ...custom },
-    })
+    return createDeviceCommand(data.deviceId, 'light_brightness_up', { step: data.step ?? 10 }, { showLoading: false, showSuccess: false, ...custom })
   },
 
   /** POST /device/light/brightness/down */
   lightBrightnessDown(data: LightControlReq, custom?: Partial<RequestCustom>) {
-    return request<DeviceCommandSubmitData>({
-      url: '/device/light/brightness/down',
-      method: 'POST',
-      data: {
-        deviceId: data.deviceId,
-        step: data.step ?? 10,
-      },
-      custom: { showLoading: false, showSuccess: false, ...custom },
-    })
+    return createDeviceCommand(data.deviceId, 'light_brightness_down', { step: data.step ?? 10 }, { showLoading: false, showSuccess: false, ...custom })
   },
 
   /** POST /device/light/brightness/set */
   lightBrightnessSet(data: LightControlReq, custom?: Partial<RequestCustom>) {
-    return request<DeviceCommandSubmitData>({
-      url: '/device/light/brightness/set',
-      method: 'POST',
-      data: {
-        deviceId: data.deviceId,
-        brightness: data.brightness,
-      },
-      custom: { showLoading: false, showSuccess: false, ...custom },
-    })
+    return createDeviceCommand(data.deviceId, 'light_brightness_set', { percentage: data.brightness }, { showLoading: false, showSuccess: false, ...custom })
   },
 
   /** POST /device/light/preset */
   lightPresetMode(data: LightControlReq, custom?: Partial<RequestCustom>) {
-    return request<DeviceCommandSubmitData>({
-      url: '/device/light/preset',
-      method: 'POST',
-      data: {
-        deviceId: data.deviceId,
-        presetMode: data.presetMode,
-      },
-      custom: { showLoading: false, showSuccess: false, ...custom },
-    })
+    return createDeviceCommand(data.deviceId, 'light_preset_mode', { mode: data.presetMode }, { showLoading: false, showSuccess: false, ...custom })
   },
 
   /** POST /device/test/control — @PermitAll，按 deviceCode */
@@ -318,22 +463,32 @@ export const DeviceApi = {
 
   /** GET /device/command/status?commandId= */
   getCommandStatus(commandId: string, custom?: Partial<RequestCustom>) {
-    return request<DeviceCommandStatusData>({
-      url: '/device/command/status',
+    const deviceId = commandDeviceId(commandId)
+    if (!deviceId) {
+      return Promise.resolve({
+        code: 0,
+        msg: '操作成功',
+        data: {
+          commandId,
+          deviceId: 0,
+          command: '',
+          status: 'timeout',
+        },
+      } as ApiResponse<DeviceCommandStatusData>)
+    }
+    return request<unknown>({
+      url: `/mojing/devices/${encodeURIComponent(backendDeviceId(deviceId))}/commands/${encodeURIComponent(commandId)}`,
       method: 'GET',
-      params: { commandId },
       custom: { showLoading: false, showError: false, ...custom },
-    })
+    }).then(normalizeCommandStatusResponse)
   },
 
-  /** GET /device/command/latest?deviceId=&limit= */
+  /** HotGo 当前没有 latest-command 列表；前端仅用它恢复滑块，缺失时返回空列表。 */
   getLatestCommandStatus(deviceId: number, limit = 20, custom?: Partial<RequestCustom>) {
-    return request<DeviceCommandStatusData[]>({
-      url: '/device/command/latest',
-      method: 'GET',
-      params: { deviceId, limit },
-      custom: { showLoading: false, showError: false, ...custom },
-    })
+    void deviceId
+    void limit
+    void custom
+    return Promise.resolve({ code: 0, msg: '操作成功', data: [] } as ApiResponse<DeviceCommandStatusData[]>)
   },
 }
 

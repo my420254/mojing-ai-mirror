@@ -14,6 +14,12 @@ import {
   readDeepReportDisplayProgress,
   saveDeepReportDisplayProgress,
 } from '../../utils/generation-progress-display'
+import {
+  taskRealtimeManager,
+  type TaskChangedEvent,
+  type TaskSyncSignal,
+} from '../../utils/task-realtime-manager'
+import { externalTaskProgressTarget } from '../../utils/external-task-progress'
 
 type GenerationKind = 'deep-report' | 'skin-diary'
 type GenerationStatus = 'progress' | 'done'
@@ -153,6 +159,10 @@ function progressBoundsList(kind: GenerationKind): ProgressStageBounds[] {
   return Object.keys(source).map((key) => source[key])
 }
 
+function progressTargetForStage(kind: GenerationKind, stageCode: string | undefined, status: string | undefined): number {
+  return externalTaskProgressTarget(kind, stageCode, status)
+}
+
 function stageIndexForDisplay(kind: GenerationKind, progress: number): number {
   const stages = progressBoundsList(kind)
   const value = normalizePercent(progress)
@@ -243,27 +253,28 @@ function normalizeSkinSteps(raw: SkinDiaryProgressStepVO[] | undefined): Generat
 }
 
 function configFromDeepProgress(progress: DeepReportProgressRespVO): ProgressConfig {
-  const percent = normalizePercent(progress.progressPercent ?? progress.progress)
-  const isDone = progress.status === 'completed' || percent >= 100
+  const percent = progressTargetForStage('deep-report', progress.stageCode, progress.status)
+  const isDone = progress.status === 'completed'
+  const isFailed = progress.status === 'failed' || progress.status === 'cancelled'
   const steps = normalizeSteps(progress.steps)
   return {
     kind: 'deep-report',
     theme: 'deep',
     title: progress.title || '深度报告',
     progress: isDone ? 100 : percent,
-    statusLabel: progress.statusLabel || (isDone ? '已完成' : '生成中'),
-    currentTitle: progress.currentTitle || progress.stageName || '深层内容生成',
+    statusLabel: progress.statusLabel || (isDone ? '已完成' : isFailed ? '生成失败' : '生成中'),
+    currentTitle: progress.currentTitle || progress.stageName || (isFailed ? '生成失败' : '深层内容生成'),
     eta: '',
     tipLines: DEEP_REPORT_PROGRESS_TIP_LINES,
-    steps: isDone ? markAllStepsDone(steps) : steps,
+    steps: isDone ? markAllStepsDone(steps) : isFailed ? steps : stepsForDisplayProgress('deep-report', steps, percent),
     doneTitle: '深度报告已生成完成',
   }
 }
 
 function configFromSkinProgress(progress: SkinDiaryProgressRespVO): ProgressConfig {
-  const percent = normalizePercent(progress.progressPercent ?? progress.progress)
+  const percent = progressTargetForStage('skin-diary', progress.stageCode, progress.status)
   const isDone = progress.status === 'completed'
-  const isFailed = progress.status === 'failed'
+  const isFailed = progress.status === 'failed' || progress.status === 'cancelled'
   const steps = normalizeSkinSteps(progress.steps)
   return {
     kind: 'skin-diary',
@@ -274,19 +285,18 @@ function configFromSkinProgress(progress: SkinDiaryProgressRespVO): ProgressConf
     currentTitle: progress.currentTitle || progress.stageName || (isFailed ? '生成失败' : '当日状态分析'),
     eta: '',
     tipLines: sanitizeTipLines(progress.tipLines, DEFAULT_PROGRESS_CONFIG['skin-diary'].tipLines),
-    steps: isDone ? markAllStepsDone(steps) : steps,
+    steps: isDone ? markAllStepsDone(steps) : isFailed ? steps : stepsForDisplayProgress('skin-diary', steps, percent),
     doneTitle: '今日肌肤日记已生成完成',
   }
 }
 
 Page({
-  _progressTimer: 0,
   _displayProgressTimer: 0,
   _kind: 'skin-diary' as GenerationKind,
   _reportId: '',
   _displayTargetProgress: 0,
   _displayStorageKey: '',
-  _skinEmptyProgressPollCount: 0,
+  _unsubscribeTaskRealtime: null as (() => void) | null,
   _hasShownOnce: false,
   _isPageActive: false,
 
@@ -318,14 +328,8 @@ Page({
       doneImageSrc: SKIN_DIARY_SPRITE_ELF,
       reportId: this._reportId,
     })
-    if (kind === 'deep-report') {
-      void this.refreshDeepReportProgress()
-      this.startDeepReportPolling()
-    } else {
-      this._skinEmptyProgressPollCount = 0
-      void this.refreshSkinDiaryProgress()
-      this.startSkinDiaryPolling()
-    }
+    this.bindTaskRealtime()
+    void this.refreshProgressSnapshot()
   },
 
   onShow() {
@@ -334,54 +338,56 @@ Page({
       this._hasShownOnce = true
       return
     }
-    this.resumeProgressPolling()
+    this.bindTaskRealtime()
+    void this.refreshProgressSnapshot()
   },
 
   onHide() {
     this._isPageActive = false
-    this.pauseProgressPolling()
+    this.unbindTaskRealtime()
+    this.stopDeepReportDisplayTicker()
   },
 
   onUnload() {
     this._isPageActive = false
-    this.pauseProgressPolling()
-  },
-
-  pauseProgressPolling() {
-    this.stopDeepReportPolling()
+    this.unbindTaskRealtime()
     this.stopDeepReportDisplayTicker()
   },
 
-  resumeProgressPolling() {
-    if (this.data.isDone) return
-    if (this._kind === 'deep-report') {
-      void this.refreshDeepReportProgress()
-      this.startDeepReportPolling()
-      return
+  refreshProgressSnapshot() {
+    if (this.data.isDone) return Promise.resolve()
+    return this._kind === 'deep-report'
+      ? this.refreshDeepReportProgress()
+      : this.refreshSkinDiaryProgress()
+  },
+
+  shouldHandleTaskChanged(event: TaskChangedEvent | undefined) {
+    if (!event) return false
+    if (this._reportId && event.taskId === this._reportId) return true
+    const expectedDomain = this._kind === 'deep-report' ? 'deep_research' : 'skin_diary'
+    return !event.serviceDomain || event.serviceDomain === expectedDomain
+  },
+
+  bindTaskRealtime() {
+    if (!this._unsubscribeTaskRealtime) {
+      this._unsubscribeTaskRealtime = taskRealtimeManager.onSyncRequired((signal: TaskSyncSignal) => {
+        if (!this._isPageActive) return
+        if (signal.reason === 'reconnected' || (
+          signal.reason === 'task.changed' && this.shouldHandleTaskChanged(signal.event)
+        )) {
+          void this.refreshProgressSnapshot()
+        }
+      })
     }
-    void this.refreshSkinDiaryProgress()
-    this.startSkinDiaryPolling()
+    void taskRealtimeManager.connect().catch((err: unknown) => {
+      console.warn('[generation-progress] connect task realtime failed', err)
+    })
   },
 
-  startDeepReportPolling() {
-    this.stopDeepReportPolling()
-    this._progressTimer = setInterval(() => {
-      void this.refreshDeepReportProgress()
-    }, 10000) as unknown as number
-  },
-
-  stopDeepReportPolling() {
-    if (this._progressTimer) {
-      clearInterval(this._progressTimer)
-      this._progressTimer = 0
-    }
-  },
-
-  startSkinDiaryPolling() {
-    this.stopDeepReportPolling()
-    this._progressTimer = setInterval(() => {
-      void this.refreshSkinDiaryProgress()
-    }, 10000) as unknown as number
+  unbindTaskRealtime() {
+    if (!this._unsubscribeTaskRealtime) return
+    this._unsubscribeTaskRealtime()
+    this._unsubscribeTaskRealtime = null
   },
 
   startDeepReportDisplayTicker() {
@@ -442,7 +448,6 @@ Page({
           isDone: false,
           isLoading: false,
         })
-        this.stopDeepReportPolling()
         return
       }
       if (this._reportId && res.data.reportId && res.data.reportId !== this._reportId) {
@@ -463,7 +468,6 @@ Page({
           isDone: false,
           isLoading: false,
         })
-        this.stopDeepReportPolling()
         return
       }
       const config = configFromDeepProgress(res.data)
@@ -479,7 +483,6 @@ Page({
           steps: isDone ? markAllStepsDone(config.steps) : config.steps,
           reportId: res.data.reportId || res.data.resultId || this._reportId,
         })
-        this.stopDeepReportPolling()
         this.stopDeepReportDisplayTicker()
         return
       }
@@ -553,7 +556,6 @@ Page({
       const res = await SkinDiaryApi.getProgress({ showLoading: false, showError: false })
       if (!this._isPageActive) return
       if (res.code !== 0 || !res.data) {
-        this._skinEmptyProgressPollCount += 1
         this.stopDeepReportDisplayTicker()
         this._displayTargetProgress = 0
         this._displayStorageKey = ''
@@ -571,13 +573,9 @@ Page({
           isDone: false,
           isLoading: false,
         })
-        if (this._skinEmptyProgressPollCount >= 3) {
-          this.stopDeepReportPolling()
-        }
         return
       }
 
-      this._skinEmptyProgressPollCount = 0
       const config = configFromSkinProgress(res.data)
       const isDone = res.data.status === 'completed'
       const isFailed = res.data.status === 'failed'
@@ -590,7 +588,6 @@ Page({
           isLoading: false,
           steps: isDone ? markAllStepsDone(config.steps) : config.steps,
         })
-        this.stopDeepReportPolling()
         this.stopDeepReportDisplayTicker()
         return
       }

@@ -5,6 +5,18 @@ import { bumpChatListActivityForConversationType } from '../../../utils/chat-lis
 import { takePendingSkinDiaryHistoryChatRecord } from '../../../utils/skin-diary-history-selection'
 import { wsManager } from '../../../utils/ws-manager'
 import { getAccessToken } from '../../../utils/request'
+import {
+  createDeferredMessageSync,
+  type DeferredMessageSync,
+} from '../../../utils/deferred-message-sync'
+import {
+  createAiProtocolStream,
+  type AiProtocolStreamHandle,
+} from '../../../utils/ai-protocol-stream'
+import {
+  mapSkinDiaryChatHistory,
+  skinDiaryChatEntryRoute,
+} from '../../../utils/skin-diary-chat-presentation'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -66,6 +78,8 @@ interface PageData {
   pendingImages: string[]
   inputCanSend: boolean
   historyLoading: boolean
+  /** 当前对话绑定的正式肌肤日记页面投影 ID */
+  diaryRecordId: string
 }
 
 // ---------------------------------------------------------------------------
@@ -108,6 +122,10 @@ Page({
   _historySourceRecord: null as HistoryListItem | null,
   /** WebSocket 新消息监听卸载函数 */
   _unsubscribeWs: null as (() => void) | null,
+  /** SSE 期间合并 messages.changed，结束后只补一次增量同步 */
+  _messageSyncGate: null as DeferredMessageSync | null,
+  /** 当前肌肤日记 SSE 的协议解析器；负责过滤控制标记并按 BREAK 拆气泡 */
+  _activeAiStream: null as AiProtocolStreamHandle | null,
   /** Event Hub SSE 监听卸载函数 */
 
   data: {
@@ -139,6 +157,7 @@ Page({
     pendingImages: [] as string[],
     inputCanSend: false,
     historyLoading: true,
+    diaryRecordId: '',
   } as PageData,
 
   onLoad(options) {
@@ -159,6 +178,7 @@ Page({
       autoSource: source,
       autoLabel: label,
       autoTab: tab,
+      diaryRecordId: String(this._historySourceRecord?.historyRecordId || historyRecordId || ''),
     })
     this._init()
   },
@@ -193,11 +213,33 @@ Page({
     if (getAccessToken()) {
       wsManager.connect()
       this._unsubscribeWs = wsManager.onNewMessage(() => {
-        if (!this.data.streaming && !this.data.sendError) {
-          void this.refreshMessagesIncremental()
-        }
+        this._requestRealtimeMessageSync()
+      })
+      this._flushRealtimeMessageSync()
+    }
+  },
+
+  _ensureMessageSyncGate(): DeferredMessageSync {
+    if (!this._messageSyncGate) {
+      this._messageSyncGate = createDeferredMessageSync({
+        isBlocked: () => this.data.streaming,
+        sync: () => this.refreshMessagesIncremental(),
       })
     }
+    return this._messageSyncGate
+  },
+
+  _requestRealtimeMessageSync() {
+    void this._ensureMessageSyncGate().request().catch((error: unknown) => {
+      console.warn('[skin-diary/chat] deferred message sync failed', error)
+    })
+  },
+
+  _flushRealtimeMessageSync() {
+    if (!this._messageSyncGate) return
+    void this._messageSyncGate.flush().catch((error: unknown) => {
+      console.warn('[skin-diary/chat] deferred message sync failed', error)
+    })
   },
 
   onHide() {
@@ -208,6 +250,12 @@ Page({
       this._unsubscribeWs()
       this._unsubscribeWs = null
     }
+  },
+
+  onUnload() {
+    this._activeAiStream?.destroy()
+    this._activeAiStream = null
+    this._messageSyncGate?.reset()
   },
 
   /**
@@ -225,16 +273,14 @@ Page({
       const hasNonText = currentMsgs.some((m) => m.type !== 'text')
       if (hasNonText) return
 
-      // 数量没变则跳过
-      if (recent.length <= currentMsgs.length) return
-
-      // 全量映射并替换（当前全为 text 消息，安全）
-      const historyMsgs: ChatMsg[] = recent.map((m) => ({
+      // 先按协议拆成展示气泡再比较数量；一条后端 AI 记录可能含多个 [BREAK] 气泡。
+      const historyMsgs: ChatMsg[] = mapSkinDiaryChatHistory(recent).map((m) => ({
         id: nextId(),
-        role: m.role === 'user' ? 'user' : 'ai',
+        role: m.role,
         type: 'text' as MsgType,
-        text: m.content,
+        text: m.text,
       }))
+      if (historyMsgs.length <= currentMsgs.length) return
 
       this.setData({ messages: historyMsgs })
     } catch (e) {
@@ -272,7 +318,10 @@ Page({
             morningSteps: Array.isArray(diary.morningSteps) ? diary.morningSteps : [],
             eveningSteps: Array.isArray(diary.eveningSteps) ? diary.eveningSteps : [],
           }
-          this.setData(nextData)
+          this.setData({
+            ...nextData,
+            diaryRecordId: String(diary.id ?? ''),
+          })
           if (hasAutoSource) {
             this._autoRenderCard()
           }
@@ -292,11 +341,11 @@ Page({
       const recent = initData?.recentMessages
       // EC-5: 若用户已开始流式对话，不覆盖 messages
       if (!hasAutoSource && !this.data.streaming && Array.isArray(recent) && recent.length > 0) {
-        const historyMsgs: ChatMsg[] = recent.map((m) => ({
+        const historyMsgs: ChatMsg[] = mapSkinDiaryChatHistory(recent).map((m) => ({
           id: nextId(),
-          role: m.role === 'user' ? 'user' : 'ai',
+          role: m.role,
           type: 'text' as MsgType,
-          text: m.content,
+          text: m.text,
         }))
         const last = historyMsgs[historyMsgs.length - 1]
         this.setData({
@@ -495,7 +544,9 @@ Page({
 
   onSendAction() {
     if (this.data.streaming) {
-      this.setData({ streaming: false }) // stop streaming
+      this.setData({ streaming: false }, () => {
+        this._flushRealtimeMessageSync()
+      }) // stop streaming
       return
     }
     this.onSend()
@@ -523,22 +574,45 @@ Page({
     const aiMsg: ChatMsg = { id: aiMsgId, role: 'ai', type: 'text', text: '' }
     this._push(userMsg, aiMsg)
 
+    const messagesBeforeAiReply = this.data.messages.filter((message) => message.id !== aiMsgId)
+    this._activeAiStream?.destroy()
+    const protocolStream = createAiProtocolStream({
+      initialMessages: [{ role: 'ai', msgKey: aiMsgId, content: '' }],
+      firstAiMsgKey: aiMsgId,
+      onChange: (protocolMessages) => {
+        const aiBubbles: ChatMsg[] = protocolMessages
+          .filter((message) => message.role === 'ai')
+          .map((message) => ({
+            id: message.msgKey,
+            role: 'ai',
+            type: 'text',
+            text: message.content || '',
+          }))
+        const last = aiBubbles[aiBubbles.length - 1]
+        this.setData({
+          messages: [...messagesBeforeAiReply, ...aiBubbles],
+          scrollIntoId: last?.id || aiMsgId,
+        })
+      },
+    })
+    this._activeAiStream = protocolStream
+
     SkinDiaryApi.skinDiaryChat(text, {
       onData: (chunk: string) => {
-        // 追加到最后一条 AI 消息
-        const messages = this.data.messages
-        const idx = messages.findIndex((m) => m.id === aiMsgId)
-        if (idx === -1) return
-        const updated = [...messages]
-        updated[idx] = { ...updated[idx], text: (updated[idx].text ?? '') + chunk }
-        this.setData({ messages: updated, scrollIntoId: aiMsgId })
+        protocolStream.feed(chunk)
       },
       onDone: () => {
-        this.setData({ streaming: false })
+        protocolStream.flush()
+        this._activeAiStream = null
+        this.setData({ streaming: false }, () => {
+          this._flushRealtimeMessageSync()
+        })
         bumpChatListActivityForConversationType('skin-diary')
       },
       onError: (err: unknown) => {
         console.error('[skin-diary/chat] SSE 失败', err)
+        protocolStream.destroy()
+        this._activeAiStream = null
         // 将 AI 占位 bubble 改为错误提示
         const messages = this.data.messages
         const idx = messages.findIndex((m) => m.id === aiMsgId)
@@ -547,10 +621,12 @@ Page({
           updated[idx] = { ...updated[idx], text: '发送失败，请点击重试' }
           this.setData({ messages: updated, streaming: false, sendError: true }, () => {
             this._refreshBottomLayout()
+            this._flushRealtimeMessageSync()
           })
         } else {
           this.setData({ streaming: false, sendError: true }, () => {
             this._refreshBottomLayout()
+            this._flushRealtimeMessageSync()
           })
         }
       },
@@ -741,6 +817,17 @@ Page({
 
   /** NavBar 右侧 → 按钮 → 跳转状态页（Story 2.2） */
   onNavigateToStatus() {
-    wx.switchTab({ url: '/pages/skin-diary/index' })
+    const url = skinDiaryChatEntryRoute(this.data.diaryRecordId)
+    if (!url) {
+      wx.showToast({ title: '暂无可查看的肌肤日记', icon: 'none' })
+      return
+    }
+    wx.navigateTo({
+      url,
+      fail: (err) => {
+        console.error('[skin-diary/chat] open diary detail failed', err)
+        wx.showToast({ title: '暂时无法打开肌肤日记', icon: 'none' })
+      },
+    })
   },
 })

@@ -350,13 +350,13 @@ Page({
   },
 
   onHistoryItemTap(e: WechatMiniprogram.TouchEvent) {
-    const { historyRecordId } = e.currentTarget.dataset as { historyRecordId?: number }
+    const { historyRecordId } = e.currentTarget.dataset as { historyRecordId?: string | number }
     if (!historyRecordId) {
       wx.showToast({ title: '这条历史记录暂时无法打开，请稍后重试', icon: 'none' })
       return
     }
 
-    const record = this._historyItems.find((item) => item.historyRecordId === Number(historyRecordId))
+    const record = this._historyItems.find((item) => String(item.historyRecordId) === String(historyRecordId))
     setPendingSkinDiaryHistoryRecord(record ?? null)
     wx.navigateTo({
       url: `/pages/skin-diary-history-detail/index?historyRecordId=${historyRecordId}`,

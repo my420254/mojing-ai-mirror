@@ -683,6 +683,14 @@
 // 魔镜精灵输入框上方双生成进度入口（Figma 新手期 ui 253:5029）
 .generation-progress-strip {
   height: 41px;
+  width: 100%;
+  white-space: nowrap;
+  box-sizing: border-box;
+}
+
+.generation-progress-strip__content {
+  min-width: 100%;
+  height: 41px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -739,6 +747,10 @@
   border-color: #d77c8f;
 }
 
+.generation-progress-pill--cabinet .generation-progress-pill__ring {
+  border-color: #c9825f;
+}
+
 .generation-progress-pill__ring-dot {
   width: 4px;
   height: 4px;
@@ -752,6 +764,10 @@
 
 .generation-progress-pill--diary .generation-progress-pill__ring-dot {
   background: #d77c8f;
+}
+
+.generation-progress-pill--cabinet .generation-progress-pill__ring-dot {
+  background: #c9825f;
 }
 
 .generation-progress-pill__body {
@@ -789,6 +805,10 @@
 
 .generation-progress-pill--diary .generation-progress-pill__bar {
   background: linear-gradient(90deg, #ffb2c2 0%, #f3cfcb 100%);
+}
+
+.generation-progress-pill--cabinet .generation-progress-pill__bar {
+  background: linear-gradient(90deg, #e9a27c 0%, #f0c9b2 100%);
 }
 
 .generation-progress-pill__chevron {

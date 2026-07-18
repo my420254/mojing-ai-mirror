@@ -1,5 +1,6 @@
 import DeviceApi, { type DeviceCommandStatusData, type DeviceStatusData } from '../../api/device'
 import { FIGMA_DEVICE_MIRROR_HERO, FLOW_FAILURE_GENIE_ILLUSTRATION } from '../../constants/figma-assets'
+import { deviceRealtimeManager, type DeviceCommandRealtimeData } from '../../utils/device-realtime-manager'
 
 const MIRROR_SRC = FIGMA_DEVICE_MIRROR_HERO
 const STAT_MAGIC_SRC = '/assets/images/device_detail_stat_magic.svg'
@@ -329,10 +330,6 @@ function buildParamsAfterSliderMove(
   })
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms))
-}
-
 function getErrorMessage(e: unknown): string {
   if (e instanceof Error) return e.message
   if (typeof e === 'string') return e
@@ -344,29 +341,36 @@ function getErrorMessage(e: unknown): string {
 }
 
 async function waitCommandFinished(commandId: string): Promise<void> {
-  const MAX_ATTEMPTS = 12
-  for (let i = 0; i < MAX_ATTEMPTS; i++) {
+  let realtime: DeviceCommandRealtimeData | null = null
+  try {
+    realtime = await deviceRealtimeManager.waitForCommand(commandId)
+  } catch {
+    // WSS 断线、页面恢复或实时事件丢失时只查询一次，不进入轮询。
     const res = await DeviceApi.getCommandStatus(commandId, {
       showLoading: false,
       showError: false,
     })
-    if (res.code !== 0 || !res.data) {
-      await sleep(700)
-      continue
-    }
+    if (res.code !== 0 || !res.data) throw new Error('无法恢复设备命令结果，请重试')
     const st = res.data.status
-    if (st === 'ack_success') {
-      return
-    }
-    if (st === 'ack_failed') {
-      throw new Error(res.data.errorMsg || '设备执行失败')
-    }
-    if (st === 'timeout') {
-      throw new Error(res.data.errorMsg || '设备响应超时')
-    }
-    await sleep(700)
+    if (st === 'ack_success') return
+    if (st === 'ack_failed' || st === 'publish_failed') throw new Error(res.data.errorMsg || '设备执行失败')
+    if (st === 'timeout') throw new Error(res.data.errorMsg || '设备响应超时')
+    throw new Error('设备命令仍在执行，请稍后查看')
   }
-  throw new Error('设备响应超时，请重试')
+  if (realtime.status === 'ack_success') return
+  if (realtime.status === 'ack_failed' || realtime.status === 'publish_failed') {
+    throw new Error(realtime.errorMessage || realtime.message || '设备执行失败')
+  }
+  if (realtime.status === 'timeout') throw new Error(realtime.errorMessage || '设备响应超时')
+  throw new Error('设备命令结果异常，请重试')
+}
+
+async function prepareDeviceRealtime(): Promise<void> {
+  try {
+    await deviceRealtimeManager.connect()
+  } catch (error) {
+    console.warn('[device-detail] 实时通道预连接失败，本次命令将使用单次 GET 兜底', error)
+  }
 }
 
 Page({
@@ -453,6 +457,9 @@ Page({
   },
 
   onShow() {
+    void deviceRealtimeManager.connect().catch((error) => {
+      console.warn('[device-detail] 设备实时通道暂不可用，将在命令结束时单次查询恢复', error)
+    })
     if (this.data.deviceId > 0 && !this.data.detailLoadFailed) {
       this.restoreSlidersFromLocalSnapshot()
       void this.refreshDeviceRealtimeStatus()
@@ -648,6 +655,7 @@ Page({
     })
 
     try {
+      await prepareDeviceRealtime()
       if (idx === 0) {
         const payload = { percentage: Math.round(val) }
         const res = await DeviceApi.lightBrightnessSet(
@@ -718,6 +726,7 @@ Page({
     })
     wx.showLoading({ title: '发送拍照指令…', mask: true })
     try {
+      await prepareDeviceRealtime()
       const res = await DeviceApi.capturePhoto(
         {
           deviceId,

@@ -1,5 +1,10 @@
-import type { ChipVO, HistoryListItem, StepVO } from '../../api/skin-diary'
-import { extractZoneLabel } from '../../api/skin-diary'
+import SkinDiaryApi, {
+  extractZoneLabel,
+  toHistoryListItem,
+  type ChipVO,
+  type HistoryListItem,
+  type StepVO,
+} from '../../api/skin-diary'
 import {
   SKIN_DIARY_ICON_CONCERN,
   SKIN_DIARY_ICON_FLUCTUATING,
@@ -304,11 +309,7 @@ Page({
       return
     }
 
-    this._missingRecordTimer = setTimeout(() => {
-      if (this.data.viewState === 'loading' && !this.data.record) {
-        this._setViewState('missing-record')
-      }
-    }, 80)
+    void this._fetchRecord(historyRecordId)
   },
 
   onUnload() {
@@ -364,6 +365,33 @@ Page({
       previewCaptions: [],
       previewCaptionTexts: [],
     })
+  },
+
+  async _fetchRecord(historyRecordId: string) {
+    try {
+      const res = await SkinDiaryApi.getDetail(historyRecordId, {
+        showLoading: false,
+        showError: false,
+      })
+      if (res.code !== 0 || !res.data) {
+        this._setViewState('missing-record')
+        return
+      }
+      const record = toHistoryListItem({
+        id: res.data.id || historyRecordId,
+        analyzedAt: res.data.analyzedAt,
+        state: res.data.state,
+        stateLabel: res.data.stateLabel,
+        summary: res.data.summary,
+        chips: res.data.chips,
+        morningSteps: res.data.morningSteps,
+        eveningSteps: res.data.eveningSteps,
+      })
+      this._applyRecord(record)
+    } catch (err) {
+      console.error('[skin-diary-history-detail] fetch detail failed', err)
+      this._setViewState('missing-record')
+    }
   },
 
   _applyRecord(record: HistoryListItem | null) {

@@ -244,32 +244,37 @@
       <text class="view-full-report-btn__label">查看完整报告</text>
       <image class="view-full-report-btn__arrow-img" src="../../assets/icons/view-full-report-chevron.svg" mode="aspectFit" />
     </view>
-    <view
+    <scroll-view
       wx:if="{{type === 'genie' && !genieChatNeedLogin && generationProgressCards.length}}"
       class="generation-progress-strip"
+      scroll-x
+      enhanced
+      show-scrollbar="{{false}}"
     >
-      <view
-        wx:for="{{generationProgressCards}}"
-        wx:key="kind"
-        class="generation-progress-hit"
-        data-kind="{{item.kind}}"
-        bindtap="onGenerationProgressTap"
-        hover-class="generation-progress-hit--pressed"
-      >
-        <view class="generation-progress-pill generation-progress-pill--{{item.tone}}">
-          <view class="generation-progress-pill__ring">
-            <view class="generation-progress-pill__ring-dot"></view>
-          </view>
-          <view class="generation-progress-pill__body">
-            <text class="generation-progress-pill__label">{{item.label}}</text>
-            <view class="generation-progress-pill__track">
-              <view class="generation-progress-pill__bar" style="width: {{item.progress}}%;"></view>
+      <view class="generation-progress-strip__content">
+        <view
+          wx:for="{{generationProgressCards}}"
+          wx:key="kind"
+          class="generation-progress-hit"
+          data-kind="{{item.kind}}"
+          bindtap="onGenerationProgressTap"
+          hover-class="{{item.interactive ? 'generation-progress-hit--pressed' : 'none'}}"
+        >
+          <view class="generation-progress-pill generation-progress-pill--{{item.tone}}">
+            <view class="generation-progress-pill__ring">
+              <view class="generation-progress-pill__ring-dot"></view>
             </view>
+            <view class="generation-progress-pill__body">
+              <text class="generation-progress-pill__label">{{item.label}}</text>
+              <view class="generation-progress-pill__track">
+                <view class="generation-progress-pill__bar" style="width: {{item.progress}}%;"></view>
+              </view>
+            </view>
+            <text wx:if="{{item.interactive}}" class="generation-progress-pill__chevron">›</text>
           </view>
-          <text class="generation-progress-pill__chevron">›</text>
         </view>
       </view>
-    </view>
+    </scroll-view>
     <view class="input-card {{type === 'genie' ? 'input-card--genie' : ''}}">
       <view wx:if="{{pendingImages.length > 0}}" class="pending-images">
         <scroll-view class="pending-images__scroll" scroll-x>

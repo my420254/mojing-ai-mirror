@@ -5,6 +5,8 @@
   "scripts": {
     "dev": "node scripts/weapp-cli.cjs dev",
     "build": "node scripts/weapp-cli.cjs build",
+    "test:realtime": "node --test tests/*.test.cjs",
+    "test:task-realtime": "node --test tests/task-realtime-manager.test.cjs",
     "postinstall": "weapp-tw patch"
   },
   "keywords": [],

@@ -1,22 +1,12 @@
 /**
- * 深度报告 API —— 对齐 AppReportController（@RequestMapping("/report")）
- * 完整路径：HTTP_BASE_URL + HTTP_API_PATH + /report/...
- *
- * 说明：ui-merge 分支里 `services/deepreport.js` 曾使用 `/report/list`、`/report/:id`，
- * 与当前后端不一致；请统一使用本文件的 `/report/*`。
+ * 深度报告 API —— HotGo `/api/mojing/deep-reports*`
+ * 页面内容保持不变，本文件只负责把 HotGo DTO 适配成现有页面使用的字段。
  */
 
 import request, {
-  HTTP_API_PATH,
-  HTTP_BASE_URL,
-  getAccessToken,
-  getTenantId,
-  getNgrokInterstitialBypassHeaders,
-  PLATFORM_HEADER,
-  TERMINAL_WECHAT_MINI_PROGRAM,
   type RequestCustom,
 } from '../utils/request'
-import { parseAndEmitSse, createUtf8StreamDecoder, type SseStreamHandlers } from './chat'
+import { ChatApi, type SseStreamHandlers } from './chat'
 
 // ---------------------------------------------------------------------------
 // Response VO（与 Java DeepReportSimpleVO / DeepReportRespVO 字段名一致）
@@ -50,13 +40,9 @@ export interface DeepReportProgressStepVO {
 export interface DeepReportProgressRespVO {
   taskId?: string
   taskType?: string
-  status?: 'running' | 'completed' | 'failed' | string
+  status?: 'requested' | 'accepted' | 'progress' | 'completed' | 'failed' | 'cancelled' | string
   stageCode?: string
   stageName?: string
-  progress?: number
-  progressPercent?: number
-  estimatedSeconds?: number
-  remainingSeconds?: number
   reportId?: string
   resultId?: string
   errorCode?: string
@@ -76,49 +62,89 @@ const defaultCustom: Partial<RequestCustom> = {
   loadingMsg: '加载中',
 }
 
+function normalizeTaskProgress(raw: unknown): DeepReportProgressRespVO | null {
+  if (!raw || typeof raw !== 'object') return null
+  const obj = raw as Record<string, unknown>
+  const task = (obj.task && typeof obj.task === 'object' ? obj.task : obj) as Record<string, unknown>
+  const taskId = String(task.taskId || task.task_id || '').trim()
+  if (!taskId) return null
+  const stageCode = String(task.stageCode || task.stage || '').trim()
+  const stageName = String(task.stageName || task.stage_label || '').trim()
+  const message = String(task.message || '').trim()
+  const contentId = String(task.contentId || task.content_id || '').trim()
+  return {
+    taskId,
+    taskType: String(task.taskType || task.task_type || '').trim(),
+    status: String(task.status || '').trim(),
+    stageCode,
+    stageName,
+    reportId: contentId || String(task.reportId || '').trim(),
+    resultId: contentId,
+    errorCode: String(task.errorCode || task.failure_code || '').trim(),
+    errorMessage: String(task.errorMessage || task.failure_message || '').trim(),
+    title: String(task.title || '').trim(),
+    statusLabel: String(task.statusLabel || task.status_label || '').trim(),
+    currentTitle: stageName || message,
+    tipLines: message ? [message] : undefined,
+    createdAt: String(task.createdAt || task.created_at || '').trim(),
+    updatedAt: String(task.updatedAt || task.updated_at || '').trim(),
+  }
+}
+
 export const DeepReportApi = {
-  /** GET /report/list?limit= */
+  /** GET /mojing/deep-reports?limit= */
   getReportList(limit = 1, custom?: Partial<RequestCustom>) {
-    return request<DeepReportSimpleVO[]>({
-      url: '/report/list',
+    return request<{ reports?: DeepReportSimpleVO[]; total?: number }>({
+      url: '/mojing/deep-reports',
       method: 'GET',
       params: { limit },
       custom: { ...defaultCustom, ...custom },
-    })
+    }).then((resp) => ({
+      ...resp,
+      data: Array.isArray(resp.data?.reports) ? resp.data.reports : [],
+    }))
   },
 
-  /** GET /report/{reportId} */
+  /** GET /mojing/deep-reports/{reportId} */
   getReport(reportId: string, custom?: Partial<RequestCustom>) {
     return request<DeepReportRespVO>({
-      url: `/report/${encodeURIComponent(reportId)}`,
+      url: `/mojing/deep-reports/${encodeURIComponent(reportId)}`,
       method: 'GET',
       custom: { ...defaultCustom, ...custom },
     })
   },
 
-  /** GET /report/unread */
+  /** GET /mojing/deep-reports?readStatus=0 */
   getUnreadReports(custom?: Partial<RequestCustom>) {
-    return request<DeepReportSimpleVO[]>({
-      url: '/report/unread',
+    return request<{ reports?: DeepReportSimpleVO[] }>({
+      url: '/mojing/deep-reports',
       method: 'GET',
+      params: { readStatus: 0 },
       custom: { ...defaultCustom, ...custom },
-    })
+    }).then((resp) => ({
+      ...resp,
+      data: Array.isArray(resp.data?.reports) ? resp.data.reports : [],
+    }))
   },
 
-  /** GET /report/latest — 最新未读（弹窗等） */
+  /** GET /mojing/deep-reports?limit=1 — 最新报告 */
   getLatestUnreadReport(custom?: Partial<RequestCustom>) {
-    return request<DeepReportSimpleVO | null>({
-      url: '/report/latest',
+    return request<{ reports?: DeepReportSimpleVO[] }>({
+      url: '/mojing/deep-reports',
       method: 'GET',
+      params: { limit: 1 },
       custom: { ...defaultCustom, ...custom },
-    })
+    }).then((resp) => ({
+      ...resp,
+      data: Array.isArray(resp.data?.reports) && resp.data.reports.length > 0 ? resp.data.reports[0] : null,
+    }))
   },
 
-  /** PUT /report/{reportId}/read */
+  /** POST /mojing/deep-reports/{reportId}/read */
   markAsRead(reportId: string, custom?: Partial<RequestCustom>) {
     return request<boolean>({
-      url: `/report/${encodeURIComponent(reportId)}/read`,
-      method: 'PUT',
+      url: `/mojing/deep-reports/${encodeURIComponent(reportId)}/read`,
+      method: 'POST',
       custom: {
         showLoading: false,
         showSuccess: false,
@@ -128,20 +154,32 @@ export const DeepReportApi = {
     })
   },
 
-  /** GET /report/progress — 当前用户最新深度报告生成进度 */
+  /** GET /mojing/tasks/{taskId} — 当前深度报告生成进度 */
   getProgress(reportIdOrCustom?: string | Partial<RequestCustom>, custom?: Partial<RequestCustom>) {
-    const reportId = typeof reportIdOrCustom === 'string' ? reportIdOrCustom.trim() : ''
+    const taskId = typeof reportIdOrCustom === 'string' ? reportIdOrCustom.trim() : ''
     const customOptions = typeof reportIdOrCustom === 'string' ? custom : reportIdOrCustom
-    return request<DeepReportProgressRespVO | null>({
-      url: '/report/progress',
+    return request<unknown>({
+      url: taskId ? `/mojing/tasks/${encodeURIComponent(taskId)}` : '/mojing/tasks',
       method: 'GET',
-      params: reportId ? { reportId } : undefined,
+      params: taskId ? undefined : { limit: 20 },
       custom: {
         showLoading: false,
         showSuccess: false,
         showError: false,
         ...customOptions,
       },
+    }).then((resp) => {
+      const taskEnvelope = resp.data as { task?: unknown; tasks?: Array<Record<string, unknown>> } | undefined
+      const raw = taskId
+        ? (taskEnvelope?.task || resp.data)
+        : (taskEnvelope?.tasks || []).find((item) => {
+          const type = String(item.task_type || item.taskType || '').trim()
+          return type === 'deep_report' || type === 'deep_research'
+        })
+      return {
+        ...resp,
+        data: normalizeTaskProgress(raw),
+      }
     })
   },
 }
@@ -162,97 +200,72 @@ export interface DeepReportChatInitRespVO {
   recentMessages: DeepReportChatMessage[]
 }
 
-const DEEP_REPORT_CHAT_INIT_PATH = '/deep-report/chat/init'
-const DEEP_REPORT_CHAT_SEND_PATH = '/deep-report/chat/message/send'
-const DEEP_REPORT_SSE_TIMEOUT_MS = 300_000
+const DEEP_REPORT_CHAT_SESSION_STORAGE_PREFIX = 'mojing-deep-report-chat-session:'
 
-function buildDeepReportApiUrl(path: string): string {
-  return `${HTTP_BASE_URL.replace(/\/$/, '')}${HTTP_API_PATH}${path}`
+function deepReportChatSessionStorageKey(reportId?: string): string {
+  return `${DEEP_REPORT_CHAT_SESSION_STORAGE_PREFIX}${reportId?.trim() || 'latest'}`
 }
 
-function buildDeepReportSseHeaders(): Record<string, string> {
-  const headers: Record<string, string> = {
-    ...getNgrokInterstitialBypassHeaders(),
-    Accept: 'text/event-stream, */*',
-    'Content-Type': 'application/json;charset=UTF-8',
-    platform: PLATFORM_HEADER,
-    terminal: String(TERMINAL_WECHAT_MINI_PROGRAM),
-    'tenant-id': getTenantId(),
+async function ensureDeepReportConversation(reportId?: string): Promise<string> {
+  const key = deepReportChatSessionStorageKey(reportId)
+  try {
+    const existing = wx.getStorageSync(key)
+    if (typeof existing === 'string' && existing.trim()) return existing.trim()
+  } catch {
+    /* ignore */
   }
-  const token = getAccessToken()
-  if (token) {
-    headers.Authorization = token.startsWith('Bearer ') ? token : `Bearer ${token}`
+
+  const createRes = await ChatApi.createSession(
+    { type: 2, title: reportId ? '深度报告对话' : '最新深度报告对话' },
+    { showLoading: false, showError: false, auth: true },
+  )
+  const sessionId = createRes.code === 0 ? createRes.data?.sessionId || '' : ''
+  if (!sessionId) {
+    throw new Error(createRes.msg || '创建深度报告对话失败')
   }
-  return headers
+  try {
+    wx.setStorageSync(key, sessionId)
+  } catch {
+    /* ignore */
+  }
+  return sessionId
 }
 
 export const DeepReportChatApi = {
-  /** GET /deep-report/chat/init — 返回 conversationId 和历史消息 */
-  init(): Promise<DeepReportChatInitRespVO> {
-    return request<DeepReportChatInitRespVO>({
-      url: DEEP_REPORT_CHAT_INIT_PATH,
-      method: 'GET',
-      custom: { showLoading: false, showError: false },
-    }).then((res) => (res as { data: DeepReportChatInitRespVO }).data)
+  /** 复用 HotGo deep_report 会话，返回 conversationId 和历史消息 */
+  async init(options: { reportId?: string } = {}): Promise<DeepReportChatInitRespVO> {
+    const conversationId = await ensureDeepReportConversation(options.reportId)
+    const histRes = await ChatApi.getHistory(
+      { sessionId: conversationId, pageNo: 1, pageSize: 40 },
+      { showLoading: false, showError: false, auth: true },
+    )
+    const recentMessages = histRes.code === 0 && Array.isArray(histRes.data?.list)
+      ? histRes.data.list.map((item) => ({
+          role: item.senderType === 'user' ? 'user' : 'assistant',
+          content: item.content || '',
+        })).filter((item) => item.content)
+      : []
+    return { conversationId, recentMessages }
   },
 
   /**
-   * POST /deep-report/chat/message/send — SSE 流式
+   * POST /mojing/chat/sessions/{sessionId}/send — SSE 流式
    * @param message  用户消息文本
    * @param options  可选项；传入 reportId 时 Agent 只解读这一份报告，不传则读最新一份
    * @param handlers SSE 事件回调
    */
-  sendMessageStream(
+  async sendMessageStream(
     message: string,
     options: { reportId?: string } = {},
     handlers: SseStreamHandlers = {},
   ): Promise<void> {
-    const { reportId } = options
-    const { onData, onDone, onError } = handlers
-    const url = buildDeepReportApiUrl(DEEP_REPORT_CHAT_SEND_PATH)
-    const headers = buildDeepReportSseHeaders()
-    const payload: Record<string, string> = { message }
-    if (reportId && reportId.trim()) {
-      payload.reportId = reportId.trim()
-    }
-
-    return new Promise((resolve, reject) => {
-      try {
-        const utf8 = createUtf8StreamDecoder()
-        let buf = ''
-        const task = wx.request({
-          url,
-          method: 'POST',
-          data: payload,
-          header: headers,
-          enableChunked: true,
-          enableHttp2: false,
-          enableQuic: false,
-          responseType: 'arraybuffer',
-          timeout: DEEP_REPORT_SSE_TIMEOUT_MS,
-          success(res) {
-            try {
-              if (res && typeof res.statusCode === 'number' && res.statusCode >= 400) {
-                const err = new Error(`HTTP ${res.statusCode}`)
-                onError?.(err); reject(err); return
-              }
-              if (res?.data) {
-                const all = typeof res.data === 'string'
-                  ? res.data : utf8.decode(res.data as ArrayBuffer, true)
-                buf += all
-                buf = parseAndEmitSse(buf, onData, onDone, undefined)
-              }
-            } catch (e) { onError?.(e) }
-            onDone?.(); resolve()
-          },
-          fail(err) { onError?.(err); reject(err) },
-        })
-        task.onChunkReceived((res) => {
-          buf += utf8.decode(res.data, false)
-          buf = parseAndEmitSse(buf, onData, onDone, undefined)
-        })
-      } catch (e) { onError?.(e); reject(e) }
-    })
+    const conversationId = await ensureDeepReportConversation(options.reportId)
+    return ChatApi.sendMessageStream({
+      sessionId: conversationId,
+      messageType: 'text',
+      content: message,
+      reportId: options.reportId,
+    }, handlers)
   },
 }
 

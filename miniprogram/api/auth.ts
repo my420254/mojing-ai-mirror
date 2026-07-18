@@ -12,6 +12,7 @@
  * - 当 `result.code === 0` 时，`request.ts` 会自动执行 `wx.setStorageSync('token', accessToken)`（及 refresh-token）；后续请求自动携带 `Authorization: Bearer ...`。
  */
 
+import { ACCEPTANCE_VERIFICATION_CODE } from '../config/api'
 import request, { type ApiResponse, type RequestCustom } from '../utils/request'
 
 // ---------------------------------------------------------------------------
@@ -119,6 +120,71 @@ export interface MojingAuthWeixinMiniAppLoginReq {
   phoneCode: string
   loginCode: string
   state: string
+}
+
+export interface MojingAuthSendVerificationCodeRespData {
+  eventId?: string
+  targetType?: string
+  target?: string
+  scene?: string
+  expiresAt?: string
+}
+
+type AnyRecord = Record<string, unknown>
+
+function asRecord(value: unknown): AnyRecord {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as AnyRecord
+    : {}
+}
+
+function unwrapHotGoResult(value: unknown): AnyRecord {
+  const root = asRecord(value)
+  const result = asRecord(root.result)
+  return Object.keys(result).length > 0 ? result : root
+}
+
+function stringValue(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined
+}
+
+function normalizeMojingAuthLoginResponse(
+  resp: ApiResponse<unknown>,
+): ApiResponse<MojingAuthLoginRespData> {
+  const result = unwrapHotGoResult(resp.data)
+  const user = asRecord(result.user)
+  const profile = asRecord(user.profile)
+  const identity = asRecord(user.identity_summary)
+  const accessToken = stringValue(result.accessToken) || stringValue(result.access_token) || ''
+  const refreshToken = stringValue(result.refreshToken) || stringValue(result.refresh_token) || ''
+  return {
+    ...resp,
+    data: {
+      userId: Number(user.user_id) || 0,
+      accessToken,
+      refreshToken,
+      expiresTime: stringValue(result.access_expires_at) || stringValue(result.expiresTime) || '',
+      nickname: stringValue(profile.nickname),
+      avatar: stringValue(profile.avatar_url),
+      mobile: stringValue(identity.mobile_masked),
+    },
+  }
+}
+
+function normalizeSendVerificationResponse(
+  resp: ApiResponse<unknown>,
+): ApiResponse<MojingAuthSendVerificationCodeRespData> {
+  const result = unwrapHotGoResult(resp.data)
+  return {
+    ...resp,
+    data: {
+      eventId: stringValue(result.event_id),
+      targetType: stringValue(result.target_type),
+      target: stringValue(result.target),
+      scene: stringValue(result.scene),
+      expiresAt: stringValue(result.expires_at),
+    },
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -241,19 +307,43 @@ export const MemberAuth = {
 // ---------------------------------------------------------------------------
 
 export const MojingAuth = {
+  /** POST /mojing/auth/verification-codes/send */
+  sendVerificationCode(mobile: string, scene = 'login', customOverrides?: Partial<RequestCustom>) {
+    return request<unknown>({
+      url: '/mojing/auth/verification-codes/send',
+      method: 'POST',
+      data: {
+        target_type: 'phone',
+        target: mobile,
+        scene,
+        code: ACCEPTANCE_VERIFICATION_CODE,
+      },
+      custom: {
+        loadingMsg: '发送中',
+        showSuccess: true,
+        successMsg: '验证码已发送',
+        ...customOverrides,
+      },
+    }).then(normalizeSendVerificationResponse)
+  },
+
   /** POST /mojing/auth/register-by-mobile */
   registerByMobile(data: MojingAuthRegisterByMobileReq) {
-    return request<MojingAuthLoginRespData>({
-      url: '/mojing/auth/register-by-mobile',
+    return request<unknown>({
+      url: '/mojing/auth/phone-code-login',
       method: 'POST',
-      data: { ...data },
+      data: {
+        phone: data.mobile,
+        code: data.code,
+        client_platform: 'wechat_miniprogram',
+      },
       custom: {
         showLoading: true,
         loadingMsg: '注册中',
         showSuccess: true,
         successMsg: '注册成功',
       },
-    })
+    }).then(normalizeMojingAuthLoginResponse)
   },
 
   /**
@@ -261,10 +351,14 @@ export const MojingAuth = {
    * @param customOverrides 页面自行 showLoading/toast 时可传 { showLoading: false, showError: false, showSuccess: false }
    */
   loginBySms(data: MojingAuthLoginBySmsReq, customOverrides?: Partial<RequestCustom>) {
-    return request<MojingAuthLoginRespData>({
-      url: '/mojing/auth/login-by-sms',
+    return request<unknown>({
+      url: '/mojing/auth/phone-code-login',
       method: 'POST',
-      data: { ...data },
+      data: {
+        phone: data.mobile,
+        code: data.code,
+        client_platform: 'wechat_miniprogram',
+      },
       custom: {
         showLoading: true,
         loadingMsg: '登录中',
@@ -272,7 +366,7 @@ export const MojingAuth = {
         successMsg: '登录成功',
         ...customOverrides,
       },
-    })
+    }).then(normalizeMojingAuthLoginResponse)
   },
 
   /**
@@ -285,10 +379,14 @@ export const MojingAuth = {
     data: MojingAuthWeixinMiniAppLoginReq,
     customOverrides?: Partial<RequestCustom>,
   ) {
-    return request<MojingAuthLoginRespData>({
-      url: '/mojing/auth/weixin-mini-app-login',
+    return request<unknown>({
+      url: '/mojing/auth/wechat-miniprogram-login',
       method: 'POST',
-      data: { ...data },
+      data: {
+        code: data.loginCode,
+        client_platform: 'wechat_miniprogram',
+        client_id: data.state,
+      },
       custom: {
         showLoading: true,
         loadingMsg: '登录中',
@@ -296,7 +394,7 @@ export const MojingAuth = {
         successMsg: '登录成功',
         ...customOverrides,
       },
-    })
+    }).then(normalizeMojingAuthLoginResponse)
   },
 }
 
