@@ -119,7 +119,7 @@ class ContextProviderTests(unittest.IsolatedAsyncioTestCase):
             tenant_key="tenant_a",
         )
 
-        messages = await builder.build(
+        messages = await builder.build_chat_projection(
             [UserMessage("hello")],
             dynamic_context_sections=[
                 ContextSection(content="# Explicit Dynamic", source="test")
@@ -142,7 +142,7 @@ class ContextProviderTests(unittest.IsolatedAsyncioTestCase):
             tenant_key="tenant_a",
         )
 
-        messages = await builder.build([UserMessage("hello")])
+        messages = await builder.build_chat_projection([UserMessage("hello")])
 
         self.assertEqual(messages[1]["role"], "system")
         self.assertEqual(messages[1]["content"], "high priority")
@@ -154,7 +154,7 @@ class ContextProviderTests(unittest.IsolatedAsyncioTestCase):
     async def test_explicit_attention_packets_are_inserted_by_placement(self):
         builder = ContextBuilder(["stable"], tenant_key="tenant_a")
 
-        messages = await builder.build(
+        messages = await builder.build_chat_projection(
             [UserMessage("hello")],
             attention_packets=[
                 AttentionPacket(
@@ -187,10 +187,10 @@ class ContextProviderTests(unittest.IsolatedAsyncioTestCase):
             tenant_key="tenant_a",
         )
 
-        first = await builder.build([UserMessage("hello")])
-        second = await builder.build([UserMessage("again")])
+        first = await builder.build_chat_projection([UserMessage("hello")])
+        second = await builder.build_chat_projection([UserMessage("again")])
         provider.value = "v2"
-        third = await builder.build([UserMessage("changed")])
+        third = await builder.build_chat_projection([UserMessage("changed")])
 
         self.assertTrue(any(m.get("content") == "topic reminder v1" for m in first))
         self.assertFalse(any(m.get("content") == "topic reminder v1" for m in second))
@@ -204,10 +204,10 @@ class ContextProviderTests(unittest.IsolatedAsyncioTestCase):
             tenant_key="tenant_a",
         )
 
-        first = await builder.build([UserMessage("hello")])
-        second = await builder.build([UserMessage("again")])
+        first = await builder.build_chat_projection([UserMessage("hello")])
+        second = await builder.build_chat_projection([UserMessage("again")])
         provider.values["task_b"] = "v2"
-        third = await builder.build([UserMessage("changed")])
+        third = await builder.build_chat_projection([UserMessage("changed")])
 
         self.assertTrue(any(m.get("content") == "task_a v1" for m in first))
         self.assertTrue(any(m.get("content") == "task_b v1" for m in first))
@@ -223,9 +223,9 @@ class ContextProviderTests(unittest.IsolatedAsyncioTestCase):
             tenant_key="tenant_a",
         )
 
-        first = await builder.build([UserMessage("one")])
-        second = await builder.build([UserMessage("two")])
-        third = await builder.build([UserMessage("three")])
+        first = await builder.build_chat_projection([UserMessage("one")])
+        second = await builder.build_chat_projection([UserMessage("two")])
+        third = await builder.build_chat_projection([UserMessage("three")])
 
         self.assertTrue(any(m.get("content") == "periodic note" for m in first))
         self.assertTrue(any(m.get("content") == "periodic note" for m in second))
@@ -250,10 +250,10 @@ class ContextProviderTests(unittest.IsolatedAsyncioTestCase):
             cache_session_key="main:tenant_a",
         )
 
-        first = await first_builder.build([UserMessage("hello")])
-        second = await second_builder.build([UserMessage("again")])
+        first = await first_builder.build_chat_projection([UserMessage("hello")])
+        second = await second_builder.build_chat_projection([UserMessage("again")])
         provider.value = "v2"
-        third = await second_builder.build([UserMessage("changed")])
+        third = await second_builder.build_chat_projection([UserMessage("changed")])
 
         self.assertTrue(any(m.get("content") == "topic reminder v1" for m in first))
         self.assertFalse(any(m.get("content") == "topic reminder v1" for m in second))
@@ -274,7 +274,7 @@ class ContextProviderTests(unittest.IsolatedAsyncioTestCase):
                 tenant_key="tenant_a",
                 cache_session_key="main:tenant_a",
             )
-            return await builder.build([UserMessage(text)])
+            return await builder.build_chat_projection([UserMessage(text)])
 
         first = await build_once("one")
         second = await build_once("two")
@@ -324,7 +324,7 @@ class ContextProviderTests(unittest.IsolatedAsyncioTestCase):
         )
 
         result = await registry.execute(ToolCall(id="call_1", name="load_skill", arguments={"name": "test_scene"}))
-        messages = await builder.build([UserMessage("continue")])
+        messages = await builder.build_chat_projection([UserMessage("continue")])
 
         self.assertTrue(result.ok)
         self.assertEqual(builder.active_skill_names, ["test_scene"])

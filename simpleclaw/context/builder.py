@@ -1,4 +1,4 @@
-"""ContextBuilder — 为 LLM 组装最终消息列表。
+"""ContextBuilder — 为 LLM 组装 provider-neutral runtime items。
 
 稳定部分 / 动态部分拆分
 ------------------------
@@ -9,7 +9,7 @@
         dynamic_context_providers=[MemoryDynamicContextProvider(mysql_memory)],
         tenant_key="user_001",
     )
-    messages = await builder.build(
+    runtime_items = await builder.build_runtime_items(
         history=loop.messages,
         dynamic_context_sections=[ContextSection(content="## User Profile\n...")],
         query="用户当前消息",
@@ -22,7 +22,7 @@ import hashlib
 import json
 from typing import Any
 
-from simpleclaw.core.messages import AssistantMessage, MediaRef, ToolResultMessage, UserMessage
+from simpleclaw.core.messages import AssistantMessage, ToolResultMessage, UserMessage
 from simpleclaw.context.emission import AttentionEmissionRecord, AttentionEmissionStore, now_ms
 from simpleclaw.context.providers import (
     AttentionPacket,
@@ -31,6 +31,14 @@ from simpleclaw.context.providers import (
     ContextSection,
     DynamicContextProvider,
     StablePromptProvider,
+)
+from simpleclaw.llm.adapters.chat import runtime_items_to_chat
+from simpleclaw.runtime.items import (
+    RuntimeFunctionOutputItem,
+    RuntimeInputItem,
+    RuntimeMessageItem,
+    assistant_message_to_runtime_items,
+    chat_content_to_runtime,
 )
 from simpleclaw.skills import SkillRegistry
 
@@ -79,7 +87,7 @@ class ContextBuilder:
         return list(self._active_scene_skills)
 
     def activate_skill(self, name: str) -> str:
-        """Activate one scene skill for later ContextBuilder.build() calls.
+        """Activate one scene skill for later runtime-item builds.
 
         Returns the skill materialization mode ("observation" or "scene").
         Observation skills are not persisted as active scene state.
@@ -109,7 +117,7 @@ class ContextBuilder:
     def set_attention_emission_store(self, store: AttentionEmissionStore | None) -> None:
         self._attention_emission_store = store
 
-    async def build(
+    async def build_chat_projection(
         self,
         history: list,
         *,
@@ -118,7 +126,7 @@ class ContextBuilder:
         metadata: dict[str, Any] | None = None,
         query: str = "",
     ) -> list[dict]:
-        """构建供 LLMProvider.stream() 使用的最终消息列表。
+        """将 runtime items 显式投影成 Chat 消息，仅供测试和调试展示。
 
         Args:
             history:          ReactLoop.messages（内部 Message 对象）
@@ -128,6 +136,25 @@ class ContextBuilder:
             metadata:                provider 可读的调用方元数据，框架不解释其业务含义。
             query:            当前用户输入，用作记忆检索查询
         """
+        runtime_items = await self.build_runtime_items(
+            history,
+            dynamic_context_sections=dynamic_context_sections,
+            attention_packets=attention_packets,
+            metadata=metadata,
+            query=query,
+        )
+        return runtime_items_to_chat(runtime_items)
+
+    async def build_runtime_items(
+        self,
+        history: list,
+        *,
+        dynamic_context_sections: list[ContextSection] | None = None,
+        attention_packets: list[AttentionPacket] | None = None,
+        metadata: dict[str, Any] | None = None,
+        query: str = "",
+    ) -> list[RuntimeInputItem]:
+        """Build the provider-neutral input consumed by LLMProvider.stream()."""
         ctx = ContextBuildContext(
             history=history,
             query=query,
@@ -179,18 +206,20 @@ class ContextBuilder:
 
         full_prompt = self._SEP.join(p for p in [stable_prefix, dynamic_tail] if p)
 
-        result: list[dict] = []
+        result: list[RuntimeInputItem] = []
 
         if full_prompt:
-            result.append({
-                "role": "system",
-                "content": full_prompt,
-                "_cache_stable_prefix": stable_prefix,
-                "_cache_dynamic_tail":  dynamic_tail,
-                "_cache_tenant_key":    self._tenant_key,
-                "_cache_lane":          self._cache_lane,
-                "_cache_session_key":   self._cache_session_key,
-            })
+            result.append(RuntimeMessageItem(
+                role="system",
+                content=full_prompt,
+                metadata={
+                    "cache_stable_prefix": stable_prefix,
+                    "cache_dynamic_tail": dynamic_tail,
+                    "cache_tenant_key": self._tenant_key,
+                    "cache_lane": self._cache_lane,
+                    "cache_session_key": self._cache_session_key,
+                },
+            ))
 
         # 找到最后一条用户消息在 history 中的索引，用于插入 attention。
         last_user_idx: int | None = None
@@ -217,55 +246,39 @@ class ContextBuilder:
         ]
 
         # --- 对话历史 ---
-        tool_media_contexts: list[dict] = []
         for idx, msg in enumerate(history):
             if isinstance(msg, UserMessage):
                 # Attention 冒泡：紧贴生成点，插在最后一条用户消息之前
                 if idx == last_user_idx:
-                    result.extend(_render_attention_packets(before_last_user_packets))
+                    result.extend(_render_attention_packets_as_runtime(before_last_user_packets))
                 content = msg.content
                 if idx != last_user_idx:
                     content = _replace_historical_images(content)
-                result.append({"role": "user", "content": content})
+                metadata = {"chat_content_ref": content} if isinstance(content, list) else {}
+                result.append(RuntimeMessageItem(
+                    role="user",
+                    content=chat_content_to_runtime(content),
+                    metadata=metadata,
+                ))
 
             elif isinstance(msg, AssistantMessage):
                 if last_user_idx is not None and idx < last_user_idx and _is_followed_by_assistant(history, idx):
                     continue
-                if msg.tool_calls:
-                    result.append({
-                        "role": "assistant",
-                        "content": msg.content,
-                        "tool_calls": [
-                            {
-                                "id": tc.id,
-                                "type": "function",
-                                "function": {
-                                    "name": tc.name,
-                                    "arguments": tc.arguments,
-                                },
-                            }
-                            for tc in msg.tool_calls
-                        ],
-                    })
-                else:
-                    result.append({"role": "assistant", "content": msg.content})
+                result.extend(assistant_message_to_runtime_items(
+                    msg,
+                    message_id=f"history:assistant:{idx}",
+                ))
 
             elif isinstance(msg, ToolResultMessage):
-                result.append({
-                    "role": "tool",
-                    "tool_call_id": msg.call_id,
-                    "content": msg.content,
-                })
-                if last_user_idx is not None and idx > last_user_idx:
-                    media_context = _build_tool_media_context(msg.content, msg.media)
-                    if media_context:
-                        tool_media_contexts.append(media_context)
+                media = list(msg.media) if last_user_idx is not None and idx > last_user_idx else []
+                result.append(RuntimeFunctionOutputItem(
+                    call_id=msg.call_id,
+                    output=msg.content,
+                    media=media,
+                ))
 
-        for media_context in tool_media_contexts:
-            result.append(media_context)
-
-        result.extend(_render_attention_packets(after_history_packets))
-        result.extend(_render_attention_packets(tail_packets))
+        result.extend(_render_attention_packets_as_runtime(after_history_packets))
+        result.extend(_render_attention_packets_as_runtime(tail_packets))
 
         return result
 
@@ -446,63 +459,6 @@ def _is_followed_by_assistant(messages: list, index: int) -> bool:
     return index + 1 < len(messages) and isinstance(messages[index + 1], AssistantMessage)
 
 
-def _build_tool_media_context(tool_content: str, media: list[MediaRef]) -> dict | None:
-    """Render tool media as a model-visible multimodal observation.
-
-    Semantically this media belongs to the tool result. Some providers cannot
-    carry images inside tool/function outputs, so the framework lowers it to a
-    companion user-role multimodal message at the context boundary.
-    """
-
-    if not media:
-        return None
-
-    payload = _parse_json_object(tool_content) or {}
-    focus = str(payload.get("message_focus") or "").strip()
-    action = str(payload.get("action") or "").strip()
-    text = focus or "工具返回了新的媒体，请结合这些媒体继续完成当前任务。"
-    if action:
-        text += f"\n工具动作：{action}"
-
-    content: list[dict[str, Any]] = [{"type": "text", "text": f"【工具返回的媒体】\n{text}"}]
-    unsupported: list[str] = []
-    for item in media:
-        if item.type == "image":
-            image_url = _media_image_url(item)
-            if image_url:
-                content.append({"type": "image_url", "image_url": {"url": image_url}})
-                continue
-        unsupported.append(_summarize_media_ref(item))
-
-    if unsupported:
-        content.append({
-            "type": "text",
-            "text": "未直接注入的媒体：\n" + "\n".join(f"- {line}" for line in unsupported),
-        })
-
-    return {"role": "user", "content": content}
-
-
-def _media_image_url(media: MediaRef) -> str:
-    if media.url:
-        return str(media.url).strip()
-    data = str(media.data or "").strip()
-    if data.startswith("data:image/"):
-        return data
-    return ""
-
-
-def _summarize_media_ref(media: MediaRef) -> str:
-    parts = [f"type={media.type}"]
-    if media.media_id:
-        parts.append(f"id={media.media_id}")
-    if media.source:
-        parts.append(f"source={media.source}")
-    if media.detail:
-        parts.append(str(media.detail))
-    return " ".join(parts)
-
-
 def _has_attention_content(packet: AttentionPacket) -> bool:
     content = packet.content
     if isinstance(content, str):
@@ -510,21 +466,25 @@ def _has_attention_content(packet: AttentionPacket) -> bool:
     return bool(content)
 
 
-def _render_attention_packets(packets: list[AttentionPacket]) -> list[dict]:
-    return [_render_attention_packet(packet) for packet in packets]
+def _render_attention_packets_as_runtime(packets: list[AttentionPacket]) -> list[RuntimeMessageItem]:
+    return [_render_attention_packet_as_runtime(packet) for packet in packets]
 
 
-def _render_attention_packet(packet: AttentionPacket) -> dict:
+def _render_attention_packet_as_runtime(packet: AttentionPacket) -> RuntimeMessageItem:
     role = packet.role
     if role == "system" and isinstance(packet.content, list):
-        # Multimodal content must be rendered as user content for OpenAI-style
-        # APIs. Providers can set role="user" explicitly; this keeps the
-        # default safe for image packets.
         role = "user"
-    return {
-        "role": role,
-        "content": packet.content,
-    }
+    return RuntimeMessageItem(
+        role=role,
+        content=chat_content_to_runtime(packet.content),
+        metadata={
+            "attention_source": packet.source,
+            "attention_lifetime": packet.lifetime,
+            "attention_placement": packet.placement,
+            "attention_priority": packet.priority,
+            **dict(packet.metadata or {}),
+        },
+    )
 
 
 def _attention_packet_key(packet: AttentionPacket) -> str:
@@ -564,11 +524,3 @@ def _attention_packet_interval(packet: AttentionPacket) -> int:
         return max(1, int(raw))
     except (TypeError, ValueError):
         return 1
-
-
-def _parse_json_object(content: str) -> dict[str, Any] | None:
-    try:
-        value = json.loads(content)
-    except Exception:
-        return None
-    return value if isinstance(value, dict) else None

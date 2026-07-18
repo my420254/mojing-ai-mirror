@@ -16,6 +16,7 @@ from datetime import datetime
 
 from simpleclaw.core.messages import AssistantMessage, UserMessage
 from simpleclaw.llm.chunks import TextChunk
+from simpleclaw.runtime.items import RuntimeMessageItem
 
 from Mojing.agent.memory.memory_extract import (
     _SKIN_MEMORY_CURSOR_BLOCK,
@@ -126,7 +127,8 @@ class _CapturingLLM:
         self.prompts: list[str] = []
 
     async def stream_with_retry(self, messages, **kwargs):
-        self.prompts.append(messages[0]["content"])
+        assert isinstance(messages[0], RuntimeMessageItem)
+        self.prompts.append(messages[0].content)
         payload = {
             "memory_actions": [{
                 "action": "create",

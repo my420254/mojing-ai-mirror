@@ -2,6 +2,7 @@ import pytest
 
 from Mojing.agent.background.cold_path import _llm_complete_system_user
 from simpleclaw.llm.chunks import TextChunk
+from simpleclaw.runtime.items import RuntimeMessageItem
 
 
 class _FakePrefixLLM:
@@ -35,11 +36,14 @@ async def test_cold_path_uses_prefix_cache_messages():
     assert call["temperature"] == 0.0
 
     system_message, user_message = call["messages"]
-    assert system_message["role"] == "system"
-    assert system_message["content"] == "system prompt"
-    assert system_message["_cache_stable_prefix"] == "system prompt"
-    assert system_message["_cache_dynamic_tail"] == ""
-    assert system_message["_cache_tenant_key"] == "__cold_path__"
-    assert system_message["_cache_session_key"] == "__shared__"
-    assert system_message["_cache_lane"] == "cold_path"
-    assert user_message == {"role": "user", "content": "dynamic payload"}
+    assert isinstance(system_message, RuntimeMessageItem)
+    assert system_message.role == "system"
+    assert system_message.content == "system prompt"
+    assert system_message.metadata["cache_stable_prefix"] == "system prompt"
+    assert system_message.metadata["cache_dynamic_tail"] == ""
+    assert system_message.metadata["cache_tenant_key"] == "__cold_path__"
+    assert system_message.metadata["cache_session_key"] == "__shared__"
+    assert system_message.metadata["cache_lane"] == "cold_path"
+    assert isinstance(user_message, RuntimeMessageItem)
+    assert user_message.role == "user"
+    assert user_message.content == "dynamic payload"

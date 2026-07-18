@@ -35,6 +35,13 @@ from simpleclaw.core.events import DoneEvent, ErrorEvent, TextEvent, ToolResultE
 from simpleclaw.core.loop import _build_user_content
 from simpleclaw.core.messages import AssistantMessage, MediaRef, ToolCall, UserMessage
 from simpleclaw.context import AttentionPacket
+from simpleclaw.runtime.items import (
+    RuntimeContentBlock,
+    RuntimeFunctionCallItem,
+    RuntimeFunctionOutputItem,
+    RuntimeInputItem,
+    RuntimeMessageItem,
+)
 
 from Mojing.api.composition import build_container
 from Mojing.agent.shared.capabilities import capabilities_from_device_context
@@ -2981,7 +2988,7 @@ def _summarize_attention_packet(packet: AttentionPacket) -> dict[str, Any]:
 
 
 def _summarize_prompt_messages(
-    messages: list[dict[str, Any]],
+    messages: list[Any],
     *,
     call_no: int,
     max_chars: int,
@@ -3004,13 +3011,15 @@ def _summarize_prompt_messages(
                 or "【已发送给用户的接话短句】" in joined
                 or "【本轮已经发送给用户的开场白】" in joined
             ),
-            "fetched_historical_image": "【系统补充的历史图片】" in joined,
         },
         "messages": rendered,
     }
 
 
-def _summarize_prompt_message(idx: int, msg: dict[str, Any], *, max_chars: int) -> dict[str, Any]:
+def _summarize_prompt_message(idx: int, msg: Any, *, max_chars: int) -> dict[str, Any]:
+    if _is_runtime_prompt_item(msg):
+        return _summarize_runtime_prompt_item(idx, msg, max_chars=max_chars)
+
     role = str(msg.get("role") or "")
     content = msg.get("content")
     text = _prompt_content_to_text(content)
@@ -3048,6 +3057,111 @@ def _summarize_prompt_message(idx: int, msg: dict[str, Any], *, max_chars: int) 
             for call in tool_calls
         ]
     return item
+
+
+def _is_runtime_prompt_item(item: Any) -> bool:
+    return isinstance(item, (
+        RuntimeMessageItem,
+        RuntimeFunctionCallItem,
+        RuntimeFunctionOutputItem,
+    ))
+
+
+def _summarize_runtime_prompt_item(
+    idx: int,
+    item: RuntimeInputItem,
+    *,
+    max_chars: int,
+) -> dict[str, Any]:
+    if isinstance(item, RuntimeMessageItem):
+        text = _runtime_content_to_text(item.content)
+        out: dict[str, Any] = {
+            "idx": idx,
+            "role": item.role,
+            "item_type": item.item_type,
+            "content_kind": _runtime_content_kind(item.content),
+            "text_chars": len(text),
+            "text_preview": _truncate_debug_text(text, max_chars),
+            "text_full": text,
+        }
+        if item.role == "system":
+            metadata = item.metadata or {}
+            stable_prefix = str(metadata.get("cache_stable_prefix") or "")
+            dynamic_tail = str(metadata.get("cache_dynamic_tail") or "")
+            out["stable_prefix_chars"] = len(stable_prefix)
+            out["dynamic_tail_chars"] = len(dynamic_tail)
+            out["stable_prefix_preview"] = _truncate_debug_text(stable_prefix, max_chars)
+            out["stable_prefix_full"] = stable_prefix
+            out["dynamic_tail_preview"] = _truncate_debug_text(dynamic_tail, max_chars)
+            out["dynamic_tail_full"] = dynamic_tail
+        return out
+
+    if isinstance(item, RuntimeFunctionCallItem):
+        return {
+            "idx": idx,
+            "role": "assistant",
+            "item_type": item.item_type,
+            "content_kind": "function_call",
+            "text_chars": len(item.content or ""),
+            "text_preview": _truncate_debug_text(item.content or "", max_chars),
+            "text_full": item.content or "",
+            "tool_calls": [{
+                "id": item.call_id,
+                "name": item.name,
+                "arguments": json.dumps(item.arguments, ensure_ascii=False, default=str),
+            }],
+        }
+
+    text = str(item.output or "")
+    out = {
+        "idx": idx,
+        "role": "tool",
+        "item_type": item.item_type,
+        "tool_call_id": item.call_id,
+        "content_kind": "function_call_output",
+        "text_chars": len(text),
+        "text_preview": _truncate_debug_text(text, max_chars),
+        "text_full": text,
+    }
+    if item.media:
+        out["media"] = [_runtime_media_ref(media) for media in item.media]
+    return out
+
+
+def _runtime_content_kind(content: str | list[RuntimeContentBlock]) -> str:
+    if isinstance(content, list):
+        return "multimodal"
+    if isinstance(content, str):
+        return "text"
+    return type(content).__name__
+
+
+def _runtime_content_to_text(content: str | list[RuntimeContentBlock]) -> str:
+    if isinstance(content, str):
+        return content
+    parts: list[str] = []
+    for block in content:
+        if block.type == "text":
+            parts.append(block.text)
+        elif block.type == "image":
+            url = block.url or block.data
+            parts.append(f"[image] {url}".strip())
+        elif block.url:
+            parts.append(f"[{block.type}] {block.url}")
+        else:
+            parts.append(f"[{block.type}] {block.detail}".strip())
+    return "\n".join(part for part in parts if part)
+
+
+def _runtime_media_ref(media: MediaRef) -> dict[str, Any]:
+    return {
+        "type": media.type,
+        "url": media.url,
+        "media_id": media.media_id,
+        "source": media.source,
+        "mime_type": media.mime_type,
+        "detail": media.detail,
+    }
 
 
 def _prompt_content_kind(content: Any) -> str:
@@ -3116,13 +3230,6 @@ _ATTENTION_REPORT_SOURCES: dict[str, dict[str, Any]] = {
             "【已发送给用户的接话短句】",
             "【本轮已经发送给用户的开场白】",
         ),
-    },
-    "fetched_historical_image": {
-        "provider": "tool_result_bridge",
-        "placement": "history",
-        "lifetime": "one_turn",
-        "priority": None,
-        "markers": ("【系统补充的历史图片】",),
     },
 }
 
@@ -3451,6 +3558,7 @@ def _compact_prompt_messages_for_report(messages: list[Any], *, full: bool) -> l
         compact_item: dict[str, Any] = {
             "idx": idx,
             "role": role,
+            "item_type": item.get("item_type"),
             "content_kind": item.get("content_kind"),
         }
         if has_main_system_cache:
@@ -3472,6 +3580,8 @@ def _compact_prompt_messages_for_report(messages: list[Any], *, full: bool) -> l
             compact_item["text_full"] = item.get("text_full")
         if has_tool_calls:
             compact_item["tool_calls"] = item.get("tool_calls")
+        if item.get("media"):
+            compact_item["media"] = item.get("media")
         compact.append(compact_item)
     return compact
 
@@ -3568,7 +3678,9 @@ def _render_prompt_capture_markdown(title: str, capture: dict[str, Any]) -> str:
     for item in messages:
         if not isinstance(item, dict):
             continue
-        lines.append(f"idx={item.get('idx')} role={item.get('role')}")
+        item_type = item.get("item_type")
+        suffix = f" type={item_type}" if item_type else ""
+        lines.append(f"idx={item.get('idx')} role={item.get('role')}{suffix}")
         if item.get("stable_prefix_full"):
             lines.append("stable_prefix_full")
             lines.append(str(item.get("stable_prefix_full") or ""))
@@ -3584,6 +3696,11 @@ def _render_prompt_capture_markdown(title: str, capture: dict[str, Any]) -> str:
             lines.append("")
             lines.append("tool_calls")
             lines.append(json.dumps(tool_calls, ensure_ascii=False, indent=2))
+        media = item.get("media") or []
+        if media:
+            lines.append("")
+            lines.append("media")
+            lines.append(json.dumps(media, ensure_ascii=False, indent=2))
         lines.append("")
     return "\n".join(lines).strip() + "\n"
 

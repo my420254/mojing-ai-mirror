@@ -75,7 +75,7 @@ class MainAgentImageStatusTest(unittest.IsolatedAsyncioTestCase):
             attention_providers=agent._attention_providers(),
             tenant_key="tenant-1",
         )
-        messages = await builder.build(
+        messages = await builder.build_chat_projection(
             [UserMessage("帮我看看这张图")],
             metadata={"image_just_uploaded": True},
             query="帮我看看这张图",

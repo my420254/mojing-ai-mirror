@@ -20,9 +20,16 @@ from typing import Any, Awaitable, Callable, TYPE_CHECKING
 
 from loguru import logger
 
-from simpleclaw.core.messages import AssistantMessage, ToolCall, ToolResultMessage, UserMessage
+from simpleclaw.core.messages import (
+    AssistantMessage,
+    ToolCall,
+    ToolResultMessage,
+    UserMessage,
+    normalize_tool_arguments,
+)
 from simpleclaw.llm.base import LLMProvider
 from simpleclaw.llm.chunks import TextChunk
+from simpleclaw.runtime.items import RuntimeMessageItem
 from simpleclaw.memory.ledger import MemorySnapshot
 from simpleclaw.memory.ledger_store import MemoryLedgerStore
 from simpleclaw.runtime.services import RuntimeServices
@@ -718,7 +725,7 @@ def _source_chunk_hash(messages: list[dict[str, Any]]) -> str:
 async def _llm_complete(llm: LLMProvider, prompt: str, max_tokens: int) -> str:
     parts: list[str] = []
     async for chunk in llm.stream_with_retry(
-        [{"role": "user", "content": prompt}],
+        [RuntimeMessageItem(role="user", content=prompt)],
         max_tokens=max_tokens,
         temperature=0.0,
     ):
@@ -798,7 +805,7 @@ def _deserialize_messages(items: list[dict[str, Any]]) -> list:
                 ToolCall(
                     id=str(tc.get("id") or ""),
                     name=str(tc.get("name") or ""),
-                    arguments=tc.get("arguments") or {},
+                    arguments=normalize_tool_arguments(tc.get("arguments")),
                 )
                 for tc in (item.get("tool_calls") or [])
                 if isinstance(tc, dict)

@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from loguru import logger
 
 from simpleclaw.llm.chunks import TextChunk
+from simpleclaw.runtime.items import RuntimeMessageItem
 
 if TYPE_CHECKING:
     from simpleclaw.llm.base import LLMProvider
@@ -133,7 +134,7 @@ class TextMemoryRetriever:
         raw = ""
         try:
             async for chunk in self._llm.stream_with_retry(
-                [{"role": "user", "content": prompt}],
+                [RuntimeMessageItem(role="user", content=prompt)],
                 max_tokens=64,
                 temperature=0.0,
             ):

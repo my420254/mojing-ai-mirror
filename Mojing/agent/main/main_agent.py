@@ -8,7 +8,7 @@ SessionStore 冷启动时调用：
   - make_tool_registry(tenant_key, stage)   → ToolRegistry
 
 每次模型调用前：
-  - ReactLoop → ContextBuilder.build()
+  - ReactLoop → ContextBuilder.build_runtime_items()
   - ContextBuilder 内部调用 dynamic_context_providers / attention_providers
 """
 

@@ -27,6 +27,13 @@ from simpleclaw.core.events import DoneEvent, ErrorEvent, Event, TextEvent, Tool
 from simpleclaw.core.messages import AssistantMessage, ToolCall, ToolResultMessage, UserMessage
 from simpleclaw.llm.base import LLMProvider
 from simpleclaw.llm.chunks import TextChunk, ToolCallChunk
+from simpleclaw.runtime.items import (
+    RuntimeFunctionOutputItem,
+    RuntimeInputItem,
+    RuntimeMessageItem,
+    assistant_message_to_runtime_items,
+    chat_content_to_runtime,
+)
 from simpleclaw.tools.registry import ToolRegistry
 
 if TYPE_CHECKING:
@@ -139,7 +146,7 @@ class ReactLoop:
     # 内部 ReAct 循环
     # ------------------------------------------------------------------
 
-    async def _get_messages_async(self) -> list[dict]:
+    async def _get_messages_async(self) -> list[RuntimeInputItem]:
         """构建发送给 LLM 的消息列表（纯函数，无副作用）。
 
         只发送当前热态消息窗口。
@@ -147,7 +154,7 @@ class ReactLoop:
         self._normalize_message_window()
         active = self.messages
         if self.context_builder is not None:
-            result = await self.context_builder.build(
+            result = await self.context_builder.build_runtime_items(
                 active,
                 dynamic_context_sections=self._current_dynamic_context_sections,
                 attention_packets=self._current_attention_packets,
@@ -155,19 +162,17 @@ class ReactLoop:
                 query=self._current_query,
             )
         else:
-            result = self._build_messages_from(active)
+            result = self._build_runtime_items_from(active)
 
         # `model_media` is an ephemeral override for the current model call only.
         # It lets a caller attach a historical review image without serializing
         # that image into the durable UserMessage stored in self.messages.
         if self._current_model_media is not None:
-            for msg in reversed(result):
-                if msg.get("role") == "user":
-                    msg["content"] = _build_user_content(
-                        self._current_user_input,
-                        self._current_model_media,
-                    )
-                    break
+            content = _build_user_content(
+                self._current_user_input,
+                self._current_model_media,
+            )
+            _sync_runtime_model_media(result, content)
         return result
 
     async def _react(self) -> AsyncIterator[Event]:
@@ -211,7 +216,6 @@ class ReactLoop:
                 )
 
             if not coupled:
-                self.messages[-1] = AssistantMessage(text_buffer, [])
                 yield DoneEvent()
                 return
 
@@ -283,47 +287,33 @@ class ReactLoop:
                 result.content,
             )
 
-    # ------------------------------------------------------------------
-    # 消息组装
-    # ------------------------------------------------------------------
-
-    def _build_messages_from(self, messages: list) -> list[dict]:
-        """将内部 Message 对象切片转换为 OpenAI dict 格式。"""
-        result: list[dict] = []
+    def _build_runtime_items_from(self, messages: list) -> list[RuntimeInputItem]:
+        """将内部 Message 对象切片转换为 SimpleClaw runtime items。"""
+        result: list[RuntimeInputItem] = []
 
         if self.system_prompt:
-            result.append({"role": "system", "content": self.system_prompt})
+            result.append(RuntimeMessageItem(role="system", content=self.system_prompt))
 
-        for msg in messages:
+        for index, msg in enumerate(messages):
             if isinstance(msg, UserMessage):
-                result.append({"role": "user", "content": msg.content})
+                result.append(RuntimeMessageItem(
+                    role="user",
+                    content=chat_content_to_runtime(msg.content),
+                    metadata={"chat_content_ref": msg.content} if isinstance(msg.content, list) else {},
+                ))
 
             elif isinstance(msg, AssistantMessage):
-                if msg.tool_calls:
-                    result.append({
-                        "role": "assistant",
-                        "content": msg.content,
-                        "tool_calls": [
-                            {
-                                "id": tc.id,
-                                "type": "function",
-                                "function": {
-                                    "name": tc.name,
-                                    "arguments": tc.arguments,
-                                },
-                            }
-                            for tc in msg.tool_calls
-                        ],
-                    })
-                else:
-                    result.append({"role": "assistant", "content": msg.content})
+                result.extend(assistant_message_to_runtime_items(
+                    msg,
+                    message_id=f"history:assistant:{index}",
+                ))
 
             elif isinstance(msg, ToolResultMessage):
-                result.append({
-                    "role": "tool",
-                    "tool_call_id": msg.call_id,
-                    "content": msg.content,
-                })
+                result.append(RuntimeFunctionOutputItem(
+                    call_id=msg.call_id,
+                    output=msg.content,
+                    media=list(msg.media),
+                ))
 
         return result
 
@@ -343,6 +333,14 @@ def _build_user_content(text: str, media: list[str] | None) -> str | list[dict]:
     for ref in refs:
         parts.append({"type": "image_url", "image_url": {"url": ref}})
     return parts
+
+
+def _sync_runtime_model_media(items: list[RuntimeInputItem], content: str | list[dict]) -> None:
+    for item in reversed(items):
+        if isinstance(item, RuntimeMessageItem) and item.role == "user":
+            item.content = chat_content_to_runtime(content)
+            item.metadata["chat_content_ref"] = content
+            return
 
 
 async def _maybe_await(value: Any) -> None:

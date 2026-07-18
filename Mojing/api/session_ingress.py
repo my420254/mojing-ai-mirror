@@ -487,7 +487,7 @@ class MainSessionIngressCoordinator:
         }
         loop.normalize_message_window()
         if loop.context_builder is not None:
-            messages = await loop.context_builder.build(
+            messages = await loop.context_builder.build_runtime_items(
                 loop.messages,
                 dynamic_context_sections=[],
                 attention_packets=attention_packets,
@@ -495,7 +495,7 @@ class MainSessionIngressCoordinator:
                 query=ctx.reminder_text,
             )
         else:
-            messages = loop._build_messages_from(loop.messages)
+            messages = loop._build_runtime_items_from(loop.messages)
 
         text_parts: list[str] = []
         try:

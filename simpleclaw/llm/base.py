@@ -3,22 +3,24 @@
 缓存约定
 ----------------
 系统提示词缓存在提供方层面实现（例如火山引擎前缀缓存）。
-启用缓存时，调用方在系统消息 dict 中嵌入可选的元数据键，再传入 stream()：
+启用缓存时，调用方在系统 RuntimeMessageItem.metadata 中写入可选缓存元数据：
 
-    {
-        "role": "system",
-        "content": "<完整的回退内容>",
-        "_cache_tenant_key":    "<租户 id，用于缓存键隔离>",
-        "_cache_stable_prefix": "<静态部分：行为规则 + 工具 schema>",
-        "_cache_dynamic_tail":  "<动态部分：USER.md / 记忆 / 会话状态>",
-    }
+    RuntimeMessageItem(
+        role="system",
+        content="<完整的回退内容>",
+        metadata={
+            "cache_tenant_key": "<租户 id，用于缓存键隔离>",
+            "cache_stable_prefix": "<静态部分：行为规则 + 工具 schema>",
+            "cache_dynamic_tail": "<动态部分：USER.md / 记忆 / 会话状态>",
+        },
+    )
 
 支持缓存的提供方（例如 VolcengineLLM）将：
   1. 预先缓存稳定前缀，并接收一个 response_id。
   2. 实际请求中仅发送动态尾部 + 对话历史，
      通过 previous_response_id 引用已缓存的前缀。
 
-不支持缓存的提供方直接使用 "content"，忽略私有键。
+不支持缓存的提供方直接使用 content，忽略 metadata。
 ContextBuilder 负责填充这些键。
 """
 
@@ -26,16 +28,17 @@ from __future__ import annotations
 
 import asyncio
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
 from typing import AsyncIterator
 
 from loguru import logger
 
 from simpleclaw.llm.chunks import Chunk, TextChunk
 from simpleclaw.llm.config import VolcengineConfig
+from simpleclaw.runtime.items import RuntimeInputItem
 
 # 所有已支持配置类型的联合类型 — 新增提供方时在此扩展。
 ProviderConfig = VolcengineConfig
+LLMInput = list[RuntimeInputItem]
 
 
 class LLMProvider(ABC):
@@ -71,7 +74,7 @@ class LLMProvider(ABC):
     @abstractmethod
     async def stream(
         self,
-        messages: list[dict],
+        messages: LLMInput,
         tools: list[dict] | None = None,
         *,
         max_tokens: int | None = None,
@@ -97,7 +100,7 @@ class LLMProvider(ABC):
 
     async def stream_with_retry(
         self,
-        messages: list[dict],
+        messages: LLMInput,
         tools: list[dict] | None = None,
         *,
         max_tokens: int | None = None,

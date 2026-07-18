@@ -17,6 +17,7 @@ from loguru import logger
 from simpleclaw.harness.hooks import PostrunHook, TurnContext
 from simpleclaw.llm.base import LLMProvider
 from simpleclaw.llm.chunks import TextChunk
+from simpleclaw.runtime.items import RuntimeMessageItem
 from simpleclaw.runtime.task_protocol import TaskExecutionResult
 
 from Mojing.runtime.obligations import (
@@ -826,16 +827,18 @@ async def _llm_complete_system_user(
     parts: list[str] = []
     async for chunk in llm.stream_with_retry(
         [
-            {
-                "role": "system",
-                "content": system,
-                "_cache_stable_prefix": system,
-                "_cache_dynamic_tail": "",
-                "_cache_tenant_key": cache_tenant_key,
-                "_cache_session_key": "__shared__",
-                "_cache_lane": "cold_path",
-            },
-            {"role": "user", "content": user},
+            RuntimeMessageItem(
+                role="system",
+                content=system,
+                metadata={
+                    "cache_stable_prefix": system,
+                    "cache_dynamic_tail": "",
+                    "cache_tenant_key": cache_tenant_key,
+                    "cache_session_key": "__shared__",
+                    "cache_lane": "cold_path",
+                },
+            ),
+            RuntimeMessageItem(role="user", content=user),
         ],
         max_tokens=max_tokens,
         temperature=0.0,

@@ -23,7 +23,13 @@ from loguru import logger
 
 from simpleclaw.context.compressor import ContextCompressionEvent, ContextCompressor
 from simpleclaw.core.loop import ReactLoop
-from simpleclaw.core.messages import AssistantMessage, ToolCall, ToolResultMessage, UserMessage
+from simpleclaw.core.messages import (
+    AssistantMessage,
+    ToolCall,
+    ToolResultMessage,
+    UserMessage,
+    normalize_tool_arguments,
+)
 from simpleclaw.llm.base import LLMProvider
 from simpleclaw.memory.ledger import MemoryLedgerRecord
 from simpleclaw.memory.ledger_store import MemoryLedgerStore
@@ -574,7 +580,7 @@ def _deserialize_messages(openai_msgs: list[dict]) -> list:
                 tool_calls.append(ToolCall(
                     id=tc.get("id") or "",
                     name=fn.get("name") or "",
-                    arguments=fn.get("arguments") or {},
+                    arguments=normalize_tool_arguments(fn.get("arguments")),
                 ))
             result.append(AssistantMessage(
                 content=msg.get("content") or "",

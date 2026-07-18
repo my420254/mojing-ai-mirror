@@ -591,8 +591,8 @@ class DeviceCapabilityRegistrationTest(unittest.IsolatedAsyncioTestCase):
             capabilities=AgentCapabilities(device_enabled=True, prompt_surface="device"),
         )
 
-        app_messages = await app_builder.build([], query="拍一张照片")
-        device_messages = await device_builder.build([], query="拍一张照片")
+        app_messages = await app_builder.build_chat_projection([], query="拍一张照片")
+        device_messages = await device_builder.build_chat_projection([], query="拍一张照片")
 
         app_prompt = app_messages[0]["content"]
         device_prompt = device_messages[0]["content"]

@@ -8,6 +8,7 @@ from Mojing.api.session_ingress import (
     SystemActivationExecutionContext,
 )
 from simpleclaw.llm.chunks import TextChunk
+from simpleclaw.runtime.items import RuntimeInputItem
 
 
 class _LLM:
@@ -30,7 +31,7 @@ class _Loop:
     def normalize_message_window(self) -> None:
         return None
 
-    def _build_messages_from(self, messages):
+    def _build_runtime_items_from(self, messages) -> list[RuntimeInputItem]:
         return []
 
 

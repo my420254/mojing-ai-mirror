@@ -18,6 +18,7 @@ sys.modules.setdefault("loguru", types.SimpleNamespace(logger=types.SimpleNamesp
 sys.modules.setdefault("httpx", types.SimpleNamespace(AsyncClient=object))
 
 from simpleclaw.core.messages import AssistantMessage, UserMessage
+from simpleclaw.llm.adapters.chat import runtime_items_to_chat
 from simpleclaw.llm.chunks import TextChunk, ToolCallChunk
 from simpleclaw.runtime.task_protocol import TaskEnvelope
 from simpleclaw.runtime.completion import RuntimeCompletionEvent
@@ -44,7 +45,7 @@ class FakeLLM:
         self.tool_schemas: list[list[dict]] = []
 
     async def stream_with_retry(self, messages, tools=None, **_kwargs):
-        self.calls.append(list(messages))
+        self.calls.append(runtime_items_to_chat(list(messages)))
         self.tool_schemas.append(list(tools or []))
         reply = self.replies.pop(0) if self.replies else "ok"
         yield TextChunk(reply)
@@ -61,6 +62,7 @@ class FailingLLM:
 class ToolCallingLLM:
     async def stream_with_retry(self, messages, tools=None, **_kwargs):
         del tools
+        messages = runtime_items_to_chat(list(messages))
         if any(msg.get("role") == "tool" for msg in messages):
             yield TextChunk("tool observed")
             return

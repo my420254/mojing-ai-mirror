@@ -2,6 +2,7 @@ import asyncio
 from pathlib import Path
 
 from Mojing.agent.main.first_token import (
+    FirstTokenAgent,
     _build_shared_context,
     _infer_agent_lane,
     _normalize_opener,
@@ -14,6 +15,7 @@ from Mojing.agent.main.first_token import (
 from Mojing.api.turn_runner import _insert_opener_message, _resolve_opener_text
 from Mojing.storage.subagent_store import _resolve_opener_text as _resolve_subagent_opener_text
 from simpleclaw.core.messages import AssistantMessage, ToolResultMessage, UserMessage
+from simpleclaw.runtime.items import RuntimeMessageItem
 
 
 class _Loop:
@@ -34,6 +36,10 @@ class _Container:
     first_token_agent = _FirstTokenAgent()
 
 
+class _RuntimeLLM:
+    config = type("Config", (), {"model": "test"})()
+
+
 def test_shared_context_uses_latest_assistant_text_and_skips_tool_results():
     messages = [
         UserMessage("之前的问题"),
@@ -50,6 +56,28 @@ def test_shared_context_uses_latest_assistant_text_and_skips_tool_results():
     assert "短开场" not in ctx.active_window_text
     assert "主 agent 最终回复" in ctx.active_window_text
     assert ctx.context_version == 0
+
+
+def test_first_token_builds_runtime_items_with_explicit_prefix_cache_metadata():
+    agent = FirstTokenAgent(llm=_RuntimeLLM())
+    shared = _build_shared_context([UserMessage("旧问题")], consolidated_from=0)
+
+    system_item, user_item = agent._build_input(
+        shared,
+        "新问题",
+        "system prompt",
+        agent_lane="main",
+        prompt_surface="app",
+    )
+
+    assert isinstance(system_item, RuntimeMessageItem)
+    assert system_item.role == "system"
+    assert system_item.metadata["cache_stable_prefix"] == "system prompt"
+    assert system_item.metadata["cache_dynamic_tail"] == ""
+    assert system_item.metadata["cache_lane"] == "first_token:app:main"
+    assert isinstance(user_item, RuntimeMessageItem)
+    assert user_item.role == "user"
+    assert "新问题" in user_item.content
 
 
 def test_shared_context_uses_history_offset_as_context_version():

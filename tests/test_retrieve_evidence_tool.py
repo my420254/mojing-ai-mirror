@@ -3,6 +3,7 @@ import unittest
 from dataclasses import dataclass
 
 from simpleclaw.llm.chunks import TextChunk
+from simpleclaw.runtime.items import RuntimeMessageItem
 
 from Mojing.tools.retrieve_evidence import RetrieveEvidenceTool
 
@@ -26,7 +27,8 @@ class SelectingLLM:
         self.prompts: list[str] = []
 
     async def stream_with_retry(self, messages, *_, **__):
-        self.prompts.append(messages[0]["content"])
+        assert isinstance(messages[0], RuntimeMessageItem)
+        self.prompts.append(messages[0].content)
         yield TextChunk(self.output)
 
 

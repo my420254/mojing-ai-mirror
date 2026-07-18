@@ -19,6 +19,7 @@ except ModuleNotFoundError:
 from simpleclaw.core.events import DoneEvent
 from simpleclaw.core.loop import ReactLoop
 from simpleclaw.llm.chunks import TextChunk
+from simpleclaw.llm.adapters.chat import runtime_items_to_chat
 from simpleclaw.tools.registry import ToolRegistry
 
 
@@ -27,7 +28,7 @@ class _RecordingLLM:
         self.calls: list[list[dict]] = []
 
     async def stream_with_retry(self, messages, **_):
-        self.calls.append(messages)
+        self.calls.append(runtime_items_to_chat(messages))
         yield TextChunk("ok")
 
 

@@ -30,9 +30,15 @@ from loguru import logger
 from openai import AsyncOpenAI
 
 from simpleclaw.core.timing import elapsed_ms
+from simpleclaw.llm.adapters.responses import runtime_items_to_responses
 from simpleclaw.llm.base import LLMProvider
 from simpleclaw.llm.chunks import Chunk, TextChunk, ToolCallChunk
 from simpleclaw.llm.config import VolcengineConfig
+from simpleclaw.runtime.items import (
+    RuntimeInputItem,
+    extract_runtime_prompt_parts,
+    runtime_tail_after_cache,
+)
 
 
 @dataclass(slots=True)
@@ -90,7 +96,7 @@ class VolcengineLLM(LLMProvider):
 
     async def stream(
         self,
-        messages: list[dict],
+        messages: list[RuntimeInputItem],
         tools: list[dict] | None = None,
         *,
         max_tokens: int | None = None,
@@ -501,7 +507,7 @@ class VolcengineLLM(LLMProvider):
     async def _prepare_request(
         self,
         *,
-        messages: list[dict],
+        messages: list[RuntimeInputItem],
         tools: list[dict] | None,
         max_tokens: int,
         temperature: float,
@@ -526,13 +532,12 @@ class VolcengineLLM(LLMProvider):
                 entry = None
 
             if entry is not None:
-                tail_messages: list[dict] = []
-                if dynamic_tail.strip():
-                    tail_messages.append({"role": "system", "content": dynamic_tail})
-                tail_messages.extend(messages[1:])
+                input_items = self._convert_runtime_items(
+                    runtime_tail_after_cache(messages, dynamic_tail)
+                )
                 cache_debug = {"reused": True, "response_id": entry.response_id}
                 return self._build_kwargs(
-                    input_items=self._convert_messages(tail_messages),
+                    input_items=input_items,
                     tools=None,
                     max_tokens=max_tokens,
                     temperature=temperature,
@@ -542,8 +547,9 @@ class VolcengineLLM(LLMProvider):
                 ), cache_debug
 
         # 无缓存 — 发送全部内容。
+        input_items = self._convert_runtime_items(messages)
         return self._build_kwargs(
-            input_items=self._convert_messages(messages),
+            input_items=input_items,
             tools=tools,
             max_tokens=max_tokens,
             temperature=temperature,
@@ -583,104 +589,22 @@ class VolcengineLLM(LLMProvider):
     # 消息 / 工具格式转换
     # ------------------------------------------------------------------
 
-    def _extract_prompt_parts(self, messages: list[dict]) -> tuple[str, str, str, str, str]:
+    def _extract_prompt_parts(self, messages: list[RuntimeInputItem]) -> tuple[str, str, str, str, str]:
         """从系统消息中提取 (lane, tenant_key, session_key, stable_prefix, dynamic_tail)。"""
-        if not messages:
-            return self._prefix_cache_lane, "__default__", "", "", ""
-        first = messages[0]
-        if str(first.get("role") or "").lower() != "system":
-            return self._prefix_cache_lane, "__default__", "", "", ""
-        lane = str(first.get("_cache_lane") or self._prefix_cache_lane)
-        tenant_key = str(first.get("_cache_tenant_key") or "__default__")
-        session_key = str(first.get("_cache_session_key") or "")
-        stable_prefix = str(first.get("_cache_stable_prefix") or first.get("content") or "")
-        dynamic_tail = str(first.get("_cache_dynamic_tail") or "")
+        lane, tenant_key, session_key, stable_prefix, dynamic_tail = extract_runtime_prompt_parts(messages)
+        if lane == "default":
+            lane = self._prefix_cache_lane
         return lane, tenant_key, session_key, stable_prefix, dynamic_tail
 
-    @classmethod
-    def _convert_messages(cls, messages: list[dict]) -> list[dict]:
-        """将 OpenAI chat 格式转换为火山引擎 Responses API 输入格式。"""
-        items: list[dict] = []
-        for msg in messages:
-            role = str(msg.get("role") or "")
+    def _convert_runtime_items(self, items: list[RuntimeInputItem]) -> list[dict]:
+        """Map SimpleClaw runtime items directly to Responses input items.
 
-            if role == "tool":
-                output = msg.get("content") or ""
-                if not isinstance(output, str):
-                    output = json.dumps(output, ensure_ascii=False)
-                items.append({
-                    "type": "function_call_output",
-                    "call_id": str(msg.get("tool_call_id") or ""),
-                    "output": output,
-                    "status": "completed",
-                })
-                continue
+        Tool-owned media stays on function_call_output. The Responses adapter
+        lowers it to an output content array instead of injecting a fake user
+        message.
+        """
+        return runtime_items_to_responses(items)
 
-            if role == "assistant" and isinstance(msg.get("tool_calls"), list):
-                if msg.get("content"):
-                    items.append({
-                        "type": "message",
-                        "role": "assistant",
-                        "content": str(msg["content"]),
-                    })
-                for tc in msg["tool_calls"]:
-                    fn = tc.get("function") or {}
-                    args = fn.get("arguments") or "{}"
-                    if not isinstance(args, str):
-                        args = json.dumps(args, ensure_ascii=False)
-                    items.append({
-                        "type": "function_call",
-                        "call_id": str(tc.get("id") or ""),
-                        "name": str(fn.get("name") or "unknown_tool"),
-                        "arguments": args,
-                        "status": "completed",
-                    })
-                continue
-
-            content = cls._convert_content(msg.get("content"))
-            if content == "":
-                continue
-            items.append({
-                "type": "message",
-                "role": role,
-                "content": content,
-            })
-        return items
-
-    @staticmethod
-    def _build_text_content(text: str) -> dict[str, Any]:
-        return {"type": "input_text", "text": text}
-
-    @classmethod
-    def _convert_content(cls, content: Any) -> str | list[dict[str, Any]]:
-        """转换文本/多模态 content 为 Responses API 可接受的格式。"""
-        if isinstance(content, str):
-            return content
-        if isinstance(content, dict):
-            content = [content]
-        if not isinstance(content, list):
-            return json.dumps(content, ensure_ascii=False)
-
-        converted: list[dict[str, Any]] = []
-        for item in content:
-            if not isinstance(item, dict):
-                text = str(item).strip()
-                if text:
-                    converted.append(cls._build_text_content(text))
-                continue
-            item_type = item.get("type")
-            if item_type == "text":
-                text = str(item.get("text") or "").strip()
-                if text:
-                    converted.append(cls._build_text_content(text))
-            elif item_type == "image_url":
-                image = item.get("image_url") or {}
-                url = image.get("url")
-                if isinstance(url, str) and url.strip():
-                    converted.append({"type": "input_image", "image_url": url.strip()})
-            else:
-                converted.append(cls._build_text_content(json.dumps(item, ensure_ascii=False)))
-        return converted or ""
 
     @staticmethod
     def _extract_output_text(response: Any) -> str:

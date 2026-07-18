@@ -34,7 +34,13 @@ from loguru import logger
 from simpleclaw.context import AttentionPacket
 from simpleclaw.context.compressor import ContextCompressor
 from simpleclaw.core.loop import _build_user_content
-from simpleclaw.core.messages import AssistantMessage, ToolCall, ToolResultMessage, UserMessage
+from simpleclaw.core.messages import (
+    AssistantMessage,
+    ToolCall,
+    ToolResultMessage,
+    UserMessage,
+    normalize_tool_arguments,
+)
 from simpleclaw.harness.hooks import TurnContext
 from simpleclaw.llm.base import LLMProvider
 from simpleclaw.memory.ledger import MemoryLedgerRecord
@@ -238,7 +244,7 @@ class SubagentStore:
         first_token_agent: Any | None = None,
         on_first_token: Callable[[str], Awaitable[None]] | None = None,
         on_first_token_status: Callable[..., Awaitable[None]] | None = None,
-        on_prompt_messages: Callable[[list[dict]], None] | None = None,
+        on_prompt_messages: Callable[[list[Any]], None] | None = None,
         on_attention_packets: Callable[[list[Any]], None] | None = None,
         ingress_id: str | None = None,
         subagent_run_request: SubagentRunRequest | None = None,
@@ -339,7 +345,7 @@ class SubagentStore:
         first_token_agent: Any | None = None,
         on_first_token: Callable[[str], Awaitable[None]] | None = None,
         on_first_token_status: Callable[..., Awaitable[None]] | None = None,
-        on_prompt_messages: Callable[[list[dict]], None] | None = None,
+        on_prompt_messages: Callable[[list[Any]], None] | None = None,
         on_attention_packets: Callable[[list[Any]], None] | None = None,
     ) -> str:
         """执行单轮子 Agent 对话，持久化新消息，返回完整回复文本。
@@ -356,7 +362,7 @@ class SubagentStore:
                           后台 subagent_dispatch 不启用。
             on_prompt_messages:
                           可选调试观察回调。每次子 Agent 调用主模型前，
-                          收到最终 messages；生产路径通常不传。
+                          收到最终 RuntimeInputItem 列表；生产路径通常不传。
             on_attention_packets:
                           可选调试观察回调。每次子 Agent 实际注入
                           attention packets 时触发；生产路径通常不传。
@@ -939,7 +945,7 @@ def _deserialize_messages(openai_msgs: list[dict]) -> list:
                 tool_calls.append(ToolCall(
                     id=tc.get("id") or "",
                     name=fn.get("name") or "",
-                    arguments=fn.get("arguments") or {},
+                    arguments=normalize_tool_arguments(fn.get("arguments")),
                 ))
             result.append(AssistantMessage(
                 content=msg.get("content") or "",

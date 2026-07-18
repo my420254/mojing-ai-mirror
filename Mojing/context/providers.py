@@ -121,9 +121,16 @@ class ImageUploadAttentionProvider:
             return []
         return [AttentionPacket(
             content=(
-                "【本轮图片状态】用户本轮上传了图片，你必须先看图判断。"
-                "如果是清晰的用户正脸/肤况图，对用户上传的自拍进行一个简单的分析，然后调用 analyze_image。"
-                "如果是护肤品或化妆品产品图，先调用 load_skill 读取 skincare_cabinet skill，再按该 skill 的步骤继续。"
+                "【本轮图片状态】用户本轮上传了图片，你必须先看图判断。\n"
+                "如果是清晰的用户正脸/肤况图：\n"
+                "1. 在调用 analyze_image 之前，只允许输出一句肉眼可见的轻量观察，"
+                "例如痘痘、泛红、黑眼圈、肤色状态；不要下诊断结论。\n"
+                "2. 调用 analyze_image 之前，禁止说“我帮你提交/开始/进行图片分析”，"
+                "禁止说“结果出来后同步”，禁止提肌肤日记或护肤建议。\n"
+                "3. 然后调用 analyze_image。\n"
+                "4. analyze_image 返回后，再告诉用户图片分析已经提交，结果出来后会同步。\n"
+                "如果是护肤品或化妆品产品图，先调用 load_skill 读取 skincare_cabinet skill，"
+                "再按该 skill 的步骤继续。\n"
                 "如果图片模糊、无关，或无法判断，不要调用分析工具；请用户补充清晰正脸照或产品正面照。"
             ),
             source=self.source,

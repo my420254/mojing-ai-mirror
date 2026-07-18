@@ -41,7 +41,7 @@ class MainAgentDocumentsTest(unittest.IsolatedAsyncioTestCase):
             dynamic_context_providers=agent._base_dynamic_context_providers(),
             tenant_key="tenant-1",
         )
-        messages = await builder.build([UserMessage("hello")])
+        messages = await builder.build_chat_projection([UserMessage("hello")])
         joined = messages[0]["content"]
 
         self.assertIn("## style", joined)

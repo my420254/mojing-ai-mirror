@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from typing import Callable
+from typing import Any, Callable
 
 from loguru import logger
 
@@ -50,7 +50,7 @@ async def _run_turn(
     report_id: str | None = None,
     origin_session_key: str | None = None,
     ingress_id: str | None = None,
-    on_prompt_messages: Callable[[list[dict]], None] | None = None,
+    on_prompt_messages: Callable[[list[Any]], None] | None = None,
     on_attention_packets: Callable[[list[AttentionPacket]], None] | None = None,
 ) -> None:
     media = [normalize_image_ref(ref) for ref in (media or []) if normalize_image_ref(ref)]
@@ -135,7 +135,7 @@ async def _run_main_turn(
     prompt_surface: str = "app",
     capture_photo_enabled: bool = True,
     origin_session_key: str | None = None,
-    on_prompt_messages: Callable[[list[dict]], None] | None = None,
+    on_prompt_messages: Callable[[list[Any]], None] | None = None,
     on_attention_packets: Callable[[list[AttentionPacket]], None] | None = None,
 ) -> None:
     mark_turn_start()

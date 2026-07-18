@@ -26,6 +26,7 @@ from simpleclaw.core.events import DoneEvent, ErrorEvent, TextEvent
 from simpleclaw.core.loop import ReactLoop
 from simpleclaw.core.messages import Message
 from simpleclaw.llm.base import LLMProvider
+from simpleclaw.runtime.items import RuntimeInputItem
 from simpleclaw.tools.registry import ToolRegistry
 
 
@@ -51,7 +52,7 @@ class SubagentRunner:
         history_offset: int = 0,
         attention_packets: list[AttentionPacket] | None = None,
         context_metadata: dict | None = None,
-        on_prompt_messages: Callable[[list[dict]], None] | None = None,
+        on_prompt_messages: Callable[[list[RuntimeInputItem]], None] | None = None,
         on_attention_packets: Callable[[list[AttentionPacket]], None] | None = None,
     ) -> tuple[list[Message], str]:
         """执行一轮子 Agent 对话。
@@ -74,7 +75,7 @@ class SubagentRunner:
                               provider 可读的元数据，SimpleClaw 不解释业务含义。
             on_prompt_messages:
                               可选调试观察回调。每次调用模型前，收到最终
-                              OpenAI-compatible messages；不影响执行路径。
+                              RuntimeInputItem 列表；不影响执行路径。
             on_attention_packets:
                               可选调试观察回调。每次 ContextBuilder 完成
                               packet 生命周期过滤后，收到本次实际注入的
@@ -110,7 +111,7 @@ class SubagentRunner:
         if on_prompt_messages is not None:
             original_get_messages = loop._get_messages_async
 
-            async def _observed_get_messages_async() -> list[dict]:
+            async def _observed_get_messages_async():
                 messages = await original_get_messages()
                 on_prompt_messages(messages)
                 return messages

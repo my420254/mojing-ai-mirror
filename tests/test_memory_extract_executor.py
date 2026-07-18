@@ -9,6 +9,7 @@ from __future__ import annotations
 import unittest
 
 from simpleclaw.llm.chunks import TextChunk
+from simpleclaw.runtime.items import RuntimeMessageItem
 from simpleclaw.runtime.task_protocol import TaskEnvelope
 
 from Mojing.agent.memory.memory_extract import make_memory_extract_executor
@@ -60,6 +61,7 @@ class _FakeLLM:
         self._raw = raw
 
     async def stream_with_retry(self, messages, **kwargs):
+        assert isinstance(messages[0], RuntimeMessageItem)
         yield TextChunk(token=self._raw)
 
 

@@ -341,12 +341,14 @@ class AnalyzeImageTool(Tool):
             job_id=task.payload.get("job_id"),
             business_ref_type=self.business_ref_type,
             business_ref_id=task.payload.get("job_id"),
-            message_focus=self._submitted_message_focus(),
+            message_focus=(
+                "图片分析任务已经提交成功。请只告诉用户图片分析已经开始，"
+                "结果出来后会同步；不要说分析已经完成。"
+            ),
             model_guidance=(
-                "如果工具调用前已经对用户自拍做过简单观察或分析，工具返回后不要复述这些观察；"
-                "只需要告知用户已经帮她提交/开始图片分析，结果回来会同步。"
-                "如果工具调用前还没有对用户自拍做简单观察，可以先补一句轻量看图观察，再告知图片分析已提交。"
-                "不要说图片分析、肌肤日记或报告已经完成。"
+                "本工具结果只表示图片分析任务已提交，不代表分析完成。"
+                "工具返回后只做任务提交状态回馈：告诉用户图片分析已经开始，结果出来后会同步。"
+                "不要复述工具调用前已经说过的图片观察，不要说分析、肌肤日记或报告已经完成。"
             ),
         )
 

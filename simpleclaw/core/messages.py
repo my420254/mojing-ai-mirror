@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -28,7 +29,21 @@ class ToolCall:
 
     id: str
     name: str
-    arguments: dict
+    arguments: dict[str, Any]
+
+
+def normalize_tool_arguments(value: Any) -> dict[str, Any]:
+    """Normalize persisted/provider tool arguments into the framework contract."""
+
+    if isinstance(value, dict):
+        return dict(value)
+    if isinstance(value, str) and value.strip():
+        try:
+            parsed = json.loads(value)
+        except json.JSONDecodeError:
+            return {"raw": value}
+        return dict(parsed) if isinstance(parsed, dict) else {"value": parsed}
+    return {}
 
 
 @dataclass

@@ -58,8 +58,8 @@ class WorkItemAttentionProviderTests(unittest.IsolatedAsyncioTestCase):
             cache_session_key="main:tenant_a",
         )
 
-        first = await builder.build([UserMessage("开始")])
-        second = await builder.build([UserMessage("继续")])
+        first = await builder.build_chat_projection([UserMessage("开始")])
+        second = await builder.build_chat_projection([UserMessage("继续")])
         await store.update_checklist(
             work_item.work_item_id,
             [
@@ -75,7 +75,7 @@ class WorkItemAttentionProviderTests(unittest.IsolatedAsyncioTestCase):
                 ),
             ],
         )
-        third = await builder.build([UserMessage("继续")])
+        third = await builder.build_chat_projection([UserMessage("继续")])
 
         first_content = "\n".join(str(message.get("content", "")) for message in first)
         second_content = "\n".join(str(message.get("content", "")) for message in second)

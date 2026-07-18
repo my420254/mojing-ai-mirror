@@ -19,7 +19,9 @@ from loguru import logger
 from simpleclaw.core.messages import AssistantMessage, ToolResultMessage, UserMessage
 from simpleclaw.llm.config import VolcengineConfig
 from simpleclaw.llm.chunks import TextChunk
+from simpleclaw.llm.adapters.responses import runtime_items_to_responses
 from simpleclaw.llm.volcengine import VolcengineLLM
+from simpleclaw.runtime.items import RuntimeInputItem, RuntimeMessageItem
 
 _MOJING_ROOT = Path(__file__).resolve().parents[2]
 _FIRST_TOKEN_PROMPT_DIR = _MOJING_ROOT / "workspace"
@@ -180,21 +182,22 @@ class FirstTokenAgent:
         *,
         agent_lane: str = "main",
         prompt_surface: str = "app",
-    ) -> list[dict[str, Any]]:
+    ) -> list[RuntimeInputItem]:
         dynamic_tail = _build_dynamic_tail(shared, user_message)
         cache_lane = f"first_token:{_normalize_prompt_surface(prompt_surface)}:{_normalize_agent_lane(agent_lane)}"
         return [
-            {
-                "role": "system",
-                "content": system_prompt,
-                "_cache_lane": cache_lane,
-                "_cache_tenant_key": "__first_token__",
-                "_cache_session_key": "__shared__",
-            },
-            {
-                "role": "user",
-                "content": dynamic_tail,
-            },
+            RuntimeMessageItem(
+                role="system",
+                content=system_prompt,
+                metadata={
+                    "cache_stable_prefix": system_prompt,
+                    "cache_dynamic_tail": "",
+                    "cache_lane": cache_lane,
+                    "cache_tenant_key": "__first_token__",
+                    "cache_session_key": "__shared__",
+                },
+            ),
+            RuntimeMessageItem(role="user", content=dynamic_tail),
         ]
 
     def _build_input_items(
@@ -207,18 +210,14 @@ class FirstTokenAgent:
         prompt_surface: str = "app",
     ) -> list[dict[str, Any]]:
         """Compatibility helper for tests/debug renderers that expect Responses items."""
-        messages = self._build_input(
+        items = self._build_input(
             shared,
             user_message,
             system_prompt,
             agent_lane=agent_lane,
             prompt_surface=prompt_surface,
         )
-        return [{
-            "type": "message",
-            "role": str(msg.get("role") or ""),
-            "content": str(msg.get("content") or ""),
-        } for msg in messages]
+        return runtime_items_to_responses(items)
 
     def _prompt_for_lane(self, agent_lane: str, prompt_surface: str) -> tuple[str, str]:
         cache_key = f"{agent_lane}:{prompt_surface}"
