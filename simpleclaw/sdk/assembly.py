@@ -13,15 +13,17 @@ from simpleclaw.runtime.completion import RuntimeCompletionAttentionProvider
 from simpleclaw.runtime.services import RuntimeServices
 from simpleclaw.subagent.registry import SubagentRegistry
 from simpleclaw.tools.base import Tool
-from simpleclaw.tools.builtin import register_work_item_tools
+from simpleclaw.tools.builtin import ToolSearchTool, register_tool_search, register_work_item_tools
 from simpleclaw.tools.registry import ToolRegistry
 from simpleclaw.workitem import WorkItemAttentionProvider, WorkItemPromptProvider
 
 from simpleclaw.sdk.definition import AgentDefinition
 
 if TYPE_CHECKING:
+    from simpleclaw.harness.approval import ToolApprovalStore
     from simpleclaw.memory.base import Memory
     from simpleclaw.runtime.completion import RuntimeCompletionEventStore
+    from simpleclaw.tools.catalog import ToolAvailabilityState, ToolExposureState
     from simpleclaw.tools.invocation import ToolInvocationStore
     from simpleclaw.workitem.store import WorkItemStore
 
@@ -159,16 +161,27 @@ def build_tool_registry(
     origin_session_key: str | None = None,
     invocation_store: "ToolInvocationStore | None" = None,
     work_item_store: "WorkItemStore | None" = None,
+    exposure_state: "ToolExposureState | None" = None,
+    availability_state: "ToolAvailabilityState | None" = None,
+    approval_store: "ToolApprovalStore | None" = None,
 ) -> ToolRegistry:
     registry = ToolRegistry(
         runtime_services=runtime_services,
         tool_lifecycle=definition.tool_lifecycle,
+        permission_policy=definition.tool_permission_policy,
+        approval_store=approval_store,
         invocation_store=definition.invocation_store or invocation_store,
-        exposure_state=definition.tool_exposure_state,
+        exposure_state=exposure_state,
+        availability_state=availability_state,
     )
     for tool in definition.tools:
+        # tool_search owns references to one concrete catalog and exposure state;
+        # create it after this turn's registry has been assembled.
+        if definition.enable_tool_search and isinstance(tool, ToolSearchTool):
+            continue
         bound_tool = bind_tool_for_context(
             tool,
+            agent_name=definition.name,
             tenant_key=tenant_key,
             session_key=session_key,
             context_builder=context_builder,
@@ -176,7 +189,18 @@ def build_tool_registry(
         )
         registry.register(bound_tool)
     if definition.mcp_hub is not None:
+        existing_names = set(registry.tool_names)
         register_mcp_tools(registry, definition.mcp_hub)
+        for tool in registry.tools:
+            if tool.name not in existing_names:
+                bind_tool_context(
+                    tool,
+                    agent_name=definition.name,
+                    tenant_key=tenant_key,
+                    session_key=session_key,
+                    context_builder=context_builder,
+                    origin_session_key=origin_session_key or session_key,
+                )
     effective_work_item_store = _effective_work_item_store(definition, work_item_store)
     if effective_work_item_store is not None:
         register_work_item_tools(registry, effective_work_item_store)
@@ -184,12 +208,56 @@ def build_tool_registry(
             if getattr(tool, "tool_category", "") == "runtime_governance":
                 bind_tool_context(
                     tool,
+                    agent_name=definition.name,
                     tenant_key=tenant_key,
                     session_key=session_key,
                     context_builder=context_builder,
                     origin_session_key=origin_session_key or session_key,
                 )
+    if definition.enable_tool_search:
+        register_turn_tool_search(
+            registry,
+            agent_name=definition.name,
+            tenant_key=tenant_key,
+            session_key=session_key,
+            context_builder=context_builder,
+            origin_session_key=origin_session_key or session_key,
+        )
     return registry
+
+
+def register_turn_tool_search(
+    registry: ToolRegistry,
+    *,
+    agent_name: str,
+    tenant_key: str,
+    session_key: str,
+    context_builder: ContextBuilder | None = None,
+    origin_session_key: str | None = None,
+) -> None:
+    """Create tool_search against the current turn's catalog and state."""
+
+    exposure_state = registry.exposure_state
+    if exposure_state is None or "tool_search" in registry.tool_names:
+        return
+    eligible = set(registry.eligible_tool_names())
+    has_deferred = any(
+        descriptor.should_defer and descriptor.name in eligible
+        for descriptor in registry.catalog.descriptors()
+    )
+    if not has_deferred:
+        return
+    register_tool_search(registry, exposure_state)
+    tool = registry.catalog.get("tool_search")
+    if tool is not None:
+        bind_tool_context(
+            tool,
+            agent_name=agent_name,
+            tenant_key=tenant_key,
+            session_key=session_key,
+            context_builder=context_builder,
+            origin_session_key=origin_session_key or session_key,
+        )
 
 
 def _effective_work_item_store(
@@ -206,6 +274,7 @@ def _effective_work_item_store(
 def bind_tool_for_context(
     tool: Tool,
     *,
+    agent_name: str | None = None,
     tenant_key: str,
     session_key: str,
     context_builder: ContextBuilder | None = None,
@@ -222,6 +291,7 @@ def bind_tool_for_context(
     bound = clone_tool_for_context(tool)
     bind_tool_context(
         bound,
+        agent_name=agent_name,
         tenant_key=tenant_key,
         session_key=session_key,
         context_builder=context_builder,
@@ -244,6 +314,7 @@ def clone_tool_for_context(tool: Tool) -> Tool:
 def bind_tool_context(
     tool: Tool,
     *,
+    agent_name: str | None = None,
     tenant_key: str,
     session_key: str,
     context_builder: ContextBuilder | None = None,
@@ -255,6 +326,7 @@ def bind_tool_context(
     observable by ToolExecutionRuntime through the private context attributes.
     """
 
+    setattr(tool, "_agent_name", agent_name)
     setattr(tool, "_tenant_key", tenant_key)
     setattr(tool, "_session_key", session_key)
     setattr(tool, "_origin_session_key", origin_session_key or session_key)
@@ -266,6 +338,7 @@ def bind_tool_context(
         return
 
     kwargs = {
+        "agent_name": agent_name,
         "tenant_key": tenant_key,
         "session_key": session_key,
         "origin_session_key": origin_session_key or session_key,

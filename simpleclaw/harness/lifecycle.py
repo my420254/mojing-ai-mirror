@@ -22,6 +22,7 @@ class ToolInvocationContext:
     tool_name: str
     params: dict[str, Any]
     available_tools: list[str] = field(default_factory=list)
+    agent_name: str | None = None
     tenant_key: str | None = None
     session_key: str | None = None
     origin_session_key: str | None = None

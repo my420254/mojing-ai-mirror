@@ -47,8 +47,12 @@ def parse_skill_markdown(path: str | Path) -> SkillDocument:
     ).strip()
     description = str(data.get("description") or "").strip()
     when_to_use = str(data.get("when_to_use") or data.get("when") or "").strip()
+    nested_metadata = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
     materialization = _normalize_materialization(
-        data.get("materialization") or data.get("kind") or data.get("mode")
+        data.get("materialization")
+        or data.get("kind")
+        or data.get("mode")
+        or nested_metadata.get("simpleclaw_materialization")
     )
 
     descriptor = SkillDescriptor(

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Callable
 
+from simpleclaw.sdk.assembly import clone_tool_for_context
 from simpleclaw.tools.base import Tool
 from simpleclaw.tools.registry import ToolRegistry
 
@@ -16,6 +17,9 @@ if TYPE_CHECKING:
     from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
     from Mojing.services.skin_processor import SkinProcessorProfileService
     from simpleclaw.harness.lifecycle import ToolLifecycle
+    from simpleclaw.harness.approval import ToolApprovalStore, ToolPermissionPolicy
+    from simpleclaw.runtime.services import RuntimeServices
+    from simpleclaw.tools.catalog import ToolAvailabilityState, ToolExposureState
     from simpleclaw.tools.invocation import ToolInvocationStore
 
 
@@ -57,6 +61,12 @@ class MojingToolRegistryFactory:
         capabilities: AgentCapabilities | None = None,
         *,
         tool_lifecycle: "ToolLifecycle | None" = None,
+        runtime_services: "RuntimeServices | None" = None,
+        invocation_store: "ToolInvocationStore | None" = None,
+        permission_policy: "ToolPermissionPolicy | None" = None,
+        approval_store: "ToolApprovalStore | None" = None,
+        exposure_state: "ToolExposureState | None" = None,
+        availability_state: "ToolAvailabilityState | None" = None,
     ) -> ToolRegistry:
         """Build ToolRegistry for a tenant turn.
 
@@ -65,16 +75,16 @@ class MojingToolRegistryFactory:
         """
         capabilities = capabilities or AgentCapabilities()
         registry = ToolRegistry(
-            runtime_services=self._base_registry.runtime_services,
+            runtime_services=runtime_services or self._base_registry.runtime_services,
             tool_lifecycle=tool_lifecycle,
-            invocation_store=self._tool_invocation_store,
+            invocation_store=invocation_store or self._tool_invocation_store,
+            permission_policy=permission_policy,
+            approval_store=approval_store,
+            exposure_state=exposure_state,
+            availability_state=availability_state,
         )
         for tool in self._base_registry.tools:
-            if hasattr(tool, "set_context"):
-                raise ValueError(
-                    f"Contextual base tool '{tool.name}' must be registered via tool_factories"
-                )
-            registry.register(tool)
+            registry.register(clone_tool_for_context(tool))
         for factory in self._tool_factories:
             registry.register(factory(tenant_key))
         if capabilities.device_enabled:

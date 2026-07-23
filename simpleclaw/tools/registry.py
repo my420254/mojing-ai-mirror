@@ -13,10 +13,14 @@ ReactLoop 持有一个 ToolRegistry，从不直接操作单个 Tool 对象。
 
 from __future__ import annotations
 
+import asyncio
+from contextlib import asynccontextmanager
+
 from simpleclaw.core.messages import ToolCall
+from simpleclaw.harness.approval import ToolApprovalStore, ToolPermissionPolicy
 from simpleclaw.harness.lifecycle import ToolLifecycle
 from simpleclaw.tools.base import Tool, ToolResult
-from simpleclaw.tools.catalog import ToolCatalog, ToolExposureState
+from simpleclaw.tools.catalog import ToolAvailabilityState, ToolCatalog, ToolExposureState
 from simpleclaw.tools.execution_runtime import ToolExecutionRuntime
 
 from typing import TYPE_CHECKING, Iterable
@@ -34,17 +38,24 @@ class ToolRegistry:
         runtime_services: "RuntimeServices | None" = None,
         tool_lifecycle: ToolLifecycle | None = None,
         invocation_store: "ToolInvocationStore | None" = None,
+        permission_policy: ToolPermissionPolicy | None = None,
+        approval_store: ToolApprovalStore | None = None,
         *,
         tool_catalog: ToolCatalog | None = None,
         exposure_state: ToolExposureState | None = None,
+        availability_state: ToolAvailabilityState | None = None,
     ) -> None:
         self._catalog = tool_catalog or ToolCatalog()
         self._exposure_state = exposure_state
+        self._availability_state = availability_state or ToolAvailabilityState()
         self._execution_runtime = ToolExecutionRuntime(
             runtime_services=runtime_services,
             tool_lifecycle=tool_lifecycle,
             invocation_store=invocation_store,
+            permission_policy=permission_policy,
+            approval_store=approval_store,
         )
+        self._concurrency_gate = _ToolConcurrencyGate()
 
     @property
     def catalog(self) -> ToolCatalog:
@@ -56,6 +67,13 @@ class ToolRegistry:
 
     def set_exposure_state(self, exposure_state: ToolExposureState | None) -> None:
         self._exposure_state = exposure_state
+
+    @property
+    def availability_state(self) -> ToolAvailabilityState:
+        return self._availability_state
+
+    def set_availability_state(self, availability_state: ToolAvailabilityState) -> None:
+        self._availability_state = availability_state
 
     @property
     def runtime_services(self) -> "RuntimeServices | None":
@@ -77,6 +95,14 @@ class ToolRegistry:
 
     def set_invocation_store(self, invocation_store: "ToolInvocationStore | None") -> None:
         self._execution_runtime.set_invocation_store(invocation_store)
+
+    @property
+    def permission_policy(self) -> ToolPermissionPolicy:
+        return self._execution_runtime.permission_policy
+
+    @property
+    def approval_store(self) -> ToolApprovalStore:
+        return self._execution_runtime.approval_store
 
     @property
     def tool_names(self) -> list[str]:
@@ -114,15 +140,24 @@ class ToolRegistry:
         """
         return self._catalog.schemas_for(self.visible_tool_names(exposure))
 
+    def eligible_tool_names(self) -> list[str]:
+        """Return tools this runtime lane may dispatch, whether visible or deferred."""
+        return self._availability_state.eligible_tool_names(self._catalog)
+
     def visible_tool_names(self, exposure: ToolExposureState | Iterable[str] | None = None) -> list[str]:
         """Return model-visible tool names for a given exposure state."""
         effective = exposure if exposure is not None else self._exposure_state
+        eligible = set(self.eligible_tool_names())
         if effective is None:
-            return self.tool_names
+            return [name for name in self.tool_names if name in eligible]
         if isinstance(effective, ToolExposureState):
-            return effective.visible_tool_names(self._catalog)
+            return [
+                name
+                for name in effective.visible_tool_names(self._catalog)
+                if name in eligible
+            ]
         allowed = set(str(name).strip() for name in effective if str(name).strip())
-        return [name for name in self.tool_names if name in allowed]
+        return [name for name in self.tool_names if name in allowed and name in eligible]
 
     # ------------------------------------------------------------------
     # 分发
@@ -134,8 +169,16 @@ class ToolRegistry:
         若工具名未知，返回 ToolResult(ok=False) 而非抛出异常 ——
         Loop 随后可将错误信息作为工具结果注入到对话中。
         """
-        tool = self._catalog.get(call.name)
-        return await self._execution_runtime.invoke(call, tool, self.tool_names)
+        eligible_names = self.eligible_tool_names()
+        tool = self._catalog.get(call.name) if call.name in set(eligible_names) else None
+        is_safe = False
+        if tool is not None:
+            try:
+                is_safe = bool(tool.concurrency_safe_for(dict(call.arguments or {})))
+            except Exception:
+                is_safe = False
+        async with self._concurrency_gate.hold(is_safe):
+            return await self._execution_runtime.invoke(call, tool, eligible_names)
 
     # ------------------------------------------------------------------
     # 循环耦合查询
@@ -147,5 +190,47 @@ class ToolRegistry:
         对于未知工具默认返回 True（安全起见：将其视为循环耦合，
         以便错误信息能注入到对话中）。
         """
-        tool = self._catalog.get(call.name)
+        tool = self._catalog.get(call.name) if call.name in set(self.eligible_tool_names()) else None
         return tool.needs_followup if tool is not None else True
+
+
+class _ToolConcurrencyGate:
+    """Allow safe calls together while giving unsafe calls exclusive access."""
+
+    def __init__(self) -> None:
+        self._condition = asyncio.Condition()
+        self._active_safe = 0
+        self._unsafe_active = False
+        self._waiting_unsafe = 0
+
+    @asynccontextmanager
+    async def hold(self, is_safe: bool):
+        if is_safe:
+            async with self._condition:
+                await self._condition.wait_for(
+                    lambda: not self._unsafe_active and self._waiting_unsafe == 0
+                )
+                self._active_safe += 1
+        else:
+            async with self._condition:
+                self._waiting_unsafe += 1
+                try:
+                    await self._condition.wait_for(
+                        lambda: not self._unsafe_active and self._active_safe == 0
+                    )
+                    self._unsafe_active = True
+                except BaseException:
+                    self._waiting_unsafe -= 1
+                    self._condition.notify_all()
+                    raise
+                self._waiting_unsafe -= 1
+
+        try:
+            yield
+        finally:
+            async with self._condition:
+                if is_safe:
+                    self._active_safe -= 1
+                else:
+                    self._unsafe_active = False
+                self._condition.notify_all()

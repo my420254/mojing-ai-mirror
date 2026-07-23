@@ -3,22 +3,36 @@
 from __future__ import annotations
 
 import json
-from typing import Mapping
+from typing import TYPE_CHECKING, Mapping
 
 from simpleclaw.context.builder import ContextBuilder
 from simpleclaw.core.events import ErrorEvent, TextEvent
 from simpleclaw.core.loop import ReactLoop
 from simpleclaw.core.messages import Message
 from simpleclaw.runtime.services import RuntimeServices
-from simpleclaw.sdk.assembly import bind_tool_context, bind_tool_for_context, build_context_builder
+from simpleclaw.sdk.assembly import (
+    bind_tool_context,
+    bind_tool_for_context,
+    build_context_builder,
+    register_turn_tool_search,
+)
+from simpleclaw.sdk.assembler import (
+    AgentTurnContext,
+    load_tool_exposure_state,
+    resolve_tool_availability_state,
+)
 from simpleclaw.sdk.definition import AgentDefinition
 from simpleclaw.sdk.history import SessionHistoryStore
 from simpleclaw.subagent.definition import SubagentDefinition
 from simpleclaw.subagent.registry import SubagentRegistry
 from simpleclaw.subagent.runtime import SubagentArtifact, SubagentRunRequest, SubagentRunResult
-from simpleclaw.tools.builtin import register_work_item_tools
+from simpleclaw.tools.builtin import ToolSearchTool, register_work_item_tools
 from simpleclaw.tools.registry import ToolRegistry
 from simpleclaw.workitem.store import WorkItemStore
+
+if TYPE_CHECKING:
+    from simpleclaw.harness.approval import ToolApprovalStore
+    from simpleclaw.tools.state import ToolStateStore
 
 
 class DefaultEphemeralSubagentRunner:
@@ -37,6 +51,8 @@ class DefaultEphemeralSubagentRunner:
         runtime_services: RuntimeServices,
         invocation_store=None,
         work_item_store: WorkItemStore | None = None,
+        tool_state_store: "ToolStateStore | None" = None,
+        approval_store: "ToolApprovalStore | None" = None,
     ) -> None:
         self._parent_definition = parent_definition
         self._registry = registry
@@ -44,6 +60,8 @@ class DefaultEphemeralSubagentRunner:
         self._runtime_services = runtime_services
         self._invocation_store = invocation_store
         self._work_item_store = work_item_store
+        self._tool_state_store = tool_state_store
+        self._approval_store = approval_store
 
     def supports(self, definition: SubagentDefinition) -> bool:
         return definition.kind == "ephemeral"
@@ -65,7 +83,7 @@ class DefaultEphemeralSubagentRunner:
 
         history = await self._load_history(request, definition)
         context_builder = self._build_context_builder(request, definition)
-        tool_registry = self._build_tool_registry(request, definition, context_builder)
+        tool_registry = await self._build_tool_registry(request, definition, context_builder)
         loop = ReactLoop(
             llm=self._parent_definition.llm,
             tool_registry=tool_registry,
@@ -96,6 +114,14 @@ class DefaultEphemeralSubagentRunner:
                 reply_parts.append(event.token)
             elif isinstance(event, ErrorEvent):
                 error = event.message
+
+        if self._tool_state_store is not None and tool_registry.exposure_state is not None:
+            await self._tool_state_store.save_exposure(
+                tenant_key=request.tenant_key,
+                session_key=request.session_key,
+                agent_name=_subagent_state_name(self._parent_definition, definition),
+                state=tool_registry.exposure_state,
+            )
 
         reply_text = "".join(reply_parts).strip()
         if error:
@@ -157,21 +183,52 @@ class DefaultEphemeralSubagentRunner:
             cache_session_key=request.session_key,
         )
 
-    def _build_tool_registry(
+    async def _build_tool_registry(
         self,
         request: SubagentRunRequest,
         definition: SubagentDefinition,
         context_builder: ContextBuilder,
     ) -> ToolRegistry:
+        turn_context = AgentTurnContext(
+            agent_name=self._parent_definition.name,
+            tenant_key=request.tenant_key,
+            session_key=request.session_key,
+            ingress_id=request.run_id,
+            message_type="subagent_run",
+            turn_kind="subagent",
+            source="subagent",
+            payload_json=dict(request.payload or {}),
+            metadata={
+                "subagent_name": definition.name,
+                "subagent_kind": definition.kind,
+                "parent_session_key": request.input_refs.get("parent_session_key"),
+            },
+        )
+        exposure_state = await load_tool_exposure_state(
+            self._parent_definition,
+            turn_context,
+            tool_state_store=self._tool_state_store,
+            state_agent_name=_subagent_state_name(self._parent_definition, definition),
+        )
+        availability_state = await resolve_tool_availability_state(
+            self._parent_definition,
+            turn_context,
+        )
         registry = ToolRegistry(
             runtime_services=self._runtime_services,
             tool_lifecycle=self._parent_definition.tool_lifecycle,
+            permission_policy=self._parent_definition.tool_permission_policy,
+            approval_store=self._approval_store,
             invocation_store=self._parent_definition.invocation_store or self._invocation_store,
-            exposure_state=self._parent_definition.tool_exposure_state,
+            exposure_state=exposure_state,
+            availability_state=availability_state,
         )
         for tool in _select_tools(self._parent_definition, definition):
+            if self._parent_definition.enable_tool_search and isinstance(tool, ToolSearchTool):
+                continue
             bound_tool = bind_tool_for_context(
                 tool,
+                agent_name=_subagent_state_name(self._parent_definition, definition),
                 tenant_key=request.tenant_key,
                 session_key=request.session_key,
                 context_builder=context_builder,
@@ -187,12 +244,31 @@ class DefaultEphemeralSubagentRunner:
                 if getattr(tool, "tool_category", "") == "runtime_governance":
                     bind_tool_context(
                         tool,
+                        agent_name=_subagent_state_name(self._parent_definition, definition),
                         tenant_key=request.tenant_key,
                         session_key=request.session_key,
                         context_builder=context_builder,
                         origin_session_key=str(request.input_refs.get("parent_session_key") or request.session_key),
                     )
+        if self._parent_definition.enable_tool_search:
+            register_turn_tool_search(
+                registry,
+                agent_name=_subagent_state_name(self._parent_definition, definition),
+                tenant_key=request.tenant_key,
+                session_key=request.session_key,
+                context_builder=context_builder,
+                origin_session_key=str(
+                    request.input_refs.get("parent_session_key") or request.session_key
+                ),
+            )
         return registry
+
+
+def _subagent_state_name(
+    parent_definition: AgentDefinition,
+    definition: SubagentDefinition,
+) -> str:
+    return f"{parent_definition.name}:subagent:{definition.name}"
 
 
 def _select_tools(

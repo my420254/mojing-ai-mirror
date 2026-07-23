@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -85,6 +87,62 @@ async def test_observer_bounds_the_whole_capture() -> None:
 
 
 @pytest.mark.asyncio
+async def test_observer_finishes_cancellation_cleanup_before_returning() -> None:
+    observer = ScenarioSnapshotObserver(
+        query_timeout_s=1,
+        capture_timeout_s=0.01,
+        max_concurrency=2,
+    )
+    finalized = [asyncio.Event(), asyncio.Event()]
+
+    def cancellation_aware_reader(index: int):
+        async def read():
+            try:
+                await asyncio.Event().wait()
+            finally:
+                finalized[index].set()
+
+        return read
+
+    _, errors = await observer.capture(
+        scope_key="tenant-1",
+        fields=[
+            SnapshotField("one", cancellation_aware_reader(0), []),
+            SnapshotField("two", cancellation_aware_reader(1), []),
+        ],
+    )
+
+    assert all(event.is_set() for event in finalized)
+    assert {item["error_type"] for item in errors} == {"SnapshotCaptureTimeout"}
+
+
+@pytest.mark.asyncio
+async def test_observer_can_be_disabled_for_latency_diagnostics() -> None:
+    observer = ScenarioSnapshotObserver(enabled=False)
+    called = False
+
+    async def reader() -> list[str]:
+        nonlocal called
+        called = True
+        return ["unexpected"]
+
+    values, errors = await observer.capture(
+        scope_key="tenant-1",
+        fields=[SnapshotField("runtime_tasks", reader, [])],
+    )
+
+    assert called is False
+    assert values == {"runtime_tasks": []}
+    assert errors == [{
+        "stage": "runtime_tasks",
+        "error_type": "SnapshotDisabled",
+        "error": "scenario snapshot observation is disabled",
+        "stale": False,
+        "skipped": True,
+    }]
+
+
+@pytest.mark.asyncio
 async def test_runner_snapshot_degrades_instead_of_raising() -> None:
     observer = ScenarioSnapshotObserver(
         query_timeout_s=0.1,
@@ -159,3 +217,67 @@ def test_failed_turn_result_remains_reportable() -> None:
     assert compact["verdict"] == "FAIL"
     assert compact["error"] == "TimeoutError: database command timed out"
     assert compact["hard_assertions"][0]["name"] == "turn_execution"
+
+
+def test_runner_uses_in_process_runtime_task_queue_by_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("SCENARIO_RUNNER_USE_REDIS", raising=False)
+    monkeypatch.setenv("RUNTIME_TASK_REDIS_URL", "redis://runtime-task/0")
+    monkeypatch.setenv("REDIS_URL", "redis://legacy/0")
+
+    runner._isolate_task_queue_for_runner()
+
+    assert os.environ["RUNTIME_TASK_REDIS_URL"] == ""
+    assert os.environ["REDIS_URL"] == ""
+
+
+def test_runner_preserves_redis_queue_when_explicitly_enabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SCENARIO_RUNNER_USE_REDIS", "true")
+    monkeypatch.setenv("RUNTIME_TASK_REDIS_URL", "redis://runtime-task/0")
+    monkeypatch.setenv("REDIS_URL", "redis://legacy/0")
+
+    runner._isolate_task_queue_for_runner()
+
+    assert os.environ["RUNTIME_TASK_REDIS_URL"] == "redis://runtime-task/0"
+    assert os.environ["REDIS_URL"] == "redis://legacy/0"
+
+
+@pytest.mark.asyncio
+async def test_runner_records_container_startup_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    async def fail_to_build_container():
+        raise TimeoutError("schema initialization timed out")
+
+    monkeypatch.setattr(runner, "build_container", fail_to_build_container)
+
+    with pytest.raises(TimeoutError, match="schema initialization timed out"):
+        await runner._run_scenario_dict(
+            {
+                "id": "startup_failure",
+                "agent": "main",
+                "turns": [],
+            },
+            run_dir=tmp_path,
+            source="test",
+        )
+
+    log_text = (tmp_path / "startup_failure.log").read_text(encoding="utf-8")
+    assert "SCENARIO START startup_failure" in log_text
+    assert "SCENARIO ABORT startup_failure" in log_text
+    assert "phase=container_startup" in log_text
+    assert "TimeoutError: schema initialization timed out" in log_text
+
+    report = json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))
+    assert report["verdict"] == "FAIL"
+    assert report["failure_phase"] == "container_startup"
+    assert report["error"] == "TimeoutError: schema initialization timed out"
+    assert report["turns"] == []
+
+    dialogue = (tmp_path / "dialogue.md").read_text(encoding="utf-8")
+    assert "failure_phase: container_startup" in dialogue
+    assert "schema initialization timed out" in dialogue

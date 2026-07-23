@@ -6,7 +6,12 @@ import json
 from typing import Any
 
 from simpleclaw.tools.base import Tool, ToolResult
-from simpleclaw.tools.catalog import ToolCatalog, ToolDescriptor, ToolExposureState
+from simpleclaw.tools.catalog import (
+    ToolAvailabilityState,
+    ToolCatalog,
+    ToolDescriptor,
+    ToolExposureState,
+)
 
 
 class ToolSearchTool(Tool):
@@ -45,9 +50,15 @@ class ToolSearchTool(Tool):
     concurrency_safe = True
     requires_approval = False
 
-    def __init__(self, catalog: ToolCatalog, exposure_state: ToolExposureState) -> None:
+    def __init__(
+        self,
+        catalog: ToolCatalog,
+        exposure_state: ToolExposureState,
+        availability_state: ToolAvailabilityState | None = None,
+    ) -> None:
         self._catalog = catalog
         self._exposure_state = exposure_state
+        self._availability_state = availability_state or ToolAvailabilityState()
 
     def cast_params(self, params: dict[str, Any]) -> dict[str, Any]:
         normalized = dict(params)
@@ -68,7 +79,7 @@ class ToolSearchTool(Tool):
         candidates = [
             descriptor.name
             for descriptor in self._catalog.descriptors()
-            if descriptor.name not in self._exposure_state.disabled_tools
+            if self._availability_state.is_eligible(descriptor.name)
         ]
         matches = self._catalog.search(
             query,

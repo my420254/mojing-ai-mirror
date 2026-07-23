@@ -33,6 +33,9 @@ class ReadTool(Tool):
         "required": ["path"],
     }
     needs_followup = True
+    risk_level = "low"
+    read_only = True
+    concurrency_safe = True
 
     def __init__(self, workspace: str | None = None) -> None:
         self._workspace = Path(workspace) if workspace else Path.cwd()

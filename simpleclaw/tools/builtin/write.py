@@ -29,6 +29,7 @@ class WriteTool(Tool):
         "required": ["path", "content"],
     }
     needs_followup = True
+    risk_level = "high"
 
     def __init__(self, workspace: str | None = None) -> None:
         self._workspace = Path(workspace) if workspace else Path.cwd()

@@ -21,6 +21,7 @@ class SnapshotField:
 
 @dataclass(slots=True)
 class ScenarioSnapshotObserver:
+    enabled: bool = True
     query_timeout_s: float = 2.0
     capture_timeout_s: float = 6.0
     max_concurrency: int = 4
@@ -29,6 +30,8 @@ class ScenarioSnapshotObserver:
     @classmethod
     def from_env(cls) -> "ScenarioSnapshotObserver":
         return cls(
+            enabled=str(os.getenv("SCENARIO_SNAPSHOT_ENABLED", "true")).strip().lower()
+            not in {"0", "false", "no", "off"},
             query_timeout_s=max(
                 0.1,
                 float(os.getenv("SCENARIO_SNAPSHOT_QUERY_TIMEOUT_S", "2")),
@@ -49,6 +52,21 @@ class ScenarioSnapshotObserver:
         scope_key: str,
         fields: list[SnapshotField],
     ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        if not self.enabled:
+            return (
+                {field_spec.name: deepcopy(field_spec.default) for field_spec in fields},
+                [
+                    {
+                        "stage": field_spec.name,
+                        "error_type": "SnapshotDisabled",
+                        "error": "scenario snapshot observation is disabled",
+                        "stale": False,
+                        "skipped": True,
+                    }
+                    for field_spec in fields
+                ],
+            )
+
         values: dict[str, Any] = {}
         errors: list[dict[str, Any]] = []
         semaphore = asyncio.Semaphore(self.max_concurrency)
@@ -104,9 +122,10 @@ class ScenarioSnapshotObserver:
             })
 
         if pending:
-            # Give async DB clients one event-loop turn to release acquisitions,
-            # but never let cancellation cleanup extend the observation budget.
-            await asyncio.wait(pending, timeout=0)
+            # A capture timeout bounds observation work, not cancellation cleanup.
+            # Returning with live DB tasks would let later captures accumulate
+            # checked-out connections and perturb the runtime being measured.
+            await asyncio.gather(*pending, return_exceptions=True)
 
         ordered_values = {
             field_spec.name: values[field_spec.name]

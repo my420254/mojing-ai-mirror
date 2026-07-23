@@ -37,6 +37,40 @@ class AgentSession:
     def agent_name(self) -> str:
         return self._definition.name
 
+    async def approve_tool_call(
+        self,
+        approval_id: str,
+        *,
+        decided_by: str | None = None,
+    ) -> bool:
+        store = self._runtime.stores.tool_approval_store
+        if store is None:
+            raise RuntimeError("tool approval store is not configured")
+        return await store.approve(
+            approval_id,
+            decided_by=decided_by,
+            agent_name=self.agent_name,
+            tenant_key=self.tenant_key,
+            session_key=self.session_key,
+        )
+
+    async def deny_tool_call(
+        self,
+        approval_id: str,
+        *,
+        decided_by: str | None = None,
+    ) -> bool:
+        store = self._runtime.stores.tool_approval_store
+        if store is None:
+            raise RuntimeError("tool approval store is not configured")
+        return await store.deny(
+            approval_id,
+            decided_by=decided_by,
+            agent_name=self.agent_name,
+            tenant_key=self.tenant_key,
+            session_key=self.session_key,
+        )
+
     async def submit_user_message(
         self,
         content: str,

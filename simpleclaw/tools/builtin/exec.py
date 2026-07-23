@@ -33,6 +33,7 @@ class ExecTool(Tool):
         "required": ["command"],
     }
     needs_followup = True
+    risk_level = "high"
 
     def __init__(self, workspace: str | None = None) -> None:
         self._workspace = str(Path(workspace) if workspace else Path.cwd())

@@ -66,6 +66,7 @@ class FakeMainAgent:
         self.tool = tool or ContextRecordingTool()
         self.context_builder_calls: list[dict] = []
         self.tool_registry_calls: list[dict] = []
+        self.last_registry: ToolRegistry | None = None
 
     async def make_context_builder(self, tenant_key: str, stage: str = "novice", capabilities=None):
         self.context_builder_calls.append({
@@ -78,14 +79,21 @@ class FakeMainAgent:
             tenant_key=tenant_key,
         )
 
-    def make_tool_registry(self, tenant_key: str, stage: str = "novice", capabilities=None):
+    def make_tool_registry(
+        self,
+        tenant_key: str,
+        stage: str = "novice",
+        capabilities=None,
+        **runtime_bindings,
+    ):
         self.tool_registry_calls.append({
             "tenant_key": tenant_key,
             "stage": stage,
             "capabilities": capabilities,
         })
-        registry = ToolRegistry()
+        registry = ToolRegistry(**runtime_bindings)
         registry.register(self.tool)
+        self.last_registry = registry
         return registry
 
 
@@ -184,9 +192,10 @@ class MojingSDKAssemblyTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(tool.contexts[-1]["context_builder"], builder)
 
     async def test_build_mojing_sdk_runtime_assembles_agent_runtime(self) -> None:
+        main_agent = FakeMainAgent()
         runtime = build_mojing_sdk_runtime(
             llm=FakeLLM(),
-            main_agent=FakeMainAgent(),  # type: ignore[arg-type]
+            main_agent=main_agent,  # type: ignore[arg-type]
             tenant_state_repo=FakeTenantStateRepo(),
             stores=RuntimeStoreBundle.in_memory(),
         )
@@ -194,3 +203,18 @@ class MojingSDKAssemblyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(runtime.agent_names(), ["mojing"])
         self.assertEqual(runtime.get_agent("mojing").name, "mojing")
         self.assertIsNotNone(runtime.scheduler)
+
+        result = await runtime.session(
+            agent="mojing",
+            tenant_key="tenant-1",
+            session_key="main:tenant-1",
+        ).submit_user_message("hello")
+
+        self.assertEqual(result.status, "delivered", result.error)
+        self.assertIsNotNone(main_agent.last_registry)
+        self.assertIs(main_agent.last_registry.runtime_services, runtime.runtime_services)
+        self.assertIsNotNone(main_agent.last_registry.exposure_state)
+        self.assertIs(
+            main_agent.last_registry.approval_store,
+            runtime.stores.tool_approval_store,
+        )

@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from simpleclaw.context.providers import AttentionPacket, ContextBuildContext
-from simpleclaw.tools.catalog import ToolCatalog, ToolDescriptor, ToolExposureState
+from simpleclaw.tools.catalog import (
+    ToolAvailabilityState,
+    ToolCatalog,
+    ToolDescriptor,
+    ToolExposureState,
+)
 
 
 @dataclass(slots=True)
@@ -19,6 +24,7 @@ class DeferredToolsAttentionProvider:
 
     catalog: ToolCatalog
     exposure_state: ToolExposureState
+    availability_state: ToolAvailabilityState = field(default_factory=ToolAvailabilityState)
     max_items: int = 5
     source: str = "deferred_tools_delta"
     priority: int = 90
@@ -53,7 +59,7 @@ class DeferredToolsAttentionProvider:
     def _searchable_deferred_tools(self) -> list[ToolDescriptor]:
         descriptors: list[ToolDescriptor] = []
         for descriptor in self.catalog.descriptors():
-            if descriptor.name in self.exposure_state.disabled_tools:
+            if not self.availability_state.is_eligible(descriptor.name):
                 continue
             if descriptor.should_defer and not descriptor.always_load:
                 descriptors.append(descriptor)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 from typing import Mapping
 
 from simpleclaw.core.events import ErrorEvent
@@ -54,13 +55,16 @@ class DefaultSessionTurnExecutor:
             completion_event_store=self._stores.completion_event_store,
             turn_context=turn_context,
         )
-        tool_registry = await self._assembler.build_tool_registry(
+        tool_registry = await _build_turn_tool_registry(
+            self._assembler,
             definition,
+            turn_context,
             runtime_services=self._runtime_services,
             context_builder=context_builder,
-            turn_context=turn_context,
             invocation_store=self._stores.invocation_store,
             work_item_store=self._stores.work_item_store,
+            tool_state_store=self._stores.tool_state_store,
+            approval_store=self._stores.tool_approval_store,
         )
         loop = ReactLoop(
             llm=definition.llm,
@@ -86,6 +90,14 @@ class DefaultSessionTurnExecutor:
         ):
             if isinstance(event, ErrorEvent):
                 error = event.message
+
+        if self._stores.tool_state_store is not None and tool_registry.exposure_state is not None:
+            await self._stores.tool_state_store.save_exposure(
+                tenant_key=tenant_key,
+                session_key=session_key,
+                agent_name=definition.name,
+                state=tool_registry.exposure_state,
+            )
 
         new_messages = loop.messages_since_absolute(before_abs)
         await history_store.append_messages(
@@ -141,3 +153,23 @@ def _string_list(value: object) -> list[str]:
     if isinstance(value, list):
         return [str(item) for item in value if str(item or "").strip()]
     return []
+
+
+async def _build_turn_tool_registry(
+    assembler: AgentAssembler,
+    definition: AgentDefinition,
+    turn_context: AgentTurnContext,
+    **kwargs,
+):
+    """Call new assemblers with governance stores while preserving older adapters."""
+    method = assembler.build_tool_registry
+    try:
+        signature = inspect.signature(method)
+    except (TypeError, ValueError):
+        return await method(definition, turn_context, **kwargs)
+
+    if any(param.kind == inspect.Parameter.VAR_KEYWORD for param in signature.parameters.values()):
+        accepted = kwargs
+    else:
+        accepted = {key: value for key, value in kwargs.items() if key in signature.parameters}
+    return await method(definition, turn_context, **accepted)

@@ -8,8 +8,19 @@ from simpleclaw.tools.builtin.work_item import (
     CreateWorkItemTool,
     UpdateChecklistTool,
 )
-from simpleclaw.tools.catalog import ToolCatalog, ToolDescriptor, ToolExposureState
+from simpleclaw.tools.catalog import (
+    ToolAvailabilityState,
+    ToolCatalog,
+    ToolDescriptor,
+    ToolExposureState,
+)
 from simpleclaw.tools.registry import ToolRegistry
+from simpleclaw.tools.state import (
+    DefaultToolAvailabilityPolicy,
+    InMemoryToolStateStore,
+    ToolAvailabilityPolicy,
+    ToolStateStore,
+)
 
 __all__ = [
     "Tool",
@@ -23,7 +34,12 @@ __all__ = [
     "CompleteWorkItemTool",
     "ToolCatalog",
     "ToolDescriptor",
+    "ToolAvailabilityState",
     "ToolExposureState",
+    "ToolAvailabilityPolicy",
+    "DefaultToolAvailabilityPolicy",
+    "ToolStateStore",
+    "InMemoryToolStateStore",
     "ToolSearchTool",
     "LoadSkillTool",
     "UnloadSkillTool",

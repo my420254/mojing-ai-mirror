@@ -48,7 +48,7 @@ class ToolDescriptor:
             risk_level=_risk_level(getattr(tool, "risk_level", "low")),
             read_only=bool(getattr(tool, "read_only", False)),
             destructive=bool(getattr(tool, "destructive", False)),
-            concurrency_safe=bool(getattr(tool, "concurrency_safe", True)),
+            concurrency_safe=bool(getattr(tool, "concurrency_safe", False)),
             requires_approval=bool(getattr(tool, "requires_approval", False)),
             exposure_scope=_exposure_scope(getattr(tool, "exposure_scope", "session")),
         )
@@ -136,11 +136,10 @@ class ToolCatalog:
 
 @dataclass
 class ToolExposureState:
-    """Per runtime lane model-visible tool state."""
+    """Session-scoped model-visible tool state."""
 
     exposed_tools: set[str] = field(default_factory=set)
     discovered_tools: set[str] = field(default_factory=set)
-    disabled_tools: set[str] = field(default_factory=set)
     version: int = 0
 
     def expose(self, *tool_names: str) -> list[str]:
@@ -148,6 +147,35 @@ class ToolExposureState:
 
     def discover(self, *tool_names: str) -> list[str]:
         return self._add(self.discovered_tools, tool_names)
+
+    def visible_tool_names(self, catalog: ToolCatalog) -> list[str]:
+        explicit = self.exposed_tools | self.discovered_tools
+        visible: list[str] = []
+        for descriptor in catalog.descriptors():
+            if descriptor.always_load or not descriptor.should_defer or descriptor.name in explicit:
+                visible.append(descriptor.name)
+        return visible
+
+    def is_visible(self, tool_name: str, catalog: ToolCatalog) -> bool:
+        return tool_name in set(self.visible_tool_names(catalog))
+
+    def _add(self, target: set[str], tool_names: Iterable[str]) -> list[str]:
+        changed: list[str] = []
+        for name in _clean_names(tool_names):
+            if name not in target:
+                target.add(name)
+                changed.append(name)
+        if changed:
+            self.version += 1
+        return changed
+
+
+@dataclass
+class ToolAvailabilityState:
+    """Turn-scoped snapshot of tools that are unavailable to this agent lane."""
+
+    disabled_tools: set[str] = field(default_factory=set)
+    version: int = 0
 
     def disable(self, *tool_names: str) -> list[str]:
         return self._add(self.disabled_tools, tool_names)
@@ -162,18 +190,11 @@ class ToolExposureState:
             self.version += 1
         return changed
 
-    def visible_tool_names(self, catalog: ToolCatalog) -> list[str]:
-        explicit = self.exposed_tools | self.discovered_tools
-        visible: list[str] = []
-        for descriptor in catalog.descriptors():
-            if descriptor.name in self.disabled_tools:
-                continue
-            if descriptor.always_load or not descriptor.should_defer or descriptor.name in explicit:
-                visible.append(descriptor.name)
-        return visible
+    def is_eligible(self, tool_name: str) -> bool:
+        return str(tool_name or "").strip() not in self.disabled_tools
 
-    def is_visible(self, tool_name: str, catalog: ToolCatalog) -> bool:
-        return tool_name in set(self.visible_tool_names(catalog))
+    def eligible_tool_names(self, catalog: ToolCatalog) -> list[str]:
+        return [name for name in catalog.tool_names if self.is_eligible(name)]
 
     def _add(self, target: set[str], tool_names: Iterable[str]) -> list[str]:
         changed: list[str] = []

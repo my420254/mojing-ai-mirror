@@ -93,7 +93,8 @@ class Tool(ABC):
     risk_level: ToolRiskLevel = "low"
     read_only: bool = False
     destructive: bool = False
-    concurrency_safe: bool = True
+    # Fail closed: tools run serially until they explicitly declare otherwise.
+    concurrency_safe: bool = False
     requires_approval: bool = False
     exposure_scope: ToolExposureScope = "session"
 
@@ -104,6 +105,11 @@ class Tool(ABC):
     def validate_params(self, params: dict[str, Any]) -> list[str]:
         """返回参数错误列表；默认不校验。"""
         return []
+
+    def concurrency_safe_for(self, params: dict[str, Any]) -> bool:
+        """Return whether this concrete invocation may overlap other calls."""
+        del params
+        return bool(self.concurrency_safe)
 
     async def execute(self, **kwargs) -> ToolResult:
         """使用 LLM 提供的参数运行 inline 工具。

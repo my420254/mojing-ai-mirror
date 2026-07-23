@@ -15,6 +15,7 @@ from simpleclaw.context.providers import (
 if TYPE_CHECKING:
     from simpleclaw.context.compressor import ContextCompressor
     from simpleclaw.context.emission import AttentionEmissionStore
+    from simpleclaw.harness.approval import ToolPermissionPolicy
     from simpleclaw.harness.lifecycle import ToolLifecycle
     from simpleclaw.llm.base import LLMProvider
     from simpleclaw.memory.base import Memory
@@ -24,8 +25,8 @@ if TYPE_CHECKING:
     from simpleclaw.subagent.base import SubagentBase
     from simpleclaw.subagent.definition import SubagentDefinition
     from simpleclaw.tools.base import Tool
-    from simpleclaw.tools.catalog import ToolExposureState
     from simpleclaw.tools.invocation import ToolInvocationStore
+    from simpleclaw.tools.state import ToolAvailabilityPolicy
     from simpleclaw.workitem.store import WorkItemStore
 
 
@@ -62,8 +63,12 @@ class AgentDefinition:
 
     tools: list["Tool"] = field(default_factory=list)
     tool_lifecycle: "ToolLifecycle | None" = None
+    tool_permission_policy: "ToolPermissionPolicy | None" = None
+    tool_availability_policy: "ToolAvailabilityPolicy | None" = None
+    enable_tool_search: bool = True
+    initial_exposed_tools: set[str] = field(default_factory=set)
+    disabled_tools: set[str] = field(default_factory=set)
     invocation_store: "ToolInvocationStore | None" = None
-    tool_exposure_state: "ToolExposureState | None" = None
 
     skill_registry: "SkillRegistry | None" = None
     include_skill_index: bool = False
@@ -89,7 +94,17 @@ class AgentDefinition:
         if self.memory_top_k <= 0:
             raise ValueError("AgentDefinition.memory_top_k must be positive")
         self.memory_context_source = str(self.memory_context_source or "memory").strip() or "memory"
+        self.initial_exposed_tools = _clean_names(self.initial_exposed_tools)
+        self.disabled_tools = _clean_names(self.disabled_tools)
 
     @property
     def effective_cache_lane(self) -> str:
         return str(self.cache_lane or self.name).strip() or "agent"
+
+
+def _clean_names(values: set[str]) -> set[str]:
+    return {
+        str(value or "").strip()
+        for value in values
+        if str(value or "").strip()
+    }

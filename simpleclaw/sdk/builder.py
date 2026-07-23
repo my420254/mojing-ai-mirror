@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from simpleclaw.runtime.session_ingress_queue import SessionIngressQueue
@@ -22,7 +23,9 @@ if TYPE_CHECKING:
     from simpleclaw.sdk.history import SessionHistoryStore
     from simpleclaw.subagent.execution import SubagentExecutionAdapter
     from simpleclaw.subagent.store import SubagentRunStore
+    from simpleclaw.harness.approval import ToolApprovalStore
     from simpleclaw.tools.invocation import ToolInvocationStore
+    from simpleclaw.tools.state import ToolStateStore
     from simpleclaw.workitem.store import WorkItemStore
 
 
@@ -55,16 +58,10 @@ class AgentRuntimeBuilder:
         action_usage_store: object | None = None,
     ) -> "AgentRuntimeBuilder":
         current = self._stores or RuntimeStoreBundle.in_memory()
-        self._stores = RuntimeStoreBundle(
+        self._stores = replace(
+            current,
             task_queue=task_queue,
             task_state_store=task_state_store if task_state_store is not None else current.task_state_store,
-            session_ingress_store=current.session_ingress_store,
-            session_history_store=current.session_history_store,
-            session_turn_result_store=current.session_turn_result_store,
-            completion_event_store=current.completion_event_store,
-            subagent_run_store=current.subagent_run_store,
-            invocation_store=current.invocation_store,
-            work_item_store=current.work_item_store,
             action_usage_store=action_usage_store if action_usage_store is not None else current.action_usage_store,
         )
         return self
@@ -75,66 +72,22 @@ class AgentRuntimeBuilder:
 
     def with_invocation_store(self, store: "ToolInvocationStore | None") -> "AgentRuntimeBuilder":
         current = self._stores or RuntimeStoreBundle.in_memory()
-        self._stores = RuntimeStoreBundle(
-            task_queue=current.task_queue,
-            task_state_store=current.task_state_store,
-            session_ingress_store=current.session_ingress_store,
-            session_history_store=current.session_history_store,
-            session_turn_result_store=current.session_turn_result_store,
-            completion_event_store=current.completion_event_store,
-            subagent_run_store=current.subagent_run_store,
-            invocation_store=store,
-            work_item_store=current.work_item_store,
-            action_usage_store=current.action_usage_store,
-        )
+        self._stores = replace(current, invocation_store=store)
         return self
 
     def with_work_item_store(self, store: "WorkItemStore | None") -> "AgentRuntimeBuilder":
         current = self._stores or RuntimeStoreBundle.in_memory()
-        self._stores = RuntimeStoreBundle(
-            task_queue=current.task_queue,
-            task_state_store=current.task_state_store,
-            session_ingress_store=current.session_ingress_store,
-            session_history_store=current.session_history_store,
-            session_turn_result_store=current.session_turn_result_store,
-            completion_event_store=current.completion_event_store,
-            subagent_run_store=current.subagent_run_store,
-            invocation_store=current.invocation_store,
-            work_item_store=store,
-            action_usage_store=current.action_usage_store,
-        )
+        self._stores = replace(current, work_item_store=store)
         return self
 
     def with_session_history_store(self, store: "SessionHistoryStore | None") -> "AgentRuntimeBuilder":
         current = self._stores or RuntimeStoreBundle.in_memory()
-        self._stores = RuntimeStoreBundle(
-            task_queue=current.task_queue,
-            task_state_store=current.task_state_store,
-            session_ingress_store=current.session_ingress_store,
-            session_history_store=store,
-            session_turn_result_store=current.session_turn_result_store,
-            completion_event_store=current.completion_event_store,
-            subagent_run_store=current.subagent_run_store,
-            invocation_store=current.invocation_store,
-            work_item_store=current.work_item_store,
-            action_usage_store=current.action_usage_store,
-        )
+        self._stores = replace(current, session_history_store=store)
         return self
 
     def with_subagent_run_store(self, store: "SubagentRunStore | None") -> "AgentRuntimeBuilder":
         current = self._stores or RuntimeStoreBundle.in_memory()
-        self._stores = RuntimeStoreBundle(
-            task_queue=current.task_queue,
-            task_state_store=current.task_state_store,
-            session_ingress_store=current.session_ingress_store,
-            session_history_store=current.session_history_store,
-            session_turn_result_store=current.session_turn_result_store,
-            completion_event_store=current.completion_event_store,
-            subagent_run_store=store,
-            invocation_store=current.invocation_store,
-            work_item_store=current.work_item_store,
-            action_usage_store=current.action_usage_store,
-        )
+        self._stores = replace(current, subagent_run_store=store)
         return self
 
     def with_completion_event_store(
@@ -142,18 +95,17 @@ class AgentRuntimeBuilder:
         store: "RuntimeCompletionEventStore | None",
     ) -> "AgentRuntimeBuilder":
         current = self._stores or RuntimeStoreBundle.in_memory()
-        self._stores = RuntimeStoreBundle(
-            task_queue=current.task_queue,
-            task_state_store=current.task_state_store,
-            session_ingress_store=current.session_ingress_store,
-            session_history_store=current.session_history_store,
-            session_turn_result_store=current.session_turn_result_store,
-            completion_event_store=store,
-            subagent_run_store=current.subagent_run_store,
-            invocation_store=current.invocation_store,
-            work_item_store=current.work_item_store,
-            action_usage_store=current.action_usage_store,
-        )
+        self._stores = replace(current, completion_event_store=store)
+        return self
+
+    def with_tool_state_store(self, store: "ToolStateStore | None") -> "AgentRuntimeBuilder":
+        current = self._stores or RuntimeStoreBundle.in_memory()
+        self._stores = replace(current, tool_state_store=store)
+        return self
+
+    def with_tool_approval_store(self, store: "ToolApprovalStore | None") -> "AgentRuntimeBuilder":
+        current = self._stores or RuntimeStoreBundle.in_memory()
+        self._stores = replace(current, tool_approval_store=store)
         return self
 
     def with_turn_executor(self, executor: SessionTurnExecutor) -> "AgentRuntimeBuilder":
@@ -200,18 +152,19 @@ class AgentRuntimeBuilder:
         session_turn_result_store = stores.session_turn_result_store or fallback_stores.session_turn_result_store
         completion_event_store = stores.completion_event_store or fallback_stores.completion_event_store
         subagent_run_store = stores.subagent_run_store or fallback_stores.subagent_run_store
+        tool_state_store = stores.tool_state_store or fallback_stores.tool_state_store
+        tool_approval_store = stores.tool_approval_store or fallback_stores.tool_approval_store
         work_item_store = stores.work_item_store or fallback_stores.work_item_store
-        stores = RuntimeStoreBundle(
-            task_queue=stores.task_queue,
-            task_state_store=stores.task_state_store,
+        stores = replace(
+            stores,
             session_ingress_store=session_ingress_store,
             session_history_store=session_history_store,
             session_turn_result_store=session_turn_result_store,
             completion_event_store=completion_event_store,
             subagent_run_store=subagent_run_store,
-            invocation_store=stores.invocation_store,
+            tool_state_store=tool_state_store,
+            tool_approval_store=tool_approval_store,
             work_item_store=work_item_store,
-            action_usage_store=stores.action_usage_store,
         )
         turn_executor = self._turn_executor or DefaultSessionTurnExecutor(
             definitions=self._definitions,

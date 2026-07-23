@@ -139,20 +139,52 @@ async def _run_scenario_dict(
     log = RunLogger(run_dir / f"{scenario_id}.log")
     log.write(f"SCENARIO START {scenario_id} source={source}")
 
-    owns_container = container is None
-    if owns_container:
-        _isolate_task_queue_for_runner()
-        container = await build_container()
-        await container.start()
     tenant_key = scenario.get("tenant_key") or _default_tenant_key(scenario_id)
     session_key = scenario.get("session_key") or _default_session_key(agent, tenant_key)
     stage = scenario.get("initial_stage") or "novice"
     default_prompt_surface, default_device_id, default_device_code = _resolve_device_context(scenario)
+    owns_container = container is None
+    if owns_container:
+        try:
+            _isolate_task_queue_for_runner()
+            container = await build_container()
+            await container.start()
+        except BaseException as exc:
+            error = _exception_summary(exc)
+            log.write(
+                f"SCENARIO ABORT {scenario_id} turn=- "
+                f"phase=container_startup error={error}"
+            )
+            _write_scenario_failure_artifacts(
+                run_dir,
+                log=log,
+                scenario_id=scenario_id,
+                agent=agent,
+                tenant_key=tenant_key,
+                session_key=session_key,
+                failure_phase="container_startup",
+                error=error,
+                turns=[],
+            )
+            if container is not None:
+                try:
+                    log.write("CONTAINER SHUTDOWN START")
+                    await _shutdown_container(container)
+                    log.write("CONTAINER SHUTDOWN END")
+                except BaseException as shutdown_exc:
+                    log.write(
+                        "CONTAINER SHUTDOWN FAILED "
+                        f"error={_exception_summary(shutdown_exc)}"
+                    )
+            raise
+
     restore_device_command = _install_device_command_mock(default_prompt_surface, scenario)
     memory_watch = None
     dream_watch = None
     active_turn_index: int | None = None
     snapshot_observer = ScenarioSnapshotObserver.from_env()
+    failure_phase = "scenario_setup"
+    turns: list[dict[str, Any]] = []
 
     try:
         await container.tenant_state_repo.save_journey(
@@ -170,7 +202,7 @@ async def _run_scenario_dict(
             scenario=scenario,
         )
 
-        turns: list[dict[str, Any]] = []
+        failure_phase = "turn_execution"
         for index, turn in enumerate(scenario.get("turns") or [], start=1):
             active_turn_index = index
             if turn.get("media"):
@@ -310,6 +342,7 @@ async def _run_scenario_dict(
                 log.write(f"TURN ARTIFACTS FAILED turn={index} error={exc}")
             active_turn_index = None
 
+        failure_phase = "finalization"
         memory_watch.set_phase("after_turns")
         dream_watch.set_phase("after_turns")
         log.write(memory_watch.summary_line())
@@ -342,9 +375,21 @@ async def _run_scenario_dict(
         log.write(f"SCENARIO END {scenario_id} verdict={verdict} report={report_path}")
         return report_output
     except BaseException as exc:
+        error = _exception_summary(exc)
         log.write(
             f"SCENARIO ABORT {scenario_id} turn={active_turn_index or '-'} "
-            f"error={type(exc).__name__}: {exc}"
+            f"phase={failure_phase} error={error}"
+        )
+        _write_scenario_failure_artifacts(
+            run_dir,
+            log=log,
+            scenario_id=scenario_id,
+            agent=agent,
+            tenant_key=tenant_key,
+            session_key=session_key,
+            failure_phase=failure_phase,
+            error=error,
+            turns=turns,
         )
         raise
     finally:
@@ -609,6 +654,7 @@ def _isolate_task_queue_for_runner() -> None:
     use_redis = os.getenv("SCENARIO_RUNNER_USE_REDIS", "").strip().lower()
     if use_redis in {"1", "true", "yes", "on"}:
         return
+    os.environ["RUNTIME_TASK_REDIS_URL"] = ""
     os.environ["REDIS_URL"] = ""
 
 
@@ -3235,7 +3281,7 @@ _ATTENTION_REPORT_SOURCES: dict[str, dict[str, Any]] = {
 
 
 def _compact_report_output(output: dict[str, Any]) -> dict[str, Any]:
-    return {
+    report = {
         "report_format": "scenario_compact_v2",
         "scenario": output.get("scenario"),
         "agent": output.get("agent"),
@@ -3249,6 +3295,11 @@ def _compact_report_output(output: dict[str, Any]) -> dict[str, Any]:
         ],
         "dialogue_path": output.get("dialogue_path"),
     }
+    if output.get("failure_phase") is not None:
+        report["failure_phase"] = output.get("failure_phase")
+    if output.get("error") is not None:
+        report["error"] = output.get("error")
+    return report
 
 
 def _compact_turn_for_report(turn: dict[str, Any]) -> dict[str, Any]:
@@ -3756,6 +3807,10 @@ def _render_dialogue_markdown(output: dict[str, Any]) -> str:
         f"- tenant_key: {output.get('tenant_key')}",
         f"- session_key: {output.get('session_key')}",
     ]
+    if output.get("failure_phase"):
+        lines.append(f"- failure_phase: {output.get('failure_phase')}")
+    if output.get("error"):
+        lines.append(f"- error: {output.get('error')}")
 
     for turn in output.get("turns") or []:
         if not isinstance(turn, dict):
@@ -3888,6 +3943,47 @@ def _write_turn_artifacts(run_dir: Path, output: dict[str, Any]) -> None:
                 _render_prompt_capture_markdown(f"Call {call_no}", capture),
                 encoding="utf-8",
             )
+
+
+def _write_scenario_failure_artifacts(
+    run_dir: Path,
+    *,
+    log: RunLogger,
+    scenario_id: str,
+    agent: str,
+    tenant_key: str,
+    session_key: str,
+    failure_phase: str,
+    error: str,
+    turns: list[dict[str, Any]],
+) -> None:
+    output = {
+        "scenario": scenario_id,
+        "agent": agent,
+        "tenant_key": tenant_key,
+        "session_key": session_key,
+        "verdict": "FAIL",
+        "failure_phase": failure_phase,
+        "error": error,
+        "turns": turns,
+    }
+    try:
+        _write_turn_artifacts(run_dir, output)
+        report_path = write_report(run_dir, _compact_report_output(output))
+        log.write(
+            f"SCENARIO FAILURE REPORT {scenario_id} "
+            f"phase={failure_phase} report={report_path}"
+        )
+    except Exception as artifact_exc:
+        log.write(
+            "SCENARIO FAILURE ARTIFACTS FAILED "
+            f"error={_exception_summary(artifact_exc)}"
+        )
+
+
+def _exception_summary(exc: BaseException) -> str:
+    detail = str(exc).strip() or repr(exc)
+    return f"{type(exc).__name__}: {detail}"
 
 
 async def _image_jobs(container, tenant_key: str) -> list[dict[str, Any]]:

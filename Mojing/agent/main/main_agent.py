@@ -293,6 +293,7 @@ class MainAgent:
         tenant_key: str,
         stage: str = DEFAULT_JOURNEY_STAGE,
         capabilities: AgentCapabilities | None = None,
+        **runtime_bindings,
     ) -> ToolRegistry:
         """为指定租户 + 阶段组装 ToolRegistry。
 
@@ -305,6 +306,7 @@ class MainAgent:
             stage=stage,
             capabilities=capabilities,
             tool_lifecycle=self._make_tool_lifecycle(),
+            **runtime_bindings,
         )
 
     def _make_tool_lifecycle(self):

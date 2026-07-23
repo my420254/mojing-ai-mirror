@@ -64,7 +64,11 @@ def register_tool_search(
     """Register tool_search and return the exposure state it will update."""
     state = exposure_state or registry.exposure_state or ToolExposureState()
     registry.set_exposure_state(state)
-    registry.register(ToolSearchTool(registry.catalog, state))
+    registry.register(ToolSearchTool(
+        registry.catalog,
+        state,
+        registry.availability_state,
+    ))
     return state
 
 

@@ -11,9 +11,18 @@ import inspect
 import uuid
 from typing import Any
 
+from jsonschema.exceptions import SchemaError
+from jsonschema.validators import validator_for
 from loguru import logger
 
 from simpleclaw.core.messages import ToolCall
+from simpleclaw.harness.approval import (
+    InMemoryToolApprovalStore,
+    MetadataToolPermissionPolicy,
+    ToolApprovalStore,
+    ToolPermissionDecision,
+    ToolPermissionPolicy,
+)
 from simpleclaw.harness.lifecycle import ToolGateDecision, ToolInvocationContext, ToolLifecycle
 from simpleclaw.runtime.services import RuntimeServices
 from simpleclaw.runtime.task_protocol import TaskEnvelope
@@ -40,6 +49,7 @@ class ToolExecutionRuntime:
         "deduped",
         "blocked",
         "deferred",
+        "approval_required",
         "external",
         "waiting_external",
     }
@@ -64,10 +74,14 @@ class ToolExecutionRuntime:
         runtime_services: RuntimeServices | None = None,
         tool_lifecycle: ToolLifecycle | None = None,
         invocation_store: ToolInvocationStore | None = None,
+        permission_policy: ToolPermissionPolicy | None = None,
+        approval_store: ToolApprovalStore | None = None,
     ) -> None:
         self._runtime_services = runtime_services
         self._tool_lifecycle = tool_lifecycle
         self._invocation_store = invocation_store
+        self._permission_policy = permission_policy or MetadataToolPermissionPolicy()
+        self._approval_store = approval_store or InMemoryToolApprovalStore()
 
     @property
     def runtime_services(self) -> RuntimeServices | None:
@@ -90,13 +104,28 @@ class ToolExecutionRuntime:
     def set_invocation_store(self, invocation_store: ToolInvocationStore | None) -> None:
         self._invocation_store = invocation_store
 
+    @property
+    def permission_policy(self) -> ToolPermissionPolicy:
+        return self._permission_policy
+
+    @property
+    def approval_store(self) -> ToolApprovalStore:
+        return self._approval_store
+
     async def invoke(self, call: ToolCall, tool: Tool | None, available_tools: list[str]) -> ToolResult:
         if tool is None:
             available = ", ".join(available_tools)
             return self._error_result(f"Unknown tool: '{call.name}'. Available: {available}")
 
         invocation_id: str | None = None
-        params: dict[str, Any] = dict(call.arguments or {})
+        raw_params: dict[str, Any] = dict(call.arguments or {})
+        schema_errors = _json_schema_errors(tool.parameters, raw_params)
+        if schema_errors:
+            return self._error_result(
+                f"Invalid parameters for tool '{call.name}': " + "; ".join(schema_errors)
+            )
+
+        params = raw_params
         try:
             params = tool.cast_params(params)
         except Exception as exc:
@@ -126,12 +155,63 @@ class ToolExecutionRuntime:
             await self._mark_invocation_completed(invocation_id, tool, gated)
             return gated
 
+        permission_result = await self._check_permission(ctx)
+        if permission_result is not None:
+            await self._mark_invocation_completed(invocation_id, tool, permission_result)
+            return permission_result
+
         if tool.execution_mode == "durable":
             result = await self._invoke_durable(tool, params)
         else:
             result = await self._invoke_inline(tool, params)
         await self._mark_invocation_completed(invocation_id, tool, result)
         return result
+
+    async def _check_permission(self, ctx: ToolInvocationContext) -> ToolResult | None:
+        try:
+            decision = await self._permission_policy.check(ctx)
+        except Exception as exc:
+            logger.warning("tool permission check failed: tool={} err={}", ctx.tool_name, exc)
+            return self._error_result(
+                f"Tool '{ctx.tool_name}' permission check failed: {self._stringify(exc)}"
+            )
+
+        if not isinstance(decision, ToolPermissionDecision):
+            return self._error_result(
+                f"Tool '{ctx.tool_name}' permission policy returned an invalid decision"
+            )
+
+        if decision.behavior == "allow":
+            return None
+        if decision.behavior == "deny":
+            return self._permission_result(ctx.tool_name, decision)
+        if decision.behavior != "ask":
+            return self._error_result(
+                f"Tool '{ctx.tool_name}' returned unknown permission behavior: {decision.behavior}"
+            )
+
+        try:
+            approved = await self._approval_store.consume_approved(ctx)
+            if approved is not None:
+                return None
+            request = await self._approval_store.request(ctx, reason=decision.reason)
+        except Exception as exc:
+            logger.warning("tool approval store failed: tool={} err={}", ctx.tool_name, exc)
+            return self._error_result(
+                f"Tool '{ctx.tool_name}' approval check failed: {self._stringify(exc)}"
+            )
+        payload = {
+            "ok": True,
+            "action": "approval_required",
+            "allowed": False,
+            **request.to_payload(),
+            "message_focus": "Ask the user to approve this exact tool invocation before retrying it.",
+        }
+        return ToolResult(
+            content=json.dumps(payload, ensure_ascii=False),
+            ok=True,
+            metadata={"approval_id": request.approval_id},
+        )
 
     async def _invoke_before_tool(
         self,
@@ -157,6 +237,7 @@ class ToolExecutionRuntime:
     ) -> ToolInvocationContext:
         metadata: dict[str, Any] = {}
         for attr in (
+            "_agent_name",
             "_tenant_key",
             "_session_key",
             "_origin_session_key",
@@ -174,6 +255,7 @@ class ToolExecutionRuntime:
             tool_name=call.name,
             params=params,
             available_tools=list(available_tools),
+            agent_name=_clean_optional_str(getattr(tool, "_agent_name", None)),
             tenant_key=_clean_optional_str(getattr(tool, "_tenant_key", None)),
             session_key=_clean_optional_str(getattr(tool, "_session_key", None)),
             origin_session_key=_clean_optional_str(getattr(tool, "_origin_session_key", None)),
@@ -370,10 +452,40 @@ class ToolExecutionRuntime:
             ok=decision.ok,
         )
 
+    @staticmethod
+    def _permission_result(tool_name: str, decision: ToolPermissionDecision) -> ToolResult:
+        payload = {
+            "ok": False,
+            "action": "permission_denied",
+            "allowed": False,
+            "tool": tool_name,
+            "reason": decision.reason or "Permission denied",
+        }
+        return ToolResult(content=json.dumps(payload, ensure_ascii=False), ok=False)
+
 
 def _clean_optional_str(value: Any) -> str | None:
     text = str(value or "").strip()
     return text or None
+
+
+def _json_schema_errors(schema: dict[str, Any], params: dict[str, Any]) -> list[str]:
+    """Validate model-produced arguments before normalization and execution."""
+    try:
+        validator_cls = validator_for(schema)
+        validator_cls.check_schema(schema)
+        validator = validator_cls(schema)
+    except SchemaError as exc:
+        return [f"tool declares an invalid JSON Schema: {exc.message}"]
+    except Exception as exc:
+        return [f"tool schema could not be loaded: {str(exc).strip() or exc.__class__.__name__}"]
+
+    errors = sorted(validator.iter_errors(params), key=lambda error: list(error.absolute_path))
+    rendered: list[str] = []
+    for error in errors:
+        path = ".".join(str(part) for part in error.absolute_path)
+        rendered.append(f"{path}: {error.message}" if path else error.message)
+    return rendered
 
 
 def _call_accepts_keyword(func: Any, keyword: str) -> bool:
@@ -415,7 +527,7 @@ def _invocation_status(tool: Tool, result: ToolResult, payload: dict[str, Any]) 
     signal = action or status
     if signal in {"deduped", "already_submitted_in_turn"}:
         return "deduped"
-    if signal in {"deferred", "blocked"}:
+    if signal in {"deferred", "blocked", "approval_required"}:
         return "blocked"
     if signal == "noop":
         return "succeeded"

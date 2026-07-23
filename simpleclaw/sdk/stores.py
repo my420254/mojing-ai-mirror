@@ -12,6 +12,8 @@ from simpleclaw.runtime.task_state import InMemoryRuntimeTaskStore
 from simpleclaw.sdk.history import InMemorySessionHistoryStore
 from simpleclaw.runtime.session_turn_result import InMemorySessionTurnResultStore
 from simpleclaw.subagent.store import InMemorySubagentRunStore
+from simpleclaw.harness.approval import InMemoryToolApprovalStore
+from simpleclaw.tools.state import InMemoryToolStateStore
 from simpleclaw.workitem.store import InMemoryWorkItemStore
 
 if TYPE_CHECKING:
@@ -22,7 +24,9 @@ if TYPE_CHECKING:
     from simpleclaw.runtime.session_turn_result import SessionTurnResultStore
     from simpleclaw.sdk.history import SessionHistoryStore
     from simpleclaw.subagent.store import SubagentRunStore
+    from simpleclaw.harness.approval import ToolApprovalStore
     from simpleclaw.tools.invocation import ToolInvocationStore
+    from simpleclaw.tools.state import ToolStateStore
     from simpleclaw.workitem.store import WorkItemStore
 
 
@@ -42,6 +46,8 @@ class RuntimeStoreBundle:
     completion_event_store: "RuntimeCompletionEventStore | None" = None
     subagent_run_store: "SubagentRunStore | None" = None
     invocation_store: "ToolInvocationStore | None" = None
+    tool_state_store: "ToolStateStore | None" = None
+    tool_approval_store: "ToolApprovalStore | None" = None
     work_item_store: "WorkItemStore | None" = None
     action_usage_store: object | None = None
 
@@ -55,5 +61,7 @@ class RuntimeStoreBundle:
             session_turn_result_store=InMemorySessionTurnResultStore(),
             completion_event_store=InMemoryRuntimeCompletionEventStore(),
             subagent_run_store=InMemorySubagentRunStore(),
+            tool_state_store=InMemoryToolStateStore(),
+            tool_approval_store=InMemoryToolApprovalStore(),
             work_item_store=InMemoryWorkItemStore(),
         )

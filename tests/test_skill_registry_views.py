@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import tempfile
 import unittest
+from pathlib import Path
 
 from Mojing.skills import (
     get_deep_report_skill_registry,
@@ -10,6 +12,21 @@ from Mojing.skills import (
 
 
 class SkillRegistryViewsTest(unittest.TestCase):
+
+    def test_parse_standard_metadata_scene_materialization(self) -> None:
+        from simpleclaw.skills.base import parse_skill_markdown
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "sample" / "SKILL.md"
+            path.parent.mkdir(parents=True)
+            path.write_text(
+                "---\nname: sample\ndescription: sample scene\n"
+                "metadata:\n  simpleclaw_materialization: scene\n---\nbody\n",
+                encoding="utf-8",
+            )
+            document = parse_skill_markdown(path)
+            self.assertEqual(document.descriptor.materialization, "scene")
+
     def test_main_registry_hides_skin_diary_objection_skill(self) -> None:
         registry = get_main_skill_registry()
 

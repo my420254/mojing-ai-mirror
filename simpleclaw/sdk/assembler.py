@@ -8,9 +8,11 @@ derived from per-turn state that is not part of the framework contract.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol, Sequence
 
 from simpleclaw.sdk.assembly import build_context_builder, build_tool_registry
+from simpleclaw.tools.catalog import ToolAvailabilityState, ToolExposureState
+from simpleclaw.tools.state import DefaultToolAvailabilityPolicy
 
 if TYPE_CHECKING:
     from simpleclaw.context.builder import ContextBuilder
@@ -19,6 +21,9 @@ if TYPE_CHECKING:
     from simpleclaw.runtime.session_ingress_protocol import SessionIngressItem
     from simpleclaw.sdk.definition import AgentDefinition
     from simpleclaw.tools.invocation import ToolInvocationStore
+    from simpleclaw.tools.base import Tool
+    from simpleclaw.harness.approval import ToolApprovalStore
+    from simpleclaw.tools.state import ToolStateStore
     from simpleclaw.tools.registry import ToolRegistry
     from simpleclaw.workitem.store import WorkItemStore
 
@@ -98,6 +103,8 @@ class AgentAssembler(Protocol):
         context_builder: "ContextBuilder | None" = None,
         invocation_store: "ToolInvocationStore | None" = None,
         work_item_store: "WorkItemStore | None" = None,
+        tool_state_store: "ToolStateStore | None" = None,
+        approval_store: "ToolApprovalStore | None" = None,
     ) -> "ToolRegistry":
         ...
 
@@ -130,8 +137,16 @@ class DefaultAgentAssembler:
         context_builder: "ContextBuilder | None" = None,
         invocation_store: "ToolInvocationStore | None" = None,
         work_item_store: "WorkItemStore | None" = None,
+        tool_state_store: "ToolStateStore | None" = None,
+        approval_store: "ToolApprovalStore | None" = None,
     ) -> "ToolRegistry":
         origin_session_key = _optional_str(turn_context.payload_json.get("origin_session_key"))
+        exposure_state = await load_tool_exposure_state(
+            definition,
+            turn_context,
+            tool_state_store=tool_state_store,
+        )
+        availability_state = await resolve_tool_availability_state(definition, turn_context)
         return build_tool_registry(
             definition,
             runtime_services=runtime_services,
@@ -141,8 +156,48 @@ class DefaultAgentAssembler:
             origin_session_key=origin_session_key or turn_context.session_key,
             invocation_store=invocation_store,
             work_item_store=work_item_store,
+            exposure_state=exposure_state,
+            availability_state=availability_state,
+            approval_store=approval_store,
         )
 
 
 def _optional_str(value: object) -> str:
     return str(value).strip() if value is not None else ""
+
+
+async def load_tool_exposure_state(
+    definition: "AgentDefinition",
+    turn_context: AgentTurnContext,
+    *,
+    tool_state_store: "ToolStateStore | None",
+    state_agent_name: str | None = None,
+) -> ToolExposureState:
+    state = None
+    if tool_state_store is not None:
+        state = await tool_state_store.load_exposure(
+            tenant_key=turn_context.tenant_key,
+            session_key=turn_context.session_key,
+            agent_name=state_agent_name or definition.name,
+        )
+    if state is None:
+        state = ToolExposureState()
+    state.expose(*definition.initial_exposed_tools)
+    return state
+
+
+async def resolve_tool_availability_state(
+    definition: "AgentDefinition",
+    turn_context: AgentTurnContext,
+    *,
+    tools: "Sequence[Tool] | None" = None,
+) -> ToolAvailabilityState:
+    policy = definition.tool_availability_policy or DefaultToolAvailabilityPolicy()
+    state = await policy.resolve(
+        turn_context,
+        definition.tools if tools is None else tools,
+    )
+    if not isinstance(state, ToolAvailabilityState):
+        raise TypeError("tool availability policy must return ToolAvailabilityState")
+    state.disable(*definition.disabled_tools)
+    return state
