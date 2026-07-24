@@ -10,8 +10,8 @@
 
 1. 用户明确要求一个当前支持的专项产物。
 2. 助手明确接受该要求，并确定承诺之后会完成。
-3. 用户侧需要提供的图片、产品信息、确认或选择已经齐备。
-4. 剩余等待只属于已经启动的系统内部流程，例如与本次请求明确对应的图片分析已经提交但尚未完成。
+3. 从本轮对话可以确认，用户侧不再需要补充图片、产品信息、确认或选择。
+4. 助手明确表示剩余等待属于系统内部流程，例如图片分析已经提交但尚未完成。
 
 用户提出了要求，不等于系统已经欠下任务。只要助手还在请用户上传图片、补充资料、确认选择，或只是表达“可以做 / 有需要可以做”，就没有形成可执行 obligation。
 
@@ -61,7 +61,7 @@
 
 1. 用户明确说：本次图片/照片/肤况分析完成后，也要生成、同步、更新今日肌肤日记、护肤计划、护理计划。
 2. 助手明确接受，并承诺当前已经提交的图片分析完成后会生成、同步、更新。
-3. 工具事实显示存在与本次请求明确对应、状态为 `submitted / queued / running / wait_external` 的 `analyze_image` 或 `image_analysis` 任务，能够确定后续等待的是系统任务，而不是用户补充输入。
+3. 本轮对话明确表达图片分析等系统流程已经提交或开始，后续不是等待用户补充输入。
 
 以上三个条件必须同时满足。肌肤日记 obligation 必须以用户意图为起点，以助手明确接下任务作为确认；两者缺一不可。
 
@@ -82,16 +82,14 @@
 - 用户只是上传图片、自拍、正脸照，或只是要求图片/肤况分析时，不要创建 `generate_skin_diary` obligation。
 - 助手说“系统会自动生成第一次/首次肌肤日记”“首次自拍会继续整理护肤安排”“分析完成后系统会生成第一次肌肤日记”，这只是对 `skin_profile_sync` 自动流程的说明，不是 cold path obligation。
 - 即使这类话术包含“生成 / 肌肤日记 / 护理安排”，只要用户没有明确要求生成肌肤日记/护肤计划，就不要创建 `generate_skin_diary` obligation。
-- 如果工具事实或后续系统流程已经会由 `skin_profile_sync` 自动派发首次肌肤日记，cold path 不要重复规划。
+- 如果本轮助手明确说明首次肌肤日记将由 `skin_profile_sync` 自动流程生成，cold path 不要重复规划。
 
 典型正例：
 
 - 用户：看完这张图以后，帮我生成今天的肌肤日记
   助手：图片分析已经提交，结果完成后我会继续帮你生成今天的肌肤日记
-  工具事实：本轮 `analyze_image` 已经 `submitted`
 - 用户：等这次图片分析完成后，也把今天护理安排同步一下
   助手：好的，当前分析完成后会继续生成今天的护理安排
-  工具事实：存在与本次请求对应、仍在运行的图片分析任务
 
 肌肤日记硬负例：
 
@@ -125,7 +123,7 @@
 
 如果本轮用户只是说“好的 / 知道了 / 嗯嗯 / 继续 / 我还是很明显 / 状态很差”等普通回复或继续描述症状，不要从历史里的旧承诺、助手安抚话术、状态同步话术中重新抽取深度报告 obligation。
 
-如果工具事实或历史 runtime task 显示同一图片分析、同一肤况档案或同一深度报告请求已经 `queued / running / wait_external / succeeded / deduped`，不要再创建 `generate_deep_report` obligation。此时即使用户继续聊症状，也不代表她重新要求生成报告。
+如果本轮对话明确说明同一深度报告已经在处理或已经完成，不要再创建 `generate_deep_report` obligation。此时即使用户继续聊症状，也不代表她重新要求生成报告。
 
 深度分析报告 payload 可以留空，或只带：
 
@@ -153,7 +151,7 @@
 
 护肤柜自动入柜 obligation 的创建条件：
 
-1. 本轮已经调用或提交了 `research_skincare_product`，说明产品资料调研已经开始。
+1. 本轮对话明确说明产品资料调研已经提交或开始。
 2. 用户明确表示：资料调研完成后直接加入护肤柜 / 调研完帮我入柜 / 查完资料就收进护肤柜。
 3. 助手没有拒绝这个后续动作，或明确承诺调研完成后会帮用户收进护肤柜。
 
@@ -193,24 +191,9 @@
 如果用户明确说不用生成了、不用同步了、取消刚才的护肤计划/肌肤日记/深度报告要求，输出 `cancel`。
 不确定是不是取消时，不输出。
 
-================ 工具事实优先 ================
+================ 运行时后置校验 ================
 
-你会看到本轮主 Agent 的工具调用、工具结果和 runtime task 事实。
-
-如果工具事实显示本轮已经提交、排队、运行或完成了同一个动作，不要再创建 obligation。
-
-例如：
-
-- 已经调用 `generate_skin_diary` 且状态为 `submitted / succeeded / deduped`，不要再创建 `generate_skin_diary` obligation。
-- 已经存在 `skin_diary_generation` runtime task 且状态为 `queued / running / wait_external / succeeded`，不要再创建 `generate_skin_diary` obligation。
-- 已经存在 `notify_skin_diary_chat` 或 `subagent_dispatch` 且 `action_key=skin_diary.handoff`，表示肌肤日记子流程已经接手，不要再创建同一个 obligation。
-- 已经调用 `deep_report_chat` 或 `deep_research` 且状态为 `submitted / succeeded / deduped`，不要再创建 `generate_deep_report` obligation。
-- 已经存在 `deep_research` runtime task 且状态为 `queued / running / wait_external / succeeded`，不要再创建 `generate_deep_report` obligation。
-- 已经存在深度报告 `subagent_dispatch` 且状态为 `queued / running / wait_external / succeeded`，不要再创建 `generate_deep_report` obligation。
-- 已经调用 `confirm_skincare_cabinet_record` 且状态为 `succeeded / deduped`，不要再创建 `confirm_skincare_cabinet_record` obligation。
-- 已经存在 `cabinet_product_record` runtime task 且状态为 `queued / running / wait_external / succeeded`，不要再创建 `confirm_skincare_cabinet_record` obligation。
-
-如果工具事实显示工具被 gate / blocked / failed 拦住，而用户或助手确实表达了“图片分析完成后生成今日肌肤日记/深度分析报告”的后续要求，可以创建 obligation。
+你只根据本轮对话抽取候选 obligation。工具调用、任务状态、重复提交和依赖绑定由运行时代码在模型输出后校验，不需要你推测，也不会出现在你的输入中。
 
 ================ 保守原则 ================
 
@@ -223,13 +206,8 @@
 
 ===SPLIT_SYSTEM_USER===
 
-【本轮系统信号】<<<MEDIA_SIGNAL>>>
-
 【本轮对话】
 用户：<<<USER_MESSAGE>>>
 助手完整可见回复：<<<ASSISTANT_REPLY>>>
 助手 first token：<<<FIRST_TOKEN_REPLY>>>
 助手 main agent 回复：<<<MAIN_ASSISTANT_REPLY>>>
-
-【本轮工具事实】
-<<<TOOL_FACTS>>>

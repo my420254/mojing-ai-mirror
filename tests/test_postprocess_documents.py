@@ -50,6 +50,24 @@ class PostprocessDocumentsTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("魔镜开场（first_token_llm）：我先接住。", rendered)
         self.assertIn("魔镜正式回复：正式分析内容。", rendered)
 
+    def test_render_input_uses_recent_qa_only_as_disambiguation_context(self) -> None:
+        rendered = _render_input(
+            user_message="用了以后有点刺痛",
+            assistant_reply="先暂停使用，观察一下。",
+            recent_qa=[
+                {"user": "我买了一瓶新面霜", "assistant": "可以先少量试用。"},
+                {"user": "昨晚第一次用了", "assistant": "注意观察是否有不适。"},
+            ],
+            user_md="",
+            soul_md="",
+        )
+
+        self.assertIn("## 本轮对话", rendered)
+        self.assertIn("## 最近三轮辅助上下文", rendered)
+        self.assertIn("我买了一瓶新面霜", rendered)
+        self.assertIn("只用于理解本轮的指代和语境", rendered)
+        self.assertIn("不要重复提取或重复写入", rendered)
+
     async def test_update_user_section_patches_only_one_section(self) -> None:
         repo = _DocRepo()
         repo.docs[("tenant-1", "USER.md")] = """## identity

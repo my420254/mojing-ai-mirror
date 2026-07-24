@@ -25,7 +25,7 @@ from Mojing.agent.main.first_token import (
     build_first_token_user_message,
     join_first_token_reply,
 )
-from Mojing.runtime.post_turn import enqueue_post_turn_tasks
+from Mojing.runtime.post_turn import build_recent_qa_context, enqueue_post_turn_tasks
 from Mojing.runtime.turn_facts import collect_turn_facts
 from Mojing.storage.image_repo import normalize_image_ref
 
@@ -343,6 +343,8 @@ async def _run_main_turn(
 
         if visible_reply and c.runtime is not None:
             recent_messages = loop.messages_since_absolute(messages_before)
+            prior_messages_end = loop.local_index_for_absolute(messages_before)
+            recent_qa = build_recent_qa_context(loop.messages[:prior_messages_end])
             turn_facts = await collect_turn_facts(
                 c,
                 tenant_key=tenant_key,
@@ -360,6 +362,7 @@ async def _run_main_turn(
                 first_token_reply=opener_text,
                 main_assistant_reply=main_reply,
                 media=media,
+                recent_qa=recent_qa,
                 **turn_facts,
             )
 

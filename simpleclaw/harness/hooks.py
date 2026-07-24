@@ -40,6 +40,7 @@ class TurnContext:
     tool_results: list[dict] = field(default_factory=list)  # 本轮工具结果事实
     tool_invocations: list[dict] = field(default_factory=list)  # 工具调用落库事实
     runtime_tasks: list[dict] = field(default_factory=list)  # 本轮 runtime task 状态事实
+    recent_qa: list[dict] = field(default_factory=list)  # 当前轮之前的有界 QA 上下文（仅用于消歧）
 
 
 class PostrunHook(ABC):

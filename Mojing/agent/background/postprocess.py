@@ -315,9 +315,10 @@ def _render_input(
     soul_md: str,
     first_token_reply: str = "",
     main_assistant_reply: str = "",
+    recent_qa: list[dict] | None = None,
     postprocess_hints: list[dict] | None = None,
 ) -> str:
-    """构造 user message：只含本轮动态数据（对话 + 当前租户文档）。
+    """构造 user message：只含有界动态数据（本轮、最近 QA、当前租户文档）。
 
     USER.md 格式模板已合并进 system prompt（稳定不变，享 prefix cache），
     不在这里重复。
@@ -336,6 +337,26 @@ def _render_input(
         turn_text = f"## 本轮对话\n\n用户：{user_message}\n\n魔镜：{assistant_reply}"
 
     parts = [turn_text]
+    if recent_qa:
+        history_parts = [
+            "## 最近三轮辅助上下文\n\n"
+            "以下历史对话只用于理解本轮的指代和语境；它们不是本次归档对象，"
+            "不要重复提取或重复写入其中的事实。"
+        ]
+        for index, item in enumerate(recent_qa[-3:], start=1):
+            if not isinstance(item, dict):
+                continue
+            history_user = str(item.get("user") or "").strip()
+            history_assistant = str(item.get("assistant") or "").strip()
+            if not history_user or not history_assistant:
+                continue
+            history_parts.append(
+                f"### 辅助对话 {index}\n\n"
+                f"用户：{history_user}\n\n"
+                f"魔镜：{history_assistant}"
+            )
+        if len(history_parts) > 1:
+            parts.append("\n\n".join(history_parts))
     if postprocess_hints:
         parts.append(
             "## 结构化归档提示\n\n"
@@ -396,6 +417,7 @@ class PostprocessHook(PostrunHook):
             assistant_reply=ctx.assistant_reply,
             first_token_reply=ctx.first_token_reply,
             main_assistant_reply=ctx.main_assistant_reply,
+            recent_qa=list(ctx.recent_qa or []),
             user_md=user_md or "",
             soul_md=soul_md or "",
             postprocess_hints=list(ctx.postprocess_hints or []),

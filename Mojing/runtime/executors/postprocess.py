@@ -29,6 +29,7 @@ def make_postprocess_executor(
             media=list(p.get("media") or []),
             first_token_reply=p.get("first_token_reply", ""),
             main_assistant_reply=p.get("main_assistant_reply", ""),
+            recent_qa=list(p.get("recent_qa") or []),
             postprocess_hints=list(p.get("postprocess_hints") or []),
             tool_calls=list(p.get("tool_calls") or []),
             tool_results=list(p.get("tool_results") or []),

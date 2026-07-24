@@ -99,11 +99,18 @@ class ObligationExtractExecutorTest(unittest.IsolatedAsyncioTestCase):
                 "assistant_reply": "结果出来后我会帮你生成今天的肌肤日记。",
                 "first_token_reply": "收到啦",
                 "main_assistant_reply": "结果出来后我会帮你生成今天的肌肤日记。",
-                "media": ["https://example.test/face.png"],
-                "tool_calls": [{"tool_name": "analyze_image"}],
-                "tool_results": [{"tool_name": "analyze_image", "result": {"ok": True}}],
-                "tool_invocations": [{"tool_name": "generate_skin_diary", "status": "submitted"}],
-                "runtime_tasks": [{"task_type": "skin_diary_generation", "status": "queued"}],
+                "execution_facts": {
+                    "media": ["https://example.test/face.png"],
+                    "tool_results": [{"tool_name": "analyze_image", "task_id": "image-task-1"}],
+                    "tool_invocations": [{
+                        "tool_name": "generate_skin_diary",
+                        "status": "submitted",
+                    }],
+                    "runtime_tasks": [{
+                        "task_type": "skin_diary_generation",
+                        "status": "queued",
+                    }],
+                },
             },
             stream="obligation_extract",
             tenant_key="tenant-1",
@@ -120,10 +127,42 @@ class ObligationExtractExecutorTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ctx.user_message, "图片分析完给我生成今日肌肤日记")
         self.assertEqual(ctx.first_token_reply, "收到啦")
         self.assertEqual(ctx.media, ["https://example.test/face.png"])
-        self.assertEqual(ctx.tool_calls, [{"tool_name": "analyze_image"}])
-        self.assertEqual(ctx.tool_results, [{"tool_name": "analyze_image", "result": {"ok": True}}])
+        self.assertEqual(ctx.tool_calls, [])
+        self.assertEqual(
+            ctx.tool_results,
+            [{"tool_name": "analyze_image", "task_id": "image-task-1"}],
+        )
         self.assertEqual(ctx.tool_invocations, [{"tool_name": "generate_skin_diary", "status": "submitted"}])
         self.assertEqual(ctx.runtime_tasks, [{"task_type": "skin_diary_generation", "status": "queued"}])
+
+    async def test_accepts_legacy_flat_facts_during_rolling_deploy(self) -> None:
+        hook = _Hook()
+        executor = make_obligation_extract_executor(
+            hook,  # type: ignore[arg-type]
+            runtime_task_repo=object(),
+        )
+        task = TaskEnvelope(
+            task_type="obligation_extract",
+            payload={
+                "tenant_key": "tenant-1",
+                "session_key": "main:tenant-1",
+                "user_message": "当前问题",
+                "assistant_reply": "当前回答",
+                "tool_invocations": [{
+                    "tool_name": "analyze_image",
+                    "status": "submitted",
+                }],
+            },
+            stream="obligation_extract",
+        )
+
+        result = await executor(task)
+
+        self.assertEqual(result.status, "succeeded")
+        self.assertEqual(
+            hook.contexts[0].tool_invocations,
+            [{"tool_name": "analyze_image", "status": "submitted"}],
+        )
 
     async def test_dispatches_pending_obligation_when_image_dependency_already_succeeded(self) -> None:
         hook = _Hook()

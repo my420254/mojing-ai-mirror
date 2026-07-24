@@ -33,19 +33,30 @@ def make_obligation_extract_executor(
 
     async def execute(task: TaskEnvelope) -> TaskExecutionResult:
         p = task.payload
+        execution_facts = p.get("execution_facts")
+        if not isinstance(execution_facts, dict):
+            # Drain tasks queued by the previous payload contract during a
+            # rolling deploy without reintroducing it for newly queued work.
+            execution_facts = {
+                "media": p.get("media"),
+                "tool_calls": p.get("tool_calls"),
+                "tool_results": p.get("tool_results"),
+                "tool_invocations": p.get("tool_invocations"),
+                "runtime_tasks": p.get("runtime_tasks"),
+            }
         ctx = TurnContext(
             tenant_key=p["tenant_key"],
             session_key=p["session_key"],
             user_message=p.get("user_message", ""),
             assistant_reply=p.get("assistant_reply", ""),
-            media=list(p.get("media") or []),
+            media=list(execution_facts.get("media") or []),
             first_token_reply=p.get("first_token_reply", ""),
             main_assistant_reply=p.get("main_assistant_reply", ""),
             postprocess_hints=list(p.get("postprocess_hints") or []),
-            tool_calls=list(p.get("tool_calls") or []),
-            tool_results=list(p.get("tool_results") or []),
-            tool_invocations=list(p.get("tool_invocations") or []),
-            runtime_tasks=list(p.get("runtime_tasks") or []),
+            tool_calls=list(execution_facts.get("tool_calls") or []),
+            tool_results=list(execution_facts.get("tool_results") or []),
+            tool_invocations=list(execution_facts.get("tool_invocations") or []),
+            runtime_tasks=list(execution_facts.get("runtime_tasks") or []),
         )
         result = await hook.on_turn_end(ctx)
         if result.status == "succeeded":

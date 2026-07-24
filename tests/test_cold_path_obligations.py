@@ -50,7 +50,7 @@ class _ActiveImageTaskRepo:
         return self.task
 
 
-def test_fill_user_template_uses_turn_outputs_without_topic_state():
+def test_fill_user_template_uses_only_current_turn_outputs():
     text = _fill_user_template(
         template=(
             "media=<<<MEDIA_SIGNAL>>>\n"
@@ -72,10 +72,11 @@ def test_fill_user_template_uses_turn_outputs_without_topic_state():
 
     assert "图片分析好了也同步今天的护肤计划吧" in text
     assert "等图片分析完成后" in text
-    assert "无" in text
     assert "legacy" not in text
     assert "ignored" not in text
-    assert "generate_skin_diary" in text
+    assert "generate_skin_diary" not in text
+    assert "<<<TOOL_FACTS>>>" not in text
+    assert "<<<MEDIA_SIGNAL>>>" not in text
 
 
 def test_normalize_obligation_items_keeps_only_supported_dependency():

@@ -87,11 +87,6 @@ class ColdPathHook(PostrunHook):
             assistant_reply=ctx.assistant_reply,
             first_token_reply=ctx.first_token_reply,
             main_assistant_reply=ctx.main_assistant_reply,
-            media=ctx.media,
-            tool_calls=ctx.tool_calls,
-            tool_results=ctx.tool_results,
-            tool_invocations=ctx.tool_invocations,
-            runtime_tasks=ctx.runtime_tasks,
         )
         raw = await self._complete_obligation_extract(ctx=ctx, user_content=user_content)
         if not raw:
@@ -290,49 +285,17 @@ def _fill_user_template(
     assistant_reply: str,
     first_token_reply: str = "",
     main_assistant_reply: str = "",
-    media: list[str] | None = None,
-    tool_calls: list[dict] | None = None,
-    tool_results: list[dict] | None = None,
-    tool_invocations: list[dict] | None = None,
-    runtime_tasks: list[dict] | None = None,
     **_: Any,
 ) -> str:
-    media_signal = f"用户在本轮上传了 {len(media)} 张图片" if media else "无"
-    tool_facts = _tool_facts_text(
-        tool_calls=tool_calls or [],
-        tool_results=tool_results or [],
-        tool_invocations=tool_invocations or [],
-        runtime_tasks=runtime_tasks or [],
-    )
     return (
         template
-        .replace("<<<MEDIA_SIGNAL>>>", media_signal)
+        .replace("<<<MEDIA_SIGNAL>>>", "")
         .replace("<<<USER_MESSAGE>>>", user_message or "")
         .replace("<<<ASSISTANT_REPLY>>>", assistant_reply or "")
         .replace("<<<FIRST_TOKEN_REPLY>>>", first_token_reply or "")
         .replace("<<<MAIN_ASSISTANT_REPLY>>>", main_assistant_reply or assistant_reply or "")
-        .replace("<<<TOOL_FACTS>>>", tool_facts)
+        .replace("<<<TOOL_FACTS>>>", "")
     )
-
-
-def _tool_facts_text(
-    *,
-    tool_calls: list[dict],
-    tool_results: list[dict],
-    tool_invocations: list[dict],
-    runtime_tasks: list[dict],
-) -> str:
-    facts = {
-        "tool_calls": _shorten_list(tool_calls, limit=12),
-        "tool_results": _shorten_list(tool_results, limit=12),
-        "tool_invocations": _shorten_list(tool_invocations, limit=20),
-        "runtime_tasks": _shorten_list(runtime_tasks, limit=20),
-    }
-    return json.dumps(facts, ensure_ascii=False, default=str)[:6000]
-
-
-def _shorten_list(items: list[dict], *, limit: int) -> list[dict]:
-    return [dict(item) for item in items[:limit] if isinstance(item, dict)]
 
 
 def _normalize_obligation_items(raw: Any) -> list[dict[str, Any]]:
@@ -406,10 +369,8 @@ def _action_already_submitted(ctx: TurnContext, action_type: str) -> bool:
         }:
             return True
         if task_type == "subagent_dispatch":
-            payload = task.get("input_json")
-            action_key = ""
-            if isinstance(payload, dict):
-                action_key = str(payload.get("action_key") or "").strip()
+            input_json = task.get("input_json") if isinstance(task.get("input_json"), dict) else {}
+            action_key = str(task.get("action_key") or input_json.get("action_key") or "").strip()
             if action_key == "skin_diary.handoff" and status in {
                 "queued",
                 "running",
@@ -469,12 +430,17 @@ def _deep_report_already_submitted(ctx: TurnContext) -> bool:
         }:
             return True
         if task_type == "subagent_dispatch":
-            payload = task.get("input_json")
-            if not isinstance(payload, dict):
-                payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
-            session_key = str(payload.get("session_key") or task.get("session_key") or "").strip()
-            source = str(payload.get("source") or "").strip()
-            action_key = str(payload.get("action_key") or "").strip()
+            input_json = task.get("input_json")
+            if not isinstance(input_json, dict):
+                input_json = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+            session_key = str(
+                task.get("target_session_key")
+                or input_json.get("session_key")
+                or task.get("session_key")
+                or ""
+            ).strip()
+            source = str(task.get("source") or input_json.get("source") or "").strip()
+            action_key = str(task.get("action_key") or input_json.get("action_key") or "").strip()
             is_deep_report = (
                 session_key.startswith("deep_report:")
                 or source == "deep_report_chat"
@@ -596,6 +562,8 @@ def _current_image_analysis_dependency(ctx: TurnContext) -> dict[str, str]:
             business_ref_type=str(task.get("business_ref_type") or "").strip(),
             business_ref_id=str(
                 task.get("business_ref_id")
+                or task.get("job_id")
+                or task.get("message_id")
                 or input_json.get("job_id")
                 or input_json.get("message_id")
                 or ""
@@ -704,6 +672,8 @@ def _dependency_binding(
 def _tool_result_payload(result: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(result, dict):
         return {}
+    if any(result.get(key) for key in ("task_id", "runtime_task_id", "job_id")):
+        return dict(result)
     raw = result.get("result")
     if raw is None:
         raw = result.get("content")
