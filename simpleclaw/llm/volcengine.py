@@ -63,7 +63,7 @@ class SessionResponse:
 class VolcengineLLM(LLMProvider):
     """火山引擎 Responses API 提供方，支持显式前缀缓存复用。"""
 
-    _CACHE_TTL_S = 2 * 24 * 60 * 60        # 2 days
+    _CACHE_TTL_S = 60 * 60                 # 1 hour
     _UNSUPPORTED_STRING_SCHEMA_KEYS = frozenset({"minLength", "maxLength"})
 
     def __init__(
