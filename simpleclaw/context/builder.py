@@ -63,6 +63,8 @@ class ContextBuilder:
         tenant_key: str = "__default__",
         cache_lane: str = "agent",
         cache_session_key: str = "",
+        prefix_cache_tenant_key: str | None = None,
+        prefix_cache_session_key: str | None = None,
     ) -> None:
         self._stable_sections = stable_sections
         self._stable_prompt_providers = list(stable_prompt_providers or [])
@@ -74,6 +76,18 @@ class ContextBuilder:
         self._tenant_key = tenant_key
         self._cache_lane = cache_lane
         self._cache_session_key = cache_session_key
+        # Providers keep the real business scope; only prefix-cache metadata
+        # may opt into a shared identity.
+        self._prefix_cache_tenant_key = (
+            tenant_key
+            if prefix_cache_tenant_key is None
+            else prefix_cache_tenant_key
+        )
+        self._prefix_cache_session_key = (
+            cache_session_key
+            if prefix_cache_session_key is None
+            else prefix_cache_session_key
+        )
         self._attention_signatures: dict[str, str] = {}
         self._attention_counts: dict[str, int] = {}
         self._active_scene_skills: dict[str, str] = {}
@@ -215,9 +229,9 @@ class ContextBuilder:
                 metadata={
                     "cache_stable_prefix": stable_prefix,
                     "cache_dynamic_tail": dynamic_tail,
-                    "cache_tenant_key": self._tenant_key,
+                    "cache_tenant_key": self._prefix_cache_tenant_key,
                     "cache_lane": self._cache_lane,
-                    "cache_session_key": self._cache_session_key,
+                    "cache_session_key": self._prefix_cache_session_key,
                 },
             ))
 

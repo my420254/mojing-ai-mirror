@@ -18,6 +18,7 @@ from pathlib import Path
 
 from loguru import logger
 
+from simpleclaw.context.builder import ContextBuilder
 from simpleclaw.core.events import ErrorEvent
 from simpleclaw.core.loop import ReactLoop
 from simpleclaw.harness.hooks import PostrunHook, TurnContext
@@ -26,6 +27,10 @@ from simpleclaw.runtime.task_protocol import TaskExecutionResult
 from simpleclaw.tools.base import Tool, ToolResult
 from simpleclaw.tools.registry import ToolRegistry
 
+from Mojing.agent.shared import (
+    MOJING_SHARED_PREFIX_CACHE_SESSION_KEY,
+    MOJING_SHARED_PREFIX_CACHE_TENANT_KEY,
+)
 from Mojing.storage.document_repo import DocumentRepository
 
 _MOJING_ROOT = Path(__file__).parents[2]
@@ -436,7 +441,14 @@ class PostprocessHook(PostrunHook):
         loop = ReactLoop(
             llm=self._llm,
             tool_registry=registry,
-            system_prompt=self._system_prompt,
+            context_builder=ContextBuilder(
+                stable_sections=[self._system_prompt],
+                tenant_key=ctx.tenant_key,
+                cache_lane="main_postprocess",
+                cache_session_key=ctx.session_key,
+                prefix_cache_tenant_key=MOJING_SHARED_PREFIX_CACHE_TENANT_KEY,
+                prefix_cache_session_key=MOJING_SHARED_PREFIX_CACHE_SESSION_KEY,
+            ),
             max_iterations=3,
         )
 

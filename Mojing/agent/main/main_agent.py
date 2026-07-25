@@ -21,6 +21,10 @@ from simpleclaw.context.providers import MemoryDynamicContextProvider
 from simpleclaw.tools.base import Tool
 from simpleclaw.tools.registry import ToolRegistry
 
+from Mojing.agent.shared import (
+    MOJING_SHARED_PREFIX_CACHE_SESSION_KEY,
+    MOJING_SHARED_PREFIX_CACHE_TENANT_KEY,
+)
 from Mojing.agent.shared.capabilities import AgentCapabilities
 from Mojing.config import load_stable_sections
 from Mojing.journey.stages import DEFAULT_JOURNEY_STAGE, VALID_JOURNEY_STAGES
@@ -157,6 +161,8 @@ class MainAgent:
             include_skill_index=True,
             tenant_key=tenant_key,
             cache_lane="main_agent",
+            prefix_cache_tenant_key=MOJING_SHARED_PREFIX_CACHE_TENANT_KEY,
+            prefix_cache_session_key=MOJING_SHARED_PREFIX_CACHE_SESSION_KEY,
         )
 
     def make_stable_prompt_providers(self, tenant_key: str):

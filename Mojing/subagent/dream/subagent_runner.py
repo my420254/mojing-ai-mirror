@@ -16,6 +16,10 @@ from simpleclaw.subagent.runner import SubagentRunner
 from simpleclaw.tools.registry import ToolRegistry
 
 from Mojing.config import make_dream_mutation_enabled
+from Mojing.agent.shared import (
+    MOJING_SHARED_PREFIX_CACHE_SESSION_KEY,
+    MOJING_SHARED_PREFIX_CACHE_TENANT_KEY,
+)
 from Mojing.subagent.dream.protocol import DreamWorkset
 from Mojing.subagent.dream.tools import (
     ApplyMemoryChangeSetTool,
@@ -217,6 +221,8 @@ class MojingDreamSubagentRunner:
             tenant_key=job.tenant_key,
             cache_lane="dream",
             cache_session_key=job.session_key or f"main:{job.tenant_key}",
+            prefix_cache_tenant_key=MOJING_SHARED_PREFIX_CACHE_TENANT_KEY,
+            prefix_cache_session_key=MOJING_SHARED_PREFIX_CACHE_SESSION_KEY,
         )
         sections: list[ContextSection] = [
             ContextSection(

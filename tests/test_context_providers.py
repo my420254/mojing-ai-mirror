@@ -41,6 +41,14 @@ class DynamicProvider:
         return [ContextSection(content=f"# Dynamic query={ctx.query}", source="test")]
 
 
+class TenantDynamicProvider:
+    async def collect_dynamic_context(self, ctx: ContextBuildContext) -> list[ContextSection]:
+        return [ContextSection(
+            content=f"# Dynamic tenant={ctx.tenant_key} session={ctx.cache_session_key}",
+            source="test",
+        )]
+
+
 class AttentionProvider:
     async def collect_attention(self, ctx: ContextBuildContext) -> list[AttentionPacket]:
         return [
@@ -134,6 +142,54 @@ class ContextProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("# Explicit Dynamic", system["content"])
         self.assertIn("# Dynamic query=hello", system["content"])
         self.assertEqual(system["_cache_tenant_key"], "tenant_a")
+
+    async def test_prefix_cache_identity_can_be_shared_without_sharing_dynamic_tenant(self):
+        first_builder = ContextBuilder(
+            ["# Shared Stable"],
+            dynamic_context_providers=[TenantDynamicProvider()],
+            tenant_key="tenant_a",
+            cache_session_key="main:tenant_a",
+            prefix_cache_tenant_key="__shared_prefix__",
+            prefix_cache_session_key="__shared__",
+        )
+        second_builder = ContextBuilder(
+            ["# Shared Stable"],
+            dynamic_context_providers=[TenantDynamicProvider()],
+            tenant_key="tenant_b",
+            cache_session_key="main:tenant_b",
+            prefix_cache_tenant_key="__shared_prefix__",
+            prefix_cache_session_key="__shared__",
+        )
+
+        first = (await first_builder.build_chat_projection([UserMessage("hello")]))[0]
+        second = (await second_builder.build_chat_projection([UserMessage("hello")]))[0]
+
+        self.assertEqual(first["_cache_tenant_key"], "__shared_prefix__")
+        self.assertEqual(second["_cache_tenant_key"], "__shared_prefix__")
+        self.assertEqual(first["_cache_session_key"], "__shared__")
+        self.assertEqual(second["_cache_session_key"], "__shared__")
+        self.assertEqual(first["_cache_stable_prefix"], "# Shared Stable")
+        self.assertEqual(second["_cache_stable_prefix"], "# Shared Stable")
+        self.assertEqual(
+            first["_cache_dynamic_tail"],
+            "# Dynamic tenant=tenant_a session=main:tenant_a",
+        )
+        self.assertEqual(
+            second["_cache_dynamic_tail"],
+            "# Dynamic tenant=tenant_b session=main:tenant_b",
+        )
+
+    async def test_prefix_cache_identity_defaults_to_business_scope(self):
+        builder = ContextBuilder(
+            ["stable"],
+            tenant_key="tenant_a",
+            cache_session_key="main:tenant_a",
+        )
+
+        system = (await builder.build_chat_projection([UserMessage("hello")]))[0]
+
+        self.assertEqual(system["_cache_tenant_key"], "tenant_a")
+        self.assertEqual(system["_cache_session_key"], "main:tenant_a")
 
     async def test_attention_packets_are_sorted_and_inserted_before_last_user(self):
         builder = ContextBuilder(

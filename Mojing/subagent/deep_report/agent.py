@@ -11,6 +11,10 @@ from simpleclaw.harness.hooks import PostrunHook
 from simpleclaw.subagent.base import SubagentBase
 from simpleclaw.tools.registry import ToolRegistry
 
+from Mojing.agent.shared import (
+    MOJING_SHARED_PREFIX_CACHE_SESSION_KEY,
+    MOJING_SHARED_PREFIX_CACHE_TENANT_KEY,
+)
 from Mojing.subagent.catalog import get_subagent_descriptor
 from Mojing.subagent.deep_report.context import (
     DeepReportHandoffContractAttentionProvider,
@@ -119,6 +123,8 @@ class DeepReportSubagent(SubagentBase):
             tenant_key=tenant_key,
             cache_lane="deep_report",
             cache_session_key=self.session_key_for(tenant_key),
+            prefix_cache_tenant_key=MOJING_SHARED_PREFIX_CACHE_TENANT_KEY,
+            prefix_cache_session_key=MOJING_SHARED_PREFIX_CACHE_SESSION_KEY,
         )
 
     def make_dynamic_context_providers(self, tenant_key: str):
