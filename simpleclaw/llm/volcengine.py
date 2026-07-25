@@ -543,7 +543,6 @@ class VolcengineLLM(LLMProvider):
                     temperature=temperature,
                     tool_choice=None,
                     previous_response_id=entry.response_id,
-                    cache_enabled=True,
                 ), cache_debug
 
         # 无缓存 — 发送全部内容。
