@@ -43,11 +43,11 @@ class DeviceDismissToolTest(unittest.IsolatedAsyncioTestCase):
 
 
 class DeviceDismissConfigTest(unittest.TestCase):
-    def test_default_dismiss_url_targets_backend_session_hook(self) -> None:
-        with patch.dict(os.environ, {}, clear=True):
+    def test_dismiss_url_is_derived_from_hotgo_service_base_url(self) -> None:
+        with patch.dict(os.environ, {"HOTGO_SERVICE_BASE_URL": "http://hotgo-api/"}, clear=True):
             self.assertEqual(
                 make_device_dismiss_url(),
-                "https://test.onrunlab.com/mojing/app-api/agent/session/dismiss",
+                "http://hotgo-api/app-api/agent/session/dismiss",
             )
 
 

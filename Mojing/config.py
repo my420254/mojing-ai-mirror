@@ -167,10 +167,17 @@ def make_lab_backfill_profile_timeout_s() -> int:
 
 
 def make_cabinet_import_url() -> str:
-    return os.getenv(
-        "MOJING_CABINET_IMPORT_URL",
-        "http://118.145.101.96:3000/api/cabinet/products/import-by-name",
-    ).strip()
+    explicit_url = os.getenv("MOJING_CABINET_IMPORT_URL", "").strip()
+    if explicit_url:
+        return explicit_url
+    base_url = (
+        os.getenv("SKINCARE_CABINET_SERVICE_BASE_URL")
+        or os.getenv("SKINVAULT_SERVICE_BASE_URL")
+        or ""
+    ).strip().rstrip("/")
+    if not base_url:
+        return ""
+    return f"{base_url}/api/cabinet/products/import-by-name"
 
 
 def make_skincare_cabinet_service_base_url() -> str:
@@ -223,8 +230,12 @@ def make_hotgo_agent_message_enabled() -> bool:
     return _env_bool("HOTGO_AGENT_MESSAGE_ENABLED", False)
 
 
+def make_hotgo_service_base_url() -> str:
+    return os.getenv("HOTGO_SERVICE_BASE_URL", "").strip().rstrip("/")
+
+
 def make_hotgo_agent_message_base_url() -> str:
-    return os.getenv("HOTGO_AGENT_MESSAGE_BASE_URL", "").strip().rstrip("/")
+    return make_hotgo_service_base_url()
 
 
 def make_hotgo_agent_projection_token() -> str:
@@ -244,10 +255,7 @@ def make_hotgo_agent_message_max_attempts() -> int:
 
 
 def make_device_command_url() -> str:
-    return os.getenv(
-        "DEVICE_COMMAND_API_URL",
-        "https://test.onrunlab.com/mojing/app-api/agent/device/command",
-    )
+    return _make_hotgo_api_url("DEVICE_COMMAND_API_URL", "/app-api/agent/device/command")
 
 
 def make_device_command_timeout_s() -> float:
@@ -255,10 +263,7 @@ def make_device_command_timeout_s() -> float:
 
 
 def make_device_status_url() -> str:
-    return os.getenv(
-        "DEVICE_STATUS_API_URL",
-        "https://test.onrunlab.com/mojing/app-api/agent/device/status",
-    )
+    return _make_hotgo_api_url("DEVICE_STATUS_API_URL", "/app-api/agent/device/status")
 
 
 def make_device_status_timeout_s() -> float:
@@ -266,14 +271,21 @@ def make_device_status_timeout_s() -> float:
 
 
 def make_device_dismiss_url() -> str:
-    return os.getenv(
-        "DEVICE_DISMISS_API_URL",
-        "https://test.onrunlab.com/mojing/app-api/agent/session/dismiss",
-    )
+    return _make_hotgo_api_url("DEVICE_DISMISS_API_URL", "/app-api/agent/session/dismiss")
 
 
 def make_device_dismiss_timeout_s() -> float:
     return float(os.getenv("DEVICE_DISMISS_TIMEOUT_S", "10"))
+
+
+def _make_hotgo_api_url(override_key: str, path: str) -> str:
+    explicit_url = os.getenv(override_key, "").strip()
+    if explicit_url:
+        return explicit_url
+    base_url = make_hotgo_service_base_url()
+    if not base_url:
+        return ""
+    return f"{base_url}{path}"
 
 
 def make_baidu_weather_url() -> str:
