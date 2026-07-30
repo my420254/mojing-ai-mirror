@@ -589,3 +589,37 @@
   text-align: center;
   letter-spacing: 1rpx;
 }
+.report-state-card {
+  margin: 48rpx 30rpx;
+  padding: 56rpx 40rpx;
+  border: 2rpx solid rgba(220, 191, 154, 0.42);
+  border-radius: 30rpx;
+  background: rgba(255, 252, 248, 0.94);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 22rpx;
+  text-align: center;
+}
+
+.report-state-icon {
+  color: #c99c65;
+  font-size: 44rpx;
+}
+
+.report-state-text {
+  color: #806b58;
+  font-size: 30rpx;
+  line-height: 1.7;
+}
+
+.overview-data-hint {
+  margin: 30rpx 0 16rpx;
+  padding: 44rpx 34rpx;
+  border-radius: 24rpx;
+  background: rgba(248, 236, 217, 0.72);
+  color: #8b735c;
+  font-size: 28rpx;
+  line-height: 1.65;
+  text-align: center;
+}

@@ -4,6 +4,7 @@
 
 // request.ts 编译后 default export 通过 .default 访问
 const request = require('../utils/request').default
+const { normalizeDeepReport } = require('../utils/deep-report-payload')
 
 /**
  * 获取最新报告（不限已读/未读，取列表第一条）
@@ -23,7 +24,7 @@ function getLatestReport() {
  */
 function getReport(reportId) {
   return request({ url: '/mojing/deep-reports/' + encodeURIComponent(reportId), method: 'GET' })
-    .then(function(res) { return res.data })
+    .then(function(res) { return normalizeDeepReport(res.data) })
 }
 
 /**
@@ -33,7 +34,7 @@ function getReport(reportId) {
  */
 function getReportOverview(reportId) {
   return request({ url: '/mojing/deep-reports/' + encodeURIComponent(reportId), method: 'GET', custom: { showLoading: false } })
-    .then(function(res) { return res.data })
+    .then(function(res) { return normalizeDeepReport(res.data) })
 }
 
 /**

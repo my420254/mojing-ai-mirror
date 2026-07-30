@@ -7,7 +7,11 @@ import {
   SKIN_DIARY_CHAR_EXCELLENT,
   SKIN_DIARY_SPRITE_ELF,
 } from '../../constants/ui-assets'
-import { syncCustomTabBarForPage } from '../../utils/skin-diary-tab'
+import {
+  DEFAULT_SKIN_DIARY_RETURN_TAB_ROUTE,
+  consumeSkinDiaryReturnTabRoute,
+  syncCustomTabBarForPage,
+} from '../../utils/skin-diary-tab'
 import {
   clearPendingSkinDiaryProgressView,
   markCompletedProgressViewed,
@@ -412,6 +416,16 @@ Page({
     })
   },
 
+  _returnToPreviousTab(returnRoute: string) {
+    wx.switchTab({
+      url: returnRoute,
+      fail: () => {
+        if (returnRoute === DEFAULT_SKIN_DIARY_RETURN_TAB_ROUTE) return
+        wx.switchTab({ url: DEFAULT_SKIN_DIARY_RETURN_TAB_ROUTE })
+      },
+    })
+  },
+
   onBack() {
     const pendingProgressView = readPendingSkinDiaryProgressView()
     if (this._openedFromProgressCapsule || pendingProgressView) {
@@ -423,6 +437,13 @@ Page({
       this._returnToGenieChatAfterProgress()
       return
     }
-    wx.navigateBack()
+    const returnRoute = consumeSkinDiaryReturnTabRoute()
+    if (getCurrentPages().length > 1) {
+      wx.navigateBack({
+        fail: () => this._returnToPreviousTab(returnRoute),
+      })
+      return
+    }
+    this._returnToPreviousTab(returnRoute)
   },
 })

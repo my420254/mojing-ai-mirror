@@ -920,6 +920,7 @@ export const ChatApi = {
       try {
         const utf8 = createUtf8StreamDecoder()
         let buf = ''
+        let receivedChunkData = false
         const headers = buildSseOrUploadHeaders({ includeAuth: true })
         const rejectWithError = (err: unknown) => {
           onError?.(err)
@@ -970,7 +971,10 @@ export const ChatApi = {
                 rejectWithError(err)
                 return
               }
-              if (res?.data) {
+              // With enableChunked, some WeChat runtimes also expose the full
+              // response again in success.res.data. Do not replay it after it
+              // has already been consumed by onChunkReceived.
+              if (res?.data && !receivedChunkData) {
                 const all =
                   typeof res.data === 'string' ? res.data : utf8.decode(res.data as ArrayBuffer, true)
                 const body = tryParseCommonResultText(buf + all)
@@ -1007,6 +1011,7 @@ export const ChatApi = {
         task.onChunkReceived((res) => {
           // TCP 层诊断：记录原始 chunk 大小和首字节到达时间
           const rawData = res.data as ArrayBuffer
+          receivedChunkData = true
           notifyFirstChunk()
           sseDiag.recordRawChunk(rawData.byteLength)
           sseDiag.markFirstRawChunk()
@@ -1078,6 +1083,7 @@ export const GuestChatApi = {
       try {
         const utf8 = createUtf8StreamDecoder()
         let buf = ''
+        let receivedChunkData = false
         let doneEmitted = false
         const emitDoneOnce = () => {
           if (doneEmitted) return
@@ -1105,7 +1111,7 @@ export const GuestChatApi = {
                 rejectWithError(err)
                 return
               }
-              if (res?.data) {
+              if (res?.data && !receivedChunkData) {
                 const all =
                   typeof res.data === 'string' ? res.data : utf8.decode(res.data as ArrayBuffer, true)
                 const body = tryParseCommonResultText(buf + all)
@@ -1137,6 +1143,7 @@ export const GuestChatApi = {
           },
         })
         task.onChunkReceived((res) => {
+          receivedChunkData = true
           const chunk = utf8.decode(res.data, false)
           buf += chunk
           buf = parseAndEmitSse(buf, onData, emitDoneOnce, undefined)

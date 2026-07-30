@@ -84,9 +84,13 @@
 
   <magic-page-bg wx:else bg-style="{{pageBgStyle}}">
     <view class="report-page">
+      <view wx:if="{{reportLoadState !== 'ready'}}" class="report-state-card">
+        <text class="report-state-icon">✦</text>
+        <text class="report-state-text">{{reportLoadMessage}}</text>
+      </view>
 
       <!-- 肌肤全览内容 -->
-      <view wx:if="{{activeTab === 'overview'}}">
+      <view wx:if="{{activeTab === 'overview' && reportLoadState === 'ready'}}">
 
       <!-- 报告头部信息 -->
       <view class="report-header">
@@ -122,8 +126,12 @@
 
             <!-- 雷达图 -->
             <radar-chart
+              wx:if="{{hasRadarData}}"
               dimensions="{{radarDimensions}}"
             />
+            <view wx:else class="overview-data-hint">
+              <text>本次五维概览未完整生成，请先查看“深层破译”中的详细信号。</text>
+            </view>
 
             <!-- 收起/展开五维解读 -->
             <view class="overview-toggle" bindtap="handleToggleOverview">
@@ -253,7 +261,7 @@
 
       <!-- 深度破译内容 -->
       <skin-decode
-        wx:if="{{activeTab === 'decode'}}"
+        wx:if="{{activeTab === 'decode' && reportLoadState === 'ready'}}"
         banner-text="{{decodeBannerText}}"
         signals="{{decodeSignals}}"
         bindgosecret="handleGoSecret"
@@ -261,7 +269,7 @@
 
       <!-- 魔法秘典内容 -->
       <magic-prescription
-        wx:if="{{activeTab === 'secret'}}"
+        wx:if="{{activeTab === 'secret' && reportLoadState === 'ready'}}"
         intro-text="{{secretIntroText}}"
         location-text="{{secretLocationText}}"
         morning-steps="{{secretMorningSteps}}"
@@ -273,7 +281,7 @@
 
       <!-- 成长追踪内容 -->
       <growth-tracking
-        wx:if="{{activeTab === 'track'}}"
+        wx:if="{{activeTab === 'track' && reportLoadState === 'ready'}}"
         report-date="{{reportDate}}"
         dimensions="{{radarDimensions}}"
         talent-tags="{{trackTalentTags}}"
@@ -289,7 +297,7 @@
 
       <!-- 更多精灵服务内容 -->
       <p5-service
-        wx:if="{{activeTab === 'more'}}"
+        wx:if="{{activeTab === 'more' && reportLoadState === 'ready'}}"
       />
 
     </view>

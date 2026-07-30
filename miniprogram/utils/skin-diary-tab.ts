@@ -11,8 +11,18 @@ import SkinDiaryApi from '../api/skin-diary'
 import { getAccessToken } from './request'
 
 const STORAGE_KEY = 'skin_diary_tab_unlocked'
+const RETURN_TAB_ROUTE_STORAGE_KEY = 'skin_diary_return_tab_route'
 const TAB_BAR_SYNC_DELAY_MS = 120
 const tabBarSyncTimers = new WeakMap<object, number>()
+
+export const DEFAULT_SKIN_DIARY_RETURN_TAB_ROUTE = '/pages/chat/index'
+
+const RETURN_TAB_ROUTE_BY_KEY: Partial<Record<TabBarRouteKey, string>> = {
+  chat: DEFAULT_SKIN_DIARY_RETURN_TAB_ROUTE,
+  wiki: '/pages/wiki/index',
+  profile: '/pages/profile/index',
+  cabinet: '/pages/skincare-cabinet/index',
+}
 
 export function unlockSkinDiaryTabBar(): void {
   try {
@@ -65,6 +75,37 @@ export function tabBarRouteFromPageRoute(route: string): TabBarRouteKey {
   if (r.startsWith('pages/wiki/')) return 'wiki'
   if (r.startsWith('pages/skincare-cabinet/')) return 'cabinet'
   return 'chat'
+}
+
+/**
+ * `switchTab` 会清空原页面栈。进入肌肤日记前记录来源 Tab，
+ * 让肌肤日记左上角返回键仍能回到用户刚才所在的底部导航页。
+ */
+export function rememberSkinDiaryReturnTabRoute(pageRoute: string): void {
+  const routeKey = tabBarRouteFromPageRoute(pageRoute)
+  const returnRoute = RETURN_TAB_ROUTE_BY_KEY[routeKey] ?? DEFAULT_SKIN_DIARY_RETURN_TAB_ROUTE
+  try {
+    wx.setStorageSync(RETURN_TAB_ROUTE_STORAGE_KEY, returnRoute)
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * 读取后立即清理，避免直接启动肌肤日记时误用上一次会话的返回目标。
+ */
+export function consumeSkinDiaryReturnTabRoute(): string {
+  let returnRoute = DEFAULT_SKIN_DIARY_RETURN_TAB_ROUTE
+  try {
+    const stored = String(wx.getStorageSync(RETURN_TAB_ROUTE_STORAGE_KEY) || '')
+    if (Object.values(RETURN_TAB_ROUTE_BY_KEY).includes(stored)) {
+      returnRoute = stored
+    }
+    wx.removeStorageSync(RETURN_TAB_ROUTE_STORAGE_KEY)
+  } catch {
+    /* ignore */
+  }
+  return returnRoute
 }
 
 /** 从非 Tab 页解锁后，尝试刷新当前栈里 Tab 页的自定义 tabBar */
