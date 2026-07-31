@@ -48,10 +48,9 @@ Component({
       const scenario = normalizeFlowFailureScenario(String(this.properties.scenario || 'provisioning'))
       const meta = FLOW_FAILURE_META[scenario]
       const raw = (this.properties.desc || '').trim()
-      const missingDeviceCode = /缺少有效设备码/.test(raw)
       const deviceConnectStructured =
         (scenario === 'device_connect' || scenario === 'provisioning') &&
-        !missingDeviceCode
+        !raw
       const displayDesc =
         deviceConnectStructured ? '' : (raw || meta.defaultDesc)
       this.setData({

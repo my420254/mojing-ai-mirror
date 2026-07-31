@@ -26,66 +26,79 @@
 
   <scroll-view class="bind-mirror-scroll" scroll-y enhanced show-scrollbar="{{false}}">
     <view class="bind-mirror-body">
-      <text class="bind-mirror-hint">点击下方按钮跳转至手机 WiFi 设置，连接魔镜热点</text>
+      <block wx:if="{{!pairingReady}}">
+        <text class="bind-mirror-hint">第一步需要访问 HotGo，请保持手机连接互联网</text>
 
-      <view class="bind-mirror-net-card">
-        <view class="bind-mirror-net-card__head">
-          <text class="bind-mirror-net-card__head-label">网络</text>
+        <view class="bind-mirror-connect-btn {{pairingCreating ? 'bind-mirror-connect-btn--loading' : ''}}" hover-class="bind-mirror-connect-btn--press" bindtap="onCreatePairingSession">
+          <text class="bind-mirror-connect-btn__label">{{pairingCreating ? '正在创建配网会话...' : '第一步：创建配网会话'}}</text>
         </view>
-        <view class="bind-mirror-net-row bind-mirror-net-row--active">
-          <text class="bind-mirror-net-row__name">魔镜</text>
-          <view class="bind-mirror-net-row__right">
-            <text class="bind-mirror-net-row__check">✓</text>
-            <view class="bind-mirror-signal bind-mirror-signal--blue">
-              <view class="bind-mirror-signal__bar" style="height: 12rpx;" />
-              <view class="bind-mirror-signal__bar" style="height: 20rpx;" />
-              <view class="bind-mirror-signal__bar bind-mirror-signal__bar--tall" />
+
+        <text wx:if="{{!pairingError}}" class="bind-mirror-hint">创建成功后，再连接魔镜发出的临时热点</text>
+        <text wx:else class="bind-mirror-hint">创建失败：{{pairingError}}</text>
+      </block>
+
+      <block wx:else>
+        <text class="bind-mirror-hint">配网会话已创建，请连接魔镜发出的临时热点</text>
+
+        <view class="bind-mirror-net-card">
+          <view class="bind-mirror-net-card__head">
+            <text class="bind-mirror-net-card__head-label">网络</text>
+          </view>
+          <view class="bind-mirror-net-row bind-mirror-net-row--active">
+            <text class="bind-mirror-net-row__name">{{hotspotSsid}}</text>
+            <view class="bind-mirror-net-row__right">
+              <text wx:if="{{mirrorHotspotConnected}}" class="bind-mirror-net-row__check">✓</text>
+              <view class="bind-mirror-signal bind-mirror-signal--blue">
+                <view class="bind-mirror-signal__bar" style="height: 12rpx;" />
+                <view class="bind-mirror-signal__bar" style="height: 20rpx;" />
+                <view class="bind-mirror-signal__bar bind-mirror-signal__bar--tall" />
+              </view>
+            </view>
+          </view>
+          <view class="bind-mirror-net-divider" />
+          <view class="bind-mirror-net-row bind-mirror-net-row--dim">
+            <text class="bind-mirror-net-row__name">设备热点固定为 MoJing_ 开头</text>
+            <view class="bind-mirror-signal bind-mirror-signal--muted">
+              <view class="bind-mirror-signal__bar bind-mirror-signal__bar--green" style="height: 12rpx;" />
+              <view class="bind-mirror-signal__bar bind-mirror-signal__bar--green" style="height: 20rpx;" />
+              <view class="bind-mirror-signal__bar" style="height: 28rpx; background: #e0e0e0;" />
             </view>
           </view>
         </view>
-        <view class="bind-mirror-net-divider" />
-        <view class="bind-mirror-net-row bind-mirror-net-row--dim">
-          <text class="bind-mirror-net-row__name">HomeWiFi_5G</text>
-          <view class="bind-mirror-signal bind-mirror-signal--muted">
-            <view class="bind-mirror-signal__bar bind-mirror-signal__bar--green" style="height: 12rpx;" />
-            <view class="bind-mirror-signal__bar bind-mirror-signal__bar--green" style="height: 20rpx;" />
-            <view class="bind-mirror-signal__bar" style="height: 28rpx; background: #e0e0e0;" />
+
+        <view class="bind-mirror-connect-btn {{hotspotConnecting ? 'bind-mirror-connect-btn--loading' : ''}}" hover-class="bind-mirror-connect-btn--press" bindtap="onConnectHotspot">
+          <text class="bind-mirror-connect-btn__label">{{hotspotConnecting ? '正在搜索...' : '第二步：连接魔镜热点'}}</text>
+        </view>
+
+        <view class="bind-mirror-steps">
+          <view class="bind-mirror-steps__header">
+            <text class="bind-mirror-steps__header-txt">如自动连接失败，请按以下步骤手动连接</text>
+          </view>
+          <view class="bind-mirror-step">
+            <view class="bind-mirror-step__num"><text class="bind-mirror-step__num-t">01</text></view>
+            <text class="bind-mirror-step__txt">确认魔镜已开机并进入配网模式</text>
+          </view>
+          <view class="bind-mirror-step">
+            <view class="bind-mirror-step__num"><text class="bind-mirror-step__num-t">02</text></view>
+            <text class="bind-mirror-step__txt">前往手机 WiFi 设置，连接 MoJing_ 开头的热点</text>
+          </view>
+          <view class="bind-mirror-step">
+            <view class="bind-mirror-step__num"><text class="bind-mirror-step__num-t">03</text></view>
+            <text class="bind-mirror-step__txt">连接成功后返回此页，继续选择家庭 WiFi</text>
           </view>
         </view>
-      </view>
 
-      <view class="bind-mirror-connect-btn {{hotspotConnecting ? 'bind-mirror-connect-btn--loading' : ''}}" hover-class="bind-mirror-connect-btn--press" bindtap="onConnectHotspot">
-        <text class="bind-mirror-connect-btn__label">{{hotspotConnecting ? '正在跳转...' : '点击跳转到 WiFi 设置'}}</text>
-      </view>
+        <view class="bind-mirror-status">
+          <view class="bind-mirror-status__dot {{mirrorHotspotConnected ? 'bind-mirror-status__dot--on' : ''}}" />
+          <text class="bind-mirror-status__txt">
+            {{mirrorHotspotConnected ? '已连接到魔镜热点' : '尚未检测到魔镜热点，请先完成 WiFi 连接'}}
+          </text>
+        </view>
 
-      <view class="bind-mirror-steps">
-        <view class="bind-mirror-steps__header">
-          <text class="bind-mirror-steps__header-txt">如连接失败，请按以下步骤手动连接</text>
+        <view class="bind-mirror-cta {{!mirrorHotspotConnected ? 'bind-mirror-cta--disabled' : ''}}" hover-class="bind-mirror-cta--press" bindtap="onConfirm">
+          <text class="bind-mirror-cta__label">已连接魔镜，选择家庭 WiFi ✨</text>
         </view>
-        <view class="bind-mirror-step">
-          <view class="bind-mirror-step__num"><text class="bind-mirror-step__num-t">01</text></view>
-          <text class="bind-mirror-step__txt">前往手机【设置】→【无线局域网】</text>
-        </view>
-        <view class="bind-mirror-step">
-          <view class="bind-mirror-step__num"><text class="bind-mirror-step__num-t">02</text></view>
-          <text class="bind-mirror-step__txt">{{hotspotSsid ? '在列表中找到「' + hotspotSsid + '」并点击连接' : '在列表中找到「魔镜」热点并点击连接'}}</text>
-        </view>
-        <view class="bind-mirror-step">
-          <view class="bind-mirror-step__num"><text class="bind-mirror-step__num-t">03</text></view>
-          <text class="bind-mirror-step__txt">连接成功后返回此页，点击下方按钮</text>
-        </view>
-      </view>
-
-      <view class="bind-mirror-status">
-        <view class="bind-mirror-status__dot {{mirrorHotspotConnected ? 'bind-mirror-status__dot--on' : ''}}" />
-        <text class="bind-mirror-status__txt">
-          {{mirrorHotspotConnected ? '已连接到魔镜热点' : '尚未检测到魔镜热点，请先完成 WiFi 连接'}}
-        </text>
-      </view>
-
-      <view class="bind-mirror-cta" hover-class="bind-mirror-cta--press" bindtap="onConfirm">
-        <text class="bind-mirror-cta__label">魔镜契约已建立，继续前行 ✨</text>
-      </view>
+      </block>
     </view>
   </scroll-view>
 </view>

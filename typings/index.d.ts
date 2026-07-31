@@ -3,9 +3,33 @@
 /// <reference path="./miniprogram-augment.d.ts" />
 
 interface IDeviceInfo {
-  deviceCode: string
+  deviceCode?: string
+  deviceSN?: string
   ip: string
   port: number
+}
+
+type PairingSessionStatus =
+  | 'pending'
+  | 'wifi_sent'
+  | 'device_registered'
+  | 'mqtt_online'
+  | 'activated'
+  | 'bound'
+  | 'success'
+  | 'timeout'
+  | 'cancelled'
+  | 'failed'
+
+interface IPairingFlowContext {
+  sessionId: string
+  pairingToken: string
+  status: PairingSessionStatus
+  expiresAt: string
+  deviceSN?: string
+  deviceId?: string
+  localWifiDelivered?: boolean
+  wifiSentConfirmed?: boolean
 }
 
 interface IBindFlowBaselineDevice {
@@ -19,6 +43,7 @@ interface IAppOption {
   globalData: {
     userInfo?: WechatMiniprogram.UserInfo
     deviceInfo?: IDeviceInfo
+    pairingFlow?: IPairingFlowContext
     bindFlowBaseDevices?: IBindFlowBaselineDevice[]
   }
   userInfoReadyCallback?: WechatMiniprogram.GetUserInfoSuccessCallback

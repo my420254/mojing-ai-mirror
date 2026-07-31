@@ -11,9 +11,9 @@ Page({
     this.setData({ statusBarHeight: sys.statusBarHeight || 44 })
   },
 
-  /** 开始连接设备 → 扫一扫配网 */
+  /** 开始连接设备 → 创建 Pairing Session 并连接设备热点 */
   onContinueProvisioning() {
-    wx.redirectTo({ url: '/package-scan/pages/scan/index' })
+    wx.redirectTo({ url: '/pages/bind-mirror/index' })
   },
 
   /** 稍后再说 → 主对话 Tab */

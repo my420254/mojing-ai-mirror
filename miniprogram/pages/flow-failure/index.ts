@@ -55,8 +55,8 @@ Page({
     if (scenario === 'device_connect' || scenario === 'provisioning') {
       clearBindFlowDraftState()
       wx.redirectTo({
-        url: '/package-scan/pages/scan/index',
-        fail: () => wx.showToast({ title: '无法打开扫一扫', icon: 'none' }),
+        url: '/pages/bind-mirror/index',
+        fail: () => wx.showToast({ title: '无法重新开始添加设备', icon: 'none' }),
       })
       return
     }

@@ -69,8 +69,8 @@
       show="{{true}}"
       scenario="device_connect"
       desc="{{resultDesc}}"
-      bind:primary="onRetryHotspot"
-      bind:tertiary="onBackToScan"
+      bind:primary="onRetryFlow"
+      bind:tertiary="onStartOver"
     />
   </view>
 </view>

@@ -1,9 +1,15 @@
-import DeviceApi, { type DeviceListItem } from '../../api/device'
+import DeviceApi, {
+  forgetDeviceLocalAliases,
+  type DeviceListItem,
+  type DeviceUnbindHardwareCleanupStatus,
+} from '../../api/device'
 import {
   type DeviceManageRow,
   persistDeviceNameForDeviceId,
+  removeStoredDisplayNameForDeviceId,
   resolveDeviceDisplayName,
 } from '../../utils/device-display-names'
+import { clearBindFlowDraftState } from '../../utils/bind-flow-state'
 
 const MIRROR_ICON = '/assets/images/device_manage_mirror.svg'
 const MIRROR_ICON_SM = '/assets/images/device_manage_mirror_sm.svg'
@@ -15,14 +21,25 @@ function isDeviceOnline(it: Pick<DeviceListItem, 'status' | 'mqttStatus'>): bool
   return it.status === 1 || it.mqttStatus === 1
 }
 
-const HARDWARE_UNBIND_FAIL = '1_001_000_011'
-const HARDWARE_UNBIND_TIMEOUT = '1_001_000_012'
+function confirmUnbind(row: DeviceManageRow): Promise<boolean> {
+  const content = row.connected
+    ? `解绑后，${row.name}会清除当前账号和 WiFi 配置，并重新开启配网热点。`
+    : `${row.name}当前离线。云端可以解除绑定，但设备可能收不到清理命令，之后可能需要重启或手动清理配网信息。`
+  return new Promise((resolve) => {
+    wx.showModal({
+      title: '确认解绑设备',
+      content,
+      confirmText: '确认解绑',
+      confirmColor: '#c56f63',
+      cancelText: '取消',
+      success: (res) => resolve(res.confirm),
+      fail: () => resolve(false),
+    })
+  })
+}
 
-function errorCodeToUnbindMsg(code: number, serverMsg?: string): string {
-  const codeStr = String(code)
-  if (codeStr === HARDWARE_UNBIND_FAIL) return serverMsg || '硬件侧解绑失败'
-  if (codeStr === HARDWARE_UNBIND_TIMEOUT) return '设备未响应，请确认设备在线后重试'
-  return serverMsg || '解绑失败'
+function hardwareCleanupConfirmed(status: DeviceUnbindHardwareCleanupStatus): boolean {
+  return status === 'ack_success'
 }
 
 function mapItemsToRows(items: DeviceListItem[], prev: DeviceManageRow[]): DeviceManageRow[] {
@@ -32,6 +49,7 @@ function mapItemsToRows(items: DeviceListItem[], prev: DeviceManageRow[]): Devic
     return {
       id: String(deviceId),
       deviceId,
+      backendDeviceId: it.backendDeviceId,
       deviceCode: it.deviceCode ?? '',
       name: resolveDeviceDisplayName(deviceId, it.deviceName),
       connected: isDeviceOnline(it),
@@ -193,81 +211,63 @@ Page({
     })
   },
 
-  async onDisconnect(e: WechatMiniprogram.TouchEvent) {
+  async onUnbind(e: WechatMiniprogram.TouchEvent) {
     const deviceId = Number(e.currentTarget.dataset.deviceId)
-    const deviceCode = e.currentTarget.dataset.deviceCode as string | undefined
     if (!deviceId || Number.isNaN(deviceId)) return
-    if (!deviceCode) {
-      wx.showToast({ title: '设备编码缺失，请重试', icon: 'none' })
+    const row = this.data.devices.find((d) => d.deviceId === deviceId)
+    if (!row || row.actionBusy) return
+    if (!row.backendDeviceId) {
+      wx.showToast({ title: '设备标识缺失，请刷新后重试', icon: 'none' })
       return
     }
-    const row = this.data.devices.find((d) => d.deviceId === deviceId)
-    if (row?.actionBusy) return
-
     this.setDeviceActionBusy(deviceId, true)
+    if (!await confirmUnbind(row)) {
+      this.setDeviceActionBusy(deviceId, false)
+      return
+    }
+
     try {
-      const res = await DeviceApi.unbindDeviceWithMqtt(deviceCode, undefined, {
-        showLoading: false,
+      const res = await DeviceApi.unbindDevice(row.backendDeviceId, {
+        showLoading: true,
         showError: false,
         showSuccess: false,
       })
       if (res.code !== 0) {
-        const errMsg = errorCodeToUnbindMsg(res.code, res.msg)
-        wx.showToast({ title: errMsg, icon: 'none' })
+        wx.showModal({
+          title: '解绑失败',
+          content: res.msg || res.message || '解绑失败，请稍后重试',
+          showCancel: false,
+        })
         return
       }
-      wx.showToast({ title: '已解绑', icon: 'success' })
+
+      const cleanupStatus = res.data?.hardwareCleanupStatus ?? 'unknown'
+      clearBindFlowDraftState()
+      forgetDeviceLocalAliases(deviceId, row.backendDeviceId, row.deviceCode)
+      removeStoredDisplayNameForDeviceId(deviceId)
       await this.loadInitialDevices({ silent: true })
+
+      if (hardwareCleanupConfirmed(cleanupStatus)) {
+        wx.showModal({
+          title: '解绑成功',
+          content: '魔镜已确认清除当前账号和 WiFi 配置，正在重新开启配网热点。',
+          showCancel: false,
+          confirmText: '知道了',
+        })
+      } else {
+        const failed = cleanupStatus === 'ack_failed'
+        wx.showModal({
+          title: '云端已解绑',
+          content: failed
+            ? '设备返回了清理失败。请重启魔镜并确认是否出现 MoJing_ 开头的热点；如未出现，请手动清理设备配网信息。'
+            : '没有收到设备清理成功回执。请确认是否出现 MoJing_ 开头的热点；如未出现，请重启魔镜或手动清理设备配网信息。',
+          showCancel: false,
+          confirmText: '知道了',
+        })
+      }
     } catch (e) {
       const msg = e instanceof Error ? e.message : '解绑失败，请重试'
-      wx.showToast({ title: msg, icon: 'none' })
-    } finally {
-      this.setDeviceActionBusy(deviceId, false)
-    }
-  },
-
-  /**
-   * 「连接」：后端无单独唤醒接口时，拉取单设备状态以同步 UI（与轮询一致的数据源）
-   */
-  async onConnect(e: WechatMiniprogram.TouchEvent) {
-    const deviceId = Number(e.currentTarget.dataset.deviceId)
-    if (!deviceId || Number.isNaN(deviceId)) return
-    const row = this.data.devices.find((d) => d.deviceId === deviceId)
-    if (row?.actionBusy) return
-
-    this.setDeviceActionBusy(deviceId, true)
-    try {
-      const res = await DeviceApi.getDeviceStatus(deviceId, {
-        showLoading: false,
-        showError: false,
-      })
-      if (res.code !== 0) {
-        wx.showToast({ title: res.msg || '获取设备状态失败', icon: 'none' })
-        return
-      }
-      const d = res.data
-      if (!d) {
-        wx.showToast({ title: '暂无设备状态', icon: 'none' })
-        return
-      }
-      const connected = d.status === 1 || d.mqttStatus === 1
-      const devices = this.data.devices.map((r) =>
-        r.deviceId === deviceId
-          ? {
-              ...r,
-              connected,
-              name: resolveDeviceDisplayName(deviceId, d.deviceName || r.name),
-            }
-          : r,
-      )
-      this.setData({ devices })
-      wx.showToast({
-        title: connected ? '设备已在线' : '设备仍离线，请检查魔镜网络与电源',
-        icon: 'none',
-      })
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : '操作失败，请重试'
-      wx.showToast({ title: msg, icon: 'none' })
+      wx.showModal({ title: '解绑失败', content: msg, showCancel: false })
     } finally {
       this.setDeviceActionBusy(deviceId, false)
     }
@@ -278,13 +278,13 @@ Page({
     this.setData({ addBusy: true })
     try {
       wx.navigateTo({
-        url: '/package-scan/pages/scan/index',
+        url: '/pages/bind-mirror/index',
         complete: () => {
           this.setData({ addBusy: false })
         },
         fail: () => {
           this.setData({ addBusy: false })
-          wx.showToast({ title: '无法打开扫码页', icon: 'none' })
+          wx.showToast({ title: '无法打开添加设备页面', icon: 'none' })
         },
       })
     } catch (_e) {

@@ -72,6 +72,7 @@
           <flow-failure-panel
             show="{{true}}"
             scenario="device_connect"
+            desc="{{failure.message}}"
             bind:primary="onWifiFailurePrimary"
             bind:tertiary="onWifiFailureTertiary"
           />

@@ -1,98 +1,55 @@
-import { DeviceApi } from '../../api/device'
+import PairingApi, { type PairingSessionData } from '../../api/pairing'
 import { FLOW_FAILURE_GENIE_ILLUSTRATION } from '../../constants/figma-assets'
-import { clearBindFlowDraftState } from '../../utils/bind-flow-state'
-import { agentDebugLog } from '../../utils/agent-debug-log'
-import tcpClient from '../../utils/tcp-client'
-
-// #region agent log
-const DBG_BR = (location: string, message: string, data: Record<string, unknown>, hypothesisId: string) => {
-  agentDebugLog(location, message, data, hypothesisId, 'pre')
-}
-// #endregion
+import {
+  clearBindFlowDraftState,
+  loadPairingFlowContext,
+  updatePairingFlowContext,
+} from '../../utils/bind-flow-state'
 
 const MIN_LOADING_MS = 3000
-const ONLINE_WAIT_MAX_MS = 30000
-const ONLINE_POLL_INTERVAL_MS = 2000
+const PAIRING_WAIT_MAX_MS = 5 * 60 * 1000
+const PAIRING_POLL_INTERVAL_MS = 2000
+const TERMINAL_FAILURES: PairingSessionStatus[] = ['timeout', 'cancelled', 'failed']
+
+let pairingRunId = 0
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-function isDeviceOnline(status?: number, mqttStatus?: number): boolean {
-  return status === 1 || mqttStatus === 1
+function progressCopy(session: PairingSessionData): { title: string; desc: string } {
+  if (session.boundAt) {
+    return { title: '正在确认最终结果...', desc: '设备已经绑定，正在完成本次配网会话' }
+  }
+  if (session.activatedAt) {
+    return { title: '魔镜已经激活...', desc: '正在把设备绑定到当前账号' }
+  }
+  if (session.mqttOnlineAt) {
+    return { title: '魔镜已经上线...', desc: '正在完成设备能力激活' }
+  }
+  if (session.deviceRegisteredAt) {
+    return { title: '魔镜注册成功...', desc: '正在等待设备连接消息服务' }
+  }
+  if (session.wifiSentAt || session.status === 'wifi_sent') {
+    return { title: '魔镜正在连接网络...', desc: '设备正在注册，请保持魔镜开机' }
+  }
+  return { title: '正在确认配网信息...', desc: '请稍候，不要关闭魔镜' }
 }
 
-function isGenericProvisioningCode(deviceCode: string): boolean {
-  const code = (deviceCode || '').trim().toLowerCase()
-  return !code || code === 'unknown-device' || code === 'mock-device'
-}
-
-async function waitDeviceOnlineAfterBind(
-  deviceCode: string,
-  baseDevices: IBindFlowBaselineDevice[] = [],
-): Promise<{ bindDetected: boolean; onlineConfirmed: boolean }> {
-  const started = Date.now()
-  const genericCode = isGenericProvisioningCode(deviceCode)
-  const baselineMap = new Map<number, IBindFlowBaselineDevice>()
-  for (const d of baseDevices) {
-    if (Number.isFinite(d.deviceId)) {
-      baselineMap.set(Number(d.deviceId), d)
-    }
-  }
-  let bindDetected = false
-
-  while (Date.now() - started < ONLINE_WAIT_MAX_MS) {
-    try {
-      const listRes = await DeviceApi.getDeviceList({
-        showLoading: false,
-        showError: false,
-      })
-      if (listRes.code === 0 && listRes.data?.length) {
-        if (genericCode) {
-          const turnedOnline = listRes.data.some((d) => {
-            const id = Number(d.deviceId)
-            if (!Number.isFinite(id)) return false
-            const old = baselineMap.get(id)
-            if (!old) return false
-            return !isDeviceOnline(old.status, old.mqttStatus) && isDeviceOnline(d.status, d.mqttStatus)
-          })
-          const newBound = listRes.data.filter((d) => {
-            const id = Number(d.deviceId)
-            return Number.isFinite(id) && !baselineMap.has(id)
-          })
-          if (newBound.length > 0 || turnedOnline) {
-            bindDetected = true
-          }
-          if (turnedOnline || newBound.some((d) => isDeviceOnline(d.status, d.mqttStatus))) {
-            return { bindDetected: true, onlineConfirmed: true }
-          }
-        } else {
-          const hit = listRes.data.find((d) => d.deviceCode === deviceCode)
-          if (hit) {
-            bindDetected = true
-            if (isDeviceOnline(hit.status, hit.mqttStatus)) {
-              return { bindDetected: true, onlineConfirmed: true }
-            }
-          }
-        }
-      }
-    } catch {
-      // 网络抖动时继续轮询
-    }
-    await delay(ONLINE_POLL_INTERVAL_MS)
-  }
-  return { bindDetected, onlineConfirmed: false }
+function sessionFailureMessage(session: PairingSessionData): string {
+  if (session.lastErrorMessage) return session.lastErrorMessage
+  if (session.status === 'timeout') return '本次配网会话已超时，请重新添加设备。'
+  if (session.status === 'cancelled') return '本次配网会话已取消，请重新添加设备。'
+  return '设备未能完成本次配网，请确认魔镜保持开机后重试。'
 }
 
 Page({
   data: {
     phase: 'loading' as 'loading' | 'done' | 'failed',
     loadingTitle: '正在为魔镜编织网络...',
-    loadingDesc: '连接成功后即可开始肌肤检测',
+    loadingDesc: '设备注册、上线和激活后将自动绑定',
     resultTitle: '魔镜已就绪！',
     resultDesc: '你的 AI 护肤镜已完成所有配置\n准备好开始你的肌肤管理之旅了',
-    onlineConfirmed: false,
-    deviceCode: '',
     retryingOnline: false,
     genieSrc: FLOW_FAILURE_GENIE_ILLUSTRATION,
   },
@@ -102,12 +59,7 @@ Page({
   },
 
   onUnload() {
-    try {
-      tcpClient.close()
-    } catch {
-      /* ignore */
-    }
-    clearBindFlowDraftState()
+    pairingRunId += 1
   },
 
   onEnter() {
@@ -116,148 +68,146 @@ Page({
   },
 
   async startBindFlow() {
+    const runId = ++pairingRunId
     const startedAt = Date.now()
+    const context = loadPairingFlowContext()
+    if (!context?.sessionId || !context.pairingToken) {
+      this.setData({
+        phase: 'failed',
+        resultDesc: '没有找到有效的配网会话，请重新添加设备。',
+        retryingOnline: false,
+      })
+      return
+    }
+
     this.setData({
       phase: 'loading',
       loadingTitle: '正在为魔镜编织网络...',
-      loadingDesc: '连接成功后即可开始肌肤检测',
-      onlineConfirmed: false,
+      loadingDesc: '设备注册、上线和激活后将自动绑定',
       retryingOnline: false,
     })
-    const app = getApp<IAppOption>()
-    const info = app.globalData.deviceInfo
-    const code = info?.deviceCode || ''
-    const baseDevices = app.globalData.bindFlowBaseDevices || []
-    this.setData({ deviceCode: code })
 
-    if (!code) {
-      // #region agent log
-      DBG_BR('bind-result/index.ts:startBindFlow', 'failed_no_deviceCode', { page: 'bind-result' }, 'E')
-      // #endregion
-      this.setData({
-        phase: 'failed',
-        resultDesc: '缺少有效设备码，请返回「扫一扫」重新扫码后再试。',
-      })
-      return
+    const deadline = Date.now() + PAIRING_WAIT_MAX_MS
+    let wifiSentConfirmed = context.wifiSentConfirmed === true
+    let bindSubmitted = context.status === 'bound' || context.status === 'success'
+
+    while (Date.now() < deadline && runId === pairingRunId) {
+      try {
+        if (context.localWifiDelivered && !wifiSentConfirmed) {
+          const confirmed = await PairingApi.confirmWifiSent(context.sessionId)
+          if (confirmed.code !== 0 || !confirmed.data) {
+            const current = await PairingApi.get(context.sessionId)
+            if (current.code === 0 && current.data?.wifiSentAt) {
+              wifiSentConfirmed = true
+            } else if (current.code === 0 && current.data?.deviceRegisteredAt) {
+              throw new Error('设备已经注册，但本次 Pairing Session 缺少 wifi-sent 证据，链路顺序异常。')
+            } else {
+              throw new Error(confirmed.msg || '无法确认 WiFi 已交付')
+            }
+          } else {
+            wifiSentConfirmed = true
+          }
+          updatePairingFlowContext({
+            wifiSentConfirmed: true,
+            status: confirmed.data?.status || context.status,
+          })
+        }
+
+        const response = await PairingApi.get(context.sessionId)
+        if (response.code !== 0 || !response.data) {
+          throw new Error(response.msg || '读取配网进度失败')
+        }
+        const session = response.data
+        updatePairingFlowContext({
+          status: session.status,
+          deviceId: session.deviceId || undefined,
+          wifiSentConfirmed: wifiSentConfirmed || !!session.wifiSentAt,
+        })
+
+        if (session.status === 'success' && session.completedAt) {
+          if (!session.wifiSentAt) {
+            throw new Error('Pairing Session 已完成，但缺少 wifi-sent 证据，不能作为完整配网通过。')
+          }
+          const rest = Math.max(0, MIN_LOADING_MS - (Date.now() - startedAt))
+          if (rest > 0) await delay(rest)
+          if (runId !== pairingRunId) return
+          this.setData({
+            phase: 'done',
+            resultTitle: '魔镜已就绪！',
+            resultDesc: '你的 AI 护肤镜已完成所有配置\n准备好开始你的肌肤管理之旅了',
+            retryingOnline: false,
+          })
+          clearBindFlowDraftState()
+          return
+        }
+
+        if (TERMINAL_FAILURES.includes(session.status)) {
+          throw new Error(sessionFailureMessage(session))
+        }
+
+        const copy = progressCopy(session)
+        this.setData({ loadingTitle: copy.title, loadingDesc: copy.desc })
+
+        if (session.activatedAt && session.deviceId && !session.boundAt && !bindSubmitted) {
+          bindSubmitted = true
+          this.setData({
+            loadingTitle: '魔镜已经激活...',
+            loadingDesc: '正在把设备绑定到当前账号',
+          })
+          try {
+            const bound = await PairingApi.bindDevice(session.deviceId, '我的魔镜')
+            if (bound.code !== 0 || !bound.data?.bound) {
+              throw new Error(bound.msg || '绑定设备失败')
+            }
+          } catch (error) {
+            bindSubmitted = false
+            throw error
+          }
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : '读取配网进度失败'
+        if (/超时|取消|失败|不存在|失效|缺少|链路顺序异常|PAIRING_SESSION|DEVICE_BOUND_CONFLICT|DEVICE_NOT_FOUND/i.test(message)) {
+          if (runId !== pairingRunId) return
+          this.setData({ phase: 'failed', resultDesc: message, retryingOnline: false })
+          return
+        }
+        this.setData({
+          loadingTitle: '正在等待网络恢复...',
+          loadingDesc: '手机从魔镜热点恢复互联网后会自动继续',
+        })
+      }
+      await delay(PAIRING_POLL_INTERVAL_MS)
     }
 
-    try {
-      // 统一以硬件回调绑定为准：前端不再调用 /app-api/device/bind，避免与 IoT 绑定通道并存导致状态冲突。
-      console.info('[BindResult] 等待硬件回调绑定（POST /iot-api/device/bind）')
-      wx.showToast({ title: '配网已提交', icon: 'success' })
-      this.setData({
-        loadingTitle: '正在为魔镜编织网络...',
-        loadingDesc: '连接成功后即可开始肌肤检测',
-      })
-      const waitResult = await waitDeviceOnlineAfterBind(code, baseDevices)
-      // #region agent log
-      DBG_BR(
-        'bind-result/index.ts:startBindFlow',
-        'wait_bind_result',
-        {
-          bindDetected: waitResult.bindDetected,
-          onlineConfirmed: waitResult.onlineConfirmed,
-          genericCode: isGenericProvisioningCode(code),
-          baseDeviceCount: baseDevices.length,
-        },
-        'F',
-      )
-      // #endregion
-      if (!waitResult.bindDetected) {
-        throw new Error(
-          '配网已提交，但在等待窗口内未检测到新的绑定记录。请确认硬件是否已调用 IoT 绑定：POST /iot-api/device/bind。',
-        )
-      }
-      const elapsed = Date.now() - startedAt
-      const rest = Math.max(0, MIN_LOADING_MS - elapsed)
-      setTimeout(() => {
-        this.setData({
-          phase: 'done',
-          onlineConfirmed: waitResult.onlineConfirmed,
-          resultTitle: '魔镜已就绪！',
-          resultDesc: '你的 AI 护肤镜已完成所有配置\n准备好开始你的肌肤管理之旅了',
-        })
-        tcpClient.close()
-        console.log('[BindResult] TCP 连接已关闭')
-      }, rest)
-    } catch (e) {
-      console.error('[BindResult] bindDevice', e)
-      const detail = e instanceof Error ? e.message : ''
-      // #region agent log
-      DBG_BR(
-        'bind-result/index.ts:startBindFlow',
-        'catch_failed',
-        {
-          errDetail: (detail || 'unknown').slice(0, 240),
-          isBindNotDetectedMsg: /仍未出现新绑定/.test(detail),
-        },
-        'F',
-      )
-      // #endregion
+    if (runId === pairingRunId) {
       this.setData({
         phase: 'failed',
-        resultDesc:
-          detail ||
-          '当前未能确认设备联网状态。请确认设备已完成联网并保持开机，稍后点击「我再试一次」。',
+        resultDesc: '等待设备完成注册和激活超时。可点击重试继续查询本次配网，或重新添加设备。',
+        retryingOnline: false,
       })
-      try {
-        tcpClient.close()
-      } catch {
-        /* ignore */
-      }
     }
   },
 
-  async onRetryOnlineCheck() {
+  onRetryFlow() {
     if (this.data.retryingOnline) return
-    const code = this.data.deviceCode
-    if (!code || code === 'unknown-device') {
-      wx.showToast({ title: '缺少设备码，请重新扫码', icon: 'none' })
-      return
-    }
     this.setData({ retryingOnline: true })
-    wx.showLoading({ title: '正在检测上线…', mask: true })
-    try {
-      const app = getApp<IAppOption>()
-      const baseDevices = app.globalData.bindFlowBaseDevices || []
-      const ret = await waitDeviceOnlineAfterBind(code, baseDevices)
-      if (ret.onlineConfirmed) {
-        this.setData({
-          onlineConfirmed: true,
-          resultTitle: '魔镜已就绪！',
-          resultDesc: '你的 AI 护肤镜已完成所有配置\n准备好开始你的肌肤管理之旅了',
-        })
-        wx.showToast({ title: '设备已上线', icon: 'success' })
-      } else {
-        wx.showToast({ title: '仍未检测到上线，请稍后再试', icon: 'none' })
-      }
-    } finally {
+    void this.startBindFlow()
+  },
+
+  async onStartOver() {
+    pairingRunId += 1
+    const context = loadPairingFlowContext()
+    if (context && !['success', 'timeout', 'cancelled', 'failed'].includes(context.status)) {
       try {
-        wx.hideLoading()
+        await PairingApi.cancel(context.sessionId)
       } catch {
-        /* ignore */
+        /* 新会话不会复用旧 Token，继续清理本地状态 */
       }
-      this.setData({ retryingOnline: false })
     }
-  },
-
-  /** Figma 1613:4002 — 前往绑定热点引导页（保留 global deviceInfo，不使用 redirect 以免误触 onUnload 清栈） */
-  onRetryHotspot() {
-    wx.navigateTo({
-      url: '/pages/bind-mirror/index',
-      fail: () => {
-        wx.showToast({ title: '无法打开页面', icon: 'none' })
-      },
-    })
-  },
-
-  onBackToScan() {
     clearBindFlowDraftState()
     wx.redirectTo({
-      url: '/package-scan/pages/scan/index',
-      fail: () => {
-        wx.showToast({ title: '无法打开扫一扫', icon: 'none' })
-      },
+      url: '/pages/bind-mirror/index',
+      fail: () => wx.showToast({ title: '无法重新开始添加设备', icon: 'none' }),
     })
   },
 })

@@ -63,21 +63,11 @@
             <text class="device-manage-card__status-text">未连接</text>
           </view>
           <view
-            wx:if="{{item.connected}}"
             class="device-manage-card__action {{item.actionBusy ? 'device-manage-card__action--busy' : ''}}"
-            catchtap="onDisconnect"
-            data-device-id="{{item.deviceId}}"
-            data-device-code="{{item.deviceCode}}"
-          >
-            <text class="device-manage-card__action-text">{{item.actionBusy ? '请稍候…' : '断开'}}</text>
-          </view>
-          <view
-            wx:else
-            class="device-manage-card__action {{item.actionBusy ? 'device-manage-card__action--busy' : ''}}"
-            catchtap="onConnect"
+            catchtap="onUnbind"
             data-device-id="{{item.deviceId}}"
           >
-            <text class="device-manage-card__action-text">{{item.actionBusy ? '请稍候…' : '连接'}}</text>
+            <text class="device-manage-card__action-text">{{item.actionBusy ? '请稍候…' : '解绑设备'}}</text>
           </view>
         </view>
       </view>

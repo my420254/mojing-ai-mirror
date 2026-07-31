@@ -6,7 +6,7 @@
  * - 02 provisioning：与 05 同文案（Figma 1613:1280）— 独立失败页 scene=provisioning；WiFi 配网页失败现与 bind-result 一样用 05
  * - 03 upload：重新上传；联系客服；稍后再试 — 跳转：`/pages/flow-failure/index?scene=upload&desc=...`
  * - 04 analysis：重新分析；联系客服；稍后再试 — `scene=analysis`
- * - 05 device_connect：我再试一次；联系客服；返回扫码 — bind-result、WiFi 配网失败弹窗 / 与 02 同一套文字稿
+ * - 05 device_connect：我再试一次；联系客服；重新添加 — bind-result、WiFi 配网失败弹窗 / 与 02 同一套文字稿
  *
  * 中央插画：Figma 1613:1961，包内 `FLOW_FAILURE_GENIE_ILLUSTRATION`（`flow-failure-panel` 默认）。
  */
@@ -31,7 +31,7 @@ const META_MIRROR_CONNECTION_FAIL: FlowFailureMeta = {
   title: '尚未与魔镜建立连接',
   primary: '我再试一次',
   showTertiary: true,
-  tertiaryLabel: '返回扫码',
+  tertiaryLabel: '重新添加',
   /** 缺少设备码等需整段说明时由页面传入 desc；正常失败用组件内两行排版 */
   defaultDesc:
     '当前未能确认魔镜联网状态，请前往手机【设置】→ WiFi 检查连接后返回重试。',

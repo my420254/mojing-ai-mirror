@@ -90,11 +90,6 @@ function backendDeviceId(deviceId: number | string): string {
   return idMap[id] || id
 }
 
-function backendDeviceIdByCode(deviceCode: string): string {
-  const codeMap = readStorageMap(DEVICE_CODE_ALIAS_STORAGE_KEY)
-  return codeMap[deviceCode] || deviceCode
-}
-
 function rememberCommandDevice(commandId: string, deviceId: number | string): void {
   if (!commandId) return
   const map = readStorageMap(COMMAND_DEVICE_ALIAS_STORAGE_KEY)
@@ -154,6 +149,8 @@ export interface TestDeviceControlReq {
 // ---------------------------------------------------------------------------
 
 export interface DeviceListItem {
+  /** HotGo 真实 UUID；解绑等路径参数必须直接使用它。 */
+  backendDeviceId: string
   deviceId: number
   deviceName?: string
   deviceCode?: string
@@ -177,6 +174,25 @@ export interface DeviceStatusData {
   lastConnectTime?: string
   mqttStatus?: number
   lastMqttMessageTime?: string
+}
+
+export type DeviceUnbindHardwareCleanupStatus =
+  | 'ack_success'
+  | 'ack_failed'
+  | 'timeout'
+  | 'publish_failed'
+  | 'not_sent'
+  | 'interrupted'
+  | 'unknown'
+
+export interface DeviceUnbindData {
+  deviceId: string
+  bound: boolean
+  unbindCommandId: string
+  hardwareCleanupStatus: DeviceUnbindHardwareCleanupStatus
+  deviceTokensRevoked: number
+  mqttCredentialsRevoked: number
+  mqttProviderRevoked: boolean
 }
 
 export interface DeviceCommandSubmitData {
@@ -220,8 +236,10 @@ function normalizeDeviceListItem(raw: unknown): DeviceListItem {
   const item = asRecord(raw)
   const runtime = asRecord(item.runtime)
   const deviceCode = stringValue(item.device_code || item.deviceCode)
+  const backendId = stringValue(item.device_id || item.deviceId)
   return {
-    deviceId: frontendDeviceId(item.device_id || item.deviceId, deviceCode),
+    backendDeviceId: backendId,
+    deviceId: frontendDeviceId(backendId, deviceCode),
     deviceCode,
     deviceName: stringValue(item.display_name || item.deviceName || item.device_name),
     status: normalizeOnlineStatus(item.online_state || runtime.online_state),
@@ -233,6 +251,50 @@ function normalizeDeviceListItem(raw: unknown): DeviceListItem {
     lastMqttMessageTime: stringValue(item.last_message_at || runtime.last_message_at),
     bindAt: stringValue(item.bound_at),
   }
+}
+
+function normalizeDeviceUnbindResponse(resp: ApiResponse<unknown>): ApiResponse<DeviceUnbindData> {
+  const result = unwrapHotGoResult(resp.data)
+  const status = stringValue(result.hardware_cleanup_status) || 'unknown'
+  return {
+    ...resp,
+    data: {
+      deviceId: stringValue(result.device_id),
+      bound: result.bound === false ? false : Boolean(result.bound),
+      unbindCommandId: stringValue(result.unbind_command_id),
+      hardwareCleanupStatus: status as DeviceUnbindHardwareCleanupStatus,
+      deviceTokensRevoked: numberValue(result.device_tokens_revoked) ?? 0,
+      mqttCredentialsRevoked: numberValue(result.mqtt_credentials_revoked) ?? 0,
+      mqttProviderRevoked: result.mqtt_provider_revoked === true,
+    },
+  }
+}
+
+/** 解绑后移除该设备在小程序里的 UUID/编码/历史命令映射。 */
+export function forgetDeviceLocalAliases(
+  deviceId: number,
+  backendId: string,
+  deviceCode?: string,
+): void {
+  const idMap = readStorageMap(DEVICE_ID_ALIAS_STORAGE_KEY)
+  delete idMap[String(deviceId)]
+  for (const [key, value] of Object.entries(idMap)) {
+    if (value === backendId) delete idMap[key]
+  }
+  writeStorageMap(DEVICE_ID_ALIAS_STORAGE_KEY, idMap)
+
+  const codeMap = readStorageMap(DEVICE_CODE_ALIAS_STORAGE_KEY)
+  if (deviceCode) delete codeMap[deviceCode]
+  for (const [key, value] of Object.entries(codeMap)) {
+    if (value === backendId) delete codeMap[key]
+  }
+  writeStorageMap(DEVICE_CODE_ALIAS_STORAGE_KEY, codeMap)
+
+  const commandMap = readStorageMap(COMMAND_DEVICE_ALIAS_STORAGE_KEY)
+  for (const [key, value] of Object.entries(commandMap)) {
+    if (value === String(deviceId) || value === backendId) delete commandMap[key]
+  }
+  writeStorageMap(COMMAND_DEVICE_ALIAS_STORAGE_KEY, commandMap)
 }
 
 function normalizeDeviceListResponse(resp: ApiResponse<unknown>): ApiResponse<DeviceListItem[]> {
@@ -344,36 +406,19 @@ export const DeviceApi = {
     }).then(normalizeDeviceListResponse)
   },
 
-  /** DELETE /device/unbind?deviceId= — 直接 DB 解绑，不经硬件确认 */
-  unbindDevice(deviceId: number, custom?: Partial<RequestCustom>) {
-    return request<boolean>({
-      url: `/mojing/devices/${encodeURIComponent(backendDeviceId(deviceId))}/bind`,
+  /** 硬解绑：后端 MQTT 通知硬件并返回硬件清理状态，同时撤销云端旧身份。 */
+  unbindDevice(backendId: string, custom?: Partial<RequestCustom>) {
+    return request<unknown>({
+      url: `/mojing/devices/${encodeURIComponent(backendId)}/bind`,
       method: 'DELETE',
+      timeout: 30000,
       custom: {
         showLoading: true,
-        loadingMsg: '解绑中',
-        showSuccess: true,
-        successMsg: '解绑成功',
+        loadingMsg: '正在解绑设备',
+        showSuccess: false,
         ...custom,
       },
-    })
-  },
-
-  /** POST /device/unbind/hardware — 先 MQTT 通知硬件，硬件回 success 后才解绑 DB */
-  unbindDeviceWithMqtt(deviceCode: string, waitTimeoutMs?: number, custom?: Partial<RequestCustom>) {
-    const timeout = waitTimeoutMs ?? 20000
-    return request<boolean>({
-      url: `/mojing/devices/${encodeURIComponent(backendDeviceIdByCode(deviceCode))}/bind`,
-      method: 'DELETE',
-      timeout: Math.max(timeout + 10000, 30000),
-      custom: {
-        showLoading: true,
-        loadingMsg: '正在通知设备断开…',
-        showSuccess: true,
-        successMsg: '解绑成功',
-        ...custom,
-      },
-    })
+    }).then(normalizeDeviceUnbindResponse)
   },
 
   /** GET /mojing/devices/{deviceId}/snapshot */

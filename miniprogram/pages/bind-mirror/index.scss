@@ -440,6 +440,10 @@ page {
   box-sizing: border-box;
 }
 
+.bind-mirror-cta--disabled {
+  opacity: 0.45;
+}
+
 .bind-mirror-cta--press {
   opacity: 0.9;
 }

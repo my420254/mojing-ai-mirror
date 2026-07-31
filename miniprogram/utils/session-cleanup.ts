@@ -1,5 +1,6 @@
 import { USER_INFO_STORAGE_KEY } from './user-info'
 import { centrifugeClient } from './centrifuge-client'
+import { clearBindFlowDraftState } from './bind-flow-state'
 
 const TOKEN_KEY = 'token'
 const REFRESH_TOKEN_KEY = 'refresh-token'
@@ -12,6 +13,7 @@ const AUTH_LOCK_KEY = 'auth-lock'
  */
 export function clearAuthSessionStorage(): void {
   centrifugeClient.disconnect()
+  clearBindFlowDraftState()
   try {
     wx.removeStorageSync(TOKEN_KEY)
     wx.removeStorageSync(REFRESH_TOKEN_KEY)

@@ -37,7 +37,8 @@ export interface DeviceManageRow {
   /** wx:key，与 deviceId 字符串一致 */
   id: string
   deviceId: number
-  /** MQTT 硬件解绑用的设备编码 */
+  /** HotGo 真实 UUID，用于解绑路径。 */
+  backendDeviceId: string
   deviceCode: string
   name: string
   connected: boolean
@@ -49,6 +50,16 @@ export interface DeviceManageRow {
 export function persistDeviceNameForDeviceId(deviceId: number, name: string): void {
   const map = readMap()
   map[String(deviceId)] = name.trim()
+  try {
+    wx.setStorageSync(DEVICE_NAMES_STORAGE_KEY, map)
+  } catch {
+    /* ignore */
+  }
+}
+
+export function removeStoredDisplayNameForDeviceId(deviceId: number): void {
+  const map = readMap()
+  delete map[String(deviceId)]
   try {
     wx.setStorageSync(DEVICE_NAMES_STORAGE_KEY, map)
   } catch {

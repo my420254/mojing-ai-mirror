@@ -1,6 +1,9 @@
-import { clearBindFlowDraftState } from '../../utils/bind-flow-state'
-import { DeviceApi } from '../../api/device'
-import { getStoredUserId } from '../../utils/user-info'
+import PairingApi from '../../api/pairing'
+import {
+  clearBindFlowDraftState,
+  loadPairingFlowContext,
+  updatePairingFlowContext,
+} from '../../utils/bind-flow-state'
 import { agentDebugLog } from '../../utils/agent-debug-log'
 import tcpClient, { type WifiItem } from '../../utils/tcp-client'
 
@@ -32,6 +35,13 @@ function clearWifiSetupProgressTimer() {
   if (wifiSetupProgressTimer) {
     clearInterval(wifiSetupProgressTimer)
     wifiSetupProgressTimer = null
+  }
+}
+
+function cancelCurrentPairingSession(): void {
+  const context = loadPairingFlowContext()
+  if (context && !['success', 'timeout', 'cancelled', 'failed'].includes(context.status)) {
+    void PairingApi.cancel(context.sessionId).catch(() => undefined)
   }
 }
 
@@ -91,12 +101,21 @@ Page({
       statusBarHeight: wx.getSystemInfoSync().statusBarHeight || 44,
       ...initialWifiSetupData(),
     })
+    const pairing = loadPairingFlowContext()
+    if (!pairing?.sessionId || !pairing.pairingToken) {
+      this.setData({
+        tcpConnecting: false,
+        failure: { cause: 'tcp', message: '本次配网会话已丢失，请重新添加设备' },
+      })
+      return
+    }
     this.initTcpAndScanWifi()
   },
 
   onUnload() {
     clearWifiSetupProgressTimer()
     if (!wifiSetupLeftViaRedirectToResult) {
+      cancelCurrentPairingSession()
       clearBindFlowDraftState()
       try {
         tcpClient.close()
@@ -110,6 +129,7 @@ Page({
   /** 返回 / 取消：清草稿、断 TCP、回上一页 */
   onCancelWifiSetup() {
     clearWifiSetupProgressTimer()
+    cancelCurrentPairingSession()
     clearBindFlowDraftState()
     try {
       tcpClient.close()
@@ -145,7 +165,7 @@ Page({
       // #endregion
       this.setData({
         tcpConnecting: false,
-        failure: { cause: 'tcp', message: '未获取到设备信息，请返回重新扫码' },
+        failure: { cause: 'tcp', message: '未获取到设备信息，请重新添加设备' },
         tcpProgress: 0,
       })
       return
@@ -274,7 +294,7 @@ Page({
     this.onRetryTcp()
   },
 
-  /** Figma 1613:1280「返回扫码」— 与 bind-result 一致：清草稿、断 TCP、进扫一扫 */
+  /** 与 bind-result 一致：清草稿、断 TCP、重新开始添加设备 */
   onWifiFailureTertiary() {
     try {
       tcpClient.close()
@@ -282,11 +302,12 @@ Page({
       /* ignore */
     }
     this.setData({ failure: null })
+    cancelCurrentPairingSession()
     clearBindFlowDraftState()
     wx.redirectTo({
-      url: '/package-scan/pages/scan/index',
+      url: '/pages/bind-mirror/index',
       fail: () => {
-        wx.showToast({ title: '无法打开扫一扫', icon: 'none' })
+        wx.showToast({ title: '无法重新开始添加设备', icon: 'none' })
       },
     })
   },
@@ -327,12 +348,9 @@ Page({
     }
     if (hasError) return
 
-    const userId = getStoredUserId()
-    if (userId === undefined) {
-      wx.showToast({
-        title: '未获取到用户ID，请重新登录后再配网',
-        icon: 'none',
-      })
+    const pairing = loadPairingFlowContext()
+    if (!pairing?.sessionId || !pairing.pairingToken) {
+      wx.showToast({ title: '配网会话已失效，请重新添加设备', icon: 'none' })
       return
     }
 
@@ -342,58 +360,37 @@ Page({
       // #region agent log
       DBG_WIFI('wifi-setup/index.ts:onSubmit', 'submit_start', { hasWifi: !!this.data.selectedWifi }, 'D')
       // #endregion
-      try {
-        const listRes = await DeviceApi.getDeviceList({ showLoading: false, showError: false })
-        // #region agent log
-        DBG_WIFI(
-          'wifi-setup/index.ts:onSubmit',
-          'baseline_getDeviceList',
-          {
-            code: listRes.code,
-            listLen: listRes.data?.length ?? 0,
-          },
-          'D',
-        )
-        // #endregion
-        if (listRes.code === 0 && listRes.data) {
-          app.globalData.bindFlowBaseDevices = listRes.data
-            .map((d) => ({
-              deviceId: Number(d.deviceId),
-              status: d.status,
-              mqttStatus: d.mqttStatus,
-              bindAt: d.bindAt,
-            }))
-            .filter((d) => Number.isFinite(d.deviceId))
-        } else {
-          app.globalData.bindFlowBaseDevices = []
-        }
-      } catch {
-        app.globalData.bindFlowBaseDevices = []
-      }
-
-      const raceResult = await Promise.race([
-        tcpClient.setWifi(this.data.selectedWifi, this.data.password, userId)
-          .then(() => 'success' as const),
-        new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), 5000)),
-      ])
-
-      if (raceResult === 'timeout') {
-        // #region agent log
-        DBG_WIFI('wifi-setup/index.ts:onSubmit', 'setWifi_race_timeout', {}, 'D')
-        // #endregion
-        console.warn('[WifiSetup] set_wifi 指令 5s 未返回，视为已下发，继续跳转')
-      } else {
-        // #region agent log
-        DBG_WIFI('wifi-setup/index.ts:onSubmit', 'setWifi_success', { raceResult }, 'D')
-        // #endregion
-        console.log('[WifiSetup] set_wifi 成功')
-      }
+      await tcpClient.setWifi(
+        this.data.selectedWifi,
+        this.data.password,
+        pairing.sessionId,
+        pairing.pairingToken,
+      )
+      updatePairingFlowContext({ localWifiDelivered: true })
+      // #region agent log
+      DBG_WIFI('wifi-setup/index.ts:onSubmit', 'setWifi_success', { sessionId: pairing.sessionId }, 'D')
+      // #endregion
+      console.log('[WifiSetup] set_wifi 已收到同 command_id 的明确成功回包')
 
       // 进入结果页后仅通过后端状态判断，无需保留 TCP 连接，提前关闭避免 30s command timeout 噪声日志。
       try {
         tcpClient.close()
       } catch {
         /* ignore */
+      }
+
+      try {
+        const confirmed = await PairingApi.confirmWifiSent(pairing.sessionId)
+        if (confirmed.code === 0 && confirmed.data) {
+          updatePairingFlowContext({
+            status: confirmed.data.status,
+            wifiSentConfirmed: true,
+            deviceId: confirmed.data.deviceId || undefined,
+          })
+        }
+      } catch (error) {
+        // 手机仍停留在设备 AP 时可能暂时无公网；结果页会继续确认同一 Session。
+        console.warn('[WifiSetup] wifi-sent 暂未确认，进入结果页重试', error)
       }
       wifiSetupLeftViaRedirectToResult = true
       wx.redirectTo({ url: '/pages/bind-result/index' })

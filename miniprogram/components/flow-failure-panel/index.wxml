@@ -47,7 +47,7 @@
       <text class="ffp-primary__txt">{{primaryLabel}}</text>
     </view>
 
-    <!-- Figma 1613:1280：联系客服 | 返回扫码 同一行分隔 -->
+    <!-- Figma 1613:1280：联系客服 | 重新添加 同一行分隔 -->
     <view wx:if="{{showTertiary}}" class="ffp-footer-split">
       <view class="ffp-footer-split__btn" hover-class="ffp-link--pressed" bindtap="goContactService">
         <text class="ffp-footer-split__txt">联系客服</text>
