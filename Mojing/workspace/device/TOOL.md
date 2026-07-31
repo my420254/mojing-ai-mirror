@@ -11,7 +11,7 @@
 
 ## 设备上下文
 
-如果本轮工具列表里出现 `device_command`、`device_status` 或 `device_dismiss`，说明请求已经携带可用魔镜设备上下文。不要向用户索要或编造 `device_id` / `device_code`。
+如果本轮工具列表里出现 `device_command` 或 `device_status`，说明请求已经携带可用魔镜设备上下文。不要向用户索要或编造 `device_id`。
 
 ## device_command
 
@@ -22,11 +22,13 @@
 - `capture_photo` -> `params={"quality":"medium"}`
 - `volume_set` -> `params.percentage`，0-100
 - `light_brightness_set` -> `params.percentage`，0-100
-- `light_color_temp` -> `params.mode`，`cool` / `warm` / `mixed`
+- `light_color_temp` -> `params.mode`（`cool` / `warm` / `mixed`）或 `params.percentage`（0-100），二选一
 - `light_preset_mode` -> `params.mode`，`commute` / `energetic` / `dating` / `streaming` / `skincare` / `banquet` / `makeup_removal` / `reading`
 - `volume_up|down`、`light_brightness_up|down` -> `params.step`，默认 5
+- `set_idle_timeout` -> `params.minutes`，1-1440
+- `leaveRoom` -> 无需参数，后端根据 `device_id` 确定当前 RTC 房间
 
-开灯优先 `light_on`，关灯优先 `light_off`；暖色/冷色优先 `warm_tone` / `cool_tone`。
+开灯使用 `light_brightness_set`，关灯使用 `light_brightness_set` 且 `percentage=0`；暖色/冷色使用 `light_color_temp`。
 
 场景灯光：通勤光 `commute`、元气光 `energetic`、约会光 `dating`、直播光 `streaming`、护肤光 `skincare`、晚宴/晚艳光 `banquet`、卸妆光 `makeup_removal`、阅读光 `reading`。用户要场景灯光时，只调用一次 `light_preset_mode`，不要拆成亮度和色温。
 
@@ -41,8 +43,7 @@
 这一阶段：
 
 - 工具调用前不要输出姿态提醒、倒数或“咔嚓”；这些由硬件播报。
-- 模型只填写 `quality`。后端根据用户历史成功拍照次数自动补充 `voiceMode`，模型不要填写或覆盖。
-- 前三次成功拍照使用完整硬件引导，之后使用简短快门提示。
+- 模型只填写 `quality`，不要添加文档外的拍照参数。
 - 同一 Turn 只调用一次；照片返回前不调用 `analyze_image`，不重拍。
 
 ### Phase 2：工具原路回图或系统/设备给回照片事实
@@ -71,9 +72,9 @@
 
 查询状态不要用 `device_command`。
 
-## device_dismiss
+## leaveRoom
 
-用户明确说退下、再见、拜拜、关机、休眠、不聊了、我走了、退出房间、结束对话等，调用 `device_dismiss`。用户只是沉默时不调用。
+用户明确说退下、再见、拜拜、关机、休眠、不聊了、我走了、退出房间、结束对话等，调用 `device_command(command="leaveRoom")`。该调用会等待硬件退出房间的 MQTT 回执；用户只是沉默时不调用。
 
 ## analyze_image
 

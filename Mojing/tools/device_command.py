@@ -32,22 +32,6 @@ if TYPE_CHECKING:
 
 
 _CAPTURE_USAGE_ACTION_KEY = "device.capture_photo"
-_CAPTURE_VOICE_MODE_PARAM = "voiceMode"
-_CAPTURE_VOICE_MODE_GUIDED = "guided"
-_CAPTURE_VOICE_MODE_SHUTTER_ONLY = "shutter_only"
-_CAPTURE_GUIDED_SUCCESS_LIMIT = 3
-
-
-ERROR_CODE_HINTS: dict[int, str] = {
-    1_001_009_001: "deviceId 和 deviceCode 至少需要传一个，请检查设备参数",
-    1_001_009_002: "不支持的指令，请换用其他指令",
-    1_001_000_001: "设备不存在，请确认设备 ID 或编码是否正确",
-    1_001_000_004: "设备离线，请告诉用户稍后再试",
-    1_001_001_001: "设备服务暂时不可用（MQTT 未连接），请告诉用户稍后再试",
-    1_015_002_001: "设备正在拍照中，请告诉用户等约 30 秒再试",
-    1_001_001_002: "设备服务暂时不可用（MQTT 发布失败），请告诉用户稍后再试",
-}
-
 SUPPORTED_COMMANDS = frozenset(
     {
         "volume_up",
@@ -59,58 +43,10 @@ SUPPORTED_COMMANDS = frozenset(
         "light_brightness_down",
         "light_brightness_set",
         "light_preset_mode",
-        "notification",
+        "set_idle_timeout",
+        "leaveRoom",
     }
 )
-
-# 语义别名 → (标准 command, 默认 params)。模型若乱造 command，在此归一。
-COMMAND_ALIASES: dict[str, tuple[str, dict[str, Any]]] = {
-    "light_on": ("light_brightness_set", {"percentage": 80}),
-    "turn_on_light": ("light_brightness_set", {"percentage": 80}),
-    "open_light": ("light_brightness_set", {"percentage": 80}),
-    "开灯": ("light_brightness_set", {"percentage": 80}),
-    "light_off": ("light_brightness_set", {"percentage": 0}),
-    "turn_off_light": ("light_brightness_set", {"percentage": 0}),
-    "close_light": ("light_brightness_set", {"percentage": 0}),
-    "关灯": ("light_brightness_set", {"percentage": 0}),
-    "warm_light": ("light_color_temp", {"mode": "warm"}),
-    "warm_tone": ("light_color_temp", {"mode": "warm"}),
-    "暖色": ("light_color_temp", {"mode": "warm"}),
-    "暖色调": ("light_color_temp", {"mode": "warm"}),
-    "cool_light": ("light_color_temp", {"mode": "cool"}),
-    "cool_tone": ("light_color_temp", {"mode": "cool"}),
-    "冷色": ("light_color_temp", {"mode": "cool"}),
-    "冷色调": ("light_color_temp", {"mode": "cool"}),
-}
-
-# 模型常错字段 → MQTT/Java 契约字段（见 doc/mqtt/MQTT硬件下发指令文档.md）
-_PARAM_KEY_ALIASES: dict[str, dict[str, str]] = {
-    "volume_set": {
-        "volume": "percentage",
-        "value": "percentage",
-        "level": "percentage",
-        "percent": "percentage",
-    },
-    "light_brightness_set": {
-        "brightness": "percentage",
-        "volume": "percentage",
-        "value": "percentage",
-        "level": "percentage",
-        "percent": "percentage",
-    },
-    "light_color_temp": {
-        "colorTempMode": "mode",
-        "color_temp_mode": "mode",
-        "color_temp": "mode",
-        "tone": "mode",
-        "temp": "mode",
-    },
-    "light_preset_mode": {
-        "presetMode": "mode",
-        "preset_mode": "mode",
-        "preset": "mode",
-    },
-}
 
 _COLOR_TEMP_MODES = frozenset({"cool", "warm", "mixed"})
 _LIGHT_PRESET_MODES = frozenset(
@@ -125,63 +61,6 @@ _LIGHT_PRESET_MODES = frozenset(
         "reading",
     }
 )
-_LIGHT_PRESET_MODE_ALIASES = {
-    "通勤": "commute",
-    "通勤光": "commute",
-    "通勤模式": "commute",
-    "commute_light": "commute",
-    "元气": "energetic",
-    "元气光": "energetic",
-    "元气模式": "energetic",
-    "energetic_light": "energetic",
-    "约会": "dating",
-    "约会光": "dating",
-    "约会模式": "dating",
-    "date": "dating",
-    "date_light": "dating",
-    "date_mode": "dating",
-    "dating_light": "dating",
-    "dating_mode": "dating",
-    "直播": "streaming",
-    "直播光": "streaming",
-    "直播模式": "streaming",
-    "live": "streaming",
-    "live_light": "streaming",
-    "livestream": "streaming",
-    "stream": "streaming",
-    "streaming_light": "streaming",
-    "护肤": "skincare",
-    "护肤光": "skincare",
-    "护肤模式": "skincare",
-    "skincare_light": "skincare",
-    "晚宴": "banquet",
-    "晚宴光": "banquet",
-    "晚宴模式": "banquet",
-    "晚艳": "banquet",
-    "晚艳光": "banquet",
-    "晚艳模式": "banquet",
-    "evening": "banquet",
-    "evening_glam": "banquet",
-    "evening_glam_light": "banquet",
-    "banquet_light": "banquet",
-    "卸妆": "makeup_removal",
-    "卸妆光": "makeup_removal",
-    "卸妆模式": "makeup_removal",
-    "makeup_removal_light": "makeup_removal",
-    "makeup_removal_mode": "makeup_removal",
-    "makeup_remove": "makeup_removal",
-    "makeup_remove_light": "makeup_removal",
-    "remove_makeup": "makeup_removal",
-    "remove_makeup_light": "makeup_removal",
-    "remove_makeup_mode": "makeup_removal",
-    "阅读": "reading",
-    "阅读光": "reading",
-    "阅读模式": "reading",
-    "reading_light": "reading",
-    "reading_mode": "reading",
-    "read_light": "reading",
-    "reader_light": "reading",
-}
 
 
 class DeviceCommandTool(Tool):
@@ -189,33 +68,33 @@ class DeviceCommandTool(Tool):
 
     name = "device_command"
     description = (
-        "向魔镜设备发送硬件控制指令（音量、灯光、拍照、通知等）。"
-        "只提供 command 和可选 params；不要填写 deviceId/deviceCode。"
+        "向魔镜设备发送硬件控制指令（音量、灯光、空闲倒计时、拍照、退出 RTC 房间）。"
+        "只提供 command 和可选 params；不要填写 device_id。"
         "params 必须严格使用 MQTT 契约字段："
         "volume_set → {\"percentage\":0-100}；"
         "light_brightness_set → {\"percentage\":0-100}（0=关灯）；"
-        "light_color_temp → {\"mode\":\"cool|warm|mixed\"}；"
+        "light_color_temp → {\"mode\":\"cool|warm|mixed\"} 或 {\"percentage\":0-100}，二选一；"
         "light_preset_mode → {\"mode\":\"commute|energetic|dating|streaming|skincare|banquet|makeup_removal|reading\"}；"
         "用户要通勤光、元气光、约会光、直播光、护肤光、晚宴/晚艳光、卸妆光、阅读光时，"
         "优先调用 light_preset_mode，不要用其他灯光替代，也不要拆成亮度+色温；"
         "volume_up/down、light_brightness_up/down → {\"step\":1-100}；"
         "capture_photo → {} 或 {\"quality\":\"low|medium|high\"}；"
-        "不要填写 voiceMode，该字段由服务端根据用户历史拍照次数决定。"
-        "禁止用 volume/brightness 作为字段名。"
+        "set_idle_timeout → {\"minutes\":1-1440}；"
+        "leaveRoom → {}，当前 RTC 房间由后端确定。"
     )
     parameters = {
         "type": "object",
         "properties": {
             "command": {
                 "type": "string",
+                "enum": sorted(SUPPORTED_COMMANDS),
                 "description": (
                     "指令代码。标准值：volume_up、volume_down、volume_set、"
                     "light_brightness_up、light_brightness_down、light_brightness_set、"
-                    "light_color_temp、light_preset_mode、capture_photo、notification。"
+                    "light_color_temp、light_preset_mode、set_idle_timeout、capture_photo、leaveRoom。"
                     "场景灯光必须用 light_preset_mode：通勤=commute，元气=energetic，"
                     "约会=dating，直播=streaming，护肤=skincare，晚宴/晚艳=banquet，"
                     "卸妆=makeup_removal，阅读=reading。"
-                    "开灯/关灯/暖色调/冷色调也可用语义别名 light_on、light_off、warm_tone、cool_tone。"
                 ),
             },
             "params": {
@@ -225,7 +104,7 @@ class DeviceCommandTool(Tool):
                     "volume_set: percentage；light_brightness_set: percentage；"
                     "light_color_temp: mode(cool/warm/mixed)；"
                     "light_preset_mode: mode(commute/energetic/dating/streaming/skincare/banquet/makeup_removal/reading)；"
-                    "step 类: step。"
+                    "set_idle_timeout: minutes；step 类: step；leaveRoom 不需要参数。"
                 ),
             },
         },
@@ -246,8 +125,7 @@ class DeviceCommandTool(Tool):
         self._timeout_s = max(1.0, float(timeout_s))
         self._image_repo = image_repo
         self._action_usage_repo = action_usage_repo
-        self._device_id: int | None = None
-        self._device_code: str | None = None
+        self._device_id: str | None = None
         self._session_key = ""
         self._tenant_key = ""
         self._origin_session_key: str | None = None
@@ -259,16 +137,13 @@ class DeviceCommandTool(Tool):
         *,
         tenant_key: str = "",
         device_id: int | str | None = None,
-        device_code: str | None = None,
         session_key: str = "",
         origin_session_key: str | None = None,
         message_id: str | None = None,
         capture_photo_enabled: bool = True,
         **_: Any,
     ) -> None:
-        self._device_id = _coerce_device_id(device_id)
-        dc = str(device_code or "").strip()
-        self._device_code = dc or None
+        self._device_id = _normalize_device_id(device_id)
         self._tenant_key = str(tenant_key or "").strip()
         self._session_key = str(session_key or "").strip()
         self._origin_session_key = str(origin_session_key or "").strip() or None
@@ -285,14 +160,11 @@ class DeviceCommandTool(Tool):
         normalized_command, normalized_params = normalize_device_command(command, opt_params)
         if normalized_command not in SUPPORTED_COMMANDS:
             return [f"unsupported command: {command}"]
-        invalid_preset = _invalid_light_preset_mode(normalized_command, normalized_params)
-        if invalid_preset:
-            return [f"unsupported preset mode: {invalid_preset}"]
-        return []
+        return _validate_command_params(normalized_command, normalized_params)
 
     async def execute(self, command: str = "", params: dict[str, Any] | None = None) -> ToolResult:
         command = str(command or "").strip()
-        if not self._device_id and not self._device_code:
+        if not self._device_id:
             return _failure_result(
                 "missing_device",
                 "缺少设备信息，没法确认要控制哪台魔镜设备。",
@@ -306,12 +178,12 @@ class DeviceCommandTool(Tool):
                 f"不支持的指令: {command}",
                 message_focus="这次设备指令类型不支持。请用朋友口吻告诉用户没弄成，可以换种说法再试。",
             )
-        invalid_preset = _invalid_light_preset_mode(normalized_command, normalized_params)
-        if invalid_preset:
+        validation_errors = _validate_command_params(normalized_command, normalized_params)
+        if validation_errors:
             return _failure_result(
-                "unsupported_preset_mode",
-                f"不支持的预设灯光模式: {invalid_preset}。支持: commute, energetic, dating, streaming, skincare, banquet, makeup_removal, reading",
-                message_focus="这次没有识别到支持的灯光预设，设备指令没有发出去。请自然告诉用户换一种说法再试。",
+                "invalid_params",
+                "；".join(validation_errors),
+                message_focus="这次设备参数不符合要求，指令没有发出去。请自然告诉用户换一种说法再试。",
             )
         if normalized_command == "capture_photo" and not self._capture_photo_enabled:
             return _failure_result(
@@ -320,36 +192,24 @@ class DeviceCommandTool(Tool):
                 message_focus="不要再次拍照。请只基于当前图片完成回应。",
             )
 
-        if normalized_command == "capture_photo":
-            normalized_params = dict(normalized_params)
-            normalized_params[_CAPTURE_VOICE_MODE_PARAM] = await self._capture_voice_mode()
-
-        body: dict[str, Any] = {"command": normalized_command}
-        if self._device_id is not None:
-            body["deviceId"] = self._device_id
-        if self._device_code:
-            body["deviceCode"] = self._device_code
-        if normalized_params:
-            body["params"] = normalized_params
-
-        capture_request_id = ""
-        if normalized_command == "capture_photo":
-            capture_request_id = f"cap_{uuid.uuid4().hex}"
-            body["source"] = "simpleclaw_tool"
-            body["sessionKey"] = self._session_key
-            body["tenantKey"] = self._tenant_key
-            body["originSessionKey"] = self._origin_session_key
-            body["captureRequestId"] = capture_request_id
+        command_id = f"agent_{uuid.uuid4().hex}"
+        body: dict[str, Any] = {
+            "device_id": self._device_id,
+            "command_id": command_id,
+            "command": normalized_command,
+            "params": normalized_params,
+            "session_key": self._session_key,
+            "origin_session_key": self._origin_session_key or self._session_key,
+        }
 
         logger.info(
-            "device_command POST {} session_key={} message_id={} command={} raw={} deviceId={} deviceCode={} params={}",
+            "device_command POST {} session_key={} message_id={} command_id={} command={} device_id={} params={}",
             self._api_url,
             self._session_key,
             self._message_id or "",
+            command_id,
             normalized_command,
-            command,
-            body.get("deviceId"),
-            body.get("deviceCode"),
+            self._device_id,
             normalized_params,
         )
 
@@ -397,70 +257,52 @@ class DeviceCommandTool(Tool):
                 message_focus="设备控制服务返回内容异常。请告诉用户这次没有确认执行成功。",
             )
 
-        code = int(result.get("code", -1))
-        if code == 0:
-            if normalized_command == "capture_photo":
-                capture_result = _capture_photo_result(
-                    result,
-                    command=normalized_command,
-                    params=normalized_params,
-                    capture_request_id=capture_request_id,
-                )
-                return await self._finalize_capture_result(capture_result)
-            else:
-                message_focus = "设备指令已经执行成功。请用自然简短的话告诉用户已经弄好了。"
-                action = "executed"
-            return ToolResult(
-                content=json.dumps(
-                    {
-                        "ok": True,
-                        "action": action,
-                        "command": normalized_command,
-                        "params": normalized_params,
-                        "message_focus": message_focus,
-                    },
-                    ensure_ascii=False,
-                )
+        if not isinstance(result, dict) or result.get("code") != "OK":
+            code = str(result.get("code") or "INVALID_RESPONSE") if isinstance(result, dict) else "INVALID_RESPONSE"
+            message = str(result.get("message") or "设备控制服务返回异常。") if isinstance(result, dict) else "设备控制服务返回异常。"
+            return _failure_result(
+                "device_error",
+                message,
+                code=code,
+                message_focus="设备指令没有执行成功。请用朋友口吻告诉用户，不要暴露技术细节。",
             )
 
-        hint = ERROR_CODE_HINTS.get(code, f"未知错误（code={code}）")
-        msg = str(result.get("msg") or "").strip()
-        detail = f"{hint}，详情：{msg}" if msg else hint
-        return _failure_result(
-            "device_error",
-            detail,
-            code=code,
-            message_focus=f"设备指令没有执行成功：{hint}。请用朋友口吻告诉用户，不要暴露技术细节。",
+        data = result.get("data")
+        if not isinstance(data, dict):
+            return _failure_result(
+                "invalid_response",
+                "设备控制服务没有返回指令结果。",
+                message_focus="设备控制服务返回内容异常。请告诉用户这次没有确认执行成功。",
+            )
+        if normalized_command == "capture_photo":
+            return await self._finalize_capture_result(
+                _capture_photo_result(data, command=normalized_command, params=normalized_params)
+            )
+
+        status = str(data.get("status") or "").strip()
+        if status != "ack_success":
+            return _command_failure_result(data, command=normalized_command)
+        return ToolResult(
+            content=json.dumps(
+                {
+                    "ok": True,
+                    "action": "executed",
+                    "status": status,
+                    "command_id": str(data.get("command_id") or command_id),
+                    "command": normalized_command,
+                    "params": normalized_params,
+                    "message_focus": "设备已经确认执行成功。请用自然简短的话告诉用户已经弄好了。",
+                },
+                ensure_ascii=False,
+            )
         )
-
-    async def _capture_voice_mode(self) -> str:
-        if self._action_usage_repo is None or not self._tenant_key:
-            return _CAPTURE_VOICE_MODE_GUIDED
-        try:
-            counts = await self._action_usage_repo.get_counts(
-                self._tenant_key,
-                _CAPTURE_USAGE_ACTION_KEY,
-            )
-        except Exception as exc:
-            logger.warning(
-                "capture_photo usage lookup failed: tenant={} err={}",
-                self._tenant_key,
-                exc,
-            )
-            return _CAPTURE_VOICE_MODE_GUIDED
-        succeeded_count = int(counts.get("succeeded_count") or 0)
-        if succeeded_count < _CAPTURE_GUIDED_SUCCESS_LIMIT:
-            return _CAPTURE_VOICE_MODE_GUIDED
-        return _CAPTURE_VOICE_MODE_SHUTTER_ONLY
 
     async def _finalize_capture_result(self, result: ToolResult) -> ToolResult:
         payload = _parse_result_object(result.content)
         if payload is None or str(payload.get("action") or "") != "photo_ready":
             return result
 
-        image_ref = normalize_image_ref(
-            str(payload.get("cleanPhotoUrl") or payload.get("photoUrl") or "")
-        )
+        image_ref = normalize_image_ref(str(payload.get("photo_url") or ""))
         if not image_ref:
             return result
 
@@ -473,10 +315,10 @@ class DeviceCommandTool(Tool):
                     message_id=self._message_id,
                     status="uploaded",
                 )
-                payload["imageJobId"] = str(job.get("job_id") or "") or None
-                payload["imageRegistered"] = True
+                payload["image_job_id"] = str(job.get("job_id") or "") or None
+                payload["image_registered"] = True
             except Exception as exc:
-                payload["imageRegistered"] = False
+                payload["image_registered"] = False
                 logger.warning(
                     "capture_photo image registration failed: tenant={} session={} err={}",
                     self._tenant_key,
@@ -502,43 +344,26 @@ class DeviceCommandTool(Tool):
 
 
 def _capture_photo_result(
-    result: dict[str, Any],
+    data: dict[str, Any],
     *,
     command: str,
     params: dict[str, Any],
-    capture_request_id: str,
 ) -> ToolResult:
-    data = result.get("data") if isinstance(result.get("data"), dict) else {}
-    photo_id = _first_text(
-        data,
-        result,
-        keys=("photoId", "photo_id", "id"),
-    )
-    photo_url = normalize_image_ref(_first_text(
-        data,
-        result,
-        keys=("cleanPhotoUrl", "clean_photo_url", "photoUrl", "signedPhotoUrl", "photo_url", "url"),
-    ))
-    clean_photo_url = normalize_image_ref(_first_text(
-        data,
-        result,
-        keys=("cleanPhotoUrl", "clean_photo_url"),
-    )) or photo_url
-    status = _first_text(data, result, keys=("status", "action", "state")).lower()
-    reason = _first_text(data, result, keys=("reason", "error", "message", "msg"))
-
-    if photo_url:
+    command_id = str(data.get("command_id") or "").strip()
+    status = str(data.get("status") or "").strip()
+    photo_url = normalize_image_ref(str(data.get("photo_url") or ""))
+    result_ready = bool(data.get("result_ready"))
+    if status == "ack_success" and result_ready and photo_url:
         return ToolResult(
             content=json.dumps(
                 {
                     "ok": True,
                     "action": "photo_ready",
+                    "status": status,
+                    "command_id": command_id,
                     "command": command,
                     "params": params,
-                    "captureRequestId": capture_request_id,
-                    "photoId": photo_id or None,
-                    "photoUrl": photo_url,
-                    "cleanPhotoUrl": clean_photo_url,
+                    "photo_url": photo_url,
                     "message_focus": (
                         "照片已经返回。不要再次调用 capture_photo；"
                         "请基于随工具结果返回的图片继续分析。"
@@ -549,53 +374,29 @@ def _capture_photo_result(
             media=[
                 MediaRef(
                     type="image",
-                    url=clean_photo_url,
-                    media_id=photo_id or capture_request_id,
+                    url=photo_url,
+                    media_id=command_id,
                     source="device_command.capture_photo",
                 )
             ],
         )
-
-    if status in {"failed", "fail", "error", "photo_failed", "capture_failed"} or reason:
-        return ToolResult(
-            content=json.dumps(
-                {
-                    "ok": True,
-                    "action": "photo_failed",
-                    "status": "failed",
-                    "command": command,
-                    "params": params,
-                    "captureRequestId": capture_request_id,
-                    "photoId": photo_id or None,
-                    "reason": reason or "图片没有成功返回",
-                    "message_focus": (
-                        "硬件已经明确返回拍照失败。请自然告诉用户这张没拍下来，"
-                        "需要重新对准后再拍一次；不要再次调用 capture_photo。"
-                    ),
-                },
-                ensure_ascii=False,
-            )
-        )
-
-    return ToolResult(
-        content=json.dumps(
-            {
-                "ok": True,
-                "action": "photo_timeout",
-                "status": "timeout",
-                "command": command,
-                "params": params,
-                "captureRequestId": capture_request_id,
-                "photoId": photo_id or None,
-                "message_focus": (
-                    "拍照动作已触发，但图片没有原路返回。"
-                    "请自然告诉用户这张图片暂时没回来，需要重新拍照；"
-                    "不要再次调用 capture_photo。"
-                ),
-            },
-            ensure_ascii=False,
-        )
-    )
+    action = "photo_timeout" if status == "timeout" else "photo_failed"
+    error = str(data.get("error_message") or data.get("error_code") or "图片没有成功返回")
+    payload = {
+        "ok": False,
+        "action": action,
+        "status": status or "invalid_response",
+        "command_id": command_id,
+        "command": command,
+        "params": params,
+        "error": error,
+        "message_focus": (
+            "拍照等待超时，图片没有返回。请自然告诉用户这张图片暂时没回来；不要再次调用 capture_photo。"
+            if action == "photo_timeout"
+            else "硬件没有成功完成拍照。请自然告诉用户这张没拍下来；不要再次调用 capture_photo。"
+        ),
+    }
+    return ToolResult(content=json.dumps(payload, ensure_ascii=False), ok=False)
 
 
 def _parse_result_object(content: str) -> dict[str, Any] | None:
@@ -606,93 +407,30 @@ def _parse_result_object(content: str) -> dict[str, Any] | None:
     return value if isinstance(value, dict) else None
 
 
-def _first_text(*objects: dict[str, Any], keys: tuple[str, ...]) -> str:
-    for obj in objects:
-        for key in keys:
-            value = obj.get(key)
-            if value is not None and str(value).strip():
-                return str(value).strip()
-    return ""
-
-
 def normalize_device_command(
     command: str,
     params: dict[str, Any] | None,
 ) -> tuple[str, dict[str, Any]]:
-    """归一 command/params，对齐 Java DeviceCommandDefaultParams + MQTT 契约。"""
+    """Normalize only the current HotGo MQTT command contract."""
     raw_command = str(command or "").strip()
     merged: dict[str, Any] = dict(params or {})
-
-    alias = COMMAND_ALIASES.get(raw_command)
-    if alias is not None:
-        raw_command, alias_defaults = alias
-        for key, value in alias_defaults.items():
-            merged.setdefault(key, value)
-
-    key_aliases = _PARAM_KEY_ALIASES.get(raw_command, {})
-    if key_aliases:
-        renamed: dict[str, Any] = {}
-        for key, value in merged.items():
-            canonical = key_aliases.get(str(key), str(key))
-            if canonical not in renamed:
-                renamed[canonical] = value
-        merged = renamed
-
-    if raw_command == "light_color_temp" and "mode" in merged:
-        merged["mode"] = _normalize_color_temp_mode(merged["mode"])
-    if raw_command == "light_preset_mode" and "mode" in merged:
-        merged["mode"] = _normalize_preset_mode(merged["mode"])
-
     merged = _coerce_numeric_fields(raw_command, merged)
     merged = _apply_command_defaults(raw_command, merged)
     return raw_command, merged
 
 
-def _normalize_color_temp_mode(value: Any) -> str:
-    text = str(value or "").strip().lower()
-    mapping = {
-        "warm": "warm",
-        "暖": "warm",
-        "暖色": "warm",
-        "暖色调": "warm",
-        "warm_tone": "warm",
-        "cool": "cool",
-        "冷": "cool",
-        "冷色": "cool",
-        "冷色调": "cool",
-        "cold": "cool",
-        "cool_tone": "cool",
-        "mixed": "mixed",
-        "混合": "mixed",
-    }
-    normalized = mapping.get(text, text)
-    if normalized not in _COLOR_TEMP_MODES:
-        return "cool"
-    return normalized
-
-
-def _normalize_preset_mode(value: Any) -> str:
-    text = str(value or "").strip().lower().replace("-", "_").replace(" ", "_")
-    if text in _LIGHT_PRESET_MODES:
-        return text
-    return _LIGHT_PRESET_MODE_ALIASES.get(text, text)
-
-
-def _invalid_light_preset_mode(command: str, params: dict[str, Any]) -> str:
-    if command != "light_preset_mode":
-        return ""
-    mode = str(params.get("mode") or "").strip()
-    if mode in _LIGHT_PRESET_MODES:
-        return ""
-    return mode or "<empty>"
-
-
 def _coerce_numeric_fields(command: str, params: dict[str, Any]) -> dict[str, Any]:
     out = dict(params)
-    if command in {"volume_set", "light_brightness_set"} and "percentage" in out:
-        out["percentage"] = _clamp_int(out["percentage"], 0, 100)
+    if command in {"volume_set", "light_brightness_set", "light_color_temp"} and "percentage" in out:
+        out["percentage"] = _coerce_int(out["percentage"])
     if command in {"volume_up", "volume_down", "light_brightness_up", "light_brightness_down"} and "step" in out:
-        out["step"] = _clamp_int(out["step"], 1, 100)
+        out["step"] = _coerce_int(out["step"])
+    if command == "set_idle_timeout" and "minutes" in out:
+        out["minutes"] = _coerce_int(out["minutes"])
+    if command == "capture_photo" and "quality" in out:
+        out["quality"] = str(out["quality"] or "").strip().lower()
+    if command in {"light_color_temp", "light_preset_mode"} and "mode" in out:
+        out["mode"] = str(out["mode"] or "").strip()
     return out
 
 
@@ -700,34 +438,72 @@ def _apply_command_defaults(command: str, params: dict[str, Any]) -> dict[str, A
     out = dict(params)
     if command in {"volume_up", "volume_down", "light_brightness_up", "light_brightness_down"}:
         out.setdefault("step", 5)
-    if command in {"volume_set", "light_brightness_set"}:
-        out.setdefault("percentage", 50)
     if command == "capture_photo":
         out.setdefault("quality", "medium")
-    if command == "light_color_temp":
-        out.setdefault("mode", "cool")
-    if command == "light_preset_mode":
-        out.setdefault("mode", "commute")
-    if command == "notification":
-        out.setdefault("_source", "agent")
+    if command == "leaveRoom":
+        out.setdefault("reason", "agent_user_request")
     return out
 
 
-def _clamp_int(value: Any, low: int, high: int) -> int:
+def _validate_command_params(command: str, params: dict[str, Any]) -> list[str]:
+    if command in {"volume_up", "volume_down", "light_brightness_up", "light_brightness_down"}:
+        return _validate_int_range(params, "step", 1, 100)
+    if command in {"volume_set", "light_brightness_set"}:
+        return _validate_int_range(params, "percentage", 0, 100)
+    if command == "capture_photo":
+        quality = str(params.get("quality") or "")
+        return [] if quality in {"low", "medium", "high"} else ["quality must be low, medium, or high"]
+    if command == "light_color_temp":
+        has_mode = bool(str(params.get("mode") or "").strip())
+        has_percentage = "percentage" in params
+        if has_mode == has_percentage:
+            return ["light_color_temp requires exactly one of mode or percentage"]
+        if has_mode and str(params["mode"]) not in _COLOR_TEMP_MODES:
+            return ["mode must be cool, warm, or mixed"]
+        return _validate_int_range(params, "percentage", 0, 100) if has_percentage else []
+    if command == "light_preset_mode":
+        mode = str(params.get("mode") or "")
+        return [] if mode in _LIGHT_PRESET_MODES else ["unsupported preset mode"]
+    if command == "set_idle_timeout":
+        return _validate_int_range(params, "minutes", 1, 1440)
+    if command == "leaveRoom":
+        return []
+    return []
+
+
+def _validate_int_range(params: dict[str, Any], key: str, low: int, high: int) -> list[str]:
+    value = params.get(key)
+    if isinstance(value, bool) or not isinstance(value, int) or value < low or value > high:
+        return [f"{key} must be an integer between {low} and {high}"]
+    return []
+
+
+def _coerce_int(value: Any) -> Any:
+    if isinstance(value, bool):
+        return value
     try:
-        number = int(float(value))
+        number = int(value)
     except (TypeError, ValueError):
-        return low
-    return max(low, min(high, number))
+        return value
+    return number
 
 
-def _coerce_device_id(value: int | str | None) -> int | None:
+def _normalize_device_id(value: int | str | None) -> str | None:
     if value is None or str(value).strip() == "":
         return None
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return None
+    return str(value).strip()
+
+
+def _command_failure_result(data: dict[str, Any], *, command: str) -> ToolResult:
+    status = str(data.get("status") or "invalid_response").strip()
+    error = str(data.get("error_message") or data.get("error_code") or f"设备返回状态：{status}")
+    return _failure_result(
+        status,
+        error,
+        code=str(data.get("error_code") or "") or None,
+        message_focus="设备没有确认执行成功。请如实告诉用户这次没弄成，不要暴露技术细节。",
+        extra={"command_id": data.get("command_id"), "command": command},
+    )
 
 
 def _failure_result(
@@ -735,7 +511,8 @@ def _failure_result(
     error: str,
     *,
     message_focus: str,
-    code: int | None = None,
+    code: str | None = None,
+    extra: dict[str, Any] | None = None,
 ) -> ToolResult:
     payload: dict[str, Any] = {
         "ok": False,
@@ -746,4 +523,6 @@ def _failure_result(
     }
     if code is not None:
         payload["code"] = code
+    if extra:
+        payload.update(extra)
     return ToolResult(content=json.dumps(payload, ensure_ascii=False), ok=False)

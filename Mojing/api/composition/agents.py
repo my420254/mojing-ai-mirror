@@ -16,8 +16,6 @@ from Mojing.api.composition.infrastructure import InfrastructureBundle
 from Mojing.config import (
     make_device_command_timeout_s,
     make_device_command_url,
-    make_device_dismiss_timeout_s,
-    make_device_dismiss_url,
     make_device_status_timeout_s,
     make_device_status_url,
     make_first_token_enabled,
@@ -42,7 +40,6 @@ from Mojing.tools.cron_tools import (
 )
 from Mojing.tools.deep_report_chat import DeepReportChatTool
 from Mojing.tools.device_command import DeviceCommandTool
-from Mojing.tools.device_dismiss import DeviceDismissTool
 from Mojing.tools.device_status import DeviceStatusTool
 from Mojing.tools.image_tools import AnalyzeImageTool
 from Mojing.tools.notify_skin_diary import NotifySkinDiaryChatTool
@@ -112,9 +109,6 @@ def build_agents(infra: InfrastructureBundle) -> AgentBundle:
     device_command_timeout_s = make_device_command_timeout_s()
     device_status_url = make_device_status_url()
     device_status_timeout_s = make_device_status_timeout_s()
-    device_dismiss_url = make_device_dismiss_url()
-    device_dismiss_timeout_s = make_device_dismiss_timeout_s()
-
     main_agent = MainAgent(
         db=infra.db,
         document_repo=infra.document_repo,
@@ -163,10 +157,6 @@ def build_agents(infra: InfrastructureBundle) -> AgentBundle:
             lambda _: DeviceStatusTool(
                 api_url=device_status_url,
                 timeout_s=device_status_timeout_s,
-            ),
-            lambda _: DeviceDismissTool(
-                api_url=device_dismiss_url,
-                timeout_s=device_dismiss_timeout_s,
             ),
         ],
         staged_tool_factories=[

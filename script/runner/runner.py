@@ -534,7 +534,7 @@ def _resolve_mock_refs(value: Any, scenario: dict[str, Any]) -> Any:
 
 
 def _install_device_command_mock(prompt_surface: str, scenario: dict[str, Any] | None = None):
-    """把 device_command 工具改成 mock 成功，避免无真实硬件的 device 场景打到 Java 后端报"设备不存在"。
+    """把 device_command 工具改成 mock 成功，避免无真实硬件的 device 场景调用 HotGo。
 
     离线 runner 不打真实硬件，但 `capture_photo` mock 必须对齐真实 `DeviceCommandTool`
     的工具结果契约：返回 `photo_ready` / `photo_failed` / `photo_timeout`，不能造一个线上
@@ -552,9 +552,7 @@ def _install_device_command_mock(prompt_surface: str, scenario: dict[str, Any] |
         capture_action = "photo_ready"
     capture_photo_url = str(
         capture_mock.get("photo_url")
-        or capture_mock.get("photoUrl")
         or scenario_mock.get("photo_url")
-        or scenario_mock.get("photoUrl")
         or "https://example.test/mock-device-photo.jpg"
     ).strip()
 
@@ -565,21 +563,24 @@ def _install_device_command_mock(prompt_surface: str, scenario: dict[str, Any] |
         nonlocal capture_call_index
         normalized_command, normalized_params = normalize_device_command(command, params)
         if normalized_command == "capture_photo":
-            normalized_params = dict(normalized_params)
-            normalized_params["voiceMode"] = await self._capture_voice_mode()
             capture_call_index += 1
+            command_id = f"agent_mock_{capture_call_index}"
+            status = {
+                "photo_ready": "ack_success",
+                "photo_failed": "ack_failed",
+                "photo_timeout": "timeout",
+            }[capture_action]
             payload = {
-                "ok": True,
+                "ok": capture_action == "photo_ready",
                 "action": capture_action,
+                "status": status,
+                "command_id": command_id,
                 "command": normalized_command,
                 "params": normalized_params,
-                "captureRequestId": f"cap_mock_{capture_call_index}",
-                "photoId": f"mock_photo_{capture_call_index}",
             }
             if capture_action == "photo_ready":
                 payload.update({
-                    "photoUrl": capture_photo_url,
-                    "cleanPhotoUrl": capture_photo_url,
+                    "photo_url": capture_photo_url,
                     "message_focus": (
                         "照片已经返回。不要再次调用 capture_photo；"
                         "请基于随工具结果返回的图片继续分析。"
@@ -587,8 +588,7 @@ def _install_device_command_mock(prompt_surface: str, scenario: dict[str, Any] |
                 })
             elif capture_action == "photo_failed":
                 payload.update({
-                    "status": "failed",
-                    "reason": str(capture_mock.get("reason") or "mock_photo_failed"),
+                    "error": str(capture_mock.get("reason") or "mock_photo_failed"),
                     "message_focus": (
                         "硬件已经明确返回拍照失败。请自然告诉用户这张没拍下来，"
                         "不要说已经拍好，也不要调用 analyze_image。若这是首次失败可轻量重试；"
@@ -611,11 +611,15 @@ def _install_device_command_mock(prompt_surface: str, scenario: dict[str, Any] |
                     MediaRef(
                         type="image",
                         url=capture_photo_url,
-                        media_id=str(payload.get("photoId") or payload.get("captureRequestId") or ""),
+                        media_id=command_id,
                         source="scenario.device_command.capture_photo",
                     )
                 )
-            result = ToolResult(content=json.dumps(payload, ensure_ascii=False), media=media)
+            result = ToolResult(
+                content=json.dumps(payload, ensure_ascii=False),
+                media=media,
+                ok=capture_action == "photo_ready",
+            )
             return await self._finalize_capture_result(result)
         else:
             message_focus = "设备指令已经执行成功。请用自然简短的话告诉用户已经弄好了。"
@@ -623,6 +627,8 @@ def _install_device_command_mock(prompt_surface: str, scenario: dict[str, Any] |
         payload = {
             "ok": True,
             "action": action,
+            "status": "ack_success",
+            "command_id": "agent_mock_command",
             "command": normalized_command,
             "params": normalized_params,
             "message_focus": message_focus,

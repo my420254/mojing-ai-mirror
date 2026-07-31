@@ -34,7 +34,7 @@ Mirror: 我收到啦。
 
 Tool: device_command(command="capture_photo", params={"quality":"medium"})
 
-Hardware (`voiceMode=guided`): 把脸正对镜子，三二一，咔嚓。
+Hardware: 把脸正对镜子，三二一，咔嚓。
 
 Post-tool: photo_ready + model-visible media
 

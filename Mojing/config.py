@@ -255,7 +255,7 @@ def make_hotgo_agent_message_max_attempts() -> int:
 
 
 def make_device_command_url() -> str:
-    return _make_hotgo_api_url("DEVICE_COMMAND_API_URL", "/app-api/agent/device/command")
+    return _make_hotgo_api_url("DEVICE_COMMAND_API_URL", "/internal/agent/device-commands")
 
 
 def make_device_command_timeout_s() -> float:
@@ -268,14 +268,6 @@ def make_device_status_url() -> str:
 
 def make_device_status_timeout_s() -> float:
     return float(os.getenv("DEVICE_STATUS_TIMEOUT_S", "10"))
-
-
-def make_device_dismiss_url() -> str:
-    return _make_hotgo_api_url("DEVICE_DISMISS_API_URL", "/app-api/agent/session/dismiss")
-
-
-def make_device_dismiss_timeout_s() -> float:
-    return float(os.getenv("DEVICE_DISMISS_TIMEOUT_S", "10"))
 
 
 def _make_hotgo_api_url(override_key: str, path: str) -> str:

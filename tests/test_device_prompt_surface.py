@@ -44,7 +44,7 @@ def test_device_photo_ritual_and_returned_photo_constraints() -> None:
     assert "3...2...1" not in device_prompt
     assert "主 Agent 直接调用拍照工具" in device_prompt
     assert "姿态提醒、倒数和快门提示由硬件负责" in device_prompt
-    assert "自动补充 `voiceMode`" in device_prompt
+    assert "模型只填写 `quality`" in device_prompt
     assert 'device_command(command="capture_photo", params={"quality":"medium"})' in device_prompt
     assert "同一 Turn 的下一次 ReAct" in device_prompt
     assert "FC 文本保持不变" in device_prompt
@@ -57,9 +57,8 @@ def test_device_prompt_handles_countdown_questions_without_overpromising() -> No
 
     assert "为什么没有 321" in device_prompt
     assert "快门声" in device_prompt
-    assert "前三次拍照会有完整引导" in device_prompt
-    assert "熟悉后会简化为快门提示" in device_prompt
-    assert "不要说后台设置、反馈调整或下次补上" in device_prompt
+    assert "提示由镜子硬件侧播放" in device_prompt
+    assert "不要编造次数规则、后台设置或下次补上" in device_prompt
 
 
 def test_device_novice_wish_entry_and_intent_recovery_constraints() -> None:
@@ -121,10 +120,11 @@ def test_device_light_preset_prompt_exposes_supported_scene_modes() -> None:
     assert "不要拆成亮度和色温" in device_prompt
 
 
-def test_device_dismiss_prompt_exposes_user_initiated_room_exit() -> None:
+def test_leave_room_command_exposes_user_initiated_room_exit() -> None:
     device_prompt = _prompt("novice", "device")
 
-    assert "`device_dismiss`" in device_prompt
+    assert '`device_command(command="leaveRoom")`' in device_prompt
+    assert "等待硬件退出房间的 MQTT 回执" in device_prompt
     assert "用户明确说退下、再见、拜拜、关机、休眠、不聊了、我走了" in device_prompt
     assert "用户只是沉默时不调用" in device_prompt
 
@@ -171,7 +171,7 @@ def test_device_novice_recommendation_dialogue_log_covers_prd_scenarios() -> Non
         "User: 随便吧",
         "User: 你能干什么",
         "Mirror: 我收到啦。",
-        "Hardware (`voiceMode=guided`): 把脸正对镜子，三二一，咔嚓。",
+        "Hardware: 把脸正对镜子，三二一，咔嚓。",
         "Post-tool: photo_ready + model-visible media",
         "Tool result: photo_ready + image_url",
         "Tool: analyze_image()",

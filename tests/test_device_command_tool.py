@@ -56,12 +56,12 @@ class DeviceCommandToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["status"], "missing_device")
         self.assertIn("缺少设备信息", payload["error"])
 
-    async def test_context_accepts_device_id_and_code(self) -> None:
+    async def test_context_accepts_hotgo_uuid_device_id_only(self) -> None:
         tool = DeviceCommandTool(api_url="http://example.invalid/device")
-        tool.set_context(device_id="123", device_code="abc")
+        tool.set_context(device_id="a622a64a-c977-4aeb-9a43-35d68f8e5640", device_code="ignored")
 
-        self.assertEqual(tool._device_id, 123)
-        self.assertEqual(tool._device_code, "abc")
+        self.assertEqual(tool._device_id, "a622a64a-c977-4aeb-9a43-35d68f8e5640")
+        self.assertFalse(hasattr(tool, "_device_code"))
 
     def test_validates_supported_command(self) -> None:
         tool = DeviceCommandTool(api_url="http://example.invalid/device")
@@ -69,9 +69,12 @@ class DeviceCommandToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(tool.validate_params({"command": "volume_up"}), [])
         self.assertIn("unsupported command", tool.validate_params({"command": "bad"})[0])
 
-    def test_validate_accepts_semantic_alias(self) -> None:
+    def test_validates_new_agent_commands(self) -> None:
         tool = DeviceCommandTool(api_url="http://example.invalid/device")
-        self.assertEqual(tool.validate_params({"command": "light_on"}), [])
+        self.assertEqual(tool.validate_params({"command": "set_idle_timeout", "params": {"minutes": 30}}), [])
+        self.assertEqual(tool.validate_params({"command": "leaveRoom"}), [])
+        self.assertIn("unsupported command", tool.validate_params({"command": "notification"})[0])
+        self.assertIn("unsupported command", tool.validate_params({"command": "light_on"})[0])
 
     async def test_unknown_light_preset_mode_fails_without_commute_fallback(self) -> None:
         tool = DeviceCommandTool(api_url="http://example.invalid/device")
@@ -82,8 +85,8 @@ class DeviceCommandToolTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertFalse(result.ok)
         self.assertFalse(payload["ok"])
-        self.assertEqual(payload["status"], "unsupported_preset_mode")
-        self.assertIn("moonlight", payload["error"])
+        self.assertEqual(payload["status"], "invalid_params")
+        self.assertIn("unsupported preset mode", payload["error"])
 
     async def test_capture_photo_disabled_blocks_hardware_call(self) -> None:
         tool = DeviceCommandTool(api_url="http://example.invalid/device")
@@ -95,6 +98,55 @@ class DeviceCommandToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result.ok)
         self.assertEqual(payload["status"], "capture_photo_disabled")
 
+    async def test_leave_room_waits_for_hardware_ack(self) -> None:
+        posted: list[dict] = []
+
+        class _Response:
+            def raise_for_status(self) -> None:
+                return None
+
+            def json(self) -> dict:
+                return {
+                    "code": "OK",
+                    "data": {
+                        "command_id": "agent-leave-1",
+                        "command": "leaveRoom",
+                        "status": "ack_success",
+                    },
+                }
+
+        class _Client:
+            def __init__(self, timeout: float) -> None:
+                self.timeout = timeout
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args) -> None:
+                return None
+
+            async def post(self, url: str, json: dict):
+                posted.append(json)
+                return _Response()
+
+        fake_httpx = types.SimpleNamespace(
+            AsyncClient=_Client,
+            TimeoutException=TimeoutError,
+            RequestError=Exception,
+            HTTPStatusError=Exception,
+        )
+        tool = DeviceCommandTool(api_url="http://example.test/internal/agent/device-commands")
+        tool.set_context(device_id="a622a64a-c977-4aeb-9a43-35d68f8e5640")
+
+        with patch.dict(sys.modules, {"httpx": fake_httpx}):
+            result = await tool.execute(command="leaveRoom")
+
+        payload = json.loads(result.content)
+        self.assertTrue(result.ok)
+        self.assertEqual(payload["status"], "ack_success")
+        self.assertEqual(posted[0]["device_id"], "a622a64a-c977-4aeb-9a43-35d68f8e5640")
+        self.assertEqual(posted[0]["params"], {"reason": "agent_user_request"})
+
     async def test_capture_photo_returns_photo_ready_when_photo_arrives(self) -> None:
         class _Response:
             def raise_for_status(self) -> None:
@@ -102,10 +154,13 @@ class DeviceCommandToolTest(unittest.IsolatedAsyncioTestCase):
 
             def json(self) -> dict:
                 return {
-                    "code": 0,
+                    "code": "OK",
                     "data": {
-                        "photoId": "photo_1",
-                        "photoUrl": "https://example.test/photo.jpg",
+                        "command_id": "agent-photo-1",
+                        "command": "capture_photo",
+                        "status": "ack_success",
+                        "result_ready": True,
+                        "photo_url": "https://example.test/photo.jpg",
                     },
                 }
 
@@ -129,7 +184,7 @@ class DeviceCommandToolTest(unittest.IsolatedAsyncioTestCase):
             HTTPStatusError=Exception,
         )
         tool = DeviceCommandTool(
-            api_url="http://example.test/agent/device/command",
+            api_url="http://example.test/internal/agent/device-commands",
         )
         tool.set_context(
             tenant_key="tenant-1",
@@ -143,24 +198,20 @@ class DeviceCommandToolTest(unittest.IsolatedAsyncioTestCase):
         payload = json.loads(result.content)
         self.assertTrue(payload["ok"])
         self.assertEqual(payload["action"], "photo_ready")
-        self.assertEqual(payload["photoId"], "photo_1")
-        self.assertEqual(payload["photoUrl"], "https://example.test/photo.jpg")
+        self.assertEqual(payload["command_id"], "agent-photo-1")
+        self.assertEqual(payload["photo_url"], "https://example.test/photo.jpg")
         self.assertEqual(len(result.media), 1)
         self.assertEqual(result.media[0].type, "image")
         self.assertEqual(result.media[0].url, "https://example.test/photo.jpg")
-        self.assertEqual(result.media[0].media_id, "photo_1")
+        self.assertEqual(result.media[0].media_id, "agent-photo-1")
         self.assertEqual(result.media[0].source, "device_command.capture_photo")
 
-    async def test_capture_photo_uses_guided_voice_mode_and_records_returned_image(self) -> None:
+    async def test_capture_photo_posts_new_contract_and_records_returned_image(self) -> None:
         posted: list[dict] = []
 
         class _UsageRepo:
             def __init__(self) -> None:
                 self.incremented: list[tuple[str, str]] = []
-
-            async def get_counts(self, tenant_key: str, action_key: str) -> dict:
-                self.lookup = (tenant_key, action_key)
-                return {"submitted_count": 0, "succeeded_count": 2, "failed_count": 0}
 
             async def incr_succeeded(self, tenant_key: str, action_key: str) -> None:
                 self.incremented.append((tenant_key, action_key))
@@ -179,8 +230,14 @@ class DeviceCommandToolTest(unittest.IsolatedAsyncioTestCase):
 
             def json(self) -> dict:
                 return {
-                    "code": 0,
-                    "data": {"photoId": "photo_1", "photoUrl": "https://example.test/photo.jpg"},
+                    "code": "OK",
+                    "data": {
+                        "command_id": "agent-photo-1",
+                        "command": "capture_photo",
+                        "status": "ack_success",
+                        "result_ready": True,
+                        "photo_url": "https://example.test/photo.jpg",
+                    },
                 }
 
         class _Client:
@@ -206,7 +263,7 @@ class DeviceCommandToolTest(unittest.IsolatedAsyncioTestCase):
             HTTPStatusError=Exception,
         )
         tool = DeviceCommandTool(
-            api_url="http://example.test/agent/device/command",
+            api_url="http://example.test/internal/agent/device-commands",
             image_repo=image_repo,
             action_usage_repo=usage_repo,
         )
@@ -221,61 +278,20 @@ class DeviceCommandToolTest(unittest.IsolatedAsyncioTestCase):
             result = await tool.execute(command="capture_photo", params={"quality": "medium"})
 
         payload = json.loads(result.content)
-        self.assertEqual(posted[0]["params"]["voiceMode"], "guided")
+        self.assertEqual(posted[0]["device_id"], "1")
+        self.assertEqual(posted[0]["command"], "capture_photo")
+        self.assertTrue(posted[0]["command_id"].startswith("agent_"))
+        self.assertEqual(posted[0]["session_key"], "main:session-1")
+        self.assertEqual(posted[0]["origin_session_key"], "main:session-1")
         self.assertEqual(posted[0]["params"]["quality"], "medium")
+        self.assertNotIn("voiceMode", posted[0]["params"])
+        self.assertNotIn("deviceId", posted[0])
+        self.assertNotIn("deviceCode", posted[0])
         self.assertEqual(image_repo.created[0]["image_ref"], "https://example.test/photo.jpg")
         self.assertEqual(image_repo.created[0]["status"], "uploaded")
         self.assertEqual(usage_repo.incremented, [("tenant-1", "device.capture_photo")])
-        self.assertTrue(payload["imageRegistered"])
-        self.assertEqual(payload["imageJobId"], "image-job-1")
-
-    async def test_capture_photo_uses_shutter_only_after_three_successes(self) -> None:
-        posted: list[dict] = []
-
-        class _UsageRepo:
-            async def get_counts(self, tenant_key: str, action_key: str) -> dict:
-                return {"submitted_count": 3, "succeeded_count": 3, "failed_count": 0}
-
-            async def incr_succeeded(self, tenant_key: str, action_key: str) -> None:
-                return None
-
-        class _Response:
-            def raise_for_status(self) -> None:
-                return None
-
-            def json(self) -> dict:
-                return {"code": 0, "data": {"photoUrl": "https://example.test/photo-4.jpg"}}
-
-        class _Client:
-            def __init__(self, timeout: float) -> None:
-                self.timeout = timeout
-
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, *args) -> None:
-                return None
-
-            async def post(self, url: str, json: dict):
-                posted.append(json)
-                return _Response()
-
-        fake_httpx = types.SimpleNamespace(
-            AsyncClient=_Client,
-            TimeoutException=TimeoutError,
-            RequestError=Exception,
-            HTTPStatusError=Exception,
-        )
-        tool = DeviceCommandTool(
-            api_url="http://example.test/agent/device/command",
-            action_usage_repo=_UsageRepo(),
-        )
-        tool.set_context(tenant_key="tenant-1", session_key="main:session-1", device_id=1)
-
-        with patch.dict(sys.modules, {"httpx": fake_httpx}):
-            await tool.execute(command="capture_photo", params={"voiceMode": "guided"})
-
-        self.assertEqual(posted[0]["params"]["voiceMode"], "shutter_only")
+        self.assertTrue(payload["image_registered"])
+        self.assertEqual(payload["image_job_id"], "image-job-1")
 
     async def test_capture_photo_returns_failed_when_hardware_reports_failure(self) -> None:
         class _Response:
@@ -284,11 +300,11 @@ class DeviceCommandToolTest(unittest.IsolatedAsyncioTestCase):
 
             def json(self) -> dict:
                 return {
-                    "code": 0,
+                    "code": "OK",
                     "data": {
-                        "photoId": "photo_failed_1",
-                        "status": "failed",
-                        "reason": "拍照失败",
+                        "command_id": "agent-photo-failed-1",
+                        "status": "ack_failed",
+                        "error_message": "拍照失败",
                     },
                 }
 
@@ -312,7 +328,7 @@ class DeviceCommandToolTest(unittest.IsolatedAsyncioTestCase):
             HTTPStatusError=Exception,
         )
         tool = DeviceCommandTool(
-            api_url="http://example.test/agent/device/command",
+            api_url="http://example.test/internal/agent/device-commands",
         )
         tool.set_context(tenant_key="tenant-1", session_key="main:session-1", device_id=1)
 
@@ -320,10 +336,11 @@ class DeviceCommandToolTest(unittest.IsolatedAsyncioTestCase):
             result = await tool.execute(command="capture_photo")
 
         payload = json.loads(result.content)
-        self.assertTrue(payload["ok"])
+        self.assertFalse(result.ok)
+        self.assertFalse(payload["ok"])
         self.assertEqual(payload["action"], "photo_failed")
-        self.assertEqual(payload["photoId"], "photo_failed_1")
-        self.assertEqual(payload["reason"], "拍照失败")
+        self.assertEqual(payload["command_id"], "agent-photo-failed-1")
+        self.assertEqual(payload["error"], "拍照失败")
 
     async def test_capture_photo_returns_timeout_when_photo_times_out(self) -> None:
         class _Response:
@@ -331,7 +348,10 @@ class DeviceCommandToolTest(unittest.IsolatedAsyncioTestCase):
                 return None
 
             def json(self) -> dict:
-                return {"code": 0, "data": {"photoId": "photo_2"}}
+                return {
+                    "code": "OK",
+                    "data": {"command_id": "agent-photo-2", "status": "timeout"},
+                }
 
         class _Client:
             def __init__(self, timeout: float) -> None:
@@ -353,7 +373,7 @@ class DeviceCommandToolTest(unittest.IsolatedAsyncioTestCase):
             HTTPStatusError=Exception,
         )
         tool = DeviceCommandTool(
-            api_url="http://example.test/agent/device/command",
+            api_url="http://example.test/internal/agent/device-commands",
         )
         tool.set_context(tenant_key="tenant-1", session_key="main:session-1", device_id=1)
 
@@ -361,73 +381,40 @@ class DeviceCommandToolTest(unittest.IsolatedAsyncioTestCase):
             result = await tool.execute(command="capture_photo")
 
         payload = json.loads(result.content)
-        self.assertTrue(payload["ok"])
+        self.assertFalse(result.ok)
+        self.assertFalse(payload["ok"])
         self.assertEqual(payload["action"], "photo_timeout")
-        self.assertEqual(payload["photoId"], "photo_2")
+        self.assertEqual(payload["command_id"], "agent-photo-2")
         self.assertEqual(payload["status"], "timeout")
 
 
 class DeviceCommandNormalizeTest(unittest.TestCase):
-    def test_volume_set_renames_volume_to_percentage(self) -> None:
-        cmd, params = normalize_device_command("volume_set", {"volume": 30})
+    def test_only_current_parameter_names_are_used(self) -> None:
+        cmd, params = normalize_device_command("volume_set", {"percentage": "30"})
         self.assertEqual(cmd, "volume_set")
-        self.assertEqual(params["percentage"], 30)
-        self.assertNotIn("volume", params)
+        self.assertEqual(params, {"percentage": 30})
 
-    def test_light_brightness_set_renames_brightness(self) -> None:
-        cmd, params = normalize_device_command("light_brightness_set", {"brightness": 75})
-        self.assertEqual(params["percentage"], 75)
+        tool = DeviceCommandTool(api_url="http://example.invalid/device")
+        self.assertTrue(tool.validate_params({"command": "volume_set", "params": {"volume": 30}}))
+        self.assertTrue(tool.validate_params({"command": "light_color_temp", "params": {"colorTempMode": "warm"}}))
 
-    def test_light_on_alias(self) -> None:
-        cmd, params = normalize_device_command("light_on", None)
-        self.assertEqual(cmd, "light_brightness_set")
-        self.assertEqual(params["percentage"], 80)
+    def test_color_temp_supports_mode_or_percentage(self) -> None:
+        tool = DeviceCommandTool(api_url="http://example.invalid/device")
+        self.assertEqual(tool.validate_params({"command": "light_color_temp", "params": {"mode": "warm"}}), [])
+        self.assertEqual(tool.validate_params({"command": "light_color_temp", "params": {"percentage": 40}}), [])
+        self.assertTrue(
+            tool.validate_params(
+                {"command": "light_color_temp", "params": {"mode": "warm", "percentage": 40}}
+            )
+        )
 
-    def test_light_off_alias(self) -> None:
-        cmd, params = normalize_device_command("light_off", None)
-        self.assertEqual(cmd, "light_brightness_set")
-        self.assertEqual(params["percentage"], 0)
-
-    def test_warm_tone_alias(self) -> None:
-        cmd, params = normalize_device_command("warm_tone", None)
-        self.assertEqual(cmd, "light_color_temp")
-        self.assertEqual(params["mode"], "warm")
-
-    def test_light_preset_aliases_from_user_language(self) -> None:
-        cases = {
-            "晚宴光": "banquet",
-            "晚艳光": "banquet",
-            "evening_glam": "banquet",
-            "直播光": "streaming",
-            "live": "streaming",
-            "约会光": "dating",
-            "date": "dating",
-            "date_light": "dating",
-            "卸妆光": "makeup_removal",
-            "remove_makeup_light": "makeup_removal",
-            "阅读光": "reading",
-            "reading_mode": "reading",
-        }
-
-        for raw_mode, expected in cases.items():
-            with self.subTest(raw_mode=raw_mode):
-                cmd, params = normalize_device_command("light_preset_mode", {"mode": raw_mode})
-                self.assertEqual(cmd, "light_preset_mode")
-                self.assertEqual(params["mode"], expected)
-                self.assertEqual(
-                    DeviceCommandTool(api_url="http://example.invalid/device").validate_params(
-                        {"command": "light_preset_mode", "params": {"mode": raw_mode}}
-                    ),
-                    [],
-                )
-
-    def test_color_temp_mode_field_alias(self) -> None:
-        cmd, params = normalize_device_command("light_color_temp", {"colorTempMode": "warm"})
-        self.assertEqual(params["mode"], "warm")
-
-    def test_color_temp_chinese_mode(self) -> None:
-        cmd, params = normalize_device_command("light_color_temp", {"mode": "冷色调"})
-        self.assertEqual(params["mode"], "cool")
+    def test_current_defaults_only(self) -> None:
+        self.assertEqual(normalize_device_command("volume_up", None)[1], {"step": 5})
+        self.assertEqual(normalize_device_command("capture_photo", None)[1], {"quality": "medium"})
+        self.assertEqual(
+            normalize_device_command("leaveRoom", None)[1],
+            {"reason": "agent_user_request"},
+        )
 
 
 class DeviceContextParsingTest(unittest.TestCase):

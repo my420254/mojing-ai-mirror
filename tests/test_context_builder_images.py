@@ -310,9 +310,8 @@ class ToolResultMediaBridgeTests(unittest.IsolatedAsyncioTestCase):
             "ok": True,
             "action": "photo_ready",
             "command": "capture_photo",
-            "captureRequestId": "capture-1",
-            "photoUrl": "https://example.com/device-photo.png",
-            "cleanPhotoUrl": "https://example.com/device-photo-clean.png",
+            "command_id": "capture-1",
+            "photo_url": "https://example.com/device-photo-clean.png",
         }
         history = [
             UserMessage("可以，拍吧"),
@@ -358,7 +357,7 @@ class ToolResultMediaBridgeTests(unittest.IsolatedAsyncioTestCase):
             "ok": True,
             "action": "photo_ready",
             "command": "capture_photo",
-            "photoUrl": "https://example.com/device-photo.png",
+            "photo_url": "https://example.com/device-photo.png",
         }
         history = [
             UserMessage("可以，拍吧"),
