@@ -139,11 +139,19 @@ export function resolveSkinDiaryDetailId(
   renderViewId?: string,
   contentId?: string,
 ): string {
-  // The task completion contract's stable business reference is contentId.
-  // Older SkinDiary clusters expose /service-contents/{contentId}; newer
-  // clusters also expose render views, so renderViewId remains the fallback.
-  return String(contentId || '').trim() ||
-    String(renderViewId || '').trim()
+  return resolveSkinDiaryDetailIds(renderViewId, contentId)[0] || ''
+}
+
+export function resolveSkinDiaryDetailIds(
+  renderViewId?: string,
+  contentId?: string,
+): string[] {
+  // Current diary pages are render-view based. Keep contentId as a fallback for
+  // older clusters and mixed-version rollouts where only service contents exist.
+  const candidates = [renderViewId, contentId]
+    .map((value) => String(value || '').trim())
+    .filter(Boolean)
+  return candidates.filter((value, index) => candidates.indexOf(value) === index)
 }
 
 export function resolveDeepReportDetailId(

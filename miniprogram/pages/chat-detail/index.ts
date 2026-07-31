@@ -58,7 +58,7 @@ import {
 import {
   getGenerationProgressCardPresentation,
   resolveDeepReportDetailId,
-  resolveSkinDiaryDetailId,
+  resolveSkinDiaryDetailIds,
   skincareCabinetCompletedPromptRemainingMs,
 } from '../../utils/generation-progress-card'
 import { externalTaskProgressTarget } from '../../utils/external-task-progress'
@@ -2195,18 +2195,25 @@ Page({
       if (!taskResult) {
         throw new Error('SKIN_DIARY_TASK_RESULT_UNAVAILABLE')
       }
-      const detailId = resolveSkinDiaryDetailId(
+      const detailIds = resolveSkinDiaryDetailIds(
         taskResult?.renderViewId,
         taskResult?.contentId,
       )
-      if (!detailId) {
+      if (detailIds.length === 0) {
         throw new Error('SKIN_DIARY_DETAIL_ID_MISSING')
       }
-      const detailRes = await SkinDiaryApi.getDetail(detailId, {
-        showLoading: false,
-        showError: false,
-      })
-      if (detailRes.code !== 0 || !detailRes.data) {
+      let detailId = ''
+      for (const candidateId of detailIds) {
+        const detailRes = await SkinDiaryApi.getDetail(candidateId, {
+          showLoading: false,
+          showError: false,
+        })
+        if (detailRes.code === 0 && detailRes.data) {
+          detailId = candidateId
+          break
+        }
+      }
+      if (!detailId) {
         throw new Error('SKIN_DIARY_DETAIL_UNAVAILABLE')
       }
       wx.navigateTo({
