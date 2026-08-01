@@ -249,6 +249,13 @@ function sliceVisibleChars(s: string, count: number): string {
   return Array.from(s).slice(0, count).join('')
 }
 
+/**
+ * Treat every JavaScript/JSON line terminator as an AI bubble boundary.
+ * Volcengine normally emits LF, while some gateways/model outputs use the
+ * Unicode line/paragraph separators U+2028 and U+2029.
+ */
+const AI_BUBBLE_LINE_BREAK = /\r\n|[\n\r\u2028\u2029]/g
+
 export function createAiProtocolStream(options: CreateAiProtocolStreamOptions): AiProtocolStreamHandle {
   const { initialMessages, firstAiMsgKey, onChange, onToolCalled } = options
   const messages: AiProtocolStreamMessage[] = initialMessages.map((m) => ({ ...m }))
@@ -343,6 +350,12 @@ export function createAiProtocolStream(options: CreateAiProtocolStreamOptions): 
     emit()
   }
 
+  function currentBubbleHasVisibleContent(): boolean {
+    if (_typingTarget.trim()) return true
+    const content = String(current?.content || '')
+    return Boolean(content.trim()) && !isPlaceholderContent(content)
+  }
+
   function appendText(t: string) {
     if (!t || !current) return
     if (isPlaceholderContent(current.content)) {
@@ -360,6 +373,21 @@ export function createAiProtocolStream(options: CreateAiProtocolStreamOptions): 
       _typingShown = Math.min(_typingShown, countVisibleChars(_typingTarget))
     }
     _startTypingTimer()
+  }
+
+  function appendTextWithBubbleBreaks(t: string) {
+    if (!t) return
+    const newline = new RegExp(AI_BUBBLE_LINE_BREAK.source, 'g')
+    let start = 0
+    let match: RegExpExecArray | null
+    while ((match = newline.exec(t)) !== null) {
+      appendText(t.slice(start, match.index))
+      if (currentBubbleHasVisibleContent()) {
+        pushNew()
+      }
+      start = match.index + match[0].length
+    }
+    appendText(t.slice(start))
   }
 
   function processChunk(str: string | undefined, final: boolean) {
@@ -417,7 +445,9 @@ export function createAiProtocolStream(options: CreateAiProtocolStreamOptions): 
       }
 
       if (processable.startsWith(MARK_BREAK, i)) {
-        pushNew()
+        if (currentBubbleHasVisibleContent()) {
+          pushNew()
+        }
         i += MARK_BREAK.length
         continue
       }
@@ -444,7 +474,7 @@ export function createAiProtocolStream(options: CreateAiProtocolStreamOptions): 
       const end = next === -1 ? processable.length : next
       const text = processable.slice(i, end)
       if (text) {
-        appendText(text)
+        appendTextWithBubbleBreaks(text)
       }
       i = end
     }
@@ -452,6 +482,10 @@ export function createAiProtocolStream(options: CreateAiProtocolStreamOptions): 
 
   function finalize() {
     processChunk('', true)
+    // The terminal SSE event is authoritative. Commit the complete target
+    // before the page clears its sending state, so no final bubble snapshot
+    // remains trapped in the typewriter buffer.
+    _flushTyping()
     // 思考状态在 SSE 结束时立即清除，不再等打字机
     if (current && current.thinkingActive) {
       current.thinkingActive = false
@@ -502,6 +536,7 @@ export function createAiProtocolStream(options: CreateAiProtocolStreamOptions): 
     applyFull: (content: string) => applyFullContent(content),
     destroy: () => {
       _flushTyping()
+      emit()
       _resetTyping()
     },
   }
@@ -552,7 +587,23 @@ function splitProtocolStringIntoBubbles(rawIn: string): string[] {
 
   function appendText(t: string) {
     if (!t) return
-    pieces[active] = stripMarkdownEmphasisForDisplay((pieces[active] || '') + t)
+    const newline = new RegExp(AI_BUBBLE_LINE_BREAK.source, 'g')
+    let start = 0
+    let match: RegExpExecArray | null
+    while ((match = newline.exec(t)) !== null) {
+      const part = t.slice(start, match.index)
+      if (part) {
+        pieces[active] = stripMarkdownEmphasisForDisplay((pieces[active] || '') + part)
+      }
+      if (bubbleHasVisibleContent()) {
+        pushNew()
+      }
+      start = match.index + match[0].length
+    }
+    const tail = t.slice(start)
+    if (tail) {
+      pieces[active] = stripMarkdownEmphasisForDisplay((pieces[active] || '') + tail)
+    }
   }
 
   function pushNew() {
@@ -586,7 +637,9 @@ function splitProtocolStringIntoBubbles(rawIn: string): string[] {
     }
 
     if (raw0.startsWith(MARK_BREAK, i)) {
-      pushNew()
+      if (bubbleHasVisibleContent()) {
+        pushNew()
+      }
       i += MARK_BREAK.length
       continue
     }
@@ -617,19 +670,6 @@ function splitProtocolStringIntoBubbles(rawIn: string): string[] {
   while (result.length > 1 && !result[result.length - 1]) result.pop()
   result = result.filter(Boolean)
 
-  // 兼容 HotGo 写入显式 [BREAK] 之前的历史记录：first_token_llm 的开场白
-  // 最长 80 字，随后以首个换行衔接 main_agent 正文。只切这一处，保留正文内部换行。
-  if (result.length === 1 && !MARKS.some((mark) => raw0.includes(mark))) {
-    const normalized = raw0.replace(/\r\n/g, '\n')
-    const newlineIndex = normalized.indexOf('\n')
-    if (newlineIndex > 0) {
-      const opener = stripMojingAiProtocolForDisplay(normalized.slice(0, newlineIndex)).trim()
-      const main = stripMojingAiProtocolForDisplay(normalized.slice(newlineIndex + 1)).trim()
-      if (opener && main && Array.from(opener).length <= 80) {
-        return [opener, main]
-      }
-    }
-  }
   return result
 }
 
@@ -653,10 +693,13 @@ export function splitChatHistoryAiToBubbleTexts(raw: string, messageType?: strin
         const skip = new Set(['TOOL_CALLED', 'THINKING', 'REASONING', 'THINK'])
         return o.segments
           .filter((seg) => !skip.has((seg.type || '').toUpperCase()))
-          .map((seg) =>
+          .flatMap((seg) =>
             stripMarkdownEmphasisForDisplay(
               stripThinkingBlocksForDisplay(seg.content || ''),
-            ).trim(),
+            )
+              .split(/\r\n|[\n\r\u2028\u2029]/)
+              .map((part) => part.trim())
+              .filter(Boolean),
           )
           .filter(Boolean)
       }

@@ -278,6 +278,7 @@
   right: 0;
   width: 24rpx;
   height: 24rpx;
+  transform: rotate(180deg);
 }
 
 .gt-overlay-title {

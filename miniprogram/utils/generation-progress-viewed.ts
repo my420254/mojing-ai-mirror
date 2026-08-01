@@ -1,7 +1,7 @@
 import { getAccessToken } from './request'
 import { getStoredUserId } from './user-info'
 
-export type GenerationProgressViewedKind = 'deep-report' | 'skin-diary'
+export type GenerationProgressViewedKind = 'deep-report' | 'skin-diary' | 'skincare-cabinet'
 
 export interface GenerationProgressViewedIds {
   taskId?: string
@@ -57,7 +57,9 @@ export function buildCompletedProgressViewKeys(
 ): string[] {
   const rawIds = kind === 'deep-report'
     ? [ids.reportId, ids.resultId, ids.taskId]
-    : [ids.resultId, ids.taskId]
+    : kind === 'skin-diary'
+      ? [ids.resultId, ids.taskId]
+      : [ids.taskId]
   return uniqueStrings(rawIds.map((id) => normalizeId(id)))
     .map((id) => `${kind}:${id}`)
 }

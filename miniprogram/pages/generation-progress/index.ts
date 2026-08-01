@@ -20,6 +20,11 @@ import {
   type TaskSyncSignal,
 } from '../../utils/task-realtime-manager'
 import { externalTaskProgressTarget } from '../../utils/external-task-progress'
+import {
+  localizeGenerationProgressMessage,
+  localizeGenerationProgressStatus,
+  localizeGenerationProgressTitle,
+} from '../../utils/generation-progress-card'
 
 type GenerationKind = 'deep-report' | 'skin-diary'
 type GenerationStatus = 'progress' | 'done'
@@ -222,33 +227,47 @@ function isTimeHintLine(line: string): boolean {
   return /(约\s*\d+\s*分钟|大约|预计|只需|几分钟|\d+\s*分钟)/.test(line)
 }
 
-function sanitizeTipLines(raw: string[] | undefined, fallback: string[]): string[] {
+function sanitizeTipLines(
+  kind: GenerationKind,
+  raw: string[] | undefined,
+  fallback: string[],
+): string[] {
   const source = raw && raw.length ? raw : fallback
   const sanitized = source
     .map((line) => String(line || '').trim())
     .filter((line) => line && !isTimeHintLine(line))
+    .map((line) => localizeGenerationProgressMessage(kind, line, ''))
+    .filter(Boolean)
   return sanitized.length ? sanitized : fallback
 }
 
 function normalizeSteps(raw: DeepReportProgressStepVO[] | undefined): GenerationStep[] {
   if (!raw || !raw.length) return cloneSteps(DEEP_REPORT_STEPS)
-  return raw.map((step) => ({
-    label: step.label,
+  return raw.map((step, index) => ({
+    label: localizeGenerationProgressMessage(
+      'deep-report',
+      step.label,
+      DEEP_REPORT_STEPS[index]?.label || '报告生成',
+    ),
     state: step.state === 'done' || step.state === 'active' || step.state === 'pending'
       ? step.state
       : 'pending',
-    statusText: step.statusText || '',
+    statusText: localizeGenerationProgressStatus(step.statusText, ''),
   }))
 }
 
 function normalizeSkinSteps(raw: SkinDiaryProgressStepVO[] | undefined): GenerationStep[] {
   if (!raw || !raw.length) return cloneSteps(SKIN_DIARY_STEPS)
-  return raw.map((step) => ({
-    label: step.label,
+  return raw.map((step, index) => ({
+    label: localizeGenerationProgressMessage(
+      'skin-diary',
+      step.label,
+      SKIN_DIARY_STEPS[index]?.label || '日记生成',
+    ),
     state: step.state === 'done' || step.state === 'active' || step.state === 'pending'
       ? step.state
       : 'pending',
-    statusText: step.statusText || '',
+    statusText: localizeGenerationProgressStatus(step.statusText, ''),
   }))
 }
 
@@ -257,13 +276,21 @@ function configFromDeepProgress(progress: DeepReportProgressRespVO): ProgressCon
   const isDone = progress.status === 'completed'
   const isFailed = progress.status === 'failed' || progress.status === 'cancelled'
   const steps = normalizeSteps(progress.steps)
+  const fallbackStatus = isDone ? '已完成' : isFailed ? '生成失败' : '生成中'
+  const fallbackCurrentTitle = isFailed
+    ? '生成失败'
+    : stageForDisplay('deep-report', percent).label
   return {
     kind: 'deep-report',
     theme: 'deep',
-    title: progress.title || '深度报告',
+    title: localizeGenerationProgressTitle('deep-report', progress.title),
     progress: isDone ? 100 : percent,
-    statusLabel: progress.statusLabel || (isDone ? '已完成' : isFailed ? '生成失败' : '生成中'),
-    currentTitle: progress.currentTitle || progress.stageName || (isFailed ? '生成失败' : '深层内容生成'),
+    statusLabel: localizeGenerationProgressStatus(progress.statusLabel || progress.status, fallbackStatus),
+    currentTitle: localizeGenerationProgressMessage(
+      'deep-report',
+      progress.currentTitle || progress.stageName,
+      fallbackCurrentTitle,
+    ),
     eta: '',
     tipLines: DEEP_REPORT_PROGRESS_TIP_LINES,
     steps: isDone ? markAllStepsDone(steps) : isFailed ? steps : stepsForDisplayProgress('deep-report', steps, percent),
@@ -276,15 +303,27 @@ function configFromSkinProgress(progress: SkinDiaryProgressRespVO): ProgressConf
   const isDone = progress.status === 'completed'
   const isFailed = progress.status === 'failed' || progress.status === 'cancelled'
   const steps = normalizeSkinSteps(progress.steps)
+  const fallbackStatus = isDone ? '已完成' : isFailed ? '生成失败' : '生成中'
+  const fallbackCurrentTitle = isFailed
+    ? '生成失败'
+    : stageForDisplay('skin-diary', percent).label
   return {
     kind: 'skin-diary',
     theme: 'diary',
-    title: progress.title || '今日肌肤日记',
+    title: localizeGenerationProgressTitle('skin-diary', progress.title),
     progress: isDone ? 100 : Math.min(percent, 99),
-    statusLabel: progress.statusLabel || (isDone ? '已完成' : isFailed ? '生成失败' : '生成中'),
-    currentTitle: progress.currentTitle || progress.stageName || (isFailed ? '生成失败' : '当日状态分析'),
+    statusLabel: localizeGenerationProgressStatus(progress.statusLabel || progress.status, fallbackStatus),
+    currentTitle: localizeGenerationProgressMessage(
+      'skin-diary',
+      progress.currentTitle || progress.stageName,
+      fallbackCurrentTitle,
+    ),
     eta: '',
-    tipLines: sanitizeTipLines(progress.tipLines, DEFAULT_PROGRESS_CONFIG['skin-diary'].tipLines),
+    tipLines: sanitizeTipLines(
+      'skin-diary',
+      progress.tipLines,
+      DEFAULT_PROGRESS_CONFIG['skin-diary'].tipLines,
+    ),
     steps: isDone ? markAllStepsDone(steps) : isFailed ? steps : stepsForDisplayProgress('skin-diary', steps, percent),
     doneTitle: '今日肌肤日记已生成完成',
   }

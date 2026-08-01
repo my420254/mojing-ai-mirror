@@ -1,4 +1,5 @@
 const { getLatestReport, getReport, markRead, getGrowthChart, regenerateReport } = require('../../services/deepreport')
+const { hasDeepReportContent } = require('../../utils/deep-report-payload')
 
 const TAB_BG_STYLES = {
   overview: 'linear-gradient(180deg, #ffffff 0%, #ffffff 35%, #fffcf9 60%, #fdf6ee 80%, #faf0e8 100%)',
@@ -31,6 +32,8 @@ const TAB_DIVIDER_COLOR = {
 Page({
   data: {
     isLoggedIn: true,
+    reportLoadState: 'idle',
+    reportLoadMessage: '',
     statusBarHeight: 0,
     activeTab: 'overview',
     pageBgStyle: TAB_BG_STYLES.overview,
@@ -49,6 +52,8 @@ Page({
     reportDate: '',
     reportType: '深度检测报告',
     hasOverview: false,
+    hasOverviewData: false,
+    hasRadarData: false,
     introText: '',
 
     radarDimensions: [],
@@ -125,6 +130,7 @@ Page({
   async _loadReport(reportId) {
     if (this._isLoading) return
     this._isLoading = true
+    this.setData({ reportLoadState: 'loading', reportLoadMessage: '正在读取深度报告…' })
     try {
       let id = reportId
       if (!id) {
@@ -132,6 +138,10 @@ Page({
         const latest = await getLatestReport()
         if (!latest || !latest.reportId) {
           console.warn('[report] 暂无报告数据')
+          this.setData({
+            reportLoadState: 'empty',
+            reportLoadMessage: '还没有生成深度报告，请先在对话中告诉魔镜精灵“生成深度报告”。',
+          })
           return
         }
         id = latest.reportId
@@ -141,17 +151,26 @@ Page({
       this._loadedReportId = id
       const report = await getReport(id)
       console.log('[report] getReport raw:', JSON.stringify(report).slice(0, 300))
-      if (report && report.pageData) {
+      if (report && report.pageData && hasDeepReportContent(report)) {
         this._distributePageData(report)
+        this.setData({ reportLoadState: 'ready', reportLoadMessage: '' })
         markRead(id).catch(() => {})
         if (this.data.activeTab === 'track' && !this._growthChartLoaded) {
           this._loadGrowthChart()
         }
       } else {
         console.warn('[report] report 或 pageData 为空', report)
+        this.setData({
+          reportLoadState: 'unavailable',
+          reportLoadMessage: '这份报告的数据生成不完整，请返回对话重新生成深度报告。',
+        })
       }
     } catch (e) {
       console.error('[report] 加载报告失败', e)
+      this.setData({
+        reportLoadState: 'error',
+        reportLoadMessage: '深度报告加载失败，请稍后重试。',
+      })
     } finally {
       this._isLoading = false
     }
@@ -195,6 +214,12 @@ Page({
 
     const signal = overview.signal || {}
     const skinAttr = overview.skinAttribute || {}
+    const decodeSignals = Array.isArray(decode.signals) ? decode.signals : []
+    const fallbackSignalTags = decodeSignals
+      .map(item => item && (item.name || item.label))
+      .filter(Boolean)
+    const hasOverviewData = Object.keys(overview).length > 0
+    const hasRadarData = radarDimensions.length > 0
 
     console.log('[report] decode:', JSON.stringify(decode).slice(0, 500))
     console.log('[report] decode.signals count:', (decode.signals || []).length)
@@ -206,12 +231,20 @@ Page({
       reportDate,
 
       // Tab1 — 肌肤全貌
-      introText: overview.introText || '',
+      introText: overview.introText || (
+        decodeSignals.length > 0
+          ? '本次深层分析已完成，概览指标暂未完整生成，可先查看“深层破译”和“魔法秘典”。'
+          : ''
+      ),
+      hasOverviewData,
+      hasRadarData,
       radarDimensions,
       radarOverview,
-      skinSignalCount: signal.count || 0,
-      skinSignalTags: signal.tags || [],
-      ...this._splitSignalText(signal.footer || ''),
+      skinSignalCount: signal.count || decodeSignals.length,
+      skinSignalTags: signal.tags || fallbackSignalTags,
+      ...this._splitSignalText(
+        signal.footer || (decodeSignals.length > 0 ? `本次共识别出${decodeSignals.length}个重点肌肤信号，可前往深层破译查看完整分析。` : '')
+      ),
       skinSignalImageUrl: signal.imageUrl || '',
       skinSignalLocationLabels: signal.locationLabels || [],
       skinStage: skinAttr.stage || '',
@@ -221,7 +254,7 @@ Page({
 
       // Tab2 — 深层破译
       decodeBannerText: decode.bannerText || '',
-      decodeSignals: decode.signals || [],
+      decodeSignals,
 
       // Tab3 — 魔法秘典
       // 注意：focusTags 由 Java Agent 层根据用户愿望生成

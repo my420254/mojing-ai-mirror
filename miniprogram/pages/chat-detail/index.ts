@@ -58,7 +58,8 @@ import {
 import {
   getGenerationProgressCardPresentation,
   resolveDeepReportDetailId,
-  resolveSkinDiaryDetailId,
+  resolveSkinDiaryDetailIds,
+  skincareCabinetCompletedPromptRemainingMs,
 } from '../../utils/generation-progress-card'
 import { externalTaskProgressTarget } from '../../utils/external-task-progress'
 import {
@@ -443,7 +444,6 @@ function isCompletedGenerationProgressCard(card?: GenerationProgressCard | null)
 function completedGenerationProgressViewKeys(card?: GenerationProgressCard | null): string[] {
   if (!card) return []
   if (!isCompletedGenerationProgressCard(card)) return []
-  if (card.kind === 'skincare-cabinet') return []
   return buildCompletedProgressViewKeys(card.kind, {
     taskId: card.taskId,
     reportId: card.reportId,
@@ -519,7 +519,12 @@ function buildGenerationProgressCards(
       interactive: presentation.interactive,
     })
   }
-  if (cabinetTask) {
+  const cabinetCompleted = cabinetTask?.status === 'completed'
+  const shouldShowCabinet = Boolean(
+    cabinetTask &&
+    (!cabinetCompleted || skincareCabinetCompletedPromptRemainingMs(cabinetTask.updatedAt) > 0),
+  )
+  if (cabinetTask && shouldShowCabinet) {
     const presentation = getGenerationProgressCardPresentation('skincare-cabinet', cabinetTask.title)
     const progress = externalTaskProgressTarget(
       'skincare-cabinet',
@@ -833,6 +838,7 @@ Page({
   _loadingMoreLock: false,
   _unsubscribeTaskRealtime: null as (() => void) | null,
   _generationProgressAnimateTimer: 0,
+  _cabinetCompletedProgressTimer: 0,
   _generationProgressRequestSeq: 0,
   _generationProgressDisplayTargets: {} as Record<string, GenerationProgressDisplayTarget>,
   _generationProgressNavigating: false,
@@ -1078,6 +1084,7 @@ Page({
       this._unsubscribeTaskRealtime = null
     }
     this.stopGenerationProgressAnimation()
+    this.clearCabinetCompletedProgressTimer()
     this._taskSyncGate?.reset()
     this._generationProgressRequestSeq += 1
   },
@@ -1254,6 +1261,7 @@ Page({
       generationProgressCards: cards,
       ...this._msgListHeightsDataForInputStrip(this.data.pendingImages.length > 0, cards.length > 0),
     })
+    this.scheduleCabinetCompletedProgressDismiss()
     if (Object.keys(displayTargets).length) this.startGenerationProgressAnimation()
     else this.stopGenerationProgressAnimation()
   },
@@ -1417,6 +1425,7 @@ Page({
         generationProgressCards: cards,
         ...this._msgListHeightsDataForInputStrip(this.data.pendingImages.length > 0, cards.length > 0),
       })
+      this.scheduleCabinetCompletedProgressDismiss()
       if (Object.keys(displayTargets).length) {
         this.startGenerationProgressAnimation()
       } else {
@@ -2126,12 +2135,46 @@ Page({
   },
 
   hideCompletedProgressCardAfterView(card?: GenerationProgressCard) {
-    markCompletedProgressViewed(completedGenerationProgressViewKeys(card))
-    const cards = filterViewedCompletedProgressCards(this.data.generationProgressCards || [])
+    const viewKeys = completedGenerationProgressViewKeys(card)
+    markCompletedProgressViewed(viewKeys)
+    const currentCards = this.data.generationProgressCards || []
+    const cards = card?.kind === 'skincare-cabinet'
+      ? currentCards.filter((item) => (
+        item.kind !== 'skincare-cabinet' ||
+        (Boolean(card.taskId) && item.taskId !== card.taskId)
+      ))
+      : filterViewedCompletedProgressCards(currentCards)
+    this.clearCabinetCompletedProgressTimer()
     this.setData({
       generationProgressCards: cards,
       ...this._msgListHeightsDataForInputStrip(this.data.pendingImages.length > 0, cards.length > 0),
     })
+  },
+
+  clearCabinetCompletedProgressTimer() {
+    if (!this._cabinetCompletedProgressTimer) return
+    clearTimeout(this._cabinetCompletedProgressTimer)
+    this._cabinetCompletedProgressTimer = 0
+  },
+
+  scheduleCabinetCompletedProgressDismiss() {
+    this.clearCabinetCompletedProgressTimer()
+    const card = (this.data.generationProgressCards || [])
+      .find((item) => item.kind === 'skincare-cabinet' && item.status === 'completed')
+    if (!card) return
+    const remainingMs = skincareCabinetCompletedPromptRemainingMs(card.updatedAt)
+    if (remainingMs <= 0) {
+      this.hideCompletedProgressCardAfterView(card)
+      return
+    }
+    const taskId = card.taskId
+    this._cabinetCompletedProgressTimer = setTimeout(() => {
+      this._cabinetCompletedProgressTimer = 0
+      const currentCard = (this.data.generationProgressCards || [])
+        .find((item) => item.kind === 'skincare-cabinet' && item.status === 'completed')
+      if (!currentCard || currentCard.taskId !== taskId) return
+      this.hideCompletedProgressCardAfterView(currentCard)
+    }, remainingMs) as unknown as number
   },
 
   async openCompletedSkinDiary(card?: GenerationProgressCard) {
@@ -2152,18 +2195,25 @@ Page({
       if (!taskResult) {
         throw new Error('SKIN_DIARY_TASK_RESULT_UNAVAILABLE')
       }
-      const detailId = resolveSkinDiaryDetailId(
+      const detailIds = resolveSkinDiaryDetailIds(
         taskResult?.renderViewId,
         taskResult?.contentId,
       )
-      if (!detailId) {
+      if (detailIds.length === 0) {
         throw new Error('SKIN_DIARY_DETAIL_ID_MISSING')
       }
-      const detailRes = await SkinDiaryApi.getDetail(detailId, {
-        showLoading: false,
-        showError: false,
-      })
-      if (detailRes.code !== 0 || !detailRes.data) {
+      let detailId = ''
+      for (const candidateId of detailIds) {
+        const detailRes = await SkinDiaryApi.getDetail(candidateId, {
+          showLoading: false,
+          showError: false,
+        })
+        if (detailRes.code === 0 && detailRes.data) {
+          detailId = candidateId
+          break
+        }
+      }
+      if (!detailId) {
         throw new Error('SKIN_DIARY_DETAIL_UNAVAILABLE')
       }
       wx.navigateTo({
@@ -2245,6 +2295,7 @@ Page({
     this.setData({ showAttach: false })
     if (kind === 'skincare-cabinet') {
       if (card?.status === 'completed') {
+        this.hideCompletedProgressCardAfterView(card)
         wx.switchTab({
           url: '/pages/skincare-cabinet/index',
           fail: () => {

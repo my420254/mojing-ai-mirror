@@ -3,6 +3,7 @@ import { getAccessToken } from '../utils/request'
 import {
   ensureSkinDiaryTabBarUnlockedByHistory,
   isSkinDiaryTabBarUnlocked,
+  rememberSkinDiaryReturnTabRoute,
   tabBarMeta,
 } from '../utils/skin-diary-tab'
 
@@ -93,6 +94,9 @@ Component({
 
       // 肌肤日记（需解锁后才可见）
       if (path === '/pages/skin-diary/index') {
+        const pages = getCurrentPages()
+        const currentPage = pages[pages.length - 1]
+        rememberSkinDiaryReturnTabRoute(currentPage?.route || '')
         wx.switchTab({
           url: path,
           success: () => {

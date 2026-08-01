@@ -21,51 +21,108 @@ const { createAiProtocolStream, splitChatHistoryAiToBubbleTexts } = loadAiProtoc
 
 const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds))
 
-test('live bubble boundary discards the main-agent leading newline', async () => {
+function createLiveStream() {
   const snapshots = []
   const stream = createAiProtocolStream({
     initialMessages: [
-      { role: 'user', msgKey: 'user-1', content: '天气怎么样' },
+      { role: 'user', msgKey: 'user-1', content: 'question' },
       { role: 'ai', msgKey: 'ai-1', content: '' },
     ],
     firstAiMsgKey: 'ai-1',
     onChange(messages) {
-      snapshots.push(messages.filter((message) => message.role === 'ai').map((message) => message.content))
+      snapshots.push(
+        messages
+          .filter((message) => message.role === 'ai')
+          .map((message) => message.content || ''),
+      )
     },
   })
+  return { snapshots, stream }
+}
 
-  stream.feed('好的。')
-  await wait(120)
-  stream.feed('[BREAK]\n正文')
-  await wait(160)
+test('live response creates one bubble for every newline-delimited line', async () => {
+  const { snapshots, stream } = createLiveStream()
+
+  stream.feed('first line\nsecond line\r\n\r\nthird line')
+  stream.flush()
   stream.destroy()
 
-  const secondBubbleContents = snapshots
-    .filter((messages) => messages.length === 2)
-    .map((messages) => messages[1] || '')
-  assert.ok(secondBubbleContents.length > 0)
-  assert.equal(secondBubbleContents.some((content) => content.startsWith('\n')), false)
-  assert.equal(secondBubbleContents.at(-1), '正文')
+  assert.deepEqual(snapshots.at(-1), ['first line', 'second line', 'third line'])
 })
 
-test('explicit HotGo boundary creates the same two bubbles after history reload', () => {
+test('image analysis reply matching the Agent SSE shape creates four bubbles', () => {
+  const { snapshots, stream } = createLiveStream()
+
+  stream.feed('收到啦。')
+  stream.feed('[BREAK]')
+  stream.feed('\n我看到下巴和脸颊有几颗泛红的小痘痘。')
+  stream.feed('\n基础分析已经提交啦。')
+  stream.feed('\n结果出来后会自动生成护肤建议。')
+  stream.flush()
+
+  assert.deepEqual(snapshots.at(-1), [
+    '收到啦。',
+    '我看到下巴和脸颊有几颗泛红的小痘痘。',
+    '基础分析已经提交啦。',
+    '结果出来后会自动生成护肤建议。',
+  ])
+  stream.destroy()
+})
+
+test('Unicode line and paragraph separators also create live bubbles', () => {
+  const { snapshots, stream } = createLiveStream()
+
+  stream.feed('first\u2028second\u2029third')
+  stream.flush()
+
+  assert.deepEqual(snapshots.at(-1), ['first', 'second', 'third'])
+  stream.destroy()
+})
+
+test('live response handles CRLF split across SSE chunks without an empty bubble', async () => {
+  const { snapshots, stream } = createLiveStream()
+
+  stream.feed('first line\r')
+  stream.feed('\nsecond line')
+  await wait(450)
+  stream.destroy()
+
+  assert.deepEqual(snapshots.at(-1), ['first line', 'second line'])
+})
+
+test('explicit protocol boundary and its following newline do not create an empty bubble', () => {
   assert.deepEqual(
-    splitChatHistoryAiToBubbleTexts('好的，我这就为你介绍。[BREAK]\n我是魔镜精灵。', 'text'),
-    ['好的，我这就为你介绍。', '我是魔镜精灵。'],
+    splitChatHistoryAiToBubbleTexts('intro[BREAK]\nbody', 'text'),
+    ['intro', 'body'],
   )
 })
 
-test('legacy opener plus main-agent text is split at its first newline', () => {
+test('history response splits every newline and ignores repeated blank lines', () => {
   assert.deepEqual(
-    splitChatHistoryAiToBubbleTexts('你好呀。\n我是魔镜精灵。\n还可以继续聊护肤。', 'text'),
-    ['你好呀。', '我是魔镜精灵。\n还可以继续聊护肤。'],
+    splitChatHistoryAiToBubbleTexts('first\nsecond\r\n\r\nthird', 'text'),
+    ['first', 'second', 'third'],
   )
 })
 
-test('a long multiline answer without an opener remains one bubble', () => {
-  const firstLine = '长'.repeat(81)
+test('history response splits Unicode line and paragraph separators', () => {
   assert.deepEqual(
-    splitChatHistoryAiToBubbleTexts(`${firstLine}\n正文`, 'text'),
-    [`${firstLine}\n正文`],
+    splitChatHistoryAiToBubbleTexts('first\u2028second\u2029third', 'text'),
+    ['first', 'second', 'third'],
+  )
+})
+
+test('structured history segments also split on newlines', () => {
+  const raw = JSON.stringify({
+    type: 'structured',
+    segments: [
+      { type: 'CHAT', content: 'first\nsecond' },
+      { type: 'THINKING', content: 'hidden' },
+      { type: 'CHAT', content: 'third' },
+    ],
+  })
+
+  assert.deepEqual(
+    splitChatHistoryAiToBubbleTexts(raw, 'text'),
+    ['first', 'second', 'third'],
   )
 })
