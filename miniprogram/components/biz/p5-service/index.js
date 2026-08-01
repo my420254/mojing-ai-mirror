@@ -5,38 +5,6 @@ Component({
   },
 
   data: {
-    wizards: [
-      {
-        name: '马英',
-        title: '首席魔法师',
-        specialty: '难治性痤疮 · 屏障修复',
-        theme: 'coral',
-        icon: 'https://mojing-photo-cat.tos-cn-guangzhou.volces.com/p5-service-icons/icon_doctor_mayin.svg',
-      },
-      {
-        name: '陈浩',
-        title: '进阶魔法师',
-        specialty: '皮脂腺研究 · 控油',
-        theme: 'blue',
-        icon: 'https://mojing-photo-cat.tos-cn-guangzhou.volces.com/p5-service-icons/icon_doctor_chenhao.svg',
-      },
-      {
-        name: '林晓薇',
-        title: '进阶魔法师',
-        specialty: '色素病 · 美白淡斑',
-        theme: 'purple',
-        icon: 'https://mojing-photo-cat.tos-cn-guangzhou.volces.com/p5-service-icons/icon_doctor_linxiaowei.svg',
-      },
-      {
-        name: '王俊杰',
-        title: '守护魔法师',
-        specialty: '中西医结合 · 内调',
-        theme: 'gold',
-        icon: 'https://mojing-photo-cat.tos-cn-guangzhou.volces.com/p5-service-icons/icon_doctor_wangjunjie.svg',
-      },
-    ],
-
-    wizardSectionIcon: 'https://mojing-photo-cat.tos-cn-guangzhou.volces.com/p5-service-icons/icon_wizard_header.svg',
     journalSectionIcon: 'https://mojing-photo-cat.tos-cn-guangzhou.volces.com/p5-service-icons/icon_skin_diary.svg',
     journalBtnIcon1: 'https://mojing-photo-cat.tos-cn-guangzhou.volces.com/p5-service-icons/icon_btn_spark1.svg',
     journalBtnIcon2: 'https://mojing-photo-cat.tos-cn-guangzhou.volces.com/p5-service-icons/icon_btn_spark2.svg',

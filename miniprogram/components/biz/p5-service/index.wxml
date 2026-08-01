@@ -1,54 +1,5 @@
 <view class="p5-service-page">
 
-  <!-- ===== 大魔法师们来啦 ===== -->
-  <view class="report-section">
-    <view class="magic-card">
-      <view class="card-corner card-corner-tl"></view>
-      <view class="card-corner card-corner-tr"></view>
-      <view class="card-corner card-corner-bl"></view>
-      <view class="card-corner card-corner-br"></view>
-      <view class="card-edge card-edge-top">✦</view>
-      <view class="card-edge card-edge-bottom">✦</view>
-      <view class="card-edge card-edge-left">✦</view>
-      <view class="card-edge card-edge-right">✦</view>
-
-      <view class="card-inner">
-        <!-- 标题行 -->
-        <view class="p5-section-header">
-          <view class="p5-header-icon-wrap">
-            <image class="p5-header-icon" src="{{wizardSectionIcon}}" mode="aspectFit" />
-          </view>
-          <view class="p5-header-text">
-            <text class="p5-heading">大魔法师们来啦</text>
-            <text class="p5-subheading">持续记录肌肤日记，后续可解锁专属个性化大魔法师指导！魔镜一直陪着你 ✨</text>
-          </view>
-        </view>
-
-        <!-- 分隔线 -->
-        <view class="wizard-section-divider"></view>
-
-        <!-- 2×2 魔法师格 -->
-        <view class="wizard-grid">
-          <view
-            class="wizard-cell wizard-cell--{{item.theme}}"
-            wx:for="{{wizards}}"
-            wx:key="name"
-          >
-            <view class="wizard-avatar-wrap wizard-avatar-wrap--{{item.theme}}">
-              <image class="wizard-avatar-img" src="{{item.icon}}" mode="aspectFit" />
-            </view>
-            <text class="wizard-name">{{item.name}}</text>
-            <text class="wizard-title-text">{{item.title}}</text>
-            <text class="wizard-specialty wizard-specialty--{{item.theme}}">{{item.specialty}}</text>
-          </view>
-        </view>
-
-        <!-- 底部提示 -->
-        <text class="wizard-footer-note">更多大魔法师持续加入中，请关注后续更新哟～</text>
-      </view>
-    </view>
-  </view>
-
   <!-- ===== 肌肤日记 ===== -->
   <view class="report-section">
     <view class="magic-card">
