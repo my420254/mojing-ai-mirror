@@ -111,6 +111,7 @@ async def _run_turn(
             prompt_surface=prompt_surface,
             capture_photo_enabled=capture_photo_enabled,
             origin_session_key=origin_session_key,
+            ingress_id=ingress_id,
             on_prompt_messages=on_prompt_messages,
             on_attention_packets=on_attention_packets,
         )
@@ -135,6 +136,7 @@ async def _run_main_turn(
     prompt_surface: str = "app",
     capture_photo_enabled: bool = True,
     origin_session_key: str | None = None,
+    ingress_id: str | None = None,
     on_prompt_messages: Callable[[list[Any]], None] | None = None,
     on_attention_packets: Callable[[list[AttentionPacket]], None] | None = None,
 ) -> None:
@@ -328,6 +330,17 @@ async def _run_main_turn(
         except Exception as e:
             logger.warning("save_turn 失败：{}", e)
 
+        if turn_saved and capabilities.device_enabled and capabilities.prompt_surface == "device":
+            await _publish_hardware_dialogue_changed(
+                c,
+                user_id=tenant_key,
+                session_id=session_key,
+                device_id=str(device_id or ""),
+                device_code=str(device_code or ""),
+                message_id=str(message_id or ""),
+                ingress_id=str(ingress_id or ""),
+            )
+
         visible_reply = join_first_token_reply(opener_text, main_reply)
         if (
             turn_saved
@@ -369,6 +382,27 @@ async def _run_main_turn(
         if terminal_done_pending and not terminal_error_sent:
             await queue.put(on_done())
         await queue.put(None)
+
+
+async def _publish_hardware_dialogue_changed(c: Any, **fields: str) -> None:
+    publisher = getattr(c, "hardware_dialogue_mq_publisher", None)
+    if publisher is None:
+        return
+    try:
+        await asyncio.to_thread(
+            publisher.publish_changed,
+            **fields,
+            trace_id=fields.get("ingress_id") or fields.get("message_id") or "",
+        )
+    except Exception as exc:
+        # The device turn is already durable. A notification failure must not
+        # roll back the conversation or hide the successful hardware reply.
+        logger.warning(
+            "hardware dialogue Kafka notification failed: user={} session={} err={}",
+            fields.get("user_id", ""),
+            fields.get("session_id", ""),
+            exc,
+        )
 
 
 def _maybe_wrap_prompt_debug(loop, callback):

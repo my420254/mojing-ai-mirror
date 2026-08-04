@@ -139,6 +139,31 @@ def make_agent_skincare_cabinet_mq_settings() -> AgentKafkaMqSettings:
     )
 
 
+def make_agent_hardware_dialogue_mq_settings() -> AgentKafkaMqSettings:
+    base = make_agent_skin_analysis_mq_settings()
+    return AgentKafkaMqSettings(
+        driver=base.driver,
+        bootstrap_servers=base.bootstrap_servers,
+        consumer_group=base.consumer_group,
+        producer_client_id=os.getenv(
+            "AGENT_HARDWARE_DIALOGUE_KAFKA_PRODUCER_CLIENT_ID",
+            f"{base.producer_client_id}-hardware-dialogue",
+        ).strip(),
+        consumer_client_id=base.consumer_client_id,
+        topic=os.getenv("AGENT_HARDWARE_DIALOGUE_TOPIC", "hardware_dialogue").strip() or "hardware_dialogue",
+        security_protocol=base.security_protocol,
+        sasl_mechanism=base.sasl_mechanism,
+        username=base.username,
+        password=base.password,
+        ssl_ca_location=base.ssl_ca_location,
+        ssl_verify=base.ssl_verify,
+        request_timeout_s=base.request_timeout_s,
+        poll_timeout_s=base.poll_timeout_s,
+        batch_max_messages=base.batch_max_messages,
+        auto_offset_reset=base.auto_offset_reset,
+    )
+
+
 def _env_bool(key: str, default: bool) -> bool:
     value = os.getenv(key)
     if value is None or str(value).strip() == "":

@@ -9,10 +9,12 @@ from loguru import logger
 
 from Mojing.config import (
     make_agent_deep_research_mq_settings,
+    make_agent_hardware_dialogue_mq_settings,
     make_agent_skin_analysis_mq_settings,
     make_agent_skin_diary_mq_settings,
     make_agent_skincare_cabinet_mq_settings,
 )
+from Mojing.runtime.kafka.hardware_dialogue_contract import HardwareDialogueChangedPublisher
 from Mojing.runtime.kafka.deep_research_contract import DeepResearchRequestedSubmitter
 from Mojing.runtime.kafka.kafka_adapter import (
     AgentKafkaMqSettings,
@@ -35,6 +37,7 @@ class BusinessMqSettings:
     skin_diary: AgentKafkaMqSettings
     deep_research: AgentKafkaMqSettings
     skincare_cabinet: AgentKafkaMqSettings
+    hardware_dialogue: AgentKafkaMqSettings
 
 
 @dataclass(slots=True)
@@ -43,6 +46,7 @@ class BusinessSubmitters:
     skin_diary: Any | None = None
     deep_research: Any | None = None
     skincare_cabinet: Any | None = None
+    hardware_dialogue: Any | None = None
 
 
 @dataclass(slots=True)
@@ -59,6 +63,7 @@ def build_business_messaging() -> MessagingBundle:
         skin_diary=make_agent_skin_diary_mq_settings(),
         deep_research=make_agent_deep_research_mq_settings(),
         skincare_cabinet=make_agent_skincare_cabinet_mq_settings(),
+        hardware_dialogue=make_agent_hardware_dialogue_mq_settings(),
     )
     publishers: list[KafkaEnvelopePublisher] = []
 
@@ -90,6 +95,13 @@ def build_business_messaging() -> MessagingBundle:
     )
     if publisher is not None:
         publishers.append(publisher)
+    hardware_dialogue, publisher = _build_channel(
+        "hardware_dialogue",
+        settings.hardware_dialogue,
+        HardwareDialogueChangedPublisher,
+    )
+    if publisher is not None:
+        publishers.append(publisher)
 
     return MessagingBundle(
         settings=settings,
@@ -98,6 +110,7 @@ def build_business_messaging() -> MessagingBundle:
             skin_diary=skin_diary,
             deep_research=deep_research,
             skincare_cabinet=skincare_cabinet,
+            hardware_dialogue=hardware_dialogue,
         ),
         publishers=publishers,
     )

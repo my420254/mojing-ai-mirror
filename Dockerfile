@@ -25,7 +25,6 @@ COPY Mojing ./Mojing
 COPY simpleclaw ./simpleclaw
 COPY admin ./admin
 COPY script ./script
-COPY .env ./.env
 COPY entrypoint.sh ./entrypoint.sh
 RUN chmod +x /app/entrypoint.sh
 

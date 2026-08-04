@@ -78,6 +78,7 @@ class AppContainer:
     skin_analysis_mq_submitter: object | None = None
     skin_diary_mq_submitter: object | None = None
     deep_research_mq_submitter: object | None = None
+    hardware_dialogue_mq_publisher: object | None = None
     mq_publishers: list[object] = field(default_factory=list)
     mq_consumers: list[object] = field(default_factory=list)
 
@@ -147,6 +148,7 @@ async def build_container() -> AppContainer:
         skin_analysis_mq_submitter=submitters.skin_analysis,
         skin_diary_mq_submitter=submitters.skin_diary,
         deep_research_mq_submitter=submitters.deep_research,
+        hardware_dialogue_mq_publisher=submitters.hardware_dialogue,
         mq_publishers=infra.messaging.publishers,
         mq_consumers=infra.messaging.consumers,
         lifecycle=background.lifecycle,
