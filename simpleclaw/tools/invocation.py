@@ -42,6 +42,7 @@ class ToolInvocationRecord:
     trace_id: str | None = None
     output_summary: str | None = None
     last_error: str | None = None
+    source_message_id: str | None = None
 
 
 @dataclass(slots=True)

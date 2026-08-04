@@ -15,6 +15,7 @@ _SELECT_COLUMNS = """
     COALESCE(tenant_key, user_id) AS tenant_key,
     session_id AS session_key,
     message_seq,
+    source_message_id,
     tool_call_id,
     tool_name,
     tool_category,
@@ -48,12 +49,14 @@ class PostgresToolInvocationRepository:
                      tool_name, tool_category, execution_mode, status,
                      input_json, output_summary, runtime_task_id,
                      business_ref_type, business_ref_id, trace_id, last_error,
+                     source_message_id,
                      created_at, updated_at, deleted)
                 VALUES
                     ($1, $2, $2, $3, $4,
                      $5, $6, $7, $8,
                      COALESCE($9::jsonb, '{}'::jsonb), $10, $11,
                      $12, $13, $14, $15,
+                     $16,
                      now(), now(), false)
                 ON CONFLICT (invocation_id) DO UPDATE SET
                     status = EXCLUDED.status,
@@ -61,6 +64,7 @@ class PostgresToolInvocationRepository:
                     tool_name = EXCLUDED.tool_name,
                     tool_category = EXCLUDED.tool_category,
                     execution_mode = EXCLUDED.execution_mode,
+                    source_message_id = EXCLUDED.source_message_id,
                     updated_at = now(),
                     deleted = false
                 """,
@@ -79,6 +83,7 @@ class PostgresToolInvocationRepository:
                 record.business_ref_id,
                 record.trace_id,
                 record.last_error,
+                record.source_message_id,
             )
 
     async def mark_completed(

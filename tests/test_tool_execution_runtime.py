@@ -21,6 +21,17 @@ class _FakeRuntimeServices:
         return "queue-1"
 
 
+class _InvocationStore:
+    def __init__(self) -> None:
+        self.started = []
+
+    async def record_started(self, record) -> None:
+        self.started.append(record)
+
+    async def mark_completed(self, invocation_id, completion) -> None:
+        return None
+
+
 class _InlineJsonTool(Tool):
     name = "inline_json"
     description = "return structured json"
@@ -91,6 +102,22 @@ class ToolExecutionRuntimeTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result.ok)
         self.assertIn("Invalid parameters", result.content)
         self.assertIn("try a different approach", result.content)
+
+    async def test_invocation_record_keeps_source_message_id(self) -> None:
+        store = _InvocationStore()
+        registry = ToolRegistry(invocation_store=store)
+        tool = _ValidatedTool()
+        tool._tenant_key = "user-1"  # type: ignore[attr-defined]
+        tool._session_key = "chat-1"  # type: ignore[attr-defined]
+        tool._message_id = "message-1"  # type: ignore[attr-defined]
+        registry.register(tool)
+
+        result = await registry.execute(
+            ToolCall(id="call-1", name="validated", arguments={"value": "ok"})
+        )
+
+        self.assertTrue(result.ok)
+        self.assertEqual(store.started[0].source_message_id, "message-1")
 
     async def test_durable_tool_submits_task_once(self) -> None:
         runtime = _FakeRuntimeServices()

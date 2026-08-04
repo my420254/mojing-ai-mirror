@@ -452,6 +452,7 @@ class SessionStore:
         if loop is None:
             return
         for tool in loop.tool_registry.tools:
+            setattr(tool, "_message_id", message_id)
             if hasattr(tool, "set_context"):
                 tool.set_context(
                     tenant_key=tenant_key,

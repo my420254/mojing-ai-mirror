@@ -341,6 +341,7 @@ class ToolExecutionRuntime:
             execution_mode=str(getattr(tool, "execution_mode", "")),
             status="running",
             input_json=_json_object(ctx.params),
+            source_message_id=_clean_optional_str(ctx.metadata.get("message_id")),
         )
         try:
             await self._invocation_store.record_started(record)

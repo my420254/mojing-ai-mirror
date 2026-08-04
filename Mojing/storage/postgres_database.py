@@ -100,6 +100,17 @@ async def _ensure_compat_migrations(db: PostgresDatabase) -> None:
         "ALTER TABLE IF EXISTS agent.agent_action_usage ADD COLUMN IF NOT EXISTS submitted_count integer NOT NULL DEFAULT 0",
         "ALTER TABLE IF EXISTS agent.agent_action_usage ADD COLUMN IF NOT EXISTS succeeded_count integer NOT NULL DEFAULT 0",
         "ALTER TABLE IF EXISTS agent.agent_action_usage ADD COLUMN IF NOT EXISTS failed_count integer NOT NULL DEFAULT 0",
+        "ALTER TABLE IF EXISTS agent.agent_tool_invocations ADD COLUMN IF NOT EXISTS source_message_id text",
+        """
+        DO $$
+        BEGIN
+            IF to_regclass('agent.agent_tool_invocations') IS NOT NULL THEN
+                CREATE INDEX IF NOT EXISTS idx_agent_tool_invocations_source_message
+                ON agent.agent_tool_invocations (source_message_id, created_at)
+                WHERE deleted = false AND source_message_id IS NOT NULL;
+            END IF;
+        END $$;
+        """,
         """
         DO $$
         BEGIN
