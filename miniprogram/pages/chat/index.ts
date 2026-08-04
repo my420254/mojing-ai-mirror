@@ -40,6 +40,7 @@ import {
 } from '../../utils/chat-list-activity'
 import DeepReportApi from '../../api/deep-report'
 import SkinDiaryApi from '../../api/skin-diary'
+import { ChatApi } from '../../api/chat'
 
 let actionWidth = 130
 /** 仅「置顶」一项时（魔镜精灵无删除）左滑露出宽度，对应 130rpx */
@@ -295,6 +296,7 @@ Page({
       if (!getAccessToken()) return
 
       void this.autoUnlockSkinDiaryIfHasRecords()
+      void this.silentRefreshDeviceRow()
 
       /** bustCache：避免与发消息前发起的 getHistory 请求去重，导致列表仍无最新一条、sendTime 为空 → 显示 -- */
       const result = await loadGenieFabHistoryFull(true)
@@ -455,6 +457,38 @@ Page({
     }
   },
 
+  /** Refresh the device row from the latest projected hardware dialogue. */
+  async silentRefreshDeviceRow() {
+    try {
+      if (!getAccessToken()) return
+      const result = await ChatApi.listSessions(
+        { pageNo: 1, pageSize: 1, type: 1 },
+        { showLoading: false, showError: false, auth: true },
+      )
+      const latest = result.code === 0 ? result.data?.list?.[0] : undefined
+      if (!latest) return
+
+      const rows = (this.data.conversations as ChatRow[]).map((row) => ({ ...row }))
+      const index = rows.findIndex((row) => row.type === 'device')
+      if (index < 0) return
+      const last = latest.lastMessage
+      const preview = String(last?.content || '').trim() ||
+        (last?.messageType === 'image' ? '[图片]' : rows[index].message)
+      const activityRaw = last?.sendTime || latest.updateTime || latest.createTime
+      const activityMs = parseSendTimeToMs(activityRaw) ?? 0
+      rows[index] = {
+        ...rows[index],
+        message: preview,
+        time: activityMs ? formatChatListTime(activityMs) : rows[index].time,
+        lastActivityMs: activityMs || rows[index].lastActivityMs,
+      }
+      if (activityMs > 0) persistChatConversationActivity(3, activityMs)
+      this.commitConversationsSorted(sortConversationsByPinAndTime(rows))
+    } catch (error) {
+      console.error('[chat/index] silentRefreshDeviceRow', error)
+    }
+  },
+
   /** 下拉刷新：重拉魔镜会话时间；报告/设备按本地最近进入时间重排；魔镜精灵始终第一条 */
   async onRefresherRefresh() {
     this.setData({ refresherTriggered: true })
@@ -522,11 +556,13 @@ Page({
         void fetchAndPromptAccountCancellationIfNeeded()
       }
       void this.silentRefreshGenieRow()
+      void this.silentRefreshDeviceRow()
       // 连接 WebSocket，监听新消息推送
       wsManager.connect()
       if (!this._unsubscribeWs) {
         this._unsubscribeWs = wsManager.onNewMessage(() => {
           void this.silentRefreshGenieRow()
+          void this.silentRefreshDeviceRow()
           void this.syncReportEntryLockState()
           void this.autoUnlockSkinDiaryIfHasRecords()
         })

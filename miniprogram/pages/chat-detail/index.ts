@@ -961,7 +961,9 @@ Page({
       ...config,
       messages,
       genieChatNeedLogin,
-      historyLoading: (isGenie && genieLoggedIn) || (type === 'report' && Boolean(getAccessToken())),
+      historyLoading:
+        ((isGenie || type === 'device') && genieLoggedIn) ||
+        (type === 'report' && Boolean(getAccessToken())),
       generationProgressCards,
       deviceList: [],
       inputCanSend: false,
@@ -972,6 +974,9 @@ Page({
     if (isGenie && genieLoggedIn) {
       this.startGenerationProgressSubscription()
       void this.loadChatHistoryForGenie()
+    }
+    if (type === 'device' && genieLoggedIn) {
+      void this.loadHardwareDialogueHistory()
     }
     // 深度报告：加载历史对话
     if (type === 'report' && getAccessToken()) {
@@ -1650,6 +1655,53 @@ Page({
     }
   },
 
+  /** Load the latest hardware dialogue projected by Agent into HotGo. */
+  async loadHardwareDialogueHistory() {
+    if (!getAccessToken()) {
+      this.setData({ historyLoading: false, messages: [] })
+      return
+    }
+    try {
+      const listRes = await ChatApi.listSessions(
+        { pageNo: 1, pageSize: 10, type: 1 },
+        { showLoading: false, showError: false, auth: true },
+      )
+      const sessionId = listRes.code === 0
+        ? (listRes.data?.list || []).find((item) => item.sessionId)?.sessionId || ''
+        : ''
+      if (!sessionId) {
+        this._historySessionId = ''
+        this.setData({ messages: [], historyLoading: false, hasMoreHistory: false })
+        return
+      }
+
+      this._historySessionId = sessionId
+      const histRes = await ChatApi.getHistory(
+        { sessionId, pageNo: 1, pageSize: 100 },
+        { showLoading: false, showError: false, auth: true },
+      )
+      if (histRes.code !== 0) {
+        this.setData({ historyLoading: false })
+        return
+      }
+
+      const chronological = [...(histRes.data?.list || [])].reverse()
+      const messages = withTimeDividers(
+        enrichAiBubbleFlags(mapHistoryVosToMessages(chronological), { genieSending: false }),
+      )
+      this.setData({
+        messages,
+        historyLoading: false,
+        historyPageNo: 1,
+        hasMoreHistory: false,
+        scrollToId: messages.length ? `msg-${messages.length - 1}` : '',
+      })
+    } catch (error) {
+      console.error('[chat-detail] loadHardwareDialogueHistory', error)
+      this.setData({ historyLoading: false })
+    }
+  },
+
   /** 上滑到顶部时加载更早的历史消息 */
   async onScrollToUpper() {
     if (this.data.type !== 'genie') return
@@ -1789,6 +1841,14 @@ Page({
         }
       }
     }
+    if (
+      this.data.type === 'device' &&
+      getAccessToken() &&
+      !alreadyVisible &&
+      !this.data.historyLoading
+    ) {
+      void this.loadHardwareDialogueHistory()
+    }
     const now = Date.now()
     if (now - this._lastDeviceSheetRefreshAt > 10000) {
       this._lastDeviceSheetRefreshAt = now
@@ -1818,7 +1878,7 @@ Page({
 
     // 连接 WebSocket，监听新消息推送
     console.log('[chat-detail onShow] type=', this.data.type, 'token存在=', !!getAccessToken())
-    if (getAccessToken() && this.data.type === 'genie') {
+    if (getAccessToken() && (this.data.type === 'genie' || this.data.type === 'device')) {
       if (!this._unsubscribeWs) {
         if (!wsManager.isActive()) {
           console.log('[chat-detail onShow] 开始连接 WebSocket')
@@ -1839,8 +1899,12 @@ Page({
           this.data.genieSending || this._activeSseTask || this._activeAiStream,
         ),
         sync: async () => {
-          if (this._isUnloading || this.data.type !== 'genie') return
-          await this.refreshMessagesIncremental()
+          if (this._isUnloading) return
+          if (this.data.type === 'genie') {
+            await this.refreshMessagesIncremental()
+          } else if (this.data.type === 'device') {
+            await this.loadHardwareDialogueHistory()
+          }
         },
       })
     }
