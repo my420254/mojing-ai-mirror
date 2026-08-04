@@ -26,6 +26,7 @@ import {
   setGenieLastReadMessageId,
 } from '../../utils/genie-read-state'
 import { getAccessToken } from '../../utils/request'
+import { setNextPageTrigger } from '../../utils/behavior-tracker'
 import { wsManager } from '../../utils/ws-manager'
 import {
   ensureCustomTabBarVisible,
@@ -728,6 +729,7 @@ Page({
         this.setData({ showReportLockedModal: true })
         return
       }
+      setNextPageTrigger('chat_home.item_report', 'page.chat_detail.report')
       wx.navigateTo({ url: '/pages/chat-detail/index?type=report' })
       return
     }
@@ -736,9 +738,14 @@ Page({
         this.setData({ showSkinDiaryLockedModal: true })
         return
       }
+      setNextPageTrigger('chat_home.item_skin_diary', 'page.skin_diary_chat')
       wx.navigateTo({ url: '/pages/skin-diary/chat/index' })
       return
     }
+    setNextPageTrigger(
+      type === 'device' ? 'chat_home.item_device' : 'chat_home.item_genie',
+      type === 'device' ? 'page.chat_detail.device' : 'page.chat_detail.genie',
+    )
     wx.navigateTo({ url: `/pages/chat-detail/index?type=${type}` })
   },
 
@@ -748,6 +755,7 @@ Page({
       this.setData({ showReportLockedModal: true })
       return
     }
+    setNextPageTrigger('chat_home.deep_report_entry', 'page.deep_report')
     wx.navigateTo({ url: '/pages/deep-report/index' })
   },
 
@@ -758,9 +766,11 @@ Page({
   onReportLockedPrimary() {
     this.setData({ showReportLockedModal: false })
     if (!getAccessToken()) {
+      setNextPageTrigger('chat_home.report_locked_login', 'page.activate')
       wx.navigateTo({ url: '/pages/activate/index?from=chat' })
       return
     }
+    setNextPageTrigger('chat_home.report_locked_genie', 'page.chat_detail.genie')
     wx.navigateTo({ url: '/pages/chat-detail/index?type=genie' })
   },
 
@@ -771,9 +781,11 @@ Page({
   onSkinDiaryLockedPrimary() {
     this.setData({ showSkinDiaryLockedModal: false })
     if (!getAccessToken()) {
+      setNextPageTrigger('chat_home.skin_diary_locked_login', 'page.activate')
       wx.navigateTo({ url: '/pages/activate/index?from=chat' })
       return
     }
+    setNextPageTrigger('chat_home.skin_diary_locked_genie', 'page.chat_detail.genie')
     wx.navigateTo({ url: '/pages/chat-detail/index?type=genie' })
   },
 

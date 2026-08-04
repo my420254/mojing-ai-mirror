@@ -71,6 +71,8 @@ export interface RequestCustom {
   auth?: boolean;
   /** 是否携带 Authorization（默认 true） */
   isToken?: boolean;
+  /** Token 失效时是否刷新并重放请求（默认 true） */
+  refreshOnAuthFailure?: boolean;
 }
 
 export interface RequestOptions {
@@ -130,6 +132,7 @@ const defaultCustom: Required<RequestCustom> = {
   loadingMsg: '加载中',
   auth: false,
   isToken: true,
+  refreshOnAuthFailure: true,
 };
 
 function mergeCustom(custom?: RequestCustom): Required<RequestCustom> {
@@ -579,7 +582,7 @@ function applyBusinessCodeHandling<T>(
   options: RequestOptions,
 ): Promise<ApiResponse<T>> {
   if (body.code !== 0) {
-    if (shouldRefreshAccessToken(body.code, body.msg ?? body.message)) {
+    if (custom.refreshOnAuthFailure && shouldRefreshAccessToken(body.code, body.msg ?? body.message)) {
       return refreshTokenAndReplay<T>(options);
     }
     if (String(body.code).includes('1011007')) {

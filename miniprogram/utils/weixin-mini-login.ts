@@ -1,4 +1,5 @@
 import authApi from '../api/auth'
+import { trackAction } from './behavior-tracker'
 
 export interface WeixinPhoneLoginResult {
   ok: boolean
@@ -39,6 +40,7 @@ export async function weixinMiniAppLoginWithPhoneCode(phoneCode: string): Promis
     )
 
     if (res.code === 0 && res.data?.accessToken) {
+      trackAction('auth.login_success', { value: 'wechat_phone' })
       return { ok: true }
     }
 

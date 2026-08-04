@@ -5,6 +5,8 @@ import { getStoredUserAvatarUrl, getStoredUserDisplayName, mergeStoredUserProfil
 import { getAccessToken } from '../../utils/request'
 import { syncCustomTabBarForPage } from '../../utils/skin-diary-tab'
 import { promptAccountCancellationIfNeeded } from '../../utils/account-cancel-guard'
+import { trackPageAction } from '../../utils/behavior-tracker'
+import { clearAuthSessionStorage, reLaunchToSplashAfterLogout } from '../../utils/session-cleanup'
 import {
   CUSTOMER_SERVICE_PHONE_DIAL,
   CUSTOMER_SERVICE_PHONE_DISPLAY,
@@ -229,6 +231,7 @@ Page({
       const body = await syncMessageNotifyEnabled(true)
       if (body.code === 0) {
         this.setData({ notifyOn: true, notifySwitchBusy: false })
+        trackPageAction(this, 'profile.notification_change', { value: true })
         return
       }
       this.setData({ notifyOn: false, notifySwitchBusy: false })
@@ -247,6 +250,7 @@ Page({
       const body = await syncMessageNotifyEnabled(false)
       if (body.code === 0) {
         this.setData({ notifyOn: false, notifySwitchBusy: false })
+        trackPageAction(this, 'profile.notification_change', { value: false })
         return
       }
       this.setData({ notifyOn: true, notifySwitchBusy: false })
@@ -325,7 +329,8 @@ Page({
 
   onLogoutModalConfirm() {
     this.setData({ showLogoutModal: false })
+    clearAuthSessionStorage()
     wx.clearStorageSync()
-    wx.reLaunch({ url: '/pages/profile/index' })
+    reLaunchToSplashAfterLogout()
   },
 })

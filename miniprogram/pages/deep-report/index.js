@@ -1,5 +1,6 @@
 const { getLatestReport, getReport, markRead, getGrowthChart, regenerateReport } = require('../../services/deepreport')
 const { hasDeepReportContent } = require('../../utils/deep-report-payload')
+const { trackPageContentReady } = require('../../utils/behavior-tracker')
 
 const TAB_BG_STYLES = {
   overview: 'linear-gradient(180deg, #ffffff 0%, #ffffff 35%, #fffcf9 60%, #fdf6ee 80%, #faf0e8 100%)',
@@ -154,6 +155,7 @@ Page({
       if (report && report.pageData && hasDeepReportContent(report)) {
         this._distributePageData(report)
         this.setData({ reportLoadState: 'ready', reportLoadMessage: '' })
+        trackPageContentReady(this, 'deep_report.content_ready')
         markRead(id).catch(() => {})
         if (this.data.activeTab === 'track' && !this._growthChartLoaded) {
           this._loadGrowthChart()

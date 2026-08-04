@@ -1,4 +1,5 @@
 import { FIGMA_FAIRY_AVATAR } from '../../constants/figma-assets'
+import { setNextPageTrigger, trackAction } from '../../utils/behavior-tracker'
 import {
   CHAT_DETAIL_DEVICE_IMAGE,
   CHAT_DETAIL_DEVICE_SHEET_GEAR_ICON,
@@ -2280,6 +2281,7 @@ Page({
       if (!detailId) {
         throw new Error('SKIN_DIARY_DETAIL_UNAVAILABLE')
       }
+      setNextPageTrigger('chat_detail.result_card_click', 'page.skin_diary_history_detail')
       wx.navigateTo({
         url: `/pages/skin-diary-history-detail/index?historyRecordId=${encodeURIComponent(detailId)}`,
         success: () => {
@@ -2326,6 +2328,7 @@ Page({
       if (detailResp.code !== 0 || !detailResp.data) {
         throw new Error('DEEP_REPORT_DETAIL_UNAVAILABLE')
       }
+      setNextPageTrigger('chat_detail.result_card_click', 'page.deep_report')
       wx.navigateTo({
         url: `/pages/deep-report/index?reportId=${encodeURIComponent(detailId)}`,
         success: () => {
@@ -2352,6 +2355,9 @@ Page({
     const card = (this.data.generationProgressCards || []).find((item) => item.kind === kind)
     if (!card?.interactive) return
     if (this._generationProgressNavigating) return
+    trackAction('chat_detail.result_card_click', {
+      value: kind === 'deep-report' ? 'deep_report' : kind === 'skin-diary' ? 'skin_diary' : 'skincare_cabinet',
+    })
     this._generationProgressNavigating = true
     const resetNavigationLock = () => {
       this._generationProgressNavigating = false
@@ -2360,6 +2366,7 @@ Page({
     if (kind === 'skincare-cabinet') {
       if (card?.status === 'completed') {
         this.hideCompletedProgressCardAfterView(card)
+        setNextPageTrigger('chat_detail.result_card_click', 'page.cabinet_home')
         wx.switchTab({
           url: '/pages/skincare-cabinet/index',
           fail: () => {
@@ -2368,6 +2375,7 @@ Page({
           },
         })
       } else if (card?.status === 'failed' || card?.status === 'cancelled') {
+        setNextPageTrigger('chat_detail.result_card_click', 'page.cabinet_recognize')
         wx.navigateTo({
           url: '/pages/skincare-cabinet/recognize/index',
           fail: resetNavigationLock,
@@ -2389,6 +2397,12 @@ Page({
     const reportIdQuery = kind === 'deep-report' && card?.reportId
       ? `&reportId=${encodeURIComponent(card.reportId)}`
       : ''
+    setNextPageTrigger(
+      'chat_detail.result_card_click',
+      kind === 'deep-report'
+        ? 'page.generation_progress.deep_report'
+        : 'page.generation_progress.skin_diary',
+    )
     wx.navigateTo({
       url: `/pages/generation-progress/index?kind=${kind}${reportIdQuery}`,
       fail: () => {
@@ -3630,6 +3644,8 @@ Page({
   },
 
   goReport() {
+    trackAction('chat_detail.analysis_card_click', { value: 'deep_report' })
+    setNextPageTrigger('chat_detail.analysis_card_click', 'page.chat_detail.report')
     wx.navigateTo({ url: '/pages/chat-detail/index?type=report' })
   },
 

@@ -16,6 +16,7 @@ import {
 } from '../../utils/genie-sheet-chat'
 import { getAccessToken } from '../../utils/request'
 import { sseDiag } from '../../utils/sse-diagnostics'
+import { setNextPageTrigger, trackAction } from '../../utils/behavior-tracker'
 
 const REPORT_INLINE_CHEVRON_SRC = '/assets/images/report_inline_chevron.png'
 const FAB_POS_STORAGE_KEY = 'genie-fab-position'
@@ -557,6 +558,8 @@ Component({
     },
 
     goReportChat(this: FabThis) {
+      trackAction('genie_sheet.result_card_click', { value: 'deep_report' })
+      setNextPageTrigger('genie_sheet.result_card_click', 'page.chat_detail.report')
       this.cleanupSheetStream()
       this.setData({
         chatBottomSheetActive: false,

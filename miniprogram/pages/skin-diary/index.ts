@@ -12,6 +12,7 @@ import {
   consumeSkinDiaryReturnTabRoute,
   syncCustomTabBarForPage,
 } from '../../utils/skin-diary-tab'
+import { trackPageContentReady } from '../../utils/behavior-tracker'
 import {
   clearPendingSkinDiaryProgressView,
   markCompletedProgressViewed,
@@ -306,6 +307,7 @@ Page({
         activeSteps,
         hasSteps,
       })
+      trackPageContentReady(this, 'skin_diary_home.content_ready')
       this._confirmPendingProgressView(diary)
     } catch (e) {
       console.error('[skin-diary] 加载失败', e)

@@ -5,6 +5,7 @@
  */
 import { ensureCustomTabBarVisible, syncCustomTabBarForPage } from '../../utils/skin-diary-tab'
 import { getAccessToken } from '../../utils/request'
+import { trackPageContentReady } from '../../utils/behavior-tracker'
 import {
   getWindowLayoutMetrics,
   provisionalHeaderOffsetPx,
@@ -160,6 +161,7 @@ Page({
           : this.pruneInlineFinishedDateMap(inlineAllProducts),
         loading: false,
       })
+      trackPageContentReady(this, 'cabinet_home.content_ready')
     } catch (e) {
       console.error('[skincare-cabinet] 加载失败', e)
       this.setData({ loading: false, error: '加载失败，请重试' })

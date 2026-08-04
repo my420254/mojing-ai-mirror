@@ -1,5 +1,6 @@
 import { SKIN_DIARY_ICON_DIARY, TAB_BAR_PROFILE_ICON, SKINCARE_CABINET_ICON } from '../constants/ui-assets'
 import { getAccessToken } from '../utils/request'
+import { setNextPageTrigger } from '../utils/behavior-tracker'
 import {
   ensureSkinDiaryTabBarUnlockedByHistory,
   isSkinDiaryTabBarUnlocked,
@@ -97,6 +98,7 @@ Component({
         const pages = getCurrentPages()
         const currentPage = pages[pages.length - 1]
         rememberSkinDiaryReturnTabRoute(currentPage?.route || '')
+        setNextPageTrigger('tab_bar.skin_diary', 'page.skin_diary_home')
         wx.switchTab({
           url: path,
           success: () => {
@@ -112,6 +114,7 @@ Component({
           wx.showToast({ title: '登录后可使用护肤柜', icon: 'none' })
           return
         }
+        setNextPageTrigger('tab_bar.cabinet', 'page.cabinet_home')
         wx.switchTab({
           url: path,
           success: () => {
@@ -125,6 +128,7 @@ Component({
       if (path === '/pages/chat/index') {
         const loggedIn = Boolean(getAccessToken())
         if (!loggedIn) {
+          setNextPageTrigger('tab_bar.chat_login_gate', 'page.onboard')
           wx.reLaunch({
             url: '/pages/onboard/index',
             success: () => {
@@ -133,6 +137,7 @@ Component({
           })
           return
         }
+        setNextPageTrigger('tab_bar.chat', 'page.chat_home')
         wx.switchTab({
           url: path,
           success: () => {
@@ -143,6 +148,7 @@ Component({
       }
 
       // 精灵服务
+      setNextPageTrigger('tab_bar.profile', 'page.profile')
       wx.switchTab({
         url: path,
         success: () => {

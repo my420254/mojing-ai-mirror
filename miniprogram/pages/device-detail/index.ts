@@ -1,6 +1,7 @@
 import DeviceApi, { type DeviceCommandStatusData, type DeviceStatusData } from '../../api/device'
 import { FIGMA_DEVICE_MIRROR_HERO, FLOW_FAILURE_GENIE_ILLUSTRATION } from '../../constants/figma-assets'
 import { deviceRealtimeManager, type DeviceCommandRealtimeData } from '../../utils/device-realtime-manager'
+import { trackPageAction } from '../../utils/behavior-tracker'
 
 const MIRROR_SRC = FIGMA_DEVICE_MIRROR_HERO
 const STAT_MAGIC_SRC = '/assets/images/device_detail_stat_magic.svg'
@@ -694,6 +695,22 @@ Page({
         if (!commandId) throw new Error('音量设置失败：缺少命令ID')
         rememberCommandSnapshot(commandId, deviceId, 'volume_set', payload)
         await waitCommandFinished(commandId)
+      }
+      if (idx === 0) {
+        trackPageAction(this, 'device_detail.light_brightness_change', {
+          value: Math.round(val),
+          deviceId,
+        })
+      } else if (idx === 1) {
+        trackPageAction(this, 'device_detail.light_temperature_change', {
+          value: kelvinFromSlider(val),
+          deviceId,
+        })
+      } else if (idx === 2) {
+        trackPageAction(this, 'device_detail.volume_change', {
+          value: Math.round(val),
+          deviceId,
+        })
       }
       this.setData({
         controlStatusText: '设备执行成功',

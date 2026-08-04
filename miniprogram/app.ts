@@ -3,6 +3,14 @@ import { resolveHttpBaseUrl } from './config/api'
 import { fetchAndPromptAccountCancellationIfNeeded } from './utils/account-cancel-guard'
 import { clearAuthSessionStorage } from './utils/session-cleanup'
 import { centrifugeClient } from './utils/centrifuge-client'
+import {
+  installPageBehaviorTracking,
+  markBehaviorAuthenticated,
+  trackAppHidden,
+  trackAppShown,
+} from './utils/behavior-tracker'
+
+installPageBehaviorTracking()
 
 const ACCOUNT_GUARD_SKIP_ROUTES = new Set([
   'pages/splash/index',
@@ -41,6 +49,7 @@ App<IAppOption>({
         if (refreshToken) {
           wx.setStorageSync('refresh-token', refreshToken)
         }
+        markBehaviorAuthenticated()
         void centrifugeClient.connect().catch(() => {
           /* 页面首次同步仍可通过 HTTP 完成，连接会统一重试 */
         })
@@ -55,6 +64,7 @@ App<IAppOption>({
     relaunchSplashIfNeeded()
   },
   onShow() {
+    trackAppShown()
     // 从后台切回与冷启动后都会走 onShow；不再在此处 reLaunch splash
     if (getAccessToken()) {
       void centrifugeClient.connect().catch(() => {
@@ -71,5 +81,8 @@ App<IAppOption>({
       }
       void fetchAndPromptAccountCancellationIfNeeded()
     }, 800)
+  },
+  onHide() {
+    trackAppHidden()
   },
 })

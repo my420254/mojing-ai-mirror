@@ -1,5 +1,6 @@
 import authApi from '../../api/auth'
 import { getBindStatusForEntry } from '../../utils/device-binding'
+import { trackPageAction } from '../../utils/behavior-tracker'
 
 Page({
   data: {
@@ -151,6 +152,7 @@ Page({
       )
 
       if (res.code === 0 && res.data?.accessToken) {
+        trackPageAction(this, 'auth.login_success', { value: 'sms_code' })
         wx.showToast({ title: '激活成功', icon: 'success' })
         setTimeout(() => {
           void this._afterLoginSuccessNavigate()
