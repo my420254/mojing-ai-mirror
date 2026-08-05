@@ -33,21 +33,51 @@ function normalizeMessageChanged(payload) {
   }
 }
 
+function normalizeMessageChunk(payload) {
+  const envelope = asRecord(payload)
+  if (stringValue(envelope.event_type || envelope.eventType) !== 'messages.chunk') return null
+  const data = asRecord(envelope.data)
+  const sessionId = stringValue(data.session_id || data.sessionId || envelope.source_id || envelope.sourceId)
+  if (!sessionId) return null
+  return {
+    type: 'MESSAGE_CHUNK',
+    sessionId,
+    messageId: stringValue(data.message_id || data.messageId),
+    text: stringValue(data.text),
+    final: Boolean(data.final),
+    seq: Number(data.seq) || 0,
+    action: stringValue(data.action),
+    syncPath: stringValue(data.sync_path || data.syncPath),
+    traceId: stringValue(envelope.trace_id || envelope.traceId || data.trace_id || data.traceId),
+  }
+}
+
 function createWsManager(dependencies) {
   const client = dependencies.client
   const listeners = new Set()
+  const chunkListeners = new Set()
   let unsubscribeEvents = null
 
   function ensureSubscribed() {
     if (unsubscribeEvents) return
     unsubscribeEvents = client.subscribe('messages', (payload) => {
-      const event = normalizeMessageChanged(payload)
-      if (!event) return
-      listeners.forEach((listener) => {
-        try { listener(event) } catch (error) {
-          if (typeof console !== 'undefined') console.error('[WsManager] listener 异常', error)
-        }
-      })
+      const changed = normalizeMessageChanged(payload)
+      if (changed) {
+        listeners.forEach((listener) => {
+          try { listener(changed) } catch (error) {
+            if (typeof console !== 'undefined') console.error('[WsManager] listener error', error)
+          }
+        })
+        return
+      }
+      const chunk = normalizeMessageChunk(payload)
+      if (chunk) {
+        chunkListeners.forEach((listener) => {
+          try { listener(chunk) } catch (error) {
+            if (typeof console !== 'undefined') console.error('[WsManager] chunk listener error', error)
+          }
+        })
+      }
     })
   }
 
@@ -69,10 +99,17 @@ function createWsManager(dependencies) {
     return () => listeners.delete(listener)
   }
 
+  function onMessageChunk(listener) {
+    ensureSubscribed()
+    chunkListeners.add(listener)
+    return () => chunkListeners.delete(listener)
+  }
+
   return {
     connect,
     disconnect,
     onNewMessage,
+    onMessageChunk,
     isActive: () => client.isConnected(),
   }
 }
@@ -86,5 +123,6 @@ if (typeof wx !== 'undefined') {
 module.exports = {
   createWsManager,
   normalizeMessageChanged,
+  normalizeMessageChunk,
   wsManager,
 }

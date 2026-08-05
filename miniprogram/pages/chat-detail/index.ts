@@ -63,6 +63,18 @@ import {
   skincareCabinetCompletedPromptRemainingMs,
 } from '../../utils/generation-progress-card'
 import { externalTaskProgressTarget } from '../../utils/external-task-progress'
+
+/** Agent first-token 内部控制标记：历史遗留数据可能带此前缀，展示前必须剥离 */
+const FIRST_TOKEN_CONTEXT_PREFIX = '【已发送给用户的第一气泡，可以延续这条消息继续输出】'
+
+/** 硬件对话流式增量事件（来自 Centrifuge messages.chunk） */
+interface MessageChunkEvent {
+  sessionId: string
+  messageId?: string
+  text: string
+  final: boolean
+  seq?: number
+}
 import {
   buildCompletedProgressViewKeys,
   hasViewedCompletedProgress,
@@ -328,6 +340,10 @@ function mapHistoryVosToMessages(rows: ChatMessageVO[]): ChatMessage[] {
   ;(rows || []).forEach((m, i) => {
     const isUser = m.senderType === 'user'
     let content = (m.content || '').trim()
+    // 历史遗留：first-token 内部控制标记不应展示给用户
+    if (!isUser && content.startsWith(FIRST_TOKEN_CONTEXT_PREFIX)) {
+      content = content.slice(FIRST_TOKEN_CONTEXT_PREFIX.length).trimStart()
+    }
     if (!content && m.voiceText) content = m.voiceText
     if (!content && (m.imageUrl || m.messageType === 'image')) content = '[图片]'
     if (!content && m.voiceUrl) content = '[语音]'
@@ -835,6 +851,14 @@ Page({
   _lastDeviceSheetRefreshAt: 0,
   /** 当前会话 ID，用于分页加载历史 */
   _historySessionId: '',
+  /** 魔镜精灵页合并展示的硬件会话 ID */
+  _hardwareSessionId: '',
+  /** 当前展示的硬件消息 msgKey 集合（刷新时整体替换） */
+  _hardwareMsgKeys: new Set<string>(),
+  /** 正在流式生成的硬件气泡 msgKey */
+  _streamingHardwareKey: '',
+  /** WebSocket chunk 监听卸载函数 */
+  _unsubscribeChunk: null as (() => void) | null,
   /** 上滑加载锁，防止并发 */
   _loadingMoreLock: false,
   _unsubscribeTaskRealtime: null as (() => void) | null,
@@ -1887,9 +1911,17 @@ Page({
         this._unsubscribeWs = wsManager.onNewMessage(() => {
           this._requestRealtimeMessageSync()
         })
+        if (!this._unsubscribeChunk) {
+          this._unsubscribeChunk = wsManager.onMessageChunk((chunk: MessageChunkEvent) => {
+            this._handleHardwareChunk(chunk)
+          })
+        }
       }
       wsManager.connect()
       this._flushRealtimeMessageSync()
+      if (this.data.type === 'genie') {
+        void this.refreshHardwareMessagesInGenie()
+      }
     }
   },
 
@@ -1903,6 +1935,7 @@ Page({
           if (this._isUnloading) return
           if (this.data.type === 'genie') {
             await this.refreshMessagesIncremental()
+            await this.refreshHardwareMessagesInGenie()
           } else if (this.data.type === 'device') {
             await this.loadHardwareDialogueHistory()
           }
@@ -1923,6 +1956,101 @@ Page({
     void this._messageSyncGate.flush().catch((error: unknown) => {
       console.warn('[chat-detail] deferred message sync failed', error)
     })
+  },
+
+  /** 硬件对话流式 chunk → 在魔镜精灵页底部追加/更新 AI 气泡 */
+  _handleHardwareChunk(chunk: MessageChunkEvent) {
+    if (this._isUnloading || this.data.type !== 'genie') return
+    const sessionId = chunk.sessionId
+    if (!sessionId) return
+    if (this._hardwareSessionId && sessionId !== this._hardwareSessionId) return
+    if (!this._hardwareSessionId) this._hardwareSessionId = sessionId
+
+    const messages = (this.data.messages as ChatMessage[]).map((m) => ({ ...m }))
+    let idx = -1
+    if (this._streamingHardwareKey) {
+      idx = messages.findIndex((m) => m.msgKey === this._streamingHardwareKey)
+    }
+    if (idx < 0) {
+      const msgKey = `hw-stream-${Date.now()}`
+      this._streamingHardwareKey = msgKey
+      this._hardwareMsgKeys.add(msgKey)
+      messages.push({
+        role: 'ai' as const,
+        msgType: 'text' as const,
+        msgKey,
+        content: '',
+        sentAtMs: Date.now(),
+        showThinking: false,
+        thinkingOpen: false,
+      })
+      idx = messages.length - 1
+    }
+    const prev = messages[idx]
+    messages[idx] = {
+      ...prev,
+      content: String(prev.content || '') + (chunk.text || ''),
+    }
+    this.setData({
+      messages,
+      scrollToId: `msg-${messages.length - 1}`,
+    })
+    if (chunk.final) {
+      this._streamingHardwareKey = ''
+      const streamKey = messages[idx].msgKey
+      if (streamKey) this._hardwareMsgKeys.delete(streamKey)
+      void this.refreshHardwareMessagesInGenie()
+    }
+  },
+
+  /** 拉取最新硬件会话消息，整体替换魔镜精灵页底部的硬件消息区 */
+  async refreshHardwareMessagesInGenie() {
+    if (this._isUnloading || this.data.type !== 'genie' || !getAccessToken()) return
+    try {
+      const listRes = await ChatApi.listSessions(
+        { pageNo: 1, pageSize: 5, type: 1 },
+        { showLoading: false, showError: false, auth: true },
+      )
+      const sessions = (listRes.data?.list || []).filter(
+        (s: { sessionId?: string }) => s.sessionId,
+      )
+      const target = sessions[0]
+      if (!target) {
+        if (this._hardwareSessionId) {
+          this._hardwareSessionId = ''
+          const oldKeys = new Set(this._hardwareMsgKeys)
+          this._hardwareMsgKeys.clear()
+          const messages = (this.data.messages as ChatMessage[]).filter(
+            (m) => !m.msgKey || !oldKeys.has(m.msgKey),
+          )
+          this.setData({ messages })
+        }
+        return
+      }
+      this._hardwareSessionId = String(target.sessionId)
+      const histRes = await ChatApi.getHistory(
+        { sessionId: this._hardwareSessionId, pageNo: 1, pageSize: 100 },
+        { showLoading: false, showError: false, auth: true },
+      )
+      const chronological = (histRes.data?.list || []).slice().reverse()
+      const hwMessages = mapHistoryVosToMessages(chronological)
+      const oldKeys = new Set(this._hardwareMsgKeys)
+      const base = (this.data.messages as ChatMessage[]).filter(
+        (m) => !m.msgKey || !oldKeys.has(m.msgKey),
+      )
+      this._hardwareMsgKeys.clear()
+      const merged = [...base]
+      for (const m of hwMessages) {
+        if (m.msgKey) this._hardwareMsgKeys.add(m.msgKey)
+        merged.push(m)
+      }
+      this.setData({
+        messages: merged,
+        scrollToId: merged.length ? `msg-${merged.length - 1}` : '',
+      })
+    } catch (error) {
+      console.error('[chat-detail] refreshHardwareMessagesInGenie', error)
+    }
   },
 
   /** 与设备管理页同源：拉取用户设备列表供底部设备条使用 */
@@ -1947,6 +2075,10 @@ Page({
     if (this._unsubscribeWs) {
       this._unsubscribeWs()
       this._unsubscribeWs = null
+    }
+    if (this._unsubscribeChunk) {
+      this._unsubscribeChunk()
+      this._unsubscribeChunk = null
     }
   },
 
