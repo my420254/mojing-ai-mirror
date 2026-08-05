@@ -153,6 +153,18 @@ async def _run_main_turn(
         prompt_surface=prompt_surface,
         capture_photo_enabled=capture_photo_enabled,
     )
+    chunk_batcher: _HardwareChunkBatcher | None = None
+    if capabilities.device_enabled and capabilities.prompt_surface == "device":
+        _chunk_publisher = getattr(c, "hardware_dialogue_mq_publisher", None)
+        if _chunk_publisher is not None:
+            chunk_batcher = _HardwareChunkBatcher(
+                _chunk_publisher,
+                user_id=tenant_key,
+                session_id=session_key,
+                device_id=str(device_id or ""),
+                message_id=str(message_id or ""),
+                ingress_id=str(ingress_id or ""),
+            )
     loop = await c.sessions.get_or_create(
         session_key,
         tenant_key,
@@ -251,6 +263,9 @@ async def _run_main_turn(
     if opener_text:
         logger.info("⏱ ttft opener.sent +{}ms chars={}", elapsed_ms(), len(opener_text))
         first_token_logged = True
+        if chunk_batcher is not None:
+            chunk_batcher.feed(opener_text)
+            chunk_batcher.flush(final=False)
 
     if opener_text:
         loop.messages.append(UserMessage(_build_user_content(message, media)))
@@ -298,6 +313,8 @@ async def _run_main_turn(
                 if main_separator_pending:
                     token = token if token.startswith("\n") else "\n" + token
                     main_separator_pending = False
+                if chunk_batcher is not None:
+                    chunk_batcher.feed(token)
                 await queue.put(on_text(token))
             elif isinstance(event, ToolResultEvent):
                 tool_result_events.append({
@@ -322,6 +339,8 @@ async def _run_main_turn(
         main_reply = "".join(reply_parts)
         if not main_completed and main_reply:
             loop.messages.append(AssistantMessage(main_reply))
+        if chunk_batcher is not None:
+            chunk_batcher.flush(final=True)
 
         turn_saved = False
         try:
@@ -403,6 +422,72 @@ async def _publish_hardware_dialogue_changed(c: Any, **fields: str) -> None:
             fields.get("session_id", ""),
             exc,
         )
+
+
+class _HardwareChunkBatcher:
+    """Batch incremental device-turn text into hardware_dialogue.chunk events.
+
+    The publisher is a non-blocking Kafka producer, so feeding happens inline
+    in the async loop. A chunk is flushed when the buffer reaches max_chars or
+    the interval elapses, whichever comes first; final=True ends the stream.
+    """
+
+    def __init__(
+        self,
+        publisher: Any,
+        *,
+        user_id: str,
+        session_id: str,
+        device_id: str = "",
+        message_id: str = "",
+        ingress_id: str = "",
+        interval_s: float = 0.08,
+        max_chars: int = 60,
+    ) -> None:
+        self._publisher = publisher
+        self._fields = {
+            "user_id": user_id,
+            "session_id": session_id,
+            "device_id": device_id,
+            "message_id": message_id,
+            "ingress_id": ingress_id,
+            "trace_id": ingress_id or message_id or "",
+        }
+        self._buf: list[str] = []
+        self._last_flush = time.monotonic()
+        self._interval_s = interval_s
+        self._max_chars = max_chars
+        self._seq = 0
+
+    def feed(self, token: str) -> None:
+        if not token:
+            return
+        self._buf.append(token)
+        joined_len = sum(len(t) for t in self._buf)
+        now = time.monotonic()
+        if joined_len >= self._max_chars or (now - self._last_flush) >= self._interval_s:
+            self.flush(final=False)
+
+    def flush(self, *, final: bool) -> None:
+        text = "".join(self._buf)
+        self._buf = []
+        self._last_flush = time.monotonic()
+        if not text and not final:
+            return
+        self._seq += 1
+        try:
+            self._publisher.publish_chunk(
+                **self._fields,
+                text=text,
+                final=final,
+                seq=self._seq,
+            )
+        except Exception as exc:
+            logger.warning(
+                "hardware dialogue chunk publish failed: session={} err={}",
+                self._fields.get("session_id", ""),
+                exc,
+            )
 
 
 def _maybe_wrap_prompt_debug(loop, callback):

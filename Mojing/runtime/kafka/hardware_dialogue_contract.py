@@ -9,6 +9,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 HARDWARE_DIALOGUE_TOPIC = "hardware_dialogue"
 HARDWARE_DIALOGUE_CHANGED = "hardware_dialogue.changed"
+HARDWARE_DIALOGUE_CHUNK = "hardware_dialogue.chunk"
 
 
 def build_hardware_dialogue_changed_envelope(
@@ -63,6 +64,58 @@ class HardwareDialogueChangedPublisher:
         envelope = build_hardware_dialogue_changed_envelope(**fields)
         return self.publisher.publish(envelope, topic=self.topic, key=envelope["session_id"])
 
+    def publish_chunk(self, **fields: Any) -> dict[str, Any]:
+        envelope = build_hardware_dialogue_chunk_envelope(**fields)
+        return self.publisher.publish(envelope, topic=self.topic, key=envelope["session_id"])
+
+
+def build_hardware_dialogue_chunk_envelope(
+    *,
+    user_id: str,
+    session_id: str,
+    text: str,
+    final: bool = False,
+    device_id: str = "",
+    message_id: str = "",
+    ingress_id: str = "",
+    seq: int = 0,
+    trace_id: str = "",
+) -> dict[str, Any]:
+    """Build an incremental hardware dialogue text chunk for realtime streaming."""
+    user_id = _required_text(user_id, "user_id")
+    session_id = _required_text(session_id, "session_id")
+    source_id = str(ingress_id or message_id or "").strip()
+    idempotency_key = (
+        f"{HARDWARE_DIALOGUE_CHUNK}:{user_id}:{session_id}:{source_id or 'turn'}:{int(seq)}:{bool(final)}"
+    )
+    event_id = str(uuid5(NAMESPACE_URL, idempotency_key))
+    occurred_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    trace_id = str(trace_id or source_id or event_id).strip()
+    return {
+        "schema_version": "1.0",
+        "msg_id": event_id,
+        "task_id": session_id,
+        "idempotency_key": idempotency_key,
+        "trace_id": trace_id,
+        "timestamp": occurred_at,
+        "producer": "mojing-agent",
+        "event_type": HARDWARE_DIALOGUE_CHUNK,
+        "user_id": user_id,
+        "session_id": session_id,
+        "message_id": str(message_id or "").strip(),
+        "payload": {
+            "user_id": user_id,
+            "session_id": session_id,
+            "device_id": str(device_id or "").strip(),
+            "message_id": str(message_id or "").strip(),
+            "ingress_id": str(ingress_id or "").strip(),
+            "text": str(text or ""),
+            "final": bool(final),
+            "seq": int(seq or 0),
+            "updated_at": occurred_at,
+        },
+    }
+
 
 def _required_text(value: Any, field: str) -> str:
     text = str(value or "").strip()
@@ -73,7 +126,9 @@ def _required_text(value: Any, field: str) -> str:
 
 __all__ = [
     "HARDWARE_DIALOGUE_CHANGED",
+    "HARDWARE_DIALOGUE_CHUNK",
     "HARDWARE_DIALOGUE_TOPIC",
     "HardwareDialogueChangedPublisher",
     "build_hardware_dialogue_changed_envelope",
+    "build_hardware_dialogue_chunk_envelope",
 ]

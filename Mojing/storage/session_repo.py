@@ -467,6 +467,9 @@ def _message_type(msg: dict[str, Any]) -> str:
     return role or "message"
 
 
+_FIRST_TOKEN_CONTEXT_PREFIX = "【已发送给用户的第一气泡，可以延续这条消息继续输出】"
+
+
 def _source_type(msg: dict[str, Any]) -> str | None:
     role = str(msg.get("role") or "").strip()
     if role == "user":
@@ -484,5 +487,9 @@ def _text_content(msg: dict[str, Any]) -> str | None:
     content = msg.get("content")
     if isinstance(content, str):
         text = content.strip()
+        if str(msg.get("role") or "").strip() == "assistant" and text.startswith(_FIRST_TOKEN_CONTEXT_PREFIX):
+            # First-token opener is a hidden LLM-only context marker. Persist only
+            # the user-visible opener text, never the internal control prefix.
+            text = text.removeprefix(_FIRST_TOKEN_CONTEXT_PREFIX).lstrip()
         return text or None
     return None
