@@ -57,7 +57,7 @@ App<IAppOption>({
       logout: () => {
         clearAuthSessionStorage()
       },
-      loginPagePath: '/pages/login/index',
+      loginPagePath: '/pages/phone-login/index',
     })
 
     // 仅冷启动进入 splash；从后台回前台不 reLaunch，避免中断当前页流程
