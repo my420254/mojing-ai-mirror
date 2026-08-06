@@ -20,6 +20,7 @@ export interface WsChunk {
   sessionId: string
   messageId: string
   text: string
+  userText: string
   final: boolean
   seq: number
   action: string

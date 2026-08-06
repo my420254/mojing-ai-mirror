@@ -38,9 +38,63 @@
     </view>
   </view>
 
+  <!-- 设备管理：仅设备控制，无对话 -->
+  <scroll-view
+    wx:if="{{type === 'device'}}"
+    scroll-y
+    class="device-control-page"
+    style="height: {{msgListHeightPx}}px;"
+  >
+    <view class="device-control__empty" wx:if="{{!deviceList.length}}">
+      <text class="device-control__empty-text">暂无设备，请先绑定魔镜</text>
+    </view>
+    <view
+      wx:for="{{deviceList}}"
+      wx:key="id"
+      class="device-card"
+      bindtap="goDeviceDetail"
+      data-name="{{item.name}}"
+      data-device-id="{{item.id}}"
+    >
+      <view class="device-card__top">
+        <view class="device-card__icon-ring">
+          <image class="device-card__spark" src="{{deviceSparkIcon}}" mode="aspectFit" />
+        </view>
+        <view class="device-card__title-row">
+          <text class="device-card__name">{{item.name}}</text>
+          <image
+            class="device-card__gear"
+            src="{{deviceGearIcon}}"
+            mode="aspectFit"
+            catchtap="goDeviceDetail"
+            data-name="{{item.name}}"
+            data-device-id="{{item.id}}"
+          />
+        </view>
+      </view>
+      <view wx:if="{{item.connected}}" class="device-card__bottom">
+        <view class="device-card__status device-card__status--on">
+          <view class="device-card__dot device-card__dot--on"></view>
+          <text class="device-card__status-text">已连接</text>
+        </view>
+      </view>
+      <view wx:else class="device-card__bottom device-card__bottom--split">
+        <view class="device-card__status device-card__status--off">
+          <view class="device-card__dot device-card__dot--off"></view>
+          <text class="device-card__status-text">未连接</text>
+        </view>
+        <view
+          class="device-card__connect"
+          catchtap="onDeviceConnect"
+          data-id="{{item.id}}"
+        >连接</view>
+      </view>
+    </view>
+  </scroll-view>
+
   <!-- 魔镜精灵：未登录 -->
   <view
-    wx:if="{{type === 'genie' && genieChatNeedLogin}}"
+    wx:elif="{{type === 'genie' && genieChatNeedLogin}}"
     class="chat-login-gate"
     style="height: {{msgListHeightPx}}px;"
   >

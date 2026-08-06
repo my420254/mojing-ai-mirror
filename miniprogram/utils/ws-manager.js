@@ -44,6 +44,7 @@ function normalizeMessageChunk(payload) {
     sessionId,
     messageId: stringValue(data.message_id || data.messageId),
     text: stringValue(data.text),
+    userText: stringValue(data.user_text || data.userText),
     final: Boolean(data.final),
     seq: Number(data.seq) || 0,
     action: stringValue(data.action),

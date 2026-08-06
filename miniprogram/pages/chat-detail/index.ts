@@ -72,6 +72,7 @@ interface MessageChunkEvent {
   sessionId: string
   messageId?: string
   text: string
+  userText?: string
   final: boolean
   seq?: number
 }
@@ -857,6 +858,10 @@ Page({
   _hardwareMsgKeys: new Set<string>(),
   /** 正在流式生成的硬件气泡 msgKey */
   _streamingHardwareKey: '',
+  /** 硬件本轮流式已累积文本（用于按换行实时切分气泡） */
+  _hardwareStreamText: '',
+  /** 本轮流式是否已展示用户问题气泡 */
+  _hardwareUserShown: false,
   /** WebSocket chunk 监听卸载函数 */
   _unsubscribeChunk: null as (() => void) | null,
   /** 上滑加载锁，防止并发 */
@@ -987,7 +992,7 @@ Page({
       messages,
       genieChatNeedLogin,
       historyLoading:
-        ((isGenie || type === 'device') && genieLoggedIn) ||
+        (isGenie && genieLoggedIn) ||
         (type === 'report' && Boolean(getAccessToken())),
       generationProgressCards,
       deviceList: [],
@@ -999,9 +1004,6 @@ Page({
     if (isGenie && genieLoggedIn) {
       this.startGenerationProgressSubscription()
       void this.loadChatHistoryForGenie()
-    }
-    if (type === 'device' && genieLoggedIn) {
-      void this.loadHardwareDialogueHistory()
     }
     // 深度报告：加载历史对话
     if (type === 'report' && getAccessToken()) {
@@ -1680,53 +1682,6 @@ Page({
     }
   },
 
-  /** Load the latest hardware dialogue projected by Agent into HotGo. */
-  async loadHardwareDialogueHistory() {
-    if (!getAccessToken()) {
-      this.setData({ historyLoading: false, messages: [] })
-      return
-    }
-    try {
-      const listRes = await ChatApi.listSessions(
-        { pageNo: 1, pageSize: 10, type: 1 },
-        { showLoading: false, showError: false, auth: true },
-      )
-      const sessionId = listRes.code === 0
-        ? (listRes.data?.list || []).find((item) => item.sessionId)?.sessionId || ''
-        : ''
-      if (!sessionId) {
-        this._historySessionId = ''
-        this.setData({ messages: [], historyLoading: false, hasMoreHistory: false })
-        return
-      }
-
-      this._historySessionId = sessionId
-      const histRes = await ChatApi.getHistory(
-        { sessionId, pageNo: 1, pageSize: 100 },
-        { showLoading: false, showError: false, auth: true },
-      )
-      if (histRes.code !== 0) {
-        this.setData({ historyLoading: false })
-        return
-      }
-
-      const chronological = [...(histRes.data?.list || [])].reverse()
-      const messages = withTimeDividers(
-        enrichAiBubbleFlags(mapHistoryVosToMessages(chronological), { genieSending: false }),
-      )
-      this.setData({
-        messages,
-        historyLoading: false,
-        historyPageNo: 1,
-        hasMoreHistory: false,
-        scrollToId: messages.length ? `msg-${messages.length - 1}` : '',
-      })
-    } catch (error) {
-      console.error('[chat-detail] loadHardwareDialogueHistory', error)
-      this.setData({ historyLoading: false })
-    }
-  },
-
   /** 上滑到顶部时加载更早的历史消息 */
   async onScrollToUpper() {
     if (this.data.type !== 'genie') return
@@ -1866,14 +1821,6 @@ Page({
         }
       }
     }
-    if (
-      this.data.type === 'device' &&
-      getAccessToken() &&
-      !alreadyVisible &&
-      !this.data.historyLoading
-    ) {
-      void this.loadHardwareDialogueHistory()
-    }
     const now = Date.now()
     if (now - this._lastDeviceSheetRefreshAt > 10000) {
       this._lastDeviceSheetRefreshAt = now
@@ -1903,7 +1850,7 @@ Page({
 
     // 连接 WebSocket，监听新消息推送
     console.log('[chat-detail onShow] type=', this.data.type, 'token存在=', !!getAccessToken())
-    if (getAccessToken() && (this.data.type === 'genie' || this.data.type === 'device')) {
+    if (getAccessToken() && this.data.type === 'genie') {
       if (!this._unsubscribeWs) {
         if (!wsManager.isActive()) {
           console.log('[chat-detail onShow] 开始连接 WebSocket')
@@ -1919,9 +1866,7 @@ Page({
       }
       wsManager.connect()
       this._flushRealtimeMessageSync()
-      if (this.data.type === 'genie') {
-        void this.refreshHardwareMessagesInGenie()
-      }
+      void this.refreshHardwareMessagesInGenie()
     }
   },
 
@@ -1936,8 +1881,6 @@ Page({
           if (this.data.type === 'genie') {
             await this.refreshMessagesIncremental()
             await this.refreshHardwareMessagesInGenie()
-          } else if (this.data.type === 'device') {
-            await this.loadHardwareDialogueHistory()
           }
         },
       })
@@ -1966,39 +1909,73 @@ Page({
     if (this._hardwareSessionId && sessionId !== this._hardwareSessionId) return
     if (!this._hardwareSessionId) this._hardwareSessionId = sessionId
 
-    const messages = (this.data.messages as ChatMessage[]).map((m) => ({ ...m }))
-    let idx = -1
-    if (this._streamingHardwareKey) {
-      idx = messages.findIndex((m) => m.msgKey === this._streamingHardwareKey)
+    this._hardwareStreamText += chunk.text || ''
+
+    // 与 App 端 SSE 流式一致：按换行实时切分成多个气泡
+    const parts = splitChatHistoryAiToBubbleTexts(this._hardwareStreamText)
+    const streamKey = this._streamingHardwareKey || `hw-stream-${Date.now()}`
+    this._streamingHardwareKey = streamKey
+
+    const base = (this.data.messages as ChatMessage[]).filter((m) => {
+      if (!m.msgKey) return true
+      return (
+        !m.msgKey.startsWith('hw-stream-') &&
+        !m.msgKey.startsWith('hw-bubble-') &&
+        !m.msgKey.startsWith('hw-user-')
+      )
+    })
+    const merged: ChatMessage[] = [...base]
+    this._hardwareMsgKeys.clear()
+    // 首片 chunk 携带用户消息：先渲染用户问题气泡，再开始 AI 流式
+    if (chunk.userText && !this._hardwareUserShown) {
+      const userKey = `hw-user-${sessionId.slice(0, 8)}`
+      this._hardwareMsgKeys.add(userKey)
+      this._hardwareUserShown = true
+      merged.push({
+        role: 'user' as const,
+        msgType: 'text' as const,
+        msgKey: userKey,
+        content: chunk.userText,
+        sentAtMs: Date.now(),
+      })
     }
-    if (idx < 0) {
-      const msgKey = `hw-stream-${Date.now()}`
-      this._streamingHardwareKey = msgKey
-      this._hardwareMsgKeys.add(msgKey)
-      messages.push({
+    if (parts.length === 0) {
+      // 还没有可见文本：先放一个空流式气泡占位
+      this._hardwareMsgKeys.add(streamKey)
+      merged.push({
         role: 'ai' as const,
         msgType: 'text' as const,
-        msgKey,
+        msgKey: streamKey,
         content: '',
         sentAtMs: Date.now(),
         showThinking: false,
         thinkingOpen: false,
       })
-      idx = messages.length - 1
-    }
-    const prev = messages[idx]
-    messages[idx] = {
-      ...prev,
-      content: String(prev.content || '') + (chunk.text || ''),
+    } else {
+      parts.forEach((part, i) => {
+        const isLast = i === parts.length - 1
+        const key = isLast ? streamKey : `hw-bubble-${i}-${sessionId.slice(0, 8)}`
+        this._hardwareMsgKeys.add(key)
+        merged.push({
+          role: 'ai' as const,
+          msgType: 'text' as const,
+          msgKey: key,
+          content: part,
+          sentAtMs: Date.now(),
+          showThinking: false,
+          thinkingOpen: false,
+        })
+      })
     }
     this.setData({
-      messages,
-      scrollToId: `msg-${messages.length - 1}`,
+      messages: enrichAiBubbleFlags(merged, { genieSending: false }),
+      scrollToId: `msg-${merged.length - 1}`,
     })
     if (chunk.final) {
+      this._hardwareStreamText = ''
       this._streamingHardwareKey = ''
-      const streamKey = messages[idx].msgKey
-      if (streamKey) this._hardwareMsgKeys.delete(streamKey)
+      this._hardwareUserShown = false
+      // 保留 _hardwareMsgKeys（含 hw-stream/hw-bubble 键），由 refresh 整体替换
       void this.refreshHardwareMessagesInGenie()
     }
   },
