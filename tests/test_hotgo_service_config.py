@@ -14,7 +14,7 @@ def test_hotgo_service_base_url_drives_all_internal_callbacks() -> None:
     with patch.dict("os.environ", {"HOTGO_SERVICE_BASE_URL": "http://hotgo-api/"}, clear=True):
         assert make_hotgo_agent_message_base_url() == "http://hotgo-api"
         assert make_device_command_url() == "http://hotgo-api/internal/agent/device-commands"
-        assert make_device_status_url() == "http://hotgo-api/app-api/agent/device/status"
+        assert make_device_status_url() == "http://hotgo-api/internal/agent/device-status"
 
 
 def test_explicit_device_url_can_override_hotgo_service_base_url() -> None:

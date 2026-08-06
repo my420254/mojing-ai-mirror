@@ -288,7 +288,7 @@ def make_device_command_timeout_s() -> float:
 
 
 def make_device_status_url() -> str:
-    return _make_hotgo_api_url("DEVICE_STATUS_API_URL", "/app-api/agent/device/status")
+    return _make_hotgo_api_url("DEVICE_STATUS_API_URL", "/internal/agent/device-status")
 
 
 def make_device_status_timeout_s() -> float:
