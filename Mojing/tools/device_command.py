@@ -415,8 +415,28 @@ def normalize_device_command(
     raw_command = str(command or "").strip()
     merged: dict[str, Any] = dict(params or {})
     merged = _coerce_numeric_fields(raw_command, merged)
+    merged = _swap_hardware_voice_color_temp_mode(raw_command, merged)
     merged = _apply_command_defaults(raw_command, merged)
     return raw_command, merged
+
+
+def _swap_hardware_voice_color_temp_mode(command: str, params: dict[str, Any]) -> dict[str, Any]:
+    """硬件语音侧暖/冷光参数对调（仅 light_color_temp 的 mode）。
+
+    固件自带 mode→percentage 解析表：warm=10、mixed=50、cool=100。
+    硬件语音要求 warm→100、cool→10（mixed 不变），因此下发前把 warm↔cool 互换；
+    percentage 为绝对值，不做任何处理。仅影响硬件语音（agent 工具）链路，
+    APP 端走 app API 的 CreateDeviceCommand，不受影响。
+    """
+    if command != "light_color_temp" or "mode" not in params:
+        return params
+    out = dict(params)
+    mode = str(out["mode"] or "").strip()
+    if mode == "warm":
+        out["mode"] = "cool"
+    elif mode == "cool":
+        out["mode"] = "warm"
+    return out
 
 
 def _coerce_numeric_fields(command: str, params: dict[str, Any]) -> dict[str, Any]:

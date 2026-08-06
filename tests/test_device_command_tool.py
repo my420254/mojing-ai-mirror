@@ -408,6 +408,22 @@ class DeviceCommandNormalizeTest(unittest.TestCase):
             )
         )
 
+    def test_hardware_voice_color_temp_swaps_warm_and_cool(self) -> None:
+        # 固件 mode→percentage：warm=10/mixed=50/cool=100；
+        # 硬件语音要求 warm→100、cool→10，故下发前 warm↔cool 对调，mixed/percentage 不变。
+        cmd, params = normalize_device_command("light_color_temp", {"mode": "warm"})
+        self.assertEqual(cmd, "light_color_temp")
+        self.assertEqual(params, {"mode": "cool"})
+
+        cmd, params = normalize_device_command("light_color_temp", {"mode": "cool"})
+        self.assertEqual(params, {"mode": "warm"})
+
+        cmd, params = normalize_device_command("light_color_temp", {"mode": "mixed"})
+        self.assertEqual(params, {"mode": "mixed"})
+
+        cmd, params = normalize_device_command("light_color_temp", {"percentage": 40})
+        self.assertEqual(params, {"percentage": 40})
+
     def test_current_defaults_only(self) -> None:
         self.assertEqual(normalize_device_command("volume_up", None)[1], {"step": 5})
         self.assertEqual(normalize_device_command("capture_photo", None)[1], {"quality": "medium"})
