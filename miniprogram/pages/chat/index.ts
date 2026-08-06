@@ -19,6 +19,7 @@ import {
   pickGenieSessionListPreview,
   pickLatestSendTimeRaw,
 } from '../../utils/genie-fab-messages'
+import { splitChatHistoryAiToBubbleTexts } from '../../utils/ai-protocol-stream'
 import { formatChatListTime, parseSendTimeToMs } from '../../utils/chat-list-time'
 import {
   computeGenieUnread,
@@ -229,6 +230,72 @@ const ASSETS = {
   userTabIcon: TAB_BAR_PROFILE_ICON,
 }
 
+/**
+ * 拉取硬件对话会话最新一条（type=1），用于合并进魔镜精灵行预览。
+ * 硬件对话与小程序端聊天同在魔镜精灵页展示，因此最新预览/时间应落在魔镜精灵行，
+ * 而非设备管理行。
+ */
+async function fetchHardwareDialoguePreview(): Promise<{
+  preview: string
+  activityMs: number
+} | null> {
+  /** 历史遗留：first-token 内部控制标记不应出现在列表预览 */
+  const FIRST_TOKEN_PREFIX = '【已发送给用户的第一气泡，可以延续这条消息继续输出】'
+  try {
+    if (!getAccessToken()) return null
+    const result = await ChatApi.listSessions(
+      { pageNo: 1, pageSize: 1, type: 1 },
+      { showLoading: false, showError: false, auth: true },
+    )
+    const latest = result.code === 0 ? result.data?.list?.[0] : undefined
+    if (!latest) return null
+    const last = latest.lastMessage
+    let rawContent = String(last?.content || '').trim()
+    if (rawContent.startsWith(FIRST_TOKEN_PREFIX)) {
+      rawContent = rawContent.slice(FIRST_TOKEN_PREFIX.length).trimStart()
+    }
+    let preview = ''
+    if (rawContent) {
+      // 与小程序端聊天预览一致：按协议切分，取最后一个气泡文本
+      const bubbles = splitChatHistoryAiToBubbleTexts(rawContent, last?.messageType)
+      const lastBubble = bubbles[bubbles.length - 1] || ''
+      preview = lastBubble.trim() || rawContent
+    }
+    if (!preview && last?.messageType === 'image') preview = '[图片]'
+    const activityRaw = last?.sendTime || latest.updateTime || latest.createTime
+    const activityMs = parseSendTimeToMs(activityRaw) ?? 0
+    return { preview: preview || '', activityMs }
+  } catch (e) {
+    console.error('[chat/index] fetchHardwareDialoguePreview', e)
+    return null
+  }
+}
+
+/**
+ * 魔镜精灵行 = 小程序端聊天 + 硬件对话 合并：
+ * 取两者最新活动时间对应的预览与时间，活动时间持久化到魔镜精灵 key（1）。
+ */
+function mergeGenieRowPreview(
+  appPreview: string,
+  appActivityMs: number,
+  appTimeStr: string,
+  hw: { preview: string; activityMs: number } | null,
+): { preview: string; activityMs: number; timeStr: string } {
+  const hwMs = hw?.activityMs ?? 0
+  if (hwMs > appActivityMs) {
+    return {
+      preview: hw?.preview || appPreview,
+      activityMs: hwMs,
+      timeStr: formatChatListTime(hwMs),
+    }
+  }
+  return {
+    preview: appPreview,
+    activityMs: appActivityMs,
+    timeStr: appTimeStr,
+  }
+}
+
 Page({
   data: {
     statusBarHeight: 0,
@@ -297,10 +364,12 @@ Page({
       if (!getAccessToken()) return
 
       void this.autoUnlockSkinDiaryIfHasRecords()
-      void this.silentRefreshDeviceRow()
 
       /** bustCache：避免与发消息前发起的 getHistory 请求去重，导致列表仍无最新一条、sendTime 为空 → 显示 -- */
-      const result = await loadGenieFabHistoryFull(true)
+      const [result, hw] = await Promise.all([
+        loadGenieFabHistoryFull(true),
+        fetchHardwareDialoguePreview(),
+      ])
       const rawDesc = result.rawListDesc
       let rawRows = (this.data.conversations as ChatRow[]) || []
       if (!rawRows.length) rawRows = readBaseChatRowsFromStore()
@@ -314,6 +383,25 @@ Page({
       if (!conv.length) return
 
       if (!rawDesc.length) {
+        // 无小程序端聊天历史时：若硬件对话有消息，预览仍应展示在魔镜精灵行
+        if (hw?.preview) {
+          const next = conv.map((row) =>
+            row.type === 'genie'
+              ? {
+                  ...row,
+                  message: hw.preview,
+                  time: hw.activityMs ? formatChatListTime(hw.activityMs) : '--',
+                  unread: false,
+                  unreadCount: 0,
+                  lastActivityMs: hw.activityMs,
+                }
+              : row,
+          )
+          if (hw.activityMs > 0) persistChatConversationActivity(1, hw.activityMs)
+          const sorted = sortConversationsByPinAndTime(next)
+          this.commitConversationsSorted(sorted)
+          return
+        }
         const next = conv.map((row) =>
           row.type === 'genie'
             ? { ...row, time: '--', unread: false, unreadCount: 0, lastActivityMs: 0 }
@@ -345,19 +433,20 @@ Page({
       const effectiveLastRead = lastRead || (rawDesc[0]?.messageId ?? '')
       const { unread, unreadCount } = computeGenieUnread(rawDesc, effectiveLastRead)
 
+      const merged = mergeGenieRowPreview(preview || '', genieActivityMs, timeStr, hw)
       const next = conv.map((row) => {
         if (row.type !== 'genie') return row
         return {
           ...row,
-          ...(preview ? { message: preview } : {}),
-          ...(timeStr ? { time: timeStr } : { time: '--' }),
+          ...(merged.preview ? { message: merged.preview } : {}),
+          ...(merged.timeStr ? { time: merged.timeStr } : { time: '--' }),
           unread,
           unreadCount,
-          lastActivityMs: genieActivityMs,
+          lastActivityMs: merged.activityMs,
         }
       })
-      if (genieActivityMs > 0) {
-        persistChatConversationActivity(1, genieActivityMs)
+      if (merged.activityMs > 0) {
+        persistChatConversationActivity(1, merged.activityMs)
       }
       const sorted = sortConversationsByPinAndTime(next)
       this.commitConversationsSorted(sorted)
@@ -373,7 +462,10 @@ Page({
     try {
       if (!getAccessToken()) return
 
-      const result = await loadGenieFabHistoryFull(true)
+      const [result, hw] = await Promise.all([
+        loadGenieFabHistoryFull(true),
+        fetchHardwareDialoguePreview(),
+      ])
       const rawDesc = result.rawListDesc
       const conv = this.data.conversations as ChatRow[]
       const view = this.data.conversationsView as ChatRow[]
@@ -382,23 +474,35 @@ Page({
       const viewIdx = view.findIndex((r) => r.type === 'genie')
       const current = conv[genieIdx]
 
-      // 无历史时重置为初始状态
+      // 无小程序端聊天历史时：硬件对话预览仍展示在魔镜精灵行；无硬件消息才重置为初始状态
       if (!rawDesc.length) {
         const defaultMsg = '已将「毛孔破译」和「成分检测」任务发给专属助手 ✨'
-        if (current.time === '--' && current.unreadCount === 0 && current.message === defaultMsg) return
+        const hwPreview = hw?.preview || ''
+        const hwMs = hw?.activityMs ?? 0
+        const newMessage = hwPreview || defaultMsg
+        const newTime = hwMs ? formatChatListTime(hwMs) : '--'
+        if (
+          current.message === newMessage &&
+          current.time === newTime &&
+          current.unreadCount === 0 &&
+          current.lastActivityMs === hwMs
+        ) {
+          return
+        }
         const u: Record<string, any> = {}
-        u[`conversations[${genieIdx}].message`] = defaultMsg
-        u[`conversations[${genieIdx}].time`] = '--'
+        u[`conversations[${genieIdx}].message`] = newMessage
+        u[`conversations[${genieIdx}].time`] = newTime
         u[`conversations[${genieIdx}].unread`] = false
         u[`conversations[${genieIdx}].unreadCount`] = 0
-        u[`conversations[${genieIdx}].lastActivityMs`] = 0
+        u[`conversations[${genieIdx}].lastActivityMs`] = hwMs
         if (viewIdx >= 0) {
-          u[`conversationsView[${viewIdx}].message`] = defaultMsg
-          u[`conversationsView[${viewIdx}].time`] = '--'
+          u[`conversationsView[${viewIdx}].message`] = newMessage
+          u[`conversationsView[${viewIdx}].time`] = newTime
           u[`conversationsView[${viewIdx}].unread`] = false
           u[`conversationsView[${viewIdx}].unreadCount`] = 0
-          u[`conversationsView[${viewIdx}].lastActivityMs`] = 0
+          u[`conversationsView[${viewIdx}].lastActivityMs`] = hwMs
         }
+        if (hwMs > 0) persistChatConversationActivity(1, hwMs)
         this.setData(u)
         return
       }
@@ -416,8 +520,10 @@ Page({
       const effectiveLastRead = lastRead || (rawDesc[0]?.messageId ?? '')
       const { unread, unreadCount } = computeGenieUnread(rawDesc, effectiveLastRead)
 
-      const newMessage = preview || current.message
-      const newTime = timeStr || '--'
+      const merged = mergeGenieRowPreview(preview, genieActivityMs, timeStr, hw)
+      const newMessage = merged.preview || current.message
+      const newTime = merged.timeStr || '--'
+      const newActivityMs = merged.activityMs
 
       // 快速短路：全部未变则零 setData
       if (
@@ -425,7 +531,7 @@ Page({
         current.time === newTime &&
         current.unread === unread &&
         current.unreadCount === unreadCount &&
-        current.lastActivityMs === genieActivityMs
+        current.lastActivityMs === newActivityMs
       ) {
         return
       }
@@ -447,46 +553,14 @@ Page({
         u[`conversations[${genieIdx}].unreadCount`] = unreadCount
         if (viewIdx >= 0) u[`conversationsView[${viewIdx}].unreadCount`] = unreadCount
       }
-      if (current.lastActivityMs !== genieActivityMs) {
-        u[`conversations[${genieIdx}].lastActivityMs`] = genieActivityMs
-        if (viewIdx >= 0) u[`conversationsView[${viewIdx}].lastActivityMs`] = genieActivityMs
-        if (genieActivityMs > 0) persistChatConversationActivity(1, genieActivityMs)
+      if (current.lastActivityMs !== newActivityMs) {
+        u[`conversations[${genieIdx}].lastActivityMs`] = newActivityMs
+        if (viewIdx >= 0) u[`conversationsView[${viewIdx}].lastActivityMs`] = newActivityMs
+        if (newActivityMs > 0) persistChatConversationActivity(1, newActivityMs)
       }
       this.setData(u)
     } catch (e) {
       console.error('[chat/index] silentRefreshGenieRow', e)
-    }
-  },
-
-  /** Refresh the device row from the latest projected hardware dialogue. */
-  async silentRefreshDeviceRow() {
-    try {
-      if (!getAccessToken()) return
-      const result = await ChatApi.listSessions(
-        { pageNo: 1, pageSize: 1, type: 1 },
-        { showLoading: false, showError: false, auth: true },
-      )
-      const latest = result.code === 0 ? result.data?.list?.[0] : undefined
-      if (!latest) return
-
-      const rows = (this.data.conversations as ChatRow[]).map((row) => ({ ...row }))
-      const index = rows.findIndex((row) => row.type === 'device')
-      if (index < 0) return
-      const last = latest.lastMessage
-      const preview = String(last?.content || '').trim() ||
-        (last?.messageType === 'image' ? '[图片]' : rows[index].message)
-      const activityRaw = last?.sendTime || latest.updateTime || latest.createTime
-      const activityMs = parseSendTimeToMs(activityRaw) ?? 0
-      rows[index] = {
-        ...rows[index],
-        message: preview,
-        time: activityMs ? formatChatListTime(activityMs) : rows[index].time,
-        lastActivityMs: activityMs || rows[index].lastActivityMs,
-      }
-      if (activityMs > 0) persistChatConversationActivity(3, activityMs)
-      this.commitConversationsSorted(sortConversationsByPinAndTime(rows))
-    } catch (error) {
-      console.error('[chat/index] silentRefreshDeviceRow', error)
     }
   },
 
@@ -557,13 +631,11 @@ Page({
         void fetchAndPromptAccountCancellationIfNeeded()
       }
       void this.silentRefreshGenieRow()
-      void this.silentRefreshDeviceRow()
       // 连接 WebSocket，监听新消息推送
       wsManager.connect()
       if (!this._unsubscribeWs) {
         this._unsubscribeWs = wsManager.onNewMessage(() => {
           void this.silentRefreshGenieRow()
-          void this.silentRefreshDeviceRow()
           void this.syncReportEntryLockState()
           void this.autoUnlockSkinDiaryIfHasRecords()
         })

@@ -86,6 +86,9 @@ import { unlockSkinDiaryTabBar } from '../../utils/skin-diary-tab'
 /** 与 pages/chat/index 一致，用于 /chat/history */
 const MOJING_CHAT_SESSION_STORAGE_KEY = 'mojing-chat-active-session-id'
 
+/** 魔镜精灵页消息缓存：进入页面先渲染缓存再后台刷新，避免每次都要等接口返回 */
+const GENIE_MESSAGES_CACHE_KEY = 'mojing-genie-messages-cache'
+
 /** 与 index.scss .chat-page__nav 区域一致，用于从屏幕高度扣减 */
 const CHAT_DETAIL_NAV_BAR_PX = 60
 /** 有待传图时 .input-bar 上白边 12，与 wxml 仅此时非 input-bar--tight 一致 */
@@ -426,6 +429,36 @@ interface ChatMessage {
   timeLabel?: string
   /** 魔镜流式：占位/思考块内展示「魔镜正在思考」灰气泡（Figma 1613:3964） */
   mirrorThinkingUi?: boolean
+}
+
+interface GenieMessagesCache {
+  savedAt: number
+  messages: ChatMessage[]
+}
+
+/** 读取魔镜精灵页消息缓存：只要有缓存就先渲染（新旧都行），后台始终会刷新 */
+function readGenieMessagesCache(): GenieMessagesCache | null {
+  try {
+    const raw = wx.getStorageSync(GENIE_MESSAGES_CACHE_KEY)
+    if (!raw || typeof raw !== 'object') return null
+    const c = raw as GenieMessagesCache
+    if (!Array.isArray(c.messages) || !c.messages.length) return null
+    return c
+  } catch {
+    return null
+  }
+}
+
+/** 写入魔镜精灵页消息缓存（含时间分隔，恢复时可直接渲染） */
+function writeGenieMessagesCache(messages: ChatMessage[]) {
+  try {
+    wx.setStorageSync(GENIE_MESSAGES_CACHE_KEY, {
+      savedAt: Date.now(),
+      messages,
+    })
+  } catch {
+    /* ignore */
+  }
 }
 
 type GenerationProgressKind = 'deep-report' | 'skin-diary' | 'skincare-cabinet'
@@ -862,10 +895,14 @@ Page({
   _hardwareStreamText: '',
   /** 本轮流式是否已展示用户问题气泡 */
   _hardwareUserShown: false,
+  /** 首次全量加载期间硬件流式结束触发的刷新被跳过时，标记加载结束后补刷一次 */
+  _hardwareRefreshQueued: false,
   /** WebSocket chunk 监听卸载函数 */
   _unsubscribeChunk: null as (() => void) | null,
   /** 上滑加载锁，防止并发 */
   _loadingMoreLock: false,
+  /** 首次全量历史加载进行中（缓存秒开后后台并行刷新），期间跳过增量刷新避免重复请求 */
+  _historyLoadInFlight: null as Promise<void> | null,
   _unsubscribeTaskRealtime: null as (() => void) | null,
   _generationProgressAnimateTimer: 0,
   _cabinetCompletedProgressTimer: 0,
@@ -1592,93 +1629,129 @@ Page({
   async loadChatHistoryForGenie() {
     console.log('开始拉取历史记录')
     const loadStartedAt = Date.now()
-    try {
-      let sessionId = ''
+    const loadPromise = (async () => {
       try {
-        const s = wx.getStorageSync(MOJING_CHAT_SESSION_STORAGE_KEY)
-        if (typeof s === 'string' && s) sessionId = s
-      } catch {
-        /* ignore */
-      }
+        // 1) 先渲染本地缓存（若有）：首屏秒开，随后后台并行刷新
+        const cached = readGenieMessagesCache()
+        if (cached?.messages?.length) {
+          this.setData({
+            messages: cached.messages,
+            historyLoading: false,
+            scrollToId: `msg-${cached.messages.length - 1}`,
+          })
+        } else {
+          this.setData({ historyLoading: true })
+        }
 
-      if (!sessionId) {
-        const listRes = await ChatApi.listSessions(
-          { pageNo: 1, pageSize: 10, type: 0 },
-          { showLoading: false, showError: false, auth: true },
-        )
-        if (listRes.code === 0 && listRes.data?.list?.length) {
-          const first = listRes.data.list.find((x) => x.sessionId)
-          sessionId = first?.sessionId || ''
-          if (sessionId) {
-            try {
-              wx.setStorageSync(MOJING_CHAT_SESSION_STORAGE_KEY, sessionId)
-            } catch {
-              /* ignore */
+        let sessionId = ''
+        try {
+          const s = wx.getStorageSync(MOJING_CHAT_SESSION_STORAGE_KEY)
+          if (typeof s === 'string' && s) sessionId = s
+        } catch {
+          /* ignore */
+        }
+
+        if (!sessionId) {
+          const listRes = await ChatApi.listSessions(
+            { pageNo: 1, pageSize: 10, type: 0 },
+            { showLoading: false, showError: false, auth: true },
+          )
+          if (listRes.code === 0 && listRes.data?.list?.length) {
+            const first = listRes.data.list.find((x) => x.sessionId)
+            sessionId = first?.sessionId || ''
+            if (sessionId) {
+              try {
+                wx.setStorageSync(MOJING_CHAT_SESSION_STORAGE_KEY, sessionId)
+              } catch {
+                /* ignore */
+              }
             }
           }
         }
-      }
 
-      if (!sessionId) {
-        console.warn('[chat-detail] 无可用 sessionId，展示空会话')
-        this.setData({ historyLoading: false })
-        this._tryConsumeSkincareRecognizePendingImage()
-        return
-      }
+        if (!sessionId) {
+          console.warn('[chat-detail] 无可用 sessionId，展示空会话')
+          this.setData({ historyLoading: false })
+          this._tryConsumeSkincareRecognizePendingImage()
+          return
+        }
 
-      this._historySessionId = sessionId
+        this._historySessionId = sessionId
 
-      const histRes = await ChatApi.getHistory(
-        { sessionId, pageNo: 1, pageSize: 40 },
-        { showLoading: false, showError: false, auth: true },
-      )
+        // 2) 小程序端聊天历史 + 硬件对话历史并行拉取，一次合并渲染
+        const [histRes, hwRes] = await Promise.all([
+          ChatApi.getHistory(
+            { sessionId, pageNo: 1, pageSize: 40 },
+            { showLoading: false, showError: false, auth: true },
+          ),
+          this._fetchHardwareDialogueHistory(),
+        ])
 
-      if (histRes.code !== 0) {
-        console.warn('[chat-detail] getHistory 业务码非 0', histRes.code, histRes.msg)
-        this.setData({ historyLoading: false, hasMoreHistory: false })
-        this._tryConsumeSkincareRecognizePendingImage()
-        return
-      }
+        if (this._isUnloading) return
 
-      const list = histRes.data?.list
-      const total = histRes.data?.total ?? 0
-      if (!list?.length) {
-        console.log('[chat-detail] 历史为空')
-        this.setData({ historyLoading: false, hasMoreHistory: false })
-        this._tryConsumeSkincareRecognizePendingImage()
-        return
-      }
+        // 若在本次拉取「开始之后」用户点了发送，则本段异步结束时不得覆盖流式界面
+        if (this._genieLastSendAt > loadStartedAt) {
+          console.warn(
+            '[chat-detail] 跳过本次 getHistory 的 setData（发送晚于本次拉取开始，避免覆盖流式结果）；发送结束后会再拉一次',
+          )
+          this.setData({ historyLoading: false })
+          return
+        }
 
-      // 若在本次拉取「开始之后」用户点了发送，则本段异步结束时不得覆盖流式界面
-      if (this._genieLastSendAt > loadStartedAt) {
-        console.warn(
-          '[chat-detail] 跳过本次 getHistory 的 setData（发送晚于本次拉取开始，避免覆盖流式结果）；发送结束后会再拉一次',
+        const list = histRes.code === 0 ? histRes.data?.list : undefined
+        const total = histRes.data?.total ?? 0
+        const appMessages: ChatMessage[] = []
+        if (list?.length) {
+          // 后端按 sendTime 倒序分页，前端按聊天时间正序展示（上旧下新）
+          const chronological = [...list].reverse()
+          appMessages.push(
+            ...applyFirstAiWelcomeNickname(mapHistoryVosToMessages(chronological)),
+          )
+        }
+        const newest = list?.[0]
+        if (newest?.messageId) {
+          setGenieLastReadMessageId(newest.messageId)
+        }
+
+        // 硬件会话合并
+        this._hardwareSessionId = hwRes.sessionId
+        this._hardwareMsgKeys = hwRes.msgKeys
+
+        // 3) App + 硬件合并后只渲染最近 50 条，正序 + 时间分隔
+        const merged = [...appMessages, ...hwRes.messages].slice(-50)
+        const messages = withTimeDividers(
+          enrichAiBubbleFlags(merged, { genieSending: false }),
         )
-        this.setData({ historyLoading: false })
-        return
-      }
 
-      // 后端按 sendTime 倒序分页，前端按聊天时间正序展示（上旧下新）
-      const chronological = [...list].reverse()
-      const rawMessages = applyFirstAiWelcomeNickname(mapHistoryVosToMessages(chronological))
-      const messages = withTimeDividers(enrichAiBubbleFlags(rawMessages, { genieSending: false }))
-      const newest = list[0]
-      if (newest?.messageId) {
-        setGenieLastReadMessageId(newest.messageId)
+        this.setData({
+          messages,
+          historyLoading: false,
+          historyPageNo: 1,
+          hasMoreHistory: 1 * 40 < total,
+          scrollToId: messages.length ? `msg-${messages.length - 1}` : '',
+        })
+        writeGenieMessagesCache(messages)
+        this._tryConsumeSkincareRecognizePendingImage()
+      } catch (e) {
+        console.error('[chat-detail] loadChatHistoryForGenie 异常', e)
+        this.setData({ historyLoading: false })
+        this._tryConsumeSkincareRecognizePendingImage()
       }
-      const hasMore = 1 * 40 < total
-      this.setData({
-        messages,
-        historyLoading: false,
-        historyPageNo: 1,
-        hasMoreHistory: hasMore,
-        scrollToId: messages.length ? `msg-${messages.length - 1}` : '',
-      })
-      this._tryConsumeSkincareRecognizePendingImage()
-    } catch (e) {
-      console.error('[chat-detail] loadChatHistoryForGenie 异常', e)
-      this.setData({ historyLoading: false })
-      this._tryConsumeSkincareRecognizePendingImage()
+    })()
+    this._historyLoadInFlight = loadPromise
+    try {
+      await loadPromise
+    } finally {
+      if (this._historyLoadInFlight === loadPromise) {
+        this._historyLoadInFlight = null
+        // 首次加载期间到达的实时消息（闸门处于 blocked）：加载完成后补一次增量同步
+        this._flushRealtimeMessageSync()
+        // 加载期间硬件流式结束被跳过的刷新：补刷一次，拉取最新硬件消息
+        if (this._hardwareRefreshQueued) {
+          this._hardwareRefreshQueued = false
+          void this.refreshHardwareMessagesInGenie()
+        }
+      }
     }
   },
 
@@ -1874,7 +1947,10 @@ Page({
     if (!this._messageSyncGate) {
       this._messageSyncGate = createDeferredMessageSync({
         isBlocked: () => Boolean(
-          this.data.genieSending || this._activeSseTask || this._activeAiStream,
+          this.data.genieSending ||
+          this._activeSseTask ||
+          this._activeAiStream ||
+          this._historyLoadInFlight,
         ),
         sync: async () => {
           if (this._isUnloading) return
@@ -1980,9 +2056,21 @@ Page({
     }
   },
 
-  /** 拉取最新硬件会话消息，整体替换魔镜精灵页底部的硬件消息区 */
-  async refreshHardwareMessagesInGenie() {
-    if (this._isUnloading || this.data.type !== 'genie' || !getAccessToken()) return
+  /**
+   * 拉取最新硬件会话历史（type=1），返回正序消息与 msgKey 集合。
+   * 供首次全量加载（与 App 历史并行）与停留期间的增量替换共用。
+   */
+  async _fetchHardwareDialogueHistory(): Promise<{
+    sessionId: string
+    messages: ChatMessage[]
+    msgKeys: Set<string>
+  }> {
+    const empty = {
+      sessionId: '',
+      messages: [] as ChatMessage[],
+      msgKeys: new Set<string>(),
+    }
+    if (!getAccessToken()) return empty
     try {
       const listRes = await ChatApi.listSessions(
         { pageNo: 1, pageSize: 5, type: 1 },
@@ -1992,11 +2080,41 @@ Page({
         (s: { sessionId?: string }) => s.sessionId,
       )
       const target = sessions[0]
-      if (!target) {
+      if (!target) return empty
+      const sessionId = String(target.sessionId)
+      const histRes = await ChatApi.getHistory(
+        { sessionId, pageNo: 1, pageSize: 100 },
+        { showLoading: false, showError: false, auth: true },
+      )
+      const chronological = (histRes.data?.list || []).slice().reverse()
+      const hwMessages = mapHistoryVosToMessages(chronological)
+      const msgKeys = new Set<string>()
+      for (const m of hwMessages) {
+        if (m.msgKey) msgKeys.add(m.msgKey)
+      }
+      return { sessionId, messages: hwMessages, msgKeys }
+    } catch (error) {
+      console.error('[chat-detail] _fetchHardwareDialogueHistory', error)
+      return empty
+    }
+  },
+
+  /** 拉取最新硬件会话消息，整体替换魔镜精灵页底部的硬件消息区 */
+  async refreshHardwareMessagesInGenie() {
+    if (this._isUnloading || this.data.type !== 'genie' || !getAccessToken()) return
+    // 首次全量加载进行中时跳过：loadChatHistoryForGenie 已并行拉取并整体渲染；
+    // 若此时有流式刚结束（chunk.final），标记加载结束后补刷，避免覆盖掉刚流式出来的消息
+    if (this._historyLoadInFlight) {
+      this._hardwareRefreshQueued = true
+      return
+    }
+    try {
+      const res = await this._fetchHardwareDialogueHistory()
+      if (!res.sessionId) {
         if (this._hardwareSessionId) {
           this._hardwareSessionId = ''
           const oldKeys = new Set(this._hardwareMsgKeys)
-          this._hardwareMsgKeys.clear()
+          this._hardwareMsgKeys = new Set<string>()
           const messages = (this.data.messages as ChatMessage[]).filter(
             (m) => !m.msgKey || !oldKeys.has(m.msgKey),
           )
@@ -2004,23 +2122,13 @@ Page({
         }
         return
       }
-      this._hardwareSessionId = String(target.sessionId)
-      const histRes = await ChatApi.getHistory(
-        { sessionId: this._hardwareSessionId, pageNo: 1, pageSize: 100 },
-        { showLoading: false, showError: false, auth: true },
-      )
-      const chronological = (histRes.data?.list || []).slice().reverse()
-      const hwMessages = mapHistoryVosToMessages(chronological)
+      this._hardwareSessionId = res.sessionId
       const oldKeys = new Set(this._hardwareMsgKeys)
       const base = (this.data.messages as ChatMessage[]).filter(
         (m) => !m.msgKey || !oldKeys.has(m.msgKey),
       )
-      this._hardwareMsgKeys.clear()
-      const merged = [...base]
-      for (const m of hwMessages) {
-        if (m.msgKey) this._hardwareMsgKeys.add(m.msgKey)
-        merged.push(m)
-      }
+      this._hardwareMsgKeys = res.msgKeys
+      const merged = [...base, ...res.messages]
       this.setData({
         messages: merged,
         scrollToId: merged.length ? `msg-${merged.length - 1}` : '',
@@ -2073,6 +2181,10 @@ Page({
       this._keyboardHeightHandler = null
     }
     this._teardownRealtimeListeners()
+    // 离开页面时缓存当前消息，再次进入可先渲染缓存再后台刷新
+    if (this.data.type === 'genie') {
+      writeGenieMessagesCache(this.data.messages as ChatMessage[])
+    }
     if (!leavingForGenerationProgress && this.data.type === 'genie' && getAccessToken()) {
       void this.syncGenieLastReadFromServer()
     }
@@ -2140,6 +2252,8 @@ Page({
    */
   async refreshMessagesIncremental() {
     if (this.data.genieSending || this._activeSseTask || this._activeAiStream) return
+    // 首次全量加载进行中时跳过：loadChatHistoryForGenie 已并行拉取并整体渲染
+    if (this._historyLoadInFlight) return
     if (!getAccessToken()) return
 
     try {
