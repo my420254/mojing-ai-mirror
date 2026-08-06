@@ -90,6 +90,23 @@ class DeviceStatusToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("灯光亮度 2%", payload["user_visible_summary"])
         self.assertIn("色温 3%", payload["user_visible_summary"])
 
+    async def test_uuid_device_id_is_sent_as_is(self) -> None:
+        requests: list[dict] = []
+        fake_httpx = _fake_httpx(
+            requests,
+            lambda body: {"fieldValue": 62},
+        )
+        tool = DeviceStatusTool(api_url="https://example.test/agent/device/status")
+        tool.set_context(device_id="a8279cee-cf03-48fb-9ffd-4ec06aa76cae")
+
+        with patch.dict(sys.modules, {"httpx": fake_httpx}):
+            result = await tool.execute(field="battery_level")
+
+        payload = json.loads(result.content)
+        self.assertTrue(payload["ok"])
+        self.assertEqual(requests[0]["json"]["deviceId"], "a8279cee-cf03-48fb-9ffd-4ec06aa76cae")
+        self.assertEqual(payload["field_value"], 62)
+
 
 def _fake_httpx(requests: list[dict], payload_for_body):
     class _Response:

@@ -286,13 +286,11 @@ def _all_fields_summary(all_fields: dict[str, Any]) -> str:
     return "设备状态：" + "，".join(parts) + "。"
 
 
-def _coerce_device_id(value: int | str | None) -> int | None:
+def _coerce_device_id(value: int | str | None) -> str | None:
     if value is None or str(value).strip() == "":
         return None
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return None
+    # 后端设备 ID 为 UUID 字符串（HotGo），保留原样，不做 int 强转
+    return str(value).strip()
 
 
 def _failure_result(
