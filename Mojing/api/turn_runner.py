@@ -161,6 +161,7 @@ async def _run_main_turn(
                 _chunk_publisher,
                 user_id=tenant_key,
                 session_id=session_key,
+                user_text=message,
                 device_id=str(device_id or ""),
                 message_id=str(message_id or ""),
                 ingress_id=str(ingress_id or ""),
@@ -438,6 +439,7 @@ class _HardwareChunkBatcher:
         *,
         user_id: str,
         session_id: str,
+        user_text: str = "",
         device_id: str = "",
         message_id: str = "",
         ingress_id: str = "",
@@ -453,11 +455,13 @@ class _HardwareChunkBatcher:
             "ingress_id": ingress_id,
             "trace_id": ingress_id or message_id or "",
         }
+        self._user_text = str(user_text or "")
         self._buf: list[str] = []
         self._last_flush = time.monotonic()
         self._interval_s = interval_s
         self._max_chars = max_chars
         self._seq = 0
+        self._started = False
 
     def feed(self, token: str) -> None:
         if not token:
@@ -475,13 +479,17 @@ class _HardwareChunkBatcher:
         if not text and not final:
             return
         self._seq += 1
+        fields = {
+            **self._fields,
+            "text": text,
+            "final": final,
+            "seq": self._seq,
+        }
+        if not self._started:
+            fields["user_text"] = self._user_text
+            self._started = True
         try:
-            self._publisher.publish_chunk(
-                **self._fields,
-                text=text,
-                final=final,
-                seq=self._seq,
-            )
+            self._publisher.publish_chunk(**fields)
         except Exception as exc:
             logger.warning(
                 "hardware dialogue chunk publish failed: session={} err={}",
