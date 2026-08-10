@@ -340,26 +340,18 @@ async def _run_main_turn(
         main_reply = "".join(reply_parts)
         if not main_completed and main_reply:
             loop.messages.append(AssistantMessage(main_reply))
-        if chunk_batcher is not None:
-            chunk_batcher.flush(final=True)
-
-        turn_saved = False
-        try:
-            await asyncio.shield(c.sessions.save_turn(session_key, tenant_key, messages_before))
-            turn_saved = True
-        except Exception as e:
-            logger.warning("save_turn 失败：{}", e)
-
-        if turn_saved and capabilities.device_enabled and capabilities.prompt_surface == "device":
-            await _publish_hardware_dialogue_changed(
-                c,
-                user_id=tenant_key,
-                session_id=session_key,
-                device_id=str(device_id or ""),
-                device_code=str(device_code or ""),
-                message_id=str(message_id or ""),
-                ingress_id=str(ingress_id or ""),
-            )
+        turn_saved = await _finalize_hardware_turn(
+            c,
+            chunk_batcher=chunk_batcher,
+            session_key=session_key,
+            tenant_key=tenant_key,
+            messages_before=messages_before,
+            capabilities=capabilities,
+            device_id=str(device_id or ""),
+            device_code=str(device_code or ""),
+            message_id=str(message_id or ""),
+            ingress_id=str(ingress_id or ""),
+        )
 
         visible_reply = join_first_token_reply(opener_text, main_reply)
         if (
@@ -423,6 +415,53 @@ async def _publish_hardware_dialogue_changed(c: Any, **fields: str) -> None:
             fields.get("session_id", ""),
             exc,
         )
+
+
+async def _finalize_hardware_turn(
+    c: Any,
+    *,
+    chunk_batcher: Any | None,
+    session_key: str,
+    tenant_key: str,
+    messages_before: int,
+    capabilities: Any,
+    device_id: str = "",
+    device_code: str = "",
+    message_id: str = "",
+    ingress_id: str = "",
+) -> bool:
+    """Persist a turn before telling realtime clients that the stream is final.
+
+    ``messages.chunk(final=true)`` makes the mini-program replace its temporary
+    bubbles with authoritative history. Emitting it before ``save_turn`` opens
+    a race where that history is still stale and the visible bubbles disappear.
+    The changed event remains success-only because it promises durable data.
+    """
+
+    turn_saved = False
+    try:
+        await asyncio.shield(c.sessions.save_turn(session_key, tenant_key, messages_before))
+        turn_saved = True
+    except Exception as e:
+        logger.warning("save_turn 失败：{}", e)
+
+    # Always terminate the realtime stream, but only after the persistence
+    # attempt has completed. On failure the client keeps its temporary bubbles;
+    # no messages.changed event is emitted with a false durability promise.
+    if chunk_batcher is not None:
+        chunk_batcher.flush(final=True)
+
+    if turn_saved and capabilities.device_enabled and capabilities.prompt_surface == "device":
+        await _publish_hardware_dialogue_changed(
+            c,
+            user_id=tenant_key,
+            session_id=session_key,
+            device_id=device_id,
+            device_code=device_code,
+            message_id=message_id,
+            ingress_id=ingress_id,
+        )
+    return turn_saved
 
 
 class _HardwareChunkBatcher:
