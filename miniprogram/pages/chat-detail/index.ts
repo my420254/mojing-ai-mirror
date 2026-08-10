@@ -41,6 +41,10 @@ import {
   type DeferredMessageSync,
 } from '../../utils/deferred-message-sync'
 import {
+  createLatestRequestGuard,
+  shouldApplyHardwareHistory,
+} from '../../utils/hardware-dialogue-refresh'
+import {
   createDeferredTaskSync,
   type DeferredTaskSync,
 } from '../../utils/deferred-task-sync'
@@ -76,6 +80,14 @@ interface MessageChunkEvent {
   final: boolean
   seq?: number
 }
+
+interface HardwareHistoryFetchResult {
+  ok: boolean
+  sessionFound: boolean
+  sessionId: string
+  messages: ChatMessage[]
+  msgKeys: Set<string>
+}
 import {
   buildCompletedProgressViewKeys,
   hasViewedCompletedProgress,
@@ -108,6 +120,8 @@ const MSG_LIST_STRIP_FUDGE_PX = 0
 /** 最新消息与输入区/键盘间距：用列表末尾占位 height 控制（非 .msg-list 底 padding 白条） */
 const MSG_LIST_TAIL_GAP_BASE_PX = 14
 const MSG_LIST_TAIL_GAP_KEYBOARD_EXTRA_PX = 22
+/** messages.changed 丢失时的兜底等待；Agent 修复后 final 发出前已完成落库 */
+const HARDWARE_HISTORY_FALLBACK_DELAY_MS = 2500
 
 function computeMsgListTailGapPx(keyboardBottomPx: number): number {
   const kb = keyboardBottomPx || 0
@@ -893,8 +907,16 @@ Page({
   _streamingHardwareKey: '',
   /** 硬件本轮流式已累积文本（用于按换行实时切分气泡） */
   _hardwareStreamText: '',
-  /** 本轮流式是否已展示用户问题气泡 */
-  _hardwareUserShown: false,
+  /** 本轮硬件用户文本；每个 chunk 重绘时都要重新放回用户气泡 */
+  _hardwareUserText: '',
+  /** final 已到达但尚未收到落库后的 messages.changed */
+  _hardwareAwaitingPersistence: false,
+  /** 最近一片硬件 chunk 到达时间，防止首屏旧请求覆盖新流式 */
+  _hardwareLastChunkAt: 0,
+  /** messages.changed 丢失时的延迟历史刷新 */
+  _hardwareRefreshFallbackTimer: 0,
+  /** 只允许最新的历史请求写回页面 */
+  _hardwareRefreshGuard: createLatestRequestGuard(),
   /** 首次全量加载期间硬件流式结束触发的刷新被跳过时，标记加载结束后补刷一次 */
   _hardwareRefreshQueued: false,
   /** WebSocket chunk 监听卸载函数 */
@@ -979,6 +1001,13 @@ Page({
   },
 
   onLoad(options: Record<string, string>) {
+    this._isUnloading = false
+    this._hardwareRefreshGuard.invalidate()
+    this._clearHardwareRefreshFallback()
+    this._hardwareAwaitingPersistence = false
+    this._hardwareLastChunkAt = 0
+    this._hardwareStreamText = ''
+    this._hardwareUserText = ''
     // 开发阶段开启 SSE 首 Token 延迟诊断（上线前可删除此行）
     sseDiag.enable()
     const type = (options.type || 'genie') as string
@@ -1507,6 +1536,8 @@ Page({
 
   onUnload() {
     this._isUnloading = true
+    this._clearHardwareRefreshFallback()
+    this._hardwareRefreshGuard.invalidate()
     this.stopGenerationProgressSubscription()
     wx.hideToast()
     try {
@@ -1689,10 +1720,14 @@ Page({
 
         if (this._isUnloading) return
 
-        // 若在本次拉取「开始之后」用户点了发送，则本段异步结束时不得覆盖流式界面
-        if (this._genieLastSendAt > loadStartedAt) {
+        // 若在本次拉取后开始了 App/Hardware 流式，旧历史不得覆盖实时气泡。
+        if (
+          this._genieLastSendAt > loadStartedAt ||
+          this._hardwareLastChunkAt > loadStartedAt ||
+          this._hardwareAwaitingPersistence
+        ) {
           console.warn(
-            '[chat-detail] 跳过本次 getHistory 的 setData（发送晚于本次拉取开始，避免覆盖流式结果）；发送结束后会再拉一次',
+            '[chat-detail] 跳过本次 getHistory 的 setData（避免覆盖流式结果）；落库通知后会再拉一次',
           )
           this.setData({ historyLoading: false })
           return
@@ -1713,12 +1748,19 @@ Page({
           setGenieLastReadMessageId(newest.messageId)
         }
 
+        // 硬件历史请求失败时保留已渲染的本地缓存，不把「失败」当成「空历史」。
+        if (!hwRes.ok && cached?.messages?.length) {
+          this.setData({ historyLoading: false })
+          return
+        }
+
         // 硬件会话合并
-        this._hardwareSessionId = hwRes.sessionId
-        this._hardwareMsgKeys = hwRes.msgKeys
+        const hardwareMessages = hwRes.ok && hwRes.sessionFound ? hwRes.messages : []
+        this._hardwareSessionId = hwRes.ok && hwRes.sessionFound ? hwRes.sessionId : ''
+        this._hardwareMsgKeys = hwRes.ok && hwRes.sessionFound ? hwRes.msgKeys : new Set<string>()
 
         // 3) App + 硬件合并后只渲染最近 50 条，正序 + 时间分隔
-        const merged = [...appMessages, ...hwRes.messages].slice(-50)
+        const merged = [...appMessages, ...hardwareMessages].slice(-50)
         const messages = withTimeDividers(
           enrichAiBubbleFlags(merged, { genieSending: false }),
         )
@@ -1928,7 +1970,11 @@ Page({
         if (!wsManager.isActive()) {
           console.log('[chat-detail onShow] 开始连接 WebSocket')
         }
-        this._unsubscribeWs = wsManager.onNewMessage(() => {
+        this._unsubscribeWs = wsManager.onNewMessage((event) => {
+          if (event.action === 'hardware_dialogue_changed') {
+            this._hardwareAwaitingPersistence = false
+            this._clearHardwareRefreshFallback()
+          }
           this._requestRealtimeMessageSync()
         })
         if (!this._unsubscribeChunk) {
@@ -1985,7 +2031,12 @@ Page({
     if (this._hardwareSessionId && sessionId !== this._hardwareSessionId) return
     if (!this._hardwareSessionId) this._hardwareSessionId = sessionId
 
+    this._hardwareAwaitingPersistence = true
+    this._hardwareLastChunkAt = Date.now()
     this._hardwareStreamText += chunk.text || ''
+    if (chunk.userText && !this._hardwareUserText) {
+      this._hardwareUserText = chunk.userText
+    }
 
     // 与 App 端 SSE 流式一致：按换行实时切分成多个气泡
     const parts = splitChatHistoryAiToBubbleTexts(this._hardwareStreamText)
@@ -2002,16 +2053,15 @@ Page({
     })
     const merged: ChatMessage[] = [...base]
     this._hardwareMsgKeys.clear()
-    // 首片 chunk 携带用户消息：先渲染用户问题气泡，再开始 AI 流式
-    if (chunk.userText && !this._hardwareUserShown) {
+    // 每片 chunk 都会先移除上一帧的 hw-* 气泡，因此用户气泡也必须每次放回。
+    if (this._hardwareUserText) {
       const userKey = `hw-user-${sessionId.slice(0, 8)}`
       this._hardwareMsgKeys.add(userKey)
-      this._hardwareUserShown = true
       merged.push({
         role: 'user' as const,
         msgType: 'text' as const,
         msgKey: userKey,
-        content: chunk.userText,
+        content: this._hardwareUserText,
         sentAtMs: Date.now(),
       })
     }
@@ -2050,27 +2100,42 @@ Page({
     if (chunk.final) {
       this._hardwareStreamText = ''
       this._streamingHardwareKey = ''
-      this._hardwareUserShown = false
-      // 保留 _hardwareMsgKeys（含 hw-stream/hw-bubble 键），由 refresh 整体替换
-      void this.refreshHardwareMessagesInGenie()
+      this._hardwareUserText = ''
+      // final 只结束流式展示；保留临时气泡，等落库后的 messages.changed 再替换。
+      this._scheduleHardwareHistoryFallback()
     }
+  },
+
+  _clearHardwareRefreshFallback() {
+    if (!this._hardwareRefreshFallbackTimer) return
+    clearTimeout(this._hardwareRefreshFallbackTimer)
+    this._hardwareRefreshFallbackTimer = 0
+  },
+
+  _scheduleHardwareHistoryFallback() {
+    this._clearHardwareRefreshFallback()
+    this._hardwareRefreshFallbackTimer = setTimeout(() => {
+      this._hardwareRefreshFallbackTimer = 0
+      if (this._isUnloading || this.data.type !== 'genie') return
+      // Agent 修复后 final 排在 save_turn 之后；这里只是 changed 事件丢失时的兜底。
+      this._hardwareAwaitingPersistence = false
+      void this.refreshHardwareMessagesInGenie()
+    }, HARDWARE_HISTORY_FALLBACK_DELAY_MS)
   },
 
   /**
    * 拉取最新硬件会话历史（type=1），返回正序消息与 msgKey 集合。
    * 供首次全量加载（与 App 历史并行）与停留期间的增量替换共用。
    */
-  async _fetchHardwareDialogueHistory(): Promise<{
-    sessionId: string
-    messages: ChatMessage[]
-    msgKeys: Set<string>
-  }> {
-    const empty = {
+  async _fetchHardwareDialogueHistory(): Promise<HardwareHistoryFetchResult> {
+    const empty = (ok: boolean, sessionFound = false): HardwareHistoryFetchResult => ({
+      ok,
+      sessionFound,
       sessionId: '',
       messages: [] as ChatMessage[],
       msgKeys: new Set<string>(),
-    }
-    if (!getAccessToken()) return empty
+    })
+    if (!getAccessToken()) return empty(false)
     try {
       const listRes = await ChatApi.listSessions(
         { pageNo: 1, pageSize: 5, type: 1 },
@@ -2080,7 +2145,7 @@ Page({
         (s: { sessionId?: string }) => s.sessionId,
       )
       const target = sessions[0]
-      if (!target) return empty
+      if (!target) return empty(true)
       const sessionId = String(target.sessionId)
       const histRes = await ChatApi.getHistory(
         { sessionId, pageNo: 1, pageSize: 100 },
@@ -2092,10 +2157,10 @@ Page({
       for (const m of hwMessages) {
         if (m.msgKey) msgKeys.add(m.msgKey)
       }
-      return { sessionId, messages: hwMessages, msgKeys }
+      return { ok: true, sessionFound: true, sessionId, messages: hwMessages, msgKeys }
     } catch (error) {
       console.error('[chat-detail] _fetchHardwareDialogueHistory', error)
-      return empty
+      return empty(false)
     }
   },
 
@@ -2108,18 +2173,18 @@ Page({
       this._hardwareRefreshQueued = true
       return
     }
+    const requestId = this._hardwareRefreshGuard.begin()
     try {
       const res = await this._fetchHardwareDialogueHistory()
-      if (!res.sessionId) {
-        if (this._hardwareSessionId) {
-          this._hardwareSessionId = ''
-          const oldKeys = new Set(this._hardwareMsgKeys)
-          this._hardwareMsgKeys = new Set<string>()
-          const messages = (this.data.messages as ChatMessage[]).filter(
-            (m) => !m.msgKey || !oldKeys.has(m.msgKey),
-          )
-          this.setData({ messages })
-        }
+      if (this._isUnloading || !this._hardwareRefreshGuard.isLatest(requestId)) return
+      const hasTemporaryMessages = Array.from(this._hardwareMsgKeys).some((key) => key.startsWith('hw-'))
+      if (!shouldApplyHardwareHistory({
+        ok: res.ok,
+        sessionFound: res.sessionFound,
+        awaitingPersistence: this._hardwareAwaitingPersistence,
+        hasTemporaryMessages,
+        messageCount: res.messages.length,
+      })) {
         return
       }
       this._hardwareSessionId = res.sessionId
@@ -2128,6 +2193,8 @@ Page({
         (m) => !m.msgKey || !oldKeys.has(m.msgKey),
       )
       this._hardwareMsgKeys = res.msgKeys
+      this._hardwareAwaitingPersistence = false
+      this._clearHardwareRefreshFallback()
       const merged = [...base, ...res.messages]
       this.setData({
         messages: merged,
@@ -2165,6 +2232,7 @@ Page({
       this._unsubscribeChunk()
       this._unsubscribeChunk = null
     }
+    this._hardwareRefreshGuard.invalidate()
   },
 
   onHide() {
@@ -2181,6 +2249,8 @@ Page({
       this._keyboardHeightHandler = null
     }
     this._teardownRealtimeListeners()
+    this._clearHardwareRefreshFallback()
+    this._hardwareAwaitingPersistence = false
     // 离开页面时缓存当前消息，再次进入可先渲染缓存再后台刷新
     if (this.data.type === 'genie') {
       writeGenieMessagesCache(this.data.messages as ChatMessage[])
