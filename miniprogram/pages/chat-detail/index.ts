@@ -829,7 +829,7 @@ function withTimeDividers(messages: ChatMessage[]): ChatMessage[] {
 const chatConfig: Record<string, ChatConfig> = {
   genie: {
     title: '魔镜精灵',
-    subtitle: '',
+    subtitle: '内容由AI生成，请谨慎甄别',
     placeholder: '问问魔镜精灵',
     /** 首屏消息由 GET /chat/history 填充；勿在此写占位会话（会先闪假数据） */
     messages: [],
