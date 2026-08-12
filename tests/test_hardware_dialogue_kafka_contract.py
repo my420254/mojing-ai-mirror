@@ -4,7 +4,9 @@ import pytest
 
 from Mojing.runtime.kafka.hardware_dialogue_contract import (
     HARDWARE_DIALOGUE_CHANGED,
+    HARDWARE_DIALOGUE_CHUNK,
     HardwareDialogueChangedPublisher,
+    build_hardware_dialogue_chunk_envelope,
     build_hardware_dialogue_changed_envelope,
 )
 
@@ -57,3 +59,21 @@ def test_hardware_dialogue_event_id_is_stable_for_same_ingress() -> None:
 def test_hardware_dialogue_event_requires_user_and_session() -> None:
     with pytest.raises(ValueError, match="user_id is required"):
         build_hardware_dialogue_changed_envelope(user_id="", session_id="main:device-1")
+
+
+def test_final_chunk_exposes_persistence_result() -> None:
+    envelope = build_hardware_dialogue_chunk_envelope(
+        user_id="user-2",
+        session_id="main:device-1",
+        device_id="device-1",
+        ingress_id="ingress-1",
+        text="done",
+        final=True,
+        persisted=False,
+        seq=3,
+    )
+
+    assert envelope["event_type"] == HARDWARE_DIALOGUE_CHUNK
+    assert envelope["payload"]["final"] is True
+    assert envelope["payload"]["persisted"] is False
+    assert envelope["payload"]["ingress_id"] == "ingress-1"

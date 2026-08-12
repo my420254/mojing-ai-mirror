@@ -29,7 +29,7 @@ def build_hardware_dialogue_changed_envelope(
     event_id = str(uuid5(NAMESPACE_URL, idempotency_key))
     occurred_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     trace_id = str(trace_id or source_id or event_id).strip()
-    return {
+    envelope = {
         "schema_version": "1.0",
         "msg_id": event_id,
         # The common Kafka adapter requires task_id in message headers. For
@@ -53,6 +53,7 @@ def build_hardware_dialogue_changed_envelope(
             "updated_at": occurred_at,
         },
     }
+    return envelope
 
 
 class HardwareDialogueChangedPublisher:
@@ -75,6 +76,7 @@ def build_hardware_dialogue_chunk_envelope(
     session_id: str,
     text: str,
     final: bool = False,
+    persisted: bool | None = None,
     user_text: str = "",
     device_id: str = "",
     message_id: str = "",
@@ -92,7 +94,7 @@ def build_hardware_dialogue_chunk_envelope(
     event_id = str(uuid5(NAMESPACE_URL, idempotency_key))
     occurred_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     trace_id = str(trace_id or source_id or event_id).strip()
-    return {
+    envelope = {
         "schema_version": "1.0",
         "msg_id": event_id,
         "task_id": session_id,
@@ -117,6 +119,9 @@ def build_hardware_dialogue_chunk_envelope(
             "updated_at": occurred_at,
         },
     }
+    if persisted is not None:
+        envelope["payload"]["persisted"] = bool(persisted)
+    return envelope
 
 
 def _required_text(value: Any, field: str) -> str:

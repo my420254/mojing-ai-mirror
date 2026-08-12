@@ -34,44 +34,76 @@ class SessionRepository:
         self,
         tenant_key: str,
         session_key: str,
+        *,
+        device_scoped: bool = False,
     ) -> tuple[list[dict], int]:
         """返回该会话的 (messages, last_consolidated)。
 
         messages          — 按 seq ASC 排序的全部已存储消息（OpenAI 字典格式）
         last_consolidated — 来自 agent_sessions 的工作窗口起始指针
         """
-        return await self._pg_load_messages(tenant_key, session_key)
+        return await self._pg_load_messages(
+            tenant_key,
+            session_key,
+            device_scoped=device_scoped,
+        )
     async def _pg_load_messages(
         self,
         tenant_key: str,
         session_key: str,
+        *,
+        device_scoped: bool = False,
     ) -> tuple[list[dict], int]:
         async with self._db.acquire() as conn:
-            session_row = await conn.fetchrow(
-                """
-                SELECT last_consolidated_seq
-                FROM agent.agent_sessions
-                WHERE user_id = $1
-                  AND session_id = $2
-                  AND deleted = false
-                LIMIT 1
-                """,
-                tenant_key,
-                session_key,
-            )
+            if device_scoped:
+                session_row = await conn.fetchrow(
+                    """
+                    SELECT last_consolidated_seq
+                    FROM agent.agent_sessions
+                    WHERE session_id = $1
+                      AND deleted = false
+                    LIMIT 1
+                    """,
+                    session_key,
+                )
+            else:
+                session_row = await conn.fetchrow(
+                    """
+                    SELECT last_consolidated_seq
+                    FROM agent.agent_sessions
+                    WHERE user_id = $1
+                      AND session_id = $2
+                      AND deleted = false
+                    LIMIT 1
+                    """,
+                    tenant_key,
+                    session_key,
+                )
             last_consolidated = int(session_row["last_consolidated_seq"] or 0) if session_row else 0
-            rows = await conn.fetch(
-                """
-                SELECT message_json
-                FROM agent.agent_messages
-                WHERE user_id = $1
-                  AND session_id = $2
-                  AND deleted = false
-                ORDER BY seq ASC
-                """,
-                tenant_key,
-                session_key,
-            )
+            if device_scoped:
+                rows = await conn.fetch(
+                    """
+                    SELECT message_json
+                    FROM agent.agent_messages
+                    WHERE session_id = $1
+                      AND deleted = false
+                    ORDER BY seq ASC
+                    """,
+                    session_key,
+                )
+            else:
+                rows = await conn.fetch(
+                    """
+                    SELECT message_json
+                    FROM agent.agent_messages
+                    WHERE user_id = $1
+                      AND session_id = $2
+                      AND deleted = false
+                    ORDER BY seq ASC
+                    """,
+                    tenant_key,
+                    session_key,
+                )
 
         messages: list[dict] = []
         for row in rows:
@@ -346,6 +378,40 @@ class SessionRepository:
             start_seq=start_seq,
             last_consolidated=last_consolidated,
         )
+
+    async def messages_persisted(
+        self,
+        *,
+        tenant_key: str,
+        session_key: str,
+        start_seq: int,
+        message_count: int,
+    ) -> bool:
+        """Confirm that every message expected for a turn was actually inserted.
+
+        ``agent_messages`` currently ignores ``(session_id, seq)`` conflicts.
+        Checking deterministic message ids prevents such a conflict from being
+        mistaken for a successful durable turn.
+        """
+        if message_count <= 0:
+            return False
+        expected_ids = [
+            _message_id(tenant_key, session_key, start_seq + offset)
+            for offset in range(message_count)
+        ]
+        async with self._db.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT count(1) AS persisted_count
+                FROM agent.agent_messages
+                WHERE session_id = $1
+                  AND message_id = ANY($2::text[])
+                  AND deleted = false
+                """,
+                session_key,
+                expected_ids,
+            )
+        return int(row["persisted_count"] or 0) == len(expected_ids)
     async def _pg_append_messages(
         self,
         *,

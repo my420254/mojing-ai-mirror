@@ -153,6 +153,13 @@ async def _run_main_turn(
         prompt_surface=prompt_surface,
         capture_photo_enabled=capture_photo_enabled,
     )
+    device_id_text = str(device_id or "").strip()
+    device_scoped_history = bool(
+        capabilities.device_enabled
+        and capabilities.prompt_surface == "device"
+        and device_id_text
+        and session_key == f"main:{device_id_text}"
+    )
     chunk_batcher: _HardwareChunkBatcher | None = None
     if capabilities.device_enabled and capabilities.prompt_surface == "device":
         _chunk_publisher = getattr(c, "hardware_dialogue_mq_publisher", None)
@@ -166,11 +173,10 @@ async def _run_main_turn(
                 message_id=str(message_id or ""),
                 ingress_id=str(ingress_id or ""),
             )
-    loop = await c.sessions.get_or_create(
-        session_key,
-        tenant_key,
-        capabilities=capabilities,
-    )
+    session_options = {"capabilities": capabilities}
+    if device_scoped_history:
+        session_options["device_scoped_history"] = True
+    loop = await c.sessions.get_or_create(session_key, tenant_key, **session_options)
     await c.sessions.maybe_compress(session_key, tenant_key)
     messages_before = loop.absolute_message_count
     messages_before_local = len(loop.messages)
@@ -440,17 +446,24 @@ async def _finalize_hardware_turn(
 
     turn_saved = False
     try:
-        await asyncio.shield(c.sessions.save_turn(session_key, tenant_key, messages_before))
-        turn_saved = True
+        turn_saved = bool(await asyncio.shield(
+            c.sessions.save_turn(session_key, tenant_key, messages_before)
+        ))
+        if not turn_saved:
+            logger.warning(
+                "save_turn verification failed: tenant={} session={} messages_before={}",
+                tenant_key,
+                session_key,
+                messages_before,
+            )
     except Exception as e:
         logger.warning("save_turn 失败：{}", e)
 
-    # Always terminate the realtime stream, but only after the persistence
-    # attempt has completed. On failure the client keeps its temporary bubbles;
-    # no messages.changed event is emitted with a false durability promise.
     if chunk_batcher is not None:
-        chunk_batcher.flush(final=True)
-
+        # A final event is always explicit about durability. New clients retain
+        # temporary bubbles when persisted=false instead of replacing them with
+        # stale history. The final chunk also carries any buffered tail text.
+        chunk_batcher.flush(final=True, persisted=turn_saved)
     if turn_saved and capabilities.device_enabled and capabilities.prompt_surface == "device":
         await _publish_hardware_dialogue_changed(
             c,
@@ -511,7 +524,7 @@ class _HardwareChunkBatcher:
         if joined_len >= self._max_chars or (now - self._last_flush) >= self._interval_s:
             self.flush(final=False)
 
-    def flush(self, *, final: bool) -> None:
+    def flush(self, *, final: bool, persisted: bool | None = None) -> None:
         text = "".join(self._buf)
         self._buf = []
         self._last_flush = time.monotonic()
@@ -524,6 +537,8 @@ class _HardwareChunkBatcher:
             "final": final,
             "seq": self._seq,
         }
+        if persisted is not None:
+            fields["persisted"] = bool(persisted)
         if not self._started:
             fields["user_text"] = self._user_text
             self._started = True

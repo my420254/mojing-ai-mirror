@@ -62,6 +62,10 @@ class SessionStore:
         self._memory_ledger_store = memory_ledger_store
         self._session_ttl = session_ttl
         self._sessions: dict[str, ReactLoop] = {}
+        # session_key -> tenant currently owning the in-memory prompt/tool profile.
+        # Device sessions keep their transcript across a binding transfer, while
+        # user-scoped context must be rebuilt for the newly bound account.
+        self._session_tenants: dict[str, str] = {}
         # session_key → 当前热装配能力。用于同一会话在 app / device 上下文间切换时
         # 重建 tool_registry/context_builder，但保留消息历史。
         self._session_capabilities: dict[str, AgentCapabilities] = {}
@@ -95,6 +99,7 @@ class SessionStore:
         tenant_key: str,
         *,
         capabilities: AgentCapabilities | None = None,
+        device_scoped_history: bool = False,
     ) -> ReactLoop:
         """返回该会话对应的 ReactLoop，必要时从数据库加载历史记录。
 
@@ -112,16 +117,32 @@ class SessionStore:
             else:
                 self._last_active[session_key] = now
                 loop = self._sessions[session_key]
+                previous_tenant = self._session_tenants.get(session_key, tenant_key)
                 stage = await self._current_stage(tenant_key)
                 current_capabilities = self._session_capabilities.get(session_key)
                 current_stage = self._session_stages.get(session_key)
-                if current_capabilities != capabilities or current_stage != stage:
+                if (
+                    previous_tenant != tenant_key
+                    or current_capabilities != capabilities
+                    or current_stage != stage
+                ):
                     await self._replace_session_profile(
                         loop,
                         session_key=session_key,
                         tenant_key=tenant_key,
                         stage=stage,
                         capabilities=capabilities,
+                    )
+                if previous_tenant != tenant_key:
+                    self._tenant_index.get(previous_tenant, set()).discard(session_key)
+                    self._tenant_index.setdefault(tenant_key, set()).add(session_key)
+                    self._session_tenants[session_key] = tenant_key
+                    logger.info(
+                        "session tenant rebound session={} from={} to={} device_scoped={}",
+                        session_key,
+                        previous_tenant,
+                        tenant_key,
+                        device_scoped_history,
                     )
                 return loop
 
@@ -155,7 +176,14 @@ class SessionStore:
         )
 
         # 从数据库加载已有历史记录及 consolidated 指针
-        stored, last_consolidated = await self._repo.load_messages(tenant_key, session_key)
+        if device_scoped_history:
+            stored, last_consolidated = await self._repo.load_messages(
+                tenant_key,
+                session_key,
+                device_scoped=True,
+            )
+        else:
+            stored, last_consolidated = await self._repo.load_messages(tenant_key, session_key)
         loaded_messages = _deserialize_messages(stored)
         history_offset = min(max(int(last_consolidated or 0), 0), len(loaded_messages))
         loop.history_offset = history_offset
@@ -163,6 +191,7 @@ class SessionStore:
         loop.consolidated_from = 0
 
         self._sessions[session_key] = loop
+        self._session_tenants[session_key] = tenant_key
         self._session_capabilities[session_key] = capabilities
         self._session_stages[session_key] = stage
         self._last_active[session_key] = time.monotonic()
@@ -376,7 +405,7 @@ class SessionStore:
         session_key: str,
         tenant_key: str,
         messages_before: int,
-    ) -> None:
+    ) -> bool:
         """将本轮新增的消息持久化到数据库。
 
         messages_before：调用 loop.run() 前的绝对消息序号。
@@ -384,7 +413,7 @@ class SessionStore:
         """
         loop = self._sessions.get(session_key)
         if loop is None:
-            return
+            return False
 
         all_openai = _serialize_messages(loop.messages)
         start_seq = max(messages_before, loop.history_offset)
@@ -396,12 +425,24 @@ class SessionStore:
                 start_seq=start_seq,
                 last_consolidated=loop.history_offset,
             )
+            verify = getattr(self._repo, "messages_persisted", None)
+            if verify is None:
+                # Test/lightweight repositories written before durable turn
+                # verification keep their established append contract.
+                return True
+            return await verify(
+                tenant_key=tenant_key,
+                session_key=session_key,
+                start_seq=start_seq,
+                message_count=len(new_msgs),
+            )
         elif loop.history_offset:
             await self._repo.update_consolidated(
                 tenant_key,
                 session_key,
                 loop.history_offset,
             )
+        return False
 
     async def commit_system_activation(
         self,
@@ -474,6 +515,9 @@ class SessionStore:
     def _evict(self, session_key: str) -> None:
         """从内存中移除单个会话及其关联状态（TTL 到期或主动清理时调用）。"""
         self._sessions.pop(session_key, None)
+        tenant_key = self._session_tenants.pop(session_key, None)
+        if tenant_key:
+            self._tenant_index.get(tenant_key, set()).discard(session_key)
         self._session_capabilities.pop(session_key, None)
         self._session_stages.pop(session_key, None)
         self._last_active.pop(session_key, None)
@@ -489,7 +533,7 @@ class SessionStore:
         必须冷重启的场景使用（如 admin 后台手动清空）。journey stage 跳转
         请使用 swap_tenant_overlay 做无感切换。
         """
-        for sk in self._tenant_index.pop(tenant_key, set()):
+        for sk in list(self._tenant_index.pop(tenant_key, set())):
             self._evict(sk)
 
     async def swap_tenant_overlay(self, tenant_key: str, new_stage: str) -> int:
