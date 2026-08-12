@@ -860,6 +860,16 @@ function withTimeDividers(messages: ChatMessage[]): ChatMessage[] {
   return out
 }
 
+/**
+ * 去掉时间分隔，按消息时间升序排序（旧在上、新在下）。
+ * App 会话与硬件会话共用一条真实时间线：新消息永远在底部。
+ */
+function sortConversationByTime(messages: ChatMessage[]): ChatMessage[] {
+  return messages
+    .filter((m) => m.role !== 'time')
+    .sort((a, b) => (a.sentAtMs || 0) - (b.sentAtMs || 0))
+}
+
 const chatConfig: Record<string, ChatConfig> = {
   genie: {
     title: '魔镜精灵',
@@ -1792,8 +1802,8 @@ Page({
         }
         this._hardwareMsgKeys = hwMsgKeys
 
-        // 3) App + 硬件合并后只渲染最近 50 条，正序 + 时间分隔
-        const merged = [...appMessages, ...hardwareMessages].slice(-50)
+        // 3) App + 硬件按真实时间线交错排序（旧在上、新在下），只渲染时间上最近的 50 条
+        const merged = sortConversationByTime([...appMessages, ...hardwareMessages]).slice(-50)
         const messages = withTimeDividers(
           enrichAiBubbleFlags(merged, { genieSending: false }),
         )
@@ -2156,9 +2166,14 @@ Page({
         })
       })
     }
+    // 按真实时间线排序：硬件临时气泡 sentAtMs=now，自然排在最底部
+    const sorted = sortConversationByTime(merged)
+    const messages = withTimeDividers(
+      enrichAiBubbleFlags(sorted, { genieSending: false }),
+    )
     this.setData({
-      messages: enrichAiBubbleFlags(merged, { genieSending: false }),
-      scrollToId: `msg-${merged.length - 1}`,
+      messages,
+      scrollToId: `msg-${messages.length - 1}`,
     })
     if (chunk.final) {
       this._hardwareStreamText = ''
@@ -2290,10 +2305,14 @@ Page({
       this._hardwareAwaitingPersistence = false
       this._hardwarePendingTurn = null
       this._clearHardwareRefreshFallback()
-      const merged = [...base, ...displayMessages]
+      // 替换硬件消息后按真实时间线重新排序（App 新对话自然在底部；不截断，避免丢掉上滑加载的历史）
+      const merged = sortConversationByTime([...base, ...displayMessages])
+      const messages = withTimeDividers(
+        enrichAiBubbleFlags(merged, { genieSending: false }),
+      )
       this.setData({
-        messages: merged,
-        scrollToId: merged.length ? `msg-${merged.length - 1}` : '',
+        messages,
+        scrollToId: messages.length ? `msg-${messages.length - 1}` : '',
       })
     } catch (error) {
       console.error('[chat-detail] refreshHardwareMessagesInGenie', error)
@@ -2530,7 +2549,7 @@ Page({
       )
 
       const currentRaw = currentMessages.filter((m) => m.role !== 'time')
-      const merged = [...currentRaw, ...newMessages]
+      const merged = sortConversationByTime([...currentRaw, ...newMessages])
       const withTime = withTimeDividers(
         enrichAiBubbleFlags(merged, { genieSending: false }),
       )
