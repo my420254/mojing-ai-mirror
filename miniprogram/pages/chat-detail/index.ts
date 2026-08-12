@@ -42,6 +42,7 @@ import {
 } from '../../utils/deferred-message-sync'
 import {
   createLatestRequestGuard,
+  historyContainsPendingTurn,
   shouldApplyHardwareHistory,
 } from '../../utils/hardware-dialogue-refresh'
 import {
@@ -78,7 +79,19 @@ interface MessageChunkEvent {
   text: string
   userText?: string
   final: boolean
+  persisted?: boolean
+  ingressId?: string
   seq?: number
+}
+
+interface PendingHardwareTurn {
+  sessionId: string
+  messageId: string
+  ingressId: string
+  userText: string
+  assistantText: string
+  startedAt: number
+  retryIndex: number
 }
 
 interface HardwareHistoryFetchResult {
@@ -121,7 +134,7 @@ const MSG_LIST_STRIP_FUDGE_PX = 0
 const MSG_LIST_TAIL_GAP_BASE_PX = 14
 const MSG_LIST_TAIL_GAP_KEYBOARD_EXTRA_PX = 22
 /** messages.changed 丢失时的兜底等待；Agent 修复后 final 发出前已完成落库 */
-const HARDWARE_HISTORY_FALLBACK_DELAY_MS = 2500
+const HARDWARE_HISTORY_RETRY_DELAYS_MS = [1000, 2000, 4000, 8000]
 
 function computeMsgListTailGapPx(keyboardBottomPx: number): number {
   const kb = keyboardBottomPx || 0
@@ -909,6 +922,8 @@ Page({
   _hardwareStreamText: '',
   /** 本轮硬件用户文本；每个 chunk 重绘时都要重新放回用户气泡 */
   _hardwareUserText: '',
+  /** 当前实时硬件轮次；历史明确包含该轮后才允许移除临时气泡。 */
+  _hardwarePendingTurn: null as PendingHardwareTurn | null,
   /** final 已到达但尚未收到落库后的 messages.changed */
   _hardwareAwaitingPersistence: false,
   /** 最近一片硬件 chunk 到达时间，防止首屏旧请求覆盖新流式 */
@@ -1005,6 +1020,7 @@ Page({
     this._hardwareRefreshGuard.invalidate()
     this._clearHardwareRefreshFallback()
     this._hardwareAwaitingPersistence = false
+    this._hardwarePendingTurn = null
     this._hardwareLastChunkAt = 0
     this._hardwareStreamText = ''
     this._hardwareUserText = ''
@@ -1970,11 +1986,7 @@ Page({
         if (!wsManager.isActive()) {
           console.log('[chat-detail onShow] 开始连接 WebSocket')
         }
-        this._unsubscribeWs = wsManager.onNewMessage((event) => {
-          if (event.action === 'hardware_dialogue_changed') {
-            this._hardwareAwaitingPersistence = false
-            this._clearHardwareRefreshFallback()
-          }
+        this._unsubscribeWs = wsManager.onNewMessage((_event) => {
           this._requestRealtimeMessageSync()
         })
         if (!this._unsubscribeChunk) {
@@ -2037,6 +2049,21 @@ Page({
     if (chunk.userText && !this._hardwareUserText) {
       this._hardwareUserText = chunk.userText
     }
+    let pendingTurn = this._hardwarePendingTurn
+    if (!pendingTurn) {
+      pendingTurn = {
+        sessionId,
+        messageId: String(chunk.messageId || ''),
+        ingressId: String(chunk.ingressId || ''),
+        userText: String(chunk.userText || ''),
+        assistantText: '',
+        startedAt: this._hardwareLastChunkAt,
+        retryIndex: 0,
+      }
+      this._hardwarePendingTurn = pendingTurn
+    }
+    pendingTurn.assistantText = this._hardwareStreamText
+    if (chunk.userText) pendingTurn.userText = chunk.userText
 
     // 与 App 端 SSE 流式一致：按换行实时切分成多个气泡
     const parts = splitChatHistoryAiToBubbleTexts(this._hardwareStreamText)
@@ -2101,8 +2128,9 @@ Page({
       this._hardwareStreamText = ''
       this._streamingHardwareKey = ''
       this._hardwareUserText = ''
-      // final 只结束流式展示；保留临时气泡，等落库后的 messages.changed 再替换。
-      this._scheduleHardwareHistoryFallback()
+      // persisted=false 表示 Agent 已确认本轮没有可靠落库；保留临时气泡。
+      // persisted=true/未知时通过权威历史逐次确认，匹配本轮后才替换。
+      if (chunk.persisted !== false) this._scheduleHardwareHistoryFallback()
     }
   },
 
@@ -2114,13 +2142,16 @@ Page({
 
   _scheduleHardwareHistoryFallback() {
     this._clearHardwareRefreshFallback()
+    const pending = this._hardwarePendingTurn
+    if (!pending) return
+    const delay = HARDWARE_HISTORY_RETRY_DELAYS_MS[
+      Math.min(pending.retryIndex, HARDWARE_HISTORY_RETRY_DELAYS_MS.length - 1)
+    ]
     this._hardwareRefreshFallbackTimer = setTimeout(() => {
       this._hardwareRefreshFallbackTimer = 0
       if (this._isUnloading || this.data.type !== 'genie') return
-      // Agent 修复后 final 排在 save_turn 之后；这里只是 changed 事件丢失时的兜底。
-      this._hardwareAwaitingPersistence = false
       void this.refreshHardwareMessagesInGenie()
-    }, HARDWARE_HISTORY_FALLBACK_DELAY_MS)
+    }, delay)
   },
 
   /**
@@ -2178,13 +2209,23 @@ Page({
       const res = await this._fetchHardwareDialogueHistory()
       if (this._isUnloading || !this._hardwareRefreshGuard.isLatest(requestId)) return
       const hasTemporaryMessages = Array.from(this._hardwareMsgKeys).some((key) => key.startsWith('hw-'))
+      const pendingTurnMatched = historyContainsPendingTurn(res.messages, this._hardwarePendingTurn)
       if (!shouldApplyHardwareHistory({
         ok: res.ok,
         sessionFound: res.sessionFound,
-        awaitingPersistence: this._hardwareAwaitingPersistence,
+        awaitingPersistence: this._hardwareAwaitingPersistence && !pendingTurnMatched,
         hasTemporaryMessages,
         messageCount: res.messages.length,
+        pendingTurnMatched,
       })) {
+        if (this._hardwarePendingTurn) {
+          this._hardwarePendingTurn.retryIndex += 1
+          if (this._hardwarePendingTurn.retryIndex < HARDWARE_HISTORY_RETRY_DELAYS_MS.length) {
+            this._scheduleHardwareHistoryFallback()
+          } else {
+            console.warn('[chat-detail] 硬件消息仍在同步，保留本轮临时气泡')
+          }
+        }
         return
       }
       this._hardwareSessionId = res.sessionId
@@ -2194,6 +2235,7 @@ Page({
       )
       this._hardwareMsgKeys = res.msgKeys
       this._hardwareAwaitingPersistence = false
+      this._hardwarePendingTurn = null
       this._clearHardwareRefreshFallback()
       const merged = [...base, ...res.messages]
       this.setData({
@@ -2251,6 +2293,7 @@ Page({
     this._teardownRealtimeListeners()
     this._clearHardwareRefreshFallback()
     this._hardwareAwaitingPersistence = false
+    this._hardwarePendingTurn = null
     // 离开页面时缓存当前消息，再次进入可先渲染缓存再后台刷新
     if (this.data.type === 'genie') {
       writeGenieMessagesCache(this.data.messages as ChatMessage[])

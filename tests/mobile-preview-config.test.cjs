@@ -24,7 +24,7 @@ test('手机预览使用集群 HTTPS API 和约定验证码', () => {
     'utf8',
   )
 
-  assert.equal(config.resolveHttpBaseUrl(), 'https://hotgo-test.onrunlab.com')
+  assert.equal(config.resolveHttpBaseUrl(), 'https://test.onrunlab.com')
   assert.equal(config.ACCEPTANCE_VERIFICATION_CODE, '1234')
   assert.match(authSource, /code:\s*ACCEPTANCE_VERIFICATION_CODE/)
 })

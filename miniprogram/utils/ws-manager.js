@@ -46,6 +46,8 @@ function normalizeMessageChunk(payload) {
     text: stringValue(data.text),
     userText: stringValue(data.user_text || data.userText),
     final: Boolean(data.final),
+    persisted: typeof data.persisted === 'boolean' ? data.persisted : undefined,
+    ingressId: stringValue(data.ingress_id || data.ingressId),
     seq: Number(data.seq) || 0,
     action: stringValue(data.action),
     syncPath: stringValue(data.sync_path || data.syncPath),
