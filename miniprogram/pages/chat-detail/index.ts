@@ -140,6 +140,8 @@ const MSG_LIST_TAIL_GAP_BASE_PX = 14
 const MSG_LIST_TAIL_GAP_KEYBOARD_EXTRA_PX = 22
 /** messages.changed 丢失时的兜底等待；Agent 修复后 final 发出前已完成落库 */
 const HARDWARE_HISTORY_RETRY_DELAYS_MS = [1000, 2000, 4000, 8000]
+/** 魔镜精灵页合并展示的硬件消息条数上限，避免整段硬件历史淹没 App 对话、把临时气泡顶出屏幕 */
+const MAX_HARDWARE_MESSAGES_MERGED = 20
 
 function computeMsgListTailGapPx(keyboardBottomPx: number): number {
   const kb = keyboardBottomPx || 0
@@ -941,6 +943,9 @@ Page({
   _hardwareRefreshQueued: false,
   /** WebSocket chunk 监听卸载函数 */
   _unsubscribeChunk: null as (() => void) | null,
+  /** 待执行的实时同步范围（按事件来源分流，避免 App 消息同步误触发硬件历史整体合并） */
+  _syncAppPending: false,
+  _syncHardwarePending: false,
   /** 上滑加载锁，防止并发 */
   _loadingMoreLock: false,
   /** 首次全量历史加载进行中（缓存秒开后后台并行刷新），期间跳过增量刷新避免重复请求 */
@@ -1775,10 +1780,17 @@ Page({
           return
         }
 
-        // 硬件会话合并
-        const hardwareMessages = hwRes.ok && hwRes.sessionFound ? hwRes.messages : []
+        // 硬件会话合并：只保留最近 MAX_HARDWARE_MESSAGES_MERGED 条，避免整段硬件历史淹没 App 对话
+        const hardwareMessages =
+          hwRes.ok && hwRes.sessionFound
+            ? hwRes.messages.slice(-MAX_HARDWARE_MESSAGES_MERGED)
+            : []
         this._hardwareSessionId = hwRes.ok && hwRes.sessionFound ? hwRes.sessionId : ''
-        this._hardwareMsgKeys = hwRes.ok && hwRes.sessionFound ? hwRes.msgKeys : new Set<string>()
+        const hwMsgKeys = new Set<string>()
+        for (const m of hardwareMessages) {
+          if (m.msgKey) hwMsgKeys.add(m.msgKey)
+        }
+        this._hardwareMsgKeys = hwMsgKeys
 
         // 3) App + 硬件合并后只渲染最近 50 条，正序 + 时间分隔
         const merged = [...appMessages, ...hardwareMessages].slice(-50)
@@ -1812,7 +1824,7 @@ Page({
         // 加载期间硬件流式结束被跳过的刷新：补刷一次，拉取最新硬件消息
         if (this._hardwareRefreshQueued) {
           this._hardwareRefreshQueued = false
-          void this.refreshHardwareMessagesInGenie()
+          void this.refreshHardwareMessagesInGenie(true)
         }
       }
     }
@@ -1991,8 +2003,14 @@ Page({
         if (!wsManager.isActive()) {
           console.log('[chat-detail onShow] 开始连接 WebSocket')
         }
-        this._unsubscribeWs = wsManager.onNewMessage((_event) => {
-          this._requestRealtimeMessageSync()
+        this._unsubscribeWs = wsManager.onNewMessage((event) => {
+          const scope =
+            this._hardwareSessionId &&
+            event &&
+            String(event.sessionId || '') === String(this._hardwareSessionId)
+              ? 'hardware'
+              : 'app'
+          this._requestRealtimeMessageSync(scope)
         })
         if (!this._unsubscribeChunk) {
           this._unsubscribeChunk = wsManager.onMessageChunk((chunk: MessageChunkEvent) => {
@@ -2002,7 +2020,9 @@ Page({
       }
       wsManager.connect()
       this._flushRealtimeMessageSync()
-      void this.refreshHardwareMessagesInGenie()
+      // 页面显示/重新显示时强制刷新硬件历史（隐藏期间可能错过硬件消息）；
+      // 已由 loadChatHistoryForGenie 合并过时也只会替换为同样的最近 20 条，无副作用。
+      void this.refreshHardwareMessagesInGenie(true)
     }
   },
 
@@ -2018,8 +2038,14 @@ Page({
         sync: async () => {
           if (this._isUnloading) return
           if (this.data.type === 'genie') {
-            await this.refreshMessagesIncremental()
-            await this.refreshHardwareMessagesInGenie()
+            // 按事件来源分流：App 消息变化只刷新 App 历史，
+            // 硬件消息变化才刷新硬件历史，避免把整段硬件历史塞进 App 对话。
+            const doApp = this._syncAppPending
+            const doHardware = this._syncHardwarePending
+            this._syncAppPending = false
+            this._syncHardwarePending = false
+            if (doApp) await this.refreshMessagesIncremental()
+            if (doHardware) await this.refreshHardwareMessagesInGenie(true)
           }
         },
       })
@@ -2027,7 +2053,12 @@ Page({
     return this._messageSyncGate
   },
 
-  _requestRealtimeMessageSync() {
+  _requestRealtimeMessageSync(scope: 'app' | 'hardware' = 'app') {
+    if (scope === 'hardware') {
+      this._syncHardwarePending = true
+    } else {
+      this._syncAppPending = true
+    }
     void this._ensureMessageSyncGate().request().catch((error: unknown) => {
       console.warn('[chat-detail] deferred message sync failed', error)
     })
@@ -2155,7 +2186,7 @@ Page({
     this._hardwareRefreshFallbackTimer = setTimeout(() => {
       this._hardwareRefreshFallbackTimer = 0
       if (this._isUnloading || this.data.type !== 'genie') return
-      void this.refreshHardwareMessagesInGenie()
+      void this.refreshHardwareMessagesInGenie(true)
     }, delay)
   },
 
@@ -2201,8 +2232,19 @@ Page({
   },
 
   /** 拉取最新硬件会话消息，整体替换魔镜精灵页底部的硬件消息区 */
-  async refreshHardwareMessagesInGenie() {
+  async refreshHardwareMessagesInGenie(force = false) {
     if (this._isUnloading || this.data.type !== 'genie' || !getAccessToken()) return
+    // App 流式进行中不追加硬件历史，避免把刚发出的临时气泡顶出可视区
+    if (this.data.genieSending || this._activeSseTask || this._activeAiStream) return
+    // 只有存在硬件活动（流式/待确认轮次/硬件事件强制刷新）时才追加硬件历史；
+    // 否则 App 消息同步会把整段硬件历史塞进 App 对话，导致临时气泡被顶出屏幕「消失」。
+    const hasHardwareActivity =
+      force ||
+      Boolean(this._hardwarePendingTurn) ||
+      this._hardwareAwaitingPersistence ||
+      this._hardwareLastChunkAt > 0 ||
+      Array.from(this._hardwareMsgKeys).some((key) => key.startsWith('hw-'))
+    if (!hasHardwareActivity) return
     // 首次全量加载进行中时跳过：loadChatHistoryForGenie 已并行拉取并整体渲染；
     // 若此时有流式刚结束（chunk.final），标记加载结束后补刷，避免覆盖掉刚流式出来的消息
     if (this._historyLoadInFlight) {
@@ -2238,11 +2280,17 @@ Page({
       const base = (this.data.messages as ChatMessage[]).filter(
         (m) => !m.msgKey || !oldKeys.has(m.msgKey),
       )
-      this._hardwareMsgKeys = res.msgKeys
+      // 只展示最近 N 条硬件消息，避免整段硬件历史淹没 App 对话
+      const displayMessages = res.messages.slice(-MAX_HARDWARE_MESSAGES_MERGED)
+      const displayKeys = new Set<string>()
+      for (const m of displayMessages) {
+        if (m.msgKey) displayKeys.add(m.msgKey)
+      }
+      this._hardwareMsgKeys = displayKeys
       this._hardwareAwaitingPersistence = false
       this._hardwarePendingTurn = null
       this._clearHardwareRefreshFallback()
-      const merged = [...base, ...res.messages]
+      const merged = [...base, ...displayMessages]
       this.setData({
         messages: merged,
         scrollToId: merged.length ? `msg-${merged.length - 1}` : '',
