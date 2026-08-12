@@ -97,10 +97,99 @@ async def _ensure_compat_migrations(db: PostgresDatabase) -> None:
         "ALTER TABLE IF EXISTS agent.agent_media_assets ADD COLUMN IF NOT EXISTS started_at timestamptz",
         "ALTER TABLE IF EXISTS agent.agent_media_assets ADD COLUMN IF NOT EXISTS completed_at timestamptz",
         "ALTER TABLE IF EXISTS agent.agent_media_assets ADD COLUMN IF NOT EXISTS last_error text",
+        "ALTER TABLE IF EXISTS agent.agent_messages ADD COLUMN IF NOT EXISTS owner_user_id uuid",
+        "ALTER TABLE IF EXISTS agent.agent_messages ADD COLUMN IF NOT EXISTS binding_id uuid",
+        "ALTER TABLE IF EXISTS agent.agent_media_assets ADD COLUMN IF NOT EXISTS owner_user_id uuid",
+        "ALTER TABLE IF EXISTS agent.agent_media_assets ADD COLUMN IF NOT EXISTS binding_id uuid",
+        """
+        WITH matched AS (
+            SELECT m.message_id,
+                   (SELECT b.user_id
+                    FROM backend.user_device_bindings b
+                    WHERE b.device_id::text = substring(m.session_id FROM 6)
+                      AND m.created_at >= b.bound_at
+                      AND (b.unbound_at IS NULL OR m.created_at < b.unbound_at)
+                      AND b.deleted = false
+                    ORDER BY b.bound_at DESC, b.created_at DESC
+                    LIMIT 1) AS owner_user_id,
+                   (SELECT b.id
+                    FROM backend.user_device_bindings b
+                    WHERE b.device_id::text = substring(m.session_id FROM 6)
+                      AND m.created_at >= b.bound_at
+                      AND (b.unbound_at IS NULL OR m.created_at < b.unbound_at)
+                      AND b.deleted = false
+                    ORDER BY b.bound_at DESC, b.created_at DESC
+                    LIMIT 1) AS binding_id
+            FROM agent.agent_messages m
+            WHERE m.owner_user_id IS NULL
+              AND m.binding_id IS NULL
+              AND m.session_id LIKE 'main:%'
+        )
+        UPDATE agent.agent_messages m
+        SET owner_user_id = matched.owner_user_id,
+            binding_id = matched.binding_id
+        FROM matched
+        WHERE m.message_id = matched.message_id
+          AND matched.owner_user_id IS NOT NULL
+          AND matched.binding_id IS NOT NULL
+        """,
+        """
+        WITH matched AS (
+            SELECT a.media_id,
+                   (SELECT b.user_id
+                    FROM backend.user_device_bindings b
+                    WHERE b.device_id::text = substring(a.session_id FROM 6)
+                      AND a.created_at >= b.bound_at
+                      AND (b.unbound_at IS NULL OR a.created_at < b.unbound_at)
+                      AND b.deleted = false
+                    ORDER BY b.bound_at DESC, b.created_at DESC
+                    LIMIT 1) AS owner_user_id,
+                   (SELECT b.id
+                    FROM backend.user_device_bindings b
+                    WHERE b.device_id::text = substring(a.session_id FROM 6)
+                      AND a.created_at >= b.bound_at
+                      AND (b.unbound_at IS NULL OR a.created_at < b.unbound_at)
+                      AND b.deleted = false
+                    ORDER BY b.bound_at DESC, b.created_at DESC
+                    LIMIT 1) AS binding_id
+            FROM agent.agent_media_assets a
+            WHERE a.owner_user_id IS NULL
+              AND a.binding_id IS NULL
+              AND a.session_id LIKE 'main:%'
+        )
+        UPDATE agent.agent_media_assets a
+        SET owner_user_id = matched.owner_user_id,
+            binding_id = matched.binding_id
+        FROM matched
+        WHERE a.media_id = matched.media_id
+          AND matched.owner_user_id IS NOT NULL
+          AND matched.binding_id IS NOT NULL
+        """,
         "ALTER TABLE IF EXISTS agent.agent_action_usage ADD COLUMN IF NOT EXISTS submitted_count integer NOT NULL DEFAULT 0",
         "ALTER TABLE IF EXISTS agent.agent_action_usage ADD COLUMN IF NOT EXISTS succeeded_count integer NOT NULL DEFAULT 0",
         "ALTER TABLE IF EXISTS agent.agent_action_usage ADD COLUMN IF NOT EXISTS failed_count integer NOT NULL DEFAULT 0",
         "ALTER TABLE IF EXISTS agent.agent_tool_invocations ADD COLUMN IF NOT EXISTS source_message_id text",
+        """
+        DO $$
+        BEGIN
+            IF to_regclass('agent.agent_messages') IS NOT NULL THEN
+                CREATE INDEX IF NOT EXISTS idx_agent_messages_owner_session_time
+                ON agent.agent_messages (owner_user_id, session_id, created_at)
+                WHERE deleted = false AND owner_user_id IS NOT NULL;
+                CREATE INDEX IF NOT EXISTS idx_agent_messages_binding_time
+                ON agent.agent_messages (binding_id, created_at)
+                WHERE deleted = false AND binding_id IS NOT NULL;
+            END IF;
+            IF to_regclass('agent.agent_media_assets') IS NOT NULL THEN
+                CREATE INDEX IF NOT EXISTS idx_agent_media_owner_session_time
+                ON agent.agent_media_assets (owner_user_id, session_id, created_at)
+                WHERE deleted = false AND owner_user_id IS NOT NULL;
+                CREATE INDEX IF NOT EXISTS idx_agent_media_binding_time
+                ON agent.agent_media_assets (binding_id, created_at)
+                WHERE deleted = false AND binding_id IS NOT NULL;
+            END IF;
+        END $$;
+        """,
         """
         DO $$
         BEGIN

@@ -45,6 +45,8 @@ async def _record_uploaded_images(
     media: list[str],
     message_id: str | None,
     query: str,
+    owner_user_id: str | None = None,
+    binding_id: str | None = None,
 ) -> None:
     del origin_session_key, query
     if not media or c.image_repo is None:
@@ -59,6 +61,8 @@ async def _record_uploaded_images(
                 image_ref=image_ref,
                 message_id=message_id,
                 status="uploaded",
+                owner_user_id=owner_user_id,
+                binding_id=binding_id,
             )
         except Exception as exc:
             logger.warning("image_repo.create_job 失败：{}", exc)
@@ -154,6 +158,26 @@ async def agent_ingress(request: Request) -> StreamingResponse | JSONResponse:
             "session_key": ctx["session_key"],
         })
 
+    if ctx.get("prompt_surface") == "device":
+        device_id = str(ctx.get("device_id") or "").strip()
+        expected_session = f"main:{device_id}" if device_id else ""
+        if not device_id or ctx.get("session_key") != expected_session:
+            return JSONResponse(
+                {"ok": False, "error": "Invalid hardware device/session context"},
+                status_code=400,
+            )
+        ownership = await c.hardware_ownership_repo.resolve_active(device_id)
+        if ownership is None:
+            return JSONResponse(
+                {"ok": False, "error": "No active user binding for hardware device"},
+                status_code=409,
+            )
+        # Server-side binding is authoritative.  Caller-provided user fields
+        # must never decide who owns hardware history.
+        ctx["tenant_key"] = ownership.owner_user_id
+        ctx["owner_user_id"] = ownership.owner_user_id
+        ctx["binding_id"] = ownership.binding_id
+
     message = ctx["message"]
     if not message and not ctx["media"]:
         return JSONResponse({"ok": False, "error": "Missing required field: message"}, status_code=400)
@@ -173,6 +197,8 @@ async def agent_ingress(request: Request) -> StreamingResponse | JSONResponse:
         media=ctx["media"],
         message_id=ctx.get("message_id"),
         query=message,
+        owner_user_id=ctx.get("owner_user_id"),
+        binding_id=ctx.get("binding_id"),
     )
 
     delivery_format = str(ctx.get("delivery_format") or "mojing")

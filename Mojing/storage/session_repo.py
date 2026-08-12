@@ -56,16 +56,7 @@ class SessionRepository:
     ) -> tuple[list[dict], int]:
         async with self._db.acquire() as conn:
             if device_scoped:
-                session_row = await conn.fetchrow(
-                    """
-                    SELECT last_consolidated_seq
-                    FROM agent.agent_sessions
-                    WHERE session_id = $1
-                      AND deleted = false
-                    LIMIT 1
-                    """,
-                    session_key,
-                )
+                session_row = None
             else:
                 session_row = await conn.fetchrow(
                     """
@@ -79,17 +70,18 @@ class SessionRepository:
                     tenant_key,
                     session_key,
                 )
-            last_consolidated = int(session_row["last_consolidated_seq"] or 0) if session_row else 0
             if device_scoped:
                 rows = await conn.fetch(
                     """
                     SELECT message_json
                     FROM agent.agent_messages
                     WHERE session_id = $1
+                      AND owner_user_id::text = $2
                       AND deleted = false
                     ORDER BY seq ASC
                     """,
                     session_key,
+                    tenant_key,
                 )
             else:
                 rows = await conn.fetch(
@@ -116,6 +108,9 @@ class SessionRepository:
                     messages.append(msg)
             except Exception:
                 pass
+        if device_scoped:
+            return messages, 0
+        last_consolidated = int(session_row["last_consolidated_seq"] or 0) if session_row else 0
         return messages, last_consolidated
 
     async def get_last_user_message_at(
@@ -150,7 +145,7 @@ class SessionRepository:
         session_key: str,
         external_user_id: str,
         external_session_id: str,
-    ) -> None:
+    ) -> tuple[int, int]:
         tenant_key = str(tenant_key or "").strip()
         session_key = str(session_key or "").strip()
         external_user_id = str(external_user_id or "").strip()
@@ -362,6 +357,8 @@ class SessionRepository:
         new_messages: list[dict],
         start_seq: int,
         last_consolidated: int = 0,
+        owner_user_id: str | None = None,
+        binding_id: str | None = None,
     ) -> None:
         """仅追加本轮新产生的消息。
 
@@ -369,14 +366,16 @@ class SessionRepository:
         last_consolidated 同步写入 agent_sessions，确保指针持久化。
         """
         if not new_messages:
-            return
+            return start_seq, 0
 
-        await self._pg_append_messages(
+        return await self._pg_append_messages(
             tenant_key=tenant_key,
             session_key=session_key,
             new_messages=new_messages,
             start_seq=start_seq,
             last_consolidated=last_consolidated,
+            owner_user_id=owner_user_id,
+            binding_id=binding_id,
         )
 
     async def messages_persisted(
@@ -420,7 +419,9 @@ class SessionRepository:
         new_messages: list[dict],
         start_seq: int,
         last_consolidated: int,
-    ) -> None:
+        owner_user_id: str | None,
+        binding_id: str | None,
+    ) -> tuple[int, int]:
         async with self._db.acquire() as conn:
             async with conn.transaction():
                 await conn.execute(
@@ -440,8 +441,20 @@ class SessionRepository:
                     int(last_consolidated or 0),
                 )
 
+                actual_start_seq = int(start_seq)
+                if owner_user_id:
+                    await conn.execute(
+                        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+                        f"hardware_messages:{session_key}",
+                    )
+                    row = await conn.fetchrow(
+                        "SELECT COALESCE(max(seq) + 1, 0) AS next_seq FROM agent.agent_messages WHERE session_id = $1",
+                        session_key,
+                    )
+                    actual_start_seq = int(row["next_seq"] or 0)
+
                 for i, msg in enumerate(new_messages):
-                    seq = int(start_seq + i)
+                    seq = int(actual_start_seq + i)
                     role = str(msg.get("role") or "")
                     tool_call_id = msg.get("tool_call_id")
                     tool_name = None
@@ -458,12 +471,13 @@ class SessionRepository:
                             (message_id, user_id, tenant_key, session_id, seq,
                              role, message_type, source_type, tool_call_id, tool_name,
                              text_content, content_json, message_json, tokens_estimate,
-                             visible_to_user, created_at, updated_at, deleted)
+                             visible_to_user, owner_user_id, binding_id,
+                             created_at, updated_at, deleted)
                         VALUES
                             ($1, $2, $2, $3, $4,
                              $5, $6, $7, $8, $9,
                              $10, $11::jsonb, $11::jsonb, $12,
-                             true, now(), now(), false)
+                             true, $13::uuid, $14::uuid, now(), now(), false)
                         ON CONFLICT (session_id, seq) DO NOTHING
                         """,
                         message_id,
@@ -478,7 +492,10 @@ class SessionRepository:
                         _text_content(msg),
                         msg_json,
                         tokens_estimate,
+                        owner_user_id or None,
+                        binding_id or None,
                     )
+                return actual_start_seq, len(new_messages)
 
     # ------------------------------------------------------------------
     # 更新 consolidated 指针（冷路径压缩后调用）

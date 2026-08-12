@@ -24,6 +24,7 @@ from Mojing.storage.action_usage_repo import ActionUsageRepository
 from Mojing.storage.document_repo import DocumentRepository
 from Mojing.storage.dream_repo import DreamRepository
 from Mojing.storage.image_repo import ImageRepository
+from Mojing.storage.hardware_ownership_repo import HardwareOwnershipRepository
 from Mojing.storage.llm_cache_repo import LLMCacheRepository
 from Mojing.storage.memory_ledger_repo import MemoryLedgerRepository
 from Mojing.storage.obligation_repo import ObligationRepository
@@ -61,6 +62,7 @@ class AppContainer:
     session_repo: SessionRepository
     runtime_task_repo: PostgresRuntimeTaskRepository
     image_repo: ImageRepository
+    hardware_ownership_repo: HardwareOwnershipRepository
     skincare_cabinet_repo: SkincareCabinetServiceClient
     skin_profile_repo: SkinProcessorProfileService
     tenant_state_repo: TenantStateRepository
@@ -132,6 +134,7 @@ async def build_container() -> AppContainer:
         session_repo=infra.session_repo,
         runtime_task_repo=infra.runtime_task_repo,
         image_repo=infra.image_repo,
+        hardware_ownership_repo=infra.hardware_ownership_repo,
         skincare_cabinet_repo=infra.skincare_cabinet_service,
         skin_profile_repo=infra.skin_profile_service,
         tenant_state_repo=infra.tenant_state_repo,
@@ -178,6 +181,8 @@ async def build_container() -> AppContainer:
             report_id=ctx.report_id,
             origin_session_key=ctx.origin_session_key,
             ingress_id=ctx.ingress_id,
+            owner_user_id=ctx.owner_user_id,
+            binding_id=ctx.binding_id,
             on_prompt_messages=ctx.on_prompt_messages,
             on_attention_packets=ctx.on_attention_packets,
         )

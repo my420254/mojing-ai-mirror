@@ -43,6 +43,7 @@ from Mojing.storage.cron_repo import CronRepository
 from Mojing.storage.document_repo import DocumentRepository
 from Mojing.storage.dream_repo import DreamRepository
 from Mojing.storage.image_repo import ImageRepository
+from Mojing.storage.hardware_ownership_repo import HardwareOwnershipRepository
 from Mojing.storage.llm_cache_repo import LLMCacheRepository
 from Mojing.storage.memory_ledger_repo import MemoryLedgerRepository
 from Mojing.storage.obligation_repo import ObligationRepository
@@ -66,6 +67,7 @@ class InfrastructureBundle:
     document_repo: DocumentRepository
     obligation_repo: ObligationRepository
     image_repo: ImageRepository
+    hardware_ownership_repo: HardwareOwnershipRepository
     skincare_cabinet_service: SkincareCabinetServiceClient
     skin_profile_service: SkinProcessorProfileService
     tenant_state_repo: TenantStateRepository
@@ -111,6 +113,7 @@ async def build_infrastructure() -> InfrastructureBundle:
     document_repo = DocumentRepository(db)
     obligation_repo = ObligationRepository(db)
     image_repo = ImageRepository(db)
+    hardware_ownership_repo = HardwareOwnershipRepository(db)
     skincare_cabinet_service = SkincareCabinetServiceClient(
         base_url=make_skincare_cabinet_service_base_url(),
         timeout_s=make_skincare_cabinet_service_timeout_s(),
@@ -172,6 +175,7 @@ async def build_infrastructure() -> InfrastructureBundle:
         document_repo=document_repo,
         obligation_repo=obligation_repo,
         image_repo=image_repo,
+        hardware_ownership_repo=hardware_ownership_repo,
         skincare_cabinet_service=skincare_cabinet_service,
         skin_profile_service=skin_profile_service,
         tenant_state_repo=tenant_state_repo,

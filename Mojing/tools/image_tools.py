@@ -144,6 +144,8 @@ class AnalyzeImageTool(Tool):
         self._query = query
         self._media = [normalize_image_ref(ref) for ref in list(media or []) if normalize_image_ref(ref)]
         self._message_id = message_id
+        self._owner_user_id = str(_.get("owner_user_id") or "").strip() or None
+        self._binding_id = str(_.get("binding_id") or "").strip() or None
         self._has_succeeded_image_analysis = False
 
     async def prepare_task(self, **_) -> TaskEnvelope | ToolResult:
@@ -186,6 +188,8 @@ class AnalyzeImageTool(Tool):
                     image_ref=image_ref,
                     message_id=self._message_id,
                     status="uploaded",
+                    owner_user_id=self._owner_user_id,
+                    binding_id=self._binding_id,
                 )
             except Exception as exc:
                 logger.warning("analyze_image create_job failed: tenant={} err={}", self._tenant_key, exc)

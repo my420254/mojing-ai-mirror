@@ -65,6 +65,8 @@ async def submit_mojing_user_ingress(
         capture_photo_enabled=ctx.get("capture_photo_enabled", True),
         report_id=ctx.get("report_id"),
         origin_session_key=ctx.get("origin_session_key"),
+        owner_user_id=ctx.get("owner_user_id"),
+        binding_id=ctx.get("binding_id"),
     )
 
     async def _event_stream():
@@ -126,6 +128,8 @@ async def submit_openai_compatible_user_ingress(
         capture_photo_enabled=ctx.get("capture_photo_enabled", True),
         report_id=ctx.get("report_id"),
         origin_session_key=ctx.get("origin_session_key"),
+        owner_user_id=ctx.get("owner_user_id"),
+        binding_id=ctx.get("binding_id"),
     )
 
     async def _event_stream():

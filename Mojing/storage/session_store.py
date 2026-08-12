@@ -118,33 +118,38 @@ class SessionStore:
                 self._last_active[session_key] = now
                 loop = self._sessions[session_key]
                 previous_tenant = self._session_tenants.get(session_key, tenant_key)
-                stage = await self._current_stage(tenant_key)
-                current_capabilities = self._session_capabilities.get(session_key)
-                current_stage = self._session_stages.get(session_key)
-                if (
-                    previous_tenant != tenant_key
-                    or current_capabilities != capabilities
-                    or current_stage != stage
-                ):
-                    await self._replace_session_profile(
-                        loop,
-                        session_key=session_key,
-                        tenant_key=tenant_key,
-                        stage=stage,
-                        capabilities=capabilities,
-                    )
-                if previous_tenant != tenant_key:
-                    self._tenant_index.get(previous_tenant, set()).discard(session_key)
-                    self._tenant_index.setdefault(tenant_key, set()).add(session_key)
-                    self._session_tenants[session_key] = tenant_key
-                    logger.info(
-                        "session tenant rebound session={} from={} to={} device_scoped={}",
-                        session_key,
-                        previous_tenant,
-                        tenant_key,
-                        device_scoped_history,
-                    )
-                return loop
+                if previous_tenant != tenant_key and device_scoped_history:
+                    # A device can be rebound to another account.  Never keep
+                    # the previous owner's prompt transcript in memory.
+                    self._evict(session_key, keep_lock=True)
+                else:
+                    stage = await self._current_stage(tenant_key)
+                    current_capabilities = self._session_capabilities.get(session_key)
+                    current_stage = self._session_stages.get(session_key)
+                    if (
+                        previous_tenant != tenant_key
+                        or current_capabilities != capabilities
+                        or current_stage != stage
+                    ):
+                        await self._replace_session_profile(
+                            loop,
+                            session_key=session_key,
+                            tenant_key=tenant_key,
+                            stage=stage,
+                            capabilities=capabilities,
+                        )
+                    if previous_tenant != tenant_key:
+                        self._tenant_index.get(previous_tenant, set()).discard(session_key)
+                        self._tenant_index.setdefault(tenant_key, set()).add(session_key)
+                        self._session_tenants[session_key] = tenant_key
+                        logger.info(
+                            "session tenant rebound session={} from={} to={} device_scoped={}",
+                            session_key,
+                            previous_tenant,
+                            tenant_key,
+                            device_scoped_history,
+                        )
+                    return loop
 
         # 冷启动：读租户当前 stage
         stage = await self._current_stage(tenant_key)
@@ -405,6 +410,9 @@ class SessionStore:
         session_key: str,
         tenant_key: str,
         messages_before: int,
+        *,
+        owner_user_id: str | None = None,
+        binding_id: str | None = None,
     ) -> bool:
         """将本轮新增的消息持久化到数据库。
 
@@ -420,11 +428,19 @@ class SessionStore:
         local_start = loop.local_index_for_absolute(start_seq)
         new_msgs = all_openai[local_start:]
         if new_msgs:
-            await self._repo.append_messages(
+            append_result = await self._repo.append_messages(
                 tenant_key, session_key, new_msgs,
                 start_seq=start_seq,
                 last_consolidated=loop.history_offset,
+                owner_user_id=owner_user_id,
+                binding_id=binding_id,
             )
+            if isinstance(append_result, tuple) and len(append_result) == 2:
+                actual_start_seq, inserted_count = append_result
+            else:
+                # Compatibility for lightweight test/custom repositories that
+                # implement the older append contract.
+                actual_start_seq, inserted_count = start_seq, len(new_msgs)
             verify = getattr(self._repo, "messages_persisted", None)
             if verify is None:
                 # Test/lightweight repositories written before durable turn
@@ -433,8 +449,8 @@ class SessionStore:
             return await verify(
                 tenant_key=tenant_key,
                 session_key=session_key,
-                start_seq=start_seq,
-                message_count=len(new_msgs),
+                start_seq=actual_start_seq,
+                message_count=inserted_count,
             )
         elif loop.history_offset:
             await self._repo.update_consolidated(
@@ -483,6 +499,8 @@ class SessionStore:
         device_code: str | None = None,
         origin_session_key: str | None = None,
         capture_photo_enabled: bool = True,
+        owner_user_id: str | None = None,
+        binding_id: str | None = None,
     ) -> None:
         """为支持 set_context() 的工具注入每轮上下文。
 
@@ -505,6 +523,8 @@ class SessionStore:
                     device_id=device_id,
                     device_code=device_code,
                     capture_photo_enabled=capture_photo_enabled,
+                    owner_user_id=owner_user_id,
+                    binding_id=binding_id,
                     context_builder=loop.context_builder,
                 )
 
@@ -512,7 +532,7 @@ class SessionStore:
         """返回内存中的 ReactLoop 实例，若 session 已被清理则返回 None。"""
         return self._sessions.get(session_key)
 
-    def _evict(self, session_key: str) -> None:
+    def _evict(self, session_key: str, *, keep_lock: bool = False) -> None:
         """从内存中移除单个会话及其关联状态（TTL 到期或主动清理时调用）。"""
         self._sessions.pop(session_key, None)
         tenant_key = self._session_tenants.pop(session_key, None)
@@ -521,7 +541,8 @@ class SessionStore:
         self._session_capabilities.pop(session_key, None)
         self._session_stages.pop(session_key, None)
         self._last_active.pop(session_key, None)
-        self._locks.pop(session_key, None)
+        if not keep_lock:
+            self._locks.pop(session_key, None)
 
     def clear(self, session_key: str) -> None:
         self._evict(session_key)

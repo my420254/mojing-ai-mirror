@@ -33,7 +33,7 @@ class OrderedSessions:
         self.events = events
         self.error = error
 
-    async def save_turn(self, *_args) -> bool:
+    async def save_turn(self, *_args, **_kwargs) -> bool:
         self.events.append("save")
         if self.error is not None:
             raise self.error
@@ -102,7 +102,7 @@ class HardwareDialogueTurnNotificationTests(unittest.IsolatedAsyncioTestCase):
         events: list[str] = []
 
         class NotPersistedSessions:
-            async def save_turn(self, *_args) -> bool:
+            async def save_turn(self, *_args, **_kwargs) -> bool:
                 events.append("save")
                 return False
 
@@ -127,7 +127,7 @@ class HardwareDialogueTurnNotificationTests(unittest.IsolatedAsyncioTestCase):
         batcher = CapturingChunkBatcher()
 
         class NotPersistedSessions:
-            async def save_turn(self, *_args) -> bool:
+            async def save_turn(self, *_args, **_kwargs) -> bool:
                 return False
 
         container = SimpleNamespace(

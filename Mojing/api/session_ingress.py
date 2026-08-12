@@ -60,6 +60,8 @@ class UserTurnExecutionContext:
     capture_photo_enabled: bool = True
     report_id: str | None = None
     origin_session_key: str | None = None
+    owner_user_id: str | None = None
+    binding_id: str | None = None
     on_prompt_messages: PromptMessagesCallback | None = None
     on_attention_packets: AttentionPacketsCallback | None = None
     cancelled: bool = False
@@ -139,6 +141,8 @@ class MainSessionIngressCoordinator:
         capture_photo_enabled: bool = True,
         report_id: str | None = None,
         origin_session_key: str | None = None,
+        owner_user_id: str | None = None,
+        binding_id: str | None = None,
         on_prompt_messages: PromptMessagesCallback | None = None,
         on_attention_packets: AttentionPacketsCallback | None = None,
     ) -> str:
@@ -156,6 +160,8 @@ class MainSessionIngressCoordinator:
                 "capture_photo_enabled": capture_photo_enabled,
                 "report_id": report_id,
                 "origin_session_key": origin_session_key,
+                "owner_user_id": owner_user_id,
+                "binding_id": binding_id,
             },
         )
         stored = await self._queue.enqueue(item)
@@ -178,6 +184,8 @@ class MainSessionIngressCoordinator:
             capture_photo_enabled=capture_photo_enabled,
             report_id=report_id,
             origin_session_key=origin_session_key,
+            owner_user_id=owner_user_id,
+            binding_id=binding_id,
             on_prompt_messages=on_prompt_messages,
             on_attention_packets=on_attention_packets,
         )

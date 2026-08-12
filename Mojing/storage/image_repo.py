@@ -39,6 +39,8 @@ class ImageRepository:
         message_id: str | None = None,
         focus: str = "image_full",
         status: str = "uploaded",
+        owner_user_id: str | None = None,
+        binding_id: str | None = None,
     ) -> dict[str, Any]:
         """创建一条图片分析业务 job，并返回可传入 runtime payload 的关键字段。"""
         image_ref = normalize_image_ref(image_ref)
@@ -52,11 +54,12 @@ class ImageRepository:
                 INSERT INTO agent.agent_media_assets
                     (media_id, user_id, tenant_key, session_id, message_id,
                      media_type, media_kind, media_url, image_id, focus,
-                     latest_analysis_status, metadata_json, created_at, updated_at, deleted)
+                     latest_analysis_status, metadata_json, owner_user_id, binding_id,
+                     created_at, updated_at, deleted)
                 VALUES
                     ($1, $2, $2, $3, $4,
                      'image', 'unknown', $5, $6, $7,
-                     $8, '{}'::jsonb, now(), now(), false)
+                     $8, '{}'::jsonb, $9::uuid, $10::uuid, now(), now(), false)
                 """,
                 job_id,
                 tenant_key,
@@ -66,6 +69,8 @@ class ImageRepository:
                 image_id,
                 focus,
                 status,
+                owner_user_id or None,
+                binding_id or None,
             )
         return {
             "job_id": job_id,

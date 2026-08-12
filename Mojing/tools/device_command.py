@@ -149,6 +149,8 @@ class DeviceCommandTool(Tool):
         self._origin_session_key = str(origin_session_key or "").strip() or None
         self._message_id = message_id
         self._capture_photo_enabled = bool(capture_photo_enabled)
+        self._owner_user_id = str(_.get("owner_user_id") or "").strip() or None
+        self._binding_id = str(_.get("binding_id") or "").strip() or None
 
     def validate_params(self, params: dict[str, Any]) -> list[str]:
         command = str(params.get("command") or "").strip()
@@ -314,6 +316,8 @@ class DeviceCommandTool(Tool):
                     image_ref=image_ref,
                     message_id=self._message_id,
                     status="uploaded",
+                    owner_user_id=self._owner_user_id,
+                    binding_id=self._binding_id,
                 )
                 payload["image_job_id"] = str(job.get("job_id") or "") or None
                 payload["image_registered"] = True

@@ -43,6 +43,19 @@ def test_hardware_dialogue_event_uses_session_as_partition_key() -> None:
     assert envelope["payload"]["device_id"] == "device-1"
 
 
+def test_hardware_dialogue_event_carries_immutable_ownership() -> None:
+    envelope = build_hardware_dialogue_changed_envelope(
+        user_id="user-1",
+        owner_user_id="user-1",
+        binding_id="binding-1",
+        session_id="main:device-1",
+    )
+    assert envelope["owner_user_id"] == "user-1"
+    assert envelope["binding_id"] == "binding-1"
+    assert envelope["payload"]["owner_user_id"] == "user-1"
+    assert envelope["payload"]["binding_id"] == "binding-1"
+
+
 def test_hardware_dialogue_event_id_is_stable_for_same_ingress() -> None:
     fields = {
         "user_id": "user-1",

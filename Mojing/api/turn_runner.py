@@ -50,6 +50,8 @@ async def _run_turn(
     report_id: str | None = None,
     origin_session_key: str | None = None,
     ingress_id: str | None = None,
+    owner_user_id: str | None = None,
+    binding_id: str | None = None,
     on_prompt_messages: Callable[[list[Any]], None] | None = None,
     on_attention_packets: Callable[[list[AttentionPacket]], None] | None = None,
 ) -> None:
@@ -112,6 +114,8 @@ async def _run_turn(
             capture_photo_enabled=capture_photo_enabled,
             origin_session_key=origin_session_key,
             ingress_id=ingress_id,
+            owner_user_id=owner_user_id,
+            binding_id=binding_id,
             on_prompt_messages=on_prompt_messages,
             on_attention_packets=on_attention_packets,
         )
@@ -137,6 +141,8 @@ async def _run_main_turn(
     capture_photo_enabled: bool = True,
     origin_session_key: str | None = None,
     ingress_id: str | None = None,
+    owner_user_id: str | None = None,
+    binding_id: str | None = None,
     on_prompt_messages: Callable[[list[Any]], None] | None = None,
     on_attention_packets: Callable[[list[AttentionPacket]], None] | None = None,
 ) -> None:
@@ -172,12 +178,15 @@ async def _run_main_turn(
                 device_id=str(device_id or ""),
                 message_id=str(message_id or ""),
                 ingress_id=str(ingress_id or ""),
+                owner_user_id=str(owner_user_id or ""),
+                binding_id=str(binding_id or ""),
             )
     session_options = {"capabilities": capabilities}
     if device_scoped_history:
         session_options["device_scoped_history"] = True
     loop = await c.sessions.get_or_create(session_key, tenant_key, **session_options)
-    await c.sessions.maybe_compress(session_key, tenant_key)
+    if not device_scoped_history:
+        await c.sessions.maybe_compress(session_key, tenant_key)
     messages_before = loop.absolute_message_count
     messages_before_local = len(loop.messages)
     logger.info(
@@ -251,6 +260,8 @@ async def _run_main_turn(
         device_code=device_code,
         origin_session_key=origin_session_key,
         capture_photo_enabled=capabilities.capture_photo_enabled,
+        owner_user_id=owner_user_id,
+        binding_id=binding_id,
     )
 
     reply_parts: list[str] = []
@@ -357,6 +368,8 @@ async def _run_main_turn(
             device_code=str(device_code or ""),
             message_id=str(message_id or ""),
             ingress_id=str(ingress_id or ""),
+            owner_user_id=str(owner_user_id or ""),
+            binding_id=str(binding_id or ""),
         )
 
         visible_reply = join_first_token_reply(opener_text, main_reply)
@@ -435,6 +448,8 @@ async def _finalize_hardware_turn(
     device_code: str = "",
     message_id: str = "",
     ingress_id: str = "",
+    owner_user_id: str = "",
+    binding_id: str = "",
 ) -> bool:
     """Persist a turn before telling realtime clients that the stream is final.
 
@@ -447,7 +462,13 @@ async def _finalize_hardware_turn(
     turn_saved = False
     try:
         turn_saved = bool(await asyncio.shield(
-            c.sessions.save_turn(session_key, tenant_key, messages_before)
+            c.sessions.save_turn(
+                session_key,
+                tenant_key,
+                messages_before,
+                owner_user_id=owner_user_id or None,
+                binding_id=binding_id or None,
+            )
         ))
         if not turn_saved:
             logger.warning(
@@ -473,6 +494,8 @@ async def _finalize_hardware_turn(
             device_code=device_code,
             message_id=message_id,
             ingress_id=ingress_id,
+            owner_user_id=owner_user_id,
+            binding_id=binding_id,
         )
     return turn_saved
 
@@ -495,6 +518,8 @@ class _HardwareChunkBatcher:
         device_id: str = "",
         message_id: str = "",
         ingress_id: str = "",
+        owner_user_id: str = "",
+        binding_id: str = "",
         interval_s: float = 0.08,
         max_chars: int = 60,
     ) -> None:
@@ -506,6 +531,8 @@ class _HardwareChunkBatcher:
             "message_id": message_id,
             "ingress_id": ingress_id,
             "trace_id": ingress_id or message_id or "",
+            "owner_user_id": owner_user_id,
+            "binding_id": binding_id,
         }
         self._user_text = str(user_text or "")
         self._buf: list[str] = []
