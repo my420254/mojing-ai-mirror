@@ -9,6 +9,16 @@ import { getStoredUserDisplayName, substituteUserPlaceholders } from './user-inf
 
 export const MOJING_CHAT_SESSION_STORAGE_KEY = 'mojing-chat-active-session-id'
 
+function accountSessionStorageKey(): string {
+  try {
+    const raw = wx.getStorageSync('userInfo')
+    const id = raw && typeof raw === 'object' ? Number((raw as Record<string, unknown>).userId || 0) : 0
+    return `${MOJING_CHAT_SESSION_STORAGE_KEY}:${id > 0 ? id : 'anonymous'}`
+  } catch {
+    return `${MOJING_CHAT_SESSION_STORAGE_KEY}:anonymous`
+  }
+}
+
 export type UserMessageSendStatus = 'failed'
 
 export interface ChatMessage {
@@ -175,7 +185,7 @@ export function withTimeDividers(messages: ChatMessage[]): ChatMessage[] {
 
 export async function ensureGenieSessionId(): Promise<string | null> {
   try {
-    const s = wx.getStorageSync(MOJING_CHAT_SESSION_STORAGE_KEY)
+    const s = wx.getStorageSync(accountSessionStorageKey())
     if (typeof s === 'string' && s) {
       return s
     }
@@ -191,7 +201,7 @@ export async function ensureGenieSessionId(): Promise<string | null> {
     const hit = listRes.data.list.find((x) => x.sessionId)
     if (hit?.sessionId) {
       try {
-        wx.setStorageSync(MOJING_CHAT_SESSION_STORAGE_KEY, hit.sessionId)
+        wx.setStorageSync(accountSessionStorageKey(), hit.sessionId)
       } catch {
         /* ignore */
       }
@@ -208,7 +218,7 @@ export async function ensureGenieSessionId(): Promise<string | null> {
   }
   const sid = createRes.data.sessionId
   try {
-    wx.setStorageSync(MOJING_CHAT_SESSION_STORAGE_KEY, sid)
+    wx.setStorageSync(accountSessionStorageKey(), sid)
   } catch {
     /* ignore */
   }
@@ -221,7 +231,7 @@ export async function ensureGenieSessionId(): Promise<string | null> {
 export async function loadGenieSheetHistoryFromApi(): Promise<ChatMessage[]> {
   let sessionId = ''
   try {
-    const s = wx.getStorageSync(MOJING_CHAT_SESSION_STORAGE_KEY)
+    const s = wx.getStorageSync(accountSessionStorageKey())
     if (typeof s === 'string' && s) sessionId = s
   } catch {
     /* ignore */
@@ -237,7 +247,7 @@ export async function loadGenieSheetHistoryFromApi(): Promise<ChatMessage[]> {
       sessionId = first?.sessionId || ''
       if (sessionId) {
         try {
-          wx.setStorageSync(MOJING_CHAT_SESSION_STORAGE_KEY, sessionId)
+          wx.setStorageSync(accountSessionStorageKey(), sessionId)
         } catch {
           /* ignore */
         }

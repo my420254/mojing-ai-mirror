@@ -5,6 +5,16 @@ import { getAccessToken } from './request'
 /** 与 chat-detail / chat 首页一致 */
 const MOJING_CHAT_SESSION_STORAGE_KEY = 'mojing-chat-active-session-id'
 
+function accountSessionStorageKey(): string {
+  try {
+    const raw = wx.getStorageSync('userInfo')
+    const id = raw && typeof raw === 'object' ? Number((raw as Record<string, unknown>).userId || 0) : 0
+    return `${MOJING_CHAT_SESSION_STORAGE_KEY}:${id > 0 ? id : 'anonymous'}`
+  } catch {
+    return `${MOJING_CHAT_SESSION_STORAGE_KEY}:anonymous`
+  }
+}
+
 export interface GenieFabMessageItem {
   role: 'ai' | 'user'
   content: string
@@ -86,7 +96,7 @@ export async function fetchGenieSessionListLastSendTime(): Promise<unknown> {
   if (!getAccessToken()) return undefined
   let sessionId = ''
   try {
-    const s = wx.getStorageSync(MOJING_CHAT_SESSION_STORAGE_KEY)
+    const s = wx.getStorageSync(accountSessionStorageKey())
     if (typeof s === 'string' && s) sessionId = s
   } catch {
     return undefined
@@ -109,7 +119,7 @@ async function fetchHistory(): Promise<GenieFabHistoryResult> {
 
   let sessionId = ''
   try {
-    const s = wx.getStorageSync(MOJING_CHAT_SESSION_STORAGE_KEY)
+    const s = wx.getStorageSync(accountSessionStorageKey())
     if (typeof s === 'string' && s) sessionId = s
   } catch {
     /* ignore */
@@ -125,7 +135,7 @@ async function fetchHistory(): Promise<GenieFabHistoryResult> {
       sessionId = first?.sessionId || ''
       if (sessionId) {
         try {
-          wx.setStorageSync(MOJING_CHAT_SESSION_STORAGE_KEY, sessionId)
+          wx.setStorageSync(accountSessionStorageKey(), sessionId)
         } catch {
           /* ignore */
         }

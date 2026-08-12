@@ -31,7 +31,7 @@ import SkinDiaryApi, {
 import TaskApi, { type MojingTask } from '../../api/task'
 import { mapDeviceListToSheetItems } from '../../utils/device-display-names'
 import { setGenieLastReadMessageId } from '../../utils/genie-read-state'
-import { getStoredUserDisplayName, substituteUserPlaceholders } from '../../utils/user-info'
+import { getStoredUserDisplayName, getStoredUserId, substituteUserPlaceholders } from '../../utils/user-info'
 import { getAccessToken } from '../../utils/request'
 import { bumpChatListActivityForConversationType } from '../../utils/chat-list-activity'
 import { sseDiag } from '../../utils/sse-diagnostics'
@@ -113,6 +113,11 @@ const MOJING_CHAT_SESSION_STORAGE_KEY = 'mojing-chat-active-session-id'
 
 /** 魔镜精灵页消息缓存：进入页面先渲染缓存再后台刷新，避免每次都要等接口返回 */
 const GENIE_MESSAGES_CACHE_KEY = 'mojing-genie-messages-cache'
+
+function accountStorageKey(base: string): string {
+  const userId = getStoredUserId()
+  return userId ? `${base}:${userId}` : `${base}:anonymous`
+}
 
 /** 与 index.scss .chat-page__nav 区域一致，用于从屏幕高度扣减 */
 const CHAT_DETAIL_NAV_BAR_PX = 60
@@ -466,7 +471,7 @@ interface GenieMessagesCache {
 /** 读取魔镜精灵页消息缓存：只要有缓存就先渲染（新旧都行），后台始终会刷新 */
 function readGenieMessagesCache(): GenieMessagesCache | null {
   try {
-    const raw = wx.getStorageSync(GENIE_MESSAGES_CACHE_KEY)
+    const raw = wx.getStorageSync(accountStorageKey(GENIE_MESSAGES_CACHE_KEY))
     if (!raw || typeof raw !== 'object') return null
     const c = raw as GenieMessagesCache
     if (!Array.isArray(c.messages) || !c.messages.length) return null
@@ -479,7 +484,7 @@ function readGenieMessagesCache(): GenieMessagesCache | null {
 /** 写入魔镜精灵页消息缓存（含时间分隔，恢复时可直接渲染） */
 function writeGenieMessagesCache(messages: ChatMessage[]) {
   try {
-    wx.setStorageSync(GENIE_MESSAGES_CACHE_KEY, {
+    wx.setStorageSync(accountStorageKey(GENIE_MESSAGES_CACHE_KEY), {
       savedAt: Date.now(),
       messages,
     })
@@ -1692,7 +1697,7 @@ Page({
 
         let sessionId = ''
         try {
-          const s = wx.getStorageSync(MOJING_CHAT_SESSION_STORAGE_KEY)
+          const s = wx.getStorageSync(accountStorageKey(MOJING_CHAT_SESSION_STORAGE_KEY))
           if (typeof s === 'string' && s) sessionId = s
         } catch {
           /* ignore */
@@ -1708,7 +1713,7 @@ Page({
             sessionId = first?.sessionId || ''
             if (sessionId) {
               try {
-                wx.setStorageSync(MOJING_CHAT_SESSION_STORAGE_KEY, sessionId)
+                wx.setStorageSync(accountStorageKey(MOJING_CHAT_SESSION_STORAGE_KEY), sessionId)
               } catch {
                 /* ignore */
               }
@@ -2343,7 +2348,7 @@ Page({
       if (!getAccessToken()) return
       let sessionId = ''
       try {
-        const s = wx.getStorageSync(MOJING_CHAT_SESSION_STORAGE_KEY)
+        const s = wx.getStorageSync(accountStorageKey(MOJING_CHAT_SESSION_STORAGE_KEY))
         if (typeof s === 'string' && s) sessionId = s
       } catch {
         return
@@ -2372,7 +2377,7 @@ Page({
     try {
       let sessionId = ''
       try {
-        const s = wx.getStorageSync(MOJING_CHAT_SESSION_STORAGE_KEY)
+        const s = wx.getStorageSync(accountStorageKey(MOJING_CHAT_SESSION_STORAGE_KEY))
         if (typeof s === 'string' && s) sessionId = s
       } catch {
         /* ignore */
@@ -2388,7 +2393,7 @@ Page({
           sessionId = first?.sessionId || ''
           if (sessionId) {
             try {
-              wx.setStorageSync(MOJING_CHAT_SESSION_STORAGE_KEY, sessionId)
+              wx.setStorageSync(accountStorageKey(MOJING_CHAT_SESSION_STORAGE_KEY), sessionId)
             } catch {
               /* ignore */
             }
@@ -3328,7 +3333,7 @@ Page({
    */
   async ensureGenieSessionId(): Promise<string | null> {
     try {
-      const s = wx.getStorageSync(MOJING_CHAT_SESSION_STORAGE_KEY)
+      const s = wx.getStorageSync(accountStorageKey(MOJING_CHAT_SESSION_STORAGE_KEY))
       if (typeof s === 'string' && s) {
         console.log('[chat-detail] 使用缓存 sessionId')
         return s
@@ -3346,7 +3351,7 @@ Page({
       const hit = listRes.data.list.find((x) => x.sessionId)
       if (hit?.sessionId) {
         try {
-          wx.setStorageSync(MOJING_CHAT_SESSION_STORAGE_KEY, hit.sessionId)
+          wx.setStorageSync(accountStorageKey(MOJING_CHAT_SESSION_STORAGE_KEY), hit.sessionId)
         } catch {
           /* ignore */
         }
@@ -3366,7 +3371,7 @@ Page({
     }
     const sid = createRes.data.sessionId
     try {
-      wx.setStorageSync(MOJING_CHAT_SESSION_STORAGE_KEY, sid)
+      wx.setStorageSync(accountStorageKey(MOJING_CHAT_SESSION_STORAGE_KEY), sid)
     } catch {
       /* ignore */
     }
