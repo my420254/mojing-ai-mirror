@@ -39,7 +39,7 @@ function confirmUnbind(row: DeviceManageRow): Promise<boolean> {
 }
 
 function hardwareCleanupConfirmed(status: DeviceUnbindHardwareCleanupStatus): boolean {
-  return status === 'ack_success'
+  return status === 'ack_success' || status === 'completed'
 }
 
 function mapItemsToRows(items: DeviceListItem[], prev: DeviceManageRow[]): DeviceManageRow[] {
@@ -255,12 +255,15 @@ Page({
           confirmText: '知道了',
         })
       } else {
+        const pending = cleanupStatus === 'pending'
         const failed = cleanupStatus === 'ack_failed'
         wx.showModal({
           title: '云端已解绑',
-          content: failed
-            ? '设备返回了清理失败。请重启魔镜并确认是否出现 MoJing_ 开头的热点；如未出现，请手动清理设备配网信息。'
-            : '没有收到设备清理成功回执。请确认是否出现 MoJing_ 开头的热点；如未出现，请重启魔镜或手动清理设备配网信息。',
+          content: pending
+            ? '云端已解绑，设备尚未确认清理完成。请查看是否出现 MoJing_ 开头的热点；如未出现，请稍后重启魔镜再看一次。'
+            : failed
+              ? '设备返回了清理失败。请重启魔镜并确认是否出现 MoJing_ 开头的热点；如未出现，请手动清理设备配网信息。'
+              : '没有收到设备清理成功回执。请确认是否出现 MoJing_ 开头的热点；如未出现，请重启魔镜或手动清理设备配网信息。',
           showCancel: false,
           confirmText: '知道了',
         })

@@ -178,6 +178,8 @@ export interface DeviceStatusData {
 
 export type DeviceUnbindHardwareCleanupStatus =
   | 'ack_success'
+  | 'completed'
+  | 'pending'
   | 'ack_failed'
   | 'timeout'
   | 'publish_failed'
