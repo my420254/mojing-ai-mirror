@@ -384,6 +384,7 @@ export const MojingAuth = {
       method: 'POST',
       data: {
         code: data.loginCode,
+        phone_code: data.phoneCode,
         client_platform: 'wechat_miniprogram',
         client_id: data.state,
       },
