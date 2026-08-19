@@ -142,8 +142,8 @@ def test_device_first_token_prompt_keeps_photo_consent_generic():
     assert "最近主对话已经邀拍" in prompt
     assert "本轮用户明确同意拍照" in prompt
     assert "第一气泡也只输出通用可播报短句" in prompt
-    assert "我收到啦。" in prompt
-    assert "好的，我收到啦。" in prompt
+    assert "好呀，我知道啦。" in prompt
+    assert "明白啦。" in prompt
     assert "不要识别或推进拍照意图" in prompt
     assert "姿态提醒、倒数和快门提示由硬件负责" in prompt
     assert "主 Agent 只调用拍照工具" in prompt
@@ -156,7 +156,7 @@ def test_device_first_token_prompt_avoids_filler_only_opener():
     assert "嗯嗯" not in prompt
     assert "硬件端不要输出只有 1 到 2 个字的独立语气词" in prompt
     assert "我在呢。" in prompt
-    assert "我听到你的需求啦。" in prompt
+    assert "好呀，我听着呢。" in prompt
     assert "我先看看这张照片。" in prompt
 
 
@@ -165,7 +165,10 @@ def test_device_first_token_prompt_blocks_businessy_opener():
 
     assert "不要提皮肤、痘、泛红、护肤、产品、成分、报告、分析、建议、护理重点等业务词" in prompt
     assert "不要说“帮你梳理”" in prompt
-    assert "用户说“好的，麻烦你了” -> “我收到啦。”" in prompt
+    assert "用户说“好的，麻烦你了” -> “没问题呀。”" in prompt
+    assert "不要把某一句当成所有场景的默认答案" in prompt
+    assert "首回复不得包含“收到”" in prompt
+    assert "我收到啦" not in prompt
 
 
 def test_join_first_token_reply_keeps_bubble_boundary():
