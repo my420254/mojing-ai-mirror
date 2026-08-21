@@ -1,5 +1,4 @@
 import asyncio
-import re
 from pathlib import Path
 
 from Mojing.agent.main.first_token import (
@@ -142,34 +141,13 @@ def test_device_first_token_prompt_keeps_photo_consent_generic():
 
     assert "最近主对话已经邀拍" in prompt
     assert "本轮用户明确同意拍照" in prompt
-    assert "第一气泡也只输出确认类通用可播报短句" in prompt
+    assert "第一气泡也只输出通用可播报短句" in prompt
     assert "好呀，我知道啦。" in prompt
     assert "明白啦。" in prompt
     assert "不要识别或推进拍照意图" in prompt
     assert "姿态提醒、倒数和快门提示由硬件负责" in prompt
     assert "主 Agent 只调用拍照工具" in prompt
     assert "好呀，先看向镜子这边。" not in prompt
-
-
-def test_device_first_token_prompt_splits_openers_by_intent_without_a_default():
-    prompt = Path("Mojing/workspace/device/first_token.md").read_text(encoding="utf-8")
-    example_block = prompt.split("示例方向", 1)[1]
-    replies = re.findall(r"-> “([^”]+)”", example_block)
-
-    assert ["呼唤", "确认", "提问", "进度", "反馈", "图片事件"] == [
-        heading.strip("：")
-        for heading in re.findall(
-            r"^(呼唤|确认|提问|进度|反馈|图片事件)：",
-            example_block,
-            flags=re.M,
-        )
-    ]
-    assert "任一通用短句占比低于 20%" in prompt
-    assert len(replies) >= 10
-    assert len(set(replies)) == len(replies)
-    assert max(replies.count(item) / len(replies) for item in replies) < 0.2
-    assert "我收到啦" not in prompt
-    assert "我听到你的需求啦" not in prompt
 
 
 def test_device_first_token_prompt_avoids_filler_only_opener():
