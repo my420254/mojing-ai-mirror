@@ -43,7 +43,9 @@ import {
 import {
   createLatestRequestGuard,
   historyContainsPendingTurn,
+  isTempHardwareKey,
   shouldApplyHardwareHistory,
+  upsertHardwareHistoryMessages,
 } from '../../utils/hardware-dialogue-refresh'
 import {
   createDeferredTaskSync,
@@ -91,7 +93,6 @@ interface PendingHardwareTurn {
   userText: string
   assistantText: string
   startedAt: number
-  retryIndex: number
 }
 
 interface HardwareHistoryFetchResult {
@@ -138,8 +139,6 @@ const MSG_LIST_STRIP_FUDGE_PX = 0
 /** 最新消息与输入区/键盘间距：用列表末尾占位 height 控制（非 .msg-list 底 padding 白条） */
 const MSG_LIST_TAIL_GAP_BASE_PX = 14
 const MSG_LIST_TAIL_GAP_KEYBOARD_EXTRA_PX = 22
-/** messages.changed 丢失时的兜底等待；Agent 修复后 final 发出前已完成落库 */
-const HARDWARE_HISTORY_RETRY_DELAYS_MS = [1000, 2000, 4000, 8000]
 /** 魔镜精灵页合并展示的硬件消息条数上限，避免整段硬件历史淹没 App 对话、把临时气泡顶出屏幕 */
 const MAX_HARDWARE_MESSAGES_MERGED = 20
 
@@ -945,8 +944,10 @@ Page({
   _hardwareAwaitingPersistence: false,
   /** 最近一片硬件 chunk 到达时间，防止首屏旧请求覆盖新流式 */
   _hardwareLastChunkAt: 0,
-  /** messages.changed 丢失时的延迟历史刷新 */
-  _hardwareRefreshFallbackTimer: 0,
+  /** 已用权威历史换号的 ingress，重放 chunk 直接丢弃 */
+  _hardwareSettledIngressIds: new Set<string>(),
+  /** 同一 ingress 已处理的最大 seq，用于丢掉重放包 */
+  _hardwareLastSeqByIngress: {} as Record<string, number>,
   /** 只允许最新的历史请求写回页面 */
   _hardwareRefreshGuard: createLatestRequestGuard(),
   /** 首次全量加载期间硬件流式结束触发的刷新被跳过时，标记加载结束后补刷一次 */
@@ -1038,12 +1039,14 @@ Page({
   onLoad(options: Record<string, string>) {
     this._isUnloading = false
     this._hardwareRefreshGuard.invalidate()
-    this._clearHardwareRefreshFallback()
     this._hardwareAwaitingPersistence = false
     this._hardwarePendingTurn = null
     this._hardwareLastChunkAt = 0
     this._hardwareStreamText = ''
     this._hardwareUserText = ''
+    this._streamingHardwareKey = ''
+    this._hardwareSettledIngressIds = new Set()
+    this._hardwareLastSeqByIngress = {}
     // 开发阶段开启 SSE 首 Token 延迟诊断（上线前可删除此行）
     sseDiag.enable()
     const type = (options.type || 'genie') as string
@@ -1572,7 +1575,6 @@ Page({
 
   onUnload() {
     this._isUnloading = true
-    this._clearHardwareRefreshFallback()
     this._hardwareRefreshGuard.invalidate()
     this.stopGenerationProgressSubscription()
     wx.hideToast()
@@ -2081,6 +2083,15 @@ Page({
     })
   },
 
+  _markHardwareIngressSettled(ingressId: string) {
+    const id = String(ingressId || '').trim()
+    if (!id || id === 'live') return
+    this._hardwareSettledIngressIds.add(id)
+    if (this._hardwareSettledIngressIds.size <= 40) return
+    const first = this._hardwareSettledIngressIds.values().next().value
+    if (first) this._hardwareSettledIngressIds.delete(first)
+  },
+
   /** 硬件对话流式 chunk → 在魔镜精灵页底部追加/更新 AI 气泡 */
   _handleHardwareChunk(chunk: MessageChunkEvent) {
     if (this._isUnloading || this.data.type !== 'genie') return
@@ -2088,6 +2099,27 @@ Page({
     if (!sessionId) return
     if (this._hardwareSessionId && sessionId !== this._hardwareSessionId) return
     if (!this._hardwareSessionId) this._hardwareSessionId = sessionId
+
+    const turnId = String(chunk.ingressId || '').trim() || 'live'
+    if (turnId !== 'live' && this._hardwareSettledIngressIds.has(turnId)) return
+    const seq = Number(chunk.seq) || 0
+    if (turnId !== 'live' && seq > 0) {
+      const lastSeq = this._hardwareLastSeqByIngress[turnId] || 0
+      if (seq <= lastSeq) return
+      this._hardwareLastSeqByIngress[turnId] = seq
+    }
+
+    const incomingIngress = String(chunk.ingressId || '')
+    if (
+      this._hardwarePendingTurn &&
+      incomingIngress &&
+      this._hardwarePendingTurn.ingressId &&
+      this._hardwarePendingTurn.ingressId !== incomingIngress
+    ) {
+      this._hardwareStreamText = ''
+      this._hardwareUserText = ''
+      this._streamingHardwareKey = ''
+    }
 
     this._hardwareAwaitingPersistence = true
     this._hardwareLastChunkAt = Date.now()
@@ -2100,73 +2132,69 @@ Page({
       pendingTurn = {
         sessionId,
         messageId: String(chunk.messageId || ''),
-        ingressId: String(chunk.ingressId || ''),
+        ingressId: incomingIngress,
         userText: String(chunk.userText || ''),
         assistantText: '',
         startedAt: this._hardwareLastChunkAt,
-        retryIndex: 0,
       }
       this._hardwarePendingTurn = pendingTurn
     }
+    if (incomingIngress) pendingTurn.ingressId = incomingIngress
     pendingTurn.assistantText = this._hardwareStreamText
     if (chunk.userText) pendingTurn.userText = chunk.userText
 
-    // 与 App 端 SSE 流式一致：按换行实时切分成多个气泡
     const parts = splitChatHistoryAiToBubbleTexts(this._hardwareStreamText)
-    const streamKey = this._streamingHardwareKey || `hw-stream-${Date.now()}`
-    this._streamingHardwareKey = streamKey
-
+    const prefix = `hw-turn-${turnId}`
+    const startedAt = pendingTurn.startedAt
     const base = (this.data.messages as ChatMessage[]).filter((m) => {
       if (!m.msgKey) return true
-      return (
-        !m.msgKey.startsWith('hw-stream-') &&
-        !m.msgKey.startsWith('hw-bubble-') &&
-        !m.msgKey.startsWith('hw-user-')
-      )
+      return !isTempHardwareKey(m.msgKey)
     })
     const merged: ChatMessage[] = [...base]
-    this._hardwareMsgKeys.clear()
-    // 每片 chunk 都会先移除上一帧的 hw-* 气泡，因此用户气泡也必须每次放回。
+    const persistedKeys = new Set(
+      Array.from(this._hardwareMsgKeys).filter((key) => !isTempHardwareKey(key)),
+    )
+    this._hardwareMsgKeys = persistedKeys
     if (this._hardwareUserText) {
-      const userKey = `hw-user-${sessionId.slice(0, 8)}`
+      const userKey = `${prefix}-user`
       this._hardwareMsgKeys.add(userKey)
       merged.push({
         role: 'user' as const,
         msgType: 'text' as const,
         msgKey: userKey,
         content: this._hardwareUserText,
-        sentAtMs: Date.now(),
+        sentAtMs: startedAt,
       })
     }
     if (parts.length === 0) {
-      // 还没有可见文本：先放一个空流式气泡占位
-      this._hardwareMsgKeys.add(streamKey)
+      const key = `${prefix}-ai`
+      this._streamingHardwareKey = key
+      this._hardwareMsgKeys.add(key)
       merged.push({
         role: 'ai' as const,
         msgType: 'text' as const,
-        msgKey: streamKey,
+        msgKey: key,
         content: '',
-        sentAtMs: Date.now(),
+        sentAtMs: startedAt + 1,
         showThinking: false,
         thinkingOpen: false,
       })
     } else {
       parts.forEach((part, i) => {
-        const isLast = i === parts.length - 1
-        const key = isLast ? streamKey : `hw-bubble-${i}-${sessionId.slice(0, 8)}`
+        const key = parts.length > 1 ? `${prefix}-ai~${i}` : `${prefix}-ai`
+        if (i === parts.length - 1) this._streamingHardwareKey = key
         this._hardwareMsgKeys.add(key)
         merged.push({
           role: 'ai' as const,
           msgType: 'text' as const,
           msgKey: key,
           content: part,
-          sentAtMs: Date.now(),
+          sentAtMs: startedAt + 1 + i,
           showThinking: false,
           thinkingOpen: false,
         })
       })
     }
-    // 按真实时间线排序：硬件临时气泡 sentAtMs=now，自然排在最底部
     const sorted = sortConversationByTime(merged)
     const messages = withTimeDividers(
       enrichAiBubbleFlags(sorted, { genieSending: false }),
@@ -2179,30 +2207,7 @@ Page({
       this._hardwareStreamText = ''
       this._streamingHardwareKey = ''
       this._hardwareUserText = ''
-      // persisted=false 表示 Agent 已确认本轮没有可靠落库；保留临时气泡。
-      // persisted=true/未知时通过权威历史逐次确认，匹配本轮后才替换。
-      if (chunk.persisted !== false) this._scheduleHardwareHistoryFallback()
     }
-  },
-
-  _clearHardwareRefreshFallback() {
-    if (!this._hardwareRefreshFallbackTimer) return
-    clearTimeout(this._hardwareRefreshFallbackTimer)
-    this._hardwareRefreshFallbackTimer = 0
-  },
-
-  _scheduleHardwareHistoryFallback() {
-    this._clearHardwareRefreshFallback()
-    const pending = this._hardwarePendingTurn
-    if (!pending) return
-    const delay = HARDWARE_HISTORY_RETRY_DELAYS_MS[
-      Math.min(pending.retryIndex, HARDWARE_HISTORY_RETRY_DELAYS_MS.length - 1)
-    ]
-    this._hardwareRefreshFallbackTimer = setTimeout(() => {
-      this._hardwareRefreshFallbackTimer = 0
-      if (this._isUnloading || this.data.type !== 'genie') return
-      void this.refreshHardwareMessagesInGenie(true)
-    }, delay)
   },
 
   /**
@@ -2258,7 +2263,7 @@ Page({
       Boolean(this._hardwarePendingTurn) ||
       this._hardwareAwaitingPersistence ||
       this._hardwareLastChunkAt > 0 ||
-      Array.from(this._hardwareMsgKeys).some((key) => key.startsWith('hw-'))
+      Array.from(this._hardwareMsgKeys).some((key) => isTempHardwareKey(key))
     if (!hasHardwareActivity) return
     // 首次全量加载进行中时跳过：loadChatHistoryForGenie 已并行拉取并整体渲染；
     // 若此时有流式刚结束（chunk.final），标记加载结束后补刷，避免覆盖掉刚流式出来的消息
@@ -2270,7 +2275,7 @@ Page({
     try {
       const res = await this._fetchHardwareDialogueHistory()
       if (this._isUnloading || !this._hardwareRefreshGuard.isLatest(requestId)) return
-      const hasTemporaryMessages = Array.from(this._hardwareMsgKeys).some((key) => key.startsWith('hw-'))
+      const hasTemporaryMessages = Array.from(this._hardwareMsgKeys).some((key) => isTempHardwareKey(key))
       const pendingTurnMatched = historyContainsPendingTurn(res.messages, this._hardwarePendingTurn)
       if (!shouldApplyHardwareHistory({
         ok: res.ok,
@@ -2280,33 +2285,23 @@ Page({
         messageCount: res.messages.length,
         pendingTurnMatched,
       })) {
-        if (this._hardwarePendingTurn) {
-          this._hardwarePendingTurn.retryIndex += 1
-          if (this._hardwarePendingTurn.retryIndex < HARDWARE_HISTORY_RETRY_DELAYS_MS.length) {
-            this._scheduleHardwareHistoryFallback()
-          } else {
-            console.warn('[chat-detail] 硬件消息仍在同步，保留本轮临时气泡')
-          }
-        }
         return
       }
       this._hardwareSessionId = res.sessionId
-      const oldKeys = new Set(this._hardwareMsgKeys)
-      const base = (this.data.messages as ChatMessage[]).filter(
-        (m) => !m.msgKey || !oldKeys.has(m.msgKey),
-      )
-      // 只展示最近 N 条硬件消息，避免整段硬件历史淹没 App 对话
       const displayMessages = res.messages.slice(-MAX_HARDWARE_MESSAGES_MERGED)
-      const displayKeys = new Set<string>()
-      for (const m of displayMessages) {
-        if (m.msgKey) displayKeys.add(m.msgKey)
-      }
-      this._hardwareMsgKeys = displayKeys
+      const upserted = upsertHardwareHistoryMessages(
+        this.data.messages as ChatMessage[],
+        displayMessages,
+        this._hardwareMsgKeys,
+      )
+      this._hardwareMsgKeys = upserted.hardwareKeys
+      this._markHardwareIngressSettled(this._hardwarePendingTurn?.ingressId || '')
       this._hardwareAwaitingPersistence = false
       this._hardwarePendingTurn = null
-      this._clearHardwareRefreshFallback()
-      // 替换硬件消息后按真实时间线重新排序（App 新对话自然在底部；不截断，避免丢掉上滑加载的历史）
-      const merged = sortConversationByTime([...base, ...displayMessages])
+      this._hardwareStreamText = ''
+      this._streamingHardwareKey = ''
+      this._hardwareUserText = ''
+      const merged = sortConversationByTime(upserted.messages as ChatMessage[])
       const messages = withTimeDividers(
         enrichAiBubbleFlags(merged, { genieSending: false }),
       )
@@ -2363,7 +2358,6 @@ Page({
       this._keyboardHeightHandler = null
     }
     this._teardownRealtimeListeners()
-    this._clearHardwareRefreshFallback()
     this._hardwareAwaitingPersistence = false
     this._hardwarePendingTurn = null
     // 离开页面时缓存当前消息，再次进入可先渲染缓存再后台刷新

@@ -12,6 +12,17 @@ export interface PendingHardwareTurn {
   startedAt?: number
 }
 
+export function isTempHardwareKey(key?: string): boolean
+
+export function upsertHardwareHistoryMessages(
+  screenMessages: Array<{ role?: string; msgKey?: string }>,
+  historyMessages: Array<{ role?: string; msgKey?: string }>,
+  knownHardwareKeys?: Set<string> | string[],
+): {
+  messages: Array<{ role?: string; msgKey?: string }>
+  hardwareKeys: Set<string>
+}
+
 export function historyContainsPendingTurn(
   messages: Array<{ role?: string; content?: string; sentAtMs?: number }>,
   pendingTurn?: PendingHardwareTurn | null,
