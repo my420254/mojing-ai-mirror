@@ -30,6 +30,21 @@ def test_device_surface_uses_independent_prompt_bundle() -> None:
     assert "时期定位：新手期（初识期）" not in device_prompt
 
 
+def test_device_prompt_migrates_opener_and_emotion_first_without_app_upload_talk() -> None:
+    device_prompt = _prompt("novice", "device")
+
+    assert "先接情绪再谈事实" in device_prompt
+    assert "起句不堆笑声" in device_prompt
+    assert "第一句只接住这一句的情绪或具体内容" in device_prompt
+    assert "第一句禁止" in device_prompt
+    assert "## 情绪优先" in device_prompt
+    assert "不要急着给建议、转话题、或切到拍脸/护肤流程" in device_prompt
+    assert "本轮 first_token 已经弱接过时，不要复述同一句" in device_prompt
+    assert "点开会话框" in device_prompt
+    assert "给我看一张现在的状态" not in device_prompt
+    assert "洗完也可以给我看一张" not in device_prompt
+
+
 def test_device_journey_falls_back_only_inside_device_bundle() -> None:
     device_prompt = _prompt("explore", "device")
 
