@@ -139,9 +139,6 @@ const MSG_LIST_STRIP_FUDGE_PX = 0
 /** 最新消息与输入区/键盘间距：用列表末尾占位 height 控制（非 .msg-list 底 padding 白条） */
 const MSG_LIST_TAIL_GAP_BASE_PX = 14
 const MSG_LIST_TAIL_GAP_KEYBOARD_EXTRA_PX = 22
-/** 魔镜精灵页合并展示的硬件消息条数上限，避免整段硬件历史淹没 App 对话、把临时气泡顶出屏幕 */
-const MAX_HARDWARE_MESSAGES_MERGED = 20
-
 function computeMsgListTailGapPx(keyboardBottomPx: number): number {
   const kb = keyboardBottomPx || 0
   return MSG_LIST_TAIL_GAP_BASE_PX + (kb > 0 ? MSG_LIST_TAIL_GAP_KEYBOARD_EXTRA_PX : 0)
@@ -1792,11 +1789,8 @@ Page({
           return
         }
 
-        // 硬件会话合并：只保留最近 MAX_HARDWARE_MESSAGES_MERGED 条，避免整段硬件历史淹没 App 对话
         const hardwareMessages =
-          hwRes.ok && hwRes.sessionFound
-            ? hwRes.messages.slice(-MAX_HARDWARE_MESSAGES_MERGED)
-            : []
+          hwRes.ok && hwRes.sessionFound ? hwRes.messages : []
         this._hardwareSessionId = hwRes.ok && hwRes.sessionFound ? hwRes.sessionId : ''
         const hwMsgKeys = new Set<string>()
         for (const m of hardwareMessages) {
@@ -1804,8 +1798,8 @@ Page({
         }
         this._hardwareMsgKeys = hwMsgKeys
 
-        // 3) App + 硬件按真实时间线交错排序（旧在上、新在下），只渲染时间上最近的 50 条
-        const merged = sortConversationByTime([...appMessages, ...hardwareMessages]).slice(-50)
+        // App + 硬件按真实时间线交错排序（旧在上、新在下），接口返回多少就渲染多少
+        const merged = sortConversationByTime([...appMessages, ...hardwareMessages])
         const messages = withTimeDividers(
           enrichAiBubbleFlags(merged, { genieSending: false }),
         )
@@ -2235,7 +2229,7 @@ Page({
       if (!target) return empty(true)
       const sessionId = String(target.sessionId)
       const histRes = await ChatApi.getHistory(
-        { sessionId, pageNo: 1, pageSize: 100 },
+        { sessionId, pageNo: 1, pageSize: 200 },
         { showLoading: false, showError: false, auth: true },
       )
       const chronological = (histRes.data?.list || []).slice().reverse()
@@ -2288,7 +2282,7 @@ Page({
         return
       }
       this._hardwareSessionId = res.sessionId
-      const displayMessages = res.messages.slice(-MAX_HARDWARE_MESSAGES_MERGED)
+      const displayMessages = res.messages
       const upserted = upsertHardwareHistoryMessages(
         this.data.messages as ChatMessage[],
         displayMessages,
