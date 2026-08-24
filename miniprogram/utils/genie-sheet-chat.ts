@@ -109,26 +109,28 @@ export function mapHistoryVosToMessages(rows: ChatMessageVO[]): ChatMessage[] {
 
     if (!isUser && content) {
       const parts = splitChatHistoryAiToBubbleTexts(m.content || '', m.messageType)
+        .map((part) => part.trim())
+        .filter(Boolean)
       const idBase = String(m.messageId || `hist-${i}`)
-      if (!parts.length) {
-        out.push({ ...base, msgType: 'text', content: ' ' })
-        return
-      }
       parts.forEach((part, j) => {
         out.push({
           ...base,
           msgType: 'text',
           msgKey: parts.length > 1 ? `${idBase}~${j}` : idBase,
-          content: part.trim() || ' ',
+          content: part,
         })
       })
+      return
+    }
+
+    if (!content) {
       return
     }
 
     out.push({
       ...base,
       msgType: 'text',
-      content: content || ' ',
+      content,
     })
   })
   return out

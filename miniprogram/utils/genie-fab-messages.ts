@@ -58,7 +58,8 @@ export function pickGenieSessionListPreview(rawDesc: ChatMessageVO[]): string {
 }
 
 function mapHistoryToMessageList(rows: ChatMessageVO[]): GenieFabMessageItem[] {
-  return (rows || []).map((m, i) => {
+  const out: GenieFabMessageItem[] = []
+  ;(rows || []).forEach((m, i) => {
     const role: 'ai' | 'user' = m.senderType === 'user' ? 'user' : 'ai'
     let content = (m.content || '').trim()
     if (!content && m.voiceText) content = m.voiceText
@@ -67,12 +68,16 @@ function mapHistoryToMessageList(rows: ChatMessageVO[]): GenieFabMessageItem[] {
     if (role === 'ai' && content) {
       content = formatChatHistoryAiPlainText(content, m.messageType)
     }
-    return {
-      role,
-      content: content || ' ',
-      msgKey: m.messageId || `hist-${i}`,
+    if (!content) {
+      return
     }
+    out.push({
+      role,
+      content,
+      msgKey: m.messageId || `hist-${i}`,
+    })
   })
+  return out
 }
 
 /** 并发去重：对话首页、genie-chat-fab、列表详情共用同一请求 */
