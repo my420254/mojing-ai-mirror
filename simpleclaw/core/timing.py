@@ -8,10 +8,9 @@
 
     # 入口（_run_main_turn）
     mark_turn_start()
-    logger.info("⏱ ttft turn.start ...")
 
     # 深层任意位置
-    logger.info("⏱ ttft llm.first_delta +{}ms", elapsed_ms())
+    logger.info("⏱ ttft llm.prepared +{}ms", elapsed_ms())
 """
 
 from __future__ import annotations

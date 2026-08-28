@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from loguru import logger
 
 from Mojing.api.composition import build_container
+from Mojing.api.request_link import install_health_access_filter
 from Mojing.api.routes.chat import router as chat_router
 from Mojing.api.routes.health import router as health_router
 
@@ -23,6 +24,7 @@ app.include_router(health_router)
 
 @app.on_event("startup")
 async def startup() -> None:
+    install_health_access_filter()
     container = await build_container()
     app.state.container = container
 

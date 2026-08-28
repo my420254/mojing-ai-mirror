@@ -1,0 +1,182 @@
+"""Request-link access log helper for Mojing Agent."""
+
+from __future__ import annotations
+
+import logging
+import unittest
+from types import SimpleNamespace
+
+from loguru import logger
+
+from Mojing.api.request_link import (
+    RequestLink,
+    SkipHealthAccessFilter,
+    attach_http_request_link,
+    bind,
+    log,
+    log_durable_tool,
+    log_inline_tool,
+    log_main_first_token,
+    log_opener_first_token,
+    log_started,
+    log_turn_done,
+    log_turn_failed,
+    log_turn_interrupted,
+    reset,
+    resolve_trace_id,
+    resolve_user_id,
+)
+from Mojing.api.request_utils import resolve_agent_ingress_context
+from simpleclaw.core.timing import mark_turn_start
+
+
+class _Headers(dict):
+    def get(self, key, default=None):
+        lowered = str(key or "").lower()
+        for name, value in self.items():
+            if str(name).lower() == lowered:
+                return value
+        return default
+
+
+class _Capture:
+    def __init__(self) -> None:
+        self.lines: list[str] = []
+        self._handler_id = None
+
+    def __enter__(self) -> list[str]:
+        self._handler_id = logger.add(lambda message: self.lines.append(str(message).rstrip()), format="{message}")
+        return self.lines
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        if self._handler_id is not None:
+            logger.remove(self._handler_id)
+
+
+class RequestLinkHelperTest(unittest.TestCase):
+    def test_line_uses_dashes_for_missing_fields(self) -> None:
+        line = RequestLink().line(0, "Agent开始处理")
+        self.assertEqual(line, "[TraceId:-] [UserId:-] - - - 耗时0ms - Agent开始处理")
+        self.assertNotIn("[SessionId:", line)
+        self.assertNotIn("main:chat_session_", line)
+
+    def test_line_matches_gateway_shape(self) -> None:
+        line = RequestLink(
+            trace_id="a1b2c3",
+            user_id="3f2a9c1e-user",
+            method="POST",
+            path="/agent/ingress",
+        ).line(180, "Agent小模型打出第一个字")
+        self.assertEqual(
+            line,
+            "[TraceId:a1b2c3] [UserId:3f2a9c1e-user] - POST /agent/ingress 耗时180ms - Agent小模型打出第一个字",
+        )
+
+    def test_resolve_trace_id_prefers_header_then_body_and_does_not_generate(self) -> None:
+        self.assertEqual(resolve_trace_id(header=" header-1 ", body="body-1"), "header-1")
+        self.assertEqual(resolve_trace_id(header="", body=" body-1 "), "body-1")
+        self.assertEqual(resolve_trace_id(header="", body=""), "")
+
+    def test_resolve_user_id_prefers_owner_then_external_and_skips_default_tenant(self) -> None:
+        self.assertEqual(
+            resolve_user_id({
+                "owner_user_id": "owner-1",
+                "external_user_id": "frontend-user",
+                "tenant_key": "frontend-user",
+            }),
+            "owner-1",
+        )
+        self.assertEqual(
+            resolve_user_id({"external_user_id": "frontend-user", "tenant_key": "tenant-1"}),
+            "frontend-user",
+        )
+        self.assertEqual(resolve_user_id({"tenant_key": "__default__"}), "")
+
+    def test_attach_http_request_link_prefers_header_over_body(self) -> None:
+        ctx = {"upstream_trace_id": "body-1", "tenant_key": "user-1"}
+        request = SimpleNamespace(
+            headers=_Headers({"X-Trace-Id": "header-1"}),
+            method="POST",
+            url=SimpleNamespace(path="/agent/ingress"),
+        )
+        attach_http_request_link(ctx, request)
+        self.assertEqual(ctx["request_trace_id"], "header-1")
+        self.assertEqual(ctx["request_user_id"], "user-1")
+        self.assertEqual(ctx["request_method"], "POST")
+        self.assertEqual(ctx["request_path"], "/agent/ingress")
+
+    def test_unbound_log_is_silent(self) -> None:
+        with _Capture() as lines:
+            log_started()
+            log("Agent开始处理")
+        self.assertEqual(lines, [])
+
+    def test_bound_turn_lines_and_terminal_once(self) -> None:
+        link = RequestLink(trace_id="t1", user_id="u1", method="POST", path="/agent/ingress")
+        token = bind(link)
+        mark_turn_start()
+        try:
+            with _Capture() as lines:
+                log_started()
+                log_opener_first_token()
+                log_main_first_token()
+                log_inline_tool("web_search", 45)
+                log_durable_tool("generate_skin_diary", 12)
+                log_turn_done()
+                log_turn_interrupted()
+                log_turn_failed("TURN_ERROR")
+        finally:
+            reset(token)
+
+        joined = "\n".join(lines)
+        self.assertIn("[TraceId:t1] [UserId:u1] - POST /agent/ingress 耗时0ms - Agent开始处理", joined)
+        self.assertIn("Agent小模型打出第一个字", joined)
+        self.assertIn("Agent主模型打出第一个字", joined)
+        self.assertIn("Agent同步调用工具web_search完成", joined)
+        self.assertIn("Agent调用工具generate_skin_diary已提交异步任务", joined)
+        self.assertIn("Agent本轮结束", joined)
+        self.assertNotIn("Agent本轮被打断", joined)
+        self.assertNotIn("Agent本轮失败", joined)
+        self.assertNotIn("[SessionId:", joined)
+        self.assertNotIn("main:chat_session_", joined)
+
+    def test_health_access_filter_drops_probe_keeps_ingress(self) -> None:
+        filt = SkipHealthAccessFilter()
+        health = logging.LogRecord(
+            name="uvicorn.access",
+            level=logging.INFO,
+            pathname="",
+            lineno=1,
+            msg='%s - "%s %s HTTP/1.1" %s',
+            args=("127.0.0.1:1", "GET", "/health", 200),
+            exc_info=None,
+        )
+        ingress = logging.LogRecord(
+            name="uvicorn.access",
+            level=logging.INFO,
+            pathname="",
+            lineno=1,
+            msg='%s - "%s %s HTTP/1.1" %s',
+            args=("10.0.0.1:2", "POST", "/agent/ingress", 200),
+            exc_info=None,
+        )
+        self.assertFalse(filt.filter(health))
+        self.assertTrue(filt.filter(ingress))
+
+
+class RequestUtilsTraceIdTest(unittest.TestCase):
+    def test_user_message_reads_upstream_trace_id(self) -> None:
+        ctx = resolve_agent_ingress_context({
+            "message_type": "user_message",
+            "user_id": "frontend-user",
+            "session_id": "chat_session_abc",
+            "message": "你好",
+            "upstream_trace_id": "gw-trace-1",
+        })
+        self.assertEqual(ctx["upstream_trace_id"], "gw-trace-1")
+        self.assertEqual(ctx["external_user_id"], "frontend-user")
+        self.assertEqual(ctx["session_key"], "main:chat_session_abc")
+
+
+if __name__ == "__main__":
+    unittest.main()

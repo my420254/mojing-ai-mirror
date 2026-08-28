@@ -25,6 +25,16 @@ from Mojing.agent.main.first_token import (
     build_first_token_user_message,
     join_first_token_reply,
 )
+from Mojing.api.request_link import (
+    RequestLink,
+    bind,
+    log_main_first_token,
+    log_started,
+    log_turn_done,
+    log_turn_failed,
+    log_turn_interrupted,
+    reset,
+)
 from Mojing.runtime.post_turn import build_recent_qa_context, enqueue_post_turn_tasks
 from Mojing.runtime.turn_facts import collect_turn_facts
 from Mojing.storage.image_repo import normalize_image_ref
@@ -54,6 +64,7 @@ async def _run_turn(
     binding_id: str | None = None,
     on_prompt_messages: Callable[[list[Any]], None] | None = None,
     on_attention_packets: Callable[[list[AttentionPacket]], None] | None = None,
+    request_link: RequestLink | None = None,
 ) -> None:
     media = [normalize_image_ref(ref) for ref in (media or []) if normalize_image_ref(ref)]
     if c.subagent_store is not None and c.subagent_store.find_subagent(session_key) is not None:
@@ -118,6 +129,7 @@ async def _run_turn(
             binding_id=binding_id,
             on_prompt_messages=on_prompt_messages,
             on_attention_packets=on_attention_packets,
+            request_link=request_link,
         )
 
 
@@ -145,13 +157,14 @@ async def _run_main_turn(
     binding_id: str | None = None,
     on_prompt_messages: Callable[[list[Any]], None] | None = None,
     on_attention_packets: Callable[[list[AttentionPacket]], None] | None = None,
+    request_link: RequestLink | None = None,
 ) -> None:
+    link_token = bind(request_link) if request_link is not None else None
     mark_turn_start()
+    if request_link is not None:
+        log_started()
     media = [normalize_image_ref(ref) for ref in (media or []) if normalize_image_ref(ref)]
     turn_started_ms = int(time.time() * 1000)
-    is_cold = session_key not in c.sessions.active_sessions
-    logger.info("⏱ ttft turn.start session={} tenant={} cold={} msg_len={} message_id={}",
-                session_key, tenant_key, is_cold, len(message), message_id or "")
 
     capabilities = capabilities_from_device_context(
         device_id=device_id,
@@ -243,12 +256,6 @@ async def _run_main_turn(
 
     dynamic_context_sections = []
     attention_packets = []
-    logger.info(
-        "⏱ ttft context.providers_deferred +{}ms explicit_dyn_n={} explicit_attention_n={}",
-        elapsed_ms(),
-        len(dynamic_context_sections),
-        len(attention_packets),
-    )
 
     c.sessions.set_turn_context(
         session_key,
@@ -266,12 +273,19 @@ async def _run_main_turn(
 
     reply_parts: list[str] = []
     tool_result_events: list[dict] = []
-    first_token_logged = False
+    main_first_token_logged = False
     main_completed = False
     terminal_done_pending = False
     terminal_error_sent = False
 
-    opener_text, opener_status, opener_detail = await _resolve_opener_text(opener_task, c, opener_buffer)
+    try:
+        opener_text, opener_status, opener_detail = await _resolve_opener_text(opener_task, c, opener_buffer)
+    except asyncio.CancelledError:
+        log_turn_interrupted()
+        if link_token is not None:
+            reset(link_token)
+            link_token = None
+        raise
     if on_first_token_status is not None and opener_task is not None:
         await queue.put(on_first_token_status(
             opener_status,
@@ -279,8 +293,6 @@ async def _run_main_turn(
             detail=opener_detail,
         ))
     if opener_text:
-        logger.info("⏱ ttft opener.sent +{}ms chars={}", elapsed_ms(), len(opener_text))
-        first_token_logged = True
         if chunk_batcher is not None:
             chunk_batcher.feed(opener_text)
             chunk_batcher.flush(final=False)
@@ -323,9 +335,9 @@ async def _run_main_turn(
             },
         ):
             if isinstance(event, TextEvent):
-                if not first_token_logged:
-                    logger.info("⏱ ttft first_token +{}ms", elapsed_ms())
-                    first_token_logged = True
+                if not main_first_token_logged:
+                    log_main_first_token()
+                    main_first_token_logged = True
                 reply_parts.append(event.token)
                 token = event.token
                 if main_separator_pending:
@@ -342,14 +354,18 @@ async def _run_main_turn(
                 })
             elif isinstance(event, DoneEvent):
                 main_completed = True
-                logger.info("⏱ ttft stream.done +{}ms reply_chars={}",
-                            elapsed_ms(), sum(len(p) for p in reply_parts))
+                log_turn_done()
                 terminal_done_pending = True
             elif isinstance(event, ErrorEvent):
                 terminal_error_sent = True
+                log_turn_failed("TURN_ERROR")
                 await queue.put(on_error(event.message))
+    except asyncio.CancelledError:
+        log_turn_interrupted()
+        raise
     except Exception as exc:
         terminal_error_sent = True
+        log_turn_failed("TURN_ERROR")
         await queue.put(on_error(str(exc)))
     finally:
         restore_attention_debug()
@@ -413,6 +429,9 @@ async def _run_main_turn(
         if terminal_done_pending and not terminal_error_sent:
             await queue.put(on_done())
         await queue.put(None)
+        if link_token is not None:
+            reset(link_token)
+            link_token = None
 
 
 async def _publish_hardware_dialogue_changed(c: Any, **fields: str) -> None:

@@ -9,6 +9,7 @@ from Mojing.api.ingress_delivery import (
     submit_mojing_user_ingress,
     submit_openai_compatible_user_ingress,
 )
+from Mojing.api.request_link import attach_http_request_link
 from Mojing.api.session_ingress import MainSessionIngressCoordinator
 from Mojing.api.request_utils import resolve_agent_ingress_context
 
@@ -55,7 +56,7 @@ async def _record_uploaded_images(
         if not isinstance(image_ref, str) or not image_ref.strip():
             continue
         try:
-            job = await c.image_repo.create_job(
+            await c.image_repo.create_job(
                 tenant_key=tenant_key,
                 session_key=session_key,
                 image_ref=image_ref,
@@ -67,10 +68,6 @@ async def _record_uploaded_images(
         except Exception as exc:
             logger.warning("image_repo.create_job 失败：{}", exc)
             continue
-        logger.info(
-            "image uploaded recorded: tenant={} image_ref={} job_id={}",
-            tenant_key, image_ref, job.get("job_id"),
-        )
 
 
 async def _register_hotgo_delivery_route(c, ctx: dict) -> None:
@@ -186,6 +183,8 @@ async def agent_ingress(request: Request) -> StreamingResponse | JSONResponse:
             {"ok": False, "error": "Only delivery.mode=sse is supported for user_message in V0.1"},
             status_code=400,
         )
+
+    attach_http_request_link(ctx, request)
 
     await _register_hotgo_delivery_route(c, ctx)
 

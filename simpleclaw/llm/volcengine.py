@@ -103,8 +103,6 @@ class VolcengineLLM(LLMProvider):
         temperature: float | None = None,
         tool_choice: str | None = None,
     ) -> AsyncIterator[Chunk]:
-        logger.info("⏱ ttft llm.stream.enter +{}ms msgs={}", elapsed_ms(), len(messages))
-
         resolved_max_tokens, resolved_temperature = self._resolved(max_tokens, temperature)
         converted_tools = self._convert_tools(tools)
 
@@ -132,11 +130,8 @@ class VolcengineLLM(LLMProvider):
             bool(request_kwargs.get("stream")),
         )
 
-        logger.info("⏱ ttft llm.request_start +{}ms", elapsed_ms())
         stream = await self._client.responses.create(**request_kwargs)
-        logger.info("⏱ ttft llm.stream_opened +{}ms", elapsed_ms())
         final_response: Any | None = None
-        first_delta_logged = False
         first_event_logged = False
 
         async for event in stream:
@@ -147,9 +142,6 @@ class VolcengineLLM(LLMProvider):
             if event_type == "response.output_text.delta":
                 delta = getattr(event, "delta", None)
                 if isinstance(delta, str) and delta:
-                    if not first_delta_logged:
-                        logger.info("⏱ ttft llm.first_delta +{}ms", elapsed_ms())
-                        first_delta_logged = True
                     if self.config.thinking:
                         for chunk in self._filter_think(delta):
                             yield chunk
@@ -213,7 +205,6 @@ class VolcengineLLM(LLMProvider):
             (previous_response_id or "")[:24],
             max(1, resolved_max_tokens),
         )
-        logger.info("⏱ ttft llm.session_complete.request_start +{}ms", elapsed_ms())
         response = await self._client.responses.create(**kwargs)
         self._log_completion(response)
         response_id = str(getattr(response, "id", "") or "")
@@ -260,13 +251,10 @@ class VolcengineLLM(LLMProvider):
             (previous_response_id or "")[:24],
             max(1, resolved_max_tokens),
         )
-        logger.info("⏱ ttft llm.session_stream.request_start +{}ms", elapsed_ms())
         stream = await self._client.responses.create(**kwargs)
-        logger.info("⏱ ttft llm.session_stream.opened +{}ms", elapsed_ms())
         final_response: Any | None = None
         parts: list[str] = []
         first_event_logged = False
-        first_delta_logged = False
 
         async for event in stream:
             event_type = getattr(event, "type", None)
@@ -276,9 +264,6 @@ class VolcengineLLM(LLMProvider):
             if event_type == "response.output_text.delta":
                 delta = getattr(event, "delta", None)
                 if isinstance(delta, str) and delta:
-                    if not first_delta_logged:
-                        logger.info("⏱ ttft llm.session_stream.first_delta +{}ms", elapsed_ms())
-                        first_delta_logged = True
                     deltas = [c.token for c in self._filter_think(delta)] if self.config.thinking else [delta]
                     for text in deltas:
                         if not text:
