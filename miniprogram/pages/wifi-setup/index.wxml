@@ -105,8 +105,23 @@
               <text wx:if="{{wifiError}}" style="font-size: 13px; color: #D4B06A; margin-top: 6px; display: block;">{{wifiError}}</text>
 
               <view wx:if="{{dropdownOpen}}" class="wifi-setup-dropdown-panel">
+                <view class="wifi-setup-dropdown-head">
+                  <text class="wifi-setup-dropdown-head__title">附近 WiFi</text>
+                  <view
+                    class="wifi-setup-refresh-btn {{wifiRefreshing ? 'wifi-setup-refresh-btn--loading' : ''}}"
+                    hover-class="wifi-setup-refresh-btn--pressed"
+                    catchtap="onRefreshWifiList"
+                  >
+                    <text class="wifi-setup-refresh-btn__icon {{wifiRefreshing ? 'wifi-setup-refresh-btn__icon--spinning' : ''}}">↻</text>
+                    <text>{{wifiRefreshing ? '刷新中' : '刷新'}}</text>
+                  </view>
+                </view>
+                <view wx:if="{{wifiRefreshing}}" class="wifi-setup-refresh-status">
+                  <text>正在让魔镜重新扫描附近 WiFi…</text>
+                </view>
+                <text wx:if="{{wifiRefreshError}}" class="wifi-setup-refresh-error">{{wifiRefreshError}}</text>
                 <scroll-view scroll-y class="wifi-setup-dropdown-scroll" style="height: 180px;">
-                  <view wx:if="{{wifiList.length === 0}}" class="flex items-center justify-center" style="height: 48px;">
+                  <view wx:if="{{wifiList.length === 0 && !wifiRefreshing}}" class="flex items-center justify-center" style="height: 48px;">
                     <text style="font-size: 13px; color: #8A8A8A;">暂无可用网络</text>
                   </view>
 

@@ -1,12 +1,16 @@
 /**
  * 小程序访问 HotGo 的 **HTTPS 根地址**（不含 `/api`）。
  *
- * **真机 / 预览 / 体验：走 HotGo 集群公网** —— 保持 `USE_NGROK_TUNNEL === false`，
+ * **当前真机 / 预览 / 体验：走 HotGo 测试公网** —— 保持 `USE_NGROK_TUNNEL === false`，
  * 并在微信公众平台配置 `https://test.onrunlab.com` 为 request/socket/uploadFile/downloadFile 合法域名。
+ *
+ * 正式版切换：HTTP 改为 `https://hotgo.onrunlab.com`，实时通道改为
+ * `wss://hotgo.onrunlab.com/connection/websocket`，并在微信公众平台同时配置正式域名。
  *
  * 联调 ngrok：将 `USE_NGROK_TUNNEL` 设为 `true`，并填写隧道域名。
  */
 export const HTTP_BASE_URL_REMOTE = 'https://test.onrunlab.com'
+// 正式版：export const HTTP_BASE_URL_REMOTE = 'https://hotgo.onrunlab.com'
 
 /** 验收环境由 HotGo acceptance provider 保存的固定验证码。 */
 export const ACCEPTANCE_VERIFICATION_CODE = '1234'
@@ -31,3 +35,5 @@ export function resolveHttpBaseUrl(): string {
  */
 export const DEVICE_REALTIME_WEBSOCKET_URL =
   'wss://test.onrunlab.com/connection/websocket'
+// 正式版：export const DEVICE_REALTIME_WEBSOCKET_URL =
+//   'wss://hotgo.onrunlab.com/connection/websocket'

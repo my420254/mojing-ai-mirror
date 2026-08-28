@@ -30,6 +30,7 @@ function isLikelyWifiPasswordError(message: string): boolean {
 let wifiSetupLeftViaRedirectToResult = false
 
 let wifiSetupProgressTimer: ReturnType<typeof setInterval> | null = null
+let wifiRefreshRunId = 0
 
 function clearWifiSetupProgressTimer() {
   if (wifiSetupProgressTimer) {
@@ -54,6 +55,8 @@ function initialWifiSetupData(): {
   passwordError: string
   submitPasswordHint: string
   loading: boolean
+  wifiRefreshing: boolean
+  wifiRefreshError: string
   wifiList: WifiItem[]
   tcpConnecting: boolean
   tcpStatus: string
@@ -69,6 +72,8 @@ function initialWifiSetupData(): {
     passwordError: '',
     submitPasswordHint: '',
     loading: false,
+    wifiRefreshing: false,
+    wifiRefreshError: '',
     wifiList: [],
     tcpConnecting: true,
     tcpStatus: '建立魔法连接，请稍候...',
@@ -88,6 +93,8 @@ Page({
     passwordError: '',
     submitPasswordHint: '',
     loading: false,
+    wifiRefreshing: false,
+    wifiRefreshError: '',
     wifiList: [] as WifiItem[],
     tcpConnecting: true,
     tcpStatus: '建立魔法连接，请稍候...',
@@ -97,6 +104,7 @@ Page({
 
   onLoad() {
     wifiSetupLeftViaRedirectToResult = false
+    wifiRefreshRunId += 1
     this.setData({
       statusBarHeight: wx.getSystemInfoSync().statusBarHeight || 44,
       ...initialWifiSetupData(),
@@ -113,6 +121,7 @@ Page({
   },
 
   onUnload() {
+    wifiRefreshRunId += 1
     clearWifiSetupProgressTimer()
     if (!wifiSetupLeftViaRedirectToResult) {
       cancelCurrentPairingSession()
@@ -128,6 +137,7 @@ Page({
 
   /** 返回 / 取消：清草稿、断 TCP、回上一页 */
   onCancelWifiSetup() {
+    wifiRefreshRunId += 1
     clearWifiSetupProgressTimer()
     cancelCurrentPairingSession()
     clearBindFlowDraftState()
@@ -187,6 +197,8 @@ Page({
       tcpConnecting: true,
       failure: null,
       submitPasswordHint: '',
+      wifiRefreshing: false,
+      wifiRefreshError: '',
       tcpProgress: 0,
       tcpStatus: '正在与安全通道握手...',
     })
@@ -238,6 +250,7 @@ Page({
       this.setData({
         tcpConnecting: false,
         wifiList: list,
+        wifiRefreshError: '',
         tcpProgress: 0,
       })
 
@@ -271,12 +284,15 @@ Page({
   },
 
   onRetryTcp() {
+    wifiRefreshRunId += 1
     clearWifiSetupProgressTimer()
     tcpClient.close()
     this.setData({
       tcpConnecting: true,
       failure: null,
       submitPasswordHint: '',
+      wifiRefreshing: false,
+      wifiRefreshError: '',
       tcpStatus: '建立魔法连接，请稍候...',
       tcpProgress: 0,
     })
@@ -313,8 +329,41 @@ Page({
   },
 
   toggleDropdown() {
-    if (this.data.loading || this.data.tcpConnecting) return
+    if (this.data.loading || this.data.tcpConnecting || this.data.wifiRefreshing) return
     this.setData({ dropdownOpen: !this.data.dropdownOpen })
+  },
+
+  /** 保持当前 TCP 连接，向魔镜重新请求一次周边 WiFi 列表。 */
+  async onRefreshWifiList() {
+    if (this.data.loading || this.data.tcpConnecting || this.data.wifiRefreshing) return
+
+    const runId = ++wifiRefreshRunId
+    this.setData({
+      dropdownOpen: true,
+      wifiRefreshing: true,
+      wifiRefreshError: '',
+    })
+
+    try {
+      const list = await tcpClient.scanWifi()
+      if (runId !== wifiRefreshRunId) return
+      this.setData({
+        wifiList: list,
+        // 保留用户已经选择的网络和输入的密码；一次扫描漏掉已选 SSID
+        // 不应打断用户继续提交配网。
+        wifiRefreshError: list.length === 0 ? '暂未发现可用网络，可再次刷新' : '',
+      })
+    } catch (err) {
+      if (runId !== wifiRefreshRunId) return
+      const msg = err instanceof Error ? err.message : String(err)
+      this.setData({
+        wifiRefreshError: `刷新失败：${msg}`,
+      })
+    } finally {
+      if (runId === wifiRefreshRunId) {
+        this.setData({ wifiRefreshing: false })
+      }
+    }
   },
 
   selectWifi(e: WechatMiniprogram.TouchEvent) {
@@ -335,7 +384,7 @@ Page({
   },
 
   async onSubmit() {
-    if (this.data.loading) return
+    if (this.data.loading || this.data.wifiRefreshing) return
 
     let hasError = false
     if (!this.data.selectedWifi) {

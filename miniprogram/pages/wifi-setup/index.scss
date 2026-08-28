@@ -232,11 +232,72 @@ page {
   top: 100%;
   margin-top: 8px;
   z-index: 50;
-  max-height: 180px;
+  // 列表本身保持 180px；额外为“附近 WiFi”标题和刷新状态预留空间。
+  max-height: 280px;
   background: #fff;
   border-radius: 12px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
   overflow: hidden;
+}
+
+.wifi-setup-dropdown-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 72rpx;
+  padding: 0 24rpx 0 32rpx;
+  border-bottom: 1px solid #f5f5f5;
+  box-sizing: border-box;
+}
+
+.wifi-setup-dropdown-head__title {
+  font-size: 24rpx;
+  color: #8a8a8a;
+}
+
+.wifi-setup-refresh-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 104rpx;
+  height: 52rpx;
+  gap: 6rpx;
+  color: #b98d41;
+  font-size: 24rpx;
+}
+
+.wifi-setup-refresh-btn--pressed {
+  opacity: 0.65;
+}
+
+.wifi-setup-refresh-btn--loading {
+  color: #8a8a8a;
+}
+
+.wifi-setup-refresh-btn__icon {
+  display: inline-block;
+  font-size: 32rpx;
+  line-height: 1;
+}
+
+.wifi-setup-refresh-btn__icon--spinning {
+  animation: rotate 1s linear infinite;
+}
+
+.wifi-setup-refresh-status,
+.wifi-setup-refresh-error {
+  display: block;
+  padding: 12rpx 32rpx 0;
+  font-size: 22rpx;
+  line-height: 32rpx;
+}
+
+.wifi-setup-refresh-status {
+  color: #8a8a8a;
+}
+
+.wifi-setup-refresh-error {
+  color: #d4b06a;
 }
 
 .wifi-setup-dropdown-scroll {

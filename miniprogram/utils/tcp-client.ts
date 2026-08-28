@@ -26,7 +26,9 @@ interface TcpResponse {
 
 const CONNECT_TIMEOUT = 15000
 const COMMAND_TIMEOUT_DEFAULT = 10000
-const SCAN_WIFI_TIMEOUT = 30000
+// 板端单次扫描最多 30 秒，首次拉起扫描服务还可能有约 2 秒开销；
+// 小程序预留到 45 秒，避免在设备回包前提前判定失败。
+const SCAN_WIFI_TIMEOUT = 45000
 const SET_WIFI_TIMEOUT = 30000
 const POST_CONNECT_DELAY = 1000
 
@@ -277,13 +279,17 @@ class TcpClient {
     })
   }
 
-  close(): void {
+  close(reason = 'TCP连接已关闭'): void {
     if (this.socketTask) {
       try { this.socketTask.close() } catch { /* ignore */ }
       this.socketTask = null
     }
     this.isConnected = false
-    this.timeoutIds.forEach((id) => clearTimeout(id))
+    const error = new Error(reason)
+    this.pendingCommands.forEach(({ reject }, commandId) => {
+      this.clearCommandTimeout(commandId)
+      reject(error)
+    })
     this.timeoutIds.clear()
     this.pendingCommands.clear()
     this.messageBuffer = ''
