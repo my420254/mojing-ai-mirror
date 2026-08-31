@@ -15,6 +15,33 @@
   z-index: 0;
 }
 
+/* 弹窗右上关闭：点击后复用遮罩关闭事件，遮罩空白区域的关闭逻辑保持不变。 */
+.login-sheet__close {
+  position: absolute;
+  top: 20rpx;
+  right: 20rpx;
+  z-index: 3;
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: 50%;
+  background: rgba(43, 43, 43, 0.18);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
+.login-sheet__close--press {
+  opacity: 0.72;
+}
+
+.login-sheet__close-icon {
+  color: #fff;
+  font-size: 48rpx;
+  font-weight: 300;
+  line-height: 1;
+}
+
 /* Figma 1:78835 根节点 rounded-[32px]；半屏贴底只圆上边两角。 */
 /* 用 px + 分列属性：部分机型上 rpx 简写 border-radius 对含原生 button 的面板整体不生效。 */
 $login-sheet-top-radius-px: 32px;

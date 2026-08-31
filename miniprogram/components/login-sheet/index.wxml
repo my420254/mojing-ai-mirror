@@ -2,6 +2,13 @@
   <view class="login-sheet-mask" catchtouchmove="stopTap" bindtap="onMaskTap" />
   <view class="login-sheet-panel-clip">
     <view class="login-sheet-panel" catchtap="stopTap">
+      <view
+        class="login-sheet__close"
+        hover-class="login-sheet__close--press"
+        catchtap="onMaskTap"
+      >
+        <text class="login-sheet__close-icon">×</text>
+      </view>
       <!-- 圆角裁剪单独一层：overflow:hidden 配合 border-radius 裁剪面板内容 -->
       <view class="login-sheet-panel__clip">
         <view class="login-sheet__body">
