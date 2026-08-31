@@ -108,7 +108,26 @@ class RequestLinkHelperTest(unittest.TestCase):
         self.assertEqual(ctx["request_trace_id"], "header-1")
         self.assertEqual(ctx["request_user_id"], "user-1")
         self.assertEqual(ctx["request_method"], "POST")
-        self.assertEqual(ctx["request_path"], "/agent/ingress")
+        self.assertEqual(ctx["request_path"], request.url.path)
+
+    def test_attach_http_request_link_keeps_request_path_and_does_not_invent_ingress(self) -> None:
+        ctx = {"tenant_key": "user-1"}
+        request = SimpleNamespace(
+            headers=_Headers(),
+            method="PUT",
+            url=SimpleNamespace(path="/v1/chat/completions"),
+        )
+        attach_http_request_link(ctx, request)
+        link = link_from_ctx(ctx)
+        self.assertEqual(ctx["request_path"], "/v1/chat/completions")
+        self.assertEqual(link.path, request.url.path)
+        self.assertNotEqual(link.path, "/agent/ingress")
+
+        empty = {"tenant_key": "user-1"}
+        attach_http_request_link(empty, SimpleNamespace(headers=_Headers(), method="", url=None))
+        self.assertEqual(empty["request_path"], "")
+        line = link_from_ctx(empty).line(0, "Agent开始处理")
+        self.assertEqual(line, "[TraceId:-] [UserId:user-1] - - - 耗时0ms - Agent开始处理")
 
     def test_unbound_log_is_silent(self) -> None:
         with _Capture() as lines:
@@ -233,15 +252,21 @@ class RequestLinkPreviewTest(unittest.TestCase):
 
     def test_link_from_ctx_keeps_started_note_and_logs_turn_preview(self) -> None:
         ctx = {
-            "request_trace_id": "a1b2c3",
-            "request_user_id": "3f2a9c1e-user",
-            "request_method": "POST",
-            "request_path": "/agent/ingress",
+            "upstream_trace_id": "a1b2c3",
+            "tenant_key": "3f2a9c1e-user",
             "message": "今天皮肤好干",
             "prompt_surface": "app",
         }
+        request = SimpleNamespace(
+            headers=_Headers({"X-Trace-Id": "a1b2c3"}),
+            method="POST",
+            url=SimpleNamespace(path="/agent/ingress"),
+        )
+        attach_http_request_link(ctx, request)
         link = link_from_ctx(ctx)
         self.assertIsNotNone(link)
+        self.assertEqual(link.path, request.url.path)
+        self.assertEqual(link.method, request.method)
         self.assertEqual(link.started_note, "小程序「今天皮肤好干」")
         token = bind(link)
         mark_turn_start()
