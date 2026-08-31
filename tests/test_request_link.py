@@ -13,6 +13,11 @@ from Mojing.api.request_link import (
     SkipHealthAccessFilter,
     attach_http_request_link,
     bind,
+    clip_text,
+    format_started_note,
+    format_turn_done_message,
+    format_turn_interrupted_message,
+    link_from_ctx,
     log,
     log_durable_tool,
     log_inline_tool,
@@ -134,7 +139,7 @@ class RequestLinkHelperTest(unittest.TestCase):
         self.assertIn("Agent主模型打出第一个字", joined)
         self.assertIn("Agent同步调用工具web_search完成", joined)
         self.assertIn("Agent调用工具generate_skin_diary已提交异步任务", joined)
-        self.assertIn("Agent本轮结束", joined)
+        self.assertIn("Agent本轮结束 共0字", joined)
         self.assertNotIn("Agent本轮被打断", joined)
         self.assertNotIn("Agent本轮失败", joined)
         self.assertNotIn("[SessionId:", joined)
@@ -162,6 +167,106 @@ class RequestLinkHelperTest(unittest.TestCase):
         )
         self.assertFalse(filt.filter(health))
         self.assertTrue(filt.filter(ingress))
+
+
+class RequestLinkPreviewTest(unittest.TestCase):
+    def test_clip_folds_whitespace_and_truncates(self) -> None:
+        self.assertEqual(clip_text("今\n天   好干"), "今 天 好干")
+        self.assertEqual(clip_text("啊" * 80), "啊" * 80)
+        self.assertEqual(clip_text("啊" * 81), ("啊" * 80) + "…")
+
+    def test_started_note_app_text_image_and_empty(self) -> None:
+        self.assertEqual(
+            format_started_note({"message": "今天皮肤好干"}),
+            "小程序「今天皮肤好干」",
+        )
+        self.assertEqual(
+            format_started_note({
+                "message": "帮我看看这张",
+                "media": ["https://cdn.example/a.jpg"],
+            }),
+            "小程序带图「帮我看看这张」",
+        )
+        self.assertEqual(
+            format_started_note({"message": "", "media": ["https://cdn.example/a.jpg"]}),
+            "小程序带图",
+        )
+
+    def test_started_note_rtc_and_button_photo(self) -> None:
+        self.assertEqual(
+            format_started_note({
+                "message": "今天好干吗",
+                "delivery_format": "openai_compatible",
+                "prompt_surface": "device",
+                "source": "device",
+                "metadata": {"source": "volc_rtc_agent_forward"},
+            }),
+            "RTC「今天好干吗」",
+        )
+        note = format_started_note({
+            "message": "用户按了拍照键，照片已拍好，请基于这张图分析。",
+            "media": ["https://cdn.example/secret.jpg"],
+            "prompt_surface": "device",
+            "source": "device",
+            "metadata": {"trigger": "hardware_button_photo"},
+        })
+        self.assertEqual(note, "按键拍照带图")
+        self.assertNotIn("secret.jpg", note)
+        self.assertNotIn("用户按了拍照键", note)
+
+    def test_turn_done_clips_and_counts_full_length(self) -> None:
+        reply = "先补水，" + ("啊" * 80)
+        line = format_turn_done_message(reply)
+        self.assertTrue(line.startswith("Agent本轮结束「先补水，"))
+        self.assertIn("…", line)
+        self.assertTrue(line.endswith(f"共{len(reply)}字"))
+        self.assertEqual(format_turn_done_message(""), "Agent本轮结束 共0字")
+        self.assertEqual(format_turn_done_message("今\n天"), "Agent本轮结束「今 天」共3字")
+
+    def test_turn_interrupted_has_preview_without_count(self) -> None:
+        self.assertEqual(
+            format_turn_interrupted_message("先补水"),
+            "Agent本轮被打断「先补水」",
+        )
+        self.assertEqual(format_turn_interrupted_message(""), "Agent本轮被打断")
+        self.assertNotIn("共", format_turn_interrupted_message("先补水"))
+
+    def test_link_from_ctx_keeps_started_note_and_logs_turn_preview(self) -> None:
+        ctx = {
+            "request_trace_id": "a1b2c3",
+            "request_user_id": "3f2a9c1e-user",
+            "request_method": "POST",
+            "request_path": "/agent/ingress",
+            "message": "今天皮肤好干",
+            "prompt_surface": "app",
+        }
+        link = link_from_ctx(ctx)
+        self.assertIsNotNone(link)
+        self.assertEqual(link.started_note, "小程序「今天皮肤好干」")
+        token = bind(link)
+        mark_turn_start()
+        try:
+            with _Capture() as lines:
+                log_started()
+                log_opener_first_token()
+                log_main_first_token()
+                log_inline_tool("web_search", 45)
+                log_turn_done("先补水，这阵子皮肤偏干。")
+        finally:
+            reset(token)
+        joined = "\n".join(lines)
+        self.assertIn(
+            "[TraceId:a1b2c3] [UserId:3f2a9c1e-user] - POST /agent/ingress 耗时0ms - Agent开始处理 小程序「今天皮肤好干」",
+            joined,
+        )
+        self.assertIn(format_turn_done_message("先补水，这阵子皮肤偏干。"), joined)
+        first_token = [line for line in lines if "第一个字" in line or "调用工具" in line]
+        self.assertTrue(first_token)
+        for line in first_token:
+            self.assertNotIn("今天皮肤好干", line)
+            self.assertNotIn("先补水", line)
+        self.assertNotIn("[SessionId:", joined)
+        self.assertNotIn("main:chat_session_", joined)
 
 
 class RequestUtilsTraceIdTest(unittest.TestCase):

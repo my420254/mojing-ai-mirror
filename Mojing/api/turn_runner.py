@@ -225,6 +225,7 @@ async def _run_main_turn(
 
     opener_task: asyncio.Task | None = None
     opener_buffer: list[str] = []
+    opener_text = ""
     opener_input = build_first_token_user_message(message, media)
     if getattr(c, "first_token_agent", None) is not None and opener_input.strip():
         if on_first_token_status is not None:
@@ -281,7 +282,7 @@ async def _run_main_turn(
     try:
         opener_text, opener_status, opener_detail = await _resolve_opener_text(opener_task, c, opener_buffer)
     except asyncio.CancelledError:
-        log_turn_interrupted()
+        log_turn_interrupted("".join(opener_buffer))
         if link_token is not None:
             reset(link_token)
             link_token = None
@@ -354,14 +355,14 @@ async def _run_main_turn(
                 })
             elif isinstance(event, DoneEvent):
                 main_completed = True
-                log_turn_done()
+                log_turn_done(join_first_token_reply(opener_text, "".join(reply_parts)))
                 terminal_done_pending = True
             elif isinstance(event, ErrorEvent):
                 terminal_error_sent = True
                 log_turn_failed("TURN_ERROR")
                 await queue.put(on_error(event.message))
     except asyncio.CancelledError:
-        log_turn_interrupted()
+        log_turn_interrupted(join_first_token_reply(opener_text, "".join(reply_parts)))
         raise
     except Exception as exc:
         terminal_error_sent = True
