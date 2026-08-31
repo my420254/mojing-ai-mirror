@@ -10,6 +10,7 @@ import uuid
 from fastapi.responses import StreamingResponse
 
 from Mojing.api.session_ingress import MainSessionIngressCoordinator
+from Mojing.api.request_link import link_from_ctx
 
 
 async def submit_mojing_user_ingress(
@@ -67,6 +68,7 @@ async def submit_mojing_user_ingress(
         origin_session_key=ctx.get("origin_session_key"),
         owner_user_id=ctx.get("owner_user_id"),
         binding_id=ctx.get("binding_id"),
+        request_link=link_from_ctx(ctx),
     )
 
     async def _event_stream():
@@ -130,6 +132,7 @@ async def submit_openai_compatible_user_ingress(
         origin_session_key=ctx.get("origin_session_key"),
         owner_user_id=ctx.get("owner_user_id"),
         binding_id=ctx.get("binding_id"),
+        request_link=link_from_ctx(ctx),
     )
 
     async def _event_stream():

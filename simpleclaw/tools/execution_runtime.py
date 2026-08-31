@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import inspect
+import time
 import uuid
 from typing import Any
 
@@ -264,12 +265,16 @@ class ToolExecutionRuntime:
         )
 
     async def _invoke_inline(self, tool: Tool, params: dict[str, Any]) -> ToolResult:
+        started = time.perf_counter()
         try:
             result = await tool.execute(**params)
         except Exception as exc:
             logger.warning("tool execute failed: tool={} err={}", tool.name, exc)
             return self._error_result(f"Tool '{tool.name}' raised: {self._stringify(exc)}")
-        return self.normalize_result(result)
+        normalized = self.normalize_result(result)
+        if normalized.ok:
+            _log_inline_tool(tool.name, _elapsed_ms(started))
+        return normalized
 
     async def _invoke_durable(self, tool: Tool, params: dict[str, Any]) -> ToolResult:
         if self._runtime_services is None:
@@ -289,11 +294,13 @@ class ToolExecutionRuntime:
         if context_error:
             return self._error_result(context_error)
 
+        started = time.perf_counter()
         try:
             queue_id = await self._submit_runtime_task(prepared, tool_name=tool.name)
         except Exception as exc:
             logger.warning("tool durable submit failed: tool={} err={}", tool.name, exc)
             return self._error_result(f"Tool '{tool.name}' failed to submit task: {self._stringify(exc)}")
+        _log_durable_tool(tool.name, _elapsed_ms(started))
 
         try:
             await tool.on_task_submitted(prepared, queue_id)
@@ -581,3 +588,24 @@ def _last_error(result: ToolResult, payload: dict[str, Any]) -> str | None:
 def _optional_str(value: Any) -> str | None:
     text = str(value or "").strip()
     return text or None
+
+
+def _elapsed_ms(started: float) -> int:
+    ms = int((time.perf_counter() - started) * 1000)
+    return ms if ms > 0 else 0
+
+
+def _log_inline_tool(name: str, elapsed_ms: int) -> None:
+    try:
+        from Mojing.api.request_link import log_inline_tool
+    except ImportError:
+        return
+    log_inline_tool(name, elapsed_ms)
+
+
+def _log_durable_tool(name: str, elapsed_ms: int) -> None:
+    try:
+        from Mojing.api.request_link import log_durable_tool
+    except ImportError:
+        return
+    log_durable_tool(name, elapsed_ms)

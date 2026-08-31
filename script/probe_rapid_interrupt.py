@@ -32,11 +32,12 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 RUN_DIR = Path(__file__).resolve().parent / "run"
 
 TTFT_MARKERS = (
-    ("turn.start", re.compile(r"ttft turn\.start session=(?P<session>\S+) tenant=(?P<tenant>\S+) cold=(?P<cold>\w+) msg_len=(?P<msg_len>\d+)")),
+    ("turn.start", re.compile(r"Agent开始处理")),
     ("session.ready", re.compile(r"ttft session\.ready \+(?P<ms>\d+)ms history_n=(?P<history_n>\d+)")),
-    ("opener.sent", re.compile(r"ttft opener\.sent \+(?P<ms>\d+)ms chars=(?P<chars>\d+)")),
-    ("first_token", re.compile(r"ttft first_token \+(?P<ms>\d+)ms")),
-    ("stream.done", re.compile(r"ttft stream\.done \+(?P<ms>\d+)ms reply_chars=(?P<reply_chars>\d+)")),
+    ("opener.sent", re.compile(r"Agent小模型打出第一个字")),
+    ("first_token", re.compile(r"Agent主模型打出第一个字")),
+    ("stream.done", re.compile(r"Agent本轮结束")),
+    ("interrupted", re.compile(r"Agent本轮被打断")),
     ("save_turn_fail", re.compile(r"save_turn 失败")),
     ("ingress_cancel_before", re.compile(r"request cancelled before dispatch")),
     ("ingress_cancel_during", re.compile(r"request cancelled during dispatch")),
@@ -169,7 +170,14 @@ def _read_log_tail(path: Path, offset: int) -> str:
 def _parse_ttft_lines(text: str, *, session_key: str, tenant_key: str) -> list[dict[str, Any]]:
     hits: list[dict[str, Any]] = []
     for line in text.splitlines():
-        if session_key not in line and tenant_key not in line and "ttft" not in line and "cancelled" not in line:
+        if (
+            session_key not in line
+            and tenant_key not in line
+            and "ttft" not in line
+            and "cancelled" not in line
+            and "[TraceId:" not in line
+            and "Agent" not in line
+        ):
             continue
         for name, pattern in TTFT_MARKERS:
             m = pattern.search(line)

@@ -166,6 +166,7 @@ def _resolve_user_message_ingress_context(payload: dict[str, Any]) -> dict[str, 
         "delivery_format": delivery_format,
         "model": str(_pick(payload, "model") or _pick(delivery, "model") or ""),
         "metadata": payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {},
+        "upstream_trace_id": str(_pick(payload, "upstream_trace_id", "upstreamTraceId") or "").strip() or None,
     }
 
 

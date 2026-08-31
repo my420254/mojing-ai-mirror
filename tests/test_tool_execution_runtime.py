@@ -132,6 +132,32 @@ class ToolExecutionRuntimeTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["action"], "queued")
         self.assertEqual(payload["queue_id"], "queue-1")
 
+    async def test_bound_request_link_logs_inline_and_durable_without_params(self) -> None:
+        from Mojing.api.request_link import RequestLink, bind, reset
+        from loguru import logger
+
+        lines: list[str] = []
+        handler_id = logger.add(lambda message: lines.append(str(message).rstrip()), format="{message}")
+        token = bind(RequestLink(trace_id="t1", user_id="u1"))
+        try:
+            inline_registry = ToolRegistry()
+            inline_registry.register(_InlineJsonTool())
+            await inline_registry.execute(ToolCall(id="1", name="inline_json", arguments={"secret": "nope"}))
+
+            runtime = _FakeRuntimeServices()
+            durable_registry = ToolRegistry(runtime_services=runtime)  # type: ignore[arg-type]
+            durable_registry.register(_DurableTool())
+            await durable_registry.execute(ToolCall(id="1", name="durable", arguments={"secret": "nope"}))
+        finally:
+            reset(token)
+            logger.remove(handler_id)
+
+        joined = "\n".join(lines)
+        self.assertIn("Agent同步调用工具inline_json完成", joined)
+        self.assertIn("Agent调用工具durable已提交异步任务", joined)
+        self.assertNotIn("secret", joined)
+        self.assertNotIn("nope", joined)
+
     async def test_before_tool_gate_short_circuits_before_durable_submit(self) -> None:
         runtime = _FakeRuntimeServices()
         hook = _DenyHook()

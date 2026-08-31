@@ -16,6 +16,8 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
 from loguru import logger
 
+from Mojing.api.request_link import RequestLink
+
 from simpleclaw.context import AttentionPacket
 from simpleclaw.core.messages import AssistantMessage
 from simpleclaw.llm.chunks import TextChunk, ToolCallChunk
@@ -64,6 +66,7 @@ class UserTurnExecutionContext:
     binding_id: str | None = None
     on_prompt_messages: PromptMessagesCallback | None = None
     on_attention_packets: AttentionPacketsCallback | None = None
+    request_link: RequestLink | None = None
     cancelled: bool = False
     run_task: asyncio.Task[None] | None = None
 
@@ -145,6 +148,7 @@ class MainSessionIngressCoordinator:
         binding_id: str | None = None,
         on_prompt_messages: PromptMessagesCallback | None = None,
         on_attention_packets: AttentionPacketsCallback | None = None,
+        request_link: RequestLink | None = None,
     ) -> str:
         item = SessionIngressItem.user_message(
             session_key=session_key,
@@ -188,16 +192,11 @@ class MainSessionIngressCoordinator:
             binding_id=binding_id,
             on_prompt_messages=on_prompt_messages,
             on_attention_packets=on_attention_packets,
+            request_link=request_link,
         )
         async with self._contexts_lock:
             self._contexts[stored.ingress_id] = ctx
 
-        logger.info(
-            "session_ingress.submit_user_message queued ingress={} session={} tenant={}",
-            stored.ingress_id,
-            session_key,
-            tenant_key,
-        )
         asyncio.create_task(self._drain(stored.ingress_id, session_key, tenant_key))
         return stored.ingress_id
 
@@ -328,12 +327,6 @@ class MainSessionIngressCoordinator:
         self,
         item: SessionIngressItem,
     ) -> SessionIngressDispatchResult:
-        logger.info(
-            "session_ingress.execute_turn.start ingress={} session={} type={}",
-            item.ingress_id,
-            item.session_key,
-            item.message_type,
-        )
         async with self._contexts_lock:
             ctx = self._contexts.get(item.ingress_id)
         if ctx is None:
@@ -346,18 +339,8 @@ class MainSessionIngressCoordinator:
                 "request cancelled before dispatch",
             )
         if isinstance(ctx, UserTurnExecutionContext):
-            logger.info(
-                "session_ingress.execute_turn.run_user ingress={} session={}",
-                item.ingress_id,
-                item.session_key,
-            )
             ctx.run_task = asyncio.create_task(self._run_turn(ctx))
         else:
-            logger.info(
-                "session_ingress.execute_turn.run_activation ingress={} session={}",
-                item.ingress_id,
-                item.session_key,
-            )
             ctx.run_task = asyncio.create_task(self._run_system_activation(ctx))
         try:
             await ctx.run_task
@@ -533,9 +516,7 @@ class MainSessionIngressCoordinator:
 
     async def _drain(self, ingress_id: str, session_key: str, tenant_key: str) -> None:
         try:
-            logger.info("session_ingress.drain.start ingress={} session={}", ingress_id, session_key)
             await self._scheduler.drain(session_key)
-            logger.info("session_ingress.drain.done ingress={} session={}", ingress_id, session_key)
             if self._dream_wakeup is not None:
                 try:
                     await self._dream_wakeup.try_schedule_for_session(

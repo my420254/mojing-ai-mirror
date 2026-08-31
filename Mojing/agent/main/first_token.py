@@ -16,6 +16,7 @@ from typing import Any, Awaitable, Callable
 
 from loguru import logger
 
+from Mojing.api.request_link import log_opener_first_token
 from simpleclaw.core.messages import AssistantMessage, ToolResultMessage, UserMessage
 from simpleclaw.llm.config import VolcengineConfig
 from simpleclaw.llm.chunks import TextChunk
@@ -150,7 +151,7 @@ class FirstTokenAgent:
         async def _on_text(delta: str) -> None:
             nonlocal first_delta_logged
             if not first_delta_logged:
-                logger.info("first_token first_delta tenant={} session={}", tenant_key, session_key)
+                log_opener_first_token()
                 first_delta_logged = True
             remaining = 80 - sum(len(part) for part in visible_parts)
             if remaining <= 0:
@@ -168,10 +169,6 @@ class FirstTokenAgent:
         if not text:
             return None
 
-        logger.info(
-            "first_token generated tenant={} session={} cache_mode=prefix chars={}",
-            tenant_key, session_key, len(text),
-        )
         return FirstTokenResult(text=text, response_id="", cache_hit=False)
 
     def _build_input(
