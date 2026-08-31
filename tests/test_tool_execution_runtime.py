@@ -138,7 +138,7 @@ class ToolExecutionRuntimeTest(unittest.IsolatedAsyncioTestCase):
 
         lines: list[str] = []
         handler_id = logger.add(lambda message: lines.append(str(message).rstrip()), format="{message}")
-        token = bind(RequestLink(trace_id="t1", user_id="u1", method="POST", path="/agent/ingress"))
+        token = bind(RequestLink(trace_id="t1", user_id="u1"))
         try:
             inline_registry = ToolRegistry()
             inline_registry.register(_InlineJsonTool())

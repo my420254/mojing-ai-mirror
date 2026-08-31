@@ -121,6 +121,12 @@ def resolve_user_id(ctx: dict) -> str:
 
 
 def attach_http_request_link(ctx: dict, request) -> None:
+    """Copy TraceId, UserId, method, and path from this HTTP request.
+
+    Method and path are whatever arrived on ``request``. They are never
+    filled in as POST /agent/ingress. Empty values render as ``-``.
+    Agent has no client IP here, so IP stays empty and also renders as ``-``.
+    """
     ctx["request_trace_id"] = resolve_trace_id(
         header=_header(request, "X-Trace-Id"),
         body=ctx.get("upstream_trace_id"),

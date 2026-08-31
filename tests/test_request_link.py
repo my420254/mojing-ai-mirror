@@ -65,17 +65,18 @@ class RequestLinkHelperTest(unittest.TestCase):
         self.assertNotIn("[SessionId:", line)
         self.assertNotIn("main:chat_session_", line)
 
-    def test_line_matches_gateway_shape(self) -> None:
+    def test_line_echoes_provided_method_and_path(self) -> None:
         line = RequestLink(
             trace_id="a1b2c3",
             user_id="3f2a9c1e-user",
-            method="POST",
-            path="/agent/ingress",
+            method="PUT",
+            path="/v1/chat/completions",
         ).line(180, "Agent小模型打出第一个字")
         self.assertEqual(
             line,
-            "[TraceId:a1b2c3] [UserId:3f2a9c1e-user] - POST /agent/ingress 耗时180ms - Agent小模型打出第一个字",
+            "[TraceId:a1b2c3] [UserId:3f2a9c1e-user] - PUT /v1/chat/completions 耗时180ms - Agent小模型打出第一个字",
         )
+        self.assertNotIn("/agent/ingress", line)
 
     def test_resolve_trace_id_prefers_header_then_body_and_does_not_generate(self) -> None:
         self.assertEqual(resolve_trace_id(header=" header-1 ", body="body-1"), "header-1")
@@ -136,7 +137,7 @@ class RequestLinkHelperTest(unittest.TestCase):
         self.assertEqual(lines, [])
 
     def test_bound_turn_lines_and_terminal_once(self) -> None:
-        link = RequestLink(trace_id="t1", user_id="u1", method="POST", path="/agent/ingress")
+        link = RequestLink(trace_id="t1", user_id="u1")
         token = bind(link)
         mark_turn_start()
         try:
@@ -153,7 +154,8 @@ class RequestLinkHelperTest(unittest.TestCase):
             reset(token)
 
         joined = "\n".join(lines)
-        self.assertIn("[TraceId:t1] [UserId:u1] - POST /agent/ingress 耗时0ms - Agent开始处理", joined)
+        self.assertIn("[TraceId:t1] [UserId:u1] - - - 耗时0ms - Agent开始处理", joined)
+        self.assertNotIn("/agent/ingress", joined)
         self.assertIn("Agent小模型打出第一个字", joined)
         self.assertIn("Agent主模型打出第一个字", joined)
         self.assertIn("Agent同步调用工具web_search完成", joined)
