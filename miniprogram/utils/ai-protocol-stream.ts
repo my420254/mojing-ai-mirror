@@ -660,6 +660,13 @@ function splitProtocolStringIntoBubbles(rawIn: string): string[] {
     }
 
     const next = raw0.indexOf('[', i)
+    // 非协议的 `[`（例如历史中不完整的 ">["）也要当作普通文本消费。
+    // 否则 next === i、end === i，循环索引不会前进，页面逻辑层会陷入死循环。
+    if (next === i) {
+      appendText('[')
+      i += 1
+      continue
+    }
     const end = next === -1 ? raw0.length : next
     const text = raw0.slice(i, end)
     if (text) appendText(text)

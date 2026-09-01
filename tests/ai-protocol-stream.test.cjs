@@ -97,6 +97,13 @@ test('explicit protocol boundary and its following newline do not create an empt
   )
 })
 
+test('history response preserves an unknown or incomplete opening bracket without blocking', () => {
+  assert.deepEqual(
+    splitChatHistoryAiToBubbleTexts('>[', 'text'),
+    ['>['],
+  )
+})
+
 test('history response splits every newline and ignores repeated blank lines', () => {
   assert.deepEqual(
     splitChatHistoryAiToBubbleTexts('first\nsecond\r\n\r\nthird', 'text'),
