@@ -69,6 +69,7 @@ async def submit_mojing_user_ingress(
         owner_user_id=ctx.get("owner_user_id"),
         binding_id=ctx.get("binding_id"),
         request_link=link_from_ctx(ctx),
+        authorized_location=ctx.get("authorized_location"),
     )
 
     async def _event_stream():
@@ -133,6 +134,7 @@ async def submit_openai_compatible_user_ingress(
         owner_user_id=ctx.get("owner_user_id"),
         binding_id=ctx.get("binding_id"),
         request_link=link_from_ctx(ctx),
+        authorized_location=ctx.get("authorized_location"),
     )
 
     async def _event_stream():

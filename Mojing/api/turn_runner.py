@@ -62,6 +62,7 @@ async def _run_turn(
     ingress_id: str | None = None,
     owner_user_id: str | None = None,
     binding_id: str | None = None,
+    authorized_location: dict[str, Any] | None = None,
     on_prompt_messages: Callable[[list[Any]], None] | None = None,
     on_attention_packets: Callable[[list[AttentionPacket]], None] | None = None,
     request_link: RequestLink | None = None,
@@ -127,6 +128,7 @@ async def _run_turn(
             ingress_id=ingress_id,
             owner_user_id=owner_user_id,
             binding_id=binding_id,
+            authorized_location=authorized_location,
             on_prompt_messages=on_prompt_messages,
             on_attention_packets=on_attention_packets,
             request_link=request_link,
@@ -155,6 +157,7 @@ async def _run_main_turn(
     ingress_id: str | None = None,
     owner_user_id: str | None = None,
     binding_id: str | None = None,
+    authorized_location: dict[str, Any] | None = None,
     on_prompt_messages: Callable[[list[Any]], None] | None = None,
     on_attention_packets: Callable[[list[AttentionPacket]], None] | None = None,
     request_link: RequestLink | None = None,
@@ -227,7 +230,8 @@ async def _run_main_turn(
     opener_buffer: list[str] = []
     opener_text = ""
     opener_input = build_first_token_user_message(message, media)
-    if getattr(c, "first_token_agent", None) is not None and opener_input.strip():
+    has_authorized_location = bool(authorized_location)
+    if getattr(c, "first_token_agent", None) is not None and opener_input.strip() and not has_authorized_location:
         if on_first_token_status is not None:
             await queue.put(on_first_token_status(
                 "started",
@@ -312,6 +316,23 @@ async def _run_main_turn(
                 placement="tail",
             ))
 
+    context_metadata = {
+        "tenant_key": tenant_key,
+        "session_key": session_key,
+        "message_id": message_id,
+        "device_id": device_id,
+        "device_code": device_code,
+        "device_enabled": capabilities.device_enabled,
+        "capture_photo_enabled": capabilities.capture_photo_enabled,
+        "prompt_surface": capabilities.prompt_surface,
+        "origin_session_key": origin_session_key,
+        "entrypoint": "chat",
+        "image_just_uploaded": bool(media),
+        "media": media or [],
+    }
+    if authorized_location:
+        context_metadata["authorized_location"] = dict(authorized_location)
+
     main_separator_pending = bool(opener_text)
     try:
         async for event in loop.run(
@@ -320,20 +341,7 @@ async def _run_main_turn(
             dynamic_context_sections=dynamic_context_sections,
             media=media,
             attention_packets=attention_packets,
-            context_metadata={
-                "tenant_key": tenant_key,
-                "session_key": session_key,
-                "message_id": message_id,
-                "device_id": device_id,
-                "device_code": device_code,
-                "device_enabled": capabilities.device_enabled,
-                "capture_photo_enabled": capabilities.capture_photo_enabled,
-                "prompt_surface": capabilities.prompt_surface,
-                "origin_session_key": origin_session_key,
-                "entrypoint": "chat",
-                "image_just_uploaded": bool(media),
-                "media": media or [],
-            },
+            context_metadata=context_metadata,
         ):
             if isinstance(event, TextEvent):
                 if not main_first_token_logged:

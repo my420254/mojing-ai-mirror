@@ -143,6 +143,8 @@ def _resolve_user_message_ingress_context(payload: dict[str, Any]) -> dict[str, 
         or ("device" if source == "device" else "app")
     ).strip() or "app"
 
+    authorized_location = _normalize_authorized_location(payload.get("location"))
+
     return {
         "message_type": "user_message",
         "source": source,
@@ -167,7 +169,21 @@ def _resolve_user_message_ingress_context(payload: dict[str, Any]) -> dict[str, 
         "model": str(_pick(payload, "model") or _pick(delivery, "model") or ""),
         "metadata": payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {},
         "upstream_trace_id": str(_pick(payload, "upstream_trace_id", "upstreamTraceId") or "").strip() or None,
+        "authorized_location": authorized_location,
     }
+
+
+def _normalize_authorized_location(value: Any) -> dict[str, str] | None:
+    if not isinstance(value, dict):
+        return None
+    location = {
+        "province": str(value.get("province") or "").strip(),
+        "city": str(value.get("city") or "").strip(),
+        "district": str(value.get("district") or "").strip(),
+    }
+    if not any(location.values()):
+        return None
+    return location
 
 
 def _resolve_system_activation_ingress_context(payload: dict[str, Any]) -> dict[str, Any]:
