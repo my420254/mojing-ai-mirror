@@ -315,23 +315,6 @@ async def _run_main_turn(
                 placement="tail",
             ))
 
-    context_metadata = {
-        "tenant_key": tenant_key,
-        "session_key": session_key,
-        "message_id": message_id,
-        "device_id": device_id,
-        "device_code": device_code,
-        "device_enabled": capabilities.device_enabled,
-        "capture_photo_enabled": capabilities.capture_photo_enabled,
-        "prompt_surface": capabilities.prompt_surface,
-        "origin_session_key": origin_session_key,
-        "entrypoint": "chat",
-        "image_just_uploaded": bool(media),
-        "media": media or [],
-    }
-    if authorized_location:
-        context_metadata["authorized_location"] = dict(authorized_location)
-
     main_separator_pending = bool(opener_text)
     try:
         async for event in loop.run(
@@ -340,7 +323,21 @@ async def _run_main_turn(
             dynamic_context_sections=dynamic_context_sections,
             media=media,
             attention_packets=attention_packets,
-            context_metadata=context_metadata,
+            context_metadata={
+                "tenant_key": tenant_key,
+                "session_key": session_key,
+                "message_id": message_id,
+                "device_id": device_id,
+                "device_code": device_code,
+                "device_enabled": capabilities.device_enabled,
+                "capture_photo_enabled": capabilities.capture_photo_enabled,
+                "prompt_surface": capabilities.prompt_surface,
+                "origin_session_key": origin_session_key,
+                "entrypoint": "chat",
+                "image_just_uploaded": bool(media),
+                "media": media or [],
+                "authorized_location": authorized_location,
+            },
         ):
             if isinstance(event, TextEvent):
                 if not main_first_token_logged:
