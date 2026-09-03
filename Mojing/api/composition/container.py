@@ -183,6 +183,7 @@ async def build_container() -> AppContainer:
             ingress_id=ctx.ingress_id,
             owner_user_id=ctx.owner_user_id,
             binding_id=ctx.binding_id,
+            authorized_location=ctx.authorized_location,
             on_prompt_messages=ctx.on_prompt_messages,
             on_attention_packets=ctx.on_attention_packets,
             request_link=ctx.request_link,

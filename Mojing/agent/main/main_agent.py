@@ -30,6 +30,7 @@ from Mojing.config import load_stable_sections
 from Mojing.journey.stages import DEFAULT_JOURNEY_STAGE, VALID_JOURNEY_STAGES
 from Mojing.runtime.tool_runtime.registry_factory import MojingToolRegistryFactory
 from Mojing.context import (
+    AuthorizedLocationContextProvider,
     AsyncOutcomeAttentionDispatcher,
     CurrentTimeContextProvider,
     DeepReportGateAttentionProvider,
@@ -188,6 +189,7 @@ class MainAgent:
                 source="main_agent",
             ),
             CurrentTimeContextProvider(source="main_agent"),
+            AuthorizedLocationContextProvider(),
         ]
 
     def _attention_providers(self):

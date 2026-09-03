@@ -62,6 +62,7 @@ async def _run_turn(
     ingress_id: str | None = None,
     owner_user_id: str | None = None,
     binding_id: str | None = None,
+    authorized_location: dict[str, Any] | None = None,
     on_prompt_messages: Callable[[list[Any]], None] | None = None,
     on_attention_packets: Callable[[list[AttentionPacket]], None] | None = None,
     request_link: RequestLink | None = None,
@@ -127,6 +128,7 @@ async def _run_turn(
             ingress_id=ingress_id,
             owner_user_id=owner_user_id,
             binding_id=binding_id,
+            authorized_location=authorized_location,
             on_prompt_messages=on_prompt_messages,
             on_attention_packets=on_attention_packets,
             request_link=request_link,
@@ -155,6 +157,7 @@ async def _run_main_turn(
     ingress_id: str | None = None,
     owner_user_id: str | None = None,
     binding_id: str | None = None,
+    authorized_location: dict[str, Any] | None = None,
     on_prompt_messages: Callable[[list[Any]], None] | None = None,
     on_attention_packets: Callable[[list[AttentionPacket]], None] | None = None,
     request_link: RequestLink | None = None,
@@ -333,6 +336,7 @@ async def _run_main_turn(
                 "entrypoint": "chat",
                 "image_just_uploaded": bool(media),
                 "media": media or [],
+                "authorized_location": authorized_location,
             },
         ):
             if isinstance(event, TextEvent):

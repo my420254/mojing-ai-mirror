@@ -64,6 +64,7 @@ class UserTurnExecutionContext:
     origin_session_key: str | None = None
     owner_user_id: str | None = None
     binding_id: str | None = None
+    authorized_location: dict[str, Any] | None = None
     on_prompt_messages: PromptMessagesCallback | None = None
     on_attention_packets: AttentionPacketsCallback | None = None
     request_link: RequestLink | None = None
@@ -146,6 +147,7 @@ class MainSessionIngressCoordinator:
         origin_session_key: str | None = None,
         owner_user_id: str | None = None,
         binding_id: str | None = None,
+        authorized_location: dict[str, Any] | None = None,
         on_prompt_messages: PromptMessagesCallback | None = None,
         on_attention_packets: AttentionPacketsCallback | None = None,
         request_link: RequestLink | None = None,
@@ -190,6 +192,7 @@ class MainSessionIngressCoordinator:
             origin_session_key=origin_session_key,
             owner_user_id=owner_user_id,
             binding_id=binding_id,
+            authorized_location=dict(authorized_location or {}),
             on_prompt_messages=on_prompt_messages,
             on_attention_packets=on_attention_packets,
             request_link=request_link,

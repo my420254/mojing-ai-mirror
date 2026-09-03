@@ -76,6 +76,40 @@ class CurrentTimeContextProvider:
 
 
 @dataclass(slots=True)
+class AuthorizedLocationContextProvider:
+    """Renders the ingress-resolved, user-authorized district into the prompt."""
+
+    source: str = "authorized_user_location"
+
+    async def collect_dynamic_context(
+        self,
+        ctx: ContextBuildContext,
+    ) -> list[ContextSection]:
+        location = ctx.metadata.get("authorized_location")
+        if not isinstance(location, dict):
+            return []
+        province = str(location.get("province") or "").strip()
+        city = str(location.get("city") or "").strip()
+        district = str(location.get("district") or "").strip()
+        location_name = _join_distinct_location_parts(province, city, district)
+        if not location_name:
+            return []
+        return [ContextSection(
+            content=(
+                f"【用户授权的位置】当前位置为：{location_name}。"
+                f"用户明确查询天气时调用 weather 工具，并将 location 参数设为“{location_name}”。"
+                "其他明确需要位置的功能也直接使用该地区，无需再次询问城市。"
+                "该位置只用于本轮需要定位的功能，不要声称已经永久保存。"
+            ),
+            source=self.source,
+        )]
+
+
+def _join_distinct_location_parts(*parts: str) -> str:
+    return "".join(dict.fromkeys(part for part in parts if part))
+
+
+@dataclass(slots=True)
 class SelfieAgeAttentionProvider:
     """Injects a one-turn freshness hint only when the latest user selfie is stale."""
 
