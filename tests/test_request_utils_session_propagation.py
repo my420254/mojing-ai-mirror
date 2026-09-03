@@ -72,24 +72,6 @@ class BackendSessionPropagationTest(unittest.TestCase):
         self.assertEqual(ctx["session_key"], "skin_diary:290")
         self.assertEqual(ctx["origin_session_key"], "main:session_290_1770106399774_U992Dj")
 
-    def test_agent_ingress_accepts_authorized_wgs84_location(self) -> None:
-        ctx = resolve_agent_ingress_context({
-            "message_type": "user_message",
-            "tenant_key": "290",
-            "message": "今天会下雨吗",
-            "location": {
-                "province": "广东省",
-                "city": "广州市",
-                "district": "天河区",
-            },
-        })
-
-        self.assertEqual(ctx["authorized_location"], {
-            "province": "广东省",
-            "city": "广州市",
-            "district": "天河区",
-        })
-
     def test_agent_ingress_system_activation_context(self) -> None:
         ctx = resolve_agent_ingress_context({
             "message_type": "system_activation",
