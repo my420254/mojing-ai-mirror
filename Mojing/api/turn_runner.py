@@ -230,8 +230,7 @@ async def _run_main_turn(
     opener_buffer: list[str] = []
     opener_text = ""
     opener_input = build_first_token_user_message(message, media)
-    has_authorized_location = bool(authorized_location)
-    if getattr(c, "first_token_agent", None) is not None and opener_input.strip() and not has_authorized_location:
+    if getattr(c, "first_token_agent", None) is not None and opener_input.strip():
         if on_first_token_status is not None:
             await queue.put(on_first_token_status(
                 "started",

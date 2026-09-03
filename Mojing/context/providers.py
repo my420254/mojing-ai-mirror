@@ -102,7 +102,6 @@ class AuthorizedLocationContextProvider:
                 "该位置只用于本轮需要定位的功能，不要声称已经永久保存。"
             ),
             source=self.source,
-            metadata={"province": province, "city": city, "district": district},
         )]
 
 
