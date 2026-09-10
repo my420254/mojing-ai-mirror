@@ -12,7 +12,6 @@
  * - 当 `result.code === 0` 时，`request.ts` 会自动执行 `wx.setStorageSync('token', accessToken)`（及 refresh-token）；后续请求自动携带 `Authorization: Bearer ...`。
  */
 
-import { ACCEPTANCE_VERIFICATION_CODE } from '../config/api'
 import request, { type ApiResponse, type RequestCustom } from '../utils/request'
 
 // ---------------------------------------------------------------------------
@@ -316,7 +315,6 @@ export const MojingAuth = {
         target_type: 'phone',
         target: mobile,
         scene,
-        code: ACCEPTANCE_VERIFICATION_CODE,
       },
       custom: {
         loadingMsg: '发送中',

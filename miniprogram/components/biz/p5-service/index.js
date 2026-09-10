@@ -50,7 +50,7 @@ Component({
         console.warn('[p5-service] journey event dispatch error', e)
       }
 
-      wx.navigateTo({ url: '/pages/skin-diary/chat/index' })
+      wx.switchTab({ url: '/pages/skin-diary/index' })
     },
 
     handleStarTap(e) {

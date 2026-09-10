@@ -375,7 +375,7 @@ Page({
   goBack() {
     wx.navigateBack({
       fail: () => {
-        wx.navigateTo({ url: '/pages/skin-diary/chat/index' })
+        wx.switchTab({ url: '/pages/skin-diary/index' })
       },
     })
   },

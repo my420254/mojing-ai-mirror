@@ -1,7 +1,12 @@
 import type { HistoryListItem } from '../api/skin-diary'
 
 let pendingRecord: HistoryListItem | null = null
-let pendingChatRecord: HistoryListItem | null = null
+let pendingCalendarSelection: SkinDiaryCalendarSelection | null = null
+
+export interface SkinDiaryCalendarSelection {
+  diaryDate: string
+  records: HistoryListItem[]
+}
 
 export function setPendingSkinDiaryHistoryRecord(record: HistoryListItem | null): void {
   pendingRecord = record
@@ -24,23 +29,14 @@ export function takePendingSkinDiaryHistoryRecord(
   return record
 }
 
-export function setPendingSkinDiaryHistoryChatRecord(record: HistoryListItem | null): void {
-  pendingChatRecord = record
+export function setPendingSkinDiaryCalendarSelection(
+  selection: SkinDiaryCalendarSelection | null,
+): void {
+  pendingCalendarSelection = selection
 }
 
-export function takePendingSkinDiaryHistoryChatRecord(
-  historyRecordId?: string | number | null,
-): HistoryListItem | null {
-  if (!pendingChatRecord) return null
-  if (
-    historyRecordId !== undefined &&
-    historyRecordId !== null &&
-    String(pendingChatRecord.historyRecordId) !== String(historyRecordId)
-  ) {
-    return null
-  }
-
-  const record = pendingChatRecord
-  pendingChatRecord = null
-  return record
+export function takePendingSkinDiaryCalendarSelection(): SkinDiaryCalendarSelection | null {
+  const selection = pendingCalendarSelection
+  pendingCalendarSelection = null
+  return selection
 }

@@ -2,20 +2,14 @@
  * 肌肤日记 API —— HotGo `/api/mojing/skin-diaries*`
  * 页面内容保持不变，本文件只负责把 HotGo DTO 适配成现有页面使用的字段。
  *
- * 注意：chips[].image_url 和 steps[].focus_area 在后端以 snake_case 返回
+ * 注意：chips[].image_urls 和 steps[].focus_area 在后端以 snake_case 返回
  * （JacksonTypeHandler 原样返回 DB JSON 键名，不会转 camelCase）
  */
 
 import request, {
-  type ApiResponse,
   type RequestCustom,
 } from '../utils/request'
 import { latestRawTaskForType } from '../utils/task-model'
-
-import {
-  ChatApi,
-  type SseStreamHandlers,
-} from './chat'
 
 // ---------------------------------------------------------------------------
 // Response VO
@@ -49,18 +43,8 @@ export interface SkinDiaryRespVO {
   chips: ChipVO[]
   morningSteps: StepVO[]
   eveningSteps: StepVO[]
+  sourceImageUrls?: string[]
 }
-
-/** GET /skin-diary/chat/init 响应 VO */
-export interface SkinDiaryChatInitRespVO {
-  conversationId: string
-  recentMessages: Array<{
-    role: string   // 'user' | 'assistant'
-    content: string
-  }>
-}
-
-const SKIN_DIARY_CHAT_SESSION_STORAGE_KEY = 'mojing-skin-diary-chat-session'
 
 export interface SkinDiaryHistoryQuery {
   pageNo?: number
@@ -81,6 +65,7 @@ export interface SkinDiaryHistoryItemRespVO {
   chips?: ChipVO[] | null
   morningSteps?: StepVO[] | null
   eveningSteps?: StepVO[] | null
+  sourceImageUrls?: string[] | null
 }
 
 export interface HistoryListItem {
@@ -94,6 +79,7 @@ export interface HistoryListItem {
   chips: ChipVO[]
   morningSteps: StepVO[]
   eveningSteps: StepVO[]
+  sourceImageUrls: string[]
 }
 
 export interface SkinDiaryProgressStepVO {
@@ -178,6 +164,27 @@ function normalizeStringArray(value: unknown): string[] | undefined {
   return [trimmed]
 }
 
+function normalizeChipImageUrls(raw: Record<string, unknown>): string[] | undefined {
+  const urls = [
+    ...(normalizeStringArray(raw.image_urls) || []),
+    ...(normalizeStringArray(raw.imageUrls) || []),
+    ...(normalizeStringArray(raw.image_url) || []),
+    ...(normalizeStringArray(raw.imageUrl) || []),
+  ]
+  const refs = Array.isArray(raw.image_refs)
+    ? raw.image_refs
+    : Array.isArray(raw.imageRefs)
+      ? raw.imageRefs
+      : []
+  for (const ref of refs) {
+    if (!ref || typeof ref !== 'object') continue
+    const url = (ref as Record<string, unknown>).url
+    if (hasText(url)) urls.push(url.trim())
+  }
+  const uniqueUrls = [...new Set(urls.filter(hasText))]
+  return uniqueUrls.length > 0 ? uniqueUrls : undefined
+}
+
 function normalizeChip(chip: unknown): ChipVO | null {
   if (!chip || typeof chip !== 'object') {
     return null
@@ -196,7 +203,7 @@ function normalizeChip(chip: unknown): ChipVO | null {
     ...(hasText(raw.severity) ? { severity: raw.severity.trim() } : {}),
   }
 
-  const imageUrls = normalizeStringArray(raw.image_urls)
+  const imageUrls = normalizeChipImageUrls(raw)
   if (imageUrls) {
     normalized.image_urls = imageUrls
   }
@@ -256,6 +263,7 @@ function normalizeHistoryRespItem(item: SkinDiaryHistoryItemRespVO): SkinDiaryHi
     chips: normalizeChips(item.chips),
     morningSteps: normalizeSteps(item.morningSteps),
     eveningSteps: normalizeSteps(item.eveningSteps),
+    sourceImageUrls: normalizeStringArray(item.sourceImageUrls) || [],
   }
 }
 
@@ -269,6 +277,7 @@ export function normalizeSkinDiaryResp(record: SkinDiaryRespVO | null | undefine
     chips: normalizeChips(record.chips),
     morningSteps: normalizeSteps(record.morningSteps),
     eveningSteps: normalizeSteps(record.eveningSteps),
+    sourceImageUrls: normalizeStringArray(record.sourceImageUrls) || [],
   }
 }
 
@@ -327,6 +336,7 @@ export function toHistoryListItem(item: SkinDiaryHistoryItemRespVO): HistoryList
     chips: normalizeChips(item.chips),
     morningSteps: normalizeSteps(item.morningSteps),
     eveningSteps: normalizeSteps(item.eveningSteps),
+    sourceImageUrls: normalizeStringArray(item.sourceImageUrls) || [],
   }
 }
 
@@ -363,30 +373,6 @@ function normalizeTaskProgress(raw: unknown): SkinDiaryProgressRespVO | null {
     createdAt: String(task.createdAt || task.created_at || '').trim(),
     updatedAt: String(task.updatedAt || task.updated_at || '').trim(),
   }
-}
-
-async function ensureSkinDiaryConversation(): Promise<string> {
-  try {
-    const existing = wx.getStorageSync(SKIN_DIARY_CHAT_SESSION_STORAGE_KEY)
-    if (typeof existing === 'string' && existing.trim()) return existing.trim()
-  } catch {
-    /* ignore */
-  }
-
-  const createRes = await ChatApi.createSession(
-    { type: 3, title: '肌肤日记助手' },
-    { showLoading: false, showError: false, auth: true },
-  )
-  const sessionId = createRes.code === 0 ? createRes.data?.sessionId || '' : ''
-  if (!sessionId) {
-    throw new Error(createRes.msg || '创建肌肤日记对话失败')
-  }
-  try {
-    wx.setStorageSync(SKIN_DIARY_CHAT_SESSION_STORAGE_KEY, sessionId)
-  } catch {
-    /* ignore */
-  }
-  return sessionId
 }
 
 export const SkinDiaryApi = {
@@ -463,39 +449,6 @@ export const SkinDiaryApi = {
       ...resp,
       data: normalizeSkinDiaryResp(resp.data),
     }))
-  },
-
-  /** 复用 HotGo skin_diary 会话，返回 conversationId 和历史消息 */
-  async chatInit(custom?: Partial<RequestCustom>): Promise<ApiResponse<SkinDiaryChatInitRespVO>> {
-    const conversationId = await ensureSkinDiaryConversation()
-    const histRes = await ChatApi.getHistory(
-      { sessionId: conversationId, pageNo: 1, pageSize: 40 },
-      { showLoading: false, showError: false, auth: true, ...custom },
-    )
-    const recentMessages = histRes.code === 0 && Array.isArray(histRes.data?.list)
-      ? histRes.data.list.map((item) => ({
-          role: item.senderType === 'user' ? 'user' : 'assistant',
-          content: item.content || '',
-        })).filter((item) => item.content)
-      : []
-    return {
-      code: histRes.code,
-      msg: histRes.msg,
-      data: { conversationId, recentMessages },
-    }
-  },
-
-  /**
-   * POST /mojing/chat/sessions/{sessionId}/send — SSE 流式对话
-   */
-  skinDiaryChat(message: string, handlers: SseStreamHandlers): void {
-    ensureSkinDiaryConversation()
-      .then((sessionId) => ChatApi.sendMessageStream({
-        sessionId,
-        messageType: 'text',
-        content: message,
-      }, handlers))
-      .catch((err) => handlers.onError?.(err))
   },
 }
 

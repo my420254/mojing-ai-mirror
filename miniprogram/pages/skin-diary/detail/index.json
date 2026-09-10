@@ -1,8 +1,6 @@
 {
   "navigationStyle": "custom",
   "usingComponents": {
-    "focus-chip": "../../../components/skin-diary/focus-chip/index",
-    "step-card": "../../../components/skin-diary/step-card/index",
     "image-preview": "../../../components/skin-diary/image-preview/index"
   }
 }

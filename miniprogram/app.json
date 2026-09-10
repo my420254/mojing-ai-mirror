@@ -30,7 +30,9 @@
     "pages/deep-report-overview/index",
     "pages/deep-report-history/index",
     "pages/skin-diary-entry/index",
-    "pages/skin-diary/chat/index",
+    "pages/skin-diary/calendar/index",
+    "pages/skin-diary/detail/index",
+    "pages/skin-diary/task/index",
     "pages/skin-diary/index"
   ],
   "tabBar": {

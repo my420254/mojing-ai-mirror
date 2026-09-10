@@ -14,7 +14,6 @@ import {
   SKIN_DIARY_SPRITE_ELF,
 } from '../../constants/ui-assets'
 import {
-  setPendingSkinDiaryHistoryChatRecord,
   takePendingSkinDiaryHistoryRecord,
 } from '../../utils/skin-diary-history-selection'
 
@@ -442,40 +441,6 @@ Page({
       activeSteps,
       hasSteps: record.morningSteps.length > 0 || record.eveningSteps.length > 0,
     })
-  },
-
-  _openHistoryChat(query: { source: string; label?: string; tab?: TabKey }) {
-    const record = this.data.record
-    if (!record) return
-
-    setPendingSkinDiaryHistoryChatRecord(record)
-
-    const params = [`source=${encodeURIComponent(query.source)}`, `historyRecordId=${record.historyRecordId}`]
-    if (query.label) {
-      params.push(`label=${encodeURIComponent(query.label)}`)
-    }
-    if (query.tab) {
-      params.push(`tab=${encodeURIComponent(query.tab)}`)
-    }
-
-    wx.navigateTo({
-      url: `/pages/skin-diary/chat/index?${params.join('&')}`,
-    })
-  },
-
-  onWonderTap() {
-    this._openHistoryChat({ source: 'wonder' })
-  },
-
-  onChipTap(e: WechatMiniprogram.CustomEvent<{ label?: string }>) {
-    const label = e?.currentTarget?.dataset?.label ?? e?.detail?.label
-    if (!label) return
-    this._openHistoryChat({ source: 'chip', label })
-  },
-
-  onStepTap(e: WechatMiniprogram.CustomEvent<{ activeTab: TabKey }>) {
-    const tab = e?.detail?.activeTab ?? this.data.activeTab
-    this._openHistoryChat({ source: 'step', tab })
   },
 
   onTabSwitch(e: WechatMiniprogram.CustomEvent<{ direction: 'left' | 'right' }>) {

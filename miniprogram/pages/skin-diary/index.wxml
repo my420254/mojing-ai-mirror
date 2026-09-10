@@ -1,167 +1,198 @@
-<view class="page" style="background: {{pageBg}}">
+<view class="page" style="--accent: {{accentColor}}; --soft: {{softColor}};">
+  <view class="page__safe-area" style="height: {{statusBarHeight}}px;" />
 
-  <!-- 固定顶部：状态栏 + 标题栏（跟随页面背景色） -->
-  <view class="page__fixed-header" style="background: {{pageBg}}">
-    <view class="page__status-bar" style="height: {{statusBarHeight}}px" />
-    <view class="page__header">
-      <view class="page__back" bind:tap="onBack">
-        <view class="nav-back">
-          <image
-            class="nav-back__icon"
-            src="../../assets/icons/nav-back-diag.svg"
-            mode="aspectFit"
-          />
-        </view>
+  <view class="page__header">
+    <view>
+      <text class="page__title">我的肌肤</text>
+      <text class="page__subtitle">{{contextHint}}</text>
+    </view>
+    <view class="page__header-mark">
+      <text class="page__header-mark-text">✦</text>
+    </view>
+  </view>
+
+  <view wx:if="{{hasDateSelection}}" class="page__date-wrap">
+    <view
+      class="page__date-arrow {{canGoPrevious ? '' : 'page__date-arrow--disabled'}}"
+      bind:tap="onDateNavigate"
+      data-direction="previous"
+    >
+      <text class="page__date-arrow-text">‹</text>
+    </view>
+    <view class="page__date-current" bind:tap="onDatePickerToggle">
+      <text class="page__date-current-text">{{selectedDisplayDate}}</text>
+      <text class="page__date-action">选择日期</text>
+      <text class="page__date-caret">›</text>
+    </view>
+    <view
+      class="page__date-arrow {{canGoNext ? '' : 'page__date-arrow--disabled'}}"
+      bind:tap="onDateNavigate"
+      data-direction="next"
+    >
+      <text class="page__date-arrow-text">›</text>
+    </view>
+  </view>
+
+  <view wx:if="{{loading}}" class="page__content page__content--loading">
+    <view class="page__skeleton page__skeleton--title" />
+    <view class="page__skeleton page__skeleton--body" />
+    <view class="page__skeleton-grid">
+      <view wx:for="{{skeletonSteps}}" wx:key="*this" class="page__skeleton page__skeleton--step" />
+    </view>
+  </view>
+
+  <view wx:elif="{{error}}" class="page__state page__state--error">
+    <text class="page__state-title">暂时无法加载肌肤日记</text>
+    <text class="page__state-desc">请检查网络后再试一次</text>
+    <view class="page__retry" bind:tap="onRetry"><text class="page__retry-text">重新加载</text></view>
+  </view>
+
+  <view wx:elif="{{selectedMode === 'no_record'}}" class="page__state page__state--no-record">
+    <view class="page__empty-mark"><text class="page__empty-mark-text">肌</text></view>
+    <text class="page__state-title">该日暂无肌肤日记</text>
+    <text class="page__state-desc">你可以查看最近一次检测结果，或在日历中选择其它日期。</text>
+    <view class="page__retry page__retry--latest" bind:tap="onViewLatestRecord">
+      <text class="page__retry-text">查看最近一次检测结果</text>
+    </view>
+  </view>
+
+  <view wx:elif="{{!diary}}" class="page__state">
+    <view class="page__empty-mark"><text class="page__empty-mark-text">肌</text></view>
+    <text class="page__state-title">暂无肌肤日记</text>
+    <text class="page__state-desc">完成一次深度检测后，这里会保存你的检测结果和护理方案。</text>
+  </view>
+
+  <view wx:else class="page__content">
+    <view class="page__plan-card {{recordContext === 'today' ? 'page__plan-card--interactive' : ''}}" style="{{planCardStyle}}" bind:tap="onPlanCardTap">
+      <view class="page__plan-orb page__plan-orb--large" />
+      <view class="page__plan-orb page__plan-orb--small" />
+      <view class="page__plan-heading">
+        <text class="page__section-kicker">{{planSectionTitle}}</text>
+        <text class="page__plan-title">{{diary.stateLabel}}</text>
+        <text class="page__plan-summary">{{diary.summary}}</text>
       </view>
-      <text class="page__title">肌肤日记</text>
+
+      <block wx:if="{{showPlanDetails}}">
+        <view class="page__plan-meta">
+          <text class="page__meta-chip">{{activeTabLabel}}</text>
+          <text wx:if="{{detectionTimeLabel}}" class="page__meta-time">{{detectionTimeLabel}}</text>
+        </view>
+
+        <view wx:if="{{hasSteps}}" class="page__steps-grid">
+          <view
+            wx:for="{{visibleSteps}}"
+            wx:key="order"
+            class="page__step"
+            catch:tap="onStepTap"
+          >
+            <view class="page__step-thumb"><text class="page__step-order">{{item.order}}</text></view>
+            <view class="page__step-content">
+              <text class="page__step-title">{{item.title}}</text>
+              <text class="page__step-usage">{{item.usage}}</text>
+              <text class="page__step-effect">{{item.effect}}</text>
+            </view>
+          </view>
+        </view>
+
+        <text wx:else class="page__steps-empty">本次检测暂未生成护理步骤</text>
+
+        <view wx:if="{{hasMoreSteps}}" class="page__more-steps" catch:tap="onStepTap">
+          <text class="page__more-steps-text">查看完整方案</text>
+          <text class="page__more-steps-arrow">›</text>
+        </view>
+
+        <view wx:if="{{planSwitchLabel}}" class="page__plan-switch" catch:tap="onPlanSwitch">
+          <text class="page__plan-switch-text">{{planSwitchLabel}}</text>
+        </view>
+      </block>
     </view>
-  </view>
 
-  <!-- 固定头部占位（撑开正文，高度 = statusBarHeight + navBarHeight） -->
-  <view style="height: {{headerOffset}}px; flex-shrink: 0;" />
-
-  <!-- 加载态 -->
-  <view wx:if="{{loading}}" class="page__loading">
-    <text class="page__loading-text">加载中...</text>
-  </view>
-
-  <!-- 错误态 -->
-  <view wx:elif="{{error}}" class="page__error">
-    <text class="page__error-text">{{error}}</text>
-    <view class="page__retry-btn" bind:tap="onRetry">
-      <text class="page__retry-text">重试</text>
-    </view>
-  </view>
-
-  <!-- 空态 -->
-  <view wx:elif="{{!diary}}" class="page__empty">
-    <text class="page__empty-icon">📷</text>
-    <text class="page__empty-title">暂无日记记录</text>
-    <text class="page__empty-desc">完成一次深度检测后，肌肤日记将自动生成</text>
-  </view>
-
-  <!-- 主内容 -->
-  <block wx:elif="{{diary}}">
-
-    <!-- 金色竖线 -->
-    <view class="page__gold-line-wrap">
-      <view class="page__gold-line" />
-    </view>
-
-    <!-- 状态胶囊（Figma 104-266：有色 bg + 白 border 2.712px + 外阴影 + inset 白阴影） -->
-    <view class="page__pill-wrap">
-      <view class="page__pill" style="background: {{pillBg}}">
-        <text class="page__pill-text">{{diary.stateLabel}}</text>
+    <view wx:if="{{recordContext === 'today' && dailyAdviceItems.length}}" class="page__daily-advice">
+      <view class="page__daily-advice-heading">
+        <text class="page__daily-advice-title">今天值得注意</text>
+        <text class="page__daily-advice-count">Agent精选{{dailyAdviceItems.length}}条</text>
       </view>
-    </view>
-
-    <!-- 金色竖线 -->
-    <view class="page__gold-line-wrap">
-      <view class="page__gold-line" />
-    </view>
-
-    <!-- 主内容卡片：Figma 104-266 大卡片 Container10（465px 高，圆角 24px） -->
-    <view class="page__card" style="background: {{cardBg}}">
-      <view class="page__inner-card">
-        <!-- 皮肤状态小卡片：Figma SkinStatusCard（117px 高，圆角 14px，渐变背景） -->
-        <view class="page__skin-status-card" style="background: {{innerCardBg}}">
-          <!-- 精灵图：improving/excellent 专属，绝对定位不占布局空间 -->
-          <image
-            wx:if="{{characterImageUrl}}"
-            class="page__sprite-elf"
-            src="{{spriteElfUrl}}"
-            mode="aspectFit"
-          />
-          <!-- 皮肤缩略图 + summary -->
-          <view class="page__summary-row" style="{{characterImageUrl ? 'padding-left: 256rpx;' : ''}}">
-            <!-- 左侧图标区：仅 concern/fluctuating/stable state -->
-            <view wx:if="{{!characterImageUrl}}" class="page__summary-icon-wrap">
-              <image
-                wx:if="{{stateIconUrl}}"
-                class="page__state-icon"
-                src="{{stateIconUrl}}"
-                mode="aspectFit"
-              />
-              <view wx:else class="page__summary-icon-bg">
-                <text class="page__summary-icon-text">🌿</text>
-              </view>
-            </view>
-
-            <!-- 摘要文字 -->
-            <view class="page__summary-body">
-              <text class="page__summary-text">{{truncatedSummary}}</text>
-            </view>
-
-            <!-- 皮肤缩略图：concern/fluctuating/stable 有图时显示 -->
-            <view
-              wx:if="{{!characterImageUrl && thumbUrl}}"
-              class="page__thumb-wrap"
-              bind:tap="onImageTap"
-              data-images="{{thumbImages}}"
-              data-index="{{0}}"
-              data-captions="{{thumbZoneLabels}}"
-              data-caption-texts="{{thumbCaptionTexts}}"
-            >
-              <view class="page__thumb-frame">
-                <image class="page__thumb" src="{{thumbUrl}}" mode="aspectFill" />
-              </view>
-              <view wx:if="{{thumbBadgeCount > 0}}" class="page__thumb-badge">
-                <text class="page__thumb-badge-text">+{{thumbBadgeCount}}</text>
-              </view>
-            </view>
+      <view class="page__daily-advice-list">
+        <view wx:for="{{dailyAdviceItems}}" wx:key="type" class="page__daily-advice-row">
+          <view class="page__daily-advice-icon page__daily-advice-icon--{{item.type}}">
+            <text class="page__daily-advice-icon-text">{{item.icon}}</text>
           </view>
-
-          <!-- 分割线 -->
-          <view class="page__inner-divider" />
-
-          <!-- 当前关注标签行 -->
-          <view wx:if="{{!characterImageUrl && displayChips.length}}" class="page__focus-row">
-            <view class="page__focus-head">
-              <image class="page__focus-icon-svg" src="../../assets/icons/focus-icon.svg" mode="aspectFit" />
-              <text class="page__focus-title">当前关注：</text>
-            </view>
-            <scroll-view class="page__focus-tags-scroll" scroll-x enhanced show-scrollbar="{{false}}">
-              <view class="page__focus-tags">
-                <focus-chip
-                  wx:for="{{displayChips}}"
-                  wx:key="index"
-                  label="{{item.label}}"
-                  is-new="{{item.isNew}}"
-                  severity="{{item.severity}}"
-                  bind:tap="onChipTap"
-                />
-              </view>
-            </scroll-view>
+          <view class="page__daily-advice-content">
+            <text class="page__daily-advice-row-title">{{item.title}}</text>
+            <text class="page__daily-advice-row-desc">{{item.description}}</text>
           </view>
-        </view>
-
-        <!-- 有疑惑按钮 -->
-        <view class="page__wonder-row">
-          <view class="page__wonder-btn" bind:tap="onWonderTap">
-            <text class="page__wonder-icon">💬</text>
-            <text class="page__wonder-text">有疑惑？</text>
-          </view>
-        </view>
-
-        <!-- 蜿蜒路径：位于大卡片内部下方 -->
-        <winding-path
-          wx:if="{{hasSteps}}"
-          steps="{{activeSteps}}"
-          active-tab="{{activeTab}}"
-          bind:tabswitch="onTabSwitch"
-          bind:steptap="onStepTap"
-        />
-
-        <!-- isYesterday 时间戳 -->
-        <view wx:if="{{diary.isYesterday && timestampLabel}}" class="page__timestamp">
-          <text class="page__timestamp-text">📷 {{timestampLabel}}</text>
         </view>
       </view>
     </view>
 
-  </block>
+    <view
+      wx:if="{{sourceImageUrls.length}}"
+      class="page__source-image-card"
+      catch:tap="onImageTap"
+      data-images="{{sourceImageUrls}}"
+      data-index="{{0}}"
+      data-label="当日影像"
+    >
+      <image class="page__source-image-thumb" src="{{sourceImageUrl}}" mode="aspectFill" />
+      <view class="page__source-image-content">
+        <text class="page__source-image-title">当日影像</text>
+        <text class="page__source-image-desc">当日在镜前拍摄的照片</text>
+      </view>
+      <text class="page__source-image-count">{{sourceImageUrls.length}}张</text>
+      <text class="page__source-image-arrow">›</text>
+    </view>
 
-  <!-- ImagePreview overlay -->
+    <block wx:if="{{recordContext !== 'today'}}">
+      <view class="page__issues-heading">
+        <view>
+          <text class="page__issues-title">{{chipsSectionTitle}}</text>
+          <text class="page__issues-desc">完整展示本次问题解析与护理建议</text>
+        </view>
+        <text wx:if="{{displayChips.length}}" class="page__issues-count">{{displayChips.length}} 项</text>
+      </view>
+
+      <view wx:if="{{displayChips.length}}" class="page__issues-list">
+        <view
+          wx:for="{{displayChips}}"
+          wx:for-index="chipIndex"
+          wx:key="label"
+          class="page__issue-card"
+        >
+          <view wx:if="{{item.imageUrl}}" class="page__issue-image-wrap" catch:tap="onImageTap" data-images="{{item.imageUrls}}" data-index="{{0}}" data-label="{{item.label}}">
+            <image
+              class="page__issue-image"
+              src="{{item.imageUrl}}"
+              mode="aspectFill"
+              data-chip-index="{{chipIndex}}"
+              bind:error="onIssueImageError"
+              aria-label="{{item.label}}切片图"
+            />
+          </view>
+          <view wx:else class="page__issue-image-placeholder"><text class="page__issue-image-mark">肌</text></view>
+
+          <view class="page__issue-content">
+            <view class="page__issue-title-row">
+              <text class="page__issue-title">{{item.label}}</text>
+            </view>
+            <view wx:if="{{item.analysis}}" class="page__issue-section">
+              <text class="page__issue-section-title">问题解析</text>
+              <text class="page__issue-section-body">{{item.analysis}}</text>
+            </view>
+            <view wx:if="{{item.careText}}" class="page__issue-section">
+              <text class="page__issue-section-title">护理建议</text>
+              <text class="page__issue-section-body">{{item.careText}}</text>
+            </view>
+          </view>
+        </view>
+      </view>
+
+      <view wx:else class="page__issues-empty">
+        <text class="page__issues-empty-title">本次没有标记具体问题</text>
+        <text class="page__issues-empty-desc">护理方案已根据这次检测结果整理完成。</text>
+      </view>
+    </block>
+  </view>
+
   <image-preview
     wx:if="{{showImagePreview}}"
     images="{{previewImages}}"
@@ -171,5 +202,4 @@
     bind:close="onPreviewClose"
     bind:change="onPreviewChange"
   />
-
 </view>

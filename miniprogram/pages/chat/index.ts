@@ -810,8 +810,8 @@ Page({
         this.setData({ showSkinDiaryLockedModal: true })
         return
       }
-      setNextPageTrigger('chat_home.item_skin_diary', 'page.skin_diary_chat')
-      wx.navigateTo({ url: '/pages/skin-diary/chat/index' })
+      setNextPageTrigger('chat_home.item_skin_diary', 'page.skin_diary_home')
+      wx.switchTab({ url: '/pages/skin-diary/index' })
       return
     }
     setNextPageTrigger(

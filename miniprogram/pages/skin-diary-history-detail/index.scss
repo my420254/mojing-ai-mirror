@@ -1,4 +1,4 @@
-@import '../skin-diary/index.scss';
+@import '../skin-diary/legacy-history-detail.scss';
 
 .page {
   padding-bottom: calc(56rpx + env(safe-area-inset-bottom));
@@ -79,4 +79,3 @@
   font-weight: 600;
   color: #6b4e44;
 }
-

@@ -20,7 +20,6 @@ const PAGE_ID_BY_ROUTE: Record<string, string> = {
   'pages/report-history/index': 'page.skin_diary_history',
   'pages/skin-diary-history-detail/index': 'page.skin_diary_history_detail',
   'pages/skin-diary-entry/index': 'page.skin_diary_entry',
-  'pages/skin-diary/chat/index': 'page.skin_diary_chat',
   'pages/skin-diary/index': 'page.skin_diary_home',
   'pages/deep-report/index': 'page.deep_report',
   'pages/deep-report-overview/index': 'page.deep_report_overview',
