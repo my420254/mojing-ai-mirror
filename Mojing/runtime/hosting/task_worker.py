@@ -131,6 +131,9 @@ class TaskWorker:
         await self._run_task(msg, task, executor)
 
     async def _run_task(self, msg, task: TaskEnvelope, executor: TaskExecutor) -> None:
+        if await self._was_cancelled(task):
+            await self._ack(msg)
+            return
         await self._mark_running(task)
 
         try:
@@ -141,6 +144,9 @@ class TaskWorker:
                 await self._handle_failure(msg, RuntimeError(result.error or result.summary))
                 return
 
+            if await self._was_cancelled(task):
+                await self._ack(msg)
+                return
             await self._mark_finished(task, result)
             await self._record_action_succeeded(task, result)
             await self._ack(msg)
@@ -157,6 +163,13 @@ class TaskWorker:
         except Exception as exc:
             await self._handle_failure(msg, exc)
 
+    async def _was_cancelled(self, task: TaskEnvelope) -> bool:
+        get = getattr(self._task_state_store, "get", None)
+        if get is None:
+            return False
+        record = await get(task.task_id)
+        return record is not None and getattr(record, "status", None) == "cancelled"
+
     async def _ack(self, msg) -> None:
         try:
             await self._queue.ack(msg, consumer_group=self._group)
@@ -165,6 +178,9 @@ class TaskWorker:
 
     async def _handle_failure(self, msg, exc: Exception) -> None:
         task = msg.task
+        if await self._was_cancelled(task):
+            await self._ack(msg)
+            return
         next_attempt = task.attempt + 1
         error_text = str(exc) or exc.__class__.__name__
         logger.warning(

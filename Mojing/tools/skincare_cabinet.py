@@ -11,6 +11,7 @@ from simpleclaw.tools.base import Tool, ToolResult
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.runtime.task_types import MojingTaskType
 from Mojing.runtime.tool_runtime.results import json_tool_result, tool_no_change, tool_submitted
+from Mojing.delivery.cards import decision_card, info_card, task_card
 from Mojing.storage.image_repo import ImageRepository
 from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
 from Mojing.services.skincare_cabinet import SkincareCabinetServiceClient
@@ -180,6 +181,16 @@ class ResearchSkincareProductTool(Tool):
                 "请告诉用户我正在整理这款产品的信息。当前任务只是已开始处理，不代表资料已经完成；此时不要要求补拍背面成分表，也不要调用入柜工具。"
                 "如果用户已经明确说调研完成后直接入柜，可以承接这个后续意图，但必须说清楚是资料完成后再收进护肤柜，不要说现在已经入柜。"
             ),
+            card=task_card(
+                card_id=f"skincare_cabinet:task:{task.task_id}",
+                source_kind="skincare_cabinet",
+                title="护肤品资料",
+                body=f"正在整理【{brand} {product_name}】的产品资料。",
+                task_id=task.task_id,
+                status="active",
+                progress_percent=0,
+                retryable=True,
+            ),
         )
 
 
@@ -280,6 +291,12 @@ class ConfirmSkincareCabinetRecordTool(Tool):
                 "只有当当前系统上下文明确给出可用肌肤日记或皮肤画像事实时，才可以询问是否让肌肤日记助手基于新入柜产品重新评估方案；"
                 "如果没有看到这类明确事实，不要提转交肌肤日记助手，应先引导用户上传清晰皮肤照，等基础分析完成后再生成肌肤日记。"
             ),
+            "card": info_card(
+                card_id=f"skincare_cabinet:product:{int(product_id)}:recorded",
+                source_kind="skincare_cabinet",
+                title="已加入护肤柜",
+                body="这款产品已经正式加入护肤柜。",
+            ),
         })
 
 
@@ -359,6 +376,12 @@ class LookupSkincareCabinetProductStatusTool(Tool):
                         "这款产品之前已经记录过，并且已经在护肤柜里。"
                         "请优先基于柜内已有信息继续回答，不要重复发起调研。"
                     ),
+                    "card": info_card(
+                        card_id=f"skincare_cabinet:product:{int(product['id'])}:recorded",
+                        source_kind="skincare_cabinet",
+                        title="已在护肤柜",
+                        body="这款产品之前已经记录，并且已经在护肤柜里。",
+                    ),
                 })
             return json_tool_result({
                 "ok": True,
@@ -372,6 +395,16 @@ class LookupSkincareCabinetProductStatusTool(Tool):
                 "message_focus": (
                     "这款产品之前已经一起看过，资料也已经整理过，但还没正式加入护肤柜。"
                     "请自然告诉用户这一点，并根据当前语境决定是否询问要不要直接落柜。"
+                ),
+                "card": decision_card(
+                    card_id=f"skincare_cabinet:product:{int(product['id'])}:record",
+                    source_kind="skincare_cabinet",
+                    title="要把它加入护肤柜吗？",
+                    body="资料已经整理过，但这款产品还没有正式入柜。",
+                    options=[
+                        {"option_id": "add_to_cabinet", "label": "加入护肤柜", "action_type": "select", "send_text": "帮我加入护肤柜"},
+                        {"option_id": "view_details", "label": "先看看资料", "action_type": "select", "send_text": "先看看这款产品资料"},
+                    ],
                 ),
             })
 
@@ -397,6 +430,16 @@ class LookupSkincareCabinetProductStatusTool(Tool):
                         "这款产品之前已经发起过调研，而且目前还在处理中。"
                         "请告诉用户不用重复发起，可以先说明结果还没回来；此时不要进入入柜步骤。"
                     ),
+                    "card": task_card(
+                        card_id=f"skincare_cabinet:task:{str(latest_task.get('task_id') or '')}",
+                        source_kind="skincare_cabinet",
+                        title="护肤品资料",
+                        body=f"正在整理【{clean_brand} {clean_product_name}】的产品资料。",
+                        task_id=str(latest_task.get("task_id") or "unknown"),
+                        status="active",
+                        progress_percent=int(latest_task.get("progress_percent") or 0),
+                        retryable=True,
+                    ),
                 })
             if task_status == "failed":
                 return json_tool_result({
@@ -408,6 +451,19 @@ class LookupSkincareCabinetProductStatusTool(Tool):
                     "message_focus": (
                         "这款产品之前发起过调研，但最近一次失败了。"
                         "请如实告诉用户，并在当前语境合适时询问是否要重新调研。"
+                    ),
+                    "card": task_card(
+                        card_id=f"skincare_cabinet:task:{str(latest_task.get('task_id') or '')}",
+                        source_kind="skincare_cabinet",
+                        title="护肤品资料调研失败",
+                        body="这款产品的资料还没有整理成功，可以重新调研。",
+                        task_id=str(latest_task.get("task_id") or "unknown"),
+                        status="failed",
+                        retryable=True,
+                        primary_action_type="retry",
+                        primary_label="重新调研",
+                        secondary_action_type="dismiss",
+                        secondary_label="关掉",
                     ),
                 })
 
@@ -422,6 +478,16 @@ class LookupSkincareCabinetProductStatusTool(Tool):
                 "例如管身被挤压、包装已打开、有残留或明显使用痕迹，只问是否要帮她查资料，"
                 "不要再确认开封或在用状态。只有用户想维护护肤柜且资产状态无法从话语或图片判断时，才轻量确认在用/未拆封。"
                 "不要说已经开始搜索，不要直接进入入柜步骤。"
+            ),
+            "card": decision_card(
+                card_id=f"skincare_cabinet:product:{clean_brand}:{clean_product_name}:research",
+                source_kind="skincare_cabinet",
+                title="要继续整理这款产品吗？",
+                body="还没有查到这款产品的现成资料。",
+                options=[
+                    {"option_id": "research", "label": "继续调研", "action_type": "select", "send_text": f"继续调研{clean_brand} {clean_product_name}"},
+                    {"option_id": "skip", "label": "暂时不要", "action_type": "select", "send_text": "暂时不用调研"},
+                ],
             ),
         })
 
@@ -527,7 +593,7 @@ class ListSkincareCabinetProductsTool(Tool):
                 "message_focus": _list_products_empty_focus(clean_scope),
             })
 
-        return json_tool_result({
+        payload = {
             "ok": True,
             "action": "succeeded",
             "status": _list_products_status(clean_scope),
@@ -535,7 +601,11 @@ class ListSkincareCabinetProductsTool(Tool):
             "count": len(products),
             "products": products,
             "message_focus": _list_products_focus(clean_scope, len(products)),
-        })
+        }
+        card = _list_products_card(clean_scope, products)
+        if card is not None:
+            payload["card"] = card
+        return json_tool_result(payload)
 
 
 def _list_products_status(scope: str) -> str:
@@ -544,6 +614,51 @@ def _list_products_status(scope: str) -> str:
     if scope == "all_researched":
         return "has_researched_products"
     return "has_products"
+
+
+def _list_products_card(scope: str, products: list[dict[str, Any]]) -> dict[str, Any] | None:
+    if scope != "researched_not_recorded" or not products:
+        return None
+    if len(products) == 1:
+        product = products[0]
+        product_id = int(product.get("product_id") or 0)
+        brand = str(product.get("brand") or "").strip()
+        product_name = str(product.get("product_name") or "").strip()
+        if product_id <= 0:
+            return None
+        return decision_card(
+            card_id=f"skincare_cabinet:product:{product_id}:record",
+            source_kind="skincare_cabinet",
+            title="要把它加入护肤柜吗？",
+            body=f"【{brand} {product_name}】资料已经整理过，但还没有正式入柜。",
+            options=[
+                {"option_id": "add_to_cabinet", "label": "加入护肤柜", "action_type": "select", "send_text": "帮我加入护肤柜"},
+                {"option_id": "skip", "label": "先不用", "action_type": "select", "send_text": "先不用入柜"},
+            ],
+        )
+    options = []
+    for product in products[:4]:
+        product_id = int(product.get("product_id") or 0)
+        brand = str(product.get("brand") or "").strip()
+        product_name = str(product.get("product_name") or "").strip()
+        if product_id <= 0:
+            continue
+        label = f"{brand} {product_name}".strip() or f"产品 {product_id}"
+        options.append({
+            "option_id": f"add:{product_id}",
+            "label": label,
+            "action_type": "select",
+            "send_text": f"把{label}加入护肤柜",
+        })
+    if len(options) < 2:
+        return None
+    return decision_card(
+        card_id=f"skincare_cabinet:unrecorded:{options[0]['option_id']}:{options[1]['option_id']}",
+        source_kind="skincare_cabinet",
+        title="要入柜哪一款？",
+        body="有几款产品已经整理完资料，但还没有正式入柜。",
+        options=options,
+    )
 
 
 def _list_products_empty_focus(scope: str) -> str:

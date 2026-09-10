@@ -15,6 +15,7 @@ class ProjectionRequest:
     source_type: str = "system_activation"
     source_id: str | None = None
     trace_id: str | None = None
+    card: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)

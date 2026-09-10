@@ -61,6 +61,7 @@ class DeepResearchToolTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_active_task_dedupes_with_runtime_status(self) -> None:
         latest = {
+            "task_id": "deep-task-active",
             "status": "wait_external",
             "created_at": (datetime.utcnow() - timedelta(minutes=2)).strftime("%Y-%m-%d %H:%M:%S"),
         }
@@ -75,6 +76,8 @@ class DeepResearchToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["source"], "runtime_task_status")
         self.assertEqual(payload["phase"], "in_progress")
         self.assertIn("model_guidance", payload)
+        self.assertEqual(payload["card"]["card_kind"], "task")
+        self.assertEqual(payload["card"]["task"]["task_id"], "deep-task-active")
 
     async def test_failed_latest_allows_new_task(self) -> None:
         latest = {

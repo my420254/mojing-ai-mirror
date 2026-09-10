@@ -8,6 +8,7 @@ from typing import Any
 import uuid
 
 from simpleclaw.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
+from Mojing.delivery.cards import async_status_card, task_card
 
 
 SKIN_DIARY_TOPIC = "skin_diary"
@@ -45,6 +46,17 @@ def build_skin_diary_requested_envelope(task: TaskEnvelope, *, timestamp: str | 
         "user_md": user_md,
         "context": context,
         "source": str(payload.get("source") or "agent_runtime"),
+        "card": task_card(
+            card_id=f"skin_diary:task:{task_id}",
+            source_kind="skin_diary",
+            title="肌肤日记",
+            body="正在生成肌肤日记，完成后可在这里查看。",
+            task_id=task_id,
+            external_task_id=f"skin_diary:{task_id}",
+            status="active",
+            progress_percent=0,
+            retryable=True,
+        ),
     }
     for optional_key in ("query", "user_request", "diary_date", "diary_slot", "tenant_key", "origin_session_key"):
         value = payload.get(optional_key)
@@ -132,6 +144,21 @@ class SkinDiaryStatusConsumer:
         payload = dict(envelope.get("payload") or {})
         task_id = _required_text(payload.get("task_id") or envelope.get("task_id"), "task_id")
         external_task_id = str(payload.get("external_task_id") or "").strip() or None
+        if payload.get("card") is None:
+            payload["card"] = async_status_card(
+                source_kind="skin_diary",
+                title="肌肤日记",
+                task_id=task_id,
+                status=status,
+                body=str(payload.get("result_summary") or payload.get("message") or "").strip(),
+                progress_percent=_int(payload.get("progress_percent"), default=0),
+                stage=str(payload.get("stage") or "").strip(),
+                external_task_id=external_task_id or "",
+                result_id=str(payload.get("business_ref_id") or "").strip(),
+                content_id=str(payload.get("content_id") or "").strip(),
+                detail_url=str(payload.get("detail_url") or "").strip(),
+                retryable=bool(payload.get("retryable", status != "cancelled")),
+            )
         output_patch = {"skinDiary": _skin_diary_output(envelope, payload, status)}
 
         if status == "accepted":
@@ -145,7 +172,7 @@ class SkinDiaryStatusConsumer:
             return await self.runtime_task_repo.mark_progress(
                 task_id,
                 stage_code=str(payload.get("stage") or "progress"),
-                progress_percent=0,
+                progress_percent=_int(payload.get("progress_percent"), default=0),
                 current_title=str(payload.get("message") or "skin diary progress"),
                 summary=str(payload.get("message") or "skin diary progress"),
                 stage_name=str(payload.get("stage") or "progress"),
@@ -222,7 +249,16 @@ def _skin_diary_output(envelope: dict[str, Any], payload: dict[str, Any], status
         "retryable",
         "cancel_reason",
         "extra",
+        "card",
+        "progress_percent",
     ):
         if key in payload:
             output[key] = payload[key]
     return output
+
+
+def _int(value: Any, *, default: int = 0) -> int:
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return default

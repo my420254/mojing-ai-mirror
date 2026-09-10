@@ -29,16 +29,22 @@ agent_mutex_prepare_local
 if [[ -f "$PID_FILE" ]]; then
   OLD_PID="$(cat "$PID_FILE" 2>/dev/null || true)"
   if [[ -n "${OLD_PID:-}" ]] && kill -0 "$OLD_PID" 2>/dev/null; then
-    echo "[start_local_agent] 已在运行 pid=$OLD_PID port=$(ss -tlnp 2>/dev/null | grep -oP 'users:\(\(\"python[^)]+\).*:\K[0-9]+' || echo '?')"
+    OLD_PORT="$(cat "$RUN_DIR/local-agent.port" 2>/dev/null || echo '?')"
+    echo "[start_local_agent] 已在运行 pid=$OLD_PID port=$OLD_PORT"
     echo "[start_local_agent] 请先执行: ./script/stop_local_agent.sh"
     exit 1
   fi
   rm -f "$PID_FILE"
 fi
 
-if ss -tlnp 2>/dev/null | grep -q ":${PORT} "; then
+if (command -v lsof >/dev/null 2>&1 && lsof -nP -iTCP:"$PORT" -sTCP:LISTEN 2>/dev/null | grep -q LISTEN) || \
+   (command -v ss >/dev/null 2>&1 && ss -tln 2>/dev/null | grep -q ":${PORT} "); then
   echo "[start_local_agent] 端口 ${PORT} 已被占用，请换端口或先释放" >&2
-  ss -tlnp 2>/dev/null | grep ":${PORT} " || true
+  if command -v lsof >/dev/null 2>&1; then
+    lsof -nP -iTCP:"$PORT" -sTCP:LISTEN || true
+  else
+    ss -tln 2>/dev/null | grep ":${PORT} " || true
+  fi
   exit 1
 fi
 

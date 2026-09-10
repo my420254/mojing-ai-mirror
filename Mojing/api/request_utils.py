@@ -10,6 +10,24 @@ _INTERNAL_SESSION_PREFIXES = ("main:", "skin_diary:", "deep_report:")
 _MAIN_SESSION_PREFIX = "main:"
 
 
+def is_device_rtc_session_key(session_key: Any, device_id: Any) -> bool:
+    """Return whether an internal key belongs to this device's RTC room.
+
+    The legacy ``main:<device_id>`` form remains valid for already-created
+    sessions. New RTC wakes use ``main:<device_id>:rtc:<room_id>`` so a
+    response from an older room cannot share the next room's turn queue.
+    """
+    device = str(device_id or "").strip()
+    key = str(session_key or "").strip()
+    if not device or not key:
+        return False
+    prefix = f"main:{device}"
+    rtc_prefix = prefix + ":rtc:"
+    return key == prefix or (
+        key.startswith(rtc_prefix) and bool(key[len(rtc_prefix):].strip())
+    )
+
+
 def _pick(mapping: dict[str, Any], *keys: str) -> Any:
     for key in keys:
         value = mapping.get(key)
@@ -170,6 +188,7 @@ def _resolve_user_message_ingress_context(payload: dict[str, Any]) -> dict[str, 
         "metadata": payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {},
         "upstream_trace_id": str(_pick(payload, "upstream_trace_id", "upstreamTraceId") or "").strip() or None,
         "authorized_location": authorized_location,
+        "decision": _decision_from_payload(payload),
     }
 
 
@@ -224,6 +243,16 @@ def _resolve_system_activation_ingress_context(payload: dict[str, Any]) -> dict[
         "dedupe_key": _pick(payload, "dedupe_key", "dedupeKey"),
         "payload_json": activation_payload,
     }
+
+
+def _decision_from_payload(payload: dict[str, Any]) -> dict[str, str] | None:
+    metadata = _as_dict(payload.get("metadata"))
+    decision = _as_dict(payload.get("decision") or metadata.get("decision"))
+    card_id = str(_pick(decision, "card_id", "cardId") or _pick(payload, "card_id", "cardId") or "").strip()
+    option_id = str(_pick(decision, "option_id", "optionId") or _pick(payload, "option_id", "optionId") or "").strip()
+    if not card_id or not option_id:
+        return None
+    return {"card_id": card_id, "option_id": option_id}
 
 
 def _coerce_bool(value: Any, *, default: bool = False) -> bool:

@@ -48,6 +48,9 @@ class DeepResearchMqContractTest(unittest.TestCase):
         self.assertNotIn("context", payload)
         self.assertNotIn("skin_profile_id", payload)
         self.assertNotIn("source_task_id", payload)
+        self.assertEqual(payload["card"]["card_kind"], "task")
+        self.assertEqual(payload["card"]["source_kind"], "deep_report")
+        self.assertEqual(payload["card"]["task"]["task_id"], "deep-task-1")
 
 
 if __name__ == "__main__":

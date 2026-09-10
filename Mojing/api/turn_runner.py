@@ -7,6 +7,7 @@ ReactLoop orchestration.
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from typing import Any, Callable
 
@@ -19,6 +20,7 @@ from simpleclaw.core.loop import _build_user_content
 from simpleclaw.core.timing import elapsed_ms, mark_turn_start
 
 from Mojing.agent.shared.capabilities import capabilities_from_device_context
+from Mojing.api.request_utils import is_device_rtc_session_key
 from Mojing.agent.main.first_token import (
     build_first_token_continuation_instruction,
     build_first_token_context_message,
@@ -38,6 +40,7 @@ from Mojing.api.request_link import (
 from Mojing.runtime.post_turn import build_recent_qa_context, enqueue_post_turn_tasks
 from Mojing.runtime.turn_facts import collect_turn_facts
 from Mojing.storage.image_repo import normalize_image_ref
+from Mojing.delivery.cards import normalize_card
 
 async def _run_turn(
     c,
@@ -66,6 +69,9 @@ async def _run_turn(
     on_prompt_messages: Callable[[list[Any]], None] | None = None,
     on_attention_packets: Callable[[list[AttentionPacket]], None] | None = None,
     request_link: RequestLink | None = None,
+    on_card: Callable[[dict[str, Any]], str] | None = None,
+    card_id: str | None = None,
+    option_id: str | None = None,
 ) -> None:
     media = [normalize_image_ref(ref) for ref in (media or []) if normalize_image_ref(ref)]
     if c.subagent_store is not None and c.subagent_store.find_subagent(session_key) is not None:
@@ -132,6 +138,9 @@ async def _run_turn(
             on_prompt_messages=on_prompt_messages,
             on_attention_packets=on_attention_packets,
             request_link=request_link,
+            on_card=on_card,
+            card_id=card_id,
+            option_id=option_id,
         )
 
 
@@ -161,6 +170,9 @@ async def _run_main_turn(
     on_prompt_messages: Callable[[list[Any]], None] | None = None,
     on_attention_packets: Callable[[list[AttentionPacket]], None] | None = None,
     request_link: RequestLink | None = None,
+    on_card: Callable[[dict[str, Any]], str] | None = None,
+    card_id: str | None = None,
+    option_id: str | None = None,
 ) -> None:
     link_token = bind(request_link) if request_link is not None else None
     mark_turn_start()
@@ -180,7 +192,7 @@ async def _run_main_turn(
         capabilities.device_enabled
         and capabilities.prompt_surface == "device"
         and device_id_text
-        and session_key == f"main:{device_id_text}"
+        and is_device_rtc_session_key(session_key, device_id_text)
     )
     chunk_batcher: _HardwareChunkBatcher | None = None
     if capabilities.device_enabled and capabilities.prompt_surface == "device":
@@ -260,6 +272,21 @@ async def _run_main_turn(
 
     dynamic_context_sections = []
     attention_packets = []
+    card_id = str(card_id or "").strip()
+    option_id = str(option_id or "").strip()
+    if card_id and option_id:
+        attention_packets.append(AttentionPacket(
+            content=(
+                f"用户已确认功能卡选项：card_id={card_id}，option_id={option_id}。"
+                "按该选项继续执行，不要再次询问同一决策。"
+            ),
+            source="decision_confirmation",
+            priority=900,
+            lifetime="one_turn",
+            role="system",
+            placement="tail",
+            metadata={"card_id": card_id, "option_id": option_id},
+        ))
 
     c.sessions.set_turn_context(
         session_key,
@@ -337,6 +364,11 @@ async def _run_main_turn(
                 "image_just_uploaded": bool(media),
                 "media": media or [],
                 "authorized_location": authorized_location,
+                "decision": (
+                    {"card_id": card_id, "option_id": option_id}
+                    if card_id and option_id
+                    else None
+                ),
             },
         ):
             if isinstance(event, TextEvent):
@@ -357,6 +389,9 @@ async def _run_main_turn(
                     "result": event.result,
                     "source": "react_loop_event",
                 })
+                card_payload = _extract_card(event.result)
+                if card_payload is not None and on_card is not None:
+                    await queue.put(on_card(card_payload))
             elif isinstance(event, DoneEvent):
                 main_completed = True
                 log_turn_done(join_first_token_reply(opener_text, "".join(reply_parts)))
@@ -437,6 +472,27 @@ async def _run_main_turn(
         if link_token is not None:
             reset(link_token)
             link_token = None
+
+
+def _extract_card(result: Any) -> dict[str, Any] | None:
+    """Extract a validated card from a structured tool result.
+
+    Tool results remain model-visible JSON.  Only the validated ``card``
+    member is projected as a separate SSE event for the mini-program.
+    """
+    if not isinstance(result, str):
+        return None
+    try:
+        payload = json.loads(result)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(payload, dict) or not isinstance(payload.get("card"), dict):
+        return None
+    try:
+        return normalize_card(payload["card"], required=True)
+    except ValueError as exc:
+        logger.warning("ignoring invalid tool result card: {}", exc)
+        return None
 
 
 async def _publish_hardware_dialogue_changed(c: Any, **fields: str) -> None:

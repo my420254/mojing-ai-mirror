@@ -3,6 +3,7 @@ from __future__ import annotations
 import time
 
 from simpleclaw.runtime import SystemActivationRequest
+from Mojing.delivery.cards import result_card
 from Mojing.runtime.activations.targeting import resolve_main_activation_session
 
 
@@ -25,6 +26,18 @@ def build_skin_diary_completion_activation(
     result_id = str(result_id or "").strip()
     result_summary = str(result_summary or "").strip()
     expires_at_ms = int(time.time() * 1000) + max(60, int(expires_after_s)) * 1000
+    payload_json = {}
+    if result_id:
+        payload_json["card"] = result_card(
+            card_id=f"skin_diary:result:{task_id}",
+            source_kind="skin_diary",
+            title="肌肤日记",
+            body=result_summary or "今日肌肤日记已生成，可查看护肤安排。",
+            task_id=task_id,
+            result_id=result_id,
+            content_id=result_id,
+            variant="summary_collapsed",
+        )
     return SystemActivationRequest(
         session_key=resolve_main_activation_session(
             tenant_key=tenant_key,
@@ -45,4 +58,5 @@ def build_skin_diary_completion_activation(
         business_ref_id=result_id or None,
         expires_at_ms=expires_at_ms,
         dedupe_key=f"skin_diary_completion:{tenant_key}:{task_id}",
+        payload_json=payload_json,
     )

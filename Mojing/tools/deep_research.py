@@ -27,6 +27,7 @@ from Mojing.runtime.streams import MojingTaskStream
 from Mojing.runtime.task_types import MojingTaskType
 from Mojing.runtime.tool_runtime.policies import time_window_dedupe
 from Mojing.runtime.tool_runtime.results import tool_deduped, tool_submitted
+from Mojing.delivery.cards import task_card
 from Mojing.services.skin_profile_context import resolve_latest_skin_profile_context
 from Mojing.storage.document_repo import DocumentRepository
 from Mojing.storage.image_repo import ImageRepository
@@ -190,6 +191,16 @@ class DeepResearchTool(Tool):
                 f"请告诉用户大概多久可以看到，以及去{where}查看。"
                 "第一轮如果已经安抚过，这一轮不要重复安抚，重点说清楚落地信息。"
             ),
+            card=task_card(
+                card_id=f"deep_report:task:{task.task_id}",
+                source_kind="deep_report",
+                title="深度报告",
+                body="正在生成深度报告，完成后可在这里查看。",
+                task_id=task.task_id,
+                status="active",
+                progress_percent=0,
+                retryable=True,
+            ),
         )
 
     async def _maybe_dedupe_recent_request(self) -> ToolResult | None:
@@ -206,6 +217,16 @@ class DeepResearchTool(Tool):
                 "当前任务状态仍显示在处理中。请告诉用户还在生成中，"
                 "不要说报告已经好了，也不要重复说『我帮你触发』。"
             ),
+            card_for_latest=lambda latest: task_card(
+                card_id=f"deep_report:task:{str(latest.get('task_id') or 'unknown')}",
+                source_kind="deep_report",
+                title="深度报告",
+                body="正在生成深度报告，完成后可在这里查看。",
+                task_id=str(latest.get("task_id") or "unknown"),
+                status="active",
+                progress_percent=int(latest.get("progress_percent") or 0),
+                retryable=True,
+            ) if str(latest.get("task_id") or "").strip() else None,
         )
 
     async def _resolve_payload_session_id(self) -> str:

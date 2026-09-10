@@ -41,6 +41,7 @@ class ActivationDeliveryService:
         source_id: str,
         trace_id: str,
         dedupe_key: str,
+        card: dict[str, Any] | None = None,
     ) -> bool:
         """Schedule projection without extending the Session Scheduler turn."""
         if not self._projection_enabled:
@@ -61,6 +62,7 @@ class ActivationDeliveryService:
                 source_id=source_id,
                 trace_id=trace_id,
                 dedupe_key=dedupe_key,
+                card=card,
             ),
             name=f"hotgo-projection:{dedupe_key or source_id}",
         )
@@ -133,6 +135,7 @@ class ActivationDeliveryService:
         source_id: str,
         trace_id: str,
         dedupe_key: str,
+        card: dict[str, Any] | None = None,
     ) -> bool:
         if not self._projection_enabled:
             return False
@@ -158,6 +161,7 @@ class ActivationDeliveryService:
             source_type="system_activation",
             source_id=source_id,
             trace_id=trace_id or None,
+            card=card,
         )
         for attempt in range(1, self._max_attempts + 1):
             try:
