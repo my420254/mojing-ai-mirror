@@ -9,6 +9,8 @@ const PAGE_ID_BY_ROUTE: Record<string, string> = {
   'pages/wifi-setup/index': 'page.wifi_setup',
   'pages/bind-result/index': 'page.bind_result',
   'pages/chat/index': 'page.chat_home',
+  'pages/chat-detail/index': 'page.chat_home',
+  'pages/chat-session/index': 'page.chat_detail',
   'pages/wiki/index': 'page.wiki',
   'pages/profile/index': 'page.profile',
   'pages/profile-edit/index': 'page.profile_edit',
@@ -36,6 +38,12 @@ export function resolveBehaviorPageId(
 ): string {
   const normalizedRoute = route.replace(/^\//, '')
   if (normalizedRoute === 'pages/chat-detail/index') {
+    const type = options.type
+    if (type === 'report') return 'page.chat_detail.report'
+    if (type === 'device') return 'page.chat_detail.device'
+    return 'page.chat_detail.genie'
+  }
+  if (normalizedRoute === 'pages/chat-session/index') {
     const type = options.type
     if (type === 'report') return 'page.chat_detail.report'
     if (type === 'device') return 'page.chat_detail.device'

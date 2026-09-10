@@ -26,6 +26,7 @@ interface CmpData {
   efficacyTags: string[]
   coreIngredients: string[]
   riskList: RiskIngredientVO[]
+  confirming: boolean
 }
 
 interface ExpiryRowVm {
@@ -111,6 +112,7 @@ function emptyVm(): Omit<CmpData, 'opened' | 'scrollMaxPx'> {
     efficacyTags: [],
     coreIngredients: [],
     riskList: [],
+    confirming: false,
   }
 }
 
@@ -119,6 +121,8 @@ Component({
     visible: { type: Boolean, value: false },
     /** 商品 id；与 visible 同时为真时拉取详情 */
     productId: { type: Number, value: 0 },
+    /** 待入柜产品详情显示确认操作 */
+    allowCabinetConfirm: { type: Boolean, value: false },
   },
 
   data: {
@@ -301,6 +305,34 @@ Component({
       /* catchtap：仅阻止冒泡到 mask */
     },
 
+    async onAddToCabinet() {
+      if (this.data.loading || this.data.loadError || this.data.confirming) return
+      const product = this.data.product
+      if (!product?.id) return
+
+      this.setData({ confirming: true })
+      try {
+        const res = await SkincareCabinetApi.confirmProduct(product.id, 'using')
+        if (res.code !== 0) {
+          wx.showToast({ title: res.msg || '加入失败，请重试', icon: 'none' })
+          return
+        }
+        this.triggerEvent('updated', { id: product.id, action: 'added' })
+        this.close()
+        wx.showToast({ title: '已加入护肤柜', icon: 'success' })
+      } catch (e) {
+        console.error('[product-detail-modal] 加入护肤柜失败', e)
+        wx.showToast({ title: '网络异常，加入失败', icon: 'none' })
+      } finally {
+        this.setData({ confirming: false })
+      }
+    },
+
+    onSkipCabinet() {
+      if (this.data.confirming) return
+      this.close()
+    },
+
     async onRetry() {
       const pid = Number(this.properties.productId)
       if (!Number.isFinite(pid) || pid <= 0) return
@@ -362,7 +394,7 @@ Component({
 
     onLearnMore() {
       this.close()
-      wx.switchTab({ url: '/pages/chat/index' })
+      wx.switchTab({ url: '/pages/chat-detail/index' })
     },
   },
 })

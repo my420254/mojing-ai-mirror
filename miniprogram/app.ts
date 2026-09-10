@@ -33,8 +33,9 @@ function relaunchSplashIfNeeded() {
 
 /**
  * 统一走 `config/api.ts`：
- * - 默认：远程 HTTPS（与服务器 Nginx 反代一致，`USE_NGROK_TUNNEL === false`）
- * - 本地联调 Java：在 config/api.ts 设 `USE_NGROK_TUNNEL = true` 并填 ngrok 域名
+ * - 本机 HotGo：`config/api.ts` 里 `USE_LOCAL_HOTGO === true` → `http://127.0.0.1:8000`
+ * - 远程 HTTPS：关掉 `USE_LOCAL_HOTGO`，且 `USE_NGROK_TUNNEL === false`
+ * - ngrok：`USE_NGROK_TUNNEL = true` 并填隧道域名
  *
  * 开发者工具 / 体验版 / 正式版 均使用同一套 BaseURL，避免体验版仍指向旧 ngrok。
  */

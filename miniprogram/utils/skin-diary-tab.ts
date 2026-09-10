@@ -1,11 +1,10 @@
 /**
- * 肌肤日记：本地 `skin_diary_tab_unlocked` 置位后解锁。
+ * 肌肤日记：本地 `skin_diary_tab_unlocked` 置位后解锁跳转。
  * 置位来源：
  * 1) 深度报告 P5 等流程中点击「唤醒肌肤日记」；
  * 2) 已存在肌肤日记记录时自动置位（见 ensureSkinDiaryTabBarUnlockedByHistory）。
- * 与 custom-tab-bar 第二项、首页对话列表中「肌肤日记」行（pages/chat）共用 isSkinDiaryTabBarUnlocked()。
- * 未解锁时底部无「肌肤日记」项，仍有「对话」…「精灵服务」。
- * 未登录时底部不展示「护肤柜」（仅对话 + 可选肌肤日记 + 精灵服务）。
+ * 与 custom-tab-bar / 中枢底栏「肌肤」共用 isSkinDiaryTabBarUnlocked()。
+ * v2.0.0 中枢：四入口始终展示；未解锁点「肌肤」toast，不伪造整页。
  */
 import SkinDiaryApi from '../api/skin-diary'
 import { getAccessToken } from './request'
@@ -15,7 +14,7 @@ const RETURN_TAB_ROUTE_STORAGE_KEY = 'skin_diary_return_tab_route'
 const TAB_BAR_SYNC_DELAY_MS = 120
 const tabBarSyncTimers = new WeakMap<object, number>()
 
-export const DEFAULT_SKIN_DIARY_RETURN_TAB_ROUTE = '/pages/chat/index'
+export const DEFAULT_SKIN_DIARY_RETURN_TAB_ROUTE = '/pages/chat-detail/index'
 
 const RETURN_TAB_ROUTE_BY_KEY: Partial<Record<TabBarRouteKey, string>> = {
   chat: DEFAULT_SKIN_DIARY_RETURN_TAB_ROUTE,
@@ -124,31 +123,25 @@ export function notifyTabBarSkinDiaryUnlocked(): void {
   }
 }
 
-export function tabBarMeta(unlocked: boolean, loggedIn: boolean) {
-  const profileTabIndex = !loggedIn ? (unlocked ? 2 : 1) : unlocked ? 3 : 2
-  const cabinetTabIndex = unlocked ? 2 : 1
-  let tabBarClassExtra = ''
-  if (loggedIn && unlocked) tabBarClassExtra = 'tab-bar--wide'
-  else if (!loggedIn && !unlocked) tabBarClassExtra = 'tab-bar--narrow'
-  const maxIdx = !loggedIn ? (unlocked ? 2 : 1) : unlocked ? 3 : 2
-  return { profileTabIndex, cabinetTabIndex, tabBarClassExtra, maxIdx }
+/** 中枢四入口固定槽位：Agent / 肌肤 / 护肤 / 我的 */
+export function tabBarMeta(_unlocked?: boolean, _loggedIn?: boolean) {
+  return {
+    profileTabIndex: 3,
+    cabinetTabIndex: 2,
+    tabBarClassExtra: 'tab-bar--wide',
+    maxIdx: 3,
+  }
 }
 
-/** 与 custom-tab-bar 槽位一致（护肤柜仅在已登录时出现） */
 export function computeTabBarSelected(
   route: TabBarRouteKey,
-  unlocked: boolean,
-  loggedIn: boolean,
+  _unlocked?: boolean,
+  _loggedIn?: boolean,
 ): number {
-  if (route === 'chat' || route === 'wiki') return 0
-  if (route === 'skindiary') return unlocked ? 1 : 0
-  if (route === 'cabinet') {
-    if (!loggedIn) return 0
-    return unlocked ? 2 : 1
-  }
-  if (route === 'profile') {
-    return !loggedIn ? (unlocked ? 2 : 1) : unlocked ? 3 : 2
-  }
+  if (route === 'skindiary') return 1
+  if (route === 'cabinet') return 2
+  if (route === 'profile') return 3
+  if (route === 'wiki') return -1
   return 0
 }
 
@@ -178,17 +171,10 @@ function syncCustomTabBarForPageNow(
   if (typeof page.getTabBar !== 'function') return
   const bar = page.getTabBar() as WechatMiniprogram.Component.TrivialInstance | undefined
   if (!bar || typeof bar.setData !== 'function') return
-  const unlocked = isSkinDiaryTabBarUnlocked()
-  const loggedIn = Boolean(getAccessToken())
-  const selected = computeTabBarSelected(route, unlocked, loggedIn)
-  const { profileTabIndex, cabinetTabIndex, tabBarClassExtra } = tabBarMeta(unlocked, loggedIn)
+  const selected = computeTabBarSelected(route)
   bar.setData({
-    skinDiaryTabUnlocked: unlocked,
-    loggedIn,
     selected,
-    profileTabIndex,
-    cabinetTabIndex,
-    tabBarClassExtra,
+    hidden: false,
   })
 }
 

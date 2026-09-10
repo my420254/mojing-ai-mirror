@@ -394,6 +394,36 @@ $risk-desc: #7c4810;
   box-sizing: border-box;
 }
 
+.cabinet-confirm-actions {
+  width: 100%;
+  display: flex;
+  gap: 16rpx;
+}
+
+.cabinet-confirm-btn {
+  flex: 1;
+  min-height: 84rpx;
+  border-radius: 22rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  font-size: 26rpx;
+  font-weight: 700;
+}
+
+.cabinet-confirm-btn--secondary {
+  color: #6b4423;
+  background: #fff;
+  border: 2rpx solid #f3cfcb;
+}
+
+.cabinet-confirm-btn--primary {
+  color: #fff;
+  background: #d58ca8;
+  box-shadow: 0 8rpx 16rpx rgba(184, 102, 133, 0.2);
+}
+
 .learn-more {
   display: flex;
   flex-direction: row;

@@ -67,10 +67,10 @@ Page({
       wx.showToast({ title: '暂存失败，请重试', icon: 'none' })
       return
     }
-    wx.redirectTo({
-      url: '/pages/chat-detail/index?type=genie',
+    wx.switchTab({
+      url: '/pages/chat-detail/index',
       fail: (err) => {
-        console.error('[skincare-recognize] redirectTo chat-detail', err)
+        console.error('[skincare-recognize] switchTab chat-detail', err)
         try {
           wx.removeStorageSync(SKINCARE_RECOGNIZE_PENDING_IMAGE_KEY)
         } catch {

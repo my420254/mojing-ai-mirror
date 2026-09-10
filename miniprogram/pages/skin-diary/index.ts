@@ -906,9 +906,13 @@ Page({
   },
 
   _returnToGenieChatAfterProgress() {
-    wx.redirectTo({
-      url: '/pages/chat-detail/index?type=genie',
-      fail: () => wx.reLaunch({ url: '/pages/chat-detail/index?type=genie' }),
+    wx.switchTab({
+      url: '/pages/chat-detail/index',
+      fail: () => {
+        wx.reLaunch({
+          url: '/pages/chat-detail/index',
+        })
+      },
     })
   },
 

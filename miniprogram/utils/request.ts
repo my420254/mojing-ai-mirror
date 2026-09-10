@@ -182,11 +182,11 @@ function getCurrentFullPath(): string {
       .map((k) => `${k}=${options[k]}`)
       .join('&');
     if (!route) {
-      return '/pages/chat/index';
+      return '/pages/chat-detail/index';
     }
     return '/' + route + (query ? `?${query}` : '');
   } catch {
-    return '/pages/chat/index';
+    return '/pages/chat-detail/index';
   }
 }
 
@@ -690,4 +690,33 @@ export default function request<T = unknown>(options: RequestOptions): Promise<A
       custom.showLoading && closeLoading();
       return Promise.reject(err);
     });
+}
+
+/** wx.request fail、断网、超时等，用于中枢提示「网络不可用」而不是业务错误。 */
+export function isLikelyNetworkFailure(err: unknown): boolean {
+  if (!err) return false
+  const raw =
+    err instanceof Error
+      ? `${err.message} ${err.name}`
+      : typeof err === 'string'
+        ? err
+        : JSON.stringify(err)
+  const msg = raw.toLowerCase()
+  return (
+    msg.includes('request:fail') ||
+    msg.includes('fail net') ||
+    msg.includes('offline') ||
+    msg.includes('network') ||
+    msg.includes('timeout') ||
+    msg.includes('超时') ||
+    msg.includes('网络')
+  )
+}
+
+export function toastNetworkUnavailable(): void {
+  wx.showToast({ title: '网络不可用', icon: 'none' })
+}
+
+export function isDeviceOfflineNetworkType(networkType: string): boolean {
+  return networkType === 'none' || networkType === 'offline'
 }

@@ -11,6 +11,7 @@
  * 正式版切换：HTTP 改为 `https://hotgo.onrunlab.com`，实时通道改为
  * `wss://hotgo.onrunlab.com/connection/websocket`，并在微信公众平台同时配置正式域名。
  *
+ * 本机 HotGo：`USE_LOCAL_HOTGO = true`（开发者工具关闭合法域名 / TLS 校验）。
  * 联调 ngrok：将 `USE_NGROK_TUNNEL` 设为 `true`，并填写隧道域名。
  */
 export const HTTP_BASE_URL_REMOTE = 'https://test.onrunlab.com'

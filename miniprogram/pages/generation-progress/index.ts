@@ -692,7 +692,7 @@ Page({
   goBack() {
     wx.navigateBack({
       fail: () => {
-        wx.redirectTo({ url: '/pages/chat-detail/index?type=genie' })
+        wx.switchTab({ url: '/pages/chat-detail/index' })
       },
     })
   },

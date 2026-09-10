@@ -12,8 +12,10 @@ import { getAccessToken } from '../../../utils/request'
 import {
   SkincareCabinetApi,
   SKINCARE_PRODUCT_LIST_FOCUS_ID_STORAGE_KEY,
+  SKINCARE_PRODUCT_LIST_PENDING_SCOPE_STORAGE_KEY,
   type SkincareProductRespVO,
   type CategoryRespVO,
+  type SkincareProductListScope,
 } from '../../../api/skincare-cabinet'
 
 interface PageData {
@@ -21,6 +23,7 @@ interface PageData {
   products: SkincareProductRespVO[]
   sortedProducts: SkincareProductRespVO[]
   categories: CategoryRespVO[]
+  scope: SkincareProductListScope
   activeCategory: string
   totalCount: number
   pageNo: number
@@ -34,6 +37,7 @@ interface PageData {
   selectedCount: number
   selectedIdMap: Record<number, boolean>
   finishedDateMap: Record<number, string>
+  researchDetailOpened: boolean
 }
 
 const PAGE_SIZE = 20
@@ -44,6 +48,7 @@ Page({
     products: [] as SkincareProductRespVO[],
     sortedProducts: [] as SkincareProductRespVO[],
     categories: [] as CategoryRespVO[],
+    scope: 'in_cabinet' as SkincareProductListScope,
     activeCategory: '',
     totalCount: 0,
     pageNo: 1,
@@ -57,6 +62,7 @@ Page({
     selectedCount: 0,
     selectedIdMap: {} as Record<number, boolean>,
     finishedDateMap: {} as Record<number, string>,
+    researchDetailOpened: false,
   } as PageData,
 
   onLoad() {
@@ -66,8 +72,6 @@ Page({
       statusBarHeight,
       headerOffset: provisionalHeaderOffsetPx(statusBarHeight, windowWidth, 72 + 22),
     })
-    this.loadCategories()
-    this.loadProducts()
   },
 
   onReady() {
@@ -81,8 +85,45 @@ Page({
     }
     syncCustomTabBarForPage(this, 'cabinet')
     ensureCustomTabBarVisible()
+    const pendingScope = this.consumePendingScope()
+    const scope: SkincareProductListScope = pendingScope || 'in_cabinet'
+    this.resetListState(scope)
+    if (scope === 'in_cabinet') void this.loadCategories()
+    else this.setData({ categories: [] })
     this.applyPendingFocusProduct()
-    this.loadProducts()
+    void this.loadProducts(true)
+  },
+
+  consumePendingScope(): SkincareProductListScope | null {
+    let raw: unknown
+    try {
+      raw = wx.getStorageSync(SKINCARE_PRODUCT_LIST_PENDING_SCOPE_STORAGE_KEY)
+      wx.removeStorageSync(SKINCARE_PRODUCT_LIST_PENDING_SCOPE_STORAGE_KEY)
+    } catch {
+      return null
+    }
+    const scope = String(raw || '') as SkincareProductListScope
+    if (scope === 'researched_not_recorded' || scope === 'all_researched' || scope === 'in_cabinet') {
+      return scope
+    }
+    return null
+  },
+
+  resetListState(scope: SkincareProductListScope) {
+    this.setData({
+      scope,
+      activeCategory: '',
+      products: [],
+      sortedProducts: [],
+      pageNo: 1,
+      hasMore: true,
+      selectableMode: false,
+      selectedIds: [],
+      selectedCount: 0,
+      selectedIdMap: {},
+      finishedDateMap: {},
+      researchDetailOpened: false,
+    })
   },
 
   async loadCategories() {
@@ -110,6 +151,7 @@ Page({
         category: this.data.activeCategory || undefined,
         pageNo,
         pageSize: PAGE_SIZE,
+        scope: this.data.scope,
       })
       const list = res.data?.list ?? []
       const total = res.data?.total ?? 0
@@ -117,6 +159,12 @@ Page({
       const prunedMap = this.pruneFinishedDateMap(nextProducts)
       const prunedSelected = this.pruneSelectedIds(nextProducts)
 
+      const shouldOpenResearchDetail = Boolean(
+        reset &&
+        this.data.scope === 'researched_not_recorded' &&
+        nextProducts[0] &&
+        !this.data.researchDetailOpened,
+      )
       this.setData({
         products: nextProducts,
         sortedProducts: this.sortProductsByUsage(nextProducts),
@@ -128,6 +176,11 @@ Page({
         pageNo,
         hasMore: list.length >= PAGE_SIZE,
         loading: false,
+        researchDetailOpened: shouldOpenResearchDetail || this.data.researchDetailOpened,
+        ...(shouldOpenResearchDetail ? {
+          productDetailModalVisible: true,
+          productDetailModalProductId: nextProducts[0].id,
+        } : {}),
       })
     } catch (e) {
       console.error('[skincare-cabinet] 加载产品失败', e)
@@ -180,7 +233,7 @@ Page({
   },
 
   onProductLongPress(e: WechatMiniprogram.CustomEvent<{ product: SkincareProductRespVO }>) {
-    if (this.data.selectableMode) return
+    if (this.data.scope !== 'in_cabinet' || this.data.selectableMode) return
     const id = Number(e.detail?.product?.id || 0)
     const initialSelected = id ? [id] : []
     this.setData({
@@ -192,7 +245,7 @@ Page({
   },
 
   onToggleSelect(e: WechatMiniprogram.CustomEvent<{ product: SkincareProductRespVO }>) {
-    if (!this.data.selectableMode) return
+    if (this.data.scope !== 'in_cabinet' || !this.data.selectableMode) return
     const id = Number(e.detail?.product?.id || 0)
     if (!id) return
     const set = new Set(this.data.selectedIds)
@@ -211,6 +264,7 @@ Page({
   },
 
   async onBatchMarkFinished() {
+    if (this.data.scope !== 'in_cabinet') return
     const ids = this.data.selectedIds
     if (!ids.length) {
       wx.showToast({ title: '请先选择商品', icon: 'none' })
@@ -252,6 +306,7 @@ Page({
   },
 
   onBatchDelete() {
+    if (this.data.scope !== 'in_cabinet') return
     const ids = this.data.selectedIds
     if (!ids.length) {
       wx.showToast({ title: '请先选择商品', icon: 'none' })

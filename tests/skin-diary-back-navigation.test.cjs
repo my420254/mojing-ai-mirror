@@ -62,8 +62,13 @@ test('肌肤日记返回逻辑在无页面栈时使用 switchTab 兜底', () => 
     path.join(__dirname, '../miniprogram/custom-tab-bar/index.ts'),
     'utf8',
   )
+  const hubTabNavSource = fs.readFileSync(
+    path.join(__dirname, '../miniprogram/utils/hub-tab-nav.ts'),
+    'utf8',
+  )
 
-  assert.match(tabBarSource, /rememberSkinDiaryReturnTabRoute/)
+  assert.match(tabBarSource, /switchHubTab/)
+  assert.match(hubTabNavSource, /rememberSkinDiaryReturnTabRoute/)
   assert.match(diaryPageSource, /getCurrentPages\(\)\.length > 1/)
   assert.match(diaryPageSource, /consumeSkinDiaryReturnTabRoute/)
   assert.match(diaryPageSource, /wx\.switchTab/)

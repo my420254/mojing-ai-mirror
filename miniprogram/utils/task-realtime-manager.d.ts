@@ -7,7 +7,7 @@ export interface TaskChangedEvent {
 }
 
 export interface TaskSyncSignal {
-  reason: 'connected' | 'reconnected' | 'task.changed'
+  reason: 'connected' | 'reconnected' | 'disconnected' | 'task.changed'
   event?: TaskChangedEvent
 }
 

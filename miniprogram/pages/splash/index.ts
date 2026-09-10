@@ -135,7 +135,7 @@ Page({
       wx.redirectTo({ url: '/pages/provisioning-choice/index' })
       return
     }
-    wx.switchTab({ url: '/pages/chat/index' })
+    wx.switchTab({ url: '/pages/chat-detail/index' })
   },
 
   /**

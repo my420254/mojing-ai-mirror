@@ -90,6 +90,7 @@ export interface SkinDiaryProgressStepVO {
 }
 
 export interface SkinDiaryProgressRespVO {
+  progressPercent?: number
   taskId?: string
   taskType?: string
   status?: 'requested' | 'accepted' | 'progress' | 'completed' | 'failed' | 'cancelled' | string
@@ -356,6 +357,7 @@ function normalizeTaskProgress(raw: unknown): SkinDiaryProgressRespVO | null {
   const contentId = String(task.contentId || task.content_id || '').trim()
   const renderViewId = String(task.renderViewId || task.render_view_id || '').trim()
   return {
+    progressPercent: typeof task.progress_percent === 'number' ? task.progress_percent : undefined,
     taskId,
     taskType: String(task.taskType || task.task_type || '').trim(),
     status: String(task.status || '').trim(),
@@ -393,7 +395,7 @@ export const SkinDiaryApi = {
     return request<unknown>({
       url: '/mojing/tasks',
       method: 'GET',
-      params: { limit: 20 },
+      params: { limit: 20, task_type: 'skin_diary' },
       custom: {
         showLoading: false,
         showSuccess: false,

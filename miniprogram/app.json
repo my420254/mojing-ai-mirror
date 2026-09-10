@@ -1,6 +1,8 @@
 {
   "pages": [
     "pages/splash/index",
+    "pages/chat-detail/index",
+    "pages/chat-session/index",
     "pages/chat/index",
     "pages/wiki/index",
     "pages/profile/index",
@@ -15,7 +17,6 @@
     "pages/bind-mirror/index",
     "pages/wifi-setup/index",
     "pages/bind-result/index",
-    "pages/chat-detail/index",
     "pages/generation-progress/index",
     "pages/camera/index",
     "pages/report-history/index",
@@ -38,7 +39,7 @@
   "tabBar": {
     "custom": true,
     "list": [
-      { "pagePath": "pages/chat/index", "text": "对话" },
+      { "pagePath": "pages/chat-detail/index", "text": "Agent" },
       { "pagePath": "pages/skin-diary/index", "text": "肌肤日记" },
       { "pagePath": "pages/wiki/index", "text": "秘典" },
       { "pagePath": "pages/profile/index", "text": "精灵服务" },

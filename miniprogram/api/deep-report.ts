@@ -38,6 +38,7 @@ export interface DeepReportProgressStepVO {
 }
 
 export interface DeepReportProgressRespVO {
+  progressPercent?: number
   taskId?: string
   taskType?: string
   status?: 'requested' | 'accepted' | 'progress' | 'completed' | 'failed' | 'cancelled' | string
@@ -74,6 +75,7 @@ function normalizeTaskProgress(raw: unknown): DeepReportProgressRespVO | null {
   const contentId = String(task.contentId || task.content_id || '').trim()
   return {
     taskId,
+    progressPercent: typeof task.progress_percent === 'number' ? task.progress_percent : undefined,
     taskType: String(task.taskType || task.task_type || '').trim(),
     status: String(task.status || '').trim(),
     stageCode,
@@ -161,7 +163,7 @@ export const DeepReportApi = {
     return request<unknown>({
       url: taskId ? `/mojing/tasks/${encodeURIComponent(taskId)}` : '/mojing/tasks',
       method: 'GET',
-      params: taskId ? undefined : { limit: 20 },
+      params: taskId ? undefined : { limit: 20, task_type: 'deep_report' },
       custom: {
         showLoading: false,
         showSuccess: false,
