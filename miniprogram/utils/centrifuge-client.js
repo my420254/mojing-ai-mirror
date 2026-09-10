@@ -179,7 +179,10 @@ function createCentrifugeClient(dependencies) {
         connected = false
         if (socket === current) socket = null
         if (!settled) fail(new Error('实时连接已关闭'))
-        if (!manuallyClosed && wasConnected) scheduleReconnect()
+        if (!manuallyClosed && wasConnected) {
+          emitSync('disconnected')
+          scheduleReconnect()
+        }
       })
     })
   }

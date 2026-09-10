@@ -91,6 +91,9 @@ export interface ChatAgentMessageSendReqVO {
   voiceDuration?: number
   analysisId?: string
   reportId?: string
+  cardId?: string
+  optionId?: string
+  idempotencyKey?: string
 }
 
 /**
@@ -187,6 +190,7 @@ export interface ChatMessageVO {
   height?: number
   sendTime?: JsonLocalDateTime
   isStructured?: boolean
+  card?: Record<string, unknown>
 }
 
 /** ChatHistoryRespVO */
@@ -318,7 +322,8 @@ export function buildSseOrUploadHeaders(options: { includeAuth: boolean; guestId
 
 export interface SseStreamHandlers {
   onData?: (chunk: string) => void
-  onDone?: () => void
+  /** SSE 结束事件的数据；HotGo 会用 decision_replay 标记重复决策确认。 */
+  onDone?: (data?: Record<string, unknown>) => void
   onError?: (err: unknown) => void
   /** 收到任意原始 SSE chunk，表示后端流式连接已经真正开始返回数据 */
   onFirstChunk?: () => void
@@ -326,6 +331,8 @@ export interface SseStreamHandlers {
   onTask?: (task: WechatMiniprogram.RequestTask) => void
   /** 登录会话流可能携带 analysisId 事件 */
   onAnalysisId?: (id: string) => void
+  /** Agent/HotGo 结构化功能卡 */
+  onCard?: (card: Record<string, unknown>) => void
 }
 
 /**
@@ -357,6 +364,7 @@ function tryEmitMojingAgentJsonDataLine(
   data: string,
   onData: SseStreamHandlers['onData'],
   onDone: SseStreamHandlers['onDone'],
+  onCard?: SseStreamHandlers['onCard'],
 ): boolean {
   const s = String(data ?? '').trim()
   if (!s.startsWith('{')) return false
@@ -369,8 +377,15 @@ function tryEmitMojingAgentJsonDataLine(
       if (text) onData?.(text)
       return true
     }
+    if (type === 'card') {
+      const card = payload.card || o.card
+      if (card && typeof card === 'object' && !Array.isArray(card)) {
+        onCard?.(card as Record<string, unknown>)
+      }
+      return true
+    }
     if (type === 'done') {
-      onDone?.()
+      onDone?.(payload)
       return true
     }
     if (type === 'first_token_status' || type === 'status') {
@@ -393,6 +408,7 @@ export function parseAndEmitSse(
   onData: SseStreamHandlers['onData'],
   onDone: SseStreamHandlers['onDone'],
   onAnalysisId: SseStreamHandlers['onAnalysisId'],
+  onCard?: SseStreamHandlers['onCard'],
 ): string {
   let buf = String(buffer).replace(/\r\n/g, '\n')
   const parts = buf.split('\n\n')
@@ -414,8 +430,18 @@ export function parseAndEmitSse(
     }
     if (dataLines.length === 0) continue
     const joinedData = dataLines.join('\n')
-    if (joinedData === '[DONE]' || eventName === 'done') {
+    if (joinedData === '[DONE]') {
       onDone?.()
+      continue
+    }
+    if (eventName === 'done') {
+      try {
+        const doneEnvelope = asRecord(JSON.parse(joinedData))
+        const doneData = asRecord(doneEnvelope.data)
+        onDone?.(Object.keys(doneData).length > 0 ? doneData : doneEnvelope)
+      } catch {
+        onDone?.()
+      }
       continue
     }
     if (eventName === 'analysisId') {
@@ -423,7 +449,7 @@ export function parseAndEmitSse(
       onAnalysisId?.(joinedData)
       continue
     }
-    if (tryEmitMojingAgentJsonDataLine(joinedData, onData, onDone)) {
+    if (tryEmitMojingAgentJsonDataLine(joinedData, onData, onDone, onCard)) {
       continue
     }
     tryLogSseAgentFieldsFromJsonDataLine(joinedData, eventName)
@@ -566,6 +592,32 @@ function asRecord(value: unknown): AnyRecord {
     : {}
 }
 
+/**
+ * 历史接口在不同 HotGo 版本里可能返回 card 对象，也可能返回 card_json
+ * 字符串。统一在 API 边界解码，避免消息已经落库但前端因字段形态不同丢卡。
+ */
+function parseCardRecord(value: unknown): AnyRecord | undefined {
+  let current = value
+  for (let i = 0; i < 2; i += 1) {
+    const objectValue = asRecord(current)
+    if (Object.keys(objectValue).length > 0) return objectValue
+    if (typeof current !== 'string') return undefined
+    try {
+      current = JSON.parse(current)
+    } catch {
+      return undefined
+    }
+  }
+  const objectValue = asRecord(current)
+  return Object.keys(objectValue).length > 0 ? objectValue : undefined
+}
+
+function parseHistoryCard(item: AnyRecord): AnyRecord | undefined {
+  return parseCardRecord(item.card)
+    || parseCardRecord(item.card_json)
+    || parseCardRecord(item.cardJson)
+}
+
 function unwrapHotGoResult(value: unknown): AnyRecord {
   const root = asRecord(value)
   const result = asRecord(root.result)
@@ -644,6 +696,7 @@ function normalizeChatMessage(raw: unknown): ChatMessageVO {
     voiceDuration: numberValue(item.voiceDuration || item.voice_duration),
     voiceText: stringValue(item.voiceText || item.voice_text),
     sendTime: stringValue(item.sendTime || item.created_at || item.createdAt),
+    card: parseHistoryCard(item),
   }
 }
 
@@ -892,9 +945,9 @@ export const ChatApi = {
    * 尽量走 HTTP/1.1；仍失败时请在本机反代上对 `/chat/message/send` 关闭 HTTP/2 或 `proxy_buffering off`。
    */
   sendMessageStream(payload: ChatAgentMessageSendReqVO, handlers: SseStreamHandlers = {}): Promise<void> {
-    const { onData, onDone, onError, onFirstChunk, onTask, onAnalysisId } = handlers
+    const { onData, onDone, onError, onFirstChunk, onTask, onAnalysisId, onCard } = handlers
     const url = buildApiUrl(`${MOJING_CHAT_SESSIONS_PATH}/${encodeURIComponent(payload.sessionId)}/send`)
-    const data = {
+    const data: Record<string, string> = {
       content: payload.content || '',
       message_type: payload.messageType || 'text',
       media_asset_id: payload.mediaAssetId || '',
@@ -903,6 +956,11 @@ export const ChatApi = {
       analysis_id: payload.analysisId || '',
       report_id: payload.reportId || '',
     }
+    if (payload.cardId && payload.optionId) {
+      data.card_id = payload.cardId
+      data.option_id = payload.optionId
+      if (payload.idempotencyKey) data.idempotency_key = payload.idempotencyKey
+    }
     let firstChunkNotified = false
     let doneEmitted = false
     const notifyFirstChunk = () => {
@@ -910,10 +968,10 @@ export const ChatApi = {
       firstChunkNotified = true
       onFirstChunk?.()
     }
-    const emitDoneOnce = () => {
+    const emitDoneOnce = (doneData?: Record<string, unknown>) => {
       if (doneEmitted) return
       doneEmitted = true
-      onDone?.()
+      onDone?.(doneData)
     }
 
     const requestOnce = (allowAuthRetry: boolean): Promise<void> => new Promise((resolve, reject) => {
@@ -982,7 +1040,7 @@ export const ChatApi = {
                 notifyFirstChunk()
                 buf += all
                 const before = buf
-                buf = parseAndEmitSse(buf, onData, emitDoneOnce, onAnalysisId)
+                buf = parseAndEmitSse(buf, onData, emitDoneOnce, onAnalysisId, onCard)
                 if (before === buf) {
                   emitPlainTextFallback(buf, onData, emitDoneOnce)
                 }
@@ -990,7 +1048,7 @@ export const ChatApi = {
               const rest = utf8.decode(undefined, true)
               if (rest) {
                 buf += rest
-                buf = parseAndEmitSse(buf, onData, emitDoneOnce, onAnalysisId)
+                buf = parseAndEmitSse(buf, onData, emitDoneOnce, onAnalysisId, onCard)
               }
               const body = tryParseCommonResultText(buf)
               if (body && handleApiErrorBody(body)) {
@@ -1017,7 +1075,7 @@ export const ChatApi = {
           sseDiag.markFirstRawChunk()
           const chunk = utf8.decode(rawData, false)
           buf += chunk
-          buf = parseAndEmitSse(buf, onData, emitDoneOnce, onAnalysisId)
+          buf = parseAndEmitSse(buf, onData, emitDoneOnce, onAnalysisId, onCard)
         })
       } catch (e) {
         onError?.(e)
@@ -1074,7 +1132,7 @@ export const GuestChatApi = {
    * POST /guest/chat/message/send — SSE；请求头需 X-Guest-Id
    */
   sendGuestMessageStream(payload: ChatAgentMessageSendReqVO, handlers: SseStreamHandlers = {}): Promise<void> {
-    const { onData, onDone, onError } = handlers
+    const { onData, onDone, onError, onCard } = handlers
     const guestId = getOrCreateGuestId()
     const url = buildApiUrl(GUEST_CHAT_MESSAGE_SEND_PATH)
     const headers = buildSseOrUploadHeaders({ includeAuth: false, guestId })
@@ -1085,10 +1143,10 @@ export const GuestChatApi = {
         let buf = ''
         let receivedChunkData = false
         let doneEmitted = false
-        const emitDoneOnce = () => {
+        const emitDoneOnce = (doneData?: Record<string, unknown>) => {
           if (doneEmitted) return
           doneEmitted = true
-          onDone?.()
+          onDone?.(doneData)
         }
         const rejectWithError = (err: unknown) => {
           onError?.(err)
@@ -1121,7 +1179,7 @@ export const GuestChatApi = {
                 }
                 buf += all
                 const before = buf
-                buf = parseAndEmitSse(buf, onData, emitDoneOnce, undefined)
+                buf = parseAndEmitSse(buf, onData, emitDoneOnce, undefined, onCard)
                 if (before === buf && buf) {
                   onData?.(String(buf))
                 }
@@ -1146,7 +1204,7 @@ export const GuestChatApi = {
           receivedChunkData = true
           const chunk = utf8.decode(res.data, false)
           buf += chunk
-          buf = parseAndEmitSse(buf, onData, emitDoneOnce, undefined)
+          buf = parseAndEmitSse(buf, onData, emitDoneOnce, undefined, onCard)
         })
       } catch (e) {
         onError?.(e)

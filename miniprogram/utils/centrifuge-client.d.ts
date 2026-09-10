@@ -1,7 +1,7 @@
 export type RealtimeChannelKind = 'tasks' | 'devices' | 'messages' | 'notifications'
 
 export interface RealtimeSyncSignal {
-  reason: 'connected' | 'reconnected'
+  reason: 'connected' | 'reconnected' | 'disconnected'
 }
 
 export interface CentrifugeClient {

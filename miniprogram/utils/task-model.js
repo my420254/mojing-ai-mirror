@@ -10,7 +10,7 @@ function normalizeTask(value) {
   const task = record(value)
   const taskId = text(task.task_id || task.taskId)
   if (!taskId) return null
-  return {
+  const normalized = {
     taskId,
     taskType: text(task.task_type || task.taskType),
     status: text(task.status),
@@ -27,6 +27,11 @@ function normalizeTask(value) {
     createdAt: text(task.created_at || task.createdAt),
     updatedAt: text(task.updated_at || task.updatedAt),
   }
+  const progressPercent = task.progress_percent ?? task.progressPercent
+  if (typeof progressPercent === 'number' && Number.isFinite(progressPercent)) {
+    normalized.progressPercent = progressPercent
+  }
+  return normalized
 }
 
 function normalizeTaskResult(value) {
@@ -77,4 +82,25 @@ function latestTaskForType(value, taskType) {
   return normalizeTask(latestRawTaskForType(value, taskType))
 }
 
-module.exports = { normalizeTask, normalizeTaskResult, latestRawTaskForType, latestTaskForType }
+function normalizeTaskList(value) {
+  const envelope = record(value)
+  const rawList = Array.isArray(envelope.tasks)
+    ? envelope.tasks
+    : Array.isArray(value)
+      ? value
+      : []
+  const list = []
+  for (const item of rawList) {
+    const task = normalizeTask(item)
+    if (task) list.push(task)
+  }
+  return list
+}
+
+module.exports = {
+  normalizeTask,
+  normalizeTaskResult,
+  latestRawTaskForType,
+  latestTaskForType,
+  normalizeTaskList,
+}

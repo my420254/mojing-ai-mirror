@@ -32,6 +32,7 @@ function getFabLayout(): 'tab' | 'stack' | 'chatDetail' {
   const route = cur?.route || ''
   if (
     route === 'pages/chat/index' ||
+    route === 'pages/chat-detail/index' ||
     route === 'pages/wiki/index' ||
     route === 'pages/profile/index' ||
     route === 'pages/skincare-cabinet/index' ||
@@ -250,11 +251,7 @@ Component({
       const bar = getPageTabBar()
       if (bar) bar.setData({ hidden: false })
       setTimeout(() => {
-        wx.navigateTo({
-          url: '/pages/chat-detail/index?type=genie',
-          animationType: 'none',
-          animationDuration: 0,
-        } as WechatMiniprogram.NavigateToOption)
+        wx.switchTab({ url: '/pages/chat-detail/index' })
       }, 260)
     },
 
@@ -570,7 +567,7 @@ Component({
       })
       const bar = getPageTabBar()
       if (bar) bar.setData({ hidden: false })
-      wx.navigateTo({ url: '/pages/chat-detail/index?type=report' })
+      wx.navigateTo({ url: '/pages/chat-session/index?type=report' })
     },
 
     async sendSheetTextMessage(this: FabThis, text: string, opt?: { retryUserMsgKey?: string }) {

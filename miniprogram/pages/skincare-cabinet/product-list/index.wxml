@@ -18,7 +18,7 @@
           src="/assets/images/skincare-cabinet/product_list_nav_grid.svg"
           mode="aspectFit"
         />
-        <text class="nav-title">全部产品</text>
+        <text class="nav-title">{{scope === 'researched_not_recorded' ? '待入柜产品' : '全部产品'}}</text>
         <view class="nav-count-pill">
           <text class="nav-count-text">{{totalCount}}</text>
         </view>
@@ -35,7 +35,7 @@
     bindscrolltolower="onReachBottom"
     style="height: calc(100vh - {{headerOffset}}px);"
   >
-    <scroll-view class="category-bar" scroll-x enhanced show-scrollbar="{{false}}">
+    <scroll-view wx:if="{{scope === 'in_cabinet'}}" class="category-bar" scroll-x enhanced show-scrollbar="{{false}}">
       <view
         class="category-chip {{activeCategory === '' ? 'category-chip--active' : ''}}"
         bindtap="onCategoryAllTap"
@@ -60,7 +60,7 @@
         product="{{item}}"
         compact="{{true}}"
         product-list="{{true}}"
-        selectable-mode="{{selectableMode}}"
+        selectable-mode="{{selectableMode && scope === 'in_cabinet'}}"
         selected="{{selectedIdMap[item.id]}}"
         finished-date-text="{{finishedDateMap[item.id] || ''}}"
         bindtap="onProductTap"
@@ -70,7 +70,7 @@
     </view>
 
     <view class="empty" wx:elif="{{!loading}}">
-      <text>还没有产品，去拍照录入吧</text>
+      <text>{{scope === 'researched_not_recorded' ? '暂无待入柜产品' : '还没有产品，去拍照录入吧'}}</text>
     </view>
 
     <view class="loading-more" wx:if="{{loading}}">
@@ -84,7 +84,7 @@
   批量操作底栏 — Figma node 16:7928
   https://www.figma.com/design/lXQFzqg3oeQhqCAtGV0gQN/%E6%8A%A4%E8%82%A4%E6%9F%9C1.0?node-id=16-7928
 -->
-  <view class="batch-bar" wx:if="{{selectableMode}}">
+  <view class="batch-bar" wx:if="{{selectableMode && scope === 'in_cabinet'}}">
     <view class="batch-cancel-chip" bindtap="onExitSelectableMode" hover-class="none">
       <image
         class="batch-cancel-icon"
@@ -120,6 +120,7 @@
   <product-detail-modal
     visible="{{productDetailModalVisible}}"
     product-id="{{productDetailModalProductId}}"
+    allow-cabinet-confirm="{{scope === 'researched_not_recorded'}}"
     bind:close="onProductDetailModalClose"
     bind:updated="onProductDetailUpdated"
   />
