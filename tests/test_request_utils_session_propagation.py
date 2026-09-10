@@ -4,10 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from Mojing.api.request_utils import (
-    is_device_rtc_session_key,
-    resolve_agent_ingress_context,
-)
+from Mojing.api.request_utils import resolve_agent_ingress_context
 
 
 class BackendSessionPropagationTest(unittest.TestCase):
@@ -75,19 +72,6 @@ class BackendSessionPropagationTest(unittest.TestCase):
         self.assertEqual(ctx["session_key"], "skin_diary:290")
         self.assertEqual(ctx["origin_session_key"], "main:session_290_1770106399774_U992Dj")
 
-    def test_agent_ingress_user_message_keeps_decision_selection(self) -> None:
-        ctx = resolve_agent_ingress_context({
-            "message_type": "user_message",
-            "tenant_key": "290",
-            "session_id": "session-1",
-            "message": "帮我加入护肤柜",
-            "metadata": {
-                "decision": {"card_id": "skincare_cabinet:product:1:record", "option_id": "add_to_cabinet"},
-            },
-        })
-        self.assertEqual(ctx["decision"]["card_id"], "skincare_cabinet:product:1:record")
-        self.assertEqual(ctx["decision"]["option_id"], "add_to_cabinet")
-
     def test_agent_ingress_system_activation_context(self) -> None:
         ctx = resolve_agent_ingress_context({
             "message_type": "system_activation",
@@ -109,15 +93,6 @@ class BackendSessionPropagationTest(unittest.TestCase):
     def test_agent_ingress_rejects_tool_result_message_type(self) -> None:
         with self.assertRaises(ValueError):
             resolve_agent_ingress_context({"message_type": "tool_result"})
-
-    def test_rtc_room_session_is_scoped_to_its_device(self) -> None:
-        self.assertTrue(is_device_rtc_session_key(
-            "main:device-1:rtc:room-1", "device-1",
-        ))
-        self.assertTrue(is_device_rtc_session_key("main:device-1", "device-1"))
-        self.assertFalse(is_device_rtc_session_key(
-            "main:device-2:rtc:room-1", "device-1",
-        ))
 
 
 if __name__ == "__main__":

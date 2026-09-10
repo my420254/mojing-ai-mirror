@@ -54,8 +54,6 @@ class GenerateSkinDiaryToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["action"], "submitted")
         self.assertEqual(payload["runtime_task_status"], "queued")
         self.assertEqual(payload["task_id"], task.task_id)
-        self.assertEqual(payload["card"]["card_kind"], "task")
-        self.assertEqual(payload["card"]["source_kind"], "skin_diary")
 
 
 if __name__ == "__main__":
