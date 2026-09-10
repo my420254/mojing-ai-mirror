@@ -18,6 +18,6 @@ Page({
 
   /** 稍后再说 → 主对话 Tab */
   onSkipProvisioning() {
-    wx.switchTab({ url: '/pages/chat/index' })
+    wx.switchTab({ url: '/pages/chat-detail/index' })
   },
 })

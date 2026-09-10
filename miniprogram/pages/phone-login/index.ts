@@ -40,7 +40,7 @@ Page({
   onBack() {
     wx.navigateBack({
       fail: () => {
-        wx.switchTab({ url: '/pages/chat/index' })
+        wx.switchTab({ url: '/pages/chat-detail/index' })
       },
     })
   },
@@ -55,7 +55,7 @@ Page({
       wx.redirectTo({ url: '/pages/provisioning-choice/index' })
       return
     }
-    wx.switchTab({ url: '/pages/chat/index' })
+    wx.switchTab({ url: '/pages/chat-detail/index' })
   },
 
   onPhoneInput(e: WechatMiniprogram.Input) {

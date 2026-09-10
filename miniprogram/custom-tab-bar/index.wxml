@@ -1,93 +1,38 @@
-<!--
-  Figma node 331:2404 — floating pill tab bar
-  未登录：不显示护肤柜；已登录 + 肌肤日记解锁 → tab-bar--wide
--->
-<view wx:if="{{!hidden}}" class="tab-bar {{tabBarClassExtra}}">
-  <!-- 对话 -->
+<view wx:if="{{!hidden}}" class="hub-tabs hub-tabs--cover">
   <view
-    class="tab-item tab-item--active"
-    wx:if="{{selected === 0}}"
+    class="hub-tabs__item {{selected === 0 ? 'hub-tabs__item--on' : ''}}"
     bindtap="switchTab"
-    data-path="/pages/chat/index"
+    data-path="/pages/chat-detail/index"
     data-index="0"
   >
-    <view class="tab-icon tab-icon--chat" />
-    <text class="tab-label tab-label--active">对话</text>
+    <text class="hub-tabs__glyph">✦</text>
+    <text class="hub-tabs__label">Agent</text>
   </view>
   <view
-    class="tab-item"
-    wx:else
+    class="hub-tabs__item {{selected === 1 ? 'hub-tabs__item--on' : ''}}"
     bindtap="switchTab"
-    data-path="/pages/chat/index"
-    data-index="0"
+    data-path="/pages/skin-diary/index"
+    data-index="1"
   >
-    <view class="tab-icon tab-icon--chat tab-icon--dim" />
+    <text class="hub-tabs__glyph">◎</text>
+    <text class="hub-tabs__label">肌肤</text>
   </view>
-
-  <!-- 肌肤日记（解锁后） -->
-  <block wx:if="{{skinDiaryTabUnlocked}}">
-    <view
-      class="tab-item tab-item--active"
-      wx:if="{{selected === 1}}"
-      bindtap="switchTab"
-      data-path="/pages/skin-diary/index"
-      data-index="1"
-    >
-      <image src="{{diaryIcon}}" class="tab-icon" mode="aspectFit" />
-      <text class="tab-label tab-label--active">肌肤日记</text>
-    </view>
-    <view
-      class="tab-item"
-      wx:else
-      bindtap="switchTab"
-      data-path="/pages/skin-diary/index"
-      data-index="1"
-    >
-      <image src="{{diaryIcon}}" class="tab-icon tab-icon--dim" mode="aspectFit" />
-    </view>
-  </block>
-
-  <!-- 护肤柜（仅登录后展示） -->
-  <block wx:if="{{loggedIn}}">
-    <view
-      class="tab-item tab-item--active"
-      wx:if="{{selected === cabinetTabIndex}}"
-      bindtap="switchTab"
-      data-path="/pages/skincare-cabinet/index"
-      data-index="{{cabinetTabIndex}}"
-    >
-      <image src="{{cabinetIcon}}" class="tab-icon" mode="aspectFit" />
-      <text class="tab-label tab-label--active">护肤柜</text>
-    </view>
-    <view
-      class="tab-item"
-      wx:else
-      bindtap="switchTab"
-      data-path="/pages/skincare-cabinet/index"
-      data-index="{{cabinetTabIndex}}"
-    >
-      <image src="{{cabinetIcon}}" class="tab-icon tab-icon--dim" mode="aspectFit" />
-    </view>
-  </block>
-
-  <!-- 精灵服务 -->
   <view
-    class="tab-item tab-item--active"
-    wx:if="{{selected === profileTabIndex}}"
+    class="hub-tabs__item {{selected === 2 ? 'hub-tabs__item--on' : ''}}"
+    bindtap="switchTab"
+    data-path="/pages/skincare-cabinet/index"
+    data-index="2"
+  >
+    <text class="hub-tabs__glyph">▦</text>
+    <text class="hub-tabs__label">护肤</text>
+  </view>
+  <view
+    class="hub-tabs__item {{selected === 3 ? 'hub-tabs__item--on' : ''}}"
     bindtap="switchTab"
     data-path="/pages/profile/index"
-    data-index="{{profileTabIndex}}"
+    data-index="3"
   >
-    <image src="{{userIcon}}" class="tab-icon" mode="aspectFit" />
-    <text class="tab-label tab-label--active">精灵服务</text>
-  </view>
-  <view
-    class="tab-item"
-    wx:else
-    bindtap="switchTab"
-    data-path="/pages/profile/index"
-    data-index="{{profileTabIndex}}"
-  >
-    <image src="{{userIcon}}" class="tab-icon tab-icon--dim" mode="aspectFit" />
+    <text class="hub-tabs__glyph">○</text>
+    <text class="hub-tabs__label">我的</text>
   </view>
 </view>

@@ -1,4 +1,5 @@
 export interface MojingTask {
+  progressPercent?: number
   taskId: string
   taskType: string
   status: string
@@ -30,3 +31,4 @@ export function normalizeTask(value: unknown): MojingTask | null
 export function normalizeTaskResult(value: unknown): MojingTaskResult | null
 export function latestRawTaskForType(value: unknown, taskType: string): Record<string, unknown> | null
 export function latestTaskForType(value: unknown, taskType: string): MojingTask | null
+export function normalizeTaskList(value: unknown): MojingTask[]

@@ -1,104 +1,13 @@
-// ─── Figma Floating Pill Tab Bar ─────────────────────────────────────────────
-// Node 331:2404 — w=180.666px h=45.468px
-// Container: rgba(255,248,245,0.93) bg, border rgba(212,176,106,0.2),
-//            radius=32px, shadow, centered, fixed ~68px from bottom
-// ─────────────────────────────────────────────────────────────────────────────
+@import '../styles/hub-agent-home.scss';
 
-.tab-bar {
+.hub-tabs--cover {
   position: fixed;
-  /* 模拟器部分版本对 calc(rpx + env()) 解析失败会导致 bottom 整条失效；先给 px 等价回落 */
-  bottom: 68rpx;
-  bottom: calc(68rpx + constant(safe-area-inset-bottom));
-  bottom: calc(68rpx + env(safe-area-inset-bottom));
-  left: 50%;
-  transform: translateX(-50%);
-
-  // 护肤柜固定可见，最少 3 Tab → 362rpx；4 Tab 时加宽
-  width: 362rpx;
-  height: 91rpx;
-
-  display: flex;
-  align-items: center;
-  gap: 4rpx;
-  padding: 0 14rpx;
-
-  background: rgba(255, 248, 245, 0.93);
-  border: 1rpx solid rgba(212, 176, 106, 0.2);
-  border-radius: 64rpx;              // Figma: 32px
-  box-shadow:
-    0 8rpx 48rpx 0 rgba(160, 100, 80, 0.1),
-    0 2rpx 6rpx 0 rgba(0, 0, 0, 0.05),
-    inset 0 2rpx 0 0 rgba(255, 255, 255, 0.7);
-
-  z-index: 100;
-}
-
-/* 肌肤日记解锁后 4 Tab → 加宽胶囊 */
-.tab-bar--wide {
-  width: 450rpx;
-}
-
-/* 未登录仅对话 + 精灵服务 → 收窄胶囊 */
-.tab-bar--narrow {
-  width: 280rpx;
-}
-
-// ── Active tab item ───────────────────────────────────────────────────────────
-// Figma active: w=75.214px h=33.972px, radius=24px,
-//              bg=rgba(255,255,255,0.75), shadow, inner border rgba(212,176,106,0.18)
-.tab-item--active {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10rpx;
-  height: 68rpx;
-  flex: 1;
-  padding: 0 20rpx;
-
-  background: rgba(255, 255, 255, 0.75);
-  border-radius: 48rpx;              // Figma: 24px
-  box-shadow:
-    0 2rpx 12rpx 0 rgba(139, 105, 20, 0.12),
-    inset 0 0 0 1rpx rgba(212, 176, 106, 0.18);
-}
-
-// ── Inactive tab item ─────────────────────────────────────────────────────────
-.tab-item {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 68rpx;
-  flex: 1;
-  border-radius: 48rpx;
-}
-
-// ── Icons ─────────────────────────────────────────────────────────────────────
-.tab-icon {
-  width: 40rpx;                      // Figma: 19.995px
-  height: 40rpx;
-  flex-shrink: 0;
-
-  &--dim { opacity: 0.5; }
-}
-
-/* 对话气泡（Figma 870:15415）：data URI，兼容真机；勿用 <image src=".svg"> */
-$tab-chat-svg-enc: '%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2020%2020%22%20fill%3D%22none%22%3E%3Cpath%20d%3D%22M6.58318%2016.6663C8.17363%2017.4821%2010.0032%2017.7031%2011.7421%2017.2894C13.4811%2016.8757%2015.0151%2015.8545%2016.0678%2014.4098C17.1204%2012.9651%2017.6224%2011.192%2017.4834%209.40992C17.3444%207.62784%2016.5734%205.95401%2015.3095%204.69005C14.0455%203.4261%2012.3717%202.65515%2010.5896%202.51612C8.80754%202.3771%207.0344%202.87914%205.58972%203.93178C4.14505%204.98443%203.12384%206.51844%202.71012%208.2574C2.29641%209.99637%202.51739%2011.8259%203.33326%2013.4164L1.66663%2018.3329L6.58318%2016.6663Z%22%20stroke%3D%22%232B2B2B%22%20stroke-width%3D%221.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E';
-
-.tab-icon--chat {
-  background-image: url('data:image/svg+xml;charset=utf-8,#{$tab-chat-svg-enc}');
-  background-size: contain;
-  background-repeat: no-repeat;
-  background-position: center;
-}
-
-// ── Labels ───────────────────────────────────────────────────────────────────
-.tab-label {
-  font-size: 24rpx;                  // Figma: 12px bold
-  font-weight: 700;
-  letter-spacing: 0.24rpx;          // Figma: 0.12px
-  white-space: nowrap;
-
-  &--active {
-    color: #8b6914;                  // Figma: #8b6914
-  }
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: auto;
+  height: 56px;
+  padding-bottom: constant(safe-area-inset-bottom);
+  padding-bottom: env(safe-area-inset-bottom);
+  box-sizing: content-box;
 }

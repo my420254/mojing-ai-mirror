@@ -1,18 +1,31 @@
-<view class="page">
+<view class="page {{fromHub && type === 'genie' ? 'page--hub' : ''}}">
   <wxs src="./user-bubble.wxs" module="ud" />
 
   <!-- 状态栏占位 -->
   <view class="status-bar" style="height: {{statusBarHeight}}px;"></view>
 
+  <view wx:if="{{fromHub && type === 'genie'}}" class="hub-nav">
+    <view class="hub-nav__mark">
+      <text class="hub-nav__star">✦</text>
+      <view wx:if="{{hubDeviceStatus === 'online'}}" class="hub-nav__dot"></view>
+    </view>
+    <view class="hub-nav__info">
+      <text class="hub-nav__title">魔镜</text>
+      <text class="hub-nav__sub">{{hubViewingHistory ? '正在查看历史' : hubRelationCopy}}</text>
+    </view>
+    <view class="hub-nav__badge hub-nav__badge--{{hubDeviceStatus}}">{{hubDeviceLabel}}</view>
+  </view>
+
   <!-- 自定义导航栏 -->
-  <view class="nav-bar" style="padding-right: {{navRightPadding}}px;">
-    <view bindtap="goBack" class="nav-back">
+  <view wx:else class="nav-bar" style="padding-right: {{navRightPadding}}px;">
+    <view wx:if="{{!fromHub}}" bindtap="goBack" class="nav-back">
       <image
         class="nav-back__icon"
         src="../../assets/icons/nav-back-diag.svg"
         mode="aspectFit"
       />
     </view>
+    <view wx:else class="nav-back nav-back--spacer"></view>
     <view class="nav-avatar-ring {{type === 'genie' ? 'nav-avatar-ring--fairy-pink' : ''}}">
       <view wx:if="{{type === 'genie'}}" class="nav-avatar nav-avatar--fairy">
         <image class="nav-avatar__img" src="{{fairyAvatarSrc}}" mode="aspectFit" />
@@ -26,7 +39,8 @@
     </view>
     <view class="nav-info">
       <text class="nav-title">{{title}}</text>
-      <text wx:if="{{subtitle}}" class="nav-subtitle">{{subtitle}}</text>
+      <text wx:if="{{fromHub && type === 'genie'}}" class="nav-subtitle">{{hubRelationCopy}} · {{hubDeviceLabel}}</text>
+      <text wx:elif="{{subtitle}}" class="nav-subtitle">{{subtitle}}</text>
     </view>
     <view class="nav-right">
       <view wx:if="{{type === 'report'}}" bindtap="handleOpenHistory" class="nav-btn">
@@ -36,6 +50,35 @@
         <text class="nav-btn__icon">⋮</text>
       </view>
     </view>
+  </view>
+
+  <view wx:if="{{fromHub && type === 'genie' && hubBootstrapLoading && !hubPreamble && !hubBootstrapFailed}}" class="hub-preamble-skeleton">
+    <view class="hub-preamble-skeleton__bar"></view>
+  </view>
+  <view wx:if="{{fromHub && type === 'genie' && hubHardwareHandoff}}" class="hub-turn-summary hub-turn-summary--entry" bindtap="toggleHubHardwareHandoffExpand">
+    <view class="hub-turn-summary__orb"><text>✦</text></view>
+    <view class="hub-turn-summary__main">
+      <text class="hub-turn-summary__text">{{hubHardwareHandoff.title}}</text>
+      <text class="hub-turn-summary__eyebrow hub-turn-summary__meta">{{hubHardwareHandoff.timeLabel}} · {{hubHardwareHandoff.roundLabel}}</text>
+      <text wx:if="{{hubHardwareHandoffExpanded}}" class="hub-turn-summary__detail">{{hubHardwareHandoff.preview}}</text>
+    </view>
+    <text class="hub-turn-summary__action">{{hubHardwareHandoffExpanded ? '收起' : '展开'}}</text>
+  </view>
+  <view wx:elif="{{fromHub && type === 'genie' && hubPreamble && hubPreamble.kind !== 'result_ready' && !(preparation && preparation.expanded)}}" class="hub-preamble-fig">
+    <text wx:if="{{hubPreamble.title}}" class="hub-preamble-fig__eye">{{hubPreamble.title}}</text>
+    <text class="hub-preamble-fig__body {{hubPreamble.expandable && !hubPreambleExpanded ? 'hub-preamble-fig__body--clamp' : ''}}">{{hubPreamble.body}}</text>
+    <text wx:if="{{hubPreamble.hint}}" class="hub-preamble-fig__hint">{{hubPreamble.hint}}</text>
+    <view class="hub-preamble-fig__actions" wx:if="{{hubPreamble.expandable || hubPreamble.primaryLabel}}">
+      <view wx:if="{{hubPreamble.expandable}}" class="hub-preamble-fig__link" bindtap="toggleHubPreambleExpand">
+        {{hubPreambleExpanded ? '收起' : '展开'}}
+      </view>
+      <view wx:if="{{hubPreamble.primaryLabel}}" class="hub-preamble-fig__btn" bindtap="onHubPreamblePrimary">
+        {{hubPreamble.primaryLabel}}
+      </view>
+    </view>
+  </view>
+  <view wx:elif="{{fromHub && type === 'genie' && hubBootstrapFailed}}" class="hub-preamble-retry" bindtap="onHubBootstrapRetry">
+    <text class="hub-preamble-retry__text">进入信息加载失败，点击重试</text>
   </view>
 
   <!-- 设备管理：仅设备控制，无对话 -->
@@ -120,17 +163,43 @@
     scroll-y
     scroll-into-view="{{scrollToId}}"
     bindscrolltoupper="onScrollToUpper"
+    bindscroll="onHubMsgScroll"
     upper-threshold="80"
+    refresher-enabled="{{fromHub && type === 'genie' && hasMoreHistory}}"
+    refresher-default-style="black"
+    refresher-threshold="45"
+    refresher-triggered="{{hubHistoryRefreshing}}"
+    bindrefresherrefresh="onHubHistoryRefresh"
     class="msg-list"
     style="height: {{msgListHeightPx}}px;"
   >
+    <view wx:if="{{fromHub && preparation}}" class="preparation">
+      <view class="preparation__heading" bindtap="togglePreparation">
+        <text>{{preparation.count === 2 ? '基础准备完成' : preparation.count === 1 ? '继续完成准备' : '开始认识你'}}</text>
+        <text class="preparation__count">{{preparation.count}} / 2 · {{preparation.expanded ? '收起' : '展开'}}</text>
+      </view>
+      <block wx:if="{{preparation.expanded}}">
+        <view wx:if="{{preparation.count === 0}}" class="preparation__intro">
+          <text class="preparation__title">我会一直是同一个我</text>
+          <text>手机和魔镜里的我，共用同一份了解。每次检测、护理和反馈，都会让我更懂你的肌肤。</text>
+        </view>
+        <text class="preparation__copy">{{preparation.count === 2 ? '两项准备已完成，可以开始日常对话了。' : '先完成两项基础准备。不需要一次做完，也可以随时在下方聊天。'}}</text>
+        <view class="preparation__track"><view style="width: {{preparation.count * 50}}%;"></view></view>
+        <view class="preparation__task"><text>完成一次肌肤检测</text><text>{{preparation.skin ? '已完成' : '待完成'}}</text></view>
+        <view class="preparation__task" bindtap="onPreparationProduct"><text>录入一件护肤品</text><text>{{preparation.product ? '已完成' : '去录入 ›'}}</text></view>
+        <button class="preparation__button" bindtap="onPreparationPrimary">{{preparation.count === 2 ? '开始使用魔镜' : !preparation.skin ? '开始肌肤拍照' : '录入一件护肤品'}}</button>
+      </block>
+    </view>
     <view
-      wx:if="{{type === 'genie' && messages.length === 0}}"
+      wx:if="{{type === 'genie' && messages.length === 0 && !preparation}}"
       class="history-empty"
     >
       <text class="history-empty__text">暂无消息，在下方输入开始对话</text>
     </view>
     <!-- 上滑加载历史指示器 -->
+    <view wx:if="{{fromHub && type === 'genie' && hasMoreHistory && !loadingMoreHistory}}" class="history-pull-hint">
+      <text class="history-pull-hint__text">↓ 继续下拉加载更早对话</text>
+    </view>
     <view wx:if="{{loadingMoreHistory}}" class="history-loading-more">
       <text class="history-loading-more__text">加载更早的消息…</text>
     </view>
@@ -141,10 +210,109 @@
       <view wx:if="{{item.role === 'time'}}" class="msg-time-divider">
         <text class="msg-time-divider__text">{{item.timeLabel}}</text>
       </view>
+      <view
+        wx:elif="{{item.role === 'hub_turn'}}"
+        class="hub-turn-summary hub-turn-summary--{{item.hubSummaryVariant || 'conversation'}}"
+        bindtap="onHubTurnSummaryTap"
+        data-target="{{item.scrollTargetMsgKey}}"
+      >
+        <view class="hub-turn-summary__orb"><text>✦</text></view>
+        <view class="hub-turn-summary__main">
+          <text class="hub-turn-summary__eyebrow">{{item.hubSummaryVariant === 'function-result' ? '功能结果摘要' : '镜端会话摘要'}}</text>
+          <text class="hub-turn-summary__text">{{item.content}}</text>
+        </view>
+        <text class="hub-turn-summary__action">展开</text>
+      </view>
+
+      <view wx:elif="{{item.role === 'hub_card' && item.hubFunctionCard}}" class="hub-function-msg">
+        <view class="hub-card hub-card--{{item.hubFunctionCard.cardKind}} {{item.hubFunctionCard.failed ? 'hub-card--failed' : ''}} {{item.hubFunctionCard.actionPending ? 'hub-card--action-pending' : ''}}">
+          <text wx:if="{{item.hubFunctionCard.cardKind === 'info'}}" class="hub-card__eyebrow">信息卡 · 即时提示</text>
+          <text wx:elif="{{item.hubFunctionCard.cardKind === 'decision'}}" class="hub-card__eyebrow">决策卡 · 需要确认</text>
+          <text wx:elif="{{item.hubFunctionCard.cardKind === 'task'}}" class="hub-card__eyebrow">任务卡 · 后台处理中</text>
+          <text wx:else class="hub-card__eyebrow">结果卡 · 已完成</text>
+          <text class="hub-card__title">{{item.hubFunctionCard.title}}</text>
+          <text class="hub-card__body">{{item.hubFunctionCard.body}}</text>
+          <view wx:if="{{item.hubFunctionCard.cardKind === 'decision' && item.hubFunctionCard.options.length}}" class="hub-card__options">
+            <view
+              wx:for="{{item.hubFunctionCard.options}}"
+              wx:for-item="opt"
+              wx:for-index="optIdx"
+              wx:key="optIdx"
+              class="hub-card__option {{opt.optionId && opt.optionId === item.hubFunctionCard.selectedOptionId ? 'hub-card__option--selected' : ''}} {{item.hubFunctionCard.decisionStatus === 'done' ? 'hub-card__option--disabled' : ''}}"
+              catchtap="onHubDecisionOptionTap"
+              data-card-id="{{item.hubFunctionCard.cardId}}"
+              data-option-id="{{opt.optionId}}"
+              data-text="{{opt.sendText || opt.label}}"
+            >{{opt.label}}</view>
+          </view>
+          <view wx:if="{{item.hubFunctionCard.showProgress}}" class="hub-card__track">
+            <view class="hub-card__bar" style="width: {{item.hubFunctionCard.progress}}%;"></view>
+          </view>
+          <view class="hub-card__actions">
+            <view
+              wx:if="{{item.hubFunctionCard.secondaryLabel && !item.hubFunctionCard.actionPending}}"
+              class="hub-card__link"
+              catchtap="onHubFunctionCardSecondary"
+              data-kind="{{item.hubFunctionCard.sourceKind}}"
+              data-action="{{item.hubFunctionCard.secondaryAction}}"
+              data-msg-key="{{item.msgKey}}"
+              data-task-id="{{item.hubFunctionCard.taskId}}"
+              data-report-id="{{item.hubFunctionCard.reportId}}"
+            >{{item.hubFunctionCard.secondaryLabel}}</view>
+            <view
+              wx:if="{{item.hubFunctionCard.primaryLabel && !item.hubFunctionCard.actionPending}}"
+              class="hub-card__btn"
+              catchtap="onHubFunctionCardPrimary"
+              data-kind="{{item.hubFunctionCard.sourceKind}}"
+              data-action="{{item.hubFunctionCard.primaryAction}}"
+              data-msg-key="{{item.msgKey}}"
+              data-task-id="{{item.hubFunctionCard.taskId}}"
+              data-report-id="{{item.hubFunctionCard.reportId}}"
+            >{{item.hubFunctionCard.primaryLabel}}</view>
+            <view wx:if="{{item.hubFunctionCard.actionPending}}" class="hub-card__pending">
+              {{item.hubFunctionCard.actionPendingLabel}}
+            </view>
+          </view>
+        </view>
+      </view>
+
+      <view wx:elif="{{item.role === 'hub_result' && item.hubResultCard}}" class="hub-result-msg">
+        <view
+          wx:if="{{item.hubResultCollapsed}}"
+          class="hub-result-summary"
+          bindtap="onHubResultSummaryTap"
+          data-msg-key="{{item.msgKey}}"
+        >
+          <text class="hub-result-summary__eyebrow">上一轮 · 功能结果</text>
+          <text class="hub-result-summary__title">{{item.hubResultCard.title}}</text>
+          <text class="hub-result-summary__body">{{item.hubResultCard.body}}</text>
+          <text class="hub-result-summary__action">展开相关对话 ›</text>
+        </view>
+        <view wx:else class="hub-card hub-card--result">
+          <text class="hub-card__eyebrow">结果卡 · 已完成</text>
+          <text class="hub-card__title">{{item.hubResultCard.title}}</text>
+          <text class="hub-card__body">{{item.hubResultCard.body}}</text>
+          <view wx:if="{{item.hubResultCard.options.length}}" class="hub-card__options">
+            <view wx:for="{{item.hubResultCard.options}}" wx:for-item="opt" wx:for-index="optIdx" wx:key="optIdx" class="hub-card__option">{{opt.label}}</view>
+          </view>
+          <view class="hub-card__actions">
+            <view
+              wx:if="{{item.hubResultCard.primaryLabel}}"
+              class="hub-card__btn"
+              catchtap="onHubFunctionCardPrimary"
+              data-kind="{{item.hubResultCard.sourceKind}}"
+              data-action="{{item.hubResultCard.primaryAction}}"
+              data-msg-key="{{item.msgKey}}"
+              data-task-id="{{item.hubResultCard.taskId}}"
+              data-report-id="{{item.hubResultCard.reportId}}"
+            >{{item.hubResultCard.primaryLabel}}</view>
+          </view>
+        </view>
+      </view>
 
       <!-- AI 消息 -->
-      <view wx:elif="{{item.role === 'ai'}}" class="msg-ai">
-        <view wx:if="{{item.showThinking}}" class="thinking-toggle" bindtap="toggleThinking" data-idx="{{index}}">
+      <view wx:elif="{{item.role === 'ai'}}" class="msg-ai {{fromHub ? 'msg-ai--hub' : ''}}">
+        <view wx:if="{{item.showThinking && !fromHub}}" class="thinking-toggle" bindtap="toggleThinking" data-idx="{{index}}">
           <view class="thinking-toggle__left">
             <text class="thinking-icon">◈</text>
             <text class="thinking-text">显示思考过程</text>
@@ -152,8 +320,24 @@
           </view>
           <text class="speaker-btn">🔊</text>
         </view>
+        <view
+          wx:if="{{fromHub && (item.showThinkingBubble || item.mirrorThinkingUi || (item.thinkingActive && !item.content))}}"
+          class="hub-organizing"
+        >
+          <view class="hub-organizing__dots">
+            <view class="hub-organizing__dot"></view>
+            <view class="hub-organizing__dot hub-organizing__dot--2"></view>
+            <view class="hub-organizing__dot hub-organizing__dot--3"></view>
+          </view>
+          <text class="hub-organizing__text">{{geniePreparingRequest ? '正在连接会话' : '正在整理回答'}}</text>
+          <text class="hub-organizing__hint">可继续说话</text>
+        </view>
+        <view wx:elif="{{fromHub}}" class="hub-ai-row">
+          <view class="hub-ai-mark">✦</view>
+          <text class="hub-ai-text">{{item.content}}</text>
+        </view>
         <!-- 魔镜思考气泡：等待 AI 回复期间（genieSending 开始到首包内容到达） -->
-        <view wx:if="{{item.showThinkingBubble}}" class="thinking-bubble">
+        <view wx:elif="{{item.showThinkingBubble}}" class="thinking-bubble">
           <text class="thinking-bubble__text">{{geniePreparingRequest ? '正在连接会话' : '魔镜正在思考'}}</text>
           <view class="thinking-bubble__dots">
             <text class="thinking-dot thinking-dot--1">·</text>
@@ -199,7 +383,23 @@
       <!-- 用户消息：默认与 d1abe42 前一致，msg-user 下直接 user-bubble，避免无失败条时多一层 flex 导致一字一行 -->
       <!-- 仅失败态用 msg-user__row 排布「点击重试」（Figma 1613:3324） -->
       <view wx:elif="{{item.role === 'user'}}" class="msg-user">
-        <view wx:if="{{type === 'genie' && item.sendStatus === 'failed'}}" class="msg-user__row--failed">
+        <view wx:if="{{fromHub && ud.hasImage(item)}}" class="photo-message">
+          <view class="photo-attachment {{item.photoCompact ? 'photo-attachment--compact' : ''}}">
+            <image class="photo-attachment__image" src="{{item.imageUrl}}"
+              mode="{{item.photoCompact ? 'aspectFill' : 'aspectFit'}}"
+              style="{{item.photoCompact ? '' : 'width:' + (photoSizes[item.imageUrl].width || 144) + 'px;height:' + (photoSizes[item.imageUrl].height || 180) + 'px;'}}"
+              bindload="onChatPhotoLoad" data-src="{{item.imageUrl}}"
+              catchtap="previewImage" show-menu-by-longpress="{{false}}" />
+            <view class="photo-attachment__meta">
+              <text wx:if="{{item.photoCompact}}" class="photo-attachment__title">照片</text>
+              <text wx:if="{{item.photoLabel && item.photoLabel !== '照片已发送' && item.photoLabel !== '处理完成'}}" class="photo-attachment__status">{{item.photoLabel}}</text>
+            </view>
+            <text class="photo-attachment__toggle" catchtap="toggleChatPhoto" data-msg-key="{{item.msgKey}}">{{item.photoCompact ? '展开' : '收起'}}</text>
+          </view>
+          <text wx:if="{{item.sendStatus === 'failed'}}" class="photo-attachment__retry" catchtap="onRetryUserMessage" data-msg-key="{{item.msgKey}}">发送失败 · 点击重试</text>
+          <view wx:if="{{ud.userText(item)}}" class="user-bubble photo-message__caption"><text>{{ud.userText(item)}}</text></view>
+        </view>
+        <view wx:elif="{{type === 'genie' && item.sendStatus === 'failed'}}" class="msg-user__row--failed">
           <view
             class="msg-user__fail"
             catchtap="onRetryUserMessage"
@@ -215,13 +415,16 @@
           >
             <image
               wx:if="{{ud.hasImage(item)}}"
-              class="user-bubble__image"
+              class="user-bubble__image {{fromHub ? 'chat-photo' : ''}} {{fromHub && item.photoCompact ? 'chat-photo--compact' : ''}}"
               src="{{item.imageUrl}}"
-              mode="aspectFill"
+              mode="{{fromHub ? 'aspectFit' : 'aspectFill'}}"
               show-menu-by-longpress="{{false}}"
               bindtap="previewImage"
               data-src="{{item.imageUrl}}"
             />
+            <view wx:if="{{item.imageProcess === 'recognizing'}}" class="user-bubble__image-mask {{fromHub ? 'chat-photo-mask' : ''}}">
+              <text class="user-bubble__image-mask-text">识别中</text>
+            </view>
             <view wx:if="{{ud.hasImage(item) && ud.userText(item)}}" class="user-bubble__hline"></view>
             <text wx:if="{{ud.userText(item)}}" class="user-bubble__text">{{ud.userText(item)}}</text>
           </view>
@@ -232,13 +435,20 @@
         >
           <image
             wx:if="{{ud.hasImage(item)}}"
-            class="user-bubble__image"
+            class="user-bubble__image {{fromHub ? 'chat-photo' : ''}} {{fromHub && item.photoCompact ? 'chat-photo--compact' : ''}}"
             src="{{item.imageUrl}}"
-            mode="aspectFill"
+            mode="{{fromHub ? 'aspectFit' : 'aspectFill'}}"
             show-menu-by-longpress="{{false}}"
             bindtap="previewImage"
             data-src="{{item.imageUrl}}"
           />
+          <view wx:if="{{item.imageProcess === 'recognizing' && !item.photoCompact}}" class="user-bubble__image-mask {{fromHub ? 'chat-photo-mask' : ''}}">
+            <text class="user-bubble__image-mask-text">识别中</text>
+          </view>
+          <view wx:if="{{fromHub && ud.hasImage(item)}}" class="chat-photo-actions">
+            <text class="chat-photo-actions__hint" catchtap="previewImage" data-src="{{item.imageUrl}}">{{item.photoLabel || '照片'}} · 查看原图</text>
+            <text class="chat-photo-actions__toggle" catchtap="toggleChatPhoto" data-msg-key="{{item.msgKey}}">{{item.photoCompact ? '展开' : '收起'}}</text>
+          </view>
           <view wx:if="{{ud.hasImage(item) && ud.userText(item)}}" class="user-bubble__hline"></view>
           <text wx:if="{{ud.userText(item)}}" class="user-bubble__text">{{ud.userText(item)}}</text>
         </view>
@@ -284,10 +494,24 @@
   <!-- bottom 由 JS 在键盘弹起/收起时动态写入；adjust-position=false 关闭微信自动上推，
        防止整页被顶起导致顶部导航栏消失。 -->
   <!-- 合并：上游 pendingImages + 语音条；本地 repair：魔镜思考提示 + onSendAction 转圈停止 -->
-  <view class="input-bar" style="bottom: {{keyboardBottom}}px; padding-bottom: {{keyboardBottom > 0 ? 12 : safeAreaBottom}}px;">
+  <view class="input-bar" style="bottom: {{keyboardBottom + (keyboardBottom > 0 ? 0 : hubBottomInsetPx)}}px; padding-bottom: {{keyboardBottom > 0 ? 12 : (fromHub ? 3 : safeAreaBottom)}}px;">
+    <view
+      wx:if="{{fromHub && type === 'genie' && hubSuggestions.length}}"
+      class="hub-suggestions"
+    >
+      <view class="hub-suggestions__row">
+        <view
+          wx:for="{{hubSuggestions}}"
+          wx:key="*this"
+          class="hub-suggestions__chip"
+          data-text="{{item}}"
+          bindtap="onHubSuggestionTap"
+        >{{item}}</view>
+      </view>
+    </view>
     <view wx:if="{{voiceRecording}}" class="voice-recording-tip">正在录音，松开发送</view>
     <view
-      wx:if="{{type === 'genie' && !genieChatNeedLogin && genieAwaitingFirstVisibleToken}}"
+      wx:if="{{type === 'genie' && !fromHub && !genieChatNeedLogin && genieAwaitingFirstVisibleToken}}"
       class="genie-thinking-hint"
     >
       <text class="genie-thinking-hint__text">魔镜正在思考，暂时无法输入</text>
@@ -299,7 +523,7 @@
       <image class="view-full-report-btn__arrow-img" src="../../assets/icons/view-full-report-chevron.svg" mode="aspectFit" />
     </view>
     <scroll-view
-      wx:if="{{type === 'genie' && !genieChatNeedLogin && generationProgressCards.length}}"
+      wx:if="{{type === 'genie' && !fromHub && !genieChatNeedLogin && generationProgressCards.length}}"
       class="generation-progress-strip"
       scroll-x
       enhanced
@@ -348,9 +572,11 @@
         <view
           wx:if="{{(type === 'genie' && !genieChatNeedLogin) || type === 'report'}}"
           bindtap="toggleAttach"
-          class="input-action-btn {{type === 'genie' && genieSending ? 'input-action-btn--disabled-genie' : ''}}"
+          class="input-action-btn {{type === 'genie' && genieSending && !fromHub ? 'input-action-btn--disabled-genie' : ''}}"
         >
+          <text wx:if="{{fromHub}}" class="hub-plus-glyph">＋</text>
           <image
+            wx:else
             class="input-plus-icon"
             src="../../assets/icons/genie-input-plus-figma-80942.svg"
             mode="aspectFit"
@@ -359,12 +585,12 @@
         <view wx:else class="input-action-btn input-action-btn--ghost"></view>
         <textarea
           class="input-field"
-          placeholder="{{type === 'genie' && genieSending ? (geniePreparingRequest ? '正在连接会话，请稍候…' : (genieAwaitingFirstVisibleToken ? '魔镜正在思考，请稍候…' : '魔镜正在回复，请稍候…')) : (type === 'genie' && genieChatNeedLogin ? '登录后即可对话' : placeholder)}}"
+          placeholder="{{type === 'genie' && fromHub ? (genieChatNeedLogin ? '登录后即可对话' : placeholder) : (type === 'genie' && genieSending ? (geniePreparingRequest ? '正在连接会话，请稍候…' : (genieAwaitingFirstVisibleToken ? '魔镜正在思考，请稍候…' : '魔镜正在回复，请稍候…')) : (type === 'genie' && genieChatNeedLogin ? '登录后即可对话' : placeholder))}}"
           placeholder-class="input-placeholder"
           value="{{inputValue}}"
           bindinput="onInput"
           bindconfirm="onSend"
-          disabled="{{type === 'genie' && (genieSending || genieChatNeedLogin)}}"
+          disabled="{{type === 'genie' && (genieChatNeedLogin || (genieSending && !fromHub))}}"
           adjust-position="{{false}}"
           bindfocus="onInputFocus"
           bindblur="onInputBlur"
@@ -374,7 +600,16 @@
         />
         <view wx:if="{{(type === 'genie' && !genieChatNeedLogin) || type === 'report'}}">
           <view
-            wx:if="{{type === 'genie' && genieSending}}"
+            wx:if="{{fromHub && type === 'genie' && !inputCanSend}}"
+            class="hub-voice-btn"
+            bindtouchstart="onVoiceTouchStart"
+            bindtouchend="onVoiceTouchEnd"
+            bindtouchcancel="onVoiceTouchCancel"
+          >
+            <text class="hub-voice-btn__glyph">◉</text>
+          </view>
+          <view
+            wx:elif="{{type === 'genie' && genieSending}}"
             class="input-send-btn input-send-btn--thinking input-send-btn--active"
             catchtap="onSendAction"
           >
@@ -413,7 +648,7 @@
   <view wx:if="{{showAttach}}" class="attach-mask" bindtap="closeAttach"></view>
   <view
     wx:if="{{showAttach}}"
-    class="attach-panel {{type === 'genie' && !genieChatNeedLogin && generationProgressCards.length ? 'attach-panel--with-generation-progress' : ''}}"
+    class="attach-panel {{type === 'genie' && !fromHub && !genieChatNeedLogin && generationProgressCards.length ? 'attach-panel--with-generation-progress' : ''}}"
     catchtap="onAttachPanelTap"
   >
     <view class="attach-item" bindtap="onCamera">
@@ -520,6 +755,8 @@
       </view>
     </view>
   </view>
+
+  <hub-tab-bar wx:if="{{fromHub && type === 'genie' && !isHubTab}}" selected="{{0}}" stay-on-agent="{{true}}" />
 
   <login-sheet
     visible="{{type === 'genie' && showLoginSheet}}"

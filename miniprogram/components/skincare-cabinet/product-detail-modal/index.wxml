@@ -18,8 +18,8 @@
       <block wx:elif="{{loadError}}">
         <view class="state-mini">
           <text class="state-mini-text">{{loadError}}</text>
-          <text class="retry-btn" bindtap="onRetry" catchtap="onPreventBubble">重试</text>
-          <text class="retry-btn retry-btn--ghost" bindtap="close" catchtap="onPreventBubble">关闭</text>
+          <text class="retry-btn" catchtap="onRetry">重试</text>
+          <text class="retry-btn retry-btn--ghost" catchtap="close">关闭</text>
         </view>
       </block>
 
@@ -119,11 +119,25 @@
     </scroll-view>
 
     <view class="footer-inner" wx:if="{{!loading && !loadError}}">
+      <view wx:if="{{allowCabinetConfirm}}" class="cabinet-confirm-actions">
+        <view
+          class="cabinet-confirm-btn cabinet-confirm-btn--secondary"
+          catchtap="onSkipCabinet"
+        >
+          <text>暂不加入</text>
+        </view>
+        <view
+          class="cabinet-confirm-btn cabinet-confirm-btn--primary"
+          catchtap="onAddToCabinet"
+        >
+          <text>{{confirming ? '加入中...' : '加入护肤柜'}}</text>
+        </view>
+      </view>
       <view
+        wx:else
         class="learn-more"
-        bindtap="onLearnMore"
         hover-class="learn-more--hover"
-        catchtap="onPreventBubble"
+        catchtap="onLearnMore"
       >
         <text class="learn-ico">💬</text>
         <text class="learn-txt">了解更多</text>

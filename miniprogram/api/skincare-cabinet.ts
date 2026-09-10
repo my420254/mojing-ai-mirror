@@ -7,6 +7,11 @@ import request, { type RequestCustom } from '../utils/request'
 /** switchTab 不能带 query，从护肤柜首页点产品进「全部产品」时用本地存储传 id */
 export const SKINCARE_PRODUCT_LIST_FOCUS_ID_STORAGE_KEY = 'skincare_cabinet_pl_focus_product_id'
 
+/** switchTab 不能带 query，完成卡进入待入柜产品页时用本地存储传范围 */
+export const SKINCARE_PRODUCT_LIST_PENDING_SCOPE_STORAGE_KEY = 'skincare_cabinet_pl_pending_scope_v1'
+
+export type SkincareProductListScope = 'in_cabinet' | 'researched_not_recorded' | 'all_researched'
+
 /**
  * 「拍照识别」拍/选图后跳转魔镜精灵会话，以图片发送；redirectTo 无法带临时路径，用本地存储传递。
  */
@@ -276,8 +281,13 @@ export const SkincareCabinetApi = {
     }))
   },
 
-  /** GET /mojing/skincare-cabinet/products — 产品列表（支持分类筛选） */
-  listProducts(params: { category?: string; pageNo?: number; pageSize?: number } = {}) {
+  /** GET /mojing/skincare-cabinet/products — 产品列表（支持分类和数据范围筛选） */
+  listProducts(params: {
+    category?: string
+    pageNo?: number
+    pageSize?: number
+    scope?: SkincareProductListScope
+  } = {}) {
     const pageNo = params.pageNo ?? 1
     const pageSize = params.pageSize ?? 20
     return request<HotGoProductListDTO>({
@@ -285,6 +295,7 @@ export const SkincareCabinetApi = {
       method: 'GET',
       params: {
         category: params.category,
+        scope: params.scope,
         limit: pageSize,
         offset: Math.max(0, (pageNo - 1) * pageSize),
       },
