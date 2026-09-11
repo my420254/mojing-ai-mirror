@@ -22,19 +22,6 @@ Component({
 
   methods: {
     handleJournalCta() {
-      try {
-        const mod = require('../../../utils/skin-diary-tab')
-        if (mod && typeof mod.unlockSkinDiaryTabBar === 'function') {
-          mod.unlockSkinDiaryTabBar()
-        }
-      } catch (_) {
-        try {
-          wx.setStorageSync('skin_diary_tab_unlocked', true)
-        } catch (e) {
-          /* ignore */
-        }
-      }
-
       // 触发 Agent 阶段升级（novice → explore）。幂等且非阻塞:
       // 失败不影响页面跳转,下次再次点击 Agent 会再次尝试。
       try {

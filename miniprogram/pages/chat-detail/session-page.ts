@@ -172,7 +172,6 @@ import {
   hasViewedCompletedProgress,
   markCompletedProgressViewed,
 } from '../../utils/generation-progress-viewed'
-import { unlockSkinDiaryTabBar } from '../../utils/skin-diary-tab'
 
 /** 与 pages/chat/index 一致，用于 /chat/history */
 const MOJING_CHAT_SESSION_STORAGE_KEY = 'mojing-chat-active-session-id'
@@ -4428,7 +4427,6 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     }
     wx.showLoading({ title: '打开中', mask: false })
     try {
-      unlockSkinDiaryTabBar()
       if (!card?.taskId) {
         throw new Error('SKIN_DIARY_TASK_ID_MISSING')
       }

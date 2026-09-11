@@ -1,16 +1,12 @@
 import { getAccessToken } from './request'
 import { setNextPageTrigger } from './behavior-tracker'
-import {
-  isSkinDiaryTabBarUnlocked,
-  rememberSkinDiaryReturnTabRoute,
-} from './skin-diary-tab'
+import { rememberSkinDiaryReturnTabRoute } from './skin-diary-tab'
 
 export const HUB_TAB_AGENT_PATH = '/pages/chat-detail/index'
 export const HUB_TAB_SKIN_PATH = '/pages/skin-diary/index'
 export const HUB_TAB_CARE_PATH = '/pages/skincare-cabinet/index'
 export const HUB_TAB_ME_PATH = '/pages/profile/index'
 
-export const HUB_TAB_SKIN_LOCKED_TOAST = '肌肤页尚未交付'
 export const HUB_TAB_CARE_LOGIN_TOAST = '登录后可使用护肤柜'
 
 export type HubTabKey = 'agent' | 'skin' | 'care' | 'me'
@@ -54,10 +50,6 @@ export function switchHubTab(path: string, opt?: { stayOnAgent?: boolean }): boo
   }
 
   if (target === HUB_TAB_SKIN_PATH) {
-    if (!isSkinDiaryTabBarUnlocked()) {
-      wx.showToast({ title: HUB_TAB_SKIN_LOCKED_TOAST, icon: 'none' })
-      return false
-    }
     const pages = getCurrentPages()
     const currentPage = pages[pages.length - 1]
     rememberSkinDiaryReturnTabRoute(currentPage?.route || '')
