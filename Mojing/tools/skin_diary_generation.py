@@ -14,6 +14,7 @@ from Mojing.services.skin_profile_context import resolve_latest_skin_profile_con
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.runtime.task_types import MojingTaskType
 from Mojing.runtime.tool_runtime.results import tool_submitted
+from Mojing.delivery.cards import task_card
 from Mojing.storage.document_repo import DocumentRepository
 
 
@@ -169,6 +170,16 @@ class GenerateSkinDiaryTool(Tool):
             message_focus=(
                 f"新版肌肤日记已提交生成，预计 {self._estimated_total_min} 分钟内完成。"
                 "请告诉用户正在生成中；不要说结果已经生成完成。"
+            ),
+            card=task_card(
+                card_id=f"skin_diary:task:{task.task_id}",
+                source_kind="skin_diary",
+                title="肌肤日记",
+                body="正在生成肌肤日记，完成后可在这里查看。",
+                task_id=task.task_id,
+                status="active",
+                progress_percent=0,
+                retryable=True,
             ),
         )
 

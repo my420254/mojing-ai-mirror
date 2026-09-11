@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from simpleclaw.runtime import SystemActivationRequest
+from Mojing.delivery.cards import task_card
 from Mojing.runtime.task_types import MojingTaskType
 from Mojing.runtime.activations.targeting import resolve_main_activation_session
 
@@ -25,6 +26,26 @@ def build_runtime_task_failure_activation(
     if not reminder_text:
         return None
 
+    source_kind = {
+        MojingTaskType.DEEP_RESEARCH: "deep_report",
+        MojingTaskType.SKIN_DIARY_GENERATION: "skin_diary",
+        MojingTaskType.CABINET_PRODUCT_RESEARCH: "skincare_cabinet",
+    }.get(task_type)
+    payload_json = {}
+    if source_kind:
+        payload_json["card"] = task_card(
+            card_id=f"{source_kind}:task:{task_id}",
+            source_kind=source_kind,
+            title=_failure_title(task_type),
+            body=summary,
+            task_id=task_id,
+            status="failed",
+            retryable=True,
+            primary_action_type="retry",
+            primary_label="重试",
+            secondary_action_type="dismiss",
+            secondary_label="关掉",
+        )
     return SystemActivationRequest(
         session_key=resolve_main_activation_session(
             tenant_key=tenant_key,
@@ -39,7 +60,17 @@ def build_runtime_task_failure_activation(
         business_ref_type=business_ref_type,
         business_ref_id=business_ref_id,
         dedupe_key=f"runtime_task_failure:{tenant_key}:{task_id}",
+        payload_json=payload_json,
     )
+
+
+def _failure_title(task_type: str) -> str:
+    return {
+        MojingTaskType.DEEP_RESEARCH: "深度报告",
+        MojingTaskType.SKIN_DIARY_GENERATION: "肌肤日记",
+        MojingTaskType.IMAGE_ANALYSIS: "图片分析",
+        MojingTaskType.CABINET_PRODUCT_RESEARCH: "护肤品资料",
+    }.get(task_type, "后台任务")
 
 
 def _failure_copy(task_type: str, error: str) -> tuple[str, str]:

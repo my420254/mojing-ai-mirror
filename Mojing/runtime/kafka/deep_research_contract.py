@@ -8,6 +8,7 @@ from typing import Any
 import uuid
 
 from simpleclaw.runtime.task_protocol import TaskEnvelope, TaskExecutionResult
+from Mojing.delivery.cards import async_status_card, task_card
 
 
 DEEP_RESEARCH_TOPIC = "deep_research"
@@ -55,6 +56,17 @@ def build_deep_research_requested_envelope(task: TaskEnvelope, *, timestamp: str
         "message_id": message_id,
         "source_message_id": message_id,
         "source": str(payload.get("source") or "agent_runtime"),
+        "card": task_card(
+            card_id=f"deep_report:task:{task_id}",
+            source_kind="deep_report",
+            title="深度报告",
+            body="正在生成深度报告，完成后可在这里查看。",
+            task_id=task_id,
+            external_task_id=f"deep_research:{task_id}",
+            status="active",
+            progress_percent=0,
+            retryable=True,
+        ),
     }
     for optional_key in (
         "tenant_key",
@@ -137,6 +149,8 @@ class DeepResearchStatusConsumer:
         payload = dict(envelope.get("payload") or {})
         task_id = _required_text(payload.get("task_id") or envelope.get("task_id"), "task_id")
         external_task_id = str(payload.get("external_task_id") or payload.get("service_task_id") or "").strip() or None
+        if payload.get("card") is None:
+            payload["card"] = _status_card(payload, task_id=task_id, status=status, external_task_id=external_task_id or "")
         output_patch = {"deepResearch": _deep_research_output(envelope, payload, status)}
 
         if status == "accepted":
@@ -223,10 +237,28 @@ def _deep_research_output(envelope: dict[str, Any], payload: dict[str, Any], sta
         "retryable",
         "cancel_reason",
         "extra",
+        "card",
     ):
         if key in payload:
             output[key] = payload[key]
     return output
+
+
+def _status_card(payload: dict[str, Any], *, task_id: str, status: str, external_task_id: str) -> dict[str, Any]:
+    return async_status_card(
+        source_kind="deep_report",
+        title="深度报告",
+        task_id=task_id,
+        status=status,
+        body=str(payload.get("result_summary") or payload.get("message") or "").strip(),
+        progress_percent=_int(payload.get("progress_percent"), default=0),
+        stage=str(payload.get("stage") or "").strip(),
+        external_task_id=external_task_id,
+        result_id=str(payload.get("business_ref_id") or "").strip(),
+        content_id=str(payload.get("content_id") or "").strip(),
+        detail_url=str(payload.get("detail_url") or "").strip(),
+        retryable=bool(payload.get("retryable", status != "cancelled")),
+    )
 
 
 def _required_text(value: Any, field: str) -> str:

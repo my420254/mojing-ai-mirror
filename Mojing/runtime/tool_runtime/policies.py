@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import datetime
+from typing import Any
 
 from simpleclaw.tools.base import ToolResult
 from Mojing.harness.readiness.base import ACTIVE_STATUSES, normalize_status
@@ -19,6 +20,7 @@ async def time_window_dedupe(
     dedupe_window_s: int,
     estimated_total_min: int,
     in_progress_focus: Callable[[int, int], str],
+    card_for_latest: Callable[[dict[str, Any]], dict[str, Any] | None] | None = None,
 ) -> ToolResult | None:
     """触发型工具的 active-task dedupe 策略。
 
@@ -54,6 +56,14 @@ async def time_window_dedupe(
             return None
         elapsed_min = max(1, int(elapsed_s // 60))
     remaining_min = max(0, int(estimated_total_min) - elapsed_min) if elapsed_min else 0
+    extra: dict[str, Any] = {}
+    if card_for_latest is not None:
+        card = card_for_latest(latest)
+        if card:
+            extra["card"] = card
+    task_id = str(latest.get("task_id") or "").strip()
+    if task_id:
+        extra.setdefault("task_id", task_id)
 
     return tool_deduped(
         reason="active_runtime_task",
@@ -64,4 +74,5 @@ async def time_window_dedupe(
         estimated_remaining_minutes=remaining_min,
         dedupe_window_seconds=int(dedupe_window_s),
         message_focus=in_progress_focus(elapsed_min, remaining_min),
+        **extra,
     )

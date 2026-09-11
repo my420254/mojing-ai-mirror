@@ -58,6 +58,7 @@ from Mojing.agent.main.first_token import (
 )
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.storage.session_repo import SessionRepository
+from Mojing.delivery.cards import normalize_card
 
 if TYPE_CHECKING:
     from simpleclaw.runtime.services import RuntimeServices
@@ -82,6 +83,7 @@ class SubagentStore:
         dream_wakeup: Any | None = None,
         publish_fn: Callable[[str, str, dict[str, Any]], Awaitable[int]] | None = None,
         session_ttl: int = 1800,
+        card_delivery: Any | None = None,
     ) -> None:
         self._runner = SubagentRunner(llm)
         self._subagents: list[SubagentBase] = subagents
@@ -95,6 +97,7 @@ class SubagentStore:
         self._dream_wakeup = dream_wakeup
         self._publish_fn = publish_fn
         self._session_ttl = session_ttl
+        self._card_delivery = card_delivery
         # session_key → (messages, last_consolidated)
         self._sessions: dict[str, tuple[list, int]] = {}
         self._active_scene_skills: dict[str, list[str]] = {}
@@ -103,6 +106,36 @@ class SubagentStore:
     @property
     def active_sessions(self) -> list[str]:
         return list(self._sessions.keys())
+
+    def _project_tool_cards(self, messages, *, tenant_key, origin_session_key) -> None:
+        # Background subagent turns have no main-session SSE connection. Use
+        # the registered HotGo delivery target rather than leaking cards into
+        # an internal subagent session that the mini-program never queries.
+        delivery = self._card_delivery
+        if delivery is None or not origin_session_key:
+            return
+        cards = {}
+        for message in messages:
+            if not isinstance(message, ToolResultMessage):
+                continue
+            try:
+                payload = json.loads(message.content)
+                card = normalize_card(payload.get("card")) if isinstance(payload, dict) else None
+            except (ValueError, TypeError):
+                continue
+            if card:
+                cards[card["card_id"]] = card
+        for card_id, card in cards.items():
+            digest = hashlib.sha256(json.dumps(card, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:20]
+            delivery.schedule_activation_reply(
+                tenant_key=tenant_key,
+                internal_session_key=origin_session_key,
+                content=card.get("body") or card["title"],
+                source_id=card_id,
+                trace_id="",
+                dedupe_key=f"function_card:{card_id}:{digest}",
+                card=card,
+            )
 
     def _evict(self, session_key: str) -> None:
         self._sessions.pop(session_key, None)
@@ -582,6 +615,7 @@ class SubagentStore:
             # 空回复轮、异常轮都可能非空。
             all_serialized = _serialize_messages(updated_history)
             new_message_objects = updated_history[messages_before_local:]
+            self._project_tool_cards(new_message_objects, tenant_key=tenant_key, origin_session_key=origin_session_key)
             postprocess_hints = _extract_postprocess_hints(new_message_objects)
             new_msgs = all_serialized[messages_before_local:]
             if new_msgs:

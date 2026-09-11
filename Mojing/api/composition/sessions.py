@@ -85,6 +85,7 @@ def build_sessions(
         memory_ledger_store=infra.memory_ledger_repo,
         subagent_runtime_repo=infra.subagent_runtime_repo,
         dream_wakeup=dream_wakeup,
+        card_delivery=infra.delivery.activation_service,
     )
     logger.info("SubagentStore 就绪：subagents={}", [agent.name for agent in agents.subagents])
     return SessionBundle(

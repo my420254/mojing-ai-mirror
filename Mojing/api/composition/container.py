@@ -187,6 +187,9 @@ async def build_container() -> AppContainer:
             on_prompt_messages=ctx.on_prompt_messages,
             on_attention_packets=ctx.on_attention_packets,
             request_link=ctx.request_link,
+            on_card=ctx.on_card,
+            card_id=ctx.card_id,
+            option_id=ctx.option_id,
         )
 
     ingress = MainSessionIngressCoordinator(

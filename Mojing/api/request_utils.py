@@ -170,6 +170,7 @@ def _resolve_user_message_ingress_context(payload: dict[str, Any]) -> dict[str, 
         "metadata": payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {},
         "upstream_trace_id": str(_pick(payload, "upstream_trace_id", "upstreamTraceId") or "").strip() or None,
         "authorized_location": authorized_location,
+        "decision": _decision_from_payload(payload),
     }
 
 
@@ -224,6 +225,16 @@ def _resolve_system_activation_ingress_context(payload: dict[str, Any]) -> dict[
         "dedupe_key": _pick(payload, "dedupe_key", "dedupeKey"),
         "payload_json": activation_payload,
     }
+
+
+def _decision_from_payload(payload: dict[str, Any]) -> dict[str, str] | None:
+    metadata = _as_dict(payload.get("metadata"))
+    decision = _as_dict(payload.get("decision") or metadata.get("decision"))
+    card_id = str(_pick(decision, "card_id", "cardId") or _pick(payload, "card_id", "cardId") or "").strip()
+    option_id = str(_pick(decision, "option_id", "optionId") or _pick(payload, "option_id", "optionId") or "").strip()
+    if not card_id or not option_id:
+        return None
+    return {"card_id": card_id, "option_id": option_id}
 
 
 def _coerce_bool(value: Any, *, default: bool = False) -> bool:
