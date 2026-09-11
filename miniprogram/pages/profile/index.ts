@@ -261,7 +261,7 @@ Page({
     }
   },
   goSettings() {
-    wx.navigateTo({ url: '/pages/settings/index' })
+    wx.navigateTo({ url: '/package-profile/pages/settings/index' })
   },
 
   /** Figma 1613:1765 — 联系客服：弹窗展示虚拟号，用户确认后拨打 */

@@ -259,7 +259,7 @@ Page({
   },
 
   editNickname() {
-    wx.navigateTo({ url: '/pages/nickname-edit/index' })
+    wx.navigateTo({ url: '/package-profile/pages/nickname-edit/index' })
   },
 
   openBirthdayPicker() {

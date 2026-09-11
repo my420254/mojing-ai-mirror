@@ -1,6 +1,6 @@
-import { getMemberUserInfo, updateMemberUserPreservingFields } from '../../api/member-user'
-import { getAccessToken } from '../../utils/request'
-import { getStoredUserDisplayName, mergeStoredUserProfile } from '../../utils/user-info'
+import { getMemberUserInfo, updateMemberUserPreservingFields } from '../../../api/member-user'
+import { getAccessToken } from '../../../utils/request'
+import { getStoredUserDisplayName, mergeStoredUserProfile } from '../../../utils/user-info'
 
 /** 与后端 `AppMemberUserUpdateReqVO` 中昵称 `@Size(max = 20)` 一致 */
 const NICKNAME_MAX_LEN = 20

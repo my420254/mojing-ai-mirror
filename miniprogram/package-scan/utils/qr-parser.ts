@@ -11,7 +11,7 @@
  * 普通网址、微信文本码等无法解析，会提示「二维码内容无法解析」。
  */
 
-import { normalizeDeviceEndpoint } from './device-endpoint'
+import { normalizeDeviceEndpoint } from '../../utils/device-endpoint'
 
 export interface QrResult {
   deviceCode: string

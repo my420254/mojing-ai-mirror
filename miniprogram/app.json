@@ -22,10 +22,8 @@
     "pages/report-history/index",
     "pages/skin-diary-history-detail/index",
     "pages/profile-edit/index",
-    "pages/nickname-edit/index",
     "pages/device-manage/index",
     "pages/device-detail/index",
-    "pages/settings/index",
     "pages/flow-failure/index",
     "pages/deep-report/index",
     "pages/deep-report-overview/index",
@@ -60,12 +58,18 @@
     "navigationStyle": "custom"
   },
   "style": "v2",
+  "lazyCodeLoading": "requiredComponents",
   "sitemapLocation": "sitemap.json",
   "subpackages": [
     {
       "root": "package-scan",
       "name": "scan",
       "pages": ["pages/scan/index"]
+    },
+    {
+      "root": "package-profile",
+      "name": "profile",
+      "pages": ["pages/settings/index", "pages/nickname-edit/index"]
     }
   ]
 }
