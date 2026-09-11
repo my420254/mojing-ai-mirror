@@ -20,7 +20,6 @@ from simpleclaw.core.loop import _build_user_content
 from simpleclaw.core.timing import elapsed_ms, mark_turn_start
 
 from Mojing.agent.shared.capabilities import capabilities_from_device_context
-from Mojing.api.request_utils import is_device_rtc_session_key
 from Mojing.agent.main.first_token import (
     build_first_token_continuation_instruction,
     build_first_token_context_message,
@@ -192,7 +191,7 @@ async def _run_main_turn(
         capabilities.device_enabled
         and capabilities.prompt_surface == "device"
         and device_id_text
-        and is_device_rtc_session_key(session_key, device_id_text)
+        and session_key == f"main:{device_id_text}"
     )
     chunk_batcher: _HardwareChunkBatcher | None = None
     if capabilities.device_enabled and capabilities.prompt_surface == "device":

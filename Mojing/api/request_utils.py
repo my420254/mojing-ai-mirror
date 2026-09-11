@@ -10,24 +10,6 @@ _INTERNAL_SESSION_PREFIXES = ("main:", "skin_diary:", "deep_report:")
 _MAIN_SESSION_PREFIX = "main:"
 
 
-def is_device_rtc_session_key(session_key: Any, device_id: Any) -> bool:
-    """Return whether an internal key belongs to this device's RTC room.
-
-    The legacy ``main:<device_id>`` form remains valid for already-created
-    sessions. New RTC wakes use ``main:<device_id>:rtc:<room_id>`` so a
-    response from an older room cannot share the next room's turn queue.
-    """
-    device = str(device_id or "").strip()
-    key = str(session_key or "").strip()
-    if not device or not key:
-        return False
-    prefix = f"main:{device}"
-    rtc_prefix = prefix + ":rtc:"
-    return key == prefix or (
-        key.startswith(rtc_prefix) and bool(key[len(rtc_prefix):].strip())
-    )
-
-
 def _pick(mapping: dict[str, Any], *keys: str) -> Any:
     for key in keys:
         value = mapping.get(key)

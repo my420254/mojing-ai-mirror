@@ -11,10 +11,7 @@ from Mojing.api.ingress_delivery import (
 )
 from Mojing.api.request_link import attach_http_request_link
 from Mojing.api.session_ingress import MainSessionIngressCoordinator
-from Mojing.api.request_utils import (
-    is_device_rtc_session_key,
-    resolve_agent_ingress_context,
-)
+from Mojing.api.request_utils import resolve_agent_ingress_context
 
 router = APIRouter()
 
@@ -160,9 +157,8 @@ async def agent_ingress(request: Request) -> StreamingResponse | JSONResponse:
 
     if ctx.get("prompt_surface") == "device":
         device_id = str(ctx.get("device_id") or "").strip()
-        if not device_id or not is_device_rtc_session_key(
-            ctx.get("session_key"), device_id,
-        ):
+        expected_session = f"main:{device_id}" if device_id else ""
+        if not device_id or ctx.get("session_key") != expected_session:
             return JSONResponse(
                 {"ok": False, "error": "Invalid hardware device/session context"},
                 status_code=400,
