@@ -994,6 +994,11 @@
   box-shadow: 0 4px 12px rgba(75, 55, 65, 0.12);
 }
 
+.hub-turn-summary--entry {
+  margin: 0 16px 8px;
+  min-height: 76px;
+}
+
 .hub-turn-summary__orb {
   display: flex;
   width: 40px;

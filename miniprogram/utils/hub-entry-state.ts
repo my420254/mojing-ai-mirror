@@ -7,6 +7,9 @@ export const MIRROR_HANDOFF_MAX_AGE_MS = 24 * 60 * 60 * 1000
 export const HUB_VIEWED_TASK_IDS_KEY = 'mojing-hub-viewed-task-ids'
 export const HUB_RELATION_COPY = '一直在这里 · 与卧室魔镜已同步'
 export const HUB_DAILY_GREETING = '你好，今天想从哪件事聊起？'
+export const HUB_DAILY_GREETING_MSG_KEY = 'hub-daily-greeting'
+export const HUB_DAILY_INFO_HINT = '当前页面即可读完，不跳转。'
+export const HUB_DAILY_SUGGESTIONS = ['继续方案', '我想调整', '先不处理']
 
 const DEFAULT_SUGGESTIONS = [
   '用现有产品',
@@ -33,6 +36,8 @@ export interface HubResultOpenTarget {
   action: 'navigate' | 'switchTab'
   url: string
 }
+
+export type HubResultSourceKind = 'deep-report' | 'skin-diary' | 'skin-analysis' | 'skincare-cabinet'
 
 export interface HubEntryResolveInput {
   tasksOk: boolean
@@ -62,17 +67,12 @@ export function hasDisplayableResult(task: MojingTask): boolean {
   return Boolean(task.title || task.message || task.contentId || task.detailUrl)
 }
 
-export function pickUnreadCompletedTask(
-  tasks: MojingTask[],
-  viewedTaskIds: string[],
-): MojingTask | null {
-  const viewed = new Set(viewedTaskIds.filter(Boolean))
+export function pickLatestCompletedTask(tasks: MojingTask[]): MojingTask | null {
   let latest: MojingTask | null = null
   let latestTs = Number.NEGATIVE_INFINITY
   for (const task of tasks) {
     if (task.status !== 'completed') continue
     if (!hasDisplayableResult(task)) continue
-    if (viewed.has(task.taskId)) continue
     const ts = taskTimestampMs(task)
     if (!latest || ts >= latestTs) {
       latest = task
@@ -80,6 +80,102 @@ export function pickUnreadCompletedTask(
     }
   }
   return latest
+}
+
+/**
+ * 进页只认「最新一条完成结果」。
+ * 已查看后不得再翻出更早的完成任务，否则每次点「查看」再进页都会换成另一张旧卡。
+ */
+export function pickUnreadCompletedTask(
+  tasks: MojingTask[],
+  viewedTaskIds: string[],
+): MojingTask | null {
+  const viewed = new Set(viewedTaskIds.filter(Boolean))
+  const latest = pickLatestCompletedTask(tasks)
+  if (!latest) return null
+  if (hubCompletedTaskViewKeys(latest).some((key) => viewed.has(key))) return null
+  return latest
+}
+
+export function isHubDailyGreetingMsgKey(msgKey?: string): boolean {
+  return String(msgKey || '').trim() === HUB_DAILY_GREETING_MSG_KEY
+}
+
+export function isWeakDailyInsight(text: string): boolean {
+  const value = String(text || '').replace(/\s+/g, ' ').trim()
+  if (!value || value.length < 4 || !hasChineseText(value)) return true
+  if (/^(结果已经准备好|可以查看结果|深度报告已生成，可查看完整内容。)$/.test(value)) return true
+  if (/已完成$/.test(value) && value.length <= 12) return true
+  return value === '今日肌肤日记'
+}
+
+export function buildDailyInfoCopy(text: string): { title: string; body: string; hint: string; expandable: boolean } | null {
+  if (isWeakDailyInsight(text)) return null
+  const source = String(text || '').replace(/\s+/g, ' ').trim()
+  const sentence = source.match(/^[\s\S]+?[。！？!?]/)
+  let title = (sentence ? sentence[0] : source).replace(/[。！？!?]+$/g, '').trim()
+  if (title.length > 22) title = title.slice(0, 22).replace(/[，、,.\s]+$/g, '')
+  if (!title || isWeakDailyInsight(title)) return null
+  const rest = sentence ? source.slice(sentence[0].length).trim() : ''
+  return {
+    title,
+    body: rest,
+    hint: HUB_DAILY_INFO_HINT,
+    expandable: rest.length > 36,
+  }
+}
+
+export function buildDailyInfoFromTask(task: Pick<MojingTask, 'message' | 'taskType'>): ReturnType<typeof buildDailyInfoCopy> {
+  const type = normalizeTaskType(String(task.taskType || ''))
+  const message = String(task.message || '').trim()
+  if (RESULT_READY_BODY_BY_TYPE[type] && (isWeakDailyInsight(message) || message === RESULT_READY_BODY_BY_TYPE[type])) {
+    return null
+  }
+  return buildDailyInfoCopy(message)
+}
+
+export function buildDailyInfoFromTimeline<T extends {
+  role?: string
+  hubResultCard?: { title?: string; body?: string }
+}>(messages: T[] | undefined): ReturnType<typeof buildDailyInfoCopy> {
+  const list = messages || []
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    if (list[i].role !== 'hub_result') continue
+    const card = list[i].hubResultCard
+    const copy = buildDailyInfoCopy(String(card?.body || '').trim())
+    if (copy) return copy
+  }
+  return null
+}
+
+export function hubDailyPreambleFromCopy(copy: {
+  title: string
+  body: string
+  hint: string
+  expandable: boolean
+}): HubPreamble {
+  return {
+    kind: 'daily',
+    title: copy.title,
+    body: copy.body,
+    hint: copy.hint,
+    primaryLabel: '',
+    taskId: '',
+    taskType: '',
+    contentId: '',
+    renderViewId: '',
+    detailUrl: '',
+    openAction: '',
+    expandable: copy.expandable,
+  }
+}
+
+export function hubCompletedTaskViewKeys(task: {
+  taskId?: string
+  contentId?: string
+  renderViewId?: string
+}): string[] {
+  return uniqueViewKeys([task.taskId, task.contentId, task.renderViewId])
 }
 
 export function isFreshMirrorHandoff(
@@ -159,7 +255,11 @@ export function resolveHubResultOpenTarget(task: {
     if (!id) return null
     return { action: 'navigate', url: `/pages/deep-report/index?reportId=${encodeURIComponent(id)}` }
   }
-  if (type === 'skin_diary' || type === 'skin_analysis') {
+  if (type === 'skin_analysis' || type === 'image_analysis' || type === 'analyze_skin') {
+    // 肤况分析在 Agent 对话内直接展开，不借用肌肤日记页面。
+    return null
+  }
+  if (type === 'skin_diary') {
     if (!id) return null
     return {
       action: 'navigate',
@@ -176,6 +276,15 @@ export function hubTaskSourceKind(
   if (type === 'skincare_cabinet') return 'skincare-cabinet'
   if (type === 'deep_report' || type === 'deep_research') return 'deep-report'
   return 'skin-diary'
+}
+
+/** 结果卡需要保留肤况分析语义；常规进度条仍沿用三种既有类型。 */
+export function hubResultSourceKind(taskType: string): HubResultSourceKind {
+  const type = normalizeTaskType(taskType)
+  if (type === 'skin_analysis' || type === 'image_analysis' || type === 'analyze_skin') {
+    return 'skin-analysis'
+  }
+  return hubTaskSourceKind(taskType)
 }
 
 /** 中枢首屏只露出最近一轮；更早的留给上拉。 */
@@ -335,38 +444,19 @@ export function resolveHubEntry(input: HubEntryResolveInput): HubEntryResolveRes
     }
   }
 
-  const greeting = String(input.dailyGreeting || '').trim()
-  if (!greeting) {
-    return {
-      entryState: 'daily',
-      preamble: null,
-      suggestions: buildHubSuggestions(''),
-      composeFailed: false,
-    }
-  }
+  const latest = input.tasksOk ? pickLatestCompletedTask(input.tasks) : null
+  const copy = latest ? buildDailyInfoFromTask(latest) : null
   return {
     entryState: 'daily',
-    preamble: {
-      kind: 'daily',
-      title: '',
-      body: greeting,
-      primaryLabel: '',
-      taskId: '',
-      taskType: '',
-      contentId: '',
-      renderViewId: '',
-      detailUrl: '',
-      openAction: '',
-      expandable: false,
-    },
-    suggestions: buildHubSuggestions(''),
+    preamble: copy ? hubDailyPreambleFromCopy(copy) : null,
+    suggestions: HUB_DAILY_SUGGESTIONS.slice(0, 3),
     composeFailed: false,
   }
 }
 
 function readViewedIdsRaw(): string[] {
   try {
-    const raw = wx.getStorageSync(HUB_VIEWED_TASK_IDS_KEY)
+    const raw = wx.getStorageSync(hubViewedStorageKey())
     if (Array.isArray(raw)) {
       return raw.map((item) => String(item || '').trim()).filter(Boolean)
     }
@@ -383,13 +473,35 @@ export function readHubViewedTaskIds(): string[] {
   return readViewedIdsRaw()
 }
 
-export function markHubTaskViewed(taskId: string): void {
-  const id = String(taskId || '').trim()
-  if (!id) return
-  const next = [id, ...readViewedIdsRaw().filter((item) => item !== id)].slice(0, 50)
+export function markHubTaskViewed(...taskIds: string[]): void {
+  const ids = uniqueViewKeys(taskIds)
+  if (!ids.length) return
+  const next = [...ids, ...readViewedIdsRaw().filter((item) => !ids.includes(item))]
   try {
-    wx.setStorageSync(HUB_VIEWED_TASK_IDS_KEY, next)
+    wx.setStorageSync(hubViewedStorageKey(), next)
   } catch {
     /* ignore */
   }
+}
+
+function uniqueViewKeys(values: Array<string | undefined | null>): string[] {
+  const out: string[] = []
+  const seen = new Set<string>()
+  values.forEach((value) => {
+    const key = String(value || '').trim()
+    if (!key || seen.has(key)) return
+    seen.add(key)
+    out.push(key)
+  })
+  return out
+}
+
+function hubViewedStorageKey(): string {
+  const user = wx.getStorageSync('userInfo')
+  const id = user && (user.userId || user.id)
+  return id ? `${HUB_VIEWED_TASK_IDS_KEY}:${id}` : HUB_VIEWED_TASK_IDS_KEY
+}
+
+export function mirrorHandoffViewKey(sessionId: string, activityMs: number): string {
+  return `mirror:${sessionId}:${activityMs}`
 }

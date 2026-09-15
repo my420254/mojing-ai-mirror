@@ -888,6 +888,84 @@
   line-height: 18px;
 }
 
+.hub-card__analysis-loading {
+  margin-top: 12px;
+  color: #a97888;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.hub-card__analysis {
+  margin-top: 12px;
+  padding: 11px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.62);
+}
+
+.hub-card__analysis-summary,
+.hub-card__analysis-advice-title,
+.hub-card__analysis-advice-text {
+  display: block;
+}
+
+.hub-card__analysis-summary {
+  color: #57434c;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.hub-card__analysis-list {
+  margin-top: 8px;
+}
+
+.hub-card__analysis-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid rgba(210, 160, 177, 0.18);
+}
+
+.hub-card__analysis-row:last-child {
+  border-bottom: 0;
+}
+
+.hub-card__analysis-label,
+.hub-card__analysis-value {
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.hub-card__analysis-label {
+  color: #8a707a;
+}
+
+.hub-card__analysis-value {
+  color: #5f4651;
+  font-weight: 600;
+  text-align: right;
+}
+
+.hub-card__analysis-advice {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(210, 160, 177, 0.18);
+}
+
+.hub-card__analysis-advice-title {
+  color: #a97888;
+  font-size: 11px;
+  line-height: 17px;
+}
+
+.hub-card__analysis-advice-text {
+  margin-top: 2px;
+  color: #5f4651;
+  font-size: 12px;
+  line-height: 18px;
+}
+
 .hub-card__options {
   display: flex;
   gap: 8px;

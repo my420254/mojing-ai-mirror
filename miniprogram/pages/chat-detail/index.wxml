@@ -55,22 +55,32 @@
   <view wx:if="{{fromHub && type === 'genie' && hubBootstrapLoading && !hubPreamble && !hubBootstrapFailed}}" class="hub-preamble-skeleton">
     <view class="hub-preamble-skeleton__bar"></view>
   </view>
-  <view wx:if="{{fromHub && type === 'genie' && hubHardwareHandoff}}" class="hub-turn-summary hub-turn-summary--entry" bindtap="toggleHubHardwareHandoffExpand">
+  <view wx:if="{{fromHub && type === 'genie' && hubHardwareHandoff && !hubViewingHistory}}" class="hub-turn-summary hub-turn-summary--entry" bindtap="toggleHubHardwareHandoffExpand">
     <view class="hub-turn-summary__orb"><text>✦</text></view>
     <view class="hub-turn-summary__main">
       <text class="hub-turn-summary__text">{{hubHardwareHandoff.title}}</text>
       <text class="hub-turn-summary__eyebrow hub-turn-summary__meta">{{hubHardwareHandoff.timeLabel}} · {{hubHardwareHandoff.roundLabel}}</text>
-      <text wx:if="{{hubHardwareHandoffExpanded}}" class="hub-turn-summary__detail">{{hubHardwareHandoff.preview}}</text>
     </view>
-    <text class="hub-turn-summary__action">{{hubHardwareHandoffExpanded ? '收起' : '展开'}}</text>
+    <text class="hub-turn-summary__action">展开</text>
   </view>
-  <view wx:elif="{{fromHub && type === 'genie' && hubPreamble && hubPreamble.kind !== 'result_ready' && !(preparation && preparation.expanded)}}" class="hub-preamble-fig">
-    <text wx:if="{{hubPreamble.title}}" class="hub-preamble-fig__eye">{{hubPreamble.title}}</text>
-    <text class="hub-preamble-fig__body {{hubPreamble.expandable && !hubPreambleExpanded ? 'hub-preamble-fig__body--clamp' : ''}}">{{hubPreamble.body}}</text>
+  <view wx:elif="{{fromHub && type === 'genie' && hubPreviousRound && !hubViewingHistory}}" class="hub-turn-summary hub-turn-summary--entry" bindtap="onHubPreviousRoundTap">
+    <view class="hub-turn-summary__orb"><text>✦</text></view>
+    <view class="hub-turn-summary__main">
+      <text class="hub-turn-summary__text">{{hubPreviousRound.summary}}</text>
+      <text class="hub-turn-summary__eyebrow hub-turn-summary__meta">上一轮对话</text>
+    </view>
+    <text class="hub-turn-summary__action">展开</text>
+  </view>
+  <view wx:if="{{fromHub && type === 'genie' && hubPreamble && !hubHardwareHandoff && !hubViewingHistory && !(preparation && preparation.expanded)}}" class="hub-preamble-fig {{hubPreamble.kind === 'result_ready' || (hubPreamble.kind === 'daily' && hubPreamble.title) ? 'hub-preamble-fig--result' : ''}}">
+    <text wx:if="{{hubPreamble.kind === 'result_ready'}}" class="hub-preamble-fig__eye">结果卡 · 前置提示</text>
+    <text wx:elif="{{hubPreamble.kind === 'daily' && hubPreamble.title}}" class="hub-preamble-fig__eye">信息卡 · 前置提示</text>
+    <text wx:elif="{{hubPreamble.title}}" class="hub-preamble-fig__eye">{{hubPreamble.title}}</text>
+    <text wx:if="{{hubPreamble.kind === 'result_ready' || (hubPreamble.kind === 'daily' && hubPreamble.title)}}" class="hub-preamble-fig__title">{{hubPreamble.title}}</text>
+    <text wx:if="{{hubPreamble.body}}" class="hub-preamble-fig__body {{hubPreamble.expandable && !hubPreambleExpanded ? 'hub-preamble-fig__body--clamp' : ''}}">{{hubPreamble.body}}</text>
     <text wx:if="{{hubPreamble.hint}}" class="hub-preamble-fig__hint">{{hubPreamble.hint}}</text>
     <view class="hub-preamble-fig__actions" wx:if="{{hubPreamble.expandable || hubPreamble.primaryLabel}}">
       <view wx:if="{{hubPreamble.expandable}}" class="hub-preamble-fig__link" bindtap="toggleHubPreambleExpand">
-        {{hubPreambleExpanded ? '收起' : '展开'}}
+        展开
       </view>
       <view wx:if="{{hubPreamble.primaryLabel}}" class="hub-preamble-fig__btn" bindtap="onHubPreamblePrimary">
         {{hubPreamble.primaryLabel}}
@@ -164,6 +174,9 @@
     scroll-into-view="{{scrollToId}}"
     bindscrolltoupper="onScrollToUpper"
     bindscroll="onHubMsgScroll"
+    bindtouchstart="onHubHistoryTouchStart"
+    bindtouchend="onHubHistoryTouchEnd"
+    bindtouchcancel="onHubHistoryTouchEnd"
     upper-threshold="80"
     refresher-enabled="{{fromHub && type === 'genie' && hasMoreHistory}}"
     refresher-default-style="black"
@@ -191,7 +204,7 @@
       </block>
     </view>
     <view
-      wx:if="{{type === 'genie' && messages.length === 0 && !preparation}}"
+      wx:if="{{type === 'genie' && messages.length === 0 && !preparation && !hubPreamble}}"
       class="history-empty"
     >
       <text class="history-empty__text">暂无消息，在下方输入开始对话</text>
@@ -218,10 +231,10 @@
       >
         <view class="hub-turn-summary__orb"><text>✦</text></view>
         <view class="hub-turn-summary__main">
-          <text class="hub-turn-summary__eyebrow">{{item.hubSummaryVariant === 'function-result' ? '功能结果摘要' : '镜端会话摘要'}}</text>
+          <text class="hub-turn-summary__eyebrow">{{item.hubSummaryVariant === 'function-result' ? '上一轮' : '镜端会话摘要'}}</text>
           <text class="hub-turn-summary__text">{{item.content}}</text>
         </view>
-        <text class="hub-turn-summary__action">展开</text>
+        <text class="hub-turn-summary__action">{{item.hubSummaryVariant === 'function-result' ? '展开上一轮对话' : '展开'}}</text>
       </view>
 
       <view wx:elif="{{item.role === 'hub_card' && item.hubFunctionCard}}" class="hub-function-msg">
@@ -292,6 +305,20 @@
           <text class="hub-card__eyebrow">结果卡 · 已完成</text>
           <text class="hub-card__title">{{item.hubResultCard.title}}</text>
           <text class="hub-card__body">{{item.hubResultCard.body}}</text>
+          <view wx:if="{{item.hubResultCard.skinAnalysisLoading}}" class="hub-card__analysis-loading">正在整理本次肤况…</view>
+          <view wx:if="{{item.hubResultCard.skinAnalysisExpanded && item.hubResultCard.skinAnalysisDetail}}" class="hub-card__analysis">
+            <text wx:if="{{item.hubResultCard.skinAnalysisDetail.content}}" class="hub-card__analysis-summary">{{item.hubResultCard.skinAnalysisDetail.content}}</text>
+            <view wx:if="{{item.hubResultCard.skinAnalysisDetail.results.length}}" class="hub-card__analysis-list">
+              <view wx:for="{{item.hubResultCard.skinAnalysisDetail.results}}" wx:for-item="analysis" wx:key="index" class="hub-card__analysis-row">
+                <text class="hub-card__analysis-label">{{analysis.label}}</text>
+                <text class="hub-card__analysis-value">{{analysis.value}}</text>
+              </view>
+            </view>
+            <view wx:if="{{item.hubResultCard.skinAnalysisDetail.advice}}" class="hub-card__analysis-advice">
+              <text class="hub-card__analysis-advice-title">护理建议</text>
+              <text class="hub-card__analysis-advice-text">{{item.hubResultCard.skinAnalysisDetail.advice}}</text>
+            </view>
+          </view>
           <view wx:if="{{item.hubResultCard.options.length}}" class="hub-card__options">
             <view wx:for="{{item.hubResultCard.options}}" wx:for-item="opt" wx:for-index="optIdx" wx:key="optIdx" class="hub-card__option">{{opt.label}}</view>
           </view>
@@ -600,16 +627,7 @@
         />
         <view wx:if="{{(type === 'genie' && !genieChatNeedLogin) || type === 'report'}}">
           <view
-            wx:if="{{fromHub && type === 'genie' && !inputCanSend}}"
-            class="hub-voice-btn"
-            bindtouchstart="onVoiceTouchStart"
-            bindtouchend="onVoiceTouchEnd"
-            bindtouchcancel="onVoiceTouchCancel"
-          >
-            <text class="hub-voice-btn__glyph">◉</text>
-          </view>
-          <view
-            wx:elif="{{type === 'genie' && genieSending}}"
+            wx:if="{{type === 'genie' && genieSending}}"
             class="input-send-btn input-send-btn--thinking input-send-btn--active"
             catchtap="onSendAction"
           >

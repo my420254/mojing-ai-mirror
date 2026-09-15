@@ -1,3 +1,4 @@
+import { historyDayStart, previousHistoryDay, historyWindow } from '../../utils/hub-history-window'
 import { FIGMA_FAIRY_AVATAR } from '../../constants/figma-assets'
 import { setNextPageTrigger, trackAction } from '../../utils/behavior-tracker'
 import {
@@ -31,12 +32,13 @@ import SkinDiaryApi, {
   type SkinDiaryProgressRespVO,
   type SkinDiaryRespVO,
 } from '../../api/skin-diary'
+import SkinAnalysisApi from '../../api/skin-analysis'
 import TaskApi, { type MojingTask } from '../../api/task'
 import { mapDeviceListToSheetItems } from '../../utils/device-display-names'
 import { setGenieLastReadMessageId } from '../../utils/genie-read-state'
 import { getStoredUserDisplayName, getStoredUserId, substituteUserPlaceholders } from '../../utils/user-info'
 import { getAccessToken, isLikelyNetworkFailure, toastNetworkUnavailable, isDeviceOfflineNetworkType } from '../../utils/request'
-import { loadHubBootstrap } from '../../utils/hub-entry-bootstrap'
+import { loadHubBootstrap, fetchHardwareDialoguePreview } from '../../utils/hub-entry-bootstrap'
 import {
   hardwareDialogueHandoffMsgKey,
   isHardwareDialogueHandoffMsgKey,
@@ -44,13 +46,23 @@ import {
 } from '../../utils/hardware-dialogue-handoff'
 import { presentChatPhotos } from '../../utils/chat-photo-presentation'
 import { SkincareCabinetApi } from '../../api/skincare-cabinet'
-import { resolvePreparation } from '../../utils/hub-preparation'
+import { isEstablishedHubUser, resolvePreparation } from '../../utils/hub-preparation'
 import {
+  HUB_DAILY_GREETING,
+  HUB_DAILY_GREETING_MSG_KEY,
+  HUB_DAILY_INFO_HINT,
+  HUB_DAILY_SUGGESTIONS,
   HUB_RELATION_COPY,
+  buildDailyInfoFromTimeline,
+  hubDailyPreambleFromCopy,
   hubDeviceStatusFromList,
   hubDeviceStatusLabel,
+  hubResultSourceKind,
   hubTaskSourceKind,
+  isHubDailyGreetingMsgKey,
   markHubTaskViewed,
+  readHubViewedTaskIds,
+  mirrorHandoffViewKey,
   sliceHubEntryVisibleMessages,
   type HubDeviceStatus,
   type HubPreamble,
@@ -63,6 +75,12 @@ import {
   splitHubFunctionCards,
   upsertHubProcessMessages,
   upsertHubResultMessages,
+  collapseDuplicateHubResultMessages,
+  selectHubFirstScreenMessages,
+  hubResultViewKeys,
+  resultMatchesUnreadTask,
+  hubResultCardsMatch,
+  dedupeHubResultCards,
   mapServerFunctionCard,
   markDecisionOptionSelected,
   decisionConfirmIdempotencyKey,
@@ -81,6 +99,7 @@ import {
   rememberHubTempReturn,
 } from '../../utils/hub-temp-return'
 import {
+  HUB_PLACEHOLDER_OPEN,
   computeHubWindowStartIndex,
   hubPlaceholderForPhase,
   hubSuggestionsForPhase,
@@ -89,6 +108,7 @@ import {
   mergeHubConversation,
   overlayPersistedHubTurns,
   persistHubTurnsFromMessages,
+  resolvePreviousRoundChrome,
   readPersistedHubTurns,
   resolveClosedTurnAnchor,
   resolveHubRoundPhase,
@@ -224,7 +244,9 @@ function computeHubChromePx(data: {
   fromHub?: boolean
   isHubTab?: boolean
   hubPreamble?: unknown
+  hubPreviousRound?: unknown
   hubHardwareHandoff?: unknown
+  hubViewingHistory?: boolean
   hubBootstrapFailed?: boolean
   hubBootstrapLoading?: boolean
   hubSuggestions?: string[]
@@ -235,11 +257,10 @@ function computeHubChromePx(data: {
   // 使用实测的底栏占位，保证消息列表与 fixed 输入栏采用同一几何基准。
   let extra = Math.max(0, Number(data.hubBottomInsetPx) || HUB_TAB_BAR_VISUAL_PX)
   if (data.hubSuggestions && data.hubSuggestions.length) extra += HUB_SUGGESTION_ROW_PX
+  if (data.hubViewingHistory) return extra
   if (data.hubHardwareHandoff) extra += HUB_HARDWARE_HANDOFF_PX
-  const preambleKind = data.hubPreamble && typeof data.hubPreamble === 'object'
-    ? String((data.hubPreamble as { kind?: string }).kind || '')
-    : ''
-  if (!data.hubHardwareHandoff && data.hubPreamble && preambleKind !== 'result_ready') extra += HUB_PREAMBLE_PX
+  if (data.hubPreviousRound) extra += HUB_HARDWARE_HANDOFF_PX
+  if (!data.hubHardwareHandoff && data.hubPreamble) extra += HUB_PREAMBLE_PX
   else if (data.hubBootstrapFailed) extra += HUB_RETRY_ROW_PX
   else if (data.hubBootstrapLoading) extra += HUB_SKELETON_ROW_PX
   return extra
@@ -727,6 +748,12 @@ type GenerationProgressDisplayTarget = {
 function isCompletedGenerationProgressCard(card?: GenerationProgressCard | null): boolean {
   if (!card) return false
   return card.status === 'completed'
+}
+
+function isSkinAnalysisResultCard(card?: HubFunctionCardView): card is HubFunctionCardView {
+  if (!card || card.cardKind !== 'result') return false
+  if (card.sourceKind === 'skin-analysis') return true
+  return /肤况|肤质|肌肤检测|图片分析|skin\s*analysis/i.test(card.title)
 }
 
 function completedGenerationProgressViewKeys(card?: GenerationProgressCard | null): string[] {
@@ -1291,6 +1318,14 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   _photoCompactOverrides: {} as Record<string, boolean>,
   _hubWindowStartKey: '',
   _hubViewingHistory: false,
+  _hubHistoryStartMs: 0,
+  _hubHistoryEndMs: Infinity,
+  _hubAppHistoryOldestMs: Infinity,
+  _hubEntryBoundaryMs: 0,
+  _hubHistoryGestureReady: false,
+  _hubHistoryTouching: false,
+  _hubHistoryRequestId: 0,
+  _hubMirrorHistory: null as { sessionId: string; page: number; more: boolean; oldest: number } | null,
   /** 用户先离开过列表顶部，才把到顶当成「继续上拉加载历史」 */
   _hubHasLeftListTop: false,
   /** 新轮/进页后的程序化滚动期间，禁止误把 scrolltoupper 当成用户上拉历史。 */
@@ -1304,6 +1339,8 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   _messageListMeasureTimer: 0,
   /** 最近一次渲染后测得的消息列表可用高度；后续状态刷新不得退回估算值 */
   _measuredMsgListViewportPx: 0,
+  /** 这份实测高度对应的页头占位；页头显隐变化后必须作废重测 */
+  _measuredHubChromePx: 0,
 
   data: {
     photoSizes: {} as Record<string, { width: number; height: number }>,
@@ -1359,6 +1396,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     hubDeviceLabel: '未绑定',
     hubEntryState: 'daily' as string,
     hubPreamble: null as HubPreamble | null,
+    hubPreviousRound: null as { summary: string; scrollTargetMsgKey: string } | null,
     hubPreambleExpanded: false,
     /** 镜端完成对话后首次进入时的摘要卡；不复述完整逐字稿。 */
     hubHardwareHandoff: null as HardwareDialogueHandoff | null,
@@ -1407,6 +1445,12 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     this._photoCompactOverrides = {}
     this._hubWindowStartKey = ''
     this._hubViewingHistory = false
+    this._hubHistoryStartMs = 0
+    this._hubHistoryEndMs = Infinity
+    this._hubMirrorHistory = null
+    this._hubAppHistoryOldestMs = Infinity
+    this._hubHistoryGestureReady = false
+    this._hubEntryBoundaryMs = Date.now()
     this._hubHasLeftListTop = false
     this._hubHistoryRevealBlockedUntil = 0
     this._hubDeferredHistory = []
@@ -1564,8 +1608,16 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   },
 
   _visibleProgressCards(cards: GenerationProgressCard[]): GenerationProgressCard[] {
-    if (this.data.fromHub) return cards
-    return filterViewedCompletedProgressCards(cards)
+    if (!this.data.fromHub) return filterViewedCompletedProgressCards(cards)
+    const existing = this._hubWorkingMessages()
+    return cards.filter((card) => {
+      if (card.status !== 'completed' && card.status !== 'failed') return true
+      const view = mapProgressCardToHubFunctionCard(card)
+      if (!view || view.cardKind !== 'result') return true
+      return !existing.some((item) => (
+        item.role === 'hub_result' && hubResultCardsMatch(item.hubResultCard, view)
+      ))
+    })
   },
 
   _rememberHubCardReturn(card?: GenerationProgressCard) {
@@ -1575,7 +1627,6 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       taskId: card.taskId,
       reportId: card.reportId,
     })
-    if (card.taskId) markHubTaskViewed(card.taskId)
   },
 
   _forgetHubTempReturn() {
@@ -1597,7 +1648,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     const { processCards, resultCards } = splitHubFunctionCards(views)
     const serverProcess = (this._serverHubCards || []).filter((item) => item.cardKind !== 'result')
     const serverResults = (this._serverHubCards || []).filter((item) => item.cardKind === 'result')
-    const allResults = [...resultCards, ...serverResults]
+    const allResults = dedupeHubResultCards([...resultCards, ...serverResults])
     const visibleProcess = filterProcessCardsCoveredByResults(
       dedupeHubProcessCards([...serverProcess, ...processCards]),
       allResults,
@@ -1635,6 +1686,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
         ) return false
       }
       const itemKey = item.cardKind === 'result' ? hubResultMessageKey(item) : hubProcessMessageKey(item)
+      if (view.cardKind === 'result' && item.cardKind === 'result' && hubResultCardsMatch(item, view)) return false
       return itemKey !== key
     })
     this._serverHubCards = [...next, view]
@@ -1651,7 +1703,10 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   _withServerHubCards(messages: ChatMessage[]): ChatMessage[] {
     const process = (this._serverHubCards || []).filter((item) => item.cardKind !== 'result')
     const results = (this._serverHubCards || []).filter((item) => item.cardKind === 'result')
-    const merged = upsertHubResultMessages(upsertHubProcessMessages(messages, dedupeHubProcessCards(process)), results)
+    const merged = upsertHubResultMessages(
+      upsertHubProcessMessages(messages, dedupeHubProcessCards(process)),
+      dedupeHubResultCards(results),
+    )
     const live = this._liveDecisionCardTimes || {}
     // A repeated product lookup reuses card_id. Keep this turn's decision after
     // its reply, even when the typewriter redraws from an older message snapshot.
@@ -1707,6 +1762,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       : undefined
     const resultCard = host?.hubResultCard
     if (resultCard?.cardKind === 'result') {
+      if (resultCard.sourceKind === 'skin-analysis') return undefined
       return {
         kind: resultCard.sourceKind,
         title: resultCard.title,
@@ -1755,7 +1811,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     const { processCards, resultCards } = splitHubFunctionCards(views)
     const serverProcess = (this._serverHubCards || []).filter((item) => item.cardKind !== 'result')
     const serverResults = (this._serverHubCards || []).filter((item) => item.cardKind === 'result')
-    const allResults = [...resultCards, ...serverResults]
+    const allResults = dedupeHubResultCards([...resultCards, ...serverResults])
     const withProcessCards = upsertHubProcessMessages(
       withTurns,
       filterProcessCardsCoveredByResults(dedupeHubProcessCards([...processCards, ...serverProcess]), allResults),
@@ -1813,21 +1869,26 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     if (!this.data.fromHub) return
     if (!force && this.data.hubPreamble?.kind === 'result_ready') return
     this._hubPreambleDismissed = true
-    const hasHandoffMessage = this._hubWorkingMessages().some((item) => (
-      isHardwareDialogueHandoffMsgKey(item.msgKey)
+    const hasChromeMessage = this._hubWorkingMessages().some((item) => (
+      isHardwareDialogueHandoffMsgKey(item.msgKey) || isHubDailyGreetingMsgKey(item.msgKey)
     ))
-    if (!this.data.hubPreamble && !this.data.hubPreambleExpanded && !this.data.hubHardwareHandoff && !hasHandoffMessage) return
+    if (!this.data.hubPreamble && !this.data.hubPreambleExpanded && !this.data.hubHardwareHandoff && !hasChromeMessage) return
     this._measuredMsgListViewportPx = 0
+    this._measuredHubChromePx = 0
     const hubPatch = {
       hubPreamble: null as HubPreamble | null,
+      hubPreviousRound: null as { summary: string; scrollTargetMsgKey: string } | null,
       hubPreambleExpanded: false,
       hubHardwareHandoff: null as HardwareDialogueHandoff | null,
       hubHardwareHandoffExpanded: false,
     }
     const nextMessages = this._hubWorkingMessages().filter((item) => (
-      !isHardwareDialogueHandoffMsgKey(item.msgKey)
+      !isHardwareDialogueHandoffMsgKey(item.msgKey) && !isHubDailyGreetingMsgKey(item.msgKey)
     ))
-    if (isHardwareDialogueHandoffMsgKey(this._hubWindowStartKey)) {
+    if (
+      isHardwareDialogueHandoffMsgKey(this._hubWindowStartKey)
+      || isHubDailyGreetingMsgKey(this._hubWindowStartKey)
+    ) {
       this._hubWindowStartKey = ''
     }
     this._setMessages(nextMessages, {
@@ -1838,32 +1899,8 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     })
   },
 
-  _hubResultCardFromPreamble(preamble?: HubPreamble | null): HubFunctionCardView | null {
-    if (!preamble || preamble.kind !== 'result_ready' || !preamble.taskId) return null
-    const view = mapProgressCardToHubFunctionCard({
-      kind: hubTaskSourceKind(preamble.taskType),
-      title: preamble.title,
-      body: preamble.body,
-      status: 'completed',
-      taskId: preamble.taskId,
-      reportId: preamble.renderViewId || preamble.contentId,
-      resultId: preamble.contentId || preamble.renderViewId,
-    })
-    return view ? { ...view, fromServer: true } : null
-  },
-
-  _injectHubResultPreambleCard() {
-    if (!this.data.fromHub || this._hubPreambleDismissed) return
-    const view = this._hubResultCardFromPreamble(this.data.hubPreamble)
-    if (!view) return
-    this._rememberServerHubCard(view)
-    this._applyProgressUi(this.data.generationProgressCards || [], undefined, undefined, () => {
-      this._scheduleMessageListViewportSync(0)
-    })
-  },
-
   _activeHardwareHandoff(): HardwareDialogueHandoff | null {
-    if (!this.data.fromHub || this._hubPreambleDismissed) return null
+    if (!this.data.fromHub || this._hubPreambleDismissed || this._hubViewingHistory) return null
     return this.data.hubHardwareHandoff || null
   },
 
@@ -1901,6 +1938,27 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     })
   },
 
+  _ensureHubDailyGreetingMessage(messages: ChatMessage[]): ChatMessage[] {
+    const dailyChrome = this.data.fromHub
+      && !this._hubPreambleDismissed
+      && !this._hubViewingHistory
+      && this.data.hubEntryState === 'daily'
+      && !this._activeHardwareHandoff()
+    if (!dailyChrome) {
+      return messages.filter((item) => !isHubDailyGreetingMsgKey(item.msgKey))
+    }
+    if (messages.some((item) => isHubDailyGreetingMsgKey(item.msgKey))) return messages
+    return [
+      ...messages,
+      {
+        role: 'ai',
+        msgKey: HUB_DAILY_GREETING_MSG_KEY,
+        content: HUB_DAILY_GREETING,
+        sentAtMs: Date.now(),
+      },
+    ]
+  },
+
   _hubWorkingMessages(): ChatMessage[] {
     if (this._hubFullTimeline.length) return this._hubFullTimeline
     return stripTimeMessages(this.data.messages as ChatMessage[])
@@ -1916,20 +1974,44 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     callback?: () => void,
   ) {
     const handoff = this._activeHardwareHandoff()
-    const timeline = this._ensureHubHardwareHandoffMessage(
-      filterDurableHubHistoryMessages(stripTimeMessages(full), true),
-      handoff,
+    const timeline = this._ensureHubDailyGreetingMessage(
+      this._ensureHubHardwareHandoffMessage(
+        filterDurableHubHistoryMessages(collapseDuplicateHubResultMessages(stripTimeMessages(full)), true),
+        handoff,
+      ),
     )
     this._hubFullTimeline = timeline
-    const phase = resolveHubRoundPhase(timeline)
+    let phase = resolveHubRoundPhase(timeline)
+    const dailyChrome = !this._hubViewingHistory
+      && this.data.hubEntryState === 'daily'
+      && !this._hubPreambleDismissed
+      && !handoff
     if (!this._hubViewingHistory) {
       if (handoff) this._hubWindowStartKey = hardwareDialogueHandoffMsgKey(handoff.sessionId)
+      else if (dailyChrome) this._hubWindowStartKey = HUB_DAILY_GREETING_MSG_KEY
       const start = computeHubWindowStartIndex(timeline, this._hubWindowStartKey)
       this._hubWindowStartKey = timeline[start]?.msgKey || this._hubWindowStartKey
     }
-    const visibleRaw = this._hubViewingHistory
-      ? timeline
+    const viewed = readHubViewedTaskIds()
+    const unreadTaskId = this.data.hubPreamble?.kind === 'result_ready' ? this.data.hubPreamble.taskId : ''
+    const previousRound = !this._hubViewingHistory && this.data.hubEntryState === 'result_ready' && unreadTaskId
+      ? resolvePreviousRoundChrome(timeline, unreadTaskId, this.data.hubPreamble?.title || '')
+      : null
+    let visibleRaw = this._hubViewingHistory
+      ? historyWindow(timeline, this._hubHistoryStartMs)
       : sliceHubCurrentRound(timeline, this._hubWindowStartKey)
+    visibleRaw = selectHubFirstScreenMessages({
+      timeline,
+      currentRound: visibleRaw,
+      viewingHistory: this._hubViewingHistory,
+      entryState: String(this.data.hubEntryState || 'daily'),
+      unreadTaskId,
+      viewedTaskIds: viewed,
+      entryBoundaryMs: this._hubEntryBoundaryMs,
+    })
+    if (!this._hubViewingHistory && !visibleRaw.length) {
+      phase = this.data.hubEntryState === 'result_ready' ? 'result_closed' : 'new_blank'
+    }
     const sending = Boolean(this.data.genieSending)
     const awaiting = Boolean(this.data.genieAwaitingFirstVisibleToken)
     const visible = withTimeDividers(
@@ -1942,7 +2024,22 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
           : awaiting,
       }),
     )
-    const chips = hubSuggestionsForPhase(phase).slice(0, 3)
+    let dailyPreamble = this.data.hubPreamble
+    if (dailyChrome) {
+      const existingCopy = dailyPreamble?.kind === 'daily' && dailyPreamble.title
+        ? {
+          title: dailyPreamble.title,
+          body: dailyPreamble.body || '',
+          hint: dailyPreamble.hint || HUB_DAILY_INFO_HINT,
+          expandable: Boolean(dailyPreamble.expandable),
+        }
+        : null
+      const copy = existingCopy || buildDailyInfoFromTimeline(timeline)
+      dailyPreamble = copy ? hubDailyPreambleFromCopy(copy) : null
+    }
+    const chips = (
+      dailyChrome ? HUB_DAILY_SUGGESTIONS : hubSuggestionsForPhase(phase)
+    ).slice(0, 3)
     const pageMore = extra && Object.prototype.hasOwnProperty.call(extra, 'hasMoreHistory')
       ? Boolean(extra.hasMoreHistory)
       : this.data.historyPageNo * 40 < this._hubHistoryTotal
@@ -1952,18 +2049,24 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     const hubPatch = {
       hubRoundPhase: phase,
       hubViewingHistory: this._hubViewingHistory,
-      placeholder: hubPlaceholderForPhase(phase, this._hubViewingHistory),
-      hubSuggestions: chips,
-      hasMoreHistory: (timeline.length > visibleRaw.length) || pageMore,
+      hubPreviousRound: previousRound,
+      placeholder: dailyChrome
+        ? HUB_PLACEHOLDER_OPEN
+        : hubPlaceholderForPhase(phase, this._hubViewingHistory),
+      hasMoreHistory: previousHistoryDay(timeline, this._hubViewingHistory ? this._hubHistoryStartMs : Infinity) > 0
+        || pageMore || Boolean(this._hubMirrorHistory?.more),
       ...rest,
+      hubSuggestions: chips,
+      ...(dailyChrome ? { hubPreamble: dailyPreamble } : {}),
     }
     this.setData({
       messages: visible,
       ...hubPatch,
       ...this._hubLayoutFrom(hubPatch),
-    }, callback || (() => {
+    }, () => {
       this._scheduleMessageListViewportSync(0)
-    }))
+      if (callback) callback()
+    })
   },
 
   _setMessages(
@@ -2002,6 +2105,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     this._hubHasLeftListTop = false
     this._hubHistoryRevealBlockedUntil = Date.now() + 800
     this._hubFullTimeline = full
+    this._hubEntryBoundaryMs = Date.now()
     this._hubWindowStartKey = entryWindow.visible[0]?.msgKey || ''
     this._hubDeferredHistory = entryWindow.deferred
     this._publishHubMessages(full, extra, () => {
@@ -2027,13 +2131,20 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       ? (merged.hubFunctionCards || []).length
       : 0
     const win = wx.getSystemInfoSync()
+    const chromePx = computeHubChromePx({ ...merged, hubBottomInsetPx })
+    if (
+      this._measuredMsgListViewportPx > 0
+      && Math.abs(chromePx - this._measuredHubChromePx) > 1
+    ) {
+      this._measuredMsgListViewportPx = 0
+    }
     const { msgListBaseHeightPx: baseH } = computeMsgListHeights(
       win,
       hubInputBottomPadPx(merged.fromHub, merged.safeAreaBottom),
       (merged.pendingImages || []).length > 0,
       merged.type,
       hasGenerationProgress,
-      computeHubChromePx({ ...merged, hubBottomInsetPx }),
+      chromePx,
       hubFunctionCardCount,
     )
     const kb = merged.keyboardBottom || 0
@@ -2086,8 +2197,8 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
    *
    * 中枢页的建议词、输入框边框和安全区都可能受基础库/机型影响，
    * 只用 TS 常量估算时会把 scroll-view 算得过高，最后一条消息就会
-   * 被 fixed input-bar 盖住。列表内容不足时再按尾部锚点收缩，避免
-   * 消息结束后留下整块空白；内容超过可视区时才占满可用高度。
+   * 被 fixed input-bar 盖住。中枢页始终占满输入栏上方空间，消息仍从
+   * 顶部正常排列；否则缩短 scroll-view 会裁掉消息并露出大块页面白底。
    */
   _scheduleMessageListViewportSync(delayMs = 0) {
     if (this._messageListMeasureTimer) {
@@ -2123,13 +2234,16 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
           const contentHeight = tail && Number.isFinite(tail.bottom)
             ? Number(tail.bottom) - Number(list.top) + scrollTop
             : availableHeight
-          const measuredHeight = Math.max(
-            1,
-            Math.floor(Math.min(availableHeight, Math.max(1, contentHeight))),
-          )
+          const measuredHeight = this.data.fromHub
+            ? Math.max(1, Math.floor(availableHeight))
+            : Math.max(
+              1,
+              Math.floor(Math.min(availableHeight, Math.max(1, contentHeight))),
+            )
           const keyboardBottom = this.data.keyboardBottom || 0
           if (keyboardBottom === 0) {
             this._measuredMsgListViewportPx = measuredHeight
+            this._measuredHubChromePx = computeHubChromePx(this.data)
           }
           const nextBase = keyboardBottom > 0
             ? this.data.msgListBaseHeightPx
@@ -2785,6 +2899,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
             : withTimeDividers(sortConversationByTime(cachedBaseMessages))
           if (this.data.fromHub) {
             this._presentHubEntryMessages(cachedMessages, { historyLoading: false })
+            void this.refreshPreparation()
           } else {
             this.setData({
               messages: cachedMessages,
@@ -2895,6 +3010,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
         }
         this._hardwareMsgKeys = hwMsgKeys
         this._hubHistoryTotal = total
+        this._hubAppHistoryOldestMs = Math.min(...appMessages.map((item) => item.sentAtMs || Infinity))
         const merged = sortConversationByTime([...appMessages, ...hardwareMessages])
         const messages = this.data.fromHub
           ? this._withHubResultMessages(merged)
@@ -2911,7 +3027,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
             scrollToId: messages.length ? 'msg-list-tail-anchor' : '',
           })
           this._injectHubHardwareHandoffMessage(this.data.hubHardwareHandoff)
-          this._injectHubResultPreambleCard()
+          void this.refreshPreparation()
         } else {
           this.setData({
             messages,
@@ -2954,11 +3070,17 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     }
   },
 
+  onHubHistoryTouchStart() { this._hubHistoryTouching = true },
+  onHubHistoryTouchEnd() { this._hubHistoryTouching = false },
+
   onHubMsgScroll(e: { detail?: { scrollTop?: number } }) {
     if (!this.data.fromHub || this.data.type !== 'genie') return
     if (Date.now() < this._hubHistoryRevealBlockedUntil) return
     const top = e.detail ? Number(e.detail.scrollTop || 0) : 0
-    if (top > 48) this._hubHasLeftListTop = true
+    if (top > 48 && this._hubHistoryTouching) {
+      this._hubHasLeftListTop = true
+      this._hubHistoryGestureReady = true
+    }
   },
 
   async onHubHistoryRefresh() {
@@ -2967,6 +3089,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       return
     }
     this._hubHasLeftListTop = true
+    this._hubHistoryGestureReady = true
     this.setData({ hubHistoryRefreshing: true })
     try {
       await this.onScrollToUpper()
@@ -2975,22 +3098,108 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     }
   },
 
+  async _fetchHubHistoryPage(mirror = false): Promise<boolean> {
+    const requestId = this._hubHistoryRequestId
+    const accountId = getStoredUserId()
+    const source = mirror ? this._hubMirrorHistory : null
+    const sessionId = source?.sessionId || this._historySessionId
+    if (!sessionId) throw new Error('HISTORY_SESSION_MISSING')
+    const page = (source?.page ?? this.data.historyPageNo) + 1
+    const res = await ChatApi.getHistory({ sessionId, pageNo: page, pageSize: 40 },
+      { showLoading: false, showError: false, auth: true })
+    if (res.code !== 0) throw new Error('HISTORY_UNAVAILABLE')
+    if (accountId !== getStoredUserId()) {
+      ++this._hubHistoryRequestId
+      return false
+    }
+    if (this._isUnloading || requestId !== this._hubHistoryRequestId) return false
+    const list = res.data?.list || []
+    const raw = mapHistoryVosToMessages([...list].reverse())
+    const total = res.data?.total || 0
+    if (source) {
+      raw.forEach((item) => { if (item.msgKey) this._hardwareMsgKeys.add(item.msgKey) })
+      source.page = page
+      source.more = list.length > 0 && page * 40 < total
+      source.oldest = Math.min(source.oldest, ...raw.map((item) => item.sentAtMs || Infinity))
+    } else {
+      this._hubAppHistoryOldestMs = Math.min(this._hubAppHistoryOldestMs, ...raw.map((item) => item.sentAtMs || Infinity))
+      this._hubHistoryTotal = list.length ? total : 0
+      this.setData({ historyPageNo: page })
+    }
+    const existing = new Set(this._hubWorkingMessages().map((item) => item.msgKey))
+    this._hubFullTimeline = stripTimeMessages(this._withHubResultMessages(sortConversationByTime([
+      ...raw.filter((item) => !existing.has(item.msgKey)), ...this._hubWorkingMessages(),
+    ])))
+    return list.length > 0
+  },
+
+  async _revealHubHistoryDay(target = '', requestedDay = 0) {
+    if (this._loadingMoreLock || this.data.historyLoading) return
+    this._loadingMoreLock = true
+    const requestId = ++this._hubHistoryRequestId
+    this.setData({ loadingMoreHistory: true })
+    try {
+      const hasAppMore = () => this.data.historyPageNo * 40 < this._hubHistoryTotal
+      let day = requestedDay
+      const before = this._hubViewingHistory ? this._hubHistoryStartMs : Infinity
+      while (!this._isUnloading && requestId === this._hubHistoryRequestId) {
+        const full = this._hubWorkingMessages()
+        const found = target ? full.find((item) => item.msgKey === target) : null
+        day = requestedDay || (target ? historyDayStart(found?.sentAtMs) : previousHistoryDay(full, before))
+        const oldest = this._hubAppHistoryOldestMs
+        if (hasAppMore() && (!day || oldest >= day)) {
+          await this._fetchHubHistoryPage()
+          continue
+        }
+        const mirror = this._hubMirrorHistory
+        if (mirror?.more && (!day || mirror.oldest >= day)) {
+          await this._fetchHubHistoryPage(true)
+          continue
+        }
+        break
+      }
+      if (this._isUnloading || requestId !== this._hubHistoryRequestId) return
+      if (!day) {
+        if (target) wx.showToast({ title: '未找到对应历史对话', icon: 'none' })
+        return
+      }
+      this._hubViewingHistory = true
+      this._hubHistoryStartMs = day
+      this._hubHistoryEndMs = Infinity
+      this._publishHubMessages(this._hubWorkingMessages(), { scrollToId: '' }, () => {
+        const visible = this.data.messages as ChatMessage[]
+        // 上拉：停在新窗口开头，让更早的对话出现在顶部、后面的对话把屏幕填满。
+        // 若滚回首屏锚点，新历史在可视区上方，首屏那几条顶在上面，下面就是整屏空白。
+        // 展开指定消息：才滚到目标，后面的对话仍留在下面。
+        let scrollIndex = 0
+        if (target) {
+          scrollIndex = Math.max(0, visible.findIndex((item) => item.msgKey === target))
+        } else if (requestedDay) {
+          const hardwareKey = visible.find((item) => this._hardwareMsgKeys.has(item.msgKey || ''))?.msgKey
+          scrollIndex = Math.max(0, visible.findIndex((item) => item.msgKey === hardwareKey))
+        }
+        this.setData({ scrollToId: `msg-${scrollIndex}` })
+      })
+    } catch (error) {
+      if (requestId === this._hubHistoryRequestId && !this._isUnloading) {
+        wx.showToast({ title: '历史加载失败，请重试', icon: 'none' })
+      }
+    } finally {
+      this._loadingMoreLock = false
+      this._hubHistoryRevealBlockedUntil = Date.now() + 800
+      this.setData({ loadingMoreHistory: false })
+    }
+  },
+
   /** 上滑到顶部时加载更早的历史消息 */
   async onScrollToUpper() {
     if (this.data.type !== 'genie') return
     if (this.data.historyLoading || !this._allowHistoryPullMore) return
-    if (this.data.fromHub && !this._hubViewingHistory) {
-      if (Date.now() < this._hubHistoryRevealBlockedUntil) return
-      if (!this._hubHasLeftListTop) return
-      this._hubViewingHistory = true
-      const anchorKey = this._hubWindowStartKey
-      const full = this._hubWorkingMessages()
-      const anchorIdx = Math.max(0, full.findIndex((item) => item.msgKey === anchorKey))
-      this._publishHubMessages(full, {
-        loadingMoreHistory: false,
-        scrollToId: full.length ? `msg-${anchorIdx}` : '',
-      })
-      if (!(this.data.historyPageNo * 40 < this._hubHistoryTotal)) return
+    if (this.data.fromHub) {
+      if (!this._hubHistoryGestureReady || Date.now() < this._hubHistoryRevealBlockedUntil) return
+      this._hubHistoryGestureReady = false
+      await this._revealHubHistoryDay()
+      return
     }
     if (!this.data.hasMoreHistory) return
     if (this._loadingMoreLock) return
@@ -3136,10 +3345,22 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
           if (returned) {
             preserveScrollOnHistoryRefresh = true
             void this.refreshGenerationProgressCards()
+          }
+          if (!alreadyVisible && !this.data.genieSending && !this._activeSseTask && !this._activeAiStream) {
+            this._hubViewingHistory = false
+            this._hubHistoryStartMs = 0
+            this._hubHistoryEndMs = Infinity
             void this.refreshHubBootstrap()
           }
         }
         if (this.data.fromHub && (wasNeedLogin || this._hubNeedsRebootstrap)) {
+          if (!this.data.genieSending && !this._activeSseTask && !this._activeAiStream) {
+            this._hubViewingHistory = false
+            this._hubHistoryStartMs = 0
+            this._hubHistoryEndMs = Infinity
+            this._hubEntryBoundaryMs = Date.now()
+            this._hubPreambleDismissed = false
+          }
           this._hubNeedsRebootstrap = false
           void this.refreshHubBootstrap()
         }
@@ -3576,7 +3797,13 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   onHide() {
     const leavingForGenerationProgress = this._generationProgressNavigating
     this._pageVisible = false
-    if (this.data.fromHub) this._hubNeedsRebootstrap = true
+    if (this.data.fromHub) {
+      ++this._hubHistoryRequestId
+      this._hubHistoryTouching = false
+      this._hubNeedsRebootstrap = true
+      const handoff = this.data.hubHardwareHandoff
+      if (handoff) markHubTaskViewed(mirrorHandoffViewKey(handoff.sessionId, handoff.activityMs))
+    }
     if (this._onShowSetupTimer) {
       clearTimeout(this._onShowSetupTimer)
       this._onShowSetupTimer = 0
@@ -3972,9 +4199,9 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     try {
       const payload = await loadHubBootstrap()
       if (this._isUnloading) return
-      const nextHandoff = this._hubPreambleDismissed
+      const nextHandoff = this._hubPreambleDismissed || payload.entryState !== 'mirror_handoff'
         ? null
-        : (payload.hardwareHandoff || this.data.hubHardwareHandoff)
+        : payload.hardwareHandoff
       const hubPatch = {
         hubBootstrapLoading: false,
         hubBootstrapFailed: payload.composeFailed,
@@ -3993,7 +4220,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       }, () => {
         this._publishHubMessages(this._hubWorkingMessages())
         this._injectHubHardwareHandoffMessage(nextHandoff)
-        this._injectHubResultPreambleCard()
+        void this.refreshPreparation()
       })
     } catch (e) {
       console.error('[chat-detail] refreshHubBootstrap', e)
@@ -4005,6 +4232,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
         hubBootstrapLoading: false,
         hubBootstrapFailed: true,
         hubPreamble: null as HubPreamble | null,
+        hubPreviousRound: null as { summary: string; scrollTargetMsgKey: string } | null,
         hubHardwareHandoff: null as HardwareDialogueHandoff | null,
         hubDeviceStatus: failedStatus,
         hubDeviceLabel: hubDeviceStatusLabel(failedStatus),
@@ -4040,6 +4268,13 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     const seq = ++this._preparationRequest
     const saved = wx.getStorageSync(key) || {}
     if (saved.finished) { this.setData({ preparation: null }); return }
+    const establishedUser = isEstablishedHubUser(this._hubWorkingMessages())
+      || isEstablishedHubUser(readGenieMessagesCache()?.messages)
+    if (saved.skin && saved.product && establishedUser) {
+      wx.setStorageSync(key, { ...saved, seen: true, skin: true, product: true, finished: true })
+      this.setData({ preparation: null })
+      return
+    }
     const outcomes = await Promise.allSettled([
       TaskApi.hasCompletedSkinAnalysis(),
       SkincareCabinetApi.listProducts({ scope: 'in_cabinet', pageSize: 1 }),
@@ -4049,9 +4284,19 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     const productResponse = outcomes[1]
     if (skinResponse.status !== 'fulfilled' || productResponse.status !== 'fulfilled'
       || skinResponse.value.code !== 0 || productResponse.value.code !== 0) return
+    const establishedNow = isEstablishedHubUser(this._hubWorkingMessages())
+      || isEstablishedHubUser(readGenieMessagesCache()?.messages)
     const preparation = resolvePreparation(saved, skinResponse.value.data,
-      Boolean(productResponse.value.data?.list?.length), this.data.preparation?.expanded)
-    if (!preparation) return
+      Boolean(productResponse.value.data?.list?.length), this.data.preparation?.expanded, establishedNow)
+    if (!preparation) {
+      const skin = Boolean(saved.skin || skinResponse.value.data)
+      const product = Boolean(saved.product || productResponse.value.data?.list?.length)
+      if (skin && product && !saved.finished) {
+        wx.setStorageSync(key, { ...saved, seen: true, skin: true, product: true, finished: true })
+      }
+      if (this.data.preparation) this.setData({ preparation: null })
+      return
+    }
     wx.setStorageSync(key, { ...saved, seen: true, skin: preparation.skin, product: preparation.product })
     this.setData({ preparation })
     } catch (error) {
@@ -4090,24 +4335,29 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     wx.switchTab({ url: '/pages/skincare-cabinet/index' })
   },
 
-  toggleHubPreambleExpand() {
-    if (!this.data.hubPreamble?.expandable) return
-    this.setData({ hubPreambleExpanded: !this.data.hubPreambleExpanded }, () => {
-      this._scheduleMessageListViewportSync(0)
-    })
+  async toggleHubPreambleExpand() {
+    if (this.data.hubPreamble?.kind !== 'mirror_handoff') return
+    if (!this.data.hubHardwareHandoff) {
+      const preview = await fetchHardwareDialoguePreview()
+      if (!preview?.handoff) {
+        wx.showToast({ title: '历史加载失败，请重试', icon: 'none' })
+        return
+      }
+      this.setData({ hubHardwareHandoff: preview.handoff })
+    }
+    await this.toggleHubHardwareHandoffExpand()
   },
 
-  toggleHubHardwareHandoffExpand() {
-    if (!this.data.hubHardwareHandoff) return
-    this.setData({ hubHardwareHandoffExpanded: !this.data.hubHardwareHandoffExpanded }, () => {
-      this._scheduleMessageListViewportSync(0)
-    })
+  async toggleHubHardwareHandoffExpand() {
+    const handoff = this.data.hubHardwareHandoff
+    if (!handoff || this._loadingMoreLock) return
+    this._hubMirrorHistory = { sessionId: handoff.sessionId, page: 0, more: true, oldest: Infinity }
+    await this._revealHubHistoryDay('', historyDayStart(handoff.activityMs))
   },
 
   onHubPreamblePrimary() {
     const preamble = this.data.hubPreamble
     if (!preamble?.taskId) return
-    markHubTaskViewed(preamble.taskId)
     const url = String(preamble.detailUrl || '').trim()
     const action = preamble.openAction
     this._rememberHubCardReturn({
@@ -4125,10 +4375,30 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       reportId: preamble.renderViewId || preamble.contentId,
       interactive: true,
     })
-    this._dismissHubPreamble(true)
+    const markOpened = () => {
+      markHubTaskViewed(preamble.taskId, preamble.contentId, preamble.renderViewId)
+    }
+    if (hubResultSourceKind(preamble.taskType) === 'skin-analysis') {
+      this._forgetHubTempReturn()
+      markOpened()
+      const ids = [preamble.taskId, preamble.contentId, preamble.renderViewId].filter(Boolean)
+      const target = this._hubWorkingMessages().find((item) => (
+        item.role === 'hub_result'
+        && ids.some((id) => resultMatchesUnreadTask(item.hubResultCard, id))
+      ))
+      if (target?.msgKey && target.hubResultCard) {
+        void this._revealHubHistoryDay(target.msgKey).then(() => {
+          void this.openCompletedSkinAnalysis(target.hubResultCard as HubFunctionCardView, target.msgKey || '')
+        })
+        return
+      }
+      wx.showToast({ title: '可在历史对话中查看这次分析', icon: 'none' })
+      return
+    }
     if (action === 'switchTab' && url) {
       wx.switchTab({
         url,
+        success: markOpened,
         fail: () => {
           this._forgetHubTempReturn()
           wx.showToast({ title: '暂时无法打开', icon: 'none' })
@@ -4139,6 +4409,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     if (url) {
       wx.navigateTo({
         url,
+        success: markOpened,
         fail: () => {
           this._forgetHubTempReturn()
           wx.showToast({ title: '暂时无法打开', icon: 'none' })
@@ -4209,9 +4480,15 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     const msgKey = String(e.currentTarget.dataset.msgKey || '').trim()
     const taskId = String(e.currentTarget.dataset.taskId || '').trim()
     const reportId = String(e.currentTarget.dataset.reportId || '').trim()
-    const hostCard = (this.data.messages || []).find((item) => item.msgKey === msgKey)?.hubFunctionCard
+    const host = (this.data.messages || []).find((item) => item.msgKey === msgKey)
+    const hostCard = host?.hubFunctionCard
+    const hostResultCard = host?.hubResultCard
     if (hostCard?.cardKind === 'info' && !taskId && !reportId && msgKey) {
       this._setMessages((this._hubWorkingMessages()).filter((item) => item.msgKey !== msgKey))
+      return
+    }
+    if (isSkinAnalysisResultCard(hostResultCard)) {
+      void this.openCompletedSkinAnalysis(hostResultCard, msgKey)
       return
     }
     if (action === 'retry') {
@@ -4323,31 +4600,18 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     const expanded = messages.map((item) => item.msgKey === msgKey
       ? { ...item, hubResultCollapsed: false }
       : item)
-    this._hubViewingHistory = true
-    this._setMessages(expanded, { scrollToId: '' }, () => {
-      const viewIdx = (this.data.messages as ChatMessage[]).findIndex((item) => item.msgKey === msgKey)
-      this.setData({ scrollToId: viewIdx >= 0 ? `msg-${viewIdx}` : '' })
-    })
+    this._hubFullTimeline = expanded
+    void this._revealHubHistoryDay(msgKey)
   },
 
   onHubTurnSummaryTap(e: WechatMiniprogram.TouchEvent) {
     const target = String(e.currentTarget.dataset.target || '').trim()
-    const inView = (this.data.messages as ChatMessage[]).findIndex((m) => m.msgKey === target)
-    if (inView >= 0) {
-      this.setData({ scrollToId: '' }, () => {
-        this.setData({ scrollToId: `msg-${inView}` })
-      })
-      return
-    }
-    if (this._hubWorkingMessages().every((m) => m.msgKey !== target)) {
-      wx.showToast({ title: '暂时无法定位', icon: 'none' })
-      return
-    }
-    this._hubViewingHistory = true
-    this._publishHubMessages(this._hubWorkingMessages(), { scrollToId: '' }, () => {
-      const viewIdx = (this.data.messages as ChatMessage[]).findIndex((m) => m.msgKey === target)
-      this.setData({ scrollToId: viewIdx >= 0 ? `msg-${viewIdx}` : '' })
-    })
+    if (target) void this._revealHubHistoryDay(target)
+  },
+
+  onHubPreviousRoundTap() {
+    const target = String(this.data.hubPreviousRound?.scrollTargetMsgKey || '').trim()
+    if (target) void this._revealHubHistoryDay(target)
   },
 
   _hubTopicShiftPrefix(raw: ChatMessage[], text: string, forceFollowUp = false): ChatMessage[] {
@@ -4465,6 +4729,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
         url: `/pages/skin-diary-history-detail/index?historyRecordId=${encodeURIComponent(detailId)}${this._agentReturnQuery()}`,
         success: () => {
           wx.hideLoading()
+          this._markHubResultOpened(card)
           markCompletedProgressViewed(completedGenerationProgressViewKeys(card))
         },
         fail: (err) => {
@@ -4480,6 +4745,93 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       resetNavigationLock()
       console.error('[chat-detail][generation-progress] open completed skin diary failed', err)
       wx.showToast({ title: '暂时无法打开肌肤日记', icon: 'none' })
+    }
+  },
+
+  _skinAnalysisOpeningTaskIds: new Set<string>(),
+
+  _markHubResultOpened(card?: { taskId?: string; cardId?: string; reportId?: string; resultId?: string } | null) {
+    if (!card) return
+    markHubTaskViewed(...hubResultViewKeys(card as HubFunctionCardView))
+  },
+
+  _updateHubResultCard(
+    msgKey: string,
+    update: (card: HubFunctionCardView) => HubFunctionCardView,
+  ) {
+    if (!msgKey) return
+    const messages = this._hubWorkingMessages().map((message) => (
+      message.msgKey === msgKey && message.hubResultCard
+        ? { ...message, hubResultCard: update(message.hubResultCard) }
+        : message
+    ))
+    const current = messages.find((message) => message.msgKey === msgKey)?.hubResultCard
+    if (current) {
+      const cardKey = hubResultMessageKey(current)
+      this._serverHubCards = (this._serverHubCards || []).map((serverCard) => (
+        serverCard.cardKind === 'result' && hubResultMessageKey(serverCard) === cardKey ? current : serverCard
+      ))
+    }
+    this._hubFullTimeline = messages
+    this._setMessages(messages, undefined, () => this._scheduleMessageListViewportSync(0))
+  },
+
+  async openCompletedSkinAnalysis(card: HubFunctionCardView, msgKey: string) {
+    const taskId = String(card.taskId || '').trim()
+    if (!taskId) {
+      wx.showToast({ title: '暂时无法加载肤况分析', icon: 'none' })
+      return
+    }
+    if (card.skinAnalysisExpanded) {
+      this._updateHubResultCard(msgKey, (current) => ({
+        ...current,
+        skinAnalysisExpanded: false,
+        primaryLabel: '查看',
+      }))
+      return
+    }
+    if (card.skinAnalysisDetail) {
+      this._updateHubResultCard(msgKey, (current) => ({
+        ...current,
+        skinAnalysisExpanded: true,
+        primaryLabel: '收起',
+      }))
+      this._markHubResultOpened(card)
+      return
+    }
+    if (this._skinAnalysisOpeningTaskIds.has(taskId)) return
+    this._skinAnalysisOpeningTaskIds.add(taskId)
+    this._updateHubResultCard(msgKey, (current) => ({
+      ...current,
+      skinAnalysisLoading: true,
+      primaryLabel: '加载中…',
+    }))
+    try {
+      const response = await SkinAnalysisApi.getByTask(taskId)
+      const detail = response.code === 0 ? response.data : null
+      if (!detail) throw new Error('SKIN_ANALYSIS_UNAVAILABLE')
+      this._updateHubResultCard(msgKey, (current) => ({
+        ...current,
+        skinAnalysisLoading: false,
+        skinAnalysisExpanded: true,
+        skinAnalysisDetail: {
+          content: detail.content || current.body,
+          results: detail.results,
+          advice: detail.advice,
+        },
+        primaryLabel: '收起',
+      }))
+      this._markHubResultOpened(card)
+    } catch (err) {
+      console.error('[chat-detail][skin-analysis] open result failed', err)
+      this._updateHubResultCard(msgKey, (current) => ({
+        ...current,
+        skinAnalysisLoading: false,
+        primaryLabel: '查看',
+      }))
+      wx.showToast({ title: '暂时无法加载肤况分析', icon: 'none' })
+    } finally {
+      this._skinAnalysisOpeningTaskIds.delete(taskId)
     }
   },
 
@@ -4514,6 +4866,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
         url: `/pages/deep-report/index?reportId=${encodeURIComponent(detailId)}${this._agentReturnQuery()}`,
         success: () => {
           wx.hideLoading()
+          this._markHubResultOpened(card)
           markCompletedProgressViewed(completedGenerationProgressViewKeys(card))
         },
         fail: () => {
@@ -4532,7 +4885,16 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   },
 
   onGenerationProgressTap(e: WechatMiniprogram.TouchEvent) {
-    const kind = String(e.currentTarget.dataset.kind || '') as GenerationProgressKind
+    const rawKind = String(e.currentTarget.dataset.kind || '')
+    const msgKey = String(e.currentTarget.dataset.msgKey || '').trim()
+    if (rawKind === 'skin-analysis') {
+      const card = msgKey
+        ? (this.data.messages || []).find((item) => item.msgKey === msgKey)?.hubResultCard
+        : undefined
+      if (card) void this.openCompletedSkinAnalysis(card, msgKey)
+      return
+    }
+    const kind = rawKind as GenerationProgressKind
     if (kind !== 'deep-report' && kind !== 'skin-diary' && kind !== 'skincare-cabinet') return
     const card = this.data.fromHub
       ? this._resolveProgressCardFromTap(e)
@@ -4562,6 +4924,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
         setNextPageTrigger('chat_detail.result_card_click', 'page.cabinet_researched_products')
         wx.switchTab({
           url: '/pages/skincare-cabinet/product-list/index',
+          success: () => { this._markHubResultOpened(card) },
           fail: () => {
             try {
               wx.removeStorageSync(SKINCARE_PRODUCT_LIST_PENDING_SCOPE_STORAGE_KEY)

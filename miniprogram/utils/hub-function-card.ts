@@ -10,7 +10,7 @@ export interface HubDecisionOptionView {
 }
 
 export interface HubFunctionCardSource {
-  kind: 'deep-report' | 'skin-diary' | 'skincare-cabinet'
+  kind: 'deep-report' | 'skin-diary' | 'skin-analysis' | 'skincare-cabinet'
   /** Optional server-projected card type. Progress cards fall back to task/result. */
   cardKind?: HubFunctionCardKind
   /** Stable id for a card that is not backed by an external task. */
@@ -55,11 +55,20 @@ export interface HubFunctionCardView {
   taskId: string
   reportId: string
   resultId: string
+  /** 肤况分析不跳转独立页面，加载后直接在结果卡中展开。 */
+  skinAnalysisLoading?: boolean
+  skinAnalysisExpanded?: boolean
+  skinAnalysisDetail?: {
+    content: string
+    results: Array<{ label: string; value: string; color: string }>
+    advice: string
+  }
 }
 
 function sourceKindFromServer(value: unknown): HubFunctionCardSource['kind'] {
   const raw = String(value || '').trim()
   if (raw === 'deep_report' || raw === 'deep-report') return 'deep-report'
+  if (raw === 'skin_analysis' || raw === 'skin-analysis') return 'skin-analysis'
   if (raw === 'skincare_cabinet' || raw === 'skincare-cabinet') return 'skincare-cabinet'
   return 'skin-diary'
 }
@@ -109,10 +118,12 @@ function defaultBody(kind: HubFunctionCardSource['kind'], cardKind: HubFunctionC
   if (cardKind === 'result') {
     if (kind === 'deep-report') return '深度报告已生成，可查看完整内容。'
     if (kind === 'skin-diary') return '今日肌肤日记已生成，可查看肤况总结和护肤安排。'
+    if (kind === 'skin-analysis') return '本次肤况分析已完成，可查看肤况总结和护理建议。'
     return '资料整理完成，请确认是否加入护肤柜。'
   }
   if (kind === 'deep-report') return '正在生成深度报告，完成后可在这里查看。'
   if (kind === 'skin-diary') return '正在生成肌肤日记，完成后可在这里查看。'
+  if (kind === 'skin-analysis') return '正在分析肤况，完成后可在这里查看。'
   return '正在识别护肤品。'
 }
 
@@ -339,6 +350,343 @@ export function splitHubFunctionCards(views: HubFunctionCardView[] | undefined):
 export function hubResultMessageKey(card: HubFunctionCardView): string {
   const id = card.cardId || card.taskId || card.reportId || card.resultId || 'latest'
   return `hub-result-${card.sourceKind}-${id}`
+}
+
+const HUB_RESULT_SOURCE_KINDS: HubFunctionCardView['sourceKind'][] = [
+  'skin-analysis',
+  'deep-report',
+  'skin-diary',
+  'skincare-cabinet',
+]
+
+function addHubResultToken(tokens: Set<string>, value: unknown) {
+  const text = String(value || '').trim()
+  if (!text || text === 'latest') return
+  tokens.add(text)
+  const taskMatch = text.match(/(?:^|:)task:(.+)$/)
+  if (taskMatch?.[1]) tokens.add(String(taskMatch[1]).trim())
+}
+
+export function hubResultIdentityTokens(card?: HubFunctionCardView | null): Set<string> {
+  const tokens = new Set<string>()
+  if (!card) return tokens
+  addHubResultToken(tokens, card.cardId)
+  addHubResultToken(tokens, card.taskId)
+  addHubResultToken(tokens, hubProcessTaskId(card))
+  addHubResultToken(tokens, card.reportId)
+  addHubResultToken(tokens, card.resultId)
+  return tokens
+}
+
+export function parseHubResultMessageKey(msgKey?: string): {
+  sourceKind: HubFunctionCardView['sourceKind']
+  id: string
+} | null {
+  const raw = String(msgKey || '')
+  if (!raw.startsWith('hub-result-')) return null
+  const rest = raw.slice('hub-result-'.length)
+  const sourceKind = HUB_RESULT_SOURCE_KINDS.find((kind) => rest === kind || rest.startsWith(`${kind}-`))
+  if (!sourceKind) return null
+  const id = rest.slice(sourceKind.length).replace(/^-/, '')
+  return { sourceKind, id }
+}
+
+function hubResultSourceKindOf(item: {
+  role?: string
+  msgKey?: string
+  hubResultCard?: HubFunctionCardView
+}): HubFunctionCardView['sourceKind'] | '' {
+  const fromCard = item.hubResultCard?.sourceKind
+  if (fromCard) return fromCard
+  return parseHubResultMessageKey(item.msgKey)?.sourceKind || ''
+}
+
+export function hubResultCardsMatch(
+  left?: HubFunctionCardView | null,
+  right?: HubFunctionCardView | null,
+): boolean {
+  if (!left || !right || left.sourceKind !== right.sourceKind) return false
+  const leftTokens = hubResultIdentityTokens(left)
+  const rightTokens = hubResultIdentityTokens(right)
+  if (!leftTokens.size || !rightTokens.size) return false
+  for (const token of leftTokens) {
+    if (rightTokens.has(token)) return true
+  }
+  return false
+}
+
+function hubResultRowsMatch(
+  left: { role?: string; msgKey?: string; hubResultCard?: HubFunctionCardView },
+  right: { role?: string; msgKey?: string; hubResultCard?: HubFunctionCardView },
+): boolean {
+  if (left.role !== 'hub_result' || right.role !== 'hub_result') return false
+  if (left.msgKey && right.msgKey && left.msgKey === right.msgKey) return true
+  if (left.hubResultCard && right.hubResultCard && hubResultCardsMatch(left.hubResultCard, right.hubResultCard)) {
+    return true
+  }
+  const leftParsed = parseHubResultMessageKey(left.msgKey)
+  const rightParsed = parseHubResultMessageKey(right.msgKey)
+  if (leftParsed && right.hubResultCard) {
+    const tokens = hubResultIdentityTokens(right.hubResultCard)
+    if (leftParsed.sourceKind === right.hubResultCard.sourceKind && leftParsed.id && tokens.has(leftParsed.id)) {
+      return true
+    }
+  }
+  if (rightParsed && left.hubResultCard) {
+    const tokens = hubResultIdentityTokens(left.hubResultCard)
+    if (rightParsed.sourceKind === left.hubResultCard.sourceKind && rightParsed.id && tokens.has(rightParsed.id)) {
+      return true
+    }
+  }
+  return false
+}
+
+function isGenericResultBody(kind: HubFunctionCardView['sourceKind'], body: string): boolean {
+  const text = String(body || '').trim()
+  return !text || text === defaultBody(kind, 'result')
+}
+
+function preferHubResultCard(
+  current: HubFunctionCardView,
+  incoming: HubFunctionCardView,
+): HubFunctionCardView {
+  if ((incoming.revision || 0) > (current.revision || 0)) {
+    return {
+      ...incoming,
+      cardId: incoming.cardId || current.cardId,
+      taskId: incoming.taskId || current.taskId,
+      reportId: incoming.reportId || current.reportId,
+      resultId: incoming.resultId || current.resultId,
+    }
+  }
+  const currentBody = String(current.body || '').trim()
+  const incomingBody = String(incoming.body || '').trim()
+  const currentGeneric = isGenericResultBody(current.sourceKind, currentBody)
+  const incomingGeneric = isGenericResultBody(incoming.sourceKind, incomingBody)
+  const body = (!incomingGeneric && (currentGeneric || incomingBody.length > currentBody.length))
+    ? incomingBody
+    : (currentBody || incomingBody)
+  const winner = current.fromServer && !incoming.fromServer ? current : (incoming.fromServer && !current.fromServer ? incoming : current)
+  return {
+    ...winner,
+    body,
+    title: String(winner.title || '').trim() || String((winner === current ? incoming : current).title || '').trim(),
+    cardId: current.cardId || incoming.cardId,
+    taskId: current.taskId || incoming.taskId,
+    reportId: current.reportId || incoming.reportId,
+    resultId: current.resultId || incoming.resultId,
+    fromServer: Boolean(current.fromServer || incoming.fromServer),
+    revision: Math.max(current.revision || 0, incoming.revision || 0),
+  }
+}
+
+export function dedupeHubResultCards(cards: HubFunctionCardView[] | undefined): HubFunctionCardView[] {
+  const list: HubFunctionCardView[] = []
+  for (const card of cards || []) {
+    if (card.cardKind !== 'result') continue
+    const idx = list.findIndex((item) => hubResultCardsMatch(item, card))
+    if (idx < 0) list.push(card)
+    else list[idx] = preferHubResultCard(list[idx], card)
+  }
+  return list
+}
+
+function findHubResultMessageIndex<T extends {
+  role?: string
+  msgKey?: string
+  hubResultCard?: HubFunctionCardView
+}>(list: T[], card: HubFunctionCardView): number {
+  const key = hubResultMessageKey(card)
+  const byKey = list.findIndex((item) => item.msgKey === key)
+  if (byKey >= 0) return byKey
+  return list.findIndex((item) => (
+    item.role === 'hub_result' && hubResultRowsMatch(item, {
+      role: 'hub_result',
+      msgKey: key,
+      hubResultCard: card,
+    })
+  ))
+}
+
+function findCoveredProcessMessageIndex<T extends {
+  role?: string
+  hubFunctionCard?: HubFunctionCardView
+}>(list: T[], card: HubFunctionCardView): number {
+  return list.findIndex((item) => (
+    item.role === 'hub_card'
+    && item.hubFunctionCard
+    && hubResultCoversProcess(card, item.hubFunctionCard)
+  ))
+}
+
+function mergeHubResultRows<T extends {
+  role?: string
+  msgKey?: string
+  sentAtMs?: number
+  content?: string
+  hubResultCard?: HubFunctionCardView
+  hubResultCollapsed?: boolean
+}>(current: T, incoming: T): T {
+  const currentCard = current.hubResultCard
+  const incomingCard = incoming.hubResultCard
+  const card = currentCard && incomingCard
+    ? preferHubResultCard(currentCard, incomingCard)
+    : (incomingCard || currentCard)
+  const currentMs = Number(current.sentAtMs) || 0
+  const incomingMs = Number(incoming.sentAtMs) || 0
+  const sentAtMs = currentMs > 0 && incomingMs > 0
+    ? Math.min(currentMs, incomingMs)
+    : (currentMs || incomingMs)
+  return {
+    ...current,
+    ...incoming,
+    ...current,
+    role: 'hub_result',
+    msgKey: current.msgKey || incoming.msgKey,
+    sentAtMs,
+    content: card?.body || current.content || incoming.content,
+    hubResultCard: card,
+    hubResultCollapsed: current.hubResultCollapsed ?? incoming.hubResultCollapsed,
+  }
+}
+
+export function collapseDuplicateHubResultMessages<T extends {
+  role?: string
+  msgKey?: string
+  sentAtMs?: number
+  content?: string
+  hubResultCard?: HubFunctionCardView
+  hubResultCollapsed?: boolean
+}>(messages: T[] | undefined): T[] {
+  const kept: T[] = []
+  for (const item of messages || []) {
+    if (item.role !== 'hub_result') {
+      kept.push(item)
+      continue
+    }
+    const idx = kept.findIndex((row) => hubResultRowsMatch(row, item))
+    if (idx < 0) kept.push(item)
+    else kept[idx] = mergeHubResultRows(kept[idx], item)
+  }
+  return kept
+}
+
+function hubResultDisplayQuality<T extends {
+  hubResultCard?: HubFunctionCardView & {
+    skinAnalysisDetail?: unknown
+    skinAnalysisExpanded?: boolean
+  }
+  content?: string
+}>(item: T): number {
+  const card = item.hubResultCard
+  if (!card) return 0
+  let score = 0
+  if (card.skinAnalysisDetail) score += 100
+  if (card.skinAnalysisExpanded) score += 20
+  if (card.fromServer) score += 8
+  score += String(card.body || item.content || '').trim().length
+  return score
+}
+
+/**
+ * 同一功能（肤况分析/日记/报告）在当前窗口只展示一张。
+ * 多条投影、未读前置卡、查看后回灌都会把同一种结果叠在一起。
+ */
+export function keepLatestHubResultPerKind<T extends {
+  role?: string
+  msgKey?: string
+  sentAtMs?: number
+  content?: string
+  hubResultCard?: HubFunctionCardView
+}>(messages: T[] | undefined): T[] {
+  const list = [...(messages || [])]
+  const chosen = new Map<string, number>()
+  list.forEach((item, index) => {
+    if (item.role !== 'hub_result') return
+    const kind = hubResultSourceKindOf(item)
+    if (!kind) return
+    const prev = chosen.get(kind)
+    if (prev == null) {
+      chosen.set(kind, index)
+      return
+    }
+    const prevScore = hubResultDisplayQuality(list[prev])
+    const nextScore = hubResultDisplayQuality(item)
+    if (nextScore > prevScore) chosen.set(kind, index)
+  })
+  const keep = new Set(chosen.values())
+  return list.filter((item, index) => item.role !== 'hub_result' || keep.has(index))
+}
+
+export function hubResultViewKeys(card?: HubFunctionCardView | null): string[] {
+  if (!card) return []
+  const keys: string[] = []
+  const seen = new Set<string>()
+  const add = (value: unknown) => {
+    const key = String(value || '').trim()
+    if (!key || key === 'latest' || seen.has(key)) return
+    seen.add(key)
+    keys.push(key)
+  }
+  add(card.taskId)
+  add(card.cardId)
+  add(card.reportId)
+  add(card.resultId)
+  hubResultIdentityTokens(card).forEach(add)
+  return keys
+}
+
+export function isHubResultViewed(
+  card: HubFunctionCardView | null | undefined,
+  viewed: Iterable<string>,
+): boolean {
+  const viewedSet = viewed instanceof Set ? viewed : new Set(Array.from(viewed).filter(Boolean))
+  return hubResultViewKeys(card).some((key) => viewedSet.has(key))
+}
+
+export function resultMatchesUnreadTask(
+  card: HubFunctionCardView | null | undefined,
+  unreadTaskId: string,
+): boolean {
+  const id = String(unreadTaskId || '').trim()
+  if (!id || !card) return false
+  return hubResultViewKeys(card).includes(id)
+}
+
+/**
+ * 进页首屏：三种状态互斥，结果卡不进这条列表。
+ * - 查看历史：原样返回，历史里的结果卡停在原来的时间
+ * - 日常 / 镜端承接 / 结果完成后进入：历史结果和换题条都不出现在首屏
+ *   「结果完成后进入」的未读卡是页头前置，不是时间轴上的新消息
+ */
+export function selectHubFirstScreenMessages<T extends {
+  role?: string
+  msgKey?: string
+  sentAtMs?: number
+  hubResultCard?: HubFunctionCardView
+  hubFunctionCard?: { cardKind?: string }
+}>(input: {
+  timeline: T[]
+  currentRound: T[]
+  viewingHistory: boolean
+  entryState: string
+  unreadTaskId: string
+  viewedTaskIds: string[]
+  entryBoundaryMs: number
+}): T[] {
+  if (input.viewingHistory) return input.currentRound
+  void input.timeline
+  void input.entryState
+  void input.unreadTaskId
+  void input.viewedTaskIds
+  return input.currentRound.filter((item) => {
+    if (item.role === 'hub_result') return false
+    if (item.role === 'hub_turn') return false
+    if (item.role === 'hub_card' && item.hubFunctionCard?.cardKind === 'task') return true
+    if (String(item.msgKey || '').startsWith('hub-hardware-handoff:')) return true
+    if (String(item.msgKey || '') === 'hub-daily-greeting') return true
+    return (Number(item.sentAtMs) || 0) > input.entryBoundaryMs
+  })
 }
 
 export function hubProcessTaskId(card: HubFunctionCardView): string {
@@ -594,23 +942,61 @@ export function upsertHubResultMessages<T extends {
   resultCards: HubFunctionCardView[],
   now = Date.now(),
 ): T[] {
-  const list = [...(messages || [])]
-  for (const card of resultCards) {
-    const key = hubResultMessageKey(card)
-    const idx = list.findIndex((item) => item.msgKey === key)
+  const list = collapseDuplicateHubResultMessages(messages)
+  for (const card of dedupeHubResultCards(resultCards)) {
+    const idx = findHubResultMessageIndex(list, card)
     const previous = idx >= 0 ? list[idx].hubResultCard : undefined
     if (previous?.revision && previous.revision >= (card.revision || 0)) continue
-    const row = {
-      ...(idx >= 0 ? list[idx] : {}),
+    if (idx >= 0) {
+      if (previous?.fromServer && !card.fromServer) {
+        list[idx] = {
+          ...list[idx],
+          hubResultCard: {
+            ...previous,
+            cardId: previous.cardId || card.cardId,
+            taskId: previous.taskId || card.taskId,
+            reportId: previous.reportId || card.reportId,
+            resultId: previous.resultId || card.resultId,
+          },
+        }
+        continue
+      }
+      const mergedCard = previous ? preferHubResultCard(previous, card) : card
+      list[idx] = {
+        ...list[idx],
+        role: 'hub_result',
+        msgKey: list[idx].msgKey || hubResultMessageKey(mergedCard),
+        sentAtMs: list[idx].sentAtMs,
+        content: mergedCard.body,
+        hubResultCard: mergedCard,
+        hubResultCollapsed: list[idx].hubResultCollapsed,
+      } as T
+      continue
+    }
+    const processIdx = findCoveredProcessMessageIndex(list, card)
+    if (processIdx >= 0) {
+      const processRow = list[processIdx]
+      list[processIdx] = {
+        ...processRow,
+        role: 'hub_result',
+        msgKey: hubResultMessageKey(card),
+        sentAtMs: processRow.sentAtMs,
+        content: card.body,
+        hubResultCard: card,
+        hubFunctionCard: undefined,
+        hubResultCollapsed: Boolean(card.variant && card.variant !== 'default'),
+      } as T
+      continue
+    }
+    if (!card.fromServer) continue
+    list.push({
       role: 'hub_result',
-      msgKey: key,
-      sentAtMs: idx >= 0 ? (list[idx].sentAtMs || now) : now,
+      msgKey: hubResultMessageKey(card),
+      sentAtMs: now,
       content: card.body,
       hubResultCard: card,
-      hubResultCollapsed: idx >= 0 ? list[idx].hubResultCollapsed : Boolean(card.variant && card.variant !== 'default'),
-    } as T
-    if (idx >= 0) list[idx] = row
-    else list.push(row)
+      hubResultCollapsed: Boolean(card.variant && card.variant !== 'default'),
+    } as T)
   }
   return dropHubProcessMessagesCoveredByResults(list)
 }
@@ -703,25 +1089,42 @@ export function filterDurableHubHistoryMessages<T extends {
   return list.filter((item) => !isEphemeralHubProcessMessage(item))
 }
 
+function isLiveServerResultExtra<T extends {
+  role?: string
+  hubResultCard?: HubFunctionCardView
+}>(item: T): boolean {
+  const card = item.hubResultCard
+  if (item.role !== 'hub_result' || !card?.fromServer) return false
+  return Boolean(card.revision || card.cardId)
+}
+
 /**
- * 历史接口不含客户端结果卡/换题条。
- * 结果卡和换题摘要都要能回访，全量刷新时从本地时间轴补回。
+ * 历史接口不含换题条和尚未落库的实时结果卡。
+ * 进度查询/进页前置投影不得在全量刷新时贴回时间轴。
  */
-export function overlayHubClientMessages<T extends { role?: string; msgKey?: string }>(
+export function overlayHubClientMessages<T extends {
+  role?: string
+  msgKey?: string
+  hubResultCard?: HubFunctionCardView
+}>(
   nextMessages: T[] | undefined,
   previousMessages: T[] | undefined,
 ): T[] {
-  const next = (nextMessages || []).filter((item) => item.role !== 'time')
+  const next = collapseDuplicateHubResultMessages((nextMessages || []).filter((item) => item.role !== 'time'))
   const keys = new Set(next.map((item) => item.msgKey).filter(Boolean) as string[])
   const extra = (previousMessages || []).filter((item) => {
     if (
-      item.role !== 'hub_result'
-      && item.role !== 'hub_turn'
-      && !String(item.msgKey || '').startsWith('hub-hardware-handoff:')
-    ) return false
-    return Boolean(item.msgKey) && !keys.has(String(item.msgKey))
+      item.role === 'hub_turn'
+      || String(item.msgKey || '').startsWith('hub-hardware-handoff:')
+      || String(item.msgKey || '') === 'hub-daily-greeting'
+    ) {
+      return Boolean(item.msgKey) && !keys.has(String(item.msgKey))
+    }
+    if (!isLiveServerResultExtra(item)) return false
+    if (!item.msgKey || keys.has(String(item.msgKey))) return false
+    return !next.some((row) => hubResultRowsMatch(row, item))
   })
-  return [...next, ...extra]
+  return collapseDuplicateHubResultMessages([...next, ...extra])
 }
 
 export function mapGenerationProgressToHubFunctionCards(
