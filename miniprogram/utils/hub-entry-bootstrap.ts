@@ -12,6 +12,7 @@ import {
   hubDeviceStatusFromList,
   isFreshMirrorHandoff,
   readHubViewedTaskIds,
+  mirrorHandoffViewKey,
   resolveHubEntry,
   type HubDeviceStatus,
   type HubEntryResolveResult,
@@ -108,12 +109,15 @@ export async function loadHubBootstrap(): Promise<HubBootstrapPayload> {
       .catch(() => ({ failed: true, devices: [] as Array<{ status?: number }> })),
   ])
 
+  const mirrorViewed = readHubViewedTaskIds().includes(mirrorHandoffViewKey(
+    mirrorOutcome.handoff?.sessionId || '', mirrorOutcome.activityMs,
+  ))
   const resolved = resolveHubEntry({
     tasksOk: taskOutcome.ok,
     tasks: taskOutcome.tasks || [],
-    viewedTaskIds,
+    viewedTaskIds: [...viewedTaskIds, ...readHubViewedTaskIds()],
     mirrorOk: mirrorOutcome.ok,
-    mirrorPreview: mirrorOutcome.preview,
+    mirrorPreview: mirrorViewed ? '' : mirrorOutcome.preview,
     mirrorActivityMs: mirrorOutcome.activityMs,
     nowMs: Date.now(),
     dailyGreeting: HUB_DAILY_GREETING,
@@ -123,7 +127,8 @@ export async function loadHubBootstrap(): Promise<HubBootstrapPayload> {
     ...resolved,
     deviceStatus: hubDeviceStatusFromList(deviceOutcome.devices, deviceOutcome.failed),
     // 与原有 mirror_handoff 使用同一时效窗口；旧会话不应每次进 Agent 页都占首屏。
-    hardwareHandoff: isFreshMirrorHandoff(
+    // 三种进页互斥：只有当前就是镜端承接时，才把摘要挂到顶栏。
+    hardwareHandoff: resolved.entryState === 'mirror_handoff' && !mirrorViewed && isFreshMirrorHandoff(
       mirrorOutcome.preview,
       mirrorOutcome.activityMs,
       Date.now(),

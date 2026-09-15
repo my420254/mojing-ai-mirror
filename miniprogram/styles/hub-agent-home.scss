@@ -129,6 +129,17 @@
   margin-bottom: 6px;
 }
 
+.hub-preamble-fig__title {
+  position: relative;
+  z-index: 1;
+  display: block;
+  font-size: 15px;
+  font-weight: 700;
+  color: #302a2e;
+  line-height: 1.35;
+  margin-bottom: 6px;
+}
+
 .hub-preamble-fig__body {
   position: relative;
   z-index: 1;
@@ -426,26 +437,24 @@
   font-size: 14px;
 }
 
-.page--hub .hub-voice-btn,
 .page--hub .input-send-btn,
-.page--hub .input-send-btn--active,
-.page--hub .input-send-btn--thinking,
-.page--hub .input-send-btn--idle {
+.page--hub .input-send-btn--thinking {
   width: 26px;
   height: 26px;
   border-radius: 13px;
-  background: #efdce2;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
 }
 
-.page--hub .hub-voice-btn__glyph {
-  font-size: 16px;
-  color: #945f70;
-  line-height: 26px;
-  text-align: center;
+.page--hub .input-send-btn--idle {
+  background: #dcdcdc;
+}
+
+.page--hub .input-send-btn--active,
+.page--hub .input-send-btn--thinking {
+  background: #efdce2;
 }
 
 .page--hub .input-send-btn__arrow-img {

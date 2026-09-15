@@ -60,6 +60,33 @@ function isHardwareDialogueHandoffMsgKey(msgKey?: string): boolean {
   return String(msgKey || '').startsWith('hub-hardware-handoff:')
 }
 
+function isHubDailyGreetingMsgKey(msgKey?: string): boolean {
+  return String(msgKey || '') === 'hub-daily-greeting'
+}
+
+function isEphemeralHubChromeMsgKey(msgKey?: string): boolean {
+  return isHardwareDialogueHandoffMsgKey(msgKey) || isHubDailyGreetingMsgKey(msgKey)
+}
+
+function hubResultKeyParts(msgKey?: string): { kind: string; id: string } | null {
+  const raw = String(msgKey || '')
+  if (!raw.startsWith('hub-result-')) return null
+  const rest = raw.slice('hub-result-'.length)
+  const kinds = ['skin-analysis', 'deep-report', 'skin-diary', 'skincare-cabinet']
+  const kind = kinds.find((item) => rest === item || rest.startsWith(`${item}-`))
+  if (!kind) return null
+  return { kind, id: rest.slice(kind.length).replace(/^-/, '') }
+}
+
+function hubResultKeysOverlap(left?: string, right?: string): boolean {
+  if (left && right && left === right) return true
+  const a = hubResultKeyParts(left)
+  const b = hubResultKeyParts(right)
+  if (!a || !b || a.kind !== b.kind) return false
+  if (!a.id || !b.id || a.id === 'latest' || b.id === 'latest') return true
+  return a.id === b.id || a.id.includes(b.id) || b.id.includes(a.id)
+}
+
 export function isTopicShiftSend(
   userText: string,
   anchor: HubTurnAnchor | null,
@@ -134,6 +161,74 @@ export function hubTurnDisplayLabel(summary: string): string {
   return `上一轮：${clipTurnSummary(summary)}`
 }
 
+function messageMatchesUnreadTask<T extends {
+  role?: string
+  msgKey?: string
+  hubResultCard?: {
+    taskId?: string
+    cardId?: string
+    reportId?: string
+    resultId?: string
+  }
+}>(item: T, unreadTaskId: string): boolean {
+  const id = String(unreadTaskId || '').trim()
+  if (!id || item.role !== 'hub_result') return false
+  const card = item.hubResultCard
+  const keys = [
+    card?.taskId,
+    card?.cardId,
+    card?.reportId,
+    card?.resultId,
+    item.msgKey,
+  ]
+  return keys.some((key) => {
+    const text = String(key || '').trim()
+    return Boolean(text) && (text === id || text.endsWith(id) || text.includes(`:${id}`))
+  })
+}
+
+/** 结果完成后进入：上一轮入口是页头 chrome，不写进时间轴。 */
+export function resolvePreviousRoundChrome<T extends {
+  role?: string
+  msgKey?: string
+  content?: string
+  hubResultCard?: {
+    title?: string
+    taskId?: string
+    cardId?: string
+    reportId?: string
+    resultId?: string
+  }
+}>(
+  timeline: T[] | undefined,
+  unreadTaskId: string,
+  resultTitle: string,
+): HubTurnAnchor | null {
+  const full = stripTimeMessages(timeline)
+  let resultIndex = full.findIndex((item) => messageMatchesUnreadTask(item, unreadTaskId))
+  if (resultIndex < 0) {
+    for (let i = full.length - 1; i >= 0; i -= 1) {
+      if (full[i].role === 'hub_result') {
+        resultIndex = i
+        break
+      }
+    }
+  }
+  const search = resultIndex >= 0 ? full.slice(0, resultIndex) : full
+  const prior = [...search].reverse().find((item) => (
+    (item.role === 'user' || item.role === 'ai') && item.msgKey && !isEphemeralHubChromeMsgKey(item.msgKey)
+  ))
+  const target = prior?.msgKey || (resultIndex >= 0 ? full[resultIndex].msgKey : '') || ''
+  if (!target) return null
+  const title = String(resultTitle || '').trim()
+    || String(resultIndex >= 0 ? full[resultIndex].hubResultCard?.title : '')
+    || String(prior?.content || '').trim()
+  return {
+    summary: hubTurnDisplayLabel(title),
+    scrollTargetMsgKey: target,
+  }
+}
+
 function lastIndexOfRole(list: HubTurnListItem[], role: string): number {
   for (let i = list.length - 1; i >= 0; i -= 1) {
     if (list[i].role === role) return i
@@ -204,6 +299,7 @@ export function computeHubWindowStartIndex(
   const idx = list.findIndex((item) => item.msgKey === sticky)
   if (idx < 0) return natural
   // 镜端承接气泡要一直留在首屏，不能被稍后插入的结果卡把窗口推走。
+  if (isHubDailyGreetingMsgKey(sticky)) return idx
   if (isHardwareDialogueHandoffMsgKey(sticky)) {
     let start = idx
     for (let i = idx - 1; i >= 0; i -= 1) {
@@ -283,9 +379,13 @@ export function mergeHubConversation<T extends { role?: string; msgKey?: string 
     const extras = fullList.filter((item) => {
       const key = item.msgKey
       if (!key || nextKeys.has(key) || removed.has(key)) return false
-      return item.role === 'hub_turn'
-        || item.role === 'hub_result'
-        || isHardwareDialogueHandoffMsgKey(item.msgKey)
+      if (item.role === 'hub_turn' || isEphemeralHubChromeMsgKey(item.msgKey)) return true
+      if (item.role !== 'hub_result') return false
+      const card = (item as {
+        hubResultCard?: { fromServer?: boolean; revision?: number; cardId?: string }
+      }).hubResultCard
+      if (!card?.fromServer || !(card.revision || card.cardId)) return false
+      return !next.some((row) => row.role === 'hub_result' && hubResultKeysOverlap(row.msgKey, key))
     })
     return [...next, ...extras]
       .filter((item) => !item.msgKey || !removed.has(item.msgKey))
