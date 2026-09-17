@@ -1,3 +1,4 @@
+import { SkincareCabinetApi, type TodayProductItem } from '../../../api/skincare-cabinet'
 import SkinDiaryApi, {
   toHistoryListItem,
   type HistoryListItem,
@@ -16,6 +17,13 @@ interface TaskStepView {
   title: string
   usage: string
   effect: string
+  stepId: string
+  cabinetProductId: string
+  productName: string
+  productImage: string
+  availability: string
+  availabilityLabel: string
+  canOpenProduct: boolean
   focusArea: string
 }
 
@@ -47,6 +55,9 @@ interface PageData {
   showCheekFocus: boolean
   canGoPrevious: boolean
   canGoNext: boolean
+  productDetailVisible: boolean
+  productDetailId: string
+  linkageHint: string
   isFinished: boolean
 }
 
@@ -54,6 +65,13 @@ function normalizeSteps(steps: StepVO[]): TaskStepView[] {
   return [...steps]
     .sort((left, right) => left.order - right.order)
     .map((step) => ({
+      stepId: step.step_id || '',
+      cabinetProductId: step.cabinet_product_id || '',
+      productName: step.product_snapshot?.product_name || '',
+      productImage: step.product_snapshot?.commercial_image || '',
+      availability: step.cabinet_product_id ? 'unknown' : 'general_step',
+      availabilityLabel: step.cabinet_product_id ? '正在核对产品状态' : '',
+      canOpenProduct: false,
       order: step.order,
       title: step.title || '温和护理',
       usage: step.usage || '取适量产品，避开不适区域后轻柔带开。',
@@ -63,6 +81,7 @@ function normalizeSteps(steps: StepVO[]): TaskStepView[] {
 }
 
 Page({
+  linkageRequest: 0,
   data: {
     statusBarHeight: 0,
     headerRightInset: 110,
@@ -86,6 +105,7 @@ Page({
     showCheekFocus: false,
     canGoPrevious: false,
     canGoNext: false,
+    productDetailVisible: false, productDetailId: '', linkageHint: '',
     isFinished: false,
   } as PageData,
 
@@ -103,7 +123,7 @@ Page({
     })
 
     const pendingRecord = takePendingSkinDiaryHistoryRecord(historyRecordId)
-    if (pendingRecord) {
+    if (pendingRecord?.contentId) {
       this._applyRecord(pendingRecord, activeTab)
       return
     }
@@ -121,6 +141,7 @@ Page({
       if (response.code !== 0 || !response.data) throw new Error('skin diary record is unavailable')
       const record = toHistoryListItem({
         id: response.data.id || historyRecordId,
+        contentId: response.data.contentId,
         analyzedAt: response.data.analyzedAt,
         state: response.data.state,
         stateLabel: response.data.stateLabel,
@@ -140,6 +161,7 @@ Page({
   _applyRecord(record: HistoryListItem, activeTab: TabKey) {
     const preferredSteps = activeTab === 'morning' ? record.morningSteps : record.eveningSteps
     const fallbackSteps = activeTab === 'morning' ? record.eveningSteps : record.morningSteps
+    const resolvedTab = preferredSteps.length > 0 ? activeTab : activeTab === 'morning' ? 'evening' : 'morning'
     const taskSteps = normalizeSteps(preferredSteps.length > 0 ? preferredSteps : fallbackSteps)
     if (taskSteps.length === 0) {
       this._showError('本次检测暂未生成可执行的护理步骤。')
@@ -147,6 +169,8 @@ Page({
     }
     this.setData({
       viewState: 'success',
+      activeTab: resolvedTab,
+      taskTitle: resolvedTab === 'morning' ? '晨间护理' : '晚间护理',
       errorMessage: '',
       record,
       taskSteps,
@@ -154,7 +178,52 @@ Page({
       isFinished: false,
     })
     this._setCurrentStep(0)
+    void this._loadProductBindings()
   },
+
+  onShow() { if (this.data.record) void this._loadProductBindings() },
+  onUnload() { this.linkageRequest += 1 },
+
+  async _loadProductBindings() {
+    const record = this.data.record
+    const sequence = ++this.linkageRequest
+    if (!record?.contentId) {
+      this.setData({ linkageHint: '这份历史日记尚未提供产品关联信息' })
+      return
+    }
+    let rows: TodayProductItem[] = []
+    let hint = ''
+    try {
+      const response = await SkincareCabinetApi.getToday(record.diaryDate, record.contentId)
+      if (response.code !== 0 || response.data?.diaryId !== record.contentId) throw new Error('plan unavailable')
+      rows = this.data.activeTab === 'morning' ? response.data.morning : response.data.evening
+      if (response.data.planStatus === 'legacy_unlinked') hint = '历史方案未关联产品，仍可查看原护理说明'
+    } catch (_) { hint = '产品状态暂时无法核对，请稍后重试' }
+    if (sequence !== this.linkageRequest || this.data.record?.contentId !== record.contentId) return
+    const labels: Record<string, string> = {
+      available: '方案关联产品', paused: '已暂停使用，请调整本步产品', finished: '已用完，请调整本步产品',
+      unopened: '尚未开封', unconfirmed: '使用状态待确认', expired: '已过期，请勿继续使用',
+      missing: '产品已移除，原护理步骤仍保留', not_recorded: '产品尚未入柜', unknown: '产品状态暂不可用',
+    }
+    const taskSteps = this.data.taskSteps.map((step) => {
+      if (!step.cabinetProductId) return step
+      const row = rows.find((item) => item.stepId === step.stepId && item.cabinetProductId === step.cabinetProductId)
+      const availability = row?.availability || 'unknown'
+      return { ...step, availability, availabilityLabel: labels[availability] || '产品状态待核对',
+        productName: row?.product?.productName || step.productName || '关联护肤品',
+        productImage: row?.product?.commercialImg || row?.product?.userPhoto || step.productImage,
+        canOpenProduct: Boolean(row?.product) && availability !== 'missing',
+      }
+    })
+    this.setData({ taskSteps, linkageHint: hint, currentStep: taskSteps[this.data.currentStepIndex] || null })
+  },
+  onLinkedProductTap() {
+    const step = this.data.currentStep
+    if (!step?.canOpenProduct) return
+    this.setData({ productDetailVisible: true, productDetailId: step.cabinetProductId })
+  },
+  onProductDetailClose() { this.setData({ productDetailVisible: false, productDetailId: '' }) },
+  onProductUpdated() { void this._loadProductBindings() },
 
   _setCurrentStep(nextIndex: number) {
     const steps = this.data.taskSteps

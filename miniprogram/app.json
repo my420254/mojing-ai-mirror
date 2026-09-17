@@ -8,6 +8,7 @@
     "pages/profile/index",
     "pages/skincare-cabinet/index",
     "pages/skincare-cabinet/recognize/index",
+    "pages/skincare-cabinet/product-entry/index",
     "pages/skincare-cabinet/product-list/index",
     "pages/onboard/index",
     "pages/activate/index",
@@ -25,9 +26,6 @@
     "pages/device-manage/index",
     "pages/device-detail/index",
     "pages/flow-failure/index",
-    "pages/deep-report/index",
-    "pages/deep-report-overview/index",
-    "pages/deep-report-history/index",
     "pages/skin-diary-entry/index",
     "pages/skin-diary/calendar/index",
     "pages/skin-diary/detail/index",
@@ -70,6 +68,15 @@
       "root": "package-profile",
       "name": "profile",
       "pages": ["pages/settings/index", "pages/nickname-edit/index"]
+    },
+    {
+      "root": "package-report",
+      "name": "report",
+      "pages": [
+        "pages/deep-report/index",
+        "pages/deep-report-overview/index",
+        "pages/deep-report-history/index"
+      ]
     }
   ]
 }

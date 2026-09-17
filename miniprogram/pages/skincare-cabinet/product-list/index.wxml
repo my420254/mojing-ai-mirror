@@ -118,6 +118,7 @@
   </view>
 
   <product-detail-modal
+    id="product-detail-modal"
     visible="{{productDetailModalVisible}}"
     product-id="{{productDetailModalProductId}}"
     allow-cabinet-confirm="{{scope === 'researched_not_recorded'}}"

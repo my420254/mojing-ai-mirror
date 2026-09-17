@@ -2,6 +2,7 @@
   min-height: 100vh;
   padding-bottom: 72rpx;
   box-sizing: border-box;
+  color-scheme: light;
   background: #fffafb;
   color: #342d32;
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
@@ -121,10 +122,10 @@
 .detail-page__issue-card { margin-top: 20rpx; padding: 26rpx 28rpx; border-radius: 28rpx; background: #fff; }
 .detail-page__issue-name { margin-bottom: 16rpx; font-size: 22rpx; line-height: 32rpx; font-weight: 700; }
 .detail-page__issue-body { display: flex; align-items: stretch; gap: 20rpx; }
-.detail-page__issue-image-wrap { flex: 0 0 160rpx; width: 160rpx; height: 160rpx; border-radius: 20rpx; overflow: hidden; transition: opacity .15s ease, transform .15s ease; }
+.detail-page__issue-image-wrap { align-self: stretch; flex: 0 0 160rpx; width: 160rpx; min-height: 160rpx; border-radius: 20rpx; overflow: hidden; transition: opacity .15s ease, transform .15s ease; }
 .detail-page__issue-image-wrap:active { opacity: .82; transform: scale(.98); }
-.detail-page__issue-image { display: block; width: 160rpx; height: 160rpx; border-radius: 20rpx; }
-.detail-page__issue-image--placeholder { flex: 0 0 160rpx; background: linear-gradient(135deg, #f8e9ef, #e9f4ef); }
+.detail-page__issue-image { display: block; width: 100%; height: 100%; border-radius: 20rpx; }
+.detail-page__issue-image--placeholder { align-self: stretch; flex: 0 0 160rpx; width: 160rpx; min-height: 160rpx; height: auto; background: linear-gradient(135deg, #f8e9ef, #e9f4ef); }
 .detail-page__issue-copy { flex: 1; min-width: 0; }
 .detail-page__issue-heading { font-size: 21rpx; line-height: 30rpx; font-weight: 700; }
 .detail-page__issue-heading--care { margin-top: 14rpx; }

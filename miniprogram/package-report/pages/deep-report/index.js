@@ -1,6 +1,6 @@
-const { getLatestReport, getReport, markRead, getGrowthChart, regenerateReport } = require('../../services/deepreport')
-const { hasDeepReportContent } = require('../../utils/deep-report-payload')
-const { trackPageContentReady } = require('../../utils/behavior-tracker')
+const { getLatestReport, getReport, markRead, getGrowthChart, regenerateReport } = require('../../../services/deepreport')
+const { hasDeepReportContent } = require('../../../utils/deep-report-payload')
+const { trackPageContentReady } = require('../../../utils/behavior-tracker')
 
 const TAB_BG_STYLES = {
   overview: 'linear-gradient(180deg, #ffffff 0%, #ffffff 35%, #fffcf9 60%, #fdf6ee 80%, #faf0e8 100%)',
@@ -387,7 +387,7 @@ Page({
   },
 
   handleOpenHistory() {
-    wx.navigateTo({ url: '/pages/deep-report-history/index' })
+    wx.navigateTo({ url: '/package-report/pages/deep-report-history/index' })
   },
 
   /**
@@ -398,7 +398,7 @@ Page({
     if (!this.data.hasOverview) return
     const reportId = this._loadedReportId || ''
     if (!reportId) return
-    wx.navigateTo({ url: '/pages/deep-report-overview/index?reportId=' + reportId })
+    wx.navigateTo({ url: '/package-report/pages/deep-report-overview/index?reportId=' + reportId })
   },
 
   handleRegenerate(e) {

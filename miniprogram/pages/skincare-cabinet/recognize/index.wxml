@@ -30,7 +30,7 @@
   <cover-view class="recognize-page__footer" style="padding-bottom: {{safeAreaBottom}}px;">
     <cover-view class="recognize-page__hints">
       <cover-view class="recognize-page__hint-primary">对准产品正面或成分表 · 确保光线充足</cover-view>
-      <cover-view class="recognize-page__hint-secondary">自动识别品牌 · 成分 · 保质期批号</cover-view>
+      <cover-view class="recognize-page__hint-secondary">识别产品信息后，由你确认录入</cover-view>
     </cover-view>
     <cover-view class="recognize-page__toolbar">
       <cover-view class="recognize-page__tool-side" bindtap="onAlbum">

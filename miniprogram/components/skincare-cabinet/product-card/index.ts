@@ -1,4 +1,4 @@
-import { formatSkincareDateDisplay, type SkincareProductRespVO } from '../../../api/skincare-cabinet'
+import { formatSkincareDateDisplay, pickCabinetProductImages, type SkincareProductRespVO } from '../../../api/skincare-cabinet'
 
 /** 对齐 Figma 护肤柜主页 SquareProductCard 分类胶囊配色 */
 function categoryTagModFromName(cat: string): string {
@@ -25,6 +25,9 @@ function categoryTagModFromName(cat: string): string {
 
 Component({
   properties: {
+    vaultV4: { type: Boolean, value: false },
+    subtitle: { type: String, value: '' },
+    stateLabel: { type: String, value: '' },
     product: {
       type: Object,
       /** 未传入时为 undefined，避免 null 与小程序组件 property 类型不兼容 */
@@ -64,6 +67,10 @@ Component({
 
   data: {
     displayImage: '',
+    fallbackImage: '',
+    imageFailed: false,
+    expiryBadge: '',
+    visualTone: '',
     expiryLabel: '',
     showExpiry: false,
     categoryTagClass: '',
@@ -78,12 +85,15 @@ Component({
       if (!product) return
       wx.nextTick(() => {
         // 微信小程序 image 在真机不再支持 HTTP，强转 HTTPS；agent 端会写入 sina 等公网 http 链接
-        const displayImage = (product.commercialImg || product.userPhoto || '').replace(/^http:\/\//i, 'https://')
+        const { displayImage, fallbackImage } = pickCabinetProductImages({
+          commercialImg: product.commercialImg,
+          userPhoto: product.userPhoto,
+        })
         let expiryLabel = ''
         let showExpiry = false
 
         if (product.daysUntilExpiry != null && product.daysUntilExpiry <= 30) {
-          expiryLabel = product.daysUntilExpiry <= 0
+          expiryLabel = product.daysUntilExpiry < 0
             ? '已过期'
             : `还有${product.daysUntilExpiry}天过期`
           showExpiry = true
@@ -113,6 +123,11 @@ Component({
 
         this.setData({
           displayImage,
+          fallbackImage,
+          imageFailed: false,
+          visualTone: categoryTagModFromName(product.category || '').replace('category-tag--', ''),
+          expiryBadge: product.daysUntilExpiry == null || product.daysUntilExpiry > 30 ? ''
+            : product.daysUntilExpiry < 0 ? '已过期' : product.daysUntilExpiry === 0 ? '今日到期' : '临期',
           expiryLabel,
           showExpiry,
           categoryTagClass,
@@ -125,6 +140,14 @@ Component({
   },
 
   methods: {
+    onImageError() {
+      const fallbackImage = this.data.fallbackImage
+      if (fallbackImage && fallbackImage !== this.data.displayImage) {
+        this.setData({ displayImage: fallbackImage, fallbackImage: '' })
+        return
+      }
+      this.setData({ imageFailed: true, displayImage: '' })
+    },
     onTap() {
       if (this.properties.selectableMode) {
         this.triggerEvent('toggleselect', { product: this.properties.product })

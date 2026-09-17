@@ -73,7 +73,9 @@ export function collapseSkinDiaryRecordsByDate(records: HistoryListItem[]): Hist
 }
 
 /**
- * 首次进入优先选择本地当天的最新检测；当天没有记录时，从完整历史中选择真正最新的一条。
+ * 首次进入优先选择本地当天的最新检测；当天没有记录时，从完整历史中选择真正最新的一条，
+ * 并把日期控件停在该记录自己的日期。不能把“今天”设成选中日后再混入最近一次正文，
+ * 否则日期标题与左右切换都会和正在展示的记录错位。
  *
  * `/latest` 只应作为历史记录的补充来源，不能覆盖已加载历史中的时间排序；否则服务端
  * latest 投影滞后时，首页会固定展示旧记录。
@@ -90,5 +92,9 @@ export function pickInitialSkinDiaryRecord(
     return { record: todayRecord, context: 'today', selectedDate: todayKey }
   }
 
-  return { record: ordered[0], context: 'latest_fallback', selectedDate: todayKey }
+  return {
+    record: ordered[0],
+    context: 'latest_fallback',
+    selectedDate: ordered[0].diaryDate,
+  }
 }

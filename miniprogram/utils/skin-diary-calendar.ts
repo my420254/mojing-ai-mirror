@@ -92,7 +92,7 @@ export function compareDiaryDates(left: string, right: string): number {
 }
 
 /**
- * 按日记归属日期查找相邻记录；日期之间的空档会被直接跳过。
+ * 按日记归属日期查找最近一条有记录的日期；中间没有检测的日子直接跳过。
  * previous 返回严格早于当前日期且最接近的一条，next 返回严格晚于当前日期且最接近的一条。
  */
 export function findAdjacentSkinDiaryRecord(

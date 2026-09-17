@@ -2,7 +2,6 @@
  * 护肤柜 · 拍照识别 — 快门与 `pages/camera/index` 一致：`/assets/icons/camera-shutter.png` + cover-image
  * 拍/选图后跳转魔镜精灵（chat-detail type=genie）并自动以图片发送。
  */
-import { SKINCARE_RECOGNIZE_PENDING_IMAGE_KEY } from '../../../api/skincare-cabinet'
 import { getAccessToken } from '../../../utils/request'
 
 Page({
@@ -53,31 +52,15 @@ Page({
     })
   },
 
-  /** 写入待发送路径并进入魔镜精灵会话（由 chat-detail 消费并发图） */
   goToGenieWithImage(tempFilePath: string) {
-    if (!tempFilePath) return
-    if (!getAccessToken()) {
-      wx.showToast({ title: '请先登录后再识别产品', icon: 'none' })
-      return
-    }
-    try {
-      wx.setStorageSync(SKINCARE_RECOGNIZE_PENDING_IMAGE_KEY, tempFilePath)
-    } catch (e) {
-      console.error('[skincare-recognize] setStorageSync', e)
-      wx.showToast({ title: '暂存失败，请重试', icon: 'none' })
-      return
-    }
-    wx.switchTab({
-      url: '/pages/chat-detail/index',
-      fail: (err) => {
-        console.error('[skincare-recognize] switchTab chat-detail', err)
-        try {
-          wx.removeStorageSync(SKINCARE_RECOGNIZE_PENDING_IMAGE_KEY)
-        } catch {
-          /* ignore */
-        }
-        wx.showToast({ title: '无法打开魔镜精灵', icon: 'none' })
-      },
+    if (!getAccessToken()) { wx.showToast({ title: '请先登录后再识别产品', icon: 'none' }); return }
+    const url = `/pages/skincare-cabinet/product-entry/index?image=${encodeURIComponent(tempFilePath)}`
+    wx.redirectTo({
+      url,
+      fail: () => wx.navigateTo({
+        url,
+        fail: () => wx.showToast({ title: '无法打开识别页', icon: 'none' }),
+      }),
     })
   },
 

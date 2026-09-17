@@ -108,3 +108,4 @@ test('chunked WeChat response is not replayed from success.res.data', async () =
   assert.equal(done, 1)
   delete global.wx
 })
+

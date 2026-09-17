@@ -9,7 +9,7 @@
         <view class="nav-back">
           <image
             class="nav-back__icon"
-            src="../../assets/icons/nav-back-diag.svg"
+            src="../../../assets/icons/nav-back-diag.svg"
             mode="aspectFit"
           />
         </view>

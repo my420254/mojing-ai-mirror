@@ -2,7 +2,15 @@
  * 护肤柜 API —— HotGo `/api/mojing/skincare-cabinet*`
  * 页面内容保持不变，本文件只负责把 HotGo DTO 适配成现有页面使用的字段。
  */
-import request, { type RequestCustom } from '../utils/request'
+import request, { type RequestCustom, getAccessToken, getTenantId, HTTP_BASE_URL, HTTP_API_PATH, getNgrokInterstitialBypassHeaders, PLATFORM_HEADER, TERMINAL_WECHAT_MINI_PROGRAM } from '../utils/request'
+
+/** Stable across token refresh; account changes invalidate pending page work. */
+export function cabinetAccountKey(): string {
+  if (!getAccessToken()) return ''
+  const user = wx.getStorageSync('userInfo')
+  const id = user && typeof user === 'object' ? user.userId ?? user.id : undefined
+  return id == null ? getAccessToken() : String(id)
+}
 
 /** switchTab 不能带 query，从护肤柜首页点产品进「全部产品」时用本地存储传 id */
 export const SKINCARE_PRODUCT_LIST_FOCUS_ID_STORAGE_KEY = 'skincare_cabinet_pl_focus_product_id'
@@ -27,12 +35,19 @@ export interface RiskIngredientVO {
 }
 
 export interface SkincareProductRespVO {
-  id: number
+  id: string
   brand: string
   productName: string
   spec?: string
   category: string
-  usageStatus: 'using' | 'unopened' | 'finished'
+  usageStatus: 'using' | 'unopened' | 'paused' | 'finished'
+  usageStatusSource?: 'user_confirmed' | 'legacy_unknown' | 'unconfirmed'
+  usageConfirmedAt?: string
+  identityStatus?: 'confirmed' | 'unconfirmed'
+  inCabinet?: boolean
+  backupQuantity?: number | null
+  version: number
+  updatedAt?: string
   efficacyTags?: string[]
   coreIngredients?: string[]
   riskIngredients?: RiskIngredientVO[]
@@ -48,17 +63,33 @@ export interface SkincareProductRespVO {
 }
 
 export interface TodayProductItem {
+  stepId: string
   stepOrder: number
   stepTitle: string
-  product: SkincareProductRespVO
+  usage?: string
+  effect?: string
+  focusArea?: string
+  cabinetProductId?: string
+  productVersionAtGeneration?: number
+  selectionReason?: string
+  product: SkincareProductRespVO | null
+  availability: 'available' | 'general_step' | 'paused' | 'finished' | 'unopened' | 'not_recorded' | 'unconfirmed' | 'expired' | 'missing' | 'unknown'
+  changeStatus: 'unchanged' | 'changed' | 'unknown'
 }
 
 export interface TodayCustomRespVO {
-  diaryId: number | null
+  businessDate: string
+  timezone: string
+  planStatus: 'ready' | 'no_plan' | 'legacy_unlinked'
+  diaryId?: string
+  planVersion?: number
   diaryStateLabel: string | null
   morning: TodayProductItem[]
   evening: TodayProductItem[]
   hasPlacement: boolean
+  requiresReview: boolean
+  generation?: { status?: string; taskId?: string | null; errorCode?: string | null; retryable?: boolean }
+  warnings?: Array<{ code: string; retryable?: boolean }>
 }
 
 export interface CategoryRespVO {
@@ -67,6 +98,8 @@ export interface CategoryRespVO {
 }
 
 export interface ProductCreateReqVO {
+  backupQuantity?: number | null
+  clearFields?: string[]
   brand: string
   productName: string
   spec?: string
@@ -84,6 +117,10 @@ export interface ProductCreateReqVO {
 }
 
 export interface ProductUpdateReqVO {
+  expectedVersion: number
+  backupQuantity?: number | null
+  clearFields?: string[]
+  confirmInCabinet?: boolean
   brand?: string
   productName?: string
   spec?: string
@@ -190,16 +227,41 @@ export function skincareDateToPickerValue(raw: unknown): string {
   return ''
 }
 
-function normalizeProductId(raw: unknown): number {
-  const value = Number(raw)
-  return Number.isFinite(value) ? value : 0
+/** WeChat 真机 image 不加载 http；空值和占位字符串不当成图片。 */
+export function toHttpsImageUrl(value: unknown): string {
+  const url = String(value ?? '').trim()
+  if (!url || /^(null|undefined)$/i.test(url)) return ''
+  return url.replace(/^http:\/\//i, 'https://')
+}
+
+/** 确认录入优先用拍摄图；卡片/详情优先商业图，失败后再回退拍摄图。 */
+export function pickCabinetProductImages(input: {
+  preferred?: string
+  commercialImg?: string
+  userPhoto?: string
+}): { displayImage: string; fallbackImage: string } {
+  const preferred = toHttpsImageUrl(input.preferred) || String(input.preferred || '').trim()
+  const commercial = toHttpsImageUrl(input.commercialImg)
+  const userPhoto = toHttpsImageUrl(input.userPhoto)
+  const displayImage = preferred || commercial || userPhoto
+  const fallbackImage = [commercial, userPhoto].find((url) => url && url !== displayImage) || ''
+  return { displayImage, fallbackImage }
+}
+
+function normalizeProductId(raw: unknown): string {
+  // Reject already-rounded numeric IDs instead of opening a different product.
+  if (typeof raw === 'number' && !Number.isSafeInteger(raw)) return ''
+  const value = String(raw ?? '').trim()
+  return /^[1-9][0-9]*$/.test(value) ? value : ''
 }
 
 function normalizeProduct(raw: SkincareProductRespVO | null | undefined): SkincareProductRespVO | null {
   if (!raw) return null
+  if (!normalizeProductId(raw.id)) throw new Error('产品标识无效，请刷新后重试')
   return {
     ...raw,
     id: normalizeProductId(raw.id),
+    version: Number(raw.version ?? 0) || 0,
   }
 }
 
@@ -218,47 +280,71 @@ function normalizeProductList(raw: HotGoProductListDTO | null | undefined): Page
 // ---------------------------------------------------------------------------
 
 export const SkincareCabinetApi = {
-  /** POST /mojing/skincare-cabinet/products — 录入产品 */
-  createProduct(data: ProductCreateReqVO) {
+  getResearchProduct(taskId: string) {
     return request<SkincareProductRespVO>({
-      url: '/mojing/skincare-cabinet/products',
-      method: 'POST',
-      data: data as unknown as Record<string, unknown>,
-      custom: { showLoading: true, loadingMsg: '录入中' },
-    }).then((resp) => ({
-      ...resp,
-      data: normalizeProduct(resp.data)?.id || 0,
-    }))
+      url: `/mojing/skincare-cabinet/research/${encodeURIComponent(taskId)}/product`, method: 'GET',
+      custom: { showLoading: false, showError: false },
+    }).then(response => ({ ...response, data: response.code === 0 ? normalizeProduct(response.data) : null }))
   },
-
+  recognizeProduct(filePath: string): Promise<{ code: number; msg?: string; data: SkincareProductRespVO | null }> {
+    const token = getAccessToken()
+    if (!token) return Promise.reject(new Error('请先登录后再识别产品'))
+    return new Promise((resolve, reject) => {
+      wx.uploadFile({
+        url: `${HTTP_BASE_URL}${HTTP_API_PATH}/mojing/skincare-cabinet/recognize`,
+        name: 'file', filePath, timeout: 190000,
+        header: { ...getNgrokInterstitialBypassHeaders(), Authorization: token.startsWith('Bearer ') ? token : `Bearer ${token}`,
+          'tenant-id': getTenantId(), platform: PLATFORM_HEADER, terminal: String(TERMINAL_WECHAT_MINI_PROGRAM) },
+        success: (response) => {
+          try {
+            if (response.statusCode === 404) throw new Error('产品识别服务暂不可用，请稍后重试')
+            if (response.statusCode === 401 || response.statusCode === 403) throw new Error('登录已失效，请重新登录')
+            if (response.statusCode === 413) throw new Error('图片过大，请压缩后重新上传')
+            if (response.statusCode === 408 || response.statusCode === 504) throw new Error('产品资料查询超时，请重试')
+            if (response.statusCode < 200 || response.statusCode >= 300) throw new Error('产品识别服务暂不可用，请稍后重试')
+            let result: { code: number; msg?: string; message?: string; data?: SkincareProductRespVO }
+            try { result = JSON.parse(response.data) } catch (_) { throw new Error('产品识别服务响应异常，请重试') }
+            if (!result || typeof result !== 'object' || typeof result.code !== 'number') throw new Error('产品识别服务响应异常，请重试')
+            if (result.code !== 0) throw new Error(result.msg || result.message || '识别失败，请重试')
+            resolve({ ...result, data: normalizeProduct(result.data) })
+          } catch (error) { reject(error) }
+        }, fail: () => reject(new Error('图片上传失败，请检查网络后重试')),
+      })
+    })
+  },
   /** PATCH /mojing/skincare-cabinet/products/{id} — 更新产品 */
-  updateProduct(id: number, data: ProductUpdateReqVO) {
+  updateProduct(id: string, data: ProductUpdateReqVO, custom?: Partial<RequestCustom>) {
     return request<SkincareProductRespVO>({
       url: `/mojing/skincare-cabinet/products/${id}`,
       method: PATCH_METHOD,
-      data: data as unknown as Record<string, unknown>,
-      custom: { showLoading: true, loadingMsg: '更新中' },
+      data: { ...data, apiVersion: 2 } as unknown as Record<string, unknown>,
+      custom: { showLoading: true, loadingMsg: '更新中', ...(custom || {}) },
     }).then((resp) => ({
       ...resp,
-      data: resp.code === 0,
+      data: resp.code === 0 ? normalizeProduct(resp.data) : null,
     }))
   },
 
   /** POST /mojing/skincare-cabinet/products/{id}/confirm — 确认产品状态 */
-  confirmProduct(id: number, usageStatus: SkincareProductRespVO['usageStatus'] = 'finished') {
+  confirmProduct(id: string, usageStatus: SkincareProductRespVO['usageStatus'] = 'finished', expectedVersion = 0) {
     return request<SkincareProductRespVO>({
       url: `/mojing/skincare-cabinet/products/${id}/confirm`,
       method: 'POST',
-      data: { usageStatus },
+      data: { usageStatus, expectedVersion },
       custom: { showLoading: true, loadingMsg: '更新中' },
-    }).then((resp) => ({
-      ...resp,
-      data: resp.code === 0,
-    }))
+    }).then((resp) => {
+      const product = resp.code === 0 ? normalizeProduct(resp.data) : null
+      if (resp.code === 0 && (!product || product.id !== id || product.usageStatus !== usageStatus
+        || product.usageStatusSource !== 'user_confirmed' || product.version <= expectedVersion)) {
+        wx.showToast({ title: '状态尚未同步，请刷新后重试', icon: 'none' })
+        return { ...resp, code: 502, msg: '产品状态确认结果不完整', data: null }
+      }
+      return { ...resp, data: product }
+    })
   },
 
   /** DELETE /mojing/skincare-cabinet/products/{id} — 删除产品 */
-  deleteProduct(id: number) {
+  deleteProduct(id: string) {
     return request<{ deleted?: boolean }>({
       url: `/mojing/skincare-cabinet/products/${id}`,
       method: 'DELETE',
@@ -270,7 +356,7 @@ export const SkincareCabinetApi = {
   },
 
   /** GET /mojing/skincare-cabinet/products/{id} — 产品详情 */
-  getProduct(id: number, custom?: Partial<RequestCustom>) {
+  getProduct(id: string, custom?: Partial<RequestCustom>) {
     return request<SkincareProductRespVO>({
       url: `/mojing/skincare-cabinet/products/${id}`,
       method: 'GET',
@@ -321,10 +407,11 @@ export const SkincareCabinetApi = {
   },
 
   /** GET /mojing/skincare-cabinet/today — 今日定制 */
-  getToday() {
+  getToday(date?: string, diaryId?: string) {
     return request<TodayCustomRespVO>({
       url: '/mojing/skincare-cabinet/today',
       method: 'GET',
+      params: { date, diaryId },
       custom: { showLoading: false, showError: false },
       timeout: 30000,
     }).then((resp) => ({
@@ -332,10 +419,10 @@ export const SkincareCabinetApi = {
       data: resp.data ? {
         ...resp.data,
         morning: Array.isArray(resp.data.morning)
-          ? resp.data.morning.map((item) => ({ ...item, product: normalizeProduct(item.product) as SkincareProductRespVO }))
+          ? resp.data.morning.map((item) => ({ ...item, product: normalizeProduct(item.product) }))
           : [],
         evening: Array.isArray(resp.data.evening)
-          ? resp.data.evening.map((item) => ({ ...item, product: normalizeProduct(item.product) as SkincareProductRespVO }))
+          ? resp.data.evening.map((item) => ({ ...item, product: normalizeProduct(item.product) }))
           : [],
       } : resp.data,
     }))

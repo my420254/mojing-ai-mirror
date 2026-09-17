@@ -2,6 +2,7 @@
   min-height: 100vh;
   padding-bottom: calc(140rpx + env(safe-area-inset-bottom));
   box-sizing: border-box;
+  color-scheme: light;
   background: #fffafa;
   color: #3d3539;
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
@@ -76,3 +77,11 @@
 
 .task-page__footer-side--disabled { color: #bfb4b8; border-color: #eee3e7; }
 .task-page__footer-more { font-size: 23rpx; letter-spacing: 3rpx; }
+
+.task-page__linked-product { display:flex; align-items:center; gap:20rpx; padding:24rpx; border-radius:24rpx; background:#f6edf2; margin-bottom:24rpx; color:#ad8398; }
+.task-page__product-image { width:88rpx; height:88rpx; border-radius:16rpx; flex-shrink:0; }
+.task-page__product-copy { flex:1; }
+.task-page__product-name { display:block; color:#63515c; font-size:26rpx; }
+.task-page__product-state { display:block; color:#8b9e93; font-size:22rpx; margin-top:10rpx; }
+.task-page__product-state--warning { color:#b47983; }
+.task-page__linkage-hint { color:#ac919e; font-size:22rpx; padding:18rpx 0; }

@@ -1,4 +1,4 @@
-const { getReportList } = require('../../services/deepreport')
+const { getReportList } = require('../../../services/deepreport')
 
 const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六']
 
@@ -108,7 +108,7 @@ Page({
 
   handleCardTap(e: WechatMiniprogram.BaseEvent) {
     const reportId = (e.currentTarget.dataset as { reportId: string }).reportId
-    wx.navigateTo({ url: `/pages/deep-report/index?reportId=${reportId}` })
+    wx.navigateTo({ url: `/package-report/pages/deep-report/index?reportId=${reportId}` })
   },
 
   goBack() {

@@ -1,8 +1,18 @@
+<view wx:if="{{product && vaultV4}}" class="vault-card {{selected ? 'vault-card--selected' : ''}}" catchtap="onTap" catchlongpress="onLongPress">
+  <view class="vault-image vault-image--{{visualTone}}">
+    <image wx:if="{{displayImage && !imageFailed}}" class="vault-product-image" src="{{displayImage}}" mode="aspectFit" binderror="onImageError" />
+    <view wx:else class="vault-placeholder"><text>{{product.category || '护肤品'}}</text><text class="placeholder-caption">暂无图片</text></view>
+    <view wx:if="{{selectableMode}}" class="vault-select {{selected ? 'vault-select--on' : ''}}" catchtap="onSelectTap"><text wx:if="{{selected}}">✓</text></view>
+    <view wx:if="{{expiryBadge || stateLabel}}" class="vault-badge {{expiryBadge ? 'vault-badge--expiry' : ''}}">{{expiryBadge || stateLabel}}</view>
+  </view>
+  <text class="vault-subtitle">{{subtitle || product.brand}}</text>
+  <text class="vault-name">{{product.productName}}</text>
+</view>
 <view
   class="product-card {{compact ? 'compact' : ''}} {{cabinetHome ? 'cabinet-home' : ''}} {{productList ? 'product-list' : ''}} {{selectableMode ? 'product-card--selectable' : ''}} {{selected ? 'product-card--selected' : ''}} {{isFinished && productList ? 'product-card--finished' : ''}}"
-  wx:if="{{product}}"
-  bindtap="onTap"
-  bindlongpress="onLongPress"
+  wx:elif="{{product}}"
+  catchtap="onTap"
+  catchlongpress="onLongPress"
 >
   <view class="image-wrap">
     <!-- 产品图片 -->
@@ -10,9 +20,10 @@
       class="product-img {{compact ? 'compact-img' : ''}} {{cabinetHome ? 'cabinet-home-img' : ''}} {{productList ? 'product-list-img' : ''}}"
       src="{{displayImage}}"
       mode="aspectFill"
+      binderror="onImageError"
     />
 
-    <view class="select-dot {{selected ? 'select-dot--on' : ''}}" wx:if="{{productList && selectableMode}}" bindtap="onSelectTap">
+    <view class="select-dot {{selected ? 'select-dot--on' : ''}}" wx:if="{{productList && selectableMode}}" catchtap="onSelectTap">
       <text wx:if="{{selected}}" class="select-dot-check">✓</text>
     </view>
 

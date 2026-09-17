@@ -1,6 +1,6 @@
-// towxml 放在小程序源码根目录 miniprogram/towxml/，不走 npm 形式，所以用相对路径 require
+// towxml 放在分包 package-report/towxml/，避免撑爆主包 2MB 上限
 const towxml = require('../../towxml/index')
-const { getReportOverview } = require('../../services/deepreport')
+const { getReportOverview } = require('../../../services/deepreport')
 
 Page({
   data: {

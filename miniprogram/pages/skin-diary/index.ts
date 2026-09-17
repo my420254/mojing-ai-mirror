@@ -170,6 +170,15 @@ function formatDetectionTime(value: string | number | null | undefined): string 
   return `检测于 ${date.getMonth() + 1}月${date.getDate()}日 ${pad2(date.getHours())}:${pad2(date.getMinutes())}`
 }
 
+function diaryCopyForContext(diary: SkinDiaryRespVO, context: RecordContext): SkinDiaryRespVO {
+  if (context === 'today') return diary
+  return {
+    ...diary,
+    stateLabel: diary.stateLabel.replace(/今日/g, '当日'),
+    summary: diary.summary.replace(/今日/g, '当日'),
+  }
+}
+
 function toRecord(
   diary: SkinDiaryRespVO | null | undefined,
   fallbackId?: string | number,
@@ -178,6 +187,7 @@ function toRecord(
   if (!diary || recordId === undefined || recordId === null) return null
   return toHistoryListItem({
     id: recordId,
+    contentId: diary.contentId,
     analyzedAt: diary.analyzedAt,
     state: diary.state,
     stateLabel: diary.stateLabel,
@@ -226,8 +236,8 @@ function copyForContext(context: SkinDiaryHomeRecordContext, displayDate: string
   if (context === 'latest_fallback') {
     return {
       contextHint: `今天暂无肌肤日记，以下为${displayDate}的检测结果`,
-      planSectionTitle: '最近一次方案',
-      chipsSectionTitle: '最近一次具体问题',
+      planSectionTitle: '当日方案',
+      chipsSectionTitle: '当日具体问题',
     }
   }
   if (context === 'no_record') {
@@ -239,8 +249,8 @@ function copyForContext(context: SkinDiaryHomeRecordContext, displayDate: string
   }
   return {
     contextHint: `查看 ${displayDate} 的检测结果`,
-    planSectionTitle: '该次方案',
-    chipsSectionTitle: '该次具体问题',
+    planSectionTitle: '当日方案',
+    chipsSectionTitle: '当日具体问题',
   }
 }
 
@@ -456,11 +466,10 @@ Page({
         canGoNext: Boolean(findAdjacentSkinDiaryRecord(snapshot.records, selectedDate, 'next')),
       }
     }
-    const today = localDiaryDateKey()
     return {
-      // 完整历史尚未加载时保持可点击，由首次点击补齐快照后再给出精确边界。
+      // 完整历史尚未加载时，上一天先保持可点；后一天只在当前列表里已有更近记录时点亮。
       canGoPrevious: Boolean(selectedDate),
-      canGoNext: Boolean(selectedDate) && compareDiaryDates(selectedDate, today) < 0,
+      canGoNext: Boolean(findAdjacentSkinDiaryRecord(this._availableRecords, selectedDate, 'next')),
     }
   },
 
@@ -560,7 +569,7 @@ Page({
     this._availableRecords = availableRecords
     this._selectedDateKey = selectedDate
     this.setData({
-      diary,
+      diary: diaryCopyForContext(diary, resolvedContext),
       loading: false,
       error: '',
       recordContext: resolvedContext,
@@ -744,21 +753,12 @@ Page({
     if (selectedRecord) {
       if (
         this.data.selectedMode === 'record'
+        && this._selectedDateKey === diaryDate
         && String(selectedRecord.historyRecordId) === String(this._currentRecord?.historyRecordId)
       ) {
         return
       }
-      void this._fetchRecordForDisplay(selectedRecord, 'history', snapshot.records)
-      return
-    }
-    if (diaryDate === localDiaryDateKey() && snapshot.latestRecord) {
-      void this._fetchRecordForDisplay(
-        snapshot.latestRecord,
-        'latest_fallback',
-        snapshot.records,
-        undefined,
-        diaryDate,
-      )
+      void this._fetchRecordForDisplay(selectedRecord, 'history', snapshot.records, undefined, diaryDate)
       return
     }
     this._applyNoRecord(diaryDate)
@@ -777,17 +777,7 @@ Page({
     this._availableRecords = snapshot.records
     const selectedRecord = snapshot.recordsByDate[selection.diaryDate]
     if (selectedRecord) {
-      void this._fetchRecordForDisplay(selectedRecord, 'history', snapshot.records)
-      return
-    }
-    if (selection.diaryDate === localDiaryDateKey() && snapshot.latestRecord) {
-      void this._fetchRecordForDisplay(
-        snapshot.latestRecord,
-        'latest_fallback',
-        snapshot.records,
-        undefined,
-        selection.diaryDate,
-      )
+      void this._fetchRecordForDisplay(selectedRecord, 'history', snapshot.records, undefined, selection.diaryDate)
       return
     }
     this._applyNoRecord(selection.diaryDate)
