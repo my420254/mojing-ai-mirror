@@ -44,7 +44,7 @@ if TYPE_CHECKING:
     from Mojing.services.skincare_cabinet import SkincareCabinetServiceClient
     from Mojing.services.skin_processor import SkinProcessorProfileService
     from Mojing.services.skin_diary import SkinDiaryServiceClient
-    from Mojing.services.weather import BaiduWeatherService
+    from Mojing.services.weather import VolcengineWeatherSearchService
 
 
 _PROMPT_PATH = Path(__file__).parent / "prompt" / "system.md"
@@ -73,7 +73,7 @@ class SkinDiarySubagent(SubagentBase):
         image_repo: "ImageRepository | None" = None,
         runtime_task_repo: "RuntimeTaskRepository | None" = None,
         skincare_cabinet_repo: "SkincareCabinetServiceClient | None" = None,
-        weather_service: "BaiduWeatherService | None" = None,
+        weather_service: "VolcengineWeatherSearchService | None" = None,
         skin_diary_service: "SkinDiaryServiceClient | None" = None,
         skin_profile_repo: "SkinProcessorProfileService | None" = None,
         post_turn_effects: "PostTurnEffects | None" = None,
