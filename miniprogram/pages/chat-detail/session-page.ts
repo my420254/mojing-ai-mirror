@@ -4863,7 +4863,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       setNextPageTrigger('chat_detail.result_card_click', 'page.deep_report')
       this._rememberHubCardReturn(card)
       wx.navigateTo({
-        url: `/pages/deep-report/index?reportId=${encodeURIComponent(detailId)}${this._agentReturnQuery()}`,
+        url: `/package-report/pages/deep-report/index?reportId=${encodeURIComponent(detailId)}${this._agentReturnQuery()}`,
         success: () => {
           wx.hideLoading()
           this._markHubResultOpened(card)
@@ -6225,11 +6225,11 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   },
 
   handleOpenHistory() {
-    wx.navigateTo({ url: '/pages/deep-report-history/index' })
+    wx.navigateTo({ url: '/package-report/pages/deep-report-history/index' })
   },
 
   goFullReport() {
-    wx.navigateTo({ url: '/pages/deep-report/index' })
+    wx.navigateTo({ url: '/package-report/pages/deep-report/index' })
   },
 
   handleAddImage() {

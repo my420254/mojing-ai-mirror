@@ -208,7 +208,15 @@ export function hubDeviceStatusLabel(status: HubDeviceStatus): string {
 
 export function isMiniProgramPagePath(url: string): boolean {
   const trimmed = String(url || '').trim()
-  return trimmed.startsWith('/pages/')
+  return trimmed.startsWith('/pages/') || trimmed.startsWith('/package-')
+}
+
+/** 深度报告页已迁到分包；兼容任务详情里仍返回的旧主包路径。 */
+export function rewriteLegacyDeepReportPagePath(url: string): string {
+  return String(url || '').replace(
+    /^\/pages\/(deep-report(?:-overview|-history)?)\b/,
+    '/package-report/pages/$1',
+  )
 }
 
 export function formatHubRelativeTime(activityMs: number, nowMs: number): string {
@@ -236,7 +244,7 @@ export function resolveHubResultOpenTarget(task: {
   taskId?: string
 }): HubResultOpenTarget | null {
   const type = normalizeTaskType(String(task.taskType || ''))
-  const detail = String(task.detailUrl || '').trim()
+  const detail = rewriteLegacyDeepReportPagePath(String(task.detailUrl || '').trim())
   const id = String(task.renderViewId || task.contentId || task.taskId || '').trim()
   if (type === 'skincare_cabinet') {
     return { action: 'switchTab', url: '/pages/skincare-cabinet/index' }
@@ -253,7 +261,7 @@ export function resolveHubResultOpenTarget(task: {
   }
   if (type === 'deep_report' || type === 'deep_research') {
     if (!id) return null
-    return { action: 'navigate', url: `/pages/deep-report/index?reportId=${encodeURIComponent(id)}` }
+    return { action: 'navigate', url: `/package-report/pages/deep-report/index?reportId=${encodeURIComponent(id)}` }
   }
   if (type === 'skin_analysis' || type === 'image_analysis' || type === 'analyze_skin') {
     // 肤况分析在 Agent 对话内直接展开，不借用肌肤日记页面。

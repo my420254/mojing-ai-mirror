@@ -1,24 +1,31 @@
 import {
-  SkincareCabinetApi,
+  SkincareCabinetApi, cabinetAccountKey,
   type SkincareProductRespVO,
   type RiskIngredientVO,
   type ProductUpdateReqVO,
   formatSkincareDateDisplay,
+  pickCabinetProductImages,
   skincareDateToPickerValue,
 } from '../../../api/skincare-cabinet'
+
 
 type ExpiryDateField = 'expirationDate' | 'openedDate' | 'openedExpiry'
 
 interface CmpData {
   opened: boolean
   scrollMaxPx: number
+  modalTopPx: number
   loading: boolean
   loadError: string
   product: SkincareProductRespVO | null
   heroImage: string
-  usageStatus: '' | 'using' | 'unopened' | 'finished'
+  usageStatus: '' | SkincareProductRespVO['usageStatus']
   statusPillMod: '' | 'status-pill--unopened' | 'status-pill--finished'
   statusText: string
+  backupQuantityText: string
+  openedDateText: string
+  openedPickerValue: string
+  coreIngredientText: string
   specLine: string
   /** 保质期卡片：未开封一行截止日；使用中仅开封日+建议用完日；已用完含截止日+两条 */
   expiryRows: ExpiryRowVm[]
@@ -27,6 +34,10 @@ interface CmpData {
   coreIngredients: string[]
   riskList: RiskIngredientVO[]
   confirming: boolean
+  saving: boolean
+  editingInventory: boolean
+  quantityDraft: string
+  loadSequence: number
 }
 
 interface ExpiryRowVm {
@@ -36,6 +47,11 @@ interface ExpiryRowVm {
   field: ExpiryDateField
   /** picker mode=date 需要 YYYY-MM-DD；无数据时用当天占位 */
   pickerValue: string
+}
+
+function windowHeight(): number {
+  const api = wx as WechatMiniprogram.Wx & { getWindowInfo?: () => { windowHeight: number } }
+  return api.getWindowInfo ? api.getWindowInfo().windowHeight : api.getSystemInfoSync().windowHeight
 }
 
 function defaultPickerDate(): string {
@@ -63,18 +79,9 @@ function expiryRow(
 }
 
 function buildExpiryRows(
-  usage: 'using' | 'unopened' | 'finished',
+  _usage: SkincareProductRespVO['usageStatus'],
   p: SkincareProductRespVO,
 ): ExpiryRowVm[] {
-  if (usage === 'unopened') {
-    return [expiryRow('保质期截止日', p.expirationDate, 'expirationDate')]
-  }
-  if (usage === 'using') {
-    return [
-      expiryRow('开封日期', p.openedDate, 'openedDate'),
-      expiryRow('开封后建议用完日期', p.openedExpiry, 'openedExpiry'),
-    ]
-  }
   return [
     expiryRow('保质期截止日', p.expirationDate, 'expirationDate'),
     expiryRow('开封日期', p.openedDate, 'openedDate'),
@@ -88,16 +95,17 @@ function productDateRaw(p: SkincareProductRespVO, field: ExpiryDateField): unkno
   return p.openedExpiry
 }
 
-function normalizeUsage(raw: unknown): 'using' | 'unopened' | 'finished' {
+function normalizeUsage(raw: unknown): SkincareProductRespVO['usageStatus'] {
   const s = String(raw ?? '').trim()
   const low = s.toLowerCase()
+  if (low === 'paused' || s.includes('暂停')) return 'paused'
   if (low === 'using' || s.includes('使用中')) return 'using'
   if (low === 'unopened' || s.includes('未开封')) return 'unopened'
   if (low === 'finished' || s.includes('已用完') || s.includes('用完')) return 'finished'
   return 'using'
 }
 
-function emptyVm(): Omit<CmpData, 'opened' | 'scrollMaxPx'> {
+function emptyVm(): Omit<CmpData, 'opened' | 'scrollMaxPx' | 'modalTopPx' | 'loadSequence'> {
   return {
     loading: true,
     loadError: '',
@@ -106,13 +114,13 @@ function emptyVm(): Omit<CmpData, 'opened' | 'scrollMaxPx'> {
     usageStatus: '',
     statusPillMod: '',
     statusText: '',
-    specLine: '',
+    specLine: '', backupQuantityText: '待确认', openedDateText: '', openedPickerValue: '', coreIngredientText: '',
     expiryRows: [] as ExpiryRowVm[],
     hasRisk: false,
     efficacyTags: [],
     coreIngredients: [],
     riskList: [],
-    confirming: false,
+    confirming: false, saving: false, editingInventory: false, quantityDraft: '',
   }
 }
 
@@ -120,7 +128,7 @@ Component({
   properties: {
     visible: { type: Boolean, value: false },
     /** 商品 id；与 visible 同时为真时拉取详情 */
-    productId: { type: Number, value: 0 },
+    productId: { type: String, value: '' },
     /** 待入柜产品详情显示确认操作 */
     allowCabinetConfirm: { type: Boolean, value: false },
   },
@@ -128,16 +136,18 @@ Component({
   data: {
     opened: false,
     scrollMaxPx: 440,
+    modalTopPx: 96,
+    loadSequence: 0,
     ...emptyVm(),
   } as CmpData,
 
   observers: {
     'visible, productId'() {
       const vis = Boolean(this.properties.visible)
-      const pid = Number(this.properties.productId)
-      if (!vis || !Number.isFinite(pid) || pid <= 0) {
+      const pid = String(this.properties.productId || '')
+      if (!vis || !/^[1-9][0-9]*$/.test(pid)) {
         if (this.data.opened) {
-          this.setData({ opened: false, ...emptyVm(), loading: true, loadError: '' })
+          this.setData({ opened: false, ...emptyVm(), loadSequence: this.data.loadSequence + 1, loading: true, loadError: '' })
         }
         return
       }
@@ -148,10 +158,11 @@ Component({
   lifetimes: {
     attached() {
       try {
-        const h = wx.getSystemInfoSync().windowHeight
-        /* 整体弹框偏矮：主内容滚动区约占屏高 62%（另加底部「了解更多」区） */
-        const maxPx = Math.floor((Number(h) || 667) * 0.62)
-        this.setData({ scrollMaxPx: Math.max(280, maxPx - 118) })
+        const h = windowHeight()
+        /* 留出详情标题、底部操作和安全区。 */
+        const modalTopPx = wx.getMenuButtonBoundingClientRect().bottom + 12
+        const maxPx = (Number(h) || 667) - modalTopPx - 20
+        this.setData({ modalTopPx, scrollMaxPx: Math.max(220, maxPx - (this.properties.allowCabinetConfirm ? 118 : 0)) })
       } catch {
         this.setData({ scrollMaxPx: 440 })
       }
@@ -159,18 +170,35 @@ Component({
   },
 
   methods: {
-    async openAndLoad(id: number) {
-      const winH = wx.getSystemInfoSync().windowHeight
-      const maxPx = Math.floor((Number(winH) || 667) * 0.62)
+    onHeroImageError() {
+      const fallback = pickCabinetProductImages({
+        commercialImg: this.data.product?.commercialImg,
+        userPhoto: this.data.product?.userPhoto,
+      }).fallbackImage
+      if (fallback && fallback !== this.data.heroImage) {
+        this.setData({ heroImage: fallback })
+        return
+      }
+      this.setData({ heroImage: '' })
+    },
+    async openAndLoad(id: string) {
+      const sequence = this.data.loadSequence + 1
+      const token = cabinetAccountKey()
+      const winH = windowHeight()
+      const modalTopPx = wx.getMenuButtonBoundingClientRect().bottom + 12
+      const maxPx = (Number(winH) || 667) - modalTopPx - 20
       this.setData({
         opened: true,
-        scrollMaxPx: Math.max(280, maxPx - 118),
+        modalTopPx,
+        scrollMaxPx: Math.max(220, maxPx - (this.properties.allowCabinetConfirm ? 118 : 0)),
         ...emptyVm(),
+        loadSequence: sequence,
         loading: true,
         loadError: '',
       })
       try {
         const res = await SkincareCabinetApi.getProduct(id)
+        if (sequence !== this.data.loadSequence || !this.properties.visible || this.properties.productId !== id || cabinetAccountKey() !== token) return
         if (res.code !== 0 || !res.data) {
           this.setData({
             loading: false,
@@ -181,13 +209,17 @@ Component({
         }
         this.applyProduct(res.data)
       } catch (e) {
+        if (sequence !== this.data.loadSequence || !this.properties.visible || this.properties.productId !== id || cabinetAccountKey() !== token) return
         console.error('[product-detail-modal]', e)
         this.setData({ loading: false, loadError: '加载失败', product: null })
       }
     },
 
     applyProduct(p: SkincareProductRespVO) {
-      const heroImage = p.commercialImg || p.userPhoto || ''
+      const heroImage = pickCabinetProductImages({
+        commercialImg: p.commercialImg,
+        userPhoto: p.userPhoto,
+      }).displayImage
       const usage = normalizeUsage(p.usageStatus)
 
       let statusText = '使用中'
@@ -198,6 +230,12 @@ Component({
       } else if (usage === 'finished') {
         statusText = '已用完'
         statusPillMod = 'status-pill--finished'
+      } else if (usage === 'paused') {
+        statusText = '暂停使用'
+        statusPillMod = 'status-pill--unopened'
+      }
+      if (p.usageStatusSource !== 'user_confirmed') {
+        statusText = p.usageStatusSource ? '待确认' : '状态未同步'
       }
 
       const riskList = Array.isArray(p.riskIngredients) ? p.riskIngredients : []
@@ -216,6 +254,11 @@ Component({
         statusPillMod,
         statusText,
         specLine,
+        quantityDraft: p.backupQuantity == null ? '' : String(p.backupQuantity),
+        backupQuantityText: p.backupQuantity == null ? '待确认' : `${p.backupQuantity} 件`,
+        openedDateText: formatSkincareDateDisplay(p.openedDate),
+        openedPickerValue: skincareDateToPickerValue(p.openedDate) || defaultPickerDate(),
+        coreIngredientText: coreIngredients.join('、'),
         expiryRows,
         hasRisk,
         efficacyTags,
@@ -225,6 +268,8 @@ Component({
     },
 
     close() {
+      if (this.data.saving || this.data.confirming) return
+      this.setData({ loadSequence: this.data.loadSequence + 1 })
       this.triggerEvent('close')
     },
 
@@ -234,12 +279,12 @@ Component({
 
     /** 点击左上角状态 → 选项 → PUT 持久化 usageStatus */
     onStatusPillTap() {
-      if (this.data.loading || this.data.loadError || !this.data.product) return
+      if (this.data.loading || this.data.loadError || this.data.saving || !this.data.product) return
 
       wx.showActionSheet({
-        itemList: ['使用中', '未开封', '已用完'],
+        itemList: ['使用中', '未开封', '暂停使用', '已用完'],
         success: (res) => {
-          const map: Array<'using' | 'unopened' | 'finished'> = ['using', 'unopened', 'finished']
+          const map: Array<'using' | 'unopened' | 'paused' | 'finished'> = ['using', 'unopened', 'paused', 'finished']
           const next = map[res.tapIndex]
           if (!next) return
           void this.persistUsageStatus(next)
@@ -247,55 +292,43 @@ Component({
       })
     },
 
-    async persistUsageStatus(next: 'using' | 'unopened' | 'finished') {
-      if (next === this.data.usageStatus) {
-        wx.showToast({ title: '已是当前状态', icon: 'none' })
-        return
-      }
-      const p = this.data.product
-      if (!p?.id) return
+    async persistUsageStatus(next: SkincareProductRespVO['usageStatus']) {
+      if (next === this.data.usageStatus && this.data.product?.usageStatusSource === 'user_confirmed') return
+      await this.savePatch({ usageStatus: next, confirmInCabinet: true })
+    },
 
-      let up: Awaited<ReturnType<typeof SkincareCabinetApi.updateProduct>>
+    async savePatch(fields: Omit<ProductUpdateReqVO, 'expectedVersion'>) {
+      const product = this.data.product
+      if (!product || this.data.saving) return
+      const token = cabinetAccountKey()
+      this.setData({ saving: true })
       try {
-        up = next === 'finished'
-          ? await SkincareCabinetApi.confirmProduct(p.id, next)
-          : await SkincareCabinetApi.updateProduct(p.id, {
-            usageStatus: next,
-          })
-      } catch (e) {
-        console.error('[product-detail-modal] 更新状态失败', e)
-        wx.showToast({ title: '网络异常，更新失败', icon: 'none' })
-        return
-      }
-      /** `request()` 业务码非 0 仍会 resolve（见 utils/request.ts），必须先判 code */
-      if (up.code !== 0) {
-        return
-      }
-
-      try {
-        const fresh = await SkincareCabinetApi.getProduct(p.id, {
-          showLoading: false,
-          showError: false,
-        })
-        if (fresh.code === 0 && fresh.data) {
-          this.applyProduct(fresh.data)
-        } else {
-          wx.showToast({
-            title: fresh.msg || '已保存，刷新详情失败',
-            icon: 'none',
-          })
-          this.triggerEvent('updated', { id: p.id })
+        const result = await SkincareCabinetApi.updateProduct(product.id, { ...fields, expectedVersion: product.version })
+        if (!this.properties.visible || this.properties.productId !== product.id || cabinetAccountKey() !== token) return
+        if (result.code !== 0 || !result.data || result.data.id !== product.id || result.data.version <= product.version) {
+          wx.showToast({ title: result.msg || '保存结果未同步，请刷新后重试', icon: 'none' })
           return
         }
-      } catch {
-        wx.showToast({ title: '已保存，刷新详情失败', icon: 'none' })
-        this.triggerEvent('updated', { id: p.id })
-        return
-      }
-
-      wx.showToast({ title: '已更新', icon: 'success' })
-      this.triggerEvent('updated', { id: p.id })
+        this.applyProduct(result.data)
+        this.setData({ editingInventory: false })
+        this.triggerEvent('updated', { id: product.id })
+        wx.showToast({ title: '已保存', icon: 'success' })
+      } catch { wx.showToast({ title: '网络异常，请重试', icon: 'none' }) }
+      finally { this.setData({ saving: false }) }
     },
+    onEditQuantity() { if (!this.data.saving) this.setData({ editingInventory: true }) },
+    onQuantityInput(event: WechatMiniprogram.Input) { this.setData({ quantityDraft: event.detail.value }) },
+    onCancelQuantity() { if (!this.data.saving) this.setData({ editingInventory: false, quantityDraft: this.data.product?.backupQuantity == null ? '' : String(this.data.product.backupQuantity) }) },
+    async onSaveQuantity() {
+      const value = this.data.quantityDraft.trim()
+      if (value !== '' && !/^\d{1,4}$/.test(value)) { wx.showToast({ title: '请填写 0–9999 的整数', icon: 'none' }); return }
+      await this.savePatch(value === '' ? { clearFields: ['backupQuantity'] } : { backupQuantity: Number(value) })
+    },
+    onClearDate(event: WechatMiniprogram.TouchEvent) {
+      const field = event.currentTarget.dataset.field as ExpiryDateField
+      if (['openedDate', 'openedExpiry', 'expirationDate'].includes(field)) void this.savePatch({ clearFields: [field] })
+    },
+    onOfficialPrice() { wx.showToast({ title: '官方价格查询即将开放', icon: 'none' }) },
 
     onCatchMove() {
       /* catchtouchmove 阻止穿透，无需逻辑 */
@@ -305,27 +338,11 @@ Component({
       /* catchtap：仅阻止冒泡到 mask */
     },
 
-    async onAddToCabinet() {
-      if (this.data.loading || this.data.loadError || this.data.confirming) return
+    onAddToCabinet() {
       const product = this.data.product
-      if (!product?.id) return
-
-      this.setData({ confirming: true })
-      try {
-        const res = await SkincareCabinetApi.confirmProduct(product.id, 'using')
-        if (res.code !== 0) {
-          wx.showToast({ title: res.msg || '加入失败，请重试', icon: 'none' })
-          return
-        }
-        this.triggerEvent('updated', { id: product.id, action: 'added' })
-        this.close()
-        wx.showToast({ title: '已加入护肤柜', icon: 'success' })
-      } catch (e) {
-        console.error('[product-detail-modal] 加入护肤柜失败', e)
-        wx.showToast({ title: '网络异常，加入失败', icon: 'none' })
-      } finally {
-        this.setData({ confirming: false })
-      }
+      if (!product || this.data.saving) return
+      this.close()
+      wx.navigateTo({ url: `/pages/skincare-cabinet/product-entry/index?id=${product.id}` })
     },
 
     onSkipCabinet() {
@@ -334,55 +351,18 @@ Component({
     },
 
     async onRetry() {
-      const pid = Number(this.properties.productId)
-      if (!Number.isFinite(pid) || pid <= 0) return
+      const pid = String(this.properties.productId || '')
+      if (!/^[1-9][0-9]*$/.test(pid)) return
       await this.openAndLoad(pid)
     },
 
-    async persistDateField(field: ExpiryDateField, yyyyMmDd: string) {
-      if (this.data.loading || this.data.loadError || !this.data.product?.id) return
-      const p = this.data.product
-      const curPick = skincareDateToPickerValue(productDateRaw(p, field))
-      if (curPick === yyyyMmDd) return
-
-      const patch: ProductUpdateReqVO = {}
-      patch[field] = yyyyMmDd
-
-      let up: Awaited<ReturnType<typeof SkincareCabinetApi.updateProduct>>
-      try {
-        up = await SkincareCabinetApi.updateProduct(p.id, patch)
-      } catch (e) {
-        console.error('[product-detail-modal] 更新日期失败', e)
-        wx.showToast({ title: '网络异常，保存失败', icon: 'none' })
-        return
-      }
-      if (up.code !== 0) {
-        return
-      }
-
-      try {
-        const fresh = await SkincareCabinetApi.getProduct(p.id, {
-          showLoading: false,
-          showError: false,
-        })
-        if (fresh.code === 0 && fresh.data) {
-          this.applyProduct(fresh.data)
-        } else {
-          wx.showToast({
-            title: fresh.msg || '已保存，刷新详情失败',
-            icon: 'none',
-          })
-          this.triggerEvent('updated', { id: p.id })
-          return
-        }
-      } catch {
-        wx.showToast({ title: '已保存，刷新详情失败', icon: 'none' })
-        this.triggerEvent('updated', { id: p.id })
-        return
-      }
-
-      wx.showToast({ title: '已保存', icon: 'success' })
-      this.triggerEvent('updated', { id: p.id })
+    async persistDateField(field: ExpiryDateField, value: string) {
+      if (!this.data.product || this.data.saving) return
+      if (skincareDateToPickerValue(productDateRaw(this.data.product, field)) === value) return
+      const opened = field === 'openedDate' ? value : skincareDateToPickerValue(this.data.product.openedDate)
+      const expiry = field === 'openedExpiry' ? value : skincareDateToPickerValue(this.data.product.openedExpiry)
+      if (opened && expiry && expiry < opened) { wx.showToast({ title: '建议用完日期不能早于开封日期', icon: 'none' }); return }
+      await this.savePatch({ [field]: value })
     },
 
     onExpiryDatePickChange(e: WechatMiniprogram.PickerChange) {
@@ -392,9 +372,5 @@ Component({
       void this.persistDateField(field, val)
     },
 
-    onLearnMore() {
-      this.close()
-      wx.switchTab({ url: '/pages/chat-detail/index' })
-    },
   },
 })

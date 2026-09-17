@@ -37,7 +37,13 @@
       <view class="task-page__step-nav-button {{canGoNext ? '' : 'task-page__step-nav-button--disabled'}}" bind:tap="onNext" role="button" aria-disabled="{{!canGoNext}}"><text>下一步</text></view>
     </view>
 
+    <view wx:if="{{linkageHint}}" class="task-page__linkage-hint" bindtap="onProductUpdated">{{linkageHint}} · 重试</view>
     <view wx:if="{{!isFinished}}" class="task-page__execution-card">
+      <view wx:if="{{currentStep.cabinetProductId}}" class="task-page__linked-product" bindtap="onLinkedProductTap">
+        <image wx:if="{{currentStep.productImage}}" class="task-page__product-image" src="{{currentStep.productImage}}" mode="aspectFit" />
+        <view class="task-page__product-copy"><text class="task-page__product-name">{{currentStep.productName || '关联护肤品'}}</text><text class="task-page__product-state {{currentStep.availability === 'available' ? '' : 'task-page__product-state--warning'}}">{{currentStep.availabilityLabel}}</text></view>
+        <text wx:if="{{currentStep.canOpenProduct}}">›</text>
+      </view>
       <view class="task-page__action-card">
         <view class="task-page__action-icon" aria-hidden="true"><view class="task-page__bottle-cap" /><view class="task-page__bottle-body" /></view>
         <view class="task-page__action-copy">
@@ -77,3 +83,5 @@
     <view wx:if="{{!isFinished}}" class="task-page__footer-side task-page__footer-more" bind:tap="onMoreTap" role="button" aria-label="更多任务操作"><text>•••</text></view>
   </view>
 </view>
+
+<product-detail-modal visible="{{productDetailVisible}}" product-id="{{productDetailId}}" bind:close="onProductDetailClose" bind:updated="onProductUpdated" />

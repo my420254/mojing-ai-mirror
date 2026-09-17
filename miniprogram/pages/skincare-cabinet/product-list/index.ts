@@ -31,12 +31,12 @@ interface PageData {
   statusBarHeight: number
   headerOffset: number
   productDetailModalVisible: boolean
-  productDetailModalProductId: number
+  productDetailModalProductId: string
   selectableMode: boolean
-  selectedIds: number[]
+  selectedIds: string[]
   selectedCount: number
-  selectedIdMap: Record<number, boolean>
-  finishedDateMap: Record<number, string>
+  selectedIdMap: Record<string, boolean>
+  finishedDateMap: Record<string, string>
   researchDetailOpened: boolean
 }
 
@@ -56,12 +56,12 @@ Page({
     statusBarHeight: 0,
     headerOffset: 0,
     productDetailModalVisible: false,
-    productDetailModalProductId: 0,
+    productDetailModalProductId: '',
     selectableMode: false,
-    selectedIds: [] as number[],
+    selectedIds: [] as string[],
     selectedCount: 0,
-    selectedIdMap: {} as Record<number, boolean>,
-    finishedDateMap: {} as Record<number, string>,
+    selectedIdMap: {} as Record<string, boolean>,
+    finishedDateMap: {} as Record<string, string>,
     researchDetailOpened: false,
   } as PageData,
 
@@ -234,7 +234,7 @@ Page({
 
   onProductLongPress(e: WechatMiniprogram.CustomEvent<{ product: SkincareProductRespVO }>) {
     if (this.data.scope !== 'in_cabinet' || this.data.selectableMode) return
-    const id = Number(e.detail?.product?.id || 0)
+    const id = String(e.detail?.product?.id || '')
     const initialSelected = id ? [id] : []
     this.setData({
       selectableMode: true,
@@ -246,7 +246,7 @@ Page({
 
   onToggleSelect(e: WechatMiniprogram.CustomEvent<{ product: SkincareProductRespVO }>) {
     if (this.data.scope !== 'in_cabinet' || !this.data.selectableMode) return
-    const id = Number(e.detail?.product?.id || 0)
+    const id = String(e.detail?.product?.id || '')
     if (!id) return
     const set = new Set(this.data.selectedIds)
     if (set.has(id)) set.delete(id)
@@ -270,39 +270,49 @@ Page({
       wx.showToast({ title: '请先选择商品', icon: 'none' })
       return
     }
-    let ok = 0
+    const succeededIds: string[] = []
+    const updatedProducts = new Map<string, SkincareProductRespVO>()
     for (const id of ids) {
       try {
-        const res = await SkincareCabinetApi.confirmProduct(id, 'finished')
-        if (res.code === 0) ok += 1
+        const product = this.data.products.find((item) => item.id === id)
+        const res = await SkincareCabinetApi.confirmProduct(id, 'finished', product?.version ?? 0)
+        if (res.code === 0) {
+          succeededIds.push(id)
+          if (res.data) updatedProducts.set(id, res.data)
+        }
       } catch (e) {
         console.error('[product-list] 标记用完失败', id, e)
       }
     }
-    if (ok <= 0) {
+    if (succeededIds.length <= 0) {
       wx.showToast({ title: '操作失败，请重试', icon: 'none' })
       return
     }
+    const succeededSet = new Set(succeededIds)
+    const failedIds = ids.filter((id) => !succeededSet.has(id))
     const now = this.todayText()
     const finishedDateMap = { ...this.data.finishedDateMap }
-    ids.forEach((id) => {
+    succeededIds.forEach((id) => {
       finishedDateMap[id] = now
     })
     const nextProducts = this.data.products.map((p) => (
-      ids.includes(p.id)
-        ? ({ ...p, usageStatus: 'finished' as SkincareProductRespVO['usageStatus'] })
+      succeededSet.has(p.id)
+        ? (updatedProducts.get(p.id) ?? { ...p, usageStatus: 'finished' as SkincareProductRespVO['usageStatus'] })
         : p
     ))
     this.setData({
       products: nextProducts,
       sortedProducts: this.sortProductsByUsage(nextProducts),
       finishedDateMap,
-      selectableMode: false,
-      selectedIds: [],
-      selectedCount: 0,
-      selectedIdMap: {},
+      selectableMode: failedIds.length > 0,
+      selectedIds: failedIds,
+      selectedCount: failedIds.length,
+      selectedIdMap: this.buildSelectedIdMap(failedIds),
     })
-    wx.showToast({ title: '已标记用完', icon: 'success' })
+    wx.showToast({
+      title: failedIds.length ? `成功${succeededIds.length}，失败${failedIds.length}` : '已标记用完',
+      icon: failedIds.length ? 'none' : 'success',
+    })
   },
 
   onBatchDelete() {
@@ -339,7 +349,7 @@ Page({
   },
 
   onProductDetailModalClose() {
-    this.setData({ productDetailModalVisible: false, productDetailModalProductId: 0 })
+    this.setData({ productDetailModalVisible: false, productDetailModalProductId: '' })
   },
 
   onProductDetailUpdated() {
@@ -360,8 +370,8 @@ Page({
       return
     }
     if (raw == null || raw === '') return
-    const id = Number(raw)
-    if (!Number.isFinite(id)) return
+    const id = String(raw)
+    if (!/^[1-9][0-9]*$/.test(id)) return
     this.setData({
       productDetailModalVisible: true,
       productDetailModalProductId: id,
@@ -377,26 +387,26 @@ Page({
     return [...list].sort((a, b) => {
       const diff = rank(String(a.usageStatus || '')) - rank(String(b.usageStatus || ''))
       if (diff !== 0) return diff
-      return Number(b.id || 0) - Number(a.id || 0)
+      return b.id.length - a.id.length || b.id.localeCompare(a.id)
     })
   },
 
-  pruneSelectedIds(list: SkincareProductRespVO[]): number[] {
-    const idSet = new Set(list.map((p) => Number(p.id)).filter(Boolean))
+  pruneSelectedIds(list: SkincareProductRespVO[]): string[] {
+    const idSet = new Set(list.map((p) => String(p.id)).filter(Boolean))
     return this.data.selectedIds.filter((id) => idSet.has(id))
   },
 
-  buildSelectedIdMap(ids: number[]): Record<number, boolean> {
-    const map: Record<number, boolean> = {}
+  buildSelectedIdMap(ids: string[]): Record<string, boolean> {
+    const map: Record<string, boolean> = {}
     ids.forEach((id) => { map[id] = true })
     return map
   },
 
-  pruneFinishedDateMap(list: SkincareProductRespVO[]): Record<number, string> {
-    const idSet = new Set(list.map((p) => Number(p.id)).filter(Boolean))
-    const next: Record<number, string> = {}
+  pruneFinishedDateMap(list: SkincareProductRespVO[]): Record<string, string> {
+    const idSet = new Set(list.map((p) => String(p.id)).filter(Boolean))
+    const next: Record<string, string> = {}
     Object.keys(this.data.finishedDateMap).forEach((k) => {
-      const id = Number(k)
+      const id = String(k)
       if (idSet.has(id) && this.data.finishedDateMap[id]) next[id] = this.data.finishedDateMap[id]
     })
     return next

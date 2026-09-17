@@ -12,6 +12,7 @@ $control-radius: 999rpx;
   min-height: 100vh;
   box-sizing: border-box;
   padding-bottom: calc(72rpx + env(safe-area-inset-bottom));
+  color-scheme: light;
   background:
     radial-gradient(circle at 10% 2%, rgba(246, 217, 228, 0.62), transparent 30%),
     linear-gradient(180deg, #fff8fb 0%, $page-bg 100%);
@@ -448,68 +449,4 @@ $control-radius: 999rpx;
   font-size: 22rpx;
   font-weight: 650;
   color: #fff9fb;
-}
-
-@media (prefers-color-scheme: dark) {
-  .calendar-page {
-    background: #2d262b;
-    color: #f5eaf0;
-  }
-
-  .calendar-page__back,
-  .calendar-page__calendar-card,
-  .calendar-page__plan,
-  .calendar-page__image-row {
-    border-color: rgba(255, 231, 241, 0.12);
-    background: #3b3238;
-  }
-
-  .calendar-page__back-text,
-  .calendar-page__month-title,
-  .calendar-page__day-number,
-  .calendar-page__plan-title,
-  .calendar-page__image-title {
-    color: #f5eaf0;
-  }
-
-  .calendar-page__subtitle,
-  .calendar-page__month-hint,
-  .calendar-page__weekdays text,
-  .calendar-page__plan-meta,
-  .calendar-page__image-desc,
-  .calendar-page__image-count,
-  .calendar-page__state-copy {
-    color: #cfbdc6;
-  }
-
-  .calendar-page__month-arrow,
-  .calendar-page__today {
-    background: rgba(132, 75, 98, 0.48);
-    color: #f2c5d5;
-  }
-
-  .calendar-page__record-summary {
-    background: linear-gradient(135deg, #503844 0%, #413643 100%);
-  }
-
-  .calendar-page__record-title,
-  .calendar-page__record-desc {
-    color: #f5eaf0;
-  }
-
-  .calendar-page__empty-note {
-    background: #4d402d;
-  }
-
-  .calendar-page__empty-title {
-    color: #f3d59a;
-  }
-
-  .calendar-page__empty-desc {
-    color: #d8bd89;
-  }
-
-  .calendar-page__day--disabled .calendar-page__day-number {
-    color: #796d73;
-  }
 }

@@ -21,6 +21,17 @@ export interface StepVO {
   usage: string
   effect: string
   focus_area?: string
+  step_id?: string
+  cabinet_product_id?: string | null
+  product_version_at_generation?: number | null
+  selection_reason?: string | null
+  product_snapshot?: {
+    id?: string
+    brand?: string
+    product_name?: string
+    commercial_image?: string
+    specifications?: string
+  } | null
 }
 
 export interface ChipVO {
@@ -34,6 +45,7 @@ export interface ChipVO {
 }
 
 export interface SkinDiaryRespVO {
+  contentId?: string
   id?: string | number
   state: 'concern' | 'fluctuating' | 'stable' | 'improving' | 'excellent'
   stateLabel: string
@@ -57,6 +69,7 @@ export interface PageResult<T> {
 }
 
 export interface SkinDiaryHistoryItemRespVO {
+  contentId?: string
   id: string | number
   analyzedAt: string | number
   state: SkinDiaryRespVO['state']
@@ -69,6 +82,7 @@ export interface SkinDiaryHistoryItemRespVO {
 }
 
 export interface HistoryListItem {
+  contentId?: string
   historyRecordId: string | number
   diaryDate: string
   generatedAt: string
@@ -227,7 +241,7 @@ function normalizeStep(step: unknown): StepVO | null {
     return null
   }
 
-  const raw = step as Partial<StepVO> & { order?: unknown }
+  const raw = step as Partial<StepVO> & { order?: unknown; stepId?: unknown; cabinetProductId?: unknown; productVersionAtGeneration?: unknown; selectionReason?: unknown; productSnapshot?: unknown }
   const order =
     typeof raw.order === 'number' ? raw.order
     : typeof raw.order === 'string' && /^\d+$/.test(raw.order) ? Number(raw.order)
@@ -243,6 +257,15 @@ function normalizeStep(step: unknown): StepVO | null {
     usage: raw.usage.trim(),
     effect: raw.effect.trim(),
     ...(hasText(raw.focus_area) ? { focus_area: raw.focus_area.trim() } : {}),
+    ...(hasText(raw.step_id) ? { step_id: raw.step_id.trim() } : hasText(raw.stepId) ? { step_id: raw.stepId.trim() } : {}),
+    cabinet_product_id: hasText(raw.cabinet_product_id)
+      ? raw.cabinet_product_id.trim()
+      : hasText(raw.cabinetProductId) ? raw.cabinetProductId.trim() : null,
+    product_version_at_generation: Number(raw.product_version_at_generation ?? raw.productVersionAtGeneration) || null,
+    selection_reason: hasText(raw.selection_reason)
+      ? raw.selection_reason.trim()
+      : hasText(raw.selectionReason) ? raw.selectionReason.trim() : null,
+    product_snapshot: (raw.product_snapshot || raw.productSnapshot || null) as StepVO['product_snapshot'],
   }
 }
 
@@ -328,6 +351,7 @@ export function toHistoryListItem(item: SkinDiaryHistoryItemRespVO): HistoryList
 
   return {
     historyRecordId: item.id,
+    contentId: item.contentId,
     diaryDate,
     generatedAt: parsed.toISOString(),
     generatedTimeLabel,

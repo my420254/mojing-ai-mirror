@@ -11,6 +11,7 @@ $radius-control: 999rpx;
   min-height: 100vh;
   box-sizing: border-box;
   padding-bottom: 156rpx;
+  color-scheme: light;
   background:
     radial-gradient(circle at 0 3%, rgba(245, 211, 225, 0.68), transparent 33%),
     linear-gradient(180deg, #fff8fb 0%, $page-bg 100%);
@@ -787,80 +788,4 @@ $radius-control: 999rpx;
 
 .page__retry--latest .page__retry-text {
   white-space: nowrap;
-}
-
-@media (prefers-color-scheme: dark) {
-  .page {
-    background: linear-gradient(180deg, #332a31 0%, #29242a 100%);
-    color: #f7edf2;
-  }
-
-  .page__title,
-  .page__plan-title,
-  .page__daily-advice-title,
-  .page__daily-advice-row-title,
-  .page__issues-title,
-  .page__issue-title,
-  .page__state-title,
-  .page__issues-empty-title {
-    color: #f8edf2;
-  }
-
-  .page__subtitle,
-  .page__plan-summary,
-  .page__daily-advice-row-desc,
-  .page__issue-section-body,
-  .page__state-desc,
-  .page__issues-empty-desc {
-    color: #d7c6ce;
-  }
-
-  .page__daily-advice-count {
-    color: #e6a4bc;
-  }
-
-  .page__daily-advice-row {
-    border-color: rgba(255, 234, 244, 0.13);
-  }
-
-  .page__source-image-card {
-    border-color: rgba(255, 234, 244, 0.13);
-    background: rgba(73, 56, 66, 0.82);
-  }
-
-  .page__source-image-title {
-    color: #f8edf2;
-  }
-
-  .page__source-image-desc {
-    color: #d7c6ce;
-  }
-
-  .page__daily-advice-icon {
-    background: rgba(119, 72, 93, 0.44);
-  }
-
-  .page__date-current,
-  .page__issue-card,
-  .page__issues-empty {
-    border-color: rgba(255, 234, 244, 0.13);
-    background: #3c3239;
-  }
-
-  .page__date-current-text,
-  .page__step-title,
-  .page__issue-section-title {
-    color: #f0dfe7;
-  }
-
-  .page__date-action,
-  .page__date-caret {
-    color: #d7c6ce;
-  }
-
-  .page__step,
-  .page__meta-chip {
-    background: rgba(67, 55, 64, 0.76);
-    border-color: rgba(255, 234, 244, 0.14);
-  }
 }

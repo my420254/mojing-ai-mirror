@@ -1,6 +1,9 @@
 /**
  * 小程序访问 HotGo 的根地址（不含 `/api`）。
  *
+ * 前端测试环境请求地址：`https://test.onrunlab.com/api/...`。
+ * 对应实时连接地址：`wss://test.onrunlab.com/connection/websocket`。
+ *
  * 本地开发：将 `USE_LOCAL_HOTGO` 设为 `true`，请求会发送到
  * `http://127.0.0.1:8000/api/...`。
  *
@@ -14,6 +17,7 @@
  * 本机 HotGo：`USE_LOCAL_HOTGO = true`（开发者工具关闭合法域名 / TLS 校验）。
  * 联调 ngrok：将 `USE_NGROK_TUNNEL` 设为 `true`，并填写隧道域名。
  */
+/** 前端测试环境根地址；请求层会继续拼接 `/api` 和具体业务路径。 */
 export const HTTP_BASE_URL_REMOTE = 'https://test.onrunlab.com'
 
 /** 本地 HotGo 地址；仅开发者工具访问本机时可用，真机不能解析 127.0.0.1。 */

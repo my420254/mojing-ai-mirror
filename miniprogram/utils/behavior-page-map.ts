@@ -24,8 +24,11 @@ const PAGE_ID_BY_ROUTE: Record<string, string> = {
   'pages/skin-diary-entry/index': 'page.skin_diary_entry',
   'pages/skin-diary/index': 'page.skin_diary_home',
   'pages/deep-report/index': 'page.deep_report',
+  'package-report/pages/deep-report/index': 'page.deep_report',
   'pages/deep-report-overview/index': 'page.deep_report_overview',
+  'package-report/pages/deep-report-overview/index': 'page.deep_report_overview',
   'pages/deep-report-history/index': 'page.deep_report_history',
+  'package-report/pages/deep-report-history/index': 'page.deep_report_history',
   'pages/skincare-cabinet/index': 'page.cabinet_home',
   'pages/skincare-cabinet/recognize/index': 'page.cabinet_recognize',
   'pages/skincare-cabinet/product-list/index': 'page.cabinet_products',
@@ -62,6 +65,8 @@ function normalizeRoute(route: string): string {
     .replace(/\/index$/, '')
     .replace(/^pages\//, '')
     .replace(/^package-scan\/pages\//, 'scan.')
+    .replace(/^package-report\/pages\//, 'report.')
+    .replace(/^package-profile\/pages\//, 'profile.')
     .replace(/[^a-zA-Z0-9]+/g, '.')
     .replace(/^\.+|\.+$/g, '')
     .toLowerCase()

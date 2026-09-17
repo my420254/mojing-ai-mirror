@@ -237,7 +237,13 @@ test('结果卡无 detailUrl 时按任务类型拼跳转', () => {
     taskType: 'deep_research',
     renderViewId: 'r-2',
   })
-  assert.match(report.url, /deep-report\/index\?reportId=r-2/)
+  assert.equal(report.url, '/package-report/pages/deep-report/index?reportId=r-2')
+  const fromLegacy = exports.resolveHubResultOpenTarget({
+    taskType: 'deep_research',
+    detailUrl: '/pages/deep-report/index',
+    renderViewId: 'r-9',
+  })
+  assert.equal(fromLegacy.url, '/package-report/pages/deep-report/index?reportId=r-9')
 })
 
 test('中枢首屏只露出最近一轮用户消息', () => {

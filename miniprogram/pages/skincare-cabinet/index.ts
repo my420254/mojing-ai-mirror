@@ -1,248 +1,132 @@
-/**
- * 护肤柜首页 — 视觉参考 Figma「护肤柜1.0」
- * @see https://www.figma.com/design/lXQFzqg3oeQhqCAtGV0gQN/%E6%8A%A4%E8%82%A4%E6%9F%9C1.0?node-id=1-4
- * 全部产品页 node-id=16-8113
- */
+/** Product-first cabinet, Figma V4 section 36:3124. */
 import { ensureCustomTabBarVisible, syncCustomTabBarForPage } from '../../utils/skin-diary-tab'
 import { getAccessToken } from '../../utils/request'
 import { trackPageContentReady } from '../../utils/behavior-tracker'
-import {
-  getWindowLayoutMetrics,
-  provisionalHeaderOffsetPx,
-  syncPageHeaderOffsetPx,
-} from '../../utils/window-metrics'
-import {
-  SkincareCabinetApi,
-  type TodayCustomRespVO,
-  type TodayProductItem,
-  type SkincareProductRespVO,
-  type CategoryRespVO,
-} from '../../api/skincare-cabinet'
-
-type Period = 'morning' | 'evening'
-
-interface PageData {
-  loading: boolean
-  error: string
-  todayData: TodayCustomRespVO | null
-  /**
-   * 是否真正展示今日定制：hasPlacement === true 且 morning/evening 至少一项非空。
-   * 后端在用户未触发肌肤日记时也可能返回 hasPlacement=true 但列表为空，前端兜底，
-   * 避免落入"有方案空网格"的死角，确保此时也内嵌全部产品。
-   */
-  hasTodayPlacement: boolean
-  activePeriod: Period
-  /** 柜内已有产品涉及分类（接口实时统计，仅 count>0） */
-  cabinetCategories: CategoryRespVO[]
-  /** 筛选今日网格；空字符串=全部 */
-  activeTodayCategory: string
-  activeTodayItems: TodayProductItem[]
-  /** 无今日定制时，首页内嵌「全部商品」分类筛选 */
-  activeAllCategory: string
-  /** 无今日定制时，首页内嵌「全部商品」卡片列表 */
-  inlineAllProducts: SkincareProductRespVO[]
-  /** 无今日定制时，首页内嵌列表批量模式 */
-  inlineSelectableMode: boolean
-  inlineSelectedIds: number[]
-  inlineSelectedCount: number
-  inlineSelectedIdMap: Record<number, boolean>
-  inlineFinishedDateMap: Record<number, string>
-  totalProductCount: number
-  statusBarHeight: number
-  headerOffset: number
-  productDetailModalVisible: boolean
-  productDetailModalProductId: number
-}
+import { getWindowLayoutMetrics } from '../../utils/window-metrics'
+import { SkincareCabinetApi, type TodayCustomRespVO, type SkincareProductRespVO } from '../../api/skincare-cabinet'
+import { photoEntryActionLabel, photoEntryResumeUrl, restorePhotoEntrySessionFromCabinet, subscribePhotoEntrySession } from '../../services/skincare-photo-entry'
 
 Page({
+  requestSequence: 0,
   data: {
-    loading: false,
-    error: '',
-    todayData: null,
-    hasTodayPlacement: false,
-    activePeriod: 'morning' as Period,
-    cabinetCategories: [] as CategoryRespVO[],
-    activeTodayCategory: '',
-    activeTodayItems: [] as TodayProductItem[],
-    activeAllCategory: '',
+    loading: false, error: '', batchBusy: false,
+    todayData: null as TodayCustomRespVO | null,
+    expanded: false, searchText: '', activeAllCategory: '',
+    cabinetCategories: [] as string[],
     inlineAllProducts: [] as SkincareProductRespVO[],
-    inlineSelectableMode: false,
-    inlineSelectedIds: [] as number[],
-    inlineSelectedCount: 0,
-    inlineSelectedIdMap: {} as Record<number, boolean>,
-    inlineFinishedDateMap: {} as Record<number, string>,
-    totalProductCount: 0,
-    statusBarHeight: 0,
-    headerOffset: 0,
-    productDetailModalVisible: false,
-    productDetailModalProductId: 0,
-  } as PageData,
-
+    visibleProducts: [] as Array<{ id: string; product: SkincareProductRespVO; subtitle: string; stateLabel: string }>,
+    pendingCount: 0, unsyncedCount: 0,
+    inlineSelectableMode: false, inlineSelectedIds: [] as string[], inlineSelectedCount: 0,
+    inlineSelectedIdMap: {} as Record<string, boolean>,
+    totalProductCount: 0, statusBarHeight: 0, navHeight: 44,
+    productDetailModalVisible: false, productDetailModalProductId: '',
+    photoEntryActive: false, photoEntryStage: '' as '' | 'recognizing' | 'review' | 'error',
+    photoEntryImage: '', photoEntryCta: '查看识别进度',
+  },
+  unsubscribePhotoEntry: undefined as undefined | (() => void),
   onLoad() {
-    const { statusBarHeight, windowWidth } = getWindowLayoutMetrics()
-    /* 顶栏占位与 DOM 对齐：index.scss `.nav-bar` min-height 88rpx + padding-bottom 26rpx（勿用稿面 px 缩放，否则会大于真实栏高出现白带） */
-    this.setData({
-      statusBarHeight,
-      headerOffset: provisionalHeaderOffsetPx(statusBarHeight, windowWidth, 88 + 26),
-    })
-    this.loadData()
+    const { statusBarHeight } = getWindowLayoutMetrics()
+    const capsule = wx.getMenuButtonBoundingClientRect()
+    this.setData({ statusBarHeight, navHeight: Math.max(44, (capsule.top - statusBarHeight) * 2 + capsule.height) })
   },
-
-  onReady() {
-    syncPageHeaderOffsetPx(this, '.nav-bar-wrap')
-  },
-
   onShow() {
-    if (!getAccessToken()) {
-      wx.switchTab({ url: '/pages/profile/index' })
-      return
-    }
+    if (!getAccessToken()) { wx.switchTab({ url: '/pages/profile/index' }); return }
     syncCustomTabBarForPage(this, 'cabinet')
     ensureCustomTabBarVisible()
-    this.loadData()
+    this.unsubscribePhotoEntry?.()
+    this.unsubscribePhotoEntry = subscribePhotoEntrySession((session) => {
+      this.setData({
+        photoEntryActive: !!session,
+        photoEntryStage: session?.stage || '',
+        photoEntryImage: session?.image || '',
+        photoEntryCta: photoEntryActionLabel(session?.stage || ''),
+      })
+    })
+    void restorePhotoEntrySessionFromCabinet()
+    void this.loadData()
   },
-
+  onHide() {
+    this.unsubscribePhotoEntry?.()
+    this.unsubscribePhotoEntry = undefined
+  },
+  onUnload() {
+    this.requestSequence += 1
+    this.unsubscribePhotoEntry?.()
+    this.unsubscribePhotoEntry = undefined
+  },
+  async fetchProducts(): Promise<SkincareProductRespVO[]> {
+    const products = new Map<string, SkincareProductRespVO>()
+    for (let pageNo = 1; ; pageNo += 1) {
+      const res = await SkincareCabinetApi.listProducts({ pageNo, pageSize: 100 })
+      if (res.code !== 0 || !res.data) throw new Error('Product list unavailable')
+      const before = products.size
+      res.data.list.forEach((p) => products.set(p.id, p))
+      if (pageNo * 100 >= res.data.total || res.data.list.length === 0) break
+      if (products.size === before) throw new Error('Product pagination did not advance')
+    }
+    return this.sortProductsByUsage(Array.from(products.values()).filter((p) => p.inCabinet !== false))
+  },
   async loadData() {
-    this.setData({ loading: true, error: '' })
-    try {
-      const [todayRes, countRes, catRes] = await Promise.all([
-        SkincareCabinetApi.getToday(),
-        SkincareCabinetApi.getProductCount(),
-        SkincareCabinetApi.listCategories(),
-      ])
-      const todayData = todayRes.data ?? null
-      const totalProductCount = countRes.data ?? 0
-      const rawCats = catRes.data ?? []
-      const cabinetCategories = [...rawCats]
-        .filter((c) => (c.count ?? 0) > 0 && String(c.category || '').trim() !== '')
-        .sort((a, b) => String(a.category).localeCompare(String(b.category), 'zh-Hans-CN'))
-
-      const activePeriod = this.data.activePeriod
-      const baseItems = this.getTodayItemsByPeriod(todayData, activePeriod)
-      const activeTodayItems = baseItems
-      let activeAllCategory = this.data.activeAllCategory
-      if (
-        activeAllCategory &&
-        !cabinetCategories.some((c) => c.category === activeAllCategory)
-      ) {
-        activeAllCategory = ''
-      }
-      const hasTodayPlacement = Boolean(todayData && todayData.hasPlacement)
-        && (
-          this.getTodayItemsByPeriod(todayData, 'morning').length > 0
-          || this.getTodayItemsByPeriod(todayData, 'evening').length > 0
-        )
-      let inlineAllProducts: SkincareProductRespVO[] = []
-      if (!hasTodayPlacement) {
-        const allRes = await SkincareCabinetApi.listProducts({
-          category: activeAllCategory || undefined,
-          pageNo: 1,
-          pageSize: 200,
+    const sequence = ++this.requestSequence
+    this.setData({ loading: this.data.inlineAllProducts.length === 0, error: '' })
+    const [products, diary] = await Promise.allSettled([this.fetchProducts(), SkincareCabinetApi.getToday()])
+    if (sequence !== this.requestSequence) return
+    if (products.status === 'rejected') {
+      this.setData({ loading: false, error: '护肤品加载失败，请重试' })
+      return
+    }
+    const todayData = diary.status === 'fulfilled' && diary.value.code === 0 ? diary.value.data : null
+    const inlineAllProducts = products.value
+    const selected = this.pruneInlineSelectedIds(inlineAllProducts)
+    this.setData({
+      loading: false, inlineAllProducts, todayData,
+      totalProductCount: inlineAllProducts.length,
+      cabinetCategories: Array.from(new Set(inlineAllProducts.map((p) => p.category).filter(Boolean))),
+      inlineSelectedIds: selected, inlineSelectedCount: selected.length, inlineSelectedIdMap: this.buildIdMap(selected),
+    })
+    this.refreshDisplay()
+    trackPageContentReady(this, 'cabinet_home.content_ready')
+  },
+  refreshDisplay() {
+    const { inlineAllProducts, todayData, expanded, searchText } = this.data
+    const activeAllCategory = this.data.cabinetCategories.includes(this.data.activeAllCategory) ? this.data.activeAllCategory : ''
+    const periods = new Map<string, Set<string>>()
+    if (todayData?.planStatus === 'ready') {
+      ;(['morning', 'evening'] as const).forEach((period) => {
+        ;(todayData[period] || []).forEach((row) => {
+          // Only an explicit, available product link can produce a diary label.
+          if (!row.cabinetProductId || row.availability !== 'available' || !row.product) return
+          const key = String(row.cabinetProductId)
+          const value = periods.get(key) || new Set<string>()
+          value.add(period); periods.set(key, value)
         })
-        inlineAllProducts = this.sortProductsByUsage(allRes.data?.list ?? [])
-      }
-      const inlineSelectedIds = this.pruneInlineSelectedIds(inlineAllProducts)
-
-      this.setData({
-        todayData,
-        hasTodayPlacement,
-        totalProductCount,
-        cabinetCategories,
-        activeTodayCategory: '',
-        activeTodayItems,
-        activeAllCategory,
-        inlineAllProducts,
-        inlineSelectableMode: hasTodayPlacement ? false : this.data.inlineSelectableMode,
-        inlineSelectedIds: hasTodayPlacement ? [] : inlineSelectedIds,
-        inlineSelectedCount: hasTodayPlacement ? 0 : inlineSelectedIds.length,
-        inlineSelectedIdMap: hasTodayPlacement ? {} : this.buildIdMap(inlineSelectedIds),
-        inlineFinishedDateMap: hasTodayPlacement
-          ? {}
-          : this.pruneInlineFinishedDateMap(inlineAllProducts),
-        loading: false,
       })
-      trackPageContentReady(this, 'cabinet_home.content_ready')
-    } catch (e) {
-      console.error('[skincare-cabinet] 加载失败', e)
-      this.setData({ loading: false, error: '加载失败，请重试' })
     }
+    const isUsing = (p: SkincareProductRespVO) => p.usageStatus === 'using' && p.usageStatusSource === 'user_confirmed'
+    const pendingCount = inlineAllProducts.filter((p) => p.usageStatusSource === 'legacy_unknown' || p.usageStatusSource === 'unconfirmed').length
+    const unsyncedCount = inlineAllProducts.filter((p) => !p.usageStatusSource).length
+    const query = searchText.trim().toLocaleLowerCase()
+    const visibleProducts = inlineAllProducts.filter((p) => {
+      if (!expanded && (!isUsing(p) || !periods.has(String(p.id)))) return false
+      if (activeAllCategory && p.category !== activeAllCategory) return false
+      return !query || `${p.brand} ${p.productName}`.toLocaleLowerCase().includes(query)
+    }).map((product) => {
+      const linked = isUsing(product) ? periods.get(String(product.id)) : undefined
+      const label = linked?.size === 2 ? '早间 · 晚间' : linked?.has('morning') ? '早间' : linked?.has('evening') ? '晚间' : ''
+      const stateLabel = !product.usageStatusSource ? '状态未同步' : product.usageStatusSource !== 'user_confirmed' ? '待确认'
+        : product.usageStatus === 'paused' ? '暂停使用' : product.usageStatus === 'finished' ? '已用完'
+          : product.usageStatus === 'unopened' ? '未开封' : ''
+      return { id: product.id, product, subtitle: [product.brand, label].filter(Boolean).join(' · '), stateLabel }
+    })
+    this.setData({ visibleProducts, pendingCount, unsyncedCount, activeAllCategory })
   },
-
-  getTodayItemsByPeriod(data: TodayCustomRespVO | null, period: Period): TodayProductItem[] {
-    if (!data) return []
-    const list = period === 'morning' ? data.morning : data.evening
-    /** 已用完产品不再出现在「今日定制」中，但仍保留在「全部产品」列表 */
-    return list.filter((row) => String(row.product?.usageStatus || '') !== 'finished')
-  },
-
-  filterTodayByCategory(items: TodayProductItem[], category: string): TodayProductItem[] {
-    const cat = String(category || '').trim()
-    if (!cat) return items
-    return items.filter((row) => String(row.product?.category || '').trim() === cat)
-  },
-
-  onPeriodSwitch(e: WechatMiniprogram.TouchEvent) {
-    const p = e.currentTarget?.dataset?.period
-    if (p !== 'morning' && p !== 'evening') return
-    const period = p as Period
-    const base = this.getTodayItemsByPeriod(this.data.todayData, period)
-    const activeTodayItems = this.filterTodayByCategory(base, this.data.activeTodayCategory)
-    this.setData({ activePeriod: period, activeTodayItems })
-  },
-
-  onTodayCategoryTap(e: WechatMiniprogram.TouchEvent) {
-    const raw = e.currentTarget?.dataset?.category
-    const category = raw === undefined || raw === null ? '' : String(raw)
-    const base = this.getTodayItemsByPeriod(this.data.todayData, this.data.activePeriod)
-    const activeTodayItems = this.filterTodayByCategory(base, category)
-    this.setData({ activeTodayCategory: category, activeTodayItems })
-  },
-
-  /** 「全部」：部分基础库对 data-category="" 解析不稳定，单独入口 */
-  onTodayCategoryAllTap() {
-    const base = this.getTodayItemsByPeriod(this.data.todayData, this.data.activePeriod)
-    this.setData({ activeTodayCategory: '', activeTodayItems: base })
-  },
-
+  onSearchInput(e: WechatMiniprogram.Input) { this.setData({ searchText: e.detail.value }); this.refreshDisplay() },
   onAllCategoryTap(e: WechatMiniprogram.TouchEvent) {
-    const category = String(e.currentTarget?.dataset?.category ?? '')
-    if (category === this.data.activeAllCategory) return
-    this.setData({ activeAllCategory: category })
-    void this.loadInlineAllProducts(category)
+    this.setData({ activeAllCategory: String(e.currentTarget.dataset.category || '') }); this.refreshDisplay()
   },
-
-  onAllCategoryAllTap() {
-    if (this.data.activeAllCategory === '') return
-    this.setData({ activeAllCategory: '' })
-    void this.loadInlineAllProducts('')
-  },
-
-  async loadInlineAllProducts(category: string) {
-    if (this.data.hasTodayPlacement) return
-    try {
-      const res = await SkincareCabinetApi.listProducts({
-        category: category || undefined,
-        pageNo: 1,
-        pageSize: 200,
-      })
-      const inlineAllProducts = this.sortProductsByUsage(res.data?.list ?? [])
-      const inlineSelectedIds = this.pruneInlineSelectedIds(inlineAllProducts)
-      this.setData({
-        inlineAllProducts,
-        inlineSelectedIds,
-        inlineSelectedCount: inlineSelectedIds.length,
-        inlineSelectedIdMap: this.buildIdMap(inlineSelectedIds),
-        inlineFinishedDateMap: this.pruneInlineFinishedDateMap(inlineAllProducts),
-      })
-    } catch (e) {
-      console.error('[skincare-cabinet] 首页内嵌全部商品加载失败', e)
-      this.setData({ inlineAllProducts: [] })
-    }
-  },
-
   onInlineProductLongPress(e: WechatMiniprogram.CustomEvent<{ product: SkincareProductRespVO }>) {
-    if (this.data.inlineSelectableMode) return
-    const id = Number(e.detail?.product?.id || 0)
+    if (this.data.inlineSelectableMode || this.data.batchBusy) return
+    const id = String(e.detail?.product?.id || '')
     const initialSelected = id ? [id] : []
     this.setData({
       inlineSelectableMode: true,
@@ -253,8 +137,8 @@ Page({
   },
 
   onInlineToggleSelect(e: WechatMiniprogram.CustomEvent<{ product: SkincareProductRespVO }>) {
-    if (!this.data.inlineSelectableMode) return
-    const id = Number(e.detail?.product?.id || 0)
+    if (!this.data.inlineSelectableMode || this.data.batchBusy) return
+    const id = String(e.detail?.product?.id || '')
     if (!id) return
     const set = new Set(this.data.inlineSelectedIds)
     if (set.has(id)) set.delete(id)
@@ -268,6 +152,7 @@ Page({
   },
 
   onInlineExitSelectableMode() {
+    if (this.data.batchBusy) return
     this.setData({
       inlineSelectableMode: false,
       inlineSelectedIds: [],
@@ -276,109 +161,82 @@ Page({
     })
   },
 
-  async onInlineBatchMarkFinished() {
-    const ids = this.data.inlineSelectedIds
-    if (!ids.length) {
-      wx.showToast({ title: '请先选择商品', icon: 'none' })
-      return
-    }
-    let ok = 0
+  async onInlineBatchMarkFinished() { await this.setSelectedUsage('finished') },
+  async onInlineBatchPause() { await this.setSelectedUsage('paused') },
+  async setSelectedUsage(status: 'finished' | 'paused') {
+    if (this.data.batchBusy) return
+    const ids = [...this.data.inlineSelectedIds]
+    if (!ids.length) { wx.showToast({ title: '请先选择产品', icon: 'none' }); return }
+    this.requestSequence += 1
+    this.setData({ batchBusy: true })
+    const succeeded = new Map<string, SkincareProductRespVO>()
     for (const id of ids) {
       try {
-        const res = await SkincareCabinetApi.confirmProduct(id, 'finished')
-        if (res.code === 0) ok += 1
-      } catch (e) {
-        console.error('[skincare-cabinet] 首页内嵌标记用完失败', id, e)
-      }
+        const product = this.data.inlineAllProducts.find((p) => p.id === id)
+        if (!product) continue
+        const res = await SkincareCabinetApi.confirmProduct(id, status, product.version)
+        if (res.code === 0 && res.data) succeeded.set(id, res.data)
+      } catch (_) { /* Keep failed selections available for retry. */ }
     }
-    if (ok <= 0) {
-      wx.showToast({ title: '操作失败，请重试', icon: 'none' })
-      return
-    }
-    const now = this.todayText()
-    const inlineFinishedDateMap = { ...this.data.inlineFinishedDateMap }
-    ids.forEach((id) => {
-      inlineFinishedDateMap[id] = now
-    })
-    const inlineAllProducts = this.sortProductsByUsage(
-      this.data.inlineAllProducts.map((p) => (
-        ids.includes(p.id)
-          ? ({ ...p, usageStatus: 'finished' as SkincareProductRespVO['usageStatus'] })
-          : p
-      )),
-    )
+    const failed = ids.filter((id) => !succeeded.has(id))
     this.setData({
-      inlineAllProducts,
-      inlineFinishedDateMap,
-      inlineSelectableMode: false,
-      inlineSelectedIds: [],
-      inlineSelectedCount: 0,
-      inlineSelectedIdMap: {},
+      inlineAllProducts: this.sortProductsByUsage(this.data.inlineAllProducts.map((p) => succeeded.get(p.id) || p)),
+      inlineSelectedIds: failed, inlineSelectedCount: failed.length,
+      inlineSelectedIdMap: this.buildIdMap(failed), inlineSelectableMode: failed.length > 0, batchBusy: false,
     })
-    wx.showToast({ title: '已标记用完', icon: 'success' })
+    this.refreshDisplay()
+    wx.showToast({ title: failed.length ? `成功 ${succeeded.size} 件，失败 ${failed.length} 件` : status === 'paused' ? '已暂停使用' : '已标记用完', icon: failed.length ? 'none' : 'success' })
   },
-
   onInlineBatchDelete() {
-    const ids = this.data.inlineSelectedIds
-    if (!ids.length) {
-      wx.showToast({ title: '请先选择商品', icon: 'none' })
-      return
-    }
+    if (this.data.batchBusy) return
+    const ids = [...this.data.inlineSelectedIds]
+    if (!ids.length) { wx.showToast({ title: '请先选择产品', icon: 'none' }); return }
     wx.showModal({
-      title: '删除商品',
-      content: `确认删除已选 ${ids.length} 个商品吗？`,
-      confirmColor: '#d94b4b',
-      success: async (r) => {
-        if (!r.confirm) return
-        let ok = 0
+      title: '删除产品', content: `确认删除已选的 ${ids.length} 件产品？`, confirmColor: '#b27885',
+      success: async (result) => {
+        if (!result.confirm || this.data.batchBusy) return
+        this.requestSequence += 1
+        this.setData({ batchBusy: true })
+        const succeeded = new Set<string>()
         for (const id of ids) {
-          try {
-            const res = await SkincareCabinetApi.deleteProduct(id)
-            if (res.code === 0) ok += 1
-          } catch (e) {
-            console.error('[skincare-cabinet] 首页内嵌删除失败', id, e)
-          }
+          try { const res = await SkincareCabinetApi.deleteProduct(id); if (res.code === 0) succeeded.add(id) } catch (_) {}
         }
-        if (ok <= 0) {
-          wx.showToast({ title: '删除失败，请重试', icon: 'none' })
-          return
-        }
-        this.setData({
-          inlineSelectableMode: false,
-          inlineSelectedIds: [],
-          inlineSelectedCount: 0,
-          inlineSelectedIdMap: {},
-        })
-        void this.loadInlineAllProducts(this.data.activeAllCategory)
-        wx.showToast({ title: `已删除${ok}个`, icon: 'success' })
+        const failed = ids.filter((id) => !succeeded.has(id))
+        const products = this.data.inlineAllProducts.filter((p) => !succeeded.has(p.id))
+        this.setData({ inlineAllProducts: products, totalProductCount: products.length,
+          cabinetCategories: Array.from(new Set(products.map((p) => p.category).filter(Boolean))),
+          inlineSelectedIds: failed, inlineSelectedCount: failed.length, inlineSelectedIdMap: this.buildIdMap(failed),
+          inlineSelectableMode: failed.length > 0, batchBusy: false })
+        this.refreshDisplay()
+        wx.showToast({ title: failed.length ? `已删除 ${succeeded.size} 件，失败 ${failed.length} 件` : '已删除', icon: failed.length ? 'none' : 'success' })
       },
     })
   },
 
-  /** 拍照录入产品：进拍照识别页（Figma 7:2226），完成后跳转魔镜精灵并自动发图 */
+  /** 拍照录入，或回到正在识别 / 确认录入页。 */
   onCameraTap() {
+    const url = photoEntryResumeUrl() || '/pages/skincare-cabinet/recognize/index'
     wx.navigateTo({
-      url: '/pages/skincare-cabinet/recognize/index',
+      url,
       fail: (e) => {
         console.error('[skincare-cabinet] 打开识别页失败', e)
-        wx.showToast({ title: '无法打开拍照页', icon: 'none' })
+        wx.showToast({ title: this.data.photoEntryActive ? '无法打开识别进度' : '无法打开拍照页', icon: 'none' })
       },
     })
   },
 
-  /** 点击完整方案 → 跳转肌肤日记 */
-  onFullPlanTap() {
-    wx.switchTab({ url: '/pages/skin-diary/index' })
-  },
-
-  /** 点击全部产品（与护肤柜同为 tab，switchTab 保留底栏） */
+  /** 在当前护肤品页展开或收起全部产品。 */
   onAllProductsTap() {
-    wx.switchTab({ url: '/pages/skincare-cabinet/product-list/index' })
+    if (this.data.batchBusy) return
+    this.setData({ expanded: !this.data.expanded, searchText: '', activeAllCategory: '' })
+    this.onInlineExitSelectableMode()
+    this.refreshDisplay()
   },
 
-  /** 今日定制格子内卡片 → 商品详情弹窗（Figma 7:1753 / 7:3869 / 7:4153） */
+  /** 产品卡片打开详情；忽略没有产品载荷的原生事件。 */
   onProductTap(e: WechatMiniprogram.CustomEvent<{ product: SkincareProductRespVO }>) {
-    const product = e.detail.product
+    const product = e.detail?.product
+    if (!product || this.data.inlineSelectableMode || this.data.batchBusy) return
     this.setData({
       productDetailModalVisible: true,
       productDetailModalProductId: product.id,
@@ -386,7 +244,7 @@ Page({
   },
 
   onProductDetailModalClose() {
-    this.setData({ productDetailModalVisible: false, productDetailModalProductId: 0 })
+    this.setData({ productDetailModalVisible: false, productDetailModalProductId: '' })
   },
 
   /** 详情内改了使用状态后，刷新今日方案与计数 */
@@ -403,36 +261,19 @@ Page({
     return [...list].sort((a, b) => {
       const diff = rank(String(a.usageStatus || '')) - rank(String(b.usageStatus || ''))
       if (diff !== 0) return diff
-      return Number(b.id || 0) - Number(a.id || 0)
+      return b.id.length - a.id.length || b.id.localeCompare(a.id)
     })
   },
 
-  buildIdMap(ids: number[]): Record<number, boolean> {
-    const map: Record<number, boolean> = {}
+  buildIdMap(ids: string[]): Record<string, boolean> {
+    const map: Record<string, boolean> = {}
     ids.forEach((id) => { map[id] = true })
     return map
   },
 
-  pruneInlineSelectedIds(list: SkincareProductRespVO[]): number[] {
-    const idSet = new Set(list.map((p) => Number(p.id)).filter(Boolean))
+  pruneInlineSelectedIds(list: SkincareProductRespVO[]): string[] {
+    const idSet = new Set(list.map((p) => String(p.id)).filter(Boolean))
     return this.data.inlineSelectedIds.filter((id) => idSet.has(id))
   },
 
-  pruneInlineFinishedDateMap(list: SkincareProductRespVO[]): Record<number, string> {
-    const idSet = new Set(list.map((p) => Number(p.id)).filter(Boolean))
-    const next: Record<number, string> = {}
-    Object.keys(this.data.inlineFinishedDateMap).forEach((k) => {
-      const id = Number(k)
-      if (idSet.has(id) && this.data.inlineFinishedDateMap[id]) next[id] = this.data.inlineFinishedDateMap[id]
-    })
-    return next
-  },
-
-  todayText(): string {
-    const d = new Date()
-    const y = d.getFullYear()
-    const m = String(d.getMonth() + 1).padStart(2, '0')
-    const day = String(d.getDate()).padStart(2, '0')
-    return `${y}.${m}.${day}`
-  },
 })

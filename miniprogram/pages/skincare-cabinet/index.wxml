@@ -1,218 +1,68 @@
-<!--
-  护肤柜首页 — 对齐 Figma「护肤柜1.0」主页（晨间）node 1:4
-  https://www.figma.com/design/lXQFzqg3oeQhqCAtGV0gQN/%E6%8A%A4%E8%82%A4%E6%9F%9C1.0?node-id=1-4
--->
-<view class="page" style="padding-top: {{headerOffset}}px;">
-  <view class="nav-bar-wrap">
-    <view class="nav-bar" style="padding-top: {{statusBarHeight}}px;">
-      <view class="nav-left">
-        <view class="nav-camera-btn" bindtap="onCameraTap" hover-class="none">
-          <image class="nav-camera-icon" src="/assets/images/skincare-cabinet/nav-camera-icon.svg" mode="aspectFit" />
-        </view>
+<!-- Figma「我的护肤品｜产品对象优先全状态 V4」36:3124 -->
+<view class="page" style="padding-top: {{statusBarHeight + navHeight}}px;">
+  <view class="system-nav" style="height: {{statusBarHeight + navHeight}}px;" />
+  <scroll-view class="page-scroll" scroll-y enhanced show-scrollbar="{{false}}" style="height: calc(100vh - {{statusBarHeight + navHeight}}px);">
+    <view class="cabinet-header">
+      <view wx:if="{{expanded}}" class="icon-button back-button" bindtap="onAllProductsTap" aria-label="收起全部产品">‹</view>
+      <view class="header-copy">
+        <text class="page-title">我的护肤品</text>
+        <text class="page-caption">{{totalProductCount}} 件产品</text>
       </view>
-      <view class="nav-title-wrap">
-        <image class="nav-sparkle" src="/assets/images/skincare-cabinet/nav-title-sparkle.svg" mode="aspectFit" />
-        <text class="nav-title">我的护肤柜</text>
-        <image class="nav-sparkle" src="/assets/images/skincare-cabinet/nav-title-sparkle.svg" mode="aspectFit" />
+      <view wx:if="{{photoEntryActive}}" class="photo-entry-orb {{photoEntryStage === 'recognizing' ? 'is-recognizing' : ''}}" bindtap="onCameraTap" aria-label="{{photoEntryCta}}">
+        <image wx:if="{{photoEntryImage}}" class="photo-entry-thumb" src="{{photoEntryImage}}" mode="aspectFill" />
+        <view wx:else class="photo-entry-placeholder" />
+        <view class="photo-entry-ring" />
       </view>
-      <view class="nav-right" />
-    </view>
-  </view>
-
-  <scroll-view
-    class="page-scroll"
-    scroll-y
-    enhanced
-    show-scrollbar="{{false}}"
-    style="height: calc(100vh - {{headerOffset}}px);"
-  >
-    <view wx:if="{{loading}}" class="loading-wrap">
-      <text>加载中...</text>
-    </view>
-
-    <view wx:elif="{{error}}" class="error-wrap">
-      <text>{{error}}</text>
-      <view class="retry-btn" bindtap="onRetry">重试</view>
-    </view>
-
-    <block wx:else>
-      <!-- 有今日方案：Figma TodaySection -->
-      <view
-        class="today-section"
-        wx:if="{{hasTodayPlacement}}"
-      >
-        <view class="today-head">
-          <view class="today-head-left">
-            <image class="today-head-icon" src="/assets/images/skincare-cabinet/section-today-edit.svg" mode="aspectFit" />
-            <text class="today-head-title">今日定制</text>
-          </view>
-          <view class="today-head-right">
-            <view
-              class="period-item {{activePeriod === 'morning' ? 'period-item--on' : ''}}"
-              data-period="morning"
-              bindtap="onPeriodSwitch"
-            >
-              <text>晨间</text>
-            </view>
-            <view
-              class="period-item {{activePeriod === 'evening' ? 'period-item--on' : ''}}"
-              data-period="evening"
-              bindtap="onPeriodSwitch"
-            >
-              <text>晚间</text>
-            </view>
-            <view class="period-divider" />
-            <view class="full-plan-wrap" bindtap="onFullPlanTap" hover-class="none">
-              <text class="full-plan-text">完整方案</text>
-              <image class="full-plan-chevron" src="/assets/images/skincare-cabinet/chevron-gold.svg" mode="aspectFit" />
-            </view>
-          </view>
-        </view>
-
-        <view class="diary-inline" wx:if="{{todayData.diaryStateLabel}}">
-          <text>{{todayData.diaryStateLabel}}</text>
-        </view>
-
-        <view class="today-grid" wx:if="{{activeTodayItems.length > 0}}">
-          <view class="today-grid__cell" wx:for="{{activeTodayItems}}" wx:for-item="row" wx:for-index="idx" wx:key="idx">
-            <product-card
-              product="{{row.product}}"
-              compact="{{true}}"
-              cabinet-home="{{true}}"
-              bindtap="onProductTap"
-            />
-          </view>
-        </view>
-        <view class="empty-today" wx:else>
-          <text>暂无定制产品，去录入产品吧</text>
-        </view>
-
-        <view class="all-products-divider" />
-        <view class="all-products-row" bindtap="onAllProductsTap" hover-class="all-products-row--hover">
-          <view class="all-products-row-left">
-            <image class="all-products-grid-ico" src="/assets/images/skincare-cabinet/all-products-grid.svg" mode="aspectFit" />
-            <text class="all-products-label">全部产品</text>
-            <view class="all-products-badge">
-              <text>{{totalProductCount}}</text>
-            </view>
-          </view>
-          <image class="all-products-chevron" src="/assets/images/skincare-cabinet/row-chevron.svg" mode="aspectFit" />
-        </view>
+      <view wx:else class="icon-button" bindtap="onCameraTap" aria-label="拍照录入护肤品">
+        <image class="camera-icon" src="/assets/images/skincare-cabinet/nav-camera-icon.svg" mode="aspectFit" />
       </view>
-
-      <!-- 无方案 -->
-      <view class="today-section today-section--empty" wx:else>
-        <view class="today-head">
-          <view class="today-head-left">
-            <image class="today-head-icon" src="/assets/images/skincare-cabinet/section-today-edit.svg" mode="aspectFit" />
-            <text class="today-head-title">今日定制</text>
-          </view>
+    </view>
+    <view wx:if="{{loading}}" class="state-wrap"><text>正在整理你的护肤品…</text></view>
+    <view wx:elif="{{error}}" class="state-wrap">
+      <text>{{error}}</text><button class="primary-button" bindtap="onRetry">重新加载</button>
+    </view>
+    <view wx:else class="cabinet-content">
+      <block wx:if="{{expanded}}">
+        <view class="search-field">
+          <text class="search-icon">⌕</text>
+          <input class="search-input" placeholder="搜索品牌或产品名称" placeholder-class="search-placeholder" value="{{searchText}}" bindinput="onSearchInput" confirm-type="search" />
         </view>
-        <view class="empty-guide">
-          <text class="empty-title">暂无定制方案</text>
-          <text class="empty-sub">录入产品后，肌肤日记会为你生成每日方案</text>
-        </view>
-        <view class="all-products-divider" />
-        <view class="all-products-row" bindtap="onAllProductsTap" hover-class="all-products-row--hover">
-          <view class="all-products-row-left">
-            <image class="all-products-grid-ico" src="/assets/images/skincare-cabinet/all-products-grid.svg" mode="aspectFit" />
-            <text class="all-products-label">全部产品</text>
-            <view class="all-products-badge">
-              <text>{{totalProductCount}}</text>
-            </view>
-          </view>
-          <image class="all-products-chevron" src="/assets/images/skincare-cabinet/row-chevron.svg" mode="aspectFit" />
-        </view>
-
-        <scroll-view
-          wx:if="{{cabinetCategories.length > 0}}"
-          class="inline-all-category-bar"
-          scroll-x
-          enhanced
-          show-scrollbar="{{false}}"
-        >
-          <view
-            class="inline-all-cat-item {{activeAllCategory === '' ? 'inline-all-cat-item--on' : ''}}"
-            bindtap="onAllCategoryAllTap"
-          >
-            <text>全部</text>
-          </view>
-          <view
-            wx:for="{{cabinetCategories}}"
-            wx:key="category"
-            class="inline-all-cat-item {{activeAllCategory === item.category ? 'inline-all-cat-item--on' : ''}}"
-            data-category="{{item.category}}"
-            bindtap="onAllCategoryTap"
-          >
-            <text>{{item.category}}</text>
-          </view>
+        <scroll-view class="category-scroll" scroll-x enhanced show-scrollbar="{{false}}">
+          <view class="category-chip {{!activeAllCategory ? 'is-active' : ''}}" bindtap="onAllCategoryTap">全部</view>
+          <view wx:for="{{cabinetCategories}}" wx:key="*this" class="category-chip {{activeAllCategory === item ? 'is-active' : ''}}" data-category="{{item}}" bindtap="onAllCategoryTap">{{item}}</view>
         </scroll-view>
-
-        <view class="inline-all-grid" wx:if="{{inlineAllProducts.length > 0}}">
-          <view
-            class="inline-all-grid__cell"
-            wx:for="{{inlineAllProducts}}"
-            wx:key="id"
-          >
-            <product-card
-              product="{{item}}"
-              compact="{{true}}"
-              product-list="{{true}}"
-              selectable-mode="{{inlineSelectableMode}}"
-              selected="{{inlineSelectedIdMap[item.id]}}"
-              finished-date-text="{{inlineFinishedDateMap[item.id] || ''}}"
-              bindtap="onProductTap"
-              bind:longpress="onInlineProductLongPress"
-              bind:toggleselect="onInlineToggleSelect"
-            />
-          </view>
-        </view>
-        <view class="empty-today" wx:else>
-          <text>暂无产品，去拍照录入吧</text>
+      </block>
+      <view wx:else class="section-heading">
+        <text class="section-title">正在使用</text>
+        <view class="expand-link" bindtap="onAllProductsTap">展开全部 {{totalProductCount}} ↓</view>
+      </view>
+      <view class="product-grid" wx:if="{{visibleProducts.length}}">
+        <view class="product-cell" wx:for="{{visibleProducts}}" wx:key="id">
+          <product-card product="{{item.product}}" compact="{{true}}" vault-v4="{{true}}"
+            subtitle="{{item.subtitle}}" state-label="{{item.stateLabel}}"
+            selectable-mode="{{inlineSelectableMode}}" selected="{{inlineSelectedIdMap[item.product.id]}}"
+            bindtap="onProductTap" bind:longpress="onInlineProductLongPress" bind:toggleselect="onInlineToggleSelect" />
         </view>
       </view>
-
-      <view class="batch-bar" wx:if="{{!hasTodayPlacement && inlineSelectableMode}}">
-        <view class="batch-cancel-chip" bindtap="onInlineExitSelectableMode" hover-class="none">
-          <image
-            class="batch-cancel-icon"
-            src="/assets/images/skincare-cabinet/batch-bar-cancel-icon.svg"
-            mode="aspectFit"
-          />
-        </view>
-        <view class="batch-status">
-          <text class="batch-status-txt">长按选择 · 已选 </text>
-          <text class="batch-status-num">{{inlineSelectedCount}}</text>
-          <text class="batch-status-txt"> 件</text>
-        </view>
-        <view class="batch-actions">
-          <view class="batch-pill batch-pill--finish" bindtap="onInlineBatchMarkFinished" hover-class="none">
-            <image
-              class="batch-pill-icon"
-              src="/assets/images/skincare-cabinet/batch-bar-mark-finished-icon.svg"
-              mode="aspectFit"
-            />
-            <text class="batch-pill-txt batch-pill-txt--finish">标记用完</text>
-          </view>
-          <view class="batch-pill batch-pill--delete" bindtap="onInlineBatchDelete" hover-class="none">
-            <image
-              class="batch-pill-icon"
-              src="/assets/images/skincare-cabinet/batch-bar-delete-icon.svg"
-              mode="aspectFit"
-            />
-            <text class="batch-pill-txt batch-pill-txt--delete">删除</text>
-          </view>
-        </view>
+      <view wx:else class="empty-state">
+        <view class="empty-add-tile"><text>{{totalProductCount === 0 ? '+' : '·'}}</text></view>
+        <text class="empty-title">{{totalProductCount === 0 ? '录入正在使用的护肤品' : expanded ? '没有找到相关产品' : '今天暂无需要使用的护肤品'}}</text>
+        <text class="empty-copy">{{totalProductCount === 0 ? '录入后可以查看成分、管理库存，并在需要补货时查询官方价格。' : expanded ? '试试其他品牌、名称或分类' : '生成今天的肌肤日记后，这里会展示需要用到的护肤品'}}</text>
+        <button wx:if="{{totalProductCount === 0}}" class="primary-button" bindtap="onCameraTap">{{photoEntryActive ? photoEntryCta : '拍照录入第一件产品'}}</button>
+        <button wx:elif="{{!expanded}}" class="primary-button" bindtap="onAllProductsTap">查看全部产品</button>
       </view>
-
-      <view class="scroll-bottom-spacer" />
-    </block>
+      <view wx:if="{{unsyncedCount && expanded}}" class="subtle-notice">{{unsyncedCount}} 件产品的状态尚未同步，请稍后刷新</view>
+      <view wx:if="{{pendingCount && expanded}}" class="pending-notice" bindtap="onAllProductsTap">{{pendingCount}} 件产品的使用状态待确认 <text>去确认 ›</text></view>
+      <text wx:if="{{expanded && visibleProducts.length && !inlineSelectableMode}}" class="selection-hint">长按产品，可批量管理</text>
+    </view>
+    <view class="scroll-bottom-spacer" />
   </scroll-view>
-
-  <product-detail-modal
-    visible="{{productDetailModalVisible}}"
-    product-id="{{productDetailModalProductId}}"
-    bind:close="onProductDetailModalClose"
-    bind:updated="onProductDetailUpdated"
-  />
+  <view class="batch-bar" wx:if="{{inlineSelectableMode}}">
+    <view class="batch-cancel" bindtap="onInlineExitSelectableMode">×</view>
+    <text class="batch-count">已选 {{inlineSelectedCount}} 件</text>
+    <button class="batch-action" disabled="{{batchBusy}}" bindtap="onInlineBatchMarkFinished">标记用完</button>
+    <button class="batch-action" disabled="{{batchBusy}}" bindtap="onInlineBatchPause">暂停使用</button>
+    <button class="batch-action batch-delete" disabled="{{batchBusy}}" bindtap="onInlineBatchDelete">删除</button>
+  </view>
+  <product-detail-modal id="product-detail-modal" visible="{{productDetailModalVisible}}" product-id="{{productDetailModalProductId}}" bind:close="onProductDetailModalClose" bind:updated="onProductDetailUpdated" />
 </view>
