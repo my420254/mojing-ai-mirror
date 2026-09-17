@@ -14,8 +14,8 @@ from simpleclaw.tools.registry import ToolRegistry
 
 from Mojing.config import (
     make_agent_postgres_kwargs,
-    make_baidu_map_ak,
-    make_baidu_weather_url,
+    make_volcengine_search_api_key,
+    make_volcengine_search_url,
     make_deep_research_service_base_url,
     make_deep_research_service_timeout_s,
     make_hook_llm_config,
@@ -37,7 +37,7 @@ from Mojing.services.deep_research import DeepResearchServiceClient
 from Mojing.services.skin_diary import SkinDiaryServiceClient
 from Mojing.services.skin_processor import SkinProcessorProfileService
 from Mojing.services.skincare_cabinet import SkincareCabinetServiceClient
-from Mojing.services.weather import BaiduWeatherService
+from Mojing.services.weather import VolcengineWeatherSearchService
 from Mojing.storage.action_usage_repo import ActionUsageRepository
 from Mojing.storage.cron_repo import CronRepository
 from Mojing.storage.document_repo import DocumentRepository
@@ -79,7 +79,7 @@ class InfrastructureBundle:
     memory_ledger_repo: MemoryLedgerRepository
     completion_event_repo: PostgresCompletionEventRepository
     dream_repo: DreamRepository
-    weather_service: BaiduWeatherService
+    weather_service: VolcengineWeatherSearchService
     skin_diary_service: SkinDiaryServiceClient
     deep_research_service: DeepResearchServiceClient
     messaging: MessagingBundle
@@ -133,9 +133,9 @@ async def build_infrastructure() -> InfrastructureBundle:
     completion_event_repo = PostgresCompletionEventRepository(db)
     dream_repo = DreamRepository(db)
 
-    weather_service = BaiduWeatherService(
-        api_url=make_baidu_weather_url(),
-        ak=make_baidu_map_ak(),
+    weather_service = VolcengineWeatherSearchService(
+        api_url=make_volcengine_search_url(),
+        api_key=make_volcengine_search_api_key(),
         timeout_s=make_weather_timeout_s(),
     )
     skin_diary_service = SkinDiaryServiceClient(

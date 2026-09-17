@@ -6,7 +6,7 @@ import json
 from typing import Any
 
 from simpleclaw.tools.base import Tool, ToolResult
-from Mojing.services.weather import BaiduWeatherService, FOCUSES, TIME_SCOPES
+from Mojing.services.weather import FOCUSES, TIME_SCOPES, VolcengineWeatherSearchService
 
 
 class QueryWeatherTool(Tool):
@@ -54,14 +54,14 @@ class QueryWeatherTool(Tool):
         self,
         *,
         api_url: str = "",
-        ak: str = "",
+        api_key: str = "",
         timeout_s: float = 3.0,
         transport: Any | None = None,
-        weather_service: BaiduWeatherService | None = None,
+        weather_service: VolcengineWeatherSearchService | None = None,
     ) -> None:
-        self._weather_service = weather_service or BaiduWeatherService(
+        self._weather_service = weather_service or VolcengineWeatherSearchService(
             api_url=api_url,
-            ak=ak,
+            api_key=api_key,
             timeout_s=timeout_s,
             transport=transport,
         )
