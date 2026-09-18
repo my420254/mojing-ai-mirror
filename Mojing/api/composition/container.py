@@ -190,6 +190,7 @@ async def build_container() -> AppContainer:
             on_card=ctx.on_card,
             card_id=ctx.card_id,
             option_id=ctx.option_id,
+            interrupt_event=ctx.interrupt_event,
         )
 
     ingress = MainSessionIngressCoordinator(

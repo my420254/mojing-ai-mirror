@@ -11,7 +11,8 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
 from loguru import logger
@@ -72,6 +73,7 @@ class UserTurnExecutionContext:
     card_id: str | None = None
     option_id: str | None = None
     cancelled: bool = False
+    interrupt_event: asyncio.Event = field(default_factory=asyncio.Event)
     run_task: asyncio.Task[None] | None = None
 
 
@@ -93,6 +95,10 @@ class SystemActivationExecutionContext:
 TurnRunner = Callable[[UserTurnExecutionContext], Awaitable[None]]
 
 
+class StaleDeviceIngressError(Exception):
+    """A newer device request was admitted while this request was preparing."""
+
+
 class MainSessionIngressCoordinator:
     """Bridge between SimpleClaw session ingress scheduler and Mojing turn runner."""
 
@@ -109,6 +115,8 @@ class MainSessionIngressCoordinator:
         self._queue = SessionIngressQueue(self._store)
         self._contexts: dict[str, UserTurnExecutionContext | SystemActivationExecutionContext] = {}
         self._contexts_lock = asyncio.Lock()
+        self._admission_lock = asyncio.Lock()
+        self._latest_device_received_ns: dict[str, int] = {}
         self._scheduler = SessionTurnScheduler(
             self._queue,
             self._execute_turn,
@@ -157,7 +165,10 @@ class MainSessionIngressCoordinator:
         on_card: Callable[[dict[str, Any]], str] | None = None,
         card_id: str | None = None,
         option_id: str | None = None,
+        request_received_ns: int | None = None,
     ) -> str:
+        received_ns = request_received_ns if request_received_ns is not None else time.monotonic_ns()
+        surface = str(prompt_surface or "app").strip().lower() or "app"
         item = SessionIngressItem.user_message(
             session_key=session_key,
             tenant_key=tenant_key,
@@ -168,7 +179,7 @@ class MainSessionIngressCoordinator:
                 "media": list(media or []),
                 "device_id": device_id,
                 "device_code": device_code,
-                "prompt_surface": prompt_surface,
+                "prompt_surface": surface,
                 "capture_photo_enabled": capture_photo_enabled,
                 "report_id": report_id,
                 "origin_session_key": origin_session_key,
@@ -178,9 +189,8 @@ class MainSessionIngressCoordinator:
                 "option_id": option_id,
             },
         )
-        stored = await self._queue.enqueue(item)
         ctx = UserTurnExecutionContext(
-            ingress_id=stored.ingress_id,
+            ingress_id=item.ingress_id,
             session_key=session_key,
             tenant_key=tenant_key,
             message=message,
@@ -194,7 +204,7 @@ class MainSessionIngressCoordinator:
             message_id=message_id,
             device_id=device_id,
             device_code=device_code,
-            prompt_surface=prompt_surface,
+            prompt_surface=surface,
             capture_photo_enabled=capture_photo_enabled,
             report_id=report_id,
             origin_session_key=origin_session_key,
@@ -208,11 +218,26 @@ class MainSessionIngressCoordinator:
             card_id=card_id,
             option_id=option_id,
         )
-        async with self._contexts_lock:
-            self._contexts[stored.ingress_id] = ctx
-
-        asyncio.create_task(self._drain(stored.ingress_id, session_key, tenant_key))
-        return stored.ingress_id
+        # Serialize admission/preemption only; no DB or generation work under
+        # this lock. Keep the watermark after completion so a late old request
+        # cannot restart an obsolete turn once the newer turn has finished.
+        async with self._admission_lock:
+            if surface == "device":
+                latest = self._latest_device_received_ns.get(session_key)
+                if latest is not None and received_ns <= latest:
+                    logger.info("Ignoring stale device ingress: session={}", session_key)
+                    raise StaleDeviceIngressError("Superseded by a newer device request")
+                self._latest_device_received_ns[session_key] = received_ns
+            stored = await self._queue.enqueue(item)
+            async with self._contexts_lock:
+                self._contexts[stored.ingress_id] = ctx
+            if surface == "device":
+                await self._preempt_older_device_user_turns(
+                    session_key,
+                    keep_ingress_id=stored.ingress_id,
+                )
+            asyncio.create_task(self._drain(stored.ingress_id, session_key, tenant_key))
+            return stored.ingress_id
 
     async def submit_system_activation(
         self,
@@ -328,14 +353,51 @@ class MainSessionIngressCoordinator:
         asyncio.create_task(self._drain(stored.ingress_id, session_key, tenant_key))
         return stored.ingress_id
 
-    async def cancel(self, ingress_id: str) -> None:
+    async def cancel(self, ingress_id: str, *, close_stream: bool = False) -> None:
         async with self._contexts_lock:
             ctx = self._contexts.get(ingress_id)
         if ctx is None:
             return
+        if ctx.cancelled:
+            if close_stream and isinstance(ctx, UserTurnExecutionContext):
+                _signal_stream_end(ctx.queue)
+            return
         ctx.cancelled = True
-        if ctx.run_task is not None and not ctx.run_task.done():
-            ctx.run_task.cancel()
+        if isinstance(ctx, UserTurnExecutionContext):
+            ctx.interrupt_event.set()
+        if close_stream and isinstance(ctx, UserTurnExecutionContext):
+            _signal_stream_end(ctx.queue)
+
+    async def _preempt_older_device_user_turns(
+        self,
+        session_key: str,
+        *,
+        keep_ingress_id: str,
+    ) -> None:
+        pending = await self._store.list_pending(session_key=session_key, limit=200)
+        for item in pending:
+            if item.ingress_id == keep_ingress_id:
+                continue
+            if item.message_type != "user_message":
+                continue
+            if item.status == "queued":
+                await self._store.mark_superseded(
+                    item.ingress_id,
+                    summary="device interrupt kept latest user message",
+                )
+                await self._close_user_context(item.ingress_id)
+                continue
+            if item.status == "dispatching":
+                await self.cancel(item.ingress_id, close_stream=True)
+
+    async def _close_user_context(self, ingress_id: str) -> None:
+        async with self._contexts_lock:
+            ctx = self._contexts.pop(ingress_id, None)
+        if ctx is None:
+            return
+        ctx.cancelled = True
+        if isinstance(ctx, UserTurnExecutionContext):
+            _signal_stream_end(ctx.queue)
 
     async def _execute_turn(
         self,
@@ -348,6 +410,8 @@ class MainSessionIngressCoordinator:
                 "missing request-local ingress execution context",
             )
         if getattr(ctx, "cancelled", False):
+            if isinstance(ctx, UserTurnExecutionContext):
+                _signal_stream_end(ctx.queue)
             await self._cleanup_context(item.ingress_id)
             return SessionIngressDispatchResult.dropped(
                 "request cancelled before dispatch",
@@ -359,6 +423,8 @@ class MainSessionIngressCoordinator:
         try:
             await ctx.run_task
         except asyncio.CancelledError:
+            if isinstance(ctx, UserTurnExecutionContext):
+                _signal_stream_end(ctx.queue)
             return SessionIngressDispatchResult.dropped(
                 "request cancelled during dispatch",
             )
@@ -568,6 +634,26 @@ class MainSessionIngressCoordinator:
             await ctx.queue.put(ctx.on_error(message))
         finally:
             await ctx.queue.put(None)
+
+
+def _signal_stream_end(queue: asyncio.Queue[str | None]) -> None:
+    # Once a turn is superseded, none of its already-buffered text may leak
+    # after the interrupt. Drop the old buffer and make EOF the next item.
+    while True:
+        try:
+            queue.get_nowait()
+        except asyncio.QueueEmpty:
+            break
+    try:
+        queue.put_nowait(None)
+    except asyncio.QueueFull:
+        # The queue was empty immediately above; this only protects against a
+        # concurrent producer winning the race. Drop that stale item as well.
+        try:
+            queue.get_nowait()
+            queue.put_nowait(None)
+        except (asyncio.QueueEmpty, asyncio.QueueFull):
+            pass
 
 
 def _normalized_activation_card(value: Any) -> dict[str, Any] | None:

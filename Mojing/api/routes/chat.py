@@ -1,6 +1,8 @@
 """Chat 路由：/agent/ingress"""
 from __future__ import annotations
 
+import time
+
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from loguru import logger
@@ -10,7 +12,7 @@ from Mojing.api.ingress_delivery import (
     submit_openai_compatible_user_ingress,
 )
 from Mojing.api.request_link import attach_http_request_link
-from Mojing.api.session_ingress import MainSessionIngressCoordinator
+from Mojing.api.session_ingress import MainSessionIngressCoordinator, StaleDeviceIngressError
 from Mojing.api.request_utils import resolve_agent_ingress_context
 
 router = APIRouter()
@@ -109,6 +111,8 @@ async def agent_ingress(request: Request) -> StreamingResponse | JSONResponse:
       - user_message: app/device input, returned over SSE
       - system_activation: background activation, returned as a queued receipt
     """
+    # Server-local arrival order, captured before body parsing or DB awaits.
+    received_ns = time.monotonic_ns()
     c = _get_container(request)
     try:
         payload = await request.json()
@@ -121,6 +125,7 @@ async def agent_ingress(request: Request) -> StreamingResponse | JSONResponse:
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
 
     ingress = _get_main_session_ingress(c)
+    ctx["request_received_ns"] = received_ns
     if ctx["message_type"] == "system_activation":
         reminder_text = str(ctx.get("reminder_text") or "").strip()
         if not reminder_text:
@@ -201,19 +206,27 @@ async def agent_ingress(request: Request) -> StreamingResponse | JSONResponse:
     )
 
     delivery_format = str(ctx.get("delivery_format") or "mojing")
-    if delivery_format == "openai_compatible":
-        return await submit_openai_compatible_user_ingress(
+    if ctx.get("prompt_surface") == "device" and await request.is_disconnected():
+        return JSONResponse(
+            {"ok": False, "error": "Hardware request was superseded"},
+            status_code=499,
+        )
+    try:
+        if delivery_format == "openai_compatible":
+            return await submit_openai_compatible_user_ingress(
+                ingress,
+                ctx,
+                sse_headers=_SSE_HEADERS,
+            )
+        if delivery_format not in {"mojing", "mojing_sse"}:
+            return JSONResponse(
+                {"ok": False, "error": f"Unsupported delivery.format: {delivery_format}"},
+                status_code=400,
+            )
+        return await submit_mojing_user_ingress(
             ingress,
             ctx,
             sse_headers=_SSE_HEADERS,
         )
-    if delivery_format not in {"mojing", "mojing_sse"}:
-        return JSONResponse(
-            {"ok": False, "error": f"Unsupported delivery.format: {delivery_format}"},
-            status_code=400,
-        )
-    return await submit_mojing_user_ingress(
-        ingress,
-        ctx,
-        sse_headers=_SSE_HEADERS,
-    )
+    except StaleDeviceIngressError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=409)

@@ -45,6 +45,52 @@ _DEFAULT_MAX_ITERATIONS = 20
 ContextCompressionCallback = Callable[[ContextCompressionEvent], Awaitable[None] | None]
 
 
+async def _stream_until_interrupted(
+    stream: AsyncIterator[Any],
+    interrupt_event: asyncio.Event | None,
+) -> AsyncIterator[Any]:
+    """Yield one LLM stream until a cooperative turn interrupt arrives."""
+    if interrupt_event is None:
+        async for chunk in stream:
+            yield chunk
+        return
+
+    iterator = stream.__aiter__()
+    exhausted = False
+    try:
+        while True:
+            if interrupt_event.is_set():
+                raise asyncio.CancelledError
+            next_task = asyncio.ensure_future(iterator.__anext__())
+            interrupt_task = asyncio.create_task(interrupt_event.wait())
+            try:
+                done, _ = await asyncio.wait(
+                    {next_task, interrupt_task},
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                if interrupt_task in done and interrupt_event.is_set():
+                    raise asyncio.CancelledError
+                try:
+                    chunk = next_task.result()
+                except StopAsyncIteration:
+                    exhausted = True
+                    return
+                yield chunk
+            finally:
+                for task in (next_task, interrupt_task):
+                    if not task.done():
+                        task.cancel()
+                await asyncio.gather(next_task, interrupt_task, return_exceptions=True)
+    finally:
+        if not exhausted:
+            close = getattr(iterator, "aclose", None)
+            if close is not None:
+                try:
+                    await close()
+                except Exception as exc:
+                    logger.debug("LLM stream close failed after interrupt: {}", exc)
+
+
 class ReactLoop:
     """核心 ReAct 执行循环。"""
 
@@ -96,6 +142,7 @@ class ReactLoop:
         dynamic_context_sections: list["ContextSection"] | None = None,
         attention_packets: list["AttentionPacket"] | None = None,
         context_metadata: dict | None = None,
+        interrupt_event: asyncio.Event | None = None,
     ) -> AsyncIterator[Event]:
         """执行一轮用户对话，持续 yield 事件直到 DoneEvent 或 ErrorEvent。
 
@@ -110,6 +157,7 @@ class ReactLoop:
                               本轮结构化动态上下文，供 ContextBuilder 渲染。
             attention_packets:      本轮结构化注意力包，供 ContextBuilder 渲染。
             context_metadata:       provider 可读的元数据，框架不解释业务含义。
+            interrupt_event:        被置位时只中止正在进行的 LLM 流，不取消调用方任务。
         """
         if persist_user_input:
             self.messages.append(UserMessage(_build_user_content(user_input, media)))
@@ -120,7 +168,7 @@ class ReactLoop:
         self._current_attention_packets = list(attention_packets or [])
         self._current_context_metadata = dict(context_metadata or {})
         try:
-            async for event in self._react():
+            async for event in self._react(interrupt_event=interrupt_event):
                 yield event
         except Exception as exc:
             yield ErrorEvent(message=str(exc))
@@ -175,16 +223,23 @@ class ReactLoop:
             _sync_runtime_model_media(result, content)
         return result
 
-    async def _react(self) -> AsyncIterator[Event]:
+    async def _react(
+        self,
+        *,
+        interrupt_event: asyncio.Event | None = None,
+    ) -> AsyncIterator[Event]:
         for iteration in range(self.max_iterations):
             text_buffer = ""
             tool_calls: list[ToolCall] = []
 
             await self._compress_before_llm_call(iteration)
-            async for chunk in self.llm.stream_with_retry(
+            if interrupt_event is not None and interrupt_event.is_set():
+                raise asyncio.CancelledError
+            llm_stream = self.llm.stream_with_retry(
                 await self._get_messages_async(),
                 tools=self.tool_registry.schemas() or None,
-            ):
+            )
+            async for chunk in _stream_until_interrupted(llm_stream, interrupt_event):
                 if isinstance(chunk, TextChunk):
                     yield TextEvent(chunk.token)      # 实时流出 → 前端看到
                     text_buffer += chunk.token
@@ -195,6 +250,8 @@ class ReactLoop:
                         arguments=chunk.arguments,
                     ))
             # --------------------------------------------------------------
+            if interrupt_event is not None and interrupt_event.is_set():
+                raise asyncio.CancelledError
 
             # 保存本次迭代的 assistant 消息。
             self.messages.append(AssistantMessage(text_buffer, tool_calls))
@@ -223,6 +280,8 @@ class ReactLoop:
             results = await asyncio.gather(*[
                 self.tool_registry.execute(call) for call in coupled
             ])
+            if interrupt_event is not None and interrupt_event.is_set():
+                raise asyncio.CancelledError
             for call, result in zip(coupled, results):
                 yield ToolResultEvent(tool_name=call.name, result=result.content)
                 if result.persist_to_history:
