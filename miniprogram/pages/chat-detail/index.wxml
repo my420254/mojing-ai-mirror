@@ -360,7 +360,8 @@
           <text class="hub-organizing__hint">可继续说话</text>
         </view>
         <view wx:elif="{{fromHub}}" class="hub-ai-row">
-          <view class="hub-ai-mark">✦</view>
+          <view wx:if="{{item.showAiAvatar !== false}}" class="hub-ai-mark">✦</view>
+          <view wx:else class="hub-ai-mark hub-ai-mark--spacer"></view>
           <text class="hub-ai-text">{{item.content}}</text>
         </view>
         <!-- 魔镜思考气泡：等待 AI 回复期间（genieSending 开始到首包内容到达） -->

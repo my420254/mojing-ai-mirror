@@ -189,6 +189,7 @@ export interface AiProtocolStreamMessage {
   cardIntro?: string
   results?: Array<{ label: string; value: string; color: string }>
   advice?: string
+  sentAtMs?: number
 }
 
 export interface CreateAiProtocolStreamOptions {
@@ -344,6 +345,7 @@ export function createAiProtocolStream(options: CreateAiProtocolStreamOptions): 
       content: '',
       showThinking: false,
       thinkingOpen: false,
+      sentAtMs: Date.now(),
     }
     messages.push(m)
     current = m

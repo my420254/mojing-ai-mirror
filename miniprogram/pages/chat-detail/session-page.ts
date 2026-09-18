@@ -687,6 +687,8 @@ interface ChatMessage {
   timeLabel?: string
   /** 魔镜流式：占位/思考块内展示「魔镜正在思考」灰气泡（Figma 1613:3964） */
   mirrorThinkingUi?: boolean
+  /** 同一轮连续 AI 句只给首句带头像 */
+  showAiAvatar?: boolean
 }
 
 interface GenieMessagesCache {
@@ -1129,7 +1131,7 @@ function enrichAiBubbleFlags(
 ): ChatMessage[] {
   const g = opts?.genieSending ?? false
   const awaitingFirstVisibleToken = opts?.awaitingFirstVisibleToken ?? g
-  return messages.map((m) => {
+  return messages.map((m, i) => {
     if (m.role !== 'ai') return m
     const mm = { ...m }
     const mirrorThinkingUi =
@@ -1137,7 +1139,10 @@ function enrichAiBubbleFlags(
       (!!mm.thinkingActive ||
         mm.content === '正在思考中...' ||
         (mm.content === '…' && g && awaitingFirstVisibleToken))
-    return { ...mm, mirrorThinkingUi }
+    let prev = i - 1
+    while (prev >= 0 && messages[prev].role === 'time') prev -= 1
+    const showAiAvatar = prev < 0 || messages[prev].role !== 'ai'
+    return { ...mm, mirrorThinkingUi, showAiAvatar }
   })
 }
 
@@ -1255,6 +1260,8 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   _isUnloading: false,
   /** 键盘高度监听回调引用，用于 onHide 时精确注销 */
   _keyboardHeightHandler: null as ((res: WechatMiniprogram.OnKeyboardHeightChangeCallbackResult) => void) | null,
+  /** 输入框是否处于焦点；收起后迟到的 height>0 不能再把占位撑回来 */
+  _composerFocused: false,
   /** WebSocket 新消息监听卸载函数 */
   _unsubscribeWs: null as (() => void) | null,
   /** SSE 期间合并 messages.changed，结束后只补一次增量同步 */
@@ -2775,6 +2782,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       wx.offKeyboardHeightChange(this._keyboardHeightHandler)
       this._keyboardHeightHandler = null
     }
+    this._resetComposerKeyboardInset()
     this._teardownRealtimeListeners()
   },
 
@@ -3070,7 +3078,12 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     }
   },
 
-  onHubHistoryTouchStart() { this._hubHistoryTouching = true },
+  onHubHistoryTouchStart() {
+    this._hubHistoryTouching = true
+    if (!this._composerFocused && this.data.keyboardBottom <= 0) return
+    wx.hideKeyboard({ fail() {} })
+    this._resetComposerKeyboardInset()
+  },
   onHubHistoryTouchEnd() { this._hubHistoryTouching = false },
 
   onHubMsgScroll(e: { detail?: { scrollTop?: number } }) {
@@ -3408,17 +3421,12 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     }
     this._keyboardHeightHandler = (res) => {
       if (!this._pageVisible) return
-      const height = res.height
-      const updates: Record<string, number> = {
-        keyboardBottom: height,
-        msgListTailGapPx: computeMsgListTailGapPx(height),
+      const height = res.height || 0
+      if (height > 0 && !this._composerFocused) {
+        this._resetComposerKeyboardInset()
+        return
       }
-      if (height === 0) {
-        updates.msgListHeightPx = this.data.msgListBaseHeightPx
-      }
-      this.setData(updates, () => {
-        this._scheduleMessageListViewportSync(0)
-      })
+      this._applyComposerKeyboardHeight(height)
     }
     wx.onKeyboardHeightChange(this._keyboardHeightHandler)
     this._scheduleMessageListViewportSync(0)
@@ -3822,6 +3830,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       wx.offKeyboardHeightChange(this._keyboardHeightHandler)
       this._keyboardHeightHandler = null
     }
+    this._resetComposerKeyboardInset()
     this._teardownRealtimeListeners()
     this._hardwareAwaitingPersistence = false
     this._hardwarePendingTurn = null
@@ -4125,20 +4134,60 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     }
   },
 
-  /**
-   * 键盘弹起：keyboardBottom 已由 wx.onKeyboardHeightChange 实时更新，此处仅压缩消息列
-   * 高度（一次性），并滚动至最新消息，确保最新内容在键盘上方可见。
-   */
-  onInputFocus(e: WechatMiniprogram.TextareaFocus) {
-    const keyboardHeight = (e.detail as { height?: number }).height || 0
-    if (keyboardHeight <= 0) return
-    const newHeight = Math.max(100, this.data.msgListBaseHeightPx - keyboardHeight)
+  _applyComposerKeyboardHeight(height: number) {
+    const kb = Math.max(0, Math.round(height || 0))
+    if (kb <= 0) {
+      this._clearComposerKeyboardGeometry()
+      return
+    }
+    const nextHeight = Math.max(100, this.data.msgListBaseHeightPx - kb)
+    const nextGap = computeMsgListTailGapPx(kb)
+    if (
+      this.data.keyboardBottom === kb &&
+      this.data.msgListHeightPx === nextHeight &&
+      this.data.msgListTailGapPx === nextGap
+    ) {
+      return
+    }
     this.setData({
-      msgListHeightPx: newHeight,
-      msgListTailGapPx: computeMsgListTailGapPx(keyboardHeight),
+      keyboardBottom: kb,
+      msgListHeightPx: nextHeight,
+      msgListTailGapPx: nextGap,
     }, () => {
       this._scheduleMessageListViewportSync(0)
     })
+  },
+
+  _clearComposerKeyboardGeometry() {
+    const nextGap = computeMsgListTailGapPx(0)
+    if (
+      this.data.keyboardBottom === 0 &&
+      this.data.msgListHeightPx === this.data.msgListBaseHeightPx &&
+      this.data.msgListTailGapPx === nextGap
+    ) {
+      return
+    }
+    this.setData({
+      keyboardBottom: 0,
+      msgListHeightPx: this.data.msgListBaseHeightPx,
+      msgListTailGapPx: nextGap,
+    }, () => {
+      this._scheduleMessageListViewportSync(0)
+    })
+  },
+
+  _resetComposerKeyboardInset() {
+    this._composerFocused = false
+    this._clearComposerKeyboardGeometry()
+  },
+
+  /**
+   * 键盘弹起：同步上移输入栏并压缩消息列，最新消息保持在键盘上方。
+   */
+  onInputFocus(e: WechatMiniprogram.TextareaFocus) {
+    this._composerFocused = true
+    const keyboardHeight = (e.detail as { height?: number }).height || 0
+    if (keyboardHeight > 0) this._applyComposerKeyboardHeight(keyboardHeight)
     const msgs = this.data.messages as { role: string }[]
     if (msgs.length) {
       setTimeout(() => {
@@ -4148,17 +4197,11 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   },
 
   /**
-   * 键盘收起：恢复消息列高度；keyboardBottom 由 onKeyboardHeightChange(height=0) 自动归零。
-   * 此处作为安全兜底同步重置。
+   * 键盘收起：立刻清掉 keyboardBottom / 列表压缩 / 尾部占位。
+   * 真机上 height=0 经常晚到或不来，不能只等 onKeyboardHeightChange。
    */
   onInputBlur() {
-    this.setData({
-      keyboardBottom: 0,
-      msgListHeightPx: this.data.msgListBaseHeightPx,
-      msgListTailGapPx: computeMsgListTailGapPx(0),
-    }, () => {
-      this._scheduleMessageListViewportSync(0)
-    })
+    this._resetComposerKeyboardInset()
   },
 
   goBack() {
