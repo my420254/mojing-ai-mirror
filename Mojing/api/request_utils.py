@@ -169,6 +169,7 @@ def _resolve_user_message_ingress_context(payload: dict[str, Any]) -> dict[str, 
         "model": str(_pick(payload, "model") or _pick(delivery, "model") or ""),
         "metadata": payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {},
         "upstream_trace_id": str(_pick(payload, "upstream_trace_id", "upstreamTraceId") or "").strip() or None,
+        "forward_seq": _optional_int(_as_dict(payload.get("metadata")).get("forward_seq")),
         "authorized_location": authorized_location,
         "decision": _decision_from_payload(payload),
     }
@@ -225,6 +226,15 @@ def _resolve_system_activation_ingress_context(payload: dict[str, Any]) -> dict[
         "dedupe_key": _pick(payload, "dedupe_key", "dedupeKey"),
         "payload_json": activation_payload,
     }
+
+
+def _optional_int(value: Any) -> int | None:
+    if value is None or value is False:
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def _decision_from_payload(payload: dict[str, Any]) -> dict[str, str] | None:

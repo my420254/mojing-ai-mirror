@@ -84,6 +84,10 @@ class Tool(ABC):
     tool_category: str = "sync_read"
     business_ref_type: str | None = None
     business_ref_id_field: str | None = None
+    # interrupt 策略由 tool_category / execution_mode 推导：
+    #   sync_read → 取消或放弃等待
+    #   async_task / durable → 未提交则不提交；已提交则继续跑，旧 turn 不再等
+    #   sync_write → 已发出则继续确认，不回滚、不重复发送；旧 turn 不再等
 
     # --- 可见性与治理元数据 ---
     # 默认保持旧行为：未标记 deferred 的工具会暴露。业务或 MCP 重工具可显式 deferred。

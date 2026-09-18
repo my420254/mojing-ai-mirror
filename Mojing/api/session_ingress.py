@@ -11,7 +11,6 @@
 from __future__ import annotations
 
 import asyncio
-import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
@@ -95,10 +94,6 @@ class SystemActivationExecutionContext:
 TurnRunner = Callable[[UserTurnExecutionContext], Awaitable[None]]
 
 
-class StaleDeviceIngressError(Exception):
-    """A newer device request was admitted while this request was preparing."""
-
-
 class MainSessionIngressCoordinator:
     """Bridge between SimpleClaw session ingress scheduler and Mojing turn runner."""
 
@@ -115,8 +110,6 @@ class MainSessionIngressCoordinator:
         self._queue = SessionIngressQueue(self._store)
         self._contexts: dict[str, UserTurnExecutionContext | SystemActivationExecutionContext] = {}
         self._contexts_lock = asyncio.Lock()
-        self._admission_lock = asyncio.Lock()
-        self._latest_device_received_ns: dict[str, int] = {}
         self._scheduler = SessionTurnScheduler(
             self._queue,
             self._execute_turn,
@@ -165,10 +158,10 @@ class MainSessionIngressCoordinator:
         on_card: Callable[[dict[str, Any]], str] | None = None,
         card_id: str | None = None,
         option_id: str | None = None,
-        request_received_ns: int | None = None,
+        forward_seq: int | None = None,
     ) -> str:
-        received_ns = request_received_ns if request_received_ns is not None else time.monotonic_ns()
         surface = str(prompt_surface or "app").strip().lower() or "app"
+        arrival_seq = int(forward_seq) if forward_seq is not None else None
         item = SessionIngressItem.user_message(
             session_key=session_key,
             tenant_key=tenant_key,
@@ -187,6 +180,7 @@ class MainSessionIngressCoordinator:
                 "binding_id": binding_id,
                 "card_id": card_id,
                 "option_id": option_id,
+                "arrival_seq": arrival_seq,
             },
         )
         ctx = UserTurnExecutionContext(
@@ -218,26 +212,16 @@ class MainSessionIngressCoordinator:
             card_id=card_id,
             option_id=option_id,
         )
-        # Serialize admission/preemption only; no DB or generation work under
-        # this lock. Keep the watermark after completion so a late old request
-        # cannot restart an obsolete turn once the newer turn has finished.
-        async with self._admission_lock:
-            if surface == "device":
-                latest = self._latest_device_received_ns.get(session_key)
-                if latest is not None and received_ns <= latest:
-                    logger.info("Ignoring stale device ingress: session={}", session_key)
-                    raise StaleDeviceIngressError("Superseded by a newer device request")
-                self._latest_device_received_ns[session_key] = received_ns
-            stored = await self._queue.enqueue(item)
-            async with self._contexts_lock:
-                self._contexts[stored.ingress_id] = ctx
-            if surface == "device":
-                await self._preempt_older_device_user_turns(
-                    session_key,
-                    keep_ingress_id=stored.ingress_id,
-                )
-            asyncio.create_task(self._drain(stored.ingress_id, session_key, tenant_key))
-            return stored.ingress_id
+        stored = await self._queue.enqueue(item)
+        async with self._contexts_lock:
+            self._contexts[stored.ingress_id] = ctx
+        if surface == "device" and arrival_seq is not None:
+            await self._preempt_older_device_user_turns(
+                session_key,
+                arrival_seq=arrival_seq,
+            )
+        asyncio.create_task(self._drain(stored.ingress_id, session_key, tenant_key))
+        return stored.ingress_id
 
     async def submit_system_activation(
         self,
@@ -372,13 +356,14 @@ class MainSessionIngressCoordinator:
         self,
         session_key: str,
         *,
-        keep_ingress_id: str,
+        arrival_seq: int,
     ) -> None:
         pending = await self._store.list_pending(session_key=session_key, limit=200)
         for item in pending:
-            if item.ingress_id == keep_ingress_id:
-                continue
             if item.message_type != "user_message":
+                continue
+            item_seq = _payload_arrival_seq(item)
+            if item_seq is None or item_seq >= arrival_seq:
                 continue
             if item.status == "queued":
                 await self._store.mark_superseded(
@@ -634,6 +619,17 @@ class MainSessionIngressCoordinator:
             await ctx.queue.put(ctx.on_error(message))
         finally:
             await ctx.queue.put(None)
+
+
+def _payload_arrival_seq(item: SessionIngressItem) -> int | None:
+    payload = item.payload_json or {}
+    raw = payload.get("arrival_seq")
+    if raw is None or raw is False:
+        return None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
 
 
 def _signal_stream_end(queue: asyncio.Queue[str | None]) -> None:

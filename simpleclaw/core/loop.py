@@ -157,7 +157,9 @@ class ReactLoop:
                               本轮结构化动态上下文，供 ContextBuilder 渲染。
             attention_packets:      本轮结构化注意力包，供 ContextBuilder 渲染。
             context_metadata:       provider 可读的元数据，框架不解释业务含义。
-            interrupt_event:        被置位时只中止正在进行的 LLM 流，不取消调用方任务。
+            interrupt_event:        被置位时中止正在进行的 LLM 流，并按工具阶段/类型释放旧 turn：
+                                    未提交的后台任务不再提交；已提交的后台任务和已发出的写命令
+                                    在后台继续，旧 turn 不再等待；普通只读查询取消或放弃等待。
         """
         if persist_user_input:
             self.messages.append(UserMessage(_build_user_content(user_input, media)))
@@ -265,21 +267,25 @@ class ReactLoop:
             coupled = [c for c in tool_calls if self.tool_registry.needs_followup(c)]
             decoupled = [c for c in tool_calls if not self.tool_registry.needs_followup(c)]
 
-            # 解耦工具：触发后不等待，不阻塞主循环。
+            # 解耦工具：触发后不等待，不阻塞主循环。打断后不再新提交。
             for call in decoupled:
+                if interrupt_event is not None and interrupt_event.is_set():
+                    break
                 asyncio.create_task(
-                    self._fire_decoupled(call),
+                    self._fire_decoupled(call, interrupt_event=interrupt_event),
                     name=f"decoupled-tool:{call.name}",
                 )
+
+            if interrupt_event is not None and interrupt_event.is_set():
+                raise asyncio.CancelledError
 
             if not coupled:
                 yield DoneEvent()
                 return
 
-            # 并行执行耦合工具，等待全部结果返回。
-            results = await asyncio.gather(*[
-                self.tool_registry.execute(call) for call in coupled
-            ])
+            # 并行执行耦合工具。打断到达时按工具阶段/类型释放旧 turn，
+            # 而不是继续 gather 到全部结束。
+            results = await self._await_coupled_tools(coupled, interrupt_event)
             if interrupt_event is not None and interrupt_event.is_set():
                 raise asyncio.CancelledError
             for call, result in zip(coupled, results):
@@ -294,6 +300,62 @@ class ReactLoop:
             # 回到循环顶部 → 下次 LLM 调用时工具结果已在历史中。
 
         yield ErrorEvent(message=f"ReactLoop exceeded max_iterations={self.max_iterations}")
+
+    async def _await_coupled_tools(
+        self,
+        coupled: list[ToolCall],
+        interrupt_event: asyncio.Event | None,
+    ) -> list[Any]:
+        """Run coupled tools, releasing the old turn as soon as interrupt arrives."""
+        if interrupt_event is not None and interrupt_event.is_set():
+            raise asyncio.CancelledError
+
+        tasks = [
+            asyncio.create_task(
+                self.tool_registry.execute(call, interrupt_event=interrupt_event),
+                name=f"coupled-tool:{call.name}",
+            )
+            for call in coupled
+        ]
+        if interrupt_event is None:
+            return list(await asyncio.gather(*tasks))
+
+        pending_tools = set(tasks)
+        interrupt_waiter = asyncio.create_task(interrupt_event.wait())
+        try:
+            while pending_tools:
+                done, _ = await asyncio.wait(
+                    pending_tools | {interrupt_waiter},
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                if interrupt_waiter in done and interrupt_event.is_set():
+                    self._release_inflight_tools(coupled, tasks)
+                    raise asyncio.CancelledError
+                pending_tools = {task for task in pending_tools if task not in done}
+            return [task.result() for task in tasks]
+        finally:
+            if not interrupt_waiter.done():
+                interrupt_waiter.cancel()
+            await asyncio.gather(interrupt_waiter, return_exceptions=True)
+
+    def _release_inflight_tools(
+        self,
+        coupled: list[ToolCall],
+        tasks: list[asyncio.Task],
+    ) -> None:
+        """Cancel reads; detach writes and durable work so the old turn can exit."""
+        for call, task in zip(coupled, tasks):
+            if task.done():
+                continue
+            policy = self.tool_registry.interrupt_policy(call)
+            if policy == "cancel":
+                task.cancel()
+            logger.info(
+                "tool interrupt released turn: tool={} policy={}",
+                call.name,
+                policy,
+            )
+            _observe_background_tool(task, call)
 
     async def _compress_before_llm_call(self, iteration: int) -> None:
         """Physically prune the hot message window before each LLM call."""
@@ -332,10 +394,14 @@ class ReactLoop:
             self.history_offset += cut
         self.consolidated_from = 0
 
-    async def _fire_decoupled(self, call: ToolCall) -> None:
+    async def _fire_decoupled(
+        self,
+        call: ToolCall,
+        interrupt_event: asyncio.Event | None = None,
+    ) -> None:
         """Run a fire-and-forget tool and make failures observable."""
         try:
-            result = await self.tool_registry.execute(call)
+            result = await self.tool_registry.execute(call, interrupt_event=interrupt_event)
         except Exception as exc:
             logger.exception("decoupled tool failed: tool={} err={}", call.name, exc)
             return
@@ -405,3 +471,27 @@ def _sync_runtime_model_media(items: list[RuntimeInputItem], content: str | list
 async def _maybe_await(value: Any) -> None:
     if inspect.isawaitable(value):
         await value
+
+
+def _observe_background_tool(task: asyncio.Task, call: ToolCall) -> None:
+    """Keep detached/cancelled tool tasks from disappearing silently."""
+
+    def _on_done(done_task: asyncio.Task) -> None:
+        try:
+            if done_task.cancelled():
+                logger.info("tool cancelled after interrupt: tool={}", call.name)
+                return
+            exc = done_task.exception()
+            if exc is not None:
+                logger.warning("tool failed after interrupt: tool={} err={}", call.name, exc)
+                return
+            result = done_task.result()
+            logger.info(
+                "tool finished after interrupt: tool={} ok={}",
+                call.name,
+                getattr(result, "ok", True),
+            )
+        except Exception as exc:
+            logger.debug("tool interrupt observer failed: tool={} err={}", call.name, exc)
+
+    task.add_done_callback(_on_done)

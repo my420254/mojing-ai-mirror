@@ -6,6 +6,7 @@ JSON 协议：工具如果在 ToolResult.content 里塞 JSON，runtime 会读这
 
 from __future__ import annotations
 
+import asyncio
 import json
 import inspect
 import time
@@ -28,6 +29,7 @@ from simpleclaw.harness.lifecycle import ToolGateDecision, ToolInvocationContext
 from simpleclaw.runtime.services import RuntimeServices
 from simpleclaw.runtime.task_protocol import TaskEnvelope
 from simpleclaw.tools.base import Tool, ToolResult
+from simpleclaw.tools.interrupt import interrupted_result, is_interrupted
 from simpleclaw.tools.invocation import (
     ToolInvocationCompletion,
     ToolInvocationRecord,
@@ -113,10 +115,19 @@ class ToolExecutionRuntime:
     def approval_store(self) -> ToolApprovalStore:
         return self._approval_store
 
-    async def invoke(self, call: ToolCall, tool: Tool | None, available_tools: list[str]) -> ToolResult:
+    async def invoke(
+        self,
+        call: ToolCall,
+        tool: Tool | None,
+        available_tools: list[str],
+        *,
+        interrupt_event: asyncio.Event | None = None,
+    ) -> ToolResult:
         if tool is None:
             available = ", ".join(available_tools)
             return self._error_result(f"Unknown tool: '{call.name}'. Available: {available}")
+        if is_interrupted(interrupt_event):
+            return interrupted_result(call.name, "not_started")
 
         invocation_id: str | None = None
         raw_params: dict[str, Any] = dict(call.arguments or {})
@@ -161,10 +172,23 @@ class ToolExecutionRuntime:
             await self._mark_invocation_completed(invocation_id, tool, permission_result)
             return permission_result
 
-        if tool.execution_mode == "durable":
-            result = await self._invoke_durable(tool, params)
-        else:
-            result = await self._invoke_inline(tool, params)
+        if is_interrupted(interrupt_event):
+            result = interrupted_result(call.name, "not_started")
+            await self._mark_invocation_completed(invocation_id, tool, result)
+            return result
+
+        try:
+            if tool.execution_mode == "durable":
+                result = await self._invoke_durable(tool, params, interrupt_event=interrupt_event)
+            else:
+                result = await self._invoke_inline(tool, params, interrupt_event=interrupt_event)
+        except asyncio.CancelledError:
+            await self._mark_invocation_completed(
+                invocation_id,
+                tool,
+                interrupted_result(call.name, "cancelled"),
+            )
+            raise
         await self._mark_invocation_completed(invocation_id, tool, result)
         return result
 
@@ -264,7 +288,15 @@ class ToolExecutionRuntime:
             metadata=metadata,
         )
 
-    async def _invoke_inline(self, tool: Tool, params: dict[str, Any]) -> ToolResult:
+    async def _invoke_inline(
+        self,
+        tool: Tool,
+        params: dict[str, Any],
+        *,
+        interrupt_event: asyncio.Event | None = None,
+    ) -> ToolResult:
+        if is_interrupted(interrupt_event):
+            return interrupted_result(tool.name, "not_started")
         started = time.perf_counter()
         try:
             result = await tool.execute(**params)
@@ -276,7 +308,13 @@ class ToolExecutionRuntime:
             _log_inline_tool(tool.name, _elapsed_ms(started))
         return normalized
 
-    async def _invoke_durable(self, tool: Tool, params: dict[str, Any]) -> ToolResult:
+    async def _invoke_durable(
+        self,
+        tool: Tool,
+        params: dict[str, Any],
+        *,
+        interrupt_event: asyncio.Event | None = None,
+    ) -> ToolResult:
         if self._runtime_services is None:
             return self._error_result(f"Tool '{tool.name}' requires runtime services for durable execution")
 
@@ -293,6 +331,10 @@ class ToolExecutionRuntime:
         context_error = self._validate_durable_task_context(tool, prepared)
         if context_error:
             return self._error_result(context_error)
+
+        if is_interrupted(interrupt_event):
+            logger.info("durable tool skipped before submit after interrupt: tool={}", tool.name)
+            return interrupted_result(tool.name, "not_submitted")
 
         started = time.perf_counter()
         try:

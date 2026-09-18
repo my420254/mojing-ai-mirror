@@ -22,6 +22,7 @@ from simpleclaw.harness.lifecycle import ToolLifecycle
 from simpleclaw.tools.base import Tool, ToolResult
 from simpleclaw.tools.catalog import ToolAvailabilityState, ToolCatalog, ToolExposureState
 from simpleclaw.tools.execution_runtime import ToolExecutionRuntime
+from simpleclaw.tools.interrupt import InterruptPolicy, interrupt_policy_for
 
 from typing import TYPE_CHECKING, Iterable
 
@@ -163,11 +164,16 @@ class ToolRegistry:
     # 分发
     # ------------------------------------------------------------------
 
-    async def execute(self, call: ToolCall) -> ToolResult:
+    async def execute(
+        self,
+        call: ToolCall,
+        interrupt_event: asyncio.Event | None = None,
+    ) -> ToolResult:
         """将 ToolCall 分发给对应工具并返回其结果。
 
         若工具名未知，返回 ToolResult(ok=False) 而非抛出异常 ——
         Loop 随后可将错误信息作为工具结果注入到对话中。
+        interrupt_event 被置位时，runtime 会跳过尚未开始/尚未提交的工作。
         """
         eligible_names = self.eligible_tool_names()
         tool = self._catalog.get(call.name) if call.name in set(eligible_names) else None
@@ -178,7 +184,12 @@ class ToolRegistry:
             except Exception:
                 is_safe = False
         async with self._concurrency_gate.hold(is_safe):
-            return await self._execution_runtime.invoke(call, tool, eligible_names)
+            return await self._execution_runtime.invoke(
+                call,
+                tool,
+                eligible_names,
+                interrupt_event=interrupt_event,
+            )
 
     # ------------------------------------------------------------------
     # 循环耦合查询
@@ -192,6 +203,11 @@ class ToolRegistry:
         """
         tool = self._catalog.get(call.name) if call.name in set(self.eligible_tool_names()) else None
         return tool.needs_followup if tool is not None else True
+
+    def interrupt_policy(self, call: ToolCall) -> InterruptPolicy:
+        """Return how an in-flight call should behave when the turn is interrupted."""
+        tool = self._catalog.get(call.name) if call.name in set(self.eligible_tool_names()) else None
+        return interrupt_policy_for(tool)
 
 
 class _ToolConcurrencyGate:
