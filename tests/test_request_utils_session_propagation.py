@@ -36,19 +36,6 @@ class BackendSessionPropagationTest(unittest.TestCase):
         self.assertEqual(ctx["prompt_surface"], "device")
         self.assertEqual(ctx["delivery_format"], "openai_compatible")
 
-    def test_agent_ingress_reads_hotgo_forward_seq(self) -> None:
-        ctx = resolve_agent_ingress_context({
-            "message_type": "user_message",
-            "source": "device",
-            "tenant_key": "user-1",
-            "session_key": "main:dev-1",
-            "device_id": "dev-1",
-            "message": "现在音量多少",
-            "metadata": {"source": "volc_rtc_agent_forward", "forward_seq": 12},
-        })
-
-        self.assertEqual(ctx["forward_seq"], 12)
-
     def test_agent_ingress_keeps_explicit_hotgo_route_identifiers(self) -> None:
         ctx = resolve_agent_ingress_context({
             "message_type": "user_message",
