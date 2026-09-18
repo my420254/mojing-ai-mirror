@@ -35,7 +35,8 @@
 .empty-state { padding: 20rpx 42rpx 50rpx; box-sizing: border-box; }
 .empty-add-tile { width: 112rpx; height: 112rpx; display: flex; align-items: center; justify-content: center; border-radius: 34rpx; background: linear-gradient(145deg, #faedf3, #f5eef7); color: #bc91a5; box-shadow: inset 0 0 0 1rpx #f4e4ec; }
 .empty-add-tile text { margin-top: -8rpx; font-size: 66rpx; line-height: 1; font-weight: 200; }
-.empty-title { color: #4c4249; font-size: 29rpx; font-weight: 600; margin-top: 30rpx; }
+.empty-title { color: #4c4249; font-size: 29rpx; font-weight: 600; }
+.empty-add-tile + .empty-title { margin-top: 30rpx; }
 .empty-copy { max-width: 540rpx; margin-top: 16rpx; font-size: 22rpx; line-height: 1.75; color: #a699a2; }
 .primary-button { margin: 34rpx 0 0; padding: 0 48rpx; border-radius: 22rpx; background: #b98a9f; color: white; font-size: 24rpx; line-height: 80rpx; box-shadow: 0 10rpx 24rpx #a9768d1f; }
 button::after { border: none; }
