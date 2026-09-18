@@ -606,3 +606,22 @@ test('未读结果完成进页不把历史结果卡放到首屏，历史查看�
   })
   assert.equal(history.length, 3)
 })
+
+test('中枢首屏保留本轮流式续句，即使没有 sentAtMs', () => {
+  const s = loadHubFunctionCard()
+  const currentRound = [
+    { role: 'user', msgKey: 'u-live', sentAtMs: 20 },
+    { role: 'ai', msgKey: 'ai-opener', sentAtMs: 21 },
+    { role: 'ai', msgKey: 'ai-follow' },
+  ]
+  const visible = s.selectHubFirstScreenMessages({
+    timeline: currentRound,
+    currentRound,
+    viewingHistory: false,
+    entryState: 'daily',
+    unreadTaskId: '',
+    viewedTaskIds: [],
+    entryBoundaryMs: 10,
+  })
+  assert.deepEqual(visible.map((m) => m.msgKey), ['u-live', 'ai-opener', 'ai-follow'])
+})

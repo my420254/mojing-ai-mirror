@@ -685,7 +685,10 @@ export function selectHubFirstScreenMessages<T extends {
     if (item.role === 'hub_card' && item.hubFunctionCard?.cardKind === 'task') return true
     if (String(item.msgKey || '').startsWith('hub-hardware-handoff:')) return true
     if (String(item.msgKey || '') === 'hub-daily-greeting') return true
-    return (Number(item.sentAtMs) || 0) > input.entryBoundaryMs
+    const ts = Number(item.sentAtMs) || 0
+    // 流式换行会新开一条 AI，没有 sentAtMs；不能按进页时间切掉，否则只剩开场白。
+    if (!ts) return item.role === 'ai' || item.role === 'user'
+    return ts > input.entryBoundaryMs
   })
 }
 
