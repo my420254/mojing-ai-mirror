@@ -56,10 +56,10 @@ def wrap_tool_registry(registry: Any, capture: TurnCapture):
     """Wrap ToolRegistry.execute for one turn and return a restore callback."""
     original = registry.execute
 
-    async def wrapped(call):
+    async def wrapped(call, *args, **kwargs):
         started = time.perf_counter()
         try:
-            result = await original(call)
+            result = await original(call, *args, **kwargs)
             summary = _tool_result_summary(result)
             capture.tools.append(
                 ToolCallRecord(
@@ -106,10 +106,10 @@ def wrap_all_tool_registries(capture: TurnCapture):
 
     original = ToolRegistry.execute
 
-    async def wrapped(self, call):
+    async def wrapped(self, call, *args, **kwargs):
         started = time.perf_counter()
         try:
-            result = await original(self, call)
+            result = await original(self, call, *args, **kwargs)
             summary = _tool_result_summary(result)
             capture.tools.append(
                 ToolCallRecord(

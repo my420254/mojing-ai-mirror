@@ -201,6 +201,11 @@ async def agent_ingress(request: Request) -> StreamingResponse | JSONResponse:
     )
 
     delivery_format = str(ctx.get("delivery_format") or "mojing")
+    if ctx.get("prompt_surface") == "device" and await request.is_disconnected():
+        return JSONResponse(
+            {"ok": False, "error": "Hardware request was superseded"},
+            status_code=499,
+        )
     if delivery_format == "openai_compatible":
         return await submit_openai_compatible_user_ingress(
             ingress,

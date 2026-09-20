@@ -71,8 +71,11 @@ async def _run_turn(
     on_card: Callable[[dict[str, Any]], str] | None = None,
     card_id: str | None = None,
     option_id: str | None = None,
+    interrupt_event: asyncio.Event | None = None,
 ) -> None:
     media = [normalize_image_ref(ref) for ref in (media or []) if normalize_image_ref(ref)]
+    if interrupt_event is not None and interrupt_event.is_set():
+        raise asyncio.CancelledError
     if c.subagent_store is not None and c.subagent_store.find_subagent(session_key) is not None:
         try:
             async def _on_token(token: str) -> None:
@@ -120,6 +123,8 @@ async def _run_turn(
 
     session_lock = c.sessions.get_lock(session_key)
     async with session_lock:
+        if interrupt_event is not None and interrupt_event.is_set():
+            raise asyncio.CancelledError
         await _run_main_turn(
             c, session_key, tenant_key, message, queue,
             on_text=on_text, on_done=on_done, on_error=on_error,
@@ -140,6 +145,7 @@ async def _run_turn(
             on_card=on_card,
             card_id=card_id,
             option_id=option_id,
+            interrupt_event=interrupt_event,
         )
 
 
@@ -172,6 +178,7 @@ async def _run_main_turn(
     on_card: Callable[[dict[str, Any]], str] | None = None,
     card_id: str | None = None,
     option_id: str | None = None,
+    interrupt_event: asyncio.Event | None = None,
 ) -> None:
     link_token = bind(request_link) if request_link is not None else None
     mark_turn_start()
@@ -214,6 +221,14 @@ async def _run_main_turn(
     loop = await c.sessions.get_or_create(session_key, tenant_key, **session_options)
     if not device_scoped_history:
         await c.sessions.maybe_compress(session_key, tenant_key)
+    messages_snapshot = list(loop.messages)
+    history_offset_snapshot = loop.history_offset
+    consolidated_from_snapshot = loop.consolidated_from
+    if interrupt_event is not None and interrupt_event.is_set():
+        log_turn_interrupted("")
+        if link_token is not None:
+            reset(link_token)
+        raise asyncio.CancelledError
     messages_before = loop.absolute_message_count
     messages_before_local = len(loop.messages)
     logger.info(
@@ -309,8 +324,25 @@ async def _run_main_turn(
     terminal_error_sent = False
 
     try:
-        opener_text, opener_status, opener_detail = await _resolve_opener_text(opener_task, c, opener_buffer)
+        opener_text, opener_status, opener_detail = await _resolve_opener_text(
+            opener_task,
+            c,
+            opener_buffer,
+            interrupt_event=interrupt_event,
+        )
     except asyncio.CancelledError:
+        if opener_task is not None:
+            await _cancel_and_join(opener_task)
+        restore_attention_debug()
+        restore_prompt_debug()
+        _restore_loop_snapshot(
+            loop,
+            messages_snapshot,
+            history_offset_snapshot,
+            consolidated_from_snapshot,
+        )
+        if chunk_batcher is not None:
+            chunk_batcher.abort()
         log_turn_interrupted("".join(opener_buffer))
         if link_token is not None:
             reset(link_token)
@@ -342,6 +374,7 @@ async def _run_main_turn(
             ))
 
     main_separator_pending = bool(opener_text)
+    interrupted = False
     try:
         async for event in loop.run(
             message,
@@ -369,6 +402,7 @@ async def _run_main_turn(
                     else None
                 ),
             },
+            interrupt_event=interrupt_event,
         ):
             if isinstance(event, TextEvent):
                 if not main_first_token_logged:
@@ -400,6 +434,7 @@ async def _run_main_turn(
                 log_turn_failed("TURN_ERROR")
                 await queue.put(on_error(event.message))
     except asyncio.CancelledError:
+        interrupted = True
         log_turn_interrupted(join_first_token_reply(opener_text, "".join(reply_parts)))
         raise
     except Exception as exc:
@@ -407,70 +442,96 @@ async def _run_main_turn(
         log_turn_failed("TURN_ERROR")
         await queue.put(on_error(str(exc)))
     finally:
+        if interrupt_event is not None and interrupt_event.is_set():
+            if not interrupted:
+                log_turn_interrupted(join_first_token_reply(opener_text, "".join(reply_parts)))
+            interrupted = True
         restore_attention_debug()
         restore_prompt_debug()
         main_reply = "".join(reply_parts)
-        if not main_completed and main_reply:
-            loop.messages.append(AssistantMessage(main_reply))
-        turn_saved = await _finalize_hardware_turn(
-            c,
-            chunk_batcher=chunk_batcher,
-            session_key=session_key,
-            tenant_key=tenant_key,
-            messages_before=messages_before,
-            capabilities=capabilities,
-            device_id=str(device_id or ""),
-            device_code=str(device_code or ""),
-            message_id=str(message_id or ""),
-            ingress_id=str(ingress_id or ""),
-            owner_user_id=str(owner_user_id or ""),
-            binding_id=str(binding_id or ""),
-        )
-
-        visible_reply = join_first_token_reply(opener_text, main_reply)
-        if (
-            turn_saved
-            and main_reply.strip()
-            and provider_completion_event_ids
-            and getattr(c, "completion_event_repo", None) is not None
-        ):
-            for event_id in provider_completion_event_ids:
-                try:
-                    await c.completion_event_repo.mark_consumed_by_provider(event_id=event_id)
-                except Exception as exc:
-                    logger.warning("completion event provider consume failed: event_id={} err={}", event_id, exc)
-
-        if visible_reply and c.runtime is not None:
-            recent_messages = loop.messages_since_absolute(messages_before)
-            prior_messages_end = loop.local_index_for_absolute(messages_before)
-            recent_qa = build_recent_qa_context(loop.messages[:prior_messages_end])
-            turn_facts = await collect_turn_facts(
-                c,
-                tenant_key=tenant_key,
-                session_key=session_key,
-                since_ms=turn_started_ms,
-                messages=recent_messages,
-                tool_result_events=tool_result_events,
+        if interrupted:
+            _restore_loop_snapshot(
+                loop,
+                messages_snapshot,
+                history_offset_snapshot,
+                consolidated_from_snapshot,
             )
-            await enqueue_post_turn_tasks(
+            if chunk_batcher is not None:
+                chunk_batcher.abort()
+        else:
+            if not main_completed and main_reply:
+                loop.messages.append(AssistantMessage(main_reply))
+            turn_saved = await _finalize_hardware_turn(
                 c,
-                tenant_key=tenant_key,
+                chunk_batcher=chunk_batcher,
                 session_key=session_key,
-                user_message=message,
-                assistant_reply=visible_reply,
-                first_token_reply=opener_text,
-                main_assistant_reply=main_reply,
-                media=media,
-                recent_qa=recent_qa,
-                **turn_facts,
+                tenant_key=tenant_key,
+                messages_before=messages_before,
+                capabilities=capabilities,
+                device_id=str(device_id or ""),
+                device_code=str(device_code or ""),
+                message_id=str(message_id or ""),
+                ingress_id=str(ingress_id or ""),
+                owner_user_id=str(owner_user_id or ""),
+                binding_id=str(binding_id or ""),
             )
 
-        if terminal_done_pending and not terminal_error_sent:
-            await queue.put(on_done())
-        await queue.put(None)
+            visible_reply = join_first_token_reply(opener_text, main_reply)
+            if (
+                turn_saved
+                and main_reply.strip()
+                and provider_completion_event_ids
+                and getattr(c, "completion_event_repo", None) is not None
+            ):
+                for event_id in provider_completion_event_ids:
+                    try:
+                        await c.completion_event_repo.mark_consumed_by_provider(event_id=event_id)
+                    except Exception as exc:
+                        logger.warning("completion event provider consume failed: event_id={} err={}", event_id, exc)
+
+            if visible_reply and c.runtime is not None:
+                recent_messages = loop.messages_since_absolute(messages_before)
+                prior_messages_end = loop.local_index_for_absolute(messages_before)
+                recent_qa = build_recent_qa_context(loop.messages[:prior_messages_end])
+                turn_facts = await collect_turn_facts(
+                    c,
+                    tenant_key=tenant_key,
+                    session_key=session_key,
+                    since_ms=turn_started_ms,
+                    messages=recent_messages,
+                    tool_result_events=tool_result_events,
+                )
+                await enqueue_post_turn_tasks(
+                    c,
+                    tenant_key=tenant_key,
+                    session_key=session_key,
+                    user_message=message,
+                    assistant_reply=visible_reply,
+                    first_token_reply=opener_text,
+                    main_assistant_reply=main_reply,
+                    media=media,
+                    recent_qa=recent_qa,
+                    **turn_facts,
+                )
+
+            if terminal_done_pending and not terminal_error_sent:
+                await queue.put(on_done())
+            await queue.put(None)
         if link_token is not None:
             reset(link_token)
             link_token = None
+
+
+def _restore_loop_snapshot(
+    loop: Any,
+    messages: list[Any],
+    history_offset: int,
+    consolidated_from: int,
+) -> None:
+    """Remove every in-memory mutation made by an interrupted turn."""
+    loop.messages = list(messages)
+    loop.history_offset = history_offset
+    loop.consolidated_from = consolidated_from
 
 
 def _extract_card(result: Any) -> dict[str, Any] | None:
@@ -630,6 +691,11 @@ class _HardwareChunkBatcher:
         if joined_len >= self._max_chars or (now - self._last_flush) >= self._interval_s:
             self.flush(final=False)
 
+    def abort(self) -> None:
+        """End an interrupted hardware stream without publishing its stale tail."""
+        self._buf = []
+        self.flush(final=True, persisted=False)
+
     def flush(self, *, final: bool, persisted: bool | None = None) -> None:
         text = "".join(self._buf)
         self._buf = []
@@ -699,21 +765,31 @@ async def _resolve_opener_text(
     opener_task: asyncio.Task | None,
     c,
     opener_buffer: list[str],
+    *,
+    interrupt_event: asyncio.Event | None = None,
 ) -> tuple[str, str, str]:
     if opener_task is None:
         return "", "disabled", ""
     timeout_s = c.first_token_agent.timeout_s
     try:
-        result = await asyncio.wait_for(asyncio.shield(opener_task), timeout=timeout_s)
+        result = await _await_task_or_interrupt(
+            opener_task,
+            interrupt_event,
+            timeout=timeout_s,
+        )
     except asyncio.TimeoutError:
         buffered_text = "".join(opener_buffer).strip()
         if not buffered_text:
-            opener_task.cancel()
+            await _cancel_and_join(opener_task)
             logger.info("first_token opener timeout before first delta after {}s", timeout_s)
             return "", "timeout", f"timeout after {timeout_s}s"
         logger.info("first_token opener started before timeout; waiting for completion after {}s", timeout_s)
         try:
-            result = await opener_task
+            result = await _await_task_or_interrupt(
+                opener_task,
+                interrupt_event,
+                timeout=None,
+            )
         except Exception as exc:
             logger.warning("first_token opener failed after partial output: {}", exc)
             return buffered_text, "failed_after_partial", str(exc)
@@ -724,6 +800,46 @@ async def _resolve_opener_text(
         return "".join(opener_buffer).strip(), "failed", str(exc)
     text = str(getattr(result, "text", "") or "").strip() if result is not None else ""
     return text, "done" if text else "empty", ""
+
+
+async def _await_task_or_interrupt(
+    task: asyncio.Task,
+    interrupt_event: asyncio.Event | None,
+    *,
+    timeout: float | None,
+) -> Any:
+    """Wait for one generation task without cancelling its parent turn."""
+    if interrupt_event is None:
+        if timeout is None:
+            return await task
+        return await asyncio.wait_for(asyncio.shield(task), timeout=timeout)
+    if interrupt_event.is_set():
+        await _cancel_and_join(task)
+        raise asyncio.CancelledError
+
+    interrupt_waiter = asyncio.create_task(interrupt_event.wait())
+    try:
+        done, _ = await asyncio.wait(
+            {task, interrupt_waiter},
+            timeout=timeout,
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+        if interrupt_waiter in done and interrupt_event.is_set():
+            await _cancel_and_join(task)
+            raise asyncio.CancelledError
+        if task in done:
+            return task.result()
+        raise asyncio.TimeoutError
+    finally:
+        if not interrupt_waiter.done():
+            interrupt_waiter.cancel()
+        await asyncio.gather(interrupt_waiter, return_exceptions=True)
+
+
+async def _cancel_and_join(task: asyncio.Task) -> None:
+    if not task.done():
+        task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
 
 
 def _insert_opener_message(loop, messages_before: int, opener_text: str) -> None:
