@@ -16,10 +16,12 @@ from Mojing.api.composition import build_container
 from Mojing.api.request_link import install_health_access_filter
 from Mojing.api.routes.chat import router as chat_router
 from Mojing.api.routes.health import router as health_router
+from Mojing.api.routes.task_actions import router as task_actions_router
 
 app = FastAPI(title="Mojing Agent V3")
 app.include_router(chat_router)
 app.include_router(health_router)
+app.include_router(task_actions_router)
 
 
 @app.on_event("startup")

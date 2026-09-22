@@ -413,6 +413,20 @@ class PostgresRuntimeTaskRepository:
         row = await self._fetch_task(str(task_id))
         return record_from_item(row) if row else None
 
+    async def get_retry_envelope(self, task_id: str) -> TaskEnvelope | None:
+        """Keep the original routing and serialization scope for a user retry."""
+        row = await self._fetch_task(str(task_id))
+        if not row:
+            return None
+        data = dict_from_item(row)
+        return TaskEnvelope(
+            task_type=data["task_type"], stream=data["stream_name"],
+            payload=data["payload"], tenant_key=data.get("tenant_key"),
+            session_key=data.get("session_key"), scope_key=data.get("scope_key"),
+            service_role=data.get("service_role"),
+            max_attempts=int(data.get("max_attempts") or 3),
+        )
+
     async def find_latest_task_for(self, *, tenant_key: str, task_type: str) -> dict[str, Any] | None:
         row = await self._fetch_one(
             """

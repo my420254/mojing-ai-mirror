@@ -11,13 +11,13 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
 from loguru import logger
 
 from Mojing.api.request_link import RequestLink
-
+from Mojing.delivery.cards import normalize_card
 from simpleclaw.context import AttentionPacket
 from simpleclaw.core.messages import AssistantMessage
 from simpleclaw.llm.chunks import TextChunk, ToolCallChunk
@@ -68,7 +68,11 @@ class UserTurnExecutionContext:
     on_prompt_messages: PromptMessagesCallback | None = None
     on_attention_packets: AttentionPacketsCallback | None = None
     request_link: RequestLink | None = None
+    on_card: Callable[[dict[str, Any]], str] | None = None
+    card_id: str | None = None
+    option_id: str | None = None
     cancelled: bool = False
+    interrupt_event: asyncio.Event = field(default_factory=asyncio.Event)
     run_task: asyncio.Task[None] | None = None
 
 
@@ -151,7 +155,13 @@ class MainSessionIngressCoordinator:
         on_prompt_messages: PromptMessagesCallback | None = None,
         on_attention_packets: AttentionPacketsCallback | None = None,
         request_link: RequestLink | None = None,
+        on_card: Callable[[dict[str, Any]], str] | None = None,
+        card_id: str | None = None,
+        option_id: str | None = None,
+        forward_seq: int | None = None,
     ) -> str:
+        surface = str(prompt_surface or "app").strip().lower() or "app"
+        arrival_seq = int(forward_seq) if forward_seq is not None else None
         item = SessionIngressItem.user_message(
             session_key=session_key,
             tenant_key=tenant_key,
@@ -162,17 +172,19 @@ class MainSessionIngressCoordinator:
                 "media": list(media or []),
                 "device_id": device_id,
                 "device_code": device_code,
-                "prompt_surface": prompt_surface,
+                "prompt_surface": surface,
                 "capture_photo_enabled": capture_photo_enabled,
                 "report_id": report_id,
                 "origin_session_key": origin_session_key,
                 "owner_user_id": owner_user_id,
                 "binding_id": binding_id,
+                "card_id": card_id,
+                "option_id": option_id,
+                "arrival_seq": arrival_seq,
             },
         )
-        stored = await self._queue.enqueue(item)
         ctx = UserTurnExecutionContext(
-            ingress_id=stored.ingress_id,
+            ingress_id=item.ingress_id,
             session_key=session_key,
             tenant_key=tenant_key,
             message=message,
@@ -186,7 +198,7 @@ class MainSessionIngressCoordinator:
             message_id=message_id,
             device_id=device_id,
             device_code=device_code,
-            prompt_surface=prompt_surface,
+            prompt_surface=surface,
             capture_photo_enabled=capture_photo_enabled,
             report_id=report_id,
             origin_session_key=origin_session_key,
@@ -196,10 +208,18 @@ class MainSessionIngressCoordinator:
             on_prompt_messages=on_prompt_messages,
             on_attention_packets=on_attention_packets,
             request_link=request_link,
+            on_card=on_card,
+            card_id=card_id,
+            option_id=option_id,
         )
+        stored = await self._queue.enqueue(item)
         async with self._contexts_lock:
             self._contexts[stored.ingress_id] = ctx
-
+        if surface == "device" and arrival_seq is not None:
+            await self._preempt_older_device_user_turns(
+                session_key,
+                arrival_seq=arrival_seq,
+            )
         asyncio.create_task(self._drain(stored.ingress_id, session_key, tenant_key))
         return stored.ingress_id
 
@@ -317,14 +337,52 @@ class MainSessionIngressCoordinator:
         asyncio.create_task(self._drain(stored.ingress_id, session_key, tenant_key))
         return stored.ingress_id
 
-    async def cancel(self, ingress_id: str) -> None:
+    async def cancel(self, ingress_id: str, *, close_stream: bool = False) -> None:
         async with self._contexts_lock:
             ctx = self._contexts.get(ingress_id)
         if ctx is None:
             return
+        if ctx.cancelled:
+            if close_stream and isinstance(ctx, UserTurnExecutionContext):
+                _signal_stream_end(ctx.queue)
+            return
         ctx.cancelled = True
-        if ctx.run_task is not None and not ctx.run_task.done():
-            ctx.run_task.cancel()
+        if isinstance(ctx, UserTurnExecutionContext):
+            ctx.interrupt_event.set()
+        if close_stream and isinstance(ctx, UserTurnExecutionContext):
+            _signal_stream_end(ctx.queue)
+
+    async def _preempt_older_device_user_turns(
+        self,
+        session_key: str,
+        *,
+        arrival_seq: int,
+    ) -> None:
+        pending = await self._store.list_pending(session_key=session_key, limit=200)
+        for item in pending:
+            if item.message_type != "user_message":
+                continue
+            item_seq = _payload_arrival_seq(item)
+            if item_seq is None or item_seq >= arrival_seq:
+                continue
+            if item.status == "queued":
+                await self._store.mark_superseded(
+                    item.ingress_id,
+                    summary="device interrupt kept latest user message",
+                )
+                await self._close_user_context(item.ingress_id)
+                continue
+            if item.status == "dispatching":
+                await self.cancel(item.ingress_id, close_stream=True)
+
+    async def _close_user_context(self, ingress_id: str) -> None:
+        async with self._contexts_lock:
+            ctx = self._contexts.pop(ingress_id, None)
+        if ctx is None:
+            return
+        ctx.cancelled = True
+        if isinstance(ctx, UserTurnExecutionContext):
+            _signal_stream_end(ctx.queue)
 
     async def _execute_turn(
         self,
@@ -337,6 +395,8 @@ class MainSessionIngressCoordinator:
                 "missing request-local ingress execution context",
             )
         if getattr(ctx, "cancelled", False):
+            if isinstance(ctx, UserTurnExecutionContext):
+                _signal_stream_end(ctx.queue)
             await self._cleanup_context(item.ingress_id)
             return SessionIngressDispatchResult.dropped(
                 "request cancelled before dispatch",
@@ -348,6 +408,8 @@ class MainSessionIngressCoordinator:
         try:
             await ctx.run_task
         except asyncio.CancelledError:
+            if isinstance(ctx, UserTurnExecutionContext):
+                _signal_stream_end(ctx.queue)
             return SessionIngressDispatchResult.dropped(
                 "request cancelled during dispatch",
             )
@@ -380,7 +442,7 @@ class MainSessionIngressCoordinator:
         if self._sessions is None:
             raise RuntimeError("system activation runtime dependencies are not configured")
 
-        projection_args: dict[str, str] | None = None
+        projection_args: dict[str, Any] | None = None
         session_lock = self._sessions.get_lock(ctx.session_key)
         async with session_lock:
             loop = await self._sessions.get_or_create(ctx.session_key, ctx.tenant_key)
@@ -454,6 +516,7 @@ class MainSessionIngressCoordinator:
                 "source_id": source_id,
                 "trace_id": trace_id,
                 "dedupe_key": dedupe_key,
+                "card": _normalized_activation_card(ctx.payload_json.get("card")),
             }
 
         if self._activation_delivery is not None and projection_args is not None:
@@ -556,3 +619,44 @@ class MainSessionIngressCoordinator:
             await ctx.queue.put(ctx.on_error(message))
         finally:
             await ctx.queue.put(None)
+
+
+def _payload_arrival_seq(item: SessionIngressItem) -> int | None:
+    payload = item.payload_json or {}
+    raw = payload.get("arrival_seq")
+    if raw is None or raw is False:
+        return None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+def _signal_stream_end(queue: asyncio.Queue[str | None]) -> None:
+    # Once a turn is superseded, none of its already-buffered text may leak
+    # after the interrupt. Drop the old buffer and make EOF the next item.
+    while True:
+        try:
+            queue.get_nowait()
+        except asyncio.QueueEmpty:
+            break
+    try:
+        queue.put_nowait(None)
+    except asyncio.QueueFull:
+        # The queue was empty immediately above; this only protects against a
+        # concurrent producer winning the race. Drop that stale item as well.
+        try:
+            queue.get_nowait()
+            queue.put_nowait(None)
+        except (asyncio.QueueEmpty, asyncio.QueueFull):
+            pass
+
+
+def _normalized_activation_card(value: Any) -> dict[str, Any] | None:
+    if value is None:
+        return None
+    try:
+        return normalize_card(value)
+    except ValueError as exc:
+        logger.warning("ignoring invalid activation card: {}", exc)
+        return None

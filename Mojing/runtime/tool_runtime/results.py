@@ -10,6 +10,7 @@ import json
 from typing import Any
 
 from simpleclaw.tools.base import ToolResult
+from Mojing.delivery.cards import normalize_card
 
 _DEFAULT_SUBMITTED_GUIDANCE = (
     "工具调用已经提交异步任务。请告诉用户任务已开始处理；不要说业务结果已经完成。"
@@ -27,6 +28,8 @@ _DEFAULT_NO_CHANGE_GUIDANCE = (
 def json_tool_result(payload: dict[str, Any], *, ok: bool | None = None) -> ToolResult:
     """Return a compact JSON ToolResult with None values removed."""
     clean = {key: value for key, value in payload.items() if value is not None}
+    if "card" in clean and clean["card"] is not None:
+        clean["card"] = normalize_card(clean["card"], required=True)
     result_ok = bool(clean.get("ok", True)) if ok is None else bool(ok)
     clean["ok"] = result_ok
     return ToolResult(content=json.dumps(clean, ensure_ascii=False, default=str), ok=result_ok)

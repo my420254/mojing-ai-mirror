@@ -55,6 +55,8 @@ MD/
 script/
 !script/
 script/*
+!script/windows/
+!script/windows/*.ps1
 !script/runner/
 !script/runner/*.py
 !script/loadtest/

@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from Mojing.delivery.models import ProjectionRequest, ProjectionResult
+from Mojing.delivery.cards import normalize_card
+from Mojing.delivery.business_events import business_event
 
 
 def build_hotgo_message_payload(request: ProjectionRequest) -> dict[str, Any]:
@@ -19,6 +21,8 @@ def build_hotgo_message_payload(request: ProjectionRequest) -> dict[str, Any]:
         payload["source_id"] = request.source_id
     if request.trace_id:
         payload["trace_id"] = request.trace_id
+    if request.card is not None:
+        payload["event"] = business_event(normalize_card(request.card, required=True))
     return payload
 
 

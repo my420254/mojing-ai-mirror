@@ -305,12 +305,20 @@ def _make_hotgo_api_url(override_key: str, path: str) -> str:
     return f"{base_url}{path}"
 
 
-def make_baidu_weather_url() -> str:
-    return os.getenv("BAIDU_WEATHER_URL", "https://api.map.baidu.com/weather/v1/").strip()
+def make_volcengine_search_url() -> str:
+    """Return the Doubao Search Custom API endpoint used for weather cards."""
+
+    return os.getenv("VOLCENGINE_SEARCH_URL", "https://open.feedcoopapi.com/search_api/web_search").strip()
 
 
-def make_baidu_map_ak() -> str:
-    return os.getenv("BAIDU_MAP_AK", "").strip()
+def make_volcengine_search_api_key() -> str:
+    """Return the dedicated Doubao Search Custom API key.
+
+    This key has a distinct billing and permission scope from the keys used for
+    the LLM lanes, so it must not silently fall back to any model API key.
+    """
+
+    return os.getenv("VOLCENGINE_SEARCH_API_KEY", "").strip()
 
 
 def make_weather_timeout_s() -> float:
