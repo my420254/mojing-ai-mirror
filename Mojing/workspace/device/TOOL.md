@@ -68,7 +68,7 @@
 
 用户问镜子电量、信号、在线状态、固件版本、设备名、音量、灯光亮度、色温等状态时调用。
 
-支持字段包括 `battery_level`、`signal_strength`、`status`、`firmware_version`、`mqtt_status`、`device_name`、`current_volume`、`current_brightness`、`color_temp_percentage`。
+支持字段包括 `battery_level`、`signal_strength`、`status`、`firmware_version`、`mqtt_status`、`device_name`、`current_volume`、`current_brightness`、`color_temp_percentage`。色温按 `user_visible_summary` 播报整数百分比和后端给出的整数开尔文（`color_temp_kelvin`），不播报小数，例如「当前色温 47%，约 4500K」。
 
 查询状态不要用 `device_command`。
 

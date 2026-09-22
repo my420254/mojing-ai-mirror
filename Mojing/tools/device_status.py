@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from typing import Any
 
 try:
@@ -200,7 +201,9 @@ class DeviceStatusTool(Tool):
 
         # 构建 user_visible_summary
         if normalized_field:
-            summary = _single_field_summary(normalized_field, field_value)
+            summary = _single_field_summary(
+                normalized_field, field_value, extra=data
+            )
         else:
             summary = _all_fields_summary(all_fields)
 
@@ -229,7 +232,19 @@ def _normalize_field(field: str) -> str:
     return _FIELD_ALIASES.get(raw, raw)
 
 
-def _single_field_summary(field: str, value: Any) -> str:
+def _color_temp_text(percent: Any, kelvin: Any) -> str:
+    try:
+        spoken_percent = math.floor(float(percent) + 0.5)
+    except (TypeError, ValueError, OverflowError):
+        return "未知"
+    if kelvin is None:
+        return f"{spoken_percent}%"
+    return f"{spoken_percent}%，约 {kelvin}K"
+
+
+def _single_field_summary(
+    field: str, value: Any, extra: dict[str, Any] | None = None
+) -> str:
     if value is None:
         return "这个状态暂时还没有数据。"
     if field == "battery_level":
@@ -249,7 +264,8 @@ def _single_field_summary(field: str, value: Any) -> str:
     if field == "current_brightness":
         return f"当前灯光亮度 {value}%。"
     if field == "color_temp_percentage":
-        return f"当前色温 {value}%。"
+        kelvin = None if extra is None else extra.get("color_temp_kelvin")
+        return f"当前色温 {_color_temp_text(value, kelvin)}。"
     return f"{field} 是 {value}。"
 
 
@@ -263,6 +279,7 @@ def _all_fields_summary(all_fields: dict[str, Any]) -> str:
     volume = all_fields.get("current_volume")
     brightness = all_fields.get("current_brightness")
     color_temp = all_fields.get("color_temp_percentage")
+    kelvin = all_fields.get("color_temp_kelvin")
 
     if battery is not None:
         parts.append(f"电量 {battery}%")
@@ -273,7 +290,7 @@ def _all_fields_summary(all_fields: dict[str, Any]) -> str:
     if brightness is not None:
         parts.append(f"灯光亮度 {brightness}%")
     if color_temp is not None:
-        parts.append(f"色温 {color_temp}%")
+        parts.append(f"色温 {_color_temp_text(color_temp, kelvin)}")
     if status is not None:
         parts.append("在线" if status == 1 else "离线")
     if mqtt is not None:
