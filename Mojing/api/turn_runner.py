@@ -277,7 +277,9 @@ async def _run_main_turn(
         attention_packets.append(AttentionPacket(
             content=(
                 f"用户已确认功能卡选项：card_id={card_id}，option_id={option_id}。"
-                "按该选项继续执行，不要再次询问同一决策。"
+                "这是已经确认的界面操作，按该选项继续执行，不要再次询问同一决策。"
+                "如果该选项对应可用的业务工具，必须调用工具完成真实写入后再回复结果；"
+                "不要只复述选项、只显示发送气泡或声称已完成。"
             ),
             source="decision_confirmation",
             priority=900,

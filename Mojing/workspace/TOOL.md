@@ -160,7 +160,7 @@
   - `intent="chat"`：解释已有肌肤日记、护理步骤、状态追踪、执行疑问，不强制生成新版。
   - `intent="handoff"`：用户明确要求生成、刷新、更新、重新生成肌肤日记，或已明确同意刷新。
   - `allow_stale_selfie=true`：仅当工具曾提示自拍已超过时效，且用户明确表示不补新自拍、同意沿用之前图片时使用；默认不要传。
-- 首次肌肤日记由系统在图片分析和 USER.md 同步完成后自动生成；主 Agent 不要为了首次肌肤日记主动调用本工具。
+- 每次新的肤况照片分析成功并同步 USER.md 后，系统自动生成肌肤日记；无需再次确认，不要为同一次照片主动调用本工具重复提交。非肤况图片不触发日记。
 - 如果工具返回 `reason="stale_selfie"`：本次没有派发。先告诉用户建议补一张当前清晰自拍；如果用户明确说沿用旧图，再调用 `notify_skin_diary_chat(intent="handoff", allow_stale_selfie=true)`。
 - 当 provider 注入 `skin_diary.offer_refresh` 路由事实时：
   1. 先调用 `load_skill("skin_diary.offer_refresh")`

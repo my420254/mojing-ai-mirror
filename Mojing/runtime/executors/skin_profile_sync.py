@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+import uuid
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
 from loguru import logger
@@ -16,7 +17,7 @@ from Mojing.runtime.activations import (
 )
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.runtime.task_types import MojingTaskType
-from Mojing.utils.skin_diary_time import resolve_skin_diary_generation_window
+from Mojing.utils.skin_diary_time import SkinDiaryGenerationWindow, to_beijing_time
 
 if TYPE_CHECKING:
     from simpleclaw.runtime.services import RuntimeServices
@@ -45,6 +46,7 @@ def make_skin_profile_sync_executor(
         SyncOutcome.FIRST_SEED,
         SyncOutcome.SELF_UPDATE,
         SyncOutcome.OVERWRITE,
+        SyncOutcome.NO_CHANGE,
     }
 
     async def execute(task: TaskEnvelope) -> TaskExecutionResult:
@@ -88,6 +90,14 @@ def make_skin_profile_sync_executor(
                 details=details,
             )
         if result.outcome == SyncOutcome.NO_CHANGE:
+            details["skin_diary_dispatch"] = await _maybe_enqueue_skin_diary_generation(
+                tenant_key=tenant_key, profile_id=result.profile_id,
+                skin_profile=result.profile,
+                source_task_id=str(task.payload.get("source_task_id") or "").strip(),
+                source_session_key=str(task.payload.get("session_key") or task.session_key or "").strip(),
+                tenant_state_repo=tenant_state_repo, action_usage_repo=action_usage_repo,
+                runtime=runtime, document_repo=document_repo, runtime_task_repo=runtime_task_repo,
+            )
             await _finalize_source_image_analysis(
                 runtime_task_repo=runtime_task_repo,
                 activation_service=activation_service,
@@ -131,6 +141,7 @@ def make_skin_profile_sync_executor(
                 action_usage_repo=action_usage_repo,
                 runtime=runtime,
                 document_repo=document_repo,
+                runtime_task_repo=runtime_task_repo,
             )
             details["skin_diary_dispatch"] = dispatched
         await _finalize_source_image_analysis(
@@ -274,31 +285,35 @@ async def _maybe_enqueue_skin_diary_generation(
     source_task_id: str = "",
     source_session_key: str = "",
     now: datetime | None = None,
+    runtime_task_repo: Any | None = None,
 ) -> str:
-    """Auto-generate the first skin diary after profile sync completes."""
+    """Generate once per successful skin-analysis source, including repeat photos."""
     if (
         tenant_state_repo is None
-        or action_usage_repo is None
         or runtime is None
         or document_repo is None
     ):
         return "skipped:dependency_missing"
 
-    try:
-        counts = await action_usage_repo.get_counts(tenant_key, "skin_diary.handoff")
-    except Exception:
-        return "skipped:action_usage_unavailable"
-    if int(counts.get("submitted_count") or 0) > 0:
-        return "skipped:not_first_skin_diary"
+    source_key = str(source_task_id or "").strip()
+    if not source_key:
+        return "skipped:missing_source_task"
+    diary_task_id = uuid.uuid5(uuid.NAMESPACE_URL, f"mojing:auto-photo-diary:{tenant_key}:{source_key}").hex
+    if runtime_task_repo is not None:
+        existing = await runtime_task_repo.get(diary_task_id)
+        if existing is not None:
+            return "skipped:source_already_submitted"
 
     journey = await tenant_state_repo.get_journey(tenant_key)
     stage = str(journey.get("stage") or DEFAULT_JOURNEY_STAGE).strip()
     if not is_valid_journey_stage(stage):
         return "skipped:not_supported_stage"
 
-    window = resolve_skin_diary_generation_window(now)
-    if not window.should_consider or window.business_date is None or window.diary_slot is None:
-        return "skipped:outside_auto_window"
+    # Explicitly submitted photos generate on their calendar day, at any hour.
+    # Keep the separate scheduled-diary window policy unchanged.
+    local = to_beijing_time(now)
+    slot = "morning" if local.hour < 11 else "midday" if local.hour < 18 else "evening"
+    window = SkinDiaryGenerationWindow(True, local.date(), slot, "auto_photo", local)
 
     user_md = await document_repo.get(tenant_key, "USER.md") or ""
     if not user_md.strip():
@@ -309,6 +324,7 @@ async def _maybe_enqueue_skin_diary_generation(
     triggered_at_beijing = window.local_time.strftime("%Y-%m-%d %H:%M:%S")
     skin_profile_context = skin_profile_context_from_profile(skin_profile)
     task = TaskEnvelope(
+        task_id=diary_task_id,
         task_type=MojingTaskType.SKIN_DIARY_GENERATION,
         payload={
             "session_key": session_key,
@@ -332,7 +348,7 @@ async def _maybe_enqueue_skin_diary_generation(
                 "diary_slot": window.diary_slot,
                 "regeneration_reason": window.generation_reason,
                 "notes": (
-                    f"首次自动生成，触发时间={triggered_at_beijing}"
+                    f"肤况照片分析成功后自动生成，触发时间={triggered_at_beijing}"
                     + (f"，来源图片分析任务={source_task_id}" if source_task_id else "")
                 ),
             },

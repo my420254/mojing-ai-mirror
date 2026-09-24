@@ -345,27 +345,20 @@ class AnalyzeImageTool(Tool):
             job_id=task.payload.get("job_id"),
             business_ref_type=self.business_ref_type,
             business_ref_id=task.payload.get("job_id"),
-            message_focus=(
-                "图片分析任务已经提交成功。请只告诉用户图片分析已经开始，"
-                "结果出来后会同步；不要说分析已经完成。"
-            ),
+            message_focus=self._submitted_message_focus(),
             model_guidance=(
                 "本工具结果只表示图片分析任务已提交，不代表分析完成。"
                 "工具返回后只做任务提交状态回馈：告诉用户图片分析已经开始，结果出来后会同步。"
                 "不要复述工具调用前已经说过的图片观察，不要说分析、肌肤日记或报告已经完成。"
+                "肤况同步成功后系统自动生成日记，不再询问是否更新，也不要重复手动提交。"
             ),
         )
 
     def _submitted_message_focus(self) -> str:
-        if not self._has_succeeded_image_analysis:
-            return (
-                "这是用户第一次上传自拍；告知用户等图片分析完成并同步肤况后，"
-                "会自动生成今日护肤建议/肌肤日记。若用户已明确要肌肤日记，不要反问。"
-            )
         return (
             "用户当前上传了新的自拍；告知用户已经帮她提交图片分析。"
-            "可以自然询问是否需要基于这次新肤况同步更新肌肤日记；"
-            "用户明确同意后再进入更新流程。"
+            "肤况分析成功并同步后会自动生成今日护肤建议/肌肤日记，不需要再次询问。"
+            "这是任务提交确认，不要说分析或日记已经完成，也不要手动重复触发日记任务。"
         )
 
 

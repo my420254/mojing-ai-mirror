@@ -161,8 +161,9 @@ def _build_skin_diary_route_fact(*, submitted_count: int) -> str:
     return (
         "【肌肤日记更新引导】"
         f"用户已使用过肌肤日记（skin_diary.handoff.submitted_count={submitted_count}）。"
-        "先回应用户当前问题；回应后可以自然询问是否要基于最新肤况更新肌肤日记。"
-        "只有用户明确同意或主动要求更新时，才使用 `skin_diary.offer_refresh`。"
+        "先回应用户当前问题；本次新肤况同步成功后，系统会自动生成肌肤日记。"
+        "无需再次询问是否更新，不要为同一次照片调用 `skin_diary.offer_refresh` 重复生成。"
+        "没有新照片、用户另外要求调整日记时，仍按原有更新流程处理。"
     )
 
 
