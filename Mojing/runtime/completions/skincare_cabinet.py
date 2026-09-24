@@ -51,7 +51,11 @@ class SkincareCabinetCompletionCoordinator:
             brand = _text(product.get("brand"))
             product_name = _text(product.get("product_name"))
             if brand or product_name:
-                result_summary = f"skincare cabinet product available: {brand} {product_name}".strip()
+                result_summary = (
+                    f"{brand} {product_name} 的资料已整理完成，已加入护肤柜。"
+                    if int(product.get("in_cabinet") or 0) == 1
+                    else f"skincare cabinet product available: {brand} {product_name}"
+                ).strip()
 
         updated = await self.runtime_task_repo.mark_succeeded(
             task_id,
