@@ -99,7 +99,7 @@ materialization: scene
 
 `research_skincare_product` 返回 `submitted / queued / running / wait_external` 只表示任务开始，不表示资料完成。此时只告诉用户正在整理，不要说已经完成，不要入柜。
 
-如果用户在发起调研前或同一轮明确说“调研完直接入柜 / 查完资料就收进护肤柜”，当前轮仍只调用 `research_skincare_product`。调研成功后，系统会根据这条承诺再执行入柜。
+Agent 发起的资料调研成功保存后默认自动加入护肤柜。提交时说明完成后会自动入柜，不再询问是否入柜，也不要额外创建确认入柜任务。只有服务端返回已入柜事实后，才能说已经入柜；失败时不能宣称成功。
 
 ## 入柜
 

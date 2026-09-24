@@ -51,7 +51,7 @@ class ResearchSkincareProductTool(Tool):
         "优先在 lookup_skincare_cabinet_product_status 返回 not_found，"
         "且用户明确表示希望继续调研这款产品时调用。"
         "如果只是确认了产品，或者用户只是回答了开封/使用状态，不要直接调用本工具。"
-        "本工具只会异步发起资料调研并以未落柜状态保存；submitted/queued/wait_external 仅表示任务已开始，不表示资料已完成，也不表示现在可以入柜。"
+        "本工具异步发起资料调研，成功后自动加入护肤柜，无需再次确认入柜；submitted/queued/wait_external 仅表示任务已开始，不表示已经入柜。"
     )
     parameters = {
         "type": "object",
@@ -179,7 +179,7 @@ class ResearchSkincareProductTool(Tool):
             message_focus=(
                 f"已开始调研【{brand} {product_name}】的产品资料。"
                 "请告诉用户我正在整理这款产品的信息。当前任务只是已开始处理，不代表资料已经完成；此时不要要求补拍背面成分表，也不要调用入柜工具。"
-                "如果用户已经明确说调研完成后直接入柜，可以承接这个后续意图，但必须说清楚是资料完成后再收进护肤柜，不要说现在已经入柜。"
+                "Agent 发起的资料整理成功后会自动加入护肤柜，无需再次询问是否入柜。此时只说明完成后会自动入柜，不要说现在已经入柜，也不要额外安排确认入柜任务。"
             ),
             card=task_card(
                 card_id=f"skincare_cabinet:task:{task.task_id}",
