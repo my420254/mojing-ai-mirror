@@ -12,7 +12,12 @@ export function previousHistoryDay(messages: Array<{ sentAtMs?: number }>, befor
   }, 0)
 }
 
-/** 从已展开的那天起到现在。只藏更早的，不裁掉后面的对话。 */
-export function historyWindow<T extends { sentAtMs?: number }>(messages: T[], start: number): T[] {
-  return messages.filter((message) => !message.sentAtMs || message.sentAtMs >= start)
+/** 从已展开的那天起到现在。只藏更早的，不裁掉后面的对话。无时间的结果卡不跟进每一屏。 */
+export function historyWindow<T extends { sentAtMs?: number; role?: string }>(messages: T[], start: number): T[] {
+  return messages.filter((message) => {
+    const ts = Number(message.sentAtMs) || 0
+    if (ts >= start) return true
+    if (!ts && message.role !== 'hub_result') return true
+    return false
+  })
 }

@@ -299,7 +299,12 @@ export function computeHubWindowStartIndex(
   const idx = list.findIndex((item) => item.msgKey === sticky)
   if (idx < 0) return natural
   // 镜端承接气泡要一直留在首屏，不能被稍后插入的结果卡把窗口推走。
-  if (isHubDailyGreetingMsgKey(sticky)) return idx
+  if (isHubDailyGreetingMsgKey(sticky)) {
+    // 问候气泡贴在时间轴末尾。若本轮结果卡还在问候前面，首屏要一起露出，
+    // 否则上拉历史时用户会觉得结果卡“根本没进对话”。
+    if (lastResult >= 0 && lastResult < idx && lastResult >= roundFloor) return lastResult
+    return idx
+  }
   if (isHardwareDialogueHandoffMsgKey(sticky)) {
     let start = idx
     for (let i = idx - 1; i >= 0; i -= 1) {
@@ -326,7 +331,8 @@ export function sliceHubCurrentRound<T extends HubTurnListItem>(
   const list = stripTimeMessages(messages)
   if (viewingHistory || !list.length) return list
   const start = computeHubWindowStartIndex(list, stickyMsgKey)
-  return list.slice(start)
+  // 普通问答仍按当前轮收起；结果卡是可回看的产物，换题后也留在对话时间轴。
+  return list.filter((item, index) => index >= start || item.role === 'hub_result')
 }
 
 export function hubPlaceholderForPhase(phase: HubRoundPhase, viewingHistory = false): string {

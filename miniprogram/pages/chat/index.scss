@@ -394,8 +394,6 @@ $chat-list-row-accent: #fff6f4;
   }
 }
 
-/* 右下角魔镜精灵与半屏弹窗已抽离至 components/genie-chat-fab */
-
 /* ── 深度报告未解锁弹窗：UX 规范 §10 Modal（宽约 658px@2x → 628rpx） ───── */
 .report-lock-modal-mask {
   position: fixed;

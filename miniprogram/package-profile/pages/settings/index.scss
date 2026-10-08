@@ -1,175 +1,120 @@
 @import '../../../styles/nav-back.scss';
 
-// Figma 367:27809 设置子页 — 背景与冷静期条（367:27901）
+// Figma S01-A：使用轻量分组与分割线，不再用整块圆角卡片包住设置内容。
 .settings-page {
   min-height: 100vh;
-  background: #fff6f4;
+  background: #fffafa;
   box-sizing: border-box;
 }
 
 .settings-header {
-  background: #fff6f4;
+  background: #fffafa;
 }
 
 .settings-nav {
-  height: 44px;
-  display: flex;
-  align-items: center;
-  padding: 0 8px 0 12px;
   position: relative;
+  display: flex;
+  height: 112rpx;
+  padding: 0 48rpx;
+  align-items: center;
+  box-sizing: border-box;
+}
+
+.settings-nav__titles {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  flex-direction: column;
 }
 
 .settings-nav__title {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  font-size: 17px;
-  font-weight: 600;
-  color: #2b2b2b;
+  color: #302a2e;
+  font-size: 34rpx;
+  font-weight: 700;
+  line-height: 44rpx;
 }
 
-/* 文档流内横幅，避免与下方「注销账号」重叠 */
-.settings-cooldown {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 16px;
-  box-sizing: border-box;
-  min-height: 56px;
-  background: linear-gradient(to right, #e88d67, #d97458);
-}
-
-.settings-cooldown__text {
-  flex: 1;
-  min-width: 0;
-  margin-right: 12px;
-  color: #fff;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 19.5px;
-}
-
-.settings-cooldown__btn {
-  flex-shrink: 0;
-  padding: 6px 14px;
-  border: 1rpx solid rgba(255, 255, 255, 0.6);
-  border-radius: 16px;
-  box-sizing: border-box;
-}
-
-.settings-cooldown__btn-text {
-  color: #fff;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 19.5px;
+.settings-nav__sub {
+  margin-top: 2rpx;
+  color: #9f8e94;
+  font-size: 20rpx;
+  line-height: 28rpx;
 }
 
 .settings-body {
-  padding: 16px;
+  padding: 40rpx 52rpx 100rpx;
   box-sizing: border-box;
 }
 
-.settings-card {
-  background: #fff;
-  border-radius: 12px;
-  border: 1rpx solid #f1e6e4;
-  overflow: hidden;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+.settings-section-title {
+  display: block;
+  margin: 0 0 16rpx;
+  color: #4a4145;
+  font-size: 26rpx;
+  font-weight: 700;
+  line-height: 38rpx;
+}
+
+.settings-section-title--app {
+  margin-top: 32rpx;
+}
+
+.settings-list {
+  background: transparent;
   box-sizing: border-box;
 }
 
 .settings-row {
   display: flex;
-  flex-direction: row;
+  min-height: 112rpx;
+  padding: 18rpx 0;
   align-items: center;
-  justify-content: space-between;
-  padding: 16px;
-  border-bottom: 1rpx solid #f5f0ee;
+  border-bottom: 1rpx solid #efdfE3;
   box-sizing: border-box;
 }
 
-.settings-row:last-child {
-  border-bottom: none;
+.settings-row__icon {
+  display: flex;
+  width: 72rpx;
+  height: 72rpx;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: 22rpx;
+  background: #fceff3;
+}
+
+.settings-row__icon-img {
+  width: 36rpx;
+  height: 36rpx;
+}
+
+.settings-row__copy {
+  display: flex;
+  min-width: 0;
+  margin-left: 20rpx;
+  flex: 1;
+  flex-direction: column;
 }
 
 .settings-row__title {
-  font-size: 15px;
-  font-weight: 500;
-  color: #2b2b2b;
-  line-height: 22.5px;
+  color: #302a2e;
+  font-size: 26rpx;
+  font-weight: 600;
+  line-height: 36rpx;
+}
+
+.settings-row__desc {
+  margin-top: 2rpx;
+  color: #9f8e94;
+  font-size: 18rpx;
+  line-height: 26rpx;
 }
 
 .settings-row__chev {
-  width: 18px;
-  height: 18px;
+  width: 28rpx;
+  height: 28rpx;
+  margin-left: 20rpx;
   flex-shrink: 0;
-  opacity: 0.5;
-}
-
-.settings-modal-mask {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 20;
-}
-
-.settings-modal {
-  width: 300px;
-  background: #fff;
-  border-radius: 20px;
-  padding: 28px 24px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  box-sizing: border-box;
-}
-
-.settings-modal__title {
-  font-size: 18px;
-  font-weight: bold;
-  color: #2b2b2b;
-  margin-bottom: 12px;
-}
-
-.settings-modal__desc {
-  font-size: 14px;
-  color: #666;
-  text-align: center;
-  line-height: 1.6;
-  margin-bottom: 24px;
-}
-
-.settings-modal__actions {
-  display: flex;
-  width: 100%;
-  gap: 12px;
-}
-
-.settings-modal__btn {
-  flex: 1;
-  height: 44px;
-  border-radius: 22px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 15px;
-  box-sizing: border-box;
-}
-
-.settings-modal__btn--ghost {
-  border: 1rpx solid #ddd;
-  color: #666;
-}
-
-.settings-modal__btn--primary {
-  background: #f3cfcb;
-  color: #2b2b2b;
-  font-weight: bold;
+  opacity: 0.72;
 }

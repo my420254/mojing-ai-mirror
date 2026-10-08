@@ -1,97 +1,27 @@
-<view class="wifi-setup-page" style="height: 100vh;">
-  <!-- Figma 1613:2193 — TCP 握手 / 拉取列表（进度与真实阶段绑定） -->
+<view class="wifi-setup-page" style="padding-top: {{statusBarHeight}}px;">
+  <view wx:if="{{!failure}}" class="wifi-setup-page__nav">
+    <view class="wifi-setup-page__back" bindtap="onCancelWifiSetup"><view class="wifi-setup-back-icon" /></view>
+    <text class="wifi-setup-page__nav-title">{{tcpConnecting ? '连接魔镜' : '连接家庭 Wi-Fi'}}</text>
+    <view class="wifi-setup-page__nav-spacer" />
+  </view>
   <view wx:if="{{tcpConnecting}}" class="wifi-setup-connecting">
-    <view class="wifi-setup-connecting__bg">
-      <view class="wifi-setup-connecting__blob wifi-setup-connecting__blob--tr" />
-      <view class="wifi-setup-connecting__blob wifi-setup-connecting__blob--bl" />
-      <view class="wifi-setup-connecting__blob wifi-setup-connecting__blob--mid" />
-      <view class="wifi-setup-connecting__dot wifi-setup-connecting__dot--1" />
-      <view class="wifi-setup-connecting__dot wifi-setup-connecting__dot--2" />
-      <view class="wifi-setup-connecting__dot wifi-setup-connecting__dot--3" />
-      <view class="wifi-setup-connecting__dot wifi-setup-connecting__dot--4" />
-      <view class="wifi-setup-connecting__dot wifi-setup-connecting__dot--5" />
-      <view class="wifi-setup-connecting__dot wifi-setup-connecting__dot--6" />
-    </view>
-    <view class="wifi-setup-connecting__corner wifi-setup-connecting__corner--bl" />
-    <view class="wifi-setup-connecting__corner wifi-setup-connecting__corner--br" />
-    <view class="wifi-setup-connecting__diamond" />
-
-    <view class="wifi-setup-connecting__main">
-      <view class="wifi-setup-connecting__icon-wrap">
-        <view class="wifi-setup-connecting__icon-tilt">
-          <view class="wifi-setup-connecting__icon-circle">
-            <view class="wifi-setup-connecting__wifi">
-              <view class="wifi-setup-connecting__wifi-arc wifi-setup-connecting__wifi-arc--3" />
-              <view class="wifi-setup-connecting__wifi-arc wifi-setup-connecting__wifi-arc--2" />
-              <view class="wifi-setup-connecting__wifi-arc wifi-setup-connecting__wifi-arc--1" />
-              <view class="wifi-setup-connecting__wifi-dot" />
-            </view>
-          </view>
-        </view>
-      </view>
-
-      <view class="wifi-setup-connecting__title-row">
-        <text class="wifi-setup-connecting__star">✦</text>
-        <text class="wifi-setup-connecting__title">正在与魔镜连接中</text>
-        <text class="wifi-setup-connecting__star">✦</text>
-      </view>
-      <text class="wifi-setup-connecting__sub">{{tcpStatus}}</text>
-
-      <view class="wifi-setup-connecting__progress">
-        <view class="wifi-setup-connecting__track">
-          <view class="wifi-setup-connecting__fill" style="width: {{tcpProgress}}%;" />
-        </view>
-        <text class="wifi-setup-connecting__pct">{{tcpProgress}}%</text>
-      </view>
-
-      <text wx:if="{{tcpProgress >= 72}}" class="wifi-setup-connecting__foot">魔法连接即将完成...</text>
+    <pairing-visual />
+    <text class="wifi-setup-connecting__title">正在连接魔镜</text>
+    <text class="wifi-setup-connecting__sub">{{tcpStatus}}</text>
+    <view class="wifi-setup-connecting__progress">
+      <view class="wifi-setup-connecting__track"><view class="wifi-setup-connecting__fill" style="width: {{tcpProgress}}%;" /></view>
+      <text class="wifi-setup-connecting__pct">{{tcpProgress}}%</text>
     </view>
   </view>
-
-  <!-- 暖粉底 + 配网卡片 / 失败弹窗（Figma 1613:4005，同连接魔镜底） -->
-  <block wx:else>
-    <view class="wifi-setup-page__warm flow-warm-page relative w-full" style="height: 100vh;">
-      <view class="flow-warm-bg">
-        <view class="flow-warm-blob flow-warm-blob--tr" />
-        <view class="flow-warm-blob flow-warm-blob--bl" />
-        <view class="flow-warm-blob flow-warm-blob--mid" />
-        <view class="flow-warm-dot flow-warm-dot--1" />
-        <view class="flow-warm-dot flow-warm-dot--2" />
-        <view class="flow-warm-dot flow-warm-dot--3" />
-        <view class="flow-warm-dot flow-warm-dot--4" />
-        <view class="flow-warm-dot flow-warm-dot--5" />
-        <view class="flow-warm-dot flow-warm-dot--6" />
-      </view>
-      <view class="flow-warm-corner flow-warm-corner--bl" />
-      <view class="flow-warm-corner flow-warm-corner--br" />
-      <view class="flow-warm-diamond" />
-
-      <!-- 失败态：与 bind-result「魔镜连接失败」同用 flow-failure-panel（Figma 1613:1280），全屏居中、无顶栏以免遮挡 -->
-      <view class="wifi-setup-page__center {{failure ? 'wifi-setup-page__center--failure-modal' : ''}}">
-        <block wx:if="{{failure}}">
-          <flow-failure-panel
-            show="{{true}}"
-            scenario="device_connect"
-            desc="{{failure.message}}"
-            bind:primary="onWifiFailurePrimary"
-            bind:tertiary="onWifiFailureTertiary"
-          />
-        </block>
-        <view wx:else class="relative flex flex-col mx-8 wifi-setup-card" style="width: calc(100vw - 64px); max-width: 692rpx; border-radius: 24px; background: linear-gradient(to bottom, #FFF7F5 0%, #FFFFFF 100%); border: 1px solid rgba(212,176,106,0.25); padding: 28px 20px 24px;">
-
-          <view class="absolute" style="top: 12px; left: 12px; width: 28px; height: 28px; border-top: 2px solid rgba(212,176,106,0.45); border-left: 2px solid rgba(212,176,106,0.45);"></view>
-          <view class="absolute" style="top: 12px; right: 12px; width: 28px; height: 28px; border-top: 2px solid rgba(212,176,106,0.45); border-right: 2px solid rgba(212,176,106,0.45);"></view>
-          <view class="absolute" style="bottom: 12px; left: 12px; width: 28px; height: 28px; border-bottom: 2px solid rgba(212,176,106,0.45); border-left: 2px solid rgba(212,176,106,0.45);"></view>
-          <view class="absolute" style="bottom: 12px; right: 12px; width: 28px; height: 28px; border-bottom: 2px solid rgba(212,176,106,0.45); border-right: 2px solid rgba(212,176,106,0.45);"></view>
-
-          <view class="absolute" style="top: -5px; left: 50%; transform: translateX(-50%) rotate(45deg); width: 10px; height: 10px; background: rgba(212,176,106,0.45); border-radius: 1px;"></view>
-          <view class="absolute" style="bottom: -5px; left: 50%; transform: translateX(-50%) rotate(45deg); width: 10px; height: 10px; background: rgba(212,176,106,0.45); border-radius: 1px;"></view>
-
-          <!-- Figma 1613:2233：标题在顶栏，卡片内仅副标题 -->
-          <text class="wifi-setup-card__subtitle">为魔镜编织连接这个世界的网络</text>
-
+  <view wx:elif="{{failure}}" class="wifi-setup-page__failure">
+    <flow-failure-panel show="{{true}}" scenario="device_connect" desc="{{failure.message}}" bind:primary="onWifiFailurePrimary" bind:tertiary="onWifiFailureTertiary" />
+  </view>
+  <scroll-view wx:else class="wifi-setup-scroll" scroll-y enhanced show-scrollbar="{{false}}">
+    <view class="wifi-setup-card">
+      <text class="wifi-setup-card__title">让魔镜连上网络</text>
+      <text class="wifi-setup-card__subtitle">选择设备将长期使用的家庭 Wi-Fi。</text>
             <view class="wifi-dropdown-wrap">
-              <text class="wifi-setup-field-label">WiFi 名称</text>
+              <text class="wifi-setup-field-label">Wi-Fi 名称</text>
               <view
                 class="wifi-setup-ssid-row"
                 bindtap="toggleDropdown"
@@ -102,7 +32,7 @@
                 </view>
               </view>
 
-              <text wx:if="{{wifiError}}" style="font-size: 13px; color: #D4B06A; margin-top: 6px; display: block;">{{wifiError}}</text>
+              <text wx:if="{{wifiError}}" style="font-size: 13px; color: #a46079; margin-top: 6px; display: block;">{{wifiError}}</text>
 
               <view wx:if="{{dropdownOpen}}" class="wifi-setup-dropdown-panel">
                 <view class="wifi-setup-dropdown-head">
@@ -128,7 +58,7 @@
                   <block wx:for="{{wifiList}}" wx:key="ssid">
                     <view
                       class="flex items-center"
-                      style="height: 48px; padding: 0 16px; background: {{selectedWifi === item.ssid ? '#FFF0ED' : '#FFFFFF'}};"
+                      style="height: 48px; padding: 0 16px; background: {{selectedWifi === item.ssid ? '#f9e9f0' : '#FFFFFF'}};"
                       bindtap="selectWifi"
                       data-name="{{item.ssid}}"
                     >
@@ -152,13 +82,13 @@
             </view>
 
             <view class="wifi-setup-password-block">
-              <text class="wifi-setup-field-label">WiFi 密码</text>
+              <text class="wifi-setup-field-label">Wi-Fi 密码</text>
               <view class="wifi-password-field">
                 <input
                   class="wifi-password-field__input"
                   type="text"
                   password="{{!passwordVisible}}"
-                  placeholder="请输入 WiFi 密码"
+                  placeholder="请输入 Wi-Fi 密码"
                   placeholder-style="color: rgba(43,43,43,0.5);"
                   value="{{password}}"
                   bindinput="onPasswordInput"
@@ -180,28 +110,10 @@
 
             <text wx:if="{{submitPasswordHint}}" class="wifi-submit-hint">{{submitPasswordHint}}</text>
 
-            <view
-              class="wifi-setup-submit-btn"
-              hover-class="wifi-setup-submit-btn--pressed"
-              bindtap="onSubmit"
-            >
-              <text class="wifi-setup-submit-btn__txt">{{loading ? '魔法连接中...' : '建立魔法连接'}}</text>
-            </view>
-        </view>
-      </view>
-    </view>
-  </block>
 
-  <view wx:if="{{!failure}}" class="wifi-setup-page__nav wifi-setup-page__nav--warm" style="padding-top: {{statusBarHeight}}px;">
-    <view class="wifi-setup-page__nav-inner">
-      <view class="wifi-setup-page__back" bindtap="onCancelWifiSetup">
-        <view class="wifi-setup-back-warm">
-          <image class="nav-back__icon" src="../../assets/icons/nav-back-diag.svg" mode="aspectFit" />
-        </view>
+      <view class="wifi-setup-submit-wrap">
+        <view class="wifi-setup-submit-btn" hover-class="wifi-setup-submit-btn--pressed" bindtap="onSubmit"><text>{{loading ? '正在连接...' : '连接魔镜'}}</text></view>
       </view>
-      <text class="wifi-setup-page__nav-title">WiFi 配网</text>
-      <view wx:if="{{!tcpConnecting}}" class="wifi-setup-page__cancel" bindtap="onCancelWifiSetup">取消</view>
-      <view wx:else class="wifi-setup-page__nav-spacer" />
     </view>
-  </view>
+  </scroll-view>
 </view>

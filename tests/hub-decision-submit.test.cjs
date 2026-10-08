@@ -31,6 +31,8 @@ function harness(send) {
     } }] },
     setData(patch) { Object.assign(this.data, patch) },
     computeInputCanSend: () => true,
+    _hubWorkingMessages() { return this.data.messages },
+    _setMessages(messages) { this.data.messages = messages },
     _rememberServerHubCard(card) { this.remembered = card },
     sendGenieTextMessage: send,
   }
@@ -66,7 +68,7 @@ test('收到响应才确认，已确认的卡不再触发请求', async () => {
   const page = harness(async () => { calls++ })
   page._confirmHubDecisionAfterResponse('c1', 'skip')
   assert.equal(page.remembered.selectedOptionId, 'skip')
-  assert.equal(page.data.messages[0].hubFunctionCard.decisionStatus, 'done')
+  assert.equal(page.data.messages.some((m) => m.hubFunctionCard?.cardId === 'c1'), false)
   await page.onHubDecisionOptionTap(event)
   assert.equal(calls, 0)
 })
@@ -78,4 +80,13 @@ test('非法选项不会发请求或确认', async () => {
   page._confirmHubDecisionAfterResponse('c1', 'invalid')
   assert.equal(calls, 0)
   assert.equal(page.remembered, undefined)
+})
+
+test('缺少卡片或选项身份时不降级成普通文字发送', async () => {
+  let calls = 0
+  const page = harness(async () => { calls++ })
+  await page.onHubDecisionOptionTap({
+    currentTarget: { dataset: { cardId: '', optionId: '', text: '加入护肤柜' } },
+  })
+  assert.equal(calls, 0)
 })

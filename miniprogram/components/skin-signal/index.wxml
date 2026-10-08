@@ -1,38 +1,9 @@
-<view class="skin-signal-card magic-card">
-  <!-- 魔法框：花角装饰 + 四边中点星点 -->
-  <view class="card-corner card-corner-tl"></view>
-  <view class="card-corner card-corner-tr"></view>
-  <view class="card-corner card-corner-bl"></view>
-  <view class="card-corner card-corner-br"></view>
-  <view class="card-edge card-edge-top">✦</view>
-  <view class="card-edge card-edge-bottom">✦</view>
-  <view class="card-edge card-edge-left">✦</view>
-  <view class="card-edge card-edge-right">✦</view>
-
+<view class="skin-signal-card">
   <view class="card-inner">
-    <!-- 标题 -->
-    <view class="section-title">
-      <view class="section-title-icon"></view>
-      <text class="section-title-text">肌肤小信号</text>
-    </view>
+    <text class="section-title-text">肌肤小信号</text>
 
-    <!-- 三列布局：左标签 | 脸部插图 | 右标签 -->
     <view class="signal-face-row">
-
-      <!-- 左侧：全脸类标签，垂直居中 -->
-      <view class="face-col face-col--left">
-        <view
-          wx:for="{{leftLabels}}"
-          wx:key="key"
-          class="face-col-label"
-        >
-          <text class="face-label-area">{{item.display}}：</text>
-          <text class="face-label-conditions">{{item.conditions}}</text>
-        </view>
-      </view>
-
-      <!-- 中间：脸部插图 -->
-      <view class="face-col face-col--center">
+      <view class="face-frame">
         <image
           class="signal-face-image"
           src="{{faceImageSrc}}"
@@ -40,30 +11,24 @@
         />
       </view>
 
-      <!-- 右侧：按解剖顺序排列的部位标签 -->
-      <view class="face-col face-col--right">
+      <view class="face-col">
         <view
-          wx:for="{{rightLabels}}"
+          wx:for="{{areaLabels}}"
           wx:key="key"
           class="face-col-label"
         >
-          <text class="face-label-area">{{item.display}}：</text>
+          <text class="face-label-area">{{item.display}}</text>
           <text class="face-label-conditions">{{item.conditions}}</text>
         </view>
       </view>
-
     </view>
 
-    <!-- 信号说明卡 -->
     <view class="signal-info-card">
-      <text class="signal-info-icon">✦</text>
       <view class="signal-info-content">
-        <!-- 第一句：放在标签上面 -->
         <view class="signal-info-text-wrap" wx:if="{{signalTextTop}}">
           <text class="signal-info-text">{{signalTextTop}}</text>
         </view>
 
-        <!-- 标签列表 -->
         <view class="signal-tags">
           <view
             class="signal-tag"
@@ -78,7 +43,6 @@
       </view>
     </view>
 
-    <!-- 查看按钮 -->
     <view class="signal-view-btn" bindtap="handleViewSignals">
       <text class="signal-view-btn-text">逐一查看 →</text>
     </view>

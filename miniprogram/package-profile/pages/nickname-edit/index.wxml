@@ -21,6 +21,7 @@
         type="text"
         model:value="{{nickname}}"
         placeholder="请输入昵称"
+        placeholder-class="nickname-input__placeholder"
         confirm-type="done"
       />
       <text class="nickname-counter {{nickname.length > 20 ? 'nickname-counter--over' : ''}}">{{nickname.length}}/20 个字</text>
@@ -29,11 +30,10 @@
       <view
         class="nickname-save-btn {{saveBusy ? 'nickname-save-btn--disabled' : ''}}"
         bindtap="onSave"
+        hover-class="nickname-save-btn--pressed"
       >
-        保存
+        {{saveBusy ? '保存中' : '保存'}}
       </view>
     </view>
   </view>
-
-  <genie-chat-fab />
 </view>

@@ -1,32 +1,18 @@
 <view class="gt-page">
 
   <!-- ━━━ Day 0 · 起点记录 ━━━ -->
-  <view class="gt-magic-card">
-    <view class="gt-card-deco">
-      <view class="gt-deco-star gt-deco-tl"></view>
-      <view class="gt-deco-star gt-deco-tr"></view>
-      <view class="gt-deco-star gt-deco-bl"></view>
-      <view class="gt-deco-star gt-deco-br"></view>
-      <text class="gt-deco-star gt-deco-tc">✦</text>
-      <text class="gt-deco-star gt-deco-bc">✦</text>
-      <text class="gt-deco-star gt-deco-lc">✦</text>
-      <text class="gt-deco-star gt-deco-rc">✦</text>
-    </view>
+  <view class="gt-magic-card gt-day0-card">
     <view class="gt-day0-inner">
       <view class="gt-day0-header">
-        <view class="gt-day0-circle">
-          <image class="gt-day0-circle-icon" src="{{circleIconUrl}}" mode="aspectFit" />
-        </view>
         <view class="gt-day0-info">
-          <text class="gt-day0-title" wx:if="{{isFirstReport}}">Day 1 · 起点记录</text>
+          <text class="gt-day0-title" wx:if="{{isFirstReport}}">Day 0 · 起点记录</text>
           <text class="gt-day0-title" wx:else>Day {{dayNumber}} · 成长记录</text>
           <text class="gt-day0-date">{{reportDate}}</text>
         </view>
       </view>
-      <text class="gt-day0-text" wx:if="{{isFirstReport}}">我已经见证过很多张脸的变化啦，每一张脸的故事都不一样，你的故事，今天才刚刚开始哟～✨</text>
-      <text class="gt-day0-text" wx:else>又见面啦～看着你一步步走过来，皮肤上的细微变化正在悄悄发生，继续加油呀 ✨</text>
+      <text class="gt-day0-text" wx:if="{{isFirstReport}}">我已经见证过很多张脸的变化啦，每一张脸的故事都不一样，你的故事，今天才刚刚开始哟～</text>
+      <text class="gt-day0-text" wx:else>又见面啦～看着你一步步走过来，皮肤上的细微变化正在悄悄发生，继续加油呀</text>
     </view>
-    <view class="gt-card-inset-shadow"></view>
   </view>
 
   <!-- ━━━ 成长轨迹 ━━━ -->
@@ -94,71 +80,37 @@
 
   <!-- ━━━ 五维基准状态 ━━━ -->
   <view class="gt-magic-card">
-    <view class="gt-card-deco">
-      <view class="gt-deco-star gt-deco-tl"></view>
-      <view class="gt-deco-star gt-deco-tr"></view>
-      <view class="gt-deco-star gt-deco-bl"></view>
-      <view class="gt-deco-star gt-deco-br"></view>
-      <text class="gt-deco-star gt-deco-tc">✦</text>
-      <text class="gt-deco-star gt-deco-bc">✦</text>
-      <text class="gt-deco-star gt-deco-lc">✦</text>
-      <text class="gt-deco-star gt-deco-rc">✦</text>
-    </view>
     <view class="gt-dim-inner">
-      <!-- 标题行 -->
       <view class="gt-dim-header">
-        <image class="gt-dim-title-icon" src="{{fiveDimIconUrl}}" mode="aspectFit" />
         <text class="gt-dim-title">五维基准状态</text>
         <text class="gt-dim-date">{{reportDateShort}}</text>
       </view>
-      <!-- 进度条列表 -->
       <view class="gt-dim-bars">
         <view class="gt-dim-bar-row" wx:for="{{viewDimensions}}" wx:key="name">
           <text class="gt-dim-name">{{item.name}}</text>
           <view class="gt-dim-track">
             <view class="gt-dim-fill" style="width: {{item.score}}%; background: {{item.color}}"></view>
           </view>
-          <view class="gt-dim-badge {{item.wide ? 'gt-dim-badge--wide' : ''}}" style="background: {{item.bgColor}}">
-            <text class="gt-dim-status" style="color: {{item.statusColor}}">{{item.status}}</text>
-          </view>
+          <text class="gt-dim-status" style="color: {{item.statusColor}}">{{item.status}}</text>
         </view>
       </view>
-      <!-- 查看总览按钮 -->
       <view class="gt-overview-btn" bindtap="handleGoOverview">
         <text class="gt-overview-btn-text">查看本次总览 →</text>
       </view>
     </view>
-    <view class="gt-card-inset-shadow"></view>
   </view>
 
   <!-- ━━━ 底部双卡片行 ━━━ -->
   <view class="gt-card-row">
 
-    <!-- 肌肤天赋 -->
     <view class="gt-magic-card gt-card-half">
-      <view class="gt-card-deco">
-        <view class="gt-deco-star gt-deco-tl"></view>
-        <view class="gt-deco-star gt-deco-tr"></view>
-        <view class="gt-deco-star gt-deco-bl"></view>
-        <view class="gt-deco-star gt-deco-br"></view>
-        <text class="gt-deco-star gt-deco-tc">✦</text>
-        <text class="gt-deco-star gt-deco-bc">✦</text>
-        <text class="gt-deco-star gt-deco-lc">✦</text>
-        <text class="gt-deco-star gt-deco-rc">✦</text>
-      </view>
       <view class="gt-talent-inner">
         <view class="gt-section-hd">
-          <image class="gt-section-icon" src="{{talentIconUrl}}" mode="aspectFit" />
           <text class="gt-section-title">肌肤天赋</text>
         </view>
         <view class="gt-talent-tags">
-          <view
-            class="gt-talent-tag"
-            wx:for="{{viewTalentTags}}"
-            wx:key="label"
-            style="background: {{item.bgColor}}; border: 1.5rpx solid {{item.borderColor}}"
-          >
-            <text class="gt-talent-tag-text" style="color: {{item.color}}">{{item.label}}</text>
+          <view class="gt-talent-tag" wx:for="{{viewTalentTags}}" wx:key="label">
+            <text class="gt-talent-tag-text">{{item.label}}</text>
           </view>
         </view>
         <text class="gt-talent-desc">持续记录、守住你的肌肤天赋</text>
@@ -166,39 +118,49 @@
           <text class="gt-action-btn-text">怎么守住它 →</text>
         </view>
       </view>
-      <view class="gt-card-inset-shadow"></view>
     </view>
 
-    <!-- 小信号清单 -->
     <view class="gt-magic-card gt-card-half">
-      <view class="gt-card-deco">
-        <view class="gt-deco-star gt-deco-tl"></view>
-        <view class="gt-deco-star gt-deco-tr"></view>
-        <view class="gt-deco-star gt-deco-bl"></view>
-        <view class="gt-deco-star gt-deco-br"></view>
-        <text class="gt-deco-star gt-deco-tc">✦</text>
-        <text class="gt-deco-star gt-deco-bc">✦</text>
-        <text class="gt-deco-star gt-deco-lc">✦</text>
-        <text class="gt-deco-star gt-deco-rc">✦</text>
-      </view>
       <view class="gt-signal-inner">
         <view class="gt-section-hd">
-          <image class="gt-section-icon" src="{{signalIconUrl}}" mode="aspectFit" />
           <text class="gt-section-title">小信号清单</text>
         </view>
         <view class="gt-signal-list">
           <view class="gt-signal-item" wx:for="{{viewSignalItems}}" wx:key="label">
-            <view class="gt-signal-pill">
-              <text class="gt-signal-name">{{item.label}}</text>
-            </view>
-            <text class="gt-signal-severity" style="color: {{item.severityColor}}">{{item.severity}}</text>
+            <text class="gt-signal-name">{{item.label}}</text>
+            <text class="gt-signal-severity" wx:if="{{item.severity}}" style="color: {{item.severityColor}}">{{item.severity}}</text>
           </view>
         </view>
         <text class="gt-signal-footer">下次检测将自动对比改善情况</text>
       </view>
-      <view class="gt-card-inset-shadow"></view>
     </view>
 
+  </view>
+
+  <!-- ━━━ 给本次肌肤秘典打分 ━━━ -->
+  <view class="gt-magic-card gt-rating-card" wx:if="{{showRatingCard}}">
+    <view class="gt-rating-inner">
+      <text class="gt-rating-title">给本次肌肤秘典打个分吧～</text>
+      <text class="gt-rating-subtitle">星星越多，魔镜魔法越强大哦~</text>
+      <view class="gt-rating-stars">
+        <view
+          class="gt-star-btn"
+          wx:for="{{stars}}"
+          wx:key="*this"
+          bindtap="handleStarTap"
+          data-star="{{item}}"
+        >
+          <image
+            class="gt-star-icon"
+            src="{{starRating >= item ? starIconFilled : starIconEmpty}}"
+            mode="aspectFit"
+          />
+        </view>
+      </view>
+      <text class="gt-rating-feedback" wx:if="{{ratingFeedback}}">{{ratingFeedback}}</text>
+      <text class="gt-rating-dismiss" bindtap="handleDismissRating">收起魔法 · 下次再说</text>
+    </view>
+    <view class="gt-card-inset-shadow"></view>
   </view>
 
 </view>

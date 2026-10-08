@@ -1,10 +1,8 @@
-<scroll-view id="reportScroll" class="report-scroll" scroll-y enhanced bindscroll="handlePageScroll" style="background: {{pageBgStyle}}">
+<scroll-view id="reportScroll" class="report-scroll report-figma-page {{activeTab === 'overview' ? 'report-overview-theme' : ''}}" scroll-y enhanced bindscroll="handlePageScroll" style="background: {{pageBgStyle}}">
 
   <!-- 页面顶部导航 - 直接在 scroll-view 下，可正确吸顶 -->
-  <view class="report-page-header" style="padding-top: {{statusBarHeight}}px; background: {{pageHeaderBgStyle}}; border-bottom-color: {{pageHeaderBorderColor}}">
-    <!-- 标题行 -->
-    <view class="header-title-row">
-      <!-- 返回按钮 -->
+  <view class="report-page-header" style="padding-top: {{statusBarHeight}}px;">
+    <view class="header-title-row" style="padding-right: {{navRightPadding}}px;">
       <view class="header-back-btn" bindtap="handleBack">
         <view class="nav-back">
           <image
@@ -14,58 +12,28 @@
           />
         </view>
       </view>
-      <view class="header-stars header-stars--left">
-        <text class="hstar hstar--xs">✦</text>
-        <text class="hstar hstar--sm">✦</text>
-        <text class="hstar hstar--md">✦</text>
-        <text class="hstar hstar--lg">✦</text>
-      </view>
       <text class="header-title-text">魔镜肌肤秘典</text>
-      <view class="header-stars header-stars--right">
-        <text class="hstar hstar--lg">✦</text>
-        <text class="hstar hstar--md">✦</text>
-        <text class="hstar hstar--sm">✦</text>
-        <text class="hstar hstar--xs">✦</text>
-      </view>
       <view wx:if="{{isLoggedIn}}" class="header-history-btn" bindtap="handleOpenHistory">
-        <text class="header-history-icon">···</text>
+        <image class="header-history-sparkle" src="{{sparkleSrc}}" mode="aspectFit" />
       </view>
     </view>
 
-    <!-- 标题底部分隔线 -->
-    <view class="header-title-divider"></view>
-
-    <!-- 标签导航栏（未登录时隐藏） -->
     <view class="header-tab-bar" wx:if="{{isLoggedIn}}">
       <view class="header-tab {{activeTab === 'overview' ? 'header-tab--active' : ''}}" bindtap="handleTabTap" data-tab="overview">
-        <view class="tab-active-bg" wx:if="{{activeTab === 'overview'}}"></view>
-        <view class="tab-active-glow" wx:if="{{activeTab === 'overview'}}"></view>
-        <image class="tab-icon {{activeTab === 'overview' ? 'tab-icon--lg' : ''}}" src="{{tabIcons[0]}}" mode="aspectFit" />
         <text class="tab-label {{activeTab === 'overview' ? 'tab-label--active' : ''}}">肌肤全貌</text>
+        <view class="tab-underline" wx:if="{{activeTab === 'overview'}}"></view>
       </view>
       <view class="header-tab {{activeTab === 'decode' ? 'header-tab--active' : ''}}" bindtap="handleTabTap" data-tab="decode">
-        <view class="tab-active-bg" wx:if="{{activeTab === 'decode'}}"></view>
-        <view class="tab-active-glow" wx:if="{{activeTab === 'decode'}}"></view>
-        <image class="tab-icon {{activeTab === 'decode' ? 'tab-icon--lg' : ''}}" src="{{tabIcons[1]}}" mode="aspectFit" />
         <text class="tab-label {{activeTab === 'decode' ? 'tab-label--active' : ''}}">深层破译</text>
+        <view class="tab-underline" wx:if="{{activeTab === 'decode'}}"></view>
       </view>
       <view class="header-tab {{activeTab === 'secret' ? 'header-tab--active' : ''}}" bindtap="handleTabTap" data-tab="secret">
-        <view class="tab-active-bg" wx:if="{{activeTab === 'secret'}}"></view>
-        <view class="tab-active-glow" wx:if="{{activeTab === 'secret'}}"></view>
-        <image class="tab-icon {{activeTab === 'secret' ? 'tab-icon--lg' : ''}}" src="{{tabIcons[2]}}" mode="aspectFit" />
-        <text class="tab-label {{activeTab === 'secret' ? 'tab-label--active' : ''}}">魔法秘典</text>
+        <text class="tab-label {{activeTab === 'secret' ? 'tab-label--active' : ''}}">护理方案</text>
+        <view class="tab-underline" wx:if="{{activeTab === 'secret'}}"></view>
       </view>
       <view class="header-tab {{activeTab === 'track' ? 'header-tab--active' : ''}}" bindtap="handleTabTap" data-tab="track">
-        <view class="tab-active-bg" wx:if="{{activeTab === 'track'}}"></view>
-        <view class="tab-active-glow" wx:if="{{activeTab === 'track'}}"></view>
-        <image class="tab-icon {{activeTab === 'track' ? 'tab-icon--lg' : ''}}" src="{{tabIcons[3]}}" mode="aspectFit" />
         <text class="tab-label {{activeTab === 'track' ? 'tab-label--active' : ''}}">成长追踪</text>
-      </view>
-      <view class="header-tab {{activeTab === 'more' ? 'header-tab--active' : ''}}" bindtap="handleTabTap" data-tab="more">
-        <view class="tab-active-bg" wx:if="{{activeTab === 'more'}}"></view>
-        <view class="tab-active-glow" wx:if="{{activeTab === 'more'}}"></view>
-        <image class="tab-icon {{activeTab === 'more' ? 'tab-icon--lg' : ''}}" src="{{tabIcons[4]}}" mode="aspectFit" />
-        <text class="tab-label {{activeTab === 'more' ? 'tab-label--active' : ''}}">更多精灵服务</text>
+        <view class="tab-underline" wx:if="{{activeTab === 'track'}}"></view>
       </view>
     </view>
   </view>
@@ -82,7 +50,7 @@
     </view>
   </view>
 
-  <magic-page-bg wx:else bg-style="{{pageBgStyle}}">
+  <magic-page-bg wx:else bg-style="{{pageBgStyle}}" quiet="{{true}}">
     <view class="report-page">
       <view wx:if="{{reportLoadState !== 'ready'}}" class="report-state-card">
         <text class="report-state-icon">✦</text>
@@ -99,8 +67,8 @@
           <text class="report-type {{hasOverview ? 'report-type--clickable' : ''}}" bindtap="handleOpenOverview">{{reportType}}<text wx:if="{{hasOverview}}" class="report-type-arrow"> ›</text></text>
         </view>
         <view class="report-intro-card">
-        <text class="report-intro-icon">✦</text>
-        <text class="report-intro-text">{{introText}}</text>
+          <view class="report-intro-bar" />
+          <text class="report-intro-text">{{introText}}</text>
         </view>
       </view>
 
@@ -121,13 +89,15 @@
             <!-- 标题 -->
             <view class="section-title">
               <view class="section-title-icon"></view>
-              <text class="section-title-text">五维魔法星盘</text>
+              <text class="section-title-text">五维肌肤星盘</text>
+              <text class="section-title-meta">本次检测</text>
             </view>
 
             <!-- 雷达图 -->
             <radar-chart
               wx:if="{{hasRadarData}}"
               dimensions="{{radarDimensions}}"
+              appearance="rose"
             />
             <view wx:else class="overview-data-hint">
               <text>本次五维概览未完整生成，请先查看“深层破译”中的详细信号。</text>
@@ -136,7 +106,7 @@
             <!-- 收起/展开五维解读 -->
             <view class="overview-toggle" bindtap="handleToggleOverview">
               <text class="overview-toggle-text">{{isOverviewExpanded ? '收起五维解读' : '展开五维解读'}}</text>
-              <view class="overview-toggle-icon {{isOverviewExpanded ? 'overview-toggle-icon--up' : ''}}">▼</view>
+              <text class="overview-toggle-caret">{{isOverviewExpanded ? '^' : 'v'}}</text>
             </view>
 
             <!-- 五维解读列表 -->
@@ -196,10 +166,12 @@
       <!-- 精灵悄悄话 -->
       <view class="report-section">
         <view class="fairy-whisper-card">
-          <!-- 折叠头部 -->
           <view class="fairy-whisper-header" bindtap="handleToggleFairyWhisper">
-            <text class="fairy-whisper-title">精灵悄悄话（评估依据 / 检测边界）</text>
-            <text class="fairy-whisper-toggle {{isFairyWhisperExpanded ? 'fairy-whisper-toggle--up' : ''}}">∧</text>
+            <view class="fairy-whisper-titles">
+              <text class="fairy-whisper-title">精灵悄悄话</text>
+              <text class="fairy-whisper-meta">评估依据 / 检测边界</text>
+            </view>
+            <text class="fairy-whisper-caret">{{isFairyWhisperExpanded ? '^' : 'v'}}</text>
           </view>
 
           <!-- 折叠内容 -->

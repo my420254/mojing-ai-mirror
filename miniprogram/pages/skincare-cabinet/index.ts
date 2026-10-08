@@ -3,11 +3,18 @@ import { ensureCustomTabBarVisible, syncCustomTabBarForPage } from '../../utils/
 import { getAccessToken } from '../../utils/request'
 import { trackPageContentReady } from '../../utils/behavior-tracker'
 import { getWindowLayoutMetrics } from '../../utils/window-metrics'
-import { SkincareCabinetApi, type TodayCustomRespVO, type SkincareProductRespVO } from '../../api/skincare-cabinet'
+import {
+  SkincareCabinetApi,
+  SKINCARE_CABINET_FOCUS_RETURN_ROUTE_STORAGE_KEY,
+  SKINCARE_PRODUCT_LIST_FOCUS_ID_STORAGE_KEY,
+  type TodayCustomRespVO,
+  type SkincareProductRespVO,
+} from '../../api/skincare-cabinet'
 import { photoEntryActionLabel, photoEntryResumeUrl, restorePhotoEntrySessionFromCabinet, subscribePhotoEntrySession } from '../../services/skincare-photo-entry'
 
 Page({
   requestSequence: 0,
+  detailReturnRoute: '',
   data: {
     loading: false, error: '', batchBusy: false,
     todayData: null as TodayCustomRespVO | null,
@@ -43,7 +50,24 @@ Page({
       })
     })
     void restorePhotoEntrySessionFromCabinet()
+    this.applyPendingFocusProduct()
     void this.loadData()
+  },
+  applyPendingFocusProduct() {
+    let raw: string | number | undefined
+    let returnRoute = ''
+    try {
+      raw = wx.getStorageSync(SKINCARE_PRODUCT_LIST_FOCUS_ID_STORAGE_KEY) as string | number
+      returnRoute = String(wx.getStorageSync(SKINCARE_CABINET_FOCUS_RETURN_ROUTE_STORAGE_KEY) || '')
+      wx.removeStorageSync(SKINCARE_PRODUCT_LIST_FOCUS_ID_STORAGE_KEY)
+      wx.removeStorageSync(SKINCARE_CABINET_FOCUS_RETURN_ROUTE_STORAGE_KEY)
+    } catch {
+      return
+    }
+    const id = String(raw ?? '')
+    if (!/^[1-9][0-9]*$/.test(id)) return
+    this.detailReturnRoute = returnRoute === '/pages/chat-detail/index' ? returnRoute : ''
+    this.setData({ productDetailModalVisible: true, productDetailModalProductId: id })
   },
   onHide() {
     this.unsubscribePhotoEntry?.()
@@ -244,7 +268,10 @@ Page({
   },
 
   onProductDetailModalClose() {
+    const returnRoute = this.detailReturnRoute
+    this.detailReturnRoute = ''
     this.setData({ productDetailModalVisible: false, productDetailModalProductId: '' })
+    if (returnRoute) wx.switchTab({ url: returnRoute })
   },
 
   /** 详情内改了使用状态后，刷新今日方案与计数 */

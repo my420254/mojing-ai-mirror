@@ -1,6 +1,17 @@
-<view wx:if="{{show}}" class="ffp-root">
+<view wx:if="{{show}}" class="ffp-root {{isDeviceConnection ? 'ffp-root--device' : ''}}">
+  <view wx:if="{{isDeviceConnection}}" class="connection-failure">
+    <view class="connection-failure__mirror"><view class="connection-failure__stem" /><view class="connection-failure__glass" /></view>
+    <text class="connection-failure__title">魔镜连接失败</text>
+    <text class="connection-failure__desc">{{desc || '请确认魔镜处于可用网络环境。'}}</text>
+    <view class="connection-failure__checks">
+      <view class="connection-failure__check"><view class="connection-failure__icon" /><view><text class="connection-failure__label">确认设备已启动</text><text class="connection-failure__hint">等待指示灯进入连接状态</text></view></view>
+      <view class="connection-failure__check"><view class="connection-failure__icon" /><view><text class="connection-failure__label">检查网络</text><text class="connection-failure__hint">保持 Wi-Fi 与设备可用</text></view></view>
+    </view>
+    <view class="connection-failure__primary" hover-class="ffp-primary--pressed" bindtap="onPrimaryTap">重新连接</view>
+    <view class="connection-failure__footer"><view bindtap="goContactService">联系客服</view><view class="connection-failure__divider" /><view bindtap="onTertiaryTap">重新添加设备</view></view>
+  </view>
   <!-- 布局全部用组件内 WXSS，勿依赖 Tailwind（自定义组件默认样式隔离，全局工具类常不生效） -->
-  <view class="ffp-card">
+  <view wx:else class="ffp-card">
     <view class="ffp-card__corner ffp-card__corner--tl" />
     <view class="ffp-card__corner ffp-card__corner--tr" />
     <view class="ffp-card__corner ffp-card__corner--bl" />
@@ -70,14 +81,15 @@
     />
     <view class="contact-modal-sheet">
       <text class="contact-modal__title">联系客服</text>
-      <text class="contact-modal__sub">虚拟客服热线，可选择是否拨打</text>
+      <text class="contact-modal__sub">如需产品或设备帮助，可拨打客服热线。</text>
       <text class="contact-modal__phone" selectable>{{contactPhoneDisplay}}</text>
+      <text class="contact-modal__hours">服务时间：每日 09:00–20:00</text>
       <view class="contact-modal__actions">
         <view class="contact-modal__btn contact-modal__btn--ghost" bindtap="onContactModalCancel">
           <text class="contact-modal__btn-text">取消</text>
         </view>
         <view class="contact-modal__btn contact-modal__btn--primary" bindtap="onContactModalCall">
-          <text class="contact-modal__btn-text contact-modal__btn-text--primary">拨打</text>
+          <text class="contact-modal__btn-text contact-modal__btn-text--primary">拨打电话</text>
         </view>
       </view>
     </view>

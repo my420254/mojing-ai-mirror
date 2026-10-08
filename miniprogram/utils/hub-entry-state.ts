@@ -5,6 +5,7 @@ export type HubDeviceStatus = 'online' | 'offline' | 'unbound'
 
 export const MIRROR_HANDOFF_MAX_AGE_MS = 24 * 60 * 60 * 1000
 export const HUB_VIEWED_TASK_IDS_KEY = 'mojing-hub-viewed-task-ids'
+export const HUB_DISMISSED_INFO_KEYS_KEY = 'mojing-hub-dismissed-info-keys'
 export const HUB_RELATION_COPY = '一直在这里 · 与卧室魔镜已同步'
 export const HUB_DAILY_GREETING = '你好，今天想从哪件事聊起？'
 export const HUB_DAILY_GREETING_MSG_KEY = 'hub-daily-greeting'
@@ -219,6 +220,32 @@ export function rewriteLegacyDeepReportPagePath(url: string): string {
   )
 }
 
+export function isLegacySkinDiaryDetailPath(url: string): boolean {
+  return /^\/pages\/skin-diary-history-detail(?:\/index)?(?:\?|$)/.test(String(url || '').trim())
+}
+
+export function historyRecordIdFromPageUrl(url: string): string {
+  const query = String(url || '').split('?')[1] || ''
+  const matched = query.match(/(?:^|&)historyRecordId=([^&]*)/)
+  if (!matched) return ''
+  try {
+    return decodeURIComponent(matched[1])
+  } catch {
+    return matched[1]
+  }
+}
+
+export function pagePathWithoutQuery(url: string): string {
+  return String(url || '').split('?')[0]
+}
+
+/** 肌肤日记结果进入当前日记页，并带上这次记录。 */
+export function skinDiaryHomeOpenTarget(recordId: string): HubResultOpenTarget {
+  const id = String(recordId || '').trim()
+  const query = id ? `?historyRecordId=${encodeURIComponent(id)}` : ''
+  return { action: 'switchTab', url: `/pages/skin-diary/index${query}` }
+}
+
 export function formatHubRelativeTime(activityMs: number, nowMs: number): string {
   if (!Number.isFinite(activityMs) || activityMs <= 0) return ''
   const delta = Math.max(0, nowMs - activityMs)
@@ -244,10 +271,24 @@ export function resolveHubResultOpenTarget(task: {
   taskId?: string
 }): HubResultOpenTarget | null {
   const type = normalizeTaskType(String(task.taskType || ''))
-  const detail = rewriteLegacyDeepReportPagePath(String(task.detailUrl || '').trim())
-  const id = String(task.renderViewId || task.contentId || task.taskId || '').trim()
+  const rawDetail = String(task.detailUrl || '').trim()
+  const legacyDiary = isLegacySkinDiaryDetailPath(rawDetail)
+  const detail = rewriteLegacyDeepReportPagePath(legacyDiary ? '' : rawDetail)
+  const id = String(
+    task.renderViewId || task.contentId || historyRecordIdFromPageUrl(rawDetail) || task.taskId || '',
+  ).trim()
   if (type === 'skincare_cabinet') {
     return { action: 'switchTab', url: '/pages/skincare-cabinet/index' }
+  }
+  if (type === 'skin_analysis' || type === 'image_analysis' || type === 'analyze_skin') {
+    return null
+  }
+  if (type === 'skin_diary' || legacyDiary) {
+    if (!id) return null
+    // 日记详情只认 render view id，contentId/taskId 会撞到别的记录上。
+    return skinDiaryHomeOpenTarget(
+      String(task.renderViewId || historyRecordIdFromPageUrl(rawDetail) || '').trim(),
+    )
   }
   if (isMiniProgramPagePath(detail)) {
     if (detail.includes('?') || !id) return { action: 'navigate', url: detail }
@@ -262,17 +303,6 @@ export function resolveHubResultOpenTarget(task: {
   if (type === 'deep_report' || type === 'deep_research') {
     if (!id) return null
     return { action: 'navigate', url: `/package-report/pages/deep-report/index?reportId=${encodeURIComponent(id)}` }
-  }
-  if (type === 'skin_analysis' || type === 'image_analysis' || type === 'analyze_skin') {
-    // 肤况分析在 Agent 对话内直接展开，不借用肌肤日记页面。
-    return null
-  }
-  if (type === 'skin_diary') {
-    if (!id) return null
-    return {
-      action: 'navigate',
-      url: `/pages/skin-diary-history-detail/index?historyRecordId=${encodeURIComponent(id)}`,
-    }
   }
   return null
 }
@@ -492,6 +522,36 @@ export function markHubTaskViewed(...taskIds: string[]): void {
   }
 }
 
+function readDismissedInfoRaw(): string[] {
+  try {
+    const raw = wx.getStorageSync(hubDismissedInfoStorageKey())
+    if (Array.isArray(raw)) {
+      return raw.map((item) => String(item || '').trim()).filter(Boolean)
+    }
+    if (typeof raw === 'string' && raw) {
+      return raw.split(',').map((item) => item.trim()).filter(Boolean)
+    }
+  } catch {
+    /* ignore */
+  }
+  return []
+}
+
+export function readHubDismissedInfoKeys(): string[] {
+  return readDismissedInfoRaw()
+}
+
+export function markHubInfoDismissed(...keys: string[]): void {
+  const ids = uniqueViewKeys(keys)
+  if (!ids.length) return
+  const next = [...ids, ...readDismissedInfoRaw().filter((item) => !ids.includes(item))]
+  try {
+    wx.setStorageSync(hubDismissedInfoStorageKey(), next)
+  } catch {
+    /* ignore */
+  }
+}
+
 function uniqueViewKeys(values: Array<string | undefined | null>): string[] {
   const out: string[] = []
   const seen = new Set<string>()
@@ -504,10 +564,18 @@ function uniqueViewKeys(values: Array<string | undefined | null>): string[] {
   return out
 }
 
-function hubViewedStorageKey(): string {
+function hubUserStorageKey(base: string): string {
   const user = wx.getStorageSync('userInfo')
   const id = user && (user.userId || user.id)
-  return id ? `${HUB_VIEWED_TASK_IDS_KEY}:${id}` : HUB_VIEWED_TASK_IDS_KEY
+  return id ? `${base}:${id}` : base
+}
+
+function hubViewedStorageKey(): string {
+  return hubUserStorageKey(HUB_VIEWED_TASK_IDS_KEY)
+}
+
+function hubDismissedInfoStorageKey(): string {
+  return hubUserStorageKey(HUB_DISMISSED_INFO_KEYS_KEY)
 }
 
 export function mirrorHandoffViewKey(sessionId: string, activityMs: number): string {

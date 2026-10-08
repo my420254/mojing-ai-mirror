@@ -17,7 +17,16 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-function progressCopy(session: PairingSessionData): { title: string; desc: string } {
+function progressCopy(session: PairingSessionData, reconfigure: boolean): { title: string; desc: string } {
+  if (reconfigure) {
+    if (session.mqttOnlineAt || session.status === 'success') {
+      return { title: '网络已经更新...', desc: '魔镜已连上新的 WiFi，正在确认结果' }
+    }
+    if (session.wifiSentAt || session.status === 'wifi_sent') {
+      return { title: '魔镜正在连接新网络...', desc: '请保持魔镜开机，不要关闭页面' }
+    }
+    return { title: '正在为魔镜更换网络...', desc: '请稍候，不要关闭魔镜' }
+  }
   if (session.boundAt) {
     return { title: '正在确认最终结果...', desc: '设备已经绑定，正在完成本次配网会话' }
   }
@@ -52,6 +61,7 @@ Page({
     resultDesc: '你的 AI 护肤镜已完成所有配置\n准备好开始你的肌肤管理之旅了',
     retryingOnline: false,
     genieSrc: FLOW_FAILURE_GENIE_ILLUSTRATION,
+    reconfigure: false,
   },
 
   onLoad() {
@@ -63,7 +73,15 @@ Page({
   },
 
   onEnter() {
+    const reconfigure = this.data.reconfigure
     clearBindFlowDraftState()
+    if (reconfigure) {
+      wx.redirectTo({
+        url: '/pages/device-manage/index',
+        fail: () => wx.switchTab({ url: '/pages/profile/index' }),
+      })
+      return
+    }
     wx.switchTab({ url: '/pages/chat-detail/index' })
   },
 
@@ -71,6 +89,7 @@ Page({
     const runId = ++pairingRunId
     const startedAt = Date.now()
     const context = loadPairingFlowContext()
+    const reconfigure = context?.operationType === 'reconfigure'
     if (!context?.sessionId || !context.pairingToken) {
       this.setData({
         phase: 'failed',
@@ -82,8 +101,9 @@ Page({
 
     this.setData({
       phase: 'loading',
-      loadingTitle: '正在为魔镜编织网络...',
-      loadingDesc: '设备注册、上线和激活后将自动绑定',
+      reconfigure,
+      loadingTitle: reconfigure ? '正在为魔镜更换网络...' : '正在为魔镜编织网络...',
+      loadingDesc: reconfigure ? 'WiFi 下发后等待设备重新上线' : '设备注册、上线和激活后将自动绑定',
       retryingOnline: false,
     })
 
@@ -133,8 +153,10 @@ Page({
           if (runId !== pairingRunId) return
           this.setData({
             phase: 'done',
-            resultTitle: '魔镜已就绪！',
-            resultDesc: '你的 AI 护肤镜已完成所有配置\n准备好开始你的肌肤管理之旅了',
+            resultTitle: reconfigure ? '网络已更新！' : '魔镜已就绪！',
+            resultDesc: reconfigure
+              ? '魔镜已连上新的 WiFi\n可以继续使用当前绑定账号'
+              : '你的 AI 护肤镜已完成所有配置\n准备好开始你的肌肤管理之旅了',
             retryingOnline: false,
           })
           clearBindFlowDraftState()
@@ -145,10 +167,10 @@ Page({
           throw new Error(sessionFailureMessage(session))
         }
 
-        const copy = progressCopy(session)
+        const copy = progressCopy(session, reconfigure)
         this.setData({ loadingTitle: copy.title, loadingDesc: copy.desc })
 
-        if (session.activatedAt && session.deviceId && !session.boundAt && !bindSubmitted) {
+        if (!reconfigure && session.activatedAt && session.deviceId && !session.boundAt && !bindSubmitted) {
           bindSubmitted = true
           this.setData({
             loadingTitle: '魔镜已经激活...',

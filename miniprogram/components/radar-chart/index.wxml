@@ -1,5 +1,9 @@
 <!-- Outer wrapper creates a 100%×100% square via padding-bottom trick -->
-<view class="radar-outer">
+<view wx:if="{{appearance === 'rose'}}" class="rose-radar">
+  <image class="rose-radar__chart" src="{{roseChartSrc}}" mode="aspectFit" />
+  <text wx:for="{{dimensions}}" wx:key="name" class="rose-radar__label rose-radar__label--{{index}}">{{item.name}}</text>
+</view>
+<view wx:else class="radar-outer">
   <view class="radar-inner">
 
     <!-- ─── Pentagon background levels (outer → inner) ─── -->

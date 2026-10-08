@@ -135,6 +135,18 @@ export function getGenerationProgressCardPresentation(
   }
 }
 
+export function uniqueDetailIds(...values: Array<string | number | null | undefined>): string[] {
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const value of values) {
+    const id = String(value || '').trim()
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    out.push(id)
+  }
+  return out
+}
+
 export function resolveSkinDiaryDetailId(
   renderViewId?: string,
   contentId?: string,
@@ -145,13 +157,11 @@ export function resolveSkinDiaryDetailId(
 export function resolveSkinDiaryDetailIds(
   renderViewId?: string,
   contentId?: string,
+  extraIds?: Array<string | number | null | undefined>,
 ): string[] {
   // Current diary pages are render-view based. Keep contentId as a fallback for
   // older clusters and mixed-version rollouts where only service contents exist.
-  const candidates = [renderViewId, contentId]
-    .map((value) => String(value || '').trim())
-    .filter(Boolean)
-  return candidates.filter((value, index) => candidates.indexOf(value) === index)
+  return uniqueDetailIds(renderViewId, contentId, ...(extraIds || []))
 }
 
 export function resolveDeepReportDetailId(

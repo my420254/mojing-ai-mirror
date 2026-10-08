@@ -1,63 +1,14 @@
-<!-- Figma 1613:1345 — 未连接设备、未登录状态下的首页（v1.1.2） -->
 <view class="onboard-page" style="padding-top: {{statusBarHeight}}px;">
-
-  <!-- 环形装饰背景（稿中 Ellipse44 / Ellipse43 层级简化） -->
-  <view class="onboard-ring onboard-ring--outer" />
-  <view class="onboard-ring onboard-ring--mid" />
-
-  <!-- 散落星点装饰 -->
-  <view class="onboard-sparkle onboard-sparkle--1" />
-  <view class="onboard-sparkle onboard-sparkle--2" />
-  <view class="onboard-sparkle onboard-sparkle--3" />
-  <view class="onboard-sparkle onboard-sparkle--4" />
-  <view class="onboard-sparkle onboard-sparkle--5" />
-  <view class="onboard-sparkle onboard-sparkle--6" />
-
-  <view class="onboard-body">
-    <view class="onboard-main-stack">
-      <view class="onboard-hero-zone">
-        <view class="onboard-hero-glow" />
-        <view class="onboard-hero-wrap">
-          <image
-            class="onboard-hero-composite"
-            src="{{heroComposite}}"
-            mode="widthFix"
-          />
-        </view>
-      </view>
-
-      <view class="onboard-cta-block">
-        <view
-          class="onboard-btn"
-          hover-class="onboard-btn--press"
-          bindtap="onAddDevice"
-        >
-          <text class="onboard-btn__label">开启肌肤之旅</text>
-        </view>
-        <text class="onboard-hint">需要登录且连接设备，才能开启肌肤之旅哦</text>
-      </view>
-    </view>
+  <view class="onboard-hero"><onboard-visual /></view>
+  <view class="onboard-copy">
+    <text class="onboard-title">让魔镜开始认识
+你的肌肤</text>
+    <text class="onboard-subtitle">连接后，每一次检测都会成为下一次建议的依据。</text>
   </view>
-
-  <!-- 底部仅「对话」「精灵服务」（与稿 1613:1371 一致；本页非 tabBar 页，自绘悬浮条） -->
-  <view class="onboard-dock">
-    <view class="onboard-dock-pill">
-      <view class="onboard-dock-item onboard-dock-item--active" bindtap="onDockChat">
-        <view class="onboard-dock-icon onboard-dock-icon--chat" />
-        <text class="onboard-dock-label">对话</text>
-      </view>
-      <view class="onboard-dock-item" bindtap="onDockProfile">
-        <image class="onboard-dock-icon-img" src="{{profileTabIcon}}" mode="aspectFit" />
-      </view>
-    </view>
+  <view class="onboard-actions">
+    <view class="onboard-btn" hover-class="onboard-btn--press" bindtap="onAddDevice"><text>连接我的魔镜</text></view>
+    <view class="onboard-skip" bindtap="onDockChat"><text>暂时还没有设备</text></view>
+    <text class="onboard-duration">约 2 分钟完成</text>
   </view>
-
-  <login-sheet
-    visible="{{showLoginSheet}}"
-    bind:close="onLoginSheetMaskTap"
-    bind:success="onLoginSheetSuccess"
-    bind:phonelogin="goPhoneLoginFromSheet"
-    bind:agreement="goLoginAgreement"
-    bind:privacy="goLoginPrivacy"
-  />
+  <login-sheet visible="{{showLoginSheet}}" bind:close="onLoginSheetMaskTap" bind:success="onLoginSheetSuccess" bind:phonelogin="goPhoneLoginFromSheet" bind:agreement="goLoginAgreement" bind:privacy="goLoginPrivacy" />
 </view>

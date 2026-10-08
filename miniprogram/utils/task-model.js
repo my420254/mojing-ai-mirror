@@ -28,6 +28,9 @@ function normalizeTask(value) {
     updatedAt: text(task.updated_at || task.updatedAt),
   }
   const progressPercent = task.progress_percent ?? task.progressPercent
+  if (task.card && typeof task.card === 'object' && !Array.isArray(task.card)) {
+    normalized.card = task.card
+  }
   if (typeof progressPercent === 'number' && Number.isFinite(progressPercent)) {
     normalized.progressPercent = progressPercent
   }

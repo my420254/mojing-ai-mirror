@@ -54,6 +54,12 @@ function numberValue(value: unknown): number | undefined {
   return Number.isFinite(n) ? n : undefined
 }
 
+function booleanValue(value: unknown): boolean {
+  if (value === true || value === 1) return true
+  const normalized = stringValue(value).toLowerCase()
+  return normalized === 'true' || normalized === '1' || normalized === 'yes'
+}
+
 function hashDeviceId(raw: string): number {
   let h = 2166136261
   for (let i = 0; i < raw.length; i++) {
@@ -162,6 +168,7 @@ export interface DeviceListItem {
   mqttStatus?: number
   lastMqttMessageTime?: string
   bindAt?: string
+  isPrimary?: boolean
 }
 
 export interface DeviceStatusData {
@@ -252,6 +259,7 @@ function normalizeDeviceListItem(raw: unknown): DeviceListItem {
     mqttStatus: normalizeMqttStatus(item.mqtt_state || runtime.mqtt_state),
     lastMqttMessageTime: stringValue(item.last_message_at || runtime.last_message_at),
     bindAt: stringValue(item.bound_at),
+    isPrimary: booleanValue(item.is_primary || item.isPrimary),
   }
 }
 

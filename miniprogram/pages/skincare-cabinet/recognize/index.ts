@@ -1,6 +1,6 @@
 /**
  * 护肤柜 · 拍照识别 — 快门与 `pages/camera/index` 一致：`/assets/icons/camera-shutter.png` + cover-image
- * 拍/选图后跳转魔镜精灵（chat-detail type=genie）并自动以图片发送。
+ * 拍/选图后进入护肤柜产品识别确认页，保留 Agent 来源以便录入后返回原对话。
  */
 import { getAccessToken } from '../../../utils/request'
 
@@ -12,7 +12,9 @@ Page({
     cameraFlash: 'off' as 'auto' | 'on' | 'off' | 'torch',
   },
 
-  onLoad() {
+  _fromAgent: false,
+  onLoad(query: Record<string, string | undefined>) {
+    this._fromAgent = query.from === 'agent'
     const win = wx.getSystemInfoSync()
     const sb = win.statusBarHeight || 0
     const safe = win.safeArea
@@ -27,7 +29,7 @@ Page({
   onClose() {
     wx.navigateBack({
       fail: () => {
-        wx.switchTab({ url: '/pages/skincare-cabinet/index' })
+        wx.switchTab({ url: this._fromAgent ? '/pages/chat-detail/index' : '/pages/skincare-cabinet/index' })
       },
     })
   },
@@ -54,7 +56,7 @@ Page({
 
   goToGenieWithImage(tempFilePath: string) {
     if (!getAccessToken()) { wx.showToast({ title: '请先登录后再识别产品', icon: 'none' }); return }
-    const url = `/pages/skincare-cabinet/product-entry/index?image=${encodeURIComponent(tempFilePath)}`
+    const url = `/pages/skincare-cabinet/product-entry/index?image=${encodeURIComponent(tempFilePath)}${this._fromAgent ? '&from=agent' : ''}`
     wx.redirectTo({
       url,
       fail: () => wx.navigateTo({

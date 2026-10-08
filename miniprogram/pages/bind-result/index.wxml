@@ -1,76 +1,20 @@
-<!-- Figma 1613:4005：暖粉底（同「连接魔镜」1613:2065）+ 居中弹窗 -->
-<view class="bind-result-page flow-warm-page relative w-full" style="height: 100vh;">
-  <view class="flow-warm-bg">
-    <view class="flow-warm-blob flow-warm-blob--tr" />
-    <view class="flow-warm-blob flow-warm-blob--bl" />
-    <view class="flow-warm-blob flow-warm-blob--mid" />
-    <view class="flow-warm-dot flow-warm-dot--1" />
-    <view class="flow-warm-dot flow-warm-dot--2" />
-    <view class="flow-warm-dot flow-warm-dot--3" />
-    <view class="flow-warm-dot flow-warm-dot--4" />
-    <view class="flow-warm-dot flow-warm-dot--5" />
-    <view class="flow-warm-dot flow-warm-dot--6" />
-  </view>
-  <view class="flow-warm-corner flow-warm-corner--bl" />
-  <view class="flow-warm-corner flow-warm-corner--br" />
-  <view class="flow-warm-diamond" />
-
-  <!-- ========== 阶段 1：正在为魔镜编织网络（Figma 1613:2312） ========== -->
+<view class="bind-result-page">
   <view wx:if="{{phase === 'loading'}}" class="bind-result-page__stage bind-result-page__stage--loading">
-    <view class="bind-loading__icon-wrap">
-      <view class="bind-loading__icon-halo bind-loading__icon-halo--1" />
-      <view class="bind-loading__icon-halo bind-loading__icon-halo--2" />
-      <view class="bind-loading__icon-halo bind-loading__icon-halo--3" />
-      <view class="bind-loading__icon-core">
-        <view class="bind-loading__wifi">
-          <view class="bind-loading__wifi-arc bind-loading__wifi-arc--3" />
-          <view class="bind-loading__wifi-arc bind-loading__wifi-arc--2" />
-          <view class="bind-loading__wifi-arc bind-loading__wifi-arc--1" />
-          <view class="bind-loading__wifi-dot" />
-        </view>
-      </view>
-    </view>
-
+    <pairing-visual />
     <text class="bind-loading__title">{{loadingTitle}}</text>
     <text class="bind-loading__desc">{{loadingDesc}}</text>
-    <view class="bind-loading__dots">
-      <view class="bind-loading__dot bind-loading__dot--1" />
-      <view class="bind-loading__dot bind-loading__dot--2" />
-      <view class="bind-loading__dot bind-loading__dot--3" />
-    </view>
+    <view class="bind-loading__dots"><view /><view /><view /></view>
   </view>
-
-  <!-- ========== 阶段 2：魔镜已就绪（Figma 1613:2280） ========== -->
   <view wx:if="{{phase === 'done'}}" class="bind-result-page__stage bind-result-page__stage--done">
     <view class="bind-done__content">
-      <view class="bind-done__hero-wrap">
-        <view class="bind-done__hero-shadow" />
-        <image class="bind-done__hero" src="{{genieSrc}}" mode="aspectFit" />
-      </view>
-
-      <view class="bind-done__title-row">
-        <text class="bind-done__sparkle">✦</text>
-        <text class="bind-done__title">{{resultTitle}}</text>
-        <text class="bind-done__sparkle">✦</text>
-      </view>
-
-      <view class="bind-done__rule" />
-      <text class="bind-done__desc">{{resultDesc}}</text>
+      <view class="bind-done__success"><view class="bind-done__check" /></view>
+      <text class="bind-done__title">{{reconfigure ? '网络已更新' : '魔镜已经准备好了'}}</text>
+      <text class="bind-done__desc">{{reconfigure ? resultDesc : '从现在开始，它会持续记住你的\n检测与护理变化。'}}</text>
+      <text class="bind-done__note">● {{reconfigure ? '设备已连接新网络' : '设备在线 · 数据同步已开启'}}</text>
     </view>
-
-    <view class="bind-done__cta" hover-class="bind-done__cta--pressed" bindtap="onEnter">
-      <text class="bind-done__cta-txt">开始对话 ✨</text>
-    </view>
+    <view class="bind-done__cta" hover-class="bind-done__cta--pressed" bindtap="onEnter"><text>{{reconfigure ? '返回我的魔镜' : '开始第一次对话'}}</text></view>
   </view>
-
-  <!-- ========== 阶段 3：05 设备连接失败（与统一失败弹窗一致） ========== -->
   <view wx:if="{{phase === 'failed'}}" class="bind-result-page__center">
-    <flow-failure-panel
-      show="{{true}}"
-      scenario="device_connect"
-      desc="{{resultDesc}}"
-      bind:primary="onRetryFlow"
-      bind:tertiary="onStartOver"
-    />
+    <flow-failure-panel show="{{true}}" scenario="device_connect" desc="{{resultDesc}}" bind:primary="onRetryFlow" bind:tertiary="onStartOver" />
   </view>
 </view>

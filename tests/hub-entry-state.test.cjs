@@ -223,11 +223,16 @@ test('结果卡无 detailUrl 时按任务类型拼跳转', () => {
   const { exports } = loadHubEntryState()
   const diary = exports.resolveHubResultOpenTarget({
     taskType: 'skin_diary',
-    contentId: 'd-9',
+    contentId: '265',
+    renderViewId: '282',
   })
-  assert.equal(diary.action, 'navigate')
-  assert.match(diary.url, /skin-diary-history-detail/)
-  assert.match(diary.url, /d-9/)
+  assert.equal(diary.action, 'switchTab')
+  assert.equal(diary.url, '/pages/skin-diary/index?historyRecordId=282')
+  const diaryContentOnly = exports.resolveHubResultOpenTarget({
+    taskType: 'skin_diary',
+    contentId: '265',
+  })
+  assert.equal(diaryContentOnly.url, '/pages/skin-diary/index')
   const analysis = exports.resolveHubResultOpenTarget({
     taskType: 'skin_analysis',
     contentId: 'd-9',

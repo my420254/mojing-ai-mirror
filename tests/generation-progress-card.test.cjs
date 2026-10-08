@@ -35,12 +35,15 @@ test('skin diary progress card always uses Chinese and opens its existing detail
   assert.deepEqual(resolveSkinDiaryDetailIds('104', '87'), ['104', '87'])
   assert.deepEqual(resolveSkinDiaryDetailIds('104', '104'), ['104'])
   assert.deepEqual(resolveSkinDiaryDetailIds('', '87'), ['87'])
+  assert.deepEqual(resolveSkinDiaryDetailIds('', '', ['91', '87']), ['91', '87'])
+  assert.deepEqual(resolveSkinDiaryDetailIds('104', '87', ['104', '91']), ['104', '87', '91'])
 })
 
 test('existing deep report and skincare cabinet cards remain interactive', () => {
   const {
     getGenerationProgressCardPresentation,
     resolveDeepReportDetailId,
+    uniqueDetailIds,
   } = loadGenerationProgressCard()
 
   assert.deepEqual(
@@ -61,6 +64,7 @@ test('existing deep report and skincare cabinet cards remain interactive', () =>
   )
   assert.equal(resolveDeepReportDetailId('46', 'deep-task-1'), 'deep-task-1')
   assert.equal(resolveDeepReportDetailId('', 'deep-task-1'), 'deep-task-1')
+  assert.deepEqual(uniqueDetailIds('deep-task-1', '46', 'deep-task-1', ''), ['deep-task-1', '46'])
 })
 
 test('completed skincare cabinet prompt only remains visible briefly', () => {

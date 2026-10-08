@@ -177,6 +177,8 @@ export interface ChatVoiceUploadRespVO {
 
 /** ChatMessageVO */
 export interface ChatMessageVO {
+  segmentId?: string
+  turnId?: string
   messageId?: string
   senderType?: string
   messageType?: string
@@ -191,6 +193,36 @@ export interface ChatMessageVO {
   sendTime?: JsonLocalDateTime
   isStructured?: boolean
   card?: Record<string, unknown>
+}
+
+export interface HardwareDialogueSegment {
+  segmentId: string
+  sessionId: string
+  startedAt: string
+  endedAt: string
+  roundCount: number
+  messageCount: number
+  preview: string
+  latestTurnId: string
+  idle: boolean
+  previousRoundCount: number
+  previousMessageCount: number
+  previousEndedAt: string
+  previousPreview: string
+}
+
+export interface HardwareSegmentsResponse {
+  segments: HardwareDialogueSegment[]
+  currentTurn: ChatMessageVO[]
+  serverNow: string
+  hasMore: boolean
+  nextCursor: string
+}
+
+export interface HardwareSegmentMessagesResponse {
+  messages: ChatMessageVO[]
+  hasMore: boolean
+  nextCursor: string
 }
 
 /** ChatHistoryRespVO */
@@ -687,6 +719,8 @@ function normalizeChatMessage(raw: unknown): ChatMessageVO {
   const item = asRecord(raw)
   return {
     messageId: stringValue(item.messageId || item.message_id),
+    segmentId: stringValue(item.segmentId || item.segment_id),
+    turnId: stringValue(item.turnId || item.turn_id),
     senderType: stringValue(item.senderType || item.sender_type),
     messageType: stringValue(item.messageType || item.message_type),
     content: stringValue(item.content),
@@ -721,6 +755,20 @@ function normalizeSessionListResponse(resp: ApiResponse<unknown>): ApiResponse<C
       total: numberValue(root.total) ?? rawList.length,
       list: rawList.map(normalizeChatSession),
     },
+  }
+}
+
+function normalizeHardwareSegment(value: unknown): HardwareDialogueSegment {
+  const item = asRecord(value)
+  return {
+    segmentId: stringValue(item.segment_id), sessionId: stringValue(item.session_id),
+    startedAt: stringValue(item.started_at), endedAt: stringValue(item.ended_at),
+    roundCount: numberValue(item.round_count) || 0, messageCount: numberValue(item.message_count) || 0,
+    preview: stringValue(item.preview), latestTurnId: stringValue(item.latest_turn_id),
+    idle: item.idle === true,
+    previousRoundCount: numberValue(item.previous_round_count) || 0,
+    previousMessageCount: numberValue(item.previous_message_count) || 0,
+    previousEndedAt: stringValue(item.previous_ended_at), previousPreview: stringValue(item.previous_preview),
   }
 }
 
@@ -846,6 +894,39 @@ export const ChatApi = {
     })
   },
 
+  listHardwareSegments(params: { before?: string; pageSize?: number; currentSessionId?: string } = {}, custom?: Partial<RequestCustom>) {
+    return request<unknown>({
+      url: '/mojing/chat/hardware-segments', method: 'GET',
+      params: { before: params.before, page_size: params.pageSize || 20, current_session_id: params.currentSessionId },
+      timeout: CHAT_JSON_TIMEOUT_MS,
+      custom: { showLoading: false, showError: false, auth: true, ...custom },
+    }).then((resp): ApiResponse<HardwareSegmentsResponse> => {
+      const root = unwrapHotGoResult(resp.data)
+      return { ...resp, data: {
+        segments: (Array.isArray(root.segments) ? root.segments : []).map(normalizeHardwareSegment),
+        currentTurn: (Array.isArray(root.current_turn) ? root.current_turn : []).map(normalizeChatMessage),
+        serverNow: stringValue(root.server_now), hasMore: root.has_more === true,
+        nextCursor: stringValue(root.next_cursor),
+      } }
+    })
+  },
+
+  getHardwareSegmentMessages(params: { sessionId: string; segmentId: string; after?: string; excludeTurnId?: string; pageSize?: number }, custom?: Partial<RequestCustom>) {
+    return request<unknown>({
+      url: `${MOJING_CHAT_SESSIONS_PATH}/${encodeURIComponent(params.sessionId)}/hardware-segments/${encodeURIComponent(params.segmentId)}/messages`,
+      method: 'GET',
+      params: { after: params.after, exclude_turn_id: params.excludeTurnId, page_size: params.pageSize || 100 },
+      timeout: CHAT_JSON_TIMEOUT_MS,
+      custom: { showLoading: false, showError: false, auth: true, ...custom },
+    }).then((resp): ApiResponse<HardwareSegmentMessagesResponse> => {
+      const root = unwrapHotGoResult(resp.data)
+      return { ...resp, data: {
+        messages: (Array.isArray(root.messages) ? root.messages : []).map(normalizeChatMessage),
+        hasMore: root.has_more === true, nextCursor: stringValue(root.next_cursor),
+      } }
+    })
+  },
+
   /** GET /chat/history?sessionId=&pageNo=&pageSize= */
   getHistory(params: ChatHistoryQuery, custom?: Partial<RequestCustom>) {
     return request<unknown>({
@@ -955,6 +1036,15 @@ export const ChatApi = {
       voice_url: payload.voiceUrl || '',
       analysis_id: payload.analysisId || '',
       report_id: payload.reportId || '',
+    }
+    const hasCardId = Boolean(String(payload.cardId || '').trim())
+    const hasOptionId = Boolean(String(payload.optionId || '').trim())
+    // 决策确认不能降级成普通文字。否则页面会先显示用户气泡，
+    // 但服务端不会执行卡片对应的业务动作。
+    if (hasCardId !== hasOptionId) {
+      const err = new Error('CARD_OPTION_INVALID')
+      onError?.(err)
+      return Promise.reject(err)
     }
     if (payload.cardId && payload.optionId) {
       data.card_id = payload.cardId

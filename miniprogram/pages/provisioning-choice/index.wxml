@@ -1,30 +1,11 @@
 <!-- Figma 1613:2347「7开始连接设备页」— 替代原「是否跳过配网」 -->
 <view class="provision-page" style="padding-top: {{statusBarHeight}}px;">
-  <view class="provision-bg">
-    <view class="provision-blob provision-blob--1" />
-    <view class="provision-blob provision-blob--2" />
-    <view class="provision-blob provision-blob--3" />
-    <view class="provision-blob provision-blob--4" />
-    <view class="provision-gradient" />
-    <view class="provision-sparkle provision-sparkle--1" />
-    <view class="provision-sparkle provision-sparkle--2" />
-    <view class="provision-sparkle provision-sparkle--3" />
-    <view class="provision-sparkle provision-sparkle--4" />
-    <view class="provision-sparkle provision-sparkle--5" />
-    <view class="provision-sparkle provision-sparkle--6" />
-  </view>
-
   <view class="provision-main">
-    <view class="provision-hero-wrap">
-      <view class="provision-hero-glow" />
-      <image class="provision-hero-img" src="{{heroComposite}}" mode="widthFix" />
-    </view>
+    <view class="provision-hero-wrap"><onboard-visual /></view>
 
     <view class="provision-copy">
       <view class="provision-title-row">
-        <text class="provision-star">✦</text>
         <text class="provision-title">连接你的 AI 护肤镜</text>
-        <text class="provision-star">✦</text>
       </view>
       <text class="provision-sub">小程序是你的控制中枢与护肤管理入口</text>
       <text class="provision-desc">连接魔镜后可远程控制检测、同步肌肤数据、获取 AI 个性化护理建议</text>

@@ -32,6 +32,22 @@ export function resolveDeviceDisplayName(deviceId: number, serverName?: string):
   return `魔镜 ${deviceId}`
 }
 
+function parseDeviceTimestamp(raw?: string): number {
+  const value = (raw || '').trim()
+  if (!value) return NaN
+  const normalized = value.includes('T') ? value : value.replace(' ', 'T')
+  const timestamp = Date.parse(normalized)
+  return Number.isNaN(timestamp) ? Date.parse(value) : timestamp
+}
+
+/** 陪伴天数：绑定当天算第 1 天，我的页与设备管理共用。 */
+export function formatDeviceCompanionDuration(bindAt?: string): string {
+  const timestamp = parseDeviceTimestamp(bindAt)
+  if (Number.isNaN(timestamp)) return '--'
+  const days = Math.max(1, Math.floor((Date.now() - timestamp) / 86400000) + 1)
+  return `${days}天`
+}
+
 /** 设备管理页列表行（与页面 data 一致） */
 export interface DeviceManageRow {
   /** wx:key，与 deviceId 字符串一致 */
@@ -43,6 +59,10 @@ export interface DeviceManageRow {
   name: string
   connected: boolean
   compact: boolean
+  /** 设备管理卡片的状态文案与摘要数值，均由列表接口转换而来。 */
+  statusText: string
+  batteryText: string
+  companionText: string
   /** 断开/连接请求中 */
   actionBusy?: boolean
 }

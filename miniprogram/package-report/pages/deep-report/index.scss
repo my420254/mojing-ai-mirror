@@ -1,5 +1,167 @@
 @import '../../../styles/nav-back.scss';
 
+// Shared Figma chrome for all report tabs: white header, 4 text tabs, sparkle history.
+.report-figma-page {
+  .report-page-header {
+    background: #fff;
+    border-bottom: 1rpx solid #f0eaed;
+  }
+  .header-title-row {
+    height: 112rpx;
+    padding-left: 24rpx;
+    gap: 0;
+  }
+  .header-title-text {
+    color: #1f1b1e;
+    font: 700 34rpx/48rpx "PingFang SC", sans-serif;
+    letter-spacing: 0;
+  }
+  .header-stars,
+  .header-title-divider,
+  .tab-icon,
+  .tab-active-bg,
+  .tab-active-glow {
+    display: none;
+  }
+  .header-back-btn {
+    left: 16rpx;
+  }
+  .header-back-btn .nav-back {
+    background: transparent;
+    width: 48rpx;
+    height: 48rpx;
+  }
+  .header-back-btn .nav-back__icon {
+    width: 14rpx;
+    height: 24rpx;
+  }
+  .header-history-btn {
+    right: 0;
+    width: 72rpx;
+    height: 72rpx;
+  }
+  .header-history-sparkle {
+    width: 36rpx;
+    height: 36rpx;
+    display: block;
+    // Gold chat sparkle → dusty-rose to match Figma.
+    filter: brightness(0) saturate(100%) invert(63%) sepia(16%) saturate(980%) hue-rotate(295deg) brightness(95%);
+  }
+  .header-tab-bar {
+    height: 88rpx;
+    padding: 0 20rpx 8rpx;
+  }
+  .header-tab {
+    gap: 0;
+    padding-bottom: 18rpx;
+    justify-content: center;
+  }
+  .tab-label {
+    color: #b8b0b5;
+    font-size: 24rpx;
+    font-weight: 400;
+    letter-spacing: 0;
+  }
+  .tab-label--active {
+    color: #a56b82;
+    font-weight: 600;
+  }
+  .tab-underline {
+    position: absolute;
+    left: 50%;
+    bottom: 8rpx;
+    transform: translateX(-50%);
+    width: 56rpx;
+    height: 6rpx;
+    border-radius: 6rpx;
+    background: #cf89a3;
+  }
+}
+
+// Overview body follows the restrained rose/white Figma design.
+.report-overview-theme {
+  .card-corner,
+  .card-edge,
+  .section-title-icon,
+  .section-divider,
+  .report-intro-icon {
+    display: none;
+  }
+  .report-page { padding: 24rpx 0 80rpx; }
+  .report-header { padding: 8rpx 34rpx 32rpx; gap: 22rpx; }
+  .report-date-row { padding: 0; }
+  .report-date,
+  .report-type { font-size: 22rpx; color: #aaa0a7; line-height: 32rpx; }
+  .report-type--clickable { color: #aaa0a7; text-decoration: none; }
+  .report-type-arrow { color: #aaa0a7; }
+  .report-intro-card {
+    display: flex;
+    align-items: stretch;
+    gap: 18rpx;
+    padding: 24rpx 28rpx 24rpx 22rpx;
+    border-radius: 24rpx;
+    background: linear-gradient(110deg, #f9f1f4, #fef8fa);
+  }
+  .report-intro-bar {
+    width: 6rpx;
+    border-radius: 8rpx;
+    background: #d58ca7;
+    flex-shrink: 0;
+  }
+  .report-intro-text { color: #b0768d; font-size: 24rpx; line-height: 38rpx; }
+  .report-section { padding: 0 34rpx 36rpx; }
+  .magic-card {
+    background: #fff;
+    border: none;
+    border-radius: 36rpx;
+    box-shadow: 0 16rpx 44rpx rgba(66, 40, 56, .045);
+  }
+  .card-inner { padding: 36rpx 34rpx 28rpx; }
+  .section-title { margin-bottom: 12rpx; justify-content: space-between; gap: 16rpx; }
+  .section-title-text { color: #1f1b1e; font: 700 32rpx/46rpx "PingFang SC", sans-serif; }
+  .section-title-meta { margin-left: auto; color: #b0768d; font-size: 22rpx; font-weight: 400; }
+  .overview-toggle { margin: 8rpx 0 0; padding: 8rpx 0 4rpx; gap: 4rpx; }
+  .overview-toggle-text,
+  .overview-toggle-caret { color: #ae7089; font-size: 22rpx; line-height: 32rpx; }
+  .overview-toggle-caret { font-weight: 500; }
+  .overview-item { padding: 28rpx 0; border-top: 1rpx solid #f0e6eb; gap: 8rpx; }
+  .overview-item:first-child { border-top: none; }
+  .overview-item:last-child { padding-bottom: 8rpx; }
+  .overview-item-header { gap: 14rpx; margin-bottom: 4rpx; }
+  .overview-item-name { font-size: 26rpx; font-weight: 700; color: #1f1b1e; }
+  .overview-item-metric { font-size: 23rpx; color: #8b8289; line-height: 38rpx; }
+  .overview-item-desc { font-size: 23rpx; color: #625960; line-height: 39rpx; }
+  .status-badge { border: 0; border-radius: 10rpx; padding: 4rpx 12rpx; }
+  .status-badge-text { font-size: 20rpx; line-height: 28rpx; font-weight: 500; }
+  .status-badge--excellent,
+  .status-badge--stable { background: #e6f3ef; }
+  .status-badge--excellent .status-badge-text,
+  .status-badge--stable .status-badge-text { color: #65958a; }
+  .status-badge--attention { background: #fcf1e4; }
+  .status-badge--attention .status-badge-text { color: #b58b55; }
+  .status-badge--improve { background: #fbeaf0; }
+  .status-badge--improve .status-badge-text { color: #b47890; }
+  .signal-info-icon, .attr-intro-icon { display: none; }
+  .attr-toggle-text { color: #ac758c; }
+  .attr-card { border: none; border-radius: 26rpx; background: #fbeef4; box-shadow: none; }
+  .attr-card--right { background: #e9f4fa; }
+  .attr-card-value { color: #403840; }
+  .attr-card-label, .attr-card--right .attr-card-label { color: #b0a3ab; }
+  .attr-card-range, .attr-intro-text, .attr-type-desc { color: #92868e; }
+  .attr-intro-row { background: #fcf6f9; border-radius: 22rpx; padding: 24rpx; }
+  .attr-type-item { border-bottom-color: #eee5eb; }
+  .attr-type-name, .attr-section-title { color: #443b42; }
+  .attr-type-name--active, .attr-type-tag { color: #ad718a; }
+  .attr-type-indicator--active { background: #c88aa2; }
+  .fairy-whisper-card { border: none; border-radius: 36rpx; background: white; box-shadow: 0 16rpx 44rpx rgba(66,40,56,.045); }
+  .fairy-whisper-title { color: #423840; font-weight: 600; }
+  .fairy-category-title, .fairy-disclaimer-title { color: #786b74; }
+  .fairy-category-item, .fairy-disclaimer-item { color: #948791; }
+  .fairy-category-note { color: #a797a2; }
+  .fairy-disclaimer { background: #fcf6f9; border-color: #eee4eb; }
+  .report-footer-text { color: #c4b6bc; }
+}
+
 .report-scroll {
   height: 100vh;
   box-sizing: border-box;
@@ -89,6 +251,37 @@
   line-height: 1;
 }
 
+.header-history-sparkle {
+  width: 36rpx;
+  height: 36rpx;
+}
+
+.tab-underline {
+  width: 56rpx;
+  height: 6rpx;
+  border-radius: 6rpx;
+  background: #cf89a3;
+}
+
+.report-intro-bar {
+  width: 6rpx;
+  border-radius: 8rpx;
+  background: #d58ca7;
+  flex-shrink: 0;
+}
+
+.section-title-meta {
+  margin-left: auto;
+  color: #a26780;
+  font-size: 22rpx;
+}
+
+.overview-toggle-caret {
+  font-size: 22rpx;
+  color: #ae7089;
+  line-height: 1;
+}
+
 .header-title-divider {
   height: 1rpx;
   background: linear-gradient(90deg, rgba(0,0,0,0) 5%, rgb(238,224,204) 30%, rgb(228,208,184) 70%, rgba(0,0,0,0) 95%);
@@ -162,8 +355,8 @@
 /* 精灵悄悄话卡片 */
 .fairy-whisper-card {
   background: #fff;
-  border-radius: 28rpx;
-  border: 1.5rpx solid rgba(212,176,106,0.1);
+  border-radius: 36rpx;
+  box-shadow: 0 16rpx 44rpx rgba(66, 40, 56, 0.045);
   overflow: hidden;
 }
 
@@ -171,65 +364,93 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 24rpx 28rpx;
+  gap: 16rpx;
+  padding: 32rpx 34rpx;
+}
+
+.fairy-whisper-titles {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
 }
 
 .fairy-whisper-title {
-  font-size: 24rpx;
-  font-weight: 500;
-  color: #4a4a4a;
-  font-family: "Noto Sans SC", sans-serif;
-  flex: 1;
+  font-size: 36rpx;
+  font-weight: 700;
+  color: #1f1b1e;
+  line-height: 50rpx;
 }
 
-.fairy-whisper-toggle {
+.fairy-whisper-meta {
+  font-size: 22rpx;
+  color: #b0768d;
+  line-height: 32rpx;
+}
+
+.fairy-whisper-caret {
   font-size: 24rpx;
-  color: #b8956e;
-  transform: rotate(180deg);
-  display: inline-block;
+  color: #ae7089;
   line-height: 1;
-  margin-left: 16rpx;
-  transition: transform 0.2s;
-}
-
-.fairy-whisper-toggle--up {
-  transform: rotate(0deg);
+  flex-shrink: 0;
 }
 
 .fairy-whisper-body {
-  padding: 0 28rpx 24rpx;
+  padding: 0 34rpx 32rpx;
 }
 
 .fairy-category {
   display: flex;
   flex-direction: column;
-  gap: 0rpx;
-  padding: 20rpx 0;
-  border-top: 1.5rpx solid rgba(212,176,106,0.1);
+  gap: 4rpx;
+  padding: 22rpx 0;
+  border-top: 1rpx solid #f0e6eb;
 }
 
 .fairy-category-title {
-  font-size: 20rpx;
-  font-weight: 500;
-  color: #333;
-  font-family: "Noto Sans SC", sans-serif;
-  line-height: 30rpx;
-  margin-bottom: 6rpx;
+  font-size: 24rpx;
+  font-weight: 600;
+  color: #443b42;
+  line-height: 34rpx;
+  margin-bottom: 8rpx;
 }
 
 .fairy-category-item {
-  font-size: 20rpx;
-  color: #555;
-  line-height: 30rpx;
-  font-family: "Noto Sans SC", sans-serif;
+  font-size: 22rpx;
+  color: #6a6166;
+  line-height: 34rpx;
 }
 
 .fairy-category-note {
-  font-size: 18rpx;
-  color: #9a8a7a;
-  line-height: 27rpx;
-  font-family: "Noto Sans SC", sans-serif;
-  margin-top: 4rpx;
+  font-size: 20rpx;
+  color: #a797a2;
+  line-height: 30rpx;
+  margin-top: 8rpx;
+}
+
+.fairy-disclaimer {
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+  margin-top: 8rpx;
+  padding: 24rpx 26rpx;
+  border-radius: 22rpx;
+  background: #f6f1f4;
+}
+
+.fairy-disclaimer-title {
+  font-size: 22rpx;
+  font-weight: 600;
+  color: #443b42;
+  line-height: 34rpx;
+  margin-bottom: 8rpx;
+}
+
+.fairy-disclaimer-item {
+  font-size: 20rpx;
+  color: #8f8a8c;
+  line-height: 32rpx;
 }
 
 .fairy-disclaimer {

@@ -1,23 +1,25 @@
 import {
   getMemberUserInfo,
-  memberBirthdayFromApiToIso,
-  memberBirthdayIsoToApiMillis,
-  updateMemberUserPreservingFields,
-  uploadInfraFile,
+  uploadMemberAvatar,
 } from '../../api/member-user'
-import { FIGMA_FAIRY_AVATAR } from '../../constants/figma-assets'
 import { getAccessToken } from '../../utils/request'
 import { getStoredUserDisplayName, mergeStoredUserProfile, USER_INFO_STORAGE_KEY } from '../../utils/user-info'
 
 const BIRTHDAY_STORAGE_KEY = 'profileBirthday'
-/** 与 profile 一致（无远端头像时的包内默认图） */
-const PROFILE_EDIT_DEFAULT_AVATAR = FIGMA_FAIRY_AVATAR
+const PROFILE_EDIT_CHEVRON_SRC = '/assets/images/profile_menu_chevron.svg'
+const PROFILE_EDIT_ICON_SRC = '/assets/images/device_manage_edit_sm.svg'
 
 const MAX_AVATAR_UPLOAD_BYTES = 500 * 1024
 const AVATAR_COMPRESS_QUALITIES: readonly number[] = [80, 65, 50, 35]
 
 function isoToSlash(iso: string): string {
   return iso.replace(/-/g, '/')
+}
+
+function formatBirthdayDisplay(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso)
+  if (!m) return iso
+  return `${m[1]}年${Number(m[2])}月${Number(m[3])}日`
 }
 
 function todayIso(): string {
@@ -66,21 +68,36 @@ async function compressAvatarForUpload(src: string): Promise<string> {
   return path
 }
 
-function resolveAvatarDisplayUrl(remote: string | undefined, fallback: string): string {
-  const s = (remote || '').trim()
-  return /^https?:\/\//i.test(s) ? s : fallback
+function isRemoteAvatar(value: string | undefined): value is string {
+  return /^https?:\/\//i.test((value || '').trim())
+}
+
+function formatAccountDisplay(mobile?: string): string {
+  return (mobile || '').trim() || '账号信息未完善'
+}
+
+function formatUserIdDisplay(id?: number | string): string {
+  const value = String(id ?? '').trim()
+  return value || ''
 }
 
 Page({
   data: {
     statusBarHeight: 0,
+    navRightPadding: 24,
     birthday: '1990-01-08',
     showBirthdayModal: false,
     birthdayPickerValue: '1990-01-08',
     birthdayPickerEnd: todayIso(),
     birthdaySlashDisplay: '1990/01/08',
-    fairyAvatarSrc: PROFILE_EDIT_DEFAULT_AVATAR,
+    birthdayDisplay: '1990年1月8日',
+    fairyAvatarSrc: '',
+    hasAvatar: false,
     displayNickname: '未设置昵称',
+    userIdDisplay: '',
+    accountDisplay: '账号信息未完善',
+    chevronSrc: PROFILE_EDIT_CHEVRON_SRC,
+    editIconSrc: PROFILE_EDIT_ICON_SRC,
     avatarUploadBusy: false,
   },
 
@@ -94,29 +111,35 @@ Page({
       /* ignore */
     }
     const nick = getStoredUserDisplayName() || '未设置昵称'
-    const localAvatar = resolveAvatarDisplayUrl(
-      (() => {
-        try {
-          const raw = wx.getStorageSync(USER_INFO_STORAGE_KEY)
-          if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-            const a = (raw as Record<string, unknown>).avatar
-            return typeof a === 'string' ? a : undefined
-          }
-        } catch {
-          /* ignore */
+    const localAvatar = (() => {
+      try {
+        const raw = wx.getStorageSync(USER_INFO_STORAGE_KEY)
+        if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+          const a = (raw as Record<string, unknown>).avatar
+          return typeof a === 'string' && isRemoteAvatar(a) ? a.trim() : ''
         }
-        return undefined
-      })(),
-      PROFILE_EDIT_DEFAULT_AVATAR,
+      } catch {
+        /* ignore */
+      }
+      return ''
+    })()
+    const menu = wx.getMenuButtonBoundingClientRect()
+    const windowWidth = typeof win.windowWidth === 'number' ? win.windowWidth : 375
+    const navRightPadding = Math.max(
+      24,
+      Math.round(windowWidth - (menu?.left || windowWidth) + 8),
     )
     this.setData({
       statusBarHeight: win.statusBarHeight,
+      navRightPadding,
       birthday,
       birthdayPickerValue: birthday,
       birthdayPickerEnd: todayIso(),
       birthdaySlashDisplay: isoToSlash(birthday),
+      birthdayDisplay: formatBirthdayDisplay(birthday),
       displayNickname: nick,
       fairyAvatarSrc: localAvatar,
+      hasAvatar: Boolean(localAvatar),
     })
     void this.refreshUserFromServer()
   },
@@ -135,26 +158,17 @@ Page({
       if (res.code !== 0 || !res.data) return
       const d = res.data
       const nick = (d.nickname || '').trim() || this.data.displayNickname
-      const avatarSrc = resolveAvatarDisplayUrl(d.avatar, PROFILE_EDIT_DEFAULT_AVATAR)
-      const b = memberBirthdayFromApiToIso(d.birthday, this.data.birthday)
+      const avatarSrc = isRemoteAvatar(d.avatar) ? d.avatar.trim() : ''
       this.setData({
         displayNickname: nick || '未设置昵称',
+        userIdDisplay: formatUserIdDisplay(d.id),
         fairyAvatarSrc: avatarSrc,
-        birthday: b,
-        birthdayPickerValue: b,
-        birthdaySlashDisplay: isoToSlash(b),
-        birthdayPickerEnd: todayIso(),
+        hasAvatar: Boolean(avatarSrc),
+        accountDisplay: formatAccountDisplay(d.mobile),
       })
-      if (d.birthday != null && d.birthday !== '') {
-        try {
-          wx.setStorageSync(BIRTHDAY_STORAGE_KEY, b)
-        } catch {
-          /* ignore */
-        }
-      }
       mergeStoredUserProfile({
         nickname: nick || undefined,
-        avatar: /^https?:\/\//i.test((d.avatar || '').trim()) ? (d.avatar || '').trim() : undefined,
+        avatar: avatarSrc || undefined,
       })
     } catch {
       /* ignore */
@@ -168,17 +182,14 @@ Page({
   },
 
   onAvatarTap() {
+    const hasAvatar = this.data.hasAvatar
     wx.showActionSheet({
-      itemList: ['查看大图', '修改头像'],
+      itemList: hasAvatar ? ['查看大图', '修改头像'] : ['修改头像'],
       success: (res) => {
-        if (res.tapIndex === 0) {
+        if (hasAvatar && res.tapIndex === 0) {
           const url = this.data.fairyAvatarSrc
-          if (!url) {
-            wx.showToast({ title: '暂无头像', icon: 'none' })
-            return
-          }
           wx.previewImage({ current: url, urls: [url] })
-        } else if (res.tapIndex === 1) {
+        } else {
           this.openAvatarSourcePicker()
         }
       },
@@ -229,24 +240,14 @@ Page({
         /* 使用临时路径 */
       }
 
-      const up = await uploadInfraFile({ filePath, directory: 'member_avatar' })
-      if (up.code !== 0 || up.data == null || up.data === '') {
+      const up = await uploadMemberAvatar(filePath)
+      if (up.code !== 0 || !up.data) {
         wx.showToast({ title: (up.msg || '').trim() || '上传失败', icon: 'none' })
         return
       }
-      const avatarUrl = String(up.data).trim()
-      if (!/^https?:\/\//i.test(avatarUrl)) {
-        wx.showToast({ title: '头像地址无效', icon: 'none' })
-        return
-      }
+      const avatarUrl = up.data
 
-      const upd = await updateMemberUserPreservingFields({ avatar: avatarUrl })
-      if (upd.code !== 0) {
-        wx.showToast({ title: (upd.msg || '').trim() || '保存失败', icon: 'none' })
-        return
-      }
-
-      this.setData({ fairyAvatarSrc: avatarUrl })
+      this.setData({ fairyAvatarSrc: avatarUrl, hasAvatar: true })
       mergeStoredUserProfile({ avatar: avatarUrl })
       wx.showToast({ title: '头像已更新', icon: 'success' })
     } catch (e) {
@@ -260,6 +261,22 @@ Page({
 
   editNickname() {
     wx.navigateTo({ url: '/package-profile/pages/nickname-edit/index' })
+  },
+
+  onUserIdTap() {
+    const userId = (this.data.userIdDisplay || '').trim()
+    if (!userId) {
+      wx.showToast({ title: '用户id未同步', icon: 'none' })
+      return
+    }
+    wx.setClipboardData({
+      data: userId,
+      success: () => wx.showToast({ title: '已复制用户id', icon: 'none' }),
+    })
+  },
+
+  onAccountTap() {
+    wx.showToast({ title: '账号信息暂不支持修改', icon: 'none' })
   },
 
   openBirthdayPicker() {
@@ -290,33 +307,16 @@ Page({
       wx.showToast({ title: '日期无效', icon: 'none' })
       return
     }
-    if (!getAccessToken()) {
-      wx.showToast({ title: '请先登录', icon: 'none' })
-      return
-    }
-    wx.showLoading({ title: '保存中', mask: true })
     try {
-      const ms = memberBirthdayIsoToApiMillis(v)
-      const upd = await updateMemberUserPreservingFields({ birthday: ms })
-      if (upd.code !== 0) {
-        wx.showToast({ title: (upd.msg || '').trim() || '保存失败', icon: 'none' })
-        return
-      }
+      wx.setStorageSync(BIRTHDAY_STORAGE_KEY, v)
       this.setData({
         birthday: v,
+        birthdayDisplay: formatBirthdayDisplay(v),
         showBirthdayModal: false,
       })
-      try {
-        wx.setStorageSync(BIRTHDAY_STORAGE_KEY, v)
-      } catch {
-        /* ignore */
-      }
       wx.showToast({ title: '已更新', icon: 'success' })
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : '保存失败'
-      wx.showToast({ title: msg, icon: 'none' })
-    } finally {
-      wx.hideLoading()
+    } catch {
+      wx.showToast({ title: '本地保存失败', icon: 'none' })
     }
   },
 })
