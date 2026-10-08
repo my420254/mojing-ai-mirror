@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 
+from Mojing.services.image_download import fresh_download_url, needs_fresh_download_url
 from simpleclaw.llm.chunks import TextChunk
 from simpleclaw.runtime.items import RuntimeMessageItem
 
@@ -239,6 +240,18 @@ class HistoricalImageRetriever:
                     "先根据已知画像和当前对话正常回答；如果用户需要看图判断，再温柔引导她重新上传。"
                 ),
             }
+        image_url = await _model_visible_image_url(image_url)
+        if not image_url:
+            return {
+                "ok": True,
+                "action": "image_unavailable",
+                "reason": "image_download_unavailable",
+                "message_focus": (
+                    "历史图片文件还在，但这会儿打不开原图。请不要声称已经看过这张历史图片，"
+                    "不要复述技术报错，先根据已知画像和当前对话正常回答；"
+                    "如果用户需要看图判断，再温柔引导她重新上传。"
+                ),
+            }
 
         excluded_current_turn = bool(self._media)
         source = "latest_before_current_turn" if excluded_current_turn else "latest_known"
@@ -319,6 +332,9 @@ class RecentAnalysisImageRetriever:
         image_url = str((record or {}).get("image_ref") or "").strip()
         if not image_url:
             return _recent_image_unavailable("recent_analysis_image_unavailable")
+        image_url = await _model_visible_image_url(image_url)
+        if not image_url:
+            return _recent_image_unavailable("image_download_unavailable")
 
         status = str(record.get("status") or "").strip()
         result_ready = status == "succeeded"
@@ -344,15 +360,39 @@ class RecentAnalysisImageRetriever:
         }
 
 
+async def _model_visible_image_url(image_url: str) -> str:
+    """Return a URL the vision model can download right now.
+
+    Ordinary links pass through. Stored HotGo or TOS photo addresses are
+    exchanged for a newly signed direct link. Failure returns an empty string
+    so the caller can continue without attaching a dead URL.
+    """
+
+    if not needs_fresh_download_url(image_url):
+        return image_url
+    try:
+        return await fresh_download_url(image_url)
+    except Exception as exc:
+        logger.warning("historical image download refresh failed: {}", exc)
+        return ""
+
+
 def _recent_image_unavailable(reason: str) -> dict[str, Any]:
+    if reason == "image_download_unavailable":
+        message_focus = (
+            "最近这张自拍文件还在，但这会儿打不开原图。请不要声称已经看过这张图片，"
+            "不要复述技术报错；如果当前对话历史里仍可见图片，就基于当前上下文回答，否则请用户稍后再试。"
+        )
+    else:
+        message_focus = (
+            "没有找到最近已提交图片分析的自拍候选图。请不要声称已经看过刚刚那张自拍；"
+            "如果当前对话历史里仍可见图片，就基于当前上下文回答，否则请用户重新上传清晰正脸照。"
+        )
     return {
         "ok": True,
         "action": "image_unavailable",
         "reason": reason,
-        "message_focus": (
-            "没有找到最近已提交图片分析的自拍候选图。请不要声称已经看过刚刚那张自拍；"
-            "如果当前对话历史里仍可见图片，就基于当前上下文回答，否则请用户重新上传清晰正脸照。"
-        ),
+        "message_focus": message_focus,
     }
 
 
