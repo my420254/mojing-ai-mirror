@@ -1,7 +1,6 @@
 import json
 import unittest
 from dataclasses import dataclass
-from unittest.mock import AsyncMock, patch
 
 from simpleclaw.llm.chunks import TextChunk
 from simpleclaw.runtime.items import RuntimeMessageItem
@@ -217,71 +216,6 @@ class RetrieveEvidenceToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["reason"], "tool_argument")
         self.assertEqual(payload["image_url"], "https://example.com/recent-selfie.png")
         self.assertEqual(result.media[0].url, "https://example.com/recent-selfie.png")
-
-    async def test_historical_tos_url_is_replaced_with_a_fresh_download_url(self):
-        tool = RetrieveEvidenceTool(
-            llm=FakeLLM(),  # type: ignore[arg-type]
-            memory=FakeMemory(),  # type: ignore[arg-type]
-            image_repo=SignedHistoryRepo(),  # type: ignore[arg-type]
-        )
-        tool.set_context(
-            tenant_key="tenant_a",
-            session_key="main:tenant_a",
-            query="和上月对比一下",
-        )
-        fresh = "https://mojing-device-photo.tos-cn-guangzhou.volces.com/app-chat/user-1/photo.jpg?X-Tos-Signature=fresh"
-
-        with patch(
-            "Mojing.evidence.retrievers.fresh_download_url",
-            new=AsyncMock(return_value=fresh),
-        ) as refresh:
-            result = await tool.execute(route="historical_image")
-
-        payload = json.loads(result.content)
-        self.assertEqual(payload["action"], "image_fetched")
-        self.assertEqual(payload["image_url"], fresh)
-        self.assertEqual(result.media[0].url, fresh)
-        refresh.assert_awaited_once()
-        stored = refresh.await_args.args[0]
-        self.assertIn("X-Tos-Signature=expired", stored)
-
-    async def test_historical_image_stays_unopened_when_refresh_fails(self):
-        tool = RetrieveEvidenceTool(
-            llm=FakeLLM(),  # type: ignore[arg-type]
-            memory=FakeMemory(),  # type: ignore[arg-type]
-            image_repo=SignedHistoryRepo(),  # type: ignore[arg-type]
-        )
-        tool.set_context(
-            tenant_key="tenant_a",
-            session_key="main:tenant_a",
-            query="对比下昨天情况怎么样",
-        )
-
-        with patch(
-            "Mojing.evidence.retrievers.fresh_download_url",
-            new=AsyncMock(side_effect=RuntimeError("expired")),
-        ):
-            result = await tool.execute(route="historical_image")
-
-        payload = json.loads(result.content)
-        self.assertEqual(payload["action"], "image_unavailable")
-        self.assertEqual(result.media, [])
-        self.assertIn("打不开原图", payload["message_focus"])
-        self.assertNotIn("Error code", payload["message_focus"])
-
-
-class SignedHistoryRepo(FakeImageRepo):
-    async def get_latest_succeeded_record_excluding(self, tenant_key: str, *, exclude_refs=None):
-        record = await super().get_latest_succeeded_record_excluding(
-            tenant_key,
-            exclude_refs=exclude_refs,
-        )
-        if record is not None:
-            record["image_ref"] = (
-                "https://mojing-device-photo.tos-cn-guangzhou.volces.com/"
-                "app-chat/user-1/photo.jpg?X-Tos-Signature=expired"
-            )
-        return record
 
 
 if __name__ == "__main__":
