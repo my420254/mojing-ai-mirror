@@ -3,10 +3,10 @@ const { hasDeepReportContent } = require('../../../utils/deep-report-payload')
 const { trackPageContentReady } = require('../../../utils/behavior-tracker')
 
 const TAB_BG_STYLES = {
-  overview: 'linear-gradient(180deg, #ffffff 0%, #ffffff 35%, #fffcf9 60%, #fdf6ee 80%, #faf0e8 100%)',
-  decode:   'linear-gradient(180deg, #ffffff 0%, #ffffff 30%, #fbf9ff 48%, #f5eefa 62%, #faf0f6 80%, #fff5f8 100%)',
-  secret:   'linear-gradient(180deg, #ffffff 0%, #ffffff 45%, #fffbfa 68%, #fff7f5 100%)',
-  track:    'linear-gradient(180deg, #ffffff 0%, #ffffff 38%, #f6fbf9 62%, #eef6f2 82%, #f3eeee 100%)',
+  overview: '#fbfafb',
+  decode:   '#fbfafb',
+  secret:   '#fbfafb',
+  track:    'linear-gradient(180deg, #f5f3f5 0%, #f3f1f3 55%, #f6f2f4 100%)',
   more:     'linear-gradient(180deg, #ffffff 0%, #ffffff 38%, #f4f9fd 62%, #eaf2f8 82%, #f0edf4 100%)',
 }
 
@@ -15,7 +15,7 @@ const TAB_HEADER_BG = {
   overview: 'linear-gradient(180deg, rgba(255,252,248,0.98) 0%, rgba(255,249,242,0.96) 70%, rgba(253,246,238,0.94) 100%)',
   decode:   'linear-gradient(180deg, rgba(253,251,255,0.98) 0%, rgba(251,248,255,0.96) 70%, rgba(248,240,252,0.94) 100%)',
   secret:   'linear-gradient(180deg, rgba(255,253,252,0.98) 0%, rgba(255,251,250,0.96) 70%, rgba(255,247,245,0.94) 100%)',
-  track:    'linear-gradient(180deg, rgba(248,253,251,0.98) 0%, rgba(246,251,249,0.96) 70%, rgba(238,246,242,0.94) 100%)',
+  track:    'linear-gradient(180deg, rgba(255,255,255,0.98) 0%, rgba(253,250,252,0.96) 70%, rgba(247,242,245,0.94) 100%)',
   more:     'linear-gradient(180deg, rgba(247,251,255,0.98) 0%, rgba(244,249,253,0.96) 70%, rgba(234,242,248,0.94) 100%)',
 }
 
@@ -24,7 +24,7 @@ const TAB_DIVIDER_COLOR = {
   overview: 'rgba(238,224,204,0.8)',
   decode:   'rgba(210,195,235,0.8)',
   secret:   'rgba(235,210,205,0.8)',
-  track:    'rgba(195,228,215,0.8)',
+  track:    'rgba(240,218,226,0.8)',
   more:     'rgba(195,220,242,0.8)',
 }
 
@@ -95,13 +95,23 @@ Page({
     dayNumber: 1,
     isFirstReport: true,
 
-    isOverviewExpanded: false,
+    isOverviewExpanded: true,
     isFairyWhisperExpanded: false,
+    sparkleSrc: '/assets/images/chat_nav_sparkle_right_8709824.svg',
+    navRightPadding: 24,
   },
 
   onLoad() {
-    const { statusBarHeight } = wx.getSystemInfoSync()
-    this.setData({ statusBarHeight })
+    const win = wx.getSystemInfoSync()
+    const menu = wx.getMenuButtonBoundingClientRect()
+    const windowWidth = typeof win.windowWidth === 'number' ? win.windowWidth : 375
+    this.setData({
+      statusBarHeight: win.statusBarHeight,
+      navRightPadding: Math.max(
+        24,
+        Math.round(windowWidth - (menu && menu.left ? menu.left : windowWidth) + 8),
+      ),
+    })
   },
 
   onShow() {
@@ -235,7 +245,7 @@ Page({
       // Tab1 — 肌肤全貌
       introText: overview.introText || (
         decodeSignals.length > 0
-          ? '本次深层分析已完成，概览指标暂未完整生成，可先查看“深层破译”和“魔法秘典”。'
+          ? '本次深层分析已完成，概览指标暂未完整生成，可先查看“深层破译”和“护理方案”。'
           : ''
       ),
       hasOverviewData,

@@ -58,6 +58,24 @@ function createPairingSessionOnce(): Promise<IPairingFlowContext> {
   return pairingSessionCreation
 }
 
+function leaveBindMirrorPage(): void {
+  const pages = getCurrentPages()
+  if (pages.length > 1) {
+    wx.navigateBack({
+      fail: () => wx.switchTab({ url: '/pages/chat-detail/index' }),
+    })
+    return
+  }
+  // 登录后未绑定：splash/登录页 redirect 到配网选择再进本页，栈里没有上一页
+  wx.switchTab({ url: '/pages/chat-detail/index' })
+}
+
+function cancelCurrentPairingSession(): void {
+  const context = loadPairingFlowContext()
+  if (!isUsablePairing(context)) return
+  void PairingApi.cancel(context.sessionId).catch(() => undefined)
+}
+
 function removeWifiListHandler(): void {
   if (!wifiListHandler) return
   try {
@@ -272,17 +290,10 @@ Page({
     })
   },
 
-  async onBack() {
-    const context = loadPairingFlowContext()
-    if (isUsablePairing(context)) {
-      try {
-        await PairingApi.cancel(context.sessionId)
-      } catch {
-        /* 本地仍必须清理，过期后后端会自动 timeout */
-      }
-    }
+  onBack() {
+    cancelCurrentPairingSession()
     clearBindFlowDraftState()
-    wx.navigateBack()
+    leaveBindMirrorPage()
   },
 
   async onConfirm() {

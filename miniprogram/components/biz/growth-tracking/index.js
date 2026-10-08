@@ -1,21 +1,21 @@
 // 状态 → 颜色映射（前端静态）
 const STATUS_COLOR_MAP = {
-  '超棒':  { color: '#90c4a9', bgColor: 'rgba(144,196,169,0.08)', statusColor: '#90c4a9' },
-  '稳定':  { color: '#5ba8c8', bgColor: 'rgba(91,168,200,0.08)',  statusColor: '#5ba8c8' },
-  '需留意': { color: '#f8d29d', bgColor: 'rgba(248,210,157,0.08)', statusColor: '#f8d29d' },
-  '待提升': { color: '#f5a6a6', bgColor: 'rgba(245,166,166,0.08)', statusColor: '#f5a6a6' },
+  '超棒':  { color: '#7faf96', statusColor: '#7faf96' },
+  '稳定':  { color: '#5a9bb8', statusColor: '#5a9bb8' },
+  '需留意': { color: '#c9a66b', statusColor: '#c9a66b' },
+  '待提升': { color: '#d48a96', statusColor: '#d48a96' },
 }
-const TALENT_COLORS = [
-  { color: '#90c4a9', bgColor: 'rgba(144,196,169,0.08)', borderColor: 'rgba(144,196,169,0.14)' },
-  { color: '#5ba8c8', bgColor: 'rgba(91,168,200,0.08)',  borderColor: 'rgba(91,168,200,0.14)' },
-  { color: '#d4b06a', bgColor: 'rgba(212,176,106,0.08)', borderColor: 'rgba(212,176,106,0.14)' },
-]
+const SEVERITY_COLOR_MAP = {
+  '轻度': '#7faf96',
+  '中度': '#c9a66b',
+  '重度': '#d48a96',
+}
 
 // 折线图 Y 轴级别
 const STATUS_LEVEL = { '超棒': 4, '稳定': 3, '需留意': 2, '待提升': 1 }
 const LEVEL_LABELS = ['待提升', '需留意', '稳定', '超棒']  // 索引 = level - 1
-const LEVEL_COLORS = { '超棒': '#90c4a9', '稳定': '#5ba8c8', '需留意': '#f8d29d', '待提升': '#f5a6a6' }
-const CHART_LINE_COLOR = '#c4917e'
+const LEVEL_COLORS = { '超棒': '#7faf96', '稳定': '#5a9bb8', '需留意': '#c9a66b', '待提升': '#d48a96' }
+const CHART_LINE_COLOR = '#cf89a3'
 
 // 维度切换 tabs：顺序锁定，与五维基准状态保持一致
 const DIM_TABS = ['综合', '匀净度', '水油平衡', '纹理细腻', '紧致抗老', '健康度']
@@ -60,9 +60,10 @@ Component({
         return
       }
       const enriched = dims.map(d => ({
-        wide: d.status === '需留意' || d.status === '待提升',
-        ...(STATUS_COLOR_MAP[d.status] || {}),
+        ...(STATUS_COLOR_MAP[d.status] || STATUS_COLOR_MAP['稳定']),
         ...d,
+        color: (STATUS_COLOR_MAP[d.status] || STATUS_COLOR_MAP['稳定']).color,
+        statusColor: (STATUS_COLOR_MAP[d.status] || STATUS_COLOR_MAP['稳定']).statusColor,
       }))
       this.setData({ viewDimensions: enriched })
     },
@@ -71,10 +72,9 @@ Component({
         this.setData({ viewTalentTags: [] })
         return
       }
-      const enriched = tags.map((t, i) => ({
-        ...(TALENT_COLORS[i % TALENT_COLORS.length]),
-        ...t,
-      }))
+      const enriched = tags.map((t) => ({
+        label: typeof t === 'string' ? t : (t && t.label) || '',
+      })).filter((t) => t.label)
       this.setData({ viewTalentTags: enriched })
     },
     'signalItems': function(items) {
@@ -82,7 +82,16 @@ Component({
         this.setData({ viewSignalItems: [] })
         return
       }
-      this.setData({ viewSignalItems: items })
+      const enriched = items.map((item) => {
+        const source = item && typeof item === 'object' ? item : { label: String(item || '') }
+        const severity = source.severity || source.level || ''
+        return {
+          label: source.label || source.name || '',
+          severity,
+          severityColor: source.severityColor || SEVERITY_COLOR_MAP[severity] || '#9a8f96',
+        }
+      }).filter((item) => item.label)
+      this.setData({ viewSignalItems: enriched })
     },
     'reportDate': function(date) {
       if (!date) return
@@ -146,6 +155,14 @@ Component({
     chartBgUrl: '/assets/images/growth-tracking/chart-background.svg',
     overlayCornerTlUrl: '/assets/images/growth-tracking/overlay-corner.svg',
     overlayCornerBrUrl: '/assets/images/growth-tracking/overlay-corner.svg',
+
+    stars: [1, 2, 3, 4, 5],
+    starRating: 0,
+    ratingFeedback: '',
+    showRatingCard: true,
+    // 小程序 <image> 不支持 data: SVG，复用 p5-service 已验证可加载的 TOS 星标
+    starIconFilled: 'https://mojing-photo-cat.tos-cn-guangzhou.volces.com/p5-service-icons/icon_star_filled.svg',
+    starIconEmpty: 'https://mojing-photo-cat.tos-cn-guangzhou.volces.com/p5-service-icons/icon_star.svg',
   },
 
   methods: {
@@ -155,6 +172,23 @@ Component({
 
     handleGoSecret() {
       this.triggerEvent('gosecret')
+    },
+
+    handleStarTap(e) {
+      const star = Number(e.currentTarget.dataset.star) || 0
+      let feedback = ''
+      if (star >= 4) {
+        feedback = '谢谢你的认可，魔镜魔法又变强了'
+      } else if (star >= 2) {
+        feedback = '感谢反馈，魔镜会不断进化'
+      } else {
+        feedback = '抱歉没有达到期望，魔镜会努力改进'
+      }
+      this.setData({ starRating: star, ratingFeedback: feedback })
+    },
+
+    handleDismissRating() {
+      this.setData({ showRatingCard: false })
     },
 
     handleDimSwitch(e) {

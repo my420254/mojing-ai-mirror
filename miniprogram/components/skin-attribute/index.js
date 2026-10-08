@@ -54,6 +54,12 @@ function matchStage(key, stage) {
   return stage.indexOf(key) !== -1
 }
 
+var STAGE_DISPLAY = [
+  { key: '年轻', value: '年轻肌', range: '<25岁状态' },
+  { key: '轻熟', value: '轻熟龄肌', range: '25-35岁状态' },
+  { key: '熟龄', value: '熟龄肌', range: '>35岁状态' },
+]
+
 function buildOilTypes(oilType) {
   return OIL_TYPES.map(function(t) {
     return { name: t.name, desc: t.desc, active: matchOilType(t.key, oilType) }
@@ -61,9 +67,23 @@ function buildOilTypes(oilType) {
 }
 
 function buildAgeTypes(stage) {
+  var raw = typeof stage === 'string' ? stage : (stage && stage.name) || ''
   return AGE_TYPES.map(function(t) {
-    return { name: t.name, desc: t.desc, active: matchStage(t.key, stage) }
+    return { name: t.name, desc: t.desc, active: matchStage(t.key, raw) }
   })
+}
+
+function resolveStageDisplay(stage) {
+  var raw = typeof stage === 'string' ? stage : (stage && stage.name) || ''
+  for (var i = 0; i < STAGE_DISPLAY.length; i++) {
+    if (matchStage(STAGE_DISPLAY[i].key, raw)) {
+      return {
+        displayStage: STAGE_DISPLAY[i].value,
+        skinStageDesc: STAGE_DISPLAY[i].range,
+      }
+    }
+  }
+  return { displayStage: raw, skinStageDesc: '' }
 }
 
 Component({
@@ -80,6 +100,8 @@ Component({
 
   data: {
     isExpanded: true,
+    displayStage: '',
+    skinStageDesc: '',
     oilTypes: OIL_TYPES.map(function(t) { return { name: t.name, desc: t.desc, active: false } }),
     ageTypes: AGE_TYPES.map(function(t) { return { name: t.name, desc: t.desc, active: false } }),
   },
@@ -89,7 +111,12 @@ Component({
       this.setData({ oilTypes: buildOilTypes(val) })
     },
     skinStage: function(val) {
-      this.setData({ ageTypes: buildAgeTypes(val) })
+      var display = resolveStageDisplay(val)
+      this.setData({
+        ageTypes: buildAgeTypes(val),
+        displayStage: display.displayStage,
+        skinStageDesc: display.skinStageDesc,
+      })
     },
   },
 

@@ -1,7 +1,7 @@
 {
   "renderer": "webview",
   "usingComponents": {
-    "genie-chat-fab": "/components/genie-chat-fab/index",
-    "login-sheet": "/components/login-sheet/index"
+    "login-sheet": "/components/login-sheet/index",
+    "mirror-orb": "/components/mirror-orb/index"
   }
 }

@@ -1,235 +1,155 @@
 <view class="prescription-page">
 
-  <!-- 环境描述卡 -->
-  <view class="env-msg-card">
-    <text class="env-msg-icon">✦</text>
-    <text class="env-msg-text">{{introText}}</text>
+  <!-- 开场引导 -->
+  <view class="plan-intro">
+    <view class="plan-intro-bar" />
+    <text class="plan-intro-text">{{introText}}</text>
   </view>
 
-  <!-- 位置/气候条：locationText 为空时整行隐藏（后端 v1 不生成，下版本接入天气后自然显示） -->
-  <view class="env-location-bar" wx:if="{{locationText}}">
-    <view class="env-location-icons">
-      <text class="env-location-icon">☀</text>
-      <text class="env-location-icon">🌿</text>
-    </view>
-    <text class="env-location-text">{{locationText}}</text>
+  <!-- 气候环境条 -->
+  <view class="plan-env" wx:if="{{locationText}}">
+    <text class="plan-env-text">{{locationText}}</text>
   </view>
 
-  <!-- 子 Tab 栏 -->
-  <view class="tab-bar">
+  <!-- 子 Tab -->
+  <view class="plan-tabs">
     <view
-      class="tab-item {{activeSecretTab === item.key ? 'tab-item--active' : ''}}"
+      class="plan-tab {{activeSecretTab === item.key ? 'plan-tab--active' : ''}}"
       wx:for="{{secretTabs}}"
       wx:key="key"
       bindtap="handleSecretTabTap"
       data-key="{{item.key}}"
     >
-      <text class="tab-icon {{activeSecretTab === item.key ? 'tab-icon--active' : ''}}">{{item.icon}}</text>
-      <text class="tab-label">{{item.label}}</text>
-      <view class="tab-underline" wx:if="{{activeSecretTab === item.key}}"></view>
+      <text class="plan-tab-label {{activeSecretTab === item.key ? 'plan-tab-label--active' : ''}}">{{item.label}}</text>
+      <view class="plan-tab-underline" wx:if="{{activeSecretTab === item.key}}" />
     </view>
   </view>
 
-  <!-- ===== 晨间秘典 ===== -->
+  <!-- ===== 晨间方案 ===== -->
   <block wx:if="{{activeSecretTab === 'morning'}}">
-    <view class="tab-banner">
-      <text class="tab-banner-icon">✦</text>
-      <text class="tab-banner-text">春日晨间轻护维稳✨ 按步骤做好基础护理，肌肤稳稳迎春日～</text>
+    <view class="plan-banner">
+      <view class="plan-banner-bar" />
+      <text class="plan-banner-text">{{morningBanner}}</text>
     </view>
-    <view class="step-card" wx:for="{{viewMorningSteps}}" wx:key="name" wx:for-index="idx">
-      <view class="magic-card-corner magic-card-corner--tl"></view>
-      <view class="magic-card-corner magic-card-corner--tr"></view>
-      <view class="magic-card-corner magic-card-corner--bl"></view>
-      <view class="magic-card-corner magic-card-corner--br"></view>
-      <view class="step-row">
-        <view class="step-num-wrap">
-          <view class="step-ring-outer"></view>
-          <view class="step-ring-inner"></view>
-          <text class="step-num-text">{{idx + 1}}</text>
-          <text class="step-num-star">✦</text>
-        </view>
-        <view class="step-content">
-          <view class="step-title-line">
+    <block wx:for="{{viewMorningSteps}}" wx:key="name" wx:for-index="idx">
+      <view class="step-card">
+        <view class="step-row">
+          <view class="step-num"><text class="step-num-text">{{idx + 1}}</text></view>
+          <view class="step-content">
             <text class="step-name">{{item.name}}</text>
-            <view class="step-tag-pill"><text class="step-tag-text">{{item.tag}}</text></view>
+            <text class="step-product" wx:if="{{item.tag}}">{{item.tag}}</text>
           </view>
-          <view class="step-desc-line">
-            <text class="step-desc-prefix">魔法步骤：</text><text class="step-desc-text">{{item.step}}</text>
+        </view>
+        <view class="step-usage" wx:if="{{item.step}}">
+          <text class="step-usage-label">使用步骤：</text>
+          <text class="step-usage-text">{{item.step}}</text>
+        </view>
+        <view class="step-toggle" bindtap="handleStepToggle" data-tab="morning" data-step-index="{{idx}}">
+          <text class="step-toggle-text">{{item.isExpanded ? '收起详细说明' : '展开详细说明'}}</text>
+          <text class="step-toggle-caret">{{item.isExpanded ? '^' : 'v'}}</text>
+        </view>
+        <view class="step-detail" wx:if="{{item.isExpanded}}">
+          <view class="step-detail-block" wx:if="{{item.adapt}}">
+            <text class="step-detail-label">适配说明</text>
+            <text class="step-detail-body">{{item.adapt}}</text>
           </view>
-          <view class="step-toggle-btn" bindtap="handleStepToggle" data-tab="morning" data-step-index="{{idx}}">
-            <text class="step-toggle-label">{{item.isExpanded ? '▴ 收起魔法解读' : '▾ 展开魔法解读'}}</text>
-            <text class="step-toggle-icon-text">✦</text>
-          </view>
-          <view class="step-detail-box" wx:if="{{item.isExpanded}}">
-            <view class="step-detail-section">
-              <text class="step-detail-label">魔法适配</text>
-              <text class="step-detail-content">{{item.adapt}}</text>
-            </view>
-            <view class="step-detail-section">
-              <text class="step-detail-label">魔法效用</text>
-              <text class="step-detail-content">{{item.effect}}</text>
-            </view>
+          <view class="step-detail-block" wx:if="{{item.effect}}">
+            <text class="step-detail-label">预期作用</text>
+            <text class="step-detail-body">{{item.effect}}</text>
           </view>
         </view>
       </view>
-    </view>
-    <view class="magic-card">
-      <view class="magic-card-corner magic-card-corner--tl"></view>
-      <view class="magic-card-corner magic-card-corner--tr"></view>
-      <view class="magic-card-corner magic-card-corner--bl"></view>
-      <view class="magic-card-corner magic-card-corner--br"></view>
-      <text class="magic-card-edge magic-card-edge--top">✦</text>
-      <text class="magic-card-edge magic-card-edge--bottom">✦</text>
-      <text class="magic-card-edge magic-card-edge--left">✦</text>
-      <text class="magic-card-edge magic-card-edge--right">✦</text>
-      <include src="./p3plan-tpl.wxml" />
-    </view>
+    </block>
+    <include src="./p3plan-tpl.wxml" />
   </block>
 
-  <!-- ===== 晚间秘典 ===== -->
+  <!-- ===== 晚间方案 ===== -->
   <block wx:if="{{activeSecretTab === 'evening'}}">
-    <view class="tab-banner">
-      <text class="tab-banner-icon">✦</text>
-      <text class="tab-banner-text">晚间专属修复时光✨ 清洁不过度，修护要温柔，睡醒解锁细腻软嫩肌肤～</text>
+    <view class="plan-banner">
+      <view class="plan-banner-bar" />
+      <text class="plan-banner-text">{{eveningBanner}}</text>
     </view>
-    <view class="step-card" wx:for="{{viewEveningSteps}}" wx:key="name" wx:for-index="idx">
-      <view class="magic-card-corner magic-card-corner--tl"></view>
-      <view class="magic-card-corner magic-card-corner--tr"></view>
-      <view class="magic-card-corner magic-card-corner--bl"></view>
-      <view class="magic-card-corner magic-card-corner--br"></view>
-      <view class="step-row">
-        <view class="step-num-wrap">
-          <view class="step-ring-outer"></view>
-          <view class="step-ring-inner"></view>
-          <text class="step-num-text">{{idx + 1}}</text>
-          <text class="step-num-star">✦</text>
-        </view>
-        <view class="step-content">
-          <view class="step-title-line">
+    <block wx:for="{{viewEveningSteps}}" wx:key="name" wx:for-index="idx">
+      <view class="step-card">
+        <view class="step-row">
+          <view class="step-num"><text class="step-num-text">{{idx + 1}}</text></view>
+          <view class="step-content">
             <text class="step-name">{{item.name}}</text>
-            <view class="step-tag-pill"><text class="step-tag-text">{{item.tag}}</text></view>
+            <text class="step-product" wx:if="{{item.tag}}">{{item.tag}}</text>
           </view>
-          <view class="step-desc-line">
-            <text class="step-desc-prefix">魔法步骤：</text><text class="step-desc-text">{{item.step}}</text>
+        </view>
+        <view class="step-usage" wx:if="{{item.step}}">
+          <text class="step-usage-label">使用步骤：</text>
+          <text class="step-usage-text">{{item.step}}</text>
+        </view>
+        <view class="step-toggle" bindtap="handleStepToggle" data-tab="evening" data-step-index="{{idx}}">
+          <text class="step-toggle-text">{{item.isExpanded ? '收起详细说明' : '展开详细说明'}}</text>
+          <text class="step-toggle-caret">{{item.isExpanded ? '^' : 'v'}}</text>
+        </view>
+        <view class="step-detail" wx:if="{{item.isExpanded}}">
+          <view class="step-detail-block" wx:if="{{item.adapt}}">
+            <text class="step-detail-label">适配说明</text>
+            <text class="step-detail-body">{{item.adapt}}</text>
           </view>
-          <view class="step-toggle-btn" bindtap="handleStepToggle" data-tab="evening" data-step-index="{{idx}}">
-            <text class="step-toggle-label">{{item.isExpanded ? '▴ 收起魔法解读' : '▾ 展开魔法解读'}}</text>
-            <text class="step-toggle-icon-text">✦</text>
-          </view>
-          <view class="step-detail-box" wx:if="{{item.isExpanded}}">
-            <view class="step-detail-section">
-              <text class="step-detail-label">魔法适配</text>
-              <text class="step-detail-content">{{item.adapt}}</text>
-            </view>
-            <view class="step-detail-section">
-              <text class="step-detail-label">魔法效用</text>
-              <text class="step-detail-content">{{item.effect}}</text>
-            </view>
+          <view class="step-detail-block" wx:if="{{item.effect}}">
+            <text class="step-detail-label">预期作用</text>
+            <text class="step-detail-body">{{item.effect}}</text>
           </view>
         </view>
       </view>
-    </view>
-    <view class="magic-card">
-      <view class="magic-card-corner magic-card-corner--tl"></view>
-      <view class="magic-card-corner magic-card-corner--tr"></view>
-      <view class="magic-card-corner magic-card-corner--bl"></view>
-      <view class="magic-card-corner magic-card-corner--br"></view>
-      <text class="magic-card-edge magic-card-edge--top">✦</text>
-      <text class="magic-card-edge magic-card-edge--bottom">✦</text>
-      <text class="magic-card-edge magic-card-edge--left">✦</text>
-      <text class="magic-card-edge magic-card-edge--right">✦</text>
-      <include src="./p3plan-tpl.wxml" />
-    </view>
+    </block>
+    <include src="./p3plan-tpl.wxml" />
   </block>
 
   <!-- ===== 内调配方 ===== -->
   <block wx:if="{{activeSecretTab === 'internal'}}">
-    <view class="tab-banner">
-      <text class="tab-banner-icon">✦</text>
-      <text class="tab-banner-text">春日护肤内外兼修✨ 简单饮调 + 规律作息，从根源养出稳定好肤质～</text>
+    <view class="plan-banner">
+      <view class="plan-banner-bar" />
+      <text class="plan-banner-text">{{internalBanner}}</text>
     </view>
-    <view class="step-card" wx:for="{{viewInternalSteps}}" wx:key="name" wx:for-index="idx">
-      <view class="magic-card-corner magic-card-corner--tl"></view>
-      <view class="magic-card-corner magic-card-corner--tr"></view>
-      <view class="magic-card-corner magic-card-corner--bl"></view>
-      <view class="magic-card-corner magic-card-corner--br"></view>
-      <view class="step-row">
-        <view class="step-num-wrap">
-          <view class="step-ring-outer"></view>
-          <view class="step-ring-inner"></view>
-          <text class="step-num-text">{{idx + 1}}</text>
-          <text class="step-num-star">✦</text>
-        </view>
-        <view class="step-content">
-          <view class="step-title-line">
+    <block wx:for="{{viewInternalSteps}}" wx:key="name" wx:for-index="idx">
+      <view class="step-card">
+        <view class="step-row">
+          <view class="step-num"><text class="step-num-text">{{idx + 1}}</text></view>
+          <view class="step-content">
             <text class="step-name">{{item.name}}</text>
-            <view class="step-tag-pill"><text class="step-tag-text">{{item.tag}}</text></view>
+            <text class="step-product" wx:if="{{item.tag}}">{{item.tag}}</text>
           </view>
-          <view class="step-desc-line">
-            <text class="step-desc-prefix">魔法步骤：</text><text class="step-desc-text">{{item.step}}</text>
+        </view>
+        <view class="step-usage" wx:if="{{item.step}}">
+          <text class="step-usage-label">使用步骤：</text>
+          <text class="step-usage-text">{{item.step}}</text>
+        </view>
+        <view class="step-toggle" bindtap="handleStepToggle" data-tab="internal" data-step-index="{{idx}}">
+          <text class="step-toggle-text">{{item.isExpanded ? '收起详细说明' : '展开详细说明'}}</text>
+          <text class="step-toggle-caret">{{item.isExpanded ? '^' : 'v'}}</text>
+        </view>
+        <view class="step-detail" wx:if="{{item.isExpanded}}">
+          <view class="step-detail-block" wx:if="{{item.adapt}}">
+            <text class="step-detail-label">适配说明</text>
+            <text class="step-detail-body">{{item.adapt}}</text>
           </view>
-          <view class="step-toggle-btn" bindtap="handleStepToggle" data-tab="internal" data-step-index="{{idx}}">
-            <text class="step-toggle-label">{{item.isExpanded ? '▴ 收起魔法解读' : '▾ 展开魔法解读'}}</text>
-            <text class="step-toggle-icon-text">✦</text>
-          </view>
-          <view class="step-detail-box" wx:if="{{item.isExpanded}}">
-            <view class="step-detail-section">
-              <text class="step-detail-label">魔法适配</text>
-              <text class="step-detail-content">{{item.adapt}}</text>
-            </view>
-            <view class="step-detail-section">
-              <text class="step-detail-label">魔法效用</text>
-              <text class="step-detail-content">{{item.effect}}</text>
-            </view>
+          <view class="step-detail-block" wx:if="{{item.effect}}">
+            <text class="step-detail-label">预期作用</text>
+            <text class="step-detail-body">{{item.effect}}</text>
           </view>
         </view>
       </view>
-    </view>
-    <view class="magic-card">
-      <view class="magic-card-corner magic-card-corner--tl"></view>
-      <view class="magic-card-corner magic-card-corner--tr"></view>
-      <view class="magic-card-corner magic-card-corner--bl"></view>
-      <view class="magic-card-corner magic-card-corner--br"></view>
-      <text class="magic-card-edge magic-card-edge--top">✦</text>
-      <text class="magic-card-edge magic-card-edge--bottom">✦</text>
-      <text class="magic-card-edge magic-card-edge--left">✦</text>
-      <text class="magic-card-edge magic-card-edge--right">✦</text>
-      <include src="./p3plan-tpl.wxml" />
-    </view>
+    </block>
+    <include src="./p3plan-tpl.wxml" />
   </block>
 
   <!-- ===== 周护理 ===== -->
   <block wx:if="{{activeSecretTab === 'weekly'}}">
-
-    <!-- 封印状态卡 -->
     <view class="locked-card">
-      <view class="locked-title-row">
-        <view class="locked-icon-wrap">
-          <text class="locked-icon">🗓</text>
-        </view>
-        <text class="locked-title">周护理魔法暂被封印！</text>
-      </view>
-      <text class="locked-desc">唤醒肌肤日记，每日注入魔法能量（记录肌肤状态），即可解锁专属周护理魔法密语 ✦</text>
+      <text class="locked-title">周护理方案暂被封印！</text>
+      <text class="locked-desc">唤醒肌肤日记，每日记录肌肤状态，即可解锁专属周护理方案</text>
     </view>
-
-    <!-- P3Plan 关注重点调整卡 -->
-    <view class="magic-card">
-      <view class="magic-card-corner magic-card-corner--tl"></view>
-      <view class="magic-card-corner magic-card-corner--tr"></view>
-      <view class="magic-card-corner magic-card-corner--bl"></view>
-      <view class="magic-card-corner magic-card-corner--br"></view>
-      <text class="magic-card-edge magic-card-edge--top">✦</text>
-      <text class="magic-card-edge magic-card-edge--bottom">✦</text>
-      <text class="magic-card-edge magic-card-edge--left">✦</text>
-      <text class="magic-card-edge magic-card-edge--right">✦</text>
-      <include src="./p3plan-tpl.wxml" />
-    </view>
-
+    <include src="./p3plan-tpl.wxml" />
   </block>
 
-  <!-- 底部提示 -->
   <view class="footer-note">
-    <text class="footer-note-text">✦ 以上内容 AI 辅助生成，仅供参考</text>
+    <text class="footer-note-text">以上内容 AI 辅助生成，仅供参考</text>
   </view>
 
 </view>

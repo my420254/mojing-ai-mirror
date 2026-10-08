@@ -1,292 +1,305 @@
-.page {
+@import '../../../styles/nav-back.scss';
+
+.report-history-page {
   min-height: 100vh;
-  background: #fff6f4;
+  background: linear-gradient(160deg, #fffdfd 0%, #fff9fb 65%, #faf7fc 100%);
+  box-sizing: border-box;
+  padding-bottom: 80rpx;
 }
 
-// ── 导航栏 ──────────────────────────────────────────────
-.nav-bar {
-  background: #fff6f4;
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  border-bottom: 1rpx solid rgba(196, 145, 126, 0.15);
-
-  &__inner {
-    height: 88rpx;
-    display: flex;
-    align-items: center;
-    padding: 0 32rpx;
-  }
-
-  &__back {
-    width: 56rpx;
-    height: 56rpx;
-    display: flex;
-    align-items: center;
-    justify-content: flex-start;
-    flex-shrink: 0;
-  }
-
-  &__back-icon {
-    font-size: 52rpx;
-    color: #8a6a5e;
-    line-height: 1;
-  }
-
-  &__titles {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    margin-right: 56rpx;
-  }
-
-  &__title {
-    font-size: 34rpx;
-    font-weight: bold;
-    color: #333;
-  }
-
-  &__subtitle {
-    font-size: 22rpx;
-    color: #d4b06a;
-    margin-top: 2rpx;
-  }
+.report-history-nav {
+  background: transparent;
+  box-sizing: border-box;
 }
 
-// ── 空态 ────────────────────────────────────────────────
-.empty-state {
+.report-history-nav__inner {
   display: flex;
-  flex-direction: column;
+  height: 112rpx;
+  padding: 0 48rpx;
+  align-items: center;
+  box-sizing: border-box;
+}
+
+.report-history-nav__back {
+  display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 500rpx;
-  gap: 20rpx;
+  flex-shrink: 0;
 }
 
-.empty-icon {
-  font-size: 60rpx;
-  color: #e0d0c8;
+.report-history-nav__back .nav-back {
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: 24rpx;
+  background: #fceef2;
 }
 
-.empty-text {
-  font-size: 28rpx;
-  color: #bbb;
+.report-history-nav__back .nav-back__icon {
+  width: 20rpx;
+  height: 34rpx;
 }
 
-// ── 月份分组 ────────────────────────────────────────────
-.month-group {
-  padding: 0 32rpx;
-  margin-top: 32rpx;
-}
-
-.month-header {
+.report-history-nav__titles {
   display: flex;
-  align-items: center;
-  margin-bottom: 16rpx;
-
-  &__label {
-    font-size: 24rpx;
-    font-weight: bold;
-    color: #c4917e;
-    margin-right: 16rpx;
-    white-space: nowrap;
-  }
-
-  &__line {
-    flex: 1;
-    height: 1rpx;
-    background: rgba(196, 145, 126, 0.2);
-  }
-}
-
-// ── 报告卡片 ────────────────────────────────────────────
-.report-card {
-  background: #fff;
-  border-radius: 32rpx;
-  border: 1rpx solid rgba(243, 207, 203, 0.5);
-  box-shadow: 0 2rpx 6rpx rgba(0, 0, 0, 0.1), 0 2rpx 4rpx -2rpx rgba(0, 0, 0, 0.1);
-  margin-bottom: 24rpx;
-  overflow: hidden;
-}
-
-// 主体区：左文字 + 右图片
-.card-main {
-  display: flex;
-  align-items: flex-start;
-  padding: 32rpx 2rpx 24rpx 32rpx;
-  gap: 0;
-}
-
-.card-left {
-  flex: 1;
   min-width: 0;
-  padding-right: 16rpx;
+  margin-left: 20rpx;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
 }
 
-// 日期行
-.card-date-row {
+.report-history-nav__title {
+  max-width: 100%;
+  overflow: hidden;
+  color: #302a2e;
+  font-size: 36rpx;
+  font-weight: 700;
+  line-height: 52rpx;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.report-history-nav__sub {
+  margin-top: 2rpx;
+  overflow: hidden;
+  color: #9f8e94;
+  font-size: 20rpx;
+  line-height: 28rpx;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.report-history-nav__sparkle {
   display: flex;
+  width: 72rpx;
+  height: 72rpx;
   align-items: center;
-  gap: 12rpx;
-  margin-bottom: 18rpx;
-}
-
-.card-day {
-  font-size: 30rpx;
-  font-weight: bold;
-  color: #333;
-}
-
-.card-weekday {
-  font-size: 22rpx;
-  color: #bbb;
-  flex: 1;
-}
-
-.card-score-badge {
-  background: #fff3e8;
-  border-radius: 40rpx;
-  padding: 4rpx 16rpx;
-  flex-shrink: 0;
-
-  &__text {
-    font-size: 22rpx;
-    color: #c48a55;
-    font-weight: 600;
-  }
-}
-
-// 进度条（宽度按评分百分比）
-.card-progress {
-  height: 8rpx;
-  background: #f3ece8;
-  border-radius: 8rpx;
-  margin-bottom: 20rpx;
-  overflow: hidden;
-
-  &__bar {
-    height: 100%;
-    border-radius: 8rpx;
-  }
-}
-
-// 信号 chips
-.card-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10rpx;
-}
-
-.card-chip {
-  border-radius: 40rpx;
-  padding: 6rpx 20rpx;
-  border: 1rpx solid transparent;
-
-  &--green {
-    background: #f5faf5;
-    border-color: #d5e8d5;
-
-    .card-chip__text {
-      color: #5a8a5a;
-    }
-  }
-
-  &--orange {
-    background: #fffaf5;
-    border-color: #f0e0dc;
-
-    .card-chip__text {
-      color: #c48a55;
-    }
-  }
-
-  &__text {
-    font-size: 22rpx;
-    font-weight: 500;
-  }
-}
-
-// 右侧皮肤图
-.card-right {
-  width: 192rpx;
-  flex-shrink: 0;
-  align-self: stretch;
-  min-height: 182rpx;
-  position: relative;
-  overflow: hidden;
-}
-
-.card-img {
-  width: 100%;
-  height: 100%;
-  display: block;
-}
-
-.card-img-mask {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(to right,
-    #fff 0%,
-    rgba(208, 208, 208, 0.86) 7%,
-    rgba(163, 163, 163, 0.71) 14%,
-    rgba(120, 120, 120, 0.57) 21%,
-    rgba(79, 79, 79, 0.43) 28%,
-    rgba(42, 42, 42, 0.29) 36%,
-    rgba(10, 10, 10, 0.14) 43%,
-    transparent 50%
-  );
-}
-
-// 底部行：摘要 + 查看完整报告
-.card-bottom {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border-top: 1rpx solid rgba(243, 207, 203, 0.3);
-  padding: 18rpx 32rpx 20rpx;
-  gap: 16rpx;
-}
-
-.card-summary {
-  flex: 1;
-  font-size: 24rpx;
-  color: #888;
-  line-height: 1.6;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.card-summary-placeholder {
-  flex: 1;
-  min-height: 1rpx;
-}
-
-.card-view-btn {
-  flex-shrink: 0;
-  background: #fdf0eb;
-  border: 1rpx solid rgba(196, 145, 126, 0.3);
-  border-radius: 40rpx;
-  padding: 10rpx 24rpx;
-
-  &__text {
-    font-size: 24rpx;
-    color: #c4917e;
-    font-weight: 500;
-    white-space: nowrap;
-  }
-}
-
-// ── 底部结束 ────────────────────────────────────────────
-.list-end {
-  display: flex;
   justify-content: center;
-  padding: 40rpx 0 80rpx;
+  border-radius: 26rpx;
+  background: #fae8f0;
+  color: #a3697f;
+  font-size: 38rpx;
+  margin-left: 12rpx;
+  flex-shrink: 0;
+}
 
-  &__text {
-    font-size: 22rpx;
-    color: #ccc;
-  }
+.report-history-empty {
+  display: flex;
+  min-height: calc(100vh - 220rpx);
+  flex-direction: column;
+}
+
+.report-history-state,
+.report-history-empty__hero {
+  display: flex;
+  padding: 48rpx 64rpx 24rpx;
+  align-items: center;
+  flex-direction: column;
+  text-align: center;
+}
+
+.report-history-empty__hero {
+  min-height: 680rpx;
+  box-sizing: border-box;
+  justify-content: center;
+}
+
+.report-history-state__title,
+.report-history-empty__title {
+  margin-top: 28rpx;
+  color: #3c3639;
+  font-size: 32rpx;
+  font-weight: 700;
+  line-height: 44rpx;
+}
+
+.report-history-state__sub,
+.report-history-empty__sub {
+  margin-top: 12rpx;
+  color: #9a8e93;
+  font-size: 22rpx;
+  line-height: 34rpx;
+}
+
+.report-history-empty__icon {
+  display: flex;
+  width: 156rpx;
+  height: 156rpx;
+  align-items: center;
+  justify-content: center;
+  border-radius: 52rpx;
+  background: linear-gradient(135deg, #fae5ed, #f0ecf7);
+}
+
+.report-history-empty__icon-img {
+  width: 28rpx;
+  height: 28rpx;
+}
+
+.report-history-stats {
+  margin: 48rpx 48rpx 0;
+  padding: 28rpx 28rpx 24rpx;
+  border-radius: 28rpx;
+  background: rgba(255, 255, 255, 0.86);
+  box-sizing: border-box;
+}
+
+.report-history-stats__title {
+  display: block;
+  color: #3c3639;
+  font-size: 24rpx;
+  font-weight: 700;
+  line-height: 34rpx;
+}
+
+.report-history-stats__row {
+  display: flex;
+  margin-top: 22rpx;
+  flex-direction: row;
+}
+
+.report-history-stats__cell {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.report-history-stats__value {
+  color: #302a2e;
+  font-size: 36rpx;
+  font-weight: 700;
+  line-height: 46rpx;
+}
+
+.report-history-stats__value--muted {
+  font-size: 28rpx;
+  color: #8a7f84;
+}
+
+.report-history-stats__label {
+  margin-top: 4rpx;
+  color: #9a8e93;
+  font-size: 18rpx;
+  line-height: 26rpx;
+}
+
+.report-history-stats__bar {
+  width: 72rpx;
+  height: 6rpx;
+  margin-top: 12rpx;
+  overflow: hidden;
+  border-radius: 6rpx;
+  background: #f1dce3;
+}
+
+.report-history-stats__bar-fill {
+  height: 100%;
+  border-radius: 6rpx;
+  background: #d890a8;
+}
+
+.report-history-notice {
+  margin: 24rpx 36rpx 0;
+  padding: 24rpx 28rpx;
+  border-radius: 24rpx;
+  background: #f8f1d8;
+  box-sizing: border-box;
+}
+
+.report-history-notice__title {
+  display: block;
+  color: #8a7340;
+  font-size: 24rpx;
+  font-weight: 700;
+  line-height: 34rpx;
+}
+
+.report-history-notice__text {
+  display: block;
+  margin-top: 8rpx;
+  color: #a08a58;
+  font-size: 20rpx;
+  line-height: 30rpx;
+}
+
+.report-history-list {
+  display: flex;
+  padding: 56rpx 36rpx 0;
+  flex-direction: column;
+  gap: 16rpx;
+  box-sizing: border-box;
+}
+
+.report-history-card {
+  display: flex;
+  min-height: 124rpx;
+  padding: 28rpx 28rpx 28rpx 32rpx;
+  align-items: center;
+  border: 2rpx solid #f1e4e8;
+  border-radius: 32rpx;
+  background: rgba(255, 255, 255, 0.92);
+  box-sizing: border-box;
+}
+
+.report-history-card--featured {
+  border-color: #f1e4e8;
+  background: linear-gradient(108deg, #f8e6ee 0%, #f6e4ec 58%, #f3e8f2 100%);
+}
+
+.report-history-card__copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.report-history-card__title {
+  display: block;
+  overflow: hidden;
+  color: #302a2e;
+  font-size: 30rpx;
+  font-weight: 700;
+  line-height: 42rpx;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.report-history-card__sub {
+  display: block;
+  margin-top: 6rpx;
+  overflow: hidden;
+  color: #9a8e93;
+  font-size: 20rpx;
+  line-height: 28rpx;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.report-history-card__cta {
+  display: flex;
+  min-height: 48rpx;
+  margin-left: 16rpx;
+  padding: 0 24rpx;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: 999rpx;
+  background: #d890a8;
+}
+
+.report-history-card__cta-text {
+  color: #fff;
+  font-size: 18rpx;
+  font-weight: 600;
+  line-height: 32rpx;
+  white-space: nowrap;
+}
+
+.report-history-card__link {
+  margin-left: 16rpx;
+  flex-shrink: 0;
+  color: #93898d;
+  font-size: 18rpx;
+  line-height: 32rpx;
+  white-space: nowrap;
 }

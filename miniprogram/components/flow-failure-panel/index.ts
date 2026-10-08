@@ -26,6 +26,7 @@ Component({
     showTertiary: false,
     tertiaryLabel: '',
     displayDesc: '',
+    isDeviceConnection: false,
     /** Figma 1613:1280：provisioning / device_connect 且非「缺少设备码」时用两行说明 */
     deviceConnectStructured: false,
     deviceConnectDescLine2: DEVICE_CONNECT_DESC_LINE2,
@@ -59,6 +60,7 @@ Component({
         showTertiary: meta.showTertiary,
         tertiaryLabel: meta.tertiaryLabel,
         displayDesc,
+        isDeviceConnection: scenario === 'device_connect' || scenario === 'provisioning',
         deviceConnectStructured,
       })
     },

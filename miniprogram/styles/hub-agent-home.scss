@@ -67,17 +67,6 @@
   line-height: 1.3;
 }
 
-.history-pull-hint {
-  padding: 12px 16px 2px;
-  text-align: center;
-}
-
-.history-pull-hint__text {
-  color: #9a8f93;
-  font-size: 11px;
-  line-height: 16px;
-}
-
 .hub-nav__badge {
   flex-shrink: 0;
   padding: 6px 8px;
@@ -528,3 +517,70 @@
   color: #945f70;
   font-weight: 600;
 }
+
+.hardware-segment-card {
+  margin: 12px 16px;
+  border-radius: 24px;
+  background: #685560;
+}
+
+.hardware-segment-card__header {
+  display: flex;
+  box-sizing: border-box;
+  min-height: 84px;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: inherit;
+}
+
+.hardware-segment-card__header--pressed { opacity: .85; }
+
+.hardware-segment-card__mirror {
+  box-sizing: border-box;
+  width: 52px;
+  height: 52px;
+  flex: 0 0 52px;
+  border: 2px solid rgba(255, 255, 255, .95);
+  border-radius: 50%;
+  background:
+    radial-gradient(ellipse at 22% 68%, #f7c5d8 0%, rgba(247, 197, 216, 0) 65%),
+    radial-gradient(ellipse at 82% 26%, #bce9e9 0%, rgba(188, 233, 233, 0) 68%),
+    linear-gradient(135deg, #f5dce7, #c9e8ed);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .55);
+}
+
+.hardware-segment-card__main { min-width: 0; flex: 1; }
+
+.hardware-segment-card__title {
+  display: block;
+  overflow: hidden;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hardware-segment-card__meta {
+  display: flex;
+  margin-top: 2px;
+  color: rgba(255, 255, 255, .72);
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.hardware-segment-card__action {
+  flex: 0 0 auto;
+  padding: 12px 0 12px 4px;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.hardware-segment-card .hardware-history-more { color: rgba(255, 255, 255, .72); }
+
+.hardware-history-more { padding: 12px 16px; text-align: center; font-size: 12px; line-height: 1.5; color: rgba(44, 47, 51, .55); }

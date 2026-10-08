@@ -32,25 +32,32 @@ const SCAN_WIFI_TIMEOUT = 45000
 const SET_WIFI_TIMEOUT = 30000
 const POST_CONNECT_DELAY = 1000
 
-/** 开发者工具 / 部分基础库下 createTCPSocket 可能不存在或返回 undefined，直接调 onConnect 会报错 */
-function tryCreateTcpSocket(): WechatMiniprogram.TCPSocket | null {
+function tcpRuntime(): string {
   try {
-    const fn = wx.createTCPSocket
-    if (typeof fn !== 'function') return null
-    const socket = fn.call(wx)
-    if (!socket || typeof socket.onConnect !== 'function') return null
-    return socket
+    const info = wx.getSystemInfoSync()
+    return `平台 ${info.platform || '未知'}，微信 ${info.version || '未知'}，基础库 ${info.SDKVersion || '未知'}`
   } catch {
-    return null
+    return '运行环境版本未知'
   }
 }
 
-function isAndroidRuntime(): boolean {
-  try {
-    return String(wx.getSystemInfoSync().platform || '').toLowerCase() === 'android'
-  } catch {
-    return false
+/** 保留创建失败的真实原因；不能把真机上的异常一律解释成开发者工具限制。 */
+function createTcpSocket(): WechatMiniprogram.TCPSocket {
+  const runtime = tcpRuntime()
+  const fn = wx.createTCPSocket
+  if (typeof fn !== 'function') {
+    throw new Error(`当前微信环境未提供 TCP Socket 接口（${runtime}）。请更新微信后重试；如仍失败，请将版本信息反馈客服`)
   }
+  let socket: WechatMiniprogram.TCPSocket | undefined
+  try {
+    socket = fn.call(wx)
+  } catch (error) {
+    throw new Error(`创建 TCP Socket 失败：${errorMessage(error, '微信接口调用异常')}（${runtime}）`)
+  }
+  if (!socket || typeof socket.onConnect !== 'function') {
+    throw new Error(`微信未返回可用的 TCP Socket（${runtime}）。请更新微信后重试；如仍失败，请将版本信息反馈客服`)
+  }
+  return socket
 }
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -153,43 +160,17 @@ class TcpClient {
         }
       }, CONNECT_TIMEOUT)
 
-      const tcp = tryCreateTcpSocket()
-      const tcpRef = tcp
-      if (!tcp) {
+      let tcp: WechatMiniprogram.TCPSocket
+      try {
+        tcp = createTcpSocket()
+      } catch (error) {
         settled = true
         clearTimeout(connectTimer)
-        console.error('[TCP] wx.createTCPSocket 不可用或返回空，常见于开发者工具；请用真机预览并连接魔镜热点')
-        reject(
-          new Error(
-            '当前环境无法创建 TCP（请使用真机预览，连接魔镜热点后再配网；微信开发者工具通常不支持 TCP 配网）',
-          ),
-        )
+        console.error('[TCP] 创建 Socket 失败', error)
+        reject(error)
         return
       }
-
-      let connectStarted = false
-      const rejectConnection = (message: string) => {
-        if (settled) return
-        settled = true
-        clearTimeout(connectTimer)
-        try {
-          tcp.close()
-        } catch {
-          /* ignore */
-        }
-        reject(new Error(message))
-      }
-
-      const beginConnect = () => {
-        if (settled || connectStarted) return
-        connectStarted = true
-        console.log('[TCP] tcpSocket.connect 调用:', { address: ep.ip, port: Number(portNum) })
-        try {
-          tcp.connect({ address: ep.ip, port: Number(portNum) })
-        } catch (error) {
-          rejectConnection(errorMessage(error, 'TCP 连接调用失败'))
-        }
-      }
+      const tcpRef = tcp
 
       tcp.onConnect(() => {
         if (settled) return
@@ -233,48 +214,19 @@ class TcpClient {
         this.isConnected = false
       })
 
-      if (!isAndroidRuntime()) {
-        beginConnect()
-        return
-      }
-
-      // Android 在同时开启移动网络、VPN 或连接无公网设备热点时，默认路由不一定落到当前 WiFi。
-      // 必须先按 BSSID 绑定魔镜热点，收到 onBindWifi 后才能访问设备 AP 网关。
-      const bindWifi = tcp.bindWifi
-      const onBindWifi = tcp.onBindWifi
-      if (typeof bindWifi !== 'function' || typeof onBindWifi !== 'function') {
-        rejectConnection('当前微信版本不支持将 TCP 绑定到魔镜 WiFi，请升级微信后重试')
-        return
-      }
-
+      console.log('[TCP] tcpSocket.connect 调用:', { address: ep.ip, port: Number(portNum) })
       try {
-        wx.getConnectedWifi({
-          partialInfo: false,
-          success: (res) => {
-            const ssid = String(res.wifi?.SSID || '').trim()
-            const bssid = String(res.wifi?.BSSID || '').trim()
-            if (!ssid.startsWith('MoJing_') || !bssid) {
-              rejectConnection('无法获取当前魔镜 WiFi 信息，请重新连接魔镜热点后重试')
-              return
-            }
-
-            onBindWifi.call(tcp, () => {
-              console.log('[TCP] 已绑定当前魔镜 WiFi:', { ssid, bssid })
-              beginConnect()
-            })
-            console.log('[TCP] 绑定当前魔镜 WiFi:', { ssid, bssid })
-            try {
-              bindWifi.call(tcp, { BSSID: bssid })
-            } catch (error) {
-              rejectConnection(`绑定魔镜 WiFi 失败：${errorMessage(error, '未知错误')}`)
-            }
-          },
-          fail: (error) => {
-            rejectConnection(`无法获取当前魔镜 WiFi 信息：${errorMessage(error, '未知错误')}`)
-          },
-        })
+        tcp.connect({ address: ep.ip, port: Number(portNum) })
       } catch (error) {
-        rejectConnection(`无法获取当前魔镜 WiFi 信息：${errorMessage(error, '未知错误')}`)
+        if (settled) return
+        settled = true
+        clearTimeout(connectTimer)
+        try {
+          tcp.close()
+        } catch {
+          /* ignore */
+        }
+        reject(new Error(errorMessage(error, 'TCP 连接调用失败')))
       }
     })
   }

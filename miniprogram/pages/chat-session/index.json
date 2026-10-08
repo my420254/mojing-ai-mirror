@@ -2,7 +2,6 @@
   "navigationStyle": "custom",
   "renderer": "webview",
   "usingComponents": {
-    "genie-chat-fab": "/components/genie-chat-fab/index",
     "login-sheet": "/components/login-sheet/index",
     "hub-tab-bar": "/components/hub-tab-bar/index"
   }

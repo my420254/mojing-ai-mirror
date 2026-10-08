@@ -28,6 +28,7 @@ interface IPairingFlowContext {
   expiresAt: string
   deviceSN?: string
   deviceId?: string
+  operationType?: 'initial' | 'reconfigure'
   localWifiDelivered?: boolean
   wifiSentConfirmed?: boolean
 }

@@ -1,96 +1,58 @@
-<scroll-view scroll-y class="page">
-
-  <!-- 自定义导航栏 -->
-  <view class="nav-bar" style="padding-top: {{statusBarHeight}}px;">
-    <view class="nav-bar__inner">
-      <view class="nav-bar__back" bindtap="goBack">
-        <text class="nav-bar__back-icon">‹</text>
+<view class="report-history-page">
+  <view class="report-history-nav" style="padding-top: {{statusBarHeight}}px;">
+    <view class="report-history-nav__inner" style="padding-right: {{navRightPadding}}px;">
+      <view class="report-history-nav__back" bindtap="goBack">
+        <view class="nav-back">
+          <image
+            class="nav-back__icon"
+            src="../../../assets/icons/nav-back-diag.svg"
+            mode="aspectFit"
+          />
+        </view>
       </view>
-      <view class="nav-bar__titles">
-        <text class="nav-bar__title">历史深度报告</text>
-        <text class="nav-bar__subtitle" wx:if="{{totalCount > 0}}">共{{totalCount}}份报告</text>
+      <view class="report-history-nav__titles">
+        <text class="report-history-nav__title">深度报告</text>
+        <text class="report-history-nav__sub">{{navSubtitle}}</text>
       </view>
+      <view class="report-history-nav__sparkle" aria-hidden="true">✦</view>
     </view>
   </view>
 
-  <!-- 空态 -->
-  <view class="empty-state" wx:if="{{showEmpty}}">
-    <text class="empty-icon">✦</text>
-    <text class="empty-text">暂无历史深度报告</text>
+  <view wx:if="{{loading}}" class="report-history-state">
+    <text class="report-history-state__title">正在读取深度报告</text>
+    <text class="report-history-state__sub">请稍候</text>
   </view>
 
-  <!-- 按月分组报告列表 -->
-  <view wx:if="{{!showEmpty}}">
-    <view class="month-group" wx:for="{{reportGroups}}" wx:for-item="group" wx:key="monthKey">
-
-      <!-- 月份标题 + 分隔线 -->
-      <view class="month-header">
-        <text class="month-header__label">{{group.monthLabel}}</text>
-        <view class="month-header__line"></view>
+  <view wx:elif="{{showEmpty}}" class="report-history-empty">
+    <view class="report-history-empty__hero">
+      <view class="report-history-empty__icon">
+        <image class="report-history-empty__icon-img" src="{{reportIconSrc}}" mode="aspectFit" />
       </view>
+      <text class="report-history-empty__title">还没有深度报告</text>
+      <text class="report-history-empty__sub">需要积累一段时间的检测和护肤记录，才能生成完整的深度分析。</text>
+    </view>
 
-      <!-- 报告卡片 -->
-      <view
-        class="report-card"
-        wx:for="{{group.items}}"
-        wx:for-item="report"
-        wx:key="reportId"
-      >
-        <!-- 主体：左文字 + 右皮肤图 -->
-        <view class="card-main">
-          <view class="card-left">
-
-            <!-- 日期行：日期 + 星期 + 评分徽章 -->
-            <view class="card-date-row">
-              <text class="card-day">{{report.dayStr}}</text>
-              <text class="card-weekday">{{report.weekdayStr}}</text>
-              <view class="card-score-badge" wx:if="{{report.overallScore !== null}}">
-                <text class="card-score-badge__text">{{report.scoreBadgeText}}</text>
-              </view>
-            </view>
-
-            <!-- 进度条（宽度按评分百分比） -->
-            <view class="card-progress" wx:if="{{report.overallScore !== null}}">
-              <view class="card-progress__bar" style="width: {{report.overallScore}}%; background: {{report.scoreColor}};"></view>
-            </view>
-
-            <!-- 关注信号 chips -->
-            <view class="card-chips" wx:if="{{report.signalNames && report.signalNames.length > 0}}">
-              <view
-                class="card-chip {{chipIdx % 2 === 0 ? 'card-chip--green' : 'card-chip--orange'}}"
-                wx:for="{{report.signalNames}}"
-                wx:for-item="name"
-                wx:for-index="chipIdx"
-                wx:key="*this"
-              >
-                <text class="card-chip__text">{{name}}</text>
-              </view>
-            </view>
-          </view>
-
-          <!-- 右侧皮肤图 -->
-          <view class="card-right" wx:if="{{report.skinImageUrl}}">
-            <image class="card-img" src="{{report.skinImageUrl}}" mode="aspectFill" />
-            <view class="card-img-mask"></view>
-          </view>
-        </view>
-
-        <!-- 底部行：摘要 + 查看完整报告按钮 -->
-        <view class="card-bottom">
-          <text class="card-summary" wx:if="{{report.summary}}">{{report.summary}}</text>
-          <view wx:else class="card-summary-placeholder"></view>
-          <view class="card-view-btn" catchtap="handleCardTap" data-report-id="{{report.reportId}}">
-            <text class="card-view-btn__text">查看完整报告</text>
-          </view>
-        </view>
-      </view>
-
+    <view class="report-history-notice">
+      <text class="report-history-notice__title">继续正常使用即可</text>
+      <text class="report-history-notice__text">达到出报告条件后，报告会自动生成，不必等待生成进度。</text>
     </view>
   </view>
 
-  <!-- 底部结束提示 -->
-  <view class="list-end" wx:if="{{!showEmpty && reportGroups.length > 0}}">
-    <text class="list-end__text">— 已显示全部报告 —</text>
+  <view wx:else class="report-history-list">
+    <view
+      wx:for="{{reports}}"
+      wx:key="reportId"
+      class="report-history-card {{item.featured ? 'report-history-card--featured' : ''}}"
+      bindtap="handleCardTap"
+      data-report-id="{{item.reportId}}"
+    >
+      <view class="report-history-card__copy">
+        <text class="report-history-card__title">{{item.monthLabel}}</text>
+      </view>
+      <view wx:if="{{item.featured}}" class="report-history-card__cta">
+        <text class="report-history-card__cta-text">查看完整报告</text>
+      </view>
+      <text wx:else class="report-history-card__link">查看报告</text>
+    </view>
   </view>
-
-</scroll-view>
+</view>

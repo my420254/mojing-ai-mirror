@@ -8,44 +8,49 @@
           mode="aspectFit"
         />
       </view>
-      <text class="settings-nav__title">设置</text>
-    </view>
-  </view>
-
-  <view wx:if="{{inCooldown}}" class="settings-cooldown">
-    <text class="settings-cooldown__text">注销冷静期倒计时：{{cooldownText}}</text>
-    <view class="settings-cooldown__btn" bindtap="cancelDeactivate">
-      <text class="settings-cooldown__btn-text">撤回注销</text>
+      <view class="settings-nav__titles">
+        <text class="settings-nav__title">设置</text>
+        <text class="settings-nav__sub">协议、版本与账户</text>
+      </view>
     </view>
   </view>
 
   <view class="settings-body">
-    <view class="settings-card">
-      <view class="settings-row" bindtap="onDeactivate">
-        <text class="settings-row__title">注销账号</text>
+    <text class="settings-section-title">协议与隐私</text>
+    <view class="settings-list">
+      <view class="settings-row settings-row--link" bindtap="goAgreement">
+        <view class="settings-row__icon">
+          <image class="settings-row__icon-img" src="{{agreementSrc}}" mode="aspectFit" />
+        </view>
+        <view class="settings-row__copy">
+          <text class="settings-row__title">用户协议</text>
+          <text class="settings-row__desc">查看服务条款</text>
+        </view>
         <image class="settings-row__chev" src="{{chevronSrc}}" mode="aspectFit" />
       </view>
-      <view class="settings-row" bindtap="goAgreement">
-        <text class="settings-row__title">用户协议</text>
-        <image class="settings-row__chev" src="{{chevronSrc}}" mode="aspectFit" />
-      </view>
-      <view class="settings-row" bindtap="goPrivacy">
-        <text class="settings-row__title">隐私政策</text>
+      <view class="settings-row settings-row--link" bindtap="goPrivacy">
+        <view class="settings-row__icon">
+          <image class="settings-row__icon-img" src="{{privacySrc}}" mode="aspectFit" />
+        </view>
+        <view class="settings-row__copy">
+          <text class="settings-row__title">隐私政策</text>
+          <text class="settings-row__desc">了解信息使用方式</text>
+        </view>
         <image class="settings-row__chev" src="{{chevronSrc}}" mode="aspectFit" />
       </view>
     </view>
-  </view>
 
-  <view wx:if="{{showDeactivateModal}}" class="settings-modal-mask" catchtouchmove="noop">
-    <view class="settings-modal">
-      <text class="settings-modal__title">温馨提示</text>
-      <text class="settings-modal__desc">注销账号将清空所有数据，解绑手机号，有三天冷静期，冷静期结束后执行，三天内可撤回。</text>
-      <view class="settings-modal__actions">
-        <view class="settings-modal__btn settings-modal__btn--ghost" bindtap="confirmDeactivate">注销</view>
-        <view class="settings-modal__btn settings-modal__btn--primary" bindtap="cancelModal">再想想</view>
+    <text class="settings-section-title settings-section-title--app">应用信息</text>
+    <view class="settings-list">
+      <view class="settings-row settings-row--static">
+        <view class="settings-row__icon">
+          <image class="settings-row__icon-img" src="{{versionSrc}}" mode="aspectFit" />
+        </view>
+        <view class="settings-row__copy">
+          <text class="settings-row__title">当前版本</text>
+          <text class="settings-row__desc">{{versionText}}</text>
+        </view>
       </view>
     </view>
   </view>
-
-  <genie-chat-fab />
 </view>

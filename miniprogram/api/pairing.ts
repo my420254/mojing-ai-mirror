@@ -98,11 +98,21 @@ const quietCustom: Partial<RequestCustom> = {
 }
 
 export const PairingApi = {
-  create(deviceHint = '', custom?: Partial<RequestCustom>) {
+  create(
+    input: string | { deviceHint?: string; operationType?: 'initial' | 'reconfigure'; deviceId?: string } = '',
+    custom?: Partial<RequestCustom>,
+  ) {
+    const payload = typeof input === 'string'
+      ? (input ? { device_hint: input } : {})
+      : {
+        ...(input.deviceHint ? { device_hint: input.deviceHint } : {}),
+        ...(input.operationType ? { operation_type: input.operationType } : {}),
+        ...(input.deviceId ? { device_id: input.deviceId } : {}),
+      }
     return request<unknown>({
       url: '/mojing/device-pairing/sessions',
       method: 'POST',
-      data: deviceHint ? { device_hint: deviceHint } : {},
+      data: payload,
       custom: { ...quietCustom, ...custom },
     }).then(normalizePairingSession)
   },

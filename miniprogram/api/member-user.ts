@@ -2,7 +2,8 @@
  * 会员用户个人中心 —— 对齐 ruoyi-vue-pro `AppMemberUserController`、`AppFileController`
  * - GET `/member/user/get`
  * - PUT `/member/user/update`
- * - POST `/infra/file/upload` — multipart `file`，可选 form `directory`（不可含 /、\、..）
+ * - POST `/mojing/user/avatar` — multipart `file`，上传后写入用户头像
+ * - POST `/infra/file/upload` — 旧芋道上传，护肤柜等仍在使用
  */
 
 import request, {
@@ -263,6 +264,60 @@ export async function updateMemberUserPreservingFields(patch: AppMemberUserUpdat
     /* 网络失败时仍尝试仅提交 patch */
   }
   return updateMemberUser(body)
+}
+
+/**
+ * POST /mojing/user/avatar — 上传图片并保存为当前用户头像。
+ * 成功时 data 为可展示的 https 头像地址。
+ */
+export function uploadMemberAvatar(filePath: string): Promise<ApiResponse<string>> {
+  if (!filePath) {
+    return Promise.reject(new Error('filePath is required'))
+  }
+  if (!getAccessToken()) {
+    return Promise.reject(new Error('未登录，无法上传'))
+  }
+  const url = buildAppApiUrl('/mojing/user/avatar')
+  const header = buildUploadHeaders()
+  return new Promise((resolve, reject) => {
+    wx.uploadFile({
+      url,
+      filePath,
+      name: 'file',
+      header,
+      success(res) {
+        try {
+          const body = parseUploadFileBodyAsJson<unknown>(res)
+          const avatarURL = avatarURLFromUploadBody(body)
+          if (body.code !== 0) {
+            resolve({ ...body, data: avatarURL, msg: body.msg || body.message || '上传失败' })
+            return
+          }
+          if (!avatarURL) {
+            resolve({ ...body, code: body.code === 0 ? -1 : body.code, data: '', msg: '头像地址无效' })
+            return
+          }
+          resolve({ ...body, data: avatarURL })
+        } catch (e) {
+          reject(e)
+        }
+      },
+      fail: reject,
+    })
+  })
+}
+
+function avatarURLFromUploadBody(body: ApiResponse<unknown>): string {
+  const root = asRecord(body.data)
+  const result = unwrapHotGoResult(body.data)
+  const profile = asRecord(result.profile)
+  const candidates = [profile.avatar_url, result.avatar_url, result.stable_url, root.avatar_url]
+  for (const value of candidates) {
+    if (typeof value === 'string' && /^https?:\/\//i.test(value.trim())) {
+      return value.trim()
+    }
+  }
+  return ''
 }
 
 /**

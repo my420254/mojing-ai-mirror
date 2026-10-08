@@ -10,6 +10,7 @@ Component({
   },
 
   properties: {
+    appearance: { type: String, value: '' },
     dimensions: {
       type: Array,
       value: [],
@@ -77,8 +78,16 @@ Component({
       const axisLines = angles.map(angle => ({
         deg: (angle * 180 / Math.PI).toFixed(1),
       }))
-
-      this.setData({ bgLevels, dataPolygon, dataDots, axisLines })
+      // SVG keeps thin polygon outlines crisp without changing the report scores.
+      const point = (r, i) => [150 + r * Math.cos(angles[i]), 150 + r * Math.sin(angles[i])]
+      const polygon = (r) => angles.map((_, i) => point(r, i).join(',')).join(' ')
+      const outer = `<polygon points="${polygon(100)}" fill="#fdf4f8" stroke="#f0dce5" stroke-width="0.9"/>`
+      const grid = [1, 2, 3, 4].map(level => `<polygon points="${polygon(100 * level / 5)}" fill="none" stroke="#f0dce5" stroke-width="0.9"/>`).join('')
+      const values = dims.map((dim, i) => point(100 * Math.max(0, Math.min(100, Number(dim.score) || 0)) / 100, i))
+      const outline = `<polygon points="${values.map(p => p.join(',')).join(' ')}" fill="#f3c5d6" fill-opacity="0.55" stroke="#c9859e" stroke-width="1.6"/>`
+      const dots = values.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="5" fill="white" stroke="#c9859e" stroke-width="2.2"/>`).join('')
+      const roseChartSrc = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300">${outer}${grid}${outline}${dots}</svg>`)
+      this.setData({ bgLevels, dataPolygon, dataDots, axisLines, roseChartSrc })
     },
   },
 })

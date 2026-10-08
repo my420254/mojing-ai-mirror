@@ -15,6 +15,9 @@ export function cabinetAccountKey(): string {
 /** switchTab 不能带 query，从护肤柜首页点产品进「全部产品」时用本地存储传 id */
 export const SKINCARE_PRODUCT_LIST_FOCUS_ID_STORAGE_KEY = 'skincare_cabinet_pl_focus_product_id'
 
+/** 从 Agent 结果卡打开护肤柜详情时，关闭详情后切回的 Tab 路由 */
+export const SKINCARE_CABINET_FOCUS_RETURN_ROUTE_STORAGE_KEY = 'skincare_cabinet_focus_return_route_v1'
+
 /** switchTab 不能带 query，完成卡进入待入柜产品页时用本地存储传范围 */
 export const SKINCARE_PRODUCT_LIST_PENDING_SCOPE_STORAGE_KEY = 'skincare_cabinet_pl_pending_scope_v1'
 

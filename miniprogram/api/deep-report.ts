@@ -38,6 +38,7 @@ export interface DeepReportProgressStepVO {
 }
 
 export interface DeepReportProgressRespVO {
+  card?: Record<string, unknown>
   progressPercent?: number
   taskId?: string
   taskType?: string
@@ -75,6 +76,8 @@ function normalizeTaskProgress(raw: unknown): DeepReportProgressRespVO | null {
   const contentId = String(task.contentId || task.content_id || '').trim()
   return {
     taskId,
+    card: task.card && typeof task.card === 'object' && !Array.isArray(task.card)
+      ? task.card as Record<string, unknown> : undefined,
     progressPercent: typeof task.progress_percent === 'number' ? task.progress_percent : undefined,
     taskType: String(task.taskType || task.task_type || '').trim(),
     status: String(task.status || '').trim(),

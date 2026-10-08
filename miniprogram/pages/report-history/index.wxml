@@ -150,6 +150,4 @@
       </view>
     </view>
   </block>
-
-  <genie-chat-fab />
 </view>

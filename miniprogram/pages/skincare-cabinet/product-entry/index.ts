@@ -18,9 +18,11 @@ Page({
   _sessionToken: '',
   _active: true,
   _fromPhoto: false,
+  _fromAgent: false,
   _generation: 0,
   _uploadedImage: '',
   onLoad(query: Record<string, string>) {
+    this._fromAgent = query.from === 'agent'
     this._sessionToken = cabinetAccountKey()
     this._active = true
     this.setData({ navTop: wx.getMenuButtonBoundingClientRect().bottom + 12 })
@@ -31,7 +33,7 @@ Page({
       const session = getPhotoEntrySession()
       this.setData({
         productId: query.id,
-        editing: !fromPhoto,
+        editing: !fromPhoto && !this._fromAgent,
         image: session?.productId === query.id ? session.image : '',
       })
       void this.loadProduct(query.id)
@@ -85,6 +87,7 @@ Page({
     }).displayImage
     if (this._fromPhoto) setPhotoEntrySession({ image, productId: product.id, stage: 'review', error: '' })
     this.setData({ stage: 'review', recognized: true, productId: product.id, alreadyInCabinet: product.inCabinet === true, version: product.version || 0,
+      ...(this._fromAgent ? { editing: product.inCabinet === true } : {}),
       image, commercialImg: product.commercialImg || '',
       form: { brand: product.brand || '', productName: product.productName || '', spec: product.spec || '', category: product.category || '其他',
         usageStatus: confirmed ? product.usageStatus : '', backupQuantity: product.backupQuantity == null ? '' : String(product.backupQuantity),
@@ -122,15 +125,22 @@ Page({
   onRetake() {
     if (this.data.saving) return
     clearPhotoEntrySession()
-    wx.redirectTo({ url: '/pages/skincare-cabinet/recognize/index' })
+    wx.redirectTo({ url: `/pages/skincare-cabinet/recognize/index${this._fromAgent ? '?from=agent' : ''}` })
   },
   onBack() {
     if (this.data.saving) return
+    if (this._fromAgent) {
+      this.returnToAgent()
+      return
+    }
     if (this._fromPhoto) {
       wx.switchTab({ url: '/pages/skincare-cabinet/index' })
       return
     }
     wx.navigateBack({ fail: () => wx.switchTab({ url: '/pages/skincare-cabinet/index' }) })
+  },
+  returnToAgent() {
+    wx.navigateBack({ fail: () => wx.switchTab({ url: '/pages/chat-detail/index' }) })
   },
   async onSave() {
     if (this.data.saving || this.data.stage !== 'review') return
@@ -168,7 +178,8 @@ Page({
       const session = getPhotoEntrySession()
       if (!session || session.productId === this.data.productId || session.image === this.data.image) clearPhotoEntrySession()
       wx.showToast({ title: this.data.alreadyInCabinet ? '已保存产品信息' : '已加入护肤柜', icon: 'success' })
-      wx.switchTab({ url: '/pages/skincare-cabinet/index' })
+      if (this._fromAgent) this.returnToAgent()
+      else wx.switchTab({ url: '/pages/skincare-cabinet/index' })
     } catch (error) { if (this.isCurrent(generation)) this.setData({ error: error instanceof Error ? error.message : '录入失败，请重试' }) }
     finally { if (this._active) this.setData({ saving: false }) }
   },

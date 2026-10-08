@@ -2,6 +2,7 @@ import type { HistoryListItem } from '../api/skin-diary'
 
 let pendingRecord: HistoryListItem | null = null
 let pendingCalendarSelection: SkinDiaryCalendarSelection | null = null
+let pendingOpenRecordId = ''
 
 export interface SkinDiaryCalendarSelection {
   diaryDate: string
@@ -39,4 +40,15 @@ export function takePendingSkinDiaryCalendarSelection(): SkinDiaryCalendarSelect
   const selection = pendingCalendarSelection
   pendingCalendarSelection = null
   return selection
+}
+
+/** 结果卡打开肌肤日记前记下这条记录，日记页 onShow 时取走。 */
+export function setPendingSkinDiaryOpenRecordId(id: string | number | null | undefined): void {
+  pendingOpenRecordId = String(id || '').trim()
+}
+
+export function takePendingSkinDiaryOpenRecordId(): string {
+  const id = pendingOpenRecordId
+  pendingOpenRecordId = ''
+  return id
 }

@@ -13,7 +13,10 @@ Page({
 
   /** 开始连接设备 → 创建 Pairing Session 并连接设备热点 */
   onContinueProvisioning() {
-    wx.redirectTo({ url: '/pages/bind-mirror/index' })
+    wx.navigateTo({
+      url: '/pages/bind-mirror/index',
+      fail: () => wx.showToast({ title: '无法打开连接页', icon: 'none' }),
+    })
   },
 
   /** 稍后再说 → 主对话 Tab */

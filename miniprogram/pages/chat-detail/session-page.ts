@@ -1,4 +1,6 @@
+import { isDismissedTaskCard, dismissTaskCard } from '../../utils/hub-task-dismissal'
 import { historyDayStart, previousHistoryDay, historyWindow } from '../../utils/hub-history-window'
+import { applyHubResultCacheTimes, readHubResultCache, writeHubResultCache } from '../../utils/hub-result-cache'
 import { FIGMA_FAIRY_AVATAR } from '../../constants/figma-assets'
 import { setNextPageTrigger, trackAction } from '../../utils/behavior-tracker'
 import {
@@ -13,9 +15,9 @@ import {
   type ChatAgentMessageSendReqVO,
   type ChatImageUploadRespVO,
   type ChatMessageVO,
+  type HardwareDialogueSegment,
 } from '../../api/chat'
 import {
-  SKINCARE_PRODUCT_LIST_PENDING_SCOPE_STORAGE_KEY,
   SKINCARE_RECOGNIZE_PENDING_IMAGE_KEY,
 } from '../../api/skincare-cabinet'
 import {
@@ -29,6 +31,8 @@ import { mapDeepReportChatHistory } from '../../utils/deep-report-chat-presentat
 import DeviceApi from '../../api/device'
 import DeepReportApi, { DeepReportChatApi, type DeepReportProgressRespVO } from '../../api/deep-report'
 import SkinDiaryApi, {
+  toHistoryListItem,
+  type HistoryListItem,
   type SkinDiaryProgressRespVO,
   type SkinDiaryRespVO,
 } from '../../api/skin-diary'
@@ -38,14 +42,19 @@ import { mapDeviceListToSheetItems } from '../../utils/device-display-names'
 import { setGenieLastReadMessageId } from '../../utils/genie-read-state'
 import { getStoredUserDisplayName, getStoredUserId, substituteUserPlaceholders } from '../../utils/user-info'
 import { getAccessToken, isLikelyNetworkFailure, toastNetworkUnavailable, isDeviceOfflineNetworkType } from '../../utils/request'
-import { loadHubBootstrap, fetchHardwareDialoguePreview } from '../../utils/hub-entry-bootstrap'
+import { loadHubBootstrap } from '../../utils/hub-entry-bootstrap'
 import {
   hardwareDialogueHandoffMsgKey,
   isHardwareDialogueHandoffMsgKey,
   type HardwareDialogueHandoff,
 } from '../../utils/hardware-dialogue-handoff'
+import { HARDWARE_SEGMENT_KEY_PREFIX, formatHardwareSegmentTime, hardwareSegmentHistoryView, isHardwarePresentationMessage } from '../../utils/hardware-dialogue-segments'
 import { presentChatPhotos } from '../../utils/chat-photo-presentation'
-import { SkincareCabinetApi } from '../../api/skincare-cabinet'
+import {
+  SkincareCabinetApi,
+  SKINCARE_CABINET_FOCUS_RETURN_ROUTE_STORAGE_KEY,
+  SKINCARE_PRODUCT_LIST_FOCUS_ID_STORAGE_KEY,
+} from '../../api/skincare-cabinet'
 import { isEstablishedHubUser, resolvePreparation } from '../../utils/hub-preparation'
 import {
   HUB_DAILY_GREETING,
@@ -60,16 +69,25 @@ import {
   hubResultSourceKind,
   hubTaskSourceKind,
   isHubDailyGreetingMsgKey,
+  markHubInfoDismissed,
   markHubTaskViewed,
+  readHubDismissedInfoKeys,
   readHubViewedTaskIds,
+  historyRecordIdFromPageUrl,
   mirrorHandoffViewKey,
+  pagePathWithoutQuery,
+  resolveHubResultOpenTarget,
   sliceHubEntryVisibleMessages,
   type HubDeviceStatus,
   type HubPreamble,
 } from '../../utils/hub-entry-state'
 import {
+  setPendingSkinDiaryOpenRecordId,
+  takePendingSkinDiaryOpenRecordId,
+} from '../../utils/skin-diary-history-selection'
+import {
   mapGenerationProgressToHubFunctionCards,
-  collapseHubResultMessages,
+  expandHubResultCardsForHistory,
   overlayHubClientMessages,
   filterDurableHubHistoryMessages,
   splitHubFunctionCards,
@@ -83,6 +101,9 @@ import {
   dedupeHubResultCards,
   mapServerFunctionCard,
   markDecisionOptionSelected,
+  isCompletedDecisionCard,
+  isFinishedHubProcessCard,
+  isDismissedHubInfoMessage,
   decisionConfirmIdempotencyKey,
   dedupeHubProcessCards,
   filterProcessCardsCoveredByResults,
@@ -128,9 +149,6 @@ import {
 import {
   createLatestRequestGuard,
   historyContainsPendingTurn,
-  isTempHardwareKey,
-  shouldApplyHardwareHistory,
-  upsertHardwareHistoryMessages,
 } from '../../utils/hardware-dialogue-refresh'
 import {
   createDeferredTaskSync,
@@ -153,6 +171,7 @@ import {
   resolveDeepReportDetailId,
   resolveSkinDiaryDetailIds,
   skincareCabinetCompletedPromptRemainingMs,
+  uniqueDetailIds,
 } from '../../utils/generation-progress-card'
 import { externalTaskProgressTarget } from '../../utils/external-task-progress'
 
@@ -178,6 +197,7 @@ interface PendingHardwareTurn {
   userText: string
   assistantText: string
   startedAt: number
+  previousTurnId?: string
 }
 
 interface HardwareHistoryFetchResult {
@@ -186,6 +206,11 @@ interface HardwareHistoryFetchResult {
   sessionId: string
   messages: ChatMessage[]
   msgKeys: Set<string>
+  segments?: HardwareDialogueSegment[]
+  currentTurn?: ChatMessageVO[]
+  nextCursor?: string
+  hasMore?: boolean
+  serverNow?: string
 }
 import {
   buildCompletedProgressViewKeys,
@@ -235,6 +260,8 @@ const HUB_PREAMBLE_PX = 78
 const HUB_HARDWARE_HANDOFF_PX = 82
 const HUB_RETRY_ROW_PX = 40
 const HUB_SKELETON_ROW_PX = 28
+/** 键盘收起后，原生视口 / 输入栏坐标会滞后一帧；这期间不能把压缩高度写成静息基准。 */
+const COMPOSER_KEYBOARD_SETTLE_MS = 400
 function computeMsgListTailGapPx(keyboardBottomPx: number): number {
   const kb = keyboardBottomPx || 0
   return MSG_LIST_TAIL_GAP_BASE_PX + (kb > 0 ? MSG_LIST_TAIL_GAP_KEYBOARD_EXTRA_PX : 0)
@@ -571,17 +598,30 @@ function mapHistoryVosToMessages(rows: ChatMessageVO[]): ChatMessage[] {
 
     const serverCard = mapServerFunctionCard(m.card)
     if (serverCard) {
-      const isResult = serverCard.cardKind === 'result'
-      out.push({
-        role: isResult ? 'hub_result' : 'hub_card',
-        msgKey: isResult ? hubResultMessageKey(serverCard) : hubProcessMessageKey(serverCard),
-        sentAtMs,
-        content: serverCard.body,
-        hubFunctionCard: isResult ? undefined : serverCard,
-        hubResultCard: isResult ? serverCard : undefined,
-        hubResultCollapsed: isResult && serverCard.variant !== 'default' && Boolean(serverCard.variant),
-      })
-      if (isUser || !content || content === '[图片]' || content === '[语音]') return
+      const hideCompletedDecision = isCompletedDecisionCard(serverCard)
+      const hideFinishedProcess = isFinishedHubProcessCard(serverCard)
+      const hideDismissedInfo = isDismissedHubInfoMessage({
+        role: 'hub_card',
+        msgKey: hubProcessMessageKey(serverCard),
+        hubFunctionCard: serverCard,
+      }, readHubDismissedInfoKeys())
+      if (!hideCompletedDecision && !hideFinishedProcess && !hideDismissedInfo) {
+        const isResult = serverCard.cardKind === 'result'
+        const cardTime = isResult ? (serverCard.occurredAtMs || sentAtMs) : sentAtMs
+        const timedCard = cardTime > 0 ? { ...serverCard, occurredAtMs: cardTime } : serverCard
+        out.push({
+          role: isResult ? 'hub_result' : 'hub_card',
+          msgKey: isResult ? hubResultMessageKey(serverCard) : hubProcessMessageKey(serverCard),
+          sentAtMs: cardTime,
+          content: serverCard.body,
+          hubFunctionCard: isResult ? undefined : timedCard,
+          hubResultCard: isResult ? timedCard : undefined,
+          hubResultCollapsed: false,
+        })
+        if (isUser || !content || content === '[图片]' || content === '[语音]') return
+      } else if (isUser || !content || content === '[图片]' || content === '[语音]') {
+        return
+      }
     }
 
     // Agent lifecycle / tool events may legitimately have no display text.
@@ -595,6 +635,8 @@ function mapHistoryVosToMessages(rows: ChatMessageVO[]): ChatMessage[] {
       showThinking: false,
       thinkingOpen: false,
       sentAtMs,
+      hardwareTurnId: m.turnId,
+      hardwareSegmentId: m.segmentId,
     }
 
     if (isUser && (m.imageUrl || m.messageType === 'image')) {
@@ -639,6 +681,9 @@ function mapHistoryVosToMessages(rows: ChatMessageVO[]): ChatMessage[] {
 type UserMessageSendStatus = 'failed'
 
 interface ChatMessage {
+  hardwareTurnId?: string
+  hardwareSegmentId?: string
+  hardwareSegment?: { segmentId: string; title: string; preview: string; timeLabel: string; roundLabel: string; expanded: boolean; loading: boolean; more: boolean }
   photoTaskId?: string
   photoDecisionId?: string
   photoLabel?: string
@@ -692,6 +737,7 @@ interface ChatMessage {
 }
 
 interface GenieMessagesCache {
+  accountId: string
   savedAt: number
   messages: ChatMessage[]
 }
@@ -702,8 +748,8 @@ function readGenieMessagesCache(): GenieMessagesCache | null {
     const raw = wx.getStorageSync(accountStorageKey(GENIE_MESSAGES_CACHE_KEY))
     if (!raw || typeof raw !== 'object') return null
     const c = raw as GenieMessagesCache
-    if (!Array.isArray(c.messages) || !c.messages.length) return null
-    return c
+    if (c.accountId !== String(getStoredUserId() || '') || !Array.isArray(c.messages) || !c.messages.length) return null
+    return { ...c, messages: c.messages.filter((item) => !isHardwarePresentationMessage(item)) }
   } catch {
     return null
   }
@@ -713,8 +759,9 @@ function readGenieMessagesCache(): GenieMessagesCache | null {
 function writeGenieMessagesCache(messages: ChatMessage[]) {
   try {
     wx.setStorageSync(accountStorageKey(GENIE_MESSAGES_CACHE_KEY), {
+      accountId: String(getStoredUserId() || ''),
       savedAt: Date.now(),
-      messages,
+      messages: messages.filter((item) => !isHardwarePresentationMessage(item)),
     })
   } catch {
     /* ignore */
@@ -1199,7 +1246,7 @@ function sortConversationByTime(messages: ChatMessage[]): ChatMessage[] {
 
 /** New hardware wakes use main:<device>:rtc:<room>; app messages do not. */
 function isRtcHardwareDialogueSessionId(value: unknown): boolean {
-  return /^main:[^:]+:rtc:[^:]+$/.test(String(value || '').trim())
+  return /^main:[^:]+(?::rtc:[^:]+)?$/.test(String(value || '').trim())
 }
 
 const chatConfig: Record<string, ChatConfig> = {
@@ -1255,6 +1302,8 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   _activeSseTask: null as WechatMiniprogram.RequestTask | null,
   _activeAiStream: null as AiProtocolStreamHandle | null,
   _serverHubCards: [] as HubFunctionCardView[],
+  _chatAccountId: '',
+  _chatAccountVersion: 0,
   _liveDecisionCardTimes: {} as Record<string, number>,
   _manualStopSending: false,
   _isUnloading: false,
@@ -1262,6 +1311,10 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   _keyboardHeightHandler: null as ((res: WechatMiniprogram.OnKeyboardHeightChangeCallbackResult) => void) | null,
   /** 输入框是否处于焦点；收起后迟到的 height>0 不能再把占位撑回来 */
   _composerFocused: false,
+  /** 键盘收起后禁止把压缩视口写进列表基准高度 */
+  _composerKeyboardFrozenUntil: 0,
+  /** 弹起键盘前的列表静息高度，收起后用来还原，避免空白条 */
+  _preKeyboardMsgListViewportPx: 0,
   /** WebSocket 新消息监听卸载函数 */
   _unsubscribeWs: null as (() => void) | null,
   /** SSE 期间合并 messages.changed，结束后只补一次增量同步 */
@@ -1271,11 +1324,31 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   /** Event Hub SSE 监听卸载函数 */
   /** 页面可见态；开发者工具/快速返回时 onShow 可能连发，用它避免重复注册监听 */
   _pageVisible: false,
+  /** 中枢已经完成过一次进页引导。从其他页面返回时保留当前轮次，不再重开前置卡。 */
+  _hubKeepRoundOnReturn: false,
   _onShowSetupTimer: 0,
   _lastDeviceSheetRefreshAt: 0,
   /** 当前会话 ID，用于分页加载历史 */
   _historySessionId: '',
   /** 魔镜精灵页合并展示的硬件会话 ID */
+  _hardwareSegments: [] as HardwareDialogueSegment[],
+  _hardwareSegmentExpanded: new Set<string>(),
+  _hardwareSegmentMessages: {} as Record<string, ChatMessageVO[]>,
+  _hardwareSegmentCursors: {} as Record<string, string>,
+  _hardwareSegmentLoading: new Set<string>(),
+  _hardwareSegmentsCursor: '',
+  _hardwareSegmentsMore: false,
+  _hardwareSegmentsLoadMore: false,
+  _hardwareLiveTurnId: '',
+  _hardwareLiveMessages: [] as ChatMessage[],
+  /** 本次页面停留期间已完成的硬件轮次，离开后恢复为时段卡。 */
+  _hardwareRetainedMessages: [] as ChatMessage[],
+  _hardwarePageBaseline: null as Map<string, HardwareDialogueSegment> | null,
+  _hardwareLiveSegmentIds: new Set<string>(),
+  _hardwareAppHideHandler: null as (() => void) | null,
+  _hardwareShowLatestOnRefresh: false,
+  _hardwareCollapseOnConfirm: false,
+  _hardwareAccountId: '',
   _hardwareSessionId: '',
   /** 当前展示的硬件消息 msgKey 集合（刷新时整体替换） */
   _hardwareMsgKeys: new Set<string>(),
@@ -1312,8 +1385,11 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   _unsubscribeTaskRealtime: null as (() => void) | null,
   _generationProgressAnimateTimer: 0,
   _generationProgressRefreshRetryTimer: 0,
+  _generationProgressPollTimer: 0,
+  _generationProgressPollBusy: false,
   _cabinetCompletedProgressTimer: 0,
   _generationProgressRequestSeq: 0,
+  _generationRestoreTaskIds: new Set<string>(),
   _generationProgressDisplayTargets: {} as Record<string, GenerationProgressDisplayTarget>,
   _hubNeedsRebootstrap: false,
   _preparationRequest: 0,
@@ -1329,6 +1405,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   _hubHistoryEndMs: Infinity,
   _hubAppHistoryOldestMs: Infinity,
   _hubEntryBoundaryMs: 0,
+  _hubDismissedInfoKeys: new Set<string>(),
   _hubHistoryGestureReady: false,
   _hubHistoryTouching: false,
   _hubHistoryRequestId: 0,
@@ -1350,6 +1427,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   _measuredHubChromePx: 0,
 
   data: {
+    hubReadyResultVisible: false,
     photoSizes: {} as Record<string, { width: number; height: number }>,
     preparation: null as { skin: boolean; product: boolean; count: number; expanded: boolean } | null,
     statusBarHeight: 0,
@@ -1408,6 +1486,8 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     /** 镜端完成对话后首次进入时的摘要卡；不复述完整逐字稿。 */
     hubHardwareHandoff: null as HardwareDialogueHandoff | null,
     hubHardwareHandoffExpanded: false,
+    hardwareSegmentsMore: false,
+    hardwareSegmentsLoading: false,
     hubSuggestions: [] as string[],
     hubHistoryRefreshing: false,
     hubRoundPhase: 'open' as HubRoundPhase,
@@ -1446,6 +1526,9 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       options = { ...options, type: 'genie', from: 'hub' }
     }
     this._isUnloading = false
+    this._chatAccountId = getAccessToken() ? String(getStoredUserId() || '') : ''
+    this._serverHubCards = []
+    this._generationRestoreTaskIds = new Set<string>()
     this._hubPreambleDismissed = false
     this._hubNeedsRebootstrap = false
     this._hubFullTimeline = []
@@ -1458,10 +1541,13 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     this._hubAppHistoryOldestMs = Infinity
     this._hubHistoryGestureReady = false
     this._hubEntryBoundaryMs = Date.now()
+    this._hubDismissedInfoKeys = new Set(readHubDismissedInfoKeys())
     this._hubHasLeftListTop = false
     this._hubHistoryRevealBlockedUntil = 0
     this._hubDeferredHistory = []
     this._hubHistoryTotal = 0
+    this._resetHardwarePeriods()
+    this._listenHardwareAppHide()
     this._hardwareRefreshQueued = false
     this._hardwareRefreshGuard.invalidate()
     this._hardwareAwaitingPersistence = false
@@ -1614,7 +1700,12 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     )
   },
 
+  _isDismissedTaskCard(card?: { cardKind?: string; taskId?: string; cardId?: string; failed?: boolean; status?: string }): boolean {
+    return isDismissedTaskCard(String(getStoredUserId() || ''), this._historySessionId || '', card)
+  },
+
   _visibleProgressCards(cards: GenerationProgressCard[]): GenerationProgressCard[] {
+    cards = cards.filter((card) => !this._isDismissedTaskCard(card))
     if (!this.data.fromHub) return filterViewedCompletedProgressCards(cards)
     const existing = this._hubWorkingMessages()
     return cards.filter((card) => {
@@ -1645,6 +1736,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   },
 
   _progressUi(cards: GenerationProgressCard[], baseMessages?: ChatMessage[]) {
+    cards = cards.filter((card) => !this._isDismissedTaskCard(card))
     if (!this.data.fromHub) {
       return {
         generationProgressCards: cards,
@@ -1652,14 +1744,19 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       }
     }
     const views = mapGenerationProgressToHubFunctionCards(cards)
-    const { processCards, resultCards } = splitHubFunctionCards(views)
-    const serverProcess = (this._serverHubCards || []).filter((item) => item.cardKind !== 'result')
+    const { processCards } = splitHubFunctionCards(views)
+    const serverProcess = (this._serverHubCards || []).filter((item) => item.cardKind !== 'result' && !this._isDismissedTaskCard(item))
     const serverResults = (this._serverHubCards || []).filter((item) => item.cardKind === 'result')
-    const allResults = dedupeHubResultCards([...resultCards, ...serverResults])
+    // 结果卡只来自服务端消息；完成后的任务卡退出消息流。
+    const allResults = dedupeHubResultCards(serverResults)
     const visibleProcess = filterProcessCardsCoveredByResults(
       dedupeHubProcessCards([...serverProcess, ...processCards]),
       allResults,
-    )
+    ).filter((card) => !isDismissedHubInfoMessage({
+      role: 'hub_card',
+      msgKey: hubProcessMessageKey(card),
+      hubFunctionCard: card,
+    }, this._hubDismissedInfoKeys))
     const processMessages = upsertHubProcessMessages(
       stripTimeMessages(baseMessages || this._hubWorkingMessages()),
       visibleProcess,
@@ -1673,11 +1770,28 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       // 中枢页面不再把任务卡挂在输入栏上；保留字段只是为了兼容旧的
       // 高度计算和其它调用方，真正的卡片位于 messages。
       hubFunctionCards: [] as HubFunctionCardView[],
-      messages: upsertHubResultMessages(processMessages, allResults),
+      messages: sortConversationByTime(upsertHubResultMessages(processMessages, allResults)),
     }
   },
 
   _rememberServerHubCard(view: HubFunctionCardView) {
+    if (this._isDismissedTaskCard(view)) return
+    if (isDismissedHubInfoMessage({
+      role: 'hub_card',
+      msgKey: hubProcessMessageKey(view),
+      hubFunctionCard: view,
+    }, this._hubDismissedInfoKeys)) return
+    if (isFinishedHubProcessCard(view)) {
+      const next = (this._serverHubCards || []).filter((item) => {
+        if (item.cardKind !== 'task' || item.failed) return true
+        if (hubProcessIdentity(item) === hubProcessIdentity(view)) return false
+        if (view.taskId && item.taskId === view.taskId) return false
+        if (item.sourceKind === view.sourceKind && !item.failed) return false
+        return true
+      })
+      this._serverHubCards = next
+      return
+    }
     const key = view.cardKind === 'result' ? hubResultMessageKey(view) : hubProcessMessageKey(view)
     const next = (this._serverHubCards || []).filter((item) => {
       if (view.cardKind === 'result' && item.cardKind === 'task' && !item.failed && item.sourceKind === view.sourceKind) {
@@ -1702,8 +1816,17 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   _resetServerHubCardsFromMessages(messages: ChatMessage[]) {
     this._serverHubCards = []
     ;(messages || []).forEach((item) => {
-      if (item.hubFunctionCard?.fromServer) this._rememberServerHubCard(item.hubFunctionCard)
-      if (item.hubResultCard?.fromServer) this._rememberServerHubCard(item.hubResultCard)
+      const occurredAtMs = Number(item.sentAtMs) || 0
+      if (item.hubFunctionCard?.fromServer) {
+        this._rememberServerHubCard(occurredAtMs > 0
+          ? { ...item.hubFunctionCard, occurredAtMs: item.hubFunctionCard.occurredAtMs || occurredAtMs }
+          : item.hubFunctionCard)
+      }
+      if (item.hubResultCard?.fromServer) {
+        this._rememberServerHubCard(occurredAtMs > 0
+          ? { ...item.hubResultCard, occurredAtMs: item.hubResultCard.occurredAtMs || occurredAtMs }
+          : item.hubResultCard)
+      }
     })
   },
 
@@ -1724,12 +1847,16 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     ]
   },
 
-  _applyServerFunctionCard(raw: unknown) {
-    const view = mapServerFunctionCard(raw)
+  _applyServerFunctionCard(raw: unknown, occurredAtMs = 0) {
+    let view = mapServerFunctionCard(raw)
     if (!view) return
+    // 查询旧任务补出的结果卡属于原完成时间，不能按本次查询时间插入首屏。
+    if (view.cardKind === 'result' && occurredAtMs > 0) view = { ...view, occurredAtMs }
     if (view.cardKind === 'decision' && view.decisionStatus !== 'done') {
       const key = hubProcessMessageKey(view)
       this._liveDecisionCardTimes[key] = this._liveDecisionCardTimes[key] || Date.now()
+    } else if (isCompletedDecisionCard(view)) {
+      delete this._liveDecisionCardTimes[hubProcessMessageKey(view)]
     }
     this._rememberServerHubCard(view)
     if (this.data.fromHub) {
@@ -1763,6 +1890,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     if (kind !== 'deep-report' && kind !== 'skin-diary' && kind !== 'skincare-cabinet') return undefined
     const taskId = String(e.currentTarget.dataset.taskId || '').trim()
     const reportId = String(e.currentTarget.dataset.reportId || '').trim()
+    const resultId = String(e.currentTarget.dataset.resultId || '').trim()
     const msgKey = String(e.currentTarget.dataset.msgKey || '').trim()
     const host = msgKey
       ? (this.data.messages || []).find((item) => item.msgKey === msgKey)
@@ -1779,7 +1907,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
         status: 'completed',
         taskId: resultCard.taskId || taskId,
         reportId: resultCard.reportId || reportId,
-        resultId: resultCard.resultId,
+        resultId: resultCard.resultId || resultId,
         interactive: true,
       }
     }
@@ -1790,7 +1918,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     if (hostTask?.cardKind === 'task' && hostTask.failed) return undefined
     const byKind = cards.find((item) => item.kind === kind)
     if (byKind && host?.role !== 'hub_result') return byKind
-    if (!taskId && !reportId && !resultCard) return undefined
+    if (!taskId && !reportId && !resultId && !resultCard) return undefined
     return {
       kind,
       title: kind === 'deep-report' ? '深度报告' : kind === 'skin-diary' ? '肌肤日记' : '护肤品识别',
@@ -1800,6 +1928,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       status: 'completed',
       taskId,
       reportId,
+      resultId,
       interactive: true,
     }
   },
@@ -1811,17 +1940,26 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       const previous = previousPhotos.find((photo) => photo.msgKey === message.msgKey)
       return previous ? { ...message, photoTaskId: previous.photoTaskId, photoDecisionId: previous.photoDecisionId } : message
     })
-    const overlaid = overlayHubClientMessages(serverMessages, this._hubWorkingMessages())
+    const cached = readHubResultCache(String(getStoredUserId() || ''), this._historySessionId || '')
+    const overlaid = applyHubResultCacheTimes(
+      overlayHubClientMessages(serverMessages, this._hubWorkingMessages()),
+      cached,
+    )
     const withTurns = overlayPersistedHubTurns(overlaid, readPersistedHubTurns(this._historySessionId || ''))
     this._resetServerHubCardsFromMessages(withTurns)
     const views = mapGenerationProgressToHubFunctionCards(this.data.generationProgressCards)
-    const { processCards, resultCards } = splitHubFunctionCards(views)
-    const serverProcess = (this._serverHubCards || []).filter((item) => item.cardKind !== 'result')
+    const { processCards } = splitHubFunctionCards(views)
+    const serverProcess = (this._serverHubCards || []).filter((item) => item.cardKind !== 'result' && !this._isDismissedTaskCard(item))
     const serverResults = (this._serverHubCards || []).filter((item) => item.cardKind === 'result')
-    const allResults = dedupeHubResultCards([...resultCards, ...serverResults])
+    const allResults = dedupeHubResultCards(serverResults)
     const withProcessCards = upsertHubProcessMessages(
-      withTurns,
-      filterProcessCardsCoveredByResults(dedupeHubProcessCards([...processCards, ...serverProcess]), allResults),
+      withTurns.filter((item) => !isDismissedHubInfoMessage(item, this._hubDismissedInfoKeys)),
+      filterProcessCardsCoveredByResults(dedupeHubProcessCards([...processCards, ...serverProcess]), allResults)
+        .filter((card) => !isDismissedHubInfoMessage({
+          role: 'hub_card',
+          msgKey: hubProcessMessageKey(card),
+          hubFunctionCard: card,
+        }, this._hubDismissedInfoKeys)),
     )
     return withTimeDividers(
       enrichAiBubbleFlags(
@@ -1863,9 +2001,11 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       hubFunctionCardCount,
     )
     const kb = this.data.keyboardBottom || 0
-    const measuredBase = this._measuredMsgListViewportPx > 0
-      ? this._measuredMsgListViewportPx
-      : baseH
+    const measuredBase = kb <= 0 && this._isComposerKeyboardSettling() && this._preKeyboardMsgListViewportPx > 0
+      ? this._preKeyboardMsgListViewportPx
+      : this._measuredMsgListViewportPx > 0
+        ? this._measuredMsgListViewportPx
+        : baseH
     return {
       msgListBaseHeightPx: measuredBase,
       msgListHeightPx: kb > 0 ? Math.max(100, measuredBase - kb) : measuredBase,
@@ -1881,6 +2021,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     ))
     if (!this.data.hubPreamble && !this.data.hubPreambleExpanded && !this.data.hubHardwareHandoff && !hasChromeMessage) return
     this._measuredMsgListViewportPx = 0
+    this._preKeyboardMsgListViewportPx = 0
     this._measuredHubChromePx = 0
     const hubPatch = {
       hubPreamble: null as HubPreamble | null,
@@ -1908,7 +2049,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
 
   _activeHardwareHandoff(): HardwareDialogueHandoff | null {
     if (!this.data.fromHub || this._hubPreambleDismissed || this._hubViewingHistory) return null
-    return this.data.hubHardwareHandoff || null
+    return null
   },
 
   /** 首屏只承接镜端最后一条有效回复，完整逐字稿仍留在镜端会话中。 */
@@ -1980,14 +2121,21 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     extra?: Record<string, unknown>,
     callback?: () => void,
   ) {
+    // 历史、实时同步和时间轴合并都必须经过同一关闭过滤，避免旧快照复活。
+    full = full.filter((message) => !isHardwarePresentationMessage(message) && !this._isDismissedTaskCard(message.hubFunctionCard))
     const handoff = this._activeHardwareHandoff()
     const timeline = this._ensureHubDailyGreetingMessage(
       this._ensureHubHardwareHandoffMessage(
-        filterDurableHubHistoryMessages(collapseDuplicateHubResultMessages(stripTimeMessages(full)), true),
+        filterDurableHubHistoryMessages(
+          collapseDuplicateHubResultMessages(stripTimeMessages(full)),
+          true,
+          this._hubDismissedInfoKeys,
+        ),
         handoff,
       ),
     )
     this._hubFullTimeline = timeline
+    writeHubResultCache(String(getStoredUserId() || ''), this._historySessionId || '', timeline)
     let phase = resolveHubRoundPhase(timeline)
     const dailyChrome = !this._hubViewingHistory
       && this.data.hubEntryState === 'daily'
@@ -2015,7 +2163,9 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       unreadTaskId,
       viewedTaskIds: viewed,
       entryBoundaryMs: this._hubEntryBoundaryMs,
+      dismissedInfoKeys: this._hubDismissedInfoKeys,
     })
+    visibleRaw = this._composeHardwareMessages(expandHubResultCardsForHistory(visibleRaw, true))
     if (!this._hubViewingHistory && !visibleRaw.length) {
       phase = this.data.hubEntryState === 'result_ready' ? 'result_closed' : 'new_blank'
     }
@@ -2055,13 +2205,15 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     delete rest.messages
     const hubPatch = {
       hubRoundPhase: phase,
+      hubReadyResultVisible: Boolean(unreadTaskId && visibleRaw.some((message) =>
+        message.role === 'hub_result' && resultMatchesUnreadTask(message.hubResultCard, unreadTaskId))),
       hubViewingHistory: this._hubViewingHistory,
       hubPreviousRound: previousRound,
       placeholder: dailyChrome
         ? HUB_PLACEHOLDER_OPEN
         : hubPlaceholderForPhase(phase, this._hubViewingHistory),
-      hasMoreHistory: previousHistoryDay(timeline, this._hubViewingHistory ? this._hubHistoryStartMs : Infinity) > 0
-        || pageMore || Boolean(this._hubMirrorHistory?.more),
+      hasMoreHistory: previousHistoryDay([...timeline, ...this._hardwareHistoryDayMessages()], this._hubViewingHistory ? this._hubHistoryStartMs : Infinity) > 0
+        || pageMore || this._hardwareSegmentsMore || Boolean(this._hubMirrorHistory?.more),
       ...rest,
       hubSuggestions: chips,
       ...(dailyChrome ? { hubPreamble: dailyPreamble } : {}),
@@ -2082,11 +2234,11 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     callback?: () => void,
   ) {
     if (!(this.data.fromHub && this.data.type === 'genie')) {
-      this.setData({ messages, ...(extra || {}) }, callback)
+      this.setData({ messages: this.data.type === 'genie' ? withTimeDividers(this._composeHardwareMessages(stripTimeMessages(messages))) : messages, ...(extra || {}) }, callback)
       return
     }
-    const previousWindow = stripTimeMessages(this.data.messages as ChatMessage[])
-    const merged = mergeHubConversation(this._hubWorkingMessages(), messages, previousWindow)
+    const previousWindow = stripTimeMessages(this.data.messages as ChatMessage[]).filter((item) => !isHardwarePresentationMessage(item))
+    const merged = mergeHubConversation(this._hubWorkingMessages(), messages.filter((item) => !isHardwarePresentationMessage(item)), previousWindow)
     this._publishHubMessages(merged, extra, callback)
   },
 
@@ -2113,6 +2265,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     this._hubHistoryRevealBlockedUntil = Date.now() + 800
     this._hubFullTimeline = full
     this._hubEntryBoundaryMs = Date.now()
+    this._hubDismissedInfoKeys = new Set(readHubDismissedInfoKeys())
     this._hubWindowStartKey = entryWindow.visible[0]?.msgKey || ''
     this._hubDeferredHistory = entryWindow.deferred
     this._publishHubMessages(full, extra, () => {
@@ -2142,8 +2295,10 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     if (
       this._measuredMsgListViewportPx > 0
       && Math.abs(chromePx - this._measuredHubChromePx) > 1
+      && !this._isComposerKeyboardSettling()
     ) {
       this._measuredMsgListViewportPx = 0
+      this._preKeyboardMsgListViewportPx = 0
     }
     const { msgListBaseHeightPx: baseH } = computeMsgListHeights(
       win,
@@ -2155,9 +2310,11 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       hubFunctionCardCount,
     )
     const kb = merged.keyboardBottom || 0
-    const measuredBase = this._measuredMsgListViewportPx > 0
-      ? this._measuredMsgListViewportPx
-      : baseH
+    const measuredBase = kb <= 0 && this._isComposerKeyboardSettling() && this._preKeyboardMsgListViewportPx > 0
+      ? this._preKeyboardMsgListViewportPx
+      : this._measuredMsgListViewportPx > 0
+        ? this._measuredMsgListViewportPx
+        : baseH
     return {
       msgListBaseHeightPx: measuredBase,
       msgListHeightPx: kb > 0 ? Math.max(100, measuredBase - kb) : measuredBase,
@@ -2248,9 +2405,30 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
               Math.floor(Math.min(availableHeight, Math.max(1, contentHeight))),
             )
           const keyboardBottom = this.data.keyboardBottom || 0
+          const keyboardSettling = this._isComposerKeyboardSettling()
+          if (keyboardSettling) {
+            // 键盘动画未结束时只跟着输入栏校正列表高度，绝不改静息基准。
+            if (keyboardBottom > 0) {
+              const nextHeight = Math.max(100, measuredHeight)
+              if (Math.abs(nextHeight - this.data.msgListHeightPx) > 1) {
+                this.setData({ msgListHeightPx: nextHeight })
+              }
+            }
+            return
+          }
+          const restBaseline = this._preKeyboardMsgListViewportPx > 0
+            ? this._preKeyboardMsgListViewportPx
+            : this.data.msgListBaseHeightPx
+          // 收起后视口若仍偏矮，保留弹起前的高度，否则输入栏下方会留下一条空白。
+          if (restBaseline > 0 && measuredHeight + 32 < restBaseline) {
+            return
+          }
           if (keyboardBottom === 0) {
             this._measuredMsgListViewportPx = measuredHeight
             this._measuredHubChromePx = computeHubChromePx(this.data)
+            if (this._preKeyboardMsgListViewportPx > 0) {
+              this._preKeyboardMsgListViewportPx = measuredHeight
+            }
           }
           const nextBase = keyboardBottom > 0
             ? this.data.msgListBaseHeightPx
@@ -2287,6 +2465,11 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
 
   startGenerationProgressSubscription() {
     if (this.data.type !== 'genie' || this.data.genieChatNeedLogin || !getAccessToken()) return
+    if (!this._generationProgressPollTimer) {
+      this._generationProgressPollTimer = setInterval(() => {
+        void this._pollActiveGenerationTasks()
+      }, 8000) as unknown as number
+    }
     this._requestGenerationProgressSync()
     if (!this._unsubscribeTaskRealtime) {
       this._unsubscribeTaskRealtime = taskRealtimeManager.onSyncRequired((signal: TaskSyncSignal) => {
@@ -2316,10 +2499,15 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     if (!event || !event.serviceDomain) return true
     return event.serviceDomain === 'deep_research' ||
       event.serviceDomain === 'skin_diary' ||
-      event.serviceDomain === 'skincare_cabinet'
+      event.serviceDomain === 'skincare_cabinet' ||
+      event.serviceDomain === 'skinvault'
   },
 
   stopGenerationProgressSubscription() {
+    if (this._generationProgressPollTimer) {
+      clearInterval(this._generationProgressPollTimer)
+      this._generationProgressPollTimer = 0
+    }
     if (this._unsubscribeTaskRealtime) {
       this._unsubscribeTaskRealtime()
       this._unsubscribeTaskRealtime = null
@@ -2338,7 +2526,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     if (!this._taskSyncGate) {
       this._taskSyncGate = createDeferredTaskSync({
         isBlocked: () => Boolean(
-          this.data.genieSending || this._activeSseTask || this._activeAiStream,
+          this.data.genieSending || this._activeSseTask || this._activeAiStream || this._historyLoadInFlight,
         ),
         refresh: async (request) => {
           if (this._isUnloading || !this._pageVisible || this.data.type !== 'genie') return
@@ -2354,6 +2542,13 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   },
 
   _requestGenerationProgressSync(taskId?: string) {
+    if (taskId) {
+      // 单任务快照只合并卡片，不重拉聊天消息；流式回复中也应即时更新。
+      void this.refreshGenerationProgressTask(taskId).catch((error: unknown) => {
+        console.warn('[chat-detail][generation-progress] task sync failed', error)
+      })
+      return
+    }
     void this._ensureTaskSyncGate().request(taskId).catch((error: unknown) => {
       console.warn('[chat-detail][generation-progress] deferred task sync failed', error)
     })
@@ -2429,14 +2624,88 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     }
   },
 
+  _collectGenerationTaskIds(messages?: ChatMessage[]): Set<string> {
+    const ids = new Set(this._generationRestoreTaskIds)
+    for (const card of this.data.generationProgressCards || []) {
+      if (card.taskId && !['completed', 'failed', 'cancelled'].includes(card.status || '')) ids.add(card.taskId)
+    }
+    for (const message of messages || this._hubWorkingMessages()) {
+      const card = message.hubFunctionCard
+      if (card?.cardKind === 'task' && !card.failed
+        && ['deep-report', 'skin-diary', 'skincare-cabinet'].includes(card.sourceKind)) {
+        const id = hubProcessTaskId(card)
+        if (id) ids.add(id)
+      }
+    }
+    return ids
+  },
+
+  async _restoreGenerationTaskCards(taskIds: Set<string>, snapshots: Array<{
+    taskId?: string; card?: Record<string, unknown>; createdAt?: string; updatedAt?: string; status?: string
+  }>) {
+    const accountId = getStoredUserId()
+    const seq = this._generationProgressRequestSeq
+    const byId = new Map(snapshots.filter((task) => task.taskId).map((task) => [task.taskId!, task]))
+    const ids = new Set([...taskIds, ...byId.keys()])
+    const outcomes = await Promise.allSettled(Array.from(ids, async (id) => {
+      const snapshot = byId.get(id)
+      // 列表快照与原任务 ID 相同时可直接复用；否则查原任务，不用最新任务替代。
+      const view = mapServerFunctionCard(snapshot?.card)
+      const task = view?.taskId === id ? snapshot : await TaskApi.get(id,
+        { showLoading: false, showError: false }).then((res) => res.code === 0 ? res.data : null)
+      return { id, task }
+    }))
+    if (this._isUnloading || accountId !== getStoredUserId() || seq !== this._generationProgressRequestSeq) return
+    for (const outcome of outcomes) {
+      if (outcome.status !== 'fulfilled') continue
+      const { id, task } = outcome.value
+      if (!task || task.taskId !== id) continue
+      const view = mapServerFunctionCard(task.card)
+      if (!view || view.taskId !== id) continue
+      this._rememberServerHubCard({ ...view,
+        occurredAtMs: parseSendTimeMs(task.updatedAt || task.createdAt) || view.occurredAtMs,
+      })
+      if (view.cardKind === 'result' || ['failed', 'cancelled'].includes(task.status || '')) {
+        this._generationRestoreTaskIds.delete(id)
+      } else this._generationRestoreTaskIds.add(id)
+    }
+  },
+
+  async _pollActiveGenerationTasks() {
+    if (this._generationProgressPollBusy || !this._pageVisible || this._isUnloading
+      || this.data.type !== 'genie' || this.data.genieChatNeedLogin || !getAccessToken()) return
+    const ids = this._collectGenerationTaskIds()
+    if (!ids.size) return
+    this._generationProgressPollBusy = true
+    try {
+      // 单任务合并不会覆盖正在输出的文字，不受整段流式回复的同步闸门阻塞。
+      await Promise.allSettled(Array.from(ids, (id) => this.refreshGenerationProgressTask(id)))
+    } finally {
+      this._generationProgressPollBusy = false
+    }
+  },
+
   async refreshGenerationProgressTask(taskId: string) {
+    const accountId = getStoredUserId()
+    const requestSeq = this._generationProgressRequestSeq
     const response = await TaskApi.get(taskId, { showLoading: false, showError: false })
+    if (this._isUnloading || !this._pageVisible || accountId !== getStoredUserId()
+      || requestSeq !== this._generationProgressRequestSeq) return
     const task = response.code === 0 ? response.data : null
     if (!task) return
 
-    const kind: GenerationProgressKind | '' = task.taskType === 'skin_diary'
+    // HotGo 已保存标准卡片，直接合并可恢复没有本地进度卡的已完成任务。
+    const authoritativeCard = mapServerFunctionCard(task.card)
+    if (authoritativeCard && authoritativeCard.taskId === task.taskId) {
+      this._applyServerFunctionCard(task.card, parseSendTimeMs(task.updatedAt || task.createdAt) || 0)
+      if (authoritativeCard.cardKind === 'result' || ['failed', 'cancelled'].includes(task.status)) {
+        this._generationRestoreTaskIds.delete(taskId)
+      }
+    }
+
+    const kind: GenerationProgressKind | '' = task.taskType === 'skin_diary' || task.taskType === 'skin_diary_generation'
       ? 'skin-diary'
-      : task.taskType === 'skincare_cabinet'
+      : task.taskType === 'skincare_cabinet' || task.taskType === 'cabinet_product_research'
         ? 'skincare-cabinet'
         : task.taskType === 'deep_report' || task.taskType === 'deep_research'
           ? 'deep-report'
@@ -2571,15 +2840,18 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   async refreshGenerationProgressCards() {
     void this.refreshPreparation()
     if (this.data.type !== 'genie' || this.data.genieChatNeedLogin || !getAccessToken()) return
-    if (this.data.genieSending || this._activeSseTask || this._activeAiStream) {
+    if (this.data.genieSending || this._activeSseTask || this._activeAiStream || this._historyLoadInFlight) {
       this._requestGenerationProgressSync()
       return
     }
+    const accountId = getStoredUserId()
     const seq = ++this._generationProgressRequestSeq
     try {
       const currentCards = this.data.generationProgressCards || []
+      const originalTaskIds = this._collectGenerationTaskIds()
+      this._generationRestoreTaskIds = originalTaskIds
       const currentDeepCard = currentCards.find((item) => item.kind === 'deep-report')
-      const [deepResult, skinResult, cabinetResult] = await Promise.all([
+      const [deepResult, skinResult, cabinetResult, cabinetAgentResult] = await Promise.all([
         DeepReportApi.getProgress({ showLoading: false, showError: false })
           .then((res) => ({ ok: true as const, res }))
           .catch((err) => ({ ok: false as const, err })),
@@ -2589,8 +2861,11 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
         TaskApi.getLatestForType('skincare_cabinet')
           .then((res) => ({ ok: true as const, res }))
           .catch((err) => ({ ok: false as const, err })),
+        TaskApi.getLatestForType('cabinet_product_research')
+          .then((res) => ({ ok: true as const, res }))
+          .catch((err) => ({ ok: false as const, err })),
       ])
-      if (seq !== this._generationProgressRequestSeq) return
+      if (seq !== this._generationProgressRequestSeq || accountId !== getStoredUserId()) return
       if (this.data.type !== 'genie' || this.data.genieChatNeedLogin || !getAccessToken()) return
       if (!deepResult.ok) {
         console.warn('[chat-detail][generation-progress] refresh deep report failed', deepResult.err)
@@ -2601,9 +2876,26 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       if (!cabinetResult.ok) {
         console.warn('[chat-detail][generation-progress] refresh skincare cabinet failed', cabinetResult.err)
       }
+      if (!cabinetAgentResult.ok) {
+        console.warn('[chat-detail][generation-progress] refresh agent cabinet research failed', cabinetAgentResult.err)
+      }
       const deepProgress = deepResult.ok && deepResult.res.code === 0 ? deepResult.res.data : null
       const skinProgress = skinResult.ok && skinResult.res.code === 0 ? skinResult.res.data : null
-      const cabinetTask = cabinetResult.ok && cabinetResult.res.code === 0 ? cabinetResult.res.data : null
+      const cabinetCandidates = [
+        cabinetResult.ok && cabinetResult.res.code === 0 ? cabinetResult.res.data : null,
+        cabinetAgentResult.ok && cabinetAgentResult.res.code === 0 ? cabinetAgentResult.res.data : null,
+      ].filter((task): task is NonNullable<typeof task> => Boolean(task))
+      const chatTaskIds = new Set(this._hubWorkingMessages().flatMap((message) => [
+        message.hubResultCard?.taskId || '',
+        message.hubFunctionCard ? hubProcessTaskId(message.hubFunctionCard) : '',
+      ]).filter(Boolean))
+      const cabinetTask = cabinetCandidates.find((task) => originalTaskIds.has(task.taskId) || chatTaskIds.has(task.taskId))
+        || cabinetCandidates.sort((left, right) => (
+          Date.parse(right.updatedAt || right.createdAt || '') || 0
+        ) - (Date.parse(left.updatedAt || left.createdAt || '') || 0))[0] || null
+      await this._restoreGenerationTaskCards(originalTaskIds,
+        [deepProgress, skinProgress, ...cabinetCandidates].filter((task): task is NonNullable<typeof task> => Boolean(task)))
+      if (seq !== this._generationProgressRequestSeq || accountId !== getStoredUserId()) return
       let skinLatest: SkinDiaryRespVO | null = null
       let skinLatestFailed = false
       const skinStillRunning = Boolean(
@@ -2614,7 +2906,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       if (!skinProgress || skinStillRunning) {
         try {
           const skinLatestResp = await SkinDiaryApi.getLatest({ showLoading: false, showError: false })
-          if (seq !== this._generationProgressRequestSeq) return
+          if (seq !== this._generationProgressRequestSeq || accountId !== getStoredUserId()) return
           if (this.data.type !== 'genie' || this.data.genieChatNeedLogin || !getAccessToken()) return
           skinLatest = skinLatestResp.code === 0 ? skinLatestResp.data : null
         } catch (err) {
@@ -2622,6 +2914,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
           console.warn('[chat-detail][generation-progress] refresh skin diary latest failed', err)
         }
       }
+      if (seq !== this._generationProgressRequestSeq || accountId !== getStoredUserId()) return
       const completedFromLatest = buildCompletedSkinProgressFromLatest(skinLatest)
       const latestBeatTask = (() => {
         if (!completedFromLatest || !skinLatest?.analyzedAt || !skinProgress) return false
@@ -2757,6 +3050,10 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
 
   onUnload() {
     this._isUnloading = true
+    if (this._hardwareAppHideHandler) {
+      wx.offAppHide(this._hardwareAppHideHandler)
+      this._hardwareAppHideHandler = null
+    }
     if (this._hubTabBarMeasureTimer) {
       clearTimeout(this._hubTabBarMeasureTimer)
       this._hubTabBarMeasureTimer = 0
@@ -2887,8 +3184,11 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
    * 若此前仅在 chat 首页而未写入 sessionId，会先 listSessions 再拉历史。
    */
   async loadChatHistoryForGenie() {
+    this._syncChatAccount()
     console.log('开始拉取历史记录')
     const loadStartedAt = Date.now()
+    const loadAccountId = String(getStoredUserId() || '')
+    const accountVersion = this._chatAccountVersion
     const loadPromise = (async () => {
       try {
         // 1) 先渲染本地缓存（若有）：首屏秒开，随后后台并行刷新
@@ -2934,6 +3234,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
             { pageNo: 1, pageSize: 10, type: 0 },
             { showLoading: false, showError: false, auth: true },
           )
+          if (loadAccountId !== String(getStoredUserId() || '') || accountVersion !== this._chatAccountVersion) return
           if (listRes.code === 0 && listRes.data?.list?.length) {
             const first = listRes.data.list.find((x) => x.sessionId)
             sessionId = first?.sessionId || ''
@@ -2964,12 +3265,10 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
             { sessionId, pageNo: 1, pageSize: 40 },
             { showLoading: false, showError: false, auth: true },
           ),
-          this.data.fromHub
-            ? Promise.resolve({ ok: true as const, sessionFound: false, sessionId: '', messages: [] as ChatMessage[], msgKeys: new Set<string>() })
-            : this._fetchHardwareDialogueHistory(),
+          this._fetchHardwareDialogueHistory(),
         ])
 
-        if (this._isUnloading) return
+        if (this._isUnloading || loadAccountId !== String(getStoredUserId() || '') || accountVersion !== this._chatAccountVersion) return
 
         // 若在本次拉取后开始了 App/Hardware 流式，旧历史不得覆盖实时气泡。
         if (
@@ -3009,17 +3308,19 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
           return
         }
 
+        if (hwRes.ok) this._adoptHardwareSegments(hwRes)
         const hardwareMessages =
           hwRes.ok && hwRes.sessionFound ? hwRes.messages : []
-        this._hardwareSessionId = hwRes.ok && hwRes.sessionFound ? hwRes.sessionId : ''
+        if (hwRes.ok && hwRes.sessionFound && hwRes.sessionId) this._hardwareSessionId = hwRes.sessionId
         const hwMsgKeys = new Set<string>()
         for (const m of hardwareMessages) {
           if (m.msgKey) hwMsgKeys.add(m.msgKey)
         }
-        this._hardwareMsgKeys = hwMsgKeys
+        if (!this._hardwarePendingTurn) this._hardwareMsgKeys = hwMsgKeys
         this._hubHistoryTotal = total
         this._hubAppHistoryOldestMs = Math.min(...appMessages.map((item) => item.sentAtMs || Infinity))
         const merged = sortConversationByTime([...appMessages, ...hardwareMessages])
+        this._generationRestoreTaskIds = this._collectGenerationTaskIds(merged)
         const messages = this.data.fromHub
           ? this._withHubResultMessages(merged)
           : withTimeDividers(
@@ -3038,7 +3339,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
           void this.refreshPreparation()
         } else {
           this.setData({
-            messages,
+            messages: withTimeDividers(this._composeHardwareMessages(stripTimeMessages(messages))),
             historyLoading: false,
             historyPageNo: 1,
             hasMoreHistory: 1 * 40 < total,
@@ -3053,6 +3354,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
         }, 600)
         this._tryConsumeSkincareRecognizePendingImage()
       } catch (e) {
+        if (loadAccountId !== String(getStoredUserId() || '') || accountVersion !== this._chatAccountVersion) return
         console.error('[chat-detail] loadChatHistoryForGenie 异常', e)
         this.setData({ historyLoading: false }, () => {
           this._scheduleMessageListViewportSync(0)
@@ -3069,10 +3371,11 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
         this._historyLoadInFlight = null
         // 首次加载期间到达的实时消息（闸门处于 blocked）：加载完成后补一次增量同步
         this._flushRealtimeMessageSync()
+        this._flushGenerationProgressSync()
         // 加载期间硬件流式结束被跳过的刷新：补刷一次，拉取最新硬件消息
         if (this._hardwareRefreshQueued) {
           this._hardwareRefreshQueued = false
-          void this.refreshHardwareMessagesInGenie(!this.data.fromHub)
+          void this.refreshHardwareMessagesInGenie(true)
         }
       }
     }
@@ -3149,6 +3452,9 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   async _revealHubHistoryDay(target = '', requestedDay = 0) {
     if (this._loadingMoreLock || this.data.historyLoading) return
     this._loadingMoreLock = true
+    // 普通上拉保留原有消息位置；指定摘要时定位对应的消息。
+    const previousKeys = stripTimeMessages(this.data.messages as ChatMessage[])
+      .map((item) => item.msgKey).filter(Boolean)
     const requestId = ++this._hubHistoryRequestId
     this.setData({ loadingMoreHistory: true })
     try {
@@ -3158,10 +3464,17 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       while (!this._isUnloading && requestId === this._hubHistoryRequestId) {
         const full = this._hubWorkingMessages()
         const found = target ? full.find((item) => item.msgKey === target) : null
-        day = requestedDay || (target ? historyDayStart(found?.sentAtMs) : previousHistoryDay(full, before))
+        day = requestedDay || (target ? historyDayStart(found?.sentAtMs)
+          : previousHistoryDay([...full, ...this._hardwareHistoryDayMessages()], before))
         const oldest = this._hubAppHistoryOldestMs
         if (hasAppMore() && (!day || oldest >= day)) {
           await this._fetchHubHistoryPage()
+          continue
+        }
+        const hardwareOldest = Math.min(...this._hardwareSegments
+          .map((segment) => Date.parse(segment.startedAt)).filter((ms) => Number.isFinite(ms) && ms > 0))
+        if (this._hardwareSegmentsMore && (!day || hardwareOldest >= day)) {
+          if (!await this._fetchHardwareSegmentsPage()) return
           continue
         }
         const mirror = this._hubMirrorHistory
@@ -3181,17 +3494,19 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       this._hubHistoryEndMs = Infinity
       this._publishHubMessages(this._hubWorkingMessages(), { scrollToId: '' }, () => {
         const visible = this.data.messages as ChatMessage[]
-        // 上拉：停在新窗口开头，让更早的对话出现在顶部、后面的对话把屏幕填满。
-        // 若滚回首屏锚点，新历史在可视区上方，首屏那几条顶在上面，下面就是整屏空白。
-        // 展开指定消息：才滚到目标，后面的对话仍留在下面。
-        let scrollIndex = 0
+        let scrollIndex = -1
         if (target) {
           scrollIndex = Math.max(0, visible.findIndex((item) => item.msgKey === target))
         } else if (requestedDay) {
           const hardwareKey = visible.find((item) => this._hardwareMsgKeys.has(item.msgKey || ''))?.msgKey
           scrollIndex = Math.max(0, visible.findIndex((item) => item.msgKey === hardwareKey))
+        } else {
+          for (const key of previousKeys) {
+            scrollIndex = visible.findIndex((item) => item.msgKey === key)
+            if (scrollIndex >= 0) break
+          }
         }
-        this.setData({ scrollToId: `msg-${scrollIndex}` })
+        if (scrollIndex >= 0) this.setData({ scrollToId: `msg-${scrollIndex}` })
       })
     } catch (error) {
       if (requestId === this._hubHistoryRequestId && !this._isUnloading) {
@@ -3302,7 +3617,53 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     void this.applySkinAnalysisFromImage(path, '', undefined)
   },
 
+  /** tab 页会跨登录复用；账号改变时先清空内存，再读取新账号历史。 */
+  _syncChatAccount() {
+    const accountId = getAccessToken() ? String(getStoredUserId() || '') : ''
+    if (accountId === this._chatAccountId) return
+    this._chatAccountId = accountId
+    ++this._chatAccountVersion
+    ++this._hubHistoryRequestId
+    this.stopGenerationProgressSubscription()
+    this._teardownRealtimeListeners()
+    this._activeAiStream?.destroy()
+    this._activeAiStream = null
+    try { this._activeSseTask?.abort() } catch { /* 请求可能已经结束。 */ }
+    this._activeSseTask = null
+    this._resetHardwarePeriods()
+    this._historyLoadInFlight = null
+    this._historySessionId = ''
+    this._serverHubCards = []
+    this._generationRestoreTaskIds = new Set<string>()
+    this._liveDecisionCardTimes = {}
+    this._generationProgressDisplayTargets = {}
+    this._hubFullTimeline = []
+    this._hubDeferredHistory = []
+    this._hubWindowStartKey = ''
+    this._hubViewingHistory = false
+    this._hubHistoryStartMs = 0
+    this._hubHistoryEndMs = Infinity
+    this._hubHistoryTotal = 0
+    this._hubMirrorHistory = null
+    this._hubKeepRoundOnReturn = false
+    this._hubNeedsRebootstrap = true
+    this._hubPreambleDismissed = false
+    this._hubDismissedInfoKeys = new Set(readHubDismissedInfoKeys())
+    this._hubEntryBoundaryMs = Date.now()
+    this._photoCompactOverrides = {}
+    this.setData({
+      messages: [], generationProgressCards: [], hubFunctionCards: [],
+      hubPreamble: null, hubPreviousRound: null, hubHardwareHandoff: null,
+      hubReadyResultVisible: false,
+      hubViewingHistory: false, historyPageNo: 1, hasMoreHistory: false,
+      loadingMoreHistory: false, genieChatNeedLogin: true, historyLoading: false,
+      genieSending: false, genieAwaitingFirstVisibleToken: false,
+      inputValue: '', inputCanSend: false, pendingImages: [], pendingPhotoPath: '',
+    })
+  },
+
   onShow() {
+    if (this.data.type === 'genie') this._syncChatAccount()
     const alreadyVisible = this._pageVisible
     this._pageVisible = true
     this._isUnloading = false
@@ -3318,6 +3679,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   },
 
   _runOnShowSetup(alreadyVisible: boolean) {
+    if (this.data.type === 'genie') this._syncChatAccount()
     if (!alreadyVisible && this.data.preparation?.count !== 2) this.collapsePreparation()
     void this.refreshPreparation()
     if (asHubTab) {
@@ -3328,6 +3690,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     if (this.data.type === 'genie') {
       const loggedIn = Boolean(getAccessToken())
       if (!loggedIn) {
+        this._resetHardwarePeriods()
         this.stopGenerationProgressSubscription()
         this._hubFullTimeline = []
         this._hubWindowStartKey = ''
@@ -3352,19 +3715,28 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
           ...this._msgListHeightsDataForInputStrip(this.data.pendingImages.length > 0, hasGenerationProgress),
         })
         this.startGenerationProgressSubscription()
-        let preserveScrollOnHistoryRefresh = false
+        let preserveScrollOnHistoryRefresh = Boolean(this.data.fromHub && this._hubKeepRoundOnReturn)
         if (this.data.fromHub) {
           const returned = consumeHubTempReturn()
           if (returned) {
             preserveScrollOnHistoryRefresh = true
             void this.refreshGenerationProgressCards()
           }
-          if (!alreadyVisible && !this.data.genieSending && !this._activeSseTask && !this._activeAiStream) {
+          // 首次进入仍走进页引导。从其他页面回来时页面实例还在，
+          // 不再清空历史窗口，也不再生成一张新的前置信息卡。
+          if (
+            !this._hubKeepRoundOnReturn
+            && !alreadyVisible
+            && !this.data.genieSending
+            && !this._activeSseTask
+            && !this._activeAiStream
+          ) {
             this._hubViewingHistory = false
             this._hubHistoryStartMs = 0
             this._hubHistoryEndMs = Infinity
             void this.refreshHubBootstrap()
           }
+          this._hubKeepRoundOnReturn = true
         }
         if (this.data.fromHub && (wasNeedLogin || this._hubNeedsRebootstrap)) {
           if (!this.data.genieSending && !this._activeSseTask && !this._activeAiStream) {
@@ -3372,6 +3744,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
             this._hubHistoryStartMs = 0
             this._hubHistoryEndMs = Infinity
             this._hubEntryBoundaryMs = Date.now()
+            this._hubDismissedInfoKeys = new Set(readHubDismissedInfoKeys())
             this._hubPreambleDismissed = false
           }
           this._hubNeedsRebootstrap = false
@@ -3446,6 +3819,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
             String(event.sessionId || '') === String(this._hardwareSessionId))
               ? 'hardware'
               : 'app'
+          if (scope === 'hardware' && event?.sessionId) this._hardwareSessionId = String(event.sessionId)
           this._requestRealtimeMessageSync(scope)
         })
         if (!this._unsubscribeChunk) {
@@ -3458,7 +3832,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       this._flushRealtimeMessageSync()
       // 中枢首屏只展示镜端承接摘要，不把整段逐字稿灌进来。
       // 非中枢页，或镜端仍在说话时，才补刷硬件历史。
-      void this.refreshHardwareMessagesInGenie(!this.data.fromHub)
+      void this.refreshHardwareMessagesInGenie(true)
     }
   },
 
@@ -3492,6 +3866,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   _requestRealtimeMessageSync(scope: 'app' | 'hardware' = 'app') {
     if (scope === 'hardware') {
       this._syncHardwarePending = true
+      this._hardwareShowLatestOnRefresh = true
     } else {
       this._syncAppPending = true
     }
@@ -3518,11 +3893,10 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
 
   /** 硬件对话流式 chunk → 在魔镜精灵页底部追加/更新 AI 气泡 */
   _handleHardwareChunk(chunk: MessageChunkEvent) {
-    if (this._isUnloading || this.data.type !== 'genie') return
+    if (this._isUnloading || !this._pageVisible || this.data.type !== 'genie') return
     const sessionId = chunk.sessionId
     if (!sessionId) return
-    if (this._hardwareSessionId && sessionId !== this._hardwareSessionId) return
-    if (!this._hardwareSessionId) this._hardwareSessionId = sessionId
+    this._hardwareSessionId = sessionId
 
     const turnId = String(chunk.ingressId || '').trim() || 'live'
     if (turnId !== 'live' && this._hardwareSettledIngressIds.has(turnId)) return
@@ -3533,6 +3907,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       this._hardwareLastSeqByIngress[turnId] = seq
     }
 
+    this._hardwareCollapseOnConfirm = false
     const incomingIngress = String(chunk.ingressId || '')
     if (
       this._hardwarePendingTurn &&
@@ -3540,23 +3915,37 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       this._hardwarePendingTurn.ingressId &&
       this._hardwarePendingTurn.ingressId !== incomingIngress
     ) {
+      this._retainHardwareLiveTurn()
       this._hardwareStreamText = ''
       this._hardwareUserText = ''
       this._streamingHardwareKey = ''
+      this._hardwarePendingTurn = null
+      this._hardwareLiveTurnId = ''
+      this._hardwareLiveMessages = []
+      void this.refreshHardwareMessagesInGenie(true)
     }
 
     const chunkText = String(chunk.text || '')
     // Some final/status notifications carry no text.  They confirm state but
     // are not a reply, so rendering an AI placeholder here leaves a lone star
     // icon in the conversation.
-    if (!chunkText.trim() && !this._hardwareStreamText.trim()) return
+    if (!chunkText.trim() && !this._hardwareStreamText.trim()) {
+      if (chunk.final && chunk.persisted !== false) this._requestRealtimeMessageSync('hardware')
+      return
+    }
 
+    if (!this._hardwarePendingTurn) {
+      this._retainHardwareLiveTurn()
+      this._hardwareLiveTurnId = ''
+    }
+    this._beginHardwarePageConversation()
     this._hardwareAwaitingPersistence = true
     this._hardwareLastChunkAt = Date.now()
     this._hardwareStreamText += chunkText
     if (chunk.userText && !this._hardwareUserText) {
       this._hardwareUserText = chunk.userText
     }
+    const startingTurn = !this._hardwarePendingTurn
     let pendingTurn = this._hardwarePendingTurn
     if (!pendingTurn) {
       pendingTurn = {
@@ -3566,6 +3955,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
         userText: String(chunk.userText || ''),
         assistantText: '',
         startedAt: this._hardwareLastChunkAt,
+        previousTurnId: this._hardwareSegments.find((item) => item.sessionId === sessionId)?.latestTurnId,
       }
       this._hardwarePendingTurn = pendingTurn
     }
@@ -3576,15 +3966,8 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     const parts = splitChatHistoryAiToBubbleTexts(this._hardwareStreamText)
     const prefix = `hw-turn-${turnId}`
     const startedAt = pendingTurn.startedAt
-    const base = (this.data.fromHub ? this._hubWorkingMessages() : (this.data.messages as ChatMessage[])).filter((m) => {
-      if (!m.msgKey) return true
-      return !isTempHardwareKey(m.msgKey)
-    })
-    const merged: ChatMessage[] = [...base]
-    const persistedKeys = new Set(
-      Array.from(this._hardwareMsgKeys).filter((key) => !isTempHardwareKey(key)),
-    )
-    this._hardwareMsgKeys = persistedKeys
+    const merged: ChatMessage[] = []
+    this._hardwareMsgKeys = new Set<string>()
     if (this._hardwareUserText) {
       const userKey = `${prefix}-user`
       this._hardwareMsgKeys.add(userKey)
@@ -3625,16 +4008,12 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
         })
       })
     }
-    const sorted = sortConversationByTime(merged)
-    const messages = withTimeDividers(
-      enrichAiBubbleFlags(sorted, { genieSending: false }),
-    )
-    this.setData({
-      messages,
-      scrollToId: this.data.fromHub ? 'msg-list-tail-anchor' : `msg-${messages.length - 1}`,
-    }, () => {
-      this._scheduleMessageListViewportSync(0)
+    this._hardwareLiveMessages = merged
+    this._setMessages(this.data.fromHub ? this._hubWorkingMessages() : this.data.messages as ChatMessage[], {
+      scrollToId: this.data.fromHub ? 'msg-list-tail-anchor' : '',
     })
+    if (startingTurn) void this.refreshHardwareMessagesInGenie(true)
+    if (chunk.final && chunk.persisted !== false) this._requestRealtimeMessageSync('hardware')
     if (chunk.final) {
       this._hardwareStreamText = ''
       this._streamingHardwareKey = ''
@@ -3643,107 +4022,276 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   },
 
   /**
-   * 拉取最新硬件会话历史（type=1），返回正序消息与 msgKey 集合。
-   * 供首次全量加载（与 App 历史并行）与停留期间的增量替换共用。
+   * 硬件历史展示独立于 App 时间轴，退出重进恢复折叠状态。
+   * 时段元数据、用户展开的原文和本次停留期间的实时轮次分别维护。
    */
-  async _fetchHardwareDialogueHistory(): Promise<HardwareHistoryFetchResult> {
-    const empty = (ok: boolean, sessionFound = false): HardwareHistoryFetchResult => ({
-      ok,
-      sessionFound,
-      sessionId: '',
-      messages: [] as ChatMessage[],
-      msgKeys: new Set<string>(),
-    })
-    if (!getAccessToken()) return empty(false)
-    try {
-      const listRes = await ChatApi.listSessions(
-        { pageNo: 1, pageSize: 5, type: 1 },
-        { showLoading: false, showError: false, auth: true },
-      )
-      const sessions = (listRes.data?.list || []).filter(
-        (s: { sessionId?: string }) => s.sessionId,
-      )
-      const target = sessions[0]
-      if (!target) return empty(true)
-      const sessionId = String(target.sessionId)
-      const histRes = await ChatApi.getHistory(
-        { sessionId, pageNo: 1, pageSize: 200 },
-        { showLoading: false, showError: false, auth: true },
-      )
-      const chronological = (histRes.data?.list || []).slice().reverse()
-      const hwMessages = mapHistoryVosToMessages(chronological)
-      const msgKeys = new Set<string>()
-      for (const m of hwMessages) {
-        if (m.msgKey) msgKeys.add(m.msgKey)
-      }
-      return { ok: true, sessionFound: true, sessionId, messages: hwMessages, msgKeys }
-    } catch (error) {
-      console.error('[chat-detail] _fetchHardwareDialogueHistory', error)
-      return empty(false)
+  _resetHardwarePeriods() {
+    this._hardwareSegments = []
+    this._hardwareSegmentExpanded = new Set<string>()
+    this._hardwareSegmentMessages = {}
+    this._hardwareSegmentCursors = {}
+    this._hardwareSegmentLoading = new Set<string>()
+    this._hardwareSegmentsCursor = ''
+    this._hardwareSegmentsMore = false
+    this._hardwareLiveMessages = []
+    this._hardwareLiveTurnId = ''
+    this._hardwareRetainedMessages = []
+    this._hardwarePageBaseline = null
+    this._hardwareLiveSegmentIds = new Set<string>()
+    this._hardwareShowLatestOnRefresh = false
+    this._hardwareRefreshGuard.invalidate()
+    this._hardwarePendingTurn = null
+    this._hardwareAwaitingPersistence = false
+    this._hardwareStreamText = ''
+    this._hardwareUserText = ''
+    this._hardwareLastChunkAt = 0
+    this._hardwareSettledIngressIds = new Set<string>()
+    this._hardwareLastSeqByIngress = {}
+    this._hardwareCollapseOnConfirm = false
+    this._hardwareAccountId = String(getStoredUserId() || '')
+    this._hardwareSessionId = ''
+    this._hardwareMsgKeys = new Set<string>()
+  },
+
+  _adoptHardwareSegments(res: HardwareHistoryFetchResult, append = false) {
+    const incoming = res.segments || []
+    const overlaps = incoming.some((item) => this._hardwareSegments.some((old) => old.segmentId === item.segmentId))
+    const oldest = incoming[incoming.length - 1]
+    const old = append ? this._hardwareSegments : res.hasMore && oldest
+      ? this._hardwareSegments.filter((item) => Date.parse(item.startedAt) < Date.parse(oldest.startedAt)
+        || (item.startedAt === oldest.startedAt && item.segmentId < oldest.segmentId))
+      : []
+    const byId = new Map(old.map((segment) => [segment.segmentId, segment]))
+    incoming.forEach((segment) => byId.set(segment.segmentId, segment))
+    this._hardwareSegments = Array.from(byId.values()).sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))
+    if (append || !overlaps || !res.hasMore) {
+      this._hardwareSegmentsCursor = res.nextCursor || ''
+      this._hardwareSegmentsMore = Boolean(res.hasMore)
+    } else if (!res.hasMore) {
+      this._hardwareSegmentsCursor = ''
+      this._hardwareSegmentsMore = false
+    }
+    this.setData({ hardwareSegmentsMore: this._hardwareSegmentsMore })
+  },
+
+  _beginHardwarePageConversation() {
+    if (!this._hardwarePageBaseline) {
+      this._hardwarePageBaseline = new Map(this._hardwareSegments.map((segment) => [segment.segmentId, { ...segment }]))
     }
   },
 
-  /** 拉取最新硬件会话消息，整体替换魔镜精灵页底部的硬件消息区 */
-  async refreshHardwareMessagesInGenie(force = false) {
-    if (this._isUnloading || this.data.type !== 'genie' || !getAccessToken()) return
-    // App 流式进行中不追加硬件历史，避免把刚发出的临时气泡顶出可视区
-    if (this.data.genieSending || this._activeSseTask || this._activeAiStream) return
-    // 只有存在硬件活动（流式/待确认轮次/硬件事件强制刷新）时才追加硬件历史；
-    // 否则 App 消息同步会把整段硬件历史塞进 App 对话，导致临时气泡被顶出屏幕「消失」。
-    const hasHardwareActivity =
-      force ||
-      Boolean(this._hardwarePendingTurn) ||
-      this._hardwareAwaitingPersistence ||
-      this._hardwareLastChunkAt > 0 ||
-      Array.from(this._hardwareMsgKeys).some((key) => isTempHardwareKey(key))
-    if (!hasHardwareActivity) return
-    // 首次全量加载进行中时跳过：loadChatHistoryForGenie 已并行拉取并整体渲染；
-    // 若此时有流式刚结束（chunk.final），标记加载结束后补刷，避免覆盖掉刚流式出来的消息
-    if (this._historyLoadInFlight) {
-      this._hardwareRefreshQueued = true
+  _retainHardwareLiveTurn() {
+    const byKey = new Map(this._hardwareRetainedMessages.map((message) => [message.msgKey, message]))
+    this._hardwareLiveMessages.forEach((message) => byKey.set(message.msgKey, message))
+    this._hardwareRetainedMessages = Array.from(byKey.values())
+    this._hardwareLiveMessages = []
+  },
+
+  _hardwareHistoryView(segment: HardwareDialogueSegment) {
+    if (this._hardwareLiveSegmentIds.has(segment.segmentId)) {
+      const baseline = this._hardwarePageBaseline?.get(segment.segmentId)
+      return baseline ? hardwareSegmentHistoryView(baseline)
+        : { ...hardwareSegmentHistoryView(segment), messageCount: 0, roundCount: 0 }
+    }
+    return hardwareSegmentHistoryView(segment, this._hardwareLiveTurnId)
+  },
+
+  _hardwareHistoryDayMessages(): Array<{ sentAtMs: number }> {
+    return this._hardwareSegments
+      .map((segment) => this._hardwareHistoryView(segment))
+      .filter((view) => view.messageCount > 0)
+      .map((view) => ({ sentAtMs: Date.parse(view.startedAt) || 0 }))
+  },
+
+  _composeHardwareMessages(appMessages: ChatMessage[]): ChatMessage[] {
+    const rows = stripTimeMessages(appMessages).filter((item) => !isHardwarePresentationMessage(item))
+    const historyStartMs = this.data.fromHub
+      ? this._hubViewingHistory ? this._hubHistoryStartMs : Infinity
+      : 0
+    for (const segment of this._hardwareSegments) {
+      const view = this._hardwareHistoryView(segment)
+      if (!view.messageCount || (Date.parse(view.startedAt) || 0) < historyStartMs) continue
+      const expanded = this._hardwareSegmentExpanded.has(segment.segmentId)
+      let preview = String(view.preview || '').trim()
+      if (preview.startsWith(FIRST_TOKEN_CONTEXT_PREFIX)) preview = preview.slice(FIRST_TOKEN_CONTEXT_PREFIX.length).trimStart()
+      const parts = splitChatHistoryAiToBubbleTexts(preview)
+      preview = String(parts[parts.length - 1] || preview).trim()
+      rows.push({
+        role: 'hub_turn', msgKey: `${HARDWARE_SEGMENT_KEY_PREFIX}${segment.segmentId}`,
+        sentAtMs: Date.parse(view.startedAt) || 0, content: preview,
+        hardwareSegment: {
+          segmentId: segment.segmentId, title: '硬件对话', preview: preview.slice(0, 120),
+          timeLabel: formatHardwareSegmentTime(view.startedAt, view.endedAt, true),
+          roundLabel: view.roundCount ? `${view.roundCount}轮对话` : '对话记录',
+          expanded, loading: this._hardwareSegmentLoading.has(segment.segmentId),
+          more: Boolean(this._hardwareSegmentCursors[segment.segmentId]),
+        },
+      })
+      if (expanded) {
+        const history = (this._hardwareSegmentMessages[segment.segmentId] || [])
+          .filter((message) => !this._hardwareLiveTurnId || message.turnId !== this._hardwareLiveTurnId)
+          .filter((message) => !this._hardwareLiveSegmentIds.has(segment.segmentId)
+            || parseSendTimeMs(message.sendTime) <= Date.parse(view.endedAt))
+        rows.push(...mapHistoryVosToMessages(history))
+      }
+    }
+    rows.push(...this._hardwareRetainedMessages, ...this._hardwareLiveMessages)
+    return sortConversationByTime(rows)
+  },
+
+  async onHardwareSegmentToggle(e: { currentTarget: { dataset: { segmentId: string } } }) {
+    const id = String(e.currentTarget.dataset.segmentId || '')
+    if (!id) return
+    if (this._hardwareSegmentExpanded.has(id)) {
+      this._hardwareSegmentExpanded.delete(id)
+      this._setMessages(this.data.fromHub ? this._hubWorkingMessages() : this.data.messages as ChatMessage[])
       return
     }
+    this._hardwareSegmentExpanded.add(id)
+    this._setMessages(this.data.fromHub ? this._hubWorkingMessages() : this.data.messages as ChatMessage[])
+    await this._loadHardwareSegment(id, true)
+  },
+
+  async onHardwareSegmentMore(e: { currentTarget: { dataset: { segmentId: string } } }) {
+    await this._loadHardwareSegment(String(e.currentTarget.dataset.segmentId || ''))
+  },
+
+  async _loadHardwareSegment(id: string, refresh = false) {
+    const segment = this._hardwareSegments.find((item) => item.segmentId === id)
+    if (!segment || this._hardwareSegmentLoading.has(id)) return
+    const accountId = String(getStoredUserId() || '')
+    const liveId = this._hardwareLiveTurnId
+    const loadingSet = this._hardwareSegmentLoading
+    const expandedSet = this._hardwareSegmentExpanded
+    loadingSet.add(id)
+    this._setMessages(this.data.fromHub ? this._hubWorkingMessages() : this.data.messages as ChatMessage[])
+    try {
+      const targetCount = refresh ? Math.max(100, this._hardwareSegmentMessages[id]?.length || 0) : 0
+      let cursor = refresh ? '' : this._hardwareSegmentCursors[id] || ''
+      let accumulated = refresh ? [] as ChatMessageVO[] : (this._hardwareSegmentMessages[id] || []).slice()
+      do {
+        const res = await ChatApi.getHardwareSegmentMessages({ sessionId: segment.sessionId, segmentId: id,
+          after: cursor || undefined, excludeTurnId: liveId || undefined, pageSize: 100 })
+        if (res.code !== 0 || !res.data) throw new Error('HARDWARE_SEGMENT_UNAVAILABLE')
+        if (this._isUnloading || !this._pageVisible || accountId !== String(getStoredUserId() || '') ||
+            loadingSet !== this._hardwareSegmentLoading || expandedSet !== this._hardwareSegmentExpanded || liveId !== this._hardwareLiveTurnId) return
+        const byId = new Map(accumulated.map((message) => [message.messageId, message]))
+        res.data.messages.forEach((message) => byId.set(message.messageId, message))
+        accumulated = Array.from(byId.values())
+        const next = res.data.hasMore ? res.data.nextCursor : ''
+        if (next && next === cursor) throw new Error('HARDWARE_CURSOR_STALLED')
+        cursor = next
+      } while (refresh && cursor && accumulated.length < targetCount)
+      this._hardwareSegmentMessages[id] = accumulated
+      this._hardwareSegmentCursors[id] = cursor
+    } catch {
+      if (this._pageVisible && accountId === String(getStoredUserId() || '')) wx.showToast({ title: '对话加载失败，请点击重试', icon: 'none' })
+      // Keep the open card and enable retry without throwing away cached history.
+      if (!this._hardwareSegmentMessages[id]?.length) this._hardwareSegmentExpanded.delete(id)
+    } finally {
+      loadingSet.delete(id)
+      if (!this._isUnloading && this._pageVisible && accountId === String(getStoredUserId() || '')) {
+        this._setMessages(this.data.fromHub ? this._hubWorkingMessages() : this.data.messages as ChatMessage[])
+        if (liveId !== this._hardwareLiveTurnId && this._hardwareSegmentExpanded.has(id)) void this._loadHardwareSegment(id, true)
+      }
+    }
+  },
+
+  async _fetchHardwareSegmentsPage(): Promise<boolean> {
+    const cursor = this._hardwareSegmentsCursor
+    if (!cursor) return false
+    const accountId = String(getStoredUserId() || '')
+    const requestId = this._hubHistoryRequestId
+    const res = await ChatApi.listHardwareSegments({ before: cursor, pageSize: 20 })
+    if (this._isUnloading || !this._pageVisible || accountId !== String(getStoredUserId() || '')
+      || requestId !== this._hubHistoryRequestId || cursor !== this._hardwareSegmentsCursor) return false
+    if (res.code !== 0 || !res.data) throw new Error('HARDWARE_SEGMENTS_UNAVAILABLE')
+    if (res.data.hasMore && (!res.data.segments.length || !res.data.nextCursor || res.data.nextCursor === cursor)) {
+      throw new Error('HARDWARE_CURSOR_STALLED')
+    }
+    this._adoptHardwareSegments({ ok: true, sessionFound: true, sessionId: '', messages: [], msgKeys: new Set<string>(),
+      segments: res.data.segments, nextCursor: res.data.nextCursor, hasMore: res.data.hasMore }, true)
+    return true
+  },
+
+  async onHardwareSegmentsMore() {
+    if (this.data.fromHub) {
+      await this._revealHubHistoryDay()
+      return
+    }
+    if (this._hardwareSegmentsLoadMore || !this._hardwareSegmentsCursor) return
+    this._hardwareSegmentsLoadMore = true
+    this.setData({ hardwareSegmentsLoading: true })
+    try {
+      if (!await this._fetchHardwareSegmentsPage()) return
+      this._setMessages(this.data.fromHub ? this._hubWorkingMessages() : this.data.messages as ChatMessage[])
+    } catch {
+      wx.showToast({ title: '历史加载失败，请重试', icon: 'none' })
+    } finally {
+      this._hardwareSegmentsLoadMore = false
+      if (!this._isUnloading) this.setData({ hardwareSegmentsLoading: false })
+    }
+  },
+
+  async _fetchHardwareDialogueHistory(): Promise<HardwareHistoryFetchResult> {
+    const res = await ChatApi.listHardwareSegments({ pageSize: 20, currentSessionId: this._hardwareSessionId || undefined })
+    if (res.code !== 0 || !res.data) throw new Error('HARDWARE_HISTORY_UNAVAILABLE')
+    return { ok: true, sessionFound: res.data.segments.length > 0,
+      sessionId: this._hardwareSessionId, messages: [], msgKeys: new Set<string>(),
+      segments: res.data.segments, currentTurn: res.data.currentTurn,
+      nextCursor: res.data.nextCursor, hasMore: res.data.hasMore, serverNow: res.data.serverNow }
+  },
+
+  async refreshHardwareMessagesInGenie(force = false) {
+    if (this._isUnloading || !this._pageVisible || this.data.type !== 'genie' || !getAccessToken()) return
+    if (!force && !this._hardwarePendingTurn && !this._hardwareLiveTurnId) return
+    if (this._historyLoadInFlight) { this._hardwareRefreshQueued = true; return }
+    const accountId = String(getStoredUserId() || '')
+    if (this._hardwareAccountId !== accountId) this._resetHardwarePeriods()
     const requestId = this._hardwareRefreshGuard.begin()
+    const pending = this._hardwarePendingTurn
+    const sessionId = this._hardwareSessionId
     try {
       const res = await this._fetchHardwareDialogueHistory()
-      if (this._isUnloading || !this._hardwareRefreshGuard.isLatest(requestId)) return
-      const hasTemporaryMessages = Array.from(this._hardwareMsgKeys).some((key) => isTempHardwareKey(key))
-      const pendingTurnMatched = historyContainsPendingTurn(res.messages, this._hardwarePendingTurn)
-      if (!shouldApplyHardwareHistory({
-        ok: res.ok,
-        sessionFound: res.sessionFound,
-        awaitingPersistence: this._hardwareAwaitingPersistence && !pendingTurnMatched,
-        hasTemporaryMessages,
-        messageCount: res.messages.length,
-        pendingTurnMatched,
-      })) {
-        return
+      if (this._isUnloading || !this._pageVisible || accountId !== String(getStoredUserId() || '') ||
+          !this._hardwareRefreshGuard.isLatest(requestId) || pending !== this._hardwarePendingTurn || sessionId !== this._hardwareSessionId) return
+      const knownTurnId = this._hardwareSegments.find((item) => item.sessionId.split(':')[1] === sessionId.split(':')[1])?.latestTurnId || ''
+      const current = mapHistoryVosToMessages(res.currentTurn || [])
+      const currentId = res.currentTurn?.[0]?.turnId || ''
+      const matched = pending ? currentId !== pending.previousTurnId && historyContainsPendingTurn(current, pending) : true
+      const requestedLive = Boolean(pending || this._hardwareLiveTurnId ||
+        (this._hardwareShowLatestOnRefresh && currentId && currentId !== knownTurnId))
+      if (requestedLive && !this._hardwareCollapseOnConfirm && currentId
+        && (!pending || currentId !== pending.previousTurnId)) {
+        this._beginHardwarePageConversation()
+        for (const segment of res.segments || []) {
+          if (segment.latestTurnId === currentId) this._hardwareLiveSegmentIds.add(segment.segmentId)
+        }
       }
-      this._hardwareSessionId = res.sessionId
-      const displayMessages = res.messages
-      const upserted = upsertHardwareHistoryMessages(
-        this.data.fromHub ? this._hubWorkingMessages() : this.data.messages as ChatMessage[],
-        displayMessages,
-        this._hardwareMsgKeys,
-      )
-      this._hardwareMsgKeys = upserted.hardwareKeys
-      this._markHardwareIngressSettled(this._hardwarePendingTurn?.ingressId || '')
-      this._hardwareAwaitingPersistence = false
-      this._hardwarePendingTurn = null
-      this._hardwareStreamText = ''
-      this._streamingHardwareKey = ''
-      this._hardwareUserText = ''
-      const merged = sortConversationByTime(upserted.messages as ChatMessage[])
-      const messages = withTimeDividers(
-        enrichAiBubbleFlags(merged, { genieSending: false }),
-      )
-      this._setMessages(messages, {
-        scrollToId: this.data.fromHub && messages.length
-          ? 'msg-list-tail-anchor'
-          : messages.length ? `msg-${messages.length - 1}` : '',
+      this._adoptHardwareSegments(res)
+      if (!pending && currentId === knownTurnId) this._hardwareShowLatestOnRefresh = false
+      if (matched && requestedLive && current.length) {
+        if (!pending && this._hardwareLiveTurnId && this._hardwareLiveTurnId !== currentId) {
+          this._retainHardwareLiveTurn()
+        }
+        this._hardwareLiveMessages = this._hardwareCollapseOnConfirm ? [] : current
+        this._hardwareLiveTurnId = this._hardwareCollapseOnConfirm ? '' : currentId
+        this._hardwareCollapseOnConfirm = false
+        this._markHardwareIngressSettled(pending?.ingressId || '')
+        this._hardwareAwaitingPersistence = false
+        this._hardwarePendingTurn = null
+        this._hardwareStreamText = ''
+        this._streamingHardwareKey = ''
+        this._hardwareUserText = ''
+        this._hardwareShowLatestOnRefresh = false
+      }
+      this._setMessages(this.data.fromHub ? this._hubWorkingMessages() : this.data.messages as ChatMessage[], {
+        scrollToId: pending && matched && this.data.fromHub ? 'msg-list-tail-anchor' : '',
       })
+      // Reload only periods the user explicitly expanded; a new turn never opens them.
+      for (const id of this._hardwareSegmentExpanded) void this._loadHardwareSegment(id, true)
     } catch (error) {
-      console.error('[chat-detail] refreshHardwareMessagesInGenie', error)
+      console.error('[chat-detail] hardware periods refresh failed', error)
     }
   },
 
@@ -3802,13 +4350,53 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     this._hardwareRefreshGuard.invalidate()
   },
 
+  _listenHardwareAppHide() {
+    if (this._hardwareAppHideHandler) wx.offAppHide(this._hardwareAppHideHandler)
+    this._hardwareAppHideHandler = () => this._collapseHardwareForAppHide()
+    // 切到其他页面后仍监听，保证在其他页进入后台时也能折叠聊天页。
+    wx.onAppHide(this._hardwareAppHideHandler)
+  },
+
+  _collapseHardwareForAppHide() {
+    if (this._isUnloading || this.data.type !== 'genie') return
+    this._pageVisible = false
+    this._hardwareRefreshGuard.invalidate()
+    this._hardwareSegmentExpanded.clear()
+    this._hardwareSegmentMessages = {}
+    this._hardwareCollapseOnConfirm = Boolean(this._hardwarePendingTurn)
+    this._hardwareLiveTurnId = ''
+    this._hardwareRetainedMessages = []
+    this._hardwarePageBaseline = null
+    this._hardwareLiveSegmentIds.clear()
+    this._hardwareLiveMessages = []
+    this._hardwareShowLatestOnRefresh = false
+    if (this.data.fromHub) {
+      ++this._hubHistoryRequestId
+      this._hubViewingHistory = false
+      this._hubHistoryStartMs = 0
+      this._hubHistoryEndMs = Infinity
+      this._hubWindowStartKey = ''
+      this._hubHistoryGestureReady = false
+      this._hubHasLeftListTop = false
+      this._hubHistoryRevealBlockedUntil = Date.now() + 800
+      this._hubEntryBoundaryMs = Date.now()
+      this._hubPreambleDismissed = false
+      this._hubNeedsRebootstrap = true
+      this.setData({
+        hubEntryState: 'daily', hubPreamble: null, hubPreambleExpanded: false,
+        hubHardwareHandoff: null, hubHardwareHandoffExpanded: false, scrollToId: '',
+      })
+    }
+    this._setMessages(this.data.fromHub ? this._hubWorkingMessages() : this.data.messages as ChatMessage[])
+  },
+
   onHide() {
     const leavingForGenerationProgress = this._generationProgressNavigating
     this._pageVisible = false
     if (this.data.fromHub) {
       ++this._hubHistoryRequestId
       this._hubHistoryTouching = false
-      this._hubNeedsRebootstrap = true
+      // 隐藏页面不是开始新对话。保留当前轮、历史窗口和已关闭的前置提示。
       const handoff = this.data.hubHardwareHandoff
       if (handoff) markHubTaskViewed(mirrorHandoffViewKey(handoff.sessionId, handoff.activityMs))
     }
@@ -3832,10 +4420,9 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     }
     this._resetComposerKeyboardInset()
     this._teardownRealtimeListeners()
-    this._hardwareAwaitingPersistence = false
-    this._hardwarePendingTurn = null
+    // 页内导航保留硬件实时轮次与展开状态；进入后台由 App Hide 监听折叠。
     // 离开页面时缓存当前消息，再次进入可先渲染缓存再后台刷新
-    if (this.data.type === 'genie') {
+    if (this.data.type === 'genie' && this._chatAccountId === String(getStoredUserId() || '') && getAccessToken()) {
       writeGenieMessagesCache(this.data.fromHub ? this._hubWorkingMessages() : this.data.messages as ChatMessage[])
     }
     if (!leavingForGenerationProgress && this.data.type === 'genie' && getAccessToken()) {
@@ -3853,6 +4440,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   },
 
   onLoginSheetSuccess() {
+    this._syncChatAccount()
     const generationProgressCards = buildGenerationProgressCards(null)
     this._applyProgressUi(generationProgressCards, undefined, {
       showLoginSheet: false,
@@ -3913,6 +4501,8 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     // 首次全量加载进行中时跳过：loadChatHistoryForGenie 已并行拉取并整体渲染
     if (this._historyLoadInFlight) return
     if (!getAccessToken()) return
+    const accountId = getStoredUserId()
+    const accountVersion = this._chatAccountVersion
 
     try {
       let sessionId = ''
@@ -3928,6 +4518,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
           { pageNo: 1, pageSize: 10, type: 0 },
           { showLoading: false, showError: false, auth: true },
         )
+        if (accountId !== getStoredUserId() || accountVersion !== this._chatAccountVersion) return
         if (listRes.code === 0 && listRes.data?.list?.length) {
           const first = listRes.data.list.find((x) => x.sessionId)
           sessionId = first?.sessionId || ''
@@ -3947,6 +4538,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
         { sessionId, pageNo: 1, pageSize: 100 },
         { showLoading: false, showError: false, auth: true },
       )
+      if (this._isUnloading || accountId !== getStoredUserId() || accountVersion !== this._chatAccountVersion) return
 
       if (histRes.code !== 0 || !histRes.data?.list?.length) return
 
@@ -4134,12 +4726,36 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     }
   },
 
+  _isComposerKeyboardSettling(): boolean {
+    return this._composerFocused
+      || (this.data.keyboardBottom || 0) > 0
+      || Date.now() < this._composerKeyboardFrozenUntil
+  },
+
+  _snapshotComposerRestViewport() {
+    if ((this.data.keyboardBottom || 0) > 0) return
+    const rest = this._measuredMsgListViewportPx > 0
+      ? this._measuredMsgListViewportPx
+      : this.data.msgListBaseHeightPx
+    if (rest > 0) this._preKeyboardMsgListViewportPx = rest
+  },
+
+  _restoreComposerRestViewport(): number {
+    const restored = this._preKeyboardMsgListViewportPx > 0
+      ? this._preKeyboardMsgListViewportPx
+      : this.data.msgListBaseHeightPx
+    if (restored > 0) this._measuredMsgListViewportPx = restored
+    return restored
+  },
+
   _applyComposerKeyboardHeight(height: number) {
     const kb = Math.max(0, Math.round(height || 0))
     if (kb <= 0) {
       this._clearComposerKeyboardGeometry()
       return
     }
+    this._snapshotComposerRestViewport()
+    this._composerKeyboardFrozenUntil = 0
     const nextHeight = Math.max(100, this.data.msgListBaseHeightPx - kb)
     const nextGap = computeMsgListTailGapPx(kb)
     if (
@@ -4159,20 +4775,32 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   },
 
   _clearComposerKeyboardGeometry() {
+    const restoredBase = this._restoreComposerRestViewport()
     const nextGap = computeMsgListTailGapPx(0)
-    if (
+    const alreadyRest =
       this.data.keyboardBottom === 0 &&
-      this.data.msgListHeightPx === this.data.msgListBaseHeightPx &&
+      this.data.msgListHeightPx === restoredBase &&
+      this.data.msgListBaseHeightPx === restoredBase &&
       this.data.msgListTailGapPx === nextGap
-    ) {
+    if (this._isUnloading) {
+      this._composerKeyboardFrozenUntil = 0
       return
     }
+    if (alreadyRest) {
+      if (Date.now() < this._composerKeyboardFrozenUntil) {
+        this._scheduleMessageListViewportSync(this._composerKeyboardFrozenUntil - Date.now())
+      }
+      return
+    }
+    this._composerKeyboardFrozenUntil = Date.now() + COMPOSER_KEYBOARD_SETTLE_MS
     this.setData({
       keyboardBottom: 0,
-      msgListHeightPx: this.data.msgListBaseHeightPx,
+      msgListHeightPx: restoredBase,
+      msgListBaseHeightPx: restoredBase,
       msgListTailGapPx: nextGap,
     }, () => {
-      this._scheduleMessageListViewportSync(0)
+      wx.pageScrollTo({ scrollTop: 0, duration: 0, fail() {} })
+      this._scheduleMessageListViewportSync(COMPOSER_KEYBOARD_SETTLE_MS)
     })
   },
 
@@ -4233,6 +4861,8 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     void this.refreshPreparation()
     if (!this.data.fromHub || this.data.type !== 'genie') return
     if (this.data.genieChatNeedLogin) return
+    const accountId = getStoredUserId()
+    const accountVersion = this._chatAccountVersion
     if (opt?.userRetry) {
       const online = await this._ensureOnlineForHubAction()
       if (!online) return
@@ -4241,7 +4871,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     this.setData({ hubBootstrapLoading: true })
     try {
       const payload = await loadHubBootstrap()
-      if (this._isUnloading) return
+      if (this._isUnloading || accountId !== getStoredUserId() || accountVersion !== this._chatAccountVersion) return
       const nextHandoff = this._hubPreambleDismissed || payload.entryState !== 'mirror_handoff'
         ? null
         : payload.hardwareHandoff
@@ -4249,7 +4879,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
         hubBootstrapLoading: false,
         hubBootstrapFailed: payload.composeFailed,
         hubEntryState: payload.entryState,
-        hubPreamble: this._hubPreambleDismissed ? null : payload.preamble,
+        hubPreamble: this._hubPreambleDismissed || payload.entryState === 'mirror_handoff' ? null : payload.preamble,
         hubHardwareHandoff: nextHandoff,
         hubDeviceStatus: payload.deviceStatus,
         hubDeviceLabel: hubDeviceStatusLabel(payload.deviceStatus),
@@ -4266,6 +4896,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
         void this.refreshPreparation()
       })
     } catch (e) {
+      if (accountId !== getStoredUserId() || accountVersion !== this._chatAccountVersion) return
       console.error('[chat-detail] refreshHubBootstrap', e)
       if (opt?.userRetry || isLikelyNetworkFailure(e)) toastNetworkUnavailable()
       if (this._isUnloading) return
@@ -4370,39 +5001,66 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
         },
       } })
     } else {
-      wx.switchTab({ url: '/pages/skincare-cabinet/index' })
+      this.onPreparationProduct()
     }
   },
 
   onPreparationProduct() {
-    wx.switchTab({ url: '/pages/skincare-cabinet/index' })
+    wx.navigateTo({ url: '/pages/skincare-cabinet/recognize/index?from=agent' })
   },
 
   async toggleHubPreambleExpand() {
     if (this.data.hubPreamble?.kind !== 'mirror_handoff') return
-    if (!this.data.hubHardwareHandoff) {
-      const preview = await fetchHardwareDialoguePreview()
-      if (!preview?.handoff) {
-        wx.showToast({ title: '历史加载失败，请重试', icon: 'none' })
-        return
-      }
-      this.setData({ hubHardwareHandoff: preview.handoff })
-    }
+    if (!this._hardwareSegments.length) await this.refreshHardwareMessagesInGenie(true)
     await this.toggleHubHardwareHandoffExpand()
   },
 
   async toggleHubHardwareHandoffExpand() {
-    const handoff = this.data.hubHardwareHandoff
-    if (!handoff || this._loadingMoreLock) return
-    this._hubMirrorHistory = { sessionId: handoff.sessionId, page: 0, more: true, oldest: Infinity }
-    await this._revealHubHistoryDay('', historyDayStart(handoff.activityMs))
+    const segment = this._hardwareSegments[0]
+    if (segment) await this.onHardwareSegmentToggle({ currentTarget: { dataset: { segmentId: segment.segmentId } } })
+  },
+
+  onHubPreambleTap() {
+    const preamble = this.data.hubPreamble
+    if (preamble?.kind === 'result_ready') {
+      this.onHubPreamblePrimary()
+      return
+    }
+    if (preamble?.kind === 'daily' && preamble.expandable && !this.data.hubPreambleExpanded) {
+      void this.toggleHubPreambleExpand()
+    }
+  },
+
+  _findHubResultForPreamble(preamble: HubPreamble): ChatMessage | undefined {
+    const working = this._hubWorkingMessages()
+    const ids = [preamble.taskId, preamble.contentId, preamble.renderViewId]
+      .map((item) => String(item || '').trim())
+      .filter(Boolean)
+    const matched = working.find((item) => (
+      item.role === 'hub_result'
+      && ids.some((id) => resultMatchesUnreadTask(item.hubResultCard, id))
+    ))
+    if (matched) return matched
+    const kind = hubResultSourceKind(preamble.taskType)
+    for (let i = working.length - 1; i >= 0; i -= 1) {
+      const item = working[i]
+      if (item.role === 'hub_result' && item.hubResultCard?.sourceKind === kind) return item
+    }
+    return undefined
   },
 
   onHubPreamblePrimary() {
     const preamble = this.data.hubPreamble
-    if (!preamble?.taskId) return
-    const url = String(preamble.detailUrl || '').trim()
-    const action = preamble.openAction
+    if (!preamble || preamble.kind !== 'result_ready') return
+    const open = resolveHubResultOpenTarget({
+      taskType: preamble.taskType,
+      detailUrl: preamble.detailUrl,
+      contentId: preamble.contentId,
+      renderViewId: preamble.renderViewId,
+      taskId: preamble.taskId,
+    })
+    const url = String(open?.url || preamble.detailUrl || '').trim()
+    const action = open?.action || preamble.openAction
     this._rememberHubCardReturn({
       kind: hubTaskSourceKind(preamble.taskType),
       title: preamble.title || '结果',
@@ -4423,26 +5081,29 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     }
     if (hubResultSourceKind(preamble.taskType) === 'skin-analysis') {
       this._forgetHubTempReturn()
-      markOpened()
-      const ids = [preamble.taskId, preamble.contentId, preamble.renderViewId].filter(Boolean)
-      const target = this._hubWorkingMessages().find((item) => (
-        item.role === 'hub_result'
-        && ids.some((id) => resultMatchesUnreadTask(item.hubResultCard, id))
-      ))
+      const target = this._findHubResultForPreamble(preamble)
       if (target?.msgKey && target.hubResultCard) {
-        void this._revealHubHistoryDay(target.msgKey).then(() => {
-          void this.openCompletedSkinAnalysis(target.hubResultCard as HubFunctionCardView, target.msgKey || '')
-        })
+        this._hubViewingHistory = false
+        this._hubWindowStartKey = target.msgKey
+        markOpened()
+        this._dismissHubPreamble(true)
+        void this.openCompletedSkinAnalysis(target.hubResultCard as HubFunctionCardView, target.msgKey || '')
         return
       }
       wx.showToast({ title: '可在历史对话中查看这次分析', icon: 'none' })
       return
     }
     if (action === 'switchTab' && url) {
+      const path = pagePathWithoutQuery(url)
+      const recordId = historyRecordIdFromPageUrl(url)
+      if (recordId && path === '/pages/skin-diary/index') {
+        setPendingSkinDiaryOpenRecordId(recordId)
+      }
       wx.switchTab({
-        url,
+        url: path,
         success: markOpened,
         fail: () => {
+          if (recordId) takePendingSkinDiaryOpenRecordId()
           this._forgetHubTempReturn()
           wx.showToast({ title: '暂时无法打开', icon: 'none' })
         },
@@ -4475,7 +5136,15 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     const host = messages.find((item) => item.hubFunctionCard?.cardId === cardId && item.hubFunctionCard?.cardKind === 'decision')
     const card = host?.hubFunctionCard
     if (card?.decisionStatus === 'done') return
-    if (cardId && (!card || !card.options.some((option) => option.optionId === optionId))) return
+    // 决策卡必须带完整的服务端身份。之前这里允许 cardId/optionId 为空，
+    // 后续 sendGenieTextMessage 就会按普通文字发送；界面因此出现了用户气泡，
+    // 但 HotGo 没有收到决策确认，入柜等真实动作也不会执行。
+    if (!cardId || !optionId || !card || !card.options.some((option) => option.optionId === optionId)) {
+      if (typeof wx !== 'undefined') {
+        wx.showToast({ title: '这张决策卡已失效，请重新加载', icon: 'none' })
+      }
+      return
+    }
     this.setData({
       inputValue: text,
       inputCanSend: this.computeInputCanSend(text, this.data.pendingImages),
@@ -4502,9 +5171,8 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     if (!card.options.some((option) => option.optionId === optionId)) return
     const confirmed = markDecisionOptionSelected(card, optionId)
     this._rememberServerHubCard(confirmed)
-    this._setMessages(messages.map((item) => item.msgKey === host?.msgKey
-      ? { ...item, hubFunctionCard: confirmed }
-      : item))
+    if (this._liveDecisionCardTimes && host?.msgKey) delete this._liveDecisionCardTimes[host.msgKey]
+    this._setMessages(messages.filter((item) => item.msgKey !== host?.msgKey))
   },
 
   onHubSuggestionTap(e: WechatMiniprogram.TouchEvent) {
@@ -4518,16 +5186,39 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     })
   },
 
+  _dismissHubInfoCard(host?: ChatMessage) {
+    const card = host?.hubFunctionCard
+    if (!host || card?.cardKind !== 'info') return
+    const keys = [host.msgKey, card.cardId]
+      .map((value) => String(value || '').trim())
+      .filter(Boolean)
+    if (!this._hubDismissedInfoKeys) this._hubDismissedInfoKeys = new Set<string>()
+    keys.forEach((key) => this._hubDismissedInfoKeys.add(key))
+    markHubInfoDismissed(...keys)
+    this._serverHubCards = (this._serverHubCards || []).filter((item) => {
+      if (item.cardKind !== 'info') return true
+      return !keys.includes(item.cardId) && !keys.includes(hubProcessMessageKey(item))
+    })
+    const next = this._hubWorkingMessages().filter((item) => (
+      item.msgKey !== host.msgKey && !isDismissedHubInfoMessage(item, this._hubDismissedInfoKeys)
+    ))
+    if (this.data.fromHub && this.data.type === 'genie') {
+      this._publishHubMessages(next)
+      return
+    }
+    this.setData({
+      messages: ((this.data.messages || []) as ChatMessage[]).filter((item) => item.msgKey !== host.msgKey),
+    })
+  },
+
   onHubFunctionCardPrimary(e: WechatMiniprogram.TouchEvent) {
     const action = String(e.currentTarget.dataset.action || '')
     const msgKey = String(e.currentTarget.dataset.msgKey || '').trim()
-    const taskId = String(e.currentTarget.dataset.taskId || '').trim()
-    const reportId = String(e.currentTarget.dataset.reportId || '').trim()
     const host = (this.data.messages || []).find((item) => item.msgKey === msgKey)
     const hostCard = host?.hubFunctionCard
     const hostResultCard = host?.hubResultCard
-    if (hostCard?.cardKind === 'info' && !taskId && !reportId && msgKey) {
-      this._setMessages((this._hubWorkingMessages()).filter((item) => item.msgKey !== msgKey))
+    if (hostCard?.cardKind === 'info' && msgKey) {
+      this._dismissHubInfoCard(host)
       return
     }
     if (isSkinAnalysisResultCard(hostResultCard)) {
@@ -4554,6 +5245,12 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       return
     }
     if (msgKey && action === 'dismiss') {
+      const host = this._hubWorkingMessages().find((message) => message.msgKey === msgKey)
+      const dismissed = host?.hubFunctionCard
+      if (dismissed?.cardKind === 'task' && dismissed.failed) {
+        dismissTaskCard(String(getStoredUserId() || ''), this._historySessionId || '', dismissed)
+        this._serverHubCards = (this._serverHubCards || []).filter((card) => !this._isDismissedTaskCard(card))
+      }
       const taskId = String(e.currentTarget.dataset.taskId || '').trim()
       const reportId = String(e.currentTarget.dataset.reportId || '').trim()
       const cards = (this.data.generationProgressCards || []).filter((item) => {
@@ -4728,58 +5425,90 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     }, remainingMs) as unknown as number
   },
 
+  async openCompletedCabinetProduct(card: GenerationProgressCard) {
+    wx.showLoading({ title: '打开中', mask: false })
+    try {
+      let productId = String(card.resultId || card.reportId || '').trim()
+      let inCabinet = false
+      if (card.taskId) {
+        // 任务 contentId 可能是 service_content 引用，使用既有映射接口取得真实产品 ID。
+        const response = await SkincareCabinetApi.getResearchProduct(card.taskId)
+        const mappedId = response.code === 0 ? String(response.data?.id || '').trim() : ''
+        if (mappedId) productId = mappedId
+        inCabinet = response.code === 0 && response.data?.inCabinet === true
+      }
+      if (!/^[1-9][0-9]*$/.test(productId)) throw new Error('产品结果暂不可用，请稍后重试')
+      this._rememberHubCardReturn(card)
+      if (inCabinet) {
+        try {
+          wx.setStorageSync(SKINCARE_PRODUCT_LIST_FOCUS_ID_STORAGE_KEY, productId)
+          wx.setStorageSync(SKINCARE_CABINET_FOCUS_RETURN_ROUTE_STORAGE_KEY, '/pages/chat-detail/index')
+        } catch (_) { /* 打不开详情时仍落在护肤柜首页 */ }
+        wx.switchTab({
+          url: '/pages/skincare-cabinet/index',
+          success: () => this._markHubResultOpened(card),
+          fail: () => {
+            try {
+              wx.removeStorageSync(SKINCARE_PRODUCT_LIST_FOCUS_ID_STORAGE_KEY)
+              wx.removeStorageSync(SKINCARE_CABINET_FOCUS_RETURN_ROUTE_STORAGE_KEY)
+            } catch (_) { /* ignore */ }
+            this._forgetHubTempReturn()
+            wx.showToast({ title: '打开失败，请重试', icon: 'none' })
+          },
+          complete: () => { this._generationProgressNavigating = false },
+        })
+        return
+      }
+      wx.navigateTo({
+        url: `/pages/skincare-cabinet/product-entry/index?id=${encodeURIComponent(productId)}&from=agent`,
+        success: () => this._markHubResultOpened(card),
+        fail: () => {
+          this._forgetHubTempReturn()
+          wx.showToast({ title: '打开失败，请重试', icon: 'none' })
+        },
+        complete: () => { this._generationProgressNavigating = false },
+      })
+    } catch (error) {
+      this._generationProgressNavigating = false
+      wx.showToast({ title: error instanceof Error ? error.message : '打开失败，请重试', icon: 'none' })
+    } finally {
+      wx.hideLoading()
+    }
+  },
+
   async openCompletedSkinDiary(card?: GenerationProgressCard) {
     const resetNavigationLock = () => {
       this._generationProgressNavigating = false
     }
     wx.showLoading({ title: '打开中', mask: false })
     try {
-      if (!card?.taskId) {
-        throw new Error('SKIN_DIARY_TASK_ID_MISSING')
-      }
-      const taskResultResp = await TaskApi.getResult(card.taskId, {
-        showLoading: false,
-        showError: false,
-      })
-      const taskResult = taskResultResp.code === 0 ? taskResultResp.data : null
-      if (!taskResult) {
-        throw new Error('SKIN_DIARY_TASK_RESULT_UNAVAILABLE')
-      }
-      const detailIds = resolveSkinDiaryDetailIds(
-        taskResult?.renderViewId,
-        taskResult?.contentId,
-      )
-      if (detailIds.length === 0) {
-        throw new Error('SKIN_DIARY_DETAIL_ID_MISSING')
-      }
-      let detailId = ''
-      for (const candidateId of detailIds) {
-        const detailRes = await SkinDiaryApi.getDetail(candidateId, {
+      if (!card) throw new Error('SKIN_DIARY_CARD_MISSING')
+      const taskResult = card.taskId
+        ? await TaskApi.getResult(card.taskId, {
           showLoading: false,
           showError: false,
-        })
-        if (detailRes.code === 0 && detailRes.data) {
-          detailId = candidateId
-          break
-        }
-      }
+        }).then((res) => (res.code === 0 ? res.data : null)).catch(() => null)
+        : null
+      const detailId = await this._resolveCompletedSkinDiaryRecordId(card, taskResult)
       if (!detailId) {
         throw new Error('SKIN_DIARY_DETAIL_UNAVAILABLE')
       }
-      setNextPageTrigger('chat_detail.result_card_click', 'page.skin_diary_history_detail')
+      setPendingSkinDiaryOpenRecordId(detailId)
+      setNextPageTrigger('chat_detail.result_card_click', 'page.skin_diary_home')
       this._rememberHubCardReturn(card)
-      wx.navigateTo({
-        url: `/pages/skin-diary-history-detail/index?historyRecordId=${encodeURIComponent(detailId)}${this._agentReturnQuery()}`,
+      wx.switchTab({
+        url: '/pages/skin-diary/index',
         success: () => {
           wx.hideLoading()
           this._markHubResultOpened(card)
           markCompletedProgressViewed(completedGenerationProgressViewKeys(card))
         },
         fail: (err) => {
+          takePendingSkinDiaryOpenRecordId()
           wx.hideLoading()
           this._forgetHubTempReturn()
           resetNavigationLock()
-          console.error('[chat-detail][generation-progress] open skin diary detail failed', err)
+          console.error('[chat-detail][generation-progress] open skin diary failed', err)
           wx.showToast({ title: '暂时无法打开肌肤日记', icon: 'none' })
         },
       })
@@ -4789,6 +5518,49 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       console.error('[chat-detail][generation-progress] open completed skin diary failed', err)
       wx.showToast({ title: '暂时无法打开肌肤日记', icon: 'none' })
     }
+  },
+
+  // 详情接口只认 render view id；卡片上的 result_id 是内容 id，两者数值会撞到别的记录上。
+  async _resolveCompletedSkinDiaryRecordId(
+    card: GenerationProgressCard,
+    taskResult: { renderViewId?: string, contentId?: string } | null,
+  ): Promise<string> {
+    const renderViewId = String(taskResult?.renderViewId || '').trim()
+    const expectedContentId = String(taskResult?.contentId || '').trim()
+    if (renderViewId) {
+      const detailRes = await SkinDiaryApi.getDetail(renderViewId, {
+        showLoading: false,
+        showError: false,
+      })
+      const detailContentId = String(detailRes.data?.contentId || '').trim()
+      if (
+        detailRes.code === 0 && detailRes.data &&
+        (!expectedContentId || !detailContentId || detailContentId === expectedContentId)
+      ) {
+        return renderViewId
+      }
+    }
+
+    const historyRes = await SkinDiaryApi.listHistory(
+      { pageNo: 1, pageSize: 100 },
+      { showLoading: false, showError: false },
+    )
+    if (historyRes.code !== 0) return ''
+    const records = (historyRes.data?.list || [])
+      .map((item) => toHistoryListItem(item))
+      .filter((item): item is HistoryListItem => Boolean(item))
+    const cardIds = resolveSkinDiaryDetailIds('', '', [card.resultId, card.reportId])
+    const contentCandidates = expectedContentId ? [expectedContentId] : cardIds
+    for (const contentId of contentCandidates) {
+      const matched = records.find((record) => String(record.contentId || '').trim() === contentId)
+      if (matched) return String(matched.historyRecordId)
+    }
+    if (expectedContentId) return ''
+    for (const recordId of cardIds) {
+      const matched = records.find((record) => String(record.historyRecordId) === recordId)
+      if (matched) return String(matched.historyRecordId)
+    }
+    return ''
   },
 
   _skinAnalysisOpeningTaskIds: new Set<string>(),
@@ -4891,18 +5663,28 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
           showError: false,
         }).then((res) => (res.code === 0 ? res.data : null)).catch(() => null)
         : null
-      const detailId = resolveDeepReportDetailId(
-        taskResult?.renderViewId || card.reportId || card.resultId,
-        taskResult?.taskId || card.taskId,
+      const candidates = uniqueDetailIds(
+        resolveDeepReportDetailId(
+          taskResult?.renderViewId || card.reportId || card.resultId,
+          taskResult?.taskId || card.taskId,
+        ),
+        card.reportId,
+        card.resultId,
+        taskResult?.renderViewId,
+        taskResult?.contentId,
       )
-      if (!detailId) throw new Error('DEEP_REPORT_DETAIL_ID_MISSING')
-      const detailResp = await DeepReportApi.getReport(detailId, {
-        showLoading: false,
-        showError: false,
-      })
-      if (detailResp.code !== 0 || !detailResp.data) {
-        throw new Error('DEEP_REPORT_DETAIL_UNAVAILABLE')
+      let detailId = ''
+      for (const candidateId of candidates) {
+        const detailResp = await DeepReportApi.getReport(candidateId, {
+          showLoading: false,
+          showError: false,
+        })
+        if (detailResp.code === 0 && detailResp.data) {
+          detailId = candidateId
+          break
+        }
       }
+      if (!detailId) throw new Error('DEEP_REPORT_DETAIL_UNAVAILABLE')
       setNextPageTrigger('chat_detail.result_card_click', 'page.deep_report')
       this._rememberHubCardReturn(card)
       wx.navigateTo({
@@ -4953,41 +5735,13 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     }
     this.setData({ showAttach: false })
     if (kind === 'skincare-cabinet') {
+      this._rememberHubCardReturn(card)
       if (card?.status === 'completed') {
-        try {
-          wx.setStorageSync(
-            SKINCARE_PRODUCT_LIST_PENDING_SCOPE_STORAGE_KEY,
-            'researched_not_recorded',
-          )
-        } catch (err) {
-          console.warn('[chat-detail][generation-progress] 保存待入柜范围失败', err)
-        }
-        this._rememberHubCardReturn(card)
-        markCompletedProgressViewed(completedGenerationProgressViewKeys(card))
-        setNextPageTrigger('chat_detail.result_card_click', 'page.cabinet_researched_products')
-        wx.switchTab({
-          url: '/pages/skincare-cabinet/product-list/index',
-          success: () => { this._markHubResultOpened(card) },
-          fail: () => {
-            try {
-              wx.removeStorageSync(SKINCARE_PRODUCT_LIST_PENDING_SCOPE_STORAGE_KEY)
-            } catch {
-              /* ignore */
-            }
-            this._forgetHubTempReturn()
-            resetNavigationLock()
-            wx.showToast({ title: '暂时无法打开待入柜产品', icon: 'none' })
-          },
-        })
+        void this.openCompletedCabinetProduct(card)
       } else if (card?.status === 'failed' || card?.status === 'cancelled') {
-        this._rememberHubCardReturn(card)
-        setNextPageTrigger('chat_detail.result_card_click', 'page.cabinet_recognize')
         wx.navigateTo({
           url: `/pages/skincare-cabinet/recognize/index${this.data.fromHub ? '?from=agent' : ''}`,
-          fail: () => {
-            this._forgetHubTempReturn()
-            resetNavigationLock()
-          },
+          fail: () => { this._forgetHubTempReturn(); resetNavigationLock() },
         })
       } else {
         resetNavigationLock()
@@ -5308,9 +6062,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       const withoutTime = this._hubWorkingMessages()
       const forceFollowUp = Boolean(opt?.cardId)
       const hubTurnPrefix = this._hubTopicShiftPrefix(withoutTime, stripped, forceFollowUp)
-      const turnBase = hubTurnPrefix.length
-        ? collapseHubResultMessages(withoutTime)
-        : withoutTime
+      const turnBase = withoutTime
       if (hubTurnPrefix[0]?.msgKey) {
         this._hubWindowStartKey = hubTurnPrefix[0].msgKey
         this._hubViewingHistory = false
@@ -5411,6 +6163,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     })
     this._activeAiStream = stream
     let gotFirstData = false
+    let gotServerCard = false
     let streamConnected = false
     const markStreamConnected = () => {
       if (streamConnected || this._isUnloading || this._manualStopSending) return
@@ -5463,6 +6216,11 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
             markStreamConnected()
           },
           onCard: (card) => {
+            if (mapServerFunctionCard(card)) {
+              gotServerCard = true
+              markStreamConnected()
+              clearUserFailedAfterFirstChunk()
+            }
             this._applyServerFunctionCard(card)
           },
           onData: (chunk: string) => {
@@ -5487,7 +6245,8 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
             sseDiag.markDone()
             stream.flush()
             const decisionReplay = doneData?.decision_replay === true || doneData?.decisionReplay === true
-            if (decisionReplay) this._confirmHubDecisionAfterResponse(opt?.cardId, opt?.optionId)
+            // 有些选项请求只返回 done、没有正文 chunk；完成响应同样表示选项已提交。
+            this._confirmHubDecisionAfterResponse(opt?.cardId, opt?.optionId)
             const recentAiText = this._hubWorkingMessages()
               .filter((message) => message.role === 'ai')
               .slice(-3)
@@ -5507,6 +6266,10 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
               this._setMessages(this._withServerHubCards(withoutReplayPlaceholder), {
                 genieAwaitingFirstVisibleToken: false,
               })
+            } else if (!gotFirstData && gotServerCard && !this._isUnloading) {
+              this._setMessages(this._hubWorkingMessages().filter((message) => (
+                message.msgKey !== aiMsgKey || isVisibleAiStreamContent(message.content)
+              )), { genieAwaitingFirstVisibleToken: false })
             } else if (!gotFirstData && !this._isUnloading) {
               markUserFailed()
             }
@@ -5516,6 +6279,16 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
             if (this._isUnloading) return
             if (this._manualStopSending) return
             console.error('[chat-detail] SSE onError', err)
+            if (gotServerCard) {
+              clearUserFailedAfterFirstChunk()
+              if (!gotFirstData) {
+                this._setMessages(this._hubWorkingMessages().filter((message) => message.msgKey !== aiMsgKey), {
+                  genieAwaitingFirstVisibleToken: false,
+                })
+              }
+              this._requestGenerationProgressSync()
+              return
+            }
             markUserFailed()
             wx.showToast({ title: '回复失败，请重试', icon: 'none' })
           },
@@ -5526,11 +6299,26 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       if (this._manualStopSending) return
       console.error('[chat-detail] sendGenieTextMessage 异常', e)
       stream.destroy()  // 异常时立即停止打字机，避免显示残留内容
+      if (gotServerCard) {
+        clearUserFailedAfterFirstChunk()
+        if (!gotFirstData) {
+          this._setMessages(this._hubWorkingMessages().filter((message) => message.msgKey !== aiMsgKey), {
+            genieAwaitingFirstVisibleToken: false,
+          })
+        }
+        this._requestGenerationProgressSync()
+        return
+      }
       markUserFailed()
+      const errorText = e instanceof Error ? e.message : String(e || '')
+      const decisionCardInvalid = Boolean(opt?.cardId && opt?.optionId) &&
+        /CARD_(?:NOT_FOUND|OPTION_INVALID)|CARD_DECISION/i.test(errorText)
       wx.showToast({
-        title: isLikelyNetworkFailure(e)
-          ? '网络不可用'
-          : (this.data.fromHub ? '发送失败，请重试' : '网络异常'),
+        title: decisionCardInvalid
+          ? '这张决策卡已失效，请重新加载'
+          : isLikelyNetworkFailure(e)
+            ? '网络不可用'
+            : (this.data.fromHub ? '发送失败，请重试' : '网络异常'),
         icon: 'none',
       })
     } finally {
@@ -5973,9 +6761,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
         withoutTime,
         queryText || '上传新的照片',
       )
-      const turnBase = hubTurnPrefix.length
-        ? collapseHubResultMessages(withoutTime)
-        : withoutTime
+      const turnBase = withoutTime
       if (hubTurnPrefix[0]?.msgKey) {
         this._hubWindowStartKey = hubTurnPrefix[0].msgKey
         this._hubViewingHistory = false
@@ -6060,7 +6846,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
           }
           return m
         }) as ChatMessage[]
-        this._setMessages(display, {
+        this._setMessages(this._withServerHubCards(display), {
           genieSending: this.data.genieSending,
           scrollToId: this.data.fromHub ? 'msg-list-tail-anchor' : '',
         })
@@ -6159,6 +6945,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
             onCard: (raw) => {
               const card = mapServerFunctionCard(raw)
               if (card) {
+                receivedChunk = true
                 this._setMessages(this._hubWorkingMessages().map((message) => message.msgKey === userKey
                   ? { ...message, photoTaskId: card.taskId || message.photoTaskId,
                     photoDecisionId: card.cardKind === 'decision' ? card.cardId : message.photoDecisionId }
@@ -6191,16 +6978,35 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
             onDone: () => {
               stream.flush()
               clearUserImageAfterSse()
+              if (sseFirstData && receivedChunk) {
+                this._setMessages(this._hubWorkingMessages().filter((message) => message.msgKey !== aiMsgKey))
+              }
             },
             onError: (err) => {
               if (this._manualStopSending) return
               console.error('[chat-detail] 图片消息 SSE onError', err)
+              if (receivedChunk) {
+                clearUserImageAfterSse()
+                if (sseFirstData) {
+                  this._setMessages(this._hubWorkingMessages().filter((message) => message.msgKey !== aiMsgKey))
+                }
+                this._requestGenerationProgressSync()
+                return
+              }
               markUserImageFailed()
             },
           })
           break
         } catch (sendErr) {
           console.error('[chat-detail] sendMessageStream 异常', sendErr, 'attempt', attempt)
+          if (receivedChunk) {
+            clearUserImageAfterSse()
+            if (sseFirstData) {
+              this._setMessages(this._hubWorkingMessages().filter((message) => message.msgKey !== aiMsgKey))
+            }
+            this._requestGenerationProgressSync()
+            break
+          }
           const canRetry = attempt < MAX_IMAGE_SSE_ATTEMPTS && !receivedChunk
           if (canRetry) {
             stream.reset()

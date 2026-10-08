@@ -84,6 +84,16 @@ function formatRecordMeta(value: string): string {
   return `当日检测 · ${hour}:${minute}`
 }
 
+/** 往日记录里的「今日」是生成当天的说法，日历回看时改成「当日」。当天记录保持原文。 */
+function displayRecordForDate(record: HistoryListItem, diaryDate: string): HistoryListItem {
+  if (diaryDate === localDiaryDateKey()) return record
+  return {
+    ...record,
+    stateLabel: record.stateLabel.replace(/今日/g, '当日'),
+    summary: record.summary.replace(/今日/g, '当日'),
+  }
+}
+
 function planPreview(
   label: string,
   steps: StepVO[],
@@ -242,7 +252,7 @@ Page({
         snapshot.recordsByDate,
       ),
       hasRecord: Boolean(record),
-      selectedRecord: record,
+      selectedRecord: record ? displayRecordForDate(record, diaryDate) : null,
       recordMeta: record ? formatRecordMeta(record.generatedAt) : '',
       morningPlan: planPreview(
         '晨间方案',

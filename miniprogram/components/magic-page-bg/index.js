@@ -7,6 +7,7 @@ Component({
   },
 
   properties: {
+    quiet: { type: Boolean, value: false },
     bgStyle: {
       type: String,
       value: '',

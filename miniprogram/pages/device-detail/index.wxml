@@ -134,6 +134,4 @@
       </view>
     </view>
   </scroll-view>
-
-  <genie-chat-fab wx:if="{{!detailLoadFailed}}" />
 </view>

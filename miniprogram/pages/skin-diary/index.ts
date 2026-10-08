@@ -20,6 +20,7 @@ import {
 import {
   setPendingSkinDiaryHistoryRecord,
   takePendingSkinDiaryCalendarSelection,
+  takePendingSkinDiaryOpenRecordId,
   type SkinDiaryCalendarSelection,
 } from '../../utils/skin-diary-history-selection'
 import {
@@ -324,6 +325,11 @@ Page({
 
   onShow() {
     syncCustomTabBarForPage(this, 'skindiary')
+    const pendingRecordId = takePendingSkinDiaryOpenRecordId()
+    if (pendingRecordId) {
+      void this._openRecordById(pendingRecordId)
+      return
+    }
     this._syncTodayPlanTab()
     const calendarSelection = takePendingSkinDiaryCalendarSelection()
     if (calendarSelection) {
@@ -340,6 +346,31 @@ Page({
     if (!this.data.diary && !this.data.loading && !this.data.error) {
       this.setData({ loading: true })
       void this._loadDiary()
+      return
+    }
+    void this._reloadIfLatestChanged()
+  },
+
+  async _reloadIfLatestChanged() {
+    const current = this._currentRecord
+    const context = this.data.recordContext
+    if (!current || this.data.loading) return
+    // 用户手动选中的历史日期不被新记录打断。
+    if (context !== 'today' && context !== 'latest_fallback') return
+    const generation = this._loadGeneration
+    try {
+      const response = await SkinDiaryApi.getLatest({ showLoading: false, showError: false })
+      if (generation !== this._loadGeneration || this.data.loading) return
+      if (response.code !== 0 || !response.data) return
+      const latest = toRecord(response.data)
+      if (!latest) return
+      const sameRecord = String(latest.historyRecordId) === String(current.historyRecordId)
+        || (hasText(latest.contentId) && latest.contentId === current.contentId)
+      if (sameRecord) return
+      this.setData({ loading: true, error: '' })
+      void this._loadDiary()
+    } catch (error) {
+      console.warn('[skin-diary] 检查最新日记失败', error)
     }
   },
 
@@ -364,6 +395,31 @@ Page({
         ? activeTab === 'morning' ? '查看晨间方案' : '查看晚间方案'
         : '',
     })
+  },
+
+  async _openRecordById(historyRecordId: string) {
+    const generation = ++this._loadGeneration
+    this._currentRecord = null
+    this._selectedDateKey = ''
+    this.setData({ loading: true, error: '', diary: null })
+    try {
+      const response = await SkinDiaryApi.getDetail(historyRecordId, {
+        showLoading: false,
+        showError: false,
+      })
+      if (generation !== this._loadGeneration) return
+      if (response.code !== 0 || !response.data) {
+        throw new Error('skin diary open record failed')
+      }
+      const record = toRecord(response.data, historyRecordId)
+      if (!record) throw new Error('skin diary open record is invalid')
+      const context: RecordContext = record.diaryDate === localDiaryDateKey() ? 'today' : 'history'
+      this._applyDiary(response.data, record, context, [record], record.diaryDate)
+    } catch (error) {
+      if (generation !== this._loadGeneration) return
+      console.error('[skin-diary] 打开指定记录失败', error)
+      this.setData({ loading: false, error: '加载失败，请重试', diary: null })
+    }
   },
 
   onUnload() {

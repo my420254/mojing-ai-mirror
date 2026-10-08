@@ -1,4 +1,5 @@
 export interface MojingTask {
+  card?: Record<string, unknown>
   progressPercent?: number
   taskId: string
   taskType: string

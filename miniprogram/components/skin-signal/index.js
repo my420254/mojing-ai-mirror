@@ -5,13 +5,13 @@ const AREA_MAP = {
   '发际线': { key: '额头',  display: '额头',  side: 'right', top: 1  },
   '眼周':   { key: '眼周',  display: '眼周',  side: 'right', top: 2  },
   '眼下':   { key: '眼周',  display: '眼周',  side: 'right', top: 2  },
-  '脸颊':   { key: '面颊',  display: '面颊',  side: 'right', top: 3  },
-  '左面颊': { key: '面颊',  display: '面颊',  side: 'right', top: 3  },
-  '右面颊': { key: '面颊',  display: '面颊',  side: 'right', top: 3  },
-  '鼻子':   { key: '鼻子',  display: '鼻部',  side: 'right', top: 4  },
-  '鼻部':   { key: '鼻子',  display: '鼻部',  side: 'right', top: 4  },
-  '鼻翼':   { key: '鼻子',  display: '鼻部',  side: 'right', top: 4  },
-  '鼻头':   { key: '鼻子',  display: '鼻部',  side: 'right', top: 4  },
+  '脸颊':   { key: '面颊',  display: '面颊',  side: 'right', top: 4  },
+  '左面颊': { key: '面颊',  display: '面颊',  side: 'right', top: 4  },
+  '右面颊': { key: '面颊',  display: '面颊',  side: 'right', top: 4  },
+  '鼻子':   { key: '鼻子',  display: '鼻头',  side: 'right', top: 3  },
+  '鼻部':   { key: '鼻子',  display: '鼻头',  side: 'right', top: 3  },
+  '鼻翼':   { key: '鼻子',  display: '鼻头',  side: 'right', top: 3  },
+  '鼻头':   { key: '鼻子',  display: '鼻头',  side: 'right', top: 3  },
   '唇周':   { key: '唇周',  display: '唇周',  side: 'right', top: 5  },
   '嘴角':   { key: '唇周',  display: '唇周',  side: 'right', top: 5  },
   '下巴':   { key: '下巴',  display: '下巴',  side: 'right', top: 6  },
@@ -44,11 +44,12 @@ function buildLabelCols(locationLabels) {
 
   const leftLabels = all.filter(function(l) { return l.side === 'left' })
   const rightLabels = all.filter(function(l) { return l.side === 'right' }).sort(function(a, b) { return a.top - b.top })
+  const areaLabels = rightLabels.concat(leftLabels)
 
-  return { leftLabels: leftLabels, rightLabels: rightLabels }
+  return { leftLabels: leftLabels, rightLabels: rightLabels, areaLabels: areaLabels }
 }
 
-const DEFAULT_FACE_IMAGE = '/assets/images/signal_face_base.png'
+const DEFAULT_FACE_IMAGE = '/assets/images/signal_face_figma.png'
 
 Component({
   options: {
@@ -68,6 +69,7 @@ Component({
   data: {
     leftLabels: [],
     rightLabels: [],
+    areaLabels: [],
     faceImageSrc: DEFAULT_FACE_IMAGE,
   },
 
@@ -76,8 +78,9 @@ Component({
       const cols = buildLabelCols(val)
       this.setData(cols)
     },
-    signalImageUrl: function(val) {
-      this.setData({ faceImageSrc: val || DEFAULT_FACE_IMAGE })
+    signalImageUrl: function() {
+      // Overview card uses the Figma illustration, not the backend face overlay.
+      this.setData({ faceImageSrc: DEFAULT_FACE_IMAGE })
     },
   },
 

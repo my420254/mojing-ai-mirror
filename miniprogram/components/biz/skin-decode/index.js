@@ -5,9 +5,7 @@ Component({
   },
 
   properties: {
-    // 顶部通知条文字，由 report/index.js 从 pageData.decode.bannerText 注入
     bannerText: { type: String, value: '' },
-    // 信号列表，由 report/index.js 从 pageData.decode.signals 注入
     signals: { type: Array, value: [] },
   },
 
@@ -19,51 +17,37 @@ Component({
 
   lifetimes: {
     attached() {
-      // Skyline/Glass Easel 中 observer 与首次渲染在同一帧批处理，
-      // attached 在首次渲染前执行，可确保数据在初始渲染时已就绪
       this._processSignals(this.data.signals)
     },
   },
 
   data: {
     viewSignals: [],
-    activeSignalTab: 'structural',
+    activeSignalTab: 'exogenous',
     activeSignalId: '',
-    expandedTabDesc: '',
+    activeTabMeta: null,
     hasVisibleSignals: true,
     signalTabs: [
       {
-        key: 'structural',
-        label: '结构与纹理性',
-        desc: '与皮肤物理结构、纹理相关的问题，改善以规律清洁与保湿为主，改善周期相对较快。',
-        examples: '常见：黑头、毛孔粗大、皮肤粗糙、细纹',
-        citation: '参照《皮脂腺生理与调控机制研究》（中国皮肤性病学杂志2024）分类体系',
+        key: 'exogenous',
+        label: '外源性',
+        desc: '这类问题主要由外部因素触发——紫外线、污染、清洁不当或不当护肤等外界刺激。改善路径更偏外护：防晒、温和清洁与屏障修护。',
+        examples: '常见：黑头、闭口、晒斑、粗糙、屏障受损',
       },
       {
-        key: 'inflammatory',
-        label: '炎症与血管性',
-        desc: '由皮肤炎症反应或血管扩张引起，需避免刺激、配合抗炎修护，改善周期因人而异。',
-        examples: '常见：痤疮、红血丝、过敏性红肿',
-        citation: '参照《中国痤疮治疗指南（2024版）》及《中医皮肤性病学（2023版）》分类体系',
+        key: 'endogenous',
+        label: '内源性',
+        desc: '这类问题主要由体内因素触发——生理代谢、自然老化等内部变化，而非外部刺激。改善需要长期内调，外用产品只能辅助。',
+        examples: '常见：顽固敏感、眼周纹、眼袋、泪沟',
       },
       {
-        key: 'pigment',
-        label: '色素性',
-        desc: '因黑色素沉积或代谢异常引起，需温和代谢加上防晒配合，改善需要一定耐心。',
-        examples: '常见：痘印、雀斑、晒斑、炎症后色沉',
-        citation: '参照《中国皮肤性病学杂志》色素代谢与沉着专项研究体系',
-      },
-      {
-        key: 'other',
-        label: '其它',
-        desc: '不归属于以上三类的皮肤问题，需结合具体状况综合评估。',
-        examples: '常见：其他皮肤状况',
-        citation: '',
+        key: 'mixed',
+        label: '混合性',
+        desc: '内外因素交织：外在刺激叠加体内状态，表现往往更复杂。改善需要外护与内调同步推进，循序渐进更稳妥。',
+        examples: '常见：痘印色沉、反复泛红、水油失衡、肤色不均',
       },
     ],
 
-
-    _initialized: false,
     imageViewerVisible: false,
     imageViewerImages: [],
     imageViewerIndex: 0,
@@ -72,6 +56,22 @@ Component({
   },
 
   methods: {
+    /** 后端仍为 structural / inflammatory / pigment / other，前端映射到成因三段 */
+    _mapCauseType(rawType) {
+      const type = String(rawType || '').toLowerCase().trim()
+      if (type === 'exogenous' || type === 'endogenous' || type === 'mixed') return type
+      if (type === 'structural' || type === 'structure' || type === 'texture' || type === 'textural') {
+        return 'exogenous'
+      }
+      if (type === 'inflammatory' || type === 'inflammation' || type === 'vascular') {
+        return 'endogenous'
+      }
+      if (type === 'pigment' || type === 'pigmentation' || type === 'pigmented' || type === 'other') {
+        return 'mixed'
+      }
+      return 'mixed'
+    },
+
     _normalizeReferenceList(referenceList) {
       if (!Array.isArray(referenceList)) return []
       return referenceList
@@ -101,70 +101,94 @@ Component({
       }
     },
 
+    _buildActiveTabMeta(tabs, activeKey) {
+      return tabs.find(function(tab) { return tab.key === activeKey }) || tabs[0] || null
+    },
+
     _processSignals(rawSignals) {
-      console.log('[skin-decode] _processSignals, count:', rawSignals ? rawSignals.length : 0)
       if (!rawSignals || rawSignals.length === 0) {
-        this.setData({ viewSignals: [], activeSignalId: '', hasVisibleSignals: false })
+        this.setData({
+          viewSignals: [],
+          activeSignalId: '',
+          hasVisibleSignals: false,
+          activeTabMeta: this._buildActiveTabMeta(this.data.signalTabs, this.data.activeSignalTab),
+        })
         return
       }
-      console.log('[skin-decode] first signal type:', rawSignals[0].type, 'id:', rawSignals[0].signalCode)
-      const enriched = rawSignals.map((s) => {
-        const base = Object.assign({
+
+      const self = this
+      const enrichSteps = function(steps) {
+        if (!Array.isArray(steps)) return []
+        return steps.map(function(step) {
+          return Object.assign({ isDetailExpanded: false }, step)
+        })
+      }
+      const enriched = rawSignals.map(function(s) {
+        const formula = s.formula && typeof s.formula === 'object' ? s.formula : {}
+        return Object.assign({
           currentImageIndex: 0,
           isAiDetailExpanded: false,
           activeMedicineTab: 'western',
           isMedicineDetailExpanded: false,
           activeFormulaTab: 'western',
-          isReferencesExpanded: false,
         }, s, {
-          id: s.name || '',
-          type: s.type || '',
-          references: this._normalizeReferences(s.references),
+          id: s.name || s.signalCode || '',
+          type: self._mapCauseType(s.type),
+          references: self._normalizeReferences(s.references),
+          formula: {
+            western: enrichSteps(formula.western),
+            tcm: enrichSteps(formula.tcm),
+          },
         })
-        // 后端 images 数组每项均带 label 字段，支持多部位图
-        return base
       })
-      const tabOrder = ['structural', 'inflammatory', 'pigment', 'other']
-      let activeTab = this.data.activeSignalTab || 'structural'
+
+      const tabOrder = ['exogenous', 'endogenous', 'mixed']
+      let activeTab = this.data.activeSignalTab || 'exogenous'
       const hasVisibleInCurrent = enriched.some(function(s) { return s.type === activeTab })
       if (!hasVisibleInCurrent) {
-        activeTab = tabOrder.find(function(t) { return enriched.some(function(s) { return s.type === t }) }) || activeTab
+        activeTab = tabOrder.find(function(t) {
+          return enriched.some(function(s) { return s.type === t })
+        }) || activeTab
       }
-      const hasVisible = enriched.some(function(s) { return s.type === activeTab })
 
-      // 诊断：输出所有信号的 type 字段，确认与 tab key 是否匹配
-      console.log('[skin-decode] signal types:', enriched.map(function(s) { return s.type + '/' + s.name }))
-      console.log('[skin-decode] images labels:', JSON.stringify(enriched.map(function(s) { return (s.images || []).map(function(img) { return img.label }) })))
-
-      // 为每个分类 tab 填充 signalTags（用于问号展开后的筛选 pills）
       const updatedSignalTabs = this.data.signalTabs.map(function(tab) {
         const tags = enriched
           .filter(function(s) { return s.type === tab.key })
           .map(function(s) { return { id: s.id, label: s.name || s.id } })
         return Object.assign({}, tab, { signalTags: tags })
       })
-      console.log('[skin-decode] signalTabs tags:', updatedSignalTabs.map(function(t) { return t.key + ':' + (t.signalTags || []).map(function(g) { return g.label }).join(',') }))
+
+      const activeTabMeta = this._buildActiveTabMeta(updatedSignalTabs, activeTab)
+      const tabTags = (activeTabMeta && activeTabMeta.signalTags) || []
+      let activeSignalId = this.data.activeSignalId || ''
+      if (activeSignalId && !tabTags.some(function(tag) { return tag.id === activeSignalId })) {
+        activeSignalId = ''
+      }
+      // 默认选中当前分类第一个信号，保证详情区始终有内容
+      if (!activeSignalId && tabTags.length > 0) {
+        activeSignalId = tabTags[0].id
+      }
 
       this.setData({
         viewSignals: enriched,
-        activeSignalId: '',
+        activeSignalId,
         activeSignalTab: activeTab,
-        hasVisibleSignals: hasVisible,
+        hasVisibleSignals: enriched.some(function(s) { return s.type === activeTab }),
         signalTabs: updatedSignalTabs,
+        activeTabMeta,
       })
     },
 
     handleSignalTabTap(e) {
       const key = e.currentTarget.dataset.key
-      const hasVisible = this.data.viewSignals.some(s => s.type === key)
-      // 切换分类时：清空信号筛选、关闭旧 tab 的描述展开
-      this.setData({ activeSignalTab: key, activeSignalId: '', hasVisibleSignals: hasVisible, expandedTabDesc: '' })
-    },
-
-    handleTabDescToggle(e) {
-      const key = e.currentTarget.dataset.key
-      const current = this.data.expandedTabDesc
-      this.setData({ expandedTabDesc: current === key ? '' : key })
+      const tabMeta = this._buildActiveTabMeta(this.data.signalTabs, key)
+      const tags = (tabMeta && tabMeta.signalTags) || []
+      this.setData({
+        activeSignalTab: key,
+        activeSignalId: tags.length > 0 ? tags[0].id : '',
+        hasVisibleSignals: this.data.viewSignals.some(function(s) { return s.type === key }),
+        activeTabMeta: tabMeta,
+      })
     },
 
     handleSignalTagTap(e) {
@@ -172,6 +196,7 @@ Component({
       const update = { activeSignalId: signalId }
       if (tabKey && tabKey !== this.data.activeSignalTab) {
         update.activeSignalTab = tabKey
+        update.activeTabMeta = this._buildActiveTabMeta(this.data.signalTabs, tabKey)
         update.hasVisibleSignals = this.data.viewSignals.some(function(s) { return s.type === tabKey })
       }
       this.setData(update)
@@ -206,16 +231,9 @@ Component({
       this.setData({ [key]: !this.data.viewSignals[signalIndex].isMedicineDetailExpanded })
     },
 
-    handleReferencesToggle(e) {
-      const { signalIndex } = e.currentTarget.dataset
-      const key = `viewSignals[${signalIndex}].isReferencesExpanded`
-      this.setData({ [key]: !this.data.viewSignals[signalIndex].isReferencesExpanded })
-    },
-
     handleImageSwipe(e) {
       const { signalIndex } = e.currentTarget.dataset
-      const index = e.detail.current
-      this.setData({ [`viewSignals[${signalIndex}].currentImageIndex`]: index })
+      this.setData({ [`viewSignals[${signalIndex}].currentImageIndex`]: e.detail.current })
     },
 
     handleImageViewerOpen(e) {
@@ -224,13 +242,11 @@ Component({
       const currentImageIndex = Number.isFinite(Number(signal.currentImageIndex))
         ? Math.max(0, Math.floor(Number(signal.currentImageIndex)))
         : 0
-      console.log('[skin-decode] viewer images:', JSON.stringify((signal.images || []).map(function(img) { return img.label })))
       this.setData({
         imageViewerVisible: true,
         imageViewerImages: signal.images,
         imageViewerIndex: currentImageIndex,
         imageViewerDesc: signal.imageDesc || '',
-        // 用图片自身的 label 作为切换 tab，与实际图片数量和顺序对应
         imageViewerLocationTabs: (signal.images || []).map(function(img) { return img.label }),
       })
     },

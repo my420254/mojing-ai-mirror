@@ -359,7 +359,7 @@ Page({
     const record = this._historyItems.find((item) => String(item.historyRecordId) === String(historyRecordId))
     setPendingSkinDiaryHistoryRecord(record ?? null)
     wx.navigateTo({
-      url: `/pages/skin-diary-history-detail/index?historyRecordId=${historyRecordId}`,
+      url: `/pages/skin-diary/detail/index?historyRecordId=${encodeURIComponent(String(historyRecordId))}`,
       success: (res) => {
         if (record) {
           res.eventChannel.emit('history-record:selected', { record })

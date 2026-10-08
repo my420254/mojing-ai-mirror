@@ -52,6 +52,8 @@ export interface HubFunctionCardView {
   actionPending?: boolean
   actionPendingLabel?: string
   fromServer: boolean
+  /** 结果真正完成的时间；写入对话时优先生效，避免被进页这一刻覆盖。 */
+  occurredAtMs?: number
   taskId: string
   reportId: string
   resultId: string
@@ -67,7 +69,7 @@ export interface HubFunctionCardView {
 
 function sourceKindFromServer(value: unknown): HubFunctionCardSource['kind'] {
   const raw = String(value || '').trim()
-  if (raw === 'deep_report' || raw === 'deep-report') return 'deep-report'
+  if (raw === 'deep_report' || raw === 'deep-report' || raw === 'deep_research') return 'deep-report'
   if (raw === 'skin_analysis' || raw === 'skin-analysis') return 'skin-analysis'
   if (raw === 'skincare_cabinet' || raw === 'skincare-cabinet') return 'skincare-cabinet'
   return 'skin-diary'
@@ -85,6 +87,45 @@ function textField(value: Record<string, unknown>, ...keys: string[]): string {
     if (raw !== undefined && raw !== null && String(raw).trim()) return String(raw).trim()
   }
   return ''
+}
+
+function resultCompletedAtMs(card: Record<string, unknown>): number {
+  const raw = card.completed_at ?? card.completedAt
+  if (typeof raw === 'number') return Number.isFinite(raw) && raw > 0 ? raw : 0
+  if (typeof raw !== 'string' || !raw.trim()) return 0
+  const parsed = Date.parse(raw)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0
+}
+
+function localizeTechnicalCardBody(kind: HubFunctionCardSource['kind'], raw: string): string {
+  const phrases: Partial<Record<HubFunctionCardSource['kind'], Record<string, string>>> = {
+    'deep-report': {
+      'deep research accepted': '深度报告任务已受理，正在生成。',
+      'deep research progress': '正在生成深度报告。',
+      'deep research model input prepared': '深度报告生成信息已准备完成。',
+      'deep research model output received': '深度报告生成结果已返回，正在整理。',
+      'deep research completed': '深度报告已生成，可查看完整内容。',
+      'deep research failed': '深度报告生成失败，请稍后重试。',
+      'deep research cancelled': '深度报告任务已取消。',
+    },
+    'skin-diary': {
+      'skin diary accepted': '肌肤日记任务已受理，正在生成。',
+      'skin diary progress': '正在生成肌肤日记。',
+      'skin diary model input prepared': '肌肤日记生成信息已准备完成。',
+      'skin diary model output received': '肌肤日记生成结果已返回，正在整理。',
+      'skin diary completed': '肌肤日记已生成，可查看护肤安排。',
+      'skin diary failed': '肌肤日记生成失败，请稍后重试。',
+      'skin diary cancelled': '肌肤日记任务已取消。',
+    },
+    'skincare-cabinet': {
+      'skincare cabinet accepted': '护肤品资料整理任务已受理。',
+      'skincare cabinet progress': '正在整理护肤品资料。',
+      'skincare cabinet completed': '护肤品资料已整理完成，可查看产品信息。',
+      'skincare cabinet failed': '护肤品资料整理失败，请稍后重试。',
+      'skincare cabinet cancelled': '护肤品资料整理任务已取消。',
+    },
+  }
+  return phrases[kind]?.[raw.toLowerCase()] || raw
 }
 
 export function normalizeDecisionOptions(raw: unknown): HubDecisionOptionView[] {
@@ -116,10 +157,10 @@ function isFailedStatus(status?: string): boolean {
 
 function defaultBody(kind: HubFunctionCardSource['kind'], cardKind: HubFunctionCardKind): string {
   if (cardKind === 'result') {
-    if (kind === 'deep-report') return '深度报告已生成，可查看完整内容。'
+    if (kind === 'deep-report') return '深度报告生成完毕，点击查看'
     if (kind === 'skin-diary') return '今日肌肤日记已生成，可查看肤况总结和护肤安排。'
     if (kind === 'skin-analysis') return '本次肤况分析已完成，可查看肤况总结和护理建议。'
-    return '资料整理完成，请确认是否加入护肤柜。'
+    return '产品资料已整理完成，可查看产品信息和护肤柜状态。'
   }
   if (kind === 'deep-report') return '正在生成深度报告，完成后可在这里查看。'
   if (kind === 'skin-diary') return '正在生成肌肤日记，完成后可在这里查看。'
@@ -136,6 +177,7 @@ export function mapProgressCardToHubFunctionCard(
   const failed = isFailedStatus(card.status)
   const completed = card.status === 'completed'
   const progress = Math.max(0, Math.min(100, Math.round(Number(card.progress) || 0)))
+  const body = localizeTechnicalCardBody(card.kind, String(card.body || '').trim())
 
   if (completed) {
     return {
@@ -143,7 +185,7 @@ export function mapProgressCardToHubFunctionCard(
       sourceKind: card.kind,
       cardId: String(card.cardId || '').trim(),
       title,
-      body: String(card.body || '').trim() || defaultBody(card.kind, 'result'),
+      body: card.kind === 'deep-report' ? defaultBody(card.kind, 'result') : body || defaultBody(card.kind, 'result'),
       progress: 100,
       showProgress: false,
       primaryLabel: '查看',
@@ -191,7 +233,7 @@ export function mapProgressCardToHubFunctionCard(
     sourceKind: card.kind,
     cardId: String(card.cardId || '').trim(),
     title,
-    body: String(card.body || '').trim() || defaultBody(card.kind, cardKind),
+    body: body || defaultBody(card.kind, cardKind),
     progress: Math.min(progress, 99),
     showProgress: cardKind === 'task',
     primaryLabel: String(card.primaryLabel || '').trim() || (cardKind === 'info' ? '知道了' : '查看进度'),
@@ -267,9 +309,17 @@ export function mapServerFunctionCard(raw: unknown): HubFunctionCardView | null 
   if (cardKind !== 'info' && cardKind !== 'decision' && cardKind !== 'task' && cardKind !== 'result') {
     return null
   }
-  const title = textField(card, 'title')
-  if (!title) return null
+  const rawTitle = textField(card, 'title')
+  if (!rawTitle) return null
+  const completedAtMs = cardKind === 'result' ? resultCompletedAtMs(card) : 0
   const sourceKind = sourceKindFromServer(textField(card, 'source_kind', 'sourceKind'))
+  const title = sourceKind === 'skin-diary' && /^SkinDiary task$/i.test(rawTitle)
+    ? '肌肤日记'
+    : sourceKind === 'deep-report' && /^DeepResearch task$/i.test(rawTitle)
+      ? '深度报告'
+      : sourceKind === 'skincare-cabinet' && /^SkinVault task$/i.test(rawTitle)
+        ? '护肤品资料'
+        : rawTitle
   const task = record(card.task)
   const result = record(card.result)
   const taskStatus = textField(task, 'status')
@@ -305,7 +355,9 @@ export function mapServerFunctionCard(raw: unknown): HubFunctionCardView | null 
     variant: card.variant === 'summary_collapsed' || card.variant === 'result_collapsed' ? card.variant : 'default',
     cardId: textField(card, 'card_id', 'cardId'),
     title,
-    body: textField(card, 'body') || (failed ? '这次没有生成成功。可以重试，或先关掉这张卡。' : defaultBody(sourceKind, cardKind)),
+    body: sourceKind === 'deep-report' && cardKind === 'result'
+      ? defaultBody(sourceKind, 'result')
+      : localizeTechnicalCardBody(sourceKind, textField(card, 'body')) || (failed ? '这次没有生成成功。可以重试，或先关掉这张卡。' : defaultBody(sourceKind, cardKind)),
     progress: cardKind === 'result' ? 100 : Math.min(progress, 99),
     showProgress: cardKind === 'task' && !failed && taskStatus !== 'completed',
     primaryLabel: card.primary_action === null || cardKind === 'decision' || (failed && task.retryable === false) ? '' : primary.label,
@@ -317,6 +369,7 @@ export function mapServerFunctionCard(raw: unknown): HubFunctionCardView | null 
     selectedOptionId: textField(card, 'selected_option_id', 'selectedOptionId'),
     decisionStatus,
     fromServer: true,
+    occurredAtMs: completedAtMs || undefined,
     taskId: textField(task, 'task_id', 'taskId') || textField(card, 'task_id', 'taskId'),
     reportId: textField(result, 'result_id', 'resultId', 'content_id', 'contentId'),
     resultId: textField(result, 'result_id', 'resultId', 'content_id', 'contentId'),
@@ -332,6 +385,45 @@ export function markDecisionOptionSelected(
     selectedOptionId: optionId,
     decisionStatus: 'done',
   }
+}
+
+/** 已确认的决策卡不再进入对话展示；服务端仍保留 card_json 供幂等回放。 */
+export function isCompletedDecisionCard(card?: {
+  cardKind?: string
+  decisionStatus?: string
+} | null): boolean {
+  return Boolean(card && card.cardKind === 'decision' && card.decisionStatus === 'done')
+}
+
+/** 已完成的任务卡退出界面；结果只来自服务端 result 消息。失败卡仍留给用户关掉。 */
+export function isFinishedHubProcessCard(card?: {
+  cardKind?: string
+  failed?: boolean
+  showProgress?: boolean
+} | null): boolean {
+  return Boolean(card && card.cardKind === 'task' && !card.failed && card.showProgress === false)
+}
+
+function dismissedInfoKeySet(raw?: Iterable<string>): Set<string> {
+  const out = new Set<string>()
+  if (!raw) return out
+  for (const key of raw) {
+    const value = String(key || '').trim()
+    if (value) out.add(value)
+  }
+  return out
+}
+
+export function isDismissedHubInfoMessage<T extends {
+  role?: string
+  msgKey?: string
+  hubFunctionCard?: { cardKind?: string; cardId?: string }
+}>(item: T | undefined, dismissedKeys?: Iterable<string>): boolean {
+  const card = item?.hubFunctionCard
+  if (item?.role !== 'hub_card' || card?.cardKind !== 'info') return false
+  const dismissed = dismissedInfoKeySet(dismissedKeys)
+  return dismissed.has(String(item.msgKey || '').trim())
+    || dismissed.has(String(card.cardId || '').trim())
 }
 
 export function splitHubFunctionCards(views: HubFunctionCardView[] | undefined): {
@@ -477,6 +569,7 @@ function preferHubResultCard(
     resultId: current.resultId || incoming.resultId,
     fromServer: Boolean(current.fromServer || incoming.fromServer),
     revision: Math.max(current.revision || 0, incoming.revision || 0),
+    occurredAtMs: incoming.occurredAtMs || current.occurredAtMs,
   }
 }
 
@@ -654,17 +747,15 @@ export function resultMatchesUnreadTask(
 }
 
 /**
- * 进页首屏：三种状态互斥，结果卡不进这条列表。
- * - 查看历史：原样返回，历史里的结果卡停在原来的时间
- * - 日常 / 镜端承接 / 结果完成后进入：历史结果和换题条都不出现在首屏
- *   「结果完成后进入」的未读卡是页头前置，不是时间轴上的新消息
+ * 当前轮对话按窗口裁剪。结果卡按它自己的完成时间留在时间轴里，
+ * 上拉历史时仍显示「结果卡 · 已完成」，不会改写成进页这一刻。
  */
 export function selectHubFirstScreenMessages<T extends {
   role?: string
   msgKey?: string
   sentAtMs?: number
   hubResultCard?: HubFunctionCardView
-  hubFunctionCard?: { cardKind?: string }
+  hubFunctionCard?: { cardKind?: string; cardId?: string; decisionStatus?: string }
 }>(input: {
   timeline: T[]
   currentRound: T[]
@@ -673,16 +764,19 @@ export function selectHubFirstScreenMessages<T extends {
   unreadTaskId: string
   viewedTaskIds: string[]
   entryBoundaryMs: number
+  dismissedInfoKeys?: Iterable<string>
 }): T[] {
-  if (input.viewingHistory) return input.currentRound
-  void input.timeline
-  void input.entryState
-  void input.unreadTaskId
-  void input.viewedTaskIds
-  return input.currentRound.filter((item) => {
-    if (item.role === 'hub_result') return false
+  const round = input.currentRound.filter((item) => {
+    if (item.role === 'hub_card' && isCompletedDecisionCard(item.hubFunctionCard)) return false
+    if (item.role === 'hub_card' && isFinishedHubProcessCard(item.hubFunctionCard)) return false
+    if (isDismissedHubInfoMessage(item, input.dismissedInfoKeys)) return false
+    return true
+  })
+  if (input.viewingHistory) return round
+  const visible = round.filter((item) => {
     if (item.role === 'hub_turn') return false
     if (item.role === 'hub_card' && item.hubFunctionCard?.cardKind === 'task') return true
+    if (item.role === 'hub_card' && item.hubFunctionCard?.cardKind === 'info') return true
     if (String(item.msgKey || '').startsWith('hub-hardware-handoff:')) return true
     if (String(item.msgKey || '') === 'hub-daily-greeting') return true
     const ts = Number(item.sentAtMs) || 0
@@ -690,6 +784,17 @@ export function selectHubFirstScreenMessages<T extends {
     if (!ts) return item.role === 'ai' || item.role === 'user'
     return ts > input.entryBoundaryMs
   })
+  // 离线完成的最新未读任务仍要可见，其余旧结果保留在历史。
+  const readyReport = input.entryState === 'result_ready' && input.unreadTaskId
+    ? input.timeline.find((item) => item.role === 'hub_result'
+      && ['deep-report', 'skin-diary', 'skincare-cabinet'].includes(item.hubResultCard?.sourceKind || '')
+      && resultMatchesUnreadTask(item.hubResultCard, input.unreadTaskId)
+      && !isHubResultViewed(item.hubResultCard, input.viewedTaskIds))
+    : undefined
+  if (readyReport && !visible.some((item) => item === readyReport || item.msgKey === readyReport.msgKey)) {
+    return [readyReport, ...visible]
+  }
+  return visible
 }
 
 export function hubProcessTaskId(card: HubFunctionCardView): string {
@@ -726,7 +831,25 @@ export function hubProcessMessageKey(card: HubFunctionCardView): string {
 
 function preferHubProcessCard(current: HubFunctionCardView, incoming: HubFunctionCardView): HubFunctionCardView {
   if ((current.revision || 0) || (incoming.revision || 0)) {
-    return (incoming.revision || 0) > (current.revision || 0) ? incoming : current
+    const currentRevision = current.revision || 0
+    const incomingRevision = incoming.revision || 0
+    const winner = incomingRevision > currentRevision ? incoming : current
+    const sameTask = hubProcessTaskId(current)
+      && hubProcessTaskId(current) === hubProcessTaskId(incoming)
+      && current.sourceKind === incoming.sourceKind
+    // revision 管业务状态与操作；本地阶段进度没有 revision，不能因此始终被
+    // 服务端的初始 0% 覆盖。同版本再次写入时间轴时也要保留动画的新进度。
+    // 两个不同服务端版本仍严格选择新版；失败/完成状态不允许被动画复活。
+    const canMergeProgress = sameTask
+      && current.cardKind === 'task' && incoming.cardKind === 'task'
+      && current.showProgress && incoming.showProgress
+      && !current.failed && !incoming.failed
+      && (currentRevision === incomingRevision
+        || (!currentRevision && !current.fromServer)
+        || (!incomingRevision && !incoming.fromServer))
+    return canMergeProgress
+      ? { ...winner, progress: Math.min(99, Math.max(Number(current.progress) || 0, Number(incoming.progress) || 0)) }
+      : winner
   }
   const failedWinner = current.failed !== incoming.failed
     ? (current.failed ? incoming : current)
@@ -875,7 +998,12 @@ export function upsertHubProcessMessages<T extends {
       rows.push(item)
       continue
     }
+    if (isCompletedDecisionCard(item.hubFunctionCard) || isFinishedHubProcessCard(item.hubFunctionCard)) {
+      takePendingFor(item.hubFunctionCard)
+      continue
+    }
     const card = takePendingFor(item.hubFunctionCard)
+    if (isCompletedDecisionCard(card) || isFinishedHubProcessCard(card)) continue
     if (card) {
       rows.push({
         ...item,
@@ -885,6 +1013,7 @@ export function upsertHubProcessMessages<T extends {
       })
     } else if (item.hubFunctionCard?.fromServer) {
       const existing = item.hubFunctionCard
+      if (existing.cardKind === 'task' && !existing.failed) continue
       const colliding = existing.cardKind === 'task' && !existing.failed
         && [...pending.values()].some((card) => (
           card.cardKind === 'task' && !card.failed && card.sourceKind === existing.sourceKind
@@ -895,6 +1024,7 @@ export function upsertHubProcessMessages<T extends {
   // Each existing card keeps its own position. A new card belongs to the
   // current turn, never to the position of the first historical card.
   for (const card of pending.values()) {
+    if (isCompletedDecisionCard(card) || isFinishedHubProcessCard(card)) continue
     rows.push({
       role: 'hub_card',
       msgKey: hubProcessMessageKey(card),
@@ -932,6 +1062,17 @@ export function collapseHubResultMessages<T extends {
     : item)
 }
 
+/** 查看历史或当前轮时都展开结果卡，显示「结果卡 · 已完成」。 */
+export function expandHubResultCardsForHistory<T extends {
+  role?: string
+  hubResultCollapsed?: boolean
+}>(messages: T[] | undefined, viewingHistory = false): T[] {
+  if (!viewingHistory) return [...(messages || [])]
+  return (messages || []).map((item) => item.role === 'hub_result' && item.hubResultCollapsed
+    ? { ...item, hubResultCollapsed: false }
+    : item)
+}
+
 export function upsertHubResultMessages<T extends {
   role?: string
   msgKey?: string
@@ -949,7 +1090,8 @@ export function upsertHubResultMessages<T extends {
   for (const card of dedupeHubResultCards(resultCards)) {
     const idx = findHubResultMessageIndex(list, card)
     const previous = idx >= 0 ? list[idx].hubResultCard : undefined
-    if (previous?.revision && previous.revision >= (card.revision || 0)) continue
+    if (previous?.revision && previous.revision >= (card.revision || 0)
+      && (!card.occurredAtMs || card.occurredAtMs === previous.occurredAtMs)) continue
     if (idx >= 0) {
       if (previous?.fromServer && !card.fromServer) {
         list[idx] = {
@@ -969,7 +1111,7 @@ export function upsertHubResultMessages<T extends {
         ...list[idx],
         role: 'hub_result',
         msgKey: list[idx].msgKey || hubResultMessageKey(mergedCard),
-        sentAtMs: list[idx].sentAtMs,
+        sentAtMs: mergedCard.occurredAtMs || list[idx].sentAtMs,
         content: mergedCard.body,
         hubResultCard: mergedCard,
         hubResultCollapsed: list[idx].hubResultCollapsed,
@@ -983,11 +1125,11 @@ export function upsertHubResultMessages<T extends {
         ...processRow,
         role: 'hub_result',
         msgKey: hubResultMessageKey(card),
-        sentAtMs: processRow.sentAtMs,
+        sentAtMs: card.occurredAtMs || processRow.sentAtMs,
         content: card.body,
         hubResultCard: card,
         hubFunctionCard: undefined,
-        hubResultCollapsed: Boolean(card.variant && card.variant !== 'default'),
+        hubResultCollapsed: false,
       } as T
       continue
     }
@@ -995,10 +1137,10 @@ export function upsertHubResultMessages<T extends {
     list.push({
       role: 'hub_result',
       msgKey: hubResultMessageKey(card),
-      sentAtMs: now,
+      sentAtMs: card.occurredAtMs || now,
       content: card.body,
       hubResultCard: card,
-      hubResultCollapsed: Boolean(card.variant && card.variant !== 'default'),
+      hubResultCollapsed: false,
     } as T)
   }
   return dropHubProcessMessagesCoveredByResults(list)
@@ -1066,11 +1208,12 @@ export function filterProcessCardsCoveredByResults(
   processCards: HubFunctionCardView[] | undefined,
   resultCards: HubFunctionCardView[] | undefined,
 ): HubFunctionCardView[] {
-  return (processCards || []).filter((card) => (
-    card.cardKind !== 'task'
-    || card.failed
-    || !liveTaskCoveredByResults(card.sourceKind, hubProcessTaskId(card), resultCards)
-  ))
+  return (processCards || []).filter((card) => {
+    if (isFinishedHubProcessCard(card)) return false
+    return card.cardKind !== 'task'
+      || card.failed
+      || !liveTaskCoveredByResults(card.sourceKind, hubProcessTaskId(card), resultCards)
+  })
 }
 
 export function isEphemeralHubProcessMessage<T extends {
@@ -1081,29 +1224,33 @@ export function isEphemeralHubProcessMessage<T extends {
   return Boolean(card && card.cardKind === 'task' && !card.failed)
 }
 
-/** 长期历史去掉已结束的过程卡；进行中的过程卡仍留在当前轮。 */
+/** 长期历史去掉已结束的过程卡；进行中的过程卡仍留在当前轮。点过「知道了」的信息卡不再回放。 */
 export function filterDurableHubHistoryMessages<T extends {
   role?: string
+  msgKey?: string
   hubFunctionCard?: HubFunctionCardView
   hubResultCard?: HubFunctionCardView
-}>(messages: T[] | undefined, keepLiveProcess = true): T[] {
-  const list = dropHubProcessMessagesCoveredByResults(messages)
+}>(messages: T[] | undefined, keepLiveProcess = true, dismissedInfoKeys?: Iterable<string>): T[] {
+  const list = dropHubProcessMessagesCoveredByResults(messages).filter(
+    (item) => !isCompletedDecisionCard(item.hubFunctionCard)
+      && !isFinishedHubProcessCard(item.hubFunctionCard)
+      && !isDismissedHubInfoMessage(item, dismissedInfoKeys),
+  )
   if (keepLiveProcess) return list
   return list.filter((item) => !isEphemeralHubProcessMessage(item))
 }
 
-function isLiveServerResultExtra<T extends {
+function isRecoverableHubResult<T extends {
   role?: string
   hubResultCard?: HubFunctionCardView
 }>(item: T): boolean {
   const card = item.hubResultCard
   if (item.role !== 'hub_result' || !card?.fromServer) return false
-  return Boolean(card.revision || card.cardId)
+  return Boolean(card.taskId || card.reportId || card.resultId || card.cardId)
 }
 
 /**
- * 历史接口不含换题条和尚未落库的实时结果卡。
- * 进度查询/进页前置投影不得在全量刷新时贴回时间轴。
+ * 历史接口不含换题条。结果卡只回放服务端消息；客户端进度投影不会贴回时间轴。
  */
 export function overlayHubClientMessages<T extends {
   role?: string
@@ -1123,7 +1270,7 @@ export function overlayHubClientMessages<T extends {
     ) {
       return Boolean(item.msgKey) && !keys.has(String(item.msgKey))
     }
-    if (!isLiveServerResultExtra(item)) return false
+    if (!isRecoverableHubResult(item)) return false
     if (!item.msgKey || keys.has(String(item.msgKey))) return false
     return !next.some((row) => hubResultRowsMatch(row, item))
   })

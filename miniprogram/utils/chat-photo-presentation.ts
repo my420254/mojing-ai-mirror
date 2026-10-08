@@ -18,13 +18,14 @@ export function presentChatPhotos<T extends {
     const completed = Boolean(message.photoTaskId && messages.some((item) => item.hubResultCard?.taskId === message.photoTaskId))
     const decision = message.photoDecisionId && messages.find((item) => item.hubFunctionCard?.cardId === message.photoDecisionId)?.hubFunctionCard
     const waiting = Boolean(decision && decision.decisionStatus !== 'done')
+    const decided = Boolean(message.photoDecisionId) && (!decision || decision.decisionStatus === 'done')
     const failed = message.sendStatus === 'failed' || Boolean(task && task.failed)
     const pending = waiting || (!completed && (message.imageProcess === 'recognizing' || Boolean(task && !task.failed))) || failed
     return {
       ...message,
       photoLabel: failed ? '处理失败，可重试' : waiting ? '等待确认' : completed ? '处理完成' : message.imageProcess === 'uploading' ? '正在上传' : pending ? '正在处理' : '照片已发送',
       photoCompact: override !== undefined ? override : !pending && (
-        history || index !== latestImage || index < latestUser || completed || Boolean(decision && decision.decisionStatus === 'done')
+        history || index !== latestImage || index < latestUser || completed || decided
       ),
     }
   })

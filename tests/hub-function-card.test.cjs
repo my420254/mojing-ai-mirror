@@ -41,7 +41,7 @@ test('护肤品资料整理完成后提示确认入柜', () => {
     taskId: 'cabinet-task-1',
   })
   assert.equal(view.cardKind, 'result')
-  assert.equal(view.body, '资料整理完成，请确认是否加入护肤柜。')
+  assert.equal(view.body, '产品资料已整理完成，可查看产品信息和护肤柜状态。')
 })
 
 test('进行中映射为任务卡且带进度', () => {
@@ -57,6 +57,30 @@ test('进行中映射为任务卡且带进度', () => {
   assert.equal(view.primaryAction, 'progress')
   assert.equal(view.showProgress, true)
   assert.equal(view.progress, 45)
+})
+
+test('轮询进度的英文阶段信息在任务卡中显示为中文', () => {
+  const view = loadHubFunctionCard().mapProgressCardToHubFunctionCard({
+    kind: 'skin-diary',
+    title: '肌肤日记',
+    body: 'skin diary model input prepared',
+    status: 'running',
+    progress: 35,
+    taskId: 'diary-progress-1',
+  })
+  assert.equal(view.body, '肌肤日记生成信息已准备完成。')
+})
+
+test('服务端刷新任务卡时不会回写英文阶段信息', () => {
+  const view = loadHubFunctionCard().mapServerFunctionCard({
+    card_kind: 'task',
+    card_id: 'skin_diary:task:diary-server-1',
+    source_kind: 'skin_diary',
+    title: '肌肤日记',
+    body: 'skin diary model input prepared',
+    task: { task_id: 'diary-server-1', status: 'running', progress_percent: 35 },
+  })
+  assert.equal(view.body, '肌肤日记生成信息已准备完成。')
 })
 
 test('失败映射为可重试任务卡', () => {
@@ -273,7 +297,67 @@ test('服务端进度、取消操作和折叠样式保留', () => {
   assert.equal(view.secondaryAction, 'cancel')
   const result = map({ card_kind: 'result', title: '日记', variant: 'result_collapsed',
     result: { result_id: 'r' } })
+  assert.equal(result.cardKind, 'result')
   assert.equal(result.variant, 'result_collapsed')
+})
+
+test('服务端结果卡不依赖 completed_at', () => {
+  const s = loadHubFunctionCard()
+  const view = s.mapServerFunctionCard({
+    card_kind: 'result',
+    title: '肌肤日记已完成',
+    source_kind: 'skin_diary',
+    card_id: 'skin_diary:task:t-1',
+    result: { result_id: 'r-1' },
+  })
+  assert.equal(view.cardKind, 'result')
+  assert.equal(view.resultId, 'r-1')
+  assert.equal(view.occurredAtMs, undefined)
+})
+
+test('已完成的任务卡即使没有结果卡也退出消息流', () => {
+  const s = loadHubFunctionCard()
+  const done = s.mapServerFunctionCard({
+    card_kind: 'task',
+    title: '肌肤日记',
+    source_kind: 'skin_diary',
+    card_id: 'skin_diary:task:t-1',
+    task: { task_id: 't-1', status: 'completed', progress_percent: 100 },
+  })
+  assert.equal(s.isFinishedHubProcessCard(done), true)
+  const messages = [
+    { role: 'user', msgKey: 'u1' },
+    { role: 'hub_card', msgKey: s.hubProcessMessageKey(done), hubFunctionCard: done },
+  ]
+  const durable = s.filterDurableHubHistoryMessages(messages, true)
+  assert.equal(durable.some((m) => m.role === 'hub_card'), false)
+  assert.deepEqual(s.filterProcessCardsCoveredByResults([done], []), [])
+  const next = s.upsertHubProcessMessages(messages, [], 3)
+  assert.equal(next.some((m) => m.role === 'hub_card'), false)
+  const running = s.mapServerFunctionCard({
+    card_kind: 'task',
+    title: '肌肤日记',
+    source_kind: 'skin_diary',
+    card_id: 'skin_diary:task:t-1',
+    task: { task_id: 't-1', status: 'running', progress_percent: 40 },
+  })
+  const stale = s.upsertHubProcessMessages([
+    { role: 'user', msgKey: 'u1' },
+    { role: 'hub_card', msgKey: s.hubProcessMessageKey(running), hubFunctionCard: { ...running, fromServer: true } },
+  ], [], 4)
+  assert.equal(stale.some((m) => m.role === 'hub_card'), false)
+})
+
+test('失败任务卡未点关掉前仍保留', () => {
+  const s = loadHubFunctionCard()
+  const failed = s.mapServerFunctionCard({
+    card_kind: 'task',
+    title: '肌肤日记',
+    source_kind: 'skin_diary',
+    task: { task_id: 't-fail', status: 'failed' },
+  })
+  assert.equal(s.isFinishedHubProcessCard(failed), false)
+  assert.equal(s.filterProcessCardsCoveredByResults([failed], []).length, 1)
 })
 
 test('同一任务的实时卡和进度投影使用同一消息键', () => {
@@ -624,4 +708,47 @@ test('中枢首屏保留本轮流式续句，即使没有 sentAtMs', () => {
     entryBoundaryMs: 10,
   })
   assert.deepEqual(visible.map((m) => m.msgKey), ['u-live', 'ai-opener', 'ai-follow'])
+})
+
+test('有revision的任务卡接收本地进度动画，原消息位置和服务端语义保留', () => {
+  const s = loadHubFunctionCard()
+  const server = s.mapServerFunctionCard({
+    card_kind: 'task', card_id: 'task:t-animation', source_kind: 'deep_report',
+    revision: 3, title: '深度报告', body: '正在生成',
+    task: { task_id: 't-animation', status: 'active', progress_percent: 0 },
+    secondary_action: null,
+  })
+  const projection = progress => s.mapProgressCardToHubFunctionCard({
+    kind: 'deep-report', title: '深度报告', taskId: 't-animation', status: 'progress', progress,
+  })
+  let messages = s.upsertHubProcessMessages([], [server], 1000)
+  for (const progress of [2, 5, 8, 35]) {
+    const merged = s.dedupeHubProcessCards([server, projection(progress)])
+    messages = s.upsertHubProcessMessages(messages, merged, 2000)
+    assert.equal(messages.length, 1)
+    assert.equal(messages[0].hubFunctionCard.progress, progress)
+    assert.equal(messages[0].hubFunctionCard.revision, 3)
+    assert.equal(messages[0].hubFunctionCard.secondaryLabel, '')
+    assert.equal(messages[0].hubFunctionCard.body, '正在生成')
+    assert.equal(messages[0].sentAtMs, 1000)
+  }
+})
+
+test('旧版本进度不得覆盖新状态，失败/完成任务不被动画恢复', () => {
+  const s = loadHubFunctionCard()
+  const card = (revision, status, progress) => s.mapServerFunctionCard({
+    card_kind: 'task', card_id: 'task:t', source_kind: 'skin_diary', title: '肌肤日记',
+    revision, task: { task_id: 't', status, progress_percent: progress },
+  })
+  const running = card(4, 'active', 10)
+  assert.equal(s.dedupeHubProcessCards([running, card(3, 'active', 80)])[0].progress, 10)
+  const local = s.mapProgressCardToHubFunctionCard({ kind: 'skin-diary', taskId: 't', title: '日记', status: 'progress', progress: 90 })
+  for (const status of ['failed', 'cancelled', 'completed']) {
+    for (const cards of [[card(5, status, 0), local], [local, card(5, status, 0)]]) {
+      const merged = s.dedupeHubProcessCards(cards)[0]
+      assert.equal(merged.showProgress, false)
+      assert.equal(merged.revision, 5)
+      assert.equal(merged.progress, 0)
+    }
+  }
 })

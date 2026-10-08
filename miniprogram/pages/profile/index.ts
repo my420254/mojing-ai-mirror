@@ -1,21 +1,19 @@
 import { syncMessageNotifyEnabled } from '../../api/notify'
 import { getMemberUserInfo } from '../../api/member-user'
-import { FIGMA_FAIRY_AVATAR, FLOW_FAILURE_GENIE_ILLUSTRATION } from '../../constants/figma-assets'
+import DeviceApi, { type DeviceListItem } from '../../api/device'
+import { FIGMA_FAIRY_AVATAR } from '../../constants/figma-assets'
 import { getStoredUserAvatarUrl, getStoredUserDisplayName, mergeStoredUserProfile } from '../../utils/user-info'
 import { getAccessToken } from '../../utils/request'
 import { syncCustomTabBarForPage } from '../../utils/skin-diary-tab'
 import { promptAccountCancellationIfNeeded } from '../../utils/account-cancel-guard'
 import { trackPageAction } from '../../utils/behavior-tracker'
 import { clearAuthSessionStorage, reLaunchToSplashAfterLogout } from '../../utils/session-cleanup'
+import { persistDeviceNameForDeviceId, resolveDeviceDisplayName, formatDeviceCompanionDuration } from '../../utils/device-display-names'
 import {
   CUSTOMER_SERVICE_PHONE_DIAL,
   CUSTOMER_SERVICE_PHONE_DISPLAY,
   digitsForPhoneCall,
 } from '../../utils/customer-service'
-import {
-  CHAT_NAV_SPARKLE_LEFT_8709824,
-  CHAT_NAV_SPARKLE_RIGHT_8709824,
-} from '../../constants/ui-assets'
 
 /** 订阅消息模板 ID（微信公众平台 → 功能 → 订阅消息，与 wx.requestSubscribeMessage 的 tmplIds 一致） */
 const TEMPLATE_ID = 'p-DK-Rkiyh6cXOWBmBCPC7BYQvJANYhmRgkpFf4Zxcw'
@@ -27,9 +25,15 @@ const PROFILE_DEVICE_ICON_SRC = '/assets/images/profile_menu_device.svg'
 const PROFILE_NOTIFY_ICON_SRC = '/assets/images/profile_menu_notify.svg'
 const PROFILE_SETTINGS_ICON_SRC = '/assets/images/profile_menu_settings.svg'
 const PROFILE_CONTACT_ICON_SRC = '/assets/images/profile_menu_contact.svg'
+const PROFILE_LOGOUT_ICON_SRC = '/assets/images/profile_menu_logout.svg'
+const PROFILE_REPORT_ICON_SRC = '/assets/images/profile_menu_report.svg'
 const PROFILE_CHEVRON_SRC = '/assets/images/profile_menu_chevron.svg'
+const PROFILE_DEVICE_EDIT_SRC = '/assets/images/device_manage_edit_sm.svg'
+const PROFILE_DEVICE_MAGIC_SRC = '/assets/images/device_detail_stat_magic.svg'
+const PROFILE_DEVICE_TIME_SRC = '/assets/images/device_detail_stat_time.svg'
 /** 未登录占位头像（设计稿 PNG） */
 const PROFILE_GUEST_AVATAR_SRC = '/assets/images/profile_guest_avatar.png'
+const BIRTHDAY_STORAGE_KEY = 'profileBirthday'
 
 /** 与后端约定：仅明确为「开」时为 true；null/undefined/其它一律关（默认关） */
 function parseSubscribeMessageNotifyOn(v: unknown): boolean {
@@ -45,6 +49,50 @@ function parseSubscribeMessageNotifyOn(v: unknown): boolean {
   return false
 }
 
+function readCachedBirthday(): string {
+  try {
+    const value = wx.getStorageSync(BIRTHDAY_STORAGE_KEY)
+    if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      return value
+    }
+  } catch {
+    /* 本地缓存不可用时使用未设置态 */
+  }
+  return '未设置'
+}
+
+function resolveProfileInitial(name: string): string {
+  const normalized = name.trim()
+  if (!normalized || normalized === '未设置昵称') return '我'
+  return Array.from(normalized)[0] || '我'
+}
+
+function isDeviceOnline(device: Pick<DeviceListItem, 'status' | 'mqttStatus'>): boolean {
+  return device.status === 1 || device.mqttStatus === 1
+}
+
+function formatDeviceLastUsed(lastConnectTime?: string, online = false): string {
+  const prefix = online ? '最近使用' : '最后在线'
+  const raw = (lastConnectTime || '').trim()
+  if (!raw) return online ? '设备状态已同步' : '暂无最近在线时间'
+  const date = new Date(raw.replace(' ', 'T'))
+  if (Number.isNaN(date.getTime())) return online ? '设备状态已同步' : '暂无最近在线时间'
+  const today = new Date()
+  const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()
+  const startOfThatDay = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
+  const dayDiff = Math.round((startOfToday - startOfThatDay) / 86400000)
+  const hours = String(date.getHours()).padStart(2, '0')
+  const minutes = String(date.getMinutes()).padStart(2, '0')
+  if (dayDiff === 0) return `${prefix} · 今天${hours}:${minutes}`
+  if (dayDiff === 1) return `${prefix} · 昨天${hours}:${minutes}`
+  return `${prefix} · ${date.getMonth() + 1}月${date.getDate()}日`
+}
+
+function formatAccountInfo(mobile?: string): string {
+  const value = (mobile || '').trim()
+  return value || '账号信息未完善'
+}
+
 Page({
   data: {
     statusBarHeight: 0,
@@ -56,12 +104,33 @@ Page({
     /** 防止重复点击；异步流程中禁用 switch */
     notifySwitchBusy: false,
     fairyAvatarSrc: PROFILE_FAIRY_SRC,
-    profileUserName: '魔镜用户',
-    profileUserSub: '个人资料与设备管理',
+    hasProfileAvatar: false,
+    profileUserName: '未设置昵称',
+    profileUserInitial: '我',
+    profileUserSub: '个人资料与账号信息',
+    profileBirthday: '未设置',
+    profileAccount: '账号信息未完善',
+    deviceOverviewLoading: false,
+    deviceOverviewError: false,
+    deviceCount: 0,
+    devicePagerDots: [] as { id: number; active: boolean }[],
+    onlineDeviceCount: 0,
+    primaryDeviceId: 0,
+    primaryDeviceName: '',
+    primaryDeviceStatus: '',
+    primaryDeviceOnline: false,
+    primaryDeviceHint: '',
+    primaryDeviceBattery: '',
+    primaryDeviceBindDuration: '',
     deviceImageSrc: PROFILE_DEVICE_ICON_SRC,
     notifyImageSrc: PROFILE_NOTIFY_ICON_SRC,
     settingsImageSrc: PROFILE_SETTINGS_ICON_SRC,
     contactImageSrc: PROFILE_CONTACT_ICON_SRC,
+    logoutImageSrc: PROFILE_LOGOUT_ICON_SRC,
+    reportImageSrc: PROFILE_REPORT_ICON_SRC,
+    deviceEditSrc: PROFILE_DEVICE_EDIT_SRC,
+    deviceMagicSrc: PROFILE_DEVICE_MAGIC_SRC,
+    deviceTimeSrc: PROFILE_DEVICE_TIME_SRC,
     chevronSrc: PROFILE_CHEVRON_SRC,
     /** 联系客服弹窗 */
     showContactModal: false,
@@ -69,13 +138,7 @@ Page({
     contactPhoneDial: '',
     /** 退出登录确认弹窗 */
     showLogoutModal: false,
-    /** 半屏登录弹窗 */
     showLoginSheet: false,
-    /** 退出确认弹窗插画：Figma 1613:1961，与流程失败页同源包内图 */
-    logoutModalGenieSrc: FLOW_FAILURE_GENIE_ILLUSTRATION,
-    /** 标题两侧金星：Figma 1613:1972 GoldSparkleIcon，与聊天导航同款包内 SVG */
-    logoutModalSparkleLeft: CHAT_NAV_SPARKLE_LEFT_8709824,
-    logoutModalSparkleRight: CHAT_NAV_SPARKLE_RIGHT_8709824,
   },
   onLoad() {
     this.setData({ statusBarHeight: wx.getSystemInfoSync().statusBarHeight })
@@ -88,8 +151,12 @@ Page({
     this.setData({
       isLoggedIn: loggedIn,
       fairyAvatarSrc: loggedIn && cachedAvatar ? cachedAvatar : PROFILE_FAIRY_SRC,
-      profileUserName: displayName || '魔镜用户',
-      profileUserSub: '个人资料与设备管理',
+      hasProfileAvatar: loggedIn && !!cachedAvatar,
+      profileUserName: displayName || '未设置昵称',
+      profileUserInitial: resolveProfileInitial(displayName || ''),
+      profileUserSub: loggedIn ? '个人资料与账号信息' : '登录后查看个人资料',
+      profileBirthday: readCachedBirthday(),
+      profileAccount: loggedIn ? '账号信息读取中' : '登录后同步账号信息',
     })
     syncCustomTabBarForPage(this, 'profile')
     if (!this.data.showLoginSheet) {
@@ -98,6 +165,22 @@ Page({
     }
     if (loggedIn && getAccessToken()) {
       void this.refreshMemberBriefFromServer()
+      void this.refreshDeviceOverview()
+    } else {
+      this.setData({
+        deviceOverviewLoading: false,
+        deviceOverviewError: false,
+        deviceCount: 0,
+        devicePagerDots: [],
+        onlineDeviceCount: 0,
+        primaryDeviceId: 0,
+        primaryDeviceName: '',
+        primaryDeviceStatus: '',
+        primaryDeviceOnline: false,
+        primaryDeviceHint: '',
+        primaryDeviceBattery: '',
+        primaryDeviceBindDuration: '',
+      })
     }
   },
 
@@ -114,16 +197,61 @@ Page({
         nickname: nick || undefined,
         avatar: /^https?:\/\//i.test(av) ? av : undefined,
       })
-      const displayName = nick || getStoredUserDisplayName() || '魔镜用户'
+      const displayName = nick || getStoredUserDisplayName() || '未设置昵称'
       const avatarUrl = /^https?:\/\//i.test(av) ? av : getStoredUserAvatarUrl()
       const notifyPatch = { notifyOn: parseSubscribeMessageNotifyOn(d.subscribeMessageNotify) }
       this.setData({
         profileUserName: displayName,
+        profileUserInitial: resolveProfileInitial(displayName),
+        profileUserSub: '个人资料与账号信息',
         fairyAvatarSrc: avatarUrl || PROFILE_FAIRY_SRC,
+        hasProfileAvatar: /^https?:\/\//i.test(avatarUrl),
+        profileBirthday: readCachedBirthday(),
+        profileAccount: formatAccountInfo(d.mobile),
         ...notifyPatch,
       })
     } catch {
       /* ignore */
+    }
+  },
+
+  /** 首页仅展示主设备摘要，完整设备管理仍由原页面负责。 */
+  async refreshDeviceOverview() {
+    this.setData({ deviceOverviewLoading: true, deviceOverviewError: false })
+    try {
+      const res = await DeviceApi.getDeviceList({
+        showLoading: false,
+        showError: false,
+      })
+      if (res.code !== 0) {
+        this.setData({ deviceOverviewLoading: false, deviceOverviewError: true })
+        return
+      }
+      const items = res.data || []
+      const primary = items.find((item) => item.isPrimary) || items[0]
+      const onlineDeviceCount = items.filter(isDeviceOnline).length
+      const online = primary ? isDeviceOnline(primary) : false
+      this.setData({
+        deviceOverviewLoading: false,
+        deviceOverviewError: false,
+        deviceCount: items.length,
+        devicePagerDots: items.map((item, index) => ({
+          id: item.deviceId || index,
+          active: primary ? item === primary : index === 0,
+        })),
+        onlineDeviceCount,
+        primaryDeviceId: primary ? primary.deviceId : 0,
+        primaryDeviceName: primary ? resolveDeviceDisplayName(primary.deviceId, primary.deviceName) : '',
+        primaryDeviceStatus: primary ? (online ? '在线' : '离线') : '',
+        primaryDeviceOnline: online,
+        primaryDeviceHint: primary ? formatDeviceLastUsed(primary.lastConnectTime, online) : '',
+        primaryDeviceBattery: primary && primary.batteryLevel != null
+          ? `${primary.batteryLevel}%`
+          : '--',
+        primaryDeviceBindDuration: primary ? formatDeviceCompanionDuration(primary.bindAt) : '',
+      })
+    } catch {
+      this.setData({ deviceOverviewLoading: false, deviceOverviewError: true })
     }
   },
   /** 精灵服务未登录入口：在当前页拉起半屏登录弹窗 */
@@ -149,6 +277,7 @@ Page({
     if (token) {
       this.setData({ isLoggedIn: true })
       void this.refreshMemberBriefFromServer()
+      void this.refreshDeviceOverview()
     }
   },
 
@@ -169,6 +298,58 @@ Page({
   goProfile() { wx.navigateTo({ url: '/pages/profile-edit/index' }) },
   goDevice() {
     wx.navigateTo({ url: '/pages/device-manage/index' })
+  },
+  onEmptyDeviceTap() {
+    if (this.data.deviceOverviewError) {
+      void this.refreshDeviceOverview()
+      return
+    }
+    this.bindDevice()
+  },
+  bindDevice() {
+    if (!this.data.isLoggedIn) {
+      this.goLogin()
+      return
+    }
+    wx.navigateTo({
+      url: '/pages/bind-mirror/index',
+      fail: () => wx.showToast({ title: '无法打开绑定页', icon: 'none' }),
+    })
+  },
+  onEditName() {
+    const deviceId = this.data.primaryDeviceId
+    if (!deviceId) return
+    const current = this.data.primaryDeviceName
+    wx.showModal({
+      title: '修改设备名称',
+      editable: true,
+      placeholderText: '请输入设备名称',
+      content: current,
+      confirmText: '保存',
+      cancelText: '取消',
+      success: (res) => {
+        if (!res.confirm) return
+        const raw = (res.content || '').trim()
+        if (!raw) {
+          wx.showToast({ title: '名称不能为空', icon: 'none' })
+          return
+        }
+        if (raw.length > 24) {
+          wx.showToast({ title: '名称请控制在24字以内', icon: 'none' })
+          return
+        }
+        persistDeviceNameForDeviceId(deviceId, raw)
+        this.setData({ primaryDeviceName: raw })
+        wx.showToast({ title: '已保存', icon: 'success' })
+      },
+    })
+  },
+  goReportHistory() {
+    if (!this.data.isLoggedIn) {
+      this.goLogin()
+      return
+    }
+    wx.navigateTo({ url: '/package-report/pages/deep-report-history/index' })
   },
   toggleNotify(e: WechatMiniprogram.SwitchChange) {
     const nextOn = e.detail.value
