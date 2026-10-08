@@ -470,19 +470,20 @@
   left: 0;
   right: 0;
   bottom: 0;
-  height: 56px;
+  /* 底栏背景较原稿 56px 上拉 10px */
+  height: 66px;
   padding-bottom: env(safe-area-inset-bottom);
   box-sizing: content-box;
 }
 
 .hub-tabs--cover {
-  /* Figma 36:1208：导航主体 56px；安全区作为主体下方的同色延伸。 */
+  /* 导航主体 66px（原稿 56px 上拉 10px）；安全区作为主体下方的同色延伸。 */
   position: fixed;
   left: 0;
   right: 0;
   bottom: 0;
   width: auto;
-  height: 56px;
+  height: 66px;
   padding-bottom: constant(safe-area-inset-bottom);
   padding-bottom: env(safe-area-inset-bottom);
   box-sizing: content-box;
@@ -501,13 +502,14 @@
 }
 
 .hub-tabs__glyph {
-  font-size: 15px;
+  /* 图标整体较 15px 放大 30% */
+  font-size: 19.5px;
   line-height: 1;
   color: #999b94;
 }
 
 .hub-tabs__label {
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.2;
   color: #999b94;
 }

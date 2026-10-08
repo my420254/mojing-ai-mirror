@@ -171,18 +171,18 @@ $count-ink: #8b6914;
 }
 
 .scroll-bottom-spacer {
-  height: 200rpx;
+  height: 220rpx;
 }
 
 .scroll-bottom-spacer--batch {
-  height: 460rpx;
+  height: 480rpx;
 }
 
 .batch-bar {
   position: fixed;
   left: 0;
   right: 0;
-  bottom: 168rpx;
+  bottom: 188rpx;
   z-index: 210;
   padding: 14rpx 24rpx calc(env(safe-area-inset-bottom) + 12rpx);
   background: rgba(255, 255, 255, 0.98);

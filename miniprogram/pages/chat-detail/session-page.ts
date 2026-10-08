@@ -250,8 +250,8 @@ const MSG_LIST_STRIP_FUDGE_PX = 0
 /** 最新消息与输入区/键盘间距：用列表末尾占位 height 控制（非 .msg-list 底 padding 白条） */
 const MSG_LIST_TAIL_GAP_BASE_PX = 24
 const MSG_LIST_TAIL_GAP_KEYBOARD_EXTRA_PX = 22
-/** Figma 36:1208：输入框只需停在 56px 导航主体上方，外层再留稿面间距。 */
-const HUB_TAB_BAR_VISUAL_PX = 56
+/** 底栏主体 66px（原稿 56px 上拉 10px）；输入框停在导航主体上方，外层再留稿面间距。 */
+const HUB_TAB_BAR_VISUAL_PX = 66
 /** Figma 36:1201 → 36:1208：输入框底到 Tab 顶约 3px。 */
 const HUB_INPUT_GAP_ABOVE_TABS_PX = 3
 // Figma 36:1192：建议词 29px + 到输入框的 7px 间距。
@@ -295,8 +295,8 @@ function computeHubChromePx(data: {
 
 function hubBottomInsetForPage(fromHub?: boolean, isHubTab?: boolean): number {
   if (!fromHub) return 0
-  // 首帧先按 Figma 的 56px 导航主体避让。Tab 根页渲染后会用真实高度
-  // （含设备安全区）覆盖该值，避免固定猜 56/88px 在不同设备上漂移。
+  // 首帧先按 66px 导航主体避让。Tab 根页渲染后会用真实高度
+  // （含设备安全区）覆盖该值，避免固定猜高度在不同设备上漂移。
   void isHubTab
   return HUB_TAB_BAR_VISUAL_PX
 }
