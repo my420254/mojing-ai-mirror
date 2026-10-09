@@ -42,17 +42,18 @@ async def fresh_download_url(image_url: str) -> str:
     except ImportError as exc:
         raise ImageDownloadError("httpx is required to refresh photo download URLs") from exc
 
-    async with httpx.AsyncClient(timeout=5.0) as client:
-        response = await client.post(
-            f"{base_url}/internal/agent/media-download-url",
-            headers={
-                "Authorization": f"Bearer {token}",
-                "Content-Type": "application/json",
-            },
-            json={"url": image_url},
-        )
-        response.raise_for_status()
-        payload = response.json()
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            response = await client.post(
+                f"{base_url}/internal/agent/media-download-url",
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Content-Type": "application/json",
+                },
+                json={"url": image_url},
+            )
+            response.raise_for_status()
+            payload = response.json()
     except Exception as exc:
         raise ImageDownloadError(f"HotGo image refresh failed: {exc}") from exc
 
