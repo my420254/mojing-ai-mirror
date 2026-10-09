@@ -14,6 +14,11 @@ from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 
+from Mojing.services.image_download import (
+    ImageDownloadError,
+    fresh_download_url,
+    needs_fresh_download_url,
+)
 from simpleclaw.llm.chunks import TextChunk
 from simpleclaw.runtime.items import RuntimeMessageItem
 
@@ -185,6 +190,8 @@ class HistoricalImageRetriever:
             logger.info("historical image evidence retrieve: awaiting prefetch (already_done={})", prefetch_done)
             try:
                 return await self._prefetch_task
+            except ImageDownloadError:
+                raise
             except Exception as exc:
                 logger.warning("historical image evidence prefetch failed: {}", exc)
                 return {
@@ -239,6 +246,7 @@ class HistoricalImageRetriever:
                     "先根据已知画像和当前对话正常回答；如果用户需要看图判断，再温柔引导她重新上传。"
                 ),
             }
+        image_url = await _model_visible_image_url(image_url)
 
         excluded_current_turn = bool(self._media)
         source = "latest_before_current_turn" if excluded_current_turn else "latest_known"
@@ -297,6 +305,8 @@ class RecentAnalysisImageRetriever:
             )
             try:
                 return await self._prefetch_task
+            except ImageDownloadError:
+                raise
             except Exception as exc:
                 logger.warning("recent analysis image evidence prefetch failed: {}", exc)
                 return _recent_image_unavailable("image_lookup_failed")
@@ -319,6 +329,7 @@ class RecentAnalysisImageRetriever:
         image_url = str((record or {}).get("image_ref") or "").strip()
         if not image_url:
             return _recent_image_unavailable("recent_analysis_image_unavailable")
+        image_url = await _model_visible_image_url(image_url)
 
         status = str(record.get("status") or "").strip()
         result_ready = status == "succeeded"
@@ -342,6 +353,26 @@ class RecentAnalysisImageRetriever:
                 "但不要声称图片分析结果、长期肌肤画像或 USER.md 已经完成更新。"
             ),
         }
+
+
+async def _model_visible_image_url(image_url: str) -> str:
+    """Return a URL the vision model can download right now.
+
+    Ordinary links pass through. Stored HotGo or TOS photo addresses are
+    exchanged for a newly signed direct link. A failed refresh is raised so
+    the turn records the error instead of inventing a user-facing excuse.
+    """
+
+    if not needs_fresh_download_url(image_url):
+        return image_url
+    try:
+        return await fresh_download_url(image_url)
+    except ImageDownloadError as exc:
+        logger.error("historical image download refresh failed: {}", exc)
+        raise
+    except Exception as exc:
+        logger.error("historical image download refresh failed: {}", exc)
+        raise ImageDownloadError(str(exc)) from exc
 
 
 def _recent_image_unavailable(reason: str) -> dict[str, Any]:
