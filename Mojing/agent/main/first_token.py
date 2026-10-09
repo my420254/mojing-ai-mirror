@@ -156,18 +156,18 @@ class FirstTokenAgent:
             remaining = 80 - sum(len(part) for part in visible_parts)
             if remaining <= 0:
                 return
-            clipped = delta[:remaining]
-            visible_parts.append(clipped)
-            if on_token is not None and clipped:
-                await on_token(clipped)
+            visible_parts.append(delta[:remaining])
 
         async for chunk in self._llm.stream_with_retry(messages, tools=None):
             if isinstance(chunk, TextChunk):
                 await _on_text(chunk.token)
 
-        text = _normalize_opener("".join(visible_parts))
-        if not text:
+        raw = "".join(visible_parts).strip()
+        if not raw:
             return None
+        text = _accept_opener(raw, has_image="用户本轮上传了图片" in user_message)
+        if on_token is not None and text:
+            await on_token(text)
 
         return FirstTokenResult(text=text, response_id="", cache_hit=False)
 
@@ -411,6 +411,36 @@ def _content_to_text(content: Any) -> str:
         elif item:
             parts.append(str(item))
     return "\n".join(p.strip() for p in parts if p and str(p).strip()).strip()
+
+
+_OPENER_MAX_CHARS = 18
+_OPENER_REJECT_MARKERS = ("不对", "不能引导", "轻接", "中性", "应该")
+_IMAGE_OPENER = "收到啦。"
+_DEFAULT_OPENER = "嗯嗯。"
+
+
+def _accept_opener(text: str, *, has_image: bool) -> str:
+    """Keep one short ack. Drop self-talk, or use a fixed ack when none qualifies."""
+
+    sentence = _first_sentence(" ".join(str(text or "").split()))
+    if _is_short_ack(sentence):
+        if sentence[-1] not in "。！？!?.":
+            return sentence + "。"
+        return sentence
+    return _IMAGE_OPENER if has_image else _DEFAULT_OPENER
+
+
+def _first_sentence(text: str) -> str:
+    for index, char in enumerate(text):
+        if char in "。！？!?.":
+            return text[: index + 1]
+    return text
+
+
+def _is_short_ack(sentence: str) -> bool:
+    if not sentence or len(sentence) > _OPENER_MAX_CHARS:
+        return False
+    return not any(marker in sentence for marker in _OPENER_REJECT_MARKERS)
 
 
 def _normalize_opener(text: str) -> str:
