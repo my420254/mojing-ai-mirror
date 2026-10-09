@@ -12,6 +12,10 @@ from urllib.parse import urlparse
 from Mojing.config import make_hotgo_agent_projection_token, make_hotgo_service_base_url
 
 
+class ImageDownloadError(RuntimeError):
+    """A stored photo address could not be turned into a downloadable URL."""
+
+
 def needs_fresh_download_url(image_url: str) -> bool:
     """Return whether this stored address must be re-signed before model use."""
 
@@ -31,12 +35,12 @@ async def fresh_download_url(image_url: str) -> str:
     base_url = make_hotgo_service_base_url()
     token = make_hotgo_agent_projection_token()
     if not base_url or not token:
-        raise RuntimeError("HotGo image refresh is not configured")
+        raise ImageDownloadError("HotGo image refresh is not configured")
 
     try:
         import httpx
     except ImportError as exc:
-        raise RuntimeError("httpx is required to refresh photo download URLs") from exc
+        raise ImageDownloadError("httpx is required to refresh photo download URLs") from exc
 
     async with httpx.AsyncClient(timeout=5.0) as client:
         response = await client.post(
@@ -49,11 +53,13 @@ async def fresh_download_url(image_url: str) -> str:
         )
         response.raise_for_status()
         payload = response.json()
+    except Exception as exc:
+        raise ImageDownloadError(f"HotGo image refresh failed: {exc}") from exc
 
     data = payload.get("data") if isinstance(payload, dict) else None
     download_url = ""
     if isinstance(data, dict):
         download_url = str(data.get("download_url") or "").strip()
     if not download_url:
-        raise RuntimeError("HotGo image refresh returned no download URL")
+        raise ImageDownloadError("HotGo image refresh returned no download URL")
     return download_url
