@@ -184,6 +184,18 @@ export function subscribePhotoEntrySession(listener: SessionListener): () => voi
   return () => { listeners.delete(listener) }
 }
 
+/**
+ * A failed attempt keeps the saved file in the session while the page query can
+ * still be the temp path. saveFile has already moved that temp file.
+ */
+export function photoEntryImageForOpen(requested: string): string {
+  const session = getPhotoEntrySession()
+  if (!session || session.stage !== 'error' || !session.image || session.image === requested) return requested
+  if (!isSavedFilePath(session.image) && !isRemoteUrl(session.image)) return requested
+  if (isSavedFilePath(requested) || isRemoteUrl(requested)) return requested
+  return session.image
+}
+
 export function photoEntryResumeUrl(): string | null {
   const session = getPhotoEntrySession()
   if (!session) return null
@@ -239,18 +251,19 @@ export function startOrJoinPhotoRecognize(image: string): Promise<SkincareProduc
     }
     return localImage
   })
-  const remoteUpload = localImagePromise.then((localImage) => persistRemoteImage(localImage))
   job.promise = (async () => {
+    // saveFile moves the temp file, so both uploads must use the saved path.
+    const localImage = await localImagePromise.catch(() => image)
+    const remoteUpload = persistRemoteImage(localImage).catch(() => '')
     try {
-      const response = await SkincareCabinetApi.recognizeProduct(image)
-      const localImage = await localImagePromise.catch(() => image)
+      const response = await SkincareCabinetApi.recognizeProduct(localImage)
       if (cabinetAccountKey() !== account) throw new Error('登录状态已变化，请重新识别')
       if (response.code !== 0 || !response.data?.id || !response.data.brand || !response.data.productName) {
         throw new Error('产品资料暂未完成，请重试')
       }
       let product = response.data
       if (epoch === recognizeEpoch && cabinetAccountKey() === account) {
-        const remote = await remoteUpload.catch(() => '')
+        const remote = await remoteUpload
         product = await persistRecognizedPhoto(remote || localImage, product)
         setPhotoEntrySession({
           image: product.userPhoto || remote || localImage,
@@ -263,7 +276,7 @@ export function startOrJoinPhotoRecognize(image: string): Promise<SkincareProduc
     } catch (error) {
       if (epoch === recognizeEpoch && cabinetAccountKey() === account) {
         setPhotoEntrySession({
-          image: (await localImagePromise.catch(() => image)),
+          image: localImage,
           stage: 'error',
           error: error instanceof Error ? error.message : '识别失败，请重拍后再试',
         })

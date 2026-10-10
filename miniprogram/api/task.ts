@@ -24,7 +24,7 @@ export const TaskApi = {
     }).then((resp) => ({ ...resp, data: normalizeTaskList(resp.data)
       .some((task) => task.taskType === 'analyze_skin' && task.status === 'completed') }))
   },
-  action(taskId: string, action: 'retry' | 'cancel', idempotencyKey: string) {
+  action(taskId: string, action: 'retry' | 'cancel' | 'dismiss', idempotencyKey: string) {
     return request<unknown>({
       url: `/mojing/tasks/${encodeURIComponent(taskId)}/${action}`,
       method: 'POST',

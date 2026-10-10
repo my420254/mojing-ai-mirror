@@ -3,6 +3,7 @@
  * 拍/选图后进入护肤柜产品识别确认页，保留 Agent 来源以便录入后返回原对话。
  */
 import { getAccessToken } from '../../../utils/request'
+import { clearPhotoEntrySession, getPhotoEntrySession } from '../../../services/skincare-photo-entry'
 
 Page({
   data: {
@@ -56,6 +57,7 @@ Page({
 
   goToGenieWithImage(tempFilePath: string) {
     if (!getAccessToken()) { wx.showToast({ title: '请先登录后再识别产品', icon: 'none' }); return }
+    if (getPhotoEntrySession()?.stage === 'error') clearPhotoEntrySession()
     const url = `/pages/skincare-cabinet/product-entry/index?image=${encodeURIComponent(tempFilePath)}${this._fromAgent ? '&from=agent' : ''}`
     wx.redirectTo({
       url,

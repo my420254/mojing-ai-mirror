@@ -105,6 +105,7 @@ export interface SkinDiaryProgressStepVO {
 
 export interface SkinDiaryProgressRespVO {
   card?: Record<string, unknown>
+  cardDismissed?: boolean
   progressPercent?: number
   taskId?: string
   taskType?: string
@@ -383,6 +384,7 @@ function normalizeTaskProgress(raw: unknown): SkinDiaryProgressRespVO | null {
   const renderViewId = String(task.renderViewId || task.render_view_id || '').trim()
   return {
     progressPercent: typeof task.progress_percent === 'number' ? task.progress_percent : undefined,
+    cardDismissed: Boolean(task.card_dismissed || task.cardDismissed) || undefined,
     card: task.card && typeof task.card === 'object' && !Array.isArray(task.card)
       ? task.card as Record<string, unknown> : undefined,
     taskId,

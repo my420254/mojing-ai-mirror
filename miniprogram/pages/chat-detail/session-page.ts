@@ -173,7 +173,7 @@ import {
   skincareCabinetCompletedPromptRemainingMs,
   uniqueDetailIds,
 } from '../../utils/generation-progress-card'
-import { externalTaskProgressTarget } from '../../utils/external-task-progress'
+import { externalTaskProgressCeiling, externalTaskProgressChaseStep, externalTaskProgressTarget } from '../../utils/external-task-progress'
 
 /** Agent first-token 内部控制标记：历史遗留数据可能带此前缀，展示前必须剥离 */
 const FIRST_TOKEN_CONTEXT_PREFIX = '【已发送给用户的第一气泡，可以延续这条消息继续输出】'
@@ -836,6 +836,7 @@ function buildGenerationProgressCards(
   const deepFailed = isGenerationProgressFailed(deepProgress?.status)
   const shouldShowDeep =
     !!deepProgress &&
+    !dismissedFailureProgress(deepProgress) &&
     Boolean(deepProgress.taskId || deepProgress.reportId || deepProgress.resultId)
   if (shouldShowDeep) {
     const presentation = getGenerationProgressCardPresentation('deep-report', deepProgress.title)
@@ -864,6 +865,7 @@ function buildGenerationProgressCards(
   )
   const shouldShowSkin =
     !!skinProgress &&
+    !dismissedFailureProgress(skinProgress) &&
     Boolean(skinProgress.taskId || skinProgress.resultId)
   if (shouldShowSkin) {
     const presentation = getGenerationProgressCardPresentation('skin-diary', skinProgress.title)
@@ -891,6 +893,7 @@ function buildGenerationProgressCards(
   const cabinetCompleted = cabinetTask?.status === 'completed'
   const shouldShowCabinet = Boolean(
     cabinetTask &&
+    !dismissedFailureProgress(cabinetTask) &&
     (!cabinetCompleted || skincareCabinetCompletedPromptRemainingMs(cabinetTask.updatedAt) > 0),
   )
   if (cabinetTask && shouldShowCabinet) {
@@ -953,6 +956,10 @@ function isGenerationProgressFailed(status?: string): boolean {
   return status === 'failed' || status === 'cancelled'
 }
 
+function dismissedFailureProgress(card?: { cardDismissed?: boolean; status?: string } | null): boolean {
+  return Boolean(card?.cardDismissed) && isGenerationProgressFailed(card?.status)
+}
+
 function hasAuthoritativeProgressPercent(
   progress?: { progressPercent?: number; status?: string } | null,
 ): boolean {
@@ -1000,6 +1007,18 @@ function isSkinDiaryProgressSubmission(text: string): boolean {
 
 function generationDisplayTargetPercent(target: number): number {
   return Math.max(GENERATION_DISPLAY_INITIAL_PROGRESS, Math.min(normalizePercent(target), 99))
+}
+
+function generationAnimationCeiling(
+  kind: GenerationProgressKind,
+  stage: string | undefined,
+  status: string | undefined,
+  rawTarget: number,
+  completed: boolean,
+): number {
+  if (completed) return 100
+  if (kind === 'skin-diary') return externalTaskProgressCeiling(kind, stage, status)
+  return generationDisplayTargetPercent(rawTarget)
 }
 
 function generationDisplayStartPercent(current: number, target: number): number {
@@ -2583,10 +2602,14 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
         if (!target || !target.storageKey || card.status === 'completed' || card.status === 'failed') return
         const current = normalizePercent(card.progress)
         if (current >= target.target) return
+        const step = card.kind === 'skin-diary'
+          ? externalTaskProgressChaseStep(current, target.target)
+          : GENERATION_DISPLAY_CHASE_STEP
         hasActiveTarget = true
+        if (step <= 0) return
         const nextProgress = saveDeepReportDisplayProgress(
           target.storageKey,
-          Math.min(target.target, current + GENERATION_DISPLAY_CHASE_STEP),
+          Math.min(target.target, current + step),
           target.target,
         )
         updates[`generationProgressCards[${idx}].progress`] = nextProgress
@@ -2596,6 +2619,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
         this.stopGenerationProgressAnimation()
         return
       }
+      if (!Object.keys(updates).length) return
       const nextCards = cards.map((card, idx) => {
         const progress = updates[`generationProgressCards[${idx}].progress`]
         if (typeof progress !== 'number') return card
@@ -2660,6 +2684,10 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       if (outcome.status !== 'fulfilled') continue
       const { id, task } = outcome.value
       if (!task || task.taskId !== id) continue
+      if (dismissedFailureProgress(task)) {
+        this._generationRestoreTaskIds.delete(id)
+        continue
+      }
       const view = mapServerFunctionCard(task.card)
       if (!view || view.taskId !== id) continue
       this._rememberServerHubCard({ ...view,
@@ -2693,6 +2721,14 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       || requestSeq !== this._generationProgressRequestSeq) return
     const task = response.code === 0 ? response.data : null
     if (!task) return
+    if (dismissedFailureProgress(task)) {
+      this._serverHubCards = (this._serverHubCards || []).filter((card) => card.taskId !== task.taskId)
+      this._applyProgressUi(
+        (this.data.generationProgressCards || []).filter((item) => item.taskId !== task.taskId),
+        this._hubWorkingMessages().filter((message) => message.hubFunctionCard?.taskId !== task.taskId),
+      )
+      return
+    }
 
     // HotGo 已保存标准卡片，直接合并可恢复没有本地进度卡的已完成任务。
     const authoritativeCard = mapServerFunctionCard(task.card)
@@ -2731,7 +2767,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     })
       ? normalizePercent(task.progressPercent)
       : externalTaskProgressTarget(kind, task.stage, task.status)
-    const target = completed ? 100 : generationDisplayTargetPercent(rawTarget)
+    const target = generationAnimationCeiling(kind, task.stage, task.status, rawTarget, completed)
     const storageKey = kind !== 'skincare-cabinet' && !completed && !failed
       ? getGenerationProgressDisplayStorageKey(kind, {
         taskId: task.taskId,
@@ -2977,7 +3013,13 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
           surface: GENERATION_PROGRESS_DISPLAY_SURFACE,
         })
         : ''
-      const skinTargetProgress = skinCompleted ? 100 : generationDisplayTargetPercent(rawSkinPercent)
+      const skinTargetProgress = generationAnimationCeiling(
+        'skin-diary',
+        effectiveSkinProgress?.stageCode,
+        effectiveSkinProgress?.status,
+        rawSkinPercent,
+        skinCompleted,
+      )
       const storedSkinProgress = readDeepReportDisplayProgress(skinStorageKey)
       const currentSkinProgress = this._generationProgressDisplayTargets['skin-diary']?.storageKey === skinStorageKey
         ? normalizePercent(currentSkinCard?.progress)
@@ -5251,7 +5293,8 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
         dismissTaskCard(String(getStoredUserId() || ''), this._historySessionId || '', dismissed)
         this._serverHubCards = (this._serverHubCards || []).filter((card) => !this._isDismissedTaskCard(card))
       }
-      const taskId = String(e.currentTarget.dataset.taskId || '').trim()
+      const taskId = String(e.currentTarget.dataset.taskId || dismissed?.taskId || '').trim()
+      if (taskId) void this._persistDismissedTaskCard?.(taskId)
       const reportId = String(e.currentTarget.dataset.reportId || '').trim()
       const cards = (this.data.generationProgressCards || []).filter((item) => {
         if (item.kind !== kind) return true
@@ -5269,6 +5312,33 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
 
   _hubTaskActionPending: false,
   _hubTaskActionPendingTaskId: '',
+  _hubDismissTaskId: '',
+
+  _persistDismissedTaskCard(taskId: string) {
+    const id = String(taskId || '').trim()
+    if (!id || this._hubDismissTaskId === id) return Promise.resolve()
+    this._hubDismissTaskId = id
+    return TaskApi.action(id, 'dismiss', `task:${id}:dismiss`).then((response) => {
+      if (response.code !== 0 || !response.data?.task_id) throw new Error('TASK_DISMISS_FAILED')
+    }).catch(() => {
+      wx.showToast({ title: '关闭未同步，请稍后再试', icon: 'none' })
+      this._requestGenerationProgressSync(id)
+    }).finally(() => {
+      if (this._hubDismissTaskId === id) this._hubDismissTaskId = ''
+    })
+  },
+
+  _closeHubTaskCardAfterAction(taskId: string, action: 'retry' | 'cancel') {
+    const id = String(taskId || '').trim()
+    if (!id) return
+    const host = this._hubWorkingMessages().find((message) => message.hubFunctionCard?.taskId === id)
+    const card = host?.hubFunctionCard
+    dismissTaskCard(String(getStoredUserId() || ''), this._historySessionId || '', card
+      ? { ...card, failed: true, status: action === 'cancel' ? 'cancelled' : (card.status || 'failed') }
+      : { cardKind: 'task', taskId: id, failed: true, status: action === 'cancel' ? 'cancelled' : 'failed' })
+    this._serverHubCards = (this._serverHubCards || []).filter((item) => item.taskId !== id && !this._isDismissedTaskCard(item))
+    this._generationRestoreTaskIds.delete(id)
+  },
 
   _setHubTaskActionPending(taskId: string, action: 'retry' | 'cancel', pending: boolean) {
     const normalizedTaskId = String(taskId || '').trim()
@@ -5306,21 +5376,34 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
         this._setHubTaskActionPending(taskId, action, false)
         return
       }
-      const response = await TaskApi.action(taskId, action, `task:${taskId}:${action}`)
+      const response = await TaskApi.action(
+        taskId,
+        action,
+        action === 'retry' ? `task:${taskId}:retry:${Date.now()}` : `task:${taskId}:${action}`,
+      )
       if (response.code !== 0 || !response.data?.task_id) throw new Error('TASK_ACTION_FAILED')
-      this._serverHubCards = (this._serverHubCards || []).filter((card) => card.taskId !== taskId)
+      const nextTaskId = String(response.data.task_id || '').trim()
+      this._closeHubTaskCardAfterAction(taskId, action)
+      await this._persistDismissedTaskCard(taskId)
       const remaining = this._hubWorkingMessages().filter((message) => message.hubFunctionCard?.taskId !== taskId)
+      const progressCards = (this.data.generationProgressCards || []).filter((card) => card.taskId !== taskId)
+      if (action === 'cancel') {
+        this._setMessages(remaining, { generationProgressCards: progressCards })
+        await this.refreshGenerationProgressCards()
+        wx.showToast({ title: '已取消任务', icon: 'none' })
+        return
+      }
       const record: ChatMessage = {
         role: 'ai',
-        msgKey: `hub-task-${action}-${taskId}-${Date.now()}`,
-        content: action === 'cancel' ? '已取消该任务。' : '已重新提交任务。',
+        msgKey: `hub-task-retry-${taskId}-${Date.now()}`,
+        content: '已重新提交任务。',
         sentAtMs: Date.now(),
       }
-      this._setMessages([...remaining, record], {
-        generationProgressCards: (this.data.generationProgressCards || []).filter((card) => card.taskId !== taskId),
-      })
+      this._setMessages([...remaining, record], { generationProgressCards: progressCards })
+      if (nextTaskId && nextTaskId !== taskId) this._generationRestoreTaskIds.add(nextTaskId)
       await this.refreshGenerationProgressCards()
-      wx.showToast({ title: action === 'retry' ? '已重新提交任务' : '已取消任务', icon: 'none' })
+      if (nextTaskId) await this.refreshGenerationProgressTask(nextTaskId)
+      wx.showToast({ title: '已重新提交任务', icon: 'none' })
     } catch {
       this._setHubTaskActionPending(taskId, action, false)
       this._requestGenerationProgressSync(taskId)

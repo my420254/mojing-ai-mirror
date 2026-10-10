@@ -311,7 +311,11 @@ export const SkincareCabinetApi = {
             if (result.code !== 0) throw new Error(result.msg || result.message || '识别失败，请重试')
             resolve({ ...result, data: normalizeProduct(result.data) })
           } catch (error) { reject(error) }
-        }, fail: () => reject(new Error('图片上传失败，请检查网络后重试')),
+        }, fail: (error) => {
+          const detail = String(error?.errMsg || '')
+          if (/file|路径|not exist|not found|no such/i.test(detail)) reject(new Error('图片已失效，请重新拍摄'))
+          else reject(new Error('图片上传失败，请检查网络后重试'))
+        },
       })
     })
   },

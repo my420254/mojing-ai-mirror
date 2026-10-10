@@ -19,7 +19,7 @@ import {
   type TaskChangedEvent,
   type TaskSyncSignal,
 } from '../../utils/task-realtime-manager'
-import { externalTaskProgressTarget } from '../../utils/external-task-progress'
+import { externalTaskProgressCeiling, externalTaskProgressChaseStep, externalTaskProgressTarget } from '../../utils/external-task-progress'
 import {
   localizeGenerationProgressMessage,
   localizeGenerationProgressStatus,
@@ -443,9 +443,13 @@ Page({
       }
       const current = normalizePercent(this.data.progress)
       if (current >= cap) return
+      const step = this._kind === 'skin-diary'
+        ? externalTaskProgressChaseStep(current, cap)
+        : DISPLAY_CHASE_STEP
+      if (step <= 0) return
       const nextProgress = saveDeepReportDisplayProgress(
         this._displayStorageKey,
-        Math.min(cap, current + DISPLAY_CHASE_STEP),
+        Math.min(cap, current + step),
         cap,
       )
       const displayConfig = displayConfigForProgress(this.data, nextProgress)
@@ -648,7 +652,7 @@ Page({
         this.stopDeepReportDisplayTicker()
         return
       }
-      const targetProgress = displayTargetPercent(config.progress)
+      const targetProgress = externalTaskProgressCeiling('skin-diary', res.data.stageCode, res.data.status)
       const storedProgress = readDeepReportDisplayProgress(displayStorageKey)
       const currentProgress = this._displayStorageKey === displayStorageKey
         ? normalizePercent(this.data.progress)

@@ -31,6 +31,9 @@ function normalizeTask(value) {
   if (task.card && typeof task.card === 'object' && !Array.isArray(task.card)) {
     normalized.card = task.card
   }
+  if (task.card_dismissed || task.cardDismissed) {
+    normalized.cardDismissed = true
+  }
   if (typeof progressPercent === 'number' && Number.isFinite(progressPercent)) {
     normalized.progressPercent = progressPercent
   }
@@ -64,6 +67,15 @@ function taskTimestamp(value) {
   return Number.isFinite(timestamp) ? timestamp : Number.NEGATIVE_INFINITY
 }
 
+function isDismissedFailureRecord(value) {
+  const task = record(value)
+  const nested = record(task.task)
+  const source = text(nested.task_id || nested.taskId) ? nested : task
+  const status = text(source.status)
+  return Boolean(source.card_dismissed || source.cardDismissed)
+    && (status === 'failed' || status === 'cancelled')
+}
+
 function latestRawTaskForType(value, taskType) {
   const envelope = record(value)
   const tasks = Array.isArray(envelope.tasks) ? envelope.tasks : []
@@ -72,6 +84,7 @@ function latestRawTaskForType(value, taskType) {
   for (const value of tasks) {
     const raw = record(value)
     if (text(raw.task_type || raw.taskType) !== taskType) continue
+    if (isDismissedFailureRecord(raw)) continue
     const timestamp = taskTimestamp(raw)
     if (!latest || timestamp > latestTimestamp) {
       latest = raw
@@ -103,6 +116,7 @@ function normalizeTaskList(value) {
 module.exports = {
   normalizeTask,
   normalizeTaskResult,
+  isDismissedFailureRecord,
   latestRawTaskForType,
   latestTaskForType,
   normalizeTaskList,

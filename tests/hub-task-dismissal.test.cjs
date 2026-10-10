@@ -52,7 +52,16 @@ function pageMethods(api) {
   }
   visit(source)
   const helpers = load('hub-function-card', {})
-  const bindings = { ...helpers, ...api, getStoredUserId: () => 'a', stripTimeMessages: x => x }
+  const bindings = {
+    ...helpers,
+    ...api,
+    getStoredUserId: () => 'a',
+    stripTimeMessages: x => x,
+    sortConversationByTime: x => x,
+    isHardwarePresentationMessage: () => false,
+    filterDurableHubHistoryMessages: x => x,
+    collapseDuplicateHubResultMessages: x => x,
+  }
   const js = ts.transpileModule(`const page = {${methods.join(',')}}`, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText
   return new Function(...Object.keys(bindings), `${js}; return page`)(...Object.values(bindings))
 }
@@ -85,6 +94,7 @@ test('历史与时间轴重新合并后，最终发布入口仍过滤已关闭�
   const page = {
     ...pageMethods(api), _historySessionId: 's',
     _activeHardwareHandoff() { return null },
+    _ensureHubDailyGreetingMessage(messages) { return messages },
     _ensureHubHardwareHandoffMessage(messages) { filtered = messages; throw new Error('captured') },
   }
   const retained = { role: 'ai', msgKey: 'keep', content: '其他对话' }

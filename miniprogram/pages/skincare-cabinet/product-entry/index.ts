@@ -1,6 +1,6 @@
 import { SkincareCabinetApi, cabinetAccountKey, pickCabinetProductImages, skincareDateToPickerValue, type SkincareProductRespVO, type ProductCreateReqVO } from '../../../api/skincare-cabinet'
 import { uploadInfraFile } from '../../../api/member-user'
-import { clearPhotoEntrySession, getPhotoEntrySession, setPhotoEntrySession, startOrJoinPhotoRecognize } from '../../../services/skincare-photo-entry'
+import { clearPhotoEntrySession, getPhotoEntrySession, photoEntryImageForOpen, setPhotoEntrySession, startOrJoinPhotoRecognize } from '../../../services/skincare-photo-entry'
 
 const statuses = ['正在使用', '未开封', '暂停使用', '已用完']
 const statusValues = ['using', 'unopened', 'paused', 'finished'] as const
@@ -40,8 +40,8 @@ Page({
       return
     }
     if (query.image) {
-      const image = decodeURIComponent(query.image)
       const session = getPhotoEntrySession()
+      const image = photoEntryImageForOpen(decodeURIComponent(query.image))
       this._fromPhoto = true
       this.setData({ image })
       if (session?.productId && session.image === image && session.stage === 'review') {
@@ -68,15 +68,24 @@ Page({
       this.applyDraft(response.data)
     } catch (error) { if (this.isCurrent(generation)) this.setData({ stage: 'error', error: error instanceof Error ? error.message : '产品加载失败' }) }
   },
-  async recognize() {
+  async recognize(imageOverride?: string) {
     const generation = ++this._generation
     this._fromPhoto = true
-    this.setData({ stage: 'recognizing', error: '' })
+    const image = imageOverride || this.data.image
+    this.setData({ stage: 'recognizing', error: '', image })
     try {
-      const product = await startOrJoinPhotoRecognize(this.data.image)
+      const product = await startOrJoinPhotoRecognize(image)
       if (!this.isCurrent(generation)) return
       this.applyDraft(product)
-    } catch (error) { if (this.isCurrent(generation)) this.setData({ stage: 'error', error: error instanceof Error ? error.message : '识别失败，请重拍后再试' }) }
+    } catch (error) {
+      if (!this.isCurrent(generation)) return
+      const failed = getPhotoEntrySession()
+      this.setData({
+        stage: 'error',
+        image: failed?.stage === 'error' && failed.image ? failed.image : image,
+        error: error instanceof Error ? error.message : '识别失败，请重拍后再试',
+      })
+    }
   },
   applyDraft(product: SkincareProductRespVO) {
     const confirmed = product.usageStatusSource === 'user_confirmed'
@@ -121,7 +130,13 @@ Page({
       this.setData({ image: this.data.commercialImg })
     }
   },
-  onRetry() { if (this.data.productId) void this.loadProduct(this.data.productId); else if (this.data.image) void this.recognize() },
+  onRetry() {
+    if (this.data.productId) return this.loadProduct(this.data.productId)
+    const session = getPhotoEntrySession()
+    const image = session?.stage === 'error' && session.image ? session.image : this.data.image
+    if (!image) return
+    return this.recognize(image)
+  },
   onRetake() {
     if (this.data.saving) return
     clearPhotoEntrySession()

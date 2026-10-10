@@ -1,5 +1,6 @@
 export interface MojingTask {
   card?: Record<string, unknown>
+  cardDismissed?: boolean
   progressPercent?: number
   taskId: string
   taskType: string
@@ -30,6 +31,7 @@ export interface MojingTaskResult {
 
 export function normalizeTask(value: unknown): MojingTask | null
 export function normalizeTaskResult(value: unknown): MojingTaskResult | null
+export function isDismissedFailureRecord(value: unknown): boolean
 export function latestRawTaskForType(value: unknown, taskType: string): Record<string, unknown> | null
 export function latestTaskForType(value: unknown, taskType: string): MojingTask | null
 export function normalizeTaskList(value: unknown): MojingTask[]

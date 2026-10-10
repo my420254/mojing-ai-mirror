@@ -7,6 +7,7 @@ import request, {
   type RequestCustom,
 } from '../utils/request'
 import { ChatApi, type SseStreamHandlers } from './chat'
+import { isDismissedFailureRecord } from '../utils/task-model'
 
 // ---------------------------------------------------------------------------
 // Response VO（与 Java DeepReportSimpleVO / DeepReportRespVO 字段名一致）
@@ -39,6 +40,7 @@ export interface DeepReportProgressStepVO {
 
 export interface DeepReportProgressRespVO {
   card?: Record<string, unknown>
+  cardDismissed?: boolean
   progressPercent?: number
   taskId?: string
   taskType?: string
@@ -76,6 +78,7 @@ function normalizeTaskProgress(raw: unknown): DeepReportProgressRespVO | null {
   const contentId = String(task.contentId || task.content_id || '').trim()
   return {
     taskId,
+    cardDismissed: Boolean(task.card_dismissed || task.cardDismissed) || undefined,
     card: task.card && typeof task.card === 'object' && !Array.isArray(task.card)
       ? task.card as Record<string, unknown> : undefined,
     progressPercent: typeof task.progress_percent === 'number' ? task.progress_percent : undefined,
@@ -179,7 +182,7 @@ export const DeepReportApi = {
         ? (taskEnvelope?.task || resp.data)
         : (taskEnvelope?.tasks || []).find((item) => {
           const type = String(item.task_type || item.taskType || '').trim()
-          return type === 'deep_report' || type === 'deep_research'
+          return (type === 'deep_report' || type === 'deep_research') && !isDismissedFailureRecord(item)
         })
       return {
         ...resp,

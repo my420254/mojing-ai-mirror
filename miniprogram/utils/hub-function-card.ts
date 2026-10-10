@@ -305,6 +305,7 @@ function mapServerAction(
 /** 把 HotGo/Agent 的 snake_case card envelope 归一成中枢卡视图。 */
 export function mapServerFunctionCard(raw: unknown): HubFunctionCardView | null {
   const card = record(raw)
+  if (card.dismissed === true) return null
   const cardKind = textField(card, 'card_kind', 'cardKind') as HubFunctionCardKind
   if (cardKind !== 'info' && cardKind !== 'decision' && cardKind !== 'task' && cardKind !== 'result') {
     return null
