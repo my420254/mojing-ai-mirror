@@ -48,9 +48,16 @@
   },
   "permission": {
     "scope.userLocation": {
+<<<<<<< HEAD
+      "desc": "用于搜索附近魔镜 WiFi，以及在您授权后为天气查询等智能服务提供当前地区信息"
+    }
+  },
+  "requiredPrivateInfos": ["getLocation"],
+=======
       "desc": "用于跳转WiFi设置连接魔镜设备"
     }
   },
+>>>>>>> 1eb8ba4725d9c94ed59cb5ee0bedf3370fdaca14
   "window": {
     "navigationBarTextStyle": "black",
     "navigationStyle": "custom"
@@ -67,7 +74,11 @@
     {
       "root": "package-profile",
       "name": "profile",
+<<<<<<< HEAD
+      "pages": ["pages/settings/index", "pages/nickname-edit/index", "pages/phone-rebind/index"]
+=======
       "pages": ["pages/settings/index", "pages/nickname-edit/index"]
+>>>>>>> 1eb8ba4725d9c94ed59cb5ee0bedf3370fdaca14
     },
     {
       "root": "package-report",
