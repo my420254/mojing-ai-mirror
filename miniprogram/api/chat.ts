@@ -94,7 +94,6 @@ export interface ChatAgentMessageSendReqVO {
   cardId?: string
   optionId?: string
   idempotencyKey?: string
-<<<<<<< HEAD
   /** undefined 表示尚未尝试定位；null 表示本轮已尝试但没有取得坐标。 */
   userLocation?: UserLocationReqVO | null
 }
@@ -110,8 +109,6 @@ interface UserLocationWire {
   latitude: number
   longitude: number
   coordinate_type: 'wgs84'
-=======
->>>>>>> 1eb8ba4725d9c94ed59cb5ee0bedf3370fdaca14
 }
 
 /**
@@ -856,7 +853,6 @@ const CHAT_JSON_TIMEOUT_MS = 60000
  */
 const CHAT_SSE_TIMEOUT_MS = 600000
 
-<<<<<<< HEAD
 //检查坐标
 export function normalizeUserLocation(value?: UserLocationReqVO | null): UserLocationReqVO | undefined {
   if (!value) return undefined
@@ -890,8 +886,6 @@ export function getAuthorizedUserLocation(): Promise<UserLocationReqVO | undefin
   })
 }
 
-=======
->>>>>>> 1eb8ba4725d9c94ed59cb5ee0bedf3370fdaca14
 export const ChatApi = {
   /** POST /chat/session/create */
   createSession(data: ChatSessionCreateReqVO, custom?: Partial<RequestCustom>) {
@@ -1080,9 +1074,10 @@ export const ChatApi = {
    * 尽量走 HTTP/1.1；仍失败时请在本机反代上对 `/chat/message/send` 关闭 HTTP/2 或 `proxy_buffering off`。
    */
   sendMessageStream(payload: ChatAgentMessageSendReqVO, handlers: SseStreamHandlers = {}): Promise<void> {
-<<<<<<< HEAD
     const hasCardId = Boolean(String(payload.cardId || '').trim())
     const hasOptionId = Boolean(String(payload.optionId || '').trim())
+    // 决策确认不能降级成普通文字。否则页面会先显示用户气泡，
+    // 但服务端不会执行卡片对应的业务动作。
     if (hasCardId !== hasOptionId) {
       const err = new Error('CARD_OPTION_INVALID')
       handlers.onError?.(err)
@@ -1098,11 +1093,6 @@ export const ChatApi = {
     const url = buildApiUrl(`${MOJING_CHAT_SESSIONS_PATH}/${encodeURIComponent(payload.sessionId)}/send`)
     const userLocation = normalizeUserLocation(payload.userLocation)
     const data: Record<string, string | UserLocationWire> = {
-=======
-    const { onData, onDone, onError, onFirstChunk, onTask, onAnalysisId, onCard } = handlers
-    const url = buildApiUrl(`${MOJING_CHAT_SESSIONS_PATH}/${encodeURIComponent(payload.sessionId)}/send`)
-    const data: Record<string, string> = {
->>>>>>> 1eb8ba4725d9c94ed59cb5ee0bedf3370fdaca14
       content: payload.content || '',
       message_type: payload.messageType || 'text',
       media_asset_id: payload.mediaAssetId || '',
@@ -1111,23 +1101,12 @@ export const ChatApi = {
       analysis_id: payload.analysisId || '',
       report_id: payload.reportId || '',
     }
-<<<<<<< HEAD
     if (userLocation) {
       data.user_location = {
         latitude: userLocation.latitude,
         longitude: userLocation.longitude,
         coordinate_type: userLocation.coordinateType,
       }
-=======
-    const hasCardId = Boolean(String(payload.cardId || '').trim())
-    const hasOptionId = Boolean(String(payload.optionId || '').trim())
-    // 决策确认不能降级成普通文字。否则页面会先显示用户气泡，
-    // 但服务端不会执行卡片对应的业务动作。
-    if (hasCardId !== hasOptionId) {
-      const err = new Error('CARD_OPTION_INVALID')
-      onError?.(err)
-      return Promise.reject(err)
->>>>>>> 1eb8ba4725d9c94ed59cb5ee0bedf3370fdaca14
     }
     if (payload.cardId && payload.optionId) {
       data.card_id = payload.cardId

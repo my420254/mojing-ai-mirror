@@ -141,10 +141,6 @@ Page({
       fairyAvatarSrc: localAvatar,
       hasAvatar: Boolean(localAvatar),
     })
-<<<<<<< HEAD
-=======
-    void this.refreshUserFromServer()
->>>>>>> 1eb8ba4725d9c94ed59cb5ee0bedf3370fdaca14
   },
 
   onShow() {
@@ -152,10 +148,7 @@ Page({
     if (nick) {
       this.setData({ displayNickname: nick })
     }
-<<<<<<< HEAD
     void this.refreshUserFromServer()
-=======
->>>>>>> 1eb8ba4725d9c94ed59cb5ee0bedf3370fdaca14
   },
 
   async refreshUserFromServer() {
@@ -283,11 +276,7 @@ Page({
   },
 
   onAccountTap() {
-<<<<<<< HEAD
     wx.navigateTo({ url: '/package-profile/pages/phone-rebind/index' })
-=======
-    wx.showToast({ title: '账号信息暂不支持修改', icon: 'none' })
->>>>>>> 1eb8ba4725d9c94ed59cb5ee0bedf3370fdaca14
   },
 
   openBirthdayPicker() {
