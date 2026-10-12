@@ -6,10 +6,10 @@
 .detail-nav-caption { display: block; margin-top: 4rpx; color: #b0a4ac; font-size: 18rpx; }
 .hero-close { width: 62rpx; height: 62rpx; border-radius: 50%; background: #f7edf2; display: flex; align-items: center; justify-content: center; font-size: 42rpx; line-height: 1; font-weight: 300; color: #ae899b; }
 .pdm-scroll { width: 100%; box-sizing: border-box; flex: 1; }
-.hero { position: relative; height: 360rpx; margin: 8rpx 32rpx 0; border-radius: 30rpx; background: linear-gradient(128deg, #efe2e9, #efedf6); overflow: hidden; box-shadow: inset 0 0 0 1rpx #eee4ea; }
-.hero-img { position: absolute; right: 4rpx; top: 8rpx; height: 310rpx; width: 62%; }
-.hero-placeholder { position: absolute; right: 46rpx; top: 140rpx; color: #b4a3ad; font-size: 21rpx; }
-.hero-meta { position: absolute; bottom: 29rpx; left: 28rpx; width: 52%; }
+.hero { position: relative; display: flex; flex-direction: column; align-items: center; margin: 8rpx 32rpx 0; padding: 28rpx 28rpx 24rpx; border-radius: 30rpx; background: #fff; overflow: hidden; box-shadow: inset 0 0 0 1rpx #eee4ea; box-sizing: border-box; }
+.hero-img { width: 280rpx; height: 280rpx; display: block; background: #fff; }
+.hero-placeholder { height: 280rpx; display: flex; align-items: center; justify-content: center; color: #b4a3ad; font-size: 21rpx; }
+.hero-meta { width: 100%; margin-top: 12rpx; }
 .brand { display: block; color: #b2879c; font-size: 20rpx; }
 .pname { display: block; margin-top: 7rpx; color: #3f353d; font-size: 29rpx; font-weight: 600; line-height: 1.35; }
 .spec { display: block; margin-top: 8rpx; color: #9e9099; font-size: 20rpx; }
