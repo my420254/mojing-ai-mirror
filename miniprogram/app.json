@@ -48,9 +48,10 @@
   },
   "permission": {
     "scope.userLocation": {
-      "desc": "用于跳转WiFi设置连接魔镜设备"
+      "desc": "用于搜索附近魔镜 WiFi，及授权后为天气查询等服务提供定位"
     }
   },
+  "requiredPrivateInfos": ["getLocation"],
   "window": {
     "navigationBarTextStyle": "black",
     "navigationStyle": "custom"
@@ -67,7 +68,7 @@
     {
       "root": "package-profile",
       "name": "profile",
-      "pages": ["pages/settings/index", "pages/nickname-edit/index"]
+      "pages": ["pages/settings/index", "pages/nickname-edit/index", "pages/phone-rebind/index"]
     },
     {
       "root": "package-report",

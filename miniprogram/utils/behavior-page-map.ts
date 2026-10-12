@@ -15,6 +15,7 @@ const PAGE_ID_BY_ROUTE: Record<string, string> = {
   'pages/profile/index': 'page.profile',
   'pages/profile-edit/index': 'page.profile_edit',
   'package-profile/pages/nickname-edit/index': 'page.nickname_edit',
+  'package-profile/pages/phone-rebind/index': 'page.phone_rebind',
   'package-profile/pages/settings/index': 'page.settings',
   'pages/device-manage/index': 'page.device_manage',
   'pages/device-detail/index': 'page.device_detail',

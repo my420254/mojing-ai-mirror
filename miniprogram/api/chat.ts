@@ -94,6 +94,21 @@ export interface ChatAgentMessageSendReqVO {
   cardId?: string
   optionId?: string
   idempotencyKey?: string
+  /** undefined 表示尚未尝试定位；null 表示本轮已尝试但没有取得坐标。 */
+  userLocation?: UserLocationReqVO | null
+}
+
+/** 用户授权后，由微信定位返回的 WGS84 坐标。 */
+export interface UserLocationReqVO {
+  latitude: number
+  longitude: number
+  coordinateType: 'wgs84'
+}
+
+interface UserLocationWire {
+  latitude: number
+  longitude: number
+  coordinate_type: 'wgs84'
 }
 
 /**
@@ -838,6 +853,39 @@ const CHAT_JSON_TIMEOUT_MS = 60000
  */
 const CHAT_SSE_TIMEOUT_MS = 600000
 
+//检查坐标
+export function normalizeUserLocation(value?: UserLocationReqVO | null): UserLocationReqVO | undefined {
+  if (!value) return undefined
+  const latitude = Number(value.latitude)
+  const longitude = Number(value.longitude)
+  if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90) return undefined
+  if (!Number.isFinite(longitude) || longitude < -180 || longitude > 180) return undefined
+  if (value.coordinateType !== 'wgs84') return undefined
+  return { latitude, longitude, coordinateType: 'wgs84' }
+}
+
+/**向微信要当前位置 定位失败或用户拒绝授权时返回 undefined，聊天继续发送。 */
+export function getAuthorizedUserLocation(): Promise<UserLocationReqVO | undefined> {
+  if (typeof wx === 'undefined' || typeof wx.getLocation !== 'function') {
+    return Promise.resolve(undefined)
+  }
+  return new Promise((resolve) => {
+    wx.getLocation({
+      type: 'wgs84',
+      success(result) {
+        resolve(normalizeUserLocation({
+          latitude: Number(result.latitude),
+          longitude: Number(result.longitude),
+          coordinateType: 'wgs84',
+        }))
+      },
+      fail() {
+        resolve(undefined)
+      },
+    })
+  })
+}
+
 export const ChatApi = {
   /** POST /chat/session/create */
   createSession(data: ChatSessionCreateReqVO, custom?: Partial<RequestCustom>) {
@@ -1026,9 +1074,25 @@ export const ChatApi = {
    * 尽量走 HTTP/1.1；仍失败时请在本机反代上对 `/chat/message/send` 关闭 HTTP/2 或 `proxy_buffering off`。
    */
   sendMessageStream(payload: ChatAgentMessageSendReqVO, handlers: SseStreamHandlers = {}): Promise<void> {
+    const hasCardId = Boolean(String(payload.cardId || '').trim())
+    const hasOptionId = Boolean(String(payload.optionId || '').trim())
+    // 决策确认不能降级成普通文字。否则页面会先显示用户气泡，
+    // 但服务端不会执行卡片对应的业务动作。
+    if (hasCardId !== hasOptionId) {
+      const err = new Error('CARD_OPTION_INVALID')
+      handlers.onError?.(err)
+      return Promise.reject(err)
+    }
+    if (payload.userLocation === undefined && typeof wx !== 'undefined' && typeof wx.getLocation === 'function') {
+      return getAuthorizedUserLocation().then((userLocation) => ChatApi.sendMessageStream(
+        { ...payload, userLocation: userLocation || null },
+        handlers,
+      ))
+    }
     const { onData, onDone, onError, onFirstChunk, onTask, onAnalysisId, onCard } = handlers
     const url = buildApiUrl(`${MOJING_CHAT_SESSIONS_PATH}/${encodeURIComponent(payload.sessionId)}/send`)
-    const data: Record<string, string> = {
+    const userLocation = normalizeUserLocation(payload.userLocation)
+    const data: Record<string, string | UserLocationWire> = {
       content: payload.content || '',
       message_type: payload.messageType || 'text',
       media_asset_id: payload.mediaAssetId || '',
@@ -1037,14 +1101,12 @@ export const ChatApi = {
       analysis_id: payload.analysisId || '',
       report_id: payload.reportId || '',
     }
-    const hasCardId = Boolean(String(payload.cardId || '').trim())
-    const hasOptionId = Boolean(String(payload.optionId || '').trim())
-    // 决策确认不能降级成普通文字。否则页面会先显示用户气泡，
-    // 但服务端不会执行卡片对应的业务动作。
-    if (hasCardId !== hasOptionId) {
-      const err = new Error('CARD_OPTION_INVALID')
-      onError?.(err)
-      return Promise.reject(err)
+    if (userLocation) {
+      data.user_location = {
+        latitude: userLocation.latitude,
+        longitude: userLocation.longitude,
+        coordinate_type: userLocation.coordinateType,
+      }
     }
     if (payload.cardId && payload.optionId) {
       data.card_id = payload.cardId

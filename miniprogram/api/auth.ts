@@ -306,6 +306,21 @@ export const MemberAuth = {
 // ---------------------------------------------------------------------------
 
 export const MojingAuth = {
+  /** POST /mojing/user/mobile */
+  rebindMobile(phone: string, code: string) {
+    return request<unknown>({
+      url: '/mojing/user/mobile',
+      method: 'POST',
+      data: { phone, code },
+      custom: {
+        auth: true,
+        showLoading: false,
+        showError: false,
+        showSuccess: false,
+      },
+    })
+  },
+
   /** POST /mojing/auth/verification-codes/send */
   sendVerificationCode(mobile: string, scene = 'login', customOverrides?: Partial<RequestCustom>) {
     return request<unknown>({

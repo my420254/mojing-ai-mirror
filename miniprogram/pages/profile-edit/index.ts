@@ -141,7 +141,6 @@ Page({
       fairyAvatarSrc: localAvatar,
       hasAvatar: Boolean(localAvatar),
     })
-    void this.refreshUserFromServer()
   },
 
   onShow() {
@@ -149,6 +148,7 @@ Page({
     if (nick) {
       this.setData({ displayNickname: nick })
     }
+    void this.refreshUserFromServer()
   },
 
   async refreshUserFromServer() {
@@ -276,7 +276,7 @@ Page({
   },
 
   onAccountTap() {
-    wx.showToast({ title: '账号信息暂不支持修改', icon: 'none' })
+    wx.navigateTo({ url: '/package-profile/pages/phone-rebind/index' })
   },
 
   openBirthdayPicker() {
