@@ -1,7 +1,8 @@
 """管理页提示词对比。
 
-A 用进程启动时已经装好的正式 Agent。B 是另一个 Agent，只在「重启草稿 Agent」时把草稿装进自己的提示词，之后固定，直到再次重启。
-回答只通过页面流式返回，不建表。
+同一个进程里有两个主 Agent 实例。A 是启动时的正式实例，稳定提示词保持不动。
+点「同时发送」时新建 B：B 自己读一遍提示词，再把正在测的那一段换成草稿，之后这份稳定提示词固定。
+admin/routes.py 只接收页面请求并调用这里。对话和回合后的任务走原版主 Agent，按各自的用户 ID 分开。
 """
 
 from __future__ import annotations
@@ -49,6 +50,8 @@ class PromptAbError(ValueError):
 
 
 class _DraftAgent:
+    """记住这一次装好的 B：实例、正在测的文件、当时的磁盘原文和草稿。"""
+
     def __init__(self, agent: Any, file_key: str, disk: str, text_b: str) -> None:
         self.agent = agent
         self.file_key = file_key
@@ -116,6 +119,7 @@ def freeze_draft_cache(
 
 
 def _load_pair(*, file_key: str, disk_text: str, text_a: str, text_b: str) -> dict[str, str]:
+    """确认这个文件能对比，并且左边文字就是磁盘上的正式版。"""
     target = COMPARE_TARGETS.get(file_key)
     if target is None:
         raise PromptAbError("这个文件不在主 Agent 的稳定提示词里，不能做左右对比")
@@ -134,6 +138,7 @@ def _load_pair(*, file_key: str, disk_text: str, text_a: str, text_b: str) -> di
 
 
 def _swap_section(sections: list[str], old: str, new: str) -> list[str]:
+    """在 B 自己的提示词列表里，把和磁盘原文相同的第一段换成草稿。"""
     old_s = old.strip()
     new_s = new.strip()
     if not old_s:
@@ -152,6 +157,7 @@ def _swap_section(sections: list[str], old: str, new: str) -> list[str]:
 
 
 def _new_agent_like(official: Any) -> Any:
+    """按正式 Agent 的同一套依赖新建一个主 Agent。初始化时它会自己读提示词进自己的缓存。"""
     from Mojing.agent.main.main_agent import MainAgent
 
     return MainAgent(
@@ -173,6 +179,7 @@ def _new_agent_like(official: Any) -> Any:
 
 
 def _require_draft(file_key: str, disk: str, text_b: str) -> Any:
+    """取出刚装好的 B。草稿或文件若已变化，要求先重新装，避免用旧实例回答。"""
     if (
         _draft is None
         or _draft.file_key != file_key
@@ -254,6 +261,7 @@ async def _iter_arm(
     question: str,
     started: float,
 ) -> AsyncIterator[dict[str, Any]]:
+    """跑一边的一轮。稳定提示词用这一边实例自己的缓存，档案和记录用这个用户 ID。"""
     from Mojing.api.request_utils import normalize_session_key
     from Mojing.runtime.post_turn import build_recent_qa_context, enqueue_post_turn_tasks
     from Mojing.runtime.turn_facts import collect_turn_facts

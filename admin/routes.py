@@ -2182,7 +2182,7 @@ def make_admin_router(
 
     @router.post("/prompt-ab/restart")
     async def prompt_ab_restart(request: Request):
-        """按当前草稿新建 B Agent。改草稿后要再点一次，B 才会换提示词。"""
+        """页面入口：按当前草稿新建右边的 B。不重启整个服务。"""
         if main_agent is None:
             return JSONResponse({"error": "主 Agent 还没准备好"}, status_code=503)
         try:
@@ -2213,7 +2213,7 @@ def make_admin_router(
 
     @router.post("/prompt-ab/compare")
     async def prompt_ab_compare(request: Request):
-        """同一句问题各跑一遍正式版和草稿。会话和回合后的任务走原版主 Agent。"""
+        """页面入口：同一句话同时跑正式实例和草稿实例，再把结果流回页面。"""
         if main_agent is None or llm is None:
             return JSONResponse({"error": "主 Agent 还没准备好"}, status_code=503)
         container = getattr(request.app.state, "container", None)

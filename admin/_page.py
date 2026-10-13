@@ -1392,6 +1392,7 @@ async function sendChat() {
 }
 
 async function sendChatAb() {
+  // 先请求装好 B，成功后再同时对比。计时从装完 B 之后开始。
   const input = document.getElementById('chat-input');
   const msg = input.value.trim();
   if (!msg) return;
