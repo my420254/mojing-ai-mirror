@@ -1853,20 +1853,7 @@ def make_admin_router(
         stage = str(body.get("stage") or "novice")
         try:
             from Mojing.config import load_stable_sections
-
-            # Prompt 编辑后必须重载 worker 才会替换 MainAgent 的启动缓存。
-            # Admin 预览优先读该缓存，才能验证用户看到的正是当前内存版本，
-            # 而不是磁盘上已经保存、但尚未被旧 worker 使用的版本。
-            prompt_source = "disk"
-            stable_parts: list[str] | None = None
-            stable_cache = getattr(main_agent, "_stable_cache", None) if main_agent is not None else None
-            if isinstance(stable_cache, dict):
-                cached = stable_cache.get((stage, "app"))
-                if cached is not None:
-                    stable_parts = list(cached)
-                    prompt_source = "worker_memory"
-            if stable_parts is None:
-                stable_parts = load_stable_sections(stage=stage)
+            stable_parts = load_stable_sections(stage=stage)
             stable_prefix = "\n\n---\n\n".join(stable_parts)
 
             dynamic_parts: list[str] = []
@@ -1890,7 +1877,6 @@ def make_admin_router(
             )
             return JSONResponse({
                 "full_prompt":   full_prompt,
-                "prompt_source": prompt_source,
                 "stage":         stage,
                 "stable_parts":  len(stable_parts),
                 "dynamic_parts": len(dynamic_parts),

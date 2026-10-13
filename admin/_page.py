@@ -1853,7 +1853,6 @@ async function previewMainAgentPrompt() {
     const data = await r.json();
     if (data.error) { box.textContent = '错误: ' + data.error; return; }
     const header = '[stage=' + data.stage
-                 + '  source=' + (data.prompt_source === 'worker_memory' ? '当前 worker 内存' : '磁盘回退')
                  + '  stable=' + data.stable_parts + '段'
                  + '  dynamic=' + data.dynamic_parts + '段'
                  + '  reminder=' + (data.has_reminder ? '有' : '无')
