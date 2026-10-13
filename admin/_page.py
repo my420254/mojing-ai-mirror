@@ -139,7 +139,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 .ab-question-row input:focus { border-color: #8b5cf6; }
 .ab-answers { display: flex; gap: 10px; height: 140px; }
 .ab-answers .ab-col { min-height: 0; }
-.ab-note { font-size: 12px; color: #6b6b80; }
 .ab-chat { flex: 1; display: none; gap: 10px; min-height: 0; }
 .ab-chat-col { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column;
                border: 1px solid #2d2d3a; border-radius: 8px; padding: 8px 10px; background: #12121a; }
@@ -247,7 +246,6 @@ label { font-size: 12px; color: #7070a0; display: block; margin-bottom: 4px; }
       </div>
     </div>
     <div id="ab-panel">
-      <div class="ab-note">左右两版留在这里。对比时到「主 Agent 对话」同时跑，TTFT 和总耗时并排看。「覆盖原版」会改磁盘上的正式文件，普通单版对话要重启服务后才换成新文件。</div>
       <button class="btn-purple" type="button" onclick="openChatAb()">去主 Agent 对话对比</button>
     </div>
     <div class="toolbar" id="toolbar" style="display:none">
@@ -271,28 +269,40 @@ label { font-size: 12px; color: #7070a0; display: block; margin-bottom: 4px; }
       <div class="ab-chat" id="ab-chat">
         <div class="ab-chat-col">
           <div class="ab-chat-head">
-            <span id="ab-chat-label-a">A 正式版</span>
+            <span id="ab-chat-label-a">A 正式版 · 未填用户</span>
             <span class="ab-chat-metrics"><span id="ab-head-ttft-a">TTFT -</span><span id="ab-head-total-a">总耗时 -</span></span>
           </div>
           <div class="chat-messages" id="chat-messages-a"></div>
+          <div id="chat-user-a-box" style="display:none;flex-direction:column;gap:6px;padding-top:8px;">
+            <label style="font-size:12px;color:#7070a0;">Tenant Key / User ID</label>
+            <input id="chat-user-a" type="text" list="tenant-list" placeholder="可新起，例如 ab-a-001"
+                   oninput="refreshAbUserLabels(); scheduleAbHistory('a')"
+                   style="width:100%;box-sizing:border-box;background:#1a1a22;color:#e8e8ec;border:1px solid #2d2d3a;border-radius:6px;padding:8px 10px;font-size:12px;outline:none;">
+          </div>
         </div>
         <div class="ab-chat-col">
           <div class="ab-chat-head">
-            <span id="ab-chat-label-b">B 草稿</span>
+            <span id="ab-chat-label-b">B 草稿 · 未填用户</span>
             <span class="ab-chat-metrics"><span id="ab-head-ttft-b">TTFT -</span><span id="ab-head-total-b">总耗时 -</span></span>
           </div>
           <div class="chat-messages" id="chat-messages-b"></div>
+          <div id="chat-user-b-box" style="display:none;flex-direction:column;gap:6px;padding-top:8px;">
+            <label style="font-size:12px;color:#7070a0;">Tenant Key / User ID</label>
+            <input id="chat-user-b" type="text" list="tenant-list" placeholder="可新起，例如 ab-b-001"
+                   oninput="refreshAbUserLabels(); scheduleAbHistory('b')"
+                   style="width:100%;box-sizing:border-box;background:#1a1a22;color:#e8e8ec;border:1px solid #2d2d3a;border-radius:6px;padding:8px 10px;font-size:12px;outline:none;">
+          </div>
         </div>
       </div>
       <div class="chat-input-row">
-        <div style="display:flex;flex-direction:column;gap:6px;flex:0 0 200px;">
+        <div id="chat-tenant-box" style="display:flex;flex-direction:column;gap:6px;flex:0 0 200px;">
           <label style="font-size:12px;color:#7070a0;">Tenant Key / User ID</label>
           <input id="chat-tenant" type="text" list="tenant-list" placeholder="选择或输入 user_id"
                  style="background:#1a1a22;color:#e8e8ec;border:1px solid #2d2d3a;border-radius:6px;padding:8px 10px;font-size:12px;outline:none;">
           <datalist id="tenant-list"></datalist>
           <div id="chat-session-label" style="font-size:11px;color:#4a4a60;padding:0 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
         </div>
-        <div style="flex:1;display:flex;flex-direction:column;gap:6px;">
+        <div style="flex:1;display:flex;flex-direction:column;gap:6px;min-width:0;">
           <textarea id="chat-input" class="mono" placeholder="输入消息，Cmd+Enter 发送（可仅发图片 URL，文字留空）…" style="min-height:60px;max-height:160px;"></textarea>
           <div style="display:flex;align-items:center;gap:6px;">
             <span style="font-size:11px;color:#6060a0;flex-shrink:0;white-space:nowrap;">图片 URL</span>
@@ -300,11 +310,11 @@ label { font-size: 12px; color: #7070a0; display: block; margin-bottom: 4px; }
               style="flex:1;background:#1a1a22;color:#a0c8e8;border:1px solid #2d3a4a;border-radius:6px;padding:6px 10px;font-size:11px;font-family:monospace;outline:none;">
           </div>
         </div>
-        <button class="btn-purple" id="btn-send" onclick="sendChat()" style="align-self:flex-end;">发送</button>
-        <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:#c8b4f8;margin:0;align-self:flex-end;padding-bottom:8px;">
-          <input id="chat-ab-toggle" type="checkbox" onchange="applyChatAbMode()">A/B 同时
+        <button class="btn-purple" id="btn-send" onclick="sendChat()" style="align-self:flex-end;white-space:nowrap;flex-shrink:0;">发送</button>
+        <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:#c8b4f8;margin:0;align-self:flex-end;padding-bottom:8px;white-space:nowrap;flex-shrink:0;">
+          <input id="chat-ab-toggle" type="checkbox" onchange="applyChatAbMode(); if (this.checked) loadAbHistories();">A/B 同时
         </label>
-        <button class="btn-blue" type="button" id="btn-ab-snapshot" onclick="downloadPromptAbSnapshot()" style="display:none;">保存这次对比</button>
+        <button class="btn-blue" type="button" id="btn-ab-snapshot" onclick="downloadPromptAbSnapshot()" style="display:none;white-space:nowrap;flex-shrink:0;">保存这次对比</button>
       </div>
     </div>
 
@@ -854,6 +864,8 @@ const AB_KEYS = new Set([
 ]);
 const AB_DRAFT_PREFIX = 'mojing-prompt-ab-draft:';
 const AB_OPEN_KEY = 'mojing-prompt-ab-open';
+const AB_USER_A_KEY = 'mojing-prompt-ab-user-a';
+const AB_USER_B_KEY = 'mojing-prompt-ab-user-b';
 
 function readStored(key) {
   try { return localStorage.getItem(key); } catch (e) { return null; }
@@ -900,15 +912,45 @@ function openChatAb() {
   }
   document.getElementById('chat-ab-toggle').checked = true;
   applyChatAbMode();
+  loadAbHistories();
   const chatBtn = Array.from(document.querySelectorAll('.tab-btn')).find(btn => btn.textContent.indexOf('主 Agent') !== -1);
   switchTab('chat', chatBtn);
   document.getElementById('chat-input').focus();
+}
+
+function ensureFreshAbUsers() {
+  const a = document.getElementById('chat-user-a');
+  const b = document.getElementById('chat-user-b');
+  if (!(a.value || '').trim()) a.value = readStored(AB_USER_A_KEY) || '';
+  if (!(b.value || '').trim()) b.value = readStored(AB_USER_B_KEY) || '';
+  if ((a.value || '').trim() && (b.value || '').trim()) return;
+  const stamp = Date.now().toString(36);
+  if (!(a.value || '').trim()) a.value = 'ab-a-' + stamp;
+  if (!(b.value || '').trim()) b.value = 'ab-b-' + stamp;
+  writeStored(AB_USER_A_KEY, a.value.trim());
+  writeStored(AB_USER_B_KEY, b.value.trim());
+}
+
+function refreshAbUserLabels() {
+  const fileLabel = document.getElementById('file-title').textContent || currentKey || '';
+  const rawA = (document.getElementById('chat-user-a').value || '').trim();
+  const rawB = (document.getElementById('chat-user-b').value || '').trim();
+  if (rawA) writeStored(AB_USER_A_KEY, rawA);
+  if (rawB) writeStored(AB_USER_B_KEY, rawB);
+  const userA = rawA || '未填用户';
+  const userB = rawB || '未填用户';
+  const tail = fileLabel ? ' · ' + fileLabel : '';
+  document.getElementById('ab-chat-label-a').textContent = 'A 正式版 · ' + userA + tail;
+  document.getElementById('ab-chat-label-b').textContent = 'B 草稿 · ' + userB + tail;
 }
 
 function applyChatAbMode() {
   const on = document.getElementById('chat-ab-toggle').checked;
   document.getElementById('chat-messages').style.display = on ? 'none' : '';
   document.getElementById('ab-chat').style.display = on ? 'flex' : 'none';
+  document.getElementById('chat-tenant-box').style.display = on ? 'none' : 'flex';
+  document.getElementById('chat-user-a-box').style.display = on ? 'flex' : 'none';
+  document.getElementById('chat-user-b-box').style.display = on ? 'flex' : 'none';
   document.getElementById('btn-send').textContent = on ? '同时发送' : '发送';
   document.getElementById('btn-ab-snapshot').style.display = on ? '' : 'none';
   document.getElementById('first-token-single').style.display = on ? 'none' : '';
@@ -916,10 +958,9 @@ function applyChatAbMode() {
   const section = document.getElementById('first-token-section');
   section.style.maxHeight = on ? '230px' : '210px';
   if (on) {
+    ensureFreshAbUsers();
     ensureAbIntro();
-    const label = document.getElementById('file-title').textContent || currentKey || '';
-    document.getElementById('ab-chat-label-a').textContent = 'A 正式版' + (label ? ' · ' + label : '');
-    document.getElementById('ab-chat-label-b').textContent = 'B 草稿' + (label ? ' · ' + label : '');
+    refreshAbUserLabels();
     setText('ft-note', 'A、B 从同一次点击同时开始。TTFT 和总耗时都从这次点击计时，两边可以直接比。');
   } else {
     keepArmAInMainChat();
@@ -957,6 +998,55 @@ function ensureAbIntro() {
     row.bubbleEl.textContent = text;
     box.dataset.ready = '1';
   });
+}
+
+const abHistTimers = {a: 0, b: 0};
+
+function scheduleAbHistory(arm) {
+  clearTimeout(abHistTimers[arm]);
+  abHistTimers[arm] = setTimeout(() => loadAbColumnHistory(arm), 300);
+}
+
+function loadAbHistories() {
+  loadAbColumnHistory('a');
+  loadAbColumnHistory('b');
+}
+
+async function loadAbColumnHistory(arm) {
+  const input = document.getElementById(arm === 'a' ? 'chat-user-a' : 'chat-user-b');
+  const box = document.getElementById(arm === 'a' ? 'chat-messages-a' : 'chat-messages-b');
+  const tenant = (input.value || '').trim();
+  const intro = arm === 'a'
+    ? '这一栏走编辑页左侧的正式版，和右边同时开始。'
+    : '这一栏走编辑页右侧的草稿，和左边同时开始。';
+  box.dataset.histTenant = tenant;
+  box.innerHTML = '';
+  const introRow = makeMsgRow(box, 'system');
+  introRow.bubbleEl.textContent = intro;
+  box.dataset.ready = '1';
+  if (!tenant) return;
+  try {
+    const sessionKey = 'main:' + tenant;
+    const r = await fetch('/admin/session/history?tenant_key=' + encodeURIComponent(tenant)
+      + '&session_key=' + encodeURIComponent(sessionKey) + '&limit=30');
+    const data = await r.json();
+    if (box.dataset.histTenant !== tenant) return;
+    if (!Array.isArray(data.messages) || !data.messages.length) return;
+    const merged = [];
+    for (const m of data.messages) {
+      if (merged.length > 0 && m.role === 'assistant' && merged[merged.length - 1].role === 'assistant') {
+        merged[merged.length - 1].content += '\n' + m.content;
+      } else {
+        merged.push(Object.assign({}, m));
+      }
+    }
+    merged.forEach(m => {
+      const role = m.role === 'user' ? 'user' : 'assistant';
+      if (role === 'assistant') syncAssistantBubbles(box, [], m.content || '');
+      else makeMsgRow(box, role).bubbleEl.textContent = m.content;
+    });
+    box.scrollTop = box.scrollHeight;
+  } catch (_) {}
 }
 
 function resetAbProbe() {
@@ -1305,6 +1395,16 @@ async function sendChatAb() {
   const input = document.getElementById('chat-input');
   const msg = input.value.trim();
   if (!msg) return;
+  const userA = (document.getElementById('chat-user-a').value || '').trim();
+  const userB = (document.getElementById('chat-user-b').value || '').trim();
+  if (!userA || !userB) {
+    setText('ft-note', '先填两个用户 ID，可以新起');
+    return;
+  }
+  if (userA === userB) {
+    setText('ft-note', 'A 和 B 要用两个不同的用户 ID');
+    return;
+  }
   if (!currentKey || !AB_KEYS.has(currentKey)) {
     ensureAbIntro();
     ['chat-messages-a', 'chat-messages-b'].forEach(id => {
@@ -1329,8 +1429,8 @@ async function sendChatAb() {
   });
   document.getElementById('btn-send').disabled = true;
   resetAbProbe();
-  setText('ft-note', '两边已经同时发出，谁先出字就先显示。');
-  const start = performance.now();
+  setText('ft-note', '正在按当前草稿启动 B…');
+  let start = 0;
 
   function paint(arm, now) {
     const state = arms[arm];
@@ -1347,6 +1447,22 @@ async function sendChatAb() {
   }
 
   try {
+    const boot = await fetch('/admin/prompt-ab/restart', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        file: currentKey,
+        text_a: document.getElementById('editor-a').value,
+        text_b: document.getElementById('editor').value,
+      }),
+    });
+    if (!boot.ok) {
+      let detail = await boot.text();
+      try { detail = JSON.parse(detail).error || detail; } catch (_) {}
+      throw new Error(detail);
+    }
+    start = performance.now();
+    setText('ft-note', '两边已经同时发出，谁先出字就先显示。');
     const r = await fetch('/admin/prompt-ab/compare', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1355,6 +1471,8 @@ async function sendChatAb() {
         question: msg,
         text_a: document.getElementById('editor-a').value,
         text_b: document.getElementById('editor').value,
+        user_a: userA,
+        user_b: userB,
       }),
     });
     if (!r.ok) {

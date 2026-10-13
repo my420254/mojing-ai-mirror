@@ -23,7 +23,13 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingRes
 from loguru import logger
 from starlette.requests import Request
 
-from admin.prompt_ab import PromptAbError, iter_prompt_pair, prepare_prompt_pair
+from admin.prompt_ab import (
+    PromptAbError,
+    iter_prompt_pair,
+    prepare_prompt_pair,
+    require_two_users,
+    restart_draft_agent,
+)
 from admin.prompt_files import make_prompt_file_map
 
 if TYPE_CHECKING:
@@ -2188,11 +2194,46 @@ def make_admin_router(
             "reason": "deep_report_results_are_owned_by_external_service_storage",
         })
 
+    @router.post("/prompt-ab/restart")
+    async def prompt_ab_restart(request: Request):
+        """按当前草稿新建 B Agent。改草稿后要再点一次，B 才会换提示词。"""
+        if main_agent is None:
+            return JSONResponse({"error": "主 Agent 还没准备好"}, status_code=503)
+        try:
+            body = await request.json()
+        except Exception as exc:
+            return JSONResponse({"error": f"bad request: {exc}"}, status_code=400)
+        if not isinstance(body, dict):
+            return JSONResponse({"error": "bad request"}, status_code=400)
+        file_key = str(body.get("file") or "").strip()
+        entry = _prompt_map.get(file_key)
+        if entry is None:
+            return JSONResponse({"error": f"unknown file key: {file_key!r}"}, status_code=404)
+        try:
+            disk_text = entry.path.read_text(encoding="utf-8") if entry.path.exists() else ""
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=500)
+        try:
+            restart_draft_agent(
+                main_agent,
+                file_key=file_key,
+                disk_text=disk_text,
+                text_a=str(body.get("text_a") or ""),
+                text_b=str(body.get("text_b") or ""),
+            )
+        except PromptAbError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        return JSONResponse({"ok": True})
+
     @router.post("/prompt-ab/compare")
     async def prompt_ab_compare(request: Request):
-        """同一句问题各跑一遍正式版和草稿。回答只返回页面，不落库。"""
+        """同一句问题各跑一遍正式版和草稿。会话和回合后的任务走原版主 Agent。"""
         if main_agent is None or llm is None:
             return JSONResponse({"error": "主 Agent 还没准备好"}, status_code=503)
+        container = getattr(request.app.state, "container", None)
+        sessions = getattr(container, "sessions", None) if container is not None else None
+        if sessions is None:
+            return JSONResponse({"error": "会话存储还没准备好"}, status_code=503)
         try:
             body = await request.json()
         except Exception as exc:
@@ -2217,10 +2258,26 @@ def make_admin_router(
             )
         except PromptAbError as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
+        try:
+            user_a, user_b = require_two_users(
+                str(body.get("user_a") or ""),
+                str(body.get("user_b") or ""),
+            )
+        except PromptAbError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
 
         async def event_stream():
             try:
-                async for event in iter_prompt_pair(main_agent, llm, prepared):
+                async for event in iter_prompt_pair(
+                    main_agent,
+                    llm,
+                    prepared,
+                    file_key=file_key,
+                    user_a=user_a,
+                    user_b=user_b,
+                    sessions=sessions,
+                    container=container,
+                ):
                     yield "data: " + json.dumps(event, ensure_ascii=False) + "\n\n"
             except Exception as exc:
                 logger.exception("admin prompt ab compare failed")
