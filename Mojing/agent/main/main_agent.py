@@ -50,6 +50,29 @@ from Mojing.context import (
 from Mojing.skills import get_main_skill_registry
 from Mojing.storage.memory_repo import AgentMemory
 
+
+def replace_stable_section(sections: list[str], old: str, new: str) -> list[str]:
+    """复制稳定提示词列表，并把与磁盘原文一致的那一段换成草稿。
+
+    不修改传入的列表。原文在缓存里对不上时抛出 ValueError。
+    """
+    old_s = old.strip()
+    new_s = new.strip()
+    if not old_s:
+        raise ValueError("这个文件是空的，主 Agent 不会把它放进提示词")
+    replaced = False
+    out: list[str] = []
+    for section in sections:
+        if not replaced and section.strip() == old_s:
+            out.append(new_s)
+            replaced = True
+        else:
+            out.append(section)
+    if not replaced:
+        raise ValueError("内存里的提示词和磁盘文件不一致，请先点「重新加载服务」，再做对比")
+    return out
+
+
 if TYPE_CHECKING:
     from Mojing.services.skincare_cabinet import SkincareCabinetServiceClient
     from Mojing.storage.database import Database
@@ -140,10 +163,14 @@ class MainAgent:
         tenant_key: str,
         stage: str = DEFAULT_JOURNEY_STAGE,
         capabilities: AgentCapabilities | None = None,
+        *,
+        section_replacement: tuple[str, str] | None = None,
     ) -> ContextBuilder:
         """为指定租户 + 阶段创建 ContextBuilder。
 
         stable_sections 从启动时预热的缓存取；记忆通过 DynamicContextProvider 注入。
+        section_replacement 只给管理页对比用：复制缓存后替换其中一段，不改缓存本身。
+        不传时和原来一样。
         """
         capabilities = capabilities or AgentCapabilities()
         prompt_surface = str(capabilities.prompt_surface or "app").strip().lower()
@@ -153,6 +180,15 @@ class MainAgent:
             or self._stable_cache.get((stage, "app"))
             or self._stable_cache[(DEFAULT_JOURNEY_STAGE, "app")]
         )
+        cache_lane = "main_agent"
+        prefix_tenant = MOJING_SHARED_PREFIX_CACHE_TENANT_KEY
+        prefix_session = MOJING_SHARED_PREFIX_CACHE_SESSION_KEY
+        if section_replacement is not None:
+            old_text, new_text = section_replacement
+            stable = replace_stable_section(stable, old_text, new_text)
+            cache_lane = "prompt_ab"
+            prefix_tenant = "prompt_ab_preview"
+            prefix_session = "prompt_ab_preview"
         return ContextBuilder(
             stable_sections=stable,
             stable_prompt_providers=self.make_stable_prompt_providers(tenant_key),
@@ -161,9 +197,9 @@ class MainAgent:
             skill_registry=self._skill_registry,
             include_skill_index=True,
             tenant_key=tenant_key,
-            cache_lane="main_agent",
-            prefix_cache_tenant_key=MOJING_SHARED_PREFIX_CACHE_TENANT_KEY,
-            prefix_cache_session_key=MOJING_SHARED_PREFIX_CACHE_SESSION_KEY,
+            cache_lane=cache_lane,
+            prefix_cache_tenant_key=prefix_tenant,
+            prefix_cache_session_key=prefix_session,
         )
 
     def make_stable_prompt_providers(self, tenant_key: str):

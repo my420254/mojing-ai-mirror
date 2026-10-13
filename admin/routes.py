@@ -19,10 +19,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, File, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from loguru import logger
 from starlette.requests import Request
 
+from admin.prompt_ab import PromptAbError, iter_prompt_pair, prepare_prompt_pair
 from admin.prompt_files import make_prompt_file_map
 
 if TYPE_CHECKING:
@@ -1846,7 +1847,20 @@ def make_admin_router(
         stage = str(body.get("stage") or "novice")
         try:
             from Mojing.config import load_stable_sections
-            stable_parts = load_stable_sections(stage=stage)
+
+            # Prompt 编辑后必须重载 worker 才会替换 MainAgent 的启动缓存。
+            # Admin 预览优先读该缓存，才能验证用户看到的正是当前内存版本，
+            # 而不是磁盘上已经保存、但尚未被旧 worker 使用的版本。
+            prompt_source = "disk"
+            stable_parts: list[str] | None = None
+            stable_cache = getattr(main_agent, "_stable_cache", None) if main_agent is not None else None
+            if isinstance(stable_cache, dict):
+                cached = stable_cache.get((stage, "app"))
+                if cached is not None:
+                    stable_parts = list(cached)
+                    prompt_source = "worker_memory"
+            if stable_parts is None:
+                stable_parts = load_stable_sections(stage=stage)
             stable_prefix = "\n\n---\n\n".join(stable_parts)
 
             dynamic_parts: list[str] = []
@@ -1870,6 +1884,7 @@ def make_admin_router(
             )
             return JSONResponse({
                 "full_prompt":   full_prompt,
+                "prompt_source": prompt_source,
                 "stage":         stage,
                 "stable_parts":  len(stable_parts),
                 "dynamic_parts": len(dynamic_parts),
@@ -2172,5 +2187,45 @@ def make_admin_router(
             "result": None,
             "reason": "deep_report_results_are_owned_by_external_service_storage",
         })
+
+    @router.post("/prompt-ab/compare")
+    async def prompt_ab_compare(request: Request):
+        """同一句问题各跑一遍正式版和草稿。回答只返回页面，不落库。"""
+        if main_agent is None or llm is None:
+            return JSONResponse({"error": "主 Agent 还没准备好"}, status_code=503)
+        try:
+            body = await request.json()
+        except Exception as exc:
+            return JSONResponse({"error": f"bad request: {exc}"}, status_code=400)
+        if not isinstance(body, dict):
+            return JSONResponse({"error": "bad request"}, status_code=400)
+        file_key = str(body.get("file") or "").strip()
+        entry = _prompt_map.get(file_key)
+        if entry is None:
+            return JSONResponse({"error": f"unknown file key: {file_key!r}"}, status_code=404)
+        try:
+            disk_text = entry.path.read_text(encoding="utf-8") if entry.path.exists() else ""
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=500)
+        try:
+            prepared = prepare_prompt_pair(
+                file_key=file_key,
+                disk_text=disk_text,
+                text_a=str(body.get("text_a") or ""),
+                text_b=str(body.get("text_b") or ""),
+                question=str(body.get("question") or ""),
+            )
+        except PromptAbError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
+        async def event_stream():
+            try:
+                async for event in iter_prompt_pair(main_agent, llm, prepared):
+                    yield "data: " + json.dumps(event, ensure_ascii=False) + "\n\n"
+            except Exception as exc:
+                logger.exception("admin prompt ab compare failed")
+                yield "data: " + json.dumps({"type": "error", "error": str(exc)}, ensure_ascii=False) + "\n\n"
+
+        return StreamingResponse(event_stream(), media_type="text/event-stream")
 
     return router
