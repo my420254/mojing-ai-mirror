@@ -19,10 +19,17 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, File, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from loguru import logger
 from starlette.requests import Request
 
+from admin.prompt_ab import (
+    PromptAbError,
+    iter_prompt_pair,
+    prepare_prompt_pair,
+    require_two_users,
+    restart_draft_agent,
+)
 from admin.prompt_files import make_prompt_file_map
 
 if TYPE_CHECKING:
@@ -2172,5 +2179,96 @@ def make_admin_router(
             "result": None,
             "reason": "deep_report_results_are_owned_by_external_service_storage",
         })
+
+    @router.post("/prompt-ab/restart")
+    async def prompt_ab_restart(request: Request):
+        """页面入口：按当前草稿新建右边的 B。不重启整个服务。"""
+        if main_agent is None:
+            return JSONResponse({"error": "主 Agent 还没准备好"}, status_code=503)
+        try:
+            body = await request.json()
+        except Exception as exc:
+            return JSONResponse({"error": f"bad request: {exc}"}, status_code=400)
+        if not isinstance(body, dict):
+            return JSONResponse({"error": "bad request"}, status_code=400)
+        file_key = str(body.get("file") or "").strip()
+        entry = _prompt_map.get(file_key)
+        if entry is None:
+            return JSONResponse({"error": f"unknown file key: {file_key!r}"}, status_code=404)
+        try:
+            disk_text = entry.path.read_text(encoding="utf-8") if entry.path.exists() else ""
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=500)
+        try:
+            restart_draft_agent(
+                main_agent,
+                file_key=file_key,
+                disk_text=disk_text,
+                text_a=str(body.get("text_a") or ""),
+                text_b=str(body.get("text_b") or ""),
+            )
+        except PromptAbError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        return JSONResponse({"ok": True})
+
+    @router.post("/prompt-ab/compare")
+    async def prompt_ab_compare(request: Request):
+        """页面入口：同一句话同时跑正式实例和草稿实例，再把结果流回页面。"""
+        if main_agent is None or llm is None:
+            return JSONResponse({"error": "主 Agent 还没准备好"}, status_code=503)
+        container = getattr(request.app.state, "container", None)
+        sessions = getattr(container, "sessions", None) if container is not None else None
+        if sessions is None:
+            return JSONResponse({"error": "会话存储还没准备好"}, status_code=503)
+        try:
+            body = await request.json()
+        except Exception as exc:
+            return JSONResponse({"error": f"bad request: {exc}"}, status_code=400)
+        if not isinstance(body, dict):
+            return JSONResponse({"error": "bad request"}, status_code=400)
+        file_key = str(body.get("file") or "").strip()
+        entry = _prompt_map.get(file_key)
+        if entry is None:
+            return JSONResponse({"error": f"unknown file key: {file_key!r}"}, status_code=404)
+        try:
+            disk_text = entry.path.read_text(encoding="utf-8") if entry.path.exists() else ""
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=500)
+        try:
+            prepared = prepare_prompt_pair(
+                file_key=file_key,
+                disk_text=disk_text,
+                text_a=str(body.get("text_a") or ""),
+                text_b=str(body.get("text_b") or ""),
+                question=str(body.get("question") or ""),
+            )
+        except PromptAbError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        try:
+            user_a, user_b = require_two_users(
+                str(body.get("user_a") or ""),
+                str(body.get("user_b") or ""),
+            )
+        except PromptAbError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
+        async def event_stream():
+            try:
+                async for event in iter_prompt_pair(
+                    main_agent,
+                    llm,
+                    prepared,
+                    file_key=file_key,
+                    user_a=user_a,
+                    user_b=user_b,
+                    sessions=sessions,
+                    container=container,
+                ):
+                    yield "data: " + json.dumps(event, ensure_ascii=False) + "\n\n"
+            except Exception as exc:
+                logger.exception("admin prompt ab compare failed")
+                yield "data: " + json.dumps({"type": "error", "error": str(exc)}, ensure_ascii=False) + "\n\n"
+
+        return StreamingResponse(event_stream(), media_type="text/event-stream")
 
     return router

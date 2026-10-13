@@ -123,6 +123,31 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 #status { font-size: 13px; color: #6b6b80; margin-left: 4px; }
 .placeholder { flex: 1; display: flex; align-items: center; justify-content: center;
                color: #3d3d50; font-size: 14px; }
+.ab-columns { flex: 1; display: flex; gap: 10px; min-height: 0; }
+.ab-col { flex: 1; display: flex; flex-direction: column; min-width: 0; gap: 6px; }
+.ab-col-label { display: none; font-size: 12px; color: #9090a8; flex-shrink: 0; }
+.ab-on .ab-col-label, #ab-panel .ab-col-label { display: block; }
+.ab-columns .mono, .ab-answers .mono {
+  flex: 1; min-height: 0;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+  overflow-x: hidden; overflow-y: auto;
+}
+#ab-panel { display: none; flex-direction: column; gap: 8px; flex-shrink: 0; }
+.ab-question-row { display: flex; gap: 8px; align-items: center; }
+.ab-question-row input { flex: 1; background: #1a1a22; color: #e8e8ec; border: 1px solid #2d2d3a;
+                         border-radius: 6px; padding: 8px 10px; font-size: 13px; outline: none; }
+.ab-question-row input:focus { border-color: #8b5cf6; }
+.ab-answers { display: flex; gap: 10px; height: 140px; }
+.ab-answers .ab-col { min-height: 0; }
+.ab-chat { flex: 1; display: none; gap: 10px; min-height: 0; }
+.ab-chat-col { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column;
+               border: 1px solid #2d2d3a; border-radius: 8px; padding: 8px 10px; background: #12121a; }
+.ab-chat-head { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+                font-size: 12px; color: #c8b4f8; flex-shrink: 0; margin-bottom: 6px; }
+.ab-chat-metrics { display: flex; gap: 10px; color: #b8d4f0; font-family: "JetBrains Mono", monospace; font-size: 11px; }
+.ab-chat-col .chat-messages { flex: 1; }
+.ab-chat-col .msg-row.row-assistant, .ab-chat-col .msg-row.row-user { max-width: 100%; }
+#ab-ft { display: none; flex-direction: column; gap: 8px; }
 
 /* ── tab panels ── */
 .tab-panel { display: none; flex: 1; overflow: hidden; }
@@ -210,7 +235,19 @@ label { font-size: 12px; color: #7070a0; display: block; margin-bottom: 4px; }
   <div class="sidebar">__SIDEBAR_ALL__</div>
   <div class="editor-pane">
     <div id="file-title" class="placeholder">← 从左侧选择文件</div>
-    <textarea id="editor" class="mono" style="display:none;flex:1" spellcheck="false"></textarea>
+    <div class="ab-columns" id="ab-columns" style="display:none">
+      <div class="ab-col" id="ab-col-a" style="display:none">
+        <div class="ab-col-label">A 正式版（只读，打开文件时的原文）</div>
+        <textarea id="editor-a" class="mono" readonly spellcheck="false"></textarea>
+      </div>
+      <div class="ab-col" id="ab-col-b">
+        <div class="ab-col-label">B 草稿（只有「覆盖原版」会写入磁盘）</div>
+        <textarea id="editor" class="mono" spellcheck="false"></textarea>
+      </div>
+    </div>
+    <div id="ab-panel">
+      <button class="btn-purple" type="button" onclick="openChatAb()">去主 Agent 对话对比</button>
+    </div>
     <div class="toolbar" id="toolbar" style="display:none">
       <button class="btn-purple" id="btn-save" onclick="saveFile()">保存</button>
       <button class="btn-red" id="btn-restart" onclick="restartServer()">重启服务</button>
@@ -227,17 +264,45 @@ label { font-size: 12px; color: #7070a0; display: block; margin-bottom: 4px; }
     <!-- 中间：对话区 -->
     <div class="chat-area">
       <div class="chat-messages" id="chat-messages">
-        <div class="msg-row row-system"><div class="msg msg-system">选择左侧 prompt 文件可随时编辑；对话使用当前已加载的 prompt（热加载生效）。</div></div>
+        <div class="msg-row row-system"><div class="msg msg-system">选择左侧 prompt 文件可随时编辑；普通发送使用当前已加载的 prompt。勾选「A/B 同时」后，同一句会让编辑页里的正式版和草稿一起跑。</div></div>
+      </div>
+      <div class="ab-chat" id="ab-chat">
+        <div class="ab-chat-col">
+          <div class="ab-chat-head">
+            <span id="ab-chat-label-a">A 正式版 · 未填用户</span>
+            <span class="ab-chat-metrics"><span id="ab-head-ttft-a">TTFT -</span><span id="ab-head-total-a">总耗时 -</span></span>
+          </div>
+          <div class="chat-messages" id="chat-messages-a"></div>
+          <div id="chat-user-a-box" style="display:none;flex-direction:column;gap:6px;padding-top:8px;">
+            <label style="font-size:12px;color:#7070a0;">Tenant Key / User ID</label>
+            <input id="chat-user-a" type="text" list="tenant-list" placeholder="可新起，例如 ab-a-001"
+                   oninput="refreshAbUserLabels(); scheduleAbHistory('a')"
+                   style="width:100%;box-sizing:border-box;background:#1a1a22;color:#e8e8ec;border:1px solid #2d2d3a;border-radius:6px;padding:8px 10px;font-size:12px;outline:none;">
+          </div>
+        </div>
+        <div class="ab-chat-col">
+          <div class="ab-chat-head">
+            <span id="ab-chat-label-b">B 草稿 · 未填用户</span>
+            <span class="ab-chat-metrics"><span id="ab-head-ttft-b">TTFT -</span><span id="ab-head-total-b">总耗时 -</span></span>
+          </div>
+          <div class="chat-messages" id="chat-messages-b"></div>
+          <div id="chat-user-b-box" style="display:none;flex-direction:column;gap:6px;padding-top:8px;">
+            <label style="font-size:12px;color:#7070a0;">Tenant Key / User ID</label>
+            <input id="chat-user-b" type="text" list="tenant-list" placeholder="可新起，例如 ab-b-001"
+                   oninput="refreshAbUserLabels(); scheduleAbHistory('b')"
+                   style="width:100%;box-sizing:border-box;background:#1a1a22;color:#e8e8ec;border:1px solid #2d2d3a;border-radius:6px;padding:8px 10px;font-size:12px;outline:none;">
+          </div>
+        </div>
       </div>
       <div class="chat-input-row">
-        <div style="display:flex;flex-direction:column;gap:6px;flex:0 0 200px;">
+        <div id="chat-tenant-box" style="display:flex;flex-direction:column;gap:6px;flex:0 0 200px;">
           <label style="font-size:12px;color:#7070a0;">Tenant Key / User ID</label>
           <input id="chat-tenant" type="text" list="tenant-list" placeholder="选择或输入 user_id"
                  style="background:#1a1a22;color:#e8e8ec;border:1px solid #2d2d3a;border-radius:6px;padding:8px 10px;font-size:12px;outline:none;">
           <datalist id="tenant-list"></datalist>
           <div id="chat-session-label" style="font-size:11px;color:#4a4a60;padding:0 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
         </div>
-        <div style="flex:1;display:flex;flex-direction:column;gap:6px;">
+        <div style="flex:1;display:flex;flex-direction:column;gap:6px;min-width:0;">
           <textarea id="chat-input" class="mono" placeholder="输入消息，Cmd+Enter 发送（可仅发图片 URL，文字留空）…" style="min-height:60px;max-height:160px;"></textarea>
           <div style="display:flex;align-items:center;gap:6px;">
             <span style="font-size:11px;color:#6060a0;flex-shrink:0;white-space:nowrap;">图片 URL</span>
@@ -245,7 +310,11 @@ label { font-size: 12px; color: #7070a0; display: block; margin-bottom: 4px; }
               style="flex:1;background:#1a1a22;color:#a0c8e8;border:1px solid #2d3a4a;border-radius:6px;padding:6px 10px;font-size:11px;font-family:monospace;outline:none;">
           </div>
         </div>
-        <button class="btn-purple" id="btn-send" onclick="sendChat()" style="align-self:flex-end;">发送</button>
+        <button class="btn-purple" id="btn-send" onclick="sendChat()" style="align-self:flex-end;white-space:nowrap;flex-shrink:0;">发送</button>
+        <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:#c8b4f8;margin:0;align-self:flex-end;padding-bottom:8px;white-space:nowrap;flex-shrink:0;">
+          <input id="chat-ab-toggle" type="checkbox" onchange="applyChatAbMode(); if (this.checked) loadAbHistories();">A/B 同时
+        </label>
+        <button class="btn-blue" type="button" id="btn-ab-snapshot" onclick="downloadPromptAbSnapshot()" style="display:none;white-space:nowrap;flex-shrink:0;">保存这次对比</button>
       </div>
     </div>
 
@@ -259,6 +328,7 @@ label { font-size: 12px; color: #7070a0; display: block; margin-bottom: 4px; }
           <button onclick="resetFirstTokenProbe()">清空</button>
         </div>
         <div id="first-token-body" class="first-token-body">
+          <div id="first-token-single">
           <div class="first-token-grid">
             <div class="first-token-card">
               <div class="first-token-label">Source</div>
@@ -278,6 +348,35 @@ label { font-size: 12px; color: #7070a0; display: block; margin-bottom: 4px; }
             </div>
           </div>
           <div class="first-token-preview" id="ft-preview">等待发送一轮对话…</div>
+          </div>
+          <div id="ab-ft">
+            <div class="first-token-grid">
+              <div class="first-token-card">
+                <div class="first-token-label">A TTFT</div>
+                <div class="first-token-value" id="ab-ft-ttft-a">-</div>
+              </div>
+              <div class="first-token-card">
+                <div class="first-token-label">A Total</div>
+                <div class="first-token-value" id="ab-ft-total-a">-</div>
+              </div>
+              <div class="first-token-card">
+                <div class="first-token-label">B TTFT</div>
+                <div class="first-token-value" id="ab-ft-ttft-b">-</div>
+              </div>
+              <div class="first-token-card">
+                <div class="first-token-label">B Total</div>
+                <div class="first-token-value" id="ab-ft-total-b">-</div>
+              </div>
+              <div class="first-token-card">
+                <div class="first-token-label">A Tokens</div>
+                <div class="first-token-value" id="ab-ft-tokens-a">0</div>
+              </div>
+              <div class="first-token-card">
+                <div class="first-token-label">B Tokens</div>
+                <div class="first-token-value" id="ab-ft-tokens-b">0</div>
+              </div>
+            </div>
+          </div>
           <div class="first-token-note" id="ft-note">这里会按 SSE node 区分 first_token_llm 和 main_agent。</div>
         </div>
       </div>
@@ -759,6 +858,26 @@ function switchTab(name, btn) {
 // ── shared file loader ─────────────────────────────────────────────────────
 let currentKey = null, currentPpKey = null, currentCpKey = null;
 
+const AB_KEYS = new Set([
+  'agent', 'soul', 'tool', 'compliance', 'novice', 'explore',
+  'device_agent', 'device_soul', 'device_tool', 'device_novice', 'device_explore',
+]);
+const AB_DRAFT_PREFIX = 'mojing-prompt-ab-draft:';
+const AB_OPEN_KEY = 'mojing-prompt-ab-open';
+const AB_USER_A_KEY = 'mojing-prompt-ab-user-a';
+const AB_USER_B_KEY = 'mojing-prompt-ab-user-b';
+
+function readStored(key) {
+  try { return localStorage.getItem(key); } catch (e) { return null; }
+}
+
+function writeStored(key, value) {
+  try {
+    if (value == null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch (e) {}
+}
+
 async function selectFile(key) {
   document.querySelectorAll('.file-item').forEach(el => el.classList.remove('active'));
   document.querySelectorAll('.file-item[data-key="' + key + '"]').forEach(el => el.classList.add('active'));
@@ -768,13 +887,176 @@ async function selectFile(key) {
     currentKey = key;
     document.getElementById('file-title').textContent = data.label;
     document.getElementById('file-title').classList.remove('placeholder');
-    const ed = document.getElementById('editor');
-    ed.style.display = ''; ed.value = data.content;
+    const comparable = AB_KEYS.has(key);
+    const columns = document.getElementById('ab-columns');
+    columns.style.display = 'flex';
+    columns.classList.toggle('ab-on', comparable);
+    document.getElementById('ab-col-a').style.display = comparable ? 'flex' : 'none';
+    document.getElementById('ab-panel').style.display = comparable ? 'flex' : 'none';
+    document.getElementById('editor-a').value = data.content;
+    const stored = comparable ? readStored(AB_DRAFT_PREFIX + key) : null;
+    document.getElementById('editor').value = stored != null ? stored : data.content;
+    document.getElementById('btn-save').textContent = comparable ? '覆盖原版' : '保存';
+    writeStored(AB_OPEN_KEY, key);
     document.getElementById('toolbar').style.display = '';
-    setStatus('');
+    setStatus(stored != null && stored !== data.content ? '已恢复上次写的草稿' : '');
     if (['postprocess'].includes(key)) loadPpEditor(key, data);
     if (['cold_path', 'compression_memory'].includes(key)) loadCpEditor(key, data);
   } catch(e) { setStatus('加载失败: ' + e.message); }
+}
+
+function openChatAb() {
+  if (!currentKey || !AB_KEYS.has(currentKey)) {
+    setStatus('先打开一份主 Agent 的提示词');
+    return;
+  }
+  document.getElementById('chat-ab-toggle').checked = true;
+  applyChatAbMode();
+  loadAbHistories();
+  const chatBtn = Array.from(document.querySelectorAll('.tab-btn')).find(btn => btn.textContent.indexOf('主 Agent') !== -1);
+  switchTab('chat', chatBtn);
+  document.getElementById('chat-input').focus();
+}
+
+function ensureFreshAbUsers() {
+  const a = document.getElementById('chat-user-a');
+  const b = document.getElementById('chat-user-b');
+  if (!(a.value || '').trim()) a.value = readStored(AB_USER_A_KEY) || '';
+  if (!(b.value || '').trim()) b.value = readStored(AB_USER_B_KEY) || '';
+  if ((a.value || '').trim() && (b.value || '').trim()) return;
+  const stamp = Date.now().toString(36);
+  if (!(a.value || '').trim()) a.value = 'ab-a-' + stamp;
+  if (!(b.value || '').trim()) b.value = 'ab-b-' + stamp;
+  writeStored(AB_USER_A_KEY, a.value.trim());
+  writeStored(AB_USER_B_KEY, b.value.trim());
+}
+
+function refreshAbUserLabels() {
+  const fileLabel = document.getElementById('file-title').textContent || currentKey || '';
+  const rawA = (document.getElementById('chat-user-a').value || '').trim();
+  const rawB = (document.getElementById('chat-user-b').value || '').trim();
+  if (rawA) writeStored(AB_USER_A_KEY, rawA);
+  if (rawB) writeStored(AB_USER_B_KEY, rawB);
+  const userA = rawA || '未填用户';
+  const userB = rawB || '未填用户';
+  const tail = fileLabel ? ' · ' + fileLabel : '';
+  document.getElementById('ab-chat-label-a').textContent = 'A 正式版 · ' + userA + tail;
+  document.getElementById('ab-chat-label-b').textContent = 'B 草稿 · ' + userB + tail;
+}
+
+function applyChatAbMode() {
+  const on = document.getElementById('chat-ab-toggle').checked;
+  document.getElementById('chat-messages').style.display = on ? 'none' : '';
+  document.getElementById('ab-chat').style.display = on ? 'flex' : 'none';
+  document.getElementById('chat-tenant-box').style.display = on ? 'none' : 'flex';
+  document.getElementById('chat-user-a-box').style.display = on ? 'flex' : 'none';
+  document.getElementById('chat-user-b-box').style.display = on ? 'flex' : 'none';
+  document.getElementById('btn-send').textContent = on ? '同时发送' : '发送';
+  document.getElementById('btn-ab-snapshot').style.display = on ? '' : 'none';
+  document.getElementById('first-token-single').style.display = on ? 'none' : '';
+  document.getElementById('ab-ft').style.display = on ? 'flex' : 'none';
+  const section = document.getElementById('first-token-section');
+  section.style.maxHeight = on ? '230px' : '210px';
+  if (on) {
+    ensureFreshAbUsers();
+    ensureAbIntro();
+    refreshAbUserLabels();
+    setText('ft-note', 'A、B 从同一次点击同时开始。TTFT 和总耗时都从这次点击计时，两边可以直接比。');
+  } else {
+    keepArmAInMainChat();
+  }
+}
+
+function keepArmAInMainChat() {
+  const source = document.getElementById('chat-messages-a');
+  const target = document.getElementById('chat-messages');
+  if (!source || !target) return;
+  let copied = 0;
+  source.querySelectorAll('.msg-row').forEach(row => {
+    if (row.dataset.kept === '1') return;
+    const bubble = row.querySelector('.msg');
+    if (!bubble) return;
+    const text = bubble.textContent || '';
+    if (bubble.classList.contains('msg-system') && text.indexOf('这一栏走编辑页左侧') === 0) return;
+    const clone = row.cloneNode(true);
+    target.appendChild(clone);
+    row.dataset.kept = '1';
+    copied += 1;
+  });
+  if (copied) target.scrollTop = target.scrollHeight;
+}
+
+function ensureAbIntro() {
+  const boxes = [
+    ['chat-messages-a', '这一栏走编辑页左侧的正式版，和右边同时开始。'],
+    ['chat-messages-b', '这一栏走编辑页右侧的草稿，和左边同时开始。'],
+  ];
+  boxes.forEach(([id, text]) => {
+    const box = document.getElementById(id);
+    if (box.dataset.ready) return;
+    const row = makeMsgRow(box, 'system');
+    row.bubbleEl.textContent = text;
+    box.dataset.ready = '1';
+  });
+}
+
+const abHistTimers = {a: 0, b: 0};
+
+function scheduleAbHistory(arm) {
+  clearTimeout(abHistTimers[arm]);
+  abHistTimers[arm] = setTimeout(() => loadAbColumnHistory(arm), 300);
+}
+
+function loadAbHistories() {
+  loadAbColumnHistory('a');
+  loadAbColumnHistory('b');
+}
+
+async function loadAbColumnHistory(arm) {
+  const input = document.getElementById(arm === 'a' ? 'chat-user-a' : 'chat-user-b');
+  const box = document.getElementById(arm === 'a' ? 'chat-messages-a' : 'chat-messages-b');
+  const tenant = (input.value || '').trim();
+  const intro = arm === 'a'
+    ? '这一栏走编辑页左侧的正式版，和右边同时开始。'
+    : '这一栏走编辑页右侧的草稿，和左边同时开始。';
+  box.dataset.histTenant = tenant;
+  box.innerHTML = '';
+  const introRow = makeMsgRow(box, 'system');
+  introRow.bubbleEl.textContent = intro;
+  box.dataset.ready = '1';
+  if (!tenant) return;
+  try {
+    const sessionKey = 'main:' + tenant;
+    const r = await fetch('/admin/session/history?tenant_key=' + encodeURIComponent(tenant)
+      + '&session_key=' + encodeURIComponent(sessionKey) + '&limit=30');
+    const data = await r.json();
+    if (box.dataset.histTenant !== tenant) return;
+    if (!Array.isArray(data.messages) || !data.messages.length) return;
+    const merged = [];
+    for (const m of data.messages) {
+      if (merged.length > 0 && m.role === 'assistant' && merged[merged.length - 1].role === 'assistant') {
+        merged[merged.length - 1].content += '\n' + m.content;
+      } else {
+        merged.push(Object.assign({}, m));
+      }
+    }
+    merged.forEach(m => {
+      const role = m.role === 'user' ? 'user' : 'assistant';
+      if (role === 'assistant') syncAssistantBubbles(box, [], m.content || '');
+      else makeMsgRow(box, role).bubbleEl.textContent = m.content;
+    });
+    box.scrollTop = box.scrollHeight;
+  } catch (_) {}
+}
+
+function resetAbProbe() {
+  ['a', 'b'].forEach(arm => {
+    setText('ab-ft-ttft-' + arm, '-');
+    setText('ab-ft-total-' + arm, '-');
+    setText('ab-head-ttft-' + arm, 'TTFT -');
+    setText('ab-head-total-' + arm, '总耗时 -');
+    setText('ab-ft-tokens-' + arm, '0');
+  });
 }
 
 async function fetchPrompt(key) {
@@ -786,13 +1068,119 @@ async function fetchPrompt(key) {
 // ── Tab 1: editor ─────────────────────────────────────────────────────────
 async function saveFile() {
   if (!currentKey) return;
+  const overwriting = AB_KEYS.has(currentKey);
   document.getElementById('btn-save').disabled = true;
-  setStatus('保存中…');
+  setStatus(overwriting ? '正在覆盖原版…' : '保存中…');
   try {
     await putPrompt(currentKey, document.getElementById('editor').value);
-    setStatus('已保存');
-  } catch(e) { setStatus('保存失败: ' + e.message); }
+    if (overwriting) {
+      setStatus('已覆盖磁盘上的原版文件。左边仍是打开时的原文。普通单版对话要重启服务后才换成新文件。');
+    } else {
+      setStatus('已保存。普通对话要重启服务后才换成新文件。');
+    }
+  } catch(e) { setStatus((overwriting ? '覆盖失败: ' : '保存失败: ') + e.message); }
   finally { document.getElementById('btn-save').disabled = false; }
+}
+
+function downloadPromptAbSnapshot() {
+  const now = new Date();
+  const pad = n => String(n).padStart(2, '0');
+  const stamp = now.getFullYear() + pad(now.getMonth() + 1) + pad(now.getDate())
+    + '-' + pad(now.getHours()) + pad(now.getMinutes());
+  const timeText = now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate())
+    + ' ' + pad(now.getHours()) + ':' + pad(now.getMinutes());
+  const key = currentKey || '（未选择文件）';
+  const label = (document.getElementById('file-title').textContent || '').trim() || '（无名称）';
+  const metric = id => {
+    const el = document.getElementById(id);
+    return el ? (el.textContent || '').trim() : '（没有这项）';
+  };
+  const md = [
+    '# 提示词 A/B 对比记录',
+    '',
+    '- 时间：' + timeText,
+    '- 文件 key：' + key,
+    '- 文件名：' + label,
+    '- 说明：这是下载到本机的记录，没有写入正式提示词文件。',
+    '',
+    '## 屏幕上的指标',
+    '',
+    '- A TTFT：' + metric('ab-ft-ttft-a'),
+    '- A 总耗时：' + metric('ab-ft-total-a'),
+    '- A Tokens：' + metric('ab-ft-tokens-a'),
+    '- A 栏头：' + metric('ab-head-ttft-a') + ' / ' + metric('ab-head-total-a'),
+    '- B TTFT：' + metric('ab-ft-ttft-b'),
+    '- B 总耗时：' + metric('ab-ft-total-b'),
+    '- B Tokens：' + metric('ab-ft-tokens-b'),
+    '- B 栏头：' + metric('ab-head-ttft-b') + ' / ' + metric('ab-head-total-b'),
+    '',
+    '## A 正式版',
+    '',
+    fenceBlock(document.getElementById('editor-a').value),
+    '',
+    '## B 草稿',
+    '',
+    fenceBlock(document.getElementById('editor').value),
+    '',
+    '## A 对话',
+    '',
+    renderAbSide('chat-messages-a'),
+    '',
+    '## B 对话',
+    '',
+    renderAbSide('chat-messages-b'),
+    '',
+  ].join('\n');
+  const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'prompt-ab-' + stamp + '.md';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+  setStatus('已下载对比记录，没有改磁盘上的正式文件。');
+}
+
+function fenceBlock(text) {
+  const body = text == null ? '' : String(text);
+  let ticks = '```';
+  while (body.indexOf(ticks) !== -1) ticks += '`';
+  return ticks + '\n' + body + '\n' + ticks;
+}
+
+function renderAbSide(boxId) {
+  const box = document.getElementById(boxId);
+  const turns = [];
+  let turn = null;
+  if (box) {
+    box.querySelectorAll('.msg-row').forEach(row => {
+      const bubble = row.querySelector('.msg');
+      if (!bubble) return;
+      const text = bubble.textContent || '';
+      if (bubble.classList.contains('msg-system') && text.indexOf('这一栏走编辑页') === 0) return;
+      const metaEl = row.querySelector('.msg-meta');
+      const meta = metaEl ? metaEl.textContent.trim() : '';
+      if (bubble.classList.contains('msg-user')) {
+        turn = { question: text, parts: [] };
+        turns.push(turn);
+        return;
+      }
+      if (!turn) {
+        turn = { question: '', parts: [] };
+        turns.push(turn);
+      }
+      turn.parts.push(meta ? text + '\n（' + meta + '）' : text);
+    });
+  }
+  if (!turns.length) return '这一边还没有回答。';
+  return turns.map((item, index) => {
+    const question = item.question ? item.question : '（没有记录到问题）';
+    const answer = item.parts.filter(part => part.trim()).join('\n');
+    return '### 第 ' + (index + 1) + ' 轮\n\n**问题**\n\n' + question
+      + '\n\n**回答**\n\n' + (answer || '这一边还没有回答。');
+  }).join('\n\n');
 }
 
 async function restartServer() {
@@ -897,6 +1285,7 @@ function chatSessionKey() {
 }
 
 async function sendChat() {
+  if (document.getElementById('chat-ab-toggle').checked) return sendChatAb();
   const input = document.getElementById('chat-input');
   const mediaInput = document.getElementById('chat-media');
   const msg = input.value.trim();
@@ -997,6 +1386,156 @@ async function sendChat() {
     removeLastSystemMsg();
     appendMsg('system', '请求失败: ' + e.message);
     setText('ft-note', '请求失败: ' + e.message);
+  } finally {
+    document.getElementById('btn-send').disabled = false;
+  }
+}
+
+async function sendChatAb() {
+  // 先请求装好 B，成功后再同时对比。计时从装完 B 之后开始。
+  const input = document.getElementById('chat-input');
+  const msg = input.value.trim();
+  if (!msg) return;
+  const userA = (document.getElementById('chat-user-a').value || '').trim();
+  const userB = (document.getElementById('chat-user-b').value || '').trim();
+  if (!userA || !userB) {
+    setText('ft-note', '先填两个用户 ID，可以新起');
+    return;
+  }
+  if (userA === userB) {
+    setText('ft-note', 'A 和 B 要用两个不同的用户 ID');
+    return;
+  }
+  if (!currentKey || !AB_KEYS.has(currentKey)) {
+    ensureAbIntro();
+    ['chat-messages-a', 'chat-messages-b'].forEach(id => {
+      const row = makeMsgRow(document.getElementById(id), 'system');
+      row.bubbleEl.textContent = '先在 Prompt 编辑里打开一份可对比的文件。';
+    });
+    return;
+  }
+  input.value = '';
+  applyChatAbMode();
+  const boxes = {
+    a: document.getElementById('chat-messages-a'),
+    b: document.getElementById('chat-messages-b'),
+  };
+  const arms = {
+    a: { text: '', first: null, rows: [], done: false, tokens: 0 },
+    b: { text: '', first: null, rows: [], done: false, tokens: 0 },
+  };
+  ['a', 'b'].forEach(arm => {
+    const row = makeMsgRow(boxes[arm], 'user');
+    row.bubbleEl.textContent = msg;
+  });
+  document.getElementById('btn-send').disabled = true;
+  resetAbProbe();
+  setText('ft-note', '正在按当前草稿启动 B…');
+  let start = 0;
+
+  function paint(arm, now) {
+    const state = arms[arm];
+    syncAssistantBubbles(boxes[arm], state.rows, state.text);
+    if (state.first !== null) {
+      setText('ab-ft-ttft-' + arm, ms(state.first));
+      setText('ab-head-ttft-' + arm, 'TTFT ' + ms(state.first));
+      if (state.rows[0]) state.rows[0].metaEl.textContent = 'TTFT ' + ms(state.first);
+    }
+    setText('ab-ft-total-' + arm, ms(now));
+    setText('ab-head-total-' + arm, '总耗时 ' + ms(now));
+    setText('ab-ft-tokens-' + arm, String(arms[arm].tokens));
+    boxes[arm].scrollTop = boxes[arm].scrollHeight;
+  }
+
+  try {
+    const boot = await fetch('/admin/prompt-ab/restart', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        file: currentKey,
+        text_a: document.getElementById('editor-a').value,
+        text_b: document.getElementById('editor').value,
+      }),
+    });
+    if (!boot.ok) {
+      let detail = await boot.text();
+      try { detail = JSON.parse(detail).error || detail; } catch (_) {}
+      throw new Error(detail);
+    }
+    start = performance.now();
+    setText('ft-note', '两边已经同时发出，谁先出字就先显示。');
+    const r = await fetch('/admin/prompt-ab/compare', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        file: currentKey,
+        question: msg,
+        text_a: document.getElementById('editor-a').value,
+        text_b: document.getElementById('editor').value,
+        user_a: userA,
+        user_b: userB,
+      }),
+    });
+    if (!r.ok) {
+      let detail = await r.text();
+      try { detail = JSON.parse(detail).error || detail; } catch (_) {}
+      throw new Error(detail);
+    }
+    const reader = r.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = '';
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      const lines = buf.split('\n');
+      buf = lines.pop() || '';
+      for (const line of lines) {
+        if (!line.startsWith('data: ')) continue;
+        const raw = line.slice(6).trim();
+        if (!raw) continue;
+        let evt;
+        try { evt = JSON.parse(raw); } catch (_) { continue; }
+        if (evt.type === 'error' && evt.arm !== 'a' && evt.arm !== 'b') {
+          ['a', 'b'].forEach(arm => {
+            const row = makeMsgRow(boxes[arm], 'system');
+            row.bubbleEl.textContent = evt.error || '对比失败';
+          });
+          continue;
+        }
+        const arm = evt.arm === 'b' ? 'b' : 'a';
+        const now = performance.now() - start;
+        if (evt.type === 'chunk' && evt.text) {
+          if (arms[arm].first === null) arms[arm].first = now;
+          arms[arm].tokens += 1;
+          arms[arm].text += evt.text;
+          paint(arm, now);
+        } else if (evt.type === 'done') {
+          arms[arm].done = true;
+          paint(arm, now);
+          if (arms[arm].rows[0]) {
+            const ttft = arms[arm].first === null ? '' : 'TTFT ' + ms(arms[arm].first) + '  ·  ';
+            arms[arm].rows[0].metaEl.textContent = ttft + '总耗时 ' + ms(now);
+          }
+          if (!arms[arm].text) {
+            const row = arms[arm].rows[0] || makeMsgRow(boxes[arm], 'assistant');
+            row.bubbleEl.textContent = '(无回复)';
+          }
+        } else if (evt.type === 'error') {
+          const row = makeMsgRow(boxes[arm], 'system');
+          row.bubbleEl.textContent = evt.error || '这一边失败';
+        }
+      }
+    }
+    const aT = document.getElementById('ab-ft-ttft-a').textContent;
+    const bT = document.getElementById('ab-ft-ttft-b').textContent;
+    setText('ft-note', '同时跑完。A TTFT ' + aT + '，B TTFT ' + bT + '。结果只留在这一页。');
+  } catch (e) {
+    ['a', 'b'].forEach(arm => {
+      const row = makeMsgRow(boxes[arm], 'system');
+      row.bubbleEl.textContent = '对比失败: ' + e.message;
+    });
+    setText('ft-note', '对比失败: ' + e.message);
   } finally {
     document.getElementById('btn-send').disabled = false;
   }
@@ -2163,6 +2702,12 @@ document.addEventListener('keydown', function(e) {
 
 // ── DOMContentLoaded ──────────────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('editor').addEventListener('input', () => {
+    if (!currentKey || !AB_KEYS.has(currentKey)) return;
+    writeStored(AB_DRAFT_PREFIX + currentKey, document.getElementById('editor').value);
+  });
+  const openKey = readStored(AB_OPEN_KEY);
+  if (openKey) selectFile(openKey);
   document.getElementById('chat-input').addEventListener('keydown', e => {
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); sendChat(); }
   });
