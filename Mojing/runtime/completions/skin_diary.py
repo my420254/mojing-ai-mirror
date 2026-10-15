@@ -11,7 +11,6 @@ from Mojing.runtime.activations import (
     build_runtime_task_failure_activation,
     build_skin_diary_completion_activation,
 )
-from Mojing.runtime.completions.auto_retry import auto_retry_attempt, should_notify_auto_retry_failure
 from Mojing.runtime.task_types import MojingTaskType
 
 
@@ -88,15 +87,12 @@ class SkinDiaryCompletionCoordinator:
         output_patch: dict[str, Any],
     ) -> Any:
         task_id = _text(payload.get("task_id") or envelope.get("task_id"))
-        updated = await self.runtime_task_repo.mark_failed(
+        return await self.runtime_task_repo.mark_failed(
             task_id,
             error,
             summary=_text(payload.get("message")) or "skin diary failed",
             output_patch=output_patch,
         )
-        if should_notify_auto_retry_failure(auto_retry_attempt(updated, payload)):
-            await self._enqueue_failure_activation(envelope=envelope, payload=payload, task=updated, error=error)
-        return updated
 
     async def handle_cancelled(
         self,

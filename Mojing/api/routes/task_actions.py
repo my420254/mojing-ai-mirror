@@ -45,13 +45,6 @@ async def perform_task_action(container, *, tenant_key, task_id, action, idempot
             task = await repo.get_retry_envelope(task_id)
             if task is None or task.tenant_key != tenant_key:
                 raise HTTPException(404, "TASK_NOT_FOUND")
-            payload = dict(task.payload or {})
-            try:
-                current_attempt = int(payload.get("auto_retry_attempt") or 1)
-            except (TypeError, ValueError):
-                current_attempt = 1
-            payload["auto_retry_attempt"] = max(1, current_attempt) + 1
-            task.payload = payload
             task.task_id = retry_id
             await container.runtime.submit_task(task, tool_name=original.tool_name, summary="用户重试任务")
             return {"task_id": retry_id, "status": "queued", "replay": False}

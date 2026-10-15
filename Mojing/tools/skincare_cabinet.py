@@ -140,23 +140,29 @@ class ResearchSkincareProductTool(Tool):
         brand_text = str(brand or "").strip()
         product_text = str(product_name or "").strip()
         if self._runtime_task_repo is not None:
-            dedupe = await time_window_dedupe(
-                runtime_task_repo=self._runtime_task_repo,
+            latest = await self._runtime_task_repo.find_latest_task_for(
                 tenant_key=self._tenant_key,
                 task_type=MojingTaskType.CABINET_PRODUCT_RESEARCH,
-                dedupe_window_s=self._dedupe_window_s,
-                estimated_total_min=3,
-                in_progress_focus=lambda elapsed, remaining: (
-                    f"约 {elapsed} 分钟前已经开始整理【{brand_text} {product_text}】的资料，还在处理中。"
-                    "请告诉用户还在整理，不要说已经入柜，也不要再发起一次。"
-                ),
-                same_request=lambda latest: (
-                    str((latest.get("payload") or {}).get("brand") or "").strip() == brand_text
-                    and str((latest.get("payload") or {}).get("productName") or "").strip() == product_text
-                ),
             )
-            if dedupe is not None:
-                return dedupe
+            payload = (latest or {}).get("payload") or {}
+            same_product = (
+                str(payload.get("brand") or "").strip() == brand_text
+                and str(payload.get("productName") or "").strip() == product_text
+            )
+            if same_product:
+                dedupe = await time_window_dedupe(
+                    runtime_task_repo=self._runtime_task_repo,
+                    tenant_key=self._tenant_key,
+                    task_type=MojingTaskType.CABINET_PRODUCT_RESEARCH,
+                    dedupe_window_s=self._dedupe_window_s,
+                    estimated_total_min=3,
+                    in_progress_focus=lambda elapsed, remaining: (
+                        f"约 {elapsed} 分钟前已经开始整理【{brand_text} {product_text}】的资料，还在处理中。"
+                        "请告诉用户还在整理，不要说已经入柜，也不要再发起一次。"
+                    ),
+                )
+                if dedupe is not None:
+                    return dedupe
 
         image_url = ""
         if self._media:

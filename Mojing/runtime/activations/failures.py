@@ -40,7 +40,7 @@ def build_runtime_task_failure_activation(
             body=summary,
             task_id=task_id,
             status="failed",
-            retryable=False,
+            retryable=True,
             primary_action_type="retry",
             primary_label="重试",
             secondary_action_type="dismiss",
