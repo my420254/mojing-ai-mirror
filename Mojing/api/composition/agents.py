@@ -133,7 +133,10 @@ def build_agents(infra: InfrastructureBundle) -> AgentBundle:
             ),
             lambda _: LoadSkillTool(),
             lambda _: UnloadSkillTool(),
-            lambda _: ResearchSkincareProductTool(image_repo=infra.image_repo),
+            lambda _: ResearchSkincareProductTool(
+                image_repo=infra.image_repo,
+                runtime_task_repo=infra.runtime_task_repo,
+            ),
             lambda _: ListSkincareCabinetProductsTool(cabinet_repo=infra.skincare_cabinet_service),
             lambda _: LookupSkincareCabinetProductStatusTool(
                 cabinet_repo=infra.skincare_cabinet_service,

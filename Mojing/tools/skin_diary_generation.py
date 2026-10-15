@@ -13,9 +13,12 @@ from simpleclaw.tools.base import Tool, ToolResult
 from Mojing.services.skin_profile_context import resolve_latest_skin_profile_context
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.runtime.task_types import MojingTaskType
+from Mojing.runtime.tool_runtime.policies import time_window_dedupe
 from Mojing.runtime.tool_runtime.results import tool_submitted
 from Mojing.delivery.cards import task_card
 from Mojing.storage.document_repo import DocumentRepository
+
+_DEFAULT_DEDUPE_WINDOW_S = 300
 
 
 class GenerateSkinDiaryTool(Tool):
@@ -56,12 +59,14 @@ class GenerateSkinDiaryTool(Tool):
         document_repo: DocumentRepository,
         runtime_task_repo: Any | None = None,
         skin_profile_repo: Any | None = None,
-        estimated_total_min: int = 3,
+        estimated_total_min: int = 5,
+        dedupe_window_s: int = _DEFAULT_DEDUPE_WINDOW_S,
     ) -> None:
         self._document_repo = document_repo
         self._runtime_task_repo = runtime_task_repo
         self._skin_profile_repo = skin_profile_repo
         self._estimated_total_min = max(1, int(estimated_total_min))
+        self._dedupe_window_s = max(0, int(dedupe_window_s))
         self._tenant_key = "__default__"
         self._session_key = "skin_diary:__default__"
         self._origin_session_key = ""
@@ -96,6 +101,21 @@ class GenerateSkinDiaryTool(Tool):
                 content=json.dumps({"ok": False, "error": "missing tenant context"}, ensure_ascii=False),
                 ok=False,
             )
+
+        if self._runtime_task_repo is not None:
+            dedupe = await time_window_dedupe(
+                runtime_task_repo=self._runtime_task_repo,
+                tenant_key=tenant_key,
+                task_type=MojingTaskType.SKIN_DIARY_GENERATION,
+                dedupe_window_s=self._dedupe_window_s,
+                estimated_total_min=self._estimated_total_min,
+                in_progress_focus=lambda elapsed, remaining: (
+                    f"用户之前（约 {elapsed} 分钟前）已经让你生成过肌肤日记，这一份还在生成中。"
+                    "请告诉用户还在生成，不要说已经好了，也不要说又帮他重新生成了一份。"
+                ),
+            )
+            if dedupe is not None:
+                return dedupe
 
         user_md = await self._document_repo.get(tenant_key, "USER.md") or ""
         if not user_md.strip():

@@ -11,6 +11,7 @@ from Mojing.runtime.activations import (
     build_deep_report_completion_activation,
     build_runtime_task_failure_activation,
 )
+from Mojing.runtime.completions.auto_retry import auto_retry_attempt, should_notify_auto_retry_failure
 from Mojing.runtime.task_types import MojingTaskType
 from Mojing.services.deep_research import DeepResearchServiceClient, compact_deep_research_content
 
@@ -80,7 +81,8 @@ class DeepResearchCompletionCoordinator:
             summary=_text(payload.get("message")) or "deep research failed",
             output_patch=output_patch,
         )
-        await self._enqueue_failure_activation(envelope=envelope, payload=payload, task=updated, error=error)
+        if should_notify_auto_retry_failure(auto_retry_attempt(updated, payload)):
+            await self._enqueue_failure_activation(envelope=envelope, payload=payload, task=updated, error=error)
         return updated
 
     async def handle_cancelled(

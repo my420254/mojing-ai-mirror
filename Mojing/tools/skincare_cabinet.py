@@ -10,6 +10,7 @@ from simpleclaw.runtime.task_protocol import TaskEnvelope
 from simpleclaw.tools.base import Tool, ToolResult
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.runtime.task_types import MojingTaskType
+from Mojing.runtime.tool_runtime.policies import time_window_dedupe
 from Mojing.runtime.tool_runtime.results import json_tool_result, tool_no_change, tool_submitted
 from Mojing.delivery.cards import decision_card, info_card, task_card
 from Mojing.storage.image_repo import ImageRepository
@@ -76,8 +77,12 @@ class ResearchSkincareProductTool(Tool):
         self,
         *,
         image_repo: ImageRepository,
+        runtime_task_repo: RuntimeTaskRepository | None = None,
+        dedupe_window_s: int = 180,
     ) -> None:
         self._image_repo = image_repo
+        self._runtime_task_repo = runtime_task_repo
+        self._dedupe_window_s = max(0, int(dedupe_window_s))
         self._tenant_key = "__default__"
         self._session_key = "cli:direct"
         self._origin_session_key = ""
@@ -131,6 +136,27 @@ class ResearchSkincareProductTool(Tool):
                 ),
                 ok=False,
             )
+
+        brand_text = str(brand or "").strip()
+        product_text = str(product_name or "").strip()
+        if self._runtime_task_repo is not None:
+            dedupe = await time_window_dedupe(
+                runtime_task_repo=self._runtime_task_repo,
+                tenant_key=self._tenant_key,
+                task_type=MojingTaskType.CABINET_PRODUCT_RESEARCH,
+                dedupe_window_s=self._dedupe_window_s,
+                estimated_total_min=3,
+                in_progress_focus=lambda elapsed, remaining: (
+                    f"约 {elapsed} 分钟前已经开始整理【{brand_text} {product_text}】的资料，还在处理中。"
+                    "请告诉用户还在整理，不要说已经入柜，也不要再发起一次。"
+                ),
+                same_request=lambda latest: (
+                    str((latest.get("payload") or {}).get("brand") or "").strip() == brand_text
+                    and str((latest.get("payload") or {}).get("productName") or "").strip() == product_text
+                ),
+            )
+            if dedupe is not None:
+                return dedupe
 
         image_url = ""
         if self._media:

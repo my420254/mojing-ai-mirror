@@ -110,7 +110,7 @@ class AnalyzeImageTool(Tool):
         *,
         image_repo: ImageRepository,
         runtime_task_repo=None,
-        dedupe_window_s: int = 300,
+        dedupe_window_s: int = 180,
     ) -> None:
         self._image_repo = image_repo
         self._runtime_task_repo = runtime_task_repo

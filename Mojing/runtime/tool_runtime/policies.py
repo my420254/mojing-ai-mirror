@@ -21,6 +21,7 @@ async def time_window_dedupe(
     estimated_total_min: int,
     in_progress_focus: Callable[[int, int], str],
     card_for_latest: Callable[[dict[str, Any]], dict[str, Any] | None] | None = None,
+    same_request: Callable[[dict[str, Any]], bool] | None = None,
 ) -> ToolResult | None:
     """触发型工具的 active-task dedupe 策略。
 
@@ -41,6 +42,8 @@ async def time_window_dedupe(
         return None
     task_status = normalize_status(latest.get("status"))
     if task_status not in ACTIVE_STATUSES:
+        return None
+    if same_request is not None and not same_request(latest):
         return None
 
     created_at = latest.get("created_at")

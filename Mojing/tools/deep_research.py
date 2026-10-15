@@ -34,7 +34,7 @@ from Mojing.storage.image_repo import ImageRepository
 from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
 
 _MAX_USER_QUERY_CHARS = 4000
-_DEFAULT_DEDUPE_WINDOW_S = 1800
+_DEFAULT_DEDUPE_WINDOW_S = 600
 _DEFAULT_ESTIMATED_TOTAL_MIN = 10
 
 
