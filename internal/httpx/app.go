@@ -18,6 +18,7 @@ const (
 	codeUncoded                  = -1
 	codeInternal                 = 50
 	codeValidationFailed         = 51
+	codeInvalidParameter         = 53
 	codeNotAuthorized            = 61
 	codeNotFound                 = 65
 	codeBusinessValidationFailed = 300
@@ -43,8 +44,10 @@ func (e *Error) appCode() int {
 		return codeNotAuthorized
 	case "Not Found":
 		return codeNotFound
-	case "Validation Failed", "Invalid Parameter":
+	case "Validation Failed":
 		return codeValidationFailed
+	case "Invalid Parameter":
+		return codeInvalidParameter
 	case "Business Validation Failed":
 		return codeBusinessValidationFailed
 	}

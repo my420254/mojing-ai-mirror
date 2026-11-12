@@ -1,11 +1,13 @@
 #!/bin/bash
 # End-to-end check of the strangler gateway on one throwaway database:
 #   nginx (deploy/gateway) on 127.0.0.1:18080
-#     /api/mojing/tasks*  -> mojing-backend 127.0.0.1:18011
-#     everything else     -> HotGo      127.0.0.1:18000
-# Replays the recorded task contract through the gateway, then checks that a
+#     migrated modules    -> mojing-backend 127.0.0.1:18011
+#     everything else     -> HotGo          127.0.0.1:18000
+# Replays every recorded module through the gateway, then checks that a
 # HotGo route works with the same token, and that trace ids and the upstream
-# header are right. Nothing outside this machine is contacted.
+# header are right. Both servers use the record tool's stubs for the Agent
+# (:18003) and the external services (:18004). Nothing outside this machine
+# is contacted.
 CONTRACT_DB=mojing_gateway . "$(dirname "$0")/contract/hotgo_up.sh"
 
 gw=http://127.0.0.1:18080
@@ -16,6 +18,7 @@ token=contract-token-user-a
 go build -o /tmp/mojing-server-gateway ./cmd/mojing-server
 DATABASE_URL="$db_url" MOJING_HTTP_ADDR=127.0.0.1:18011 \
   MOJING_AGENT_BASE_URL=http://127.0.0.1:18003 MOJING_AGENT_PROJECTION_TOKEN=contract-agent-token \
+  MOJING_SKIN_PROCESSOR_BASE_URL=http://127.0.0.1:18004 \
   MOJING_CENTRIFUGE_ENABLED=false /tmp/mojing-server-gateway > "$api_log" 2>&1 &
 api_pid=$!
 on_exit 'kill "$api_pid" 2>/dev/null && wait "$api_pid" 2>/dev/null'
@@ -50,12 +53,13 @@ upstream_of() { curl -sS -o /dev/null -D - -H "Authorization: Bearer $token" "$@
 code_of() { curl -sS -H "Authorization: Bearer $token" "$@" | python3 -c 'import json,sys; print(json.load(sys.stdin)["code"])'; }
 
 echo "== contract replay through the gateway"
-go run ./scripts/contract/record -check -db "$db_url" -hotgo "$gw" -agent 127.0.0.1:18003 -module tasks || fail=1
+go run ./scripts/contract/record -check -db "$db_url" -hotgo "$gw" -agent 127.0.0.1:18003 -upstream 127.0.0.1:18004 || fail=1
 
 echo "== routing"
 check "tasks list -> mojing-backend"   mojing-backend "$(upstream_of "$gw/api/mojing/tasks")"
 check "task detail -> mojing-backend"  mojing-backend "$(upstream_of "$gw/api/mojing/tasks/ct-requested")"
 check "tasksX is not tasks"        hotgo      "$(upstream_of "$gw/api/mojing/tasksX")"
+check "skin analysis -> mojing-backend" mojing-backend "$(upstream_of "$gw/api/mojing/skin-analyses/sa-1")"
 check "chat sessions -> hotgo"     hotgo      "$(upstream_of "$gw/api/mojing/chat/sessions")"
 check "same token works on hotgo"  0          "$(code_of "$gw/api/mojing/chat/sessions")"
 check "internal agent -> hotgo"    hotgo      "$(upstream_of -X POST -H 'Content-Type: application/json' -d '{}' "$gw/internal/agent/device-status")"

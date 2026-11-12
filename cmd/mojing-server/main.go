@@ -25,7 +25,9 @@ import (
 	"mojing-backend/internal/httpx"
 	"mojing-backend/internal/platform"
 	"mojing-backend/internal/push"
+	"mojing-backend/internal/skinanalysis"
 	"mojing-backend/internal/tasks"
+	"mojing-backend/internal/upstream"
 )
 
 func main() {
@@ -72,8 +74,11 @@ func run(logger *slog.Logger) error {
 		logger.Warn("mojing.agent.baseUrl is empty: task retry/cancel will answer TASK_ACTION_AUTH_UNCONFIGURED")
 	}
 	app := groups.API.Group("/mojing")
-	tasks.New(db, auth.NewAuthenticator(db), agent.NewClient(cfg.AgentBaseURL, cfg.Auth.AgentProjectionToken),
+	authn := auth.NewAuthenticator(db)
+	tasks.New(db, authn, agent.NewClient(cfg.AgentBaseURL, cfg.Auth.AgentProjectionToken),
 		publisher, cfg.Location, logger).Register(app)
+	ext := cfg.External
+	skinanalysis.New(authn, upstream.New("skin_processor", "SKIN_PROCESSOR", ext.SkinProcessor.BaseURL, ext.SkinProcessor.Timeout, logger)).Register(app)
 
 	server := &http.Server{
 		Addr:              cfg.HTTP.Addr,

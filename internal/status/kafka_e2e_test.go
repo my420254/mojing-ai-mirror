@@ -31,7 +31,7 @@ func TestKafkaEndToEnd(t *testing.T) {
 
 	suffix := uuid.NewString()[:8]
 	topic, group := "mojing_e2e_"+suffix, "mojing-e2e-"+suffix+"-local"
-	createTopics(t, brokers[0], topic, topic+".dlq")
+	createTopics(t, brokers, topic, topic+".dlq")
 	settings := mq.Settings{Brokers: brokers}
 
 	spec := config.StatusConsumer{
@@ -112,9 +112,9 @@ func TestKafkaEndToEnd(t *testing.T) {
 	}
 }
 
-func createTopics(t *testing.T, broker string, topics ...string) {
+func createTopics(t *testing.T, brokers []string, topics ...string) {
 	t.Helper()
-	conn, err := kafka.Dial("tcp", broker)
+	conn, err := kafka.Dial("tcp", brokers[0])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,22 +135,25 @@ func createTopics(t *testing.T, broker string, topics ...string) {
 	if err := cc.CreateTopics(configs...); err != nil {
 		t.Fatal(err)
 	}
-	// Topic metadata reaches every broker asynchronously.
-	client := &kafka.Client{Addr: kafka.TCP(broker), Timeout: 5 * time.Second}
-	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(200 * time.Millisecond) {
-		meta, err := client.Metadata(context.Background(), &kafka.MetadataRequest{Topics: topics})
-		ready := err == nil && len(meta.Topics) == len(topics)
-		for _, topic := range meta.Topics {
-			ready = ready && topic.Error == nil && len(topic.Partitions) == 3
-			for _, p := range topic.Partitions {
-				ready = ready && p.Error == nil && p.Leader.ID >= 0
+	// Topic metadata reaches every broker asynchronously, and a write goes to
+	// whichever broker leads the partition, so every broker must know it.
+	for _, addr := range brokers {
+		client := &kafka.Client{Addr: kafka.TCP(addr), Timeout: 5 * time.Second}
+		for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+			meta, err := client.Metadata(context.Background(), &kafka.MetadataRequest{Topics: topics})
+			ready := err == nil && len(meta.Topics) == len(topics)
+			for _, topic := range meta.Topics {
+				ready = ready && topic.Error == nil && len(topic.Partitions) == 3
+				for _, p := range topic.Partitions {
+					ready = ready && p.Error == nil && p.Leader.ID >= 0
+				}
 			}
-		}
-		if ready {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("topics not ready: %v", err)
+			if ready {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("topics not ready on %s: %v", addr, err)
+			}
 		}
 	}
 	t.Cleanup(func() {

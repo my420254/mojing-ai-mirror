@@ -1,9 +1,9 @@
 #!/bin/bash
 # Sourced, not run. Starts HotGo's `http` command (no Kafka consumers) on
 # 127.0.0.1:18000 against a throwaway database, with every cloud integration
-# off: Agent calls go to a local stub on :18003, Centrifugo/TOS/RTC/IoT are
-# disabled, debug is off as in production. Nothing outside this machine is
-# contacted.
+# off: Agent calls go to a local stub on :18003, the external content
+# services to one on :18004, Centrifugo/TOS/RTC/IoT are disabled, debug is
+# off as in production. Nothing outside this machine is contacted.
 #
 # HotGo is built from a commit (HOTGO_REF, default HEAD) in a temporary
 # worktree, so results reflect reviewed code, not whatever is uncommitted in
@@ -48,6 +48,7 @@ DATABASE_URL="$db_url" go run ./cmd/mojing-migrate up >/dev/null
 awk '
   /^  [a-zA-Z]+:/ { block = $1 }
   /^    enabled: true/ && (block == "centrifuge:" || block == "baiduIotOpenApi:" || block == "volcTos:" || block == "volcRtc:" || block == "deviceLicense:" || block == "deviceRegistration:") { sub(/true/, "false") }
+  block == "externalServices:" && /^      baseUrl:/ { print "      baseUrl: \"http://127.0.0.1:18004\""; next }
   { print }
 ' "$src_cfg" | sed -E \
   -e '0,/^  debug: true/s//  debug: false/' \
@@ -59,6 +60,8 @@ awk '
   > "$cfg_dir/config.yaml"
 grep -q "database: \"$db\"" "$cfg_dir/config.yaml" || { echo "database override failed" >&2; exit 1; }
 grep -q 'address: "127.0.0.1:18000"' "$cfg_dir/config.yaml" || { echo "port override failed" >&2; exit 1; }
+[ "$(awk '/^  [a-zA-Z]+:/{b=$1} b=="externalServices:" && /baseUrl:/ && !/127\.0\.0\.1:18004/' "$cfg_dir/config.yaml")" = "" ] ||
+  { echo "externalServices override failed" >&2; exit 1; }
 
 echo "== building HotGo"
 (cd "$hotgo_dir" && go build -o /tmp/hotgo-contract .)

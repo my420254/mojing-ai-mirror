@@ -6,7 +6,8 @@
 // With -check it writes nothing and instead compares the answers of any
 // server (e.g. the gateway) with the recording, exiting 1 on a mismatch.
 //
-// It also serves the Agent stub HotGo's config points at (-agent addr).
+// It also serves the stubs HotGo's config points at: the Agent (-agent addr)
+// and the external content services (-upstream addr).
 package main
 
 import (
@@ -29,16 +30,17 @@ func main() {
 	dsn := flag.String("db", os.Getenv("DATABASE_URL"), "contract database")
 	hotgo := flag.String("hotgo", "http://127.0.0.1:18000", "HotGo base URL")
 	agentAddr := flag.String("agent", "127.0.0.1:18003", "address for the Agent stub")
+	upstreamAddr := flag.String("upstream", "127.0.0.1:18004", "address for the external services stub")
 	only := flag.String("module", "", "record one module")
 	out := flag.String("out", "internal/contract/testdata", "output directory")
 	check := flag.Bool("check", false, "compare with the recording instead of writing it")
 	flag.Parse()
-	if err := run(*dsn, *hotgo, *agentAddr, *only, *out, *check); err != nil {
+	if err := run(*dsn, *hotgo, *agentAddr, *upstreamAddr, *only, *out, *check); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(dsn, hotgo, agentAddr, only, out string, check bool) error {
+func run(dsn, hotgo, agentAddr, upstreamAddr, only, out string, check bool) error {
 	ctx := context.Background()
 	db, err := pgxpool.New(ctx, dsn)
 	if err != nil {
@@ -57,6 +59,17 @@ func run(dsn, hotgo, agentAddr, only, out string, check bool) error {
 		}
 	}()
 	defer stub.Close()
+	upLn, err := net.Listen("tcp", upstreamAddr)
+	if err != nil {
+		return fmt.Errorf("upstream stub: %w", err)
+	}
+	upStub := &http.Server{Handler: contract.UpstreamStub(), ReadHeaderTimeout: 5 * time.Second}
+	go func() {
+		if err := upStub.Serve(upLn); !errors.Is(err, http.ErrServerClosed) {
+			log.Print(err)
+		}
+	}()
+	defer upStub.Close()
 
 	client := &http.Client{Timeout: 30 * time.Second}
 	for _, m := range contract.Modules {

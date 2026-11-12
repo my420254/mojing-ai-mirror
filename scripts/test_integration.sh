@@ -19,4 +19,4 @@ DATABASE_URL="$url" go run ./cmd/mojing-migrate up
 
 MOJING_TEST_DATABASE_URL="$url" \
 MOJING_TEST_KAFKA_BROKERS="${MOJING_TEST_KAFKA_BROKERS:-localhost:9092,localhost:9093,localhost:9094}" \
-  go test -count=1 -v -run 'Postgres|Kafka|HotGoRecording' ./internal/status/ ./internal/tasks/ "$@"
+  go test -count=1 -p 1 -run 'Postgres|Kafka|HotGoRecording' ./internal/... "$@"

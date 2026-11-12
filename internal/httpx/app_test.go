@@ -41,6 +41,7 @@ func TestAppJSONEnvelope(t *testing.T) {
 		NotAuthorized("AUTH_TOKEN_REQUIRED"): 61,
 		NotFound("TASK_NOT_FOUND"):           65,
 		Validation("bad"):                    51,
+		InvalidParameter("ID_REQUIRED"):      53,
 		Business("TASK_NOT_RETRYABLE"):       300,
 	} {
 		body := appResponse(t, nil, err)

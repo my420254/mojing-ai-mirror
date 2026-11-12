@@ -72,6 +72,24 @@ centrifuge_env() {
   fi
 }
 
+# external_env: mojing.externalServices.<service>.baseUrl from HotGo's config,
+# so both servers read the same content services.
+external_env() {
+  local svc var url
+  for pair in skinProcessor:MOJING_SKIN_PROCESSOR_BASE_URL skinDiary:MOJING_SKIN_DIARY_BASE_URL \
+      deepResearch:MOJING_DEEP_RESEARCH_BASE_URL skinVault:MOJING_SKIN_VAULT_BASE_URL \
+      skinPhotoProcessor:MOJING_SKIN_PHOTO_PROCESSOR_BASE_URL; do
+    svc=${pair%%:*} var=${pair#*:}
+    url=$(awk -v svc="    $svc:" '
+      /^  [a-zA-Z]/ { ext = ($1 == "externalServices:"); next }
+      ext && /^    [a-zA-Z]/ { cur = ($0 == svc); next }
+      ext && cur && $1 == "baseUrl:" { v = $2; gsub(/"/, "", v); print v; exit }
+    ' "$hotgo_cfg")
+    [ -n "$url" ] && export "$var=$url"
+  done
+  return 0
+}
+
 up_hotgo() {
   alive hotgo && return 0
   if pgrep -f 'hotgo.* queue' >/dev/null; then
@@ -96,6 +114,7 @@ up_hotgo() {
 
 up_backend() {
   centrifuge_env
+  external_env
   echo "== build mojing-backend"
   go build -o "$state/bin/mojing-server" ./cmd/mojing-server
   go build -o "$state/bin/mojing-worker" ./cmd/mojing-worker

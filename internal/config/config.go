@@ -28,6 +28,7 @@ type Config struct {
 	Centrifuge Centrifuge
 	// AgentBaseURL is mojing_agent's internal API (task retry/cancel).
 	AgentBaseURL string
+	External     External
 	// Location formats the "Y-m-d H:i:s" times of the app API. HotGo used
 	// the host's zone; this is explicit (MOJING_TIME_ZONE, default
 	// Asia/Shanghai) so a UTC container does not shift every timestamp.
@@ -55,6 +56,21 @@ type Auth struct {
 	AgentProjectionToken string
 }
 
+// External are the content services the app API reads through
+// (mojing.externalServices). An empty BaseURL answers <SERVICE>_BASE_URL_REQUIRED.
+type External struct {
+	DeepResearch, SkinDiary, SkinPhotoProcessor, SkinProcessor, SkinVault Endpoint
+}
+
+type Endpoint struct {
+	BaseURL string
+	Timeout time.Duration
+}
+
+func (f fileEndpoint) endpoint(env string, defaultSeconds int) Endpoint {
+	return Endpoint{BaseURL: envOr(env, f.BaseURL), Timeout: seconds(f.TimeoutSeconds, defaultSeconds)}
+}
+
 // Load resolves the config file from MOJING_CONFIG_FILE (falling back to the
 // HotGo local file) and applies environment overrides.
 func Load() (Config, error) {
@@ -62,7 +78,7 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	rt := file.Mojing.Runtime
+	rt, ext := file.Mojing.Runtime, file.Mojing.ExternalServices
 	cfg := Config{
 		HTTP: HTTP{
 			Addr:           firstNonEmpty(os.Getenv("MOJING_HTTP_ADDR"), "127.0.0.1:8011"),
@@ -87,6 +103,13 @@ func Load() (Config, error) {
 			Timeout: seconds(file.Mojing.Centrifuge.PublishTimeoutSeconds, 3),
 		},
 		AgentBaseURL: envOr("MOJING_AGENT_BASE_URL", file.Mojing.Agent.BaseURL),
+		External: External{
+			DeepResearch:       ext.DeepResearch.endpoint("MOJING_DEEP_RESEARCH_BASE_URL", 10),
+			SkinDiary:          ext.SkinDiary.endpoint("MOJING_SKIN_DIARY_BASE_URL", 10),
+			SkinPhotoProcessor: ext.SkinPhotoProcessor.endpoint("MOJING_SKIN_PHOTO_PROCESSOR_BASE_URL", 20),
+			SkinProcessor:      ext.SkinProcessor.endpoint("MOJING_SKIN_PROCESSOR_BASE_URL", 20),
+			SkinVault:          ext.SkinVault.endpoint("MOJING_SKIN_VAULT_BASE_URL", 10),
+		},
 	}
 	if raw := os.Getenv("MOJING_CENTRIFUGE_ENABLED"); raw != "" {
 		cfg.Centrifuge.Enabled = raw == "true" || raw == "1"
@@ -160,6 +183,13 @@ type fileConfig struct {
 			APIKey                string `yaml:"apiKey"`
 			PublishTimeoutSeconds int    `yaml:"publishTimeoutSeconds"`
 		} `yaml:"centrifuge"`
+		ExternalServices struct {
+			DeepResearch       fileEndpoint `yaml:"deepResearch"`
+			SkinDiary          fileEndpoint `yaml:"skinDiary"`
+			SkinPhotoProcessor fileEndpoint `yaml:"skinPhotoProcessor"`
+			SkinProcessor      fileEndpoint `yaml:"skinProcessor"`
+			SkinVault          fileEndpoint `yaml:"skinVault"`
+		} `yaml:"externalServices"`
 	} `yaml:"mojing"`
 }
 

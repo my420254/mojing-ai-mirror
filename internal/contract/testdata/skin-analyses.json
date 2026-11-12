@@ -1,0 +1,502 @@
+[
+  {
+    "name": "by-request without token",
+    "method": "GET",
+    "path": "/api/mojing/skin-analyses/by-request?task_id=sa-task-1\u0026session_id=s1\u0026message_id=m1",
+    "status": 200,
+    "response": {
+      "code": 61,
+      "message": "AUTH_TOKEN_REQUIRED",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "by-request expired token",
+    "method": "GET",
+    "path": "/api/mojing/skin-analyses/by-request?task_id=sa-task-1\u0026session_id=s1\u0026message_id=m1",
+    "token": "expired",
+    "status": 200,
+    "response": {
+      "code": 61,
+      "message": "AUTH_TOKEN_INVALID",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "by-request missing all",
+    "method": "GET",
+    "path": "/api/mojing/skin-analyses/by-request",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 51,
+      "message": "The task_id field is required",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "by-request missing session",
+    "method": "GET",
+    "path": "/api/mojing/skin-analyses/by-request?task_id=sa-task-1\u0026message_id=m1",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 51,
+      "message": "The session_id field is required",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "by-request missing message without token",
+    "method": "GET",
+    "path": "/api/mojing/skin-analyses/by-request?task_id=sa-task-1\u0026session_id=s1",
+    "status": 200,
+    "response": {
+      "code": 51,
+      "message": "The message_id field is required",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "by-request blank values",
+    "method": "GET",
+    "path": "/api/mojing/skin-analyses/by-request?task_id=%20\u0026session_id=%20\u0026message_id=%20",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 65,
+      "message": "SKIN_ANALYSIS_CONTENT_NOT_FOUND",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "by-request signals card",
+    "method": "GET",
+    "path": "/api/mojing/skin-analyses/by-request?task_id=sa-task-1\u0026session_id=s1\u0026message_id=m1",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "advice": "注意保湿",
+        "analysisId": "sa-1",
+        "cardIntro": "初步分析结果",
+        "content": "T区偏油，两颊轻微泛红",
+        "imageUrl": "https://img.example/oil.jpg",
+        "results": [
+          {
+            "color": "#E58A8A",
+            "label": "oil",
+            "value": "T区"
+          },
+          {
+            "color": "#FF0000",
+            "label": "泛红",
+            "value": "2"
+          }
+        ]
+      },
+      "message": "操作成功",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "by-request trims values",
+    "method": "GET",
+    "path": "/api/mojing/skin-analyses/by-request?task_id=%20sa-task-1%20\u0026session_id=s1%20\u0026message_id=%20m1",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "advice": "注意保湿",
+        "analysisId": "sa-1",
+        "cardIntro": "初步分析结果",
+        "content": "T区偏油，两颊轻微泛红",
+        "imageUrl": "https://img.example/oil.jpg",
+        "results": [
+          {
+            "color": "#E58A8A",
+            "label": "oil",
+            "value": "T区"
+          },
+          {
+            "color": "#FF0000",
+            "label": "泛红",
+            "value": "2"
+          }
+        ]
+      },
+      "message": "操作成功",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "by-request explicit card",
+    "method": "GET",
+    "path": "/api/mojing/skin-analyses/by-request?task_id=sa-task-explicit\u0026session_id=s\u0026message_id=m",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "advice": "坚持防晒",
+        "analysisId": "sa-2",
+        "cardIntro": "初步分析结果",
+        "content": "整体状态良好",
+        "imageUrl": "https://img.example/full.jpg",
+        "results": [
+          {
+            "color": "#00AAFF",
+            "label": "水分",
+            "value": 72
+          },
+          {
+            "label": "油分",
+            "value": "适中"
+          }
+        ]
+      },
+      "message": "操作成功",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "by-request other user",
+    "method": "GET",
+    "path": "/api/mojing/skin-analyses/by-request?task_id=sa-task-1\u0026session_id=s1\u0026message_id=m1",
+    "token": "b",
+    "status": 200,
+    "response": {
+      "code": 65,
+      "message": "SKIN_ANALYSIS_CONTENT_NOT_FOUND",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "by-request wrong content type",
+    "method": "GET",
+    "path": "/api/mojing/skin-analyses/by-request?task_id=sa-task-wrong-type\u0026session_id=s\u0026message_id=m",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 65,
+      "message": "SKIN_ANALYSIS_CONTENT_NOT_FOUND",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "by-request content json string",
+    "method": "GET",
+    "path": "/api/mojing/skin-analyses/by-request?task_id=sa-task-string-json\u0026session_id=s\u0026message_id=m",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "analysisId": "sa-3",
+        "cardIntro": "初步分析结果",
+        "content": "来自字符串",
+        "results": [
+          {
+            "label": "毛孔",
+            "value": "粗大"
+          }
+        ]
+      },
+      "message": "操作成功",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "by-request upstream 404",
+    "method": "GET",
+    "path": "/api/mojing/skin-analyses/by-request?task_id=sa-task-404\u0026session_id=s\u0026message_id=m",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 65,
+      "message": "SKIN_ANALYSIS_NOT_FOUND",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "by-request upstream 500",
+    "method": "GET",
+    "path": "/api/mojing/skin-analyses/by-request?task_id=sa-task-500\u0026session_id=s\u0026message_id=m",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 300,
+      "message": "SKIN_PROCESSOR_BAD_STATUS: status 500",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "by-request upstream bad json",
+    "method": "GET",
+    "path": "/api/mojing/skin-analyses/by-request?task_id=sa-task-bad-json\u0026session_id=s\u0026message_id=m",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 300,
+      "message": "SKIN_PROCESSOR_BAD_JSON: invalid character 'n' looking for beginning of object key string",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "detail without token",
+    "method": "GET",
+    "path": "/api/mojing/skin-analyses/sa-1",
+    "status": 200,
+    "response": {
+      "code": 61,
+      "message": "AUTH_TOKEN_REQUIRED",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "detail wrapped",
+    "method": "GET",
+    "path": "/api/mojing/skin-analyses/sa-1",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "advice": "注意保湿",
+        "analysisId": "sa-1",
+        "cardIntro": "初步分析结果",
+        "content": "T区偏油，两颊轻微泛红",
+        "imageUrl": "https://img.example/oil.jpg",
+        "results": [
+          {
+            "color": "#E58A8A",
+            "label": "oil",
+            "value": "T区"
+          },
+          {
+            "color": "#FF0000",
+            "label": "泛红",
+            "value": "2"
+          }
+        ]
+      },
+      "message": "操作成功",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "detail top-level record",
+    "method": "GET",
+    "path": "/api/mojing/skin-analyses/sa-2",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "advice": "坚持防晒",
+        "analysisId": "sa-2",
+        "cardIntro": "初步分析结果",
+        "content": "整体状态良好",
+        "imageUrl": "https://img.example/full.jpg",
+        "results": [
+          {
+            "color": "#00AAFF",
+            "label": "水分",
+            "value": 72
+          },
+          {
+            "label": "油分",
+            "value": "适中"
+          }
+        ]
+      },
+      "message": "操作成功",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "detail wrapped wrong type",
+    "method": "GET",
+    "path": "/api/mojing/skin-analyses/sa-wrapped-wrong-type",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "cardIntro": "初步分析结果",
+        "content": "外层摘要"
+      },
+      "message": "操作成功",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "detail wrong type",
+    "method": "GET",
+    "path": "/api/mojing/skin-analyses/sa-wrong-type",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 65,
+      "message": "SKIN_ANALYSIS_CONTENT_NOT_FOUND",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "detail blank id",
+    "method": "GET",
+    "path": "/api/mojing/skin-analyses/%20",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 53,
+      "message": "SKIN_ANALYSIS_ID_REQUIRED",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "detail unknown",
+    "method": "GET",
+    "path": "/api/mojing/skin-analyses/nope",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 65,
+      "message": "SKIN_ANALYSIS_NOT_FOUND",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "detail other user",
+    "method": "GET",
+    "path": "/api/mojing/skin-analyses/sa-1",
+    "token": "b",
+    "status": 200,
+    "response": {
+      "code": 65,
+      "message": "SKIN_ANALYSIS_NOT_FOUND",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "detail upstream 502",
+    "method": "GET",
+    "path": "/api/mojing/skin-analyses/sa-500",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 300,
+      "message": "SKIN_PROCESSOR_BAD_STATUS: status 502",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "by-task without token",
+    "method": "GET",
+    "path": "/api/mojing/skin-analyses/by-task/sa-task-1",
+    "status": 200,
+    "response": {
+      "code": 61,
+      "message": "AUTH_TOKEN_REQUIRED",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "by-task found",
+    "method": "GET",
+    "path": "/api/mojing/skin-analyses/by-task/sa-task-1",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "advice": "注意保湿",
+        "analysisId": "sa-1",
+        "cardIntro": "初步分析结果",
+        "content": "T区偏油，两颊轻微泛红",
+        "imageUrl": "https://img.example/oil.jpg",
+        "results": [
+          {
+            "color": "#E58A8A",
+            "label": "oil",
+            "value": "T区"
+          },
+          {
+            "color": "#FF0000",
+            "label": "泛红",
+            "value": "2"
+          }
+        ]
+      },
+      "message": "操作成功",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "by-task blank id",
+    "method": "GET",
+    "path": "/api/mojing/skin-analyses/by-task/%20",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 53,
+      "message": "SKIN_ANALYSIS_TASK_ID_REQUIRED",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "by-task none",
+    "method": "GET",
+    "path": "/api/mojing/skin-analyses/by-task/other",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 65,
+      "message": "SKIN_ANALYSIS_CONTENT_NOT_FOUND",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "by-task other user",
+    "method": "GET",
+    "path": "/api/mojing/skin-analyses/by-task/sa-task-1",
+    "token": "b",
+    "status": 200,
+    "response": {
+      "code": 65,
+      "message": "SKIN_ANALYSIS_CONTENT_NOT_FOUND",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  }
+]
