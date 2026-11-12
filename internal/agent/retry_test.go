@@ -3,9 +3,13 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus/testutil"
 )
 
 func TestTaskActionsCallAgentAndMapConflicts(t *testing.T) {
@@ -60,6 +64,26 @@ func TestTaskActionsCallAgentAndMapConflicts(t *testing.T) {
 	closed.Close()
 	if _, err := NewClient(closed.URL, "tok").Act(ctx, "cancel", "u", "t", "k"); !errors.Is(err, ErrUnreachable) {
 		t.Fatalf("unreachable err = %v", err)
+	}
+}
+
+func TestObserveLabelsOutcome(t *testing.T) {
+	cases := []struct {
+		err             error
+		outcome, status string
+	}{
+		{nil, "ok", ""},
+		{&RejectedError{Status: 409, Detail: "TASK_NOT_RETRYABLE"}, "rejected", "409"},
+		{fmt.Errorf("%w: dial", ErrUnreachable), "unreachable", ""},
+		{ErrInvalidResponse, "invalid_response", ""},
+		{ErrNotConfigured, "not_configured", ""},
+		{errors.New("task probe arguments are invalid"), "invalid_request", ""},
+	}
+	for _, tc := range cases {
+		observe("probe", tc.err, time.Millisecond)
+		if got := testutil.ToFloat64(calls.WithLabelValues("probe", tc.outcome, tc.status)); got != 1 {
+			t.Errorf("%v: calls{%s,%s} = %v", tc.err, tc.outcome, tc.status, got)
+		}
 	}
 }
 

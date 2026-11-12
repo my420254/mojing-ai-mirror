@@ -1,6 +1,8 @@
 // Command produce writes a smoke-test task to deep_research: accepted, a
 // malformed record, then completed, all keyed by the task id. It prints the
-// task id.
+// task id. Brokers default to the local cluster:
+//
+//	go run ./scripts/produce [host:port,...]
 package main
 
 import (
@@ -19,7 +21,11 @@ import (
 func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	w, err := mq.NewWriter(mq.Settings{Brokers: strings.Split(os.Args[1], ",")}, "deep_research")
+	brokers := "127.0.0.1:9092,127.0.0.1:9093,127.0.0.1:9094"
+	if len(os.Args) > 1 {
+		brokers = os.Args[1]
+	}
+	w, err := mq.NewWriter(mq.Settings{Brokers: strings.Split(brokers, ",")}, "deep_research")
 	if err != nil {
 		fail(err)
 	}

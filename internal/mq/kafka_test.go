@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/segmentio/kafka-go"
 	"github.com/segmentio/kafka-go/sasl/plain"
 )
@@ -132,10 +133,11 @@ func TestRunRebuildsReaderInsteadOfSkippingAFailedOffset(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	first := &fakeGroup{messages: []kafka.Message{{Offset: 1, Key: []byte("a")}, {Offset: 2, Key: []byte("b")}}}
-	second := &fakeGroup{messages: []kafka.Message{{Offset: 1, Key: []byte("a")}, {Offset: 2, Key: []byte("b")}}}
+	second := &fakeGroup{messages: []kafka.Message{{Offset: 1, Key: []byte("a")}, {Offset: 2, Key: []byte("b"), HighWaterMark: 7}}}
 	readers := []*fakeGroup{first, second}
 	attempts := 0
 	consumer := &Consumer{
+		Config: kafka.ReaderConfig{Topic: "t-rebuild", GroupID: "g-rebuild"},
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Handle: func(_ context.Context, m kafka.Message) error {
 			if m.Offset == 1 {
@@ -168,6 +170,41 @@ func TestRunRebuildsReaderInsteadOfSkippingAFailedOffset(t *testing.T) {
 	}
 	if len(second.commits) < 1 || second.commits[0] != 1 {
 		t.Fatalf("second reader commits=%v", second.commits)
+	}
+
+	for result, want := range map[string]float64{resultOK: 2, resultError: 1, resultDLQ: 0} {
+		if got := testutil.ToFloat64(consumedMessages.WithLabelValues("t-rebuild", "g-rebuild", result)); got != want {
+			t.Errorf("messages{result=%s} = %v, want %v", result, got, want)
+		}
+	}
+	if got := testutil.ToFloat64(readerRebuilds.WithLabelValues("t-rebuild", "g-rebuild")); got != 1 {
+		t.Errorf("rebuilds = %v", got)
+	}
+	if got := testutil.ToFloat64(consumerLag.WithLabelValues("t-rebuild", "g-rebuild", "0")); got != 4 {
+		t.Errorf("lag = %v, want 7-2-1", got)
+	}
+}
+
+func TestRunCountsDLQ(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	reader := &fakeGroup{messages: []kafka.Message{{Offset: 1, Key: []byte("a")}}}
+	consumer := &Consumer{
+		Config: kafka.ReaderConfig{Topic: "t-dlq", GroupID: "g-dlq"},
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Handle: func(context.Context, kafka.Message) error { return errors.New("bad payload") },
+		DLQ: func(context.Context, kafka.Message, error) error {
+			cancel()
+			return nil
+		},
+		NewReader: func(kafka.ReaderConfig) ReadCloser { return reader },
+	}
+	_ = consumer.Run(ctx)
+	if got := testutil.ToFloat64(consumedMessages.WithLabelValues("t-dlq", "g-dlq", resultDLQ)); got != 1 {
+		t.Fatalf("dlq = %v", got)
+	}
+	if len(reader.commits) != 1 {
+		t.Fatalf("commits = %v", reader.commits)
 	}
 }
 

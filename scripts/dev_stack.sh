@@ -13,6 +13,7 @@
 # mini program gets the same events whichever process sends them.
 #
 #   scripts/dev_stack.sh up | down | status | logs <hotgo|server|worker|gateway>
+#   scripts/dev_stack.sh reload   rebuild and restart mojing-server and mojing-worker
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
@@ -174,8 +175,9 @@ status() {
 
 case "${1:-status}" in
   up)     up_hotgo; up_backend; up_gateway; up_agent; status ;;
+  reload) stop worker; stop server; up_backend; up_gateway; status ;;
   down)   docker rm -f "$gateway" >/dev/null 2>&1 || true; stop worker; stop server; stop hotgo; echo "stopped (mojing_agent left running)";;
   status) status ;;
   logs)   if [ "${2:-}" = gateway ]; then docker logs --tail 50 "$gateway"; else tail -n 50 "$state/log/${2:?component}.log"; fi ;;
-  *)      echo "usage: $0 up|down|status|logs <component>" >&2; exit 2 ;;
+  *)      echo "usage: $0 up|down|reload|status|logs <component>" >&2; exit 2 ;;
 esac

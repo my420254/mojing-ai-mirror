@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/segmentio/kafka-go"
 	"golang.org/x/sync/errgroup"
@@ -52,6 +53,7 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 	defer db.Close()
+	prometheus.MustRegister(platform.NewPoolCollector(db))
 
 	kafkaSettings := mq.Settings(cfg.Kafka)
 	agentClient := agent.NewClient(cfg.AgentBaseURL, cfg.AgentToken)

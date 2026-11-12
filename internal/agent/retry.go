@@ -87,6 +87,13 @@ func conflict(err error) error {
 
 // Act posts /internal/tasks/{taskID}/{action} (retry or cancel).
 func (c *Client) Act(ctx context.Context, action, userID, taskID, idempotencyKey string) (Outcome, error) {
+	start := time.Now()
+	out, err := c.act(ctx, action, userID, taskID, idempotencyKey)
+	observe(action, err, time.Since(start))
+	return out, err
+}
+
+func (c *Client) act(ctx context.Context, action, userID, taskID, idempotencyKey string) (Outcome, error) {
 	userID, taskID, idempotencyKey = strings.TrimSpace(userID), strings.TrimSpace(taskID), strings.TrimSpace(idempotencyKey)
 	if userID == "" || taskID == "" || idempotencyKey == "" || len(idempotencyKey) > 200 {
 		return Outcome{}, fmt.Errorf("task %s arguments are invalid", action)

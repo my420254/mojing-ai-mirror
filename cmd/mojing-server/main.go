@@ -16,6 +16,8 @@ import (
 	_ "time/tzdata" // MOJING_TIME_ZONE must load on images without /usr/share/zoneinfo
 
 	"github.com/gin-gonic/gin"
+	"github.com/prometheus/client_golang/prometheus"
+
 	"mojing-backend/internal/agent"
 	"mojing-backend/internal/auth"
 	"mojing-backend/internal/config"
@@ -51,6 +53,7 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 	defer db.Close()
+	prometheus.MustRegister(platform.NewPoolCollector(db))
 	rdb, err := platform.NewRedis(ctx, cfg.Redis)
 	if err != nil {
 		return err

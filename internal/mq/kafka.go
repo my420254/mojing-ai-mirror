@@ -209,12 +209,40 @@ func (c *Consumer) Run(ctx context.Context) error {
 	if newReader == nil {
 		newReader = func(cfg kafka.ReaderConfig) ReadCloser { return kafka.NewReader(cfg) }
 	}
+	topic, group := c.Config.Topic, c.Config.GroupID
+	var handled, sentToDLQ bool
+	handle := func(ctx context.Context, message kafka.Message) error {
+		handled = true
+		start := time.Now()
+		err := c.Handle(ctx, message)
+		observeHandled(topic, group, message, time.Since(start))
+		return err
+	}
+	var dlq func(context.Context, kafka.Message, error) error
+	if c.DLQ != nil {
+		dlq = func(ctx context.Context, message kafka.Message, reason error) error {
+			err := c.DLQ(ctx, message, reason)
+			sentToDLQ = err == nil
+			return err
+		}
+	}
 	delay := time.Second
 	for ctx.Err() == nil {
 		reader := newReader(c.Config)
 		var err error
 		for err == nil {
-			err = Process(ctx, reader, c.Handle, c.DLQ)
+			handled, sentToDLQ = false, false
+			err = Process(ctx, reader, handle, dlq)
+			if handled {
+				result := resultOK
+				switch {
+				case err != nil:
+					result = resultError
+				case sentToDLQ:
+					result = resultDLQ
+				}
+				consumedMessages.WithLabelValues(topic, group, result).Inc()
+			}
 			if err == nil {
 				delay = time.Second
 			}
@@ -223,6 +251,7 @@ func (c *Consumer) Run(ctx context.Context) error {
 		if ctx.Err() != nil {
 			break
 		}
+		readerRebuilds.WithLabelValues(topic, group).Inc()
 		// c.Logger already carries topic and group.
 		c.Logger.Error("kafka consumer stopped, rebuilding reader", "retry_in", delay.String(), "err", err)
 		select {
