@@ -1,0 +1,100 @@
+// Command mojing-server is mojing-backend's HTTP process: mini program, agent
+// callbacks, and later the device MQTT subscriber. Schema changes
+// run as cmd/mojing-migrate, and Kafka consumption runs as cmd/mojing-worker so a
+// deploy of the API cannot rebalance consumers.
+package main
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+	_ "time/tzdata" // MOJING_TIME_ZONE must load on images without /usr/share/zoneinfo
+
+	"github.com/gin-gonic/gin"
+	"mojing-backend/internal/agent"
+	"mojing-backend/internal/auth"
+	"mojing-backend/internal/config"
+	"mojing-backend/internal/device"
+	"mojing-backend/internal/httpx"
+	"mojing-backend/internal/platform"
+	"mojing-backend/internal/push"
+	"mojing-backend/internal/tasks"
+)
+
+func main() {
+	logger := platform.NewLogger(os.Stdout)
+	slog.SetDefault(logger)
+	if err := run(logger); err != nil {
+		logger.Error("exit", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run(logger *slog.Logger) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	if os.Getenv("GIN_MODE") == "" {
+		gin.SetMode(gin.ReleaseMode)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	db, err := platform.NewPostgres(ctx, cfg.Postgres)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	rdb, err := platform.NewRedis(ctx, cfg.Redis)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rdb.Close() }()
+
+	engine, groups := httpx.NewEngine(httpx.Deps{Config: cfg, Logger: logger, DB: db, Redis: rdb})
+	devices := device.NewHandler(db)
+	groups.Agent.POST("/device-status", devices.Status)
+
+	var publisher push.Publisher = &push.LogPublisher{Logger: logger}
+	if cfg.Centrifuge.Enabled {
+		publisher = push.NewHTTPPublisher(cfg.Centrifuge.APIURL, cfg.Centrifuge.APIKey, cfg.Centrifuge.Timeout, 2)
+	}
+	if cfg.AgentBaseURL == "" {
+		logger.Warn("mojing.agent.baseUrl is empty: task retry/cancel will answer TASK_ACTION_AUTH_UNCONFIGURED")
+	}
+	app := groups.API.Group("/mojing")
+	tasks.New(db, auth.NewAuthenticator(db), agent.NewClient(cfg.AgentBaseURL, cfg.Auth.AgentProjectionToken),
+		publisher, cfg.Location, logger).Register(app)
+
+	server := &http.Server{
+		Addr:              cfg.HTTP.Addr,
+		Handler:           engine,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+	errCh := make(chan error, 1)
+	go func() {
+		logger.Info("listen", "addr", cfg.HTTP.Addr)
+		errCh <- server.ListenAndServe()
+	}()
+	select {
+	case err := <-errCh:
+		if !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+		return nil
+	case <-ctx.Done():
+	}
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	logger.Info("shutdown")
+	return server.Shutdown(shutdownCtx)
+}

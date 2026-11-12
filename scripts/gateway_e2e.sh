@@ -1,0 +1,76 @@
+#!/bin/bash
+# End-to-end check of the strangler gateway on one throwaway database:
+#   nginx (deploy/gateway) on 127.0.0.1:18080
+#     /api/mojing/tasks*  -> mojing-backend 127.0.0.1:18011
+#     everything else     -> HotGo      127.0.0.1:18000
+# Replays the recorded task contract through the gateway, then checks that a
+# HotGo route works with the same token, and that trace ids and the upstream
+# header are right. Nothing outside this machine is contacted.
+CONTRACT_DB=mojing_gateway . "$(dirname "$0")/contract/hotgo_up.sh"
+
+gw=http://127.0.0.1:18080
+api_log=/tmp/mojing-server-gateway.log
+container=mojing-gateway-e2e
+token=contract-token-user-a
+
+go build -o /tmp/mojing-server-gateway ./cmd/mojing-server
+DATABASE_URL="$db_url" MOJING_HTTP_ADDR=127.0.0.1:18011 \
+  MOJING_AGENT_BASE_URL=http://127.0.0.1:18003 MOJING_AGENT_PROJECTION_TOKEN=contract-agent-token \
+  MOJING_CENTRIFUGE_ENABLED=false /tmp/mojing-server-gateway > "$api_log" 2>&1 &
+api_pid=$!
+on_exit 'kill "$api_pid" 2>/dev/null && wait "$api_pid" 2>/dev/null'
+
+# Docker Desktop: --network host is the VM's network, not WSL's, so the port
+# is published and the upstreams are reached through the host gateway.
+# host.docker.internal (and host-gateway) also resolve to an unreachable IPv6
+# address; nginx adds every address of an upstream name and, with retries
+# off, a request sent there fails with 502. So the IPv4 address is resolved
+# once and passed as a literal.
+export no_proxy="127.0.0.1,localhost${no_proxy:+,$no_proxy}" NO_PROXY="127.0.0.1,localhost${NO_PROXY:+,$NO_PROXY}"
+host_ip=$(docker run --rm nginx:1.27-alpine getent ahostsv4 host.docker.internal | awk 'NR==1{print $1}')
+[ -n "$host_ip" ] || { echo "cannot resolve host.docker.internal to IPv4" >&2; exit 1; }
+docker rm -f "$container" >/dev/null 2>&1 || true
+docker run -d --name "$container" -p 127.0.0.1:18080:18080 \
+  -v "$PWD/deploy/gateway/default.conf.template:/etc/nginx/templates/default.conf.template:ro" \
+  -e HOTGO_UPSTREAM="$host_ip:18000" -e MOJING_BACKEND_UPSTREAM="$host_ip:18011" -e GATEWAY_LISTEN=18080 \
+  nginx:1.27-alpine >/dev/null
+on_exit 'docker rm -f "$container" >/dev/null 2>&1'
+
+for _ in $(seq 1 50); do
+  curl -fsS "$gw/gateway/health" >/dev/null 2>&1 && curl -fsS http://127.0.0.1:18011/health >/dev/null 2>&1 && break
+  sleep 0.2
+done
+curl -fsS "$gw/gateway/health" >/dev/null || { docker logs "$container" | tail -20; exit 1; }
+
+fail=0
+check() { # name, expected, actual
+  if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: want [$2] got [$3]"; fail=1; fi
+}
+upstream_of() { curl -sS -o /dev/null -D - -H "Authorization: Bearer $token" "$@" | tr -d '\r' | awk -F': ' 'tolower($1)=="x-mojing-upstream"{print $2}'; }
+code_of() { curl -sS -H "Authorization: Bearer $token" "$@" | python3 -c 'import json,sys; print(json.load(sys.stdin)["code"])'; }
+
+echo "== contract replay through the gateway"
+go run ./scripts/contract/record -check -db "$db_url" -hotgo "$gw" -agent 127.0.0.1:18003 -module tasks || fail=1
+
+echo "== routing"
+check "tasks list -> mojing-backend"   mojing-backend "$(upstream_of "$gw/api/mojing/tasks")"
+check "task detail -> mojing-backend"  mojing-backend "$(upstream_of "$gw/api/mojing/tasks/ct-requested")"
+check "tasksX is not tasks"        hotgo      "$(upstream_of "$gw/api/mojing/tasksX")"
+check "chat sessions -> hotgo"     hotgo      "$(upstream_of "$gw/api/mojing/chat/sessions")"
+check "same token works on hotgo"  0          "$(code_of "$gw/api/mojing/chat/sessions")"
+check "internal agent -> hotgo"    hotgo      "$(upstream_of -X POST -H 'Content-Type: application/json' -d '{}' "$gw/internal/agent/device-status")"
+check "metrics not exposed"        404        "$(curl -s -o /dev/null -w '%{http_code}' "$gw/metrics")"
+
+echo "== trace id"
+got=$(curl -sS -o /dev/null -D - -H 'X-Trace-Id: gw-e2e-trace-1' "$gw/api/mojing/tasks" | tr -d '\r' | awk -F': ' 'tolower($1)=="x-trace-id"{print $2; exit}')
+check "caller trace kept"          gw-e2e-trace-1 "$got"
+sleep 0.3
+check "trace reaches mojing-backend log" 1 "$(grep -c '"trace_id":"gw-e2e-trace-1"' "$api_log" | head -1 | awk '{print ($1>0)?1:0}')"
+got=$(curl -sS -o /dev/null -D - -H 'X-Trace-Id: bad trace' "$gw/api/mojing/tasks" | tr -d '\r' | awk -F': ' 'tolower($1)=="x-trace-id"{print $2; exit}')
+check "hostile trace replaced"     1 "$([ -n "$got" ] && [ "$got" != "bad trace" ] && echo 1 || echo 0)"
+
+echo "== gateway access log (last 3)"
+docker logs "$container" 2>/dev/null | grep '^{' | tail -3
+echo "== gateway errors"
+docker logs "$container" 2>&1 | grep -E '\[(error|crit|alert|emerg)\]' | tail -10 || echo "none"
+exit $fail

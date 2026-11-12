@@ -1,0 +1,128 @@
+package httpx
+
+import (
+	"bytes"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/gin-gonic/gin"
+	"mojing-backend/internal/platform"
+)
+
+func newTestEngine(token string) (*gin.Engine, *bool) {
+	gin.SetMode(gin.TestMode)
+	called := false
+	engine := gin.New()
+	engine.Use(Trace(slog.New(slog.NewTextHandler(io.Discard, nil))), gin.Recovery())
+	engine.POST("/internal/agent/x", AgentProjection(token, AgentJSON), func(c *gin.Context) {
+		called = true
+		AgentJSON(c, gin.H{"ok": true}, nil)
+	})
+	engine.GET("/panic", func(*gin.Context) { panic("boom") })
+	return engine, &called
+}
+
+func TestAgentProjection(t *testing.T) {
+	cases := []struct {
+		name, token, header, wantBody string
+		wantCalled                    bool
+	}{
+		{"unconfigured", "", "Bearer x", "AGENT_MESSAGE_AUTH_UNCONFIGURED", false},
+		{"missing header", "s3cret", "", "AGENT_MESSAGE_AUTH_INVALID", false},
+		{"no bearer scheme", "s3cret", "s3cret", "AGENT_MESSAGE_AUTH_INVALID", false},
+		{"wrong token", "s3cret", "Bearer nope", "AGENT_MESSAGE_AUTH_INVALID", false},
+		{"lowercase scheme", "s3cret", "bearer s3cret", `"code":0`, true},
+		{"match", "s3cret", "Bearer s3cret", `"code":0`, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			engine, called := newTestEngine(tc.token)
+			req := httptest.NewRequest(http.MethodPost, "/internal/agent/x", nil)
+			if tc.header != "" {
+				req.Header.Set("Authorization", tc.header)
+			}
+			rec := httptest.NewRecorder()
+			engine.ServeHTTP(rec, req)
+			if *called != tc.wantCalled {
+				t.Fatalf("handler called = %v", *called)
+			}
+			if !strings.Contains(rec.Body.String(), tc.wantBody) {
+				t.Fatalf("body = %s", rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestTraceIDEchoedAndGenerated(t *testing.T) {
+	engine, _ := newTestEngine("s3cret")
+
+	req := httptest.NewRequest(http.MethodPost, "/internal/agent/x", nil)
+	req.Header.Set("Authorization", "Bearer s3cret")
+	req.Header.Set("X-Trace-Id", "caller-trace")
+	rec := httptest.NewRecorder()
+	engine.ServeHTTP(rec, req)
+	if rec.Header().Get("X-Trace-Id") != "caller-trace" || !strings.Contains(rec.Body.String(), "caller-trace") {
+		t.Fatalf("trace not propagated: %v %s", rec.Header(), rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/internal/agent/x", nil)
+	req.Header.Set("Authorization", "Bearer s3cret")
+	rec = httptest.NewRecorder()
+	engine.ServeHTTP(rec, req)
+	if len(rec.Header().Get("X-Trace-Id")) != 36 {
+		t.Fatalf("generated trace = %q", rec.Header().Get("X-Trace-Id"))
+	}
+
+	for _, hostile := range []string{strings.Repeat("a", 65), "x\"}\n{\"level\":\"ERROR", "a b"} {
+		req = httptest.NewRequest(http.MethodPost, "/internal/agent/x", nil)
+		req.Header.Set("Authorization", "Bearer s3cret")
+		req.Header.Set("X-Trace-Id", hostile)
+		rec = httptest.NewRecorder()
+		engine.ServeHTTP(rec, req)
+		if got := rec.Header().Get("X-Trace-Id"); got == hostile || len(got) != 36 {
+			t.Fatalf("hostile trace %q reused as %q", hostile, got)
+		}
+	}
+}
+
+func TestRecoveryKeepsServing(t *testing.T) {
+	engine, _ := newTestEngine("s3cret")
+	rec := httptest.NewRecorder()
+	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/panic", nil))
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d", rec.Code)
+	}
+}
+
+func TestJSONEnvelopeMatchesHotGo(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	var buf bytes.Buffer
+	engine := gin.New()
+	engine.Use(Trace(platform.NewLogger(&buf)))
+	engine.GET("/fail", func(c *gin.Context) { JSON(c, nil, NotFound("DEVICE_NOT_FOUND")) })
+	rec := httptest.NewRecorder()
+	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/fail", nil))
+	if rec.Code != http.StatusBadRequest ||
+		!strings.Contains(rec.Body.String(), `"code":"Not Found"`) ||
+		!strings.Contains(rec.Body.String(), `"message":"DEVICE_NOT_FOUND"`) {
+		t.Fatalf("envelope = %d %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(buf.String(), `"trace_id"`) {
+		t.Fatalf("rejection log missing trace id: %s", buf.String())
+	}
+}
+
+func TestDependencyFailureIsUnavailable(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	engine := gin.New()
+	engine.GET("/health", func(c *gin.Context) { JSON(c, nil, Unavailable("POSTGRES_UNAVAILABLE")) })
+	rec := httptest.NewRecorder()
+	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "POSTGRES_UNAVAILABLE") {
+		t.Fatalf("health = %d %s", rec.Code, rec.Body.String())
+	}
+}

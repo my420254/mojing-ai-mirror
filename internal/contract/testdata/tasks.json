@@ -1,0 +1,1730 @@
+[
+  {
+    "name": "list without token",
+    "method": "GET",
+    "path": "/api/mojing/tasks",
+    "status": 200,
+    "response": {
+      "code": 61,
+      "message": "AUTH_TOKEN_REQUIRED",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "list with unknown token",
+    "method": "GET",
+    "path": "/api/mojing/tasks",
+    "token": "not-a-token",
+    "status": 200,
+    "response": {
+      "code": 61,
+      "message": "AUTH_TOKEN_INVALID",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "list with expired token",
+    "method": "GET",
+    "path": "/api/mojing/tasks",
+    "token": "expired",
+    "status": 200,
+    "response": {
+      "code": 61,
+      "message": "AUTH_TOKEN_INVALID",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "list default page",
+    "method": "GET",
+    "path": "/api/mojing/tasks",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "limit": 20,
+        "offset": 0,
+        "tasks": [
+          {
+            "created_at": "2026-11-01 08:08:00",
+            "progress_percent": 0,
+            "retryable": false,
+            "status": "accepted",
+            "status_changed_at": "2026-11-01 08:08:00",
+            "status_label": "accepted",
+            "task_id": "ct-legacy-deep",
+            "task_type": "deep_research",
+            "updated_at": "2026-11-01 08:08:00"
+          },
+          {
+            "card_dismissed": true,
+            "created_at": "2026-11-01 08:07:00",
+            "failure_message": "深度报告失败",
+            "message": "深度报告失败",
+            "progress_percent": 0,
+            "retryable": false,
+            "status": "failed",
+            "status_changed_at": "2026-11-01 08:07:00",
+            "status_label": "failed",
+            "task_id": "ct-dismissed",
+            "task_type": "deep_report",
+            "updated_at": "2026-11-01 08:07:00"
+          },
+          {
+            "created_at": "2026-11-01 08:06:00",
+            "progress_percent": 0,
+            "retryable": true,
+            "status": "cancelled",
+            "status_changed_at": "2026-11-01 08:06:00",
+            "status_label": "cancelled",
+            "task_id": "ct-cancelled",
+            "task_type": "skincare_cabinet",
+            "updated_at": "2026-11-01 08:06:00"
+          },
+          {
+            "created_at": "2026-11-01 08:05:00",
+            "failure_code": "SKIN_ANALYSIS_UNAVAILABLE",
+            "failure_message": "测肤失败",
+            "message": "测肤失败",
+            "progress_percent": 0,
+            "retryable": false,
+            "status": "failed",
+            "status_changed_at": "2026-11-01 08:05:00",
+            "status_label": "failed",
+            "task_id": "ct-failed-final",
+            "task_type": "analyze_skin",
+            "updated_at": "2026-11-01 08:05:00"
+          },
+          {
+            "card": {
+              "body": "深度报告失败",
+              "card_id": "card-failed",
+              "card_kind": "task",
+              "primary_action": {
+                "action_type": "retry",
+                "label": "重试",
+                "task_id": "ct-failed"
+              },
+              "schema_version": "1",
+              "secondary_action": {
+                "action_type": "dismiss",
+                "label": "关掉",
+                "task_id": "ct-failed"
+              },
+              "source_kind": "deep_report",
+              "task": {
+                "progress_percent": 0,
+                "retryable": true,
+                "status": "failed",
+                "task_id": "ct-failed"
+              },
+              "title": "深度报告",
+              "variant": "default"
+            },
+            "created_at": "2026-11-01 08:04:00",
+            "failure_code": "UPSTREAM",
+            "failure_message": "深度报告失败",
+            "message": "深度报告失败",
+            "progress_percent": 0,
+            "retryable": true,
+            "status": "failed",
+            "status_changed_at": "2026-11-01 08:04:00",
+            "status_label": "failed",
+            "task_id": "ct-failed",
+            "task_type": "deep_report",
+            "updated_at": "2026-11-01 08:04:00"
+          },
+          {
+            "created_at": "2026-11-01 08:03:00",
+            "progress_percent": 0,
+            "retryable": false,
+            "status": "completed",
+            "status_changed_at": "2026-11-01 08:03:00",
+            "status_label": "completed",
+            "task_id": "ct-completed-empty",
+            "task_type": "skin_diary",
+            "title": "肌肤日记",
+            "updated_at": "2026-11-01 08:03:00"
+          },
+          {
+            "card": {
+              "body": "本周肤况稳定",
+              "card_id": "card-completed",
+              "card_kind": "result",
+              "primary_action": {
+                "action_type": "view_result",
+                "label": "查看",
+                "task_id": "ct-completed"
+              },
+              "result": {
+                "content_id": "content-1",
+                "detail_url": "/pages/skin-diary/index?id=content-1",
+                "result_id": "result-1"
+              },
+              "schema_version": "1",
+              "source_kind": "skin_diary",
+              "task": {
+                "status": "completed",
+                "task_id": "ct-completed"
+              },
+              "title": "肌肤日记",
+              "variant": "result_collapsed"
+            },
+            "content_id": "content-1",
+            "created_at": "2026-11-01 08:02:00",
+            "message": "本周肤况稳定",
+            "progress_percent": 100,
+            "render_view_id": "rv-1",
+            "retryable": false,
+            "status": "completed",
+            "status_changed_at": "2026-11-01 08:02:00",
+            "status_label": "completed",
+            "task_id": "ct-completed",
+            "task_type": "skin_diary",
+            "title": "肌肤日记",
+            "updated_at": "2026-11-01 08:02:00"
+          },
+          {
+            "card": {
+              "body": "正在检索资料",
+              "card_id": "card-progress",
+              "card_kind": "task",
+              "primary_action": {
+                "action_type": "view_progress",
+                "label": "查看进度",
+                "task_id": "ct-progress"
+              },
+              "schema_version": "1",
+              "secondary_action": {
+                "action_type": "cancel",
+                "label": "取消",
+                "task_id": "ct-progress"
+              },
+              "source_kind": "deep_report",
+              "task": {
+                "progress_percent": 40,
+                "retryable": false,
+                "status": "active",
+                "task_id": "ct-progress"
+              },
+              "title": "深度报告",
+              "variant": "default"
+            },
+            "created_at": "2026-11-01 08:01:00",
+            "progress_percent": 40,
+            "retryable": false,
+            "stage": "searching_sources",
+            "stage_label": "searching sources",
+            "status": "progress",
+            "status_changed_at": "2026-11-01 08:01:00",
+            "status_label": "progress",
+            "task_id": "ct-progress",
+            "task_type": "deep_report",
+            "title": "深度报告",
+            "trace_id": "trace-progress",
+            "updated_at": "2026-11-01 08:01:00"
+          },
+          {
+            "created_at": "2026-11-01 08:00:00",
+            "progress_percent": 0,
+            "retryable": false,
+            "status": "requested",
+            "status_changed_at": "2026-11-01 08:00:00",
+            "status_label": "requested",
+            "task_id": "ct-requested",
+            "task_type": "analyze_skin",
+            "title": "测肤",
+            "updated_at": "2026-11-01 08:00:00"
+          }
+        ],
+        "total": 9
+      },
+      "message": "操作成功",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "list second page",
+    "method": "GET",
+    "path": "/api/mojing/tasks?limit=3\u0026offset=3",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "limit": 3,
+        "offset": 3,
+        "tasks": [
+          {
+            "created_at": "2026-11-01 08:05:00",
+            "failure_code": "SKIN_ANALYSIS_UNAVAILABLE",
+            "failure_message": "测肤失败",
+            "message": "测肤失败",
+            "progress_percent": 0,
+            "retryable": false,
+            "status": "failed",
+            "status_changed_at": "2026-11-01 08:05:00",
+            "status_label": "failed",
+            "task_id": "ct-failed-final",
+            "task_type": "analyze_skin",
+            "updated_at": "2026-11-01 08:05:00"
+          },
+          {
+            "card": {
+              "body": "深度报告失败",
+              "card_id": "card-failed",
+              "card_kind": "task",
+              "primary_action": {
+                "action_type": "retry",
+                "label": "重试",
+                "task_id": "ct-failed"
+              },
+              "schema_version": "1",
+              "secondary_action": {
+                "action_type": "dismiss",
+                "label": "关掉",
+                "task_id": "ct-failed"
+              },
+              "source_kind": "deep_report",
+              "task": {
+                "progress_percent": 0,
+                "retryable": true,
+                "status": "failed",
+                "task_id": "ct-failed"
+              },
+              "title": "深度报告",
+              "variant": "default"
+            },
+            "created_at": "2026-11-01 08:04:00",
+            "failure_code": "UPSTREAM",
+            "failure_message": "深度报告失败",
+            "message": "深度报告失败",
+            "progress_percent": 0,
+            "retryable": true,
+            "status": "failed",
+            "status_changed_at": "2026-11-01 08:04:00",
+            "status_label": "failed",
+            "task_id": "ct-failed",
+            "task_type": "deep_report",
+            "updated_at": "2026-11-01 08:04:00"
+          },
+          {
+            "created_at": "2026-11-01 08:03:00",
+            "progress_percent": 0,
+            "retryable": false,
+            "status": "completed",
+            "status_changed_at": "2026-11-01 08:03:00",
+            "status_label": "completed",
+            "task_id": "ct-completed-empty",
+            "task_type": "skin_diary",
+            "title": "肌肤日记",
+            "updated_at": "2026-11-01 08:03:00"
+          }
+        ],
+        "total": 9
+      },
+      "message": "操作成功",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "list limit clamps",
+    "method": "GET",
+    "path": "/api/mojing/tasks?limit=500\u0026offset=-4",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "limit": 100,
+        "offset": 0,
+        "tasks": [
+          {
+            "created_at": "2026-11-01 08:08:00",
+            "progress_percent": 0,
+            "retryable": false,
+            "status": "accepted",
+            "status_changed_at": "2026-11-01 08:08:00",
+            "status_label": "accepted",
+            "task_id": "ct-legacy-deep",
+            "task_type": "deep_research",
+            "updated_at": "2026-11-01 08:08:00"
+          },
+          {
+            "card_dismissed": true,
+            "created_at": "2026-11-01 08:07:00",
+            "failure_message": "深度报告失败",
+            "message": "深度报告失败",
+            "progress_percent": 0,
+            "retryable": false,
+            "status": "failed",
+            "status_changed_at": "2026-11-01 08:07:00",
+            "status_label": "failed",
+            "task_id": "ct-dismissed",
+            "task_type": "deep_report",
+            "updated_at": "2026-11-01 08:07:00"
+          },
+          {
+            "created_at": "2026-11-01 08:06:00",
+            "progress_percent": 0,
+            "retryable": true,
+            "status": "cancelled",
+            "status_changed_at": "2026-11-01 08:06:00",
+            "status_label": "cancelled",
+            "task_id": "ct-cancelled",
+            "task_type": "skincare_cabinet",
+            "updated_at": "2026-11-01 08:06:00"
+          },
+          {
+            "created_at": "2026-11-01 08:05:00",
+            "failure_code": "SKIN_ANALYSIS_UNAVAILABLE",
+            "failure_message": "测肤失败",
+            "message": "测肤失败",
+            "progress_percent": 0,
+            "retryable": false,
+            "status": "failed",
+            "status_changed_at": "2026-11-01 08:05:00",
+            "status_label": "failed",
+            "task_id": "ct-failed-final",
+            "task_type": "analyze_skin",
+            "updated_at": "2026-11-01 08:05:00"
+          },
+          {
+            "card": {
+              "body": "深度报告失败",
+              "card_id": "card-failed",
+              "card_kind": "task",
+              "primary_action": {
+                "action_type": "retry",
+                "label": "重试",
+                "task_id": "ct-failed"
+              },
+              "schema_version": "1",
+              "secondary_action": {
+                "action_type": "dismiss",
+                "label": "关掉",
+                "task_id": "ct-failed"
+              },
+              "source_kind": "deep_report",
+              "task": {
+                "progress_percent": 0,
+                "retryable": true,
+                "status": "failed",
+                "task_id": "ct-failed"
+              },
+              "title": "深度报告",
+              "variant": "default"
+            },
+            "created_at": "2026-11-01 08:04:00",
+            "failure_code": "UPSTREAM",
+            "failure_message": "深度报告失败",
+            "message": "深度报告失败",
+            "progress_percent": 0,
+            "retryable": true,
+            "status": "failed",
+            "status_changed_at": "2026-11-01 08:04:00",
+            "status_label": "failed",
+            "task_id": "ct-failed",
+            "task_type": "deep_report",
+            "updated_at": "2026-11-01 08:04:00"
+          },
+          {
+            "created_at": "2026-11-01 08:03:00",
+            "progress_percent": 0,
+            "retryable": false,
+            "status": "completed",
+            "status_changed_at": "2026-11-01 08:03:00",
+            "status_label": "completed",
+            "task_id": "ct-completed-empty",
+            "task_type": "skin_diary",
+            "title": "肌肤日记",
+            "updated_at": "2026-11-01 08:03:00"
+          },
+          {
+            "card": {
+              "body": "本周肤况稳定",
+              "card_id": "card-completed",
+              "card_kind": "result",
+              "primary_action": {
+                "action_type": "view_result",
+                "label": "查看",
+                "task_id": "ct-completed"
+              },
+              "result": {
+                "content_id": "content-1",
+                "detail_url": "/pages/skin-diary/index?id=content-1",
+                "result_id": "result-1"
+              },
+              "schema_version": "1",
+              "source_kind": "skin_diary",
+              "task": {
+                "status": "completed",
+                "task_id": "ct-completed"
+              },
+              "title": "肌肤日记",
+              "variant": "result_collapsed"
+            },
+            "content_id": "content-1",
+            "created_at": "2026-11-01 08:02:00",
+            "message": "本周肤况稳定",
+            "progress_percent": 100,
+            "render_view_id": "rv-1",
+            "retryable": false,
+            "status": "completed",
+            "status_changed_at": "2026-11-01 08:02:00",
+            "status_label": "completed",
+            "task_id": "ct-completed",
+            "task_type": "skin_diary",
+            "title": "肌肤日记",
+            "updated_at": "2026-11-01 08:02:00"
+          },
+          {
+            "card": {
+              "body": "正在检索资料",
+              "card_id": "card-progress",
+              "card_kind": "task",
+              "primary_action": {
+                "action_type": "view_progress",
+                "label": "查看进度",
+                "task_id": "ct-progress"
+              },
+              "schema_version": "1",
+              "secondary_action": {
+                "action_type": "cancel",
+                "label": "取消",
+                "task_id": "ct-progress"
+              },
+              "source_kind": "deep_report",
+              "task": {
+                "progress_percent": 40,
+                "retryable": false,
+                "status": "active",
+                "task_id": "ct-progress"
+              },
+              "title": "深度报告",
+              "variant": "default"
+            },
+            "created_at": "2026-11-01 08:01:00",
+            "progress_percent": 40,
+            "retryable": false,
+            "stage": "searching_sources",
+            "stage_label": "searching sources",
+            "status": "progress",
+            "status_changed_at": "2026-11-01 08:01:00",
+            "status_label": "progress",
+            "task_id": "ct-progress",
+            "task_type": "deep_report",
+            "title": "深度报告",
+            "trace_id": "trace-progress",
+            "updated_at": "2026-11-01 08:01:00"
+          },
+          {
+            "created_at": "2026-11-01 08:00:00",
+            "progress_percent": 0,
+            "retryable": false,
+            "status": "requested",
+            "status_changed_at": "2026-11-01 08:00:00",
+            "status_label": "requested",
+            "task_id": "ct-requested",
+            "task_type": "analyze_skin",
+            "title": "测肤",
+            "updated_at": "2026-11-01 08:00:00"
+          }
+        ],
+        "total": 9
+      },
+      "message": "操作成功",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "list deep report includes legacy type",
+    "method": "GET",
+    "path": "/api/mojing/tasks?task_type=deep_report",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "limit": 20,
+        "offset": 0,
+        "tasks": [
+          {
+            "created_at": "2026-11-01 08:08:00",
+            "progress_percent": 0,
+            "retryable": false,
+            "status": "accepted",
+            "status_changed_at": "2026-11-01 08:08:00",
+            "status_label": "accepted",
+            "task_id": "ct-legacy-deep",
+            "task_type": "deep_research",
+            "updated_at": "2026-11-01 08:08:00"
+          },
+          {
+            "card_dismissed": true,
+            "created_at": "2026-11-01 08:07:00",
+            "failure_message": "深度报告失败",
+            "message": "深度报告失败",
+            "progress_percent": 0,
+            "retryable": false,
+            "status": "failed",
+            "status_changed_at": "2026-11-01 08:07:00",
+            "status_label": "failed",
+            "task_id": "ct-dismissed",
+            "task_type": "deep_report",
+            "updated_at": "2026-11-01 08:07:00"
+          },
+          {
+            "card": {
+              "body": "深度报告失败",
+              "card_id": "card-failed",
+              "card_kind": "task",
+              "primary_action": {
+                "action_type": "retry",
+                "label": "重试",
+                "task_id": "ct-failed"
+              },
+              "schema_version": "1",
+              "secondary_action": {
+                "action_type": "dismiss",
+                "label": "关掉",
+                "task_id": "ct-failed"
+              },
+              "source_kind": "deep_report",
+              "task": {
+                "progress_percent": 0,
+                "retryable": true,
+                "status": "failed",
+                "task_id": "ct-failed"
+              },
+              "title": "深度报告",
+              "variant": "default"
+            },
+            "created_at": "2026-11-01 08:04:00",
+            "failure_code": "UPSTREAM",
+            "failure_message": "深度报告失败",
+            "message": "深度报告失败",
+            "progress_percent": 0,
+            "retryable": true,
+            "status": "failed",
+            "status_changed_at": "2026-11-01 08:04:00",
+            "status_label": "failed",
+            "task_id": "ct-failed",
+            "task_type": "deep_report",
+            "updated_at": "2026-11-01 08:04:00"
+          },
+          {
+            "card": {
+              "body": "正在检索资料",
+              "card_id": "card-progress",
+              "card_kind": "task",
+              "primary_action": {
+                "action_type": "view_progress",
+                "label": "查看进度",
+                "task_id": "ct-progress"
+              },
+              "schema_version": "1",
+              "secondary_action": {
+                "action_type": "cancel",
+                "label": "取消",
+                "task_id": "ct-progress"
+              },
+              "source_kind": "deep_report",
+              "task": {
+                "progress_percent": 40,
+                "retryable": false,
+                "status": "active",
+                "task_id": "ct-progress"
+              },
+              "title": "深度报告",
+              "variant": "default"
+            },
+            "created_at": "2026-11-01 08:01:00",
+            "progress_percent": 40,
+            "retryable": false,
+            "stage": "searching_sources",
+            "stage_label": "searching sources",
+            "status": "progress",
+            "status_changed_at": "2026-11-01 08:01:00",
+            "status_label": "progress",
+            "task_id": "ct-progress",
+            "task_type": "deep_report",
+            "title": "深度报告",
+            "trace_id": "trace-progress",
+            "updated_at": "2026-11-01 08:01:00"
+          }
+        ],
+        "total": 4
+      },
+      "message": "操作成功",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "list by status",
+    "method": "GET",
+    "path": "/api/mojing/tasks?status=failed",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "limit": 20,
+        "offset": 0,
+        "tasks": [
+          {
+            "card_dismissed": true,
+            "created_at": "2026-11-01 08:07:00",
+            "failure_message": "深度报告失败",
+            "message": "深度报告失败",
+            "progress_percent": 0,
+            "retryable": false,
+            "status": "failed",
+            "status_changed_at": "2026-11-01 08:07:00",
+            "status_label": "failed",
+            "task_id": "ct-dismissed",
+            "task_type": "deep_report",
+            "updated_at": "2026-11-01 08:07:00"
+          },
+          {
+            "created_at": "2026-11-01 08:05:00",
+            "failure_code": "SKIN_ANALYSIS_UNAVAILABLE",
+            "failure_message": "测肤失败",
+            "message": "测肤失败",
+            "progress_percent": 0,
+            "retryable": false,
+            "status": "failed",
+            "status_changed_at": "2026-11-01 08:05:00",
+            "status_label": "failed",
+            "task_id": "ct-failed-final",
+            "task_type": "analyze_skin",
+            "updated_at": "2026-11-01 08:05:00"
+          },
+          {
+            "card": {
+              "body": "深度报告失败",
+              "card_id": "card-failed",
+              "card_kind": "task",
+              "primary_action": {
+                "action_type": "retry",
+                "label": "重试",
+                "task_id": "ct-failed"
+              },
+              "schema_version": "1",
+              "secondary_action": {
+                "action_type": "dismiss",
+                "label": "关掉",
+                "task_id": "ct-failed"
+              },
+              "source_kind": "deep_report",
+              "task": {
+                "progress_percent": 0,
+                "retryable": true,
+                "status": "failed",
+                "task_id": "ct-failed"
+              },
+              "title": "深度报告",
+              "variant": "default"
+            },
+            "created_at": "2026-11-01 08:04:00",
+            "failure_code": "UPSTREAM",
+            "failure_message": "深度报告失败",
+            "message": "深度报告失败",
+            "progress_percent": 0,
+            "retryable": true,
+            "status": "failed",
+            "status_changed_at": "2026-11-01 08:04:00",
+            "status_label": "failed",
+            "task_id": "ct-failed",
+            "task_type": "deep_report",
+            "updated_at": "2026-11-01 08:04:00"
+          }
+        ],
+        "total": 3
+      },
+      "message": "操作成功",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "list other user",
+    "method": "GET",
+    "path": "/api/mojing/tasks",
+    "token": "b",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "limit": 20,
+        "offset": 0,
+        "tasks": [
+          {
+            "created_at": "2026-11-01 08:10:00",
+            "progress_percent": 0,
+            "retryable": false,
+            "status": "requested",
+            "status_changed_at": "2026-11-01 08:10:00",
+            "status_label": "requested",
+            "task_id": "ct-other-user",
+            "task_type": "skin_diary",
+            "updated_at": "2026-11-01 08:10:00"
+          }
+        ],
+        "total": 1
+      },
+      "message": "操作成功",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "detail progress",
+    "method": "GET",
+    "path": "/api/mojing/tasks/ct-progress",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "task": {
+          "card": {
+            "body": "正在检索资料",
+            "card_id": "card-progress",
+            "card_kind": "task",
+            "primary_action": {
+              "action_type": "view_progress",
+              "label": "查看进度",
+              "task_id": "ct-progress"
+            },
+            "schema_version": "1",
+            "secondary_action": {
+              "action_type": "cancel",
+              "label": "取消",
+              "task_id": "ct-progress"
+            },
+            "source_kind": "deep_report",
+            "task": {
+              "progress_percent": 40,
+              "retryable": false,
+              "status": "active",
+              "task_id": "ct-progress"
+            },
+            "title": "深度报告",
+            "variant": "default"
+          },
+          "created_at": "2026-11-01 08:01:00",
+          "progress_percent": 40,
+          "retryable": false,
+          "stage": "searching_sources",
+          "stage_label": "searching sources",
+          "status": "progress",
+          "status_changed_at": "2026-11-01 08:01:00",
+          "status_label": "progress",
+          "task_id": "ct-progress",
+          "task_type": "deep_report",
+          "title": "深度报告",
+          "trace_id": "trace-progress",
+          "updated_at": "2026-11-01 08:01:00"
+        }
+      },
+      "message": "操作成功",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "detail dismissed hides card",
+    "method": "GET",
+    "path": "/api/mojing/tasks/ct-dismissed",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "task": {
+          "card_dismissed": true,
+          "created_at": "2026-11-01 08:07:00",
+          "failure_message": "深度报告失败",
+          "message": "深度报告失败",
+          "progress_percent": 0,
+          "retryable": false,
+          "status": "failed",
+          "status_changed_at": "2026-11-01 08:07:00",
+          "status_label": "failed",
+          "task_id": "ct-dismissed",
+          "task_type": "deep_report",
+          "updated_at": "2026-11-01 08:07:00"
+        }
+      },
+      "message": "操作成功",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "detail deleted",
+    "method": "GET",
+    "path": "/api/mojing/tasks/ct-deleted",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 65,
+      "message": "TASK_NOT_FOUND",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "detail of another user",
+    "method": "GET",
+    "path": "/api/mojing/tasks/ct-other-user",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 65,
+      "message": "TASK_NOT_FOUND",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "detail unknown",
+    "method": "GET",
+    "path": "/api/mojing/tasks/nope",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 65,
+      "message": "TASK_NOT_FOUND",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "result completed",
+    "method": "GET",
+    "path": "/api/mojing/tasks/ct-completed/result",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "result": {
+          "card": {
+            "body": "本周肤况稳定",
+            "card_id": "card-completed",
+            "card_kind": "result",
+            "primary_action": {
+              "action_type": "view_result",
+              "label": "查看",
+              "task_id": "ct-completed"
+            },
+            "result": {
+              "content_id": "content-1",
+              "detail_url": "/pages/skin-diary/index?id=content-1",
+              "result_id": "result-1"
+            },
+            "schema_version": "1",
+            "source_kind": "skin_diary",
+            "task": {
+              "status": "completed",
+              "task_id": "ct-completed"
+            },
+            "title": "肌肤日记",
+            "variant": "result_collapsed"
+          },
+          "content_id": "content-1",
+          "detail_url": "/pages/skin-diary/index?id=content-1",
+          "render_view_id": "rv-1",
+          "summary": "本周肤况稳定",
+          "task_id": "ct-completed",
+          "title": "肌肤日记"
+        }
+      },
+      "message": "操作成功",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "result marks read once",
+    "method": "GET",
+    "path": "/api/mojing/tasks/ct-completed/result",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "result": {
+          "card": {
+            "body": "本周肤况稳定",
+            "card_id": "card-completed",
+            "card_kind": "result",
+            "primary_action": {
+              "action_type": "view_result",
+              "label": "查看",
+              "task_id": "ct-completed"
+            },
+            "result": {
+              "content_id": "content-1",
+              "detail_url": "/pages/skin-diary/index?id=content-1",
+              "result_id": "result-1"
+            },
+            "schema_version": "1",
+            "source_kind": "skin_diary",
+            "task": {
+              "status": "completed",
+              "task_id": "ct-completed"
+            },
+            "title": "肌肤日记",
+            "variant": "result_collapsed"
+          },
+          "content_id": "content-1",
+          "detail_url": "/pages/skin-diary/index?id=content-1",
+          "render_view_id": "rv-1",
+          "summary": "本周肤况稳定",
+          "task_id": "ct-completed",
+          "title": "肌肤日记"
+        }
+      },
+      "message": "操作成功",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "result without content",
+    "method": "GET",
+    "path": "/api/mojing/tasks/ct-completed-empty/result",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 300,
+      "message": "TASK_RESULT_NOT_READY",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "result of running task",
+    "method": "GET",
+    "path": "/api/mojing/tasks/ct-progress/result",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 300,
+      "message": "TASK_NOT_COMPLETED",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "result of failed task",
+    "method": "GET",
+    "path": "/api/mojing/tasks/ct-failed/result",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 300,
+      "message": "深度报告失败",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "result of cancelled task without message",
+    "method": "GET",
+    "path": "/api/mojing/tasks/ct-cancelled/result",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 300,
+      "message": "TASK_FAILED",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "action without token",
+    "method": "POST",
+    "path": "/api/mojing/tasks/ct-failed/retry",
+    "body": "{\"idempotency_key\":\"k1\"}",
+    "status": 200,
+    "response": {
+      "code": 61,
+      "message": "AUTH_TOKEN_REQUIRED",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "action unknown verb",
+    "method": "POST",
+    "path": "/api/mojing/tasks/ct-failed/explode",
+    "token": "a",
+    "body": "{\"idempotency_key\":\"k1\"}",
+    "status": 200,
+    "response": {
+      "code": 51,
+      "message": "The action value `explode` is not in acceptable range: retry,cancel,dismiss",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "action without key",
+    "method": "POST",
+    "path": "/api/mojing/tasks/ct-failed/retry",
+    "token": "a",
+    "body": "{}",
+    "status": 200,
+    "response": {
+      "code": 51,
+      "message": "The idempotency_key field is required",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "action key too long",
+    "method": "POST",
+    "path": "/api/mojing/tasks/ct-failed/retry",
+    "token": "a",
+    "body": "{\"idempotency_key\":\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\"}",
+    "status": 200,
+    "response": {
+      "code": 51,
+      "message": "The idempotency_key value `kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk` length must be equal or lesser than 200",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "retry running task",
+    "method": "POST",
+    "path": "/api/mojing/tasks/ct-progress/retry",
+    "token": "a",
+    "body": "{\"idempotency_key\":\"k2\"}",
+    "status": 200,
+    "response": {
+      "code": 300,
+      "message": "TASK_NOT_RETRYABLE",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "retry non-retryable failure",
+    "method": "POST",
+    "path": "/api/mojing/tasks/ct-failed-final/retry",
+    "token": "a",
+    "body": "{\"idempotency_key\":\"k3\"}",
+    "status": 200,
+    "response": {
+      "code": 300,
+      "message": "TASK_NOT_RETRYABLE",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "cancel completed task",
+    "method": "POST",
+    "path": "/api/mojing/tasks/ct-completed/cancel",
+    "token": "a",
+    "body": "{\"idempotency_key\":\"k4\"}",
+    "status": 200,
+    "response": {
+      "code": 300,
+      "message": "TASK_ALREADY_COMPLETED",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "dismiss running task",
+    "method": "POST",
+    "path": "/api/mojing/tasks/ct-requested/dismiss",
+    "token": "a",
+    "body": "{\"idempotency_key\":\"k5\"}",
+    "status": 200,
+    "response": {
+      "code": 300,
+      "message": "TASK_NOT_DISMISSABLE",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "action on another user's task",
+    "method": "POST",
+    "path": "/api/mojing/tasks/ct-other-user/cancel",
+    "token": "a",
+    "body": "{\"idempotency_key\":\"k6\"}",
+    "status": 200,
+    "response": {
+      "code": 65,
+      "message": "TASK_NOT_FOUND",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "retry failed task",
+    "method": "POST",
+    "path": "/api/mojing/tasks/ct-failed/retry",
+    "token": "a",
+    "body": "{\"idempotency_key\":\"k7\"}",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "status": "requested",
+        "task_id": "ct-failed-retry"
+      },
+      "message": "操作成功",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "retry created follow-up row",
+    "method": "GET",
+    "path": "/api/mojing/tasks/ct-failed-retry",
+    "token": "a",
+    "ignore": [
+      "created_at",
+      "updated_at",
+      "status_changed_at"
+    ],
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "task": {
+          "created_at": "\u003cignored\u003e",
+          "progress_percent": 0,
+          "retryable": true,
+          "status": "requested",
+          "status_changed_at": "\u003cignored\u003e",
+          "status_label": "requested",
+          "task_id": "ct-failed-retry",
+          "task_type": "deep_report",
+          "updated_at": "\u003cignored\u003e"
+        }
+      },
+      "message": "操作成功",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "retry again is idempotent on the row",
+    "method": "POST",
+    "path": "/api/mojing/tasks/ct-failed/retry",
+    "token": "a",
+    "body": "{\"idempotency_key\":\"k7\"}",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "status": "requested",
+        "task_id": "ct-failed-retry"
+      },
+      "message": "操作成功",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "dismiss failed task",
+    "method": "POST",
+    "path": "/api/mojing/tasks/ct-failed/dismiss",
+    "token": "a",
+    "body": "{\"idempotency_key\":\"k8\"}",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "status": "failed",
+        "task_id": "ct-failed"
+      },
+      "message": "操作成功",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "dismissed failed task detail",
+    "method": "GET",
+    "path": "/api/mojing/tasks/ct-failed",
+    "token": "a",
+    "ignore": [
+      "created_at",
+      "updated_at",
+      "status_changed_at"
+    ],
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "task": {
+          "card_dismissed": true,
+          "created_at": "\u003cignored\u003e",
+          "failure_code": "UPSTREAM",
+          "failure_message": "深度报告失败",
+          "message": "深度报告失败",
+          "progress_percent": 0,
+          "retryable": true,
+          "status": "failed",
+          "status_changed_at": "\u003cignored\u003e",
+          "status_label": "failed",
+          "task_id": "ct-failed",
+          "task_type": "deep_report",
+          "updated_at": "\u003cignored\u003e"
+        }
+      },
+      "message": "操作成功",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "cancel running task",
+    "method": "POST",
+    "path": "/api/mojing/tasks/ct-progress/cancel",
+    "token": "a",
+    "body": "{\"idempotency_key\":\"k9\"}",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "status": "cancelled",
+        "task_id": "ct-progress"
+      },
+      "message": "操作成功",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "cancelled task detail",
+    "method": "GET",
+    "path": "/api/mojing/tasks/ct-progress",
+    "token": "a",
+    "ignore": [
+      "created_at",
+      "updated_at",
+      "status_changed_at"
+    ],
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "task": {
+          "card_dismissed": true,
+          "created_at": "\u003cignored\u003e",
+          "progress_percent": 40,
+          "retryable": true,
+          "stage": "searching_sources",
+          "stage_label": "searching sources",
+          "status": "cancelled",
+          "status_changed_at": "\u003cignored\u003e",
+          "status_label": "cancelled",
+          "task_id": "ct-progress",
+          "task_type": "deep_report",
+          "title": "深度报告",
+          "trace_id": "trace-progress",
+          "updated_at": "\u003cignored\u003e"
+        }
+      },
+      "message": "操作成功",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "list after actions",
+    "method": "GET",
+    "path": "/api/mojing/tasks?limit=100",
+    "token": "a",
+    "ignore": [
+      "created_at",
+      "updated_at",
+      "status_changed_at"
+    ],
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "limit": 100,
+        "offset": 0,
+        "tasks": [
+          {
+            "card_dismissed": true,
+            "created_at": "\u003cignored\u003e",
+            "progress_percent": 40,
+            "retryable": true,
+            "stage": "searching_sources",
+            "stage_label": "searching sources",
+            "status": "cancelled",
+            "status_changed_at": "\u003cignored\u003e",
+            "status_label": "cancelled",
+            "task_id": "ct-progress",
+            "task_type": "deep_report",
+            "title": "深度报告",
+            "trace_id": "trace-progress",
+            "updated_at": "\u003cignored\u003e"
+          },
+          {
+            "card_dismissed": true,
+            "created_at": "\u003cignored\u003e",
+            "failure_code": "UPSTREAM",
+            "failure_message": "深度报告失败",
+            "message": "深度报告失败",
+            "progress_percent": 0,
+            "retryable": true,
+            "status": "failed",
+            "status_changed_at": "\u003cignored\u003e",
+            "status_label": "failed",
+            "task_id": "ct-failed",
+            "task_type": "deep_report",
+            "updated_at": "\u003cignored\u003e"
+          },
+          {
+            "created_at": "\u003cignored\u003e",
+            "progress_percent": 0,
+            "retryable": true,
+            "status": "requested",
+            "status_changed_at": "\u003cignored\u003e",
+            "status_label": "requested",
+            "task_id": "ct-failed-retry",
+            "task_type": "deep_report",
+            "updated_at": "\u003cignored\u003e"
+          },
+          {
+            "created_at": "\u003cignored\u003e",
+            "progress_percent": 0,
+            "retryable": false,
+            "status": "accepted",
+            "status_changed_at": "\u003cignored\u003e",
+            "status_label": "accepted",
+            "task_id": "ct-legacy-deep",
+            "task_type": "deep_research",
+            "updated_at": "\u003cignored\u003e"
+          },
+          {
+            "card_dismissed": true,
+            "created_at": "\u003cignored\u003e",
+            "failure_message": "深度报告失败",
+            "message": "深度报告失败",
+            "progress_percent": 0,
+            "retryable": false,
+            "status": "failed",
+            "status_changed_at": "\u003cignored\u003e",
+            "status_label": "failed",
+            "task_id": "ct-dismissed",
+            "task_type": "deep_report",
+            "updated_at": "\u003cignored\u003e"
+          },
+          {
+            "created_at": "\u003cignored\u003e",
+            "progress_percent": 0,
+            "retryable": true,
+            "status": "cancelled",
+            "status_changed_at": "\u003cignored\u003e",
+            "status_label": "cancelled",
+            "task_id": "ct-cancelled",
+            "task_type": "skincare_cabinet",
+            "updated_at": "\u003cignored\u003e"
+          },
+          {
+            "created_at": "\u003cignored\u003e",
+            "failure_code": "SKIN_ANALYSIS_UNAVAILABLE",
+            "failure_message": "测肤失败",
+            "message": "测肤失败",
+            "progress_percent": 0,
+            "retryable": false,
+            "status": "failed",
+            "status_changed_at": "\u003cignored\u003e",
+            "status_label": "failed",
+            "task_id": "ct-failed-final",
+            "task_type": "analyze_skin",
+            "updated_at": "\u003cignored\u003e"
+          },
+          {
+            "created_at": "\u003cignored\u003e",
+            "progress_percent": 0,
+            "retryable": false,
+            "status": "completed",
+            "status_changed_at": "\u003cignored\u003e",
+            "status_label": "completed",
+            "task_id": "ct-completed-empty",
+            "task_type": "skin_diary",
+            "title": "肌肤日记",
+            "updated_at": "\u003cignored\u003e"
+          },
+          {
+            "card": {
+              "body": "本周肤况稳定",
+              "card_id": "card-completed",
+              "card_kind": "result",
+              "primary_action": {
+                "action_type": "view_result",
+                "label": "查看",
+                "task_id": "ct-completed"
+              },
+              "result": {
+                "content_id": "content-1",
+                "detail_url": "/pages/skin-diary/index?id=content-1",
+                "result_id": "result-1"
+              },
+              "schema_version": "1",
+              "source_kind": "skin_diary",
+              "task": {
+                "status": "completed",
+                "task_id": "ct-completed"
+              },
+              "title": "肌肤日记",
+              "variant": "result_collapsed"
+            },
+            "content_id": "content-1",
+            "created_at": "\u003cignored\u003e",
+            "message": "本周肤况稳定",
+            "progress_percent": 100,
+            "render_view_id": "rv-1",
+            "retryable": false,
+            "status": "completed",
+            "status_changed_at": "\u003cignored\u003e",
+            "status_label": "completed",
+            "task_id": "ct-completed",
+            "task_type": "skin_diary",
+            "title": "肌肤日记",
+            "updated_at": "\u003cignored\u003e"
+          },
+          {
+            "created_at": "\u003cignored\u003e",
+            "progress_percent": 0,
+            "retryable": false,
+            "status": "requested",
+            "status_changed_at": "\u003cignored\u003e",
+            "status_label": "requested",
+            "task_id": "ct-requested",
+            "task_type": "analyze_skin",
+            "title": "测肤",
+            "updated_at": "\u003cignored\u003e"
+          }
+        ],
+        "total": 10
+      },
+      "message": "操作成功",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "list query via path value",
+    "method": "GET",
+    "path": "/api/mojing/tasks?limit=abc\u0026status=",
+    "token": "a",
+    "ignore": [
+      "created_at",
+      "updated_at",
+      "status_changed_at"
+    ],
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "limit": 20,
+        "offset": 0,
+        "tasks": [
+          {
+            "card_dismissed": true,
+            "created_at": "\u003cignored\u003e",
+            "progress_percent": 40,
+            "retryable": true,
+            "stage": "searching_sources",
+            "stage_label": "searching sources",
+            "status": "cancelled",
+            "status_changed_at": "\u003cignored\u003e",
+            "status_label": "cancelled",
+            "task_id": "ct-progress",
+            "task_type": "deep_report",
+            "title": "深度报告",
+            "trace_id": "trace-progress",
+            "updated_at": "\u003cignored\u003e"
+          },
+          {
+            "card_dismissed": true,
+            "created_at": "\u003cignored\u003e",
+            "failure_code": "UPSTREAM",
+            "failure_message": "深度报告失败",
+            "message": "深度报告失败",
+            "progress_percent": 0,
+            "retryable": true,
+            "status": "failed",
+            "status_changed_at": "\u003cignored\u003e",
+            "status_label": "failed",
+            "task_id": "ct-failed",
+            "task_type": "deep_report",
+            "updated_at": "\u003cignored\u003e"
+          },
+          {
+            "created_at": "\u003cignored\u003e",
+            "progress_percent": 0,
+            "retryable": true,
+            "status": "requested",
+            "status_changed_at": "\u003cignored\u003e",
+            "status_label": "requested",
+            "task_id": "ct-failed-retry",
+            "task_type": "deep_report",
+            "updated_at": "\u003cignored\u003e"
+          },
+          {
+            "created_at": "\u003cignored\u003e",
+            "progress_percent": 0,
+            "retryable": false,
+            "status": "accepted",
+            "status_changed_at": "\u003cignored\u003e",
+            "status_label": "accepted",
+            "task_id": "ct-legacy-deep",
+            "task_type": "deep_research",
+            "updated_at": "\u003cignored\u003e"
+          },
+          {
+            "card_dismissed": true,
+            "created_at": "\u003cignored\u003e",
+            "failure_message": "深度报告失败",
+            "message": "深度报告失败",
+            "progress_percent": 0,
+            "retryable": false,
+            "status": "failed",
+            "status_changed_at": "\u003cignored\u003e",
+            "status_label": "failed",
+            "task_id": "ct-dismissed",
+            "task_type": "deep_report",
+            "updated_at": "\u003cignored\u003e"
+          },
+          {
+            "created_at": "\u003cignored\u003e",
+            "progress_percent": 0,
+            "retryable": true,
+            "status": "cancelled",
+            "status_changed_at": "\u003cignored\u003e",
+            "status_label": "cancelled",
+            "task_id": "ct-cancelled",
+            "task_type": "skincare_cabinet",
+            "updated_at": "\u003cignored\u003e"
+          },
+          {
+            "created_at": "\u003cignored\u003e",
+            "failure_code": "SKIN_ANALYSIS_UNAVAILABLE",
+            "failure_message": "测肤失败",
+            "message": "测肤失败",
+            "progress_percent": 0,
+            "retryable": false,
+            "status": "failed",
+            "status_changed_at": "\u003cignored\u003e",
+            "status_label": "failed",
+            "task_id": "ct-failed-final",
+            "task_type": "analyze_skin",
+            "updated_at": "\u003cignored\u003e"
+          },
+          {
+            "created_at": "\u003cignored\u003e",
+            "progress_percent": 0,
+            "retryable": false,
+            "status": "completed",
+            "status_changed_at": "\u003cignored\u003e",
+            "status_label": "completed",
+            "task_id": "ct-completed-empty",
+            "task_type": "skin_diary",
+            "title": "肌肤日记",
+            "updated_at": "\u003cignored\u003e"
+          },
+          {
+            "card": {
+              "body": "本周肤况稳定",
+              "card_id": "card-completed",
+              "card_kind": "result",
+              "primary_action": {
+                "action_type": "view_result",
+                "label": "查看",
+                "task_id": "ct-completed"
+              },
+              "result": {
+                "content_id": "content-1",
+                "detail_url": "/pages/skin-diary/index?id=content-1",
+                "result_id": "result-1"
+              },
+              "schema_version": "1",
+              "source_kind": "skin_diary",
+              "task": {
+                "status": "completed",
+                "task_id": "ct-completed"
+              },
+              "title": "肌肤日记",
+              "variant": "result_collapsed"
+            },
+            "content_id": "content-1",
+            "created_at": "\u003cignored\u003e",
+            "message": "本周肤况稳定",
+            "progress_percent": 100,
+            "render_view_id": "rv-1",
+            "retryable": false,
+            "status": "completed",
+            "status_changed_at": "\u003cignored\u003e",
+            "status_label": "completed",
+            "task_id": "ct-completed",
+            "task_type": "skin_diary",
+            "title": "肌肤日记",
+            "updated_at": "\u003cignored\u003e"
+          },
+          {
+            "created_at": "\u003cignored\u003e",
+            "progress_percent": 0,
+            "retryable": false,
+            "status": "requested",
+            "status_changed_at": "\u003cignored\u003e",
+            "status_label": "requested",
+            "task_id": "ct-requested",
+            "task_type": "analyze_skin",
+            "title": "测肤",
+            "updated_at": "\u003cignored\u003e"
+          }
+        ],
+        "total": 10
+      },
+      "message": "操作成功",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  },
+  {
+    "name": "key in query string",
+    "method": "POST",
+    "path": "/api/mojing/tasks/ct-cancelled/dismiss?idempotency_key=k10",
+    "token": "a",
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "status": "cancelled",
+        "task_id": "ct-cancelled"
+      },
+      "message": "操作成功",
+      "timestamp": "\u003ctimestamp\u003e",
+      "traceID": "\u003ctraceID\u003e"
+    }
+  }
+]
