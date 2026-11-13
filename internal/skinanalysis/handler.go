@@ -36,17 +36,23 @@ func (h *Handler) Register(g *gin.RouterGroup) {
 	g.GET("/skin-analyses/:analysis_id", h.detail)
 }
 
-// byRequest validates the query before authenticating, in field order, with
-// GoFrame's messages.
+type byRequestQuery struct {
+	TaskID    string `form:"task_id" binding:"required"`
+	SessionID string `form:"session_id" binding:"required"`
+	MessageID string `form:"message_id" binding:"required"`
+}
+
+// byRequest validates the query before authenticating, as GoFrame did.
 func (h *Handler) byRequest(c *gin.Context) {
-	q := url.Values{}
-	for _, name := range []string{"task_id", "session_id", "message_id"} {
-		v := c.Query(name)
-		if v == "" {
-			httpx.AppJSON(c, nil, httpx.Validation("The "+name+" field is required"))
-			return
-		}
-		q.Set(name, strings.TrimSpace(v))
+	var req byRequestQuery
+	if err := httpx.Bind(c, &req); err != nil {
+		httpx.AppJSON(c, nil, err)
+		return
+	}
+	q := url.Values{
+		"task_id":    {strings.TrimSpace(req.TaskID)},
+		"session_id": {strings.TrimSpace(req.SessionID)},
+		"message_id": {strings.TrimSpace(req.MessageID)},
 	}
 	h.serve(c, nil, func(ctx context.Context, userID string) (*content, error) {
 		q.Set("user_id", userID)

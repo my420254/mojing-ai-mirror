@@ -2,14 +2,11 @@ package tasks
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -145,21 +142,19 @@ func (s *Service) find(ctx context.Context, userID, taskID string) (record, erro
 	return r, err
 }
 
-// action validates before authenticating, in field order, with GoFrame's
-// messages: the mini program shows these texts as they are.
+// actionRequest is HotGo's TaskActionReq. The key may come in the JSON body
+// or the query string.
+type actionRequest struct {
+	TaskID string `uri:"task_id"`
+	Action string `uri:"action" binding:"oneof=retry cancel dismiss"`
+	Key    string `json:"idempotency_key" form:"idempotency_key" binding:"required,max=200"`
+}
+
+// action validates the request before authenticating, as GoFrame did.
 func (s *Service) action(c *gin.Context) {
-	action := c.Param("action")
-	if action != "retry" && action != "cancel" && action != "dismiss" {
-		httpx.AppJSON(c, nil, httpx.Validation("The action value `"+action+"` is not in acceptable range: retry,cancel,dismiss"))
-		return
-	}
-	key := idempotencyKey(c)
-	if key == "" {
-		httpx.AppJSON(c, nil, httpx.Validation("The idempotency_key field is required"))
-		return
-	}
-	if utf8.RuneCountInString(key) > maxKeyLength {
-		httpx.AppJSON(c, nil, httpx.Validation("The idempotency_key value `"+key+"` length must be equal or lesser than 200"))
+	var req actionRequest
+	if err := httpx.Bind(c, &req); err != nil {
+		httpx.AppJSON(c, nil, err)
 		return
 	}
 	user, err := s.user(c)
@@ -167,18 +162,19 @@ func (s *Service) action(c *gin.Context) {
 		httpx.AppJSON(c, nil, err)
 		return
 	}
-	if strings.TrimSpace(key) == "" || len(key) > maxKeyLength {
+	// The validator counts runes; the Agent caps the key at 200 bytes and
+	// rejects a blank one.
+	if strings.TrimSpace(req.Key) == "" || len(req.Key) > maxKeyLength {
 		httpx.AppJSON(c, nil, httpx.Business("TASK_ACTION_INVALID"))
 		return
 	}
 	ctx := c.Request.Context()
-	taskID := strings.TrimSpace(c.Param("task_id"))
-	r, err := s.find(ctx, user.UserID, taskID)
+	r, err := s.find(ctx, user.UserID, req.TaskID)
 	if err != nil {
 		httpx.AppJSON(c, nil, err)
 		return
 	}
-	out, err := s.act(ctx, user.UserID, r, action, key)
+	out, err := s.act(ctx, user.UserID, r, req.Action, req.Key)
 	if err != nil {
 		httpx.AppJSON(c, nil, err)
 		return
@@ -249,21 +245,6 @@ func (s *Service) publish(ctx context.Context, userID, taskID string) {
 	if err := s.push.Publish(ctx, msg); err != nil {
 		s.logger.WarnContext(ctx, "task.changed publish failed", "task_id", taskID, "err", err)
 	}
-}
-
-// idempotencyKey reads the JSON body first, then the query string, as
-// GoFrame's request parsing did.
-func idempotencyKey(c *gin.Context) string {
-	var body struct {
-		Key string `json:"idempotency_key"`
-	}
-	if raw, err := io.ReadAll(io.LimitReader(c.Request.Body, 16<<10)); err == nil && len(raw) > 0 {
-		_ = json.Unmarshal(raw, &body)
-	}
-	if body.Key != "" {
-		return body.Key
-	}
-	return c.Query("idempotency_key")
 }
 
 func queryInt(c *gin.Context, name string) int {
