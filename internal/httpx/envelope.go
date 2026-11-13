@@ -46,6 +46,14 @@ func asError(err error) *Error {
 	return Internal("INTERNAL_ERROR")
 }
 
+// ShortCode returns the stable business code for logging and legacy envelopes.
+func ShortCode(err error) string {
+	if err == nil {
+		return ""
+	}
+	return asError(err).Code
+}
+
 // JSON writes HotGo's mojingJSON envelope: {code:"OK",message,data,...} on
 // success and HTTP 400 with {code:<kind>,message:<code>} on failure.
 func JSON(c *gin.Context, data any, err error) {

@@ -2,13 +2,13 @@
 # End-to-end check of the strangler gateway on one throwaway database:
 #   nginx (deploy/gateway) on 127.0.0.1:18080
 #     migrated modules    -> mojing-backend 127.0.0.1:18011
-#     everything else     -> HotGo          127.0.0.1:18000
+#     unmatched paths     -> gateway 404
 # Replays every recorded module through the gateway, then checks that a
 # HotGo route works with the same token, and that trace ids and the upstream
 # header are right. Both servers use the record tool's stubs for the Agent
 # (:18003) and the external services (:18004). Nothing outside this machine
 # is contacted.
-CONTRACT_DB=mojing_gateway . "$(dirname "$0")/contract/hotgo_up.sh"
+SKIP_HOTGO=1 CONTRACT_DB=mojing_gateway . "$(dirname "$0")/contract/hotgo_up.sh"
 
 gw=http://127.0.0.1:18080
 api_log=/tmp/mojing-server-gateway.log
@@ -39,7 +39,7 @@ host_ip=$(docker run --rm nginx:1.27-alpine getent ahostsv4 host.docker.internal
 docker rm -f "$container" >/dev/null 2>&1 || true
 docker run -d --name "$container" -p 127.0.0.1:18080:18080 \
   -v "$PWD/deploy/gateway/default.conf.template:/etc/nginx/templates/default.conf.template:ro" \
-  -e HOTGO_UPSTREAM="$host_ip:18000" -e MOJING_BACKEND_UPSTREAM="$host_ip:18011" -e GATEWAY_LISTEN=18080 \
+  -e MOJING_BACKEND_UPSTREAM="$host_ip:18011" -e GATEWAY_LISTEN=18080 \
   nginx:1.27-alpine >/dev/null
 on_exit 'docker rm -f "$container" >/dev/null 2>&1'
 
@@ -62,7 +62,7 @@ go run ./scripts/contract/record -check -db "$db_url" -hotgo "$gw" -agent 127.0.
 echo "== routing"
 check "tasks list -> mojing-backend"   mojing-backend "$(upstream_of "$gw/api/mojing/tasks")"
 check "task detail -> mojing-backend"  mojing-backend "$(upstream_of "$gw/api/mojing/tasks/ct-requested")"
-check "tasksX is not tasks"        hotgo      "$(upstream_of "$gw/api/mojing/tasksX")"
+check "tasksX unrouted"            404        "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" "$gw/api/mojing/tasksX")"
 check "skin analysis -> mojing-backend" mojing-backend "$(upstream_of "$gw/api/mojing/skin-analyses/sa-1")"
 check "skin diary -> mojing-backend" mojing-backend "$(upstream_of "$gw/api/mojing/skin-diaries/latest")"
 check "deep reports -> mojing-backend" mojing-backend "$(upstream_of "$gw/api/mojing/deep-reports")"
@@ -81,7 +81,7 @@ check "app events batch -> mojing-backend" mojing-backend "$(upstream_of -X POST
 check "chat sessions -> mojing-backend" mojing-backend "$(upstream_of "$gw/api/mojing/chat/sessions")"
 check "messages sync -> mojing-backend" mojing-backend "$(upstream_of -X POST -H 'Content-Type: application/json' -d '{}' "$gw/api/mojing/messages/sync")"
 check "chat sessions auth"         0          "$(code_of "$gw/api/mojing/chat/sessions")"
-check "internal agent -> hotgo"    hotgo      "$(upstream_of -X POST -H 'Content-Type: application/json' -d '{}' "$gw/internal/agent/device-status")"
+check "internal agent -> mojing-backend" mojing-backend "$(upstream_of -X POST -H 'Content-Type: application/json' -d '{}' "$gw/internal/agent/device-status")"
 check "metrics not exposed"        404        "$(curl -s -o /dev/null -w '%{http_code}' "$gw/metrics")"
 
 echo "== trace id"

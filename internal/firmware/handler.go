@@ -81,7 +81,7 @@ func (h *Handler) startOTA(c *gin.Context) {
 		httpx.AppJSON(c, nil, httpx.Business("FIRMWARE_NOT_UPGRADABLE"))
 		return
 	}
-	data, err := h.startOTAForRelease(ctx, deviceID, user.UserID, release, c.GetHeader("X-Trace-Id"))
+	data, err := h.startOTAForRelease(ctx, deviceID, user.UserID, release, c.GetHeader("X-Trace-Id"), "app")
 	httpx.AppJSON(c, data, err)
 }
 
@@ -160,7 +160,7 @@ func (h *Handler) queryLatestRelease(ctx context.Context, hardwareModel, channel
 	return releaseMap(h.cfg, releaseID, hw, ch, versionCode, versionName, artifactKey, artifactAssetID, fileSize, checksumMD5, checksumSHA256, releaseNotes), nil
 }
 
-func (h *Handler) startOTAForRelease(ctx context.Context, deviceID, userID string, release gin.H, traceID string) (gin.H, error) {
+func (h *Handler) startOTAForRelease(ctx context.Context, deviceID, userID string, release gin.H, traceID, source string) (gin.H, error) {
 	var inFlight bool
 	err := h.pool.QueryRow(ctx, `
 		select exists(
@@ -193,7 +193,10 @@ func (h *Handler) startOTAForRelease(ctx context.Context, deviceID, userID strin
 		"file_size":           fileSize,
 	}
 	commandID := fmt.Sprintf("cmd_%s_%d_%s", auth.HashSecret(deviceID)[:12], time.Now().UnixMilli(), strings.ReplaceAll(uuid.NewString(), "-", "")[:8])
-	rec, err := h.devices.CreateCommand(ctx, commandID, deviceID, userID, "app", "firmware_update", params, traceID, true)
+	if source == "" {
+		source = "app"
+	}
+	rec, err := h.devices.CreateCommand(ctx, commandID, deviceID, userID, source, "firmware_update", params, traceID, true)
 	if err != nil {
 		return nil, err
 	}

@@ -275,14 +275,3 @@ func (h *Handler) appendChatMessageFull(
 	}
 	return out, nil
 }
-
-func (h *Handler) appendAgentMessageWithCard(
-	ctx context.Context,
-	userID, sessionID, content, idempotencyKey, sourceType, sourceID, traceID string,
-	messageCard map[string]any,
-) (map[string]any, error) {
-	if sourceType == "business_event" {
-		idempotencyKey = sessionID + ":" + idempotencyKey
-	}
-	return h.appendChatMessageFull(ctx, userID, sessionID, "assistant", "text", content, "", "", "", "", traceID, idempotencyKey, messageCard)
-}

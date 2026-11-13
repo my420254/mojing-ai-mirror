@@ -20,6 +20,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"mojing-backend/internal/agent"
+	"mojing-backend/internal/agentforward"
 	"mojing-backend/internal/auth"
 	"mojing-backend/internal/behavior"
 	"mojing-backend/internal/chat"
@@ -33,12 +34,15 @@ import (
 	"mojing-backend/internal/platform"
 	"mojing-backend/internal/push"
 	"mojing-backend/internal/realtime"
+	"mojing-backend/internal/rtc"
 	"mojing-backend/internal/skinanalysis"
 	"mojing-backend/internal/skincarecabinet"
 	"mojing-backend/internal/skindiary"
 	"mojing-backend/internal/skinphoto"
 	"mojing-backend/internal/tasks"
 	"mojing-backend/internal/upstream"
+	"mojing-backend/internal/vendor"
+	"mojing-backend/internal/volcrtc"
 )
 
 func main() {
@@ -75,7 +79,21 @@ func run(logger *slog.Logger) error {
 
 	engine, groups := httpx.NewEngine(httpx.Deps{Config: cfg, Logger: logger, DB: db, Redis: rdb})
 	devices := device.NewHandler(db)
+	licenses := license.New(db, devices)
+	rtcHandler := rtc.New(db, devices)
+	devices.RegisterInternal(engine, device.InternalDeps{
+		LicenseCredential: func(c *gin.Context, deviceID, provider string) (any, error) {
+			return licenses.LicenseCredential(c.Request.Context(), deviceID, provider)
+		},
+		LicenseActivate: func(c *gin.Context, deviceID, provider string, req map[string]any) (any, error) {
+			return licenses.ActivateLicense(c.Request.Context(), deviceID, provider, req)
+		},
+		RTCCredential: func(c *gin.Context, req map[string]any, meta device.RequestMeta) (any, error) {
+			return rtcHandler.GetCredential(c.Request.Context(), req, meta)
+		},
+	})
 	groups.Agent.POST("/device-status", devices.Status)
+	devices.RegisterAgent(groups.Agent)
 
 	var publisher push.Publisher = &push.LogPublisher{Logger: logger}
 	if cfg.Centrifuge.Enabled {
@@ -91,8 +109,10 @@ func run(logger *slog.Logger) error {
 	app := groups.API.Group("/mojing", authn.Require(httpx.AppJSON))
 	authn.RegisterProtected(app)
 	devices.RegisterApp(app)
-	license.New(db, devices).Register(app)
-	firmware.New(db, devices, cfg).Register(app)
+	licenses.Register(app)
+	fw := firmware.New(db, devices, cfg)
+	fw.Register(app)
+	fw.RegisterPublic(engine)
 	behavior.Register(groups.API.Group("", authn.Require(httpx.AppJSON)), behavior.NewService(db))
 	tasks.New(db, agent.NewClient(cfg.AgentBaseURL, cfg.Auth.AgentProjectionToken),
 		publisher, cfg.Location, logger).Register(app)
@@ -110,9 +130,17 @@ func run(logger *slog.Logger) error {
 		cfg.Location, ext.SkinVault.BaseURL,
 	).Register(app)
 	mediaHandler.Register(app)
+	mediaHandler.RegisterPublic(engine)
 	realtime.New(cfg.Centrifuge).Register(app)
+	realtime.RegisterWebSocketProxy(engine, cfg.Centrifuge)
+	agentforward.New(cfg).Register(engine, cfg.Public.AgentForwardPath)
+	volcrtc.New(db, cfg).Register(engine, cfg.Public.VolcCallbackPath)
+	vendor.New(db, fw, devices, cfg).Register(engine)
 	skinphoto.New(upstream.New("skin_photo_processor", "SKIN_PHOTO", ext.SkinPhotoProcessor.BaseURL, ext.SkinPhotoProcessor.Timeout, logger)).Register(app)
-	chat.New(db, devices, mediaHandler, agent.NewIngressClient(cfg.AgentBaseURL, 10*time.Minute), publisher, logger).Register(app)
+	chatHandler := chat.New(db, devices, mediaHandler, agent.NewIngressClient(cfg.AgentBaseURL, 10*time.Minute), publisher, logger)
+	chatHandler.Register(app)
+	chatHandler.RegisterAgent(groups.Agent)
+	engine.POST("/internal/hardware-dialogues", chatHandler.DeviceHardwareDialogue)
 
 	server := &http.Server{
 		Addr:              cfg.HTTP.Addr,

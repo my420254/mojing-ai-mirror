@@ -18,10 +18,6 @@ export GOTOOLCHAIN=local
 hotgo_repo=${HOTGO_REPO:-/home/yang/HotGo}
 hotgo_ref=${HOTGO_REF:-HEAD}
 db=${CONTRACT_DB:-mojing_contract}
-src_cfg=$hotgo_repo/server/manifest/config/config.local-http-cloud.yaml
-worktree=/tmp/hotgo-contract-src
-cfg_dir=$(mktemp -d /tmp/hotgo-contract-XXXX)
-hotgo_log=/tmp/hotgo-contract.log
 psqlc() { docker exec -i scaffold_postgres psql -v ON_ERROR_STOP=1 -q -U gczn2025 "$@"; }
 
 exit_steps=()
@@ -31,6 +27,23 @@ run_exit_steps() {
   for ((i = ${#exit_steps[@]} - 1; i >= 0; i--)); do eval "${exit_steps[$i]}" || true; done
 }
 trap run_exit_steps EXIT
+
+psqlc -d postgres -c "drop database if exists $db" -c "create database $db"
+on_exit 'psqlc -d postgres -c "drop database if exists '"$db"'" >/dev/null'
+psqlc -d "$db" < /home/yang/mojing/MD/mojing-agent-pg-schema-v1.sql >/dev/null
+base=$(go run ./scripts/dsn)
+db_url="${base%/*}/$db?${base#*\?}"
+DATABASE_URL="$db_url" go run ./cmd/mojing-migrate up >/dev/null
+
+# Gateway e2e no longer proxies to HotGo. Callers set SKIP_HOTGO=1 to keep
+# only the throwaway database.
+if [ "${SKIP_HOTGO:-}" = 1 ]; then
+  return 0
+fi
+src_cfg=$hotgo_repo/server/manifest/config/config.local-http-cloud.yaml
+worktree=/tmp/hotgo-contract-src
+cfg_dir=$(mktemp -d /tmp/hotgo-contract-XXXX)
+hotgo_log=/tmp/hotgo-contract.log
 on_exit 'git -C "$hotgo_repo" worktree remove --force "$worktree" 2>/dev/null'
 on_exit 'rm -rf "$cfg_dir"'
 
@@ -38,12 +51,6 @@ git -C "$hotgo_repo" worktree remove --force "$worktree" 2>/dev/null || rm -rf "
 git -C "$hotgo_repo" worktree add --detach "$worktree" "$hotgo_ref" >/dev/null
 hotgo_dir=$worktree/server
 echo "== HotGo $(git -C "$worktree" log -1 --format='%h %s')"
-
-psqlc -d postgres -c "drop database if exists $db" -c "create database $db"
-psqlc -d "$db" < /home/yang/mojing/MD/mojing-agent-pg-schema-v1.sql >/dev/null
-base=$(go run ./scripts/dsn)
-db_url="${base%/*}/$db?${base#*\?}"
-DATABASE_URL="$db_url" go run ./cmd/mojing-migrate up >/dev/null
 
 awk '
   /^  [a-zA-Z]+:/ { block = $1 }

@@ -190,7 +190,7 @@ func (h *Handler) streamChatMessage(
 		Location:        validatedLocation(req.UserLocation),
 		ProjectCard: func(messageCard map[string]any, eventID string) (map[string]any, error) {
 			bodyText, _ := messageCard["body"].(string)
-			_, err := h.appendAgentMessageWithCard(ctx, userID, sessionID, bodyText, eventID, "business_event", "", traceID, messageCard)
+			_, _, err := h.appendAgentMessageWithCard(ctx, userID, sessionID, bodyText, eventID, "business_event", "", traceID, messageCard)
 			return messageCard, err
 		},
 	}, write)

@@ -21,13 +21,16 @@ import (
 const DefaultFile = "config/local.yaml"
 
 type Config struct {
-	HTTP       HTTP
-	Postgres   Postgres
-	Redis      Redis
-	Auth       Auth
-	Centrifuge Centrifuge
-	Runtime    Runtime
-	VolcTOS    VolcTOS
+	HTTP               HTTP
+	Postgres           Postgres
+	Redis              Redis
+	Auth               Auth
+	Centrifuge         Centrifuge
+	Runtime            Runtime
+	VolcTOS            VolcTOS
+	VolcRTC            VolcRTC
+	Public             Public
+	DeviceRegistration DeviceRegistration
 	// AgentBaseURL is mojing_agent's internal API (task retry/cancel).
 	AgentBaseURL string
 	External     External
@@ -79,8 +82,10 @@ type Runtime struct {
 type VolcTOS struct {
 	Enabled           bool
 	Endpoint          string
+	PublicEndpoint    string
 	Region            string
 	PhotoBucket       string
+	FirmwareBucket    string
 	AccessKey         string
 	SecretKey         string
 	PresignTTLSeconds int
@@ -93,6 +98,26 @@ func (v VolcTOS) Configured() bool {
 		strings.TrimSpace(v.PhotoBucket) != "" &&
 		strings.TrimSpace(v.AccessKey) != "" &&
 		strings.TrimSpace(v.SecretKey) != ""
+}
+
+func (v VolcTOS) FirmwareConfigured() bool {
+	return v.Configured() && strings.TrimSpace(v.FirmwareBucket) != ""
+}
+
+type VolcRTC struct {
+	CallbackSignature string
+}
+
+type Public struct {
+	AgentForwardPath string
+	VolcCallbackPath string
+}
+
+type DeviceRegistration struct {
+	Enabled                 bool
+	RegistrationSecret      string
+	FactoryBatchID          string
+	FactoryManufacturedAtMS int64
 }
 
 func (f fileEndpoint) endpoint(env string, defaultSeconds int) Endpoint {
@@ -136,8 +161,16 @@ func Load() (Config, error) {
 		Runtime: Runtime{
 			StableMediaBaseURL: envOr("MOJING_STABLE_MEDIA_BASE_URL", file.Mojing.Runtime.StableMediaBaseURL),
 		},
-		VolcTOS:      loadVolcTOS(file.Mojing.VolcTOS),
-		AgentBaseURL: envOr("MOJING_AGENT_BASE_URL", file.Mojing.Agent.BaseURL),
+		VolcTOS: loadVolcTOS(file.Mojing.VolcTOS),
+		VolcRTC: VolcRTC{
+			CallbackSignature: envOr("MOJING_VOLC_RTC_CALLBACK_SIGNATURE", resolveRef(file.Mojing.VolcRTC.CallbackSignatureRef)),
+		},
+		Public: Public{
+			AgentForwardPath: firstNonEmpty(envOr("MOJING_AGENT_FORWARD_PATH", ""), file.Mojing.Public.AgentForwardPath, "/agent/forward/v1/chat/completions"),
+			VolcCallbackPath: firstNonEmpty(envOr("MOJING_VOLC_CALLBACK_PATH", ""), file.Mojing.Public.VolcCallbackPath, "/volc/callback"),
+		},
+		DeviceRegistration: loadDeviceRegistration(file.Mojing.DeviceRegistration),
+		AgentBaseURL:       envOr("MOJING_AGENT_BASE_URL", file.Mojing.Agent.BaseURL),
 		External: External{
 			DeepResearch:       ext.DeepResearch.endpoint("MOJING_DEEP_RESEARCH_BASE_URL", 10),
 			SkinDiary:          ext.SkinDiary.endpoint("MOJING_SKIN_DIARY_BASE_URL", 10),
@@ -213,7 +246,15 @@ type fileConfig struct {
 			} `yaml:"redis"`
 		} `yaml:"runtime"`
 		VolcTOS fileVolcTOS `yaml:"volcTos"`
-		Agent   struct {
+		VolcRTC struct {
+			CallbackSignatureRef string `yaml:"callbackSignatureRef"`
+		} `yaml:"volcRtc"`
+		Public struct {
+			AgentForwardPath string `yaml:"agentForwardPath"`
+			VolcCallbackPath string `yaml:"volcCallbackPath"`
+		} `yaml:"public"`
+		DeviceRegistration fileDeviceRegistration `yaml:"deviceRegistration"`
+		Agent              struct {
 			BaseURL string `yaml:"baseUrl"`
 		} `yaml:"agent"`
 		Centrifuge struct {
@@ -314,11 +355,21 @@ func firstNonEmpty(values ...string) string {
 type fileVolcTOS struct {
 	Enabled           bool   `yaml:"enabled"`
 	Endpoint          string `yaml:"endpoint"`
+	PublicEndpoint    string `yaml:"publicEndpoint"`
 	Region            string `yaml:"region"`
 	PhotoBucket       string `yaml:"photoBucket"`
+	FirmwareBucket    string `yaml:"firmwareBucket"`
 	AccessKeyRef      string `yaml:"accessKeyRef"`
 	SecretKeyRef      string `yaml:"secretKeyRef"`
 	PresignTTLSeconds int    `yaml:"presignTtlSeconds"`
+}
+
+type fileDeviceRegistration struct {
+	Enabled                 bool   `yaml:"enabled"`
+	RegistrationSecret      string `yaml:"registrationSecret"`
+	RegistrationSecretRef   string `yaml:"registrationSecretRef"`
+	FactoryBatchID          string `yaml:"factoryBatchId"`
+	FactoryManufacturedAtMS int64  `yaml:"factoryManufacturedAt"`
 }
 
 func loadVolcTOS(f fileVolcTOS) VolcTOS {
@@ -329,10 +380,33 @@ func loadVolcTOS(f fileVolcTOS) VolcTOS {
 	return VolcTOS{
 		Enabled:           enabled,
 		Endpoint:          envOr("MOJING_VOLC_TOS_ENDPOINT", f.Endpoint),
+		PublicEndpoint:    envOr("MOJING_VOLC_TOS_PUBLIC_ENDPOINT", f.PublicEndpoint),
 		Region:            envOr("MOJING_VOLC_TOS_REGION", f.Region),
 		PhotoBucket:       envOr("MOJING_VOLC_TOS_PHOTO_BUCKET", f.PhotoBucket),
+		FirmwareBucket:    envOr("MOJING_VOLC_TOS_FIRMWARE_BUCKET", f.FirmwareBucket),
 		AccessKey:         envOr("MOJING_VOLC_TOS_ACCESS_KEY", resolveRef(f.AccessKeyRef)),
 		SecretKey:         envOr("MOJING_VOLC_TOS_SECRET_KEY", resolveRef(f.SecretKeyRef)),
 		PresignTTLSeconds: f.PresignTTLSeconds,
+	}
+}
+
+func loadDeviceRegistration(f fileDeviceRegistration) DeviceRegistration {
+	enabled := f.Enabled
+	if raw := os.Getenv("MOJING_DEVICE_REGISTRATION_ENABLED"); raw != "" {
+		enabled = raw == "true" || raw == "1"
+	}
+	secret := firstNonEmpty(
+		os.Getenv("MOJING_DEVICE_REGISTRATION_SECRET"),
+		resolveRef(f.RegistrationSecretRef),
+		strings.TrimSpace(f.RegistrationSecret),
+	)
+	if strings.HasPrefix(secret, "literal://") {
+		secret = strings.TrimPrefix(secret, "literal://")
+	}
+	return DeviceRegistration{
+		Enabled:                 enabled,
+		RegistrationSecret:      secret,
+		FactoryBatchID:          envOr("MOJING_FACTORY_BATCH_ID", f.FactoryBatchID),
+		FactoryManufacturedAtMS: f.FactoryManufacturedAtMS,
 	}
 }

@@ -254,6 +254,11 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
+// FormatTraceparent builds a W3C traceparent header from X-Trace-Id.
+func FormatTraceparent(traceID string) string {
+	return formatTraceparent(traceID)
+}
+
 func formatTraceparent(traceID string) string {
 	text := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(traceID), "-", ""))
 	if len(text) == 32 && isHex(text) {
