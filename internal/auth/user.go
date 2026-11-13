@@ -12,6 +12,9 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"io"
+
+	"mojing-backend/internal/config"
 	"mojing-backend/internal/httpx"
 )
 
@@ -28,12 +31,19 @@ func Current(c *gin.Context) User {
 	return c.MustGet(userKey).(User)
 }
 
-type Authenticator struct {
-	pool *pgxpool.Pool
+// AvatarUploader stores a user avatar image and returns its stable URL.
+type AvatarUploader interface {
+	UploadUserImage(ctx context.Context, userID string, src io.Reader, size int64, sourceType, keyPrefix string) (string, error)
 }
 
-func NewAuthenticator(pool *pgxpool.Pool) *Authenticator {
-	return &Authenticator{pool: pool}
+type Authenticator struct {
+	pool   *pgxpool.Pool
+	cfg    config.Auth
+	avatar AvatarUploader
+}
+
+func NewAuthenticator(pool *pgxpool.Pool, cfg config.Auth, avatar AvatarUploader) *Authenticator {
+	return &Authenticator{pool: pool, cfg: cfg, avatar: avatar}
 }
 
 // Require rejects requests without a live token, answering with write (the

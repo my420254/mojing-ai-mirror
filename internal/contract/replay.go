@@ -55,7 +55,7 @@ func Replay(t *testing.T, m Module, mount func(api *gin.RouterGroup, db *pgxpool
 		Logger: slog.New(slog.DiscardHandler),
 		DB:     db,
 	})
-	mount(groups.API.Group("/mojing", auth.NewAuthenticator(db).Require(httpx.AppJSON)), db, Stubs{AgentURL: agentURL, UpstreamURL: upstreamURL})
+	mount(groups.API.Group("/mojing", auth.NewAuthenticator(db, config.Auth{}, nil).Require(httpx.AppJSON)), db, Stubs{AgentURL: agentURL, UpstreamURL: upstreamURL})
 	baseURL, closeAPI := Serve(engine)
 	t.Cleanup(closeAPI)
 

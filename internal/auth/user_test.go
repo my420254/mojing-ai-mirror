@@ -3,6 +3,8 @@ package auth
 import (
 	"context"
 	"testing"
+
+	"mojing-backend/internal/config"
 )
 
 func TestHashSecretMatchesHotGo(t *testing.T) {
@@ -14,7 +16,7 @@ func TestHashSecretMatchesHotGo(t *testing.T) {
 }
 
 func TestAuthenticateRejectsMissingTokenWithoutDB(t *testing.T) {
-	a := NewAuthenticator(nil)
+	a := NewAuthenticator(nil, config.Auth{}, nil)
 	for _, header := range []string{"", "Basic abc", "Bearer "} {
 		if _, err := a.Authenticate(context.Background(), header); err == nil || err.Error() != "AUTH_TOKEN_REQUIRED" {
 			t.Fatalf("header %q: err = %v", header, err)

@@ -26,6 +26,8 @@ type Config struct {
 	Redis      Redis
 	Auth       Auth
 	Centrifuge Centrifuge
+	Runtime    Runtime
+	VolcTOS    VolcTOS
 	// AgentBaseURL is mojing_agent's internal API (task retry/cancel).
 	AgentBaseURL string
 	External     External
@@ -54,6 +56,8 @@ type Redis struct {
 
 type Auth struct {
 	AgentProjectionToken string
+	WechatMiniAppID      string
+	WechatMiniAppSecret  string
 }
 
 // External are the content services the app API reads through
@@ -65,6 +69,30 @@ type External struct {
 type Endpoint struct {
 	BaseURL string
 	Timeout time.Duration
+}
+
+type Runtime struct {
+	StableMediaBaseURL string
+}
+
+// VolcTOS holds photo-bucket object storage for app media uploads.
+type VolcTOS struct {
+	Enabled           bool
+	Endpoint          string
+	Region            string
+	PhotoBucket       string
+	AccessKey         string
+	SecretKey         string
+	PresignTTLSeconds int
+}
+
+func (v VolcTOS) Configured() bool {
+	return v.Enabled &&
+		strings.TrimSpace(v.Endpoint) != "" &&
+		strings.TrimSpace(v.Region) != "" &&
+		strings.TrimSpace(v.PhotoBucket) != "" &&
+		strings.TrimSpace(v.AccessKey) != "" &&
+		strings.TrimSpace(v.SecretKey) != ""
 }
 
 func (f fileEndpoint) endpoint(env string, defaultSeconds int) Endpoint {
@@ -95,13 +123,20 @@ func Load() (Config, error) {
 		},
 		Auth: Auth{
 			AgentProjectionToken: resolveRef(firstNonEmpty(rt.Auth.AgentProjectionTokenRef, "env://MOJING_AGENT_PROJECTION_TOKEN")),
+			WechatMiniAppID:      firstNonEmpty(os.Getenv("MOJING_WECHAT_MINIAPP_ID"), resolveRef(rt.Auth.WechatMiniAppIDRef)),
+			WechatMiniAppSecret:  firstNonEmpty(os.Getenv("MOJING_WECHAT_MINIAPP_SECRET"), resolveRef(rt.Auth.WechatMiniAppSecretRef)),
 		},
 		Centrifuge: Centrifuge{
-			Enabled: file.Mojing.Centrifuge.Enabled,
-			APIURL:  envOr("MOJING_CENTRIFUGE_API_URL", file.Mojing.Centrifuge.APIURL),
-			APIKey:  envOr("MOJING_CENTRIFUGE_API_KEY", file.Mojing.Centrifuge.APIKey),
-			Timeout: seconds(file.Mojing.Centrifuge.PublishTimeoutSeconds, 3),
+			Enabled:            file.Mojing.Centrifuge.Enabled,
+			APIURL:             envOr("MOJING_CENTRIFUGE_API_URL", file.Mojing.Centrifuge.APIURL),
+			APIKey:             envOr("MOJING_CENTRIFUGE_API_KEY", file.Mojing.Centrifuge.APIKey),
+			TokenHMACSecretKey: envOr("MOJING_CENTRIFUGE_TOKEN_HMAC_SECRET", resolveRef(file.Mojing.Centrifuge.TokenHMACSecretRef)),
+			Timeout:            seconds(file.Mojing.Centrifuge.PublishTimeoutSeconds, 3),
 		},
+		Runtime: Runtime{
+			StableMediaBaseURL: envOr("MOJING_STABLE_MEDIA_BASE_URL", file.Mojing.Runtime.StableMediaBaseURL),
+		},
+		VolcTOS:      loadVolcTOS(file.Mojing.VolcTOS),
 		AgentBaseURL: envOr("MOJING_AGENT_BASE_URL", file.Mojing.Agent.BaseURL),
 		External: External{
 			DeepResearch:       ext.DeepResearch.endpoint("MOJING_DEEP_RESEARCH_BASE_URL", 10),
@@ -164,8 +199,11 @@ func (c Config) validate() error {
 type fileConfig struct {
 	Mojing struct {
 		Runtime struct {
-			Auth struct {
+			StableMediaBaseURL string `yaml:"stableMediaBaseUrl"`
+			Auth               struct {
 				AgentProjectionTokenRef string `yaml:"agentProjectionTokenRef"`
+				WechatMiniAppIDRef      string `yaml:"wechatMiniAppIdRef"`
+				WechatMiniAppSecretRef  string `yaml:"wechatMiniAppSecretRef"`
 			} `yaml:"auth"`
 			Postgres filePostgres `yaml:"postgres"`
 			Redis    struct {
@@ -174,13 +212,15 @@ type fileConfig struct {
 				Password string `yaml:"password"`
 			} `yaml:"redis"`
 		} `yaml:"runtime"`
-		Agent struct {
+		VolcTOS fileVolcTOS `yaml:"volcTos"`
+		Agent   struct {
 			BaseURL string `yaml:"baseUrl"`
 		} `yaml:"agent"`
 		Centrifuge struct {
 			Enabled               bool   `yaml:"enabled"`
 			APIURL                string `yaml:"apiUrl"`
 			APIKey                string `yaml:"apiKey"`
+			TokenHMACSecretRef    string `yaml:"tokenHmacSecretKey"`
 			PublishTimeoutSeconds int    `yaml:"publishTimeoutSeconds"`
 		} `yaml:"centrifuge"`
 		ExternalServices struct {
@@ -269,4 +309,30 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+type fileVolcTOS struct {
+	Enabled           bool   `yaml:"enabled"`
+	Endpoint          string `yaml:"endpoint"`
+	Region            string `yaml:"region"`
+	PhotoBucket       string `yaml:"photoBucket"`
+	AccessKeyRef      string `yaml:"accessKeyRef"`
+	SecretKeyRef      string `yaml:"secretKeyRef"`
+	PresignTTLSeconds int    `yaml:"presignTtlSeconds"`
+}
+
+func loadVolcTOS(f fileVolcTOS) VolcTOS {
+	enabled := f.Enabled
+	if raw := os.Getenv("MOJING_VOLC_TOS_ENABLED"); raw != "" {
+		enabled = raw == "true" || raw == "1"
+	}
+	return VolcTOS{
+		Enabled:           enabled,
+		Endpoint:          envOr("MOJING_VOLC_TOS_ENDPOINT", f.Endpoint),
+		Region:            envOr("MOJING_VOLC_TOS_REGION", f.Region),
+		PhotoBucket:       envOr("MOJING_VOLC_TOS_PHOTO_BUCKET", f.PhotoBucket),
+		AccessKey:         envOr("MOJING_VOLC_TOS_ACCESS_KEY", resolveRef(f.AccessKeyRef)),
+		SecretKey:         envOr("MOJING_VOLC_TOS_SECRET_KEY", resolveRef(f.SecretKeyRef)),
+		PresignTTLSeconds: f.PresignTTLSeconds,
+	}
 }

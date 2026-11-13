@@ -79,10 +79,11 @@ type DialogueConsumer struct {
 }
 
 type Centrifuge struct {
-	Enabled bool
-	APIURL  string
-	APIKey  string
-	Timeout time.Duration
+	Enabled            bool
+	APIURL             string
+	APIKey             string
+	TokenHMACSecretKey string
+	Timeout            time.Duration
 }
 
 type workerFile struct {

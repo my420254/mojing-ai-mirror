@@ -20,6 +20,7 @@ DATABASE_URL="$db_url" MOJING_HTTP_ADDR=127.0.0.1:18011 \
   MOJING_AGENT_BASE_URL=http://127.0.0.1:18003 MOJING_AGENT_PROJECTION_TOKEN=contract-agent-token \
   MOJING_SKIN_PROCESSOR_BASE_URL=http://127.0.0.1:18004 MOJING_SKIN_DIARY_BASE_URL=http://127.0.0.1:18004 \
   MOJING_DEEP_RESEARCH_BASE_URL=http://127.0.0.1:18004 MOJING_SKIN_VAULT_BASE_URL=http://127.0.0.1:18004 \
+  MOJING_SKIN_PHOTO_PROCESSOR_BASE_URL=http://127.0.0.1:18004 \
   MOJING_CENTRIFUGE_ENABLED=false /tmp/mojing-server-gateway > "$api_log" 2>&1 &
 api_pid=$!
 on_exit 'kill "$api_pid" 2>/dev/null && wait "$api_pid" 2>/dev/null'
@@ -64,8 +65,20 @@ check "skin analysis -> mojing-backend" mojing-backend "$(upstream_of "$gw/api/m
 check "skin diary -> mojing-backend" mojing-backend "$(upstream_of "$gw/api/mojing/skin-diaries/latest")"
 check "deep reports -> mojing-backend" mojing-backend "$(upstream_of "$gw/api/mojing/deep-reports")"
 check "skincare cabinet -> mojing-backend" mojing-backend "$(upstream_of "$gw/api/mojing/skincare-cabinet/products")"
-check "chat sessions -> hotgo"     hotgo      "$(upstream_of "$gw/api/mojing/chat/sessions")"
-check "same token works on hotgo"  0          "$(code_of "$gw/api/mojing/chat/sessions")"
+check "media assets -> mojing-backend" mojing-backend "$(upstream_of "$gw/api/mojing/media/assets/00000000-0000-0000-0000-000000000001")"
+check "realtime token -> mojing-backend" mojing-backend "$(upstream_of -X POST -H 'Content-Type: application/json' -d '{}' "$gw/api/mojing/realtime/token")"
+check "skin photos -> mojing-backend" mojing-backend "$(upstream_of -X POST -H 'Content-Type: application/json' -d '{}' "$gw/api/mojing/skin-photos/process")"
+check "auth me -> mojing-backend" mojing-backend "$(upstream_of "$gw/api/mojing/auth/me")"
+check "devices my -> mojing-backend" mojing-backend "$(upstream_of "$gw/api/mojing/devices/my")"
+check "device bind -> mojing-backend" mojing-backend "$(upstream_of -X POST "$gw/api/mojing/devices/00000000-0000-0000-0000-000000000001/bind")"
+check "device commands -> mojing-backend" mojing-backend "$(upstream_of -X POST "$gw/api/mojing/devices/00000000-0000-0000-0000-000000000001/commands")"
+check "device pairing -> mojing-backend" mojing-backend "$(upstream_of -X POST "$gw/api/mojing/device-pairing/sessions")"
+check "device license -> mojing-backend" mojing-backend "$(upstream_of "$gw/api/mojing/devices/00000000-0000-0000-0000-000000000001/license")"
+check "device firmware -> mojing-backend" mojing-backend "$(upstream_of "$gw/api/mojing/devices/00000000-0000-0000-0000-000000000001/firmware/latest")"
+check "app events batch -> mojing-backend" mojing-backend "$(upstream_of -X POST -H 'Content-Type: application/json' -d '{"events":[]}' "$gw/api/v1/app-events/batch")"
+check "chat sessions -> mojing-backend" mojing-backend "$(upstream_of "$gw/api/mojing/chat/sessions")"
+check "messages sync -> mojing-backend" mojing-backend "$(upstream_of -X POST -H 'Content-Type: application/json' -d '{}' "$gw/api/mojing/messages/sync")"
+check "chat sessions auth"         0          "$(code_of "$gw/api/mojing/chat/sessions")"
 check "internal agent -> hotgo"    hotgo      "$(upstream_of -X POST -H 'Content-Type: application/json' -d '{}' "$gw/internal/agent/device-status")"
 check "metrics not exposed"        404        "$(curl -s -o /dev/null -w '%{http_code}' "$gw/metrics")"
 

@@ -21,16 +21,22 @@ import (
 
 	"mojing-backend/internal/agent"
 	"mojing-backend/internal/auth"
+	"mojing-backend/internal/behavior"
+	"mojing-backend/internal/chat"
 	"mojing-backend/internal/config"
 	"mojing-backend/internal/deepreport"
 	"mojing-backend/internal/device"
+	"mojing-backend/internal/firmware"
 	"mojing-backend/internal/httpx"
+	"mojing-backend/internal/license"
 	"mojing-backend/internal/media"
 	"mojing-backend/internal/platform"
 	"mojing-backend/internal/push"
+	"mojing-backend/internal/realtime"
 	"mojing-backend/internal/skinanalysis"
 	"mojing-backend/internal/skincarecabinet"
 	"mojing-backend/internal/skindiary"
+	"mojing-backend/internal/skinphoto"
 	"mojing-backend/internal/tasks"
 	"mojing-backend/internal/upstream"
 )
@@ -78,7 +84,16 @@ func run(logger *slog.Logger) error {
 	if cfg.AgentBaseURL == "" {
 		logger.Warn("mojing.agent.baseUrl is empty: task retry/cancel will answer TASK_ACTION_AUTH_UNCONFIGURED")
 	}
-	app := groups.API.Group("/mojing", auth.NewAuthenticator(db).Require(httpx.AppJSON))
+	mediaHandler := media.NewHandler(db, cfg)
+	authn := auth.NewAuthenticator(db, cfg.Auth, mediaHandler)
+	public := groups.API.Group("/mojing")
+	authn.RegisterPublic(public)
+	app := groups.API.Group("/mojing", authn.Require(httpx.AppJSON))
+	authn.RegisterProtected(app)
+	devices.RegisterApp(app)
+	license.New(db, devices).Register(app)
+	firmware.New(db, devices, cfg).Register(app)
+	behavior.Register(groups.API.Group("", authn.Require(httpx.AppJSON)), behavior.NewService(db))
 	tasks.New(db, agent.NewClient(cfg.AgentBaseURL, cfg.Auth.AgentProjectionToken),
 		publisher, cfg.Location, logger).Register(app)
 	ext := cfg.External
@@ -94,14 +109,19 @@ func run(logger *slog.Logger) error {
 		upstream.New("skin_diary", "SKIN_DIARY", ext.SkinDiary.BaseURL, ext.SkinDiary.Timeout, logger),
 		cfg.Location, ext.SkinVault.BaseURL,
 	).Register(app)
+	mediaHandler.Register(app)
+	realtime.New(cfg.Centrifuge).Register(app)
+	skinphoto.New(upstream.New("skin_photo_processor", "SKIN_PHOTO", ext.SkinPhotoProcessor.BaseURL, ext.SkinPhotoProcessor.Timeout, logger)).Register(app)
+	chat.New(db, devices, mediaHandler, agent.NewIngressClient(cfg.AgentBaseURL, 10*time.Minute), publisher, logger).Register(app)
 
 	server := &http.Server{
 		Addr:              cfg.HTTP.Addr,
 		Handler:           engine,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      30 * time.Second,
-		IdleTimeout:       60 * time.Second,
+		// Chat SSE can stream for up to the agent ingress timeout (~10m).
+		WriteTimeout: 11 * time.Minute,
+		IdleTimeout:  60 * time.Second,
 	}
 	errCh := make(chan error, 1)
 	go func() {
