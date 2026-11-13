@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"strconv"
 	"strings"
 	"time"
 
@@ -56,8 +55,8 @@ func (s *Service) list(c *gin.Context) {
 		UserID:   user.UserID,
 		TaskType: c.Query("task_type"),
 		Status:   c.Query("status"),
-		Limit:    queryInt(c, "limit"),
-		Offset:   max(queryInt(c, "offset"), 0),
+		Limit:    httpx.QueryInt(c, "limit"),
+		Offset:   max(httpx.QueryInt(c, "offset"), 0),
 	}
 	if f.Limit <= 0 {
 		f.Limit = 20
@@ -245,12 +244,4 @@ func (s *Service) publish(ctx context.Context, userID, taskID string) {
 	if err := s.push.Publish(ctx, msg); err != nil {
 		s.logger.WarnContext(ctx, "task.changed publish failed", "task_id", taskID, "err", err)
 	}
-}
-
-func queryInt(c *gin.Context, name string) int {
-	n, err := strconv.Atoi(strings.TrimSpace(c.Query(name)))
-	if err != nil {
-		return 0
-	}
-	return n
 }

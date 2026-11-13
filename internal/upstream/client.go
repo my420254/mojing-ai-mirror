@@ -7,6 +7,7 @@ package upstream
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -78,6 +79,27 @@ func (c *Client) GetJSON(ctx context.Context, path string, query url.Values, not
 	requests.WithLabelValues(c.Service, outcome).Inc()
 	latency.WithLabelValues(c.Service).Observe(time.Since(start).Seconds())
 	return out, err
+}
+
+// GetJSONFallback tries each path in turn while the service answers 404, for
+// services that moved an endpoint and still serve the old one somewhere.
+func (c *Client) GetJSONFallback(ctx context.Context, paths []string, query url.Values, notFound string) (jsonx.Object, error) {
+	var (
+		raw jsonx.Object
+		err error
+	)
+	for _, path := range paths {
+		raw, err = c.GetJSON(ctx, path, query, notFound)
+		if !IsNotFound(err) {
+			break
+		}
+	}
+	return raw, err
+}
+
+func IsNotFound(err error) bool {
+	var e *httpx.Error
+	return errors.As(err, &e) && e.Kind == httpx.NotFound("").Kind
 }
 
 func (c *Client) do(req *http.Request, notFound string) (jsonx.Object, string, error) {

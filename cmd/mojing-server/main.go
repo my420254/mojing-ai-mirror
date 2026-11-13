@@ -23,9 +23,11 @@ import (
 	"mojing-backend/internal/config"
 	"mojing-backend/internal/device"
 	"mojing-backend/internal/httpx"
+	"mojing-backend/internal/media"
 	"mojing-backend/internal/platform"
 	"mojing-backend/internal/push"
 	"mojing-backend/internal/skinanalysis"
+	"mojing-backend/internal/skindiary"
 	"mojing-backend/internal/tasks"
 	"mojing-backend/internal/upstream"
 )
@@ -79,6 +81,7 @@ func run(logger *slog.Logger) error {
 		publisher, cfg.Location, logger).Register(app)
 	ext := cfg.External
 	skinanalysis.New(authn, upstream.New("skin_processor", "SKIN_PROCESSOR", ext.SkinProcessor.BaseURL, ext.SkinProcessor.Timeout, logger)).Register(app)
+	skindiary.New(authn, upstream.New("skin_diary", "SKIN_DIARY", ext.SkinDiary.BaseURL, ext.SkinDiary.Timeout, logger), media.NewStable(db)).Register(app)
 
 	server := &http.Server{
 		Addr:              cfg.HTTP.Addr,

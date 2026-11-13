@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -15,6 +16,16 @@ import (
 )
 
 const maxBindBody = 1 << 20
+
+// QueryInt reads an integer query parameter the way GoFrame filled int
+// fields: missing or unparsable is 0, never an error.
+func QueryInt(c *gin.Context, name string) int {
+	n, err := strconv.Atoi(strings.TrimSpace(c.Query(name)))
+	if err != nil {
+		return 0
+	}
+	return n
+}
 
 var namesOnce sync.Once
 
