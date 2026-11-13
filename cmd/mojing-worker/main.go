@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/IBM/pgxpoolprometheus"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/segmentio/kafka-go"
@@ -53,7 +54,7 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 	defer db.Close()
-	prometheus.MustRegister(platform.NewPoolCollector(db))
+	prometheus.MustRegister(pgxpoolprometheus.NewCollector(db, map[string]string{"app": "mojing-worker"}))
 
 	kafkaSettings := mq.Settings(cfg.Kafka)
 	agentClient := agent.NewClient(cfg.AgentBaseURL, cfg.AgentToken)

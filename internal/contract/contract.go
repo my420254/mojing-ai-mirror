@@ -1,10 +1,12 @@
 // Package contract records HotGo's responses for a fixed set of requests and
 // replays the same requests against mojing-backend, so a route is switched over
-// only when both servers answer identically on identical data.
+// only when both servers answer alike on identical data.
 //
 // scripts/contract/record.sh seeds a throwaway database, starts HotGo on it
 // and writes testdata/<module>.json; the replay test seeds the same data and
-// compares mojing-backend's answers with that file.
+// compares mojing-backend's answers with that file. Where mojing-backend
+// answers differently on purpose, the module lists a Deviation with the
+// reason and the expected answer.
 package contract
 
 import (
@@ -17,9 +19,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
+	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -45,12 +48,28 @@ type Recorded struct {
 // Module is a group of cases run in order on freshly seeded data. Cases may
 // change the data; later cases see those changes on both servers alike.
 type Module struct {
-	Name  string
-	Seed  func(ctx context.Context, db *pgxpool.Pool) error
-	Cases []Case
+	Name       string
+	Seed       func(ctx context.Context, db *pgxpool.Pool) error
+	Cases      []Case
+	Deviations map[string]Deviation
 }
 
-// Do sends c to baseURL and returns the status and normalized body.
+// Deviation is a case where mojing-backend deliberately answers differently
+// from HotGo. Response is the expected answer (HTTP status unchanged).
+type Deviation struct {
+	Reason   string
+	Response string
+}
+
+// Want is the answer mojing-backend must give for r.
+func (m Module) Want(r Recorded) json.RawMessage {
+	if d, ok := m.Deviations[r.Name]; ok {
+		return json.RawMessage(d.Response)
+	}
+	return r.Response
+}
+
+// Do sends c to baseURL and returns the status and body.
 func Do(ctx context.Context, client *http.Client, baseURL string, c Case) (int, json.RawMessage, error) {
 	var body io.Reader
 	if c.Body != "" {
@@ -72,11 +91,7 @@ func Do(ctx context.Context, client *http.Client, baseURL string, c Case) (int, 
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return 0, nil, err
-	}
-	norm, err := Normalize(raw, c.Ignore...)
-	return resp.StatusCode, norm, err
+	return resp.StatusCode, raw, err
 }
 
 // Serve starts h on a loopback port for in-process replay.
@@ -85,52 +100,30 @@ func Serve(h http.Handler) (baseURL string, closeFn func()) {
 	return srv.URL, srv.Close
 }
 
-var volatileKeys = map[string]bool{"timestamp": true, "traceID": true, "trace_id": true}
+// volatile keys differ on every request: server time and the generated trace.
+var volatile = []string{"timestamp", "traceID"}
 
-var hexTrace = regexp.MustCompile(`^[0-9a-f-]{16,}$`)
-
-// Normalize re-encodes a JSON body with sorted keys and replaces values that
-// differ on every request (server time, generated trace IDs) with markers.
-// Trace IDs stored in fixtures are kept: they are data, not request noise.
-func Normalize(raw []byte, ignore ...string) (json.RawMessage, error) {
-	var v any
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
-	if err := dec.Decode(&v); err != nil {
-		return nil, fmt.Errorf("response is not JSON: %q", truncate(raw))
+// Diff compares two JSON bodies, ignoring the volatile keys and ignore at
+// any depth; it is empty when they match.
+func Diff(want, got []byte, ignore ...string) (string, error) {
+	var w, g any
+	if err := decode(want, &w); err != nil {
+		return "", fmt.Errorf("expected response: %w", err)
+	}
+	if err := decode(got, &g); err != nil {
+		return "", fmt.Errorf("response is not JSON: %q", truncate(got))
 	}
 	skip := map[string]bool{}
-	for _, k := range ignore {
+	for _, k := range append(volatile, ignore...) {
 		skip[k] = true
 	}
-	scrub(v, 0, skip)
-	out, err := json.MarshalIndent(v, "", "  ")
-	return out, err
+	return cmp.Diff(w, g, cmpopts.IgnoreMapEntries(func(k string, _ any) bool { return skip[k] })), nil
 }
 
-func scrub(v any, depth int, skip map[string]bool) {
-	m, ok := v.(map[string]any)
-	if !ok {
-		if list, ok := v.([]any); ok {
-			for _, item := range list {
-				scrub(item, depth+1, skip)
-			}
-		}
-		return
-	}
-	for k, val := range m {
-		if skip[k] {
-			m[k] = "<ignored>"
-			continue
-		}
-		if depth == 0 && volatileKeys[k] {
-			if s, ok := val.(string); !ok || hexTrace.MatchString(s) || k == "timestamp" {
-				m[k] = "<" + k + ">"
-				continue
-			}
-		}
-		scrub(val, depth+1, skip)
-	}
+func decode(raw []byte, v *any) error {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	return dec.Decode(v)
 }
 
 func truncate(b []byte) string {
@@ -161,4 +154,26 @@ func Load(path string) ([]Recorded, error) {
 	}
 	var recs []Recorded
 	return recs, json.Unmarshal(data, &recs)
+}
+
+// Check compares answers with the recording of m; it lists every mismatch.
+func Check(m Module, recorded []Recorded, answer func(Case) (int, json.RawMessage, error)) []string {
+	var problems []string
+	for _, want := range recorded {
+		status, got, err := answer(want.Case)
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("%s: %v", want.Name, err))
+			continue
+		}
+		diff, err := Diff(m.Want(want), got, want.Ignore...)
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("%s: %v", want.Name, err))
+			continue
+		}
+		if status != want.Status || diff != "" {
+			problems = append(problems, fmt.Sprintf("%s %s %s: status %d, want %d (-want +got)\n%s",
+				want.Name, want.Method, want.Path, status, want.Status, diff))
+		}
+	}
+	return problems
 }

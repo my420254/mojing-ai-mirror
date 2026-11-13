@@ -15,6 +15,7 @@ import (
 	"time"
 	_ "time/tzdata" // MOJING_TIME_ZONE must load on images without /usr/share/zoneinfo
 
+	"github.com/IBM/pgxpoolprometheus"
 	"github.com/gin-gonic/gin"
 	"github.com/prometheus/client_golang/prometheus"
 
@@ -57,7 +58,7 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 	defer db.Close()
-	prometheus.MustRegister(platform.NewPoolCollector(db))
+	prometheus.MustRegister(pgxpoolprometheus.NewCollector(db, map[string]string{"app": "mojing-server"}))
 	rdb, err := platform.NewRedis(ctx, cfg.Redis)
 	if err != nil {
 		return err
@@ -75,13 +76,12 @@ func run(logger *slog.Logger) error {
 	if cfg.AgentBaseURL == "" {
 		logger.Warn("mojing.agent.baseUrl is empty: task retry/cancel will answer TASK_ACTION_AUTH_UNCONFIGURED")
 	}
-	app := groups.API.Group("/mojing")
-	authn := auth.NewAuthenticator(db)
-	tasks.New(db, authn, agent.NewClient(cfg.AgentBaseURL, cfg.Auth.AgentProjectionToken),
+	app := groups.API.Group("/mojing", auth.NewAuthenticator(db).Require(httpx.AppJSON))
+	tasks.New(db, agent.NewClient(cfg.AgentBaseURL, cfg.Auth.AgentProjectionToken),
 		publisher, cfg.Location, logger).Register(app)
 	ext := cfg.External
-	skinanalysis.New(authn, upstream.New("skin_processor", "SKIN_PROCESSOR", ext.SkinProcessor.BaseURL, ext.SkinProcessor.Timeout, logger)).Register(app)
-	skindiary.New(authn, upstream.New("skin_diary", "SKIN_DIARY", ext.SkinDiary.BaseURL, ext.SkinDiary.Timeout, logger), media.NewStable(db)).Register(app)
+	skinanalysis.New(upstream.New("skin_processor", "SKIN_PROCESSOR", ext.SkinProcessor.BaseURL, ext.SkinProcessor.Timeout, logger)).Register(app)
+	skindiary.New(upstream.New("skin_diary", "SKIN_DIARY", ext.SkinDiary.BaseURL, ext.SkinDiary.Timeout, logger), media.NewStable(db)).Register(app)
 
 	server := &http.Server{
 		Addr:              cfg.HTTP.Addr,

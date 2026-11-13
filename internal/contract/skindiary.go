@@ -33,8 +33,8 @@ var SkinDiaries = Module{
 		{Name: "history without token", Method: "GET", Path: "/api/mojing/skin-diaries/history"},
 		{Name: "history default page", Method: "GET", Path: "/api/mojing/skin-diaries/history", Token: "a"},
 		{Name: "history page 2 size 2", Method: "GET", Path: "/api/mojing/skin-diaries/history?pageNo=2&pageSize=2", Token: "a"},
-		{Name: "history clamps", Method: "GET", Path: "/api/mojing/skin-diaries/history?pageNo=-3&pageSize=500", Token: "a"},
-		{Name: "history non-numeric", Method: "GET", Path: "/api/mojing/skin-diaries/history?pageNo=abc&pageSize=", Token: "a"},
+		{Name: "history pageSize too large", Method: "GET", Path: "/api/mojing/skin-diaries/history?pageNo=-3&pageSize=500", Token: "a"},
+		{Name: "history pageNo non-numeric", Method: "GET", Path: "/api/mojing/skin-diaries/history?pageNo=abc&pageSize=", Token: "a"},
 		{Name: "history legacy fallback", Method: "GET", Path: "/api/mojing/skin-diaries/history?pageSize=5", Token: "b"},
 
 		{Name: "detail without token", Method: "GET", Path: "/api/mojing/skin-diaries/rv-1"},

@@ -21,13 +21,11 @@ type User struct {
 	Platform string
 }
 
-type userKey struct{}
+const userKey = "auth.user"
 
-// UserFrom returns the user set by RequireUser. Handlers mounted behind that
-// middleware can rely on ok being true.
-func UserFrom(ctx context.Context) (User, bool) {
-	u, ok := ctx.Value(userKey{}).(User)
-	return u, ok
+// Current is the user Require stored; handlers behind Require always have one.
+func Current(c *gin.Context) User {
+	return c.MustGet(userKey).(User)
 }
 
 type Authenticator struct {
@@ -38,16 +36,16 @@ func NewAuthenticator(pool *pgxpool.Pool) *Authenticator {
 	return &Authenticator{pool: pool}
 }
 
-// RequireUser rejects requests without a live token and stores the user in the
-// request context.
-func (a *Authenticator) RequireUser() gin.HandlerFunc {
+// Require rejects requests without a live token, answering with write (the
+// envelope of the group it guards), and stores the user for Current.
+func (a *Authenticator) Require(write func(*gin.Context, any, error)) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		user, err := a.Authenticate(c.Request.Context(), c.GetHeader("Authorization"))
 		if err != nil {
-			httpx.JSON(c, nil, err)
+			write(c, nil, err)
 			return
 		}
-		c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), userKey{}, user))
+		c.Set(userKey, user)
 		c.Next()
 	}
 }

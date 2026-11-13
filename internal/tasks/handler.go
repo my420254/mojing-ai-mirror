@@ -17,11 +17,8 @@ import (
 	"mojing-backend/internal/push"
 )
 
-const maxKeyLength = 200
-
 type Service struct {
 	store  store
-	auth   *auth.Authenticator
 	agent  *agent.Client
 	push   push.Publisher
 	loc    *time.Location
@@ -29,11 +26,11 @@ type Service struct {
 }
 
 // New wires the task API. publisher may be nil when realtime push is off.
-func New(db *pgxpool.Pool, authn *auth.Authenticator, agentClient *agent.Client, publisher push.Publisher, loc *time.Location, logger *slog.Logger) *Service {
-	return &Service{store: store{db: db}, auth: authn, agent: agentClient, push: publisher, loc: loc, logger: logger}
+func New(db *pgxpool.Pool, agentClient *agent.Client, publisher push.Publisher, loc *time.Location, logger *slog.Logger) *Service {
+	return &Service{store: store{db: db}, agent: agentClient, push: publisher, loc: loc, logger: logger}
 }
 
-// Register mounts the routes on the /api/mojing group.
+// Register mounts the routes on a /api/mojing group guarded by auth.Require.
 func (s *Service) Register(g *gin.RouterGroup) {
 	g.GET("/tasks", s.list)
 	g.GET("/tasks/:task_id", s.detail)
@@ -41,27 +38,20 @@ func (s *Service) Register(g *gin.RouterGroup) {
 	g.POST("/tasks/:task_id/:action", s.action)
 }
 
-func (s *Service) user(c *gin.Context) (auth.User, error) {
-	return s.auth.Authenticate(c.Request.Context(), c.GetHeader("Authorization"))
+type listQuery struct {
+	TaskType string `form:"task_type"`
+	Status   string `form:"status"`
+	Limit    int    `form:"limit,default=20" binding:"min=1,max=100"`
+	Offset   int    `form:"offset" binding:"min=0"`
 }
 
 func (s *Service) list(c *gin.Context) {
-	user, err := s.user(c)
-	if err != nil {
-		httpx.AppJSON(c, nil, err)
+	var q listQuery
+	if err := c.ShouldBindQuery(&q); err != nil {
+		httpx.AppJSON(c, nil, httpx.BindError(err))
 		return
 	}
-	f := listFilter{
-		UserID:   user.UserID,
-		TaskType: c.Query("task_type"),
-		Status:   c.Query("status"),
-		Limit:    httpx.QueryInt(c, "limit"),
-		Offset:   max(httpx.QueryInt(c, "offset"), 0),
-	}
-	if f.Limit <= 0 {
-		f.Limit = 20
-	}
-	f.Limit = min(f.Limit, 100)
+	f := listFilter{UserID: auth.Current(c).UserID, TaskType: q.TaskType, Status: q.Status, Limit: q.Limit, Offset: q.Offset}
 	records, total, err := s.store.list(c.Request.Context(), f)
 	if err != nil {
 		httpx.AppJSON(c, nil, err)
@@ -75,12 +65,7 @@ func (s *Service) list(c *gin.Context) {
 }
 
 func (s *Service) detail(c *gin.Context) {
-	user, err := s.user(c)
-	if err != nil {
-		httpx.AppJSON(c, nil, err)
-		return
-	}
-	r, err := s.find(c.Request.Context(), user.UserID, c.Param("task_id"))
+	r, err := s.find(c.Request.Context(), auth.Current(c).UserID, c.Param("task_id"))
 	if err != nil {
 		httpx.AppJSON(c, nil, err)
 		return
@@ -89,11 +74,7 @@ func (s *Service) detail(c *gin.Context) {
 }
 
 func (s *Service) result(c *gin.Context) {
-	user, err := s.user(c)
-	if err != nil {
-		httpx.AppJSON(c, nil, err)
-		return
-	}
+	user := auth.Current(c)
 	ctx := c.Request.Context()
 	r, err := s.find(ctx, user.UserID, c.Param("task_id"))
 	if err != nil {
@@ -141,39 +122,36 @@ func (s *Service) find(ctx context.Context, userID, taskID string) (record, erro
 	return r, err
 }
 
-// actionRequest is HotGo's TaskActionReq. The key may come in the JSON body
-// or the query string.
-type actionRequest struct {
+type actionURI struct {
 	TaskID string `uri:"task_id"`
 	Action string `uri:"action" binding:"oneof=retry cancel dismiss"`
-	Key    string `json:"idempotency_key" form:"idempotency_key" binding:"required,max=200"`
 }
 
-// action validates the request before authenticating, as GoFrame did.
+// actionBody's key goes to the Agent, which caps it at 200 bytes; printascii
+// makes the validator's character count a byte count.
+type actionBody struct {
+	Key string `json:"idempotency_key" binding:"notblank,printascii,max=200"`
+}
+
 func (s *Service) action(c *gin.Context) {
-	var req actionRequest
-	if err := httpx.Bind(c, &req); err != nil {
-		httpx.AppJSON(c, nil, err)
-		return
+	var uri actionURI
+	var body actionBody
+	err := c.ShouldBindUri(&uri)
+	if err == nil {
+		err = c.ShouldBindJSON(&body)
 	}
-	user, err := s.user(c)
 	if err != nil {
-		httpx.AppJSON(c, nil, err)
+		httpx.AppJSON(c, nil, httpx.BindError(err))
 		return
 	}
-	// The validator counts runes; the Agent caps the key at 200 bytes and
-	// rejects a blank one.
-	if strings.TrimSpace(req.Key) == "" || len(req.Key) > maxKeyLength {
-		httpx.AppJSON(c, nil, httpx.Business("TASK_ACTION_INVALID"))
-		return
-	}
+	user := auth.Current(c)
 	ctx := c.Request.Context()
-	r, err := s.find(ctx, user.UserID, req.TaskID)
+	r, err := s.find(ctx, user.UserID, uri.TaskID)
 	if err != nil {
 		httpx.AppJSON(c, nil, err)
 		return
 	}
-	out, err := s.act(ctx, user.UserID, r, req.Action, req.Key)
+	out, err := s.act(ctx, user.UserID, r, uri.Action, body.Key)
 	if err != nil {
 		httpx.AppJSON(c, nil, err)
 		return

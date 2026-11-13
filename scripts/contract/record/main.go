@@ -1,7 +1,8 @@
 // Command record seeds the contract database, sends every module's cases to a
-// running HotGo and writes internal/contract/testdata/<module>.json.
+// running server (-hotgo is the base URL; use mojing-backend via
+// scripts/contract/record_self.sh) and writes testdata/<module>.json.
 //
-//	record -db <dsn> -hotgo http://127.0.0.1:18000 [-module tasks]
+//	record -db <dsn> -hotgo http://127.0.0.1:18011 [-module tasks]
 //
 // With -check it writes nothing and instead compares the answers of any
 // server (e.g. the gateway) with the recording, exiting 1 on a mismatch.
@@ -12,6 +13,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -79,51 +81,34 @@ func run(dsn, hotgo, agentAddr, upstreamAddr, only, out string, check bool) erro
 		if err := m.Seed(ctx, db); err != nil {
 			return fmt.Errorf("%s seed: %w", m.Name, err)
 		}
+		path := contract.File(out, m.Name)
+		answer := func(c contract.Case) (int, json.RawMessage, error) { return contract.Do(ctx, client, hotgo, c) }
+		if check {
+			recorded, err := contract.Load(path)
+			if err != nil {
+				return err
+			}
+			if problems := contract.Check(m, recorded, answer); len(problems) > 0 {
+				for _, p := range problems {
+					fmt.Println("MISMATCH", p)
+				}
+				return fmt.Errorf("%s: %d of %d cases differ", m.Name, len(problems), len(recorded))
+			}
+			fmt.Printf("%s: %d cases match %s\n", m.Name, len(recorded), path)
+			continue
+		}
 		recs := make([]contract.Recorded, 0, len(m.Cases))
 		for _, c := range m.Cases {
-			status, body, err := contract.Do(ctx, client, hotgo, c)
+			status, body, err := answer(c)
 			if err != nil {
 				return fmt.Errorf("%s / %s: %w", m.Name, c.Name, err)
 			}
 			recs = append(recs, contract.Recorded{Case: c, Status: status, Response: body})
 		}
-		path := contract.File(out, m.Name)
-		if check {
-			if err := compare(path, recs); err != nil {
-				return fmt.Errorf("%s: %w", m.Name, err)
-			}
-			fmt.Printf("%s: %d cases match %s\n", m.Name, len(recs), path)
-			continue
-		}
 		if err := contract.Save(path, recs); err != nil {
 			return err
 		}
 		fmt.Printf("%s: %d cases -> %s\n", m.Name, len(recs), path)
-	}
-	return nil
-}
-
-func compare(path string, got []contract.Recorded) error {
-	want, err := contract.Load(path)
-	if err != nil {
-		return err
-	}
-	if len(want) != len(got) {
-		return fmt.Errorf("%d cases, recording has %d", len(got), len(want))
-	}
-	failed := 0
-	for i := range want {
-		norm, err := contract.Normalize(want[i].Response)
-		if err != nil {
-			return err
-		}
-		if got[i].Status != want[i].Status || string(got[i].Response) != string(norm) {
-			failed++
-			fmt.Printf("MISMATCH %s\n got: %s\nwant: %s\n", want[i].Name, got[i].Response, norm)
-		}
-	}
-	if failed > 0 {
-		return fmt.Errorf("%d of %d cases differ", failed, len(want))
 	}
 	return nil
 }

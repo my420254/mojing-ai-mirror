@@ -8,61 +8,46 @@ import (
 	"time"
 
 	"github.com/gin-contrib/cors"
+	"github.com/gin-contrib/requestid"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	sloggin "github.com/samber/slog-gin"
+
 	"mojing-backend/internal/platform"
 )
 
 const loggerKey = "httpx.logger"
 
-// Trace reuses the caller's X-Trace-Id (set by the gateway), or generates a
-// UUIDv7 like HotGo's request_link.go, and echoes it on the response. The
-// header is client-controlled, so it is only reused when it is a short
-// token: it goes into every log line.
+// Trace reuses the caller's X-Trace-Id (the gateway sets one) or generates a
+// UUIDv7, echoes it on the response and puts it on the request context, so
+// every log line written with that context carries it. The header is client
+// controlled and lands in every log line, so it is only reused when it is a
+// short printable token.
 func Trace(logger *slog.Logger) gin.HandlerFunc {
+	assign := requestid.New(
+		requestid.WithCustomHeaderStrKey("X-Trace-Id"),
+		requestid.WithGenerator(func() string { return uuid.Must(uuid.NewV7()).String() }),
+		requestid.WithHandler(func(c *gin.Context, traceID string) {
+			c.Request = c.Request.WithContext(platform.WithTraceID(c.Request.Context(), traceID))
+			c.Set(loggerKey, logger)
+		}),
+	)
 	return func(c *gin.Context) {
-		traceID := strings.TrimSpace(c.GetHeader("X-Trace-Id"))
-		if !validTraceID(traceID) {
-			if id, err := uuid.NewV7(); err == nil {
-				traceID = id.String()
-			} else {
-				traceID = uuid.NewString()
-			}
+		if validate.Var(c.GetHeader("X-Trace-Id"), "max=64,printascii,excludes= ") != nil {
+			c.Request.Header.Del("X-Trace-Id")
 		}
-		c.Request = c.Request.WithContext(platform.WithTraceID(c.Request.Context(), traceID))
-		c.Set(loggerKey, logger)
-		c.Header("X-Trace-Id", traceID)
-		c.Next()
+		assign(c)
 	}
 }
 
-func validTraceID(id string) bool {
-	if id == "" || len(id) > 64 {
-		return false
-	}
-	for _, r := range id {
-		if !(r == '-' || r == '_' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z') {
-			return false
-		}
-	}
-	return true
-}
-
-// AccessLog writes one line per request after the handler finishes.
-func AccessLog() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		start := time.Now()
-		c.Next()
-		if c.FullPath() == "/health" {
-			return
-		}
-		loggerFrom(c).InfoContext(c.Request.Context(), "http",
-			"method", c.Request.Method,
-			"path", c.FullPath(),
-			"status", c.Writer.Status(),
-			"elapsed_ms", time.Since(start).Milliseconds(),
-		)
-	}
+// AccessLog writes one line per request; the trace id comes from the context.
+func AccessLog(logger *slog.Logger) gin.HandlerFunc {
+	return sloggin.NewWithConfig(logger, sloggin.Config{
+		DefaultLevel:     slog.LevelInfo,
+		ClientErrorLevel: slog.LevelWarn,
+		ServerErrorLevel: slog.LevelError,
+		Filters:          []sloggin.Filter{sloggin.IgnorePath("/health", "/metrics")},
+	})
 }
 
 // Timeout bounds every downstream call made with the request context.
@@ -112,13 +97,14 @@ func CheckAgentProjection(authorization, expected string) error {
 	return nil
 }
 
+// BearerToken is the credentials of an "Authorization: Bearer <token>"
+// header (RFC 6750; the scheme is case-insensitive).
 func BearerToken(authorization string) string {
-	header := strings.TrimSpace(authorization)
-	const prefix = "bearer "
-	if len(header) < len(prefix) || !strings.EqualFold(header[:len(prefix)], prefix) {
+	scheme, token, ok := strings.Cut(strings.TrimSpace(authorization), " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") {
 		return ""
 	}
-	return strings.TrimSpace(header[len(prefix):])
+	return strings.TrimSpace(token)
 }
 
 func loggerFrom(c *gin.Context) *slog.Logger {

@@ -13,7 +13,7 @@ var Tasks = Module{
 		{Name: "list with expired token", Method: "GET", Path: "/api/mojing/tasks", Token: "expired"},
 		{Name: "list default page", Method: "GET", Path: "/api/mojing/tasks", Token: "a"},
 		{Name: "list second page", Method: "GET", Path: "/api/mojing/tasks?limit=3&offset=3", Token: "a"},
-		{Name: "list limit clamps", Method: "GET", Path: "/api/mojing/tasks?limit=500&offset=-4", Token: "a"},
+		{Name: "list limit too large", Method: "GET", Path: "/api/mojing/tasks?limit=500&offset=-4", Token: "a"},
 		{Name: "list deep report includes legacy type", Method: "GET", Path: "/api/mojing/tasks?task_type=deep_report", Token: "a"},
 		{Name: "list by status", Method: "GET", Path: "/api/mojing/tasks?status=failed", Token: "a"},
 		{Name: "list other user", Method: "GET", Path: "/api/mojing/tasks", Token: "b"},
@@ -50,8 +50,8 @@ var Tasks = Module{
 		{Name: "cancel running task", Method: "POST", Path: "/api/mojing/tasks/ct-progress/cancel", Token: "a", Body: `{"idempotency_key":"k9"}`},
 		{Name: "cancelled task detail", Method: "GET", Path: "/api/mojing/tasks/ct-progress", Token: "a", Ignore: clock},
 		{Name: "list after actions", Method: "GET", Path: "/api/mojing/tasks?limit=100", Token: "a", Ignore: clock},
-		{Name: "list query via path value", Method: "GET", Path: "/api/mojing/tasks?limit=abc&status=", Token: "a", Ignore: clock},
-		{Name: "key in query string", Method: "POST", Path: "/api/mojing/tasks/ct-cancelled/dismiss?idempotency_key=k10", Token: "a"},
+		{Name: "list limit non-numeric", Method: "GET", Path: "/api/mojing/tasks?limit=abc&status=", Token: "a"},
+		{Name: "action key only in query", Method: "POST", Path: "/api/mojing/tasks/ct-cancelled/dismiss?idempotency_key=k10", Token: "a"},
 	},
 }
 

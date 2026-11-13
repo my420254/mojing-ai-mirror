@@ -1,22 +1,20 @@
 // Package push publishes realtime events to Centrifugo over its server HTTP
-// API. The wire format matches what HotGo sends today, so the mini program
-// sees the same channel names and payload shape.
+// API (resty). The wire format matches what HotGo sends today, so the mini
+// program sees the same channel names and payload shape.
 package push
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
-	"net/http"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/go-resty/resty/v2"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
+	"github.com/tidwall/gjson"
 )
 
 type Message struct {
@@ -61,16 +59,17 @@ func NewUserEvent(userID, channelKind string, event Event) Message {
 	if event.Data == nil {
 		event.Data = map[string]any{}
 	}
-	taskID := stringFrom(event.Data, "task_id")
+	taskID, _ := event.Data["task_id"].(string)
 	if event.SourceType == "task" {
 		taskID = event.SourceID
 	}
+	status, _ := event.Data["status"].(string)
 	return Message{
 		Channel:   UserChannel(userID, channelKind),
 		TraceID:   event.TraceID,
 		TaskID:    taskID,
 		EventType: event.EventType,
-		Status:    stringFrom(event.Data, "status"),
+		Status:    status,
 		Data: map[string]any{
 			"event_id":    event.EventID,
 			"event_type":  event.EventType,
@@ -85,31 +84,29 @@ func NewUserEvent(userID, channelKind string, event Event) Message {
 }
 
 type HTTPPublisher struct {
-	url      string
-	key      string
-	client   *http.Client
+	rest     *resty.Client
 	attempts int
 }
 
-func NewHTTPPublisher(url, key string, timeout time.Duration, attempts int) *HTTPPublisher {
+func NewHTTPPublisher(apiURL, key string, timeout time.Duration, attempts int) *HTTPPublisher {
 	if timeout <= 0 {
 		timeout = 3 * time.Second
 	}
 	return &HTTPPublisher{
-		url:      strings.TrimSpace(url),
-		key:      key,
-		client:   &http.Client{Timeout: timeout},
+		rest: resty.New().
+			SetBaseURL(strings.TrimSpace(apiURL)).
+			SetTimeout(timeout).
+			SetHeader("Content-Type", "application/json").
+			SetHeader("Authorization", "apikey "+key).
+			SetResponseBodyLimit(1 << 20),
 		attempts: max(attempts, 1),
 	}
 }
 
 func (p *HTTPPublisher) Publish(ctx context.Context, message Message) error {
-	body, err := json.Marshal(map[string]any{
+	body := map[string]any{
 		"method": "publish",
 		"params": map[string]any{"channel": message.Channel, "data": message.Data},
-	})
-	if err != nil {
-		return err
 	}
 	var lastErr error
 	for attempt := 1; attempt <= p.attempts; attempt++ {
@@ -129,33 +126,16 @@ func (p *HTTPPublisher) Publish(ctx context.Context, message Message) error {
 	return fmt.Errorf("centrifuge publish failed after %d attempts: %w", p.attempts, lastErr)
 }
 
-func (p *HTTPPublisher) send(ctx context.Context, body []byte) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.url, bytes.NewReader(body))
+func (p *HTTPPublisher) send(ctx context.Context, body map[string]any) error {
+	resp, err := p.rest.R().SetContext(ctx).SetBody(body).Post("")
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "apikey "+p.key)
-	resp, err := p.client.Do(req)
-	if err != nil {
-		return err
+	if resp.IsError() {
+		return fmt.Errorf("centrifuge api status: %s", resp.Status())
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-		return fmt.Errorf("centrifuge api status: %s", resp.Status)
-	}
-	var reply struct {
-		Error *struct {
-			Code    int    `json:"code"`
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&reply); err != nil {
-		return err
-	}
-	if reply.Error != nil {
-		return fmt.Errorf("centrifuge api error %d: %s", reply.Error.Code, reply.Error.Message)
+	if errNode := gjson.GetBytes(resp.Body(), "error"); errNode.Exists() {
+		return fmt.Errorf("centrifuge api error %d: %s", errNode.Get("code").Int(), errNode.Get("message").String())
 	}
 	return nil
 }
@@ -184,9 +164,4 @@ func (p *LogPublisher) Published() []Message {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return append([]Message(nil), p.published...)
-}
-
-func stringFrom(data map[string]any, key string) string {
-	value, _ := data[key].(string)
-	return value
 }

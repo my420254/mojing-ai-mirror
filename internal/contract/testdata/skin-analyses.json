@@ -7,8 +7,8 @@
     "response": {
       "code": 61,
       "message": "AUTH_TOKEN_REQUIRED",
-      "timestamp": "\u003ctimestamp\u003e",
-      "traceID": "\u003ctraceID\u003e"
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d012-740c-9575-8c45f1beb6d1"
     }
   },
   {
@@ -20,8 +20,8 @@
     "response": {
       "code": 61,
       "message": "AUTH_TOKEN_INVALID",
-      "timestamp": "\u003ctimestamp\u003e",
-      "traceID": "\u003ctraceID\u003e"
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d013-78ee-ad10-22cef9af6f85"
     }
   },
   {
@@ -32,9 +32,9 @@
     "status": 200,
     "response": {
       "code": 51,
-      "message": "The task_id field is required",
-      "timestamp": "\u003ctimestamp\u003e",
-      "traceID": "\u003ctraceID\u003e"
+      "message": "task_id不能为空",
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d015-7b94-a26f-b3a4b5d3cd81"
     }
   },
   {
@@ -45,9 +45,9 @@
     "status": 200,
     "response": {
       "code": 51,
-      "message": "The session_id field is required",
-      "timestamp": "\u003ctimestamp\u003e",
-      "traceID": "\u003ctraceID\u003e"
+      "message": "session_id不能为空",
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d01b-741f-bde4-b68689e234db"
     }
   },
   {
@@ -56,10 +56,10 @@
     "path": "/api/mojing/skin-analyses/by-request?task_id=sa-task-1\u0026session_id=s1",
     "status": 200,
     "response": {
-      "code": 51,
-      "message": "The message_id field is required",
-      "timestamp": "\u003ctimestamp\u003e",
-      "traceID": "\u003ctraceID\u003e"
+      "code": 61,
+      "message": "AUTH_TOKEN_REQUIRED",
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d01e-7179-8cf5-36cb0181be8c"
     }
   },
   {
@@ -69,10 +69,10 @@
     "token": "a",
     "status": 200,
     "response": {
-      "code": 65,
-      "message": "SKIN_ANALYSIS_CONTENT_NOT_FOUND",
-      "timestamp": "\u003ctimestamp\u003e",
-      "traceID": "\u003ctraceID\u003e"
+      "code": 51,
+      "message": "task_id不能为空",
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d01e-7e91-a604-e3c920657c3f"
     }
   },
   {
@@ -84,11 +84,10 @@
     "response": {
       "code": 0,
       "data": {
-        "advice": "注意保湿",
         "analysisId": "sa-1",
-        "cardIntro": "初步分析结果",
-        "content": "T区偏油，两颊轻微泛红",
         "imageUrl": "https://img.example/oil.jpg",
+        "content": "T区偏油，两颊轻微泛红",
+        "cardIntro": "初步分析结果",
         "results": [
           {
             "color": "#E58A8A",
@@ -100,11 +99,12 @@
             "label": "泛红",
             "value": "2"
           }
-        ]
+        ],
+        "advice": "注意保湿"
       },
       "message": "操作成功",
-      "timestamp": "\u003ctimestamp\u003e",
-      "traceID": "\u003ctraceID\u003e"
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d021-7716-859e-1b7f435bfb13"
     }
   },
   {
@@ -114,29 +114,10 @@
     "token": "a",
     "status": 200,
     "response": {
-      "code": 0,
-      "data": {
-        "advice": "注意保湿",
-        "analysisId": "sa-1",
-        "cardIntro": "初步分析结果",
-        "content": "T区偏油，两颊轻微泛红",
-        "imageUrl": "https://img.example/oil.jpg",
-        "results": [
-          {
-            "color": "#E58A8A",
-            "label": "oil",
-            "value": "T区"
-          },
-          {
-            "color": "#FF0000",
-            "label": "泛红",
-            "value": "2"
-          }
-        ]
-      },
-      "message": "操作成功",
-      "timestamp": "\u003ctimestamp\u003e",
-      "traceID": "\u003ctraceID\u003e"
+      "code": 65,
+      "message": "SKIN_ANALYSIS_CONTENT_NOT_FOUND",
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d026-745e-a09d-fecb47ff477f"
     }
   },
   {
@@ -148,11 +129,10 @@
     "response": {
       "code": 0,
       "data": {
-        "advice": "坚持防晒",
         "analysisId": "sa-2",
-        "cardIntro": "初步分析结果",
-        "content": "整体状态良好",
         "imageUrl": "https://img.example/full.jpg",
+        "content": "整体状态良好",
+        "cardIntro": "初步分析结果",
         "results": [
           {
             "color": "#00AAFF",
@@ -163,11 +143,12 @@
             "label": "油分",
             "value": "适中"
           }
-        ]
+        ],
+        "advice": "坚持防晒"
       },
       "message": "操作成功",
-      "timestamp": "\u003ctimestamp\u003e",
-      "traceID": "\u003ctraceID\u003e"
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d029-7eaf-9fcd-96d5952aa766"
     }
   },
   {
@@ -179,8 +160,8 @@
     "response": {
       "code": 65,
       "message": "SKIN_ANALYSIS_CONTENT_NOT_FOUND",
-      "timestamp": "\u003ctimestamp\u003e",
-      "traceID": "\u003ctraceID\u003e"
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d02d-772c-93d1-1f444786616b"
     }
   },
   {
@@ -192,8 +173,8 @@
     "response": {
       "code": 65,
       "message": "SKIN_ANALYSIS_CONTENT_NOT_FOUND",
-      "timestamp": "\u003ctimestamp\u003e",
-      "traceID": "\u003ctraceID\u003e"
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d033-7434-9372-1548df55867d"
     }
   },
   {
@@ -206,8 +187,8 @@
       "code": 0,
       "data": {
         "analysisId": "sa-3",
-        "cardIntro": "初步分析结果",
         "content": "来自字符串",
+        "cardIntro": "初步分析结果",
         "results": [
           {
             "label": "毛孔",
@@ -216,8 +197,8 @@
         ]
       },
       "message": "操作成功",
-      "timestamp": "\u003ctimestamp\u003e",
-      "traceID": "\u003ctraceID\u003e"
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d036-7c58-9f37-b9d0807a2c72"
     }
   },
   {
@@ -229,8 +210,8 @@
     "response": {
       "code": 65,
       "message": "SKIN_ANALYSIS_NOT_FOUND",
-      "timestamp": "\u003ctimestamp\u003e",
-      "traceID": "\u003ctraceID\u003e"
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d03a-7127-87a3-0128548a8220"
     }
   },
   {
@@ -242,8 +223,8 @@
     "response": {
       "code": 300,
       "message": "SKIN_PROCESSOR_BAD_STATUS: status 500",
-      "timestamp": "\u003ctimestamp\u003e",
-      "traceID": "\u003ctraceID\u003e"
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d03d-7dcf-90e0-a4271ca189c0"
     }
   },
   {
@@ -254,9 +235,9 @@
     "status": 200,
     "response": {
       "code": 300,
-      "message": "SKIN_PROCESSOR_BAD_JSON: invalid character 'n' looking for beginning of object key string",
-      "timestamp": "\u003ctimestamp\u003e",
-      "traceID": "\u003ctraceID\u003e"
+      "message": "SKIN_PROCESSOR_BAD_JSON",
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d041-74b9-9e8b-8fca396cbf6f"
     }
   },
   {
@@ -267,8 +248,8 @@
     "response": {
       "code": 61,
       "message": "AUTH_TOKEN_REQUIRED",
-      "timestamp": "\u003ctimestamp\u003e",
-      "traceID": "\u003ctraceID\u003e"
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d044-785b-91e3-88a12f1e4de6"
     }
   },
   {
@@ -280,11 +261,10 @@
     "response": {
       "code": 0,
       "data": {
-        "advice": "注意保湿",
         "analysisId": "sa-1",
-        "cardIntro": "初步分析结果",
-        "content": "T区偏油，两颊轻微泛红",
         "imageUrl": "https://img.example/oil.jpg",
+        "content": "T区偏油，两颊轻微泛红",
+        "cardIntro": "初步分析结果",
         "results": [
           {
             "color": "#E58A8A",
@@ -296,11 +276,12 @@
             "label": "泛红",
             "value": "2"
           }
-        ]
+        ],
+        "advice": "注意保湿"
       },
       "message": "操作成功",
-      "timestamp": "\u003ctimestamp\u003e",
-      "traceID": "\u003ctraceID\u003e"
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d045-7f13-9125-7ada818d1235"
     }
   },
   {
@@ -312,11 +293,10 @@
     "response": {
       "code": 0,
       "data": {
-        "advice": "坚持防晒",
         "analysisId": "sa-2",
-        "cardIntro": "初步分析结果",
-        "content": "整体状态良好",
         "imageUrl": "https://img.example/full.jpg",
+        "content": "整体状态良好",
+        "cardIntro": "初步分析结果",
         "results": [
           {
             "color": "#00AAFF",
@@ -327,11 +307,12 @@
             "label": "油分",
             "value": "适中"
           }
-        ]
+        ],
+        "advice": "坚持防晒"
       },
       "message": "操作成功",
-      "timestamp": "\u003ctimestamp\u003e",
-      "traceID": "\u003ctraceID\u003e"
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d04c-7e9a-9aee-33eda4edae8f"
     }
   },
   {
@@ -343,12 +324,12 @@
     "response": {
       "code": 0,
       "data": {
-        "cardIntro": "初步分析结果",
-        "content": "外层摘要"
+        "content": "外层摘要",
+        "cardIntro": "初步分析结果"
       },
       "message": "操作成功",
-      "timestamp": "\u003ctimestamp\u003e",
-      "traceID": "\u003ctraceID\u003e"
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d052-7467-bc38-463668fb8375"
     }
   },
   {
@@ -360,8 +341,8 @@
     "response": {
       "code": 65,
       "message": "SKIN_ANALYSIS_CONTENT_NOT_FOUND",
-      "timestamp": "\u003ctimestamp\u003e",
-      "traceID": "\u003ctraceID\u003e"
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d058-7256-bf3d-c62b1a640984"
     }
   },
   {
@@ -371,10 +352,10 @@
     "token": "a",
     "status": 200,
     "response": {
-      "code": 53,
-      "message": "SKIN_ANALYSIS_ID_REQUIRED",
-      "timestamp": "\u003ctimestamp\u003e",
-      "traceID": "\u003ctraceID\u003e"
+      "code": 51,
+      "message": "analysis_id不能为空",
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d05e-714f-b11a-562a969556c2"
     }
   },
   {
@@ -386,8 +367,8 @@
     "response": {
       "code": 65,
       "message": "SKIN_ANALYSIS_NOT_FOUND",
-      "timestamp": "\u003ctimestamp\u003e",
-      "traceID": "\u003ctraceID\u003e"
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d062-707c-b5f1-278e0477d57c"
     }
   },
   {
@@ -399,8 +380,8 @@
     "response": {
       "code": 65,
       "message": "SKIN_ANALYSIS_NOT_FOUND",
-      "timestamp": "\u003ctimestamp\u003e",
-      "traceID": "\u003ctraceID\u003e"
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d065-7f2a-b596-67a17d087913"
     }
   },
   {
@@ -412,8 +393,8 @@
     "response": {
       "code": 300,
       "message": "SKIN_PROCESSOR_BAD_STATUS: status 502",
-      "timestamp": "\u003ctimestamp\u003e",
-      "traceID": "\u003ctraceID\u003e"
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d06b-72d7-9d99-970db9f76890"
     }
   },
   {
@@ -424,8 +405,8 @@
     "response": {
       "code": 61,
       "message": "AUTH_TOKEN_REQUIRED",
-      "timestamp": "\u003ctimestamp\u003e",
-      "traceID": "\u003ctraceID\u003e"
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d06f-73a1-ac18-daf920f03931"
     }
   },
   {
@@ -437,11 +418,10 @@
     "response": {
       "code": 0,
       "data": {
-        "advice": "注意保湿",
         "analysisId": "sa-1",
-        "cardIntro": "初步分析结果",
-        "content": "T区偏油，两颊轻微泛红",
         "imageUrl": "https://img.example/oil.jpg",
+        "content": "T区偏油，两颊轻微泛红",
+        "cardIntro": "初步分析结果",
         "results": [
           {
             "color": "#E58A8A",
@@ -453,11 +433,12 @@
             "label": "泛红",
             "value": "2"
           }
-        ]
+        ],
+        "advice": "注意保湿"
       },
       "message": "操作成功",
-      "timestamp": "\u003ctimestamp\u003e",
-      "traceID": "\u003ctraceID\u003e"
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d071-79bc-8f89-9e1f7d3af56b"
     }
   },
   {
@@ -467,10 +448,10 @@
     "token": "a",
     "status": 200,
     "response": {
-      "code": 53,
-      "message": "SKIN_ANALYSIS_TASK_ID_REQUIRED",
-      "timestamp": "\u003ctimestamp\u003e",
-      "traceID": "\u003ctraceID\u003e"
+      "code": 51,
+      "message": "task_id不能为空",
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d076-715d-98b0-ee7c7d61b9bd"
     }
   },
   {
@@ -482,8 +463,8 @@
     "response": {
       "code": 65,
       "message": "SKIN_ANALYSIS_CONTENT_NOT_FOUND",
-      "timestamp": "\u003ctimestamp\u003e",
-      "traceID": "\u003ctraceID\u003e"
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d07a-7138-8381-5b9dfd47b3ce"
     }
   },
   {
@@ -495,8 +476,8 @@
     "response": {
       "code": 65,
       "message": "SKIN_ANALYSIS_CONTENT_NOT_FOUND",
-      "timestamp": "\u003ctimestamp\u003e",
-      "traceID": "\u003ctraceID\u003e"
+      "timestamp": 1794536886,
+      "traceID": "01a1d2bb-d07d-7d2a-aacf-b511fd543feb"
     }
   }
 ]

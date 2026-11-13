@@ -4,14 +4,16 @@ import (
 	"context"
 	"io"
 	"log/slog"
+
+	slogctx "github.com/veqryn/slog-context"
 )
 
 type traceKey struct{}
 
-// WithTraceID stores the request trace id so every log line written with that
-// context carries it.
+// WithTraceID puts the trace id on ctx, for TraceID and as a trace_id
+// attribute on every log line written with ctx.
 func WithTraceID(ctx context.Context, traceID string) context.Context {
-	return context.WithValue(ctx, traceKey{}, traceID)
+	return slogctx.Prepend(context.WithValue(ctx, traceKey{}, traceID), "trace_id", traceID)
 }
 
 func TraceID(ctx context.Context) string {
@@ -19,24 +21,8 @@ func TraceID(ctx context.Context) string {
 	return id
 }
 
-// NewLogger returns a JSON slog logger that adds trace_id from the context.
+// NewLogger returns a JSON logger that adds the attributes stored on the
+// context (trace_id).
 func NewLogger(w io.Writer) *slog.Logger {
-	return slog.New(traceHandler{Handler: slog.NewJSONHandler(w, nil)})
-}
-
-type traceHandler struct{ slog.Handler }
-
-func (h traceHandler) Handle(ctx context.Context, record slog.Record) error {
-	if id := TraceID(ctx); id != "" {
-		record.AddAttrs(slog.String("trace_id", id))
-	}
-	return h.Handler.Handle(ctx, record)
-}
-
-func (h traceHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
-	return traceHandler{Handler: h.Handler.WithAttrs(attrs)}
-}
-
-func (h traceHandler) WithGroup(name string) slog.Handler {
-	return traceHandler{Handler: h.Handler.WithGroup(name)}
+	return slog.New(slogctx.NewHandler(slog.NewJSONHandler(w, nil), nil))
 }

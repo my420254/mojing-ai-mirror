@@ -1,7 +1,6 @@
 package httpx
 
 import (
-	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -9,47 +8,41 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-type bindProbe struct {
+type probeURI struct {
 	Action string `uri:"action" binding:"oneof=retry cancel dismiss"`
-	Key    string `json:"idempotency_key" form:"idempotency_key" binding:"required,max=5"`
 }
 
-func bindRequest(t *testing.T, action, query, body string) (bindProbe, error) {
-	t.Helper()
+type probeBody struct {
+	Key string `json:"idempotency_key" binding:"notblank,max=5"`
+}
+
+func TestBindErrorUsesWireNamesAndTranslations(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-	c.Request = httptest.NewRequest(http.MethodPost, "/x?"+query, strings.NewReader(body))
-	if body != "" {
-		c.Request.Header.Set("Content-Type", "application/json")
-	}
-	c.Params = gin.Params{{Key: "action", Value: action}}
-	var req bindProbe
-	return req, Bind(c, &req)
-}
-
-func TestBindMergesSourcesAndWordsErrorsLikeGoFrame(t *testing.T) {
-	cases := []struct {
-		action, query, body string
-		key, err            string
-	}{
-		{"retry", "", `{"idempotency_key":"k1"}`, "k1", ""},
-		{"retry", "idempotency_key=q", `{"idempotency_key":"b"}`, "b", ""},
-		{"retry", "idempotency_key=q", `{}`, "q", ""},
-		{"retry", "idempotency_key=q", `{broken`, "q", ""},
-		{"explode", "", `{"idempotency_key":"k"}`, "", "The action value `explode` is not in acceptable range: retry,cancel,dismiss"},
-		{"retry", "", `{}`, "", "The idempotency_key field is required"},
-		{"retry", "", `{"idempotency_key":"日日日日日日"}`, "", "The idempotency_key value `日日日日日日` length must be equal or lesser than 5"},
-		{"retry", "", `{"idempotency_key":"日日日日日"}`, "日日日日日", ""},
+	cases := []struct{ action, body, want string }{
+		{"retry", `{"idempotency_key":"k1"}`, ""},
+		{"explode", `{"idempotency_key":"k"}`, "action必须是[retry cancel dismiss]中的一个"},
+		{"retry", `{}`, "idempotency_key不能为空"},
+		{"retry", `{"idempotency_key":"   "}`, "idempotency_key不能为空"},
+		{"retry", `{"idempotency_key":"123456"}`, "idempotency_key长度不能超过5个字符"},
+		{"retry", `{broken`, "请求参数格式错误"},
+		{"retry", `{"idempotency_key":5}`, "请求参数格式错误"},
 	}
 	for _, tc := range cases {
-		req, err := bindRequest(t, tc.action, tc.query, tc.body)
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest("POST", "/x", strings.NewReader(tc.body))
+		c.Params = gin.Params{{Key: "action", Value: tc.action}}
+		var uri probeURI
+		var body probeBody
+		err := c.ShouldBindUri(&uri)
+		if err == nil {
+			err = c.ShouldBindJSON(&body)
+		}
 		got := ""
 		if err != nil {
-			got = err.Error()
+			got = BindError(err).Error()
 		}
-		if got != tc.err || (tc.err == "" && req.Key != tc.key) {
-			t.Errorf("%s %q %q: key=%q err=%q, want key=%q err=%q", tc.action, tc.query, tc.body, req.Key, got, tc.key, tc.err)
+		if got != tc.want {
+			t.Errorf("%s %s: got %q, want %q", tc.action, tc.body, got, tc.want)
 		}
 	}
 }

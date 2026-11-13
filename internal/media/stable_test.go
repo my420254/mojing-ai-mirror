@@ -22,9 +22,10 @@ func TestSignedTOSObjectKey(t *testing.T) {
 	}
 }
 
-func TestURLWithoutDBKeepsRaw(t *testing.T) {
-	raw := "https://b.example/k.jpg?X-Tos-Algorithm=x&X-Tos-Signature=y"
-	if got := NewStable(nil).URL(context.Background(), "u", raw); got != raw {
-		t.Fatalf("got %q", got)
+func TestRewriteWithoutDBKeepsRaw(t *testing.T) {
+	urls := []string{"https://b.example/k.jpg?X-Tos-Algorithm=x&X-Tos-Signature=y"}
+	NewStable(nil).Rewrite(context.Background(), "u", urls)
+	if urls[0] != "https://b.example/k.jpg?X-Tos-Algorithm=x&X-Tos-Signature=y" {
+		t.Fatalf("got %q", urls[0])
 	}
 }

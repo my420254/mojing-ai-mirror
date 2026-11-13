@@ -1,91 +1,100 @@
 package skinanalysis
 
-import "mojing-backend/internal/jsonx"
+import (
+	"cmp"
 
-// content is one skin_analysis_result service content of the skin processor.
-type content struct {
-	ID      string
-	Summary string
-	JSON    jsonx.Object
-}
+	"github.com/tidwall/gjson"
+
+	"mojing-backend/internal/upstream"
+)
 
 // cardModel is the chat analysis card the mini program renders.
 type cardModel struct {
-	AnalysisID string         `json:"analysisId,omitempty"`
-	ImageURL   string         `json:"imageUrl,omitempty"`
-	Content    string         `json:"content,omitempty"`
-	CardIntro  string         `json:"cardIntro,omitempty"`
-	Results    []jsonx.Object `json:"results,omitempty"`
-	Advice     string         `json:"advice,omitempty"`
+	AnalysisID string           `json:"analysisId,omitempty"`
+	ImageURL   string           `json:"imageUrl,omitempty"`
+	Content    string           `json:"content,omitempty"`
+	CardIntro  string           `json:"cardIntro,omitempty"`
+	Results    []map[string]any `json:"results,omitempty"`
+	Advice     string           `json:"advice,omitempty"`
 }
 
-// contentFromRecord accepts a record of another content type as absent.
-func contentFromRecord(record jsonx.Object) *content {
-	if len(record) == 0 {
-		return nil
-	}
-	if t := jsonx.String(record, "content_type", "contentType"); t != "" && t != "skin_analysis_result" {
-		return nil
-	}
-	return &content{
-		ID:      jsonx.String(record, "id", "content_id"),
-		Summary: jsonx.String(record, "summary"),
-		JSON:    jsonx.MapOrFirstOfArray(record, "formatted_content_json", "content_json"),
-	}
-}
-
-func firstContent(raw jsonx.Object) *content {
-	for _, record := range jsonx.Objects(jsonx.Array(raw, "service_contents", "contents")) {
-		if c := contentFromRecord(record); c != nil {
+// firstCard is the card of the first skin_analysis_result content in a list
+// answer, or nil.
+func firstCard(doc gjson.Result) *cardModel {
+	for _, item := range upstream.Array(doc, "service_contents", "contents") {
+		if c := cardFromRecord(item); c != nil {
 			return c
 		}
 	}
 	return nil
 }
 
-// card fills the fields older processor versions leave out: results, image
-// and advice come from the decoded signals when absent.
-func card(c *content) cardModel {
-	p := jsonx.Clone(c.JSON)
-	jsonx.SetDefault(p, "analysisId", c.ID)
-	jsonx.SetDefault(p, "content", c.Summary)
-	jsonx.SetDefault(p, "summary", c.Summary)
-	signals := jsonx.Array(jsonx.Map(p, "decode_json", "decodeJson"), "signals")
+// cardFromRecord is nil for a record of another content type. Older
+// processor versions leave results, image and advice out of the formatted
+// content; they are then taken from the decoded signals.
+func cardFromRecord(r gjson.Result) *cardModel {
+	if !r.IsObject() {
+		return nil
+	}
+	if t := upstream.Text(r, "content_type", "contentType"); t != "" && t != "skin_analysis_result" {
+		return nil
+	}
+	id, summary := upstream.Text(r, "id", "content_id"), upstream.Text(r, "summary")
+	p := formatted(r)
+	signals := upstream.Array(upstream.Object(p, "decode_json", "decodeJson"), "signals")
 	if len(signals) == 0 {
-		signals = jsonx.Array(p, "signals")
+		signals = upstream.Array(p, "signals")
 	}
-	if len(jsonx.Array(p, "results")) == 0 && len(signals) > 0 {
-		p["results"] = resultsFromSignals(signals)
+	results := upstream.Objects(upstream.Array(p, "results"))
+	if len(results) == 0 {
+		results = resultsFromSignals(signals)
 	}
-	jsonx.SetDefault(p, "imageUrl", signalImage(signals))
-	jsonx.SetDefault(p, "advice", signalAdvice(signals))
-	jsonx.SetDefault(p, "cardIntro", "初步分析结果")
-	return cardModel{
-		AnalysisID: jsonx.FirstNonEmpty(jsonx.String(p, "analysisId", "analysis_id"), c.ID),
-		ImageURL:   jsonx.String(p, "imageUrl", "image_url"),
-		Content:    jsonx.FirstNonEmpty(jsonx.String(p, "content", "summary"), c.Summary),
-		CardIntro:  jsonx.String(p, "cardIntro", "card_intro"),
-		Results:    jsonx.Objects(jsonx.Array(p, "results")),
-		Advice:     jsonx.String(p, "advice", "suggestion"),
+	return &cardModel{
+		AnalysisID: cmp.Or(upstream.Text(p, "analysisId"), id, upstream.Text(p, "analysis_id")),
+		ImageURL:   cmp.Or(upstream.Text(p, "imageUrl"), signalImage(signals), upstream.Text(p, "image_url")),
+		Content:    cmp.Or(upstream.Text(p, "content"), summary, upstream.Text(p, "summary")),
+		CardIntro:  cmp.Or(upstream.Text(p, "cardIntro"), "初步分析结果"),
+		Results:    results,
+		Advice:     cmp.Or(upstream.Text(p, "advice"), signalAdvice(signals), upstream.Text(p, "suggestion")),
 	}
 }
 
-func resultsFromSignals(signals []any) []any {
-	out := make([]any, 0, len(signals))
-	for _, s := range jsonx.Objects(signals) {
-		out = append(out, jsonx.Object{
-			"label": jsonx.FirstNonEmpty(jsonx.String(s, "label", "name", "signalCode", "signal_code"), "皮肤信号"),
-			"value": jsonx.FirstNonEmpty(jsonx.String(s, "value", "locationText", "location_text", "severity"), jsonx.String(s, "aiLevelDetail", "ai_level_detail")),
-			"color": jsonx.FirstNonEmpty(jsonx.String(s, "color"), "#E58A8A"),
+// formatted is the record's formatted content: an object, or the first
+// object of an array, possibly sent as a JSON string.
+func formatted(r gjson.Result) gjson.Result {
+	for _, path := range []string{"formatted_content_json", "content_json"} {
+		v := upstream.Doc(r.Get(path))
+		if v.IsObject() {
+			return v
+		}
+		for _, item := range v.Array() {
+			if item.IsObject() {
+				return item
+			}
+		}
+	}
+	return gjson.Result{}
+}
+
+func resultsFromSignals(signals []gjson.Result) []map[string]any {
+	var out []map[string]any
+	for _, s := range signals {
+		if !s.IsObject() {
+			continue
+		}
+		out = append(out, map[string]any{
+			"label": cmp.Or(upstream.Text(s, "label", "name", "signalCode", "signal_code"), "皮肤信号"),
+			"value": cmp.Or(upstream.Text(s, "value", "locationText", "location_text", "severity"), upstream.Text(s, "aiLevelDetail", "ai_level_detail")),
+			"color": cmp.Or(upstream.Text(s, "color"), "#E58A8A"),
 		})
 	}
 	return out
 }
 
-func signalImage(signals []any) string {
-	for _, s := range jsonx.Objects(signals) {
-		for _, img := range jsonx.Objects(jsonx.Array(s, "images")) {
-			if u := jsonx.String(img, "url", "imageUrl", "image_url"); u != "" {
+func signalImage(signals []gjson.Result) string {
+	for _, s := range signals {
+		for _, img := range upstream.Array(s, "images") {
+			if u := upstream.Text(img, "url", "imageUrl", "image_url"); u != "" {
 				return u
 			}
 		}
@@ -93,9 +102,9 @@ func signalImage(signals []any) string {
 	return ""
 }
 
-func signalAdvice(signals []any) string {
-	for _, s := range jsonx.Objects(signals) {
-		if a := jsonx.String(s, "advice", "suggestion", "aiLevelDetail", "ai_level_detail"); a != "" {
+func signalAdvice(signals []gjson.Result) string {
+	for _, s := range signals {
+		if a := upstream.Text(s, "advice", "suggestion", "aiLevelDetail", "ai_level_detail"); a != "" {
 			return a
 		}
 	}

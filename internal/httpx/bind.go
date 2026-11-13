@@ -1,96 +1,66 @@
 package httpx
 
 import (
-	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
 	"reflect"
-	"strconv"
 	"strings"
-	"sync"
 
-	"github.com/gin-gonic/gin"
 	"github.com/gin-gonic/gin/binding"
+	"github.com/go-playground/locales/zh"
+	ut "github.com/go-playground/universal-translator"
 	"github.com/go-playground/validator/v10"
+	"github.com/go-playground/validator/v10/non-standard/validators"
+	zhtrans "github.com/go-playground/validator/v10/translations/zh"
 )
 
-const maxBindBody = 1 << 20
+// Requests are bound with Gin's ShouldBindUri, ShouldBindQuery and
+// ShouldBindJSON. This file only configures Gin's validator: field names as
+// they appear on the wire, the notblank rule, and go-playground's Chinese
+// messages.
+var (
+	validate   *validator.Validate
+	translator ut.Translator
+)
 
-// QueryInt reads an integer query parameter the way GoFrame filled int
-// fields: missing or unparsable is 0, never an error.
-func QueryInt(c *gin.Context, name string) int {
-	n, err := strconv.Atoi(strings.TrimSpace(c.Query(name)))
-	if err != nil {
-		return 0
-	}
-	return n
-}
-
-var namesOnce sync.Once
-
-// Bind fills req from the path (uri tags), the query string (form tags) and
-// a JSON body (json tags), later sources overriding earlier ones as GoFrame
-// merged them for HotGo, then validates it with Gin's validator (binding
-// tags). The first failing field, in struct order, becomes a Validation
-// error worded the way GoFrame worded it, since the mini program shows
-// these texts verbatim.
-//
-// The body is read as JSON when it is an object, whatever the Content-Type,
-// and ignored when it is not valid JSON, as GoFrame did.
-func Bind(c *gin.Context, req any) error {
-	namesOnce.Do(useWireNames)
-	params := make(map[string][]string, len(c.Params))
-	for _, p := range c.Params {
-		params[p.Key] = []string{p.Value}
-	}
-	if err := binding.MapFormWithTag(req, params, "uri"); err != nil {
-		return Validation(err.Error())
-	}
-	if err := binding.MapFormWithTag(req, c.Request.URL.Query(), "form"); err != nil {
-		return Validation(err.Error())
-	}
-	if c.Request.Body != nil {
-		raw, err := io.ReadAll(io.LimitReader(c.Request.Body, maxBindBody))
-		if err == nil && strings.HasPrefix(strings.TrimSpace(string(raw)), "{") {
-			_ = json.Unmarshal(raw, req)
-		}
-	}
-	if err := binding.Validator.ValidateStruct(req); err != nil {
-		return validationMessage(err)
-	}
-	return nil
-}
-
-// useWireNames makes validation errors name fields as the client sent them.
-func useWireNames() {
+func init() {
 	v, ok := binding.Validator.Engine().(*validator.Validate)
 	if !ok {
-		return
+		panic("gin validator is not go-playground/validator")
 	}
-	v.RegisterTagNameFunc(func(f reflect.StructField) string {
-		for _, tag := range []string{"uri", "form", "json"} {
-			if name, _, _ := strings.Cut(f.Tag.Get(tag), ","); name != "" && name != "-" {
-				return name
-			}
-		}
-		return f.Name
-	})
+	validate = v
+	v.RegisterTagNameFunc(wireName)
+	locale := zh.New()
+	translator, _ = ut.New(locale, locale).GetTranslator("zh")
+	if err := zhtrans.RegisterDefaultTranslations(v, translator); err != nil {
+		panic(err)
+	}
+	if err := v.RegisterValidation("notblank", validators.NotBlank); err != nil {
+		panic(err)
+	}
+	if err := v.RegisterTranslation("notblank", translator,
+		func(t ut.Translator) error { return t.Add("notblank", "{0}不能为空", false) },
+		func(t ut.Translator, fe validator.FieldError) string { s, _ := t.T("notblank", fe.Field()); return s },
+	); err != nil {
+		panic(err)
+	}
 }
 
-func validationMessage(err error) error {
+func wireName(f reflect.StructField) string {
+	for _, tag := range []string{"uri", "form", "json"} {
+		if name, _, _ := strings.Cut(f.Tag.Get(tag), ","); name != "" && name != "-" {
+			return name
+		}
+	}
+	return f.Name
+}
+
+// BindError turns a ShouldBind* error into a ValidationFailed answer: the
+// first failing rule, translated, or a generic message for a malformed body
+// or a value of the wrong type.
+func BindError(err error) error {
 	var fields validator.ValidationErrors
-	if !errors.As(err, &fields) || len(fields) == 0 {
-		return Validation(err.Error())
+	if errors.As(err, &fields) && len(fields) > 0 {
+		return Validation(fields[0].Translate(translator))
 	}
-	f := fields[0]
-	switch f.Tag() {
-	case "required":
-		return Validation(fmt.Sprintf("The %s field is required", f.Field()))
-	case "max":
-		return Validation(fmt.Sprintf("The %s value `%v` length must be equal or lesser than %s", f.Field(), f.Value(), f.Param()))
-	case "oneof":
-		return Validation(fmt.Sprintf("The %s value `%v` is not in acceptable range: %s", f.Field(), f.Value(), strings.ReplaceAll(f.Param(), " ", ",")))
-	}
-	return Validation(fmt.Sprintf("The %s value `%v` is invalid", f.Field(), f.Value()))
+	return Validation("请求参数格式错误")
 }

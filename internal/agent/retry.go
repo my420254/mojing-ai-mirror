@@ -1,17 +1,16 @@
-// Package agent calls mojing_agent's internal HTTP API.
+// Package agent calls mojing_agent's internal HTTP API over resty.
 package agent
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
+
+	"github.com/go-resty/resty/v2"
+	"github.com/tidwall/gjson"
 )
 
 var (
@@ -47,13 +46,20 @@ type Outcome struct {
 }
 
 type Client struct {
-	BaseURL string
-	Token   string
-	HTTP    *http.Client
+	rest *resty.Client
 }
 
 func NewClient(baseURL, token string) *Client {
-	return &Client{BaseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/"), Token: token, HTTP: &http.Client{Timeout: 30 * time.Second}}
+	baseURL, token = strings.TrimRight(strings.TrimSpace(baseURL), "/"), strings.TrimSpace(token)
+	if baseURL == "" || token == "" {
+		return &Client{}
+	}
+	return &Client{rest: resty.New().
+		SetBaseURL(baseURL).
+		SetTimeout(30*time.Second).
+		SetAuthToken(token).
+		SetHeader("Content-Type", "application/json").
+		SetResponseBodyLimit(8192)}
 }
 
 // RetrySilent asks the Agent to retry a failed or cancelled task without
@@ -70,7 +76,6 @@ func (c *Client) Cancel(ctx context.Context, userID, taskID, idempotencyKey stri
 	return conflict(err)
 }
 
-// conflict maps the Agent's 409 details the worker reacts to.
 func conflict(err error) error {
 	var rejected *RejectedError
 	if !errors.As(err, &rejected) || rejected.Status != http.StatusConflict {
@@ -98,32 +103,24 @@ func (c *Client) act(ctx context.Context, action, userID, taskID, idempotencyKey
 	if userID == "" || taskID == "" || idempotencyKey == "" || len(idempotencyKey) > 200 {
 		return Outcome{}, fmt.Errorf("task %s arguments are invalid", action)
 	}
-	if c == nil || c.BaseURL == "" || c.Token == "" {
+	if c == nil || c.rest == nil {
 		return Outcome{}, ErrNotConfigured
 	}
-	body, _ := json.Marshal(map[string]string{"user_id": userID, "idempotency_key": idempotencyKey})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		c.BaseURL+"/internal/tasks/"+url.PathEscape(taskID)+"/"+action, bytes.NewReader(body))
-	if err != nil {
-		return Outcome{}, err
-	}
-	req.Header.Set("Authorization", "Bearer "+c.Token)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := c.HTTP.Do(req)
+	resp, err := c.rest.R().
+		SetContext(ctx).
+		SetPathParam("task_id", taskID).
+		SetPathParam("action", action).
+		SetBody(map[string]string{"user_id": userID, "idempotency_key": idempotencyKey}).
+		Post("/internal/tasks/{task_id}/{action}")
 	if err != nil {
 		return Outcome{}, fmt.Errorf("%w: %w", ErrUnreachable, err)
 	}
-	defer resp.Body.Close()
-	limited := io.LimitReader(resp.Body, 8192)
-	if resp.StatusCode != http.StatusOK {
-		var reply struct {
-			Detail string `json:"detail"`
-		}
-		_ = json.NewDecoder(limited).Decode(&reply)
-		return Outcome{}, &RejectedError{Status: resp.StatusCode, Detail: reply.Detail}
+	doc := gjson.ParseBytes(resp.Body())
+	if resp.IsError() {
+		return Outcome{}, &RejectedError{Status: resp.StatusCode(), Detail: doc.Get("detail").String()}
 	}
-	var out Outcome
-	if json.NewDecoder(limited).Decode(&out) != nil || out.TaskID == "" {
+	out := Outcome{TaskID: doc.Get("task_id").String(), Status: doc.Get("status").String()}
+	if out.TaskID == "" {
 		return Outcome{}, ErrInvalidResponse
 	}
 	return out, nil

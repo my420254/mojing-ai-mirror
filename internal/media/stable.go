@@ -3,13 +3,15 @@ package media
 
 import (
 	"context"
+	"log/slog"
 	"net/url"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Stable swaps expiring signed TOS links that the content services return for
+// Stable swaps the expiring signed TOS links that content services return for
 // the stable URL of the user's uploaded asset with the same object key.
 type Stable struct {
 	db *pgxpool.Pool
@@ -17,29 +19,44 @@ type Stable struct {
 
 func NewStable(db *pgxpool.Pool) *Stable { return &Stable{db: db} }
 
-// URL returns the stable URL for rawURL, or rawURL itself when it is not a
-// signed TOS link, the user has no live uploaded asset under that key, or the
-// lookup fails.
-func (s *Stable) URL(ctx context.Context, userID, rawURL string) string {
-	key := signedTOSObjectKey(rawURL)
-	if key == "" || s == nil || s.db == nil {
-		return rawURL
+// Rewrite replaces, in place, every signed TOS link in urls for which the
+// user has a live uploaded asset; anything else is left as it is, also when
+// the lookup fails (the signed link still works until it expires).
+func (s *Stable) Rewrite(ctx context.Context, userID string, urls []string) {
+	keys := make(map[string]string, len(urls))
+	for _, raw := range urls {
+		if key := signedTOSObjectKey(raw); key != "" {
+			keys[raw] = key
+		}
 	}
-	var stable *string
-	err := s.db.QueryRow(ctx, `
-		select media_url from backend.media_assets
-		where user_id = $1 and object_key = $2 and upload_status = 'uploaded' and deleted = false
-		order by created_at desc limit 1`, userID, key).Scan(&stable)
-	if err != nil || stable == nil || strings.TrimSpace(*stable) == "" {
-		return rawURL
+	if len(keys) == 0 || s == nil || s.db == nil {
+		return
 	}
-	return *stable
-}
-
-// URLs rewrites urls in place.
-func (s *Stable) URLs(ctx context.Context, userID string, urls []string) {
+	list := make([]string, 0, len(keys))
+	for _, key := range keys {
+		list = append(list, key)
+	}
+	rows, _ := s.db.Query(ctx, `
+		select distinct on (object_key) object_key, media_url
+		from backend.media_assets
+		where user_id = $1 and object_key = any($2)
+		  and upload_status = 'uploaded' and deleted = false
+		  and coalesce(media_url, '') <> ''
+		order by object_key, created_at desc`, userID, list)
+	type asset struct{ Key, URL string }
+	assets, err := pgx.CollectRows(rows, pgx.RowToStructByPos[asset])
+	if err != nil {
+		slog.WarnContext(ctx, "stable media lookup failed", "err", err)
+		return
+	}
+	byKey := make(map[string]string, len(assets))
+	for _, a := range assets {
+		byKey[a.Key] = a.URL
+	}
 	for i, raw := range urls {
-		urls[i] = s.URL(ctx, userID, raw)
+		if u, ok := byKey[keys[raw]]; ok {
+			urls[i] = u
+		}
 	}
 }
 
