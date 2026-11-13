@@ -6,6 +6,10 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 . scripts/env.sh
 export GOTOOLCHAIN=local no_proxy="127.0.0.1,localhost${no_proxy:+,$no_proxy}" NO_PROXY="127.0.0.1,localhost${NO_PROXY:+,$NO_PROXY}"
+# Fixture HMAC for POST /realtime/token. Overrides a developer .env so the
+# recording does not depend on a real Centrifugo secret.
+CONTRACT_REALTIME_HMAC=contract-realtime-hmac
+export CONTRACT_REALTIME_HMAC
 
 db=mojing_contract_self
 psqlc() { docker exec -i scaffold_postgres psql -v ON_ERROR_STOP=1 -q -U gczn2025 "$@"; }
@@ -23,7 +27,10 @@ DATABASE_URL="$db_url" MOJING_HTTP_ADDR=127.0.0.1:18011 \
   MOJING_SKIN_DIARY_BASE_URL=http://127.0.0.1:18004 \
   MOJING_DEEP_RESEARCH_BASE_URL=http://127.0.0.1:18004 \
   MOJING_SKIN_VAULT_BASE_URL=http://127.0.0.1:18004 \
+  MOJING_SKIN_PHOTO_PROCESSOR_BASE_URL=http://127.0.0.1:18004 \
+  MOJING_VOLC_TOS_ENABLED=false \
   MOJING_CENTRIFUGE_ENABLED=false \
+  MOJING_CENTRIFUGE_TOKEN_HMAC_SECRET="$CONTRACT_REALTIME_HMAC" \
   /tmp/mojing-server-contract >/tmp/mojing-server-contract.log 2>&1 &
 
 for _ in $(seq 1 50); do

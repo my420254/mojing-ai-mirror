@@ -18,6 +18,7 @@ func UpstreamStub() http.Handler {
 	skinDiaryRoutes(mux)
 	deepReportRoutes(mux)
 	skinVaultRoutes(mux)
+	skinPhotoRoutes(mux)
 	return mux
 }
 
@@ -109,6 +110,25 @@ func skinAnalysisDetail(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeJSON(w, 404, obj{"detail": "not found"})
 	}
+}
+
+func skinPhotoRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/process", func(w http.ResponseWriter, r *http.Request) {
+		var body obj
+		_ = jsonDecode(r, &body)
+		switch body["image_url"] {
+		case "noface":
+			writeJSON(w, 422, obj{"detail": "no face"})
+		case "boom":
+			writeJSON(w, 500, obj{"detail": "boom"})
+		case "bad":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte("{not json"))
+		default:
+			region, _ := body["region"].(string)
+			writeJSON(w, 200, obj{"url": body["image_url"], "region": region, "size": []any{640, 480}})
+		}
+	})
 }
 
 func skinAnalysisByTask(w http.ResponseWriter, r *http.Request) {

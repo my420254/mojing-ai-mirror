@@ -22,10 +22,28 @@ type Stubs struct {
 	AgentURL, UpstreamURL string
 }
 
+// Routes are the mount points ReplayRoutes gives a module. Public and Authed
+// are both /api/mojing; only Authed runs Require. API is /api with no auth
+// middleware, for routes that live outside /mojing.
+type Routes struct {
+	Public *gin.RouterGroup
+	Authed *gin.RouterGroup
+	API    *gin.RouterGroup
+	DB     *pgxpool.Pool
+	Stubs  Stubs
+}
+
 // Replay seeds m on MOJING_TEST_DATABASE_URL, mounts the module with mount
 // on an authenticated /api/mojing group of the real engine, replays the
 // recording and fails on every difference.
 func Replay(t *testing.T, m Module, mount func(api *gin.RouterGroup, db *pgxpool.Pool, stubs Stubs)) {
+	t.Helper()
+	ReplayRoutes(t, m, func(r Routes) { mount(r.Authed, r.DB, r.Stubs) })
+}
+
+// ReplayRoutes is Replay for a module that also registers public routes or
+// routes outside /api/mojing.
+func ReplayRoutes(t *testing.T, m Module, mount func(Routes)) {
 	t.Helper()
 	dsn := os.Getenv("MOJING_TEST_DATABASE_URL")
 	if dsn == "" {
@@ -55,7 +73,15 @@ func Replay(t *testing.T, m Module, mount func(api *gin.RouterGroup, db *pgxpool
 		Logger: slog.New(slog.DiscardHandler),
 		DB:     db,
 	})
-	mount(groups.API.Group("/mojing", auth.NewAuthenticator(db, config.Auth{}, nil).Require(httpx.AppJSON)), db, Stubs{AgentURL: agentURL, UpstreamURL: upstreamURL})
+	stubs := Stubs{AgentURL: agentURL, UpstreamURL: upstreamURL}
+	authn := auth.NewAuthenticator(db, config.Auth{}, nil)
+	mount(Routes{
+		Public: groups.API.Group("/mojing"),
+		Authed: groups.API.Group("/mojing", authn.Require(httpx.AppJSON)),
+		API:    groups.API,
+		DB:     db,
+		Stubs:  stubs,
+	})
 	baseURL, closeAPI := Serve(engine)
 	t.Cleanup(closeAPI)
 

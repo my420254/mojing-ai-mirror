@@ -60,4 +60,7 @@ var longKey = strings.Repeat("k", 201)
 var clock = []string{"created_at", "updated_at", "status_changed_at"}
 
 // Modules lists every recorded module.
-var Modules = []Module{Tasks, SkinAnalyses, SkinDiaries, DeepReports, SkincareCabinet}
+var Modules = []Module{
+	Tasks, SkinAnalyses, SkinDiaries, DeepReports, SkincareCabinet,
+	Auth, Devices, Realtime, SkinPhotos, Behavior, Media, Chat, License, Firmware,
+}
