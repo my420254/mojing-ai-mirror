@@ -19,6 +19,7 @@ go build -o /tmp/mojing-server-gateway ./cmd/mojing-server
 DATABASE_URL="$db_url" MOJING_HTTP_ADDR=127.0.0.1:18011 \
   MOJING_AGENT_BASE_URL=http://127.0.0.1:18003 MOJING_AGENT_PROJECTION_TOKEN=contract-agent-token \
   MOJING_SKIN_PROCESSOR_BASE_URL=http://127.0.0.1:18004 MOJING_SKIN_DIARY_BASE_URL=http://127.0.0.1:18004 \
+  MOJING_DEEP_RESEARCH_BASE_URL=http://127.0.0.1:18004 \
   MOJING_CENTRIFUGE_ENABLED=false /tmp/mojing-server-gateway > "$api_log" 2>&1 &
 api_pid=$!
 on_exit 'kill "$api_pid" 2>/dev/null && wait "$api_pid" 2>/dev/null'
@@ -61,6 +62,7 @@ check "task detail -> mojing-backend"  mojing-backend "$(upstream_of "$gw/api/mo
 check "tasksX is not tasks"        hotgo      "$(upstream_of "$gw/api/mojing/tasksX")"
 check "skin analysis -> mojing-backend" mojing-backend "$(upstream_of "$gw/api/mojing/skin-analyses/sa-1")"
 check "skin diary -> mojing-backend" mojing-backend "$(upstream_of "$gw/api/mojing/skin-diaries/latest")"
+check "deep reports -> mojing-backend" mojing-backend "$(upstream_of "$gw/api/mojing/deep-reports")"
 check "chat sessions -> hotgo"     hotgo      "$(upstream_of "$gw/api/mojing/chat/sessions")"
 check "same token works on hotgo"  0          "$(code_of "$gw/api/mojing/chat/sessions")"
 check "internal agent -> hotgo"    hotgo      "$(upstream_of -X POST -H 'Content-Type: application/json' -d '{}' "$gw/internal/agent/device-status")"

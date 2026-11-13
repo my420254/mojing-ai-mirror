@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -160,16 +159,15 @@ func SeedTasks(ctx context.Context, db *pgxpool.Pool) error {
 	return err
 }
 
-// AgentStub answers /internal/tasks/{id}/{retry|cancel} the way mojing_agent
-// does on success, deterministically: retry creates "<id>-retry".
+// AgentStub answers /internal/tasks/{id}/{retry|cancel} and /agent/ingress.
 func AgentStub() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
-		if r.Method != http.MethodPost || len(parts) != 4 || parts[0] != "internal" || parts[1] != "tasks" {
-			http.NotFound(w, r)
-			return
-		}
-		taskID, action := parts[2], parts[3]
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /agent/ingress", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("event: ok\ndata: {}\n\n"))
+	})
+	mux.HandleFunc("POST /internal/tasks/{id}/{action}", func(w http.ResponseWriter, r *http.Request) {
+		taskID, action := r.PathValue("id"), r.PathValue("action")
 		w.Header().Set("Content-Type", "application/json")
 		switch action {
 		case "retry":
@@ -180,4 +178,5 @@ func AgentStub() http.Handler {
 			http.NotFound(w, r)
 		}
 	})
+	return mux
 }

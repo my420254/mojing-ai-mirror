@@ -67,22 +67,61 @@ func (c *Client) Configured() bool { return c != nil && c.configured }
 
 func (c *Client) NotConfigured() error { return httpx.Business(c.code + "_BASE_URL_REQUIRED") }
 
-// Request is one GET. Path may hold {name} placeholders filled, escaped, from
-// PathParams. A 404 answers NotFound(NotFound).
+// Request is one call. Path may hold {name} placeholders filled, escaped, from
+// PathParams. A 404 answers NotFound(NotFound). Body is JSON-encoded for
+// POST/PATCH. MapError, when set, remaps non-404 failures (e.g. deep research
+// maintenance) before the default <CODE>_BAD_STATUS / _REQUEST_FAILED.
 type Request struct {
 	Path       string
 	PathParams map[string]string
 	Query      url.Values
+	Body       any
 	NotFound   string
+	MapError   func(status int, body []byte, transport error) error
 }
 
 func (c *Client) Get(ctx context.Context, req Request) (gjson.Result, error) {
+	return c.do(ctx, http.MethodGet, req)
+}
+
+// Post is Get with a JSON body (mark-read, mutations).
+func (c *Client) Post(ctx context.Context, req Request) (gjson.Result, error) {
+	return c.do(ctx, http.MethodPost, req)
+}
+
+func (c *Client) do(ctx context.Context, method string, req Request) (gjson.Result, error) {
+	// Callers (mini program) often cancel around 8s; keep the upstream read on
+	// the client's own timeout so a cancelled parent does not turn a 200 into
+	// BAD_JSON from a truncated body.
+	timeout := c.rest.GetClient().Timeout
+	if timeout <= 0 {
+		timeout = 10 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
+	defer cancel()
+
 	start := time.Now()
-	resp, err := c.rest.R().
+	r := c.rest.R().
 		SetContext(ctx).
 		SetPathParams(req.PathParams).
-		SetQueryParamsFromValues(req.Query).
-		Get(req.Path)
+		SetQueryParamsFromValues(req.Query)
+	if req.Body != nil {
+		r.SetBody(req.Body)
+	}
+	var (
+		resp *resty.Response
+		err  error
+	)
+	switch method {
+	case http.MethodPost:
+		resp, err = r.Post(req.Path)
+	case http.MethodPatch:
+		resp, err = r.Patch(req.Path)
+	case http.MethodDelete:
+		resp, err = r.Delete(req.Path)
+	default:
+		resp, err = r.Get(req.Path)
+	}
 	doc, outcome, err := c.read(ctx, req, resp, err)
 	requests.WithLabelValues(c.service, outcome).Inc()
 	latency.WithLabelValues(c.service).Observe(time.Since(start).Seconds())
@@ -115,15 +154,26 @@ func (c *Client) read(ctx context.Context, req Request, resp *resty.Response, er
 		if c.logger != nil {
 			c.logger.WarnContext(ctx, "upstream unreachable", "service", c.service, "path", req.Path, "err", err)
 		}
+		if req.MapError != nil {
+			if mapped := req.MapError(0, nil, err); mapped != nil {
+				return gjson.Result{}, "unreachable", mapped
+			}
+		}
 		return gjson.Result{}, "unreachable", httpx.Business(c.code + "_REQUEST_FAILED")
 	}
-	switch status := resp.StatusCode(); {
+	body := resp.Body()
+	status := resp.StatusCode()
+	switch {
 	case status == http.StatusNotFound:
 		return gjson.Result{}, "not_found", httpx.NotFound(req.NotFound)
 	case resp.IsError() || status < 200 || status >= 300:
+		if req.MapError != nil {
+			if mapped := req.MapError(status, body, nil); mapped != nil {
+				return gjson.Result{}, "bad_status", mapped
+			}
+		}
 		return gjson.Result{}, "bad_status", httpx.Business(fmt.Sprintf("%s_BAD_STATUS: status %d", c.code, status))
 	}
-	body := resp.Body()
 	doc := gjson.ParseBytes(body)
 	if !gjson.ValidBytes(body) || !doc.IsObject() {
 		return gjson.Result{}, "bad_json", httpx.Business(c.code + "_BAD_JSON")

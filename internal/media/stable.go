@@ -60,6 +60,32 @@ func (s *Stable) Rewrite(ctx context.Context, userID string, urls []string) {
 	}
 }
 
+// RewriteValue walks maps and slices and rewrites signed TOS strings in place
+// (deep-report pageData). Non-string leaves are left alone.
+func (s *Stable) RewriteValue(ctx context.Context, userID string, value any) any {
+	switch typed := value.(type) {
+	case string:
+		urls := []string{typed}
+		s.Rewrite(ctx, userID, urls)
+		return urls[0]
+	case map[string]any:
+		for k, v := range typed {
+			typed[k] = s.RewriteValue(ctx, userID, v)
+		}
+		return typed
+	case []any:
+		for i, v := range typed {
+			typed[i] = s.RewriteValue(ctx, userID, v)
+		}
+		return typed
+	case []string:
+		s.Rewrite(ctx, userID, typed)
+		return typed
+	default:
+		return value
+	}
+}
+
 func signedTOSObjectKey(rawURL string) string {
 	parsed, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil || parsed.Scheme == "" || parsed.Host == "" {

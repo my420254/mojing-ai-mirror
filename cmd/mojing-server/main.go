@@ -22,6 +22,7 @@ import (
 	"mojing-backend/internal/agent"
 	"mojing-backend/internal/auth"
 	"mojing-backend/internal/config"
+	"mojing-backend/internal/deepreport"
 	"mojing-backend/internal/device"
 	"mojing-backend/internal/httpx"
 	"mojing-backend/internal/media"
@@ -80,8 +81,13 @@ func run(logger *slog.Logger) error {
 	tasks.New(db, agent.NewClient(cfg.AgentBaseURL, cfg.Auth.AgentProjectionToken),
 		publisher, cfg.Location, logger).Register(app)
 	ext := cfg.External
-	skinanalysis.New(upstream.New("skin_processor", "SKIN_PROCESSOR", ext.SkinProcessor.BaseURL, ext.SkinProcessor.Timeout, logger)).Register(app)
+	processor := upstream.New("skin_processor", "SKIN_PROCESSOR", ext.SkinProcessor.BaseURL, ext.SkinProcessor.Timeout, logger)
+	skinanalysis.New(processor).Register(app)
 	skindiary.New(upstream.New("skin_diary", "SKIN_DIARY", ext.SkinDiary.BaseURL, ext.SkinDiary.Timeout, logger), media.NewStable(db)).Register(app)
+	deepreport.New(
+		upstream.New("deep_research", "DEEP_RESEARCH", ext.DeepResearch.BaseURL, ext.DeepResearch.Timeout, logger),
+		processor, media.NewStable(db), cfg.AgentBaseURL, logger,
+	).Register(app)
 
 	server := &http.Server{
 		Addr:              cfg.HTTP.Addr,
