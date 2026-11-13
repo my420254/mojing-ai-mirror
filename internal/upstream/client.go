@@ -89,6 +89,14 @@ func (c *Client) Post(ctx context.Context, req Request) (gjson.Result, error) {
 	return c.do(ctx, http.MethodPost, req)
 }
 
+func (c *Client) Patch(ctx context.Context, req Request) (gjson.Result, error) {
+	return c.do(ctx, http.MethodPatch, req)
+}
+
+func (c *Client) Delete(ctx context.Context, req Request) (gjson.Result, error) {
+	return c.do(ctx, http.MethodDelete, req)
+}
+
 func (c *Client) do(ctx context.Context, method string, req Request) (gjson.Result, error) {
 	// Callers (mini program) often cancel around 8s; keep the upstream read on
 	// the client's own timeout so a cancelled parent does not turn a 200 into

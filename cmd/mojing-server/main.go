@@ -29,6 +29,7 @@ import (
 	"mojing-backend/internal/platform"
 	"mojing-backend/internal/push"
 	"mojing-backend/internal/skinanalysis"
+	"mojing-backend/internal/skincarecabinet"
 	"mojing-backend/internal/skindiary"
 	"mojing-backend/internal/tasks"
 	"mojing-backend/internal/upstream"
@@ -87,6 +88,11 @@ func run(logger *slog.Logger) error {
 	deepreport.New(
 		upstream.New("deep_research", "DEEP_RESEARCH", ext.DeepResearch.BaseURL, ext.DeepResearch.Timeout, logger),
 		processor, media.NewStable(db), cfg.AgentBaseURL, logger,
+	).Register(app)
+	skincarecabinet.NewWithRecognizeBase(
+		upstream.New("skin_vault", "SKIN_VAULT", ext.SkinVault.BaseURL, ext.SkinVault.Timeout, logger),
+		upstream.New("skin_diary", "SKIN_DIARY", ext.SkinDiary.BaseURL, ext.SkinDiary.Timeout, logger),
+		cfg.Location, ext.SkinVault.BaseURL,
 	).Register(app)
 
 	server := &http.Server{

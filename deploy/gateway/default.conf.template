@@ -96,6 +96,11 @@ server {
         add_header X-Trace-Id $trace_id always;
         add_header X-Mojing-Upstream mojing-backend always;
     }
+    location ^~ /api/mojing/skincare-cabinet/ {
+        proxy_pass http://mojing_backend;
+        add_header X-Trace-Id $trace_id always;
+        add_header X-Mojing-Upstream mojing-backend always;
+    }
 
     # mojing-backend's metrics are scraped on its own port, never through here.
     location = /metrics { return 404; }

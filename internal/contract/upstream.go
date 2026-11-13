@@ -17,6 +17,7 @@ func UpstreamStub() http.Handler {
 	mux.HandleFunc("GET /skin-analysis/service-contents/{id}", skinAnalysisDetail)
 	skinDiaryRoutes(mux)
 	deepReportRoutes(mux)
+	skinVaultRoutes(mux)
 	return mux
 }
 
