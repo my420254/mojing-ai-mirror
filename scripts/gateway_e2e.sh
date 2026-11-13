@@ -21,7 +21,9 @@ DATABASE_URL="$db_url" MOJING_HTTP_ADDR=127.0.0.1:18011 \
   MOJING_SKIN_PROCESSOR_BASE_URL=http://127.0.0.1:18004 MOJING_SKIN_DIARY_BASE_URL=http://127.0.0.1:18004 \
   MOJING_DEEP_RESEARCH_BASE_URL=http://127.0.0.1:18004 MOJING_SKIN_VAULT_BASE_URL=http://127.0.0.1:18004 \
   MOJING_SKIN_PHOTO_PROCESSOR_BASE_URL=http://127.0.0.1:18004 \
-  MOJING_CENTRIFUGE_ENABLED=false /tmp/mojing-server-gateway > "$api_log" 2>&1 &
+  MOJING_CENTRIFUGE_ENABLED=false \
+  MOJING_CENTRIFUGE_TOKEN_HMAC_SECRET="${CONTRACT_REALTIME_HMAC:-contract-realtime-hmac}" \
+  /tmp/mojing-server-gateway > "$api_log" 2>&1 &
 api_pid=$!
 on_exit 'kill "$api_pid" 2>/dev/null && wait "$api_pid" 2>/dev/null'
 
