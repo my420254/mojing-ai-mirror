@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
 from loguru import logger
 
+from Mojing.api.bargein_filter import BargeInDecision, CascadeBargeInEngine
 from Mojing.api.request_link import RequestLink
 from Mojing.delivery.cards import normalize_card
 from simpleclaw.context import AttentionPacket
@@ -215,11 +216,46 @@ class MainSessionIngressCoordinator:
         stored = await self._queue.enqueue(item)
         async with self._contexts_lock:
             self._contexts[stored.ingress_id] = ctx
-        if surface == "device" and arrival_seq is not None:
-            await self._preempt_older_device_user_turns(
-                session_key,
-                arrival_seq=arrival_seq,
-            )
+        if surface == "device":
+            bargein_decision = CascadeBargeInEngine.evaluate(message)
+            if bargein_decision == BargeInDecision.IMMEDIATE_STOP:
+                if arrival_seq is not None:
+                    await self._preempt_older_device_user_turns(
+                        session_key,
+                        arrival_seq=arrival_seq,
+                    )
+                logger.info(
+                    "设备用户输入命中即时停止黑名单，0-token 中止且不唤醒 LLM: session={} text={!r}",
+                    session_key,
+                    message,
+                )
+                await self._store.mark_superseded(
+                    stored.ingress_id,
+                    summary="immediate stop handled without LLM generation",
+                )
+                await self._close_user_context(stored.ingress_id, emit_done=True)
+                return stored.ingress_id
+            if arrival_seq is not None:
+                if (
+                    bargein_decision == BargeInDecision.PASSIVE_LISTEN
+                    and await self._scheduler.is_busy(session_key)
+                ):
+                    logger.info(
+                        "设备用户输入判定为纯倾听附和且会话忙态，跳过抢麦打断并静默吸收: session={} text={!r}",
+                        session_key,
+                        message,
+                    )
+                    await self._store.mark_superseded(
+                        stored.ingress_id,
+                        summary="passive backchannel ignored while session busy",
+                    )
+                    await self._close_user_context(stored.ingress_id)
+                    return stored.ingress_id
+
+                await self._preempt_older_device_user_turns(
+                    session_key,
+                    arrival_seq=arrival_seq,
+                )
         asyncio.create_task(self._drain(stored.ingress_id, session_key, tenant_key))
         return stored.ingress_id
 
@@ -375,13 +411,18 @@ class MainSessionIngressCoordinator:
             if item.status == "dispatching":
                 await self.cancel(item.ingress_id, close_stream=True)
 
-    async def _close_user_context(self, ingress_id: str) -> None:
+    async def _close_user_context(self, ingress_id: str, *, emit_done: bool = False) -> None:
         async with self._contexts_lock:
             ctx = self._contexts.pop(ingress_id, None)
         if ctx is None:
             return
         ctx.cancelled = True
         if isinstance(ctx, UserTurnExecutionContext):
+            if emit_done:
+                try:
+                    ctx.queue.put_nowait(ctx.on_done())
+                except Exception as exc:
+                    logger.debug("enqueue on_done after cancel skipped: {}", exc)
             _signal_stream_end(ctx.queue)
 
     async def _execute_turn(

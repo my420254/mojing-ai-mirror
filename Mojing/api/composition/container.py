@@ -50,6 +50,8 @@ class AppContainer:
     main_agent: MainAgent
     main_session_ingress: MainSessionIngressCoordinator | None
     first_token_agent: FirstTokenAgent | None
+    simple_knowledge_runner: object | None
+    simple_action_runner: object | None
     sessions: SessionStore
     subagent_store: SubagentStore
     cron_scheduler: object
@@ -76,6 +78,8 @@ class AppContainer:
     dream_wakeup: object
     memory_ledger_repo: MemoryLedgerRepository
     delivery: DeliveryBundle
+    session_guard: object | None = None
+    tool_cache: object | None = None
 
     skin_analysis_mq_submitter: object | None = None
     skin_diary_mq_submitter: object | None = None
@@ -124,6 +128,8 @@ async def build_container() -> AppContainer:
         main_agent=agents.main_agent,
         main_session_ingress=None,
         first_token_agent=agents.first_token_agent,
+        simple_knowledge_runner=agents.simple_knowledge_runner,
+        simple_action_runner=agents.simple_action_runner,
         sessions=session_bundle.sessions,
         subagent_store=session_bundle.subagent_store,
         cron_scheduler=background.cron_scheduler,
@@ -148,6 +154,8 @@ async def build_container() -> AppContainer:
         dream_wakeup=session_bundle.dream_wakeup,
         memory_ledger_repo=infra.memory_ledger_repo,
         delivery=infra.delivery,
+        session_guard=infra.session_guard,
+        tool_cache=infra.tool_cache,
         skin_analysis_mq_submitter=submitters.skin_analysis,
         skin_diary_mq_submitter=submitters.skin_diary,
         deep_research_mq_submitter=submitters.deep_research,

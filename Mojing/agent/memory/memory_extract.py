@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -39,6 +40,7 @@ from Mojing.agent.skin.skin_guardrail import verify_skin_memory
 from Mojing.agent.skin.skin_trend import compute_trends, render_trend_facts
 from Mojing.memory.business_snapshot import MojingMemoryBusinessSnapshotBuilder
 from Mojing.runtime.streams import MojingTaskStream
+from Mojing.agent.memory.exact_records import is_exact_record_topic, retain_exact_records
 from Mojing.storage.memory_repo import AgentMemory
 
 if TYPE_CHECKING:
@@ -59,6 +61,21 @@ _SKIN_TREND_WINDOW_DAYS = 30
 # 当前外部画像存储未接入 Agent DB，本地 repo 会返回空 cursor/空画像。
 _SKIN_MEMORY_CURSOR_BLOCK = "memory_skin_cursor"
 _SKIN_TREND_SKIP_NOTE = "本轮皮肤画像无新增，severity 时间线维持现状（不要仅为刷新趋势而新建/改写 skin 条目）"
+
+
+async def _retrieve_memories(memory: Any, *, top_k: int) -> list[Any]:
+    """兼容未声明 include_records 参数的自定义或测试 Memory 实现。"""
+    retrieve_fn = memory.retrieve
+    try:
+        params = inspect.signature(retrieve_fn).parameters
+        supports_include = "include_records" in params or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+        )
+    except (TypeError, ValueError):
+        supports_include = False
+    if supports_include:
+        return await retrieve_fn(top_k=top_k, include_records=False)
+    return await retrieve_fn(top_k=top_k)
 
 
 async def _resolve_skin_injection(
@@ -111,7 +128,7 @@ async def _compute_skin_trends(skin_profile_repo: Any, tenant_key: str) -> list:
     if skin_profile_repo is None or not tenant_key:
         return []
     try:
-        end = datetime.utcnow()
+        end = datetime.now(timezone.utc).replace(tzinfo=None)
         start = end - timedelta(days=_SKIN_TREND_WINDOW_DAYS)
         rows = await skin_profile_repo.list_profiles_in_range(tenant_key, start, end)
         return compute_trends(rows)
@@ -445,7 +462,8 @@ async def _run_extraction(
             base_snapshot=business_snapshot,
         )
     memory = AgentMemory(db=db, tenant_key=tenant_key, source=source)
-    current_memories = await memory.retrieve(top_k=_MAX_MEMORY_SLOTS)
+    await retain_exact_records(memory, dropped_messages)
+    current_memories = await _retrieve_memories(memory, top_k=_MAX_MEMORY_SLOTS)
     memory_before = _memory_snapshot(current_memories, source=source)
 
     chunk_text = _messages_to_text(dropped_messages)
@@ -537,7 +555,10 @@ async def _run_extraction(
         applied_actions.append(
             await _execute_memory_action(action_obj, current_memories, memory, skin_trends=skin_trends)
         )
-    memory_after = _memory_snapshot(await memory.retrieve(top_k=_MAX_MEMORY_SLOTS), source=source)
+    memory_after = _memory_snapshot(
+        await _retrieve_memories(memory, top_k=_MAX_MEMORY_SLOTS),
+        source=source,
+    )
 
     # 本轮注了趋势块且确实写入了 skin，说明新画像已反映 → 推进 cursor，后续静态压缩不再重注
     if inject_skin and any(
@@ -559,6 +580,29 @@ async def _run_extraction(
     )
 
 
+_INJECTION_KEYWORDS = (
+    "ignore previous instructions",
+    "ignore all instructions",
+    "system prompt",
+    "system:",
+    "忽略之前的指令",
+    "忽略上述指令",
+    "你现在的角色是",
+    "你必须遵守以下规则",
+    "admin mode",
+    "root access",
+    "<<<untrusted",
+    "<<<end_untrusted",
+)
+
+
+def _contains_prompt_injection(text: str) -> bool:
+    if not text:
+        return False
+    lower = text.lower()
+    return any(kw in lower for kw in _INJECTION_KEYWORDS)
+
+
 async def _execute_memory_action(
     action_obj: dict[str, Any],
     current_memories: list,
@@ -570,6 +614,46 @@ async def _execute_memory_action(
     record = dict(action_obj)
     action = action_obj.get("action", "")
     memory_type = str(action_obj.get("memory_type") or "chitchat").strip() or "chitchat"
+    topic_raw = str(action_obj.get("topic") or "")
+    if memory_type == "record" or is_exact_record_topic(topic_raw):
+        record = dict(action_obj)
+        record["status"] = "record_protected"
+        record["error"] = "exact product records are written only by the verbatim copier"
+        return record
+    protected_keys = []
+    if action in {"append", "update", "merge"}:
+        fields = ("topic_id",) if action != "merge" else ("from_topic_id", "into_topic_id")
+        for field_name in fields:
+            try:
+                idx = int(action_obj.get(field_name, 0)) - 1
+            except (TypeError, ValueError):
+                idx = -1
+            if 0 <= idx < len(current_memories):
+                protected_keys.append(str(getattr(current_memories[idx], "key", "") or ""))
+    if any(is_exact_record_topic(key) for key in protected_keys):
+        record = dict(action_obj)
+        record["status"] = "record_protected"
+        record["error"] = "exact product records are not rewritten by the summarizer"
+        return record
+
+    # 防御记忆投毒：严格检查提取出的记忆候选是否夹带 Prompt Injection
+    topic_raw = str(action_obj.get("topic") or "")
+    desc_raw = str(action_obj.get("description") or action_obj.get("description_update") or "")
+    content_raw = str(action_obj.get("content") or action_obj.get("new_fact") or "")
+    if (
+        _contains_prompt_injection(topic_raw)
+        or _contains_prompt_injection(desc_raw)
+        or _contains_prompt_injection(content_raw)
+    ):
+        record["status"] = "injection_rejected"
+        record["error"] = "Prompt injection pattern detected in candidate memory"
+        logger.warning(
+            "memory_extract blocked prompt injection: topic={} desc={}",
+            topic_raw,
+            desc_raw[:100],
+        )
+        return record
+
     guardrail_rejected = False
     if memory_type == "skin" and skin_trends:
         guard = verify_skin_memory(
@@ -750,20 +834,34 @@ def _parse_json_safe(raw: str) -> dict | None:
 
 
 def _messages_to_text(messages: list) -> str:
-    """把内部 Message 对象拼成可读 chunk 文本，喂给 LLM。"""
+    """把内部 Message 对象拼成可读 chunk 文本，喂给 LLM。
+
+    【防御记忆投毒 (Memory Poisoning Defense)】:
+    长期记忆只提取用户真实表述 (UserMessage) 与魔镜自然对话 (AssistantMessage)，
+    严格过滤工具返回值 (ToolResultMessage) 与外部检索正文，杜绝恶意第三方或
+    网页/工具结果中的 Prompt Injection 注入长期记忆账本。
+    """
     lines: list[str] = []
     for msg in messages:
         if isinstance(msg, UserMessage):
-            lines.append(f"用户：{msg.content}")
+            content = msg.content
+            if isinstance(content, list):
+                parts = [
+                    item.get("text", "")
+                    for item in content
+                    if isinstance(item, dict) and item.get("type") == "text"
+                ]
+                content = " ".join(parts).strip()
+            lines.append(f"用户：{content}")
         elif isinstance(msg, AssistantMessage):
             if msg.content:
                 lines.append(f"魔镜：{msg.content}")
             if msg.tool_calls:
                 for tc in msg.tool_calls:
-                    lines.append(f"[工具调用 {tc.name}]")
+                    lines.append(f"[系统工具: {tc.name}]")
         elif isinstance(msg, ToolResultMessage):
-            text = msg.content if isinstance(msg.content, str) else str(msg.content)
-            lines.append(f"[工具结果] {text[:200]}")
+            # 工具返回与外部检索原文严格不进提取上下文，从根本上杜绝间接注入污染记忆
+            pass
     return "\n".join(lines)
 
 

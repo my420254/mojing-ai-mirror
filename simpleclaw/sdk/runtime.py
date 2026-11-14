@@ -1,4 +1,21 @@
-"""Assembled Agent runtime container."""
+"""
+【AgentRuntime 智能体总运行时容器 (Assembled Agent Runtime Container)】
+
+================================================================================
+【设计职责与中枢定位】
+`AgentRuntime` 是系统装配完成后的「总指挥中枢 (Master Runtime Hub)」:
+1. 「会话生命周期入口」:
+   通过 `runtime.session(agent=..., tenant_key=..., session_key=...)` 创建会话操作句柄;
+2. 「子智能体执行与路由」:
+   - `subagent_dispatcher(agent)`: 负责子智能体任务的派发与排队;
+   - `subagent_executor(agent)`: 负责子智能体运行消费与结果路由(支持临时沙箱子智能体 `ephemeral`);
+3. 「异步长任务完成事件路由 (RuntimeCompletionRouter)」:
+   当后台 Worker 跑完耗时任务(如面部测肤、深度检索报告)后,路由器负责判断当前会话是否处于忙碌状态,
+   若处于空闲状态则将完成事件封装为 `SystemActivationRequest` 唤醒会话,通知大模型;
+4. 「MCP 集线器生命周期纳管」:
+   `start()` 异步启动所有绑定的 Model Context Protocol (MCP) Hub 连接;
+   `close()` 优雅关闭所有外部连接与 Socket 管道。
+"""
 
 from __future__ import annotations
 
@@ -33,7 +50,7 @@ from simpleclaw.subagent.registry import SubagentRegistry
 
 
 class AgentRuntime:
-    """Runtime container assembled from AgentDefinitions and harness services."""
+    """由 AgentDefinition 与基础设施服务组装而成的总运行时容器。"""
 
     def __init__(
         self,
@@ -46,6 +63,7 @@ class AgentRuntime:
         subagent_execution_adapters: dict[str, list[SubagentExecutionAdapter]] | None = None,
         turn_executor: SessionTurnExecutor | None = None,
     ) -> None:
+        """初始化运行时容器。"""
         self._definitions = definitions
         self._subagent_registries = dict(subagent_registries or {})
         self._subagent_execution_adapters = {
@@ -55,6 +73,7 @@ class AgentRuntime:
         self._stores = stores
         self._runtime_services = runtime_services
         self._ingress_queue = ingress_queue
+        # 初始化会话轮次调度器 (SessionTurnScheduler)
         self._scheduler = (
             SessionTurnScheduler(
                 ingress_queue,
@@ -72,24 +91,30 @@ class AgentRuntime:
 
     @property
     def runtime_services(self) -> RuntimeServices:
+        """获取底层任务派发与状态运行时服务。"""
         return self._runtime_services
 
     @property
     def ingress_queue(self) -> SessionIngressQueue:
+        """获取会话入口防并发穿透队列。"""
         return self._ingress_queue
 
     @property
     def scheduler(self) -> SessionTurnScheduler | None:
+        """获取轮次并发调度器。"""
         return self._scheduler
 
     @property
     def stores(self) -> RuntimeStoreBundle:
+        """获取全套存储依赖清单。"""
         return self._stores
 
     def agent_names(self) -> list[str]:
+        """获取当前运行时注册的所有智能体角色名称列表(字母排序)。"""
         return sorted(self._definitions)
 
     def get_agent(self, name: str) -> AgentDefinition:
+        """根据名称获取对应的 AgentDefinition。若不存在抛出 KeyError。"""
         key = str(name or "").strip()
         try:
             return self._definitions[key]
@@ -97,12 +122,14 @@ class AgentRuntime:
             raise KeyError(f"unknown agent definition: {key}") from exc
 
     def subagent_registry(self, agent: str) -> SubagentRegistry:
+        """获取指定智能体挂载的子智能体注册表。"""
         key = str(agent or "").strip()
         if key not in self._definitions:
             raise KeyError(f"unknown agent definition: {key}")
         return self._subagent_registries.get(key, SubagentRegistry())
 
     def subagent_dispatcher(self, agent: str) -> SubagentDispatcher:
+        """构建并获取子智能体任务派发器 (SubagentDispatcher)。"""
         store = self._stores.subagent_run_store
         if store is None:
             raise RuntimeError("subagent run store is not configured")
@@ -112,6 +139,14 @@ class AgentRuntime:
         )
 
     def subagent_executor(self, agent: str) -> SubagentRunExecutor:
+        """构建并获取子智能体运行消费执行器。
+
+        【多适配器路由模式 (Multi-Adapter Router)】:
+        支持派发到:
+        - 临时内联轻量沙箱 (DefaultEphemeralSubagentRunner)
+        - 自定义远程分布式执行体
+        - 未接线模式优雅报错防护 (UnsupportedSubagentExecutionAdapter)
+        """
         store = self._stores.subagent_run_store
         history_store = self._stores.session_history_store
         if store is None:
@@ -151,6 +186,7 @@ class AgentRuntime:
         *,
         policy: RuntimeCompletionRoutePolicy | None = None,
     ) -> RuntimeCompletionRouter:
+        """构建异步任务完成事件路由器 (RuntimeCompletionRouter)。"""
         store = self._stores.completion_event_store
         if store is None:
             raise RuntimeError("completion event store is not configured")
@@ -168,6 +204,7 @@ class AgentRuntime:
         tenant_key: str,
         session_key: str,
     ) -> AgentSession:
+        """获取特定租户与会话的 AgentSession 操作门面句柄。"""
         return AgentSession(
             runtime=self,
             definition=self.get_agent(agent),
@@ -176,11 +213,12 @@ class AgentRuntime:
         )
 
     async def start(self) -> None:
-        """Connect agent-scoped MCP hubs that are configured on definitions."""
+        """异步启动所有定义中配置的 MCP (Model Context Protocol) 外部客户端集线器。"""
         for hub in self._iter_mcp_hubs():
             await hub.connect_all()
 
     async def close(self) -> None:
+        """优雅关闭所有外部长连接。"""
         for hub in self._iter_mcp_hubs():
             await hub.close()
 
@@ -191,6 +229,7 @@ class AgentRuntime:
         tool_name: str | None = None,
         summary: str | None = None,
     ) -> str:
+        """直接向分布式运行时投递异步持久化任务信封。"""
         return await self._runtime_services.submit_task(
             task,
             tool_name=tool_name,
@@ -198,6 +237,7 @@ class AgentRuntime:
         )
 
     async def submit_system_activation(self, request: SystemActivationRequest):
+        """派发系统级主动激活唤醒请求。"""
         session = self.session(
             agent=_agent_from_activation(request, self.agent_names()),
             tenant_key=request.tenant_key,
@@ -206,6 +246,7 @@ class AgentRuntime:
         return await session.submit_system_activation(request)
 
     def _iter_mcp_hubs(self) -> Iterable:
+        """去重遍历当前所有智能体配置中引用的 MCP Hub 对象。"""
         seen: set[int] = set()
         for definition in self._definitions.values():
             hub = definition.mcp_hub
@@ -216,6 +257,7 @@ class AgentRuntime:
 
 
 def _agent_from_activation(request: SystemActivationRequest, names: list[str]) -> str:
+    """从激活请求载荷中解析智能体名称。若全局只有一个智能体则缺省匹配。"""
     raw = str(request.payload_json.get("agent") or request.payload_json.get("agent_name") or "").strip()
     if raw:
         return raw
@@ -227,6 +269,8 @@ def _agent_from_activation(request: SystemActivationRequest, names: list[str]) -
 
 
 class _RuntimeSessionStateReader:
+    """辅助适配器: 供完成路由器读取会话是否处于忙碌状态。"""
+
     def __init__(self, runtime: AgentRuntime) -> None:
         self._runtime = runtime
 
@@ -238,6 +282,8 @@ class _RuntimeSessionStateReader:
 
 
 class _RuntimeSystemActivationSink:
+    """辅助适配器: 供完成路由器向下游注入系统主动激活事件。"""
+
     def __init__(self, runtime: AgentRuntime) -> None:
         self._runtime = runtime
 

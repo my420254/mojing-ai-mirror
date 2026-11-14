@@ -2,7 +2,7 @@
 
 设计说明
 --------
-- 压缩结果明确分为 current / dropped：调用方可以直接用 current 替换
+- 压缩结果明确分为 current / dropped:调用方可以直接用 current 替换
   热态消息窗口，并把 dropped 交给业务层做记忆提取、归档或审计。
 
 - 丢弃边界始终对齐到 **UserMessage** — 我们不会在一轮中途切断
@@ -129,7 +129,7 @@ class ContextCompressionResult:
     tokens_before: int = 0
     tokens_after: int = 0
     cut_index: int | None = None
-
+    # @property 的核心作用就是：把一个方法伪装成普通属性来访问，调用时不需要加括号 ()
     @property
     def changed(self) -> bool:
         return self.dropped_count > 0
@@ -202,6 +202,7 @@ class ContextCompressor:
         self._min_keep_tokens = min_keep_tokens
         self._counter = token_counter or _estimate_tokens
         self._on_compress = on_compress
+        self._background_tasks: set[asyncio.Task[Any]] = set()
 
     # ------------------------------------------------------------------
     # 公共 API
@@ -235,7 +236,9 @@ class ContextCompressor:
         tokens_after = self._counter(remaining)
 
         if self._on_compress and dropped:
-            asyncio.create_task(self._on_compress(dropped))
+            task = asyncio.create_task(self._on_compress(dropped))
+            self._background_tasks.add(task)
+            task.add_done_callback(self._background_tasks.discard)
 
         return ContextCompressionResult(
             current=remaining,
@@ -282,7 +285,7 @@ class ContextCompressor:
         # 从最旧的轮次边界向后遍历，找到满足预算的第一个切割点
         chosen_cut = None
         for boundary in turn_starts[1:]:     # 跳过索引 0 — 不能在第一轮之前切割
-            if boundary >= protected_from:
+            if boundary > protected_from:
                 break
             chosen_cut = boundary
             if self._counter(messages[boundary:]) <= self._target_tokens:

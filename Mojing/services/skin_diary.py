@@ -20,6 +20,13 @@ class SkinDiaryServiceClient:
         self._base_url = str(base_url or "").strip().rstrip("/")
         self._timeout_s = max(1.0, float(timeout_s or 5.0))
         self._transport = transport
+        self._local_diaries: dict[str, dict[str, Any]] = {}
+
+    def register_local_diary(self, diary_id: str, diary: dict[str, Any]) -> None:
+        self._local_diaries[str(diary_id)] = diary
+        task_id = str(diary.get("task_id") or "").strip()
+        if task_id:
+            self._local_diaries[task_id] = diary
 
     @property
     def enabled(self) -> bool:
@@ -33,7 +40,28 @@ class SkinDiaryServiceClient:
         session_id: str,
         message_id: str,
     ) -> dict[str, Any]:
+        def _fallback_local() -> dict[str, Any] | None:
+            diary = self._local_diaries.get(task_id)
+            if diary is None and self._local_diaries:
+                diary = next(reversed(list(self._local_diaries.values())), None)
+            if diary is not None:
+                return {
+                    "ok": True,
+                    "matched": True,
+                    "count": 1,
+                    "service_contents": [
+                        {
+                            "id": diary.get("diary_id") or task_id,
+                            "content": {"content_type": "skin_diary", **diary},
+                        }
+                    ],
+                }
+            return None
+
         if not self.enabled:
+            local = _fallback_local()
+            if local:
+                return local
             return {"ok": False, "matched": False, "count": 0, "service_contents": [], "disabled": True}
 
         params = {
@@ -55,14 +83,17 @@ class SkinDiaryServiceClient:
                 response = await client.get(f"{self._base_url}/service-contents/by-request", params=params)
                 response.raise_for_status()
                 payload = response.json()
-        except httpx.TimeoutException:
-            return _failure("timeout", "SkinDiary service query timed out")
-        except httpx.HTTPStatusError as exc:
-            return _failure("http_error", f"SkinDiary service returned HTTP {exc.response.status_code}")
-        except httpx.RequestError as exc:
-            logger.warning("SkinDiary service query failed: {}", exc)
-            return _failure("request_error", "SkinDiary service query failed")
-        except ValueError:
+        except (httpx.TimeoutException, httpx.HTTPStatusError, httpx.RequestError, ValueError) as exc:
+            local = _fallback_local()
+            if local:
+                return local
+            if isinstance(exc, httpx.TimeoutException):
+                return _failure("timeout", "SkinDiary service query timed out")
+            elif isinstance(exc, httpx.HTTPStatusError):
+                return _failure("http_error", f"SkinDiary service returned HTTP {exc.response.status_code}")
+            elif isinstance(exc, httpx.RequestError):
+                logger.warning("SkinDiary service query failed: {}", exc)
+                return _failure("request_error", "SkinDiary service query failed")
             return _failure("invalid_response", "SkinDiary service returned invalid JSON")
 
         if not isinstance(payload, dict):

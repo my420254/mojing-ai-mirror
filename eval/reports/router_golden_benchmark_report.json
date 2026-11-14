@@ -1,0 +1,68 @@
+{
+  "total_cases": 32,
+  "passed_cases": 32,
+  "accuracy_pct": 100.0,
+  "avg_latency_us": 27.19,
+  "p95_latency_us": 170.51,
+  "metrics_by_lane": {
+    "chat": {
+      "tp": 8,
+      "fp": 0,
+      "fn": 0,
+      "precision": 100.0,
+      "recall": 100.0,
+      "f1": 100.0
+    },
+    "knowledge": {
+      "tp": 8,
+      "fp": 0,
+      "fn": 0,
+      "precision": 100.0,
+      "recall": 100.0,
+      "f1": 100.0
+    },
+    "action": {
+      "tp": 8,
+      "fp": 0,
+      "fn": 0,
+      "precision": 100.0,
+      "recall": 100.0,
+      "f1": 100.0
+    },
+    "hard": {
+      "tp": 8,
+      "fp": 0,
+      "fn": 0,
+      "precision": 100.0,
+      "recall": 100.0,
+      "f1": 100.0
+    }
+  },
+  "confusion_matrix": {
+    "chat": {
+      "chat": 8,
+      "knowledge": 0,
+      "action": 0,
+      "hard": 0
+    },
+    "knowledge": {
+      "chat": 0,
+      "knowledge": 8,
+      "action": 0,
+      "hard": 0
+    },
+    "action": {
+      "chat": 0,
+      "knowledge": 0,
+      "action": 8,
+      "hard": 0
+    },
+    "hard": {
+      "chat": 0,
+      "knowledge": 0,
+      "action": 0,
+      "hard": 8
+    }
+  },
+  "failures": []
+}

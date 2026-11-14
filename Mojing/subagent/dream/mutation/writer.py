@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from Mojing.agent.memory.exact_records import is_exact_record_topic
 from Mojing.subagent.dream.protocol import MemoryChangeSet
 from Mojing.storage.memory_repo import AgentMemory
 
@@ -26,6 +27,12 @@ class MemoryChangeSetWriter:
                 results.append({"action_id": action.action_id, "status": "rejected", "reason": "mutation_disabled"})
                 continue
             memory = AgentMemory(self._db, tenant_key=tenant_key, source=action.source)
+            if action.memory_type == "record" or is_exact_record_topic(action.target_topic):
+                results.append({"action_id": action.action_id, "status": "rejected", "reason": "exact_record_protected"})
+                continue
+            if any(is_exact_record_topic(topic) for topic in action.merge_from_topics):
+                results.append({"action_id": action.action_id, "status": "rejected", "reason": "exact_record_protected"})
+                continue
             if action.operation == "noop":
                 results.append({"action_id": action.action_id, "status": "noop"})
                 continue

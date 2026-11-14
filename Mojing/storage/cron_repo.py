@@ -17,6 +17,7 @@ from typing import Any
 
 from Mojing.utils.cron_time import dt_str, now_local, now_local_str
 from Mojing.storage.database import Database
+from simpleclaw.runtime.snowflake import next_uuidv7_str
 
 
 class CronRepository:
@@ -40,8 +41,8 @@ class CronRepository:
         cron_expr: str | None = None,
         interval_s: int | None = None,
     ) -> str:
-        """插入新 job，返回 job_id。"""
-        job_id = uuid.uuid4().hex
+        """插入新 job（同用户/类型/计划/任务若已存在 active 项则幂等复用），返回 job_id。"""
+        job_id = next_uuidv7_str()
         payload = {
             "tenant_key": tenant_key,
             "session_key": session_key,
@@ -49,23 +50,114 @@ class CronRepository:
             "interval_s": interval_s,
             "cron_expr": cron_expr,
         }
+        interval_str = "" if interval_s is None else str(interval_s)
         async with self._db.acquire() as conn:
-            await conn.execute(
-                """
-                INSERT INTO agent.agent_cron_jobs
-                    (cron_job_id, user_id, job_type, status, schedule_expr,
-                     next_run_at, payload_json, created_at, updated_at, deleted)
-                VALUES
-                    ($1, $2, $3, 'active', $4,
-                     $5, $6::jsonb, now(), now(), false)
-                """,
-                job_id,
-                tenant_key,
-                cron_type,
-                cron_expr,
-                run_at,
-                json.dumps(payload, ensure_ascii=False, default=str),
-            )
+            if hasattr(conn, "fetchrow"):
+                if cron_type == "once":
+                    existing = await conn.fetchrow(
+                        """
+                        SELECT cron_job_id
+                        FROM agent.agent_cron_jobs
+                        WHERE user_id = $1
+                          AND job_type = 'once'
+                          AND status = 'active'
+                          AND deleted = false
+                          AND next_run_at = $2
+                          AND coalesce(payload_json->>'task', '') = $3
+                        ORDER BY created_at DESC
+                        LIMIT 1
+                        """,
+                        tenant_key,
+                        run_at,
+                        task,
+                    )
+                else:
+                    existing = await conn.fetchrow(
+                        """
+                        SELECT cron_job_id
+                        FROM agent.agent_cron_jobs
+                        WHERE user_id = $1
+                          AND job_type = $2
+                          AND status = 'active'
+                          AND deleted = false
+                          AND coalesce(schedule_expr, '') = coalesce($3, '')
+                          AND coalesce(payload_json->>'task', '') = $4
+                          AND coalesce(payload_json->>'interval_s', '') = $5
+                        ORDER BY created_at DESC
+                        LIMIT 1
+                        """,
+                        tenant_key,
+                        cron_type,
+                        cron_expr,
+                        task,
+                        interval_str,
+                    )
+                existing_id = existing.get("cron_job_id") if existing and hasattr(existing, "get") else None
+                if isinstance(existing_id, str) and existing_id.strip():
+                    return existing_id.strip()
+            try:
+                await conn.execute(
+                    """
+                    INSERT INTO agent.agent_cron_jobs
+                        (cron_job_id, user_id, job_type, status, schedule_expr,
+                         next_run_at, payload_json, created_at, updated_at, deleted)
+                    VALUES
+                        ($1, $2, $3, 'active', $4,
+                         $5, $6::jsonb, now(), now(), false)
+                    """,
+                    job_id,
+                    tenant_key,
+                    cron_type,
+                    cron_expr or "",
+                    run_at,
+                    json.dumps(payload, ensure_ascii=False, default=str),
+                )
+            except Exception as exc:
+                if "uq_agent_cron_jobs" in str(exc) or "unique" in str(exc).lower():
+                    if hasattr(conn, "fetchrow"):
+                        if cron_type == "once":
+                            conflict_row = await conn.fetchrow(
+                                """
+                                SELECT cron_job_id
+                                FROM agent.agent_cron_jobs
+                                WHERE user_id = $1
+                                  AND job_type = 'once'
+                                  AND status = 'active'
+                                  AND deleted = false
+                                  AND next_run_at = $2
+                                  AND coalesce(payload_json->>'task', '') = $3
+                                ORDER BY created_at DESC
+                                LIMIT 1
+                                """,
+                                tenant_key,
+                                run_at,
+                                task,
+                            )
+                        else:
+                            conflict_row = await conn.fetchrow(
+                                """
+                                SELECT cron_job_id
+                                FROM agent.agent_cron_jobs
+                                WHERE user_id = $1
+                                  AND job_type = $2
+                                  AND status = 'active'
+                                  AND deleted = false
+                                  AND coalesce(schedule_expr, '') = coalesce($3, '')
+                                  AND coalesce(payload_json->>'task', '') = $4
+                                  AND coalesce(payload_json->>'interval_s', '') = $5
+                                ORDER BY created_at DESC
+                                LIMIT 1
+                                """,
+                                tenant_key,
+                                cron_type,
+                                cron_expr,
+                                task,
+                                interval_str,
+                            )
+                        c_id = conflict_row.get("cron_job_id") if conflict_row and hasattr(conflict_row, "get") else None
+                        if isinstance(c_id, str) and c_id.strip():
+                            return c_id.strip()
+                raise
         return job_id
     async def get_due_jobs(self) -> list[dict[str, Any]]:
         """返回所有当前到期且 active 的 job。"""

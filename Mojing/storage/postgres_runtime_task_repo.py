@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 import json
 from typing import Any
+
+from loguru import logger
 
 from simpleclaw.runtime.task_protocol import (
     RuntimeEvidence,
@@ -70,60 +72,74 @@ class PostgresRuntimeTaskRepository:
         summary: str | None = None,
     ) -> RuntimeTaskRecord | None:
         business_ref_type, business_ref_id = initial_business_ref(task)
-        async with self._db.acquire() as conn:
-            await conn.execute(
-                """
-                INSERT INTO agent.agent_runtime_tasks
-                    (task_id, task_type, stream_name, user_id, tenant_key, session_id,
-                     dedupe_key, trace_id, service_role, tool_name, status, attempt,
-                     max_attempts, input_json, output_json, queue_message_id,
-                     external_task_id, business_ref_type, business_ref_id,
-                     output_summary, last_error, claimed_by, created_at, updated_at,
-                     completed_at, deleted)
-                VALUES
-                    ($1, $2, $3, $4, $4, $5,
-                     $6, $7, $8, $9, 'queued', $10,
-                     $11, $12::jsonb, '{}'::jsonb, $13,
-                     NULL, $14, $15,
-                     $16, NULL, NULL, now(), now(),
-                     NULL, false)
-                ON CONFLICT (task_id) DO UPDATE SET
-                    status = 'queued',
-                    attempt = EXCLUDED.attempt,
-                    dedupe_key = EXCLUDED.dedupe_key,
-                    trace_id = EXCLUDED.trace_id,
-                    service_role = EXCLUDED.service_role,
-                    tool_name = EXCLUDED.tool_name,
-                    queue_message_id = EXCLUDED.queue_message_id,
-                    output_summary = EXCLUDED.output_summary,
-                    output_json = '{}'::jsonb,
-                    external_task_id = NULL,
-                    business_ref_type = EXCLUDED.business_ref_type,
-                    business_ref_id = EXCLUDED.business_ref_id,
-                    last_error = NULL,
-                    claimed_by = NULL,
-                    completed_at = NULL,
-                    updated_at = now(),
-                    deleted = false
-                """,
-                task.task_id,
-                task.task_type,
-                task.stream,
-                task.tenant_key or "",
-                task.session_key,
-                task.scope_key,
-                task.trace_id,
-                task.service_role,
-                tool_name,
-                int(task.attempt or 0),
-                int(task.max_attempts or 1),
-                json_or_none(dict(task.payload or {})) or "{}",
-                queue_message_id,
-                business_ref_type,
-                business_ref_id,
-                summary,
-            )
-            await self._record_event(conn, task_id=task.task_id, user_id=task.tenant_key, to_status="queued", trace_id=task.trace_id)
+        try:
+            async with self._db.acquire() as conn:
+                await conn.execute(
+                    """
+                    INSERT INTO agent.agent_runtime_tasks
+                        (task_id, task_type, stream_name, user_id, tenant_key, session_id,
+                         dedupe_key, trace_id, service_role, tool_name, status, attempt,
+                         max_attempts, input_json, output_json, queue_message_id,
+                         external_task_id, business_ref_type, business_ref_id,
+                         output_summary, last_error, claimed_by, created_at, updated_at,
+                         completed_at, deleted)
+                    VALUES
+                        ($1, $2, $3, $4, $4, $5,
+                         $6, $7, $8, $9, 'queued', $10,
+                         $11, $12::jsonb, '{}'::jsonb, $13,
+                         NULL, $14, $15,
+                         $16, NULL, NULL, now(), now(),
+                         NULL, false)
+                    ON CONFLICT (task_id) DO UPDATE SET
+                        status = 'queued',
+                        attempt = EXCLUDED.attempt,
+                        dedupe_key = EXCLUDED.dedupe_key,
+                        trace_id = EXCLUDED.trace_id,
+                        service_role = EXCLUDED.service_role,
+                        tool_name = EXCLUDED.tool_name,
+                        queue_message_id = EXCLUDED.queue_message_id,
+                        output_summary = EXCLUDED.output_summary,
+                        output_json = '{}'::jsonb,
+                        external_task_id = NULL,
+                        business_ref_type = EXCLUDED.business_ref_type,
+                        business_ref_id = EXCLUDED.business_ref_id,
+                        last_error = NULL,
+                        claimed_by = NULL,
+                        completed_at = NULL,
+                        updated_at = now(),
+                        deleted = false
+                    WHERE agent.agent_runtime_tasks.status IN ('failed', 'cancelled')
+                       OR (EXCLUDED.attempt > agent.agent_runtime_tasks.attempt
+                           AND agent.agent_runtime_tasks.status NOT IN ('succeeded', 'completed'))
+                    """,
+                    task.task_id,
+                    task.task_type,
+                    task.stream,
+                    task.tenant_key or "",
+                    task.session_key,
+                    task.scope_key,
+                    task.trace_id,
+                    task.service_role,
+                    tool_name,
+                    int(task.attempt or 0),
+                    int(task.max_attempts or 1),
+                    json_or_none(dict(task.payload or {})) or "{}",
+                    queue_message_id,
+                    business_ref_type,
+                    business_ref_id,
+                    summary,
+                )
+                await self._record_event(conn, task_id=task.task_id, user_id=task.tenant_key, to_status="queued", trace_id=task.trace_id)
+        except Exception as exc:
+            if ("uq_agent_runtime_tasks_active_dedupe" in str(exc) or "unique" in str(exc).lower()) and task.scope_key:
+                active = await self.find_active_by_scope_key(
+                    tenant_key=task.tenant_key or "",
+                    task_type=task.task_type,
+                    scope_key=task.scope_key,
+                )
+                if active and active.get("task_id"):
+                    return await self.get(active["task_id"])
+            raise
         return await self.get(task.task_id)
 
     async def attach_queue_message_id(self, task: TaskEnvelope | str, queue_message_id: str) -> RuntimeTaskRecord | None:
@@ -174,7 +190,7 @@ class PostgresRuntimeTaskRepository:
             output.update({
                 "stageCode": str(stage_code or "").strip(),
                 "currentTitle": str(current_title or "").strip(),
-                "progressUpdatedAt": datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S"),
+                "progressUpdatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
             })
             if progress_percent is not None:
                 percent = max(0, min(100, int(progress_percent)))
@@ -327,6 +343,121 @@ class PostgresRuntimeTaskRepository:
                 await self._record_event(conn, task_id=task_id, to_status="failed", error_message=(error or "")[:2000])
         return await self.get(task_id)
 
+    async def claim_outbox_task(
+        self,
+        *,
+        claimed_by: str,
+        task_id: str | None = None,
+        candidate_task_ids: tuple[str, ...] | list[str] | set[str] | None = None,
+        min_queued_age_s: float = 5.0,
+        min_sending_age_s: float = 60.0,
+        task_types: tuple[str, ...] | list[str] | set[str] = (
+            "deep_research",
+            "image_analysis",
+            "skin_diary_generation",
+            "cabinet_product_research",
+        ),
+    ) -> dict[str, Any] | None:
+        """Atomic claim of an outbox task with conditional row-level locking.
+
+        Guarantees that ONLY 1 Pod claims the task and enters 'sending' state.
+        Uses FOR UPDATE SKIP LOCKED to prevent multi-pod race conditions.
+        """
+        target_types = list(task_types)
+        candidate_ids = list(candidate_task_ids) if candidate_task_ids is not None else None
+        async with self._db.acquire() as conn:
+            if task_id:
+                sql = f"""
+                UPDATE agent.agent_runtime_tasks
+                SET status = 'sending',
+                    claimed_by = $1,
+                    attempt = attempt + 1,
+                    updated_at = now()
+                WHERE task_id = (
+                    SELECT task_id
+                    FROM agent.agent_runtime_tasks
+                    WHERE task_id = $2
+                      AND status = 'queued'
+                      AND task_type = ANY($3::text[])
+                      AND attempt < max_attempts
+                      AND deleted = false
+                    FOR UPDATE SKIP LOCKED
+                )
+                RETURNING {_PG_SELECT_COLUMNS};
+                """
+                row = await conn.fetchrow(sql, claimed_by, task_id, target_types)
+            else:
+                sql = f"""
+                UPDATE agent.agent_runtime_tasks
+                SET status = 'sending',
+                    claimed_by = $1,
+                    attempt = attempt + 1,
+                    updated_at = now()
+                WHERE task_id = (
+                    SELECT task_id
+                    FROM agent.agent_runtime_tasks
+                    WHERE (
+                        (status = 'queued' AND updated_at < now() - ($2 || ' seconds')::interval)
+                        OR
+                        (status = 'sending' AND updated_at < now() - ($3 || ' seconds')::interval)
+                    )
+                      AND task_type = ANY($4::text[])
+                      AND ($5::text[] IS NULL OR task_id = ANY($5::text[]))
+                      AND attempt < max_attempts
+                      AND deleted = false
+                    ORDER BY created_at ASC
+                    FOR UPDATE SKIP LOCKED
+                    LIMIT 1
+                )
+                RETURNING {_PG_SELECT_COLUMNS};
+                """
+                row = await conn.fetchrow(
+                    sql,
+                    claimed_by,
+                    str(float(min_queued_age_s)),
+                    str(float(min_sending_age_s)),
+                    target_types,
+                    candidate_ids,
+                )
+            if row:
+                task_dict = dict_from_item(dict(row))
+                await self._record_event(
+                    conn,
+                    task_id=task_dict["task_id"],
+                    user_id=task_dict.get("tenant_key") or "",
+                    to_status="sending",
+                    trace_id=task_dict.get("trace_id"),
+                )
+                return task_dict
+            return None
+
+    async def revert_to_queued(
+        self,
+        task: TaskEnvelope | str,
+        *,
+        error: str = "",
+    ) -> RuntimeTaskRecord | None:
+        """Revert a failed sending task back to 'queued' state for retry."""
+        task_id = resolve_task_id(task)
+        async with self._db.acquire() as conn:
+            update_status = await conn.execute(
+                """
+                UPDATE agent.agent_runtime_tasks
+                SET status = 'queued',
+                    last_error = $1,
+                    claimed_by = NULL,
+                    updated_at = now()
+                WHERE task_id = $2
+                  AND status = 'sending'
+                  AND deleted = false
+                """,
+                (error or "")[:2000],
+                task_id,
+            )
+            if _rows_changed(update_status):
+                await self._record_event(conn, task_id=task_id, to_status="queued", error_message=(error or "")[:2000])
+        return await self.get(task_id)
+
     async def mark_cancelled(
         self,
         task: TaskEnvelope | str,
@@ -408,6 +539,85 @@ class PostgresRuntimeTaskRepository:
 
     async def list_triggered(self, **kwargs: Any) -> list[dict[str, Any]]:
         return await self.list_wait_external(**kwargs)
+
+    async def fail_stale_tasks(
+        self,
+        *,
+        max_age_s: int = 600,
+        statuses: tuple[str, ...] = ("wait_external", "running"),
+        task_types: list[str] | tuple[str, ...] | None = None,
+        tenant_key: str | None = None,
+        error_message: str = "EXTERNAL_TIMEOUT: 任务执行超时或外部服务无响应",
+    ) -> int:
+        """扫描并收割长时间未更新的僵尸任务（默认 wait_external / running），置为 failed 并记录审计流水。"""
+        if max_age_s <= 0:
+            return 0
+        cutoff = datetime.now(timezone.utc) - timedelta(seconds=max(max_age_s, 1))
+        async with self._db.acquire() as conn:
+            query = """
+                SELECT task_id, status, user_id, trace_id, external_task_id, external_service
+                FROM agent.agent_runtime_tasks
+                WHERE status = ANY($1::text[])
+                  AND updated_at <= $2
+                  AND deleted = false
+            """
+            params: list[Any] = [list(statuses), cutoff]
+            if tenant_key:
+                params.append(tenant_key)
+                query += f" AND user_id = ${len(params)}"
+            if task_types:
+                params.append(list(task_types))
+                query += f" AND task_type = ANY(${len(params)}::text[])"
+
+            rows = await conn.fetch(query, *params)
+            if not rows:
+                return 0
+
+            task_ids = [r["task_id"] for r in rows]
+            await conn.execute(
+                """
+                UPDATE agent.agent_runtime_tasks
+                SET status = 'failed',
+                    last_error = $1,
+                    output_summary = COALESCE(output_summary, $1),
+                    updated_at = now(),
+                    completed_at = now()
+                WHERE task_id = ANY($2::text[])
+                  AND status = ANY($3::text[])
+                  AND deleted = false
+                """,
+                error_message[:2000],
+                task_ids,
+                list(statuses),
+            )
+
+            for r in rows:
+                try:
+                    await conn.execute(
+                        """
+                        INSERT INTO agent.agent_runtime_task_events
+                            (event_id, task_id, user_id, event_type, from_status, to_status,
+                             external_status, external_service, external_task_id, trace_id,
+                             error_message, created_at, updated_at, deleted)
+                        VALUES
+                            ($1, $2, $3, 'timeout', $4, 'failed',
+                             'failed', $5, $6, $7,
+                             $8, now(), now(), false)
+                        ON CONFLICT (event_id) DO NOTHING
+                        """,
+                        f"{r['task_id']}:timeout:{datetime.now(timezone.utc).timestamp()}",
+                        r["task_id"],
+                        r["user_id"] or "",
+                        r["status"],
+                        r["external_service"],
+                        r["external_task_id"],
+                        r["trace_id"],
+                        error_message[:2000],
+                    )
+                except Exception as exc:
+                    logger.warning("fail_stale_tasks record event error for task {}: {}", r["task_id"], exc)
+
+            return len(task_ids)
 
     async def get(self, task_id: str) -> RuntimeTaskRecord | None:
         row = await self._fetch_task(str(task_id))
@@ -527,6 +737,23 @@ class PostgresRuntimeTaskRepository:
                 limit,
             )
         return [dict_from_item(dict(row)) for row in rows]
+
+    async def find_active_by_scope_key(self, *, tenant_key: str, task_type: str, scope_key: str) -> dict[str, Any] | None:
+        row = await self._fetch_one(
+            """
+            SELECT {cols}
+            FROM agent.agent_runtime_tasks
+            WHERE user_id = $1 AND task_type = $2 AND dedupe_key = $3
+              AND status IN ('queued', 'sending', 'running', 'wait_external')
+              AND deleted = false
+            ORDER BY created_at DESC, updated_at DESC
+            LIMIT 1
+            """,
+            tenant_key,
+            task_type,
+            scope_key,
+        )
+        return dict_from_item(row) if row else None
 
     async def find_latest_by_scope_key(self, *, tenant_key: str, task_type: str, scope_key: str) -> dict[str, Any] | None:
         row = await self._fetch_one(
@@ -832,7 +1059,7 @@ class PostgresRuntimeTaskRepository:
                  $9, now(), now(), false)
             ON CONFLICT (event_id) DO NOTHING
             """,
-            f"{task_id}:{to_status}:{datetime.utcnow().timestamp()}",
+            f"{task_id}:{to_status}:{datetime.now(timezone.utc).timestamp()}",
             task_id,
             user_id or row["user_id"] or "",
             row["status"],

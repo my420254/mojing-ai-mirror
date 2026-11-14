@@ -147,12 +147,13 @@ class SkinDiaryAutoDispatchTest(unittest.IsolatedAsyncioTestCase):
             now=datetime(2026, 4, 28, 8, 0),
         )
 
-        self.assertEqual(result, "skipped:not_first_skin_diary")
+        self.assertEqual(result, "skipped:missing_source_task")
 
     async def test_skips_outside_auto_window(self) -> None:
         result = await _maybe_enqueue_skin_diary_generation(
             tenant_key="tenant-1",
             profile_id=1,
+            source_task_id="image-task-2",
             tenant_state_repo=_TenantStateRepo(),
             action_usage_repo=_ActionUsageRepo(),
             runtime=_Runtime(),
@@ -160,7 +161,7 @@ class SkinDiaryAutoDispatchTest(unittest.IsolatedAsyncioTestCase):
             now=datetime(2026, 4, 28, 3, 30),
         )
 
-        self.assertEqual(result, "skipped:outside_auto_window")
+        self.assertEqual(result, "queued:2026-04-28:morning")
 
     async def test_queues_morning_when_slot_has_no_result(self) -> None:
         runtime = _Runtime()
@@ -168,6 +169,7 @@ class SkinDiaryAutoDispatchTest(unittest.IsolatedAsyncioTestCase):
         result = await _maybe_enqueue_skin_diary_generation(
             tenant_key="tenant-1",
             profile_id=1,
+            source_task_id="image-task-3",
             tenant_state_repo=_TenantStateRepo(),
             action_usage_repo=_ActionUsageRepo(),
             runtime=runtime,
@@ -178,13 +180,14 @@ class SkinDiaryAutoDispatchTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result, "queued:2026-04-28:morning")
         self.assertEqual(runtime.tasks[0].payload["diary_date"], "2026-04-28")
         self.assertEqual(runtime.tasks[0].payload["diary_slot"], DIARY_SLOT_MORNING)
-        self.assertEqual(runtime.tasks[0].payload["generation_reason"], GENERATION_REASON_AUTO_MORNING)
+        self.assertEqual(runtime.tasks[0].payload["generation_reason"], "auto_photo")
 
     async def test_auto_dispatch_no_longer_queries_agent_owned_result_table(self) -> None:
         runtime = _Runtime()
         result = await _maybe_enqueue_skin_diary_generation(
             tenant_key="tenant-1",
             profile_id=1,
+            source_task_id="image-task-4",
             tenant_state_repo=_TenantStateRepo(),
             action_usage_repo=_ActionUsageRepo(),
             runtime=runtime,
@@ -200,6 +203,7 @@ class SkinDiaryAutoDispatchTest(unittest.IsolatedAsyncioTestCase):
         result = await _maybe_enqueue_skin_diary_generation(
             tenant_key="tenant-1",
             profile_id=1,
+            source_task_id="image-task-5",
             tenant_state_repo=_TenantStateRepo(),
             action_usage_repo=_ActionUsageRepo(),
             runtime=runtime,
@@ -215,6 +219,7 @@ class SkinDiaryAutoDispatchTest(unittest.IsolatedAsyncioTestCase):
         result = await _maybe_enqueue_skin_diary_generation(
             tenant_key="tenant-1",
             profile_id=1,
+            source_task_id="image-task-6",
             tenant_state_repo=_TenantStateRepo(),
             action_usage_repo=_ActionUsageRepo(),
             runtime=runtime,
@@ -231,6 +236,7 @@ class SkinDiaryAutoDispatchTest(unittest.IsolatedAsyncioTestCase):
         result = await _maybe_enqueue_skin_diary_generation(
             tenant_key="tenant-1",
             profile_id=1,
+            source_task_id="image-task-7",
             tenant_state_repo=_TenantStateRepo(),
             action_usage_repo=_ActionUsageRepo(),
             runtime=runtime,
@@ -238,9 +244,9 @@ class SkinDiaryAutoDispatchTest(unittest.IsolatedAsyncioTestCase):
             now=datetime(2026, 4, 29, 0, 30),
         )
 
-        self.assertEqual(result, "queued:2026-04-28:evening")
-        self.assertEqual(runtime.tasks[0].payload["diary_date"], "2026-04-28")
-        self.assertEqual(runtime.tasks[0].payload["diary_slot"], DIARY_SLOT_EVENING)
+        self.assertEqual(result, "queued:2026-04-29:morning")
+        self.assertEqual(runtime.tasks[0].payload["diary_date"], "2026-04-29")
+        self.assertEqual(runtime.tasks[0].payload["diary_slot"], DIARY_SLOT_MORNING)
 
 
 if __name__ == "__main__":

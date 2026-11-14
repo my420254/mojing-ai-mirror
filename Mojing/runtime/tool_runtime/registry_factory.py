@@ -82,7 +82,12 @@ class MojingToolRegistryFactory:
             approval_store=approval_store,
             exposure_state=exposure_state,
             availability_state=availability_state,
+            tool_cache=getattr(self._base_registry, "tool_cache", None),
         )
+        if hasattr(self._base_registry, "_execution_runtime") and self._base_registry._execution_runtime is not None:
+            registry._execution_runtime._write_idempotency_ledger = (
+                self._base_registry._execution_runtime._write_idempotency_ledger
+            )
         for tool in self._base_registry.tools:
             registry.register(clone_tool_for_context(tool))
         for factory in self._tool_factories:
@@ -106,6 +111,7 @@ class MojingToolRegistryFactory:
             DeepReportGate,
             ImageAnalysisGate,
             SkinDiaryGenerationGate,
+            TurnDuplicateToolCallGate,
         )
 
         image_analysis_readiness = ImageAnalysisReadiness(
@@ -125,6 +131,7 @@ class MojingToolRegistryFactory:
             runtime_task_repo=self._runtime_task_repo,
         )
         return ToolLifecycle(before_tool_hooks=[
+            TurnDuplicateToolCallGate(),
             ImageAnalysisGate(image_analysis_readiness),
             DeepReportGate(deep_report_readiness),
             SkinDiaryGenerationGate(skin_diary_generation_readiness),

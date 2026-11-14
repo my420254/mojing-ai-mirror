@@ -110,6 +110,7 @@ class ToolExecutionRuntimeTest(unittest.IsolatedAsyncioTestCase):
         tool._tenant_key = "user-1"  # type: ignore[attr-defined]
         tool._session_key = "chat-1"  # type: ignore[attr-defined]
         tool._message_id = "message-1"  # type: ignore[attr-defined]
+        tool._trace_id = "trace-req-001"  # type: ignore[attr-defined]
         registry.register(tool)
 
         result = await registry.execute(
@@ -118,16 +119,21 @@ class ToolExecutionRuntimeTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertTrue(result.ok)
         self.assertEqual(store.started[0].source_message_id, "message-1")
+        self.assertEqual(store.started[0].trace_id, "trace-req-001")
 
     async def test_durable_tool_submits_task_once(self) -> None:
         runtime = _FakeRuntimeServices()
         registry = ToolRegistry(runtime_services=runtime)  # type: ignore[arg-type]
-        registry.register(_DurableTool())
+        tool = _DurableTool()
+        tool._trace_id = "trace-req-002"  # type: ignore[attr-defined]
+        registry.register(tool)
 
         result = await registry.execute(ToolCall(id="1", name="durable", arguments={}))
 
         self.assertTrue(result.ok)
         self.assertEqual(len(runtime.submitted), 1)
+        self.assertEqual(runtime.submitted[0].trace_id, "trace-req-002")
+        self.assertEqual(runtime.submitted[0].payload["trace_id"], "trace-req-002")
         payload = json.loads(result.content)
         self.assertEqual(payload["action"], "queued")
         self.assertEqual(payload["queue_id"], "queue-1")
@@ -178,6 +184,28 @@ class ToolExecutionRuntimeTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["action"], "deferred")
         self.assertEqual(payload["reason"], "need_context")
         self.assertEqual(payload["message_focus"], "ask for context first")
+
+    async def test_exceeded_turn_budget_blocks_durable_submit(self) -> None:
+        from simpleclaw.runtime.turn_budget import (
+            TurnTokenBudget,
+            reset_current_turn_budget,
+            set_current_turn_budget,
+        )
+
+        runtime = _FakeRuntimeServices()
+        registry = ToolRegistry(runtime_services=runtime)  # type: ignore[arg-type]
+        registry.register(_DurableTool())
+        budget = TurnTokenBudget(max_tokens=8)
+        self.assertFalse(budget.consume(8))
+        token = set_current_turn_budget(budget)
+        try:
+            result = await registry.execute(ToolCall(id="1", name="durable", arguments={}))
+        finally:
+            reset_current_turn_budget(token)
+
+        self.assertFalse(result.ok)
+        self.assertEqual(len(runtime.submitted), 0)
+        self.assertIn("预算", result.content)
 
     async def test_unknown_tool_is_failure(self) -> None:
         result = await ToolRegistry().execute(ToolCall(id="1", name="missing", arguments={}))

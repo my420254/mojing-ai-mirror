@@ -6,7 +6,6 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-
 MediaKind = Literal["image", "audio", "video", "file"]
 
 

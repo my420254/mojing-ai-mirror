@@ -347,11 +347,7 @@ def _job_packet(
         "mutation_policy": {
             "enabled": allow_mutation,
             "mode": "test_or_explicit_env" if allow_mutation else "skin_only",
-            "allowed_tools": (
-                ["apply_memory_changeset"]
-                if allow_mutation
-                else ["apply_memory_changeset"]
-            ),
+            "allowed_tools": ["apply_memory_changeset"],
             "rules": [
                 "Use write tools only after reading concrete evidence.",
                 "When mutation is not fully enabled, changeset actions may ONLY mutate memory_type='skin' on source='main'.",

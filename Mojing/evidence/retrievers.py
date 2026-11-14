@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 
+from Mojing.product_resolver.bm25 import BM25
 from Mojing.services.image_download import (
     ImageDownloadError,
     fresh_download_url,
@@ -56,9 +57,11 @@ class TextMemoryRetriever:
         *,
         llm: "LLMProvider",
         memory: "AgentMemory",
+        fast_hybrid_only: bool = False,
     ) -> None:
         self._llm = llm
         self._memory = memory
+        self._fast_hybrid_only = fast_hybrid_only
         self._query = ""
         self._prefetch_task: asyncio.Task | None = None
 
@@ -88,22 +91,28 @@ class TextMemoryRetriever:
         return recalled or "（未找到相关历史记忆）"
 
     async def _prefetch(self, query: str) -> str:
-        all_items = await self._memory.retrieve(top_k=20)
+        try:
+            all_items = await self._memory.retrieve(query=query, top_k=20)
+        except TypeError:
+            all_items = await self._memory.retrieve(top_k=20)
         logger.info("text evidence prefetch: memory_items_fetched={}", len(all_items))
         if not all_items:
             return ""
 
-        kw_task = asyncio.create_task(_keyword_match_async(query, all_items))
-        lm_task = asyncio.create_task(self._lite_model_select(query, all_items))
-        kw_ids, lm_ids = await asyncio.gather(kw_task, lm_task)
-        logger.info(
-            "text evidence prefetch: kw_ids={} lm_ids={} using={}",
-            kw_ids,
-            lm_ids,
-            "lm" if lm_ids else "kw",
-        )
-
-        chosen_ids = lm_ids if lm_ids else kw_ids
+        if self._fast_hybrid_only:
+            chosen_ids = _keyword_match(query, all_items)
+            logger.info("text evidence prefetch (fast_hybrid_only): kw_ids={}", chosen_ids)
+        else:
+            kw_task = asyncio.create_task(_keyword_match_async(query, all_items))
+            lm_task = asyncio.create_task(self._lite_model_select(query, all_items))
+            kw_ids, lm_ids = await asyncio.gather(kw_task, lm_task)
+            logger.info(
+                "text evidence prefetch: kw_ids={} lm_ids={} using={}",
+                kw_ids,
+                lm_ids,
+                "lm" if lm_ids else "kw",
+            )
+            chosen_ids = lm_ids if lm_ids else kw_ids
         if not chosen_ids:
             logger.info("text evidence prefetch: no items selected")
             return ""
@@ -412,17 +421,25 @@ def _content_preview(content: str, *, limit: int = _CONTENT_PREVIEW_CHARS) -> st
 
 
 def _keyword_match(query: str, items: list) -> list[int]:
-    scored: list[tuple[int, int]] = []
-    for i, item in enumerate(items):
-        haystack = " ".join([
+    if not items or not (query or "").strip():
+        return []
+    docs = [
+        " ".join([
             str(getattr(item, "key", "") or ""),
             str(getattr(item, "description", "") or ""),
             _content_preview(str(getattr(item, "content", "") or "")),
-        ]).lower()
+        ])
+        for item in items
+    ]
+    bm25_scores = BM25(docs).scores(query)
+    scored: list[tuple[int, float]] = []
+    for i, item in enumerate(items):
+        haystack = docs[i].lower()
         tokens = _tokenize(haystack)
         hits = sum(1 for t in tokens if t in query)
-        if hits:
-            scored.append((i, hits))
+        combined = bm25_scores[i] + hits * 0.5
+        if combined > 0:
+            scored.append((i, combined))
     scored.sort(key=lambda x: -x[1])
     return [i for i, _ in scored[:_MAX_RECALL_TOPICS]]
 

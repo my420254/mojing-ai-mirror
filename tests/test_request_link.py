@@ -14,6 +14,8 @@ from Mojing.api.request_link import (
     attach_http_request_link,
     bind,
     clip_text,
+    format_traceparent,
+    llm_call_headers,
     format_started_note,
     format_turn_done_message,
     format_turn_interrupted_message,
@@ -27,6 +29,7 @@ from Mojing.api.request_link import (
     log_turn_done,
     log_turn_failed,
     log_turn_interrupted,
+    parse_w3c_traceparent,
     reset,
     resolve_trace_id,
     resolve_user_id,
@@ -97,6 +100,45 @@ class RequestLinkHelperTest(unittest.TestCase):
             "frontend-user",
         )
         self.assertEqual(resolve_user_id({"tenant_key": "__default__"}), "")
+
+    def test_llm_call_headers_use_bound_trace(self) -> None:
+        self.assertEqual(llm_call_headers(), {})
+        token = bind(RequestLink(trace_id="4bf92f3577b34da6a3ce929d0e0e4736", user_id="u1"))
+        try:
+            headers = llm_call_headers()
+        finally:
+            reset(token)
+        self.assertEqual(headers["X-Trace-Id"], "4bf92f3577b34da6a3ce929d0e0e4736")
+        self.assertEqual(headers["X-Client-Request-Id"], "4bf92f3577b34da6a3ce929d0e0e4736")
+        parts = headers["traceparent"].split("-")
+        self.assertEqual(parts[0], "00")
+        self.assertEqual(parts[1], "4bf92f3577b34da6a3ce929d0e0e4736")
+        self.assertEqual(len(parts[2]), 16)
+        self.assertEqual(parts[3], "01")
+        self.assertEqual(
+            format_traceparent("4bf92f3577b34da6a3ce929d0e0e4736", span_id="00f067aa0ba902b7"),
+            "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+        )
+
+    def test_parse_w3c_traceparent(self) -> None:
+        valid = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+        self.assertEqual(parse_w3c_traceparent(valid), "4bf92f3577b34da6a3ce929d0e0e4736")
+        self.assertEqual(parse_w3c_traceparent(""), "")
+        self.assertEqual(parse_w3c_traceparent("invalid-traceparent"), "")
+        self.assertEqual(parse_w3c_traceparent("00-short-00f067aa0ba902b7-01"), "")
+        self.assertEqual(parse_w3c_traceparent("00-00000000000000000000000000000000-00f067aa0ba902b7-01"), "")
+
+    def test_attach_http_request_link_supports_w3c_traceparent(self) -> None:
+        ctx = {"tenant_key": "user-1"}
+        request = SimpleNamespace(
+            headers=_Headers({"traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"}),
+            method="POST",
+            url=SimpleNamespace(path="/agent/ingress"),
+            state=SimpleNamespace(),
+        )
+        attach_http_request_link(ctx, request)
+        self.assertEqual(ctx["request_trace_id"], "4bf92f3577b34da6a3ce929d0e0e4736")
+        self.assertEqual(request.state.trace_id, "4bf92f3577b34da6a3ce929d0e0e4736")
 
     def test_attach_http_request_link_prefers_header_over_body(self) -> None:
         ctx = {"upstream_trace_id": "body-1", "tenant_key": "user-1"}

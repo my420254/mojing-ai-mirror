@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+from datetime import datetime, timezone
 import json
+import time
 from typing import Any, Callable
 
 from loguru import logger
@@ -42,6 +44,7 @@ class AgentKafkaMqSettings:
     poll_timeout_s: float = 1.0
     batch_max_messages: int = 8
     auto_offset_reset: str = "latest"
+    enable_dlq: bool = True
 
 
 @dataclass(frozen=True)
@@ -50,6 +53,7 @@ class ConsumeResult:
     handled: int
     committed: int
     rejected: int
+    dlq_diverted: int = 0
     message_ids: tuple[str, ...] = ()
     rejected_message_ids: tuple[str, ...] = ()
 
@@ -89,6 +93,8 @@ class KafkaEnvelopePublisher:
         topic: str | None = None,
         tag: str | None = None,
         key: str | None = None,
+        extra_headers: dict[str, str] | None = None,
+        flush: bool = True,
     ) -> dict[str, Any]:
         del tag
         if self._producer is None:
@@ -106,18 +112,26 @@ class KafkaEnvelopePublisher:
             delivered["error"] = error
             delivered["message"] = message
 
+        all_headers = _headers(envelope)
+        if extra_headers:
+            all_headers.update({str(k): str(v) for k, v in extra_headers.items()})
+
         self._producer.produce(
             topic=topic_text,
             key=key_text.encode("utf-8"),
             value=json.dumps(envelope, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
-            headers=[(header_key, header_value.encode("utf-8")) for header_key, header_value in _headers(envelope).items()],
+            headers=[(header_key, header_value.encode("utf-8")) for header_key, header_value in all_headers.items()],
             callback=_delivery_callback,
         )
-        remaining = self._producer.flush(self.flush_timeout_s)
-        if remaining:
-            raise TimeoutError(f"Kafka produce timed out with {remaining} message(s) still queued")
-        if delivered.get("error") is not None:
-            raise KafkaException(delivered["error"])
+        if flush:
+            remaining = self._producer.flush(self.flush_timeout_s)
+            if remaining:
+                raise TimeoutError(f"Kafka produce timed out with {remaining} message(s) still queued")
+            if delivered.get("error") is not None:
+                raise KafkaException(delivered["error"])
+        else:
+            # 增量流式分片：非阻塞触发回调，杜绝在 asyncio 事件循环中同步 flush 导致线程被动挂起
+            self._producer.poll(0)
 
         message = delivered.get("message")
         return {
@@ -126,6 +140,27 @@ class KafkaEnvelopePublisher:
             "partition": _call_or_none(message, "partition"),
             "offset": _call_or_none(message, "offset"),
         }
+
+    async def publish_async(
+        self,
+        envelope: dict[str, Any],
+        *,
+        topic: str | None = None,
+        tag: str | None = None,
+        key: str | None = None,
+        extra_headers: dict[str, str] | None = None,
+        flush: bool = True,
+    ) -> dict[str, Any]:
+        """Async wrapper so blocking confluent_kafka.flush() never stalls the event loop."""
+        return await asyncio.to_thread(
+            self.publish,
+            envelope,
+            topic=topic,
+            tag=tag,
+            key=key,
+            extra_headers=extra_headers,
+            flush=flush,
+        )
 
     def shutdown(self) -> None:
         producer = self._producer
@@ -148,6 +183,8 @@ class KafkaStatusConsumerWorker:
         poll_timeout_s: float = 1.0,
         batch_max_messages: int = 8,
         subscribe_on_start: bool = True,
+        enable_dlq: bool = True,
+        dlq_producer: Any | None = None,
     ) -> None:
         self.consumer = consumer
         self.status_consumer = status_consumer or SkinAnalysisStatusConsumer(status_consumer_repo, status_handler=status_handler)
@@ -155,6 +192,8 @@ class KafkaStatusConsumerWorker:
         self.poll_timeout_s = max(0.0, float(poll_timeout_s))
         self.batch_max_messages = max(1, int(batch_max_messages))
         self.subscribe_on_start = subscribe_on_start
+        self.enable_dlq = bool(enable_dlq)
+        self.dlq_producer = dlq_producer
         self._started = False
         self._running = False
         self._stopping = False
@@ -165,8 +204,14 @@ class KafkaStatusConsumerWorker:
             return
         if self._closed:
             raise RuntimeError("Agent Kafka status consumer is already closed")
-        if self.subscribe_on_start:
-            self.consumer.subscribe([self.topic])
+        try:
+            if self.subscribe_on_start:
+                self.consumer.subscribe([self.topic])
+            if self.enable_dlq and self.dlq_producer is not None and hasattr(self.dlq_producer, "start"):
+                self.dlq_producer.start()
+        except Exception:
+            self._close_clients()
+            raise
         self._started = True
 
     async def poll_once(self) -> ConsumeResult:
@@ -176,6 +221,7 @@ class KafkaStatusConsumerWorker:
         handled = 0
         committed = 0
         rejected = 0
+        dlq_diverted = 0
         message_ids: list[str] = []
         rejected_message_ids: list[str] = []
 
@@ -190,25 +236,107 @@ class KafkaStatusConsumerWorker:
                 raise KafkaException(error)
 
             received += 1
-            message_id = _message_header(message, "msg_id") or _decode_optional_bytes(message.key())
-            if message_id:
-                message_ids.append(message_id)
+            message_id = ""
             try:
+                message_id = _message_header(message, "msg_id") or _decode_optional_bytes(message.key())
+                if message_id:
+                    message_ids.append(message_id)
                 envelope = decode_message_value(message)
                 await self.status_consumer.handle_envelope(envelope)
                 handled += 1
                 await _await_native_call(self.consumer.commit, message=message, asynchronous=False)
                 committed += 1
-            except Exception:
+            except Exception as msg_exc:
                 rejected += 1
                 if message_id:
                     rejected_message_ids.append(message_id)
                 logger.exception("Kafka status message rejected: topic={} message_id={}", self.topic, message_id)
+                if self.enable_dlq:
+                    try:
+                        raw_bytes = message.value() if hasattr(message, "value") else None
+                        raw_payload: Any = None
+                        if raw_bytes is not None:
+                            try:
+                                raw_payload = json.loads(raw_bytes.decode("utf-8"))
+                            except Exception:
+                                raw_payload = raw_bytes.decode("utf-8", errors="replace")
+
+                        msg_partition = message.partition() if hasattr(message, "partition") else 0
+                        msg_offset = message.offset() if hasattr(message, "offset") else 0
+                        raw_key = message.key().decode("utf-8", errors="replace") if hasattr(message, "key") and message.key() else ""
+
+                        dlq_idemp_key = (
+                            f"dlq:{message_id}"
+                            if message_id
+                            else (f"dlq:{raw_key}" if raw_key else f"dlq:{self.topic}:{msg_partition}:{msg_offset}")
+                        )
+                        dlq_key = raw_key or message_id or dlq_idemp_key
+                        dlq_task_id = _message_header(message, "task_id") or f"task-dlq-{msg_partition}-{msg_offset}"
+                        now_utc_iso = datetime.now(timezone.utc).isoformat()
+
+                        dlq_topic = f"{self.topic}.dlq"
+                        dlq_payload = {
+                            "event_type": "dead_letter",
+                            "schema_version": "1.0",
+                            "trace_id": _message_header(message, "trace_id") or "trace-dlq",
+                            "idempotency_key": dlq_idemp_key,
+                            "producer": "mojing-agent-dlq",
+                            "task_id": dlq_task_id,
+                            "original_topic": self.topic,
+                            "original_partition": msg_partition,
+                            "original_offset": msg_offset,
+                            "original_message_id": message_id,
+                            "original_key": raw_key,
+                            "original_payload": raw_payload,
+                            "death_reason": str(msg_exc),
+                            "death_timestamp": now_utc_iso,
+                        }
+                        reserved_death_headers = {
+                            "x-original-topic",
+                            "x-original-partition",
+                            "x-original-offset",
+                            "x-death-reason",
+                            "x-death-timestamp",
+                            "x-idempotency-key",
+                        }
+                        dlq_headers: dict[str, str] = {}
+                        if hasattr(message, "headers") and message.headers():
+                            for h_k, h_v in message.headers():
+                                if h_k and str(h_k) not in reserved_death_headers:
+                                    dlq_headers[str(h_k)] = _decode_optional_bytes(h_v, errors="replace")
+                        dlq_headers.update({
+                            "x-original-topic": str(self.topic),
+                            "x-original-partition": str(msg_partition),
+                            "x-original-offset": str(msg_offset),
+                            "x-death-reason": str(msg_exc),
+                            "x-death-timestamp": now_utc_iso,
+                            "x-idempotency-key": dlq_idemp_key,
+                        })
+                        if self.dlq_producer is None:
+                            logger.error(
+                                "Kafka poison pill could NOT be routed to DLQ because dlq_producer is not configured: topic={} msg_id={}",
+                                self.topic, message_id
+                            )
+                            break
+                        self.dlq_producer.publish(dlq_payload, topic=dlq_topic, key=dlq_key, extra_headers=dlq_headers)
+                        logger.warning(
+                            "Kafka poison pill successfully routed to DLQ topic={}: msg_id={}",
+                            dlq_topic, message_id
+                        )
+                        # Commit offset only after DLQ producer safely confirms message diversion
+                        await _await_native_call(self.consumer.commit, message=message, asynchronous=False)
+                        committed += 1
+                        dlq_diverted += 1
+                        continue
+                    except Exception as dlq_err:
+                        logger.exception("Failed to divert Kafka message to DLQ: {}", dlq_err)
+                break
         return ConsumeResult(
             received=received,
             handled=handled,
             committed=committed,
             rejected=rejected,
+            dlq_diverted=dlq_diverted,
             message_ids=tuple(message_ids),
             rejected_message_ids=tuple(rejected_message_ids),
         )
@@ -242,10 +370,25 @@ class KafkaStatusConsumerWorker:
             raise RuntimeError("Agent Kafka status consumer must exit before shutdown")
         if self._closed:
             return
-        self.consumer.close()
+        self._close_clients()
+        logger.info("Kafka status consumer closed: topic={}", self.topic)
+
+    def _close_clients(self) -> None:
+        if self._closed:
+            return
+        try:
+            self.consumer.close()
+        except Exception:
+            logger.exception("Kafka consumer close failed: topic={}", self.topic)
+        producer = self.dlq_producer
+        self.dlq_producer = None
+        if producer is not None and hasattr(producer, "shutdown"):
+            try:
+                producer.shutdown()
+            except Exception:
+                logger.exception("Kafka DLQ producer close failed: topic={}", self.topic)
         self._closed = True
         self._started = False
-        logger.info("Kafka status consumer closed: topic={}", self.topic)
 
 
 async def _await_native_call(call: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Any:
@@ -283,6 +426,7 @@ def kafka_client_config(settings: AgentKafkaMqSettings, *, client_id: str, consu
         )
     else:
         config["request.timeout.ms"] = int(settings.request_timeout_s * 1000)
+        config["enable.idempotence"] = True
     return config
 
 
@@ -326,6 +470,11 @@ def build_agent_status_consumer(
         if status_consumer_factory is not None
         else None
     )
+    dlq_producer = (
+        build_agent_kafka_publisher(settings)
+        if (settings.enable_dlq and Producer is not None)
+        else None
+    )
     return KafkaStatusConsumerWorker(
         consumer=Consumer(kafka_client_config(settings, client_id=settings.consumer_client_id, consumer=True)),
         status_consumer_repo=runtime_task_repo,
@@ -334,6 +483,8 @@ def build_agent_status_consumer(
         topic=settings.topic,
         poll_timeout_s=settings.poll_timeout_s,
         batch_max_messages=settings.batch_max_messages,
+        enable_dlq=settings.enable_dlq,
+        dlq_producer=dlq_producer,
     )
 
 
@@ -420,11 +571,11 @@ def _message_header(message: Any, key: str) -> str:
     return ""
 
 
-def _decode_optional_bytes(value: Any) -> str:
+def _decode_optional_bytes(value: Any, *, errors: str = "strict") -> str:
     if value is None:
         return ""
     if isinstance(value, bytes):
-        return value.decode("utf-8")
+        return value.decode("utf-8", errors=errors)
     return str(value)
 
 

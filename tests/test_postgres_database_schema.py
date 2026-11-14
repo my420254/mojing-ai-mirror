@@ -15,13 +15,17 @@ class _FakeDatabase:
         self.statements.append(sql)
         return "OK"
 
+    async def fetchval(self, sql: str, *args: object) -> object:
+        return None
+
 
 class PostgresDatabaseSchemaTest(unittest.IsolatedAsyncioTestCase):
     async def test_compat_migration_adds_tool_source_message_id_and_index(self) -> None:
         database = _FakeDatabase()
         with tempfile.TemporaryDirectory() as directory:
-            missing_schema = Path(directory) / "missing.sql"
-            await ensure_agent_schema(database, sql_path=missing_schema)  # type: ignore[arg-type]
+            schema_file = Path(directory) / "schema.sql"
+            schema_file.write_text("-- baseline schema stub\n")
+            await ensure_agent_schema(database, sql_path=schema_file)  # type: ignore[arg-type]
 
         sql = "\n".join(database.statements)
         self.assertIn("ADD COLUMN IF NOT EXISTS source_message_id text", sql)
@@ -30,8 +34,9 @@ class PostgresDatabaseSchemaTest(unittest.IsolatedAsyncioTestCase):
     async def test_compat_migration_adds_hardware_message_ownership(self) -> None:
         database = _FakeDatabase()
         with tempfile.TemporaryDirectory() as directory:
-            missing_schema = Path(directory) / "missing.sql"
-            await ensure_agent_schema(database, sql_path=missing_schema)  # type: ignore[arg-type]
+            schema_file = Path(directory) / "schema.sql"
+            schema_file.write_text("-- baseline schema stub\n")
+            await ensure_agent_schema(database, sql_path=schema_file)  # type: ignore[arg-type]
 
         sql = "\n".join(database.statements)
         self.assertIn("agent.agent_messages ADD COLUMN IF NOT EXISTS owner_user_id uuid", sql)
@@ -40,6 +45,13 @@ class PostgresDatabaseSchemaTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("agent.agent_media_assets ADD COLUMN IF NOT EXISTS binding_id uuid", sql)
         self.assertIn("idx_agent_messages_owner_session_time", sql)
         self.assertIn("idx_agent_media_owner_session_time", sql)
+
+    async def test_ensure_agent_schema_raises_file_not_found_on_missing_schema(self) -> None:
+        database = _FakeDatabase()
+        with tempfile.TemporaryDirectory() as directory:
+            missing = Path(directory) / "non_existent.sql"
+            with self.assertRaises(FileNotFoundError):
+                await ensure_agent_schema(database, sql_path=missing)  # type: ignore[arg-type]
 
 
 if __name__ == "__main__":

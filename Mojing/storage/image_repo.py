@@ -612,7 +612,7 @@ def _profile_job_lookup_candidates(profile: dict[str, Any]) -> list[tuple[str, s
 
 
 def _image_id(image_ref: str) -> str:
-    return hashlib.md5(image_ref.encode("utf-8")).hexdigest()
+    return hashlib.sha256(image_ref.encode("utf-8")).hexdigest()
 
 
 def _parse_json(raw: Any) -> dict[str, Any]:

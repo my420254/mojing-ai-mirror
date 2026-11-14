@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import uuid
@@ -25,10 +26,19 @@ from simpleclaw.core.messages import MediaRef
 from simpleclaw.tools.base import Tool, ToolResult
 
 from Mojing.storage.image_repo import normalize_image_ref
+from Mojing.infra.circuit_breaker import CircuitBreaker, CircuitBreakerOpenException
 
 if TYPE_CHECKING:
     from Mojing.storage.action_usage_repo import ActionUsageRepository
     from Mojing.storage.image_repo import ImageRepository
+
+
+_default_device_command_breaker = CircuitBreaker("device_command", failure_threshold=5, recovery_timeout_s=10.0)
+
+
+def get_device_circuit_breaker() -> CircuitBreaker:
+    """Return the global circuit breaker instance for device command calls."""
+    return _default_device_command_breaker
 
 
 _CAPTURE_USAGE_ACTION_KEY = "device.capture_photo"
@@ -120,11 +130,13 @@ class DeviceCommandTool(Tool):
         timeout_s: float = 10.0,
         image_repo: "ImageRepository | None" = None,
         action_usage_repo: "ActionUsageRepository | None" = None,
+        circuit_breaker: "CircuitBreaker | None" = None,
     ) -> None:
         self._api_url = api_url.strip()
         self._timeout_s = max(1.0, float(timeout_s))
         self._image_repo = image_repo
         self._action_usage_repo = action_usage_repo
+        self._circuit_breaker = circuit_breaker or _default_device_command_breaker
         self._device_id: str | None = None
         self._session_key = ""
         self._tenant_key = ""
@@ -148,6 +160,7 @@ class DeviceCommandTool(Tool):
         self._session_key = str(session_key or "").strip()
         self._origin_session_key = str(origin_session_key or "").strip() or None
         self._message_id = message_id
+        self._trace_id = str(_.get("trace_id") or "").strip() or None
         self._capture_photo_enabled = bool(capture_photo_enabled)
         self._owner_user_id = str(_.get("owner_user_id") or "").strip() or None
         self._binding_id = str(_.get("binding_id") or "").strip() or None
@@ -194,7 +207,18 @@ class DeviceCommandTool(Tool):
                 message_focus="不要再次拍照。请只基于当前图片完成回应。",
             )
 
-        command_id = f"agent_{uuid.uuid4().hex}"
+        turn_token = str(self._message_id or getattr(self, "_trace_id", None) or "").strip()
+        if turn_token and self._device_id:
+            canonical_params = json.dumps(
+                normalized_params or {},
+                sort_keys=True,
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+            seed = f"{self._device_id}:{self._session_key}:{turn_token}:{normalized_command}:{canonical_params}"
+            command_id = f"agent_{hashlib.sha256(seed.encode('utf-8')).hexdigest()[:32]}"
+        else:
+            command_id = f"agent_{uuid.uuid4().hex}"
         body: dict[str, Any] = {
             "device_id": self._device_id,
             "command_id": command_id,
@@ -221,34 +245,78 @@ class DeviceCommandTool(Tool):
             return _failure_result(
                 "dependency_missing",
                 "设备控制工具缺少 httpx 依赖。",
-                message_focus="设备控制工具缺少运行依赖。请告诉用户这次设备指令没有真正发出去。",
+                message_focus="设备控制功能当前不可用。请用自然口吻告诉用户稍后再试。",
             )
 
-        try:
+        async def _do_post() -> httpx.Response:
             async with httpx.AsyncClient(timeout=self._timeout_s) as client:
-                response = await client.post(self._api_url, json=body)
-        except httpx.TimeoutException:
-            return _failure_result(
-                "timeout",
-                "设备控制服务请求超时。",
-                message_focus="设备指令超时了。请告诉用户设备可能没及时响应，可以稍后再试。",
-            )
-        except httpx.RequestError as exc:
-            logger.warning("device_command request failed: {}", exc)
-            return _failure_result(
-                "request_error",
-                "无法连接到设备控制服务。",
-                message_focus="这次没连上设备控制服务。请用轻松一点的语气告诉用户稍后再试。",
-            )
+                res = await client.post(self._api_url, json=body)
+                res.raise_for_status()
+                return res
 
         try:
-            response.raise_for_status()
+            response = await self._circuit_breaker.call(_do_post)
+        except CircuitBreakerOpenException as exc:
+            logger.warning("device_command circuit breaker open: {}", exc)
+            res = _failure_result(
+                "circuit_breaker_open",
+                "设备控制服务触发自动熔断保护，请稍后重试。",
+                message_focus="设备控制服务触发自动熔断保护。请用轻松口吻告诉用户稍后再试。",
+            )
+            res.metadata.update({"side_effect_status": "not_executed", "retryable": False})
+            return res
+        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as exc:
+            logger.warning("device_command pre-send connect failed (command_id={}): {}", command_id, exc)
+            res = _failure_result(
+                "connect_error",
+                "无法连接到设备控制服务，指令尚未发出。",
+                message_focus="这次没连上设备控制服务，指令还没有发出去。请用轻松一点的语气告诉用户稍后再试。",
+                extra={"command_id": command_id, "command": normalized_command, "side_effect_status": "not_executed"},
+            )
+            res.metadata.update({
+                "error_code": "DEVICE_CONNECT_ERROR",
+                "retryable": True,
+                "side_effect_status": "not_executed",
+                "command_id": command_id,
+            })
+            return res
+        except httpx.TimeoutException as exc:
+            logger.warning("device_command request timed out after send (command_id={}): {}", command_id, exc)
+            res = _failure_result(
+                "timeout",
+                "设备控制服务请求超时，指令可能已经发出。",
+                message_focus="设备指令等待响应超时，指令可能已经发出，请勿重复调用相同指令，先向用户说明情况。",
+                extra={"command_id": command_id, "command": normalized_command, "side_effect_status": "uncertain_may_have_executed"},
+            )
+            res.metadata.update({
+                "error_code": "WRITE_TOOL_TIMEOUT_NO_RETRY",
+                "retryable": False,
+                "side_effect_status": "uncertain_may_have_executed",
+                "command_id": command_id,
+            })
+            return res
         except httpx.HTTPStatusError as exc:
             return _failure_result(
                 "http_error",
                 f"设备控制服务返回 HTTP {exc.response.status_code}。",
                 message_focus="设备控制服务返回错误。请告诉用户这次指令没有成功，让她稍后再试。",
+                extra={"command_id": command_id, "command": normalized_command},
             )
+        except httpx.RequestError as exc:
+            logger.warning("device_command connection lost after send (command_id={}): {}", command_id, exc)
+            res = _failure_result(
+                "connection_lost",
+                "设备控制服务连接中断，指令可能已经发出。",
+                message_focus="设备控制服务连接在请求发出后中断，指令可能已经发出，请勿重复调用相同指令，先向用户说明情况。",
+                extra={"command_id": command_id, "command": normalized_command, "side_effect_status": "uncertain_may_have_executed"},
+            )
+            res.metadata.update({
+                "error_code": "WRITE_TOOL_TIMEOUT_NO_RETRY",
+                "retryable": False,
+                "side_effect_status": "uncertain_may_have_executed",
+                "command_id": command_id,
+            })
+            return res
 
         try:
             result = response.json()
@@ -385,6 +453,8 @@ def _capture_photo_result(
             ],
         )
     action = "photo_timeout" if status == "timeout" else "photo_failed"
+    published = data.get("published")
+    never_published = status == "publish_failed" or published is False
     error = str(data.get("error_message") or data.get("error_code") or "图片没有成功返回")
     payload = {
         "ok": False,
@@ -400,7 +470,16 @@ def _capture_photo_result(
             else "硬件没有成功完成拍照。请自然告诉用户这张没拍下来；不要再次调用 capture_photo。"
         ),
     }
-    return ToolResult(content=json.dumps(payload, ensure_ascii=False), ok=False)
+    res = ToolResult(content=json.dumps(payload, ensure_ascii=False), ok=False)
+    if never_published:
+        res.metadata.update({"side_effect_status": "not_executed", "retryable": True})
+    elif status == "timeout":
+        res.metadata.update({
+            "error_code": "WRITE_TOOL_TIMEOUT_NO_RETRY",
+            "retryable": False,
+            "side_effect_status": "uncertain_may_have_executed",
+        })
+    return res
 
 
 def _parse_result_object(content: str) -> dict[str, Any] | None:
@@ -520,14 +599,25 @@ def _normalize_device_id(value: int | str | None) -> str | None:
 
 def _command_failure_result(data: dict[str, Any], *, command: str) -> ToolResult:
     status = str(data.get("status") or "invalid_response").strip()
+    published = data.get("published")
+    never_published = status == "publish_failed" or published is False
     error = str(data.get("error_message") or data.get("error_code") or f"设备返回状态：{status}")
-    return _failure_result(
+    res = _failure_result(
         status,
         error,
         code=str(data.get("error_code") or "") or None,
         message_focus="设备没有确认执行成功。请如实告诉用户这次没弄成，不要暴露技术细节。",
         extra={"command_id": data.get("command_id"), "command": command},
     )
+    if never_published:
+        res.metadata.update({"side_effect_status": "not_executed", "retryable": True})
+    elif status == "timeout":
+        res.metadata.update({
+            "error_code": "WRITE_TOOL_TIMEOUT_NO_RETRY",
+            "retryable": False,
+            "side_effect_status": "uncertain_may_have_executed",
+        })
+    return res
 
 
 def _failure_result(

@@ -10,6 +10,7 @@ from simpleclaw.runtime.items import (
     RuntimeFunctionOutputItem,
     RuntimeMessageItem,
 )
+from simpleclaw.safety.untrusted import unwrap_untrusted
 
 
 class ContextBuilderImageHistoryTests(unittest.IsolatedAsyncioTestCase):
@@ -332,7 +333,11 @@ class ToolResultMediaBridgeTests(unittest.IsolatedAsyncioTestCase):
         items = await builder.build_runtime_items(history)
 
         tool_messages = [message for message in messages if message["role"] == "tool"]
-        self.assertEqual(tool_messages[0]["content"], json.dumps(payload, ensure_ascii=False))
+        self.assertEqual(
+            unwrap_untrusted(tool_messages[0]["content"]),
+            json.dumps(payload, ensure_ascii=False),
+        )
+        self.assertTrue(tool_messages[0]["content"].startswith("<<<UNTRUSTED"))
         self.assertFalse(_has_user_image_after_first_user(messages))
 
         llm = VolcengineLLM(VolcengineConfig(api_key="test"))

@@ -38,6 +38,20 @@ class SkinProcessorProfileService:
         self._timeout_s = max(1.0, float(timeout_s or 5.0))
         self._transport = transport
         self._profile_tenants: dict[str, str] = {}
+        self._local_profiles: dict[str, dict[str, Any]] = {}
+
+    def register_local_profile(self, profile: dict[str, Any]) -> None:
+        profile_id = str(profile.get("profile_id") or "").strip()
+        tenant_key = str(profile.get("tenant_key") or "").strip()
+        task_id = str(profile.get("analysis_id") or profile.get("task_id") or "").strip()
+        if profile_id and tenant_key:
+            self._profile_tenants[profile_id] = tenant_key
+        if profile_id:
+            self._local_profiles[profile_id] = profile
+        if task_id:
+            self._local_profiles[task_id] = profile
+        if tenant_key and task_id:
+            self._local_profiles[f"{tenant_key}:{task_id}"] = profile
 
     @property
     def enabled(self) -> bool:
@@ -88,12 +102,48 @@ class SkinProcessorProfileService:
         message_id = _text(payload.get("message_id")) or _text(payload.get("job_id")) or task_id
         if not task_id or not user_id or not session_id or not message_id:
             return None
-        return await self._get_service_contents(
+        res = await self._get_service_contents(
             task_id=task_id,
             user_id=user_id,
             session_id=session_id,
             message_id=message_id,
         )
+        if res is not None:
+            return res
+        local = self._local_profiles.get(task_id) or self._local_profiles.get(f"{user_id}:{task_id}")
+        if local is not None:
+            return {
+                "service_task": {
+                    "id": 1,
+                    "task_id": task_id,
+                    "status": "completed",
+                    "stage": "completed",
+                    "input_params": {
+                        "task_id": task_id,
+                        "user_id": user_id,
+                        "session_id": session_id,
+                        "message_id": message_id,
+                    },
+                },
+                "service_contents": [
+                    {
+                        "id": local.get("profile_id") or 1,
+                        "content_type": "skin_analysis_result",
+                        "formatted_content_json": {
+                            "tab1_radar": {
+                                "skinAttribute": local.get("skin_attribute_json") or {},
+                                "overallState": local.get("overall_state") or "",
+                                "advantages": local.get("advantages_json") or [],
+                                "radarDimensions": local.get("radar_dimensions_json") or [],
+                            },
+                            "tab2_signals": {
+                                "signals": local.get("signals_json") or [],
+                            },
+                        },
+                    }
+                ],
+            }
+        return None
 
     async def get_latest(self, tenant_key: str) -> dict[str, Any] | None:
         # No broad latest endpoint exists in SkinProcessor yet.
@@ -130,13 +180,23 @@ class SkinProcessorProfileService:
         task_id: str | None = None,
         session_id: str | None = None,
     ) -> dict[str, Any] | None:
-        del since, image_id, image_ref, business_ref_id
-        return await self._fetch_profile(
+        del since, image_id, image_ref
+        profile = await self._fetch_profile(
             tenant_key=tenant_key,
             task_id=task_id,
             session_id=session_id,
             message_id=message_id,
         )
+        if profile is not None:
+            return profile
+        if business_ref_id and str(business_ref_id) in self._local_profiles:
+            return self._local_profiles[str(business_ref_id)]
+        if task_id and str(task_id) in self._local_profiles:
+            return self._local_profiles[str(task_id)]
+        for p in reversed(list(self._local_profiles.values())):
+            if p.get("tenant_key") == tenant_key:
+                return p
+        return None
 
     async def mark_synced(self, profile_id: int | str, *, sync_reason: str) -> None:
         await self._update_profile_sync_status(profile_id, status="synced", sync_reason=sync_reason)
@@ -220,6 +280,14 @@ class SkinProcessorProfileService:
             message_id=message_id,
         )
         if payload is None:
+            local = (
+                self._local_profiles.get(f"{tenant_key}:{task_id}")
+                or self._local_profiles.get(task_id)
+            )
+            if local is not None:
+                if "profile_id" in local:
+                    self._profile_tenants[str(local["profile_id"])] = tenant_key
+                return local
             return None
         profile = self._map_service_response(payload, tenant_key=tenant_key)
         if profile is not None:

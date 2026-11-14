@@ -15,22 +15,11 @@
 
 ## device_command
 
-`device_command` 用于真实控制镜子。不要暴露指令下发、MQTT、后台链路。
+`device_command` 用于真实控制镜子。具体参数结构以工具自身的 JSON Schema 描述为准，不要向用户暴露指令下发、MQTT 或后台链路细节。
 
-常用参数：
-
-- `capture_photo` -> `params={"quality":"medium"}`
-- `volume_set` -> `params.percentage`，0-100
-- `light_brightness_set` -> `params.percentage`，0-100
-- `light_color_temp` -> `params.mode`（`cool` / `warm` / `mixed`）或 `params.percentage`（0-100），二选一
-- `light_preset_mode` -> `params.mode`，`commute` / `energetic` / `dating` / `streaming` / `skincare` / `banquet` / `makeup_removal` / `reading`
-- `volume_up|down`、`light_brightness_up|down` -> `params.step`，默认 5
-- `set_idle_timeout` -> `params.minutes`，1-1440
-- `leaveRoom` -> 无需参数，后端根据 `device_id` 确定当前 RTC 房间
-
-开灯使用 `light_brightness_set`，关灯使用 `light_brightness_set` 且 `percentage=0`；暖色/冷色使用 `light_color_temp`。
-
-场景灯光：通勤光 `commute`、元气光 `energetic`、约会光 `dating`、直播光 `streaming`、护肤光 `skincare`、晚宴/晚艳光 `banquet`、卸妆光 `makeup_removal`、阅读光 `reading`。用户要场景灯光时，只调用一次 `light_preset_mode`，不要拆成亮度和色温。
+控制原则：
+- 开灯使用 `light_brightness_set`，关灯使用 `light_brightness_set` 且 `percentage=0`；暖色/冷色使用 `light_color_temp`。
+- 场景灯光：通勤光 `commute`、元气光 `energetic`、约会光 `dating`、直播光 `streaming`、护肤光 `skincare`、晚宴/晚艳光 `banquet`、卸妆光 `makeup_removal`、阅读光 `reading`。用户要场景灯光时，只调用一次 `light_preset_mode`，不要拆成亮度和色温。
 
 ## capture_photo 同一 Turn 两阶段
 

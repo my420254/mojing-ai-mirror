@@ -239,6 +239,185 @@ class KafkaStatusConsumerWorkerTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(consumer.closed)
         self.assertFalse(consumer.closed_while_polling)
 
+    async def test_worker_breaks_batch_on_error_without_committing_subsequent_messages(self) -> None:
+        repo = _RuntimeTaskRepo()
+        bad_envelope = _status_envelope(
+            "unsupported_status_event",
+            {
+                "task_id": "bad-task-1",
+                "message_id": "message-bad",
+            },
+        )
+        good_envelope = _status_envelope(
+            "accepted",
+            {
+                "external_task_id": "skinprocessor:message-2",
+                "message_id": "message-2",
+                "accepted_at": "2026-06-29T00:00:03Z",
+            },
+        )
+        consumer = _FakeConsumer([_FakeMessage(bad_envelope), _FakeMessage(good_envelope)])
+        worker = KafkaStatusConsumerWorker(
+            consumer=consumer,
+            status_consumer_repo=repo,
+            status_handler=None,
+            topic="skin_analysis",
+            batch_max_messages=4,
+        )
+
+        worker.start()
+        result = await worker.poll_once()
+        worker.shutdown()
+
+        # 第一条消息失败，break 退出，第二条完全没有被 poll / 处理 / commit
+        self.assertEqual(result.received, 1)
+        self.assertEqual(result.handled, 0)
+        self.assertEqual(result.committed, 0)
+        self.assertEqual(result.rejected, 1)
+        self.assertEqual(len(consumer.committed), 0)
+        self.assertEqual(len(consumer.messages), 1)  # 第二条仍然留在 consumer 队列中未被拉取
+
+    async def test_worker_routes_to_dlq_and_continues(self) -> None:
+        repo = _RuntimeTaskRepo()
+        bad_envelope = _status_envelope(
+            "unsupported_status_event",
+            {
+                "task_id": "bad-task-1",
+                "message_id": "message-bad",
+            },
+        )
+        good_envelope = _status_envelope(
+            "accepted",
+            {
+                "external_task_id": "skinprocessor:message-2",
+                "message_id": "message-2",
+                "accepted_at": "2026-06-29T00:00:03Z",
+            },
+        )
+        consumer = _FakeConsumer([_FakeMessage(bad_envelope), _FakeMessage(good_envelope)])
+        dlq_raw_producer = _FakeProducer({})
+        dlq_publisher = KafkaEnvelopePublisher(
+            topic="skin_analysis.dlq",
+            producer_config={},
+            producer_factory=lambda cfg: dlq_raw_producer,
+        )
+        dlq_publisher.start()
+
+        worker = KafkaStatusConsumerWorker(
+            consumer=consumer,
+            status_consumer_repo=repo,
+            status_handler=None,
+            topic="skin_analysis",
+            batch_max_messages=4,
+            enable_dlq=True,
+            dlq_producer=dlq_publisher,
+        )
+
+        worker.start()
+        result = await worker.poll_once()
+        worker.shutdown()
+
+        # 第一条失败进入死信队列并提交位点，第二条正常消费并提交
+        self.assertEqual(result.received, 2)
+        self.assertEqual(result.handled, 1)
+        self.assertEqual(result.committed, 2)
+        self.assertEqual(result.rejected, 1)
+        self.assertEqual(result.dlq_diverted, 1)
+        self.assertEqual(len(consumer.committed), 2)
+        self.assertEqual(len(dlq_raw_producer.produced), 1)
+        dlq_msg = json.loads(dlq_raw_producer.produced[0]["value"].decode("utf-8"))
+        self.assertEqual(dlq_msg["original_topic"], "skin_analysis")
+        self.assertEqual(dlq_msg["original_message_id"], "mq-unsupported_status_event-1")
+        self.assertIn("original_payload", dlq_msg)
+        self.assertEqual(dlq_msg["original_payload"]["task_id"], "runtime-task-1")
+        self.assertTrue(dlq_msg["idempotency_key"].startswith("dlq:mq-unsupported_status_event-1"))
+
+        raw_headers = {k: v.decode("utf-8") if isinstance(v, bytes) else str(v) for k, v in dlq_raw_producer.produced[0]["headers"]}
+        self.assertEqual(raw_headers["x-original-topic"], "skin_analysis")
+        self.assertEqual(raw_headers["x-idempotency-key"], dlq_msg["idempotency_key"])
+        self.assertIn("x-death-reason", raw_headers)
+
+    async def test_undecodable_key_is_diverted_to_dlq_and_batch_continues(self) -> None:
+        class _UndecodableMessage(_FakeMessage):
+            def key(self):
+                return b"\xff\xfe"
+
+            def headers(self):
+                return [("msg_id", b"\xff")]
+
+            def partition(self) -> int:
+                return 4
+
+            def offset(self) -> int:
+                return 8
+
+        good_envelope = _status_envelope(
+            "accepted",
+            {
+                "external_task_id": "skinprocessor:message-2",
+                "message_id": "message-2",
+                "accepted_at": "2026-06-29T00:00:03Z",
+            },
+        )
+        bad = _UndecodableMessage(_status_envelope("accepted", {"message_id": "message-bad"}))
+        consumer = _FakeConsumer([bad, _FakeMessage(good_envelope)])
+        dlq_raw_producer = _FakeProducer({})
+        dlq_publisher = KafkaEnvelopePublisher(
+            topic="skin_analysis.dlq",
+            producer_config={},
+            producer_factory=lambda cfg: dlq_raw_producer,
+        )
+        dlq_publisher.start()
+        worker = KafkaStatusConsumerWorker(
+            consumer=consumer,
+            status_consumer_repo=_RuntimeTaskRepo(),
+            status_handler=None,
+            topic="skin_analysis",
+            batch_max_messages=4,
+            enable_dlq=True,
+            dlq_producer=dlq_publisher,
+        )
+
+        worker.start()
+        result = await worker.poll_once()
+        worker.shutdown()
+
+        self.assertEqual(result.received, 2)
+        self.assertEqual(result.handled, 1)
+        self.assertEqual(result.dlq_diverted, 1)
+        self.assertEqual(result.committed, 2)
+        dlq_msg = json.loads(dlq_raw_producer.produced[0]["value"].decode("utf-8"))
+        self.assertEqual(dlq_msg["original_topic"], "skin_analysis")
+        self.assertEqual(dlq_msg["original_partition"], 4)
+        self.assertEqual(dlq_msg["original_offset"], 8)
+        self.assertTrue(dlq_msg["idempotency_key"].startswith("dlq:"))
+
+    def test_start_failure_closes_consumer_and_dlq_producer(self) -> None:
+        class _BoomProducer:
+            def __init__(self) -> None:
+                self.shutdown_called = False
+
+            def start(self) -> None:
+                raise RuntimeError("broker down")
+
+            def shutdown(self) -> None:
+                self.shutdown_called = True
+
+        consumer = _FakeConsumer([])
+        producer = _BoomProducer()
+        worker = KafkaStatusConsumerWorker(
+            consumer=consumer,
+            status_consumer_repo=_RuntimeTaskRepo(),
+            status_handler=None,
+            topic="skin_analysis",
+            dlq_producer=producer,
+        )
+        with self.assertRaises(RuntimeError):
+            worker.start()
+        self.assertTrue(consumer.closed)
+        self.assertTrue(producer.shutdown_called)
+        self.assertTrue(worker._closed)
+
 
 class AgentMqConfigTest(unittest.TestCase):
     def test_agent_skin_analysis_mq_settings_read_kafka_env(self) -> None:

@@ -217,7 +217,7 @@ class DocumentRepository:
         """插入或更新一条文档记录（由后处理写入器调用）。"""
         now = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
         doc_type = _doc_type(doc_name)
-        content_hash = hashlib.md5(content.encode("utf-8")).hexdigest()
+        content_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
         ctx = _DOCUMENT_WRITE_CONTEXT.get()
         meta = DocumentWriteContext(
             change_source=change_source or (ctx.change_source if ctx else None) or "document_repo",

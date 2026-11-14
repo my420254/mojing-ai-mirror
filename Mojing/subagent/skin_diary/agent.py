@@ -157,10 +157,11 @@ class SkinDiarySubagent(SubagentBase):
         from Mojing.tools.skin_diary_generation import GenerateSkinDiaryTool
         from simpleclaw.harness.lifecycle import ToolLifecycle
         from Mojing.harness.readiness import SkinDiaryGenerationReadiness
-        from Mojing.harness.tool_gates import SkinDiaryGenerationGate
+        from Mojing.harness.tool_gates import SkinDiaryGenerationGate, TurnDuplicateToolCallGate
         from simpleclaw.tools.builtin.skill import LoadSkillTool, UnloadSkillTool
 
         before_tool_hooks = [
+            TurnDuplicateToolCallGate(),
             SkinDiaryGenerationGate(SkinDiaryGenerationReadiness(
                 document_repo=self._document_repo,
                 runtime_task_repo=self._runtime_task_repo,

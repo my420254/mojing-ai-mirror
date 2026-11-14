@@ -1,6 +1,7 @@
 services:
   redis:
     image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
     restart: unless-stopped
     volumes:
       - redis_data:/data
@@ -24,6 +25,7 @@ services:
     env_file:
       - .env
     environment:
+      - REDIS_URL=redis://redis:6379/0?socket_timeout=30&socket_connect_timeout=5
       - RUNTIME_TASK_REDIS_URL=redis://redis:6379/0?socket_timeout=30&socket_connect_timeout=5
       - UVICORN_WORKERS=1
       - LOG_LEVEL=info

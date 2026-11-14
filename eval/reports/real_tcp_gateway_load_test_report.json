@@ -1,0 +1,50 @@
+{
+  "timestamp": "2026-10-27T09:44:21+0800",
+  "transport": "Real OS TCP Socket (http://127.0.0.1:18080)",
+  "load_generator": "httpx.AsyncClient with connection pool (max=350)",
+  "server_engine": "Uvicorn ASGI HTTP Server + FastAPI + asyncpg Pool(4..20)",
+  "results": {
+    "tcp_concurrency_50": {
+      "test_method": "real_os_tcp_socket_loopback",
+      "concurrent_tcp_clients": 50,
+      "successful_streams": 50,
+      "error_rate": 0.0,
+      "batch_total_time_ms": 335.81,
+      "measured_throughput_qps": 148.9,
+      "first_sse_frame_over_tcp_p50_ms": 126.63,
+      "first_sse_frame_over_tcp_p95_ms": 135.71,
+      "first_sse_frame_over_tcp_p99_ms": 138.57,
+      "stream_completion_over_tcp_p50_ms": 318.05,
+      "stream_completion_over_tcp_p95_ms": 329.46,
+      "stream_completion_over_tcp_p99_ms": 330.12
+    },
+    "tcp_concurrency_100": {
+      "test_method": "real_os_tcp_socket_loopback",
+      "concurrent_tcp_clients": 100,
+      "successful_streams": 100,
+      "error_rate": 0.0,
+      "batch_total_time_ms": 510.33,
+      "measured_throughput_qps": 195.95,
+      "first_sse_frame_over_tcp_p50_ms": 171.09,
+      "first_sse_frame_over_tcp_p95_ms": 214.85,
+      "first_sse_frame_over_tcp_p99_ms": 216.99,
+      "stream_completion_over_tcp_p50_ms": 462.56,
+      "stream_completion_over_tcp_p95_ms": 498.25,
+      "stream_completion_over_tcp_p99_ms": 500.93
+    },
+    "tcp_concurrency_200": {
+      "test_method": "real_os_tcp_socket_loopback",
+      "concurrent_tcp_clients": 200,
+      "successful_streams": 200,
+      "error_rate": 0.0,
+      "batch_total_time_ms": 1139.17,
+      "measured_throughput_qps": 175.57,
+      "first_sse_frame_over_tcp_p50_ms": 365.11,
+      "first_sse_frame_over_tcp_p95_ms": 386.42,
+      "first_sse_frame_over_tcp_p99_ms": 389.47,
+      "stream_completion_over_tcp_p50_ms": 920.28,
+      "stream_completion_over_tcp_p95_ms": 1097.65,
+      "stream_completion_over_tcp_p99_ms": 1102.68
+    }
+  }
+}

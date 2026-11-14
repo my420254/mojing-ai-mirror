@@ -53,6 +53,8 @@ class RetrieveEvidenceTool(Tool):
     needs_followup = True
     execution_mode = "inline"
     tool_category = "sync_read"
+    read_only = True
+    cacheable = False
     business_ref_type = "evidence"
     business_ref_id_field = "job_id"
 

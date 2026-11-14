@@ -19,6 +19,18 @@ def make_subagent_dispatch_executor(
     """在后台运行一轮子 Agent 对话（如肌肤日记）。"""
 
     async def execute(task: TaskEnvelope) -> TaskExecutionResult:
+        from simpleclaw.runtime.turn_budget import get_current_turn_budget
+
+        budget = get_current_turn_budget()
+        if budget is not None:
+            allowed, reason = budget.check_subtask_dispatch(task.task_type)
+            if not allowed:
+                logger.warning("subagent dispatch rejected by turn budget: {}", reason)
+                return TaskExecutionResult.failed(
+                    reason,
+                    summary=f"Subtask blocked by turn budget: {reason}",
+                )
+
         p = task.payload
         session_key = p["session_key"]
         tenant_key  = p["tenant_key"]

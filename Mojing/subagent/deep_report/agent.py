@@ -172,7 +172,7 @@ class DeepReportSubagent(SubagentBase):
             DeepReportReadiness,
             ImageAnalysisReadiness,
         )
-        from Mojing.harness.tool_gates import DeepReportGate
+        from Mojing.harness.tool_gates import DeepReportGate, TurnDuplicateToolCallGate
         from Mojing.tools.deep_research import DeepResearchTool
         from Mojing.tools.retrieve_evidence import RetrieveEvidenceTool
         from Mojing.tools.runtime_status import CheckRuntimeStatusTool
@@ -192,7 +192,10 @@ class DeepReportSubagent(SubagentBase):
             runtime_task_repo=self._runtime_task_repo,
         )
 
-        before_tool_hooks = [DeepReportGate(deep_report_readiness)]
+        before_tool_hooks = [
+            TurnDuplicateToolCallGate(),
+            DeepReportGate(deep_report_readiness),
+        ]
         registry = ToolRegistry(
             tool_lifecycle=ToolLifecycle(before_tool_hooks=before_tool_hooks),
         )

@@ -59,7 +59,7 @@ class GenerateSkinDiaryTool(Tool):
         document_repo: DocumentRepository,
         runtime_task_repo: Any | None = None,
         skin_profile_repo: Any | None = None,
-        estimated_total_min: int = 5,
+        estimated_total_min: int = 3,
         dedupe_window_s: int = _DEFAULT_DEDUPE_WINDOW_S,
     ) -> None:
         self._document_repo = document_repo

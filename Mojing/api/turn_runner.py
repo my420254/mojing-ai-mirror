@@ -8,18 +8,37 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import time
+import uuid
 from typing import Any, Callable
 
 from loguru import logger
 
-from simpleclaw.context import AttentionPacket
+from simpleclaw.context import AttentionPacket, ContextSection
+from simpleclaw.runtime.turn_budget import (
+    TurnTokenBudget,
+    get_current_turn_budget,
+    reset_current_turn_budget,
+    set_current_turn_budget,
+)
+from simpleclaw.safety.untrusted import (
+    leak_canary_instructions,
+    new_leak_canary,
+    redact_canary,
+    scrub_assistant_canary,
+)
 from simpleclaw.core.events import DoneEvent, ErrorEvent, TextEvent, ToolResultEvent
+from Mojing.agent.memory.product_grounding import ProductSentenceGate, load_product_sources
+from Mojing.agent.memory.product_recall import resolve_past_product_reply
+from Mojing.agent.safety.stream_gate import StreamSafetyGate
 from simpleclaw.core.messages import AssistantMessage, UserMessage
 from simpleclaw.core.loop import _build_user_content
 from simpleclaw.core.timing import elapsed_ms, mark_turn_start
+from simpleclaw.runtime.side_effects import SideEffectBuffer
 
 from Mojing.agent.shared.capabilities import capabilities_from_device_context
+from Mojing.agent.router import RouteLane, classify_turn_intent
 from Mojing.agent.main.first_token import (
     build_first_token_continuation_instruction,
     build_first_token_context_message,
@@ -40,6 +59,8 @@ from Mojing.runtime.post_turn import build_recent_qa_context, enqueue_post_turn_
 from Mojing.runtime.turn_facts import collect_turn_facts
 from Mojing.storage.image_repo import normalize_image_ref
 from Mojing.delivery.cards import normalize_card
+from Mojing.infra.langfuse_client import get_telemetry
+
 
 async def _run_turn(
     c,
@@ -73,80 +94,103 @@ async def _run_turn(
     option_id: str | None = None,
     interrupt_event: asyncio.Event | None = None,
 ) -> None:
-    media = [normalize_image_ref(ref) for ref in (media or []) if normalize_image_ref(ref)]
-    if interrupt_event is not None and interrupt_event.is_set():
-        raise asyncio.CancelledError
-    if c.subagent_store is not None and c.subagent_store.find_subagent(session_key) is not None:
-        try:
-            async def _on_token(token: str) -> None:
-                await queue.put(on_text(token))
+    turn_budget = get_current_turn_budget()
+    budget_token = None
+    if turn_budget is None:
+        max_turn_tokens = max(16384, int(os.getenv("MOJING_TURN_TOKEN_BUDGET", "131072")))
+        turn_budget = TurnTokenBudget(max_tokens=max_turn_tokens)
+        budget_token = set_current_turn_budget(turn_budget)
 
-            async def _on_first_token(token: str) -> None:
-                formatter = on_first_token_text or on_text
-                await queue.put(formatter(token))
-
-            async def _on_first_token_status(status: str, **extra) -> None:
-                if on_first_token_status is not None:
-                    await queue.put(on_first_token_status(status, **extra))
-
-            first_token_agent = (
-                getattr(c, "first_token_agent", None)
-                if on_first_token_text is not None or on_first_token_status is not None
-                else None
-            )
-
-            await c.subagent_store.run_turn(
-                session_key=session_key,
-                tenant_key=tenant_key,
-                message=message,
-                on_token=_on_token,
-                media=media,
-                message_id=message_id,
-                report_id=report_id,
-                origin_session_key=origin_session_key,
-                ingress_id=ingress_id,
-                first_token_agent=first_token_agent,
-                on_first_token=_on_first_token if first_token_agent is not None else None,
-                on_first_token_status=(
-                    _on_first_token_status
-                    if on_first_token_status is not None
-                    else None
-                ),
-            )
-            await queue.put(on_done())
-        except Exception as exc:
-            logger.error("SubagentStore.run_turn failed: {}", exc)
-            await queue.put(on_error(str(exc)))
-        finally:
-            await queue.put(None)
-        return
-
-    session_lock = c.sessions.get_lock(session_key)
-    async with session_lock:
+    try:
+        media = [normalize_image_ref(ref) for ref in (media or []) if normalize_image_ref(ref)]
         if interrupt_event is not None and interrupt_event.is_set():
             raise asyncio.CancelledError
-        await _run_main_turn(
-            c, session_key, tenant_key, message, queue,
-            on_text=on_text, on_done=on_done, on_error=on_error,
-            on_first_token_text=on_first_token_text,
-            on_first_token_status=on_first_token_status,
-            media=media, message_id=message_id,
-            device_id=device_id, device_code=device_code,
-            prompt_surface=prompt_surface,
-            capture_photo_enabled=capture_photo_enabled,
-            origin_session_key=origin_session_key,
-            ingress_id=ingress_id,
-            owner_user_id=owner_user_id,
-            binding_id=binding_id,
-            authorized_location=authorized_location,
-            on_prompt_messages=on_prompt_messages,
-            on_attention_packets=on_attention_packets,
-            request_link=request_link,
-            on_card=on_card,
-            card_id=card_id,
-            option_id=option_id,
-            interrupt_event=interrupt_event,
-        )
+        if c.subagent_store is not None and c.subagent_store.find_subagent(session_key) is not None:
+            allowed, reason = turn_budget.check_subtask_dispatch("subagent_runner")
+            if not allowed:
+                await queue.put(on_error(reason))
+                await queue.put(None)
+                return
+            try:
+                safety_gate = StreamSafetyGate("")
+
+                async def _on_token(token: str) -> None:
+                    for piece in safety_gate.push(token):
+                        await queue.put(on_text(piece))
+
+                async def _on_first_token(token: str) -> None:
+                    formatter = on_first_token_text or on_text
+                    for piece in safety_gate.push(token):
+                        await queue.put(formatter(piece))
+
+                async def _on_first_token_status(status: str, **extra) -> None:
+                    if on_first_token_status is not None:
+                        await queue.put(on_first_token_status(status, **extra))
+
+                first_token_agent = (
+                    getattr(c, "first_token_agent", None)
+                    if on_first_token_text is not None or on_first_token_status is not None
+                    else None
+                )
+
+                await c.subagent_store.run_turn(
+                    session_key=session_key,
+                    tenant_key=tenant_key,
+                    message=message,
+                    on_token=_on_token,
+                    media=media,
+                    message_id=message_id,
+                    report_id=report_id,
+                    origin_session_key=origin_session_key,
+                    ingress_id=ingress_id,
+                    first_token_agent=first_token_agent,
+                    on_first_token=_on_first_token if first_token_agent is not None else None,
+                    on_first_token_status=(
+                        _on_first_token_status
+                        if on_first_token_status is not None
+                        else None
+                    ),
+                )
+                tail = safety_gate.finish()
+                if tail:
+                    await queue.put(on_text(tail))
+                await queue.put(on_done())
+            except Exception as exc:
+                logger.error("SubagentStore.run_turn failed: {}", exc)
+                await queue.put(on_error(str(exc)))
+            finally:
+                await queue.put(None)
+            return
+
+        session_lock = c.sessions.get_lock(session_key)
+        async with session_lock:
+            if interrupt_event is not None and interrupt_event.is_set():
+                raise asyncio.CancelledError
+            await _run_main_turn(
+                c, session_key, tenant_key, message, queue,
+                on_text=on_text, on_done=on_done, on_error=on_error,
+                on_first_token_text=on_first_token_text,
+                on_first_token_status=on_first_token_status,
+                media=media, message_id=message_id,
+                device_id=device_id, device_code=device_code,
+                prompt_surface=prompt_surface,
+                capture_photo_enabled=capture_photo_enabled,
+                origin_session_key=origin_session_key,
+                ingress_id=ingress_id,
+                owner_user_id=owner_user_id,
+                binding_id=binding_id,
+                authorized_location=authorized_location,
+                on_prompt_messages=on_prompt_messages,
+                on_attention_packets=on_attention_packets,
+                request_link=request_link,
+                on_card=on_card,
+                card_id=card_id,
+                option_id=option_id,
+                interrupt_event=interrupt_event,
+            )
+    finally:
+        if budget_token is not None:
+            reset_current_turn_budget(budget_token)
 
 
 async def _run_main_turn(
@@ -181,6 +225,7 @@ async def _run_main_turn(
     interrupt_event: asyncio.Event | None = None,
 ) -> None:
     link_token = bind(request_link) if request_link is not None else None
+    leak_canary = ""
     mark_turn_start()
     if request_link is not None:
         log_started()
@@ -252,39 +297,13 @@ async def _run_main_turn(
 
     restore_attention_debug = _maybe_wrap_attention_debug(loop, _observe_attention_packets)
 
-    opener_task: asyncio.Task | None = None
-    opener_buffer: list[str] = []
-    opener_text = ""
-    opener_input = build_first_token_user_message(message, media)
-    if getattr(c, "first_token_agent", None) is not None and opener_input.strip():
-        if on_first_token_status is not None:
-            await queue.put(on_first_token_status(
-                "started",
-                model=c.first_token_agent.config.model,
-                timeout_ms=int(c.first_token_agent.timeout_s * 1000),
-            ))
-
-        async def _on_opener_token(token: str) -> None:
-            opener_buffer.append(token)
-            formatter = on_first_token_text or on_text
-            await queue.put(formatter(token))
-
-        opener_task = asyncio.create_task(
-            c.first_token_agent.generate_stream(
-                tenant_key=tenant_key,
-                session_key=session_key,
-                user_message=opener_input,
-                history=loop.messages,
-                consolidated_from=loop.consolidated_from,
-                history_offset=loop.history_offset,
-                prompt_surface=capabilities.prompt_surface,
-                on_token=_on_opener_token,
-            )
+    leak_canary = new_leak_canary()
+    dynamic_context_sections = [
+        ContextSection(
+            content=leak_canary_instructions(leak_canary),
+            source="leak_canary",
         )
-    elif on_first_token_status is not None:
-        await queue.put(on_first_token_status("disabled"))
-
-    dynamic_context_sections = []
+    ]
     attention_packets = []
     card_id = str(card_id or "").strip()
     option_id = str(option_id or "").strip()
@@ -304,12 +323,72 @@ async def _run_main_turn(
             metadata={"card_id": card_id, "option_id": option_id},
         ))
 
+    # 4-Lane 语义意图路由分类判定
+    last_assistant_reply: str | None = None
+    for msg in reversed(loop.messages):
+        if isinstance(msg, AssistantMessage) and msg.content:
+            last_assistant_reply = msg.content
+            break
+
+    lane = classify_turn_intent(
+        message,
+        media=media,
+        last_assistant_reply=last_assistant_reply,
+    )
+    if card_id or option_id:
+        lane = RouteLane.HARD
+
+    logger.info(
+        "🧭 route.decision session={} tenant={} lane={} +{}ms",
+        session_key, tenant_key, lane.value, elapsed_ms(),
+    )
+
+    turn_trace_id = (request_link.trace_id if request_link is not None else "") or uuid.uuid4().hex
+    if request_link is not None and not str(request_link.trace_id or "").strip():
+        request_link.trace_id = turn_trace_id
+    telemetry = get_telemetry()
+    from Mojing.infra.llm_obs import drain_turn, observe_tool, observe_turn, open_turn
+
+    open_turn()
+
+    def _finish(output: str, error: str | None, outcome: str) -> None:
+        for gen in drain_turn():
+            telemetry.trace_generation(
+                langfuse_trace,
+                name="llm",
+                model=str(gen.get("model") or ""),
+                prompt="",
+                completion="",
+                usage={
+                    "input": int(gen.get("input_tokens") or 0),
+                    "output": int(gen.get("output_tokens") or 0),
+                    "cache_read_input_tokens": int(gen.get("cached_tokens") or 0),
+                },
+                metadata={
+                    "ttft_ms": gen.get("ttft_ms"),
+                    "cache_ratio": gen.get("cache_ratio"),
+                },
+            )
+        observe_turn(outcome)
+        telemetry.finish_trace(langfuse_trace, output_text=output, error=error)
+
+    langfuse_trace = telemetry.start_trace(
+        trace_id=turn_trace_id,
+        session_id=session_key,
+        user_id=tenant_key,
+        input_text=message,
+        prompt_surface=capabilities.prompt_surface,
+        tags=[lane.value],
+    )
+    telemetry.trace_router_span(langfuse_trace, lane=lane.value, duration_ms=elapsed_ms())
+
     c.sessions.set_turn_context(
         session_key,
         tenant_key=tenant_key,
         query=message,
         media=media,
         message_id=message_id,
+        trace_id=turn_trace_id,
         device_id=device_id,
         device_code=device_code,
         origin_session_key=origin_session_key,
@@ -324,126 +403,255 @@ async def _run_main_turn(
     main_completed = False
     terminal_done_pending = False
     terminal_error_sent = False
-
-    try:
-        opener_text, opener_status, opener_detail = await _resolve_opener_text(
-            opener_task,
-            c,
-            opener_buffer,
-            interrupt_event=interrupt_event,
-        )
-    except asyncio.CancelledError:
-        if opener_task is not None:
-            await _cancel_and_join(opener_task)
-        restore_attention_debug()
-        restore_prompt_debug()
-        _restore_loop_snapshot(
-            loop,
-            messages_snapshot,
-            history_offset_snapshot,
-            consolidated_from_snapshot,
-        )
-        if chunk_batcher is not None:
-            chunk_batcher.abort()
-        log_turn_interrupted("".join(opener_buffer))
-        if link_token is not None:
-            reset(link_token)
-            link_token = None
-        raise
-    if on_first_token_status is not None and opener_task is not None:
-        await queue.put(on_first_token_status(
-            opener_status,
-            chars=len(opener_text),
-            detail=opener_detail,
-        ))
-    if opener_text:
-        if chunk_batcher is not None:
-            chunk_batcher.feed(opener_text)
-            chunk_batcher.flush(final=False)
-
-    if opener_text:
-        loop.messages.append(UserMessage(_build_user_content(message, media)))
-        loop.messages.append(AssistantMessage(build_first_token_context_message(opener_text)))
-        continuation = build_first_token_continuation_instruction(opener_text)
-        if continuation:
-            attention_packets.append(AttentionPacket(
-                content=continuation,
-                source="first_token_continuation",
-                priority=1000,
-                lifetime="one_turn",
-                role="system",
-                placement="tail",
-            ))
-
-    main_separator_pending = bool(opener_text)
+    opener_text = ""
+    main_separator_pending = False
+    side_effect_buffer = SideEffectBuffer()
     interrupted = False
+
     try:
-        async for event in loop.run(
-            message,
-            persist_user_input=not bool(opener_text),
-            dynamic_context_sections=dynamic_context_sections,
-            media=media,
-            attention_packets=attention_packets,
-            context_metadata={
-                "tenant_key": tenant_key,
-                "session_key": session_key,
-                "message_id": message_id,
-                "device_id": device_id,
-                "device_code": device_code,
-                "device_enabled": capabilities.device_enabled,
-                "capture_photo_enabled": capabilities.capture_photo_enabled,
-                "prompt_surface": capabilities.prompt_surface,
-                "origin_session_key": origin_session_key,
-                "entrypoint": "chat",
-                "image_just_uploaded": bool(media),
-                "media": media or [],
-                "authorized_location": authorized_location,
-                "decision": (
-                    {"card_id": card_id, "option_id": option_id}
-                    if card_id and option_id
-                    else None
-                ),
-            },
-            interrupt_event=interrupt_event,
-        ):
-            if isinstance(event, TextEvent):
-                if not main_first_token_logged:
-                    log_main_first_token()
-                    main_first_token_logged = True
-                reply_parts.append(event.token)
-                token = event.token
-                if main_separator_pending:
-                    token = token if token.startswith("\n") else "\n" + token
-                    main_separator_pending = False
-                if chunk_batcher is not None:
-                    chunk_batcher.feed(token)
-                await queue.put(on_text(token))
-            elif isinstance(event, ToolResultEvent):
-                tool_result_events.append({
-                    "tool_name": event.tool_name,
-                    "result": event.result,
-                    "source": "react_loop_event",
-                })
-                card_payload = _extract_card(event.result)
-                if card_payload is not None and on_card is not None:
-                    await queue.put(on_card(card_payload))
-            elif isinstance(event, DoneEvent):
-                main_completed = True
-                log_turn_done(join_first_token_reply(opener_text, "".join(reply_parts)))
-                terminal_done_pending = True
-            elif isinstance(event, ErrorEvent):
-                terminal_error_sent = True
-                log_turn_failed("TURN_ERROR")
-                await queue.put(on_error(event.message))
+        product_sources = await load_product_sources(
+            question=message,
+            messages=loop.messages,
+            db=getattr(c, "db", None),
+            tenant_key=tenant_key,
+        )
+        product_gate = ProductSentenceGate(product_sources)
+        safety_gate = StreamSafetyGate(leak_canary)
+
+        async def _emit_raw(token: str) -> None:
+            nonlocal main_first_token_logged
+            if not token:
+                return
+            if not main_first_token_logged:
+                log_main_first_token()
+                main_first_token_logged = True
+            reply_parts.append(token)
+            if chunk_batcher is not None:
+                chunk_batcher.feed(token)
+            await queue.put(on_text(token))
+
+        async def _emit_checked(token: str) -> None:
+            for piece in safety_gate.push(token):
+                await _emit_raw(piece)
+
+        async def _flush_safety_gate() -> None:
+            tail = safety_gate.finish()
+            if tail:
+                await _emit_raw(tail)
+
+        async def _on_lane_token(token: str) -> None:
+            for piece in product_gate.push(token):
+                await _emit_checked(piece)
+
+        async def _flush_product_gate() -> None:
+            tail = product_gate.finish()
+            if tail:
+                await _emit_checked(tail)
+            await _flush_safety_gate()
+
+        def _finish_simple_turn(reply_text: str, *, append_messages: bool = True) -> None:
+            nonlocal main_completed, terminal_done_pending
+            if append_messages:
+                loop.messages.append(UserMessage(_build_user_content(message, media)))
+                loop.messages.append(AssistantMessage(reply_text))
+            main_completed = True
+            log_turn_done(reply_text)
+            terminal_done_pending = True
+            telemetry.finish_trace(langfuse_trace, output_text=reply_text)
+
+        is_loadtest_mock = message.startswith("[LOADTEST_MOCK_LLM]") or os.getenv("MOJING_LOADTEST_MOCK_LLM") == "1"
+        recalled_reply = None
+        if not is_loadtest_mock:
+            recalled_reply = await resolve_past_product_reply(
+                question=message,
+                messages=loop.messages,
+                db=getattr(c, "db", None),
+                tenant_key=tenant_key,
+            )
+
+        # 0. 零 Token 成本压测回放通道 (LOADTEST_MOCK_LLM): 走全套网关/调度/PG账本/SSE流，仅跳过外部云端大模型计费调用
+        if is_loadtest_mock:
+            mock_tokens = [
+                "已收到您的护肤咨询，",
+                f"当前会话上下文消息数为 {len(loop.messages)}，",
+                "正在结合您的肤质档案与护肤柜成分进行比对，",
+                "建议晚间做好温和保湿修护。",
+            ]
+            for tok in mock_tokens:
+                if interrupt_event is not None and interrupt_event.is_set():
+                    raise asyncio.CancelledError
+                await asyncio.sleep(0.004)
+                await _on_lane_token(tok)
+            await _flush_product_gate()
+            _finish_simple_turn("".join(reply_parts))
+
+        elif recalled_reply is not None:
+            await _on_lane_token(recalled_reply)
+            await _flush_product_gate()
+            _finish_simple_turn("".join(reply_parts))
+
+        # 1. 闲聊路 (CHAT): 寒暄/在吗/你好 -> Mini 模型直答，不带工具，无 1.7w token
+        elif lane == RouteLane.CHAT and getattr(c, "first_token_agent", None) is not None:
+            if on_first_token_status is not None:
+                await queue.put(on_first_token_status(
+                    "started",
+                    model=c.first_token_agent.config.model,
+                    timeout_ms=int(c.first_token_agent.timeout_s * 1000),
+                ))
+
+            chat_reply = await c.first_token_agent.generate_stream(
+                tenant_key=tenant_key,
+                session_key=session_key,
+                user_message=message,
+                history=loop.messages,
+                consolidated_from=loop.consolidated_from,
+                history_offset=loop.history_offset,
+                prompt_surface=capabilities.prompt_surface,
+                on_token=_on_lane_token,
+            )
+            await _flush_product_gate()
+            final_text = "".join(reply_parts)
+            if not final_text:
+                final_text = "我在，请问有什么可以帮您？"
+                await _on_lane_token(final_text)
+
+            if on_first_token_status is not None:
+                await queue.put(on_first_token_status("done", chars=len(final_text)))
+
+            _finish_simple_turn(final_text)
+
+        # 2. 简单·知识路 (KNOWLEDGE): 护肤问答 -> Lite 模型，短前缀，无工具
+        elif lane == RouteLane.KNOWLEDGE and getattr(c, "simple_knowledge_runner", None) is not None:
+            knowledge_reply, needs_esc = await c.simple_knowledge_runner.run(
+                message,
+                history=loop.messages,
+                tenant_key=tenant_key,
+                session_key=session_key,
+                on_token=_on_lane_token,
+                interrupt_event=interrupt_event,
+            )
+            if not needs_esc:
+                await _flush_product_gate()
+                final_text = "".join(reply_parts)
+                if not final_text and knowledge_reply:
+                    await _on_lane_token(knowledge_reply)
+                    await _flush_product_gate()
+                    final_text = "".join(reply_parts)
+                _finish_simple_turn(final_text)
+            else:
+                logger.warning("🚦 knowledge lane escalated to hard lane")
+                lane = RouteLane.HARD
+                reply_parts.clear()
+
+        # 3. 简单·动作路 (ACTION): 控灯/音量 -> Lite 模型，精简2工具，禁止拍照
+        elif lane == RouteLane.ACTION and getattr(c, "simple_action_runner", None) is not None:
+            action_reply, needs_esc = await c.simple_action_runner.run(
+                message,
+                source_loop=loop,
+                tenant_key=tenant_key,
+                session_key=session_key,
+                on_text=_on_lane_token,
+                interrupt_event=interrupt_event,
+            )
+            if not needs_esc:
+                await _flush_product_gate()
+                _finish_simple_turn("".join(reply_parts) or action_reply, append_messages=False)
+            else:
+                logger.warning("🚦 action lane escalated to hard lane")
+                lane = RouteLane.HARD
+                reply_parts.clear()
+
+        # 4. 困难路 (HARD): 看照片/查柜/查天气/长流程 -> Pro 主模型，全量工具
+        if not main_completed:
+            # 落地规范：一轮只唤醒一个模型，困难路主 Agent 在 T=0 立刻启动，彻底移除对开场白的串行等待阻塞
+            if on_first_token_status is not None:
+                await queue.put(on_first_token_status("disabled"))
+
+            async for event in loop.run(
+                message,
+                persist_user_input=True,
+                dynamic_context_sections=dynamic_context_sections,
+                media=media,
+                attention_packets=attention_packets,
+                context_metadata={
+                    "tenant_key": tenant_key,
+                    "session_key": session_key,
+                    "message_id": message_id,
+                    "device_id": device_id,
+                    "device_code": device_code,
+                    "device_enabled": capabilities.device_enabled,
+                    "capture_photo_enabled": capabilities.capture_photo_enabled,
+                    "prompt_surface": capabilities.prompt_surface,
+                    "origin_session_key": origin_session_key,
+                    "entrypoint": "chat",
+                    "image_just_uploaded": bool(media),
+                    "media": media or [],
+                    "authorized_location": authorized_location,
+                    "side_effect_buffer": side_effect_buffer,
+                    "decision": (
+                        {"card_id": card_id, "option_id": option_id}
+                        if card_id and option_id
+                        else None
+                    ),
+                },
+                interrupt_event=interrupt_event,
+            ):
+                if isinstance(event, TextEvent):
+                    for piece in product_gate.push(event.token):
+                        await _emit_checked(piece)
+                elif isinstance(event, ToolResultEvent):
+                    product_gate.add_source(str(event.result or ""))
+                    tool_result_events.append({
+                        "tool_name": event.tool_name,
+                        "result": event.result,
+                        "source": "react_loop_event",
+                    })
+                    telemetry.trace_tool_call(
+                        langfuse_trace,
+                        tool_name=event.tool_name,
+                        arguments=None,
+                        result=event.result,
+                    )
+                    observe_tool(event.tool_name)
+                    card_payload = _extract_card(event.result)
+                    if card_payload is not None and on_card is not None:
+                        await queue.put(on_card(card_payload))
+                elif isinstance(event, DoneEvent):
+                    await _flush_product_gate()
+                    main_completed = True
+                    telemetry_done = join_first_token_reply(opener_text, "".join(reply_parts))
+                    log_turn_done(telemetry_done)
+                    terminal_done_pending = True
+                    _finish(telemetry_done, None, "ok")
+                elif isinstance(event, ErrorEvent):
+                    terminal_error_sent = True
+                    logger.error("turn_runner ErrorEvent: {}", event.message)
+                    log_turn_failed("TURN_ERROR")
+                    _finish("".join(reply_parts), event.message, "error")
+                    user_facing_error = event.message
+                    if any(kw in user_facing_error for kw in ("InvalidParameter", "Error while downloading", "dial tcp", "dimensions are too small")):
+                        user_facing_error = "抱歉，您上传的图片无法解析或尺寸过小，请尝试重新上传清晰的面部照片~"
+                    elif any(kw in user_facing_error for kw in ("BadRequestError", "400")):
+                        user_facing_error = "抱歉，当前对话服务遇到了问题，请稍后重试~"
+                    await queue.put(on_error(user_facing_error))
     except asyncio.CancelledError:
         interrupted = True
+        _finish("".join(reply_parts), "CANCELLED", "cancelled")
         log_turn_interrupted(join_first_token_reply(opener_text, "".join(reply_parts)))
         raise
     except Exception as exc:
         terminal_error_sent = True
+        logger.exception("turn_runner Exception: {}", exc)
         log_turn_failed("TURN_ERROR")
-        await queue.put(on_error(str(exc)))
+        _finish("".join(reply_parts), str(exc), "error")
+        user_facing_error = str(exc)
+        if "InvalidParameter" in user_facing_error or "Error while downloading" in user_facing_error or "dial tcp" in user_facing_error:
+            user_facing_error = "抱歉，您上传的图片无法解析或网络连接超时，请尝试重新上传清晰的面部照片~"
+        elif "BadRequestError" in user_facing_error or "400" in user_facing_error:
+            user_facing_error = "抱歉，当前对话服务遇到了问题，请稍后重试~"
+        await queue.put(on_error(user_facing_error))
     finally:
+        telemetry.flush()
         if interrupt_event is not None and interrupt_event.is_set():
             if not interrupted:
                 log_turn_interrupted(join_first_token_reply(opener_text, "".join(reply_parts)))
@@ -460,9 +668,17 @@ async def _run_main_turn(
             )
             if chunk_batcher is not None:
                 chunk_batcher.abort()
+            await side_effect_buffer.abort_all()
         else:
             if not main_completed and main_reply:
                 loop.messages.append(AssistantMessage(main_reply))
+            content_leaked = scrub_assistant_canary(loop.messages, leak_canary)
+            main_reply, reply_leaked = redact_canary(main_reply, leak_canary)
+            if content_leaked or reply_leaked:
+                logger.warning(
+                    "leak canary appeared in model output session={}",
+                    session_key,
+                )
             turn_saved = await _finalize_hardware_turn(
                 c,
                 chunk_batcher=chunk_batcher,
@@ -477,6 +693,7 @@ async def _run_main_turn(
                 owner_user_id=str(owner_user_id or ""),
                 binding_id=str(binding_id or ""),
             )
+            await side_effect_buffer.commit_all()
 
             visible_reply = join_first_token_reply(opener_text, main_reply)
             if (
@@ -491,7 +708,7 @@ async def _run_main_turn(
                     except Exception as exc:
                         logger.warning("completion event provider consume failed: event_id={} err={}", event_id, exc)
 
-            if visible_reply and c.runtime is not None:
+            if visible_reply and c.runtime is not None and not is_loadtest_mock:
                 recent_messages = loop.messages_since_absolute(messages_before)
                 prior_messages_end = loop.local_index_for_absolute(messages_before)
                 recent_qa = build_recent_qa_context(loop.messages[:prior_messages_end])

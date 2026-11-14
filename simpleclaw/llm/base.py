@@ -1,32 +1,37 @@
-"""抽象 LLM 提供方接口。
+"""
+【LLMProvider 抽象提供方基类与缓存契约 (LLM Provider Interface & Cache Contract)】
 
-缓存约定
-----------------
-系统提示词缓存在提供方层面实现（例如火山引擎前缀缓存）。
-启用缓存时，调用方在系统 RuntimeMessageItem.metadata 中写入可选缓存元数据：
+================================================================================
+【核心职责与契约规范】
+`LLMProvider` 是 SimpleClaw 智能体主循环 (`ReactLoop`) 与底层各大模型厂商之间的官方契约。
+它规定了主流程只关注流式交互,所有与网络协议、瞬时故障重试、前缀缓存绑定的脏活累活全部在驱动层消化。
 
-    RuntimeMessageItem(
-        role="system",
-        content="<完整的回退内容>",
-        metadata={
-            "cache_tenant_key": "<租户 id，用于缓存键隔离>",
-            "cache_stable_prefix": "<静态部分：行为规则 + 工具 schema>",
-            "cache_dynamic_tail": "<动态部分：USER.md / 记忆 / 会话状态>",
-        },
-    )
-
-支持缓存的提供方（例如 VolcengineLLM）将：
-  1. 预先缓存稳定前缀，并接收一个 response_id。
-  2. 实际请求中仅发送动态尾部 + 对话历史，
-     通过 previous_response_id 引用已缓存的前缀。
-
-不支持缓存的提供方直接使用 content，忽略 metadata。
-ContextBuilder 负责填充这些键。
+================================================================================
+【前缀缓存约定 (Prefix Cache Protocol)】
+为了解决超长 System Prompt 导致的高延迟与巨额 Token 账单问题,框架在协议层支持了「前缀缓存元数据」:
+调用方(ContextBuilder)在构建 System Prompt 时将其明确解构:
+```python
+RuntimeMessageItem(
+    role="system",
+    content="<完整的回退内容>",
+    metadata={
+        "cache_tenant_key": "<租户 ID,用于多租户缓存硬隔离>",
+        "cache_stable_prefix": "<静态稳定部分:全局行为法则 + 工具全部 JSON Schema>",
+        "cache_dynamic_tail": "<动态变化部分:用户专属画像 + 长期记忆 + 会话当前状态>",
+    },
+)
+```
+- 支持前缀缓存的提供方(如 `VolcengineLLM`):
+  会预先将 `cache_stable_prefix` 写入服务端缓存获得 `response_id`,
+  在正式对话时仅发送动态尾部与上下文,通过 `previous_response_id` 命中缓存!
+- 不支持缓存的普通提供方:
+  直接使用 `content` 兜底发送,完全无视 `metadata`,做到向下完美兼容!
 """
 
 from __future__ import annotations
 
 import asyncio
+import random
 from abc import ABC, abstractmethod
 from typing import AsyncIterator
 
@@ -36,39 +41,51 @@ from simpleclaw.llm.chunks import Chunk, TextChunk
 from simpleclaw.llm.config import VolcengineConfig
 from simpleclaw.runtime.items import RuntimeInputItem
 
-# 所有已支持配置类型的联合类型 — 新增提供方时在此扩展。
+# 已支持的配置类型联合体(未来支持新厂商时在此横向扩展)
 ProviderConfig = VolcengineConfig
+# 模型输入类型别名: 强类型运行时项列表
 LLMInput = list[RuntimeInputItem]
 
 
 class LLMProvider(ABC):
-    """ReactLoop 与任意 LLM 后端之间的契约。
+    """ReactLoop 与任意底层 LLM 后端通信的抽象基类。
 
-    唯一必须实现的方法是 stream()，它必须 yield 规范化的
-    TextChunk / ToolCallChunk 对象。所有解析、工具参数组装
-    以及前缀缓存均在实现内部完成 — Loop 永远不会看到原始 API 事件。
+    【核心保证】:
+    任何继承本类的子类,唯一必须实现的方法是 `stream()`。
+    该方法必须 yield 规范化的 `TextChunk` 或 `ToolCallChunk` 对象。
+    上层主循环绝不会看到任何特定厂商的私有 API 事件。
     """
 
+    # 默认指数退避重试阶梯(秒): 第一次等 1s,第二次等 2s,第三次等 4s
     _RETRY_DELAYS: tuple[int, ...] = (1, 2, 4)
+
+    # 判定为「网络/服务端瞬时可恢复错误」的关键词特征库
     _TRANSIENT_MARKERS: tuple[str, ...] = (
-        "429",
-        "rate limit",
-        "500",
-        "502",
-        "503",
-        "504",
-        "overloaded",
-        "timeout",
-        "timed out",
-        "connection",
-        "server error",
+        "429",            # 限流 (Rate Limit)
+        "rate limit",     # 触发流控
+        "500",            # 服务端内部错误
+        "502",            # 错误网关 (Bad Gateway)
+        "503",            # 服务暂时不可用 (Service Unavailable)
+        "504",            # 网关超时 (Gateway Timeout)
+        "overloaded",     # 模型算力过载
+        "timeout",        # 请求超时
+        "timed out",      # 读写超时
+        "connection",     # TCP 连接断开 / 抖动
+        "server error",   # 通用服务端报错
     )
 
-    def __init__(self, config: ProviderConfig) -> None:
+    def __init__(
+        self,
+        config: ProviderConfig,
+        *,
+        fallback_llm: LLMProvider | None = None,
+    ) -> None:
+        """保存厂商配置实例，以及可选的熔断降级备用模型。"""
         self.config = config
+        self.fallback_llm = fallback_llm
 
     # ------------------------------------------------------------------
-    # 核心接口 — 子类必须实现
+    # 核心抽象接口 — 子类必须实现
     # ------------------------------------------------------------------
 
     @abstractmethod
@@ -81,21 +98,26 @@ class LLMProvider(ABC):
         temperature: float | None = None,
         tool_choice: str | None = None,
     ) -> AsyncIterator[Chunk]:
-        """将 LLM 响应以规范化的 TextChunk / ToolCallChunk 形式流式返回。
+        """将 LLM 推理响应以规范化的 TextChunk / ToolCallChunk 流式迭代抛出。
 
-        实现负责：
-        - 将增量的 input_json_delta 片段组装为完整的
-          ToolCallChunk 对象，再 yield 出来。
-        - 从文本增量中过滤 <think>…</think> 块（R1 风格模型）。
-        - 在支持的情况下提取并复用前缀缓存条目。
+        【子类实现的责任边界】:
+        1. 必须在内部累积碎片参数,组装为完整的 `ToolCallChunk` 后再 yield 出来;
+        2. 若模型输出包含 `<think>...</think>`(如 R1 思考流),必须按配置正确清洗或隔离;
+        3. 负责识别并利用前缀缓存(Prefix Cache),实现 Token 与延迟的极致压降。
+
+        【参数详解】:
+            messages (LLMInput): 强类型上下文项列表。
+            tools (list[dict] | None): 允许模型调用的工具 JSON Schema 列表。
+            max_tokens (int | None): 最大生成 Token 上限(为 None 时回退到配置默认值)。
+            temperature (float | None): 采样温度。
+            tool_choice (str | None): 工具选择强制模式("auto" | "none" | "required")。
         """
-        # 为类型检查器明确返回类型，尽管这是抽象方法 —
-        # 子类返回一个异步生成器。
+        # 为类型检查器显式指明返回类型为异步生成器
         raise NotImplementedError
-        yield TextChunk("")  # pragma: no cover  (makes this an async generator)
+        yield TextChunk("")  # pragma: no cover
 
     # ------------------------------------------------------------------
-    # 重试包装器 — 所有子类均可免费使用
+    # 企业级高可用重试包装器 — 子类与上层均可免费享有
     # ------------------------------------------------------------------
 
     async def stream_with_retry(
@@ -107,11 +129,14 @@ class LLMProvider(ABC):
         temperature: float | None = None,
         tool_choice: str | None = None,
     ) -> AsyncIterator[Chunk]:
-        """stream() 的自动重试包装，用于处理提供方的瞬时错误。
+        """带有智能指数退避与首字防重保底的 `stream()` 重试包装器。
 
-        最多重试 len(_RETRY_DELAYS) 次，采用指数退避策略。
-        一旦流已开始 yield 数据块，将不再进行重试
-        （因为无法回退已部分接收的响应）。
+        【大厂级流式重试哲学 (Safe Streaming Retry)】:
+        流式请求在网络编程中极具挑战:
+        - 如果在建立连接阶段就报了 429 或 503,此时客户端「尚未收到任何数据」,安全重试!
+        - 但如果模型已经吐出了 10 个 token 给前端展示(`started = True`),此时若发生网络断开,
+          绝对不能无脑重新请求一遍!否则会导致用户界面上出现重复的两段话!
+        - 本方法通过 `started` 标记与瞬时错误嗅探,实现了 100% 幂等安全的防穿透重试!
         """
         delays = list(self._RETRY_DELAYS) + [None]
         for attempt, delay in enumerate(delays, start=1):
@@ -124,31 +149,74 @@ class LLMProvider(ABC):
                     temperature=temperature,
                     tool_choice=tool_choice,
                 ):
-                    started = True
+                    started = True  # 标记已产生首字输出,禁止回退重试
                     yield chunk
                 return
             except asyncio.CancelledError:
+                # 用户主动终止任务(如用户点击了停止生成),坚决向外抛出,不重试
                 raise
             except Exception as exc:
                 err = str(exc)
-                if started or delay is None or not self._is_transient(err):
-                    # 流已开始、非瞬时错误，或重试次数已耗尽。
+                # 若已吐字 -> 禁止重试或降级(否则重复输出)
+                if started:
                     raise
+                if delay is None or not self._is_transient_exception(exc):
+                    if self.fallback_llm is not None:
+                        fallback_model = getattr(
+                            getattr(self.fallback_llm, "config", None), "model", "fallback"
+                        )
+                        logger.warning(
+                            "主模型调用失败（未吐字），自动降级至备用模型 {}: {}",
+                            fallback_model,
+                            err[:160],
+                        )
+                        async for chunk in self.fallback_llm.stream_with_retry(
+                            messages,
+                            tools,
+                            max_tokens=max_tokens,
+                            temperature=temperature,
+                            tool_choice=tool_choice,
+                        ):
+                            yield chunk
+                        if hasattr(self, "last_usage") and hasattr(self.fallback_llm, "last_usage"):
+                            self.last_usage = dict(getattr(self.fallback_llm, "last_usage", {}) or {})
+                        return
+                    raise
+                wait = self._jittered_delay(delay)
                 logger.warning(
-                    "LLM 瞬时错误（第 {}/{} 次），{}s 后重试：{}",
+                    "LLM 瞬时错误（第 {}/{} 次）,{}s 后重试:{}",
                     attempt,
                     len(delays),
-                    delay,
+                    wait,
                     err[:120],
                 )
-                await asyncio.sleep(delay)
+                await asyncio.sleep(wait)
 
     # ------------------------------------------------------------------
-    # 辅助方法
+    # 内部辅助方法
     # ------------------------------------------------------------------
+
+    @staticmethod
+    def _jittered_delay(cap: float) -> float:
+        """全抖动：等待时间落在 0 到 cap 之间，上限仍是 1s、2s、4s。"""
+        limit = max(0.0, float(cap))
+        if limit == 0:
+            return 0.0
+        return random.uniform(0, limit)
+
+    @classmethod
+    def _is_transient_exception(cls, exc: Exception) -> bool:
+        """优先依据结构化 HTTP 状态码与标准网络异常判定瞬时错误，未命中时再回退关键词匹配。"""
+        status = getattr(exc, "status_code", None)
+        if isinstance(status, int) and status in (429, 500, 502, 503, 504):
+            return True
+        if isinstance(exc, (TimeoutError, ConnectionError)):
+            return True
+        return cls._is_transient(str(exc))
 
     @classmethod
     def _is_transient(cls, message: str) -> bool:
+        """嗅探报错信息中是否包含瞬时可自愈错误标志。"""
         lowered = message.lower()
         return any(marker in lowered for marker in cls._TRANSIENT_MARKERS)
 
@@ -157,7 +225,7 @@ class LLMProvider(ABC):
         max_tokens: int | None,
         temperature: float | None,
     ) -> tuple[int, float]:
-        """返回实际生效的 (max_tokens, temperature)，未传入时回退到配置默认值。"""
+        """参数动态解析: 若调用方传入了则优先使用,否则回退到全局配置项。"""
         return (
             max_tokens if max_tokens is not None else self.config.max_tokens,
             temperature if temperature is not None else self.config.temperature,

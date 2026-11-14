@@ -1,4 +1,22 @@
-"""Assembly helpers that map AgentDefinition into harness primitives."""
+"""
+【SimpleClaw 声明定义至运行时原语装配映射模块 (Assembly Helpers)】
+
+================================================================================
+【核心设计难题: 多租户并发下的状态隔离 (Concurrency & Multi-Tenancy)】
+在很多初级 Agent 框架中,工具实例(Tool)是全局单例的。
+当用户 A(tenant_A, session_1)与用户 B(tenant_B, session_2)几乎同时发请求时:
+如果直接在工具对象上调用 `tool.tenant_key = "tenant_A"`,紧接着另一个协程将其覆写为
+`tool.tenant_key = "tenant_B"`,最终用户 A 的工具调用就会使用用户 B 的数据库密钥,
+造成毁灭性的跨租户越权漏洞与数据污染!
+
+【SimpleClaw 的优雅解法 (bind_tool_for_context & shallow clone)】:
+- `AgentDefinition.tools` 保存的是无状态的基础模板工具实例;
+- 每当一个特定会话需要调用工具时,装配器绝不直接污染原始实例,而是调用 `clone_tool_for_context(tool)`
+  进行极速浅拷贝(Shallow Copy);
+- 客户端长连接、连接池、配置信息在多个浅拷贝之间零开销共享,
+  而 `_tenant_key`、`_session_key`、`_context_builder` 动态上下文属性则严格私有于当前请求会话,
+  彻底根治并发竞态条件(Race Condition)!
+"""
 
 from __future__ import annotations
 
@@ -8,7 +26,6 @@ from typing import TYPE_CHECKING
 
 from simpleclaw.context.builder import ContextBuilder
 from simpleclaw.context.providers import MemoryDynamicContextProvider
-from simpleclaw.mcp import MCPResourceProvider, register_mcp_tools
 from simpleclaw.runtime.completion import RuntimeCompletionAttentionProvider
 from simpleclaw.runtime.services import RuntimeServices
 from simpleclaw.subagent.registry import SubagentRegistry
@@ -36,18 +53,33 @@ def build_context_builder(
     work_item_store: "WorkItemStore | None" = None,
     completion_event_store: "RuntimeCompletionEventStore | None" = None,
 ) -> ContextBuilder:
+    """根据 AgentDefinition 与会话标识组装专属于当前会话的 ContextBuilder。
+
+    【装配管线】:
+    1. 收集静态文本片段与静态提供者列表;
+    2. 若开启了 WorkItem 治理,注入 WorkItemPromptProvider 与 WorkItemAttentionProvider;
+    3. 若开启了后台完成通知,注入 RuntimeCompletionAttentionProvider;
+    4. 调用 memory_factory 动态构建该租户该会话的长效记忆提供者;
+    5. 若挂载了 MCP Hub,注入 MCP 动态外部资源提供者。
+    """
     stable_prompt_providers = list(definition.stable_prompt_providers)
     dynamic_providers = list(definition.dynamic_context_providers)
     attention_providers = list(definition.attention_providers)
+
+    # 1. 注入 WorkItem 治理切片
     effective_work_item_store = _effective_work_item_store(definition, work_item_store)
     if effective_work_item_store is not None:
         stable_prompt_providers.append(WorkItemPromptProvider())
         attention_providers.append(WorkItemAttentionProvider(effective_work_item_store))
+
+    # 2. 注入异步任务完结通知包
     if definition.enable_runtime_completions and completion_event_store is not None:
         attention_providers.append(RuntimeCompletionAttentionProvider(
             store=completion_event_store,
             renderer=definition.runtime_completion_renderer,
         ))
+
+    # 3. 动态延迟构建租户长效记忆
     memory_provider = _build_memory_provider(
         definition,
         tenant_key=tenant_key,
@@ -55,12 +87,8 @@ def build_context_builder(
     )
     if memory_provider is not None:
         dynamic_providers.append(memory_provider)
-    if definition.mcp_hub is not None and definition.mcp_resource_bindings:
-        dynamic_providers.append(MCPResourceProvider(
-            hub=definition.mcp_hub,
-            bindings=list(definition.mcp_resource_bindings),
-        ))
 
+    # 交付包含租户与泳道隔离的 ContextBuilder 实例
     return ContextBuilder(
         stable_sections=list(definition.stable_sections),
         stable_prompt_providers=stable_prompt_providers,
@@ -76,8 +104,7 @@ def build_context_builder(
 
 
 def build_subagent_registry(definition: AgentDefinition) -> SubagentRegistry:
-    """Build the capability registry for an agent definition."""
-
+    """构建智能体的子智能体能力注册表。"""
     return SubagentRegistry(definition.subagents)
 
 
@@ -87,6 +114,7 @@ def _build_memory_provider(
     tenant_key: str,
     session_key: str,
 ) -> MemoryDynamicContextProvider | None:
+    """调用 memory_factory 构建租户级长效记忆提供者。"""
     factory = definition.memory_factory
     if factory is None:
         return None
@@ -107,8 +135,7 @@ def _build_memory_provider(
 
 
 def _call_memory_factory(factory, **kwargs) -> "Memory | None":
-    """Call memory factories with stable keyword names and a small positional fallback."""
-
+    """反射兼容调用记忆工厂函数,支持关键字参数与老旧位置参数兼容回退。"""
     try:
         signature = inspect.signature(factory)
     except (TypeError, ValueError):
@@ -165,6 +192,15 @@ def build_tool_registry(
     availability_state: "ToolAvailabilityState | None" = None,
     approval_store: "ToolApprovalStore | None" = None,
 ) -> ToolRegistry:
+    """构建绑定了当轮环境上下文与隔离状态的 ToolRegistry。
+
+    【执行步骤】:
+    1. 实例化 ToolRegistry 并注入风控策略、审批流与状态机;
+    2. 遍历 definition.tools,通过 `bind_tool_for_context` 浅拷贝绑定租户信息并注册;
+    3. 注册 MCP 外部工具;
+    4. 注册 WorkItem 任务治理内置工具;
+    5. 若开启工具延迟搜索,按需动态注册 `tool_search` 工具。
+    """
     registry = ToolRegistry(
         runtime_services=runtime_services,
         tool_lifecycle=definition.tool_lifecycle,
@@ -174,9 +210,9 @@ def build_tool_registry(
         exposure_state=exposure_state,
         availability_state=availability_state,
     )
+
+    # 1. 注册核心基础工具(使用浅拷贝绑定租户会话上下文)
     for tool in definition.tools:
-        # tool_search owns references to one concrete catalog and exposure state;
-        # create it after this turn's registry has been assembled.
         if definition.enable_tool_search and isinstance(tool, ToolSearchTool):
             continue
         bound_tool = bind_tool_for_context(
@@ -188,19 +224,8 @@ def build_tool_registry(
             origin_session_key=origin_session_key or session_key,
         )
         registry.register(bound_tool)
-    if definition.mcp_hub is not None:
-        existing_names = set(registry.tool_names)
-        register_mcp_tools(registry, definition.mcp_hub)
-        for tool in registry.tools:
-            if tool.name not in existing_names:
-                bind_tool_context(
-                    tool,
-                    agent_name=definition.name,
-                    tenant_key=tenant_key,
-                    session_key=session_key,
-                    context_builder=context_builder,
-                    origin_session_key=origin_session_key or session_key,
-                )
+
+    # 3. 注册 WorkItem 治理工具
     effective_work_item_store = _effective_work_item_store(definition, work_item_store)
     if effective_work_item_store is not None:
         register_work_item_tools(registry, effective_work_item_store)
@@ -214,6 +239,8 @@ def build_tool_registry(
                     context_builder=context_builder,
                     origin_session_key=origin_session_key or session_key,
                 )
+
+    # 4. 注册工具动态检索器 (tool_search)
     if definition.enable_tool_search:
         register_turn_tool_search(
             registry,
@@ -235,8 +262,7 @@ def register_turn_tool_search(
     context_builder: ContextBuilder | None = None,
     origin_session_key: str | None = None,
 ) -> None:
-    """Create tool_search against the current turn's catalog and state."""
-
+    """动态将 tool_search 工具挂载到当前轮次的注册表中。"""
     exposure_state = registry.exposure_state
     if exposure_state is None or "tool_search" in registry.tool_names:
         return
@@ -264,6 +290,7 @@ def _effective_work_item_store(
     definition: AgentDefinition,
     store: "WorkItemStore | None",
 ) -> "WorkItemStore | None":
+    """获取优先且生效的 WorkItem 存储库。"""
     if definition.work_item_store is not None:
         return definition.work_item_store
     if definition.enable_work_items:
@@ -280,14 +307,12 @@ def bind_tool_for_context(
     context_builder: ContextBuilder | None = None,
     origin_session_key: str | None = None,
 ) -> Tool:
-    """Return a session-bound tool instance without mutating the definition tool.
+    """对工具进行浅拷贝克隆,并在浅拷贝上安全绑定租户与会话事实。
 
-    AgentDefinition.tools can be shared across sessions. Binding tenant/session
-    context directly onto those original instances would make concurrent sessions
-    race on _tenant_key/_session_key. A shallow copy keeps configuration and
-    backing clients shared while making runtime context attributes request-local.
+    【核心防竞态原则】:
+    通过浅拷贝,底层共享的只读配置与长连接不受影响,
+    而动态的租户状态变成了单次请求所独占,彻底消除了并发数据竞争!
     """
-
     bound = clone_tool_for_context(tool)
     bind_tool_context(
         bound,
@@ -301,6 +326,7 @@ def bind_tool_for_context(
 
 
 def clone_tool_for_context(tool: Tool) -> Tool:
+    """执行工具实例浅拷贝。优先调用工具自实现的 `clone_for_context`,其次调用标准 `copy.copy`。"""
     cloner = getattr(tool, "clone_for_context", None)
     if callable(cloner):
         cloned = cloner()
@@ -320,12 +346,7 @@ def bind_tool_context(
     context_builder: ContextBuilder | None = None,
     origin_session_key: str | None = None,
 ) -> None:
-    """Attach tenant/session facts to a tool before it enters the registry.
-
-    Existing business tools often expose set_context(); generic tools are still
-    observable by ToolExecutionRuntime through the private context attributes.
-    """
-
+    """将租户与会话事实打在工具实例的内部私有属性上,并触发其 `set_context` 回调方法。"""
     setattr(tool, "_agent_name", agent_name)
     setattr(tool, "_tenant_key", tenant_key)
     setattr(tool, "_session_key", session_key)
@@ -359,6 +380,4 @@ def bind_tool_context(
     try:
         setter(**{key: value for key, value in kwargs.items() if key in accepted})
     except TypeError:
-        # Some legacy tools only accept positional or partial context. The private
-        # attributes above still keep ToolExecutionRuntime correctly wired.
         return

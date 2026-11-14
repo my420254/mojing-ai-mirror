@@ -48,6 +48,7 @@ class QueryWeatherTool(Tool):
     needs_followup = True
     tool_category = "sync_read"
     read_only = True
+    cacheable = True
     risk_level = "low"
 
     def __init__(

@@ -15,7 +15,6 @@ sys.modules.setdefault("yaml", types.SimpleNamespace(
     safe_load=lambda *_args, **_kwargs: {},
     safe_dump=lambda *_args, **_kwargs: "",
 ))
-sys.modules.setdefault("aiomysql", types.SimpleNamespace(create_pool=lambda *_, **__: None))
 sys.modules.setdefault("dotenv", types.SimpleNamespace(load_dotenv=lambda *_, **__: None))
 
 from simpleclaw.dream import (

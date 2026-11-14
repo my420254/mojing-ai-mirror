@@ -63,9 +63,9 @@ class SkillRegistryViewsTest(unittest.TestCase):
     def test_skin_diary_registry_only_exposes_objection_skill(self) -> None:
         registry = get_skin_diary_skill_registry()
 
-        self.assertEqual(registry.skill_names, ["skin_diary_objection_recheck"])
-        self.assertIn("skin_diary_objection_recheck", registry.render_index())
-        self.assertIsNotNone(registry.require("skin_diary_objection_recheck"))
+        self.assertEqual(registry.skill_names, ["skin_diary.current_concern_review"])
+        self.assertIn("skin_diary.current_concern_review", registry.render_index())
+        self.assertIsNotNone(registry.require("skin_diary.current_concern_review"))
         with self.assertRaises(KeyError):
             registry.require("skin_diary.offer_refresh")
 

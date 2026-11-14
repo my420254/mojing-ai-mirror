@@ -74,6 +74,9 @@ def _render_input(
 
 
 class _TrackedDocumentTool(Tool):
+    tool_category = "sync_write"
+    read_only = False
+
     def __init__(
         self,
         tenant_key: str,

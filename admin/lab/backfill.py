@@ -12,7 +12,7 @@ import io
 import time
 import uuid
 import zipfile
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import PurePosixPath
 from typing import Any, Awaitable, Callable
 
@@ -216,7 +216,7 @@ class BackfillRunner:
             image_id=str(job.get("image_id") or ""),
             source="explicit",
         )
-        submitted_at = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+        submitted_at = datetime.now(timezone.utc).replace(tzinfo=None).strftime("%Y-%m-%d %H:%M:%S")
         result = await self._analysis_execute(envelope)
         if getattr(result, "status", "") == "failed":
             error = str(result.error or result.summary or "unknown")

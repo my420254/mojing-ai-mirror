@@ -26,7 +26,7 @@ from typing import Any
 
 from loguru import logger
 
-from simpleclaw.runtime.task_protocol import TaskEnvelope
+from simpleclaw.runtime.task_protocol import TaskEnvelope, make_trace_id
 from simpleclaw.tools.base import Tool, ToolResult
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.runtime.task_types import MojingTaskType
@@ -43,6 +43,7 @@ def build_image_analysis_envelope(
     job_id: str | None = None,
     image_id: str | None = None,
     message_id: str | None = None,
+    trace_id: str | None = None,
     query: str = "",
     source: str = "current_turn",
 ) -> TaskEnvelope:
@@ -55,7 +56,8 @@ def build_image_analysis_envelope(
     image_ref = normalize_image_ref(image_ref)
     job_id = str(job_id or uuid.uuid4().hex)
     msg_id = message_id or job_id
-    image_id = str(image_id or hashlib.md5(image_ref.encode()).hexdigest())
+    task_trace_id = str(trace_id or "").strip() or make_trace_id()
+    image_id = str(image_id or hashlib.sha256(image_ref.encode()).hexdigest())
     payload_session_id = str(origin_session_key or "").strip() or session_key
 
     payload = {
@@ -65,6 +67,7 @@ def build_image_analysis_envelope(
         "origin_session_key": payload_session_id,
         "session_id": payload_session_id,
         "message_id": msg_id,
+        "trace_id": task_trace_id,
         "image_id": image_id,
         "user_id": tenant_key,
         "query": query,
@@ -79,6 +82,7 @@ def build_image_analysis_envelope(
         stream=MojingTaskStream.IMAGE_ANALYSIS,
         tenant_key=tenant_key,
         session_key=session_key,
+        trace_id=task_trace_id,
         scope_key=f"image_analysis:{tenant_key}:{image_id}",
         service_role="mojing:image-analysis",
     )
@@ -133,6 +137,7 @@ class AnalyzeImageTool(Tool):
         query: str = "",
         media: list[str] | None = None,
         message_id: str | None = None,
+        trace_id: str | None = None,
         **_,
     ) -> None:
         """由 SessionStore.set_turn_context() 在每轮开始时调用。"""
@@ -144,6 +149,7 @@ class AnalyzeImageTool(Tool):
         self._query = query
         self._media = [normalize_image_ref(ref) for ref in list(media or []) if normalize_image_ref(ref)]
         self._message_id = message_id
+        self._trace_id = trace_id or getattr(self, "_trace_id", None)
         self._owner_user_id = str(_.get("owner_user_id") or "").strip() or None
         self._binding_id = str(_.get("binding_id") or "").strip() or None
         self._has_succeeded_image_analysis = False
@@ -191,6 +197,21 @@ class AnalyzeImageTool(Tool):
                     owner_user_id=self._owner_user_id,
                     binding_id=self._binding_id,
                 )
+            except TypeError:
+                try:
+                    job = await self._image_repo.create_job(
+                        tenant_key=self._tenant_key,
+                        session_key=self._session_key,
+                        image_ref=image_ref,
+                        message_id=self._message_id,
+                        status="uploaded",
+                    )
+                except Exception as exc:
+                    logger.warning("analyze_image create_job failed: tenant={} err={}", self._tenant_key, exc)
+                    return ToolResult(
+                        content=json.dumps({"ok": False, "error": "failed to create image analysis job"}),
+                        ok=False,
+                    )
             except Exception as exc:
                 logger.warning("analyze_image create_job failed: tenant={} err={}", self._tenant_key, exc)
                 return ToolResult(
@@ -207,6 +228,7 @@ class AnalyzeImageTool(Tool):
             job_id=str(job["job_id"]),
             image_id=str(job["image_id"]),
             message_id=self._message_id,
+            trace_id=getattr(self, "_trace_id", None),
             query=self._query,
             source=source,
         )

@@ -140,29 +140,23 @@ class ResearchSkincareProductTool(Tool):
         brand_text = str(brand or "").strip()
         product_text = str(product_name or "").strip()
         if self._runtime_task_repo is not None:
-            latest = await self._runtime_task_repo.find_latest_task_for(
+            dedupe = await time_window_dedupe(
+                runtime_task_repo=self._runtime_task_repo,
                 tenant_key=self._tenant_key,
                 task_type=MojingTaskType.CABINET_PRODUCT_RESEARCH,
+                dedupe_window_s=self._dedupe_window_s,
+                estimated_total_min=3,
+                in_progress_focus=lambda elapsed, remaining: (
+                    f"约 {elapsed} 分钟前已经开始整理【{brand_text} {product_text}】的资料，还在处理中。"
+                    "请告诉用户还在整理，不要说已经入柜，也不要再发起一次。"
+                ),
+                same_request=lambda latest: (
+                    str((latest.get("payload") or {}).get("brand") or "").strip() == brand_text
+                    and str((latest.get("payload") or {}).get("productName") or "").strip() == product_text
+                ),
             )
-            payload = (latest or {}).get("payload") or {}
-            same_product = (
-                str(payload.get("brand") or "").strip() == brand_text
-                and str(payload.get("productName") or "").strip() == product_text
-            )
-            if same_product:
-                dedupe = await time_window_dedupe(
-                    runtime_task_repo=self._runtime_task_repo,
-                    tenant_key=self._tenant_key,
-                    task_type=MojingTaskType.CABINET_PRODUCT_RESEARCH,
-                    dedupe_window_s=self._dedupe_window_s,
-                    estimated_total_min=3,
-                    in_progress_focus=lambda elapsed, remaining: (
-                        f"约 {elapsed} 分钟前已经开始整理【{brand_text} {product_text}】的资料，还在处理中。"
-                        "请告诉用户还在整理，不要说已经入柜，也不要再发起一次。"
-                    ),
-                )
-                if dedupe is not None:
-                    return dedupe
+            if dedupe is not None:
+                return dedupe
 
         image_url = ""
         if self._media:
@@ -230,6 +224,7 @@ class ConfirmSkincareCabinetRecordTool(Tool):
     """把已调研产品正式标记为加入护肤柜。"""
 
     name = "confirm_skincare_cabinet_record"
+    invalidates_tools = ["list_skincare_cabinet_products", "lookup_skincare_cabinet_product_status"]
     description = (
         "这是一个真实写操作：会把产品正式加入护肤柜。"
         "仅当同时满足以下条件时才能调用："
@@ -336,6 +331,7 @@ class LookupSkincareCabinetProductStatusTool(Tool):
     """查询某款产品之前是否已经看过、调研过或已经入柜。"""
 
     name = "lookup_skincare_cabinet_product_status"
+    cacheable = False
     description = (
         "当你已经识别出某款护肤品的候选品牌和产品名称，并需要判断这款产品之前是否已经处理过时调用。"
         "它会查询这款产品之前是否已经在护肤柜里、是否查过但未落柜、"
@@ -528,6 +524,7 @@ class ListSkincareCabinetProductsTool(Tool):
     """查询用户已调研产品，默认只返回正式入柜产品。"""
 
     name = "list_skincare_cabinet_products"
+    cacheable = False
     description = (
         "只读查询用户已调研过的产品。默认 scope=in_cabinet，只返回正式入柜产品。"
         "当用户准备开始护肤、想按自己现有产品安排护肤顺序，或问“我柜里有什么/我现在能用什么/今晚用已有产品怎么搭”时使用默认 scope。"

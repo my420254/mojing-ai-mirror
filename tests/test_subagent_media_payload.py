@@ -16,18 +16,6 @@ except ModuleNotFoundError:
         error=lambda *_, **__: None,
     )))
 
-try:
-    import aiomysql  # noqa: F401
-except ModuleNotFoundError:
-    sys.modules.setdefault(
-        "aiomysql",
-        types.SimpleNamespace(
-            create_pool=None,
-            Pool=object,
-            pool=types.SimpleNamespace(_PoolConnectionContextManager=object),
-        ),
-    )
-
 from simpleclaw.context.builder import ContextBuilder
 from simpleclaw.harness.hooks import TurnContext
 from simpleclaw.runtime.task_protocol import TaskEnvelope

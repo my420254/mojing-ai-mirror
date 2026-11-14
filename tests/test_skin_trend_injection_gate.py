@@ -109,6 +109,9 @@ class _FakeCursor:
 
 class _FakeConn:
     def cursor(self) -> _FakeCursor: return _FakeCursor()
+    async def execute(self, *a, **k) -> None: ...
+    async def fetch(self, *a, **k) -> list: return []
+    async def fetchrow(self, *a, **k): return None
 
 
 class _FakeAcquire:

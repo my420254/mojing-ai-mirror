@@ -11,7 +11,7 @@ from Mojing.tools.weather import QueryWeatherTool
 
 class WeatherToolTest(unittest.IsolatedAsyncioTestCase):
     async def test_missing_api_key_returns_user_visible_failure(self) -> None:
-        tool = QueryWeatherTool(api_url="https://api.map.baidu.com/weather/v1/", ak="")
+        tool = QueryWeatherTool(api_url="https://search.example.com/v1", api_key="")
 
         result = await tool.execute(location="北京市")
         payload = json.loads(result.content)
@@ -19,7 +19,7 @@ class WeatherToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result.ok)
         self.assertFalse(payload["ok"])
         self.assertEqual(payload["status"], "missing_api_key")
-        self.assertIn("BAIDU_MAP_AK", payload["error"])
+        self.assertIn("VOLCENGINE_SEARCH_API_KEY", payload["error"])
 
     async def test_location_query_returns_compact_weather_payload(self) -> None:
         requests: list[httpx.Request] = []
@@ -29,8 +29,8 @@ class WeatherToolTest(unittest.IsolatedAsyncioTestCase):
             return httpx.Response(200, json=_sample_payload())
 
         tool = QueryWeatherTool(
-            api_url="https://api.map.baidu.com/weather/v1/",
-            ak="test-ak",
+            api_url="https://search.example.com/v1",
+            api_key="test-ak",
             transport=httpx.MockTransport(handler),
         )
 
@@ -51,8 +51,9 @@ class WeatherToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("sunscreen_products", payload)
         self.assertIn("明确追问防晒产品", payload["message_focus"])
         self.assertIn("今日护肤计划", payload["message_focus"])
-        self.assertEqual(requests[0].url.params.get("ak"), "test-ak")
-        self.assertEqual(requests[0].url.params.get("district"), "北京市")
+        self.assertEqual(requests[0].headers.get("Authorization"), "Bearer test-ak")
+        req_body = json.loads(requests[0].content.decode("utf-8"))
+        self.assertIn("北京市", req_body.get("Query", ""))
 
     async def test_skincare_focus_keeps_weather_only_guidance(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
@@ -60,8 +61,8 @@ class WeatherToolTest(unittest.IsolatedAsyncioTestCase):
             return httpx.Response(200, json=_sample_payload())
 
         tool = QueryWeatherTool(
-            api_url="https://api.map.baidu.com/weather/v1/",
-            ak="test-ak",
+            api_url="https://search.example.com/v1",
+            api_key="test-ak",
             transport=httpx.MockTransport(handler),
         )
 
@@ -78,8 +79,8 @@ class WeatherToolTest(unittest.IsolatedAsyncioTestCase):
             return httpx.Response(200, json=_sample_payload())
 
         tool = QueryWeatherTool(
-            api_url="https://api.map.baidu.com/weather/v1/",
-            ak="test-ak",
+            api_url="https://search.example.com/v1",
+            api_key="test-ak",
             transport=httpx.MockTransport(handler),
         )
 
@@ -95,11 +96,14 @@ class WeatherToolTest(unittest.IsolatedAsyncioTestCase):
     async def test_baidu_error_is_normalized(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
             del request
-            return httpx.Response(200, json={"status": 401, "message": "ak不合法"})
+            return httpx.Response(
+                200,
+                json={"ResponseMetadata": {"Error": {"Code": "401", "Message": "ak不合法"}}},
+            )
 
         tool = QueryWeatherTool(
-            api_url="https://api.map.baidu.com/weather/v1/",
-            ak="bad-ak",
+            api_url="https://search.example.com/v1",
+            api_key="bad-ak",
             transport=httpx.MockTransport(handler),
         )
 
@@ -118,51 +122,51 @@ class WeatherToolTest(unittest.IsolatedAsyncioTestCase):
 
 def _sample_payload() -> dict:
     return {
-        "status": 0,
-        "message": "success",
-        "result": {
-            "location": {
-                "country": "中国",
-                "province": "北京市",
-                "city": "北京市",
-                "name": "东城",
-                "id": "110101",
-            },
-            "now": {
-                "temp": 28,
-                "feels_like": 30,
-                "rh": 35,
-                "wind_class": "2级",
-                "wind_dir": "东风",
-                "text": "晴",
-                "prec_1h": 0,
-                "aqi": 80,
-                "uptime": "20260601100000",
-            },
-            "indexes": [
+        "Result": {
+            "CardResults": [
                 {
-                    "name": "紫外线指数",
-                    "brief": "强",
-                    "detail": "紫外线较强，注意防晒。",
+                    "CardType": "weather",
+                    "WeatherCard": {
+                        "City": {
+                            "ParentNames": "北京市",
+                            "Name": "东城",
+                        },
+                        "Condition": {
+                            "Temp": 28,
+                            "RealFeelNum": 30,
+                            "Humidity": 35,
+                            "WindLevel": "2级",
+                            "WindDir": "东风",
+                            "Condition": "晴",
+                            "Uvi": "强",
+                        },
+                        "Aqi": {
+                            "Aqi": 80,
+                        },
+                        "LiveIndex": [
+                            {
+                                "IndexType": "紫外线指数",
+                                "IndexLevelDesc": "强",
+                            }
+                        ],
+                        "SevenForecastData": [
+                            {
+                                "PredictDate": "2026-06-01",
+                                "TempHigh": 31,
+                                "TempLow": 22,
+                                "WeatherDay": "晴",
+                                "WeatherNight": "多云",
+                            },
+                            {
+                                "PredictDate": "2026-06-02",
+                                "TempHigh": 32,
+                                "TempLow": 23,
+                                "WeatherDay": "多云",
+                                "WeatherNight": "阵雨",
+                            },
+                        ],
+                    },
                 }
-            ],
-            "forecasts": [
-                {
-                    "date": "2026-06-01",
-                    "week": "星期一",
-                    "high": 31,
-                    "low": 22,
-                    "text_day": "晴",
-                    "text_night": "多云",
-                },
-                {
-                    "date": "2026-06-02",
-                    "week": "星期二",
-                    "high": 32,
-                    "low": 23,
-                    "text_day": "多云",
-                    "text_night": "阵雨",
-                }
-            ],
-        },
+            ]
+        }
     }

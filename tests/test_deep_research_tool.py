@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import unittest
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from Mojing.runtime.task_types import MojingTaskType
 from Mojing.tools.deep_research import DeepResearchTool
@@ -62,7 +62,7 @@ class DeepResearchToolTest(unittest.IsolatedAsyncioTestCase):
     async def test_active_task_dedupes_with_runtime_status(self) -> None:
         latest = {
             "status": "wait_external",
-            "created_at": (datetime.utcnow() - timedelta(minutes=2)).strftime("%Y-%m-%d %H:%M:%S"),
+            "created_at": (datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(minutes=2)).strftime("%Y-%m-%d %H:%M:%S"),
         }
 
         result = await self._tool(latest).prepare_task()
@@ -79,7 +79,7 @@ class DeepResearchToolTest(unittest.IsolatedAsyncioTestCase):
     async def test_failed_latest_allows_new_task(self) -> None:
         latest = {
             "status": "failed",
-            "created_at": datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S"),
+            "created_at": datetime.now(timezone.utc).replace(tzinfo=None).strftime("%Y-%m-%d %H:%M:%S"),
         }
 
         result = await self._tool(latest).prepare_task()

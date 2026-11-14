@@ -22,8 +22,9 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-import pymysql
-from pymysql.cursors import DictCursor
+
+from Mojing.config import make_agent_postgres_kwargs
+from Mojing.storage.postgres_database import PostgresDatabase
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -85,145 +86,85 @@ def _short(value: Any, n: int = 500) -> str | None:
     return text if len(text) <= n else text[:n] + "..."
 
 
-def _required_env() -> dict[str, str]:
-    required = ["MYSQL_HOST", "MYSQL_PORT", "MYSQL_USER", "MYSQL_PASSWORD", "MYSQL_DB"]
-    missing = [key for key in required if not os.environ.get(key)]
-    if missing:
-        raise RuntimeError(
-            "Missing MySQL env: "
-            + ", ".join(missing)
-            + ". Put them in SimpleClaw/.env or export them before running."
-        )
-    return {key: os.environ[key] for key in required}
+async def _connect_db() -> PostgresDatabase:
+    db = PostgresDatabase(**make_agent_postgres_kwargs())
+    await db.connect()
+    return db
 
 
-def _connect_db():
-    env = _required_env()
-    return pymysql.connect(
-        host=env["MYSQL_HOST"],
-        port=int(env["MYSQL_PORT"]),
-        user=env["MYSQL_USER"],
-        password=env["MYSQL_PASSWORD"],
-        database=env["MYSQL_DB"],
-        charset="utf8mb4",
-        autocommit=True,
-        cursorclass=DictCursor,
-    )
-
-
-def _fetch_all(conn, sql: str, params: tuple[Any, ...]) -> list[dict[str, Any]]:
-    with conn.cursor() as cur:
-        cur.execute(sql, params)
-        rows = cur.fetchall()
-    return [_json_safe(dict(row)) for row in rows]
-
-
-def _fetch_one(conn, sql: str, params: tuple[Any, ...]) -> dict[str, Any] | None:
-    with conn.cursor() as cur:
-        cur.execute(sql, params)
-        row = cur.fetchone()
-    return _json_safe(dict(row)) if row else None
-
-
-def snapshot_db(conn, *, tenant_key: str, session_key: str) -> dict[str, Any]:
-    """Read the tables that matter for this lifecycle."""
+async def snapshot_db(db: PostgresDatabase, *, tenant_key: str, session_key: str) -> dict[str, Any]:
+    """Read the tables that matter for this lifecycle from PostgreSQL."""
     snapshot: dict[str, Any] = {}
-    snapshot["messages_summary"] = _fetch_one(
-        conn,
+    row = await db.fetchrow(
         """
         SELECT COUNT(*) AS count, MAX(seq) AS max_seq, MAX(created_at) AS latest_at
-        FROM nb_session_messages
-        WHERE tenant_key=%s AND session_key=%s
+        FROM agent.agent_messages
+        WHERE session_id = $1
         """,
-        (tenant_key, session_key),
+        session_key,
     )
-    snapshot["latest_messages"] = _fetch_all(
-        conn,
+    snapshot["messages_summary"] = _json_safe(dict(row)) if row else None
+
+    latest_msgs = await db.fetch(
         """
-        SELECT seq, role, tool_name,
-               LEFT(CAST(message_json AS CHAR), 700) AS message_json,
+        SELECT seq, role, (message_json->>'tool_name') AS tool_name,
+               LEFT(message_json::text, 700) AS message_json,
                created_at
-        FROM nb_session_messages
-        WHERE tenant_key=%s AND session_key=%s
+        FROM agent.agent_messages
+        WHERE session_id = $1
         ORDER BY seq DESC
         LIMIT 12
         """,
-        (tenant_key, session_key),
+        session_key,
     )
-    snapshot["runtime_tasks"] = _fetch_all(
-        conn,
+    snapshot["latest_messages"] = [_json_safe(dict(r)) for r in latest_msgs]
+
+    runtime_tasks = await db.fetch(
         """
-        SELECT task_id, task_type, stream_name, session_key, tool_name,
-               status, trace_id, external_job_id,
-               business_ref_type, business_ref_id,
-               LEFT(summary, 300) AS summary,
+        SELECT task_id, task_type, stream, session_key, tool_name,
+               status, trace_id, external_task_id,
                LEFT(last_error, 500) AS last_error,
-               created_at, updated_at, completed_at
-        FROM nb_runtime_tasks
-        WHERE tenant_key=%s
+               created_at, updated_at
+        FROM agent.agent_runtime_tasks
+        WHERE tenant_key = $1
         ORDER BY created_at DESC
         LIMIT 30
         """,
-        (tenant_key,),
+        tenant_key,
     )
-    snapshot["image_jobs"] = _fetch_all(
-        conn,
+    snapshot["runtime_tasks"] = [_json_safe(dict(r)) for r in runtime_tasks]
+
+    media_assets = await db.fetch(
         """
-        SELECT job_id, session_key, image_id, focus, status, external_job_id,
+        SELECT asset_id, session_key, image_id, focus, status,
                LEFT(summary_text, 300) AS summary_text,
                LEFT(last_error, 500) AS last_error,
                created_at, updated_at, started_at, completed_at
-        FROM nb_image_analysis_jobs
-        WHERE tenant_key=%s
+        FROM agent.agent_media_assets
+        WHERE session_key = $1
         ORDER BY created_at DESC
         LIMIT 10
         """,
-        (tenant_key,),
+        session_key,
     )
-    snapshot["skin_profiles"] = _fetch_all(
-        conn,
-        """
-        SELECT profile_id, session_key, analysis_id, sync_status, sync_reason,
-               LEFT(overall_state, 120) AS overall_state,
-               synced_to_user_doc_at,
-               LEFT(sync_error, 500) AS sync_error,
-               created_at, updated_at
-        FROM nb_tenant_skin_profiles
-        WHERE tenant_key=%s
-        ORDER BY created_at DESC
-        LIMIT 10
-        """,
-        (tenant_key,),
-    )
-    snapshot["user_doc"] = _fetch_one(
-        conn,
+    snapshot["image_jobs"] = [_json_safe(dict(r)) for r in media_assets]
+
+    doc = await db.fetchrow(
         """
         SELECT doc_type, doc_name, content_hash, version_no, is_active,
                created_at, updated_at,
-               LOCATE('## Learned Skin Profile', content) AS learned_profile_pos,
+               POSITION('## Learned Skin Profile' in content) AS learned_profile_pos,
                LEFT(content, 900) AS content_head
-        FROM nb_tenant_documents
-        WHERE tenant_key=%s
+        FROM agent.agent_document_versions
+        WHERE tenant_key = $1
           AND (doc_name='USER.md' OR doc_type='user' OR doc_type='user_profile')
         ORDER BY updated_at DESC
         LIMIT 1
         """,
-        (tenant_key,),
+        tenant_key,
     )
-    snapshot["slow_reports"] = _fetch_all(
-        conn,
-        """
-        SELECT report_id, user_id, session_id, status, trace_id,
-               model_name, model_version,
-               LEFT(summary, 300) AS summary,
-               create_time, update_time
-        FROM nb_slow_model_reports
-        WHERE user_id=%s AND deleted=0
-        ORDER BY create_time DESC
-        LIMIT 10
-        """,
-        (tenant_key,),
-    )
+    snapshot["user_doc"] = _json_safe(dict(doc)) if doc else None
+    return snapshot
     snapshot["deep_reports"] = _fetch_all(
         conn,
         """
@@ -378,7 +319,7 @@ async def wait_until(
     deadline = time.monotonic() + timeout_s
     last_snapshot: dict[str, Any] = {}
     while True:
-        last_snapshot = snapshot_db(conn, tenant_key=tenant_key, session_key=session_key)
+        last_snapshot = await snapshot_db(conn, tenant_key=tenant_key, session_key=session_key)
         ok, detail = predicate(last_snapshot)
         if ok:
             return {"ok": True, "label": label, "detail": detail, "snapshot": last_snapshot}
@@ -391,28 +332,18 @@ def image_ready_predicate(snapshot: dict[str, Any]) -> tuple[bool, Any]:
     images = snapshot.get("image_jobs") or []
     latest = images[0] if images else None
     status = str((latest or {}).get("status") or "")
-    profiles = snapshot.get("skin_profiles") or []
-    latest_profile = profiles[0] if profiles else None
-    profile_status = str((latest_profile or {}).get("sync_status") or "")
-    if status in {"user_md_synced", "failed"}:
-        return True, {"image_status": status, "profile_status": profile_status}
-    if profile_status in {"synced", "skipped", "failed"}:
-        return True, {"image_status": status, "profile_status": profile_status}
-    return False, {"image_status": status, "profile_status": profile_status}
+    if status in {"completed", "user_md_synced", "failed"}:
+        return True, {"image_status": status}
+    return False, {"image_status": status}
 
 
 def deep_done_predicate(snapshot: dict[str, Any]) -> tuple[bool, Any]:
     tasks = [row for row in (snapshot.get("runtime_tasks") or []) if row.get("task_type") == "deep_research"]
     latest_task = tasks[0] if tasks else None
     task_status = str((latest_task or {}).get("status") or "")
-    slow = snapshot.get("slow_reports") or []
-    latest_report = slow[0] if slow else None
-    report_status = str((latest_report or {}).get("status") or "")
     if task_status in {"succeeded", "failed"}:
-        return True, {"task_status": task_status, "report_status": report_status}
-    if report_status in {"done", "error"}:
-        return True, {"task_status": task_status, "report_status": report_status}
-    return False, {"task_status": task_status, "report_status": report_status}
+        return True, {"task_status": task_status}
+    return False, {"task_status": task_status}
 
 
 async def run_one_round(args: argparse.Namespace, round_no: int, conn) -> ProbeRound:
@@ -450,7 +381,7 @@ async def run_one_round(args: argparse.Namespace, round_no: int, conn) -> ProbeR
         print(f"ttft={turn.ttft_s:.3f}s total={turn.total_s:.3f}s done={turn.done} error={turn.error}" if turn.ttft_s is not None else f"ttft=None total={turn.total_s:.3f}s done={turn.done} error={turn.error}")
         print("reply:", _short(turn.reply.replace("\n", " | "), 700))
         await asyncio.sleep(args.after_turn_sleep)
-        snap = snapshot_db(conn, tenant_key=tenant_key, session_key=session_key)
+        snap = await snapshot_db(conn, tenant_key=tenant_key, session_key=session_key)
         result.snapshots[label] = snap
         print_snapshot(label, snap)
 
@@ -489,7 +420,7 @@ async def run_one_round(args: argparse.Namespace, round_no: int, conn) -> ProbeR
 
     await do_turn("06_check_report_status", "现在深度报告好了吗")
 
-    final_snapshot = snapshot_db(conn, tenant_key=tenant_key, session_key=session_key)
+    final_snapshot = await snapshot_db(conn, tenant_key=tenant_key, session_key=session_key)
     result.snapshots["final"] = final_snapshot
     print_snapshot("final", final_snapshot)
     return result
@@ -516,7 +447,7 @@ def parse_args() -> argparse.Namespace:
 async def main() -> None:
     args = parse_args()
     _load_env(Path(args.env_file))
-    conn = _connect_db()
+    conn = await _connect_db()
     started_at = datetime.now(timezone.utc)
     report: dict[str, Any] = {
         "started_at": started_at.isoformat(),
@@ -528,7 +459,7 @@ async def main() -> None:
             item = await run_one_round(args, round_no, conn)
             report["rounds"].append(_json_safe(item.__dict__))
     finally:
-        conn.close()
+        await conn.disconnect()
 
     out_path = Path(args.out) if args.out else PROJECT_ROOT / "script" / "logs" / f"probe_lifecycle_{started_at.strftime('%Y%m%d_%H%M%S')}.json"
     out_path.parent.mkdir(parents=True, exist_ok=True)

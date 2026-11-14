@@ -6,8 +6,50 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 from simpleclaw.llm.config import VolcengineConfig
-from simpleclaw.llm.volcengine import PrefixCacheEntry, VolcengineLLM
+from simpleclaw.llm.volcengine import PrefixCacheEntry, VolcengineLLM, _with_llm_call_headers
 from simpleclaw.runtime.items import RuntimeMessageItem
+
+
+class VolcengineCallHeaderTest(unittest.TestCase):
+    def test_with_llm_call_headers_merges_traceparent(self) -> None:
+        from Mojing.api.request_link import RequestLink, bind, reset
+
+        token = bind(RequestLink(trace_id="4bf92f3577b34da6a3ce929d0e0e4736"))
+        try:
+            kwargs = _with_llm_call_headers({"model": "doubao", "stream": True})
+        finally:
+            reset(token)
+        headers = kwargs["extra_headers"]
+        self.assertEqual(headers["X-Trace-Id"], "4bf92f3577b34da6a3ce929d0e0e4736")
+        self.assertTrue(headers["traceparent"].startswith("00-4bf92f3577b34da6a3ce929d0e0e4736-"))
+
+    def test_log_completion_commits_provider_usage(self) -> None:
+        from types import SimpleNamespace
+
+        from simpleclaw.runtime.turn_budget import (
+            TurnTokenBudget,
+            reset_current_turn_budget,
+            set_current_turn_budget,
+        )
+
+        llm = VolcengineLLM(VolcengineConfig(api_key="test"))
+        budget = TurnTokenBudget(max_tokens=10_000)
+        token = set_current_turn_budget(budget)
+        try:
+            llm._log_completion(
+                SimpleNamespace(
+                    id="resp_1",
+                    usage=SimpleNamespace(
+                        input_tokens=1200,
+                        output_tokens=80,
+                        input_tokens_details=SimpleNamespace(cached_tokens=900),
+                    ),
+                )
+            )
+        finally:
+            reset_current_turn_budget(token)
+        self.assertEqual(budget.used_tokens, 1280)
+        self.assertEqual(llm.last_usage["cached_tokens"], 900)
 
 
 class VolcengineCacheTTLTest(unittest.TestCase):
@@ -52,9 +94,11 @@ class VolcenginePrefixReuseTest(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertEqual(kwargs["previous_response_id"], "resp_shared_prefix")
-        self.assertNotIn("caching", kwargs["extra_body"])
+        self.assertEqual(kwargs["extra_body"]["caching"], {"type": "enabled"})
+        self.assertNotIn("prefix", kwargs["extra_body"]["caching"])
         self.assertNotIn("expire_at", kwargs["extra_body"])
         self.assertEqual(kwargs["extra_body"]["thinking"], {"type": "disabled"})
+        self.assertIn("prompt_cache_key", kwargs)
         self.assertTrue(cache_debug["reused"])
 
 

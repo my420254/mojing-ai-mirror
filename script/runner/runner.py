@@ -753,10 +753,83 @@ async def _apply_seed(container, *, tenant_key: str, session_key: str, scenario:
 
 async def _seed_from_snapshot(container, *, tenant_key: str, session_key: str, spec: Any) -> None:
     """Clone a real tenant snapshot into this runner's isolated test tenant."""
-    del container, tenant_key, session_key, spec
-    raise ValueError(
-        "seed.from_snapshot is disabled after the Agent PostgreSQL migration; "
-        "seed explicit docs/images/memory instead."
+    if not isinstance(spec, dict):
+        raise ValueError("seed.from_snapshot must be an object")
+
+    src_tenant = _first_seed_text(
+        spec,
+        "tenant",
+        "tenant_id",
+        "tenantId",
+        "tenantid",
+        "src_tenant",
+        "tenant_key",
+        "user",
+        "user_id",
+        "userId",
+        "userid",
+    )
+    src_session = _first_seed_text(
+        spec,
+        "session",
+        "session_id",
+        "sessionId",
+        "sessionid",
+        "src_session",
+        "session_key",
+    )
+    src_session = _normalize_source_session_key(src_session)
+    cutoff_raw = _first_seed_value(spec, "msg_seq_cutoff", "msgSeqCutoff", "seq_cutoff", "cutoff")
+    snapshot_at = _normalize_snapshot_at(
+        _first_seed_text(spec, "snapshot_at", "snapshotAt", "snapshot_time", "snapshotTime")
+    )
+
+    if not src_tenant:
+        raise ValueError("seed.from_snapshot requires tenant")
+    if not src_session:
+        raise ValueError("seed.from_snapshot requires session")
+    if cutoff_raw is None:
+        if not snapshot_at:
+            raise ValueError("seed.from_snapshot requires msg_seq_cutoff or snapshot_at")
+        msg_seq_cutoff = await _resolve_snapshot_cutoff(
+            container.db,
+            src_tenant=src_tenant,
+            src_session=src_session,
+            snapshot_at=snapshot_at,
+            inclusive=_seed_bool(spec.get("include_snapshot_message", False)),
+        )
+    else:
+        try:
+            msg_seq_cutoff = int(cutoff_raw)
+        except Exception as exc:
+            raise ValueError("seed.from_snapshot requires integer msg_seq_cutoff") from exc
+    if msg_seq_cutoff <= 0:
+        raise ValueError("seed.from_snapshot.msg_seq_cutoff must be > 0")
+    if tenant_key == src_tenant:
+        raise ValueError("seed.from_snapshot destination tenant must differ from source tenant")
+
+    from script.clone_tenant_snapshot import clone_to_tenant
+
+    logger.info(
+        "runner seed.from_snapshot: src={}/{} cutoff={} dst={}/{}",
+        src_tenant,
+        src_session,
+        msg_seq_cutoff,
+        tenant_key,
+        session_key,
+    )
+    await clone_to_tenant(
+        container.db,
+        src_tenant=src_tenant,
+        src_session=src_session,
+        dst_tenant=tenant_key,
+        dst_session=session_key,
+        msg_seq_cutoff=msg_seq_cutoff,
+        snapshot_at=snapshot_at or None,
+        profile_limit=int(spec.get("profile_limit") or 3),
+        diary_limit=int(spec.get("diary_limit") or 2),
+        image_limit=int(spec.get("image_limit") or 3),
+        force=_seed_bool(spec.get("force", False)),
     )
 
 
@@ -1374,7 +1447,7 @@ async def _apply_scenario_action(
             session_key=session_key,
             spec={
                 "image_url": image_ref or "https://example.test/seed-face.jpg",
-                "analysis_id": image_id or str(job.get("image_id") or "") or hashlib.md5((image_ref or tenant_key).encode("utf-8")).hexdigest(),
+                "analysis_id": image_id or str(job.get("image_id") or "") or hashlib.sha256((image_ref or tenant_key).encode("utf-8")).hexdigest(),
                 "message_id": message_id or str(job.get("message_id") or ""),
                 "sync_status": str(spec.get("sync_status") or "pending"),
                 "sync_reason": str(spec.get("sync_reason") or ""),

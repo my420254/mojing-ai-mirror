@@ -104,9 +104,13 @@ class DeepResearchRequestedSubmitter:
 
     async def submit(self, task: TaskEnvelope) -> TaskExecutionResult:
         envelope = build_deep_research_requested_envelope(task)
-        published = self.publisher.publish(envelope, topic=self.topic, key=envelope["task_id"])
-        if inspect.isawaitable(published):
-            published = await published
+        publish_async = getattr(self.publisher, "publish_async", None)
+        if callable(publish_async):
+            published = await publish_async(envelope, topic=self.topic, key=envelope["task_id"])
+        else:
+            published = self.publisher.publish(envelope, topic=self.topic, key=envelope["task_id"])
+            if inspect.isawaitable(published):
+                published = await published
         details = dict(published) if isinstance(published, dict) else {}
         details.update(
             {

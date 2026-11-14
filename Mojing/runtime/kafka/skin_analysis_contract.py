@@ -92,13 +92,21 @@ class SkinAnalysisRequestedSubmitter:
 
     async def submit(self, task: TaskEnvelope) -> TaskExecutionResult:
         envelope = build_skin_analysis_requested_envelope(task)
-        published = self.publisher.publish(
-            envelope,
-            topic=self.topic,
-            key=envelope["task_id"],
-        )
-        if inspect.isawaitable(published):
-            published = await published
+        publish_async = getattr(self.publisher, "publish_async", None)
+        if callable(publish_async):
+            published = await publish_async(
+                envelope,
+                topic=self.topic,
+                key=envelope["task_id"],
+            )
+        else:
+            published = self.publisher.publish(
+                envelope,
+                topic=self.topic,
+                key=envelope["task_id"],
+            )
+            if inspect.isawaitable(published):
+                published = await published
         details = _publish_details(published)
         details.update(
             {

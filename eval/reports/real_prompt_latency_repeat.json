@@ -1,0 +1,92 @@
+{
+  "model": "doubao-seed-2-0-pro-260215",
+  "thinking": false,
+  "discarded_warmup": "在吗",
+  "samples": 8,
+  "min_ms": 1561.6,
+  "p50_ms": 2982.4,
+  "p95_ms": 6298.4,
+  "max_ms": 7090.9,
+  "turns": [
+    {
+      "query": "我今天脸上有点干，晚上护肤怎么安排？用两三句说完。",
+      "first_output_ms": 2712.3,
+      "first_visible_text_ms": 2712.3,
+      "stream_done_ms": 4402.2,
+      "cached_tokens": 17083,
+      "input_tokens": 17103,
+      "tool_calls": [],
+      "text_preview": "首先要注意皮肤屏障的补水修护，你可以先上一层保湿爽肤水，再叠一个含神经酰胺或泛醇的保湿面霜，最后如果脸还是觉得紧绷，可以局部厚涂一层温和的乳液或者保湿面膜。 今天就别叠加酸类、A醇这类功效型产品啦，减少皮肤负担。"
+    },
+    {
+      "query": "那早上要涂防晒吗？用两三句说完。",
+      "first_output_ms": 2309.6,
+      "first_visible_text_ms": 2309.6,
+      "stream_done_ms": 3442.0,
+      "cached_tokens": 17083,
+      "input_tokens": 17192,
+      "tool_calls": [],
+      "text_preview": "早上当然要涂防晒哦，干燥状态下皮肤对紫外线的抵御力会更弱，选质地温和的物理或物化结合防晒就行，避免刺激屏障。 如果出门时间短也可以戴帽子口罩硬防晒，不用额外叠加厚重防晒增加负担。"
+    },
+    {
+      "query": "洁面用皂基还是氨基酸？用两三句说完。",
+      "first_output_ms": 3252.4,
+      "first_visible_text_ms": 3252.4,
+      "stream_done_ms": 4278.3,
+      "cached_tokens": 17083,
+      "input_tokens": 17268,
+      "tool_calls": [],
+      "text_preview": "现在脸干的话优先用氨基酸洁面哦，清洁力温和不会过度带走皮肤本身的油脂，能保护本来就脆弱的屏障。 皂基洁面清洁力太强，洗完容易更紧绷拔干，最近先暂时避开就好。"
+    },
+    {
+      "query": "精华和乳液先涂哪个？用两三句说完。",
+      "first_output_ms": 1614.0,
+      "first_visible_text_ms": 1614.0,
+      "stream_done_ms": 3174.5,
+      "cached_tokens": 17083,
+      "input_tokens": 17341,
+      "tool_calls": [],
+      "text_preview": "先涂精华再涂乳液哦，精华的分子更小更容易渗透，能先把保湿修护成分送到皮肤里，之后涂乳液可以锁住精华的养分，不让水分很快蒸发。 现在脸干的话选质地偏润的保湿精华就好，不用叠加太多功效型精华给皮肤添负担。"
+    },
+    {
+      "query": "如果涂完刺痛，要不要停？用两三句说完。",
+      "first_output_ms": 7090.9,
+      "first_visible_text_ms": 7090.9,
+      "stream_done_ms": 8296.1,
+      "cached_tokens": 17083,
+      "input_tokens": 17429,
+      "tool_calls": [],
+      "text_preview": "当然要立刻停哦，刺痛说明皮肤对这个产品不耐受，先赶紧用清水冲掉残留，别再叠加其他功效型产品。 如果停了之后还是泛红刺痛，可以用冷毛巾短时间冷敷舒缓，持续不舒服的话建议找皮肤科医生看看更稳妥。"
+    },
+    {
+      "query": "这样护理大概几天能感觉到变化？用两三句说完。",
+      "first_output_ms": 4826.6,
+      "first_visible_text_ms": 4826.6,
+      "stream_done_ms": 6421.9,
+      "cached_tokens": 17083,
+      "input_tokens": 17510,
+      "tool_calls": [],
+      "text_preview": "如果是即时的紧绷感，护理完当天就能感觉到缓解；泛红刺痛这类轻微敏感的话，好好坚持3到5天就能看到明显好转。 但屏障修护是慢功夫，别太急哦，最近先坚持极简温和护理就好。"
+    },
+    {
+      "query": "干皮晚上能用烟酰胺吗？用两三句说完。",
+      "first_output_ms": 3837.7,
+      "first_visible_text_ms": 3837.7,
+      "stream_done_ms": 5176.2,
+      "cached_tokens": 17083,
+      "input_tokens": 17587,
+      "tool_calls": [],
+      "text_preview": "如果是现在脸干还有点敏感的话，最近先别用烟酰胺哦，它有一定促渗性，可能会加重皮肤的刺痛泛红。等皮肤状态稳定不紧绷了，再从低浓度、每周2-3次的频率开始建立耐受就好。"
+    },
+    {
+      "query": "今晚就按这个顺序做，对吗？用两三句说完。",
+      "first_output_ms": 1561.6,
+      "first_visible_text_ms": 1561.6,
+      "stream_done_ms": 2924.5,
+      "cached_tokens": 17083,
+      "input_tokens": 17671,
+      "tool_calls": [],
+      "text_preview": "对的哦，今晚就按「氨基酸洁面→保湿精华→保湿面霜」的顺序来，啥功效型产品都别加，简单给皮肤补够水就行。 要是涂的时候哪步觉得刺痛就立刻停，别硬扛哦。"
+    }
+  ]
+}

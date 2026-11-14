@@ -11,6 +11,8 @@ sys.modules.setdefault("loguru", types.SimpleNamespace(logger=types.SimpleNamesp
     debug=lambda *_, **__: None,
     warning=lambda *_, **__: None,
     error=lambda *_, **__: None,
+    exception=lambda *_, **__: None,
+    critical=lambda *_, **__: None,
 )))
 
 from Mojing.runtime.hosting import TaskWorker
@@ -553,6 +555,99 @@ class TaskWorkerStatusFlowTest(unittest.IsolatedAsyncioTestCase):
                 ("failed", "tenant-1", "skin_diary.handoff"),
             ],
         )
+
+    async def test_redis_task_queue_maxlen_and_poison_pill_xack(self) -> None:
+        queue = RedisTaskQueue(url="redis://localhost:6379/0", stream_prefix="mojing:tasks", maxlen=5000)
+        fake_client = types.SimpleNamespace(
+            xadd_calls=[],
+            xack_calls=[],
+        )
+
+        async def _fake_xadd(stream, fields, **kwargs):
+            fake_client.xadd_calls.append((stream, fields, kwargs))
+            return "100-0"
+
+        async def _fake_xack(stream, group, msg_id):
+            fake_client.xack_calls.append((stream, group, msg_id))
+
+        fake_client.xadd = _fake_xadd
+        fake_client.xack = _fake_xack
+        queue._client = fake_client
+
+        # 1. 验证 enqueue 带有 maxlen 和 approximate=True
+        task = TaskEnvelope(
+            task_type="postprocess",
+            payload={"tenant_key": "t1"},
+            stream="test_stream",
+        )
+        msg_id = await queue.enqueue(task)
+        self.assertEqual(msg_id, "100-0")
+        self.assertEqual(len(fake_client.xadd_calls), 1)
+        stream_name, fields, kwargs = fake_client.xadd_calls[0]
+        self.assertEqual(stream_name, "mojing:tasks:test_stream")
+        self.assertEqual(kwargs.get("maxlen"), 5000)
+        self.assertTrue(kwargs.get("approximate"))
+
+        # 2. 验证反序列化遇到空负载或坏 JSON 时立即 XACK 毒丸，避免在 PEL 中死循环
+        bad_entries = [
+            ("bad-1", {}),  # 空 payload
+            ("bad-2", {"payload": "invalid-json{{{"}),  # 坏 json
+            ("good-1", {"payload": task.to_json()}),
+        ]
+        deserialized = await queue._deserialize_entries(fake_client, "test_stream", "test_group", bad_entries)
+        self.assertEqual(len(deserialized), 1)
+        self.assertEqual(deserialized[0].queue_id, "good-1")
+        self.assertEqual(
+            fake_client.xack_calls,
+            [
+                ("mojing:tasks:test_stream", "test_group", "bad-1"),
+                ("mojing:tasks:test_stream", "test_group", "bad-2"),
+            ],
+        )
+
+    async def test_task_worker_retry_enqueue_failure_does_not_ack(self) -> None:
+        queue = InMemoryTaskQueue()
+        state_store = _RecordingTaskStateStore()
+        task = TaskEnvelope(
+            task_type="postprocess",
+            payload={"tenant_key": "t1"},
+            stream="test_stream",
+            max_attempts=3,
+        )
+        queue_id = await queue.enqueue(task)
+        [message] = await queue.consume("test_stream", consumer_group="test", consumer_name="worker")
+
+        # 模拟队列在入队重试时发生瞬时异常（如 Redis 闪断）
+        acked = []
+        original_ack = queue.ack
+
+        async def _recording_ack(msg, consumer_group):
+            acked.append(msg.queue_id)
+            await original_ack(msg, consumer_group=consumer_group)
+
+        queue.ack = _recording_ack
+
+        async def _failing_enqueue(_):
+            raise ConnectionError("Redis connection lost during retry enqueue")
+
+        queue.enqueue = _failing_enqueue
+
+        async def _executor(_: TaskEnvelope) -> TaskExecutionResult:
+            return TaskExecutionResult.failed("runtime crash")
+
+        worker = TaskWorker(
+            queue,
+            "test_stream",
+            consumer_group="test",
+            executors={"postprocess": _executor},
+            task_state_store=state_store,
+        )
+
+        await worker._handle(message)
+
+        # 关键断言：重试入队失败时，绝对不能 ACK 原消息，必须保留给下一次认领重试（At-Least-Once 保障）
+        self.assertEqual(acked, [])
+
 
 
 if __name__ == "__main__":

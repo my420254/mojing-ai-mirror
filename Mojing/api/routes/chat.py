@@ -1,6 +1,7 @@
-"""Chat 路由：/agent/ingress"""
+"""Chat 路由：/agent/ingress 与 /agent/history"""
 from __future__ import annotations
 
+import json
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from loguru import logger
@@ -10,6 +11,11 @@ from Mojing.api.ingress_delivery import (
     submit_openai_compatible_user_ingress,
 )
 from Mojing.api.request_link import attach_http_request_link
+from Mojing.api.schemas import (
+    AgentIngressPayload,
+    SessionBoundaryPayload,
+    make_error_payload,
+)
 from Mojing.api.session_ingress import MainSessionIngressCoordinator
 from Mojing.api.request_utils import resolve_agent_ingress_context
 
@@ -110,22 +116,43 @@ async def agent_ingress(request: Request) -> StreamingResponse | JSONResponse:
       - system_activation: background activation, returned as a queued receipt
     """
     c = _get_container(request)
+    req_trace_id = getattr(request.state, "trace_id", None)
     try:
-        payload = await request.json()
-    except Exception:
-        return JSONResponse({"ok": False, "error": "Request body must be valid JSON"}, status_code=400)
+        raw_payload = await request.json()
+    except Exception as exc:
+        logger.warning("Request body JSON parse failed: {}", exc)
+        return JSONResponse(
+            make_error_payload("Request body must be valid JSON", code="INVALID_JSON", trace_id=req_trace_id),
+            status_code=400,
+        )
+
+    if isinstance(raw_payload, dict):
+        try:
+            validated = AgentIngressPayload.model_validate(raw_payload)
+            payload = {**raw_payload, **validated.to_raw_dict()}
+        except Exception as exc:
+            logger.warning("Agent ingress payload validation failed: {}", exc)
+            return JSONResponse(
+                make_error_payload(f"Invalid request payload structure: {exc}", code="VALIDATION_ERROR", trace_id=req_trace_id),
+                status_code=400,
+            )
+    else:
+        payload = raw_payload
 
     try:
         ctx = resolve_agent_ingress_context(payload)
     except ValueError as exc:
-        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+        return JSONResponse(
+            make_error_payload(str(exc), code="VALIDATION_ERROR", trace_id=req_trace_id),
+            status_code=400,
+        )
 
     ingress = _get_main_session_ingress(c)
     if ctx["message_type"] == "system_activation":
         reminder_text = str(ctx.get("reminder_text") or "").strip()
         if not reminder_text:
             return JSONResponse(
-                {"ok": False, "error": "Missing required field: reminder_text"},
+                make_error_payload("Missing required field: reminder_text", code="MISSING_FIELD", trace_id=req_trace_id),
                 status_code=400,
             )
         ingress_id = await ingress.submit_system_activation(
@@ -160,13 +187,13 @@ async def agent_ingress(request: Request) -> StreamingResponse | JSONResponse:
         expected_session = f"main:{device_id}" if device_id else ""
         if not device_id or ctx.get("session_key") != expected_session:
             return JSONResponse(
-                {"ok": False, "error": "Invalid hardware device/session context"},
+                make_error_payload("Invalid hardware device/session context", code="INVALID_DEVICE_CONTEXT", trace_id=req_trace_id),
                 status_code=400,
             )
         ownership = await c.hardware_ownership_repo.resolve_active(device_id)
         if ownership is None:
             return JSONResponse(
-                {"ok": False, "error": "No active user binding for hardware device"},
+                make_error_payload("No active user binding for hardware device", code="DEVICE_UNBOUND", trace_id=req_trace_id),
                 status_code=409,
             )
         # Server-side binding is authoritative.  Caller-provided user fields
@@ -177,10 +204,13 @@ async def agent_ingress(request: Request) -> StreamingResponse | JSONResponse:
 
     message = ctx["message"]
     if not message and not ctx["media"]:
-        return JSONResponse({"ok": False, "error": "Missing required field: message"}, status_code=400)
+        return JSONResponse(
+            make_error_payload("Missing required field: message", code="MISSING_FIELD", trace_id=req_trace_id),
+            status_code=400,
+        )
     if ctx.get("delivery_mode") != "sse":
         return JSONResponse(
-            {"ok": False, "error": "Only delivery.mode=sse is supported for user_message in V0.1"},
+            make_error_payload("Only delivery.mode=sse is supported for user_message in V0.1", code="UNSUPPORTED_DELIVERY_MODE", trace_id=req_trace_id),
             status_code=400,
         )
 
@@ -200,6 +230,15 @@ async def agent_ingress(request: Request) -> StreamingResponse | JSONResponse:
         binding_id=ctx.get("binding_id"),
     )
 
+    if request.headers.get("X-Loadtest-Mock-LLM") == "1" and not str(ctx["message"]).startswith("[LOADTEST_MOCK_LLM]"):
+        ctx["message"] = f"[LOADTEST_MOCK_LLM] {ctx['message']}"
+        message = ctx["message"]
+
+    sse_headers = {
+        **_SSE_HEADERS,
+        "X-Mojing-Sticky-Key": f"{ctx['tenant_key']}:{ctx['session_key']}",
+    }
+
     delivery_format = str(ctx.get("delivery_format") or "mojing")
     if ctx.get("prompt_surface") == "device" and await request.is_disconnected():
         return JSONResponse(
@@ -210,7 +249,7 @@ async def agent_ingress(request: Request) -> StreamingResponse | JSONResponse:
         return await submit_openai_compatible_user_ingress(
             ingress,
             ctx,
-            sse_headers=_SSE_HEADERS,
+            sse_headers=sse_headers,
         )
     if delivery_format not in {"mojing", "mojing_sse"}:
         return JSONResponse(
@@ -220,5 +259,295 @@ async def agent_ingress(request: Request) -> StreamingResponse | JSONResponse:
     return await submit_mojing_user_ingress(
         ingress,
         ctx,
-        sse_headers=_SSE_HEADERS,
+        sse_headers=sse_headers,
     )
+
+
+async def _fetch_session_messages_history(
+    c,
+    session_id: str,
+    limit: int = 50,
+    *,
+    tenant_key: str | None = None,
+) -> list[dict]:
+    db = getattr(c, "agent_pg_db", None) or getattr(getattr(c, "session_repo", None), "_db", None)
+    if db is None:
+        return []
+
+    clean_id = str(session_id or "local_main_session").strip()
+    if clean_id.startswith("main:"):
+        k1 = clean_id
+        k2 = clean_id.removeprefix("main:")
+    else:
+        k1 = f"main:{clean_id}"
+        k2 = clean_id
+
+    clean_tenant = str(tenant_key or "").strip()
+
+    try:
+        async with db.acquire() as conn:
+            if clean_tenant:
+                rows = await conn.fetch(
+                    """
+                    SELECT message_id, seq, role, message_type, text_content, message_json, created_at
+                    FROM (
+                        SELECT message_id, seq, role, message_type, text_content, message_json, created_at
+                        FROM agent.agent_messages
+                        WHERE session_id IN ($1, $2)
+                          AND role IN ('user', 'assistant')
+                          AND (tenant_key = $4 OR owner_user_id::text = $4 OR user_id = $4)
+                          AND deleted = false
+                        ORDER BY seq DESC, created_at DESC
+                        LIMIT $3
+                    ) sub
+                    ORDER BY seq ASC, created_at ASC
+                    """,
+                    k1,
+                    k2,
+                    limit,
+                    clean_tenant,
+                )
+            else:
+                rows = await conn.fetch(
+                    """
+                    SELECT message_id, seq, role, message_type, text_content, message_json, created_at
+                    FROM (
+                        SELECT message_id, seq, role, message_type, text_content, message_json, created_at
+                        FROM agent.agent_messages
+                        WHERE session_id IN ($1, $2)
+                          AND role IN ('user', 'assistant')
+                          AND deleted = false
+                        ORDER BY seq DESC, created_at DESC
+                        LIMIT $3
+                    ) sub
+                    ORDER BY seq ASC, created_at ASC
+                    """,
+                    k1,
+                    k2,
+                    limit,
+                )
+            items = []
+            for r in rows:
+                role = r["role"]
+                sender_type = "user" if role == "user" else "assistant"
+                content = (r["text_content"] or "").strip()
+                image_url = ""
+                message_type = r["message_type"] or "text"
+
+                raw_json = r["message_json"]
+                if raw_json:
+                    try:
+                        msg_data = json.loads(raw_json) if isinstance(raw_json, str) else raw_json
+                        if isinstance(msg_data, dict):
+                            c_val = msg_data.get("content")
+                            if isinstance(c_val, list):
+                                for part in c_val:
+                                    if isinstance(part, dict):
+                                        if part.get("type") == "image_url":
+                                            img_info = part.get("image_url", {})
+                                            image_url = img_info.get("url", "")
+                                            message_type = "image"
+                                        elif part.get("type") == "text" and not content:
+                                            content = part.get("text", "").strip()
+                            elif isinstance(c_val, str) and not content:
+                                content = c_val.strip()
+                    except Exception as exc:
+                        logger.debug("Failed to extract message content part: {}", exc)
+
+                if not content and image_url:
+                    content = "[图片]"
+                if not content and not image_url:
+                    continue
+
+                created_iso = r["created_at"].isoformat() if r["created_at"] else ""
+                items.append({
+                    "messageId": r["message_id"] or f"msg-{len(items)}",
+                    "senderType": sender_type,
+                    "messageType": message_type,
+                    "content": content,
+                    "imageUrl": image_url,
+                    "sendTime": created_iso,
+                })
+            return items
+    except Exception as exc:
+        logger.warning("Failed to fetch session messages history: {}", exc)
+        return []
+
+
+@router.get("/agent/history", response_model=None)
+async def get_agent_history(
+    request: Request,
+    session_id: str = "local_main_session",
+    session_key: str | None = None,
+    tenant_key: str | None = None,
+    limit: int = 50,
+) -> JSONResponse:
+    """Retrieve stored user/assistant message history for a session from PostgreSQL."""
+    sid = session_key or session_id
+    tk = tenant_key or request.headers.get("X-Tenant-Key")
+    items = await _fetch_session_messages_history(_get_container(request), sid, limit, tenant_key=tk)
+    return JSONResponse({
+        "code": 0,
+        "data": {
+            "total": len(items),
+            "list": items,
+        },
+    })
+
+
+@router.get("/mojing/chat/sessions/{session_id}/messages", response_model=None)
+async def get_mojing_session_messages(
+    request: Request,
+    session_id: str,
+    tenant_key: str | None = None,
+    limit: int = 50,
+) -> JSONResponse:
+    """Compatibility route with frontend HotGo contract for session history."""
+    tk = tenant_key or request.headers.get("X-Tenant-Key")
+    items = await _fetch_session_messages_history(_get_container(request), session_id, limit, tenant_key=tk)
+    return JSONResponse({
+        "code": 0,
+        "data": {
+            "total": len(items),
+            "list": items,
+        },
+    })
+
+
+@router.post("/agent/sessions/{session_id}/boundary", response_model=None)
+@router.post("/agent/boundary", response_model=None)
+async def record_session_boundary(
+    request: Request,
+    session_id: str | None = None,
+) -> JSONResponse:
+    """在现有会话中记录上下文截断边界（推进 last_consolidated_seq）。
+
+    保证：
+    1. 历史记录在 Postgres agent.agent_messages 中 100% 留存，上滑随时可查；
+    2. 仅清空下一轮送进大模型 Prompt 的短期闲聊上下文；
+    3. 硬件魔镜会话 (main:{设备ID}) 绝对不受影响；
+    4. 长期事实、肤质画像、护肤柜与正在执行的 Kafka 异步任务完全隔离，纹丝不动。
+    """
+    c = _get_container(request)
+    parsed_boundary = SessionBoundaryPayload()
+    try:
+        raw_body = await request.json()
+        if isinstance(raw_body, dict):
+            parsed_boundary = SessionBoundaryPayload.model_validate(raw_body)
+    except Exception as exc:
+        logger.debug("Session boundary body parse or validation note: {}", exc)
+
+    target_session = (
+        session_id
+        or parsed_boundary.session_id
+        or parsed_boundary.session_key
+        or "local_main_session"
+    )
+    clean_id = str(target_session).strip()
+    k1 = clean_id if clean_id.startswith("main:") else f"main:{clean_id}"
+    k2 = clean_id.removeprefix("main:")
+    tenant_key = str(
+        parsed_boundary.tenant_key
+        or request.headers.get("X-Tenant-Key")
+        or "local_user"
+    ).strip()
+
+    db = getattr(c, "agent_pg_db", None) or getattr(getattr(c, "session_repo", None), "_db", None)
+    boundary_seq = 0
+    if db is not None:
+        try:
+            async with db.acquire() as conn:
+                row = await conn.fetchrow(
+                    """
+                    SELECT COALESCE(MAX(seq) + 1, 0) AS next_seq
+                    FROM agent.agent_messages
+                    WHERE session_id IN ($1, $2)
+                      AND deleted = false
+                    """,
+                    k1,
+                    k2,
+                )
+                boundary_seq = int(row["next_seq"] or 0)
+                # 同时对原 key (手机会话 clean_id) 与规范化 key (main:clean_id) 记录边界指针
+                # 确保无论下游以何种前缀重新加载会话，last_consolidated_seq 均能生效！
+                for target_key in {clean_id, k1}:
+                    await conn.execute(
+                        """
+                        INSERT INTO agent.agent_sessions
+                            (session_id, user_id, tenant_key, session_type, is_primary,
+                             last_consolidated_seq, created_at, updated_at, deleted)
+                        VALUES ($1, $2, $2, 'main', true, $3, now(), now(), false)
+                        ON CONFLICT (session_id) DO UPDATE SET
+                            last_consolidated_seq = EXCLUDED.last_consolidated_seq,
+                            updated_at = now(),
+                            deleted = false
+                        """,
+                        target_key,
+                        tenant_key,
+                        boundary_seq,
+                    )
+        except Exception as exc:
+            logger.warning("record_session_boundary db error: {}", exc)
+
+    # 清空内存中当前会话的临时工作区 loop.messages
+    sessions_store = getattr(c, "sessions", None)
+    if sessions_store is not None:
+        for key in {clean_id, k1, k2}:
+            loop = getattr(sessions_store, "_sessions", {}).get(key)
+            if loop is not None:
+                loop.history_offset = loop.absolute_message_count
+                loop.messages.clear()
+                loop.consolidated_from = 0
+                logger.info("Session {} in-memory loop messages cleared to boundary seq {}", key, boundary_seq)
+
+    return JSONResponse({
+        "code": 0,
+        "ok": True,
+        "session_id": clean_id,
+        "boundary_seq": boundary_seq,
+        "message": "已成功记录上下文截断边界，上一轮对话已收拢归档",
+    })
+
+
+@router.post("/chat/sessions/{session_id}/abort")
+@router.post("/agent/sessions/{session_id}/abort")
+async def abort_session(session_id: str, request: Request) -> JSONResponse:
+    """Trigger cross-pod streaming abort for an active session generation."""
+    c = _get_container(request)
+    session_guard = getattr(c, "session_guard", None)
+    clean_id = session_id.removeprefix("main:").removeprefix("skin_diary:").removeprefix("deep_report:")
+    candidate_keys = {
+        session_id,
+        clean_id,
+        f"main:{clean_id}",
+        f"skin_diary:{clean_id}",
+        f"deep_report:{clean_id}",
+    }
+
+    # 1. 跨 Pod 广播：写入 Redis abort 标志，主会话与子会话（skin_diary/deep_report）在当前 Pod 或任意 Pod 立刻检测并中断
+    if session_guard is not None:
+        for sk in candidate_keys:
+            await session_guard.trigger_abort(sk)
+
+    # 2. 本地内存中断：若当前进程正承载该主会话或子会话，直接中断其 ReactLoop 与 interrupt_event
+    sessions_store = getattr(c, "sessions", None)
+    if sessions_store is not None:
+        for sk in candidate_keys:
+            loop = getattr(sessions_store, "_sessions", {}).get(sk)
+            if loop is not None and hasattr(loop, "interrupt"):
+                loop.interrupt()
+
+    subagent_store = getattr(c, "subagent_store", None)
+    if subagent_store is not None and hasattr(subagent_store, "interrupt"):
+        for sk in candidate_keys:
+            subagent_store.interrupt(sk)
+
+    logger.info("Session abort triggered across cluster for session_id={} keys={}", session_id, sorted(candidate_keys))
+    return JSONResponse({
+        "code": 0,
+        "ok": True,
+        "session_id": session_id,
+        "message": "已成功向集群下发流式打断信号",
+    })
+
+

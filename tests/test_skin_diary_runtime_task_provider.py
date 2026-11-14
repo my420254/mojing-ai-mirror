@@ -102,7 +102,7 @@ class SkinDiaryRuntimeTaskProviderTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("已使用过肌肤日记", packets[0].content)
         self.assertIn("skin_diary.offer_refresh", packets[0].content)
         self.assertIn("先回应用户当前问题", packets[0].content)
-        self.assertIn("只有用户明确同意或主动要求更新", packets[0].content)
+        self.assertIn("本次新肤况同步成功后，系统会自动生成肌肤日记", packets[0].content)
 
     async def test_does_not_emit_when_image_completion_event_is_already_consumed(self) -> None:
         completion_repo = _CompletionEventRepo(event=None)

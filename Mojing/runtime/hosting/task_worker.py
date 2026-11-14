@@ -39,7 +39,7 @@ from simpleclaw.runtime.task_protocol import (
     make_consumer_name,
 )
 from simpleclaw.runtime.task_queue import InMemoryTaskQueue, RedisTaskQueue
-from simpleclaw.runtime.scope_lock import ScopeLockRegistry
+from simpleclaw.runtime.scope_lock import ScopeLockRegistry, ScopeLockTimeout
 from simpleclaw.runtime.task_state import TaskStateStore
 
 TaskExecutor = Callable[[TaskEnvelope], Awaitable[TaskExecutionResult | None]]
@@ -124,8 +124,17 @@ class TaskWorker:
                 "TaskWorker waiting scope lock: stream={} type={} task_id={} scope_key={}",
                 self._stream, task.task_type, task.task_id, task.scope_key,
             )
-            async with self._scope_locks.hold(task.scope_key):
-                await self._run_task(msg, task, executor)
+            try:
+                async with self._scope_locks.hold(task.scope_key):
+                    await self._run_task(msg, task, executor)
+            except ScopeLockTimeout as exc:
+                logger.warning(
+                    "TaskWorker deferred without burning an attempt: type={} task_id={} err={}",
+                    task.task_type,
+                    task.task_id,
+                    exc,
+                )
+                await self._requeue_without_attempt(msg, task)
             return
 
         await self._run_task(msg, task, executor)
@@ -135,6 +144,24 @@ class TaskWorker:
             await self._ack(msg)
             return
         await self._mark_running(task)
+
+        link_token = None
+        try:
+            from Mojing.api.request_link import RequestLink, bind as bind_request_link, reset as reset_request_link
+            meta = getattr(task, "metadata", None) or {}
+            trace_id = str(getattr(task, "trace_id", "") or meta.get("trace_id") or "").strip()
+            user_id = str(getattr(task, "tenant_key", "") or "").strip()
+            if trace_id or user_id:
+                link_token = bind_request_link(
+                    RequestLink(
+                        trace_id=trace_id,
+                        user_id=user_id,
+                        method="WORKER",
+                        path=f"task/{task.task_type}",
+                    )
+                )
+        except Exception:
+            link_token = None
 
         try:
             result = await executor(task)
@@ -162,6 +189,12 @@ class TaskWorker:
             )
         except Exception as exc:
             await self._handle_failure(msg, exc)
+        finally:
+            if link_token is not None:
+                try:
+                    reset_request_link(link_token)
+                except Exception:
+                    pass
 
     async def _was_cancelled(self, task: TaskEnvelope) -> bool:
         get = getattr(self._task_state_store, "get", None)
@@ -176,6 +209,28 @@ class TaskWorker:
         except Exception as exc:
             logger.warning("TaskWorker.ack failed: {}", exc)
 
+    async def _requeue_without_attempt(self, msg, task: TaskEnvelope) -> None:
+        """Put the same attempt back on the queue after a lock miss. Do not count a failure."""
+        retry = TaskEnvelope(
+            task_type=task.task_type,
+            payload=task.payload,
+            stream=task.stream,
+            tenant_key=task.tenant_key,
+            session_key=task.session_key,
+            scope_key=task.scope_key,
+            trace_id=task.trace_id,
+            task_id=task.task_id,
+            attempt=task.attempt,
+            max_attempts=task.max_attempts,
+            service_role=task.service_role,
+        )
+        try:
+            await self._queue.enqueue(retry)
+        except Exception as exc:
+            logger.error("TaskWorker lock-miss requeue failed: task_id={} err={}", task.task_id, exc)
+            return
+        await self._ack(msg)
+
     async def _handle_failure(self, msg, exc: Exception) -> None:
         task = msg.task
         if await self._was_cancelled(task):
@@ -189,7 +244,6 @@ class TaskWorker:
         )
 
         await self._mark_failed(task, error_text)
-        await self._ack(msg)   # 先 ack，避免永久卡住
 
         if next_attempt < task.max_attempts:
             # 重新入队，attempt +1
@@ -208,6 +262,7 @@ class TaskWorker:
             )
             try:
                 queue_id = await self._queue.enqueue(retry)
+                await self._ack(msg)
                 if self._task_state_store is not None:
                     await self._task_state_store.record_queued(
                         retry,
@@ -239,6 +294,7 @@ class TaskWorker:
             )
             try:
                 await self._queue.enqueue(dead)
+                await self._ack(msg)
                 logger.error(
                     "TaskWorker dead-letter: type={} task_id={} error={}",
                     task.task_type, task.task_id, exc,

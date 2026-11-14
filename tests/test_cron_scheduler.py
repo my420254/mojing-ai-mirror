@@ -34,6 +34,15 @@ class _Sessions:
     pass
 
 
+class _RuntimeTaskRepo:
+    def __init__(self) -> None:
+        self.fail_stale_calls: list[int] = []
+
+    async def fail_stale_tasks(self, *, max_age_s: int) -> int:
+        self.fail_stale_calls.append(max_age_s)
+        return 2
+
+
 class _ActivationService:
     def __init__(self, *, fail: bool = False) -> None:
         self.fail = fail
@@ -87,4 +96,17 @@ class CronSchedulerTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(repo.released, [])
         self.assertNotIn("main:tenant-1", scheduler._running_sessions)
+
+    async def test_tick_reaps_stale_runtime_tasks(self) -> None:
+        repo = _Repo()
+        runtime_task_repo = _RuntimeTaskRepo()
+        scheduler = CronScheduler(
+            repo,
+            _Sessions(),
+            runtime_task_repo=runtime_task_repo,
+        )
+
+        await scheduler._tick()
+
+        self.assertEqual(runtime_task_repo.fail_stale_calls, [scheduler.STALE_RUNNING_TTL_S])
 

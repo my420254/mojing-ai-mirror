@@ -343,6 +343,39 @@ def _normalize_task(value: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def make_task_fallback_card(
+    *,
+    card_id: str,
+    task_id: str,
+    title: str = "服务响应遇到一点小状况",
+    body: str = "大模型或三方服务响应稍慢，您可以点击重新尝试，或稍后向我提问。",
+    source_kind: str = "system",
+) -> dict[str, Any]:
+    """生成标准化任务异常/兜底决策卡片 (提供重试与忽略选项)。"""
+    return decision_card(
+        card_id=card_id,
+        source_kind=source_kind,
+        title=title,
+        body=body,
+        options=[
+            {
+                "option_id": "retry",
+                "label": "重新尝试",
+                "action_type": "retry",
+                "send_text": "重试刚才的问题",
+                "payload": {"task_id": task_id, "action": "retry"},
+            },
+            {
+                "option_id": "dismiss",
+                "label": "暂不处理",
+                "action_type": "dismiss",
+                "send_text": "知道了",
+                "payload": {"task_id": task_id, "action": "dismiss"},
+            },
+        ],
+    )
+
+
 def _normalize_result(value: dict[str, Any]) -> dict[str, Any]:
     result_id = str(value.get("result_id") or "").strip()
     content_id = str(value.get("content_id") or "").strip()
@@ -358,5 +391,6 @@ def _normalize_result(value: dict[str, Any]) -> dict[str, Any]:
 __all__ = [
     "CARD_SCHEMA_VERSION", "CARD_KINDS", "CARD_VARIANTS", "normalize_card",
     "task_card", "result_card", "decision_card", "info_card", "async_status_card",
+    "make_task_fallback_card",
     "apply_selection",
 ]

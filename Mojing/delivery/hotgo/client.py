@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from Mojing.api.request_link import format_traceparent
 from Mojing.delivery.hotgo.contract import (
     build_hotgo_message_payload,
     parse_hotgo_message_response,
@@ -45,6 +46,11 @@ class HotGoAgentMessageClient:
             "Authorization": f"Bearer {self._token}",
             "Content-Type": "application/json",
         }
+        if request.trace_id:
+            headers["X-Trace-Id"] = request.trace_id
+            tp = format_traceparent(request.trace_id)
+            if tp:
+                headers["traceparent"] = tp
         async with httpx.AsyncClient(**client_kwargs) as client:
             response = await client.post(
                 f"{self._base_url}/internal/agent/chat-messages",

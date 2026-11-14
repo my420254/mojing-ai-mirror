@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import unittest
+from datetime import datetime, timedelta, timezone
 
 from Mojing.tools.runtime_status import CheckRuntimeStatusTool
 
@@ -12,6 +13,11 @@ class _RuntimeTaskRepo:
         self.recent = recent or []
         self.by_scope = by_scope or {}
         self.by_source_task_id = by_source_task_id or {}
+        self.failed: list[str] = []
+
+    async def mark_failed(self, task_id: str, error: str, **_) -> None:
+        del error
+        self.failed.append(task_id)
 
     async def find_latest_task_for(self, *, tenant_key: str, task_type: str):
         del tenant_key
@@ -53,7 +59,7 @@ class RuntimeStatusToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("肌肤日记", tool.description)
         self.assertEqual(
             tool.validate_params({"target": "skin_diary"}),
-            ["target must be one of image_analysis/deep_report/all_recent"],
+            ["target must be one of image_analysis/cabinet_product_research/deep_report/all_recent"],
         )
 
     async def test_schema_includes_skin_diary_by_default(self) -> None:
@@ -92,7 +98,7 @@ class RuntimeStatusToolTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("深度报告", tool.description)
         self.assertEqual(
             tool.validate_params({"target": "deep_report"}),
-            ["target must be one of image_analysis/skin_diary/all_recent"],
+            ["target must be one of image_analysis/cabinet_product_research/skin_diary/all_recent"],
         )
 
     async def test_execute_rejects_deep_report_when_disabled(self) -> None:
@@ -296,8 +302,48 @@ class RuntimeStatusToolTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(payload["status"], "failed")
         self.assertEqual(payload["user_visible_summary"], "刚刚这次深度报告生成没有成功，没有拿到结果。")
-        self.assertIn("重新生成一次", payload["model_guidance"])
+        self.assertIn("deep_report_chat", payload["model_guidance"])
+        self.assertIn("不要先问用户要不要", payload["model_guidance"])
         self.assertIn("不要编造报告内容", payload["model_guidance"])
+
+    async def test_deep_report_unaccepted_wait_external_is_expired_and_retried(self) -> None:
+        stale = (datetime.now(timezone.utc) - timedelta(minutes=30)).strftime("%Y-%m-%d %H:%M:%S")
+        repo = _RuntimeTaskRepo(
+            by_type={
+                "deep_research": {
+                    "task_id": "deep-1",
+                    "task_type": "deep_research",
+                    "status": "wait_external",
+                    "updated_at": stale,
+                    "output": {},
+                }
+            }
+        )
+        tool = CheckRuntimeStatusTool(runtime_task_repo=repo)
+        tool.set_context(tenant_key="tenant-1", session_key="main:tenant-1")
+
+        result = await tool.execute(target="deep_report")
+        payload = json.loads(result.content)
+
+        self.assertEqual(repo.failed, ["deep-1"])
+        self.assertEqual(payload["status"], "failed")
+        self.assertIn("DEEP_RESEARCH_NOT_ACCEPTED", payload["latest_task"]["last_error"])
+        self.assertIn("deep_report_chat", payload["model_guidance"])
+
+    async def test_deep_report_stops_auto_retry_after_repeated_failures(self) -> None:
+        just_now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        failed = {"task_type": "deep_research", "status": "failed", "completed_at": just_now}
+        repo = _RuntimeTaskRepo(by_type={"deep_research": failed}, recent=[failed, dict(failed)])
+        tool = CheckRuntimeStatusTool(runtime_task_repo=repo)
+        tool.set_context(tenant_key="tenant-1", session_key="main:tenant-1")
+
+        result = await tool.execute(target="deep_report")
+        payload = json.loads(result.content)
+
+        self.assertEqual(payload["status"], "failed")
+        self.assertIn("暂时不可用", payload["model_guidance"])
+        self.assertIn("不要再重新生成", payload["model_guidance"])
+        self.assertNotIn("deep_report_chat", payload["model_guidance"])
 
     async def test_skin_diary_failed(self) -> None:
         tool = CheckRuntimeStatusTool(

@@ -1,7 +1,7 @@
 """RuntimeTask 状态存储协议与默认内存实现。
 
-框架层只定义状态事实协议，不规定业务表。生产业务可以用 MySQL、
-Postgres、Redis、日志系统等实现 RuntimeTaskStore；默认内存实现仅用于
+框架层只定义状态事实协议，不规定业务表。生产业务可以用 Postgres、
+Redis、日志系统等实现 RuntimeTaskStore；默认内存实现仅用于
 本地开发和 smoke test，进程退出即丢失。
 """
 
@@ -375,6 +375,80 @@ class InMemoryRuntimeTaskStore:
         async with self._lock:
             return list(self._evidence.get(str(task_id or "").strip(), []))
 
+    async def claim_outbox_task(
+        self,
+        *,
+        claimed_by: str,
+        task_id: str | None = None,
+        min_queued_age_s: float = 5.0,
+        min_sending_age_s: float = 60.0,
+        task_types: tuple[str, ...] | list[str] | set[str] = (
+            "deep_research",
+            "image_analysis",
+            "skin_diary_generation",
+            "cabinet_product_research",
+        ),
+    ) -> dict[str, Any] | None:
+        """内存版原子认领任务模拟，逻辑与 PostgreSQL FOR UPDATE SKIP LOCKED 严格等价"""
+        import time
+        now_ts = time.time()
+        target_types = set(task_types)
+        async with self._lock:
+            candidates: list[RuntimeTaskRecord] = []
+            for r in self._tasks.values():
+                if r.task_type not in target_types:
+                    continue
+                attempt = getattr(r, "attempt", 1)
+                max_attempts = getattr(r, "max_attempts", 3)
+                if attempt >= max_attempts:
+                    continue
+                if task_id:
+                    if r.task_id == task_id and r.status == "queued":
+                        candidates.append(r)
+                        break
+                else:
+                    up_ts = r.updated_at_ms / 1000.0
+                    if r.status == "queued" and (now_ts - up_ts) >= min_queued_age_s:
+                        candidates.append(r)
+                    elif r.status == "sending" and (now_ts - up_ts) >= min_sending_age_s:
+                        candidates.append(r)
+            if not candidates:
+                return None
+            candidates.sort(key=lambda x: x.created_at_ms)
+            chosen = candidates[0]
+            new_attempt = chosen.attempt + 1
+            updated = _update_record(
+                chosen,
+                status="sending",
+                attempt=new_attempt,
+                claimed_by=claimed_by,
+            )
+            self._tasks[updated.task_id] = updated
+            res = updated.to_dict()
+            res["payload_json"] = res.pop("input_json", {})
+            return res
+
+    async def revert_to_queued(
+        self,
+        task: TaskEnvelope | str,
+        *,
+        error: str = "",
+    ) -> RuntimeTaskRecord | None:
+        """内存版将发送失败的任务回滚为 queued 状态"""
+        task_id = task.task_id if isinstance(task, TaskEnvelope) else str(task)
+        async with self._lock:
+            record = self._tasks.get(task_id)
+            if record and record.status == "sending":
+                updated = _update_record(
+                    record,
+                    status="queued",
+                    error=error or None,
+                    claimed_by=None,
+                )
+                self._tasks[task_id] = updated
+                return updated
+            return record
+
     def _ensure_record(self, task: TaskEnvelope | str) -> RuntimeTaskRecord:
         if isinstance(task, TaskEnvelope):
             existing = self._tasks.get(task.task_id)
@@ -415,6 +489,9 @@ class InMemoryRuntimeTaskStore:
 TaskStateStore = RuntimeTaskStore
 
 
+_UNSET = object()
+
+
 def _update_record(
     record: RuntimeTaskRecord,
     *,
@@ -426,6 +503,8 @@ def _update_record(
     business_ref_id: str | None = None,
     summary: str | None = None,
     error: str | None = None,
+    attempt: int | None = None,
+    claimed_by: Any = _UNSET,
     output_json: dict[str, Any] | None = None,
 ) -> RuntimeTaskRecord:
     return replace(
@@ -438,6 +517,8 @@ def _update_record(
         business_ref_id=business_ref_id or record.business_ref_id,
         summary=summary if summary is not None else record.summary,
         error=error,
+        attempt=attempt if attempt is not None else record.attempt,
+        claimed_by=claimed_by if claimed_by is not _UNSET else record.claimed_by,
         output_json=output_json if output_json is not None else record.output_json,
         updated_at_ms=_now_ms(),
     )

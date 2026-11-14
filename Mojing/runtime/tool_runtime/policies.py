@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from simpleclaw.tools.base import ToolResult
+from loguru import logger
 from Mojing.harness.readiness.base import ACTIVE_STATUSES, normalize_status
 from Mojing.runtime.tool_runtime.results import tool_deduped
 from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
@@ -21,6 +22,7 @@ async def time_window_dedupe(
     estimated_total_min: int,
     in_progress_focus: Callable[[int, int], str],
     card_for_latest: Callable[[dict[str, Any]], dict[str, Any] | None] | None = None,
+    same_request: Callable[[dict[str, Any]], bool] | None = None,
 ) -> ToolResult | None:
     """触发型工具的 active-task dedupe 策略。
 
@@ -42,6 +44,8 @@ async def time_window_dedupe(
     task_status = normalize_status(latest.get("status"))
     if task_status not in ACTIVE_STATUSES:
         return None
+    if same_request is not None and not same_request(latest):
+        return None
 
     created_at = latest.get("created_at")
     if isinstance(created_at, str):
@@ -51,8 +55,19 @@ async def time_window_dedupe(
             created_at = None
     elapsed_min = 0
     if isinstance(created_at, datetime):
-        elapsed_s = max(0, (datetime.utcnow() - created_at).total_seconds())
+        now = datetime.now(timezone.utc) if created_at.tzinfo is not None else datetime.now(timezone.utc).replace(tzinfo=None)
+        elapsed_s = max(0.0, (now - created_at).total_seconds())
         if elapsed_s >= int(dedupe_window_s):
+            task_id = str(latest.get("task_id") or "").strip()
+            if task_id and hasattr(runtime_task_repo, "mark_failed"):
+                try:
+                    await runtime_task_repo.mark_failed(
+                        task_id,
+                        error=f"TIMEOUT: 任务超时（已等待 {int(elapsed_s)} 秒，超过阈值 {int(dedupe_window_s)} 秒）",
+                        summary="任务已超时",
+                    )
+                except Exception as exc:
+                    logger.warning("time_window_dedupe auto-fail stale task failed: {}", exc)
             return None
         elapsed_min = max(1, int(elapsed_s // 60))
     remaining_min = max(0, int(estimated_total_min) - elapsed_min) if elapsed_min else 0

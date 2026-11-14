@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
 from Mojing.harness.readiness.base import (
@@ -9,6 +10,7 @@ from Mojing.harness.readiness.base import (
     CapabilityDecision,
     is_after,
     normalize_status,
+    parse_time,
     status_of,
     stringify_time,
 )
@@ -23,6 +25,33 @@ if TYPE_CHECKING:
 
 
 _REPORT_READY_IMAGE_PHASE = "ready"
+_UNACCEPTED_GRACE = timedelta(minutes=10)
+DEEP_RESEARCH_NOT_ACCEPTED = "DEEP_RESEARCH_NOT_ACCEPTED"
+
+
+async def expire_unaccepted_deep_task(
+    runtime_task_repo: "RuntimeTaskRepository | None",
+    task: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    """Mark a deep research task failed when the external service never accepted it.
+
+    Once the service sends accepted or progress it owns the outcome, so only
+    tasks without any deepResearch output past the grace period are expired.
+    """
+    if runtime_task_repo is None or not task or status_of(task) != "wait_external":
+        return task
+    output = task.get("output")
+    if isinstance(output, dict) and output.get("deepResearch"):
+        return task
+    waiting_since = parse_time(task.get("updated_at") or task.get("created_at"))
+    if waiting_since is None or datetime.now(timezone.utc) - waiting_since < _UNACCEPTED_GRACE:
+        return task
+    task_id = str(task.get("task_id") or "").strip()
+    if not task_id:
+        return task
+    error = f"{DEEP_RESEARCH_NOT_ACCEPTED}: external service never accepted the request"
+    await runtime_task_repo.mark_failed(task_id, error, summary="deep research not accepted")
+    return {**task, "status": "failed", "last_error": error}
 
 
 class DeepReportReadiness:
@@ -89,6 +118,7 @@ class DeepReportReadiness:
         facts["latest_image_status"] = image_phase
 
         deep_task = await self._latest_task(tenant_key, MojingTaskType.DEEP_RESEARCH)
+        deep_task = await expire_unaccepted_deep_task(self._runtime_task_repo, deep_task)
         deep_status = status_of(deep_task)
         facts["deep_report_task_status"] = deep_status
         facts["deep_report_task_id"] = deep_task.get("task_id") if deep_task else None

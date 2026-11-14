@@ -72,6 +72,9 @@ class UpsertMemoryEntryTool(Tool):
     ) -> ToolResult:
         mt = str(memory_type or "chitchat").strip() or "chitchat"
         source_text = str(source or self._default_source or "main").strip() or "main"
+        topic_text = str(topic or "").strip()
+        if mt == "record" or topic_text.startswith(("product_model:", "product_mention:", "cabinet:", "product_id:")):
+            return json_result({"ok": False, "error": "exact product records are not rewritten by dream"}, ok=False)
         # skin 免授权 apply 仅限 source='main'（主 agent 默认注入只读 source='main'），
         # 不放行 subagent ledger 派生的非 main source，避免写进主 agent 看不到的分区。
         skin_ok = mt == "skin" and self._skin_apply_allowed and source_text == "main"

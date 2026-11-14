@@ -11,10 +11,7 @@ from simpleclaw.harness.approval import InMemoryToolApprovalStore
 from simpleclaw.sdk.assembler import AgentTurnContext, DefaultAgentAssembler
 from simpleclaw.sdk.definition import AgentDefinition
 from simpleclaw.tools.base import Tool, ToolResult
-from simpleclaw.tools.builtin.edit import EditTool
-from simpleclaw.tools.builtin.exec import ExecTool
-from simpleclaw.tools.builtin.read import ReadTool
-from simpleclaw.tools.builtin.write import WriteTool
+from simpleclaw.tools.builtin.skill import LoadSkillTool, UnloadSkillTool
 from simpleclaw.tools.catalog import ToolAvailabilityState, ToolExposureState
 from simpleclaw.tools.registry import ToolRegistry
 from simpleclaw.tools.state import InMemoryToolStateStore
@@ -112,10 +109,8 @@ class _SourceAvailabilityPolicy:
 
 class ToolGovernanceTest(unittest.IsolatedAsyncioTestCase):
     async def test_builtin_tools_declare_risk_levels(self) -> None:
-        self.assertEqual(ReadTool().risk_level, "low")
-        self.assertEqual(WriteTool().risk_level, "high")
-        self.assertEqual(EditTool().risk_level, "high")
-        self.assertEqual(ExecTool().risk_level, "high")
+        self.assertEqual(LoadSkillTool().risk_level, "low")
+        self.assertEqual(UnloadSkillTool().risk_level, "low")
 
     async def test_hidden_deferred_tool_is_eligible_but_disabled_tool_is_not(self) -> None:
         exposure = ToolExposureState()

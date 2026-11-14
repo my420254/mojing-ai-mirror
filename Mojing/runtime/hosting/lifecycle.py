@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from typing import Any
 
 from loguru import logger
@@ -37,24 +38,33 @@ class ApplicationLifecycle:
             return
         if self._closed:
             raise RuntimeError("application lifecycle is already closed")
+        role = os.getenv("AGENT_ROLE", "all").strip().lower()
+        should_run_background = role in ("all", "worker")
+
         try:
             for publisher in self._mq_publishers:
                 publisher.start()
-            if self._cron_scheduler is not None:
+            if self._cron_scheduler is not None and should_run_background:
                 self._cron_scheduler.start()
-            self._worker_tasks.extend(
-                asyncio.create_task(item.worker.run(), name=item.name)
-                for item in self._workers.items
-            )
-            self._consumer_tasks.extend(
-                asyncio.create_task(consumer.run_forever(), name=f"kafka-{consumer.topic}")
-                for consumer in self._mq_consumers
-            )
+            if should_run_background:
+                for service in self._managed_services:
+                    start = getattr(service, "start", None)
+                    if callable(start):
+                        start()
+                self._worker_tasks.extend(
+                    asyncio.create_task(item.worker.run(), name=item.name)
+                    for item in self._workers.items
+                )
+                self._consumer_tasks.extend(
+                    asyncio.create_task(consumer.run_forever(), name=f"kafka-{consumer.topic}")
+                    for consumer in self._mq_consumers
+                )
             self._started = True
             logger.info(
-                "Application lifecycle started: workers={} mq_consumers={} mq_publishers={}",
-                len(self._workers.items),
-                len(self._mq_consumers),
+                "Application lifecycle started (role={}): workers={} mq_consumers={} mq_publishers={}",
+                role,
+                len(self._worker_tasks),
+                len(self._consumer_tasks),
                 len(self._mq_publishers),
             )
         except Exception:

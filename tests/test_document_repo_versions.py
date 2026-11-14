@@ -3,60 +3,17 @@
 from __future__ import annotations
 
 import unittest
+from typing import Any
 
-from Mojing.storage.document_repo import DocumentRepository, document_write_context
+from Mojing.storage.document_repo import DocumentRepository, document_write_context, _document_id
 
 
-class _Cursor:
-    def __init__(self, db: "_Database") -> None:
-        self._db = db
-        self._result = None
-
+class _Transaction:
     async def __aenter__(self):
         return self
 
     async def __aexit__(self, exc_type, exc, tb) -> None:
         return None
-
-    async def execute(self, sql: str, params: tuple) -> None:
-        normalized = " ".join(sql.split())
-        if normalized.startswith("SELECT doc_id, content_hash, version_no"):
-            tenant_key, doc_name = params
-            row = self._db.docs.get((tenant_key, doc_name))
-            self._result = None if row is None else (row["doc_id"], row["content_hash"], row["version_no"])
-            return
-        if normalized.startswith("INSERT INTO nb_tenant_documents"):
-            tenant_key, doc_type, doc_name, content, content_hash, version_no, _created_at, updated_at = params
-            key = (tenant_key, doc_name)
-            existing = self._db.docs.get(key)
-            doc_id = existing["doc_id"] if existing else self._db.next_doc_id
-            if existing is None:
-                self._db.next_doc_id += 1
-            self._db.docs[key] = {
-                "doc_id": doc_id,
-                "tenant_key": tenant_key,
-                "doc_type": doc_type,
-                "doc_name": doc_name,
-                "content": content,
-                "content_hash": content_hash,
-                "version_no": version_no,
-                "updated_at": updated_at,
-            }
-            self._result = None
-            return
-        if normalized.startswith("SELECT doc_id, version_no"):
-            tenant_key, doc_name = params
-            row = self._db.docs.get((tenant_key, doc_name))
-            self._result = None if row is None else (row["doc_id"], row["version_no"])
-            return
-        if normalized.startswith("INSERT INTO nb_tenant_document_versions"):
-            self._db.versions.append(params)
-            self._result = None
-            return
-        raise AssertionError(f"unexpected SQL: {normalized}")
-
-    async def fetchone(self):
-        return self._result
 
 
 class _Connection:
@@ -69,15 +26,44 @@ class _Connection:
     async def __aexit__(self, exc_type, exc, tb) -> None:
         return None
 
-    def cursor(self) -> _Cursor:
-        return _Cursor(self._db)
+    def transaction(self) -> _Transaction:
+        return _Transaction()
+
+    async def fetchrow(self, sql: str, *args: Any) -> dict[str, Any] | None:
+        if "agent.agent_documents" in sql:
+            document_id = args[0]
+            doc = self._db.docs.get(document_id)
+            if doc:
+                return {"version": doc["version"], "metadata_json": doc["metadata_json"]}
+            return None
+        return None
+
+    async def execute(self, sql: str, *args: Any) -> str:
+        if "agent.agent_documents" in sql:
+            document_id = args[0]
+            self._db.docs[document_id] = {
+                "document_id": document_id,
+                "tenant_key": args[1],
+                "doc_type": args[2],
+                "doc_name": args[3],
+                "content": args[4],
+                "version": args[5],
+                "source_task_id": args[6],
+                "metadata_json": args[7],
+            }
+            return "INSERT 1"
+        if "agent.agent_document_versions" in sql:
+            self._db.versions.append(args)
+            return "INSERT 1"
+        return ""
 
 
 class _Database:
+    dialect = "postgres"
+
     def __init__(self) -> None:
-        self.docs: dict[tuple[str, str], dict] = {}
-        self.versions: list[tuple] = []
-        self.next_doc_id = 1
+        self.docs: dict[str, dict[str, Any]] = {}
+        self.versions: list[tuple[Any, ...]] = []
 
     def acquire(self) -> _Connection:
         return _Connection(self)
@@ -99,14 +85,15 @@ class DocumentRepositoryVersionsTest(unittest.IsolatedAsyncioTestCase):
             await repo.set("tenant-1", "USER.md", "v1")
             await repo.set("tenant-1", "USER.md", "v2")
 
-        self.assertEqual(db.docs[("tenant-1", "USER.md")]["version_no"], 2)
+        doc_id = _document_id("tenant-1", "user", "USER.md")
+        self.assertEqual(db.docs[doc_id]["version"], 2)
         self.assertEqual(len(db.versions), 2)
-        self.assertEqual(db.versions[0][4], 1)
-        self.assertEqual(db.versions[1][4], 2)
-        self.assertEqual(db.versions[1][8], "postprocess")
-        self.assertEqual(db.versions[1][9], "task-1")
-        self.assertEqual(db.versions[1][10], "main:tenant-1")
-        self.assertEqual(db.versions[1][11], "trace-1")
+        self.assertEqual(db.versions[0][5], 1)
+        self.assertEqual(db.versions[1][5], 2)
+        self.assertEqual(db.versions[1][9], "postprocess")
+        self.assertEqual(db.versions[1][10], "task-1")
+        self.assertEqual(db.versions[1][11], "main:tenant-1")
+        self.assertEqual(db.versions[1][12], "trace-1")
 
 
 if __name__ == "__main__":

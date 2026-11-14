@@ -94,7 +94,7 @@ class SkinDiaryCompletionCoordinatorTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(request.business_ref_id, "content-1")
         self.assertEqual(journey_progression.skin_diary_generated, ["tenant-1"])
 
-    async def test_failed_marks_failed_and_enqueues_failure_activation(self) -> None:
+    async def test_first_failure_marks_failed_without_telling_the_user(self) -> None:
         runtime_repo = _RuntimeTaskRepo()
         activation_service = _ActivationService()
         coordinator = SkinDiaryCompletionCoordinator(
@@ -111,10 +111,7 @@ class SkinDiaryCompletionCoordinatorTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(runtime_repo.failed[0][0], "diary-task-1")
         self.assertEqual(runtime_repo.failed[0][1], "SKIN_DIARY_FAILED: model failed")
-        self.assertEqual(len(activation_service.requests), 1)
-        request = activation_service.requests[0]
-        self.assertEqual(request.activation_kind, "skin_diary_generation_failure")
-        self.assertEqual(request.task_id, "diary-task-1")
+        self.assertEqual(activation_service.requests, [])
 
 
 if __name__ == "__main__":

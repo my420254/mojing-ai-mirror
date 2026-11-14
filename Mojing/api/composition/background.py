@@ -37,6 +37,7 @@ from Mojing.runtime.executors import (
 )
 from Mojing.runtime.hosting import ApplicationLifecycle, WorkerSpec, build_task_workers
 from Mojing.runtime.kafka.wiring import attach_status_consumers
+from Mojing.runtime.outbox import OUTBOX_TASK_TYPES, OutboxDispatcher, OutboxPoller
 from Mojing.runtime.streams import MojingTaskStream
 from Mojing.subagent.dream import MojingDreamSubagentRunner
 
@@ -128,6 +129,7 @@ def build_background(
         cron_repo=infra.cron_repo,
         session_store=session_bundle.sessions,
         activation_service=activation_service,
+        runtime_task_repo=infra.runtime_task_repo,
     )
     postprocess_hook = PostprocessHook(llm=infra.hook_llm, document_repo=infra.document_repo)
     cold_path_hook = ColdPathHook(
@@ -177,20 +179,51 @@ def build_background(
 
     legacy_postprocess_executors = {**postprocess_executors, **obligation_extract_executors}
     submitters = infra.messaging.submitters
+
+    # 事务性发件箱（Transactional Outbox）：直接由各 Pod 抢单并投递 Kafka，不进入 Redis Stream
+    outbox_executors = {
+        "image_analysis": make_image_analysis_executor(
+            image_repo=infra.image_repo,
+            mq_submitter=submitters.skin_analysis,
+            skin_processor_service=infra.skin_profile_service,
+            runtime=infra.runtime,
+            runtime_task_repo=infra.runtime_task_repo,
+            activation_service=activation_service,
+        ),
+        "skin_diary_generation": make_skin_diary_generation_executor(
+            mq_submitter=submitters.skin_diary,
+            skin_diary_service=infra.skin_diary_service,
+            runtime_task_repo=infra.runtime_task_repo,
+            activation_service=activation_service,
+        ),
+        "cabinet_product_research": make_cabinet_product_research_executor(
+            mq_submitter=submitters.skincare_cabinet,
+            skincare_cabinet_service=infra.skincare_cabinet_service,
+            runtime_task_repo=infra.runtime_task_repo,
+        ),
+        "deep_research": make_deep_research_executor(
+            submitter=submitters.deep_research,
+            deep_research_service=infra.deep_research_service,
+            runtime_task_repo=infra.runtime_task_repo,
+            activation_service=activation_service,
+        ),
+    }
+    outbox_dispatcher = OutboxDispatcher(
+        repo=infra.runtime_task_repo,
+        executors=outbox_executors,
+        activation_service=activation_service,
+    )
+    # 注册 Fast-Path 快速直发回调到 RuntimeServices
+    infra.runtime.set_outbox_handler(
+        task_types=OUTBOX_TASK_TYPES,
+        fast_path=outbox_dispatcher.dispatch_fast_path,
+    )
+    outbox_poller = OutboxPoller(outbox_dispatcher)
+
+    # 内部工作队列（Redis Stream）：仅保留 Agent 内部执行的闭环工单
     worker_specs = [
         WorkerSpec("worker-postprocess", MojingTaskStream.POSTPROCESS, legacy_postprocess_executors),
         WorkerSpec("worker-obligation-extract", MojingTaskStream.OBLIGATION_EXTRACT, obligation_extract_executors),
-        WorkerSpec("worker-image-analysis", MojingTaskStream.IMAGE_ANALYSIS, {
-            "image_analysis": make_image_analysis_executor(
-                image_repo=infra.image_repo,
-                mq_submitter=submitters.skin_analysis,
-            ),
-        }),
-        WorkerSpec("worker-skin-diary", MojingTaskStream.SKIN_DIARY, {
-            "skin_diary_generation": make_skin_diary_generation_executor(
-                mq_submitter=submitters.skin_diary,
-            ),
-        }),
         WorkerSpec("worker-memory-extract", MojingTaskStream.MEMORY_EXTRACT, {
             "memory_extract": make_memory_extract_executor(
                 llm=infra.hook_llm,
@@ -203,21 +236,14 @@ def build_background(
             ),
         }),
         WorkerSpec("worker-cabinet-product", MojingTaskStream.CABINET_PRODUCT, {
-            "cabinet_product_research": make_cabinet_product_research_executor(
-                mq_submitter=submitters.skincare_cabinet,
-            ),
             "cabinet_product_record": make_cabinet_product_record_executor(
                 cabinet_repo=infra.skincare_cabinet_service,
             ),
-        }),
-        WorkerSpec("worker-deep-research", MojingTaskStream.DEEP_RESEARCH, {
-            "deep_research": make_deep_research_executor(submitter=submitters.deep_research),
         }),
         WorkerSpec("worker-subagent-dispatch", MojingTaskStream.SUBAGENT_DISPATCH, {
             "subagent_dispatch": make_subagent_dispatch_executor(session_bundle.subagent_store),
         }),
         WorkerSpec("worker-background-legacy", MojingTaskStream.BACKGROUND, {
-            "deep_research": make_deep_research_executor(submitter=submitters.deep_research),
             "subagent_dispatch": make_subagent_dispatch_executor(session_bundle.subagent_store),
             "dream": DreamExecutor(
                 store=infra.dream_repo,
@@ -283,7 +309,7 @@ def build_background(
         cron_scheduler=cron_scheduler,
         mq_publishers=infra.messaging.publishers,
         mq_consumers=infra.messaging.consumers,
-        managed_services=[infra.delivery.activation_service],
+        managed_services=[infra.delivery.activation_service, outbox_poller],
     )
     return BackgroundBundle(cron_scheduler=cron_scheduler, lifecycle=lifecycle)
 

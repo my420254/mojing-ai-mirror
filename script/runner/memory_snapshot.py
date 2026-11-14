@@ -37,7 +37,7 @@ def render_memory_snapshot_md(
     ledgers: list[dict[str, Any]],
     artifacts: list[dict[str, Any]],
 ) -> str:
-    lines: list[str] = [f"# Memory — {scenario_id} (tenant={tenant_key})", ""]
+    lines: list[str] = [f"# Memory 终态 — {scenario_id} (tenant={tenant_key})", ""]
 
     lines.append("## 1. 最终记忆条目 (agent_memory_entries)")
     lines.append("")

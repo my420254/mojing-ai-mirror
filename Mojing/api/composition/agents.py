@@ -12,6 +12,8 @@ from simpleclaw.tools.builtin.skill import LoadSkillTool, UnloadSkillTool
 
 from Mojing.agent.main.first_token import FirstTokenAgent
 from Mojing.agent.main.main_agent import MainAgent
+from Mojing.agent.simple_action import SimpleActionRunner
+from Mojing.agent.simple_knowledge import SimpleKnowledgeRunner
 from Mojing.api.composition.infrastructure import InfrastructureBundle
 from Mojing.config import (
     make_device_command_timeout_s,
@@ -61,6 +63,8 @@ class AgentBundle:
     skin_diary_subagent: SkinDiarySubagent
     deep_report_subagent: DeepReportSubagent
     subagents: list[Any]
+    simple_knowledge_runner: SimpleKnowledgeRunner | None = None
+    simple_action_runner: SimpleActionRunner | None = None
 
 
 def build_agents(infra: InfrastructureBundle) -> AgentBundle:
@@ -192,12 +196,21 @@ def build_agents(infra: InfrastructureBundle) -> AgentBundle:
         else None
     )
     logger.info("FirstTokenAgent {}", "enabled" if first_token_agent else "disabled")
+    simple_knowledge_runner = SimpleKnowledgeRunner(
+        cache_repo=infra.llm_cache_repo,
+        redis_client=getattr(infra, "redis_client", None),
+    )
+    simple_action_runner = SimpleActionRunner(cache_repo=infra.llm_cache_repo)
+    logger.info("SimpleKnowledgeRunner & SimpleActionRunner 就绪")
+
     return AgentBundle(
         main_agent=main_agent,
         first_token_agent=first_token_agent,
         skin_diary_subagent=skin_diary_subagent,
         deep_report_subagent=deep_report_subagent,
         subagents=[skin_diary_subagent, deep_report_subagent],
+        simple_knowledge_runner=simple_knowledge_runner,
+        simple_action_runner=simple_action_runner,
     )
 
 

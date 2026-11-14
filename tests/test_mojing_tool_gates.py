@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from simpleclaw.harness.lifecycle import ToolInvocationContext
@@ -76,6 +76,10 @@ class _TaskRepo:
         if succeeded_task_types is None:
             succeeded_task_types = {str(MojingTaskType.IMAGE_ANALYSIS)}
         self.succeeded_task_types = succeeded_task_types
+        self.failed: list[tuple[str, str]] = []
+
+    async def mark_failed(self, task_id: str, error: str, **_) -> None:
+        self.failed.append((task_id, error))
 
     async def find_latest_task_for(self, *, tenant_key: str, task_type: str) -> dict | None:
         del tenant_key
@@ -519,6 +523,70 @@ class DeepReportReadinessTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(decision.action, "deduped")
         self.assertEqual(decision.reason, "deep_report_running")
         self.assertEqual(decision.phase, "wait_external")
+
+    async def test_gate_expires_unaccepted_report_and_allows_retry(self) -> None:
+        stale = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(minutes=30)
+        task_repo = _TaskRepo({
+            "image_analysis": {"status": "succeeded"},
+            "deep_research": {"status": "wait_external", "task_id": "task-1", "updated_at": stale},
+        })
+        service = DeepReportReadiness(
+            document_repo=_DocRepo("## Learned Skin Profile\n- acne: mild"),
+            image_repo=_ImageRepo(_today_utc_naive()),
+            skin_profile_repo=_SkinProfileRepo({"profile_id": 1, "sync_status": "synced"}),
+            runtime_task_repo=task_repo,
+        )
+
+        decision = await service.check_deep_report_handoff("tenant-1")
+
+        self.assertTrue(decision.allowed)
+        self.assertEqual(decision.facts["deep_report_task_status"], "failed")
+        self.assertEqual(len(task_repo.failed), 1)
+        self.assertEqual(task_repo.failed[0][0], "task-1")
+        self.assertIn("DEEP_RESEARCH_NOT_ACCEPTED", task_repo.failed[0][1])
+
+    async def test_gate_keeps_waiting_when_external_service_accepted(self) -> None:
+        stale = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=2)
+        task_repo = _TaskRepo({
+            "image_analysis": {"status": "succeeded"},
+            "deep_research": {
+                "status": "wait_external",
+                "task_id": "task-1",
+                "updated_at": stale,
+                "output": {"deepResearch": {"status": "progress"}},
+            },
+        })
+        service = DeepReportReadiness(
+            document_repo=_DocRepo("## Learned Skin Profile\n- acne: mild"),
+            image_repo=_ImageRepo(_today_utc_naive()),
+            skin_profile_repo=_SkinProfileRepo({"profile_id": 1, "sync_status": "synced"}),
+            runtime_task_repo=task_repo,
+        )
+
+        decision = await service.check_deep_report_handoff("tenant-1")
+
+        self.assertFalse(decision.allowed)
+        self.assertEqual(decision.reason, "deep_report_running")
+        self.assertEqual(task_repo.failed, [])
+
+    async def test_gate_keeps_waiting_within_grace_period(self) -> None:
+        recent = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(minutes=2)
+        task_repo = _TaskRepo({
+            "image_analysis": {"status": "succeeded"},
+            "deep_research": {"status": "wait_external", "task_id": "task-1", "updated_at": recent},
+        })
+        service = DeepReportReadiness(
+            document_repo=_DocRepo("## Learned Skin Profile\n- acne: mild"),
+            image_repo=_ImageRepo(_today_utc_naive()),
+            skin_profile_repo=_SkinProfileRepo({"profile_id": 1, "sync_status": "synced"}),
+            runtime_task_repo=task_repo,
+        )
+
+        decision = await service.check_deep_report_handoff("tenant-1")
+
+        self.assertFalse(decision.allowed)
+        self.assertEqual(decision.reason, "deep_report_running")
+        self.assertEqual(task_repo.failed, [])
 
     async def test_gate_defers_when_image_analysis_is_running(self) -> None:
         now = _today_utc_naive()

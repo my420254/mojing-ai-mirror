@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Awaitable, Callable
 
 from loguru import logger
@@ -54,6 +55,8 @@ class SubagentRunner:
         context_metadata: dict | None = None,
         on_prompt_messages: Callable[[list[RuntimeInputItem]], None] | None = None,
         on_attention_packets: Callable[[list[AttentionPacket]], None] | None = None,
+        interrupt_event: asyncio.Event | None = None,
+        on_loop_created: Callable[[ReactLoop], None] | None = None,
     ) -> tuple[list[Message], str]:
         """执行一轮子 Agent 对话。
 
@@ -94,6 +97,8 @@ class SubagentRunner:
         loop.messages = list(history)
         loop.history_offset = history_offset
         loop.consolidated_from = consolidated_from
+        if on_loop_created is not None:
+            on_loop_created(loop)
         restore_attention_capture = lambda: None
         if on_attention_packets is not None and hasattr(context_builder, "_collect_attention_packets"):
             original_collect_attention = context_builder._collect_attention_packets
@@ -129,6 +134,7 @@ class SubagentRunner:
                 model_media=model_media,
                 attention_packets=attention_packets,
                 context_metadata=context_metadata,
+                interrupt_event=interrupt_event,
             ):
                 if isinstance(event, TextEvent):
                     reply_parts.append(event.token)
@@ -140,5 +146,6 @@ class SubagentRunner:
             logger.error("SubagentRunner unexpected error: {}", exc)
         finally:
             restore_attention_capture()
+            await loop.wait_background_tasks(timeout=2.0)
 
         return loop.messages, "".join(reply_parts)

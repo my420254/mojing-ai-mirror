@@ -1,0 +1,239 @@
+{
+  "tools": [
+    "confirm_skincare_cabinet_record",
+    "list_skincare_cabinet_products",
+    "lookup_skincare_cabinet_product_status",
+    "research_skincare_product",
+    "retrieve_evidence",
+    "query_weather",
+    "analyze_image",
+    "device_command",
+    "device_status",
+    "cron_add_cron",
+    "cron_add_interval",
+    "cron_add_once",
+    "cron_list",
+    "cron_remove",
+    "check_runtime_status",
+    "notify_skin_diary_chat",
+    "load_skill",
+    "unload_skill"
+  ],
+  "main_thinking_off": {
+    "model": "doubao-seed-2-0-pro-260215",
+    "thinking": false,
+    "surface": "device",
+    "stage": "novice",
+    "tool_count": 18,
+    "tool_schema_bytes": 10329,
+    "turns": {
+      "cold_chat": {
+        "query": "我今天脸上有点干，晚上护肤怎么安排？先直接说步骤。",
+        "stable_chars": 21276,
+        "first_visible_text_ms": null,
+        "tool_call_ready_ms": 7364.0,
+        "stream_done_ms": 7364.1,
+        "input_tokens": 17061,
+        "cached_tokens": 17041,
+        "output_tokens": 55,
+        "cache_ratio_pct": 99.9,
+        "tool_calls": [
+          {
+            "name": "list_skincare_cabinet_products",
+            "arguments": {
+              "scope": "in_cabinet",
+              "limit": 5
+            }
+          }
+        ],
+        "text_preview": ""
+      },
+      "second_chat": {
+        "query": "那早上要涂防晒吗？用两三句说完。",
+        "stable_chars": 21276,
+        "first_visible_text_ms": 2585.3,
+        "tool_call_ready_ms": null,
+        "stream_done_ms": 3813.8,
+        "input_tokens": 17086,
+        "cached_tokens": 17041,
+        "output_tokens": 52,
+        "cache_ratio_pct": 99.7,
+        "tool_calls": [],
+        "text_preview": "要涂的，紫外线不管晴天阴天都会有，早上护肤最后一步涂防晒能减少皮肤干燥和光老化。 如果今天出门时间短选SPF30左右的就够，长时间在外可以选SPF50+的。"
+      },
+      "tool_request": {
+        "query": "我在广州天河，今天紫外线怎么样？请查天气。",
+        "stable_chars": 21276,
+        "first_visible_text_ms": null,
+        "tool_call_ready_ms": 3838.6,
+        "stream_done_ms": 3838.7,
+        "input_tokens": 17159,
+        "cached_tokens": 17041,
+        "output_tokens": 49,
+        "cache_ratio_pct": 99.3,
+        "tool_calls": [
+          {
+            "name": "query_weather",
+            "arguments": {
+              "location": "广州天河",
+              "focus": "skincare"
+            }
+          }
+        ],
+        "text_preview": ""
+      },
+      "after_tool_result": {
+        "query": "紫外线这么高，我今天出门要怎么防晒？用两三句说完。",
+        "stable_chars": 21276,
+        "first_visible_text_ms": 2032.5,
+        "tool_call_ready_ms": null,
+        "stream_done_ms": 3394.3,
+        "input_tokens": 17193,
+        "cached_tokens": 17041,
+        "output_tokens": 69,
+        "cache_ratio_pct": 99.1,
+        "tool_calls": [],
+        "text_preview": "今天紫外线很强，优先选硬防晒：戴宽檐帽、戴口罩、撑遮阳伞，尽量避开上午10点到下午2点的暴晒时段。 如果要涂防晒，选SPF50+ PA++++的高倍款，出门前15-20分钟涂够量就好。"
+      }
+    }
+  },
+  "main_thinking_on": {
+    "model": "doubao-seed-2-0-pro-260215",
+    "thinking": true,
+    "surface": "device",
+    "stage": "novice",
+    "tool_count": 18,
+    "tool_schema_bytes": 10329,
+    "turns": {
+      "cold_chat": {
+        "query": "我今天脸上有点干，晚上护肤怎么安排？先直接说步骤。",
+        "stable_chars": 21276,
+        "first_visible_text_ms": 23341.2,
+        "tool_call_ready_ms": null,
+        "stream_done_ms": 25827.0,
+        "input_tokens": 17065,
+        "cached_tokens": 17045,
+        "output_tokens": 860,
+        "cache_ratio_pct": 99.9,
+        "tool_calls": [],
+        "text_preview": "好的呀，干皮晚上护肤可以按这个步骤来： 1. 先用温和的氨基酸洁面，别用清洁力太强的皂基款，避免越洗越干 2. 拍层保湿爽肤水，干的地方可以多拍两遍 3. 涂含玻尿酸、神经酰胺、泛醇这类保湿修护成分的精华，脸颊重点涂 4. 最后擦封闭性好的"
+      },
+      "second_chat": {
+        "query": "那早上要涂防晒吗？用两三句说完。",
+        "stable_chars": 21276,
+        "first_visible_text_ms": 9498.1,
+        "tool_call_ready_ms": null,
+        "stream_done_ms": 10335.7,
+        "input_tokens": 17174,
+        "cached_tokens": 17045,
+        "output_tokens": 247,
+        "cache_ratio_pct": 99.2,
+        "tool_calls": [],
+        "text_preview": "要涂的哦，不管阴天还是冬天日常都有紫外线，长期不涂不仅容易变黑，还会加重皮肤干燥、粗糙。 干皮选带保湿效果的温和物理防晒或者物化结合款就好，不用挑太拔干的控油款。"
+      },
+      "tool_request": {
+        "query": "我在广州天河，今天紫外线怎么样？请查天气。",
+        "stable_chars": 21276,
+        "first_visible_text_ms": null,
+        "tool_call_ready_ms": 8493.8,
+        "stream_done_ms": 8493.9,
+        "input_tokens": 17252,
+        "cached_tokens": 17045,
+        "output_tokens": 141,
+        "cache_ratio_pct": 98.8,
+        "tool_calls": [
+          {
+            "name": "query_weather",
+            "arguments": {
+              "location": "广州天河",
+              "focus": "skincare",
+              "time_scope": "today"
+            }
+          }
+        ],
+        "text_preview": ""
+      },
+      "after_tool_result": {
+        "query": "紫外线这么高，我今天出门要怎么防晒？用两三句说完。",
+        "stable_chars": 21276,
+        "first_visible_text_ms": 8848.3,
+        "tool_call_ready_ms": null,
+        "stream_done_ms": 9786.9,
+        "input_tokens": 17281,
+        "cached_tokens": 17045,
+        "output_tokens": 306,
+        "cache_ratio_pct": 98.6,
+        "tool_calls": [],
+        "text_preview": "你可以优先戴好宽檐帽、打遮阳伞，硬防晒的防护力比单纯涂防晒霜更稳妥。 出门前涂SPF50+、PA++++的高倍防晒霜，全脸要涂够一元硬币的量。 如果在外待超过2小时，记得及时补涂就行。"
+      }
+    }
+  },
+  "opener_thinking_off": {
+    "model": "doubao-seed-2-0-mini-260428",
+    "thinking": false,
+    "prompt": "device/first_token.md",
+    "prompt_chars": 2008,
+    "turns": {
+      "cold": {
+        "query": "魔镜魔镜，我脸上有点干。",
+        "stable_chars": 2008,
+        "first_visible_text_ms": 1065.7,
+        "tool_call_ready_ms": null,
+        "stream_done_ms": 1172.5,
+        "input_tokens": 1420,
+        "cached_tokens": 1406,
+        "output_tokens": 4,
+        "cache_ratio_pct": 99.0,
+        "tool_calls": [],
+        "text_preview": "我在呢。"
+      },
+      "second": {
+        "query": "那晚上涂什么？",
+        "stable_chars": 2008,
+        "first_visible_text_ms": 485.7,
+        "tool_call_ready_ms": null,
+        "stream_done_ms": 567.6,
+        "input_tokens": 1440,
+        "cached_tokens": 1406,
+        "output_tokens": 7,
+        "cache_ratio_pct": 97.6,
+        "tool_calls": [],
+        "text_preview": "好呀，我听着呢。"
+      }
+    }
+  },
+  "opener_thinking_on": {
+    "model": "doubao-seed-2-0-mini-260428",
+    "thinking": true,
+    "prompt": "device/first_token.md",
+    "prompt_chars": 2008,
+    "turns": {
+      "cold": {
+        "query": "魔镜魔镜，我脸上有点干。",
+        "stable_chars": 2008,
+        "first_visible_text_ms": null,
+        "tool_call_ready_ms": null,
+        "stream_done_ms": 1595.8,
+        "input_tokens": null,
+        "cached_tokens": null,
+        "output_tokens": null,
+        "cache_ratio_pct": 0.0,
+        "tool_calls": [],
+        "text_preview": ""
+      },
+      "second": {
+        "query": "那晚上涂什么？",
+        "stable_chars": 2008,
+        "first_visible_text_ms": null,
+        "tool_call_ready_ms": null,
+        "stream_done_ms": 998.3,
+        "input_tokens": null,
+        "cached_tokens": null,
+        "output_tokens": null,
+        "cache_ratio_pct": 0.0,
+        "tool_calls": [],
+        "text_preview": ""
+      }
+    }
+  }
+}

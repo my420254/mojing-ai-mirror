@@ -26,9 +26,11 @@ class SessionStoreTurnContextTest(unittest.TestCase):
             tenant_key="user-1",
             query="hello",
             message_id="message-1",
+            trace_id="trace-xyz-123",
         )
 
         self.assertEqual(tool._message_id, "message-1")  # type: ignore[attr-defined]
+        self.assertEqual(tool._trace_id, "trace-xyz-123")  # type: ignore[attr-defined]
         self.assertEqual(tool.seen_query, "hello")
 
 

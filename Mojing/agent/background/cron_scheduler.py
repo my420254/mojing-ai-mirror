@@ -23,6 +23,7 @@ from Mojing.utils.cron_time import next_cron_run, now_local
 if TYPE_CHECKING:
     from Mojing.runtime.activations import RuntimeActivationService
     from Mojing.storage.cron_repo import CronRepository
+    from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
     from Mojing.storage.session_store import SessionStore
 
 CronPublishFn = Callable[[str, str, dict], Awaitable[int]]
@@ -41,11 +42,13 @@ class CronScheduler:
         session_store: SessionStore,
         publish_fn: CronPublishFn | None = None,
         activation_service: "RuntimeActivationService | None" = None,
+        runtime_task_repo: "RuntimeTaskRepository | None" = None,
     ) -> None:
         self._repo = cron_repo
         self._sessions = session_store
         self._publish_fn = publish_fn
         self._activation_service = activation_service
+        self._runtime_task_repo = runtime_task_repo
         self._task: asyncio.Task | None = None
         # 正在运行的 session_key 集合，防止同一会话并发触发
         self._running_sessions: set[str] = set()
@@ -82,10 +85,20 @@ class CronScheduler:
             await asyncio.sleep(self.POLL_INTERVAL)
 
     async def _tick(self) -> None:
-        """单次轮询：回收僵尸 running job，并认领到期 job。"""
+        """单次轮询：回收僵尸 running job 与超时任务，并认领到期 job。"""
         released = await self._repo.release_stale_running(max_age_s=self.STALE_RUNNING_TTL_S)
         if released:
             logger.warning("CronScheduler: 回收 {} 个 stale running job", released)
+
+        if self._runtime_task_repo is not None:
+            try:
+                stale_cnt = await self._runtime_task_repo.fail_stale_tasks(
+                    max_age_s=self.STALE_RUNNING_TTL_S
+                )
+                if stale_cnt > 0:
+                    logger.warning("CronScheduler: 回收 {} 个超时僵尸任务 (wait_external/running)", stale_cnt)
+            except Exception as exc:
+                logger.warning("CronScheduler fail_stale_tasks 异常: {}", exc)
 
         jobs = await self._repo.claim_due_jobs(limit=self.CLAIM_LIMIT)
         if not jobs:

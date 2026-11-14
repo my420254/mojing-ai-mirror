@@ -45,17 +45,28 @@ async def perform_task_action(container, *, tenant_key, task_id, action, idempot
             task = await repo.get_retry_envelope(task_id)
             if task is None or task.tenant_key != tenant_key:
                 raise HTTPException(404, "TASK_NOT_FOUND")
+            payload = dict(task.payload or {})
+            try:
+                current_attempt = int(payload.get("auto_retry_attempt") or 1)
+            except (TypeError, ValueError):
+                current_attempt = 1
+            payload["auto_retry_attempt"] = max(1, current_attempt) + 1
+            task.payload = payload
             task.task_id = retry_id
             await container.runtime.submit_task(task, tool_name=original.tool_name, summary="用户重试任务")
             return {"task_id": retry_id, "status": "queued", "replay": False}
 
 
-@router.post("/internal/tasks/{task_id}/{action}")
-async def task_action(task_id: str, action: str, request: Request):
+def _require_service_auth(request: Request) -> None:
     token = os.getenv("MOJING_AGENT_PROJECTION_TOKEN") or os.getenv("HOTGO_AGENT_PROJECTION_TOKEN") or ""
     supplied = request.headers.get("authorization", "")
     if not token or not hmac.compare_digest(supplied, f"Bearer {token}"):
         raise HTTPException(401, "SERVICE_AUTH_INVALID")
+
+
+@router.post("/internal/tasks/{task_id}/{action}")
+async def task_action(task_id: str, action: str, request: Request):
+    _require_service_auth(request)
     try:
         body = await request.json()
     except ValueError:
@@ -68,3 +79,46 @@ async def task_action(task_id: str, action: str, request: Request):
         raise HTTPException(400, "TASK_ACTION_INVALID")
     return await perform_task_action(request.app.state.container, tenant_key=tenant,
         task_id=task_id, action=action, idempotency_key=key)
+
+
+@router.post("/internal/agent/journey/event")
+async def record_journey_event(request: Request):
+    """Receive user journey milestone events from mojing-backend and advance tenant stage."""
+    _require_service_auth(request)
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(400, "JOURNEY_EVENT_INVALID")
+    if not isinstance(body, dict):
+        raise HTTPException(400, "JOURNEY_EVENT_INVALID")
+    tenant = str(body.get("user_id") or "").strip()
+    event = str(body.get("event") or "").strip()
+    if not tenant or not event or len(event) > 128:
+        raise HTTPException(400, "JOURNEY_EVENT_INVALID")
+
+    container = request.app.state.container
+    repo = getattr(container, "tenant_state_repo", None)
+    if repo is None:
+        raise HTTPException(503, "JOURNEY_SERVICE_UNAVAILABLE")
+
+    from Mojing.journey.progression import JourneyProgressionService
+
+    service = JourneyProgressionService(
+        tenant_state_repo=repo,
+        sessions=getattr(container, "sessions", None),
+    )
+    outcome = await service.record_event(tenant, event)
+    if outcome is None:
+        stage = await repo.get_stage(tenant)
+        return {
+            "event": event,
+            "stage_before": stage,
+            "stage_after": stage,
+            "promoted": False,
+        }
+    return {
+        "event": outcome.event,
+        "stage_before": outcome.stage_before,
+        "stage_after": outcome.stage_after,
+        "promoted": bool(outcome.promoted),
+    }

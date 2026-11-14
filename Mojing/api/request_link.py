@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
+import uuid
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
 
@@ -104,6 +106,53 @@ def format_turn_interrupted_message(reply: str | None = None) -> str:
     return f"Agent本轮被打断{preview}" if preview else "Agent本轮被打断"
 
 
+def normalize_trace_id(trace_id: str | None) -> str:
+    """Return a 32-hex W3C trace-id, or empty if nothing usable was given."""
+    text = str(trace_id or "").strip().lower().replace("-", "")
+    if len(text) == 32 and all(c in "0123456789abcdef" for c in text):
+        return text
+    if text:
+        return hashlib.sha256(text.encode("utf-8")).hexdigest()[:32]
+    return ""
+
+
+def format_traceparent(trace_id: str | None, *, span_id: str | None = None) -> str:
+    """Build `00-{trace-id}-{span-id}-01` for outbound model HTTP calls."""
+    tid = normalize_trace_id(trace_id)
+    if not tid:
+        return ""
+    sid = str(span_id or "").strip().lower()
+    if len(sid) != 16 or any(c not in "0123456789abcdef" for c in sid):
+        sid = uuid.uuid4().hex[:16]
+    return f"00-{tid}-{sid}-01"
+
+
+def llm_call_headers() -> dict[str, str]:
+    """Headers to attach to this turn's model HTTP calls. Empty if no RequestLink."""
+    link = current()
+    trace_id = str(link.trace_id or "").strip() if link is not None else ""
+    if not trace_id:
+        return {}
+    headers = {
+        "X-Trace-Id": trace_id,
+        "X-Client-Request-Id": trace_id,
+    }
+    traceparent = format_traceparent(trace_id)
+    if traceparent:
+        headers["traceparent"] = traceparent
+    return headers
+
+
+def parse_w3c_traceparent(val: str | None) -> str:
+    """Parse 32-hex trace_id from standard W3C traceparent header: 00-{trace_id}-{span_id}-{flags}."""
+    if not val:
+        return ""
+    parts = str(val).strip().split("-")
+    if len(parts) >= 4 and len(parts[1]) == 32 and parts[1] != "0" * 32:
+        return parts[1]
+    return ""
+
+
 def resolve_trace_id(*, header: str | None = None, body: str | None = None) -> str:
     for value in (header, body):
         text = str(value or "").strip()
@@ -126,15 +175,22 @@ def attach_http_request_link(ctx: dict, request) -> None:
     Method and path are whatever arrived on ``request``. They are never
     filled in as POST /agent/ingress. Empty values render as ``-``.
     Agent has no client IP here, so IP stays empty and also renders as ``-``.
+    Supports X-Trace-Id and standard W3C traceparent headers.
     """
+    raw_header = _header(request, "X-Trace-Id")
+    if not raw_header:
+        raw_header = parse_w3c_traceparent(_header(request, "traceparent"))
     ctx["request_trace_id"] = resolve_trace_id(
-        header=_header(request, "X-Trace-Id"),
+        header=raw_header,
         body=ctx.get("upstream_trace_id"),
     )
     ctx["request_user_id"] = resolve_user_id(ctx)
     ctx["request_method"] = str(getattr(request, "method", "") or "").strip()
     url = getattr(request, "url", None)
     ctx["request_path"] = str(getattr(url, "path", "") or "").strip() if url is not None else ""
+    state = getattr(request, "state", None)
+    if state is not None and ctx.get("request_trace_id"):
+        state.trace_id = ctx["request_trace_id"]
 
 
 def link_from_ctx(ctx: dict) -> RequestLink | None:
@@ -250,3 +306,13 @@ def install_health_access_filter() -> None:
     if any(isinstance(item, SkipHealthAccessFilter) for item in access.filters):
         return
     access.addFilter(SkipHealthAccessFilter())
+
+
+def _register_runtime_telemetry() -> None:
+    from simpleclaw.runtime.telemetry import register_llm_observers, register_tool_observers
+
+    register_tool_observers(inline_hook=log_inline_tool, durable_hook=log_durable_tool)
+    register_llm_observers(headers_provider=llm_call_headers)
+
+
+_register_runtime_telemetry()

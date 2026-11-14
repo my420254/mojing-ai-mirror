@@ -106,8 +106,13 @@ class SessionRepository:
                 msg = json.loads(raw) if isinstance(raw, str) else raw
                 if isinstance(msg, dict):
                     messages.append(msg)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning(
+                    "Skip malformed message_json in session_repo: tenant={} session={} err={}",
+                    tenant_key,
+                    session_key,
+                    exc,
+                )
         if device_scoped:
             return messages, 0
         last_consolidated = int(session_row["last_consolidated_seq"] or 0) if session_row else 0
@@ -145,7 +150,7 @@ class SessionRepository:
         session_key: str,
         external_user_id: str,
         external_session_id: str,
-    ) -> tuple[int, int]:
+    ) -> None:
         tenant_key = str(tenant_key or "").strip()
         session_key = str(session_key or "").strip()
         external_user_id = str(external_user_id or "").strip()
@@ -442,16 +447,18 @@ class SessionRepository:
                 )
 
                 actual_start_seq = int(start_seq)
-                if owner_user_id:
-                    await conn.execute(
-                        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
-                        f"hardware_messages:{session_key}",
-                    )
-                    row = await conn.fetchrow(
-                        "SELECT COALESCE(max(seq) + 1, 0) AS next_seq FROM agent.agent_messages WHERE session_id = $1",
-                        session_key,
-                    )
-                    actual_start_seq = int(row["next_seq"] or 0)
+                lock_key = f"hardware_messages:{session_key}" if owner_user_id else f"session_messages:{session_key}"
+                await conn.execute(
+                    "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+                    lock_key,
+                )
+                row = await conn.fetchrow(
+                    "SELECT COALESCE(max(seq) + 1, 0) AS next_seq FROM agent.agent_messages WHERE session_id = $1",
+                    session_key,
+                )
+                if row is not None and row.get("next_seq") is not None:
+                    db_next_seq = int(row["next_seq"] or 0)
+                    actual_start_seq = db_next_seq if owner_user_id else max(actual_start_seq, db_next_seq)
 
                 for i, msg in enumerate(new_messages):
                     seq = int(actual_start_seq + i)

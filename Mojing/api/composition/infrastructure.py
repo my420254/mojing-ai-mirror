@@ -20,6 +20,7 @@ from Mojing.config import (
     make_deep_research_service_timeout_s,
     make_hook_llm_config,
     make_llm_config,
+    make_llm_fallback_config,
     make_skin_diary_service_base_url,
     make_skin_diary_service_timeout_s,
     make_skin_processor_service_base_url,
@@ -88,9 +89,19 @@ class InfrastructureBundle:
     runtime: RuntimeServices
     task_scope_locks: ScopeLockRegistry
     delivery: DeliveryBundle
+    session_guard: Any | None = None
+    tool_cache: Any | None = None
+    redis_client: Any | None = None
 
 
 async def build_infrastructure() -> InfrastructureBundle:
+    from simpleclaw.runtime.telemetry import register_llm_observers, register_tool_observers
+    from Mojing.api.request_link import llm_call_headers, log_durable_tool, log_inline_tool
+    from Mojing.infra.llm_obs import observe_generation
+
+    register_tool_observers(inline_hook=log_inline_tool, durable_hook=log_durable_tool)
+    register_llm_observers(headers_provider=llm_call_headers, generation_observer=observe_generation)
+
     db = PostgresDatabase(**make_agent_postgres_kwargs())
     await db.connect()
     await ensure_agent_schema(db)
@@ -98,10 +109,16 @@ async def build_infrastructure() -> InfrastructureBundle:
 
     registry = ToolRegistry()
     llm_cache_repo = LLMCacheRepository(db)
+    fallback_llm = VolcengineLLM(
+        make_llm_fallback_config(),
+        cache_repo=llm_cache_repo,
+        prefix_cache_lane="agent_fallback",
+    )
     llm = VolcengineLLM(
         make_llm_config(),
         cache_repo=llm_cache_repo,
         prefix_cache_lane="agent",
+        fallback_llm=fallback_llm,
     )
     hook_llm = VolcengineLLM(
         make_hook_llm_config(),
@@ -137,6 +154,7 @@ async def build_infrastructure() -> InfrastructureBundle:
         api_url=make_volcengine_search_url(),
         api_key=make_volcengine_search_api_key(),
         timeout_s=make_weather_timeout_s(),
+        fallback_enabled=True,
     )
     skin_diary_service = SkinDiaryServiceClient(
         base_url=make_skin_diary_service_base_url(),
@@ -155,7 +173,28 @@ async def build_infrastructure() -> InfrastructureBundle:
         task_state_store=runtime_task_repo,
         action_usage_store=action_usage_repo,
     )
-    task_scope_locks = ScopeLockRegistry()
+    redis_url = (
+        getattr(task_queue, "_url", None)
+        or os.getenv("RUNTIME_TASK_REDIS_URL", "").strip()
+        or os.getenv("REDIS_URL", "").strip()
+    )
+    task_scope_locks = ScopeLockRegistry(redis_url=redis_url)
+    session_guard = None
+    tool_cache = None
+    redis_client = None
+    if redis_url:
+        try:
+            import redis.asyncio as aioredis
+            from Mojing.infra.session_guard import SessionGuard
+            from Mojing.infra.tool_cache import ToolResultCache
+            redis_client = aioredis.from_url(redis_url, decode_responses=True)
+            session_guard = SessionGuard(redis_client, scope_locks=task_scope_locks)
+            tool_cache = ToolResultCache(redis_client)
+            if hasattr(registry, "_execution_runtime") and registry._execution_runtime is not None:
+                registry._execution_runtime._tool_cache = tool_cache
+        except Exception as exc:
+            logger.warning("SessionGuard / ToolResultCache init failed: {}", exc)
+
     registry.set_runtime_services(runtime)
     delivery = await build_delivery(session_repo=session_repo)
 
@@ -196,6 +235,9 @@ async def build_infrastructure() -> InfrastructureBundle:
         runtime=runtime,
         task_scope_locks=task_scope_locks,
         delivery=delivery,
+        session_guard=session_guard,
+        tool_cache=tool_cache,
+        redis_client=redis_client,
     )
 
 

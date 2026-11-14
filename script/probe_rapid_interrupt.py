@@ -25,8 +25,9 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-import pymysql
-from pymysql.cursors import DictCursor
+
+from Mojing.config import make_agent_postgres_kwargs
+from Mojing.storage.postgres_database import PostgresDatabase
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 RUN_DIR = Path(__file__).resolve().parent / "run"
@@ -55,30 +56,10 @@ def _load_env(path: Path) -> None:
         os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
 
 
-def _required_env() -> dict[str, str]:
-    required = ["MYSQL_HOST", "MYSQL_PORT", "MYSQL_USER", "MYSQL_PASSWORD", "MYSQL_DB"]
-    missing = [key for key in required if not os.environ.get(key)]
-    if missing:
-        raise RuntimeError(
-            "Missing MySQL env: "
-            + ", ".join(missing)
-            + ". Put them in SimpleClaw/.env or export before running."
-        )
-    return {key: os.environ[key] for key in required}
-
-
-def _connect_db():
-    env = _required_env()
-    return pymysql.connect(
-        host=env["MYSQL_HOST"],
-        port=int(env["MYSQL_PORT"]),
-        user=env["MYSQL_USER"],
-        password=env["MYSQL_PASSWORD"],
-        database=env["MYSQL_DB"],
-        charset="utf8mb4",
-        autocommit=True,
-        cursorclass=DictCursor,
-    )
+async def _connect_db() -> PostgresDatabase:
+    db = PostgresDatabase(**make_agent_postgres_kwargs())
+    await db.connect()
+    return db
 
 
 def _json_safe(value: Any) -> Any:
@@ -93,33 +74,31 @@ def _json_safe(value: Any) -> Any:
     return value
 
 
-def _max_seq(conn, *, tenant_key: str, session_key: str) -> int:
-    with conn.cursor() as cur:
-        cur.execute(
-            """
-            SELECT COALESCE(MAX(seq), 0) AS max_seq
-            FROM nb_session_messages
-            WHERE tenant_key = %s AND session_key = %s
-            """,
-            (tenant_key, session_key),
-        )
-        row = cur.fetchone() or {}
-    return int(row.get("max_seq") or 0)
+async def _max_seq(db: PostgresDatabase, *, session_key: str) -> int:
+    row = await db.fetchrow(
+        """
+        SELECT COALESCE(MAX(seq), 0) AS max_seq
+        FROM agent.agent_messages
+        WHERE session_id = $1
+        """,
+        session_key,
+    )
+    return int((row or {}).get("max_seq", 0))
 
 
-def _new_messages(conn, *, tenant_key: str, session_key: str, after_seq: int) -> list[dict[str, Any]]:
-    with conn.cursor() as cur:
-        cur.execute(
-            """
-            SELECT seq, role, tool_name, message_json, created_at
-            FROM nb_session_messages
-            WHERE tenant_key = %s AND session_key = %s AND seq > %s
-            ORDER BY seq ASC
-            """,
-            (tenant_key, session_key, after_seq),
-        )
-        rows = cur.fetchall() or []
-    return [_json_safe(dict(row)) for row in rows]
+async def _new_messages(db: PostgresDatabase, *, session_key: str, after_seq: int) -> list[dict[str, Any]]:
+    rows = await db.fetch(
+        """
+        SELECT seq, role, (message_json->>'tool_name') AS tool_name,
+               message_json::text AS message_json, created_at
+        FROM agent.agent_messages
+        WHERE session_id = $1 AND seq > $2
+        ORDER BY seq ASC
+        """,
+        session_key,
+        after_seq,
+    )
+    return [_json_safe(dict(r)) for r in rows]
 
 
 def _payload(*, tenant_key: str, session_id: str, message: str, model: str) -> dict[str, Any]:
@@ -388,9 +367,9 @@ async def main() -> int:
     print(f"interrupt_on_first_event: {args.interrupt_on_first_event}")
     print()
 
-    conn = _connect_db()
+    db = await _connect_db()
     try:
-        before_seq = _max_seq(conn, tenant_key=tenant_key, session_key=session_key)
+        before_seq = await _max_seq(db, session_key=session_key)
         print(f"before_max_seq: {before_seq}")
         print(f"message_1: {args.message}")
         print()
@@ -410,8 +389,8 @@ async def main() -> int:
         print(json.dumps(turn1, ensure_ascii=False, indent=2))
 
         await asyncio.sleep(args.post_wait)
-        after_turn1_seq = _max_seq(conn, tenant_key=tenant_key, session_key=session_key)
-        rows1 = _new_messages(conn, tenant_key=tenant_key, session_key=session_key, after_seq=before_seq)
+        after_turn1_seq = await _max_seq(db, session_key=session_key)
+        rows1 = await _new_messages(db, session_key=session_key, after_seq=before_seq)
         log_text = _read_log_tail(log_path, log_offset) if log_path else ""
         markers1 = _parse_ttft_lines(log_text, session_key=session_key, tenant_key=tenant_key)
         marker_names = [m["marker"] for m in markers1]
@@ -467,7 +446,7 @@ async def main() -> int:
             return 1
         return 2
     finally:
-        conn.close()
+        await db.disconnect()
 
 
 if __name__ == "__main__":

@@ -74,12 +74,14 @@ class DeepResearchCompletionCoordinator:
         output_patch: dict[str, Any],
     ) -> Any:
         task_id = _text(payload.get("task_id") or envelope.get("task_id"))
-        return await self.runtime_task_repo.mark_failed(
+        updated = await self.runtime_task_repo.mark_failed(
             task_id,
             error,
             summary=_text(payload.get("message")) or "deep research failed",
             output_patch=output_patch,
         )
+        await self._enqueue_failure_activation(envelope=envelope, payload=payload, task=updated, error=error)
+        return updated
 
     async def handle_cancelled(
         self,

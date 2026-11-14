@@ -42,6 +42,9 @@ class CronAddOnceTool(Tool):
     }
     needs_followup = True
     tool_category = "sync_write"
+    read_only = False
+    cacheable = False
+    invalidates_tools = ["cron_list"]
 
     def __init__(self, cron_repo: CronRepository) -> None:
         self._repo = cron_repo
@@ -120,6 +123,9 @@ class CronAddIntervalTool(Tool):
     }
     needs_followup = True
     tool_category = "sync_write"
+    read_only = False
+    cacheable = False
+    invalidates_tools = ["cron_list"]
 
     def __init__(self, cron_repo: CronRepository) -> None:
         self._repo = cron_repo
@@ -181,6 +187,9 @@ class CronAddCronTool(Tool):
     }
     needs_followup = True
     tool_category = "sync_write"
+    read_only = False
+    cacheable = False
+    invalidates_tools = ["cron_list"]
 
     def __init__(self, cron_repo: CronRepository) -> None:
         self._repo = cron_repo
@@ -231,6 +240,8 @@ class CronListTool(Tool):
     parameters = {"type": "object", "properties": {}, "required": []}
     needs_followup = True  # Agent 需要读出列表内容告诉用户
     tool_category = "sync_read"
+    read_only = True
+    cacheable = False
 
     def __init__(self, cron_repo: CronRepository) -> None:
         self._repo = cron_repo
@@ -259,6 +270,9 @@ class CronRemoveTool(Tool):
     }
     needs_followup = True
     tool_category = "sync_write"
+    read_only = False
+    cacheable = False
+    invalidates_tools = ["cron_list"]
 
     def __init__(self, cron_repo: CronRepository) -> None:
         self._repo = cron_repo

@@ -20,7 +20,7 @@ _WORKSPACE = Path(__file__).parent / "workspace"
 _APP_PROMPT_FILES = ("Agent.md", "SOUL.md", "TOOL.md")
 _DEVICE_PROMPT_FILES = ("Agent.md", "SOUL.md", "TOOL.md")
 _STABLE_FILES = (*_APP_PROMPT_FILES, "compliance.md")  # backwards-compatible alias for tooling
-_JOURNEY_DIR = _WORKSPACE / " journey"   # App 阶段策略目录（注意前置空格，历史遗留）
+_JOURNEY_DIR = (_WORKSPACE / "journey") if (_WORKSPACE / "journey").is_dir() else (_WORKSPACE / " journey")
 _COMPLIANCE_FILE = "compliance.md"
 _DEVICE_PROMPT_DIR = _WORKSPACE / "device"
 _DEVICE_JOURNEY_DIR = _DEVICE_PROMPT_DIR / "journey"
@@ -141,8 +141,9 @@ def make_agent_skincare_cabinet_mq_settings() -> AgentKafkaMqSettings:
 
 def make_agent_hardware_dialogue_mq_settings() -> AgentKafkaMqSettings:
     base = make_agent_skin_analysis_mq_settings()
+    driver = os.getenv("AGENT_HARDWARE_DIALOGUE_MQ_DRIVER", base.driver).strip() or base.driver
     return AgentKafkaMqSettings(
-        driver=base.driver,
+        driver=driver,
         bootstrap_servers=base.bootstrap_servers,
         consumer_group=base.consumer_group,
         producer_client_id=os.getenv(
@@ -350,6 +351,58 @@ def make_hook_llm_config() -> VolcengineConfig:
     )
 
 
+def make_llm_fallback_config() -> VolcengineConfig:
+    """主链路熔断/容灾备用模型配置 (默认降级为 Lite 模型，保证高可用不宕机)。"""
+    api_key = (
+        os.getenv("VOLCENGINE_FALLBACK_API_KEY", "").strip()
+        or os.getenv("VOLCENGINE_HOOK_API_KEY", "").strip()
+        or os.getenv("VOLCENGINE_MAIN_API_KEY", "").strip()
+        or os.environ.get("VOLCENGINE_API_KEY", "")
+    )
+    return VolcengineConfig(
+        api_key=api_key,
+        api_base=os.getenv("VOLCENGINE_API_BASE"),
+        model=os.getenv("VOLCENGINE_FALLBACK_MODEL", os.getenv("VOLCENGINE_HOOK_MODEL", "doubao-seed-2-0-lite-260428")),
+        thinking=False,
+    )
+
+
+def make_simple_knowledge_llm_config() -> VolcengineConfig:
+    """简单·知识路用的无工具 lite 模型，走独立前缀缓存。"""
+    api_key = (
+        os.getenv("VOLCENGINE_LITE_API_KEY", "").strip()
+        or os.getenv("VOLCENGINE_MAIN_API_KEY", "").strip()
+        or os.environ["VOLCENGINE_API_KEY"]
+    )
+    return VolcengineConfig(
+        api_key=api_key,
+        api_base=os.getenv("VOLCENGINE_API_BASE"),
+        model=os.getenv("VOLCENGINE_LITE_MODEL", "doubao-seed-2-0-lite-260428"),
+        temperature=0.2,
+        max_tokens=512,
+        thinking=False,
+        prefix_cache=True,
+    )
+
+
+def make_simple_action_llm_config() -> VolcengineConfig:
+    """简单·动作路用的控灯/音量 lite 模型，仅挂载 device_command 和 device_status。"""
+    api_key = (
+        os.getenv("VOLCENGINE_LITE_API_KEY", "").strip()
+        or os.getenv("VOLCENGINE_MAIN_API_KEY", "").strip()
+        or os.environ["VOLCENGINE_API_KEY"]
+    )
+    return VolcengineConfig(
+        api_key=api_key,
+        api_base=os.getenv("VOLCENGINE_API_BASE"),
+        model=os.getenv("VOLCENGINE_LITE_MODEL", "doubao-seed-2-0-lite-260428"),
+        temperature=0.1,
+        max_tokens=256,
+        thinking=False,
+        prefix_cache=True,
+    )
+
+
 def make_first_token_llm_config() -> VolcengineConfig:
     """first_token_llm 用的无工具 mini 模型，走 Responses prefix cache。"""
     api_key = os.getenv("VOLCENGINE_FIRST_TOKEN_API_KEY", "").strip() or os.environ["VOLCENGINE_API_KEY"]
@@ -388,7 +441,13 @@ def make_task_queue():
         or os.getenv("REDIS_URL", "").strip()
     )
     if redis_url:
-        return RedisTaskQueue(url=redis_url, stream_prefix=make_task_stream_prefix())
+        maxlen_raw = os.getenv("MOJING_TASK_STREAM_MAXLEN", "").strip()
+        maxlen = int(maxlen_raw) if maxlen_raw.isdigit() and int(maxlen_raw) > 0 else None
+        return RedisTaskQueue(
+            url=redis_url,
+            stream_prefix=make_task_stream_prefix(),
+            maxlen=maxlen,
+        )
     return InMemoryTaskQueue()
 
 

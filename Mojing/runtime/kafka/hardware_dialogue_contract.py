@@ -75,7 +75,14 @@ class HardwareDialogueChangedPublisher:
 
     def publish_chunk(self, **fields: Any) -> dict[str, Any]:
         envelope = build_hardware_dialogue_chunk_envelope(**fields)
-        return self.publisher.publish(envelope, topic=self.topic, key=envelope["session_id"])
+        should_flush = bool(fields.get("final", False))
+        publish_fn = getattr(self.publisher, "publish", None)
+        if publish_fn is not None:
+            try:
+                return self.publisher.publish(envelope, topic=self.topic, key=envelope["session_id"], flush=should_flush)
+            except TypeError:
+                return self.publisher.publish(envelope, topic=self.topic, key=envelope["session_id"])
+        return {}
 
 
 def build_hardware_dialogue_chunk_envelope(

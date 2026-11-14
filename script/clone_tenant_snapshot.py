@@ -43,7 +43,7 @@ if str(ROOT) not in sys.path:
 from dotenv import load_dotenv
 load_dotenv(ROOT / ".env")
 
-from Mojing.config import make_db_kwargs
+from Mojing.config import make_agent_postgres_kwargs as make_db_kwargs
 from Mojing.storage.database import Database
 
 

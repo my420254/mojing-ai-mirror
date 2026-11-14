@@ -495,6 +495,7 @@ class SessionStore:
         query: str = "",
         media: list[str] | None = None,
         message_id: str | None = None,
+        trace_id: str | None = None,
         device_id: int | str | None = None,
         device_code: str | None = None,
         origin_session_key: str | None = None,
@@ -505,28 +506,41 @@ class SessionStore:
         """为支持 set_context() 的工具注入每轮上下文。
 
         在 ReactLoop.run() 调用前执行，使 AnalyzeImageTool、DeepResearchTool
-        等工具获得本轮的 tenant_key、query、media 信息。
+        等工具获得本轮的 tenant_key、query、media、trace_id 信息。
         """
         loop = self._sessions.get(session_key)
         if loop is None:
             return
         for tool in loop.tool_registry.tools:
+            setattr(tool, "_tenant_key", tenant_key)
+            setattr(tool, "_session_key", session_key)
+            setattr(tool, "_origin_session_key", origin_session_key)
+            setattr(tool, "_query", query)
+            setattr(tool, "_media", list(media or []))
             setattr(tool, "_message_id", message_id)
+            setattr(tool, "_trace_id", trace_id)
+            setattr(tool, "_device_id", device_id)
             if hasattr(tool, "set_context"):
-                tool.set_context(
-                    tenant_key=tenant_key,
-                    session_key=session_key,
-                    origin_session_key=origin_session_key,
-                    query=query,
-                    media=list(media or []),
-                    message_id=message_id,
-                    device_id=device_id,
-                    device_code=device_code,
-                    capture_photo_enabled=capture_photo_enabled,
-                    owner_user_id=owner_user_id,
-                    binding_id=binding_id,
-                    context_builder=loop.context_builder,
-                )
+                kwargs = {
+                    "tenant_key": tenant_key,
+                    "session_key": session_key,
+                    "origin_session_key": origin_session_key,
+                    "query": query,
+                    "media": list(media or []),
+                    "message_id": message_id,
+                    "trace_id": trace_id,
+                    "device_id": device_id,
+                    "device_code": device_code,
+                    "capture_photo_enabled": capture_photo_enabled,
+                    "owner_user_id": owner_user_id,
+                    "binding_id": binding_id,
+                    "context_builder": loop.context_builder,
+                }
+                try:
+                    tool.set_context(**kwargs)
+                except TypeError:
+                    kwargs.pop("trace_id", None)
+                    tool.set_context(**kwargs)
 
     def get_loop(self, session_key: str) -> ReactLoop | None:
         """返回内存中的 ReactLoop 实例，若 session 已被清理则返回 None。"""

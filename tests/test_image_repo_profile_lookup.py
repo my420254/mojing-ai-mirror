@@ -18,10 +18,10 @@ class ImageRepoProfileLookupTest(unittest.TestCase):
         self.assertEqual(
             candidates,
             [
-                ("message_id = %s", "job-123"),
-                ("job_id = %s", "job-123"),
-                ("image_ref = %s", "https://example.com/face.png"),
-                ("image_id = %s", "skin_job-123"),
+                ("message_id = $2", "job-123"),
+                ("media_id = $2", "job-123"),
+                ("media_url = $2", "https://example.com/face.png"),
+                ("image_id = $2", "skin_job-123"),
             ],
         )
 
@@ -31,8 +31,8 @@ class ImageRepoProfileLookupTest(unittest.TestCase):
         self.assertEqual(
             candidates,
             [
-                ("image_id = %s", "skin_job-456"),
-                ("job_id = %s", "job-456"),
+                ("image_id = $2", "skin_job-456"),
+                ("media_id = $2", "job-456"),
             ],
         )
 

@@ -52,6 +52,17 @@ class _Connection:
     def cursor(self) -> _Cursor:
         return self._cursor
 
+    async def execute(self, sql: str, *params) -> None:
+        await self._cursor.execute(sql, params)
+
+    async def fetchrow(self, sql: str, *params):
+        await self._cursor.execute(sql, params)
+        return await self._cursor.fetchone()
+
+    async def fetch(self, sql: str, *params):
+        await self._cursor.execute(sql, params)
+        return await self._cursor.fetchall()
+
 
 class _Database:
     def __init__(self, fetchone_results: list | None = None) -> None:
@@ -87,7 +98,7 @@ class MemoryWatchTest(unittest.IsolatedAsyncioTestCase):
         )
         # 原始 store 仍被执行（存在性 SELECT + INSERT 两条）
         self.assertEqual(len(db.cursor_obj.executed), 2)
-        self.assertIn("INSERT INTO nb_memory_entries", db.cursor_obj.executed[1][0])
+        self.assertIn("INSERT INTO agent.agent_memory_entries", db.cursor_obj.executed[1][0])
 
     async def test_store_forwards_memory_type_kwarg(self) -> None:
         # 回归：memory_extract 的 create/update 路径会带 memory_type= 调 store；
@@ -102,7 +113,7 @@ class MemoryWatchTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(watcher.records[0].action, "create")
         insert_sql, insert_params = db.cursor_obj.executed[1]
-        self.assertIn("INSERT INTO nb_memory_entries", insert_sql)
+        self.assertIn("INSERT INTO agent.agent_memory_entries", insert_sql)
         # 真实 store 的 INSERT 参数顺序：...content, memory_type, token_count...
         self.assertIn("skin", insert_params)
 

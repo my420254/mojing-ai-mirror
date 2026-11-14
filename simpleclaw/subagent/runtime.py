@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import time
 import uuid
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Literal
 
 from simpleclaw.runtime.session_ingress_protocol import SessionIngressDeliveryPolicy
@@ -130,9 +130,7 @@ class SubagentRunRequest:
         return self.with_status("admitted")
 
     def with_status(self, status: SubagentRunStatus) -> "SubagentRunRequest":
-        data = self.to_dict()
-        data["status"] = status
-        return SubagentRunRequest(**data)
+        return replace(self, status=status)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -156,10 +154,7 @@ class SubagentArtifact:
     updated_at_ms: int = field(default_factory=now_ms)
 
     def with_status(self, status: SubagentArtifactStatus) -> "SubagentArtifact":
-        data = self.to_dict()
-        data["status"] = status
-        data["updated_at_ms"] = now_ms()
-        return SubagentArtifact(**data)
+        return replace(self, status=status, updated_at_ms=now_ms())
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

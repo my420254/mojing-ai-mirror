@@ -1,0 +1,103 @@
+{
+  "ttft_and_critical_path": {
+    "pre_llm_retrieval_comparison": {
+      "lite_memory_select_20_items_ms": 5019.66,
+      "pgvector_nearest_neighbor_top5_ms": 99.15,
+      "separate_call_time_ratio": 50.6,
+      "includes_bm25": false,
+      "includes_rrf": false,
+      "includes_sql_metadata_filter": false,
+      "note": "向量查询用表里已有的一行向量做 Top-5。它和 Lite 挑选 20 条记忆是两次分开的计时，不是一条混合检索链路。"
+    },
+    "model_streaming_ttft": {
+      "mini (doubao-seed-2-0-mini-260428, filler)": {
+        "ttft_min_ms": 3159.26,
+        "ttft_p50_ms": 5288.48,
+        "ttft_max_ms": 7030.23,
+        "total_stream_p50_ms": 6005.76
+      },
+      "lite (doubao-seed-2-0-lite-260428, 16 tools)": {
+        "ttft_min_ms": 10978.16,
+        "ttft_p50_ms": 11541.33,
+        "ttft_max_ms": 16118.44,
+        "total_stream_p50_ms": 11855.96
+      },
+      "pro (doubao-seed-2-0-pro-260215, 16 tools)": {
+        "ttft_min_ms": 13411.17,
+        "ttft_p50_ms": 14727.43,
+        "ttft_max_ms": 22294.84,
+        "total_stream_p50_ms": 16122.65
+      },
+      "pro (doubao-seed-2-0-pro-260215, compact no tools)": {
+        "ttft_min_ms": 14772.51,
+        "ttft_p50_ms": 15405.09,
+        "ttft_max_ms": 16168.55,
+        "total_stream_p50_ms": 16609.35
+      }
+    },
+    "sum_of_separate_probes_ms": {
+      "lite_memory_select_plus_pro_ttft": 19747.09,
+      "vector_topk_plus_pro_ttft": 14826.58,
+      "note": "两段计时相加，不是一次用户请求的首字时间。"
+    }
+  },
+  "redis_streams_pel_recovery": {
+    "redis_target": "redis://127.0.0.1:16379/0",
+    "stream_key": "mojing:eval:inbound_stream",
+    "consumer_group": "cg_mojing_agent_workers",
+    "total_messages_produced": 10,
+    "crashed_worker_unacked_pel": 4,
+    "pel_snapshot_before_recovery": [
+      {
+        "entry_id": "1794374459835-0",
+        "consumer": "worker-crashed-01",
+        "idle_ms": 63,
+        "times_delivered": 4
+      },
+      {
+        "entry_id": "1794374459838-0",
+        "consumer": "worker-crashed-01",
+        "idle_ms": 73,
+        "times_delivered": 1
+      },
+      {
+        "entry_id": "1794374459840-0",
+        "consumer": "worker-crashed-01",
+        "idle_ms": 73,
+        "times_delivered": 1
+      },
+      {
+        "entry_id": "1794374459841-0",
+        "consumer": "worker-crashed-01",
+        "idle_ms": 73,
+        "times_delivered": 1
+      }
+    ],
+    "xautoclaim_claimed_count": 4,
+    "reclaimed_and_processed_ok": 3,
+    "poison_routed_to_dlq": 1,
+    "normal_messages_acked": 6,
+    "pel_pending_after_recovery": 0,
+    "dlq_final_length": 1,
+    "reconcile_latency_ms": 16.67
+  },
+  "kafka_consumer_lag_probe": {
+    "kafka_bootstrap": "127.0.0.1:19092",
+    "topic": "mojing.skin.analysis.probe.0deddd",
+    "consumer_group": "mojing-skin-worker-90247d",
+    "messages_produced": 20,
+    "produce_20_messages_ms": 36.39,
+    "backlog_diagnostic_snapshot": {
+      "low_watermark": 0,
+      "high_watermark": 20,
+      "committed_offset": 8,
+      "measured_consumer_lag": 12
+    },
+    "after_async_worker_drain": {
+      "drained_remaining_messages": 12,
+      "committed_offset_after": 20,
+      "measured_consumer_lag_after": 0,
+      "drain_12_messages_ms": 5.66
+    }
+  }
+}
