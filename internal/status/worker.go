@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"strings"
 	"time"
 
@@ -13,6 +12,7 @@ import (
 
 	"mojing-backend/internal/config"
 	"mojing-backend/internal/mq"
+	"mojing-backend/internal/platform"
 	"mojing-backend/internal/push"
 )
 
@@ -71,7 +71,7 @@ func NewWorker(spec config.StatusConsumer, deps Deps) *Worker {
 	w.watch = &watch{
 		producer:        deps.Producer,
 		agent:           deps.Agent,
-		client:          &http.Client{Timeout: spec.Watch.Timeout},
+		client:          platform.NewHTTPClient(spec.Watch.Timeout),
 		requestedEvent:  spec.EventPrefix + "requested",
 		failedEvent:     spec.EventPrefix + "failed",
 		unavailableCode: spec.Watch.UnavailableCode,

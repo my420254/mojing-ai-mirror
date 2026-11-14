@@ -209,7 +209,6 @@ func (h *Handler) streamChatMessage(
 		PromptSurface:   "app",
 		TraceID:         traceID,
 		Metadata:        agentMetadata,
-		Location:        validatedLocation(req.UserLocation),
 		ProjectCard: func(messageCard map[string]any, eventID string) (map[string]any, error) {
 			bodyText, _ := messageCard["body"].(string)
 			_, _, err := h.appendAgentMessageWithCard(ctx, userID, sessionID, bodyText, eventID, "business_event", "", traceID, messageCard)
@@ -302,22 +301,6 @@ func (h *Handler) fallbackLocalStream(
 		"user_message_id": userMessageID, "assistant_message_id": assistantID,
 		"sync_path": "/api/mojing/messages/sync",
 	})
-	return nil
-}
-
-// validatedLocation 校验用户坐标边界（WGS84 经纬度）；当前 mojing-backend 尚未接入 QWeather 逆地理编码，校验后返回 nil 省略坐标。
-func validatedLocation(loc *userLocationReq) map[string]any {
-	if loc == nil {
-		return nil
-	}
-	if loc.Latitude < -90 || loc.Latitude > 90 || loc.Longitude < -180 || loc.Longitude > 180 {
-		return nil
-	}
-	if strings.ToLower(strings.TrimSpace(loc.CoordinateType)) != "wgs84" {
-		return nil
-	}
-	// QWeather reverse-geocode is not wired in mojing-backend yet; coordinates
-	// alone are omitted (HotGo also skips when QWeather is disabled).
 	return nil
 }
 

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
-	"net/http"
 	"os"
 	"testing"
 	"time"
@@ -15,6 +14,7 @@ import (
 	"mojing-backend/internal/auth"
 	"mojing-backend/internal/config"
 	"mojing-backend/internal/httpx"
+	"mojing-backend/internal/platform"
 )
 
 // Stubs 保存回放测试运行期间启动的两个本地回环模拟服务地址，
@@ -103,7 +103,7 @@ func ReplayRoutes(t *testing.T, m Module, mount func(Routes)) {
 	baseURL, closeAPI := Serve(engine)
 	t.Cleanup(closeAPI)
 
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := platform.NewHTTPClient(10 * time.Second)
 	for _, problem := range Check(m, recorded, func(c Case) (int, json.RawMessage, error) {
 		return Do(ctx, client, baseURL, c)
 	}) {

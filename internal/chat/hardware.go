@@ -52,7 +52,14 @@ const hardwareHistoryVisibleSessionsSQL = `
 //   - identified: 用 first_value(...) 稳定选出每段的首个非图片用户发言（优先）作为 segment_id，每轮首条事件作为 turn_id；
 //   - labelled: 倒序窗口标注出整段中最新的轮次 latest_turn_id（便于小程序首屏折叠历史轮次、直接突出当前最新轮）；
 //   - segments: 按段聚合起止时间、总消息数、轮次数、最后一条助手摘要 preview，以及剔除 latest_turn_id 后的前序统计（previous_*）。
-const hardwareSegmentsCTE = `
+func hardwareSegmentsCTE(sessionParam string) string {
+	msgSessionFilter := "and m.session_id like 'main:%'"
+	mediaSessionFilter := "and a.session_id like 'main:%'"
+	if sessionParam != "" {
+		msgSessionFilter = "and m.session_id = " + sessionParam
+		mediaSessionFilter = "and a.session_id = " + sessionParam
+	}
+	return `
 with events as (
     select 'agent-message:' || m.message_id as message_id,
            m.session_id, coalesce(m.binding_id::text, '') as binding_id,
@@ -64,7 +71,7 @@ with events as (
     from agent.agent_messages m
     join agent.agent_sessions s on s.session_id = m.session_id and s.deleted = false
     where m.owner_user_id::text = $1 and m.deleted = false
-      and m.session_id like 'main:%' and m.role in ('user', 'assistant')
+      ` + msgSessionFilter + ` and m.role in ('user', 'assistant')
       and coalesce(m.message_type, 'text') in ('text', 'voice', 'user_message', 'assistant_reply')
       and coalesce(m.visible_to_user, true) = true
       and nullif(btrim(coalesce(m.text_content, '')), '') is not null
@@ -75,7 +82,7 @@ with events as (
     from agent.agent_media_assets a
     join agent.agent_sessions s on s.session_id = a.session_id and s.deleted = false
     where a.owner_user_id::text = $1 and a.deleted = false
-      and a.session_id like 'main:%' and a.media_type = 'image'
+      ` + mediaSessionFilter + ` and a.media_type = 'image'
       and nullif(a.media_url, '') is not null
 ), activity as (
     select events.*, lag(created_at) over (
@@ -133,6 +140,7 @@ with events as (
     group by segment_id, segment_session_id, binding_id, latest_turn_id
 )
 `
+}
 
 // hardwareSegmentsQuery 绑定硬件对话分段列表的游标分页参数。
 type hardwareSegmentsQuery struct {
@@ -181,7 +189,7 @@ func (h *Handler) listHardwareSegments(c *gin.Context) {
 func (h *Handler) listHardwareSegmentsForUser(ctx context.Context, userID string, q hardwareSegmentsQuery) (gin.H, error) {
 	size := hardwareHistoryPageSize(q.PageSize)
 	// 多查 1 条（limit size+1）用于精确判断 has_more，无需额外 count(*) 全表扫描。
-	rows, err := h.db.Query(ctx, hardwareSegmentsCTE+`
+	rows, err := h.db.Query(ctx, hardwareSegmentsCTE("")+`
         select segment_id, session_id, started_at, ended_at, round_count, message_count, preview,
                latest_turn_id, previous_round_count, previous_message_count, previous_ended_at, previous_preview
         from segments
@@ -233,7 +241,7 @@ func (h *Handler) listHardwareSegmentsForUser(ctx context.Context, userID string
 	current := []map[string]any{}
 	// 若客户端传了 current_session_id，顺带拉取该会话最近一轮（turn_id）的完整消息流用于首屏即时渲染。
 	if sessionID := strings.TrimSpace(q.CurrentSessionID); sessionID != "" {
-		turnRows, queryErr := h.db.Query(ctx, hardwareSegmentsCTE+`
+		turnRows, queryErr := h.db.Query(ctx, hardwareSegmentsCTE("$2")+`
             select message_id, session_id, segment_id, turn_id, sender_type, message_type, content, image_url, created_at
             from labelled where session_id = $2 and turn_id = (
                 select turn_id from labelled where session_id = $2
@@ -282,7 +290,7 @@ func (h *Handler) hardwareSegmentMessages(c *gin.Context) {
 func (h *Handler) hardwareSegmentMessagesForUser(ctx context.Context, userID, sessionID, segmentID string, q segmentMessagesQuery) (gin.H, error) {
 	size := hardwareHistoryPageSize(q.PageSize)
 	var found bool
-	if err := h.db.QueryRow(ctx, hardwareSegmentsCTE+`
+	if err := h.db.QueryRow(ctx, hardwareSegmentsCTE("$3")+`
         select exists(select 1 from segments where segment_id = $2 and session_id = $3)
     `, userID, segmentID, sessionID).Scan(&found); err != nil {
 		return nil, err
@@ -290,7 +298,7 @@ func (h *Handler) hardwareSegmentMessagesForUser(ctx context.Context, userID, se
 	if !found {
 		return nil, httpx.NotFound("HARDWARE_SEGMENT_NOT_FOUND")
 	}
-	rows, err := h.db.Query(ctx, hardwareSegmentsCTE+`
+	rows, err := h.db.Query(ctx, hardwareSegmentsCTE("")+`
         select message_id, session_id, segment_id, turn_id, sender_type, message_type, content, image_url, created_at
         from labelled
         where segment_id = $2 and exists (select 1 from segments where segment_id = $2 and session_id = $3)
