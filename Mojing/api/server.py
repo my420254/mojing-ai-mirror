@@ -136,28 +136,7 @@ async def startup() -> None:
     container = await build_container()
     app.state.container = container
 
-    # Admin 路由需要 app 实例，故在此动态挂载（所有 repo 已就绪）
-    from admin.routes import make_admin_router
-    from Mojing.config import _WORKSPACE
-
-    _subagent_prompt_dir = Path(__file__).parent.parent / "subagent"
-    app.include_router(make_admin_router(
-        workspace=_WORKSPACE,
-        subagent_prompt=_subagent_prompt_dir,
-        db=container.db,
-        document_repo=container.doc_repo,
-        session_repo=container.session_repo,
-        tenant_state_repo=container.tenant_state_repo,
-        runtime_task_repo=container.runtime_task_repo,
-        llm=container.llm,
-        main_agent=container.main_agent,
-        skin_diary_subagent=container.skin_diary_subagent,
-        deep_report_subagent=container.deep_report_subagent,
-    ))
-    from admin.lab.routes import make_lab_router
-    app.include_router(make_lab_router())
     await container.start()
-    logger.info("Admin 路由已挂载：/admin/editor /admin/scenario /admin/lab")
 
 
 async def shutdown() -> None:

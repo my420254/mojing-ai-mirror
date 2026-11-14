@@ -26,6 +26,7 @@ from langgraph.graph.message import add_messages
 from loguru import logger
 
 from simpleclaw.core.events import DoneEvent, ErrorEvent, TextEvent, ToolResultEvent
+from simpleclaw.core.loop import ReactLoop
 from simpleclaw.core.messages import AssistantMessage, UserMessage
 
 from Mojing.agent.main.first_token import join_first_token_reply
@@ -47,6 +48,7 @@ class ConversationGraphState(TypedDict, total=False):
     completed: bool
     pending_tool_calls: list[dict[str, Any]]
     action_iterations: int
+    pro_iteration: int
 
 
 def _resolve_pg_dsn(explicit_dsn: str | None = None) -> str:
@@ -372,13 +374,7 @@ async def _node_action_tools(state: ConversationGraphState, config: RunnableConf
     return await _execute_pending_tools(state, config)
 
 
-async def _node_pro(state: ConversationGraphState, config: RunnableConfig) -> dict[str, Any]:
-    ctx = _ctx(config)
-    loop = ctx["loop"]
-    message = state.get("message") or ""
-    media = ctx.get("media")
-    capabilities = ctx["capabilities"]
-    on_first_token_status = ctx.get("on_first_token_status")
+async def _handle_pro_event(event: Any, ctx: dict[str, Any]) -> None:
     on_card = ctx.get("on_card")
     queue = ctx["queue"]
     product_gate = ctx["product_gate"]
@@ -390,87 +386,185 @@ async def _node_pro(state: ConversationGraphState, config: RunnableConfig) -> di
     langfuse_trace = ctx["langfuse_trace"]
     finish_cb = ctx["finish_cb"]
 
-    if on_first_token_status is not None:
+    if isinstance(event, TextEvent):
+        for piece in product_gate.push(event.token):
+            await emit_checked(piece)
+    elif isinstance(event, ToolResultEvent):
+        product_gate.add_source(str(event.result or ""))
+        tool_result_events.append(
+            {
+                "tool_name": event.tool_name,
+                "result": event.result,
+                "source": "react_loop_event",
+            }
+        )
+        telemetry.trace_tool_call(
+            langfuse_trace,
+            tool_name=event.tool_name,
+            arguments=None,
+            result=event.result,
+        )
+        observe_tool(event.tool_name)
+        card_payload = ctx["extract_card"](event.result)
+        if card_payload is not None and on_card is not None:
+            await queue.put(on_card(card_payload))
+    elif isinstance(event, DoneEvent):
+        await flush_product_gate()
+        ctx["set_main_completed"](True)
+        telemetry_done = join_first_token_reply(
+            ctx.get("opener_text") or "", "".join(reply_parts)
+        )
+        ctx["log_turn_done"](telemetry_done)
+        ctx["set_terminal_done_pending"](True)
+        finish_cb(telemetry_done, None, "ok")
+    elif isinstance(event, ErrorEvent):
+        ctx["set_terminal_error_sent"](True)
+        logger.error("turn_runner ErrorEvent: {}", event.message)
+        ctx["log_turn_failed"]("TURN_ERROR")
+        finish_cb("".join(reply_parts), event.message, "error")
+        user_facing_error = ctx["format_error"](event.message)
+        await queue.put(ctx["on_error"](user_facing_error))
+
+
+async def _node_pro(state: ConversationGraphState, config: RunnableConfig) -> dict[str, Any]:
+    ctx = _ctx(config)
+    loop = ctx["loop"]
+    message = state.get("message") or ""
+    media = ctx.get("media")
+    capabilities = ctx["capabilities"]
+    on_first_token_status = ctx.get("on_first_token_status")
+    queue = ctx["queue"]
+    reply_parts: list[str] = ctx["reply_parts"]
+    pro_iteration = int(state.get("pro_iteration") or 0)
+
+    context_metadata = {
+        "tenant_key": state.get("tenant_key") or "",
+        "session_key": state.get("session_key") or "",
+        "message_id": ctx.get("message_id"),
+        "device_id": ctx.get("device_id"),
+        "device_code": ctx.get("device_code"),
+        "device_enabled": capabilities.device_enabled,
+        "capture_photo_enabled": capabilities.capture_photo_enabled,
+        "prompt_surface": capabilities.prompt_surface,
+        "origin_session_key": ctx.get("origin_session_key"),
+        "entrypoint": "chat",
+        "image_just_uploaded": bool(media),
+        "media": media or [],
+        "authorized_location": ctx.get("authorized_location"),
+        "side_effect_buffer": ctx.get("side_effect_buffer"),
+        "decision": (
+            {"card_id": ctx.get("card_id"), "option_id": ctx.get("option_id")}
+            if ctx.get("card_id") and ctx.get("option_id")
+            else None
+        ),
+    }
+
+    if pro_iteration == 0 and on_first_token_status is not None:
         await queue.put(on_first_token_status("disabled"))
 
-    async for event in loop.run(
-        message,
-        persist_user_input=True,
-        dynamic_context_sections=ctx["dynamic_context_sections"],
-        media=media,
-        attention_packets=ctx["attention_packets"],
-        context_metadata={
-            "tenant_key": state.get("tenant_key") or "",
-            "session_key": state.get("session_key") or "",
-            "message_id": ctx.get("message_id"),
-            "device_id": ctx.get("device_id"),
-            "device_code": ctx.get("device_code"),
-            "device_enabled": capabilities.device_enabled,
-            "capture_photo_enabled": capabilities.capture_photo_enabled,
-            "prompt_surface": capabilities.prompt_surface,
-            "origin_session_key": ctx.get("origin_session_key"),
-            "entrypoint": "chat",
-            "image_just_uploaded": bool(media),
-            "media": media or [],
-            "authorized_location": ctx.get("authorized_location"),
-            "side_effect_buffer": ctx.get("side_effect_buffer"),
-            "decision": (
-                {"card_id": ctx.get("card_id"), "option_id": ctx.get("option_id")}
-                if ctx.get("card_id") and ctx.get("option_id")
-                else None
-            ),
-        },
-        interrupt_event=ctx.get("interrupt_event"),
-    ):
-        if isinstance(event, TextEvent):
-            for piece in product_gate.push(event.token):
-                await emit_checked(piece)
-        elif isinstance(event, ToolResultEvent):
-            product_gate.add_source(str(event.result or ""))
-            tool_result_events.append(
-                {
-                    "tool_name": event.tool_name,
-                    "result": event.result,
-                    "source": "react_loop_event",
-                }
-            )
-            telemetry.trace_tool_call(
-                langfuse_trace,
-                tool_name=event.tool_name,
-                arguments=None,
-                result=event.result,
-            )
-            observe_tool(event.tool_name)
-            card_payload = ctx["extract_card"](event.result)
-            if card_payload is not None and on_card is not None:
-                await queue.put(on_card(card_payload))
-        elif isinstance(event, DoneEvent):
-            await flush_product_gate()
-            ctx["set_main_completed"](True)
-            telemetry_done = join_first_token_reply(
-                ctx.get("opener_text") or "", "".join(reply_parts)
-            )
-            ctx["log_turn_done"](telemetry_done)
-            ctx["set_terminal_done_pending"](True)
-            finish_cb(telemetry_done, None, "ok")
-        elif isinstance(event, ErrorEvent):
-            ctx["set_terminal_error_sent"](True)
-            logger.error("turn_runner ErrorEvent: {}", event.message)
-            ctx["log_turn_failed"]("TURN_ERROR")
-            finish_cb("".join(reply_parts), event.message, "error")
-            user_facing_error = ctx["format_error"](event.message)
-            await queue.put(ctx["on_error"](user_facing_error))
+    # Mocked/custom loop.run fallback for unit tests that patch `loop.run`.
+    if not (isinstance(loop, ReactLoop) and type(loop).run is ReactLoop.run):
+        async for event in loop.run(
+            message,
+            persist_user_input=True,
+            dynamic_context_sections=ctx["dynamic_context_sections"],
+            media=media,
+            attention_packets=ctx["attention_packets"],
+            context_metadata=context_metadata,
+            interrupt_event=ctx.get("interrupt_event"),
+        ):
+            await _handle_pro_event(event, ctx)
+
+        final_text = "".join(reply_parts)
+        return {
+            "reply": final_text,
+            "completed": True,
+            "pending_tool_calls": [],
+            "messages": [AIMessage(content=final_text)],
+        }
+
+    # Genuine LangGraph-driven ReAct loop: each pro <-> pro_tools cycle is a graph edge.
+    if pro_iteration == 0:
+        loop.begin_turn(
+            message,
+            persist_user_input=True,
+            dynamic_context_sections=ctx["dynamic_context_sections"],
+            media=media,
+            attention_packets=ctx["attention_packets"],
+            context_metadata=context_metadata,
+        )
+        ctx["seen_tool_fingerprints"] = {}
+
+    if pro_iteration >= loop.max_iterations:
+        await _handle_pro_event(
+            ErrorEvent(message=f"ReactLoop exceeded max_iterations={loop.max_iterations}"),
+            ctx,
+        )
+        final_text = "".join(reply_parts)
+        return {
+            "reply": final_text,
+            "completed": True,
+            "pending_tool_calls": [],
+            "messages": [AIMessage(content=final_text)],
+        }
+
+    seen_fps: dict[str, int] = ctx.setdefault("seen_tool_fingerprints", {})
+    terminated = False
+    try:
+        async for event in loop.run_llm_step(
+            pro_iteration,
+            seen_fps,
+            interrupt_event=ctx.get("interrupt_event"),
+        ):
+            await _handle_pro_event(event, ctx)
+            if isinstance(event, (DoneEvent, ErrorEvent)):
+                terminated = True
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        await _handle_pro_event(ErrorEvent(message=str(exc)), ctx)
+        terminated = True
+
+    if not terminated and getattr(loop, "_pending_step", None) is not None:
+        coupled = loop._pending_step[0]
+        return {
+            "pending_tool_calls": [
+                {"id": call.id, "name": call.name, "args": dict(call.arguments or {})}
+                for call in coupled
+            ],
+            "pro_iteration": pro_iteration + 1,
+            "completed": False,
+        }
 
     final_text = "".join(reply_parts)
     return {
         "reply": final_text,
         "completed": True,
+        "pending_tool_calls": [],
         "messages": [AIMessage(content=final_text)],
     }
 
 
 async def _node_pro_tools(state: ConversationGraphState, config: RunnableConfig) -> dict[str, Any]:
-    """Execute pro-lane tool calls if emitted into graph state."""
+    """Execute pro-lane tool calls inside LangGraph pro <-> pro_tools cycle."""
+    ctx = _ctx(config)
+    loop = ctx["loop"]
+    if isinstance(loop, ReactLoop) and getattr(loop, "_pending_step", None) is not None:
+        tool_messages: list[ToolMessage] = []
+        async for event in loop.run_tools_step(interrupt_event=ctx.get("interrupt_event")):
+            await _handle_pro_event(event, ctx)
+            if isinstance(event, ToolResultEvent):
+                tool_messages.append(
+                    ToolMessage(
+                        content=str(event.result or ""),
+                        tool_call_id="",
+                        name=event.tool_name,
+                    )
+                )
+        return {
+            "pending_tool_calls": [],
+            "messages": tool_messages,
+        }
     return await _execute_pending_tools(state, config)
 
 

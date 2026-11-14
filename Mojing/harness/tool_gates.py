@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from simpleclaw.core.loop import compute_tool_call_fingerprint
+from simpleclaw.tools.base import compute_tool_call_fingerprint
 from simpleclaw.harness.lifecycle import ToolGateDecision, ToolInvocationContext
 
 from Mojing.harness.readiness import (
@@ -120,13 +120,9 @@ class TurnDuplicateToolCallGate:
     def reset_turn(self, session_key: str) -> None:
         self._turn_history.pop(session_key, None)
 
-    @staticmethod
-    def _fingerprint(tool_name: str, params: dict[str, Any]) -> str:
-        return f"{tool_name}:{compute_tool_call_fingerprint(tool_name, params)[:16]}"
-
     async def before_tool(self, ctx: ToolInvocationContext) -> ToolGateDecision | None:
         scope = str(ctx.session_key or ctx.tenant_key or "__default__")
-        fp = self._fingerprint(ctx.tool_name, ctx.params)
+        fp = compute_tool_call_fingerprint(ctx.tool_name, ctx.params)
         history = self._turn_history.setdefault(scope, [])
 
         if len(history) + 1 > self.max_calls_per_turn:

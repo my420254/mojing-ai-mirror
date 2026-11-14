@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from admin.prompt_files import make_prompt_file_map
 from Mojing.config import load_stable_sections
 
 
@@ -194,15 +193,3 @@ def test_device_novice_recommendation_dialogue_log_covers_prd_scenarios() -> Non
         "SKU",
     ]:
         assert forbidden not in log
-
-
-def test_admin_prompt_map_exposes_device_bundle_separately() -> None:
-    workspace = Path("/tmp/workspace")
-    entries = make_prompt_file_map(workspace, Path("/tmp/subagent"))
-
-    assert entries["device_agent"].path == workspace / "device" / "Agent.md"
-    assert entries["device_soul"].path == workspace / "device" / "SOUL.md"
-    assert entries["device_tool"].path == workspace / "device" / "TOOL.md"
-    assert entries["device_novice"].path == workspace / "device" / "journey" / "novice.md"
-    assert entries["agent"].group == "App 主 Agent"
-    assert entries["device_agent"].group == "硬件魔镜 Device"

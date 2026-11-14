@@ -217,6 +217,35 @@ class ReactLoop:
                                     未提交的后台任务不再提交；已提交的后台任务和已发出的写命令
                                     在后台继续,旧 turn 不再等待；普通只读查询取消或放弃等待。
         """
+        self.begin_turn(
+            user_input,
+            query=query,
+            media=media,
+            model_media=model_media,
+            persist_user_input=persist_user_input,
+            dynamic_context_sections=dynamic_context_sections,
+            attention_packets=attention_packets,
+            context_metadata=context_metadata,
+        )
+        try:
+            async for event in self._react(interrupt_event=interrupt_event):
+                yield event
+        except Exception as exc:
+            yield ErrorEvent(message=str(exc))
+
+    def begin_turn(
+        self,
+        user_input: str,
+        *,
+        query: str | None = None,
+        media: list[str] | None = None,
+        model_media: list[str] | None = None,
+        persist_user_input: bool = True,
+        dynamic_context_sections: list[ContextSection] | None = None,
+        attention_packets: list[AttentionPacket] | None = None,
+        context_metadata: dict | None = None,
+    ) -> None:
+        """Prepare per-turn ephemeral state before running ReAct steps."""
         if persist_user_input:
             self.messages.append(UserMessage(_build_user_content(user_input, media)))
         self._current_user_input = user_input
@@ -227,11 +256,7 @@ class ReactLoop:
         self._current_dynamic_context_sections = list(dynamic_context_sections or [])
         self._current_attention_packets = list(attention_packets or [])
         self._current_context_metadata = dict(context_metadata or {})
-        try:
-            async for event in self._react(interrupt_event=interrupt_event):
-                yield event
-        except Exception as exc:
-            yield ErrorEvent(message=str(exc))
+        self._pending_step: tuple[list[ToolCall], list[ToolCall], list[tuple[ToolCall, Any]]] | None = None
 
     @property
     def absolute_message_count(self) -> int:
@@ -318,6 +343,184 @@ class ReactLoop:
             _sync_runtime_model_media(result, content)
         return result
 
+    async def run_llm_step(
+        self,
+        iteration: int,
+        seen_tool_fingerprints: dict[str, int],
+        *,
+        interrupt_event: asyncio.Event | None = None,
+    ) -> AsyncIterator[Event]:
+        """Execute a single LLM generation step; stages pending coupled tools on `self._pending_step`."""
+        self._pending_step = None
+        text_buffer = ""
+        tool_calls: list[ToolCall] = []
+
+        await self._compress_before_llm_call(iteration)
+        if interrupt_event is not None and interrupt_event.is_set():
+            raise asyncio.CancelledError
+        llm_stream = self.llm.stream_with_retry(
+            await self._get_messages_async(),
+            tools=self.tool_registry.schemas() or None,
+        )
+        async for chunk in _stream_until_interrupted(llm_stream, interrupt_event):
+            if isinstance(chunk, TextChunk):
+                yield TextEvent(chunk.token)  # 实时流出 → 前端看到
+                text_buffer += chunk.token
+            elif isinstance(chunk, ToolCallChunk):
+                tool_calls.append(
+                    ToolCall(
+                        id=chunk.id,
+                        name=chunk.name,
+                        arguments=chunk.arguments,
+                    )
+                )
+        if interrupt_event is not None and interrupt_event.is_set():
+            raise asyncio.CancelledError
+
+        # 保存本次迭代的 assistant 消息。
+        self.messages.append(AssistantMessage(text_buffer, tool_calls))
+
+        # 没有工具调用 → LLM 已完成,结束。
+        if not tool_calls:
+            yield DoneEvent()
+            return
+
+        # 按循环耦合性拆分工具调用。
+        coupled = [c for c in tool_calls if self.tool_registry.needs_followup(c)]
+        decoupled = [
+            c for c in tool_calls if not self.tool_registry.needs_followup(c)
+        ]
+
+        # 解耦工具：触发后不等待,不阻塞主循环。打断后不再新提交。
+        for call in decoupled:
+            if interrupt_event is not None and interrupt_event.is_set():
+                break
+            bg_task = asyncio.create_task(
+                self._fire_decoupled(call, interrupt_event=interrupt_event),
+                name=f"decoupled-tool:{call.name}",
+            )
+            self._background_tasks.add(bg_task)
+            bg_task.add_done_callback(self._background_tasks.discard)
+
+        if interrupt_event is not None and interrupt_event.is_set():
+            for call in coupled:
+                self.messages.append(
+                    ToolResultMessage(
+                        call_id=call.id,
+                        content='{"ok": false, "cancelled": true, "error": "Turn interrupted before tool completion"}',
+                    )
+                )
+            raise asyncio.CancelledError
+
+        if not coupled:
+            yield DoneEvent()
+            return
+
+        # 按工具指纹识别重复调用与循环死锁
+        to_execute: list[ToolCall] = []
+        duplicate_results: list[tuple[ToolCall, Any]] = []
+        repeated_deadlock_count = 0
+
+        for call in coupled:
+            fp = compute_tool_call_fingerprint(call.name, call.arguments)
+            prior_count = seen_tool_fingerprints.get(fp, 0)
+            if prior_count == 0:
+                seen_tool_fingerprints[fp] = 1
+                to_execute.append(call)
+            elif prior_count == 1:
+                seen_tool_fingerprints[fp] = 2
+                warning_payload = {
+                    "ok": False,
+                    "repeated_call": True,
+                    "action": "noop",
+                    "error": (
+                        f"重复调用、状态没变: 工具 '{call.name}' 在当前轮次已使用相同参数执行过，"
+                        "执行结果与状态未发生任何变化。请勿重复调用相同工具，请分析已有结果并调整参数或直接回答用户。"
+                    ),
+                }
+                from simpleclaw.tools.base import ToolResult
+                synth_res = ToolResult(
+                    content=json.dumps(warning_payload, ensure_ascii=False),
+                    ok=False,
+                )
+                duplicate_results.append((call, synth_res))
+            else:
+                seen_tool_fingerprints[fp] = prior_count + 1
+                repeated_deadlock_count += 1
+
+        if repeated_deadlock_count > 0 and len(to_execute) == 0:
+            logger.warning(
+                "ReactLoop detected tool repeated deadlock: seen_fingerprints={}",
+                seen_tool_fingerprints,
+            )
+            for call in coupled:
+                self.messages.append(
+                    ToolResultMessage(
+                        call_id=call.id,
+                        content=json.dumps(
+                            {
+                                "ok": False,
+                                "repeated_call": True,
+                                "deadlock": True,
+                                "error": (
+                                    f"重复调用、状态没变: 工具 '{call.name}' 已多次使用相同参数，"
+                                    "循环已熔断。请直接根据已有结果回答，不要再调用该工具。"
+                                ),
+                            },
+                            ensure_ascii=False,
+                        ),
+                    )
+                )
+            yield ErrorEvent(
+                message="ReactLoop 检测到重复调用工具且状态未发生变化，已主动熔断以防止死循环"
+            )
+            return
+
+        self._pending_step = (coupled, to_execute, duplicate_results)
+
+    async def run_tools_step(
+        self,
+        *,
+        interrupt_event: asyncio.Event | None = None,
+    ) -> AsyncIterator[Event]:
+        """Execute coupled tools staged on `self._pending_step` and append ToolResultMessages."""
+        pending = self._pending_step
+        self._pending_step = None
+        if not pending:
+            return
+        coupled, to_execute, duplicate_results = pending
+        completed_call_ids: set[str] = set()
+        try:
+            executed_results = (
+                await self._await_coupled_tools(to_execute, interrupt_event)
+                if to_execute
+                else []
+            )
+            if interrupt_event is not None and interrupt_event.is_set():
+                raise asyncio.CancelledError
+            all_paired = list(zip(to_execute, executed_results)) + duplicate_results
+            for call, result in all_paired:
+                yield ToolResultEvent(tool_name=call.name, result=result.content)
+                if result.persist_to_history:
+                    self.messages.append(
+                        ToolResultMessage(
+                            call_id=call.id,
+                            content=result.content,
+                            media=list(result.media),
+                        )
+                    )
+                completed_call_ids.add(call.id)
+        except BaseException:
+            for call in coupled:
+                if call.id not in completed_call_ids:
+                    self.messages.append(
+                        ToolResultMessage(
+                            call_id=call.id,
+                            content='{"ok": false, "cancelled": true, "error": "Turn interrupted before tool completion"}',
+                        )
+                    )
+            raise
+
     async def _react(
         self,
         *,
@@ -326,167 +529,20 @@ class ReactLoop:
         seen_tool_fingerprints: dict[str, int] = {}
 
         for iteration in range(self.max_iterations):
-            text_buffer = ""
-            tool_calls: list[ToolCall] = []
-
-            await self._compress_before_llm_call(iteration)
-            if interrupt_event is not None and interrupt_event.is_set():
-                raise asyncio.CancelledError
-            llm_stream = self.llm.stream_with_retry(
-                await self._get_messages_async(),
-                tools=self.tool_registry.schemas() or None,
-            )
-            async for chunk in _stream_until_interrupted(llm_stream, interrupt_event):
-                if isinstance(chunk, TextChunk):
-                    yield TextEvent(chunk.token)  # 实时流出 → 前端看到
-                    text_buffer += chunk.token
-                elif isinstance(chunk, ToolCallChunk):
-                    tool_calls.append(
-                        ToolCall(
-                            id=chunk.id,
-                            name=chunk.name,
-                            arguments=chunk.arguments,
-                        )
-                    )
-            # --------------------------------------------------------------
-            if interrupt_event is not None and interrupt_event.is_set():
-                raise asyncio.CancelledError
-
-            # 保存本次迭代的 assistant 消息。
-            self.messages.append(AssistantMessage(text_buffer, tool_calls))
-
-            # 没有工具调用 → LLM 已完成,结束。
-            if not tool_calls:
-                yield DoneEvent()
+            terminated = False
+            async for event in self.run_llm_step(
+                iteration,
+                seen_tool_fingerprints,
+                interrupt_event=interrupt_event,
+            ):
+                yield event
+                if isinstance(event, (DoneEvent, ErrorEvent)):
+                    terminated = True
+            if terminated:
                 return
-
-            # 按循环耦合性拆分工具调用。
-            coupled = [c for c in tool_calls if self.tool_registry.needs_followup(c)]
-            decoupled = [
-                c for c in tool_calls if not self.tool_registry.needs_followup(c)
-            ]
-
-            # 解耦工具：触发后不等待,不阻塞主循环。打断后不再新提交。
-            for call in decoupled:
-                if interrupt_event is not None and interrupt_event.is_set():
-                    break
-                bg_task = asyncio.create_task(
-                    self._fire_decoupled(call, interrupt_event=interrupt_event),
-                    name=f"decoupled-tool:{call.name}",
-                )
-                self._background_tasks.add(bg_task)
-                bg_task.add_done_callback(self._background_tasks.discard)
-
-            if interrupt_event is not None and interrupt_event.is_set():
-                for call in coupled:
-                    self.messages.append(
-                        ToolResultMessage(
-                            call_id=call.id,
-                            content='{"ok": false, "cancelled": true, "error": "Turn interrupted before tool completion"}',
-                        )
-                    )
-                raise asyncio.CancelledError
-
-            if not coupled:
-                yield DoneEvent()
-                return
-
-            # 按工具指纹识别重复调用与循环死锁
-            to_execute: list[ToolCall] = []
-            duplicate_results: list[tuple[ToolCall, Any]] = []
-            repeated_deadlock_count = 0
-
-            for call in coupled:
-                fp = compute_tool_call_fingerprint(call.name, call.arguments)
-                prior_count = seen_tool_fingerprints.get(fp, 0)
-                if prior_count == 0:
-                    seen_tool_fingerprints[fp] = 1
-                    to_execute.append(call)
-                elif prior_count == 1:
-                    # 首次重复调用：拦截实际执行，向模型注入显式回执，告知“重复调用、状态没变”
-                    seen_tool_fingerprints[fp] = 2
-                    warning_payload = {
-                        "ok": False,
-                        "repeated_call": True,
-                        "action": "noop",
-                        "error": (
-                            f"重复调用、状态没变: 工具 '{call.name}' 在当前轮次已使用相同参数执行过，"
-                            "执行结果与状态未发生任何变化。请勿重复调用相同工具，请分析已有结果并调整参数或直接回答用户。"
-                        ),
-                    }
-                    from simpleclaw.tools.base import ToolResult
-                    synth_res = ToolResult(
-                        content=json.dumps(warning_payload, ensure_ascii=False),
-                        ok=False,
-                    )
-                    duplicate_results.append((call, synth_res))
-                else:
-                    # prior_count >= 2: 模型在收到警告后仍然再次使用相同指纹调用，判定为死循环
-                    seen_tool_fingerprints[fp] = prior_count + 1
-                    repeated_deadlock_count += 1
-
-            if repeated_deadlock_count > 0 and len(to_execute) == 0:
-                logger.warning(
-                    "ReactLoop detected tool repeated deadlock: seen_fingerprints={}",
-                    seen_tool_fingerprints,
-                )
-                for call in coupled:
-                    self.messages.append(
-                        ToolResultMessage(
-                            call_id=call.id,
-                            content=json.dumps(
-                                {
-                                    "ok": False,
-                                    "repeated_call": True,
-                                    "deadlock": True,
-                                    "error": (
-                                        f"重复调用、状态没变: 工具 '{call.name}' 已多次使用相同参数，"
-                                        "循环已熔断。请直接根据已有结果回答，不要再调用该工具。"
-                                    ),
-                                },
-                                ensure_ascii=False,
-                            ),
-                        )
-                    )
-                yield ErrorEvent(
-                    message="ReactLoop 检测到重复调用工具且状态未发生变化，已主动熔断以防止死循环"
-                )
-                return
-
-            # 并行执行未重复的耦合工具。打断到达时按工具阶段/类型释放旧 turn,
-            # 而不是继续 gather 到全部结束。
-            completed_call_ids: set[str] = set()
-            try:
-                executed_results = (
-                    await self._await_coupled_tools(to_execute, interrupt_event)
-                    if to_execute
-                    else []
-                )
-                if interrupt_event is not None and interrupt_event.is_set():
-                    raise asyncio.CancelledError
-                all_paired = list(zip(to_execute, executed_results)) + duplicate_results
-                for call, result in all_paired:
-                    yield ToolResultEvent(tool_name=call.name, result=result.content)
-                    if result.persist_to_history:
-                        self.messages.append(
-                            ToolResultMessage(
-                                call_id=call.id,
-                                content=result.content,
-                                media=list(result.media),
-                            )
-                        )
-                    completed_call_ids.add(call.id)
-            except BaseException:
-                for call in coupled:
-                    if call.id not in completed_call_ids:
-                        self.messages.append(
-                            ToolResultMessage(
-                                call_id=call.id,
-                                content='{"ok": false, "cancelled": true, "error": "Turn interrupted before tool completion"}',
-                            )
-                        )
-                raise
-
+            if self._pending_step is not None:
+                async for event in self.run_tools_step(interrupt_event=interrupt_event):
+                    yield event
             # 回到循环顶部 → 下次 LLM 调用时工具结果已在历史中。
 
         yield ErrorEvent(

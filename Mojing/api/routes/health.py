@@ -13,11 +13,6 @@ from fastapi.responses import JSONResponse, RedirectResponse
 router = APIRouter()
 
 
-@router.get("/admin")
-async def admin_redirect():
-    return RedirectResponse(url="/admin/editor")
-
-
 @router.get("/health")
 async def health(request: Request):
     c = getattr(request.app.state, "container", None)
