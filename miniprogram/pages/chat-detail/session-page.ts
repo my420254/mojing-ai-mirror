@@ -6034,6 +6034,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       this.setData({ messages })
     }
 
+    let streamErrorShown = false
     try {
       await DeepReportChatApi.sendMessageStream(text, { reportId: this.data.reportId }, {
         onData: (chunk) => {
@@ -6050,6 +6051,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
           console.error('[chat-detail][report] SSE error', err)
           protocolStream.destroy()
           this._activeAiStream = null
+          streamErrorShown = true
           showReportStreamError('回复出错，请重试')
           this.setData({ reportSending: false })
         },
@@ -6058,7 +6060,9 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       console.error('[chat-detail][report] sendReportTextMessage 异常', e)
       protocolStream.destroy()
       this._activeAiStream = null
-      showReportStreamError('网络异常，请重试')
+      if (!streamErrorShown) {
+        showReportStreamError('网络异常，请重试')
+      }
       this.setData({ reportSending: false })
     }
   },
