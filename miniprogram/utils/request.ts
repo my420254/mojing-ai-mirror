@@ -12,7 +12,6 @@ import type {
   HttpResponse,
 } from 'miniprogram-request'
 import { resolveHttpBaseUrl, USE_LOCAL_PRIVATE_MODE } from '../config/api'
-import { handleLocalPrivateMockRequest } from '../mocks/local-private-mock'
 import { shouldRefreshAccessToken } from './auth-response'
 import { persistUserInfoFromAuthData } from './user-info'
 
@@ -604,7 +603,9 @@ async function executeHttpRequest<T>(
 
 export default function request<T = unknown>(options: RequestOptions): Promise<ApiResponse<T>> {
   if (USE_LOCAL_PRIVATE_MODE) {
-    return handleLocalPrivateMockRequest<T>(options)
+    return import('../mocks/local-private-mock').then((mod) =>
+      mod.handleLocalPrivateMockRequest<T>(options),
+    )
   }
 
   const custom = mergeCustom(options.custom)

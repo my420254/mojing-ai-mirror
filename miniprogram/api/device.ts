@@ -60,13 +60,18 @@ function booleanValue(value: unknown): boolean {
   return normalized === 'true' || normalized === '1' || normalized === 'yes'
 }
 
-function hashDeviceId(raw: string): number {
-  let h = 2166136261
-  for (let i = 0; i < raw.length; i++) {
-    h ^= raw.charCodeAt(i)
-    h = Math.imul(h, 16777619)
+function nextDeviceAliasId(backendId: string): number {
+  const idMap = readStorageMap(DEVICE_ID_ALIAS_STORAGE_KEY)
+  let maxId = 100000
+  for (const [k, v] of Object.entries(idMap)) {
+    if (v === backendId) {
+      const existing = Number(k)
+      if (Number.isInteger(existing) && existing > 0) return existing
+    }
+    const n = Number(k)
+    if (Number.isInteger(n) && n > maxId) maxId = n
   }
-  return Math.abs(h >>> 0) || 1
+  return maxId + 1
 }
 
 function rememberDeviceAliases(frontendId: number, backendId: string, deviceCode?: string): void {
@@ -83,7 +88,7 @@ function rememberDeviceAliases(frontendId: number, backendId: string, deviceCode
 function frontendDeviceId(raw: unknown, deviceCode?: string): number {
   const backendId = stringValue(raw)
   const numeric = numberValue(backendId)
-  const id = numeric && numeric > 0 ? numeric : hashDeviceId(backendId)
+  const id = numeric && numeric > 0 ? numeric : nextDeviceAliasId(backendId)
   if (backendId) {
     rememberDeviceAliases(id, backendId, deviceCode)
   }

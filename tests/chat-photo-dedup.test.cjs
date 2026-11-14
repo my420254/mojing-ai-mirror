@@ -8,13 +8,13 @@ const compile = (source) => ts.transpileModule(source, {
 }).outputText
 
 function loadHelpers() {
-  const file = require.resolve('../miniprogram/pages/chat-detail/session-page.ts')
+  const file = require.resolve('../miniprogram/pages/chat-detail/session-helpers.ts')
   const ast = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true)
   const fnNames = new Set(['extractMediaAssetIdFromUrl', 'isOptimisticPhotoMatch'])
   const decls = []
   function visit(node) {
     if (ts.isFunctionDeclaration(node) && node.name && fnNames.has(node.name.getText(ast))) {
-      decls.push(node.getText(ast))
+      decls.push(node.getText(ast).replace(/^export\s+/, ''))
     }
     ts.forEachChild(node, visit)
   }
@@ -25,15 +25,22 @@ function loadHelpers() {
 }
 
 function createRefreshHarness(histList, initialMessages) {
-  const file = require.resolve('../miniprogram/pages/chat-detail/session-page.ts')
-  const ast = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true)
+  const helpersFile = require.resolve('../miniprogram/pages/chat-detail/session-helpers.ts')
+  const helpersAst = ts.createSourceFile(helpersFile, fs.readFileSync(helpersFile, 'utf8'), ts.ScriptTarget.Latest, true)
   const fnNames = new Set(['extractMediaAssetIdFromUrl', 'isOptimisticPhotoMatch'])
   const decls = []
+  function visitHelpers(node) {
+    if (ts.isFunctionDeclaration(node) && node.name && fnNames.has(node.name.getText(helpersAst))) {
+      decls.push(node.getText(helpersAst).replace(/^export\s+/, ''))
+    }
+    ts.forEachChild(node, visitHelpers)
+  }
+  visitHelpers(helpersAst)
+
+  const file = require.resolve('../miniprogram/pages/chat-detail/session-page.ts')
+  const ast = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true)
   let refreshMethod = ''
   function visit(node) {
-    if (ts.isFunctionDeclaration(node) && node.name && fnNames.has(node.name.getText(ast))) {
-      decls.push(node.getText(ast))
-    }
     if (ts.isMethodDeclaration(node) && node.name.getText(ast) === 'refreshMessagesIncremental') {
       refreshMethod = node.getText(ast)
     }

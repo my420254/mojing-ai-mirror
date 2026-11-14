@@ -8,7 +8,6 @@ const PAGE_ID_BY_ROUTE: Record<string, string> = {
   'pages/bind-mirror/index': 'page.bind_mirror',
   'pages/wifi-setup/index': 'page.wifi_setup',
   'pages/bind-result/index': 'page.bind_result',
-  'pages/chat/index': 'page.chat_home',
   'pages/chat-detail/index': 'page.chat_home',
   'pages/chat-session/index': 'page.chat_detail',
   'pages/wiki/index': 'page.wiki',

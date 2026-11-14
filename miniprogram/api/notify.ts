@@ -13,7 +13,7 @@ export interface SyncMessageNotifyBody {
  * @returns 芋道 CommonResult；code === 0 表示成功
  */
 export function syncMessageNotifyEnabled(enabled: boolean) {
-  return request<unknown>({
+  return request<null>({
     url: '/mojing/user/message-notify',
     method: 'PUT',
     data: { enabled } satisfies SyncMessageNotifyBody,
