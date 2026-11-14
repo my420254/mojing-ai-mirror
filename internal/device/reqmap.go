@@ -11,19 +11,10 @@ import (
 	"strings"
 
 	"mojing-backend/internal/auth"
+	"mojing-backend/internal/dbutil"
 )
 
-// firstText 返回可变参数中第一个去除首尾空白后非空的字符串；全部为空时返回 ""。
-// 常用于兼容 camelCase 与 snake_case 多字段别名优先级兜底。
-func firstText(values ...string) string {
-	for _, v := range values {
-		v = strings.TrimSpace(v)
-		if v != "" {
-			return v
-		}
-	}
-	return ""
-}
+var firstText = dbutil.FirstText
 
 // reqString 从 map[string]any 中安全读取字符串字段。
 //

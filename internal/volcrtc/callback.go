@@ -27,6 +27,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"mojing-backend/internal/config"
+	"mojing-backend/internal/dbutil"
 	"mojing-backend/internal/httpx"
 	"mojing-backend/internal/platform"
 )
@@ -276,13 +277,7 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
-// nullText 将纯空白字符串转为 SQL NULL（Go nil）。
-func nullText(s string) any {
-	if strings.TrimSpace(s) == "" {
-		return nil
-	}
-	return s
-}
+var nullText = dbutil.NullText
 
 // nullableInt64 将非正整数（<=0）转为 SQL NULL，防止外部缺省时间/轮次 0 值污染业务字段。
 func nullableInt64(n int64) any {

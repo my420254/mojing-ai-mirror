@@ -19,6 +19,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"mojing-backend/internal/dbutil"
+
 	"mojing-backend/internal/auth"
 	"mojing-backend/internal/device"
 	"mojing-backend/internal/httpx"
@@ -175,24 +177,10 @@ func stringField(m map[string]any, key string) string {
 	return strings.TrimSpace(s)
 }
 
-// firstText 按序返回第一个非空白字符串。
-func firstText(values ...string) string {
-	for _, v := range values {
-		if strings.TrimSpace(v) != "" {
-			return strings.TrimSpace(v)
-		}
-	}
-	return ""
-}
-
-// nullText 将纯空白字符串转为 SQL NULL（Go nil）。
-func nullText(s string) any {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return nil
-	}
-	return s
-}
+var (
+	firstText = dbutil.FirstText
+	nullText  = dbutil.NullText
+)
 
 // hashShort 计算输入字符串的密钥哈希并截取前 12 个十六进制字符，用于生成短标识符。
 func hashShort(s string) string {

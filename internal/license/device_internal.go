@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"mojing-backend/internal/dbutil"
 	"mojing-backend/internal/httpx"
 )
 
@@ -161,21 +162,7 @@ func stringField(m map[string]any, key string) string {
 	return strings.TrimSpace(s)
 }
 
-// firstText 返回参数列表中的第一个非空（去除空白后）字符串。
-func firstText(values ...string) string {
-	for _, v := range values {
-		if strings.TrimSpace(v) != "" {
-			return strings.TrimSpace(v)
-		}
-	}
-	return ""
-}
-
-// nullText 将纯空白字符串转换为 SQL NULL（Go nil），非空字符串原样（trimmed）入库。
-func nullText(s string) any {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return nil
-	}
-	return s
-}
+var (
+	firstText = dbutil.FirstText
+	nullText  = dbutil.NullText
+)

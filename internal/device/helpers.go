@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"mojing-backend/internal/dbutil"
 	"mojing-backend/internal/httpx"
 )
 
@@ -55,14 +56,7 @@ func inSet(value string, allowed ...string) bool {
 	return false
 }
 
-// nullText 将空白字符串转换为 nil（对应数据库 SQL NULL），非空字符串则 TrimSpace 后返回。
-func nullText(s string) any {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return nil
-	}
-	return s
-}
+var nullText = dbutil.NullText
 
 // ensureUserHasPhone 校验发起首次配网或绑定设备操作的用户是否已完成手机号实名绑定。
 // 未找到用户返回 USER_NOT_FOUND；未绑定手机号返回业务错误 USER_PHONE_REQUIRED（合规实名要求）。

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"mojing-backend/internal/card"
+	"mojing-backend/internal/dbutil"
 )
 
 // timeLayout 定义微信小程序解析的 "Y-m-d H:i:s" 时间格式（Go 基准时间写法）。
@@ -153,12 +154,4 @@ func label(value string) string {
 	return strings.ReplaceAll(strings.TrimSpace(value), "_", " ")
 }
 
-// firstText 返回第一个去空白后非空的字符串。
-func firstText(values ...string) string {
-	for _, v := range values {
-		if v = strings.TrimSpace(v); v != "" {
-			return v
-		}
-	}
-	return ""
-}
+var firstText = dbutil.FirstText

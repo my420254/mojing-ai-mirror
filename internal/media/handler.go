@@ -15,6 +15,7 @@ import (
 
 	"mojing-backend/internal/auth"
 	"mojing-backend/internal/config"
+	"mojing-backend/internal/dbutil"
 	"mojing-backend/internal/httpx"
 )
 
@@ -293,12 +294,4 @@ func (h *Handler) DownloadURL(ctx context.Context, asset map[string]any) (string
 	return h.downloadURL(ctx, asset)
 }
 
-// firstText 返回参数列表中第一个非空白且 Trim 后的字符串。
-func firstText(values ...string) string {
-	for _, v := range values {
-		if v = strings.TrimSpace(v); v != "" {
-			return v
-		}
-	}
-	return ""
-}
+var firstText = dbutil.FirstText

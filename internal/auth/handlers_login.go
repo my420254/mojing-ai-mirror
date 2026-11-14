@@ -5,6 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"mojing-backend/internal/dbutil"
 	"mojing-backend/internal/httpx"
 )
 
@@ -245,12 +246,4 @@ func (a *Authenticator) rebindMobile(c *gin.Context) {
 	httpx.AppJSON(c, profile, err)
 }
 
-// firstText 返回参数列表中第一个去除首尾空白后非空的字符串。
-func firstText(values ...string) string {
-	for _, v := range values {
-		if v = strings.TrimSpace(v); v != "" {
-			return v
-		}
-	}
-	return ""
-}
+var firstText = dbutil.FirstText

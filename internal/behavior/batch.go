@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"mojing-backend/internal/dbutil"
 	"mojing-backend/internal/httpx"
 )
 
@@ -136,11 +137,4 @@ func (s *Service) insertBatch(ctx context.Context, userID, traceID string, event
 	return accepted, nil
 }
 
-// nullText 将空白字符串转为 nil 以便 PostgreSQL 写入 SQL NULL。
-func nullText(s string) any {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return nil
-	}
-	return s
-}
+var nullText = dbutil.NullText

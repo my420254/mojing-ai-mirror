@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"mojing-backend/internal/dbutil"
 )
 
 // hashShort 对输入字符串计算 SHA-256 并截取前 12 位十六进制字符，用于生成短小可读的业务 ID 后缀。
@@ -28,24 +30,10 @@ func randomToken() string {
 	return hex.EncodeToString(buf)
 }
 
-// nullText 将去空白后为空的字符串转换为 nil（写入 PostgreSQL 时对应 SQL NULL，避免外键/UUID 强转空串报错）。
-func nullText(value string) any {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return nil
-	}
-	return value
-}
-
-// firstText 返回可变参数列表中第一个非空白且已 TrimSpace 的字符串，全为空时返回 ""。
-func firstText(values ...string) string {
-	for _, v := range values {
-		if strings.TrimSpace(v) != "" {
-			return strings.TrimSpace(v)
-		}
-	}
-	return ""
-}
+var (
+	nullText  = dbutil.NullText
+	firstText = dbutil.FirstText
+)
 
 // isoTime 将 time.Time 统一转为 UTC RFC3339Nano 字符串；零值时间返回 nil（序列化为 JSON null）。
 func isoTime(t time.Time) any {

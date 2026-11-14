@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"mojing-backend/internal/dbutil"
 	"mojing-backend/internal/httpx"
 )
 
@@ -122,13 +123,7 @@ func nullUUID(id string) any {
 	return id
 }
 
-// nullText 将空白文本转为 nil 以便写入 SQL NULL。
-func nullText(s string) any {
-	if strings.TrimSpace(s) == "" {
-		return nil
-	}
-	return s
-}
+var nullText = dbutil.NullText
 
 // nullPositive 仅保留严格大于 0 的整数，否则转为 SQL NULL。
 func nullPositive(n int64) any {

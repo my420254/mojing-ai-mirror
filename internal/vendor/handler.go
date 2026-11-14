@@ -18,6 +18,8 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"mojing-backend/internal/dbutil"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"mojing-backend/internal/auth"
@@ -347,23 +349,10 @@ func (h *Handler) authorize(c *gin.Context) (*tokenContext, error) {
 	return &tokenContext{id: id, name: name}, nil
 }
 
-// firstText 返回可变参数中第一个非纯空白字符串。
-func firstText(values ...string) string {
-	for _, v := range values {
-		if v = strings.TrimSpace(v); v != "" {
-			return v
-		}
-	}
-	return ""
-}
-
-// nullText 将纯空白字符串转为 SQL NULL（Go nil）。
-func nullText(s string) any {
-	if strings.TrimSpace(s) == "" {
-		return nil
-	}
-	return s
-}
+var (
+	firstText = dbutil.FirstText
+	nullText  = dbutil.NullText
+)
 
 // jsonUnmarshal 安全反序列化 JSON 字节切片，空切片时直接跳过以避免 "unexpected end of JSON input"。
 func jsonUnmarshal(b []byte, out any) error {
