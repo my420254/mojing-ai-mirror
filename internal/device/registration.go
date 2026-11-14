@@ -116,6 +116,11 @@ type registrationMQTTCredential struct {
 }
 
 func (h *Handler) registrationMQTTCredential(ctx context.Context, deviceCode, traceID string) (registrationMQTTCredential, error) {
+	if localCred, ok, err := localMQTTRegistrationCredential(deviceCode); err != nil {
+		return registrationMQTTCredential{}, err
+	} else if ok {
+		return localCred, nil
+	}
 	cfg, ok := baiduiot.ConfigFromEnv()
 	if !ok {
 		return registrationMQTTCredential{}, httpx.Business("BAIDU_IOT_PROVIDER_NOT_CONFIGURED")
@@ -141,6 +146,10 @@ func (h *Handler) registrationMQTTCredential(ctx context.Context, deviceCode, tr
 func validateRegistrationSecret(req map[string]any) error {
 	expected := strings.TrimSpace(os.Getenv("MOJING_DEVICE_REGISTRATION_SECRET"))
 	if expected == "" {
+		env := strings.ToLower(strings.TrimSpace(firstNonEmptyStr(os.Getenv("MOJING_ENV"), os.Getenv("APP_ENV"))))
+		if env == "prod" || env == "production" {
+			return httpx.Unavailable("DEVICE_REGISTER_SECRET_UNCONFIGURED")
+		}
 		return nil
 	}
 	provided := stringField(req, "registration_secret")
@@ -181,6 +190,9 @@ func (h *Handler) markDeviceRegistered(ctx context.Context, deviceID string) err
 		update backend.devices set lifecycle_status='registered', updated_at=now()
 		where id=$1 and lifecycle_status='provisioning' and deleted=false
 	`, deviceID)
+	if err == nil {
+		h.invalidateDeviceCache(ctx, deviceID)
+	}
 	return err
 }
 

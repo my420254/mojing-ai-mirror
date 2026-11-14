@@ -15,8 +15,12 @@ api_log=/tmp/mojing-server-gateway.log
 container=mojing-gateway-e2e
 token=contract-token-user-a
 
+export REDIS_DB="${MOJING_CONTRACT_REDIS_DB:-13}"
+if command -v redis-cli >/dev/null 2>&1; then
+  redis-cli -n "$REDIS_DB" FLUSHDB >/dev/null 2>&1 || true
+fi
 go build -o /tmp/mojing-server-gateway ./cmd/mojing-server
-DATABASE_URL="$db_url" MOJING_HTTP_ADDR=127.0.0.1:18011 \
+DATABASE_URL="$db_url" MOJING_HTTP_ADDR=127.0.0.1:18011 REDIS_DB="$REDIS_DB" \
   MOJING_AGENT_BASE_URL=http://127.0.0.1:18003 MOJING_AGENT_PROJECTION_TOKEN=contract-agent-token \
   MOJING_SKIN_PROCESSOR_BASE_URL=http://127.0.0.1:18004 MOJING_SKIN_DIARY_BASE_URL=http://127.0.0.1:18004 \
   MOJING_DEEP_RESEARCH_BASE_URL=http://127.0.0.1:18004 MOJING_SKIN_VAULT_BASE_URL=http://127.0.0.1:18004 \
@@ -25,7 +29,7 @@ DATABASE_URL="$db_url" MOJING_HTTP_ADDR=127.0.0.1:18011 \
   MOJING_CENTRIFUGE_TOKEN_HMAC_SECRET="${CONTRACT_REALTIME_HMAC:-contract-realtime-hmac}" \
   /tmp/mojing-server-gateway > "$api_log" 2>&1 &
 api_pid=$!
-on_exit 'kill "$api_pid" 2>/dev/null && wait "$api_pid" 2>/dev/null'
+on_exit 'kill "$api_pid" 2>/dev/null && wait "$api_pid" 2>/dev/null; command -v redis-cli >/dev/null 2>&1 && redis-cli -n "$REDIS_DB" FLUSHDB >/dev/null 2>&1 || true'
 
 # Docker Desktop: --network host is the VM's network, not WSL's, so the port
 # is published and the upstreams are reached through the host gateway.

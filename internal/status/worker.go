@@ -16,45 +16,42 @@ import (
 	"mojing-backend/internal/push"
 )
 
+// recorder 抽象状态事件事务持久化接口，便于在单测中注入桩实现。
 type recorder interface {
 	Record(ctx context.Context, record Record) error
 }
 
-// Worker handles one service's status topic.
+// Worker 处理单一外部服务的 Kafka 状态 Topic：校验解析 -> 幂等事务落库 -> Centrifugo 推送 -> 服务宕机探测。
 type Worker struct {
-	eventPrefix string
-	domain      string
-	events      map[string]struct{}
-	recorder    recorder
-	failures    failureStore
-	publisher   push.Publisher
-	watch       *watch
-	logger      *slog.Logger
+	eventPrefix string              // 事件类型前缀（以 "." 结尾，如 "deep_research."）。
+	domain      string              // 服务域标识（剥离末尾点号后的前缀）。
+	events      map[string]struct{} // 订阅白名单事件集合，空集合表示全量接收。
+	recorder    recorder            // 状态记录持久化存储。
+	failures    failureStore        // 失败静默计数与重试状态存储。
+	publisher   push.Publisher      // Centrifugo 实时推送发布器。
+	watch       *watch              // 上游健康探活与超时任务看门狗。
+	logger      *slog.Logger        // 带 consumer/topic 上下文的日志器。
 }
 
+// Deps 封装构造 Worker 所需的外部依赖与超时/影子运行配置。
 type Deps struct {
 	Store     *Store
 	Publisher push.Publisher
 	Logger    *slog.Logger
-	// Producer writes timeout and service-down failures back to the service
-	// topic; Agent performs the silent retry.
+	// Producer 用于在任务超时或上游探活失败时回写失败事件到对应服务 Topic；Agent 负责静默重试。
 	Producer producer
 	Agent    TaskAgent
-	// TaskTimeout is how long a task may stay requested/accepted/progress
-	// before a timeout failure is produced. Zero means one hour.
+	// TaskTimeout 限制任务停留在 requested/accepted/progress 的最长耗时，超时后触发失败收敛。0 表示默认 1 小时。
 	TaskTimeout time.Duration
-	// Shadow projects every event as received and never acts on it: no
-	// silent retry, no cancel, no produced failure, no stuck-task scan.
-	// Producer and Agent may then be nil.
+	// Shadow 为 true 时开启影子只读投影模式：仅写库不主动触发重试、取消、超时写回或探活，Producer/Agent 可为空。
 	Shadow bool
 }
 
+// NewWorker 根据配置 spec 与依赖 deps 初始化单个领域的状态消费者 Worker。
 func NewWorker(spec config.StatusConsumer, deps Deps) *Worker {
 	w := &Worker{
 		eventPrefix: spec.EventPrefix,
-		// The realtime payload names the service by its event prefix
-		// (skincare_cabinet), which differs from the table's service_domain
-		// (skinvault) for SkinVault. Kept as HotGo sent it.
+		// 实时推送负载中的 service_domain 与事件前缀保持一致（例如护肤柜为 skincare_cabinet 而非 DB 中的 skinvault），兼容历史前端协议。
 		domain:    strings.TrimSuffix(spec.EventPrefix, "."),
 		events:    map[string]struct{}{},
 		recorder:  deps.Store,
@@ -89,13 +86,12 @@ func NewWorker(spec config.StatusConsumer, deps Deps) *Worker {
 	if base := strings.TrimRight(strings.TrimSpace(spec.Watch.BaseURL), "/"); base != "" {
 		w.watch.endpoint = base + spec.Watch.ProbeSuffix
 	}
-	// requested creates the task row the timeout scan needs.
+	// 强制确保 *.requested 事件在订阅白名单中，以便创建超时扫描所需的初始任务行。
 	w.events[w.watch.requestedEvent] = struct{}{}
 	return w
 }
 
-// Handle processes one Kafka record. A returned error sends the record to
-// the DLQ; nil commits it.
+// Handle 消费单条 Kafka 状态消息。返回 error 会触发框架将该消息投递至 DLQ；返回 nil 则同步提交 offset。
 func (w *Worker) Handle(ctx context.Context, message kafka.Message) error {
 	eventType, taskID := meta(message)
 	if strings.TrimSpace(eventType) == "" {
@@ -108,6 +104,7 @@ func (w *Worker) Handle(ctx context.Context, message kafka.Message) error {
 		}
 	}
 	body := message.Value
+	// 非影子模式下收到 failed 事件时，先检查是否命中静默重试次数窗口：若需要静默重试则改写或跳过对外曝光。
 	if eventType == w.watch.failedEvent && !w.watch.passive {
 		rewritten, skip, err := w.prepareFailure(ctx, body, taskID)
 		if err != nil || skip {
@@ -120,21 +117,23 @@ func (w *Worker) Handle(ctx context.Context, message kafka.Message) error {
 	if err != nil {
 		return err
 	}
+	// 事务写入消费幂等表、任务投影表与终态通知表。
 	if err := w.recorder.Record(ctx, record); err != nil {
 		return err
 	}
+	// 落库成功后实时推送客户端；推送失败仅记日志不阻塞 Kafka offset 提交（前端通过 sync_path 补偿）。
 	w.publish(ctx, record)
 	w.logger.InfoContext(ctx, "status consumed", "partition", message.Partition, "offset", message.Offset,
 		"event_type", eventType, "task_id", taskID)
+	// 若刚收到 requested 事件，主动探活下游服务是否可用，不可用时快速产出失败通知而非干等 1 小时超时。
 	if eventType == w.watch.requestedEvent {
 		return w.publishIfServiceDown(ctx, message.Value)
 	}
 	return nil
 }
 
-// publish pushes the change to the user. The row is already committed and the
-// mini program re-syncs through sync_path, so a push failure is logged and
-// counted instead of sending a valid, recorded event to the DLQ.
+// publish 通过 Centrifugo 向用户实时频道推送任务变更与终态通知。
+// 由于数据库已事务提交且客户端断线重连会通过 sync_path 拉取最新态，推送失败仅打日志而不将有效事件送入 DLQ。
 func (w *Worker) publish(ctx context.Context, record Record) {
 	if w.publisher == nil {
 		return
@@ -163,6 +162,7 @@ func (w *Worker) publish(ctx context.Context, record Record) {
 			"trace_id":         record.TraceID,
 		},
 	}))
+	// 任务抵达终态（completed/failed/cancelled）时，额外向 notifications 频道推送一条系统通知事件。
 	if err == nil && isTerminal(record.Status) {
 		key := fmt.Sprintf("%s:%s:%s", w.domain, record.TaskID, record.Status)
 		err = w.publisher.Publish(ctx, push.NewUserEvent(record.UserID, "notifications", push.Event{
@@ -193,6 +193,7 @@ func (w *Worker) publish(ctx context.Context, record Record) {
 	}
 }
 
+// notificationLevel 将任务终态映射为前端通知级别（error / warning / info）。
 func notificationLevel(status string) string {
 	switch status {
 	case "failed":
@@ -203,7 +204,7 @@ func notificationLevel(status string) string {
 	return "info"
 }
 
-// meta reads event_type and task_id, preferring headers over the envelope.
+// meta 提取 Kafka 消息的 event_type 与 task_id，优先使用 Kafka Message Headers，缺失时回落解析消息体 JSON。
 func meta(message kafka.Message) (eventType, taskID string) {
 	var env struct {
 		EventType string `json:"event_type"`

@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"mojing-backend/internal/auth"
+	"mojing-backend/internal/cache"
 	"mojing-backend/internal/httpx"
 )
 
@@ -41,6 +42,16 @@ func (h *Handler) bindDevice(c *gin.Context) {
 	var body bindDeviceReq
 	_ = c.ShouldBindJSON(&body)
 	alias := strings.TrimSpace(body.Alias)
+	if h.cache != nil {
+		unlock, _, lockErr := h.cache.ObtainLock(ctx, "device_bind", deviceID, 5*time.Second)
+		if errors.Is(lockErr, cache.ErrLockContended) {
+			httpx.AppJSON(c, nil, httpx.Business("DEVICE_BOUND_CONFLICT"))
+			return
+		}
+		if unlock != nil {
+			defer unlock()
+		}
+	}
 	var bound bindingRow
 	tx, err := h.pool.Begin(ctx)
 	if err != nil {
@@ -65,6 +76,8 @@ func (h *Handler) bindDevice(c *gin.Context) {
 		httpx.AppJSON(c, nil, err)
 		return
 	}
+	h.invalidateDeviceCache(ctx, deviceID)
+	h.invalidateUserCache(ctx, user.UserID)
 	if err := h.markPairingBound(ctx, deviceID, user.UserID); err != nil {
 		httpx.AppJSON(c, nil, err)
 		return
@@ -88,6 +101,9 @@ func (h *Handler) unbindDevice(c *gin.Context) {
 }
 
 func (h *Handler) ensureDeviceBindable(ctx context.Context, deviceID string) error {
+	if _, err := uuid.Parse(strings.TrimSpace(deviceID)); err != nil {
+		return httpx.NotFound("DEVICE_NOT_FOUND")
+	}
 	var state string
 	err := h.pool.QueryRow(ctx, `select lifecycle_status from backend.devices where id=$1 and deleted=false`, deviceID).Scan(&state)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -224,6 +240,18 @@ type unbindTarget struct {
 var deviceUnbindTimeout = 15 * time.Second
 
 func (h *Handler) unbindForUser(ctx context.Context, deviceID, requiredUserID, reason, traceID string) (gin.H, error) {
+	if _, err := uuid.Parse(strings.TrimSpace(deviceID)); err != nil {
+		return nil, httpx.NotAuthorized("DEVICE_NOT_BOUND")
+	}
+	if h.cache != nil {
+		unlock, _, lockErr := h.cache.ObtainLock(ctx, "device_unbind", deviceID, 15*time.Second)
+		if errors.Is(lockErr, cache.ErrLockContended) {
+			return nil, httpx.Business("DEVICE_UNBIND_IN_PROGRESS")
+		}
+		if unlock != nil {
+			defer unlock()
+		}
+	}
 	release, err := acquireAdvisoryLock(ctx, h.pool, "device-unbind:"+deviceID)
 	if err != nil {
 		return nil, err
@@ -317,6 +345,8 @@ func (h *Handler) unbindForUser(ctx context.Context, deviceID, requiredUserID, r
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
+	h.invalidateDeviceCache(ctx, deviceID)
+	h.invalidateUserCache(ctx, target.UserID)
 	providerRevoked := target.MQTTKey == ""
 	// Baidu IoT device revocation still runs in HotGo; mark false when a key existed.
 	return gin.H{
@@ -358,8 +388,10 @@ func (h *Handler) loadUnbindTarget(ctx context.Context, deviceID string) (*unbin
 
 func (h *Handler) waitUnbindCommand(ctx context.Context, deviceID, commandID string) string {
 	deadline := time.Now().Add(deviceUnbindTimeout)
-	ticker := time.NewTicker(100 * time.Millisecond)
-	defer ticker.Stop()
+	interval := 150 * time.Millisecond
+	const maxInterval = 500 * time.Millisecond
+	timer := time.NewTimer(interval)
+	defer timer.Stop()
 	for {
 		status, err := h.commandStatus(ctx, deviceID, commandID)
 		if err == nil {
@@ -368,18 +400,27 @@ func (h *Handler) waitUnbindCommand(ctx context.Context, deviceID, commandID str
 			}
 		}
 		if !time.Now().Before(deadline) {
-			_, _ = h.pool.Exec(ctx, `
+			if _, execErr := h.pool.Exec(ctx, `
 				update backend.device_commands
 				set status='timeout', error_code='DEVICE_COMMAND_TIMEOUT', error_message='command timed out', acked_at=now(), updated_at=now()
 				where command_id=$1 and device_id=$2 and deleted=false
 				  and status in ('created','accepted','published','sent','executing')
-			`, commandID, deviceID)
+			`, commandID, deviceID); execErr != nil {
+				// Best effort timeout mark on unbind command.
+			}
 			return "timeout"
 		}
 		select {
 		case <-ctx.Done():
 			return "interrupted"
-		case <-ticker.C:
+		case <-timer.C:
+			if interval < maxInterval {
+				interval += 100 * time.Millisecond
+				if interval > maxInterval {
+					interval = maxInterval
+				}
+			}
+			timer.Reset(interval)
 		}
 	}
 }

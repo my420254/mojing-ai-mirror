@@ -4,6 +4,7 @@ go 1.24.4
 
 require (
 	github.com/IBM/pgxpoolprometheus v1.1.1
+	github.com/bsm/redislock v0.9.4
 	github.com/eclipse/paho.mqtt.golang v1.5.1
 	github.com/gin-contrib/cors v1.7.2
 	github.com/gin-contrib/requestid v1.0.4
@@ -23,6 +24,7 @@ require (
 	github.com/samber/slog-gin v1.21.1
 	github.com/segmentio/kafka-go v0.4.48
 	github.com/slok/go-http-metrics v0.13.0
+	github.com/sony/gobreaker/v2 v2.1.0
 	github.com/tidwall/gjson v1.20.2
 	github.com/veqryn/slog-context v0.9.0
 	github.com/volcengine/ve-tos-golang-sdk/v2 v2.9.10
@@ -42,6 +44,7 @@ require (
 	github.com/gabriel-vasile/mimetype v1.4.7 // indirect
 	github.com/gin-contrib/sse v0.1.0 // indirect
 	github.com/go-logr/logr v1.4.3 // indirect
+	github.com/go-redsync/redsync/v4 v4.13.0 // indirect
 	github.com/goccy/go-json v0.10.4 // indirect
 	github.com/gorilla/websocket v1.5.3 // indirect
 	github.com/hashicorp/errwrap v1.1.0 // indirect

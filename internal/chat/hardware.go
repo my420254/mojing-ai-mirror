@@ -1,3 +1,8 @@
+// 本文件（hardware.go）实现小程序查看硬件魔镜对话历史与时间分段的只读聚合查询层：
+// 1. 直接跨 Schema 联合读取 agent.agent_messages、agent.agent_media_assets 与 backend.user_device_bindings；
+// 2. 通过 PostgreSQL 窗口函数（hardwareSegmentsCTE）按 (device_id, binding_id) 分区，并以 2 小时（interval '2 hours'）空闲窗口自动切分对话段落（segments）与轮次（turns）；
+// 3. 提供基于 Keyset Cursor（游标分页：before / after）的硬件段落列表与段落内消息分页查询，避免深分页性能衰减；
+// 4. 在 listAgentHardwareSessions 与 agentHardwareMessages 中为 sessions.go 和 messages.go 提供 type=1 / main:{device_id} 硬件会话分支支持。
 package chat
 
 import (
@@ -12,6 +17,8 @@ import (
 )
 
 // hardwareHistoryVisibleSessionsSQL lists Agent hardware session_ids the user may open.
+// 返回当前用户有权限查看的所有硬件主对话 session_id（格式 "main:<device_id>"）：
+// 由三部分并集组成：当前活跃绑定的设备、用户作为 owner 的消息所在会话、用户作为 owner 的图片资产所在会话。
 const hardwareHistoryVisibleSessionsSQL = `
 		select 'main:' || b.device_id::text as session_id
 		from backend.user_device_bindings b
@@ -36,6 +43,15 @@ const hardwareHistoryVisibleSessionsSQL = `
 		  and a.session_id like 'main:%'
 	`
 
+// hardwareSegmentsCTE 是基于 PostgreSQL 多级 CTE + 窗口函数的硬件对话时间分段引擎：
+//   - events: 将文本/语音消息（event_kind=0）与拍照图片（event_kind=1）统一投影为标准化事件流；
+//   - activity: 使用 lag(created_at) 按 (device_id=split_part(session_id, ':', 2), binding_id) 计算上一条事件时间；
+//   - numbered: 使用累积窗口 sum(...) 切分段落与轮次：
+//   - 若距离上一条事件 >= 2 小时（或首条事件），segment_number + 1（开启新的独立硬件对话段）；
+//   - 若遇到用户非图片发言，turn_number + 1（划分对话轮次）；
+//   - identified: 用 first_value(...) 稳定选出每段的首个非图片用户发言（优先）作为 segment_id，每轮首条事件作为 turn_id；
+//   - labelled: 倒序窗口标注出整段中最新的轮次 latest_turn_id（便于小程序首屏折叠历史轮次、直接突出当前最新轮）；
+//   - segments: 按段聚合起止时间、总消息数、轮次数、最后一条助手摘要 preview，以及剔除 latest_turn_id 后的前序统计（previous_*）。
 const hardwareSegmentsCTE = `
 with events as (
     select 'agent-message:' || m.message_id as message_id,
@@ -106,30 +122,39 @@ with events as (
         min(created_at) as started_at, max(created_at) as ended_at,
         count(*) as message_count,
         count(*) filter (where sender_type = 'user' and message_type <> 'image') as round_count,
-        (array_agg(content order by created_at desc, event_kind desc, internal_seq desc, message_id desc)
-            filter (where sender_type = 'assistant'))[1] as preview,
+        coalesce((array_agg(content order by created_at desc, event_kind desc, internal_seq desc, message_id desc)
+            filter (where sender_type = 'assistant'))[1], '') as preview,
         count(*) filter (where turn_id <> latest_turn_id) as previous_message_count,
         count(*) filter (where turn_id <> latest_turn_id and sender_type = 'user' and message_type <> 'image') as previous_round_count,
         max(created_at) filter (where turn_id <> latest_turn_id) as previous_ended_at,
-        (array_agg(content order by created_at desc, event_kind desc, internal_seq desc, message_id desc)
-            filter (where turn_id <> latest_turn_id and sender_type = 'assistant'))[1] as previous_preview
+        coalesce((array_agg(content order by created_at desc, event_kind desc, internal_seq desc, message_id desc)
+            filter (where turn_id <> latest_turn_id and sender_type = 'assistant'))[1], '') as previous_preview
     from labelled
     group by segment_id, segment_session_id, binding_id, latest_turn_id
 )
 `
 
+// hardwareSegmentsQuery 绑定硬件对话分段列表的游标分页参数。
 type hardwareSegmentsQuery struct {
-	Before           string `form:"before"`
-	PageSize         int    `form:"page_size"`
+	// Before 上一页末尾返回的 segment_id 游标，用于向更早时间翻页。
+	Before string `form:"before"`
+	// PageSize 每页条数（默认 20，最大 100）。
+	PageSize int `form:"page_size"`
+	// CurrentSessionID 可选传入当前正在展示的硬件 session_id，接口会顺带返回其最新一轮（current_turn）消息。
 	CurrentSessionID string `form:"current_session_id"`
 }
 
+// segmentMessagesQuery 绑定单个硬件段落内部消息列表的游标分页参数。
 type segmentMessagesQuery struct {
-	After         string `form:"after"`
-	PageSize      int    `form:"page_size"`
+	// After 游标 message_id，向后拉取更晚到达的消息。
+	After string `form:"after"`
+	// PageSize 每页消息条数（默认 20，最大 100）。
+	PageSize int `form:"page_size"`
+	// ExcludeTurnID 可选排除某轮（通常排除已单独展示的 latest_turn_id，仅展开历史轮次）。
 	ExcludeTurnID string `form:"exclude_turn_id"`
 }
 
+// hardwareHistoryPageSize 将硬件历史分页大小钳位到 [1, 100]，非正数默认为 20。
 func hardwareHistoryPageSize(size int) int {
 	if size <= 0 {
 		return 20
@@ -140,6 +165,7 @@ func hardwareHistoryPageSize(size int) int {
 	return size
 }
 
+// listHardwareSegments 处理 GET /api/mojing/chat/hardware-segments。
 func (h *Handler) listHardwareSegments(c *gin.Context) {
 	var q hardwareSegmentsQuery
 	if err := c.ShouldBindQuery(&q); err != nil {
@@ -150,8 +176,11 @@ func (h *Handler) listHardwareSegments(c *gin.Context) {
 	httpx.AppJSON(c, out, err)
 }
 
+// listHardwareSegmentsForUser 使用 (started_at, segment_id) 复合元组游标与 size+1 多查一条技巧查询硬件对话分段，
+// 并依据服务端当前时间计算每一段是否已空闲超过 2 小时（idle = now.Sub(endedAt) >= 2*time.Hour）。
 func (h *Handler) listHardwareSegmentsForUser(ctx context.Context, userID string, q hardwareSegmentsQuery) (gin.H, error) {
 	size := hardwareHistoryPageSize(q.PageSize)
+	// 多查 1 条（limit size+1）用于精确判断 has_more，无需额外 count(*) 全表扫描。
 	rows, err := h.db.Query(ctx, hardwareSegmentsCTE+`
         select segment_id, session_id, started_at, ended_at, round_count, message_count, preview,
                latest_turn_id, previous_round_count, previous_message_count, previous_ended_at, previous_preview
@@ -202,6 +231,7 @@ func (h *Handler) listHardwareSegmentsForUser(ctx context.Context, userID string
 		cursor, _ = list[len(list)-1]["segment_id"].(string)
 	}
 	current := []map[string]any{}
+	// 若客户端传了 current_session_id，顺带拉取该会话最近一轮（turn_id）的完整消息流用于首屏即时渲染。
 	if sessionID := strings.TrimSpace(q.CurrentSessionID); sessionID != "" {
 		turnRows, queryErr := h.db.Query(ctx, hardwareSegmentsCTE+`
             select message_id, session_id, segment_id, turn_id, sender_type, message_type, content, image_url, created_at
@@ -231,6 +261,7 @@ func (h *Handler) listHardwareSegmentsForUser(ctx context.Context, userID string
 	}, nil
 }
 
+// hardwareSegmentMessages 处理 GET /api/mojing/chat/sessions/:session_id/hardware-segments/:segment_id/messages。
 func (h *Handler) hardwareSegmentMessages(c *gin.Context) {
 	var uri segmentURI
 	var q segmentMessagesQuery
@@ -246,6 +277,8 @@ func (h *Handler) hardwareSegmentMessages(c *gin.Context) {
 	httpx.AppJSON(c, out, err)
 }
 
+// hardwareSegmentMessagesForUser 校验指定分段归属后，按四元组 (created_at, event_kind, internal_seq, message_id) 游标正序分页返回段落内消息，
+// 并批量调用 h.stable.Rewrite 重写拍照图片访问 URL。
 func (h *Handler) hardwareSegmentMessagesForUser(ctx context.Context, userID, sessionID, segmentID string, q segmentMessagesQuery) (gin.H, error) {
 	size := hardwareHistoryPageSize(q.PageSize)
 	var found bool
@@ -291,6 +324,7 @@ func (h *Handler) hardwareSegmentMessagesForUser(ctx context.Context, userID, se
 	if more && len(messages) > 0 {
 		cursor, _ = messages[len(messages)-1]["message_id"].(string)
 	}
+	// 收集本页非空 image_url 并一次性批量重写为稳定链接（避免 N+1 查询）。
 	urls := make([]string, 0, len(messages))
 	for _, m := range messages {
 		if u, _ := m["image_url"].(string); u != "" {
@@ -310,10 +344,12 @@ func (h *Handler) hardwareSegmentMessagesForUser(ctx context.Context, userID, se
 	return gin.H{"messages": messages, "has_more": more, "next_cursor": cursor}, nil
 }
 
+// scannable 抽象 pgx.Row / pgx.Rows 扫描接口。
 type scannable interface {
 	Scan(dest ...any) error
 }
 
+// scanHardwareMessage 将硬件窗口视图单行结果扫描为标准消息字典。
 func scanHardwareMessage(row scannable) (map[string]any, error) {
 	var (
 		messageID, sessionID, segmentID, turnID string
@@ -330,6 +366,8 @@ func scanHardwareMessage(row scannable) (map[string]any, error) {
 	}, nil
 }
 
+// listAgentHardwareSessions 为 listSessions(type=1) 提供硬件主会话列表，
+// 左连接 backend.devices 获取设备名称，并通过 LATERAL 子查询高效地只取每个硬件会话最近一条可见事件（文本或图片）作为摘要。
 func (h *Handler) listAgentHardwareSessions(ctx context.Context, userID string, pageNo, pageSize, offset int) (gin.H, error) {
 	var total int
 	if err := h.db.QueryRow(ctx, `
@@ -341,6 +379,7 @@ func (h *Handler) listAgentHardwareSessions(ctx context.Context, userID string, 
 	`, userID).Scan(&total); err != nil {
 		return nil, err
 	}
+	// substr(s.session_id, 6) 去掉 "main:" 前缀提取 device_id。
 	rows, err := h.db.Query(ctx, `
 		select s.session_id,
 		       substr(s.session_id, 6) as device_id,
@@ -419,6 +458,10 @@ func (h *Handler) listAgentHardwareSessions(ctx context.Context, userID string, 
 	return gin.H{"list": list, "total": total, "pageNo": pageNo, "pageSize": pageSize}, nil
 }
 
+// agentHardwareMessages 为 chatMessages 提供硬件会话（main:{device_id}）的消息查询与增量同步分支：
+// 1. 先检查 sessionID 是否属于该用户的可见硬件会话，不属于则返回 found=false 交回 App 表逻辑；
+// 2. 用 row_number() 为文本消息和图片资产生成稳定连续序号 message_seq；
+// 3. 过滤 message_seq > afterSeq，倒序取 limit 条后通过 reverseMessages 反转为时间正序返回。
 func (h *Handler) agentHardwareMessages(ctx context.Context, userID, sessionID string, afterSeq int64, limit int) ([]map[string]any, bool, error) {
 	var owned bool
 	err := h.db.QueryRow(ctx, `

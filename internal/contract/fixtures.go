@@ -13,15 +13,24 @@ import (
 	"mojing-backend/internal/card"
 )
 
-// Fixture users. Tokens are opaque strings stored as SHA-256 hashes, the way
-// HotGo issues them.
+// 固定确定性的测试夹具用户 UUID 与 Token 映射。
+// 与 HotGo 及 mojing-backend 生产实现一致，数据库仅持久化 Access Token 的 SHA-256 十六进制摘要，
+// 明文 Token 仅在请求头（Authorization: Bearer <token>）中出现。
 const (
+	// UserA 为主测试账号 UUID，大部分资源与任务夹具均归属于该用户。
 	UserA = "11111111-1111-4111-8111-111111111111"
+	// UserB 为隔离对照账号 UUID，用于验证跨用户越权访问返回 404/空列表等隔离逻辑。
 	UserB = "22222222-2222-4222-8222-222222222222"
 )
 
+// tokens 将契约 Case.Token 使用的简短别名映射为固定不透明 Bearer Token 字符串：
+//   - "a": UserA 长期有效的访问令牌；
+//   - "b": UserB 长期有效的访问令牌；
+//   - "expired": 归属于 UserA 但已过期的访问令牌（expires_at = 2020-01-01）。
 var tokens = map[string]string{"a": "contract-token-user-a", "b": "contract-token-user-b", "expired": "contract-token-expired"}
 
+// TokenOf 将 Case.Token 中的夹具别名解析为实际 Bearer Token；若不是预设别名（如 "not-a-token" 或 ""），
+// 则原样返回以便测试服务端对未知或空 Token 的鉴权拒绝行为。
 func TokenOf(name string) string {
 	if t, ok := tokens[name]; ok {
 		return t
@@ -29,13 +38,16 @@ func TokenOf(name string) string {
 	return name
 }
 
+// hash 计算明文 Token 的 SHA-256 十六进制摘要，用于写入 backend.auth_tokens.access_token_hash。
 func hash(s string) string {
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:])
 }
 
-// SeedUsers resets the fixture users and their tokens.
+// SeedUsers 幂等地重置夹具用户 UserA / UserB 及其三条认证令牌（a、b、expired）。
+// 几乎所有模块的 Seed 函数都会先调用 SeedUsers 以建立一致的鉴权基线。
 func SeedUsers(ctx context.Context, db *pgxpool.Pool) error {
+	// 先清理旧令牌再清理用户，避免外键约束冲突。
 	if _, err := db.Exec(ctx, `delete from backend.auth_tokens where user_id in ($1, $2)`, UserA, UserB); err != nil {
 		return err
 	}
@@ -62,6 +74,7 @@ func SeedUsers(ctx context.Context, db *pgxpool.Pool) error {
 	return nil
 }
 
+// taskRow 描述写入 backend.backend_tasks 表的单条任务夹具记录。
 type taskRow struct {
 	TaskID, User, Domain, Type, Status, Stage  string
 	Progress                                   *int
@@ -74,6 +87,7 @@ type taskRow struct {
 
 func intp(v int) *int { return &v }
 
+// mustCard 校验由 card 包构造的任务/结果卡片结构体，构造失败时直接 panic 暴露夹具定义错误。
 func mustCard(c map[string]any, err error) map[string]any {
 	if err != nil {
 		panic(err)
@@ -81,6 +95,10 @@ func mustCard(c map[string]any, err error) map[string]any {
 	return c
 }
 
+// taskRows 构造覆盖任务全生命周期与边界条件的 11 条任务夹具：
+// 涵盖排队(requested)、进行中(progress)、已完成(含带空白符 detail_url 与无 content_id 两种)、
+// 可重试失败(failed+retryable)、不可重试失败、已取消、卡片已隐藏(dismissed)、
+// 旧版遗留类型/状态(deep_research/accepted)、软删除(deleted=true)以及归属 UserB 的跨用户任务。
 func taskRows() []taskRow {
 	return []taskRow{
 		{TaskID: "ct-requested", User: UserA, Domain: "skin_analysis", Type: "analyze_skin", Status: "requested",
@@ -115,11 +133,14 @@ func taskRows() []taskRow {
 	}
 }
 
-// SeedTasks resets the fixture users, their tasks and task chat cards.
+// SeedTasks 重置夹具用户、任务表 backend_tasks 以及任务关联聊天卡片。
+// 特别地，使用固定规则生成的确定性主键 UUID（c0000000-0000-4000-8000-000000000001..11），
+// 确保任何依赖主键或排序的查询在不同运行环境下结果完全一致。
 func SeedTasks(ctx context.Context, db *pgxpool.Pool) error {
 	if err := SeedUsers(ctx, db); err != nil {
 		return err
 	}
+	// 同时按 user_id 与 task_id 前缀清理，确保前次测试产生的衍生重试任务（如 ct-failed-retry）一并清除。
 	if _, err := db.Exec(ctx, `delete from backend.backend_tasks where user_id in ($1, $2) or task_id like 'ct-%'`, UserA, UserB); err != nil {
 		return err
 	}
@@ -150,7 +171,7 @@ func SeedTasks(ctx context.Context, db *pgxpool.Pool) error {
 			return fmt.Errorf("seed %s: %w", t.TaskID, err)
 		}
 	}
-	// A chat card for ct-failed: dismiss and cancel must clear it.
+	// 为 ct-failed 预先植入一条聊天任务卡片消息：用于验证 dismiss 与 cancel 接口会同步清理关联卡片。
 	failedCard, _ := json.Marshal(mustCard(card.TaskCard("card-failed", "deep_report", "深度报告", "深度报告失败", "ct-failed", "failed", 0, true)))
 	_, err := db.Exec(ctx, `
 		insert into backend.chat_messages (id, message_id, session_id, user_id, sender_type, task_id, card_json, created_at, updated_at)
@@ -159,7 +180,10 @@ func SeedTasks(ctx context.Context, db *pgxpool.Pool) error {
 	return err
 }
 
-// AgentStub answers /internal/tasks/{id}/{retry|cancel} and /agent/ingress.
+// AgentStub 返回模拟 Python Agent 服务（mojing_agent）的 HTTP Handler。
+// 覆盖两个核心内部协议端点：
+//   - POST /agent/ingress: 返回最小可用 SSE 事件流，满足对话网关连通性测试；
+//   - POST /internal/tasks/{id}/{action}: 模拟任务重试（返回 "<id>-retry" / "requested"）与取消（返回 "cancelled"）。
 func AgentStub() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /agent/ingress", func(w http.ResponseWriter, _ *http.Request) {

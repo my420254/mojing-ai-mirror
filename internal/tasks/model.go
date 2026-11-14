@@ -8,9 +8,10 @@ import (
 	"mojing-backend/internal/card"
 )
 
-// timeLayout is the "Y-m-d H:i:s" format the mini program parses.
+// timeLayout 定义微信小程序解析的 "Y-m-d H:i:s" 时间格式（Go 基准时间写法）。
 const timeLayout = "2006-01-02 15:04:05"
 
+// taskModel 是面向小程序端任务列表与详情接口的 DTO，字段与原 HotGo 接口逐一对齐。
 type taskModel struct {
 	TaskID          string         `json:"task_id"`
 	TaskType        string         `json:"task_type"`
@@ -35,6 +36,7 @@ type taskModel struct {
 	CardDismissed   bool           `json:"card_dismissed,omitempty"`
 }
 
+// resultModel 是已完成任务结果详情接口的返回模型。
 type resultModel struct {
 	TaskID       string         `json:"task_id"`
 	ContentID    string         `json:"content_id"`
@@ -46,6 +48,7 @@ type resultModel struct {
 	Card         map[string]any `json:"card,omitempty"`
 }
 
+// listModel 是分页任务列表响应模型。
 type listModel struct {
 	Tasks  []taskModel `json:"tasks"`
 	Limit  int         `json:"limit"`
@@ -53,11 +56,15 @@ type listModel struct {
 	Total  int         `json:"total"`
 }
 
+// actionModel 是 retry / cancel / dismiss 操作接口的响应模型。
 type actionModel struct {
 	TaskID string `json:"task_id"`
 	Status string `json:"status"`
 }
 
+// model 将数据库行记录 record 转换为对外响应的 taskModel：
+//   - 若存在 FailureMessage，则优先覆盖展示字段 Message（让用户直接看到失败原因而非旧摘要）；
+//   - 若卡片已被标记为 dismissed，则设 CardDismissed=true 且不透传 Card 对象。
 func (s *Service) model(r record) taskModel {
 	dismissed := card.Dismissed(r.CardJSON)
 	m := taskModel{
@@ -91,6 +98,7 @@ func (s *Service) model(r record) taskModel {
 	return m
 }
 
+// format 将数据库时间转换到业务配置时区 s.loc 并按 "2006-01-02 15:04:05" 格式化；nil 返回空串。
 func (s *Service) format(t *time.Time) string {
 	if t == nil {
 		return ""
@@ -98,8 +106,9 @@ func (s *Service) format(t *time.Time) string {
 	return t.In(s.loc).Format(timeLayout)
 }
 
-// storedCard drops cards that no longer pass the card contract instead of
-// failing the whole list.
+// storedCard 安全解析并规范化持久化的 card_json。
+// 采用容错降级策略：若历史存量卡片不再符合当前 card.Normalize 契约，返回 nil 丢弃该卡片，
+// 避免单条脏数据导致整个任务列表接口报错不可用。
 func storedCard(raw string) map[string]any {
 	raw = strings.TrimSpace(raw)
 	if raw == "" || raw == "null" {
@@ -116,8 +125,10 @@ func storedCard(raw string) map[string]any {
 	return normalized
 }
 
-// canDismiss allows closing failed or cancelled task cards, including a
-// completed task whose stored card still shows the failure.
+// canDismiss 判断当前任务是否允许执行 dismiss（关闭卡片）操作：
+//  1. 卡片已处于 dismissed 状态（幂等允许）或任务状态为 failed / cancelled；
+//  2. 特殊兼容场景：任务本身虽为 completed，但存储的任务卡（card_kind == "task"）内部状态仍停留在 failed/cancelled 时，
+//     也允许用户关闭该异常残留卡片。
 func canDismiss(status, cardJSON string) bool {
 	if card.Dismissed(cardJSON) || status == "failed" || status == "cancelled" {
 		return true
@@ -137,10 +148,12 @@ func canDismiss(status, cardJSON string) bool {
 	return c.Task.Status == "failed" || c.Task.Status == "cancelled"
 }
 
+// label 将下划线分隔的状态/阶段标识转为空格分隔的可读标签（如 "wait_external" -> "wait external"）。
 func label(value string) string {
 	return strings.ReplaceAll(strings.TrimSpace(value), "_", " ")
 }
 
+// firstText 返回第一个去空白后非空的字符串。
 func firstText(values ...string) string {
 	for _, v := range values {
 		if v = strings.TrimSpace(v); v != "" {

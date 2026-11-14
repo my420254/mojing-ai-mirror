@@ -1,3 +1,9 @@
+// Package status 提供异步长任务状态事件的幂等消费、状态机投影、卡片构建与超时兜底存储实现。
+//
+// 核心机制：
+// 1. 通过 backend.mq_consumed_messages 的 (consumer_name, idempotency_key) 唯一约束实现幂等去重；
+// 2. 通过 SELECT ... FOR UPDATE 行锁保护 backend.backend_tasks 并发写入，防止乱序事件回退状态；
+// 3. 在同一数据库事务内完成消费认领、任务投影、卡片生成、通知落库与认领完成标记。
 package status
 
 import (
@@ -15,69 +21,81 @@ import (
 	"mojing-backend/internal/card"
 )
 
-// Store writes one service's events. ConsumerName, ServiceDomain, TaskType
-// and DisplayName come from config.StatusConsumer.
+// Store 负责将单个业务域（ServiceDomain）的任务状态事件持久化到 PostgreSQL。
+// ConsumerName、ServiceDomain、TaskType 与 DisplayName 均来自 config.StatusConsumer 配置。
 type Store struct {
-	DB            *pgxpool.Pool
-	ConsumerName  string
-	ConsumerGroup string
-	ServiceDomain string
-	TaskType      string
-	DisplayName   string
+	DB            *pgxpool.Pool // PostgreSQL 连接池，用于事务与状态查询
+	ConsumerName  string        // 消费者唯一名称，作为 mq_consumed_messages 幂等键组成部分
+	ConsumerGroup string        // Kafka 消费者组名称，记录到消费审计表
+	ServiceDomain string        // 服务域标识（如 deep_research、skin_diary、skinvault）
+	TaskType      string        // 任务类型标识，写入 backend_tasks.task_type
+	DisplayName   string        // 面向用户的任务展示名称，用于生成默认标题和通知文案
 }
 
-// row is a Record with the database-ready values derived from it.
+// row 表示经过标准化与派生字段计算后的待落库任务行数据。
 type row struct {
-	Record
-	SessionID       any
-	MessageID       any
-	ContentID       any
-	ProgressPercent any
-	CardJSON        any
-	RenderViewID    any
-	DetailURL       any
-	EventTime       time.Time
-	Sequence        any
-	Snapshot        string
-	ActionParams    string
+	Record                    // 内嵌原始状态事件记录
+	SessionID       any       // 可空会话 ID（nil 表示数据库 NULL）
+	MessageID       any       // 可空关联消息 ID
+	ContentID       any       // 可空结果内容 ID（用于跳转结果页）
+	ProgressPercent any       // 进度百分比（completed 时强制归一为 100）
+	CardJSON        any       // 序列化后的前端展示卡片 JSON 字符串
+	RenderViewID    any       // 可空前端渲染视图 ID
+	DetailURL       any       // 可空详情页跳转链接
+	EventTime       time.Time // 归一化后的 UTC 事件时间戳
+	Sequence        any       // 可空单调递增事件序号（仅 > 0 时写入）
+	Snapshot        string    // 原始消息信封 JSON 对象字符串
+	ActionParams    string    // 通知点击跳转参数 JSON 字符串
 }
 
+// existingTask 保存 FOR UPDATE 锁定的现有任务核心字段，用于状态机防回退决策。
 type existingTask struct {
-	ID       string
-	Status   string
-	Sequence *int64
+	ID       string // 任务表主键 UUID
+	Status   string // 当前已持久化的任务状态
+	Sequence *int64 // 当前已记录的最大事件序号（可为 nil）
 }
 
+// decision 表示本次状态事件对任务表与通知表的投影决策结果。
 type decision struct {
-	Project      bool
-	Notify       bool
-	IgnoreReason string
+	Project      bool   // 是否需要写入/更新 backend_tasks
+	Notify       bool   // 是否需要插入 backend.notifications 通知
+	IgnoreReason string // 当 Project=false 时记录到消费表的原因码
 }
 
-// Record claims the message, applies the projection rules and writes task,
-// notification and claim status in one transaction. A replay of an already
-// succeeded or ignored idempotency key is a no-op.
+// Record 在单个数据库事务中完成消息幂等认领、状态机防回退校验、任务投影、通知生成与认领收尾。
+// 对于已处于 succeeded 或 ignored 状态的重复投递消息（同一 idempotency_key），直接幂等返回 nil。
+// 参数：
+// - ctx: 请求或消费上下文，控制事务超时与取消；
+// - record: 标准化前的原始任务状态事件。
 func (s *Store) Record(ctx context.Context, record Record) error {
+	// 1. 先在事务外完成字段校验、卡片构建与 JSON 序列化，缩短数据库锁持有时间。
 	r, err := s.normalize(record)
 	if err != nil {
 		return err
 	}
+	// 2. 开启 ACID 事务，确保幂等表、任务表与通知表要么全部提交，要么全部回滚。
 	return pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
+		// 2.1 插入或重入认领记录（利用唯一索引防并发重复消费）。
 		claimID, claimStatus, err := s.claim(ctx, tx, r)
 		if err != nil {
 			return err
 		}
+		// 若该幂等键已被成功处理或明确忽略，则本次重放直接作为空操作返回。
 		if claimStatus == "succeeded" || claimStatus == "ignored" {
 			return nil
 		}
+		// 2.2 对目标 task_id 加行级排他锁（FOR UPDATE），串行化同一任务的并发事件。
 		existing, err := lockTask(ctx, tx, r.TaskID)
 		if err != nil {
 			return err
 		}
+		// 2.3 基于当前状态与序号判断本次事件是否合法推进状态机。
 		d := decide(record, existing)
 		if !d.Project {
+			// 乱序/降级/终态后的过期事件：标记消费记录为 ignored，不修改任务主表。
 			return finish(ctx, tx, claimID, "ignored", d.IgnoreReason)
 		}
+		// 2.4 按任务是否存在执行插入或更新。
 		taskRowID := ""
 		if existing == nil {
 			taskRowID, err = s.insertTask(ctx, tx, r)
@@ -88,15 +106,18 @@ func (s *Store) Record(ctx context.Context, record Record) error {
 		if err != nil {
 			return err
 		}
+		// 2.5 终态事件（completed/failed/cancelled）触发用户通知落库（内部自带 dedupe_key 去重）。
 		if d.Notify {
 			if err := s.insertNotification(ctx, tx, r, taskRowID); err != nil {
 				return err
 			}
 		}
+		// 2.6 更新消费记录为 succeeded，闭环本次消息处理。
 		return finish(ctx, tx, claimID, "succeeded", "")
 	})
 }
 
+// normalize 校验必填字段、解析时间与 JSON 快照，并生成服务端统一的投影卡片，返回待落库行结构。
 func (s *Store) normalize(record Record) (row, error) {
 	for field, value := range map[string]string{"msg_id": record.MsgID, "user_id": record.UserID, "task_id": record.TaskID} {
 		if strings.TrimSpace(value) == "" {
@@ -156,6 +177,10 @@ func (s *Store) normalize(record Record) (row, error) {
 	return r, nil
 }
 
+// claim 在 mq_consumed_messages 表中原子认领当前消息。
+// 若同一 (consumer_name, idempotency_key) 已存在：
+// - 若原状态为 succeeded/ignored，则保留原状态，由上层直接跳过；
+// - 否则累加 consume_attempts 并重置为 processing，允许失败重试接管。
 func (s *Store) claim(ctx context.Context, tx pgx.Tx, r row) (id, status string, err error) {
 	err = tx.QueryRow(ctx, `
 insert into backend.mq_consumed_messages (
@@ -187,6 +212,8 @@ returning id::text, status`,
 	return id, status, err
 }
 
+// lockTask 使用 SELECT ... FOR UPDATE 锁定指定 task_id 的未删除任务行，
+// 防止同一任务的不同阶段事件并发交叉修改导致状态覆盖。不存在时返回 nil, nil。
 func lockTask(ctx context.Context, tx pgx.Tx, taskID string) (*existingTask, error) {
 	var t existingTask
 	err := tx.QueryRow(ctx, `
@@ -203,6 +230,7 @@ for update`, taskID).Scan(&t.ID, &t.Status, &t.Sequence)
 	return &t, nil
 }
 
+// insertTask 向 backend.backend_tasks 插入一条全新的任务投影记录，并返回新生成的行 UUID。
 func (s *Store) insertTask(ctx context.Context, tx pgx.Tx, r row) (string, error) {
 	id := uuid.NewString()
 	status, failureCode, failureMessage, retryable := persistedStatus(r)
@@ -226,6 +254,10 @@ insert into backend.backend_tasks (
 	return id, err
 }
 
+// updateTask 更新已存在任务的投影字段：
+// - 使用 coalesce/nullif 保留已有非空外链、标题与内容 ID；
+// - 若用户已手动关闭卡片（dismissed=true）且新卡片不是终态 result 卡片，则保留原 dismissed 状态；
+// - 每次更新卡片时自动递增 card_json.revision 乐观版本号。
 func (s *Store) updateTask(ctx context.Context, tx pgx.Tx, r row, taskRowID string) error {
 	status, failureCode, failureMessage, retryable := persistedStatus(r)
 	_, err := tx.Exec(ctx, `
@@ -266,6 +298,7 @@ where id = $20::uuid and deleted = false`,
 	return err
 }
 
+// insertNotification 在任务到达终态时写入站内通知，利用 (user_id, dedupe_key) 唯一约束避免重复提醒。
 func (s *Store) insertNotification(ctx context.Context, tx pgx.Tx, r row, taskRowID string) error {
 	kind, level, title, body := s.notificationFields(r.Record)
 	_, err := tx.Exec(ctx, `
@@ -283,6 +316,7 @@ on conflict (user_id, dedupe_key) where deleted = false and dedupe_key is not nu
 	return err
 }
 
+// finish 将 mq_consumed_messages 中的认领记录更新为最终状态（succeeded 或 ignored）并记录完成时间。
 func finish(ctx context.Context, tx pgx.Tx, claimID, status, reason string) error {
 	_, err := tx.Exec(ctx, `
 update backend.mq_consumed_messages set
@@ -298,6 +332,10 @@ where id = $3::uuid and deleted = false`, status, reason, claimID)
 // decide keeps a task from moving backwards: terminal tasks stay terminal,
 // requested/accepted never downgrade a later status, and progress needs a
 // newer sequence.
+// decide 执行状态机单调性校验，防止乱序到达的消息把任务状态回退：
+// 1. 终态任务（completed/failed/cancelled）不可再变更；
+// 2. requested/accepted 不得覆盖更靠后的状态；
+// 3. progress 事件若携带 Sequence，必须严格大于已记录的 Sequence。
 func decide(record Record, existing *existingTask) decision {
 	d := decision{Project: true, Notify: isTerminal(record.Status)}
 	if existing == nil {
@@ -317,6 +355,9 @@ func decide(record Record, existing *existingTask) decision {
 	return d
 }
 
+// persistedStatus 校验 completed 事件是否真正携带了结果引用。
+// 若上游宣称 completed 但缺少任何 content_id / business_ref_id / result_id，
+// 则降级持久化为 failed（RESULT_REF_MISSING，且允许用户重试），避免前端点开空白结果页。
 func persistedStatus(r row) (status string, failureCode, failureMessage any, retryable bool) {
 	status = r.Status
 	failureCode = optional(r.ErrorCode)
@@ -333,6 +374,7 @@ func persistedStatus(r row) (status string, failureCode, failureMessage any, ret
 	return
 }
 
+// sourceKinds 将内部 ServiceDomain 映射为前端卡片所需的 source_kind 标识。
 var sourceKinds = map[string]string{
 	"deep_research":    "deep_report",
 	"skin_diary":       "skin_diary",
@@ -340,6 +382,8 @@ var sourceKinds = map[string]string{
 	"skincare_cabinet": "skincare_cabinet",
 }
 
+// fallbackCard 按当前服务域与任务状态构造服务端标准化卡片（ResultCard 或 TaskCard）。
+// 若服务域不在白名单或 taskID 为空则返回 nil；若 completed 但缺少 resultID，则置空操作按钮并提示暂不可查看。
 func (s *Store) fallbackCard(record Record, contentID any) map[string]any {
 	sourceKind := sourceKinds[strings.TrimSpace(s.ServiceDomain)]
 	taskID := strings.TrimSpace(record.TaskID)
@@ -502,8 +546,8 @@ type stuckTask struct {
 	SessionID string
 }
 
-// ServiceState returns the failure state stored for a task. found is false
-// when no row exists; a query error is returned, not treated as "running".
+// ServiceState 查询指定 taskID 在 backend.service_call_states 中记录的重试/失败状态。
+// 当记录不存在时返回 found=false；数据库查询异常会显式返回错误，而不是误判为 running。
 func (s *Store) ServiceState(ctx context.Context, taskID string) (state serviceState, found bool, err error) {
 	if strings.TrimSpace(taskID) == "" {
 		return stateRunning, false, nil
@@ -519,8 +563,7 @@ func (s *Store) ServiceState(ctx context.Context, taskID string) (state serviceS
 	return parseServiceState(raw), true, nil
 }
 
-// RememberNextState stores the state under the follow-up task id the Agent
-// derives for the silent retry, so that task's failure continues the count.
+// RememberNextState 为静默重试派生的下一个 taskID 写入延续状态，确保跨重试轮次的失败计数不丢失。
 func (s *Store) RememberNextState(ctx context.Context, userID, taskID string, current, next serviceState) error {
 	userID, taskID = strings.TrimSpace(userID), strings.TrimSpace(taskID)
 	if userID == "" || taskID == "" {
@@ -533,6 +576,7 @@ on conflict (task_id) do update set state = excluded.state, updated_at = now()`,
 	return err
 }
 
+// SilenceFailure 在静默重试接管失败任务时将原任务标记为 failed 并设置 dismissed=true，避免向用户弹出中间失败卡片。
 func (s *Store) SilenceFailure(ctx context.Context, taskID, errorCode, message string) error {
 	if strings.TrimSpace(taskID) == "" {
 		return nil
@@ -569,9 +613,7 @@ limit 1`, userID, sessionID).Scan(&deviceID)
 // stuckStatuses are the in-flight statuses Record writes.
 var stuckStatuses = []string{"requested", "accepted", "progress"}
 
-// ListStuckTasks returns tasks of this service whose status has not changed
-// for olderThan. Every timeout outcome (silent retry or shown failure) moves
-// the task to failed, so a task is reported once per attempt.
+// ListStuckTasks 扫描当前服务域下超过 olderThan 未发生状态变更的进行中任务，用于超时兜底扫描器。
 func (s *Store) ListStuckTasks(ctx context.Context, olderThan time.Duration) ([]stuckTask, error) {
 	rows, err := s.DB.Query(ctx, `
 select task_id, user_id::text, coalesce(session_id, '')
@@ -590,6 +632,7 @@ where service_domain = $1 and deleted = false
 	})
 }
 
+// LatestRequested 查询指定 taskID 最近一次 *.requested 事件的原始信封快照，用于超时后构造静默重试请求。
 func (s *Store) LatestRequested(ctx context.Context, taskID string) ([]byte, error) {
 	var snapshot string
 	err := s.DB.QueryRow(ctx, `

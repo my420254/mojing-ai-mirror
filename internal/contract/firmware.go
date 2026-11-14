@@ -1,6 +1,7 @@
 package contract
 
-// Firmware covers latest and ota for a device the caller has not bound.
+// Firmware 定义设备固件升级域（GET .../firmware/latest 与 POST .../firmware/ota）的黄金契约模块。
+// 验证未携带令牌（401）以及调用方未绑定目标设备（missingDevice）时的权限与绑定校验拦截契约。
 var Firmware = Module{
 	Name: "firmware",
 	Seed: SeedUsers,

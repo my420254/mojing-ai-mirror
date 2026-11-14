@@ -5,8 +5,14 @@ import (
 	"net/http"
 )
 
-// SkincareCabinet covers /api/mojing/skincare-cabinet against UpstreamStub's
-// skin-vault and care-plan routes.
+// SkincareCabinet 定义护肤品柜与每日护肤方案域（/api/mojing/skincare-cabinet/*）的黄金契约模块，
+// 对接 UpstreamStub 注册的 SkinVault（/api/v2/cabinet/*、/api/cabinet/*）与 CarePlan（/v2/care-plans/*）路由。
+// 覆盖核心场景：
+//   - 产品列表、limit 裁剪（limit=500）、数量统计（count）、详情与 404；
+//   - 产品创建与重名冲突（409 PRODUCT_ALREADY_EXISTS）；
+//   - 乐观锁更新：apiVersion=2 但缺少 expectedVersion 的拦截与携带 expectedVersion=1 的 v2 更新；
+//   - 确认使用状态（confirm）、删除（delete）、分类汇总（categories）；
+//   - 今日护肤方案（today 含早晚步骤 vs 无方案日期 2099-01-01）及调研任务关联产品查询。
 var SkincareCabinet = Module{
 	Name: "skincare-cabinet",
 	Seed: SeedUsers,
@@ -31,6 +37,7 @@ var SkincareCabinet = Module{
 	},
 }
 
+// skinVaultRoutes 向 UpstreamStub 注册护肤品柜（v1/v2）与护肤方案（v2）的模拟上游路由。
 func skinVaultRoutes(mux *http.ServeMux) {
 	sample := obj{
 		"id": "p-1", "brand": "理肤泉", "product_name": "B5修复霜", "specifications": "40ml",
@@ -39,6 +46,7 @@ func skinVaultRoutes(mux *http.ServeMux) {
 		"core_efficacy": []any{"修护"}, "core_ingredients": []any{"B5"},
 		"commercial_image": "https://cdn.example/p1.jpg", "backup_quantity": 1,
 	}
+	// 产品列表（同时返回带分类的 p-1 与空分类的 p-2，覆盖 categories 归类边界）。
 	mux.HandleFunc("GET /api/v2/cabinet/products", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("user_id") != UserA {
 			writeJSON(w, 200, obj{"data": obj{"products": []any{}, "total": 0}})
@@ -55,6 +63,7 @@ func skinVaultRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, 200, obj{"product": sample})
 	})
+	// 创建产品：brand="dup" 模拟上游 409 PRODUCT_ALREADY_EXISTS 冲突响应。
 	mux.HandleFunc("POST /api/cabinet/products", func(w http.ResponseWriter, r *http.Request) {
 		var body obj
 		_ = jsonDecode(r, &body)
@@ -99,6 +108,7 @@ func skinVaultRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v2/cabinet/recognize", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, obj{"data": sample})
 	})
+	// 今日护肤方案：date=2099-01-01 返回空方案，其他日期返回包含早间步骤（引用 p-1）的方案。
 	mux.HandleFunc("GET /v2/care-plans/active", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("date") == "2099-01-01" {
 			writeJSON(w, 200, obj{"data": obj{"plan": obj{}, "generation": obj{"status": "idle"}}})
@@ -118,6 +128,7 @@ func skinVaultRoutes(mux *http.ServeMux) {
 	})
 }
 
+// jsonDecode 从 Stub 请求体中反序列化 JSON 并主动关闭 Body。
 func jsonDecode(r *http.Request, v any) error {
 	defer r.Body.Close()
 	return json.NewDecoder(r.Body).Decode(v)

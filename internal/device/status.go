@@ -16,15 +16,47 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"mojing-backend/internal/auth"
+	"mojing-backend/internal/cache"
 	"mojing-backend/internal/httpx"
 )
 
 type Handler struct {
-	pool *pgxpool.Pool
+	pool            *pgxpool.Pool
+	cache           *cache.Store
+	capturePreparer CaptureUploadPreparer
 }
 
 func NewHandler(pool *pgxpool.Pool) *Handler {
 	return &Handler{pool: pool}
+}
+
+// WithCache attaches Redis cache-aside storage and distributed locks.
+func (h *Handler) WithCache(c *cache.Store) *Handler {
+	h.cache = c
+	return h
+}
+
+// WithCapturePreparer attaches media upload preparation for capture_photo commands.
+func (h *Handler) WithCapturePreparer(p CaptureUploadPreparer) *Handler {
+	h.capturePreparer = p
+	return h
+}
+
+func deviceStatusCacheKey(deviceID string) string   { return "device:status:" + deviceID }
+func deviceSnapshotCacheKey(deviceID string) string { return "device:snapshot:" + deviceID }
+
+func (h *Handler) invalidateDeviceCache(ctx context.Context, deviceID string) {
+	if h.cache != nil && deviceID != "" {
+		h.cache.Delete(ctx, deviceStatusCacheKey(deviceID), deviceSnapshotCacheKey(deviceID))
+	}
+}
+
+func (h *Handler) invalidateUserCache(ctx context.Context, userID string) {
+	if h.cache != nil && userID != "" {
+		h.cache.Delete(ctx, auth.UserCacheKey(userID))
+	}
 }
 
 // StatusRequest accepts both the agent's camelCase and backend snake_case.
@@ -74,8 +106,16 @@ func (h *Handler) status(ctx context.Context, req StatusRequest) (gin.H, error) 
 	if err != nil {
 		return nil, err
 	}
-	var row statusRow
-	err = h.pool.QueryRow(ctx, `
+	allFields, err := cache.GetOrLoadJSON[gin.H](
+		ctx,
+		h.cache,
+		"device_status",
+		deviceStatusCacheKey(deviceID),
+		30*time.Second,
+		5*time.Second,
+		func(loadCtx context.Context) (gin.H, error) {
+			var row statusRow
+			qErr := h.pool.QueryRow(loadCtx, `
 		select d.device_code,
 		       coalesce(d.display_name, ''),
 		       coalesce(d.current_firmware_version, ''),
@@ -88,14 +128,21 @@ func (h *Handler) status(ctx context.Context, req StatusRequest) (gin.H, error) 
 		left join backend.device_state_current st on st.device_id = d.id and st.deleted = false
 		where d.id = $1 and d.deleted = false
 	`, deviceID).Scan(
-		&row.DeviceCode, &row.DisplayName, &row.Firmware, &row.OnlineState, &row.MQTTState,
-		&row.LastConnected, &row.LastMessage, &row.Battery, &row.Signal, &row.Volume,
-		&row.Brightness, &row.ColorTemp,
+				&row.DeviceCode, &row.DisplayName, &row.Firmware, &row.OnlineState, &row.MQTTState,
+				&row.LastConnected, &row.LastMessage, &row.Battery, &row.Signal, &row.Volume,
+				&row.Brightness, &row.ColorTemp,
+			)
+			if qErr != nil {
+				return nil, queryError(qErr)
+			}
+			return row.fields(), nil
+		},
+		httpx.IsNotFound,
+		func() error { return httpx.NotFound("DEVICE_NOT_FOUND") },
 	)
 	if err != nil {
-		return nil, queryError(err)
+		return nil, err
 	}
-	allFields := row.fields()
 	if field := strings.TrimSpace(req.Field); field != "" {
 		value, ok := allFields[field]
 		if !ok {

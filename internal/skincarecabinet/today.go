@@ -14,36 +14,47 @@ import (
 	"mojing-backend/internal/upstream"
 )
 
+// todayModel 是「今日护肤方案」（GET /api/mojing/skincare-cabinet/today）的聚合视图模型。
+// 通过编排 skin_diary 的早晚护理步骤与 skin_vault 的实时柜内产品状态，判断每步产品是否可用或已过期/已变更。
 type todayModel struct {
-	BusinessDate    string           `json:"businessDate"`
-	Timezone        string           `json:"timezone"`
-	PlanStatus      string           `json:"planStatus"`
-	DiaryID         string           `json:"diaryId,omitempty"`
-	PlanVersion     int              `json:"planVersion,omitempty"`
-	DiaryStateLabel string           `json:"diaryStateLabel"`
-	Morning         []*todayItem     `json:"morning"`
-	Evening         []*todayItem     `json:"evening"`
-	HasPlacement    bool             `json:"hasPlacement"`
-	RequiresReview  bool             `json:"requiresReview"`
-	Generation      map[string]any   `json:"generation"`
-	Warnings        []map[string]any `json:"warnings,omitempty"`
+	BusinessDate    string           `json:"businessDate"`          // 业务日期（YYYY-MM-DD，按服务器/用户配置时区生成）
+	Timezone        string           `json:"timezone"`              // 当前使用的时区名称（如 Asia/Shanghai）
+	PlanStatus      string           `json:"planStatus"`            // 方案状态：no_plan / legacy_unlinked / ready
+	DiaryID         string           `json:"diaryId,omitempty"`     // 关联的肌肤日记 ID
+	PlanVersion     int              `json:"planVersion,omitempty"` // 方案版本号
+	DiaryStateLabel string           `json:"diaryStateLabel"`       // 预留的日记状态文案字段
+	Morning         []*todayItem     `json:"morning"`               // 早间护肤步骤列表（保底为空切片 []）
+	Evening         []*todayItem     `json:"evening"`               // 晚间护肤步骤列表（保底为空切片 []）
+	HasPlacement    bool             `json:"hasPlacement"`          // 是否存在绑定了柜内产品的步骤
+	RequiresReview  bool             `json:"requiresReview"`        // 是否需要前端弹窗提醒用户复核（产品信息变动/未确认/未入柜）
+	Generation      map[string]any   `json:"generation"`            // 方案生成任务状态对象（如 idle/running/failed）
+	Warnings        []map[string]any `json:"warnings,omitempty"`    // 降级告警列表（例如 skin_vault 不可用时附加 CABINET_UNAVAILABLE）
 }
 
+// todayItem 描述今日早/晚护肤方案中的单个步骤及其绑定产品的实时可用性状态。
 type todayItem struct {
-	StepID                     string   `json:"stepId"`
-	StepOrder                  int      `json:"stepOrder"`
-	StepTitle                  string   `json:"stepTitle"`
-	Usage                      string   `json:"usage,omitempty"`
-	Effect                     string   `json:"effect,omitempty"`
-	FocusArea                  string   `json:"focusArea,omitempty"`
-	CabinetProductID           string   `json:"cabinetProductId,omitempty"`
-	ProductVersionAtGeneration int      `json:"productVersionAtGeneration,omitempty"`
-	SelectionReason            string   `json:"selectionReason,omitempty"`
-	Product                    *product `json:"product"`
-	Availability               string   `json:"availability"`
-	ChangeStatus               string   `json:"changeStatus"`
+	StepID                     string   `json:"stepId"`                               // 步骤 ID（缺省兜底为 step-1, step-2...）
+	StepOrder                  int      `json:"stepOrder"`                            // 步骤排序序号（从 1 开始）
+	StepTitle                  string   `json:"stepTitle"`                            // 步骤标题（如“温和洁面”）
+	Usage                      string   `json:"usage,omitempty"`                      // 用法用量说明
+	Effect                     string   `json:"effect,omitempty"`                     // 预期功效
+	FocusArea                  string   `json:"focusArea,omitempty"`                  // 重点涂抹区域
+	CabinetProductID           string   `json:"cabinetProductId,omitempty"`           // 关联的护肤柜产品 ID（为空表示通用护理步骤）
+	ProductVersionAtGeneration int      `json:"productVersionAtGeneration,omitempty"` // 生成该方案时的产品快照版本号
+	SelectionReason            string   `json:"selectionReason,omitempty"`            // AI 选品理由
+	Product                    *product `json:"product"`                              // 实时反查的护肤柜产品对象（降级或缺失时为 nil）
+	Availability               string   `json:"availability"`                         // 产品可用性：general_step / unknown / missing / not_recorded / unconfirmed / paused / finished / unopened / expired / available
+	ChangeStatus               string   `json:"changeStatus"`                         // 版本变更状态：unchanged / changed / unknown
 }
 
+// today 处理 GET /api/mojing/skincare-cabinet/today 请求。
+// 跨服务编排流程：
+//  1. 优先按 query.diaryId 查询指定日记的护理方案（/v2/care-plans/by-diary/{id}），
+//     否则按业务日期查询当前生效方案（/v2/care-plans/active）；
+//  2. 从早晚步骤中提取去重后的 cabinetProductId 集合；
+//  3. 批量调用 skin_vault 的 :batch-get 接口反查产品详情；若 skin_vault 失败，不阻断主流程，
+//     而是优雅降级（记录 CABINET_UNAVAILABLE 警告并将绑定步骤标为 unknown）；
+//  4. 计算每个步骤的 Availability（含开封过期比对）与 ChangeStatus（版本漂移检测），汇总 RequiresReview。
 func (h *Handler) today(c *gin.Context) {
 	var q struct {
 		DiaryID string `form:"diaryId"`
@@ -90,6 +101,7 @@ func (h *Handler) today(c *gin.Context) {
 			Morning: []*todayItem{}, Evening: []*todayItem{},
 			Generation: generationOf(data),
 		}
+		// 若尚未生成护理方案，直接返回 planStatus="no_plan" 与当前 generation 状态。
 		if !plan.Exists() || len(plan.Map()) == 0 {
 			out.PlanStatus = "no_plan"
 			return out, nil
@@ -101,13 +113,16 @@ func (h *Handler) today(c *gin.Context) {
 		} else {
 			out.PlanStatus = "ready"
 		}
+		// 收集并去重步骤中引用的柜内产品 ID，批量向 skin_vault 一次拉取（避免 N+1 查询）。
 		ids := collectProductIDs(plan)
 		products, warn := h.batchProducts(ctx, userID, ids)
 		if warn {
+			// skin_vault 异常时走柔性降级：仍返回护理步骤文案，通过 warnings 提示前端可重试。
 			out.Warnings = append(out.Warnings, map[string]any{"code": "CABINET_UNAVAILABLE", "retryable": true})
 		}
 		out.Morning = projectSteps(upstream.Array(plan, "morning_steps", "morningSteps"), products, date, warn)
 		out.Evening = projectSteps(upstream.Array(plan, "evening_steps", "eveningSteps"), products, date, warn)
+		// 汇总整套方案的置入标识与是否需要用户复核标志。
 		for _, step := range append(out.Morning, out.Evening...) {
 			if step.CabinetProductID != "" {
 				out.HasPlacement = true
@@ -120,6 +135,7 @@ func (h *Handler) today(c *gin.Context) {
 	})
 }
 
+// generationOf 提取方案生成状态对象，缺失时返回标准默认空闲态。
 func generationOf(data gjson.Result) map[string]any {
 	g := upstream.Object(data, "generation")
 	if !g.Exists() {
@@ -131,6 +147,7 @@ func generationOf(data gjson.Result) map[string]any {
 	return map[string]any{"status": "idle", "taskId": nil, "errorCode": nil, "retryable": false}
 }
 
+// collectProductIDs 遍历早晚步骤提取去重后的 cabinetProductId 切片，保持出现顺序。
 func collectProductIDs(plan gjson.Result) []string {
 	seen := map[string]struct{}{}
 	var ids []string
@@ -150,6 +167,8 @@ func collectProductIDs(plan gjson.Result) []string {
 	return ids
 }
 
+// batchProducts 调用 skin_vault 批量获取接口（:batch-get）并按产品 ID 建索引。
+// 第二个返回值 bool 表示是否发生下游异常（true 时触发调用方的优雅降级逻辑）。
 func (h *Handler) batchProducts(ctx context.Context, userID string, ids []string) (map[string]*product, bool) {
 	out := map[string]*product{}
 	if len(ids) == 0 {
@@ -179,6 +198,7 @@ func (h *Handler) batchProducts(ctx context.Context, userID string, ids []string
 	return out, false
 }
 
+// projectSteps 将原始护理步骤投影为前端 todayItem 列表，并结合批量查询的产品字典计算实时状态。
 func projectSteps(steps []gjson.Result, products map[string]*product, businessDate string, vaultDown bool) []*todayItem {
 	out := make([]*todayItem, 0, len(steps))
 	for i, step := range steps {
@@ -195,16 +215,19 @@ func projectSteps(steps []gjson.Result, products map[string]*product, businessDa
 			SelectionReason:            upstream.Text(step, "selection_reason", "selectionReason"),
 			ChangeStatus:               "unchanged",
 		}
+		// 1. 未关联柜内产品的通用护理步骤（如“防晒/温水洗脸”）。
 		if id == "" {
 			item.Availability = "general_step"
 			out = append(out, item)
 			continue
 		}
+		// 2. 护肤柜服务不可用时的降级分支。
 		if vaultDown {
 			item.Availability, item.ChangeStatus = "unknown", "unknown"
 			out = append(out, item)
 			continue
 		}
+		// 3. 产品已被删除或未在批量结果中返回。
 		p := products[id]
 		item.Product = p
 		if p == nil {
@@ -212,6 +235,7 @@ func projectSteps(steps []gjson.Result, products map[string]*product, businessDa
 			out = append(out, item)
 			continue
 		}
+		// 4. 计算可用性状态，并比对方案生成时的产品版本快照是否已发生变更。
 		item.Availability = productAvailability(p, businessDate)
 		if item.ProductVersionAtGeneration > 0 && p.Version != item.ProductVersionAtGeneration {
 			item.ChangeStatus = "changed"
@@ -221,6 +245,12 @@ func projectSteps(steps []gjson.Result, products map[string]*product, businessDa
 	return out
 }
 
+// productAvailability 根据产品入柜状态、确认状态、使用状态及有效期评估今日可用性：
+//   - 未入柜 -> not_recorded；
+//   - 身份或使用状态未经过用户确认 -> unconfirmed；
+//   - paused / finished / unopened -> 原样透出；
+//   - using -> 优先比对开封保质期（OpenedExpiry），缺省比对包装有效期（ExpirationDate），
+//     若日期前缀（YYYY-MM-DD）严格早于 businessDate 则判定为 expired，否则返回 available。
 func productAvailability(p *product, businessDate string) string {
 	if !p.InCabinet {
 		return "not_recorded"
@@ -244,6 +274,7 @@ func productAvailability(p *product, businessDate string) string {
 	return "unconfirmed"
 }
 
+// cmpOr 返回第一个非空字符串（兼容辅助函数）。
 func cmpOr(a, b string) string {
 	if a != "" {
 		return a
@@ -251,6 +282,7 @@ func cmpOr(a, b string) string {
 	return b
 }
 
+// cmpOrInt 返回参数列表中第一个非零 int64 值，全部为零时返回 0。
 func cmpOrInt(vals ...int64) int64 {
 	for _, v := range vals {
 		if v != 0 {
@@ -260,4 +292,5 @@ func cmpOrInt(vals ...int64) int64 {
 	return 0
 }
 
+// itoa 将整数格式化为十进制字符串。
 func itoa(n int) string { return strconv.Itoa(n) }

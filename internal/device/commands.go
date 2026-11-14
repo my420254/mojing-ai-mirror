@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -92,6 +93,9 @@ func (h *Handler) getDeviceCommand(c *gin.Context) {
 }
 
 func (h *Handler) createCommand(ctx context.Context, requestedCommandID, deviceID, userID, source, command string, params map[string]any, traceID string, markSent bool) (*commandRecord, error) {
+	if command == "capture_photo" && (h.capturePreparer == nil || !h.capturePreparer.UploadConfigured()) {
+		return nil, httpx.Unavailable("CAPTURE_UPLOAD_PREPARE_UNAVAILABLE")
+	}
 	if command == "leaveRoom" {
 		roomID, _ := params["room_id"].(string)
 		roomID = strings.TrimSpace(roomID)
@@ -196,15 +200,29 @@ func (h *Handler) createCommand(ctx context.Context, requestedCommandID, deviceI
 		}
 		recordID = existing.ID
 	}
+	if command == "capture_photo" {
+		if prepErr := h.attachCaptureUpload(ctx, recordID, commandID, deviceID, userID, publishParams); prepErr != nil {
+			if _, updateErr := h.pool.Exec(ctx, `
+				update backend.device_commands
+				set status = 'publish_failed',
+				    error_code = 'CAPTURE_UPLOAD_PREPARE_FAILED',
+				    error_message = $2,
+				    updated_at = now()
+				where id = $1 and deleted = false
+			`, recordID, prepErr.Error()); updateErr != nil {
+				slog.WarnContext(ctx, "mark capture_photo publish_failed failed", "command_id", commandID, "err", updateErr)
+			}
+			return nil, prepErr
+		}
+	}
 	if command == "leaveRoom" {
 		roomID, _ := params["room_id"].(string)
-		_, _ = h.pool.Exec(ctx, `
+		if _, updateErr := h.pool.Exec(ctx, `
 			update backend.device_rtc_rooms set room_status='closing', updated_at=now()
 			where device_id=$1 and room_id=$2 and room_status='active' and deleted=false
-		`, deviceID, roomID)
-	}
-	if command == "capture_photo" {
-		return nil, httpx.Unavailable("CAPTURE_UPLOAD_PREPARE_UNAVAILABLE")
+		`, deviceID, roomID); updateErr != nil {
+			slog.WarnContext(ctx, "mark device_rtc_rooms closing failed", "device_id", deviceID, "room_id", roomID, "err", updateErr)
+		}
 	}
 	payload := map[string]any{
 		"cmd": command, "data": publishParams, "timestamp": time.Now().UnixMilli(), "command_id": commandID,
@@ -220,14 +238,16 @@ func (h *Handler) createCommand(ctx context.Context, requestedCommandID, deviceI
 		if errors.Is(err, ErrMQTTDisabled) {
 			return rec, nil
 		}
-		_, _ = h.pool.Exec(ctx, `
+		if _, updateErr := h.pool.Exec(ctx, `
 			update backend.device_commands
 			set status = 'publish_failed',
 			    error_code = 'DEVICE_MQTT_PUBLISH_FAILED',
 			    error_message = $2,
 			    updated_at = now()
 			where command_id = $1 and deleted = false
-		`, commandID, err.Error())
+		`, commandID, err.Error()); updateErr != nil {
+			slog.WarnContext(ctx, "mark mqtt publish_failed failed", "command_id", commandID, "err", updateErr)
+		}
 		return nil, err
 	}
 	rec.Status = "sent"
@@ -290,8 +310,8 @@ func (h *Handler) commandStatus(ctx context.Context, deviceID, commandID string)
 	var resultReady, published bool
 	var createdAt, updatedAt time.Time
 	err := h.pool.QueryRow(ctx, `
-		select dc.status, dc.command_name, coalesce(dc.mqtt_topic,''), dc.mqtt_qos, dc.response_payload::text,
-		       dc.error_code, dc.error_message, dc.result_type, dc.result_asset_id::text, dc.result_ready,
+		select coalesce(dc.status,''), coalesce(dc.command_name,''), coalesce(dc.mqtt_topic,''), dc.mqtt_qos, coalesce(dc.response_payload::text,''),
+		       coalesce(dc.error_code,''), coalesce(dc.error_message,''), coalesce(dc.result_type,''), coalesce(dc.result_asset_id::text,''), dc.result_ready,
 		       (dc.published_at is not null),
 		       coalesce(ma.media_url,''), dc.created_at, dc.updated_at
 		from backend.device_commands dc

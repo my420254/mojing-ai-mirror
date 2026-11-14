@@ -15,21 +15,24 @@ import (
 	"mojing-backend/internal/httpx"
 )
 
+// identityIn 封装“多身份归一账号体系”中创建或更新账号身份所需的上下文参数。
+// 一个 backend.users 可绑定多个 backend.auth_identities（如 phone / email / username / wechat）。
 type identityIn struct {
-	identityType string
-	issuer       string
-	subject      string
-	provider     string
-	channel      string
-	subjectType  string
-	mobile       string
-	email        string
-	username     string
-	passwordHash string
-	nickname     string
-	rawProfile   map[string]any
+	identityType string         // 身份类型：phone / email / username / wechat_miniapp / wechat_app
+	issuer       string         // 第三方签发方标识（如微信 appid），本地身份通常为空
+	subject      string         // 该身份在对应域下的唯一主体标识（手机号/邮箱/小写用户名/openid）
+	provider     string         // 认证提供方（phone/email/password 等）
+	channel      string         // 注册/登录渠道（app/miniapp/web）
+	subjectType  string         // 主体语义类型（mobile/email/username/sub）
+	mobile       string         // 关联手机号（可空）
+	email        string         // 关联邮箱（可空）
+	username     string         // 关联用户名（可空）
+	passwordHash string         // 关联 bcrypt 密码哈希（可空）
+	nickname     string         // 可选昵称（仅当原值为空或传非空时更新）
+	rawProfile   map[string]any // 登录元信息快照，序列化为 jsonb 存入 auth_identities.raw_profile
 }
 
+// normalizeIdentityKey 按目标类型规范化身份键：email 与 username 统一转小写并 trim，phone 仅去空白。
 func normalizeIdentityKey(targetType, value string) string {
 	value = strings.TrimSpace(value)
 	switch targetType {
@@ -40,6 +43,7 @@ func normalizeIdentityKey(targetType, value string) string {
 	}
 }
 
+// mapSubjectType 将内部 identityType 映射为 auth_identities.subject_type 标准枚举。
 func mapSubjectType(identityType string) string {
 	switch identityType {
 	case "phone":
@@ -53,6 +57,7 @@ func mapSubjectType(identityType string) string {
 	}
 }
 
+// channelFromPlatform 将细粒度客户端平台归一化为统计渠道（miniapp / web / app）。
 func channelFromPlatform(platform string) string {
 	switch normalizePlatform(platform) {
 	case "miniprogram", "wechat_miniprogram", "wechat_miniapp":
@@ -64,8 +69,16 @@ func channelFromPlatform(platform string) string {
 	}
 }
 
+// phoneAccountLockKey 生成基于手机号的 PostgreSQL 事务咨询锁键。
+// 该锁键被 enterAccountByPhone 与 applyMobileRebind 共享，保证“手机号并发注册登录”与“手机号换绑”互斥。
 func phoneAccountLockKey(mobile string) string { return "mojing-phone:" + mobile }
 
+// enterAccountByPhone 实现手机号维度的并发安全“存在则登录更新、不存在则建号”：
+//  1. 开启事务并申请 pg_advisory_xact_lock(hashtextextended($1, 0))，对同一手机号请求排他串行化；
+//     （避免高并发下两个请求同时查无此号而发生唯一键冲突或产生孤立 users 行）；
+//  2. 查询 backend.auth_identities 中是否存在活跃的 phone 身份；
+//  3. 若命中则调用 touchPhoneAccount 刷新登录时间与 raw_profile；否则调用 insertPhoneAccount 新建 users + auth_identities；
+//  4. 提交事务（事务结束自动释放咨询锁）。
 func (a *Authenticator) enterAccountByPhone(ctx context.Context, in identityIn) (userID, identityID string, err error) {
 	if in.channel == "" {
 		in.channel = "app"
@@ -82,6 +95,7 @@ func (a *Authenticator) enterAccountByPhone(ctx context.Context, in identityIn) 
 		return "", "", err
 	}
 	defer tx.Rollback(ctx)
+	// PostgreSQL 事务级咨询锁：同一 mobile 在并发请求下按 FIFO 排队，事务 commit/rollback 自动解锁
 	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, phoneAccountLockKey(in.mobile)); err != nil {
 		return "", "", err
 	}
@@ -106,6 +120,10 @@ func (a *Authenticator) enterAccountByPhone(ctx context.Context, in identityIn) 
 	return userID, identityID, tx.Commit(ctx)
 }
 
+// upsertIdentityUser 处理非手机号身份（如邮箱 OTP）的查找或建号：
+// 1. 按 (identity_type, issuer, subject) 查询是否已绑定身份（使用 IS NOT DISTINCT FROM 正确处理 NULL issuer 比较）；
+// 2. 若未找到（pgx.ErrNoRows），开启事务同时写入 backend.users 与 backend.auth_identities（若触发 23505 唯一约束则映射为 AUTH_USERNAME_TAKEN）；
+// 3. 若已存在，则刷新 auth_identities.last_login_at 并用 coalesce 合并更新 users 冗余字段及身份标志位。
 func (a *Authenticator) upsertIdentityUser(ctx context.Context, in identityIn) (userID, identityID string, err error) {
 	if in.channel == "" {
 		in.channel = "app"
@@ -180,6 +198,7 @@ func (a *Authenticator) upsertIdentityUser(ctx context.Context, in identityIn) (
 	return userID, identityID, nil
 }
 
+// insertPhoneAccount 在事务内创建一个以手机号为初始身份的新用户及其 auth_identities 记录。
 func insertPhoneAccount(ctx context.Context, tx pgx.Tx, userID, identityID string, in identityIn, rawProfile []byte) error {
 	if _, err := tx.Exec(ctx, `
 		insert into backend.users
@@ -193,6 +212,7 @@ func insertPhoneAccount(ctx context.Context, tx pgx.Tx, userID, identityID strin
 	return insertPhoneIdentity(ctx, tx, identityID, userID, in, rawProfile)
 }
 
+// insertPhoneIdentity 向 backend.auth_identities 插入一条已验证（verified_at=now()）的 phone 身份行。
 func insertPhoneIdentity(ctx context.Context, tx pgx.Tx, identityID, userID string, in identityIn, rawProfile []byte) error {
 	subjectType := in.subjectType
 	if subjectType == "" {
@@ -210,6 +230,7 @@ func insertPhoneIdentity(ctx context.Context, tx pgx.Tx, identityID, userID stri
 	return err
 }
 
+// touchPhoneAccount 在老用户通过手机号/微信再次登录时刷新两张表的活跃时间戳与昵称（仅当传入非空昵称时覆盖）。
 func touchPhoneAccount(ctx context.Context, tx pgx.Tx, userID, identityID string, in identityIn, rawProfile []byte) error {
 	if _, err := tx.Exec(ctx, `
 		update backend.auth_identities
@@ -227,6 +248,7 @@ func touchPhoneAccount(ctx context.Context, tx pgx.Tx, userID, identityID string
 	return err
 }
 
+// insertIdentityRow 通用插入一条已验证的 auth_identities 记录。
 func insertIdentityRow(ctx context.Context, tx pgx.Tx, identityID, userID string, in identityIn, rawProfile []byte) error {
 	subjectType := in.subjectType
 	if subjectType == "" {
@@ -245,6 +267,7 @@ func insertIdentityRow(ctx context.Context, tx pgx.Tx, identityID, userID string
 	return err
 }
 
+// insertUsernameUser 在事务内创建用户名密码注册账号，并将数据库唯一索引冲突（23505）转换为业务错误 AUTH_USERNAME_TAKEN。
 func insertUsernameUser(ctx context.Context, tx pgx.Tx, userID, identityID, username, hash, nickname, channel string) error {
 	if _, err := tx.Exec(ctx, `
 		insert into backend.users
@@ -272,6 +295,7 @@ func insertUsernameUser(ctx context.Context, tx pgx.Tx, userID, identityID, user
 	return insertIdentityRow(ctx, tx, identityID, userID, in, raw)
 }
 
+// passwordUpdatedAt 当且仅当存在密码哈希时返回当前时间，避免无密码账号写入虚假的密码更新时间。
 func passwordUpdatedAt(hash string) any {
 	if strings.TrimSpace(hash) == "" {
 		return nil
@@ -279,6 +303,7 @@ func passwordUpdatedAt(hash string) any {
 	return time.Now()
 }
 
+// isUniqueViolation 判断 PostgreSQL 错误是否为 23505 唯一约束冲突。
 func isUniqueViolation(err error) bool {
 	var pe *pgconn.PgError
 	return errors.As(err, &pe) && pe.Code == pgerrcode.UniqueViolation

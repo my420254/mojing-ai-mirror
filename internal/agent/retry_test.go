@@ -96,3 +96,23 @@ func TestActRejectsResponseWithoutTaskID(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestRecordJourneyEvent(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/internal/agent/journey/event" || r.Header.Get("Authorization") != "Bearer tok" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write([]byte(`{"event":"skin_diary_generated","stage_before":"novice","stage_after":"explore","promoted":true}`))
+	}))
+	defer server.Close()
+
+	c := NewClient(server.URL, "tok")
+	out, err := c.RecordJourneyEvent(context.Background(), "user-1", "skin_diary_generated")
+	if err != nil {
+		t.Fatalf("RecordJourneyEvent failed: %v", err)
+	}
+	if out.StageBefore != "novice" || out.StageAfter != "explore" || !out.Promoted {
+		t.Fatalf("unexpected journey outcome: %+v", out)
+	}
+}

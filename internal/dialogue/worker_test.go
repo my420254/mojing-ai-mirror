@@ -41,7 +41,7 @@ func TestChangedEventGoesToCurrentOwner(t *testing.T) {
 		t.Fatalf("published = %+v", got)
 	}
 	data := got[0].Data["data"].(map[string]any)
-	if data["action"] != "hardware_dialogue_changed" || data["message_id"] != "msg-9" || data["sync_path"] != syncPath {
+	if data["action"] != "hardware_dialogue_changed" || data["message_id"] != "msg-9" || data["assistant_message_id"] != "msg-9" || data["sync_path"] != syncPath {
 		t.Fatalf("data = %v", data)
 	}
 }

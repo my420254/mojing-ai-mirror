@@ -1,0 +1,20 @@
+# Rendered by scripts/metrics_stack.sh. Scrape the processes directly.
+# The gateway's /metrics is intentionally 404 and is not a target.
+
+global:
+  scrape_interval: 5s
+  scrape_timeout: 4s
+
+scrape_configs:
+  - job_name: mojing-server
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["${SCRAPE_HOST}:8011"]
+  - job_name: mojing-worker
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["${SCRAPE_HOST}:8012"]
+  - job_name: mojing-agent
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["${SCRAPE_HOST}:8003"]

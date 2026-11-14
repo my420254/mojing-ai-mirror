@@ -1,6 +1,9 @@
-// Package tasks serves /api/mojing/tasks: the user's view of long-running
-// Agent tasks (list, detail, result) and the retry/cancel/dismiss actions.
-// Responses match HotGo's mojing/task logic field for field.
+// Package tasks 为微信小程序提供 /api/mojing/tasks 系列 REST 接口：
+// 涵盖后台长耗时 Agent 任务的分页列表、单条详情、结果读取，以及重试（retry）、取消（cancel）、
+// 关闭失败卡片（dismiss）等用户交互动作，并兼管旅程事件上报代理（/api/agent/journey/event）。
+//
+// 在三端架构（微信小程序 <-> mojing-backend <-> mojing_agent <-> virtual-mirror）中，
+// 本包是任务读模型（Read Model）与用户动作桥接层，响应字段与原 HotGo mojing/task 模块保持逐字段兼容。
 package tasks
 
 import (
@@ -15,6 +18,7 @@ import (
 	"mojing-backend/internal/platform"
 )
 
+// record 对应 backend.backend_tasks 表的单行查询投影结构体。
 type record struct {
 	TaskID, TaskType, ExternalTaskID, Status, Stage string
 	ProgressPercent                                 int
@@ -27,6 +31,7 @@ type record struct {
 	CreatedAt, UpdatedAt                            time.Time
 }
 
+// projection 定义所有读取任务详情/列表的统一 SELECT 列清单，使用 coalesce 将可空列安全转为零值。
 const projection = `
 	task_id, task_type, coalesce(external_task_id, ''), status, coalesce(stage, ''),
 	coalesce(progress_percent, 0), status_changed_at, coalesce(title, ''), coalesce(result_summary, ''),
@@ -34,6 +39,7 @@ const projection = `
 	coalesce(detail_url, ''), coalesce(failure_code, ''), coalesce(failure_message, ''),
 	retryable, coalesce(trace_id, ''), created_at, updated_at`
 
+// scan 将 pgx.Row 按 projection 列顺序扫描进 record 结构体。
 func scan(row pgx.Row) (record, error) {
 	var r record
 	err := row.Scan(&r.TaskID, &r.TaskType, &r.ExternalTaskID, &r.Status, &r.Stage,
@@ -44,13 +50,18 @@ func scan(row pgx.Row) (record, error) {
 	return r, err
 }
 
+// store 封装任务域对 PostgreSQL 的数据访问方法。
 type store struct{ db *pgxpool.Pool }
 
+// listFilter 定义任务分页列表的筛选条件。
 type listFilter struct {
 	UserID, TaskType, Status string
 	Limit, Offset            int
 }
 
+// list 分页查询用户的未软删除任务列表，并返回总条数 total。
+// 兼容性说明：当查询参数 task_type 为 "deep_report" 或 "deep_research" 时，
+// 统一按 IN ('deep_report', 'deep_research') 查询，兼容历史新旧任务类型命名。
 func (s store) list(ctx context.Context, f listFilter) ([]record, int, error) {
 	where := `user_id = $1 and deleted = false`
 	args := []any{f.UserID}
@@ -59,7 +70,7 @@ func (s store) list(ctx context.Context, f listFilter) ([]record, int, error) {
 			where += ` and task_type in ('deep_report', 'deep_research')`
 		} else {
 			args = append(args, t)
-			where += ` and task_type = $2`
+			where += ` and task_type = $` + strconv.Itoa(len(args))
 		}
 	}
 	if st := strings.TrimSpace(f.Status); st != "" {
@@ -67,10 +78,12 @@ func (s store) list(ctx context.Context, f listFilter) ([]record, int, error) {
 		where += ` and status = $` + strconv.Itoa(len(args))
 	}
 	var total int
+	// 先查满足条件的记录总数用于前端分页展示。
 	if err := s.db.QueryRow(ctx, `select count(*) from backend.backend_tasks where `+where, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 	args = append(args, f.Limit, f.Offset)
+	// 按 updated_at 倒序、id 倒序作为稳定二级排序键，防止同秒更新记录翻页抖动。
 	rows, err := s.db.Query(ctx, `select `+projection+` from backend.backend_tasks where `+where+
 		` order by updated_at desc, id desc limit $`+strconv.Itoa(len(args)-1)+` offset $`+strconv.Itoa(len(args)), args...)
 	if err != nil {
@@ -90,6 +103,7 @@ func (s store) list(ctx context.Context, f listFilter) ([]record, int, error) {
 
 var errNotFound = errors.New("task not found")
 
+// find 按 (user_id, task_id) 查询单条有效任务记录（确保水平权限隔离，用户只能查自己的任务）。
 func (s store) find(ctx context.Context, userID, taskID string) (record, error) {
 	r, err := scan(s.db.QueryRow(ctx, `select `+projection+` from backend.backend_tasks
 		where user_id = $1 and task_id = $2 and deleted = false`, userID, taskID))
@@ -99,9 +113,8 @@ func (s store) find(ctx context.Context, userID, taskID string) (record, error) 
 	return r, err
 }
 
-// markResultRead keeps the first read time. updated_at is left alone: the
-// list is ordered by it, and opening a result must not move the task to the
-// top. (HotGo meant to bump both, but its update never ran.)
+// markResultRead 仅在 result_read_at 为 NULL 时记录首次阅读时间。
+// 注意刻意不修改 updated_at：任务列表按 updated_at 倒序排列，查看旧任务结果不应导致其顶置到列表最前。
 func (s store) markResultRead(ctx context.Context, userID, taskID string) error {
 	_, err := s.db.Exec(ctx, `update backend.backend_tasks
 		set result_read_at = now()
@@ -109,9 +122,9 @@ func (s store) markResultRead(ctx context.Context, userID, taskID string) error 
 	return err
 }
 
-// dismissCard stores the "user closed this card" marker on the task and
-// clears the copy of its task card in chat history, so neither history nor a
-// later progress refresh brings the card back.
+// dismissCard 在同一事务内同时执行两步操作：
+//  1. 将 backend_tasks.card_json 设为持久化的关闭标记 '{"dismissed":true}'，防止后续进度刷新或状态重放把卡片再写回来；
+//  2. 将聊天历史表 backend.chat_messages 中关联的 task 卡片置为 null，保证历史消息流不再渲染该卡片。
 func dismissCard(ctx context.Context, tx pgx.Tx, userID, taskID string) error {
 	if _, err := tx.Exec(ctx, `update backend.backend_tasks
 		set card_json = '{"dismissed":true}'::jsonb, updated_at = now()
@@ -126,13 +139,13 @@ func dismissCard(ctx context.Context, tx pgx.Tx, userID, taskID string) error {
 	return err
 }
 
+// dismiss 开启数据库事务执行 dismissCard。
 func (s store) dismiss(ctx context.Context, userID, taskID string) error {
 	return platform.InTx(ctx, s.db, func(tx pgx.Tx) error { return dismissCard(ctx, tx, userID, taskID) })
 }
 
-// cancel closes a running task and its card in one transaction; HotGo did
-// these as two writes, so a failure between them left a cancelled task whose
-// card still offered "cancel".
+// cancel 在单个数据库事务内原子性地将进行中的任务置为 'cancelled' 并关闭其关联卡片。
+// 这样可消除原 HotGo 分两次写库时中间失败导致的“任务已取消但聊天卡片仍显示取消按钮”状态分裂。
 func (s store) cancel(ctx context.Context, userID, taskID string) error {
 	return platform.InTx(ctx, s.db, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `update backend.backend_tasks
@@ -145,9 +158,9 @@ func (s store) cancel(ctx context.Context, userID, taskID string) error {
 	})
 }
 
-// insertRetry creates the follow-up row the Agent's requested event will
-// fill in. The Agent derives the follow-up id from the idempotency key, so a
-// repeated retry hits the conflict and changes nothing.
+// insertRetry 从原任务拷贝上下文并插入一条 status='requested' 的重试跟进任务行（task_id=retryID）。
+// 由于 Agent 会根据 idempotency_key 确定性派生 retryID，此处通过 on conflict (task_id) do nothing
+// 实现自然幂等，重复重试请求不会产生脏数据或报错。后续详细阶段与结果将由 Kafka status 消费者异步回填。
 func (s store) insertRetry(ctx context.Context, userID, originalID, retryID string) error {
 	_, err := s.db.Exec(ctx, `insert into backend.backend_tasks
 			(id, task_id, user_id, session_id, service_domain, task_type, status, title, retryable, created_at, updated_at, deleted)

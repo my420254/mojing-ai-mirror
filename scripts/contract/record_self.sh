@@ -20,8 +20,12 @@ base=$(go run ./scripts/dsn)
 db_url="${base%/*}/$db?${base#*\?}"
 DATABASE_URL="$db_url" go run ./cmd/mojing-migrate up >/dev/null
 
+export REDIS_DB="${MOJING_CONTRACT_REDIS_DB:-13}"
+if command -v redis-cli >/dev/null 2>&1; then
+  redis-cli -n "$REDIS_DB" FLUSHDB >/dev/null 2>&1 || true
+fi
 go build -o /tmp/mojing-server-contract ./cmd/mojing-server
-DATABASE_URL="$db_url" MOJING_HTTP_ADDR=127.0.0.1:18011 \
+DATABASE_URL="$db_url" MOJING_HTTP_ADDR=127.0.0.1:18011 REDIS_DB="$REDIS_DB" \
   MOJING_AGENT_BASE_URL=http://127.0.0.1:18003 MOJING_AGENT_PROJECTION_TOKEN=contract-agent-token \
   MOJING_SKIN_PROCESSOR_BASE_URL=http://127.0.0.1:18004 \
   MOJING_SKIN_DIARY_BASE_URL=http://127.0.0.1:18004 \

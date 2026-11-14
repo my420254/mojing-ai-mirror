@@ -10,6 +10,9 @@ import (
 
 // NewRedis creates the single process-wide client. go-redis keeps its own
 // connection pool; callers must not create clients per request.
+// NewRedis 创建整个进程共享的 go-redis 客户端实例（内部自带并发安全的连接池）：
+// 显式设置 DialTimeout / ReadTimeout / WriteTimeout 均为 2 秒防止 Redis 抖动拖垮上游请求协程，
+// 并在启动时执行 3 秒超时的 Ping 校验（Fail-Fast），失败则关闭客户端释放资源。
 func NewRedis(ctx context.Context, cfg config.Redis) (*redis.Client, error) {
 	client := redis.NewClient(&redis.Options{
 		Addr:         cfg.Addr,

@@ -1,3 +1,5 @@
+// 本文件（messages.go）负责消息历史查询、增量同步（messages/sync）、媒体稳定链接重写
+// 以及基于 PostgreSQL 事务 + 行锁 + idempotency_key 部分唯一索引的幂等消息落库（appendChatMessageFull）。
 package chat
 
 import (
@@ -15,15 +17,21 @@ import (
 	"mojing-backend/internal/httpx"
 )
 
+// listMessagesQuery 绑定消息历史查询接口的分页条数参数。
 type listMessagesQuery struct {
 	PageSize int `form:"pageSize"`
 }
 
+// syncBody 表示多端增量同步接口（POST /api/mojing/messages/sync）的请求体。
 type syncBody struct {
+	// SessionID 目标会话 ID（非空）。
 	SessionID string `json:"session_id" binding:"notblank"`
-	AfterSeq  int64  `json:"after_seq"`
+	// AfterSeq 客户端本地已拥有的最大消息序号，仅拉取 message_seq > AfterSeq 的增量消息。
+	AfterSeq int64 `json:"after_seq"`
 }
 
+// listMessages 处理 GET /api/mojing/chat/sessions/:session_id/messages。
+// 默认返回最近 50 条（上限 200），并对结果中的图片/语音 URL 执行稳定链接重写。
 func (h *Handler) listMessages(c *gin.Context) {
 	var uri sessionURI
 	var q listMessagesQuery
@@ -42,15 +50,19 @@ func (h *Handler) listMessages(c *gin.Context) {
 	if limit > 200 {
 		limit = 200
 	}
+	// chatMessages 内部已按时间正序（由旧到新）返回；此处按接口契约再次逆序或保持与既有客户端对齐。
 	messages, err := h.chatMessages(c.Request.Context(), auth.Current(c).UserID, uri.SessionID, 0, limit)
 	if err != nil {
 		httpx.AppJSON(c, nil, err)
 		return
 	}
 	h.rewriteMessageURLs(c.Request.Context(), auth.Current(c).UserID, messages)
+	// 注意：chatMessages 返回正序，此处调用 reverseMessages 将列表反转为倒序（最新在前），方便小程序倒排聊天列表渲染。
 	httpx.AppJSON(c, gin.H{"messages": reverseMessages(messages)}, nil)
 }
 
+// syncMessages 处理 POST /api/mojing/messages/sync（通常在收到 Centrifuge messages.changed 事件后触发）。
+// 按 after_seq 全量拉取新增消息，直接以时间正序（旧 -> 新）返回，便于客户端顺序追加到本地列表末尾。
 func (h *Handler) syncMessages(c *gin.Context) {
 	var body syncBody
 	if err := c.ShouldBindJSON(&body); err != nil {
@@ -66,6 +78,8 @@ func (h *Handler) syncMessages(c *gin.Context) {
 	httpx.AppJSON(c, gin.H{"messages": messages}, nil)
 }
 
+// rewriteMessageURLs 批量收集消息中的 image_url 与 voice_url，调用 media.Stable.Rewrite 一次重写为长期有效的稳定访问链接，
+// 避免在循环内逐条查询数据库（消除 N+1 问题）。
 func (h *Handler) rewriteMessageURLs(ctx context.Context, userID string, messages []map[string]any) {
 	if h.stable == nil || len(messages) == 0 {
 		return
@@ -82,6 +96,7 @@ func (h *Handler) rewriteMessageURLs(ctx context.Context, userID string, message
 	if len(urls) == 0 {
 		return
 	}
+	// 原地替换 urls 切片中的每个元素，再按收集顺序精确写回各条消息。
 	h.stable.Rewrite(ctx, userID, urls)
 	i := 0
 	for _, m := range messages {
@@ -96,6 +111,10 @@ func (h *Handler) rewriteMessageURLs(ctx context.Context, userID string, message
 	}
 }
 
+// chatMessages 查询指定会话在 afterSeq 之后的消息列表（时间正序）。
+// 路由分发逻辑：
+//   - 首先尝试查询 agent.* 硬件主对话（main:{device_id}）；若命中归属权直接返回硬件消息投影；
+//   - 否则校验 backend.chat_sessions 归属权并从 backend.chat_messages 读取 App 对话消息。
 func (h *Handler) chatMessages(ctx context.Context, userID, sessionID string, afterSeq int64, limit int) ([]map[string]any, error) {
 	if messages, found, err := h.agentHardwareMessages(ctx, userID, sessionID, afterSeq, limit); err != nil {
 		return nil, err
@@ -105,6 +124,7 @@ func (h *Handler) chatMessages(ctx context.Context, userID, sessionID string, af
 	if err := h.ensureChatSessionOwner(ctx, userID, sessionID); err != nil {
 		return nil, err
 	}
+	// 按 message_seq DESC 配合 LIMIT 取最新的 N 条，最后在内存中 reverseMessages 反转为时间正序。
 	query := `
 		select message_id, session_id, message_seq, user_id::text as user_id, coalesce(device_id::text, '') as device_id,
 		       sender_type, message_type, coalesce(content,'') as content, coalesce(media_asset_id::text, '') as media_asset_id,
@@ -157,6 +177,11 @@ func (h *Handler) chatMessages(ctx context.Context, userID, sessionID string, af
 	return reverseMessages(messages), nil
 }
 
+// appendChatMessageFull 在单个数据库事务中幂等、串行安全地向会话追加一条聊天消息：
+// 1. 对 backend.chat_sessions 目标行加 FOR UPDATE 行锁，串行化同一会话的序号计算，避免并发写入产生重复 message_seq；
+// 2. 利用 (user_id, idempotency_key) WHERE (deleted = false AND idempotency_key IS NOT NULL) 部分唯一索引 + ON CONFLICT DO NOTHING 实现并发幂等去重；
+// 3. 若发生幂等冲突（INSERT 未返回 created_at），回查已存在记录并校验 content 是否一致（防止同一 key 被复用发送不同文本）；
+// 4. 若插入成功，同步更新 chat_sessions.last_message_id / last_message_at 以便会话列表快速展示摘要。
 func (h *Handler) appendChatMessageFull(
 	ctx context.Context,
 	userID, sessionID, senderType, messageType, content, mediaAssetID, imageURL, voiceURL, commandID, traceID, idempotencyKey string,
@@ -173,6 +198,7 @@ func (h *Handler) appendChatMessageFull(
 	}
 	defer tx.Rollback(ctx)
 
+	// 锁住会话行，防止并发请求读取到相同的 max(message_seq) 造成序号乱序或碰撞。
 	var deviceID *string
 	err = tx.QueryRow(ctx, `
 		select device_id::text
@@ -203,6 +229,7 @@ func (h *Handler) appendChatMessageFull(
 		cardValue = string(cardJSON)
 	}
 	var createdAt time.Time
+	// 尝试插入：若 idempotency_key 冲突则静默跳过（Scan 返回 pgx.ErrNoRows）。
 	err = tx.QueryRow(ctx, `
 		insert into backend.chat_messages (
 		  id, message_id, session_id, message_seq, user_id, device_id, sender_type,
@@ -218,6 +245,7 @@ func (h *Handler) appendChatMessageFull(
 		nullText(mediaAssetID), nullText(imageURL), nullText(voiceURL), nullText(commandID), traceID, nullText(idempotencyKey), cardValue,
 	).Scan(&createdAt)
 	if err == pgx.ErrNoRows {
+		// 命中幂等冲突：回查既有消息并校验载荷文本一致性，防止客户端误用相同 idempotency_key 发送不同内容。
 		var (
 			existingID, existingSession, existingSender, existingType, existingContent string
 			existingDevice                                                             *string
@@ -255,6 +283,7 @@ func (h *Handler) appendChatMessageFull(
 	if err != nil {
 		return nil, err
 	}
+	// 更新会话最新消息指针与活跃时间。
 	if _, err := tx.Exec(ctx, `
 		update backend.chat_sessions set last_message_id = $2, last_message_at = $3, updated_at = now()
 		where session_id = $1 and deleted = false

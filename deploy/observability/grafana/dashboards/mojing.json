@@ -1,0 +1,100 @@
+{
+  "title": "Mojing API",
+  "uid": "mojing-api",
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "refresh": "5s",
+  "time": { "from": "now-15m", "to": "now" },
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "接口延迟 p95（秒）",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, handler) (rate(mojing_http_request_duration_seconds_bucket[1m])))",
+          "legendFormat": "{{handler}}"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "上游延迟 p95（秒）",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, service) (rate(mojing_upstream_request_duration_seconds_bucket[1m])))",
+          "legendFormat": "{{service}}"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "HTTP 请求速率",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "sum by (handler, code) (rate(mojing_http_request_duration_seconds_count[1m]))",
+          "legendFormat": "{{handler}} {{code}}"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Postgres 连接池（server）",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "pgxpool_acquired_connections{app=\"mojing-server\"}",
+          "legendFormat": "acquired"
+        },
+        {
+          "expr": "pgxpool_idle_connections{app=\"mojing-server\"}",
+          "legendFormat": "idle"
+        },
+        {
+          "expr": "pgxpool_constructing_connections{app=\"mojing-server\"}",
+          "legendFormat": "constructing"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Agent 首字延迟 p95（秒）",
+      "description": "从这一轮开始到模型第一个流式事件。不是离线评测分数。",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(mojing_llm_ttft_seconds_bucket[5m])))",
+          "legendFormat": "p95"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Agent Token（每秒）",
+      "description": "模型回传的 input、output、前缀缓存 token。事实是否说错不在这里，要跑离线评测。",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "rate(mojing_llm_input_tokens_total[5m])",
+          "legendFormat": "input"
+        },
+        {
+          "expr": "rate(mojing_llm_output_tokens_total[5m])",
+          "legendFormat": "output"
+        },
+        {
+          "expr": "rate(mojing_llm_cached_tokens_total[5m])",
+          "legendFormat": "cached"
+        }
+      ]
+    }
+  ]
+}

@@ -9,14 +9,17 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// SkinDiaries covers GET /api/mojing/skin-diaries/{by-request,latest,history,{id}}
-// against UpstreamStub's skin diary service: render views first, the legacy
-// service-content endpoints on 404, and signed TOS image URLs swapped for the
-// stable URL of the caller's uploaded media asset.
+// SkinDiaries 定义肌肤日记查询域（GET /api/mojing/skin-diaries/{by-request,latest,history,{id}}）的黄金契约模块，
+// 对接 UpstreamStub 注册的肌肤日记双协议上游路由：
+//   - 新版视图协议（/render-views*）：优先查询，返回扁平化展示结构体；
+//   - 旧版降级协议（/service-contents*）：当新版接口返回 404 时自动降级回退读取嵌套旧格式；
+//   - 媒体 URL 改写：将上游签名 TOS 临时链接（含 X-Tos-Signature）匹配 backend.media_assets 中的 object_key，
+//     仅当资产归属当前调用方且未软删除时替换为稳定的 CDN 持久化 URL（media_url），否则剥离或保留非 TOS 链接。
 var SkinDiaries = Module{
 	Name: "skin-diaries",
 	Seed: SeedSkinDiaries,
 	Cases: []Case{
+		// 1. by-request：覆盖未鉴权、缺参、render-view 命中、404 降级 legacy、双端皆 404、500 及跨用户隔离
 		{Name: "by-request without token", Method: "GET", Path: "/api/mojing/skin-diaries/by-request?task_id=sd-task-1&session_id=s&message_id=m"},
 		{Name: "by-request missing message", Method: "GET", Path: "/api/mojing/skin-diaries/by-request?task_id=sd-task-1&session_id=s", Token: "a"},
 		{Name: "by-request render view", Method: "GET", Path: "/api/mojing/skin-diaries/by-request?task_id=sd-task-1&session_id=s&message_id=m", Token: "a"},
@@ -26,10 +29,12 @@ var SkinDiaries = Module{
 		{Name: "by-request empty", Method: "GET", Path: "/api/mojing/skin-diaries/by-request?task_id=other&session_id=s&message_id=m", Token: "a"},
 		{Name: "by-request other user", Method: "GET", Path: "/api/mojing/skin-diaries/by-request?task_id=sd-task-1&session_id=s&message_id=m", Token: "b"},
 
+		// 2. latest：最新一篇日记（有记录 vs 空结果）
 		{Name: "latest without token", Method: "GET", Path: "/api/mojing/skin-diaries/latest"},
 		{Name: "latest", Method: "GET", Path: "/api/mojing/skin-diaries/latest", Token: "a"},
 		{Name: "latest when none", Method: "GET", Path: "/api/mojing/skin-diaries/latest", Token: "b"},
 
+		// 3. history：分页参数解析（默认、指定页码、负数/超大 pageSize 钳位、非数字参数兜底、404 降级旧接口）
 		{Name: "history without token", Method: "GET", Path: "/api/mojing/skin-diaries/history"},
 		{Name: "history default page", Method: "GET", Path: "/api/mojing/skin-diaries/history", Token: "a"},
 		{Name: "history page 2 size 2", Method: "GET", Path: "/api/mojing/skin-diaries/history?pageNo=2&pageSize=2", Token: "a"},
@@ -37,6 +42,7 @@ var SkinDiaries = Module{
 		{Name: "history pageNo non-numeric", Method: "GET", Path: "/api/mojing/skin-diaries/history?pageNo=abc&pageSize=", Token: "a"},
 		{Name: "history legacy fallback", Method: "GET", Path: "/api/mojing/skin-diaries/history?pageSize=5", Token: "b"},
 
+		// 4. detail：包装结构/顶层结构、legacy 降级、错误 content_type 拦截、502 映射、空白 ID 及跨用户隔离
 		{Name: "detail without token", Method: "GET", Path: "/api/mojing/skin-diaries/rv-1"},
 		{Name: "detail wrapped render view", Method: "GET", Path: "/api/mojing/skin-diaries/rv-1", Token: "a"},
 		{Name: "detail top-level render view", Method: "GET", Path: "/api/mojing/skin-diaries/sd-top", Token: "a"},
@@ -49,15 +55,15 @@ var SkinDiaries = Module{
 	},
 }
 
-// Object keys of the media fixtures; the stub signs URLs for them.
+// 预置媒体资产的对象键（object_key），用于构造上游响应中的签名 TOS URL 并验证权限与删除过滤。
 const (
-	mediaKeyA       = "skin/a/photo-1.jpg"
-	mediaKeyDeleted = "skin/a/deleted.jpg"
-	mediaKeyOfB     = "skin/b/photo-9.jpg"
+	mediaKeyA       = "skin/a/photo-1.jpg" // UserA 正常已上传的资产
+	mediaKeyDeleted = "skin/a/deleted.jpg" // UserA 已软删除（deleted=true）的资产，不应替换为稳定链接
+	mediaKeyOfB     = "skin/b/photo-9.jpg" // UserB 拥有的资产，UserA 查询时不可越权改写
 )
 
-// SeedSkinDiaries adds media assets the diary images resolve against: one
-// uploaded asset of user A, one deleted, and one of user B.
+// SeedSkinDiaries 重置夹具用户并植入三条 media_assets 记录（A 正常、A 已删除、B 正常），
+// 供 SkinDiaries 与 DeepReports 共同测试签名 TOS 链接到稳定 CDN URL 的解析与隔离规则。
 func SeedSkinDiaries(ctx context.Context, db *pgxpool.Pool) error {
 	if err := SeedUsers(ctx, db); err != nil {
 		return err
@@ -83,11 +89,13 @@ func SeedSkinDiaries(ctx context.Context, db *pgxpool.Pool) error {
 	return nil
 }
 
+// signedTOS 构造带火山引擎 TOS v4 临时签名参数的私有桶访问链接，用于模拟上游返回的短期签名 URL。
 func signedTOS(key string) string {
 	return "https://bucket.tos-cn-beijing.volces.com/" + key + "?X-Tos-Algorithm=TOS4-HMAC-SHA256&X-Tos-Signature=abc&X-Tos-Expires=3600"
 }
 
-// renderView is the current skin diary contract: a flat display record.
+// renderView 构造新版肌肤日记协议（flat render_view）的模拟响应对象，故意混入首尾空格、
+// 字符串布尔值 "true"、非法数组元素（"skip"、42）以及四种不同权限状态的 image URL 以测试清洗逻辑。
 func renderView(id, state string) obj {
 	return obj{
 		"id": id, "service_content_id": "sc-" + id, "state": state, "summary": "  皮肤整体稳定  ",
@@ -99,7 +107,8 @@ func renderView(id, state string) obj {
 	}
 }
 
-// legacyContent is the first skin diary contract: a nested service content.
+// legacyContent 构造旧版肌肤日记协议（嵌套 service_content）的模拟响应对象，
+// 其中 source_image_urls 以双重 JSON 编码字符串形式存在，用于验证服务端反序列化兼容能力。
 func legacyContent(id string) obj {
 	return obj{
 		"identity":   obj{"id": id},
@@ -112,6 +121,8 @@ func legacyContent(id string) obj {
 	}
 }
 
+// skinDiaryRoutes 向 UpstreamStub 注册新版 /render-views* 与旧版 /service-contents* 两套模拟路由，
+// 用于驱动主备降级与分页透传等契约场景。
 func skinDiaryRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /render-views/by-request", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
@@ -141,11 +152,12 @@ func skinDiaryRoutes(mux *http.ServeMux) {
 		q := r.URL.Query()
 		switch q.Get("user_id") {
 		case UserA:
-			// The summary echoes the paging HotGo sent.
+			// 在 summary 中回显收到的 limit 与 offset，用于契约断言后端分页参数换算及上限钳位是否正确。
 			page := renderView("rv-page", "nonsense")
 			page["summary"] = "limit=" + q.Get("limit") + " offset=" + q.Get("offset")
 			writeJSON(w, 200, obj{"render_views": []any{renderView("rv-1", "excellent"), page}, "total": "7"})
 		case UserB:
+			// latest 接口请求 limit=1 时返回空数组；history 请求更大 limit 时返回 404 以触发降级旧接口测试。
 			if q.Get("limit") == "1" {
 				writeJSON(w, 200, obj{"render_views": []any{}})
 				return

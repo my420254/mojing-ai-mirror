@@ -36,13 +36,17 @@ func (s *Stable) Rewrite(ctx context.Context, userID string, urls []string) {
 	for _, key := range keys {
 		list = append(list, key)
 	}
-	rows, _ := s.db.Query(ctx, `
+	rows, err := s.db.Query(ctx, `
 		select distinct on (object_key) object_key, media_url
 		from backend.media_assets
 		where user_id = $1 and object_key = any($2)
 		  and upload_status = 'uploaded' and deleted = false
 		  and coalesce(media_url, '') <> ''
 		order by object_key, created_at desc`, userID, list)
+	if err != nil {
+		slog.WarnContext(ctx, "stable media query failed", "err", err)
+		return
+	}
 	type asset struct{ Key, URL string }
 	assets, err := pgx.CollectRows(rows, pgx.RowToStructByPos[asset])
 	if err != nil {

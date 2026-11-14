@@ -8,6 +8,10 @@ import (
 	"mojing-backend/internal/httpx"
 )
 
+// sendVerificationCode 下发/记录一次性验证码事件（当前验收环境默认码 "123456" 或自定义 code）：
+// 1. 校验目标类型（phone/email）与目标值合法性并规范化；
+// 2. 校验业务场景白名单（login/bind/reset_password）；
+// 3. 写入 backend.auth_verification_events 并重置该目标在 Redis 中的历史试错计数。
 func (a *Authenticator) sendVerificationCode(c *gin.Context) {
 	var body struct {
 		TargetType string `json:"target_type" binding:"required,oneof=phone email"`
@@ -39,6 +43,11 @@ func (a *Authenticator) sendVerificationCode(c *gin.Context) {
 	httpx.AppJSON(c, out, err)
 }
 
+// wechatMiniProgramLogin 处理微信小程序一键手机号登录：
+// 1. 校验平台仅允许 wechat_miniprogram / wechat_miniapp（默认 wechat_miniprogram）；
+// 2. 使用微信前端获取的 phone_code 调用 lookupWechatPhone 向微信服务器换取真实手机号；
+// 3. 调用 enterAccountByPhone（带手机号维度 PostgreSQL 咨询锁）查找或自动创建手机号账号；
+// 4. 签发新令牌对并返回完整用户画像。
 func (a *Authenticator) wechatMiniProgramLogin(c *gin.Context) {
 	var body struct {
 		Code           string `json:"code"`
@@ -60,6 +69,7 @@ func (a *Authenticator) wechatMiniProgramLogin(c *gin.Context) {
 		httpx.AppJSON(c, nil, httpx.InvalidParameter("AUTH_WECHAT_PHONE_REQUIRED"))
 		return
 	}
+	// 通过微信小程序服务端接口换取纯手机号
 	mobile, err := a.lookupWechatPhone(c.Request.Context(), body.PhoneCode)
 	if err != nil {
 		httpx.AppJSON(c, nil, err)
@@ -70,6 +80,7 @@ func (a *Authenticator) wechatMiniProgramLogin(c *gin.Context) {
 		httpx.AppJSON(c, nil, httpx.Business("AUTH_WECHAT_PHONE_LOOKUP_FAILED"))
 		return
 	}
+	// 统一手机号入户路径：串行化同号并发建号并同步 users + auth_identities
 	userID, identityID, err := a.enterAccountByPhone(c.Request.Context(), identityIn{
 		identityType: "phone",
 		subject:      mobile,
@@ -89,14 +100,21 @@ func (a *Authenticator) wechatMiniProgramLogin(c *gin.Context) {
 	httpx.AppJSON(c, out, err)
 }
 
+// phoneCodeLogin 手机验证码登录入口，复用通用 otpLogin 流程。
 func (a *Authenticator) phoneCodeLogin(c *gin.Context) {
 	a.otpLogin(c, "phone")
 }
 
+// emailCodeLogin 邮箱验证码登录入口，复用通用 otpLogin 流程。
 func (a *Authenticator) emailCodeLogin(c *gin.Context) {
 	a.otpLogin(c, "email")
 }
 
+// otpLogin 处理手机号/邮箱一次性验证码（OTP）登录或自动注册：
+// 1. 绑定参数并按 targetType 规范化目标键（邮箱转小写）；
+// 2. 调用 verifyCode 核销 scene="login" 的最新验证码（含防重放与 5 次试错熔断）；
+// 3. phone 走带咨询锁的 enterAccountByPhone，email 走 upsertIdentityUser；
+// 4. 签发令牌并返回用户画像。
 func (a *Authenticator) otpLogin(c *gin.Context, targetType string) {
 	var body struct {
 		Phone          string `json:"phone"`
@@ -119,6 +137,7 @@ func (a *Authenticator) otpLogin(c *gin.Context, targetType string) {
 		httpx.AppJSON(c, nil, httpx.InvalidParameter("AUTH_OTP_REQUIRED"))
 		return
 	}
+	// 核销 login 场景验证码
 	if err := a.verifyCode(c.Request.Context(), targetType, target, body.Code, "login"); err != nil {
 		httpx.AppJSON(c, nil, err)
 		return
@@ -154,6 +173,11 @@ func (a *Authenticator) otpLogin(c *gin.Context, targetType string) {
 	httpx.AppJSON(c, out, err)
 }
 
+// uploadAvatar 处理当前登录用户的头像上传（受 Require 保护）：
+// 1. 检查 AvatarUploader（即 media.Handler）是否注入；
+// 2. 读取 multipart/form-data 中的 "file" 文件流并流式上传至火山引擎 TOS（获取稳定代理地址 stableURL）；
+// 3. 校验返回 URL 协议合法（http/https）后更新 backend.users.avatar_url；
+// 4. 清理用户画像缓存并返回最新用户资料。
 func (a *Authenticator) uploadAvatar(c *gin.Context) {
 	if a.avatar == nil {
 		httpx.AppJSON(c, nil, httpx.Business("MEDIA_UPLOAD_UNAVAILABLE"))
@@ -182,10 +206,16 @@ func (a *Authenticator) uploadAvatar(c *gin.Context) {
 		httpx.AppJSON(c, nil, err)
 		return
 	}
+	a.invalidateUserProfile(c.Request.Context(), user.UserID)
 	profile, err := a.userProfile(c.Request.Context(), user.UserID)
 	httpx.AppJSON(c, profile, err)
 }
 
+// rebindMobile 处理已登录用户的手机号绑定/换绑请求（受 Require 保护）：
+// 1. 校验并规范化新手机号；
+// 2. 核销 scene="bind" 场景的短信验证码（与登录场景严格隔离，防止跨场景复用）；
+// 3. 调用 applyMobileRebind 在咨询锁与数据库事务中检查冲突并原子更新；
+// 4. 淘汰用户画像缓存并返回更新后的脱敏手机号等资料。
 func (a *Authenticator) rebindMobile(c *gin.Context) {
 	var body struct {
 		Phone string `json:"phone" binding:"required"`
@@ -201,6 +231,7 @@ func (a *Authenticator) rebindMobile(c *gin.Context) {
 		httpx.AppJSON(c, nil, httpx.InvalidParameter("AUTH_OTP_REQUIRED"))
 		return
 	}
+	// 必须使用 bind 场景验证码，避免与 login 场景混用
 	if err := a.verifyCode(c.Request.Context(), "phone", phone, body.Code, "bind"); err != nil {
 		httpx.AppJSON(c, nil, err)
 		return
@@ -209,10 +240,12 @@ func (a *Authenticator) rebindMobile(c *gin.Context) {
 		httpx.AppJSON(c, nil, err)
 		return
 	}
+	a.invalidateUserProfile(c.Request.Context(), user.UserID)
 	profile, err := a.userProfile(c.Request.Context(), user.UserID)
 	httpx.AppJSON(c, profile, err)
 }
 
+// firstText 返回参数列表中第一个去除首尾空白后非空的字符串。
 func firstText(values ...string) string {
 	for _, v := range values {
 		if v = strings.TrimSpace(v); v != "" {

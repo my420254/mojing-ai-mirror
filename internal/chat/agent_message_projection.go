@@ -1,3 +1,8 @@
+// 本文件（agent_message_projection.go）实现 mojing_agent 业务消息与事件卡片向 Go 聊天域的投影落库：
+//  1. projectAgentMessage: 校验 Agent 投影请求（支持纯文本、标准化 card、或 business_event 三种形态），落库并在新建时推送 messages.changed；
+//  2. appendAgentMessageWithCard: 在事务内加行锁（chat_sessions FOR UPDATE），联动任务卡片同步（syncTaskCardOnAgentMessage），
+//     并处理决策卡片（decision）的重新推卡（reoffer）与幂等去重；
+//  3. syncTaskCardOnAgentMessage: 当卡片关联 backend_tasks 时，幂等插入/锁行同步任务状态，尊重用户已关闭（dismissed）状态避免状态回退。
 package chat
 
 import (
@@ -13,6 +18,7 @@ import (
 	"mojing-backend/internal/httpx"
 )
 
+// agentMessageReq 表示 Agent 内部投影接口（/chat-messages）及流中业务事件的输入载荷。
 type agentMessageReq struct {
 	UserID         string          `json:"user_id"`
 	SessionID      string          `json:"session_id"`
@@ -25,6 +31,12 @@ type agentMessageReq struct {
 	Card           json.RawMessage `json:"card"`
 }
 
+// projectAgentMessage 校验并投影一条来自 Agent 的消息或事件卡片。
+// 支持互斥的两种结构化输入：
+//   - Event: 原始业务事件，由 card.FromBusinessEvent 转为标准卡片并自动提取 eventID 作为幂等键、设置 source_type="business_event"；
+//   - Card: 已构造卡片，由 card.Normalize 规范化；两者不可同时传（否则返回 AGENT_MESSAGE_AMBIGUOUS）。
+//
+// 仅当实际创建了新消息（created == true）时，才通过 Centrifuge 推送 agent_message_projected 通知，避免幂等重试触发重复推送。
 func (h *Handler) projectAgentMessage(ctx context.Context, req agentMessageReq, headerTraceID string) (map[string]any, error) {
 	userID := strings.TrimSpace(req.UserID)
 	sessionID := strings.TrimSpace(req.SessionID)
@@ -39,6 +51,7 @@ func (h *Handler) projectAgentMessage(ctx context.Context, req agentMessageReq, 
 	idempotencyKey := strings.TrimSpace(req.IdempotencyKey)
 	sourceType := firstText(req.SourceType, "system_activation")
 	sourceID := strings.TrimSpace(req.SourceID)
+	// 解析可选的 business_event，若存在则覆盖 idempotencyKey 与 sourceType。
 	if len(req.Event) > 0 && string(req.Event) != "null" {
 		var raw any
 		if json.Unmarshal(req.Event, &raw) != nil {
@@ -53,6 +66,7 @@ func (h *Handler) projectAgentMessage(ctx context.Context, req agentMessageReq, 
 		idempotencyKey = eventID
 		sourceType = "business_event"
 	}
+	// 解析可选的直接传入卡片，不可与 Event 同时出现。
 	if len(req.Card) > 0 && string(req.Card) != "null" {
 		if messageCard != nil {
 			return nil, httpx.InvalidParameter("AGENT_MESSAGE_AMBIGUOUS")
@@ -91,6 +105,13 @@ func (h *Handler) projectAgentMessage(ctx context.Context, req agentMessageReq, 
 	return message, nil
 }
 
+// appendAgentMessageWithCard 在单个数据库事务中完成：
+//  1. business_event 的幂等键自动拼接 sessionID 前缀（避免跨会话复用 eventID 时冲突）；
+//  2. 锁定 chat_sessions 目标行获取设备 ID 并串行化 message_seq；
+//  3. 同步关联的 backend_tasks 任务卡片状态（syncTaskCardOnAgentMessage）；
+//  4. 按 (user_id, idempotency_key) 检查是否已投递；若既有消息是已完成（done）的决策卡片，而新卡片是新的未决策卡，
+//     则先查找该 session 是否已有未决策的 pending 副本（有则直接复用），否则追加 `:reoffer:<uuid>` 后缀重新投递一张新卡片！
+//  5. 生成确定性 message_id（"chat_message_" + hashShort(sessionID+idempotencyKey)）落库并更新会话摘要。
 func (h *Handler) appendAgentMessageWithCard(
 	ctx context.Context,
 	userID, sessionID, content, idempotencyKey, sourceType, sourceID, traceID string,
@@ -131,6 +152,7 @@ func (h *Handler) appendAgentMessageWithCard(
 		device = *deviceID
 	}
 
+	// 若卡片关联后台异步任务（card.task.task_id），先同步/对齐 backend.backend_tasks 的状态与卡片版本。
 	messageCard, cardValue, err = h.syncTaskCardOnAgentMessage(ctx, tx, userID, sessionID, messageCard, cardValue, traceID)
 	if err != nil {
 		return nil, false, err
@@ -139,11 +161,14 @@ func (h *Handler) appendAgentMessageWithCard(
 	var out map[string]any
 	created := false
 
+	// 幂等检查：是否已存在同 user_id + idempotency_key 的投影消息。
 	existing, found, err := h.loadAgentMessageByIdempotency(ctx, tx, userID, idempotencyKey)
 	if err != nil {
 		return nil, false, err
 	}
 	if found {
+		// 特殊业务状态机：用户此前已经确认过一次该决策卡片（done），但业务事件再次推来一个待选择（pending）卡片时，
+		// 允许重开一张新的决策卡片（reoffer）；若当前会话已经存在待选择的同 card_id 卡片则直接返回该 pending 消息。
 		if completedDecisionNeedsReoffer(existing, messageCard) {
 			cardID, _ := messageCard["card_id"].(string)
 			pending, pendingFound, err := h.loadPendingDecisionMessage(ctx, tx, userID, sessionID, cardID)
@@ -212,6 +237,12 @@ func (h *Handler) appendAgentMessageWithCard(
 	return out, created, nil
 }
 
+// syncTaskCardOnAgentMessage 将聊天卡片中附带的任务（task.task_id）与 backend.backend_tasks 表双向对齐：
+// 1. 若任务尚不存在，以 ON CONFLICT (task_id) DO NOTHING 幂等建单（"active"/"" 归一为 "requested"，"deep_report" 映射为 "deep_research"）；
+// 2. FOR UPDATE 锁定任务行并校验任务归属 userID，防止越权挂载他人任务卡；
+// 3. 若任务未被用户关闭（!dismissed）、数据库仍是非终态而新卡片已是终态（completed/failed/cancelled），则推进任务状态并原子递增 card_json.revision；
+// 4. 若用户已手动关闭（dismissed）任务卡片且新卡片不是最终 "result" 卡，则剥离卡片只保留文本（return nil, nil, nil）；
+// 5. 否则回填数据库中的权威 card_json（保证消息卡片与任务中心展示一致）。
 func (h *Handler) syncTaskCardOnAgentMessage(
 	ctx context.Context,
 	tx pgx.Tx,
@@ -293,6 +324,7 @@ func (h *Handler) syncTaskCardOnAgentMessage(
 	return messageCard, cardValue, nil
 }
 
+// loadAgentMessageByIdempotency 按 (user_id, idempotency_key) 在当前事务内查询已存在的未删除消息。
 func (h *Handler) loadAgentMessageByIdempotency(ctx context.Context, tx pgx.Tx, userID, idempotencyKey string) (map[string]any, bool, error) {
 	row := tx.QueryRow(ctx, `
 		select message_id, session_id, message_seq, user_id::text, device_id::text,
@@ -312,6 +344,7 @@ func (h *Handler) loadAgentMessageByIdempotency(ctx context.Context, tx pgx.Tx, 
 	return out, true, nil
 }
 
+// loadPendingDecisionMessage 在同一会话内查找仍处于未决策状态的同 card_id 最新卡片消息，防止同一张待选卡重复投递多份。
 func (h *Handler) loadPendingDecisionMessage(ctx context.Context, tx pgx.Tx, userID, sessionID, cardID string) (map[string]any, bool, error) {
 	row := tx.QueryRow(ctx, `
 		select message_id, session_id, message_seq, user_id::text, device_id::text,
@@ -335,10 +368,12 @@ func (h *Handler) loadPendingDecisionMessage(ctx context.Context, tx pgx.Tx, use
 	return out, true, nil
 }
 
+// agentRowScanner 抽象 pgx.Row.Scan 接口以复用行扫描逻辑。
 type agentRowScanner interface {
 	Scan(dest ...any) error
 }
 
+// scanAgentMessageRow 将查询出的单行聊天消息扫描并格式化为标准返回字典（含内部字段 _created_at 供更新会话时间）。
 func scanAgentMessageRow(row agentRowScanner) (map[string]any, error) {
 	var (
 		messageID, sessionID, userID, sender, msgType, content, taskID, traceID string
@@ -369,6 +404,8 @@ func scanAgentMessageRow(row agentRowScanner) (map[string]any, error) {
 	return result, nil
 }
 
+// completedDecisionNeedsReoffer 判断是否需要为已完成决策的旧卡片重发一张新的待决策卡片：
+// 仅当新推卡片是未选、未完成（pending）的 decision 卡片，且数据库已有同幂等键记录的卡片已经选过或为 done 时返回 true。
 func completedDecisionNeedsReoffer(existing map[string]any, incoming map[string]any) bool {
 	if incoming == nil {
 		return false

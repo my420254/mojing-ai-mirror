@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/go-resty/resty/v2"
 	"github.com/google/uuid"
 	"github.com/segmentio/kafka-go"
 
@@ -341,11 +341,11 @@ var downErrors = []string{
 }
 
 func serviceDown(ctx context.Context, client *http.Client, endpoint string) (bool, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return false, err
+	rc := resty.New()
+	if client != nil {
+		rc = resty.NewWithClient(client)
 	}
-	resp, err := client.Do(req)
+	resp, err := rc.SetResponseBodyLimit(64 << 10).R().SetContext(ctx).Get(endpoint)
 	if err != nil {
 		var netErr net.Error
 		if errors.As(err, &netErr) && netErr.Timeout() {
@@ -359,9 +359,7 @@ func serviceDown(ctx context.Context, client *http.Client, endpoint string) (boo
 		}
 		return false, err
 	}
-	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-	switch resp.StatusCode {
+	switch resp.StatusCode() {
 	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
 		return true, nil
 	}

@@ -1,4 +1,11 @@
-// Package vendor serves /vendor/mojing/* factory and firmware test APIs.
+// Package vendor 提供 `/vendor/mojing/*` 厂商产线测试与固件运维接口，服务于硬件工厂烧录、产测与定点 OTA 验证。
+//
+// 在三端架构（小程序端 <-> mojing-backend <-> 产线/硬件端）中的定位：
+//   - 鉴权方式：独立于小程序 JWT，通过 `Authorization: Bearer <vendor_token>` 检索 `backend.vendor_test_tokens`
+//     （仅校验 `auth.HashSecret(bearer)`，不在数据库存明文 Token）；
+//   - 核心能力：固件列表查询、64MiB 上限固件上传发布（委托 `internal/firmware.PublishArtifact`）、
+//     产线注册密钥引导信息下发（带 `Cache-Control: no-store` 防缓存及强制审计）、单台设备 OTA 状态查询与定点 OTA 推送；
+//   - 审计合规：所有写操作与敏感密钥读取均写入 `backend.admin_operation_audits` 表留痕。
 package vendor
 
 import (
@@ -21,18 +28,26 @@ import (
 	"mojing-backend/internal/platform"
 )
 
+// maxFirmwareUploadBytes 限制厂商上传固件包的最大 HTTP 读取体积为 64 MiB，
+// 配合 `io.LimitReader(..., maxFirmwareUploadBytes+1)` 实现精确超限检测而不造成 OOM。
 const maxFirmwareUploadBytes = 64 << 20
 
+// Handler 聚合厂商接口所需的数据库连接池、固件服务处理器及系统运行配置。
 type Handler struct {
-	db  *pgxpool.Pool
-	fw  *firmware.Handler
+	// db 为 PostgreSQL 连接池，用于查询固件/设备状态、校验厂商 Token 及写入运维审计日志。
+	db *pgxpool.Pool
+	// fw 为固件领域处理器，复用固件上传 TOS 落库（PublishArtifact）与定点 OTA 推送（StartOTARelease）。
+	fw *firmware.Handler
+	// cfg 为全局运行配置（读取 DeviceRegistration 产线注册开关、批次与引导密钥）。
 	cfg config.Config
 }
 
+// New 创建厂商运维 Handler 实例。第三个参数 `_ *device.Handler` 保留以兼容统一装配签名。
 func New(db *pgxpool.Pool, fw *firmware.Handler, _ *device.Handler, cfg config.Config) *Handler {
 	return &Handler{db: db, fw: fw, cfg: cfg}
 }
 
+// Register 将 `/vendor/mojing/*` 路由挂载到 Gin 引擎（内部通过 `h.authorize` 完成厂商 Token 鉴权）。
 func (h *Handler) Register(r gin.IRouter) {
 	g := r.Group("/vendor/mojing")
 	g.GET("/firmware/releases", h.listFirmwareReleases)
@@ -42,6 +57,7 @@ func (h *Handler) Register(r gin.IRouter) {
 	g.POST("/devices/:device_id/firmware/ota", h.startDeviceOTA)
 }
 
+// listFirmwareReleases 按可选的 hardware_model 与 firmware_channel 条件查询已发布的固件版本列表（最多 100 条）。
 func (h *Handler) listFirmwareReleases(c *gin.Context) {
 	if _, err := h.authorize(c); err != nil {
 		httpx.JSON(c, nil, err)
@@ -49,6 +65,7 @@ func (h *Handler) listFirmwareReleases(c *gin.Context) {
 	}
 	hw := strings.TrimSpace(c.Query("hardware_model"))
 	ch := strings.TrimSpace(c.Query("firmware_channel"))
+	// 使用 `($1='' or col=$1)` 模式实现可选过滤条件，避免动态拼 SQL 带来注入风险；限制 limit 100 防止大表扫爆响应。
 	rows, err := h.db.Query(c.Request.Context(), `
 		select id::text, hardware_model, firmware_channel, version_code, version_name,
 		       file_size_bytes, coalesce(checksum_md5,''), coalesce(checksum_sha256,''), is_latest,
@@ -63,6 +80,7 @@ func (h *Handler) listFirmwareReleases(c *gin.Context) {
 		httpx.JSON(c, nil, err)
 		return
 	}
+	// 务必 defer rows.Close()，防止提前 return 或扫描错误时泄漏 pgx 数据库连接。
 	defer rows.Close()
 	items := make([]gin.H, 0)
 	for rows.Next() {
@@ -91,12 +109,14 @@ func (h *Handler) listFirmwareReleases(c *gin.Context) {
 	httpx.JSON(c, gin.H{"items": items}, nil)
 }
 
+// publishFirmwareRelease 处理厂商端 multipart/form-data 固件包上传并发布新版本。
 func (h *Handler) publishFirmwareRelease(c *gin.Context) {
 	token, err := h.authorize(c)
 	if err != nil {
 		httpx.JSON(c, nil, err)
 		return
 	}
+	// 提取 multipart 表单中的 "file" 文件域。
 	file, err := c.FormFile("file")
 	if err != nil || file == nil {
 		httpx.JSON(c, nil, httpx.InvalidParameter("FIRMWARE_FILE_REQUIRED"))
@@ -108,6 +128,8 @@ func (h *Handler) publishFirmwareRelease(c *gin.Context) {
 		return
 	}
 	defer opened.Close()
+	// 经典防 OOM 技巧：LimitReader 多读 1 字节（maxFirmwareUploadBytes+1），
+	// 若读到超过 64MiB 说明文件超限，立刻拒绝且不会把几百 MB 恶意文件全读进内存。
 	content, err := io.ReadAll(io.LimitReader(opened, maxFirmwareUploadBytes+1))
 	if err != nil {
 		httpx.JSON(c, nil, err)
@@ -117,6 +139,7 @@ func (h *Handler) publishFirmwareRelease(c *gin.Context) {
 		httpx.JSON(c, nil, httpx.InvalidParameter("FIRMWARE_FILE_SIZE_INVALID"))
 		return
 	}
+	// 厂商通道默认不自动抢占 is_latest（set_latest=false），需经过产线验证后再切换全量最新标记，降低事故半径。
 	req := gin.H{
 		"filename":         file.Filename,
 		"artifact_content": content,
@@ -132,6 +155,7 @@ func (h *Handler) publishFirmwareRelease(c *gin.Context) {
 			req["version_code"] = n
 		}
 	}
+	// 委托固件模块完成 TOS 上传与数据库版本落库。
 	release, err := h.fw.PublishArtifact(c.Request.Context(), req)
 	if err != nil {
 		httpx.JSON(c, nil, err)
@@ -139,6 +163,7 @@ func (h *Handler) publishFirmwareRelease(c *gin.Context) {
 	}
 	releaseID, _ := release["release_id"].(string)
 	after, _ := json.Marshal(release)
+	// 记录厂商固件发布审计日志（actor_admin_id 标记为 vendor-token:<id> 便于溯源）。
 	_, _ = h.db.Exec(c.Request.Context(), `
 		insert into backend.admin_operation_audits
 		  (id, actor_admin_id, action, target_type, target_id, reason, before_summary, after_summary, trace_id)
@@ -149,6 +174,12 @@ func (h *Handler) publishFirmwareRelease(c *gin.Context) {
 	httpx.JSON(c, release, nil)
 }
 
+// factoryBootstrap 向产线测试工具下发设备注册引导参数（包含产线注册共享密钥与硬件指纹规范）。
+//
+// 安全设计：
+//  1. 强制设置 `Cache-Control: no-store` 与 `Pragma: no-cache`，禁止代理/CDN/客户端缓存敏感响应；
+//  2. 必须先成功写入审计日志（`admin_operation_audits`），审计落库失败则阻断密钥下发（Fail-Closed）；
+//  3. 审计日志仅记录 `secret_value_logged: false` 标记，绝不把 `registration_secret` 明文写入数据库日志。
 func (h *Handler) factoryBootstrap(c *gin.Context) {
 	token, err := h.authorize(c)
 	if err != nil {
@@ -166,6 +197,7 @@ func (h *Handler) factoryBootstrap(c *gin.Context) {
 		httpx.JSON(c, nil, httpx.Business("FACTORY_REGISTRATION_SECRET_UNRESOLVED"))
 		return
 	}
+	// 强审计守卫：在返回产线密钥前必须完成审计落库，若审计表写入失败则拒绝下发密钥。
 	_, auditErr := h.db.Exec(c.Request.Context(), `
 		insert into backend.admin_operation_audits
 		  (id, actor_admin_id, action, target_type, target_id, reason, before_summary, after_summary)
@@ -177,6 +209,7 @@ func (h *Handler) factoryBootstrap(c *gin.Context) {
 		httpx.JSON(c, nil, httpx.Business("FACTORY_BOOTSTRAP_AUDIT_FAILED"))
 		return
 	}
+	// 返回产线烧录与配网测试所需全量契约参数（AP SSID 模式、设备私钥算法、内部注册端点等）。
 	httpx.JSON(c, gin.H{
 		"registration_secret":         secret,
 		"registration_secret_version": "legacy",
@@ -196,12 +229,14 @@ func (h *Handler) factoryBootstrap(c *gin.Context) {
 	}, nil)
 }
 
+// deviceOTAStatus 查询单台设备的当前固件版本、目标版本、OTA 状态及最近一次下发指令的执行回执。
 func (h *Handler) deviceOTAStatus(c *gin.Context) {
 	if _, err := h.authorize(c); err != nil {
 		httpx.JSON(c, nil, err)
 		return
 	}
 	deviceID := c.Param("device_id")
+	// 左连接 device_commands 表关联最近一次 OTA 指令的执行状态与设备回报 payload。
 	row := h.db.QueryRow(c.Request.Context(), `
 		select d.id::text, d.device_code, coalesce(d.device_sn,''), d.hardware_model, d.firmware_channel,
 		       coalesce(d.current_firmware_version,''), coalesce(d.current_firmware_version_code,0),
@@ -242,6 +277,7 @@ func (h *Handler) deviceOTAStatus(c *gin.Context) {
 	}, nil)
 }
 
+// startDeviceOTA 允许厂商测试人员对指定设备下发任意已发布固件版本（firmware_release_id）的 OTA 指令。
 func (h *Handler) startDeviceOTA(c *gin.Context) {
 	token, err := h.authorize(c)
 	if err != nil {
@@ -253,6 +289,7 @@ func (h *Handler) startDeviceOTA(c *gin.Context) {
 		FirmwareReleaseID string `json:"firmware_release_id"`
 		Reason            string `json:"reason"`
 	}
+	// 同时兼容 JSON Body 与 Form 表单两种提交方式，方便脚本/curl 或管理界面调用。
 	_ = c.ShouldBindJSON(&body)
 	releaseID := strings.TrimSpace(body.FirmwareReleaseID)
 	if releaseID == "" {
@@ -263,12 +300,14 @@ func (h *Handler) startDeviceOTA(c *gin.Context) {
 		return
 	}
 	traceID := platform.TraceID(c.Request.Context())
+	// 委托固件处理器执行型号/通道匹配校验、防并发 OTA 拦截与 MQTT 指令下发（source="vendor"）。
 	result, err := h.fw.StartOTARelease(c.Request.Context(), deviceID, releaseID, "vendor", traceID)
 	if err != nil {
 		httpx.JSON(c, nil, err)
 		return
 	}
 	after, _ := json.Marshal(result)
+	// 记录厂商定点 OTA 触发审计日志。
 	_, _ = h.db.Exec(c.Request.Context(), `
 		insert into backend.admin_operation_audits
 		  (id, actor_admin_id, action, target_type, target_id, reason, before_summary, after_summary, trace_id)
@@ -277,17 +316,21 @@ func (h *Handler) startDeviceOTA(c *gin.Context) {
 	httpx.JSON(c, result, nil)
 }
 
+// tokenContext 保存校验通过的厂商令牌标识与名称，用于后续审计日志归因。
 type tokenContext struct {
 	id   string
 	name string
 }
 
+// authorize 解析请求头中的 Bearer Token，并以哈希比对 `backend.vendor_test_tokens` 表，
+// 验证令牌处于启用且未吊销状态后更新 `last_used_at` 时间戳。
 func (h *Handler) authorize(c *gin.Context) (*tokenContext, error) {
 	bearer := httpx.BearerToken(c.GetHeader("Authorization"))
 	if bearer == "" {
 		return nil, httpx.NotAuthorized("VENDOR_TOKEN_REQUIRED")
 	}
 	var id, name string
+	// 对传入明文 Token 计算不可逆哈希后再查库，避免数据库泄露导致厂商令牌直接沦陷。
 	err := h.db.QueryRow(c.Request.Context(), `
 		select id::text, name
 		from backend.vendor_test_tokens
@@ -299,10 +342,12 @@ func (h *Handler) authorize(c *gin.Context) (*tokenContext, error) {
 	if err != nil {
 		return nil, err
 	}
+	// 异步无关的轻量级活跃时间更新，更新失败不阻断正常业务请求。
 	_, _ = h.db.Exec(c.Request.Context(), `update backend.vendor_test_tokens set last_used_at=now(), updated_at=now() where id=$1`, id)
 	return &tokenContext{id: id, name: name}, nil
 }
 
+// firstText 返回可变参数中第一个非纯空白字符串。
 func firstText(values ...string) string {
 	for _, v := range values {
 		if v = strings.TrimSpace(v); v != "" {
@@ -312,6 +357,7 @@ func firstText(values ...string) string {
 	return ""
 }
 
+// nullText 将纯空白字符串转为 SQL NULL（Go nil）。
 func nullText(s string) any {
 	if strings.TrimSpace(s) == "" {
 		return nil
@@ -319,6 +365,7 @@ func nullText(s string) any {
 	return s
 }
 
+// jsonUnmarshal 安全反序列化 JSON 字节切片，空切片时直接跳过以避免 "unexpected end of JSON input"。
 func jsonUnmarshal(b []byte, out any) error {
 	if len(b) == 0 {
 		return nil
