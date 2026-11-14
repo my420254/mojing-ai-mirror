@@ -26,3 +26,20 @@ test('media upload passes the WeChat temp path directly to wx.uploadFile', async
   assert.equal(uploadOptions.formData.session_id, 'session-1')
   assert.equal(result.code, 0)
 })
+
+test('media upload normalizes backend message field into msg when msg is omitted', async () => {
+  const wxApi = {
+    uploadFile(options) {
+      options.success({ statusCode: 200, data: '{"code":50,"message":"MEDIA_UPLOAD_FAILED","data":{}}' })
+    },
+  }
+
+  const result = await uploadLocalFileToApi({
+    wxApi,
+    filePath: 'http://tmp/photo.jpg',
+    url: 'http://127.0.0.1:8000/api/mojing/media/assets/upload',
+  })
+
+  assert.equal(result.code, 50)
+  assert.equal(result.msg, 'MEDIA_UPLOAD_FAILED')
+})

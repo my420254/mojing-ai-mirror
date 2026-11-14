@@ -1,6 +1,7 @@
 /// <reference path="./types/index.d.ts" />
 /// <reference path="./tcp-socket.d.ts" />
 /// <reference path="./miniprogram-augment.d.ts" />
+/// <reference path="./vendor.d.ts" />
 
 interface IDeviceInfo {
   deviceCode?: string

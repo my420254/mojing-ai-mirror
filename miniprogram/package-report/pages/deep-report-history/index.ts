@@ -1,5 +1,6 @@
 
 const { getReportList } = require('../../../services/deepreport')
+import { getSafeWindowInfo } from '../../../utils/window-metrics'
 
 const REPORT_ICON_SRC = '/assets/images/profile_menu_report.svg'
 const NAV_SUBTITLE_BASE = '阶段性完整分析'
@@ -35,7 +36,7 @@ Page({
   },
 
   onLoad() {
-    const win = wx.getSystemInfoSync()
+    const win = getSafeWindowInfo()
     const menu = wx.getMenuButtonBoundingClientRect()
     const windowWidth = typeof win.windowWidth === 'number' ? win.windowWidth : 375
     this.setData({

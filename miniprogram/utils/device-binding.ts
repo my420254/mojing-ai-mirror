@@ -1,4 +1,5 @@
 import { DeviceApi } from '../api/device'
+import { USE_LOCAL_PRIVATE_MODE } from '../config/api'
 
 export type BindStatus = 'bound' | 'unbound' | 'unknown'
 
@@ -9,6 +10,9 @@ export type BindStatus = 'bound' | 'unbound' | 'unknown'
  * - unknown：网络异常等无法确认（默认按已绑定处理，避免误导已绑定用户重复绑定）
  */
 export async function getBindStatusForEntry(): Promise<BindStatus> {
+  if (USE_LOCAL_PRIVATE_MODE) {
+    return 'bound'
+  }
   try {
     const res = await DeviceApi.getDeviceList({
       showLoading: false,

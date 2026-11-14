@@ -37,35 +37,31 @@
  */
 
 import request, {
-  HTTP_API_PATH,
-  HTTP_BASE_URL,
   PLATFORM_HEADER,
   TERMINAL_WECHAT_MINI_PROGRAM,
   getAccessToken,
   getNgrokInterstitialBypassHeaders,
   getTenantId,
+  normalizeBearer,
   refreshAccessTokenForRequest,
+  resolveRequestUrl,
+  shouldRefreshAccessToken,
   type ApiResponse,
   type RequestCustom,
 } from '../utils/request'
 import { sseDiag } from '../utils/sse-diagnostics'
 import { uploadLocalFileToApi } from '../utils/signed-media-upload'
+import {
+  createUtf8StreamDecoder,
+  executeWxSseRequest,
+  parseSseBlocks,
+  type EventSourceMessage,
+} from '../utils/sse-stream'
+import { USE_LOCAL_PRIVATE_MODE, LOCAL_AGENT_INGRESS_URL } from '../config/api'
 
 // ---------------------------------------------------------------------------
-// 路径（与后端 @RequestMapping + 方法映射一致）
+// 路径（与后端路由一致）
 // ---------------------------------------------------------------------------
-
-/** POST /mojing/chat/sessions/{sessionId}/send — produces text/event-stream */
-export const CHAT_MESSAGE_SEND_PATH = '/mojing/chat/sessions'
-
-/** POST /guest/chat/message/send — produces text/event-stream */
-export const GUEST_CHAT_MESSAGE_SEND_PATH = '/guest/chat/message/send'
-
-/**
- * POST `/agent/forward/v1/chat/completions` — AppAgentForwardController，SSE；
- * 请求体为火山/第三方 OpenAI 形态 JSON，**非** ChatAgentMessageSendReqVO。
- */
-export const AGENT_FORWARD_V1_CHAT_COMPLETIONS_PATH = '/agent/forward/v1/chat/completions'
 
 const MOJING_CHAT_SESSIONS_PATH = '/mojing/chat/sessions'
 const MOJING_MEDIA_ASSETS_PATH = '/mojing/media/assets'
@@ -105,7 +101,7 @@ export interface UserLocationReqVO {
   coordinateType: 'wgs84'
 }
 
-interface UserLocationWire {
+export interface UserLocationWire {
   latitude: number
   longitude: number
   coordinate_type: 'wgs84'
@@ -147,30 +143,13 @@ export interface ChatSessionCreateReqVO {
   title?: string
 }
 
-/** AppGuestChatController.GuestChatSessionCreateReqVO —— 仅 `title` 可选 */
-export interface GuestChatSessionCreateReqVO {
-  title?: string
-}
-
 /** ChatSessionCreateRespVO */
 export interface ChatSessionCreateRespVO {
   sessionId: string
   title?: string
 }
 
-/** QuickQuestionReqVO */
-export interface QuickQuestionReqVO {
-  sessionId: string
-  questionId: string
-}
-
-/** QuickQuestionRespVO */
-export interface QuickQuestionRespVO {
-  messageId?: string
-  content?: string
-}
-
-/** ChatImageUploadRespVO —— 与 `AppChatController#uploadImage` / `ChatMessageServiceImpl#uploadImage` 一致 */
+/** ChatImageUploadRespVO */
 export interface ChatImageUploadRespVO {
   /** 对象存储上的 **http(s) 短链接**，用于 message/send 的 `imageUrl` */
   imageUrl?: string
@@ -294,10 +273,6 @@ export interface ChatSessionListQuery {
 export type ChatAgentMessageSendReq = ChatAgentMessageSendReqVO
 /** @deprecated 请优先使用 ChatSessionCreateReqVO */
 export type ChatSessionCreateReq = ChatSessionCreateReqVO
-/** @deprecated 请优先使用 QuickQuestionReqVO */
-export type QuickQuestionReq = QuickQuestionReqVO
-/** @deprecated 请优先使用 QuickQuestionRespVO */
-export type QuickQuestionRespData = QuickQuestionRespVO
 /** @deprecated 请优先使用 ChatSessionCreateRespVO */
 export type ChatSessionCreateRespData = ChatSessionCreateRespVO
 /** @deprecated 请优先使用 ChatImageUploadRespVO */
@@ -309,40 +284,8 @@ export type ChatHistoryData = ChatHistoryRespVO
 /** @deprecated 请优先使用 ChatSessionListRespVO */
 export type ChatSessionListData = ChatSessionListRespVO
 
-// ---------------------------------------------------------------------------
-// 游客：X-Guest-Id（与 AppGuestChatController.HEADER_GUEST_ID 一致）
-// ---------------------------------------------------------------------------
-
-export const GUEST_ID_STORAGE_KEY = 'mojing-guest-id'
-
-export function getOrCreateGuestId(): string {
-  try {
-    const existing = wx.getStorageSync(GUEST_ID_STORAGE_KEY)
-    if (existing && typeof existing === 'string') return existing
-  } catch {
-    /* ignore */
-  }
-  const id = `guest_${Date.now()}_${Math.random().toString(16).slice(2)}`
-  try {
-    wx.setStorageSync(GUEST_ID_STORAGE_KEY, id)
-  } catch {
-    /* ignore */
-  }
-  return id
-}
-
-function buildApiUrl(path: string): string {
-  const base = `${HTTP_BASE_URL.replace(/\/$/, '')}${HTTP_API_PATH}`
-  const p = path.startsWith('/') ? path : `/${path}`
-  return `${base}${p}`
-}
-
-function normalizeBearer(token: string): string {
-  return token.startsWith('Bearer ') ? token : `Bearer ${token}`
-}
-
-/** SSE / 上传用请求头（对齐旧版 MojingChatApi.buildHeaders） */
-export function buildSseOrUploadHeaders(options: { includeAuth: boolean; guestId?: string }): Record<string, string> {
+/** SSE / 上传用请求头 */
+function buildSseOrUploadHeaders(options: { includeAuth: boolean }): Record<string, string> {
   const headers: Record<string, string> = {
     ...getNgrokInterstitialBypassHeaders(),
     Accept: 'text/event-stream, */*',
@@ -356,9 +299,6 @@ export function buildSseOrUploadHeaders(options: { includeAuth: boolean; guestId
     if (token) {
       headers.Authorization = normalizeBearer(token)
     }
-  }
-  if (options.guestId) {
-    headers['X-Guest-Id'] = options.guestId
   }
   return headers
 }
@@ -439,7 +379,17 @@ function tryEmitMojingAgentJsonDataLine(
       return true
     }
     if (type === 'error') {
-      const message = stringValue(payload.error || payload.message || o.error || o.message)
+      let message = stringValue(payload.error || payload.message || o.error || o.message)
+      if (
+        message.includes('InvalidParameter') ||
+        message.includes('Error while downloading') ||
+        message.includes('dial tcp') ||
+        message.includes('no such host')
+      ) {
+        message = '抱歉，当前图片无法直接下载解析，请上传清晰的面部照片或直接与我沟通您的护肤需求~'
+      } else if (message.includes('BadRequestError') || message.includes('Error code: 400')) {
+        message = '抱歉，当前多模态服务遇到了问题，请稍后重试~'
+      }
       if (message) onData?.(message)
       onDone?.()
       return true
@@ -450,152 +400,56 @@ function tryEmitMojingAgentJsonDataLine(
   }
 }
 
+export { createUtf8StreamDecoder }
+
+function dispatchChatSseMessage(
+  msg: EventSourceMessage,
+  handlers: {
+    onData?: SseStreamHandlers['onData']
+    onDone?: SseStreamHandlers['onDone']
+    onAnalysisId?: SseStreamHandlers['onAnalysisId']
+    onCard?: SseStreamHandlers['onCard']
+  },
+): void {
+  const { onData, onDone, onAnalysisId, onCard } = handlers
+  const eventName = msg.event || ''
+  const data = msg.data
+  if (data === '[DONE]') {
+    onDone?.()
+    return
+  }
+  if (eventName === 'done') {
+    try {
+      const doneEnvelope = asRecord(JSON.parse(data))
+      const doneData = asRecord(doneEnvelope.data)
+      onDone?.(Object.keys(doneData).length > 0 ? doneData : doneEnvelope)
+    } catch {
+      onDone?.()
+    }
+    return
+  }
+  if (eventName === 'analysisId') {
+    console.log('[chat/message/send SSE] analysisId event (for backend screenshot):', data)
+    onAnalysisId?.(data)
+    return
+  }
+  if (tryEmitMojingAgentJsonDataLine(data, onData, onDone, onCard)) {
+    return
+  }
+  tryLogSseAgentFieldsFromJsonDataLine(data, eventName)
+  onData?.(data)
+}
+
 export function parseAndEmitSse(
   buffer: string,
   onData: SseStreamHandlers['onData'],
   onDone: SseStreamHandlers['onDone'],
-  onAnalysisId: SseStreamHandlers['onAnalysisId'],
+  onAnalysisId?: SseStreamHandlers['onAnalysisId'],
   onCard?: SseStreamHandlers['onCard'],
 ): string {
-  let buf = String(buffer).replace(/\r\n/g, '\n')
-  const parts = buf.split('\n\n')
-  const tail = parts.pop() || ''
-  for (const part of parts) {
-    const lines = part.split('\n')
-    let eventName = ''
-    const dataLines: string[] = []
-    for (const raw of lines) {
-      const line = raw.trimEnd()
-      if (!line) continue
-      if (line.startsWith('event:')) {
-        eventName = line.slice('event:'.length).trim()
-        continue
-      }
-      if (line.startsWith('data:')) {
-        dataLines.push(line.slice('data:'.length).trimStart())
-      }
-    }
-    if (dataLines.length === 0) continue
-    const joinedData = dataLines.join('\n')
-    if (joinedData === '[DONE]') {
-      onDone?.()
-      continue
-    }
-    if (eventName === 'done') {
-      try {
-        const doneEnvelope = asRecord(JSON.parse(joinedData))
-        const doneData = asRecord(doneEnvelope.data)
-        onDone?.(Object.keys(doneData).length > 0 ? doneData : doneEnvelope)
-      } catch {
-        onDone?.()
-      }
-      continue
-    }
-    if (eventName === 'analysisId') {
-      console.log('[chat/message/send SSE] analysisId event (for backend screenshot):', joinedData)
-      onAnalysisId?.(joinedData)
-      continue
-    }
-    if (tryEmitMojingAgentJsonDataLine(joinedData, onData, onDone, onCard)) {
-      continue
-    }
-    tryLogSseAgentFieldsFromJsonDataLine(joinedData, eventName)
-    onData?.(joinedData)
-  }
-  return tail
-}
-
-export function createUtf8StreamDecoder(): {
-  decode: (ab: ArrayBuffer | Uint8Array | null | undefined, final?: boolean) => string
-} {
-  try {
-    if (typeof TextDecoder !== 'undefined') {
-      const decoder = new TextDecoder('utf-8')
-      return {
-        decode(ab, final = false) {
-          if (ab == null) return decoder.decode()
-          const u8 = ab instanceof Uint8Array ? ab : new Uint8Array(ab)
-          return decoder.decode(u8, { stream: !final })
-        },
-      }
-    }
-  } catch {
-    /* fallback below */
-  }
-  let pending: Uint8Array<ArrayBufferLike> = new Uint8Array(0)
-  function concatBytes(a: Uint8Array, b: Uint8Array): Uint8Array<ArrayBufferLike> {
-    if (!a.length) return b
-    if (!b.length) return a
-    const out = new Uint8Array(a.length + b.length)
-    out.set(a, 0)
-    out.set(b, a.length)
-    return out
-  }
-  function utf8BytesToString(bytes: Uint8Array): string {
-    let out = ''
-    let i = 0
-    while (i < bytes.length) {
-      const c = bytes[i++]
-      if (c < 0x80) {
-        out += String.fromCharCode(c)
-      } else if (c < 0xe0) {
-        const c2 = bytes[i++] & 0x3f
-        out += String.fromCharCode(((c & 0x1f) << 6) | c2)
-      } else if (c < 0xf0) {
-        const c2 = bytes[i++] & 0x3f
-        const c3 = bytes[i++] & 0x3f
-        out += String.fromCharCode(((c & 0x0f) << 12) | (c2 << 6) | c3)
-      } else {
-        const c2 = bytes[i++] & 0x3f
-        const c3 = bytes[i++] & 0x3f
-        const c4 = bytes[i++] & 0x3f
-        let u = ((c & 0x07) << 18) | (c2 << 12) | (c3 << 6) | c4
-        u -= 0x10000
-        out += String.fromCharCode(0xd800 + (u >> 10))
-        out += String.fromCharCode(0xdc00 + (u & 0x3ff))
-      }
-    }
-    return out
-  }
-  function calcIncompleteTailLen(bytes: Uint8Array): number {
-    const len = bytes.length
-    if (len === 0) return 0
-    let cont = 0
-    for (let i = len - 1; i >= 0; i--) {
-      const v = bytes[i]
-      if ((v & 0xc0) === 0x80) cont += 1
-      else break
-      if (cont >= 3) break
-    }
-    const startIndex = len - 1 - cont
-    if (startIndex < 0) return len
-    const start = bytes[startIndex]
-    let expected = 1
-    if ((start & 0x80) === 0x00) expected = 1
-    else if ((start & 0xe0) === 0xc0) expected = 2
-    else if ((start & 0xf0) === 0xe0) expected = 3
-    else if ((start & 0xf8) === 0xf0) expected = 4
-    else return 0
-    const actual = cont + 1
-    if (expected > actual) return actual
-    return 0
-  }
-  return {
-    decode(ab, final = false) {
-      if (ab != null) {
-        const u8 = ab instanceof Uint8Array ? ab : new Uint8Array(ab)
-        pending = concatBytes(pending, u8)
-      }
-      if (pending.length === 0) return ''
-      const tailLen = final ? 0 : calcIncompleteTailLen(pending)
-      const bodyLen = pending.length - tailLen
-      const body = bodyLen > 0 ? pending.slice(0, bodyLen) : new Uint8Array(0)
-      const tail = tailLen > 0 ? pending.slice(bodyLen) : new Uint8Array(0)
-      pending = tail
-      if (body.length === 0) return ''
-      return utf8BytesToString(body)
-    },
-  }
+  return parseSseBlocks(buffer, (msg) => {
+    dispatchChatSseMessage(msg, { onData, onDone, onAnalysisId, onCard })
+  })
 }
 
 function emitPlainTextFallback(
@@ -616,19 +470,11 @@ function emitPlainTextFallback(
   return true
 }
 
-function tryParseCommonResultText(text: string): ApiResponse | null {
-  const trimmed = String(text || '').trim()
-  if (!trimmed || !trimmed.startsWith('{') || !trimmed.endsWith('}')) return null
-  try {
-    const body = JSON.parse(trimmed) as ApiResponse
-    return typeof body.code === 'number' ? body : null
-  } catch {
-    return null
-  }
-}
-
-function createSseApiError(body: ApiResponse): Error {
-  return new Error(body.msg || `业务错误（code=${body.code}）`)
+function createSseApiError(body: Record<string, unknown>): Error {
+  const msg = typeof body.msg === 'string'
+    ? body.msg
+    : (typeof body.message === 'string' ? body.message : '')
+  return new Error(msg || `业务错误（code=${String(body.code)}）`)
 }
 
 type AnyRecord = Record<string, unknown>
@@ -809,8 +655,11 @@ function normalizeMediaAssetResponse(resp: ApiResponse<unknown>): ApiResponse<Ch
   const imageUrl = stringValue(root.stable_url || asset.media_url || root.media_url)
   const assetId = stringValue(asset.asset_id || root.asset_id)
   const uploadUrl = stringValue(root.upload_url)
+  const rawResp = asRecord(resp)
+  const normalizedMsg = stringValue(resp.msg ?? rawResp.message ?? root.msg ?? root.message)
   return {
     ...resp,
+    msg: normalizedMsg || resp.msg || '',
     data: {
       imageUrl,
       fileId: assetId,
@@ -864,26 +713,48 @@ export function normalizeUserLocation(value?: UserLocationReqVO | null): UserLoc
   return { latitude, longitude, coordinateType: 'wgs84' }
 }
 
+const USER_LOCATION_CACHE_TTL_MS = 10 * 60 * 1000
+let cachedUserLocation: UserLocationReqVO | null | undefined
+let cachedUserLocationAt = 0
+let pendingUserLocationPromise: Promise<UserLocationReqVO | undefined> | null = null
+
+function getFreshCachedUserLocation(): UserLocationReqVO | null | undefined {
+  if (cachedUserLocation === undefined) return undefined
+  if (Date.now() - cachedUserLocationAt > USER_LOCATION_CACHE_TTL_MS) return undefined
+  return cachedUserLocation
+}
+
 /**向微信要当前位置 定位失败或用户拒绝授权时返回 undefined，聊天继续发送。 */
 export function getAuthorizedUserLocation(): Promise<UserLocationReqVO | undefined> {
   if (typeof wx === 'undefined' || typeof wx.getLocation !== 'function') {
     return Promise.resolve(undefined)
   }
-  return new Promise((resolve) => {
+  if (pendingUserLocationPromise) {
+    return pendingUserLocationPromise
+  }
+  pendingUserLocationPromise = new Promise<UserLocationReqVO | undefined>((resolve) => {
     wx.getLocation({
       type: 'wgs84',
       success(result) {
-        resolve(normalizeUserLocation({
+        const loc = normalizeUserLocation({
           latitude: Number(result.latitude),
           longitude: Number(result.longitude),
           coordinateType: 'wgs84',
-        }))
+        })
+        cachedUserLocation = loc || null
+        cachedUserLocationAt = Date.now()
+        resolve(loc)
       },
       fail() {
+        cachedUserLocation = null
+        cachedUserLocationAt = Date.now()
         resolve(undefined)
       },
     })
+  }).finally(() => {
+    pendingUserLocationPromise = null
   })
+  return pendingUserLocationPromise
 }
 
 export const ChatApi = {
@@ -925,21 +796,6 @@ export const ChatApi = {
         ...custom,
       },
     }).then(normalizeSessionListResponse)
-  },
-
-  /** DELETE /chat/session/delete?sessionId= */
-  deleteSession(sessionId: string, custom?: Partial<RequestCustom>) {
-    return request<boolean>({
-      url: `${MOJING_CHAT_SESSIONS_PATH}/${encodeURIComponent(sessionId)}`,
-      method: 'DELETE',
-      timeout: CHAT_JSON_TIMEOUT_MS,
-      custom: {
-        showLoading: false,
-        showError: false,
-        auth: true,
-        ...custom,
-      },
-    })
   },
 
   listHardwareSegments(params: { before?: string; pageSize?: number; currentSessionId?: string } = {}, custom?: Partial<RequestCustom>) {
@@ -994,13 +850,41 @@ export const ChatApi = {
     }).then(normalizeHistoryResponse)
   },
 
-  /** POST /chat/quick-question */
-  sendQuickQuestion(data: QuickQuestionReqVO, custom?: Partial<RequestCustom>) {
-    return request<QuickQuestionRespVO>({
-      url: '/chat/quick-question',
+  /**
+   * 记录会话截断边界（「先聊到这里」），清空模型短期工作上下文，但保留数据库历史与长期记忆。
+   */
+  recordSessionBoundary(sessionId: string): Promise<ApiResponse<unknown>> {
+    if (USE_LOCAL_PRIVATE_MODE) {
+      return new Promise((resolve) => {
+        wx.request({
+          url: `http://127.0.0.1:8003/agent/sessions/${encodeURIComponent(sessionId)}/boundary`,
+          method: 'POST',
+          header: { 'Content-Type': 'application/json' },
+          data: {},
+          success(res) {
+            resolve({
+              code: res.statusCode === 200 ? 0 : res.statusCode,
+              data: res.data,
+              msg: 'ok',
+            })
+          },
+          fail(err) {
+            console.warn('[recordSessionBoundary] local request failed', err)
+            resolve({ code: 0, data: null, msg: 'local_fallback' })
+          },
+        })
+      })
+    }
+    return request<unknown>({
+      url: `${MOJING_CHAT_SESSIONS_PATH}/${encodeURIComponent(sessionId)}/boundary`,
       method: 'POST',
-      data: { ...data },
-      custom: { auth: true, ...custom },
+      data: {},
+      timeout: CHAT_JSON_TIMEOUT_MS,
+      custom: {
+        showLoading: false,
+        showError: false,
+        auth: true,
+      },
     })
   },
 
@@ -1009,6 +893,32 @@ export const ChatApi = {
    * 返回完整 CommonResult（与 wx.uploadFile 一致，非 request 封装）
    */
   async uploadImage(options: { filePath: string; sessionId?: string }): Promise<ApiResponse<ChatImageUploadRespVO>> {
+    if (USE_LOCAL_PRIVATE_MODE) {
+      let finalUrl = options.filePath
+      try {
+        const fs = typeof wx !== 'undefined' && wx.getFileSystemManager ? wx.getFileSystemManager() : null
+        if (fs && typeof fs.readFileSync === 'function') {
+          const b64 = fs.readFileSync(options.filePath, 'base64') as string
+          if (b64) {
+            let mime = 'image/jpeg'
+            const lower = (options.filePath || '').toLowerCase()
+            if (lower.endsWith('.png')) mime = 'image/png'
+            else if (lower.endsWith('.webp')) mime = 'image/webp'
+            finalUrl = `data:${mime};base64,${b64}`
+          }
+        }
+      } catch (readErr) {
+        console.warn('[uploadImage] readFileSync base64 failed, keeping original path', readErr)
+      }
+      return Promise.resolve({
+        code: 0,
+        data: {
+          imageUrl: finalUrl,
+          fileId: 'local_img_' + Date.now(),
+        },
+        msg: 'ok',
+      })
+    }
     const { filePath, sessionId } = options
     if (!filePath) {
       return Promise.reject(new Error('filePath is required'))
@@ -1016,7 +926,7 @@ export const ChatApi = {
     const uploaded = await uploadLocalFileToApi({
       wxApi: wx,
       filePath,
-      url: buildApiUrl(`${MOJING_MEDIA_ASSETS_PATH}/upload`),
+      url: resolveRequestUrl(`${MOJING_MEDIA_ASSETS_PATH}/upload`),
       header: buildSseOrUploadHeaders({ includeAuth: true }),
       formData: {
         source_type: 'app_chat_upload',
@@ -1084,291 +994,141 @@ export const ChatApi = {
       return Promise.reject(err)
     }
     if (payload.userLocation === undefined && typeof wx !== 'undefined' && typeof wx.getLocation === 'function') {
-      return getAuthorizedUserLocation().then((userLocation) => ChatApi.sendMessageStream(
-        { ...payload, userLocation: userLocation || null },
+      const cachedLocation = getFreshCachedUserLocation()
+      if (cachedLocation === undefined) {
+        // Warm location in the background so GPS acquisition never stalls SSE first-token latency.
+        void getAuthorizedUserLocation()
+      }
+      return ChatApi.sendMessageStream(
+        { ...payload, userLocation: cachedLocation ?? null },
         handlers,
-      ))
+      )
     }
     const { onData, onDone, onError, onFirstChunk, onTask, onAnalysisId, onCard } = handlers
-    const url = buildApiUrl(`${MOJING_CHAT_SESSIONS_PATH}/${encodeURIComponent(payload.sessionId)}/send`)
-    const userLocation = normalizeUserLocation(payload.userLocation)
-    const data: Record<string, string | UserLocationWire> = {
-      content: payload.content || '',
-      message_type: payload.messageType || 'text',
-      media_asset_id: payload.mediaAssetId || '',
-      image_url: payload.imageUrl || '',
-      voice_url: payload.voiceUrl || '',
-      analysis_id: payload.analysisId || '',
-      report_id: payload.reportId || '',
-    }
-    if (userLocation) {
-      data.user_location = {
-        latitude: userLocation.latitude,
-        longitude: userLocation.longitude,
-        coordinate_type: userLocation.coordinateType,
+    let url = resolveRequestUrl(`${MOJING_CHAT_SESSIONS_PATH}/${encodeURIComponent(payload.sessionId)}/send`)
+    let data: Record<string, unknown> = {}
+    let getHeaders: () => Record<string, string>
+
+    if (USE_LOCAL_PRIVATE_MODE) {
+      url = LOCAL_AGENT_INGRESS_URL
+      getHeaders = () => ({
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream',
+      })
+      data = {
+        message_type: 'user_message',
+        source: 'app',
+        tenant_key: 'local_user',
+        session_key: 'main:' + (payload.sessionId || 'local_session'),
+        message: payload.content || '',
+        delivery: { mode: 'sse', format: 'mojing' },
+        prompt_surface: 'app',
       }
+      if (payload.imageUrl) {
+        let finalImageRef = payload.imageUrl
+        if (finalImageRef.startsWith('http://tmp/') || finalImageRef.startsWith('wxfile://')) {
+          try {
+            const fs = typeof wx !== 'undefined' && wx.getFileSystemManager ? wx.getFileSystemManager() : null
+            if (fs && typeof fs.readFileSync === 'function') {
+              const b64 = fs.readFileSync(finalImageRef, 'base64') as string
+              if (b64) {
+                let mime = 'image/jpeg'
+                const lower = finalImageRef.toLowerCase()
+                if (lower.endsWith('.png')) mime = 'image/png'
+                else if (lower.endsWith('.webp')) mime = 'image/webp'
+                finalImageRef = `data:${mime};base64,${b64}`
+              }
+            }
+          } catch (e) {
+            console.warn('[sendMessageStream] convert tmp to base64 failed', e)
+          }
+        }
+        data.media = [finalImageRef]
+        data.image_url = finalImageRef
+      }
+      if (payload.idempotencyKey) {
+        data.idempotency_key = payload.idempotencyKey
+      }
+      if (payload.cardId && payload.optionId) {
+        data.card_id = payload.cardId
+        data.option_id = payload.optionId
+      }
+    } else {
+      const userLocation = normalizeUserLocation(payload.userLocation)
+      data = {
+        content: payload.content || '',
+        message_type: payload.messageType || 'text',
+        media_asset_id: payload.mediaAssetId || '',
+        image_url: payload.imageUrl || '',
+        voice_url: payload.voiceUrl || '',
+        analysis_id: payload.analysisId || '',
+        report_id: payload.reportId || '',
+      }
+      if (payload.idempotencyKey) {
+        data.idempotency_key = payload.idempotencyKey
+      }
+      if (userLocation) {
+        data.user_location = {
+          latitude: userLocation.latitude,
+          longitude: userLocation.longitude,
+          coordinate_type: userLocation.coordinateType,
+        }
+      }
+      if (payload.cardId && payload.optionId) {
+        data.card_id = payload.cardId
+        data.option_id = payload.optionId
+      }
+      getHeaders = () => buildSseOrUploadHeaders({ includeAuth: true })
     }
-    if (payload.cardId && payload.optionId) {
-      data.card_id = payload.cardId
-      data.option_id = payload.optionId
-      if (payload.idempotencyKey) data.idempotency_key = payload.idempotencyKey
-    }
-    let firstChunkNotified = false
+
     let doneEmitted = false
-    const notifyFirstChunk = () => {
-      if (firstChunkNotified) return
-      firstChunkNotified = true
-      onFirstChunk?.()
-    }
     const emitDoneOnce = (doneData?: Record<string, unknown>) => {
       if (doneEmitted) return
       doneEmitted = true
       onDone?.(doneData)
     }
 
-    const requestOnce = (allowAuthRetry: boolean): Promise<void> => new Promise((resolve, reject) => {
-      try {
-        const utf8 = createUtf8StreamDecoder()
-        let buf = ''
-        let receivedChunkData = false
-        const headers = buildSseOrUploadHeaders({ includeAuth: true })
-        const rejectWithError = (err: unknown) => {
-          onError?.(err)
-          reject(err)
-        }
-        const refreshAndRetry = (err: unknown) => {
-          refreshAccessTokenForRequest()
-            .then((ok) => {
-              if (!ok) {
-                rejectWithError(err)
-                return
-              }
-              requestOnce(false).then(resolve).catch(reject)
-            })
-            .catch(() => {
-              rejectWithError(err)
-            })
-        }
-        const handleApiErrorBody = (body: ApiResponse): boolean => {
-          if (body.code === 0) return false
-          const err = createSseApiError(body)
-          if (body.code === 401 && allowAuthRetry) {
-            refreshAndRetry(err)
-            return true
-          }
-          rejectWithError(err)
-          return true
-        }
-        const task = wx.request({
-          url,
-          method: 'POST',
-          data,
-          header: headers,
-          enableChunked: true,
-          /** 流式 SSE：避免 HTTP/2 帧与 chunked 在 ngrok 等链路上触发 PROTOCOL_ERROR */
-          enableHttp2: false,
-          enableQuic: false,
-          responseType: 'arraybuffer',
-          timeout: CHAT_SSE_TIMEOUT_MS,
-          success(res) {
-            try {
-              if (res && typeof res.statusCode === 'number' && res.statusCode >= 400) {
-                const err = new Error(`HTTP ${res.statusCode}`)
-                if (res.statusCode === 401 && allowAuthRetry) {
-                  refreshAndRetry(err)
-                  return
-                }
-                rejectWithError(err)
-                return
-              }
-              // With enableChunked, some WeChat runtimes also expose the full
-              // response again in success.res.data. Do not replay it after it
-              // has already been consumed by onChunkReceived.
-              if (res?.data && !receivedChunkData) {
-                const all =
-                  typeof res.data === 'string' ? res.data : utf8.decode(res.data as ArrayBuffer, true)
-                const body = tryParseCommonResultText(buf + all)
-                if (body && handleApiErrorBody(body)) return
-                notifyFirstChunk()
-                buf += all
-                const before = buf
-                buf = parseAndEmitSse(buf, onData, emitDoneOnce, onAnalysisId, onCard)
-                if (before === buf) {
-                  emitPlainTextFallback(buf, onData, emitDoneOnce)
-                }
-              }
-              const rest = utf8.decode(undefined, true)
-              if (rest) {
-                buf += rest
-                buf = parseAndEmitSse(buf, onData, emitDoneOnce, onAnalysisId, onCard)
-              }
-              const body = tryParseCommonResultText(buf)
-              if (body && handleApiErrorBody(body)) {
-                return
-              }
-            } catch (e) {
-              rejectWithError(e)
-              return
-            }
-            emitDoneOnce()
-            resolve()
-          },
-          fail(err) {
-            rejectWithError(err)
-          },
-        })
-        onTask?.(task)
-        task.onChunkReceived((res) => {
-          // TCP 层诊断：记录原始 chunk 大小和首字节到达时间
-          const rawData = res.data as ArrayBuffer
-          receivedChunkData = true
-          notifyFirstChunk()
-          sseDiag.recordRawChunk(rawData.byteLength)
-          sseDiag.markFirstRawChunk()
-          const chunk = utf8.decode(rawData, false)
-          buf += chunk
-          buf = parseAndEmitSse(buf, onData, emitDoneOnce, onAnalysisId, onCard)
-        })
-      } catch (e) {
-        onError?.(e)
-        reject(e)
-      }
-    })
-
-    return requestOnce(true)
-  },
-}
-
-// ---------------------------------------------------------------------------
-// 游客 — GuestChatApi（X-Guest-Id）
-// ---------------------------------------------------------------------------
-
-export const GuestChatApi = {
-  /** POST /guest/chat/session/create — body 仅 title 可选 */
-  createGuestSession(data: GuestChatSessionCreateReqVO = {}, custom?: Partial<RequestCustom>) {
-    const gid = getOrCreateGuestId()
-    return request<ChatSessionCreateRespVO>({
-      url: '/guest/chat/session/create',
-      method: 'POST',
-      data: { ...data },
-      header: { 'X-Guest-Id': gid },
-      custom: {
-        showLoading: false,
-        showError: false,
-        ...custom,
+    return executeWxSseRequest({
+      url,
+      data,
+      getHeaders,
+      timeoutMs: CHAT_SSE_TIMEOUT_MS,
+      onFirstChunk,
+      onTask,
+      onError,
+      onChunkBytes(byteLength) {
+        sseDiag.recordRawChunk(byteLength)
+        sseDiag.markFirstRawChunk()
       },
-    })
-  },
-
-  /** GET /guest/chat/history?sessionId=&pageNo=&pageSize= */
-  getGuestHistory(params: ChatHistoryQuery, custom?: Partial<RequestCustom>) {
-    const gid = getOrCreateGuestId()
-    return request<ChatHistoryRespVO>({
-      url: '/guest/chat/history',
-      method: 'GET',
-      params: {
-        sessionId: params.sessionId,
-        pageNo: params.pageNo,
-        pageSize: params.pageSize,
-      },
-      header: { 'X-Guest-Id': gid },
-      custom: {
-        showLoading: false,
-        showError: false,
-        ...custom,
-      },
-    })
-  },
-
-  /**
-   * POST /guest/chat/message/send — SSE；请求头需 X-Guest-Id
-   */
-  sendGuestMessageStream(payload: ChatAgentMessageSendReqVO, handlers: SseStreamHandlers = {}): Promise<void> {
-    const { onData, onDone, onError, onCard } = handlers
-    const guestId = getOrCreateGuestId()
-    const url = buildApiUrl(GUEST_CHAT_MESSAGE_SEND_PATH)
-    const headers = buildSseOrUploadHeaders({ includeAuth: false, guestId })
-
-    return new Promise((resolve, reject) => {
-      try {
-        const utf8 = createUtf8StreamDecoder()
-        let buf = ''
-        let receivedChunkData = false
-        let doneEmitted = false
-        const emitDoneOnce = (doneData?: Record<string, unknown>) => {
-          if (doneEmitted) return
-          doneEmitted = true
-          onDone?.(doneData)
-        }
-        const rejectWithError = (err: unknown) => {
-          onError?.(err)
-          reject(err)
-        }
-        const task = wx.request({
-          url,
-          method: 'POST',
-          data: payload,
-          header: headers,
-          enableChunked: true,
-          enableHttp2: false,
-          enableQuic: false,
-          responseType: 'arraybuffer',
-          timeout: CHAT_SSE_TIMEOUT_MS,
-          success(res) {
-            try {
-              if (res && typeof res.statusCode === 'number' && res.statusCode >= 400) {
-                const err = new Error(`HTTP ${res.statusCode}`)
-                rejectWithError(err)
-                return
-              }
-              if (res?.data && !receivedChunkData) {
-                const all =
-                  typeof res.data === 'string' ? res.data : utf8.decode(res.data as ArrayBuffer, true)
-                const body = tryParseCommonResultText(buf + all)
-                if (body && body.code !== 0) {
-                  rejectWithError(createSseApiError(body))
-                  return
-                }
-                buf += all
-                const before = buf
-                buf = parseAndEmitSse(buf, onData, emitDoneOnce, undefined, onCard)
-                if (before === buf && buf) {
-                  onData?.(String(buf))
-                }
-              }
-              const body = tryParseCommonResultText(buf)
-              if (body && body.code !== 0) {
-                rejectWithError(createSseApiError(body))
-                return
-              }
-            } catch (e) {
-              rejectWithError(e)
-              return
-            }
-            emitDoneOnce()
-            resolve()
-          },
-          fail(err) {
-            rejectWithError(err)
-          },
+      onMessage(message) {
+        dispatchChatSseMessage(message, {
+          onData,
+          onDone: emitDoneOnce,
+          onAnalysisId,
+          onCard,
         })
-        task.onChunkReceived((res) => {
-          receivedChunkData = true
-          const chunk = utf8.decode(res.data, false)
-          buf += chunk
-          buf = parseAndEmitSse(buf, onData, emitDoneOnce, undefined, onCard)
-        })
-      } catch (e) {
-        onError?.(e)
-        reject(e)
-      }
+      },
+      onFallbackPlainText(rawText) {
+        emitPlainTextFallback(rawText, onData, emitDoneOnce)
+      },
+      formatApiError: createSseApiError,
+      shouldRefreshErrorBody(body) {
+        if (USE_LOCAL_PRIVATE_MODE) return false
+        const code = typeof body.code === 'number' ? body.code : Number(body.code || 0)
+        const msg = typeof body.msg === 'string'
+          ? body.msg
+          : (typeof body.message === 'string' ? body.message : '')
+        return shouldRefreshAccessToken(code, msg)
+      },
+      canRetryAuth: () => !USE_LOCAL_PRIVATE_MODE,
+      refreshAuth: refreshAccessTokenForRequest,
+      onDoneFallback: () => emitDoneOnce(),
     })
   },
 }
 
 const chatApi = {
   chat: ChatApi,
-  guest: GuestChatApi,
 }
 
 export default chatApi

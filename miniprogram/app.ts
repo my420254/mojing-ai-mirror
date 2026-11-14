@@ -1,5 +1,13 @@
 import { configureRequestAuth, getAccessToken, setHttpBaseUrl } from './utils/request'
-import { resolveHttpBaseUrl } from './config/api'
+import {
+  getManualApiEnvOverride,
+  HTTP_BASE_URL_LOCAL,
+  resolveHttpBaseUrl,
+  setLocalGatewayUnavailableFallback,
+  shouldUseLocalGateway,
+  USE_LOCAL_HOTGO,
+  USE_LOCAL_PRIVATE_MODE,
+} from './config/api'
 import { fetchAndPromptAccountCancellationIfNeeded } from './utils/account-cancel-guard'
 import { clearAuthSessionStorage } from './utils/session-cleanup'
 import { centrifugeClient } from './utils/centrifuge-client'
@@ -42,7 +50,59 @@ function relaunchSplashIfNeeded() {
 App<IAppOption>({
   globalData: {},
   onLaunch() {
+    setLocalGatewayUnavailableFallback(false)
     setHttpBaseUrl(resolveHttpBaseUrl())
+
+    if (
+      typeof wx !== 'undefined' &&
+      shouldUseLocalGateway() &&
+      !USE_LOCAL_HOTGO &&
+      getManualApiEnvOverride() !== 'local'
+    ) {
+      wx.request({
+        url: `${HTTP_BASE_URL_LOCAL}/gateway/health`,
+        method: 'GET',
+        timeout: 1200,
+        success: (res) => {
+          if (res.statusCode >= 200 && res.statusCode < 500) {
+            console.info(`[api-env] 本地网关可用，当前优先连接 ${HTTP_BASE_URL_LOCAL}`)
+            return
+          }
+          setLocalGatewayUnavailableFallback(true)
+          const remoteBase = resolveHttpBaseUrl()
+          setHttpBaseUrl(remoteBase)
+          console.warn(`[api-env] 本地网关状态异常 (${res.statusCode})，自动回退云端 ${remoteBase}`)
+        },
+        fail: () => {
+          setLocalGatewayUnavailableFallback(true)
+          const remoteBase = resolveHttpBaseUrl()
+          setHttpBaseUrl(remoteBase)
+          console.warn(`[api-env] 本地网关 :8000 不可达，已自动回退云端 ${remoteBase}`)
+        },
+      })
+    }
+
+    if (USE_LOCAL_PRIVATE_MODE) {
+      try {
+        if (!wx.getStorageSync('token')) {
+          wx.setStorageSync('token', 'local_private_token')
+        }
+        if (!wx.getStorageSync('refresh-token')) {
+          wx.setStorageSync('refresh-token', 'local_private_refresh_token')
+        }
+        if (!wx.getStorageSync('userInfo')) {
+          wx.setStorageSync('userInfo', {
+            userId: 1,
+            id: 1,
+            nickname: '魔镜探索者',
+            mobile: '15524247111',
+            avatar: '',
+          })
+        }
+      } catch {
+        /* ignore */
+      }
+    }
 
     configureRequestAuth({
       setToken: (accessToken, refreshToken) => {

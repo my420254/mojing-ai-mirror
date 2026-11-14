@@ -1,17 +1,62 @@
 /**
- * 代替已弃用的 wx.getSystemInfoSync 中与本页相关的字段；基础库较旧时回落到 getSystemInfoSync。
+ * 代替已弃用的 wx.getSystemInfoSync 中与窗口/设备/应用相关的字段；基础库较旧时回落到 getSystemInfoSync。
  */
-export function getWindowLayoutMetrics(): { statusBarHeight: number; windowWidth: number } {
+export function getSafeWindowInfo(): WechatMiniprogram.SystemInfo {
   type WxWithWindow = WechatMiniprogram.Wx & {
-    getWindowInfo?: () => { statusBarHeight: number; windowWidth: number }
+    getWindowInfo?: () => {
+      statusBarHeight?: number
+      windowWidth?: number
+      screenWidth?: number
+      screenHeight?: number
+      safeArea?: WechatMiniprogram.SafeArea
+      windowHeight?: number
+      pixelRatio?: number
+    }
   }
   const wxw = wx as WxWithWindow
   if (typeof wxw.getWindowInfo === 'function') {
     const w = wxw.getWindowInfo()
-    return { statusBarHeight: w.statusBarHeight, windowWidth: w.windowWidth }
+    return {
+      statusBarHeight: w.statusBarHeight || 0,
+      windowWidth: w.windowWidth || 375,
+      screenWidth: w.screenWidth || w.windowWidth || 375,
+      screenHeight: w.screenHeight || 667,
+      safeArea: w.safeArea,
+      windowHeight: w.windowHeight || 667,
+      pixelRatio: w.pixelRatio || 1,
+    } as WechatMiniprogram.SystemInfo
+  }
+  return wx.getSystemInfoSync()
+}
+
+export function getSafeDeviceInfo(): { platform: string; version: string; SDKVersion: string } {
+  type WxWithInfo = WechatMiniprogram.Wx & {
+    getDeviceInfo?: () => { platform?: string }
+    getAppBaseInfo?: () => { version?: string; SDKVersion?: string; platform?: string }
+  }
+  const wxInfo = wx as WxWithInfo
+  const hasNewApis =
+    typeof wxInfo.getDeviceInfo === 'function' || typeof wxInfo.getAppBaseInfo === 'function'
+  if (hasNewApis) {
+    const dev = typeof wxInfo.getDeviceInfo === 'function' ? wxInfo.getDeviceInfo() : undefined
+    const appBase = typeof wxInfo.getAppBaseInfo === 'function' ? wxInfo.getAppBaseInfo() : undefined
+    return {
+      platform: String(dev?.platform || appBase?.platform || ''),
+      version: String(appBase?.version || ''),
+      SDKVersion: String(appBase?.SDKVersion || ''),
+    }
   }
   const sys = wx.getSystemInfoSync()
-  return { statusBarHeight: sys.statusBarHeight, windowWidth: sys.windowWidth }
+  return {
+    platform: String(sys?.platform || ''),
+    version: String(sys?.version || ''),
+    SDKVersion: String(sys?.SDKVersion || ''),
+  }
+}
+
+export function getWindowLayoutMetrics(): { statusBarHeight: number; windowWidth: number } {
+  const w = getSafeWindowInfo()
+  return { statusBarHeight: w.statusBarHeight, windowWidth: w.windowWidth }
 }
 
 const rpxToPx = (rpx: number, windowWidth: number) => Math.ceil((rpx * windowWidth) / 750)

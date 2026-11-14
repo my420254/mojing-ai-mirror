@@ -222,9 +222,19 @@ Page({
         this.requestSequence += 1
         this.setData({ batchBusy: true })
         const succeeded = new Set<string>()
-        for (const id of ids) {
-          try { const res = await SkincareCabinetApi.deleteProduct(id); if (res.code === 0) succeeded.add(id) } catch (_) {}
-        }
+        const settled = await Promise.allSettled(ids.map((id) => SkincareCabinetApi.deleteProduct(id)))
+        settled.forEach((result, idx) => {
+          const id = ids[idx]
+          if (result.status === 'fulfilled') {
+            if (result.value.code === 0) {
+              succeeded.add(id)
+            } else {
+              console.warn('[skincare-cabinet] batchDelete unexpected response code', { id, code: result.value.code })
+            }
+          } else {
+            console.warn('[skincare-cabinet] batchDelete failed', { id, reason: result.reason })
+          }
+        })
         const failed = ids.filter((id) => !succeeded.has(id))
         const products = this.data.inlineAllProducts.filter((p) => !succeeded.has(p.id))
         this.setData({ inlineAllProducts: products, totalProductCount: products.length,

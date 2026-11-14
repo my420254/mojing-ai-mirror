@@ -5,14 +5,19 @@ const assert = require('node:assert/strict')
 function load() {
  const file = require.resolve('../miniprogram/pages/chat-detail/session-page.ts')
  const source = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true)
- const names = new Set(['_withServerHubCards', '_applyServerFunctionCard', '_rememberServerHubCard'])
+ const names = new Set(['_withServerHubCards', '_applyServerFunctionCard', '_rememberServerHubCard', '_isDismissedTaskCard'])
  const methods = []
  function visit(n) { if(ts.isMethodDeclaration(n) && names.has(n.name.getText(source))) methods.push(n.getText(source)); ts.forEachChild(n, visit) }
  visit(source)
  const utils = {exports:{}}
  const compile = s => ts.transpileModule(s, {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText
  new Function('exports', compile(fs.readFileSync(require.resolve('../miniprogram/utils/hub-function-card.ts'),'utf8')))(utils.exports)
- return new Function(...Object.keys(utils.exports), compile(`const page={${methods.join(',')}}`)+';return page')(...Object.values(utils.exports))
+ const bindings = {
+  ...utils.exports,
+  getStoredUserId: () => '1',
+  isDismissedTaskCard: () => false,
+ }
+ return new Function(...Object.keys(bindings), compile(`const page={${methods.join(',')}}`)+';return page')(...Object.values(bindings))
 }
 test('重复产品卡在当前回复后显示，打字机旧快照不能把它移回历史', () => {
  const page = {...load(), _serverHubCards:[], _liveDecisionCardTimes:{}, data:{messages:[]},

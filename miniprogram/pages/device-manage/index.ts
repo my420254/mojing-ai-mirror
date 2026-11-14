@@ -12,6 +12,7 @@ import {
   formatDeviceCompanionDuration,
 } from '../../utils/device-display-names'
 import { clearBindFlowDraftState, savePairingFlowContext } from '../../utils/bind-flow-state'
+import { getSafeWindowInfo } from '../../utils/window-metrics'
 
 const EDIT_ICON_SM = '/assets/images/device_manage_edit_sm.svg'
 const RECONFIGURE_ICON = '/assets/images/device_manage_reconfigure.svg'
@@ -122,7 +123,7 @@ Page({
   },
 
   onLoad() {
-    const win = wx.getSystemInfoSync()
+    const win = getSafeWindowInfo()
     const menu = wx.getMenuButtonBoundingClientRect()
     const windowWidth = typeof win.windowWidth === 'number' ? win.windowWidth : 375
     this.setData({

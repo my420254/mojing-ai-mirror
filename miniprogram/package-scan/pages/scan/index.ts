@@ -1,6 +1,7 @@
 import { clearBindFlowDraftState } from '../../../utils/bind-flow-state'
 import { decodeQrFromImagePath } from '../../utils/decode-qr-from-image'
 import { parseQrContent } from '../../utils/qr-parser'
+import { getSafeWindowInfo } from '../../../utils/window-metrics'
 
 const app = getApp<IAppOption>()
 
@@ -31,7 +32,7 @@ Page({
       clearTimeout(frameAnimTimer)
       frameAnimTimer = null
     }
-    this.setData({ statusBarHeight: wx.getSystemInfoSync().statusBarHeight })
+    this.setData({ statusBarHeight: getSafeWindowInfo().statusBarHeight })
   },
 
   onShow() {

@@ -51,7 +51,7 @@ interface ExpiryRowVm {
 
 function windowHeight(): number {
   const api = wx as WechatMiniprogram.Wx & { getWindowInfo?: () => { windowHeight: number } }
-  return api.getWindowInfo ? api.getWindowInfo().windowHeight : api.getSystemInfoSync().windowHeight
+  return typeof api.getWindowInfo === 'function' ? api.getWindowInfo().windowHeight : api.getSystemInfoSync().windowHeight
 }
 
 function defaultPickerDate(): string {
@@ -328,7 +328,35 @@ Component({
       const field = event.currentTarget.dataset.field as ExpiryDateField
       if (['openedDate', 'openedExpiry', 'expirationDate'].includes(field)) void this.savePatch({ clearFields: [field] })
     },
-    onOfficialPrice() { wx.showToast({ title: '官方价格查询即将开放', icon: 'none' }) },
+    async onOfficialPrice() {
+      const product = this.data.product
+      if (!product || !product.id) return
+      try {
+        const res = await SkincareCabinetApi.getOfficialPrice(product.id)
+        if (res.code !== 0 || !res.data) {
+          wx.showToast({ title: res.msg || '暂未获取到官方价格', icon: 'none' })
+          return
+        }
+        const info = res.data
+        const channelLines = (info.channels || [])
+          .map((ch) => `${ch.name}：${ch.note}`)
+          .join('\n')
+        const firstUrl = info.channels?.[0]?.url || ''
+        wx.showModal({
+          title: `${info.brand ? `${info.brand} ` : ''}${info.productName}`,
+          content: `官方参考价：${info.referencePrice}${info.spec ? `（${info.spec}）` : ''}\n常见区间：${info.priceRange}\n${channelLines}`,
+          confirmText: firstUrl ? '复制检索链接' : '知道了',
+          cancelText: '关闭',
+          success: (modalRes) => {
+            if (modalRes.confirm && firstUrl) {
+              wx.setClipboardData({ data: firstUrl })
+            }
+          },
+        })
+      } catch {
+        wx.showToast({ title: '官方价格查询失败，请稍后重试', icon: 'none' })
+      }
+    },
 
     onCatchMove() {
       /* catchtouchmove 阻止穿透，无需逻辑 */

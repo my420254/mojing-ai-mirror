@@ -2,6 +2,7 @@ import DeviceApi, { type DeviceCommandStatusData, type DeviceStatusData } from '
 import { FIGMA_DEVICE_MIRROR_HERO, FLOW_FAILURE_GENIE_ILLUSTRATION } from '../../constants/figma-assets'
 import { deviceRealtimeManager, type DeviceCommandRealtimeData } from '../../utils/device-realtime-manager'
 import { trackPageAction } from '../../utils/behavior-tracker'
+import { getSafeWindowInfo } from '../../utils/window-metrics'
 
 const MIRROR_SRC = FIGMA_DEVICE_MIRROR_HERO
 const STAT_MAGIC_SRC = '/assets/images/device_detail_stat_magic.svg'
@@ -434,7 +435,7 @@ Page({
   },
 
   onLoad(options: Record<string, string>) {
-    const win = wx.getSystemInfoSync()
+    const win = getSafeWindowInfo()
     const statusBarHeight = win.statusBarHeight
     const navBlock = statusBarHeight + 54
     const deviceId = Number(options.deviceId)

@@ -44,19 +44,15 @@
     "tabIndent": "insertSpaces",
     "tabSize": 2
   },
-  "libVersion": "3.17.0",
+  "libVersion": "3.7.1",
   "packOptions": {
     "ignore": [
       {
-        "type": "file",
-        "value": ".DS_Store"
-      },
-      {
-        "type": "folder",
-        "value": "miniprogram_npm"
+        "value": ".DS_Store",
+        "type": "file"
       }
     ],
     "include": []
   },
-  "appid": "wx9ced67130bc502e6"
+  "appid": "wxa8ab093aba22f52e"
 }

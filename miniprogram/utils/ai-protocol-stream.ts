@@ -144,12 +144,10 @@ function createIncrementalThinkStripper() {
 /** 非流式：历史/整段清洗 */
 export function stripThinkingBlocksForDisplay(s: string): string {
   if (!s) return ''
-  let t = String(s)
-  t = t.replace(/`<redacted_thinking>`[\s\S]*?`<\/redacted_thinking>`/gi, '')
-  t = t.replace(/<think>[\s\S]*?<\/redacted_thinking>/gi, '')
-  t = t.replace(/<redacted_thinking>[\s\S]*?<\/redacted_thinking>/gi, '')
-  t = t.replace(/<reasoning>[\s\S]*?<\/reasoning>/gi, '')
-  return t
+  return String(s)
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/<redacted_thinking>[\s\S]*?<\/redacted_thinking>/gi, '')
+    .replace(/<reasoning>[\s\S]*?<\/reasoning>/gi, '')
 }
 
 /**
@@ -717,12 +715,4 @@ export function splitChatHistoryAiToBubbleTexts(raw: string, messageType?: strin
     }
   }
   return splitProtocolStringIntoBubbles(raw)
-}
-
-/**
- * GET /chat/history 里单条 AI 文本：可能是结构化 JSON（与 uniapp loadHistoryMessages 一致）或带协议前缀的纯文本。
- * 会话列表预览等单字段展示：多气泡以换行拼接。
- */
-export function formatChatHistoryAiPlainText(raw: string, messageType?: string): string {
-  return splitChatHistoryAiToBubbleTexts(raw, messageType).join('\n\n').trim()
 }

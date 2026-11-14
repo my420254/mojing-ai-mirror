@@ -45,6 +45,7 @@ export interface HubFunctionCardView {
   secondaryLabel: string
   secondaryAction: HubFunctionSecondaryAction | ''
   failed: boolean
+  status?: string
   options: HubDecisionOptionView[]
   selectedOptionId: string
   decisionStatus: '' | 'pending' | 'done'

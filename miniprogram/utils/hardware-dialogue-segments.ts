@@ -1,3 +1,4 @@
+import dayjs = require('dayjs')
 import type { HardwareDialogueSegment } from '../api/chat'
 
 export const HARDWARE_IDLE_MS = 2 * 60 * 60 * 1000
@@ -23,15 +24,9 @@ export function hardwareSegmentHistoryView(segment: HardwareDialogueSegment, liv
 }
 
 export function formatHardwareSegmentTime(start: string, end: string, compact = false): string {
-  const a = new Date(start), b = new Date(end)
-  if (!Number.isFinite(a.getTime()) || !Number.isFinite(b.getTime())) return ''
-  const clock = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-  if (compact) return clock(a)
-  const day = (d: Date) => `${d.getMonth() + 1}月${d.getDate()}日`
-  return `${day(a)} ${clock(a)}—${a.toDateString() === b.toDateString() ? '' : `${day(b)} `}${clock(b)}`
-}
-
-/** Collapse the live turn at the idle deadline; reopening already starts collapsed. */
-export function shouldCollapseHardwareLive(lastActivityMs: number, nowMs: number, streaming: boolean): boolean {
-  return !streaming && lastActivityMs > 0 && nowMs - lastActivityMs >= HARDWARE_IDLE_MS
+  const a = dayjs(start)
+  const b = dayjs(end)
+  if (!a.isValid() || !b.isValid()) return ''
+  if (compact) return a.format('HH:mm')
+  return `${a.format('M月D日 HH:mm')}—${a.isSame(b, 'day') ? '' : `${b.format('M月D日')} `}${b.format('HH:mm')}`
 }

@@ -19,6 +19,7 @@ import {
   type SkinDiaryCalendarSnapshot,
 } from '../../../utils/skin-diary-calendar'
 import { localDiaryDateKey } from '../../../utils/skin-diary-home-selection'
+import { getSafeWindowInfo } from '../../../utils/window-metrics'
 
 type ViewState = 'loading' | 'ready' | 'error'
 
@@ -134,7 +135,7 @@ Page({
   } as PageData,
 
   onLoad(options) {
-    const system = wx.getSystemInfoSync()
+    const system = getSafeWindowInfo()
     const today = localDiaryDateKey()
     const requestedDate = String(options?.selectedDate || '').trim()
     const selectedDate = isValidDiaryDate(requestedDate)

@@ -28,8 +28,9 @@ function harness(pages = []) {
     _hubFullTimeline: [msg(12, 'old'), msg(13, 'yesterday'), msg(14, 'latest')],
     _hubHistoryTotal: 3, _hubAppHistoryOldestMs: day(12), _hubHistoryEndMs: Infinity,
     _allowHistoryPullMore: true, _hubHistoryGestureReady: true, _hubHistoryRevealBlockedUntil: 0,
-    _hubHistoryRequestId: 0, _historySessionId: 'app', _hardwareMsgKeys: new Set(),
+    _hubHistoryRequestId: 0, _historySessionId: 'app', _hardwareMsgKeys: new Set(), _hardwareSegments: [],
     _hubWorkingMessages() { return this._hubFullTimeline },
+    _hardwareHistoryDayMessages() { return [] },
     _withHubResultMessages(x) { return x },
     setData(patch, cb) { Object.assign(this.data, patch); cb?.() },
     _publishHubMessages(full, extra, cb) {
@@ -79,7 +80,7 @@ test('mirror expand uses the selected session and keeps later conversation', asy
   assert.equal(page.calls[0].sessionId, 'mirror-session')
   assert.deepEqual(page.data.messages.map(x => x.msgKey), ['mirror', 'yesterday', 'latest'])
 })
-test('上拉历史停在新窗口开头，不把首屏最后几条顶上来留下空白', async () => {
+test('上拉历史保留原首条消息锚点位置，不把新拉出的历史顶下去跳屏', async () => {
   const page = harness()
   page._hubFullTimeline = [msg(14, 'a'), msg(14, 'b'), msg(14, 'c')]
   page.data.messages = [msg(14, 'c')]
@@ -87,7 +88,7 @@ test('上拉历史停在新窗口开头，不把首屏最后几条顶上来留�
   page._hubAppHistoryOldestMs = day(14)
   await page._revealHubHistoryDay()
   assert.deepEqual(page.data.messages.map(x => x.msgKey), ['a', 'b', 'c'])
-  assert.equal(page.data.scrollToId, 'msg-0')
+  assert.equal(page.data.scrollToId, 'msg-2')
 })
 test('failed page preserves window and cursor and unlocks retry', async () => {
   const page = harness([new Error('offline')])

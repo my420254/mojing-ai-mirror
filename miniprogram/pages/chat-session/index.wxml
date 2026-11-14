@@ -312,6 +312,20 @@
           <text class="hub-card__eyebrow">结果卡 · 已完成</text>
           <text class="hub-card__title">{{item.hubResultCard.title}}</text>
               <text class="hub-card__body">{{item.hubResultCard.sourceKind === 'deep-report' ? '深度报告生成完毕，点击查看' : item.hubResultCard.body}}</text>
+          <view wx:if="{{item.hubResultCard.skinAnalysisLoading}}" class="hub-card__analysis-loading">正在整理本次肤况…</view>
+          <view wx:if="{{item.hubResultCard.skinAnalysisExpanded && item.hubResultCard.skinAnalysisDetail}}" class="hub-card__analysis">
+            <text wx:if="{{item.hubResultCard.skinAnalysisDetail.content}}" class="hub-card__analysis-summary">{{item.hubResultCard.skinAnalysisDetail.content}}</text>
+            <view wx:if="{{item.hubResultCard.skinAnalysisDetail.results.length}}" class="hub-card__analysis-list">
+              <view wx:for="{{item.hubResultCard.skinAnalysisDetail.results}}" wx:for-item="analysis" wx:key="index" class="hub-card__analysis-row">
+                <text class="hub-card__analysis-label">{{analysis.label}}</text>
+                <text class="hub-card__analysis-value">{{analysis.value}}</text>
+              </view>
+            </view>
+            <view wx:if="{{item.hubResultCard.skinAnalysisDetail.advice}}" class="hub-card__analysis-advice">
+              <text class="hub-card__analysis-advice-title">护理建议</text>
+              <text class="hub-card__analysis-advice-text">{{item.hubResultCard.skinAnalysisDetail.advice}}</text>
+            </view>
+          </view>
           <view wx:if="{{item.hubResultCard.options.length}}" class="hub-card__options">
             <view wx:for="{{item.hubResultCard.options}}" wx:for-item="opt" wx:for-index="optIdx" wx:key="optIdx" class="hub-card__option">{{opt.label}}</view>
           </view>

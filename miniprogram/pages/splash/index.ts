@@ -1,5 +1,6 @@
 import { getAccessToken } from '../../utils/request'
 import { getBindStatusForEntry } from '../../utils/device-binding'
+import { USE_LOCAL_PRIVATE_MODE } from '../../config/api'
 
 /** Figma SplashScreen 1:78874 设计稿尺寸（px），小程序按屏宽 750rpx 等比换算 */
 const FIGMA_W = 392.999
@@ -142,6 +143,10 @@ Page({
    * 兼容旧链接：`?step=activate` / `?from=profile` 已迁至 `pages/activate/index`
    */
   onLoad(options: Record<string, string | undefined>) {
+    if (USE_LOCAL_PRIVATE_MODE) {
+      wx.switchTab({ url: '/pages/chat-detail/index' })
+      return
+    }
     if (options.step === 'activate' || options.from === 'profile') {
       const parts: string[] = []
       if (options.from) parts.push(`from=${encodeURIComponent(options.from)}`)
@@ -166,6 +171,10 @@ Page({
    * - 未登录：欢迎引导 / 开启肌肤之旅（onboard）
    */
   onTapActivateIntro() {
+    if (USE_LOCAL_PRIVATE_MODE) {
+      wx.switchTab({ url: '/pages/chat-detail/index' })
+      return
+    }
     if (this.data.isDoorAnimating) return
 
     this.setData({ isDoorAnimating: true })

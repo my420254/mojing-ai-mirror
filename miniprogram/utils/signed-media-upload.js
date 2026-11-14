@@ -18,7 +18,18 @@ function uploadLocalFileToApi(options) {
           return
         }
         try {
-          resolve(typeof response.data === 'string' ? JSON.parse(response.data) : response.data)
+          const parsed = typeof response.data === 'string' ? JSON.parse(response.data) : response.data
+          if (
+            parsed &&
+            typeof parsed === 'object' &&
+            !Array.isArray(parsed) &&
+            parsed.msg === undefined &&
+            typeof parsed.message === 'string'
+          ) {
+            resolve({ ...parsed, msg: parsed.message })
+            return
+          }
+          resolve(parsed)
         } catch {
           reject(new Error('图片上传响应不是有效 JSON'))
         }

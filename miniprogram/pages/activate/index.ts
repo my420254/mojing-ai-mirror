@@ -1,5 +1,6 @@
 import { weixinMiniAppLoginWithPhoneCode } from '../../utils/weixin-mini-login'
 import { getBindStatusForEntry } from '../../utils/device-binding'
+import { getSafeWindowInfo } from '../../utils/window-metrics'
 
 Page({
   data: {
@@ -17,7 +18,7 @@ Page({
   onLoad(options: Record<string, string | undefined>) {
     const fromProfile = options.step === 'activate' || options.from === 'profile'
     const fromChat = options.from === 'chat'
-    const statusBarHeight = wx.getSystemInfoSync().statusBarHeight || 20
+    const statusBarHeight = getSafeWindowInfo().statusBarHeight || 20
     const heroMarginTop = Math.max(40, Math.round(211 - statusBarHeight))
     this.setData({
       statusBarHeight,

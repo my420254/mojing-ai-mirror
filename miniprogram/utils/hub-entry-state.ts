@@ -1,4 +1,5 @@
 import type { MojingTask } from './task-model'
+import { USE_LOCAL_PRIVATE_MODE } from '../config/api'
 
 export type HubEntryState = 'daily' | 'mirror_handoff' | 'result_ready'
 export type HubDeviceStatus = 'online' | 'offline' | 'unbound'
@@ -6,7 +7,9 @@ export type HubDeviceStatus = 'online' | 'offline' | 'unbound'
 export const MIRROR_HANDOFF_MAX_AGE_MS = 24 * 60 * 60 * 1000
 export const HUB_VIEWED_TASK_IDS_KEY = 'mojing-hub-viewed-task-ids'
 export const HUB_DISMISSED_INFO_KEYS_KEY = 'mojing-hub-dismissed-info-keys'
-export const HUB_RELATION_COPY = '一直在这里 · 与卧室魔镜已同步'
+export const HUB_RELATION_COPY = USE_LOCAL_PRIVATE_MODE
+  ? '本地直连模式 · 无需实体魔镜'
+  : '一直在这里 · 与卧室魔镜已同步'
 export const HUB_DAILY_GREETING = '你好，今天想从哪件事聊起？'
 export const HUB_DAILY_GREETING_MSG_KEY = 'hub-daily-greeting'
 export const HUB_DAILY_INFO_HINT = '当前页面即可读完，不跳转。'
@@ -202,6 +205,7 @@ export function hubDeviceStatusFromList(
 }
 
 export function hubDeviceStatusLabel(status: HubDeviceStatus): string {
+  if (USE_LOCAL_PRIVATE_MODE) return '免硬件运行'
   if (status === 'online') return '魔镜在线'
   if (status === 'offline') return '魔镜离线'
   return '未绑定'

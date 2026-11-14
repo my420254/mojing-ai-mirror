@@ -4,6 +4,7 @@ import SkinDiaryApi, {
   type SkinDiaryRespVO,
 } from '../../api/skin-diary'
 import { setPendingSkinDiaryHistoryRecord } from '../../utils/skin-diary-history-selection'
+import { getSafeWindowInfo } from '../../utils/window-metrics'
 
 const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六']
 
@@ -152,7 +153,7 @@ Page({
   onLoad() {
     const now = new Date()
     this.setData({
-      statusBarHeight: wx.getSystemInfoSync().statusBarHeight,
+      statusBarHeight: getSafeWindowInfo().statusBarHeight,
       currentYear: now.getFullYear(),
       currentMonth: now.getMonth() + 1,
       currentMonthLabel: monthLabel(now.getFullYear(), now.getMonth() + 1),

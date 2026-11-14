@@ -28,7 +28,8 @@ test('result arriving in the current round keeps its photo and analysis visible'
   // Fresh entry still defaults to the latest result; full history is not erased.
   assert.deepEqual(s.sliceHubCurrentRound(rows), [rows[2]])
   const next = [...rows, { role: 'hub_turn', msgKey: 'boundary' }, { role: 'user', msgKey: 'weather' }]
-  assert.deepEqual(s.sliceHubCurrentRound(next, 'photo'), [next[4]])
+  // 结果卡是可回看的产物，换题后也留在对话时间轴（参见 hub-turn-state.ts）。
+  assert.deepEqual(s.sliceHubCurrentRound(next, 'photo'), [rows[2], next[4]])
 })
 
 test('没有完成结果时不换题', () => {
@@ -149,7 +150,7 @@ test('结果结束后下一次发送进入 new_blank', () => {
   ]
   assert.equal(s.resolveHubRoundPhase(shifted), 'new_blank')
   const window = s.sliceHubCurrentRound(shifted)
-  assert.deepEqual(window.map((m) => m.msgKey), ['u2', 'a2'])
+  assert.deepEqual(window.map((m) => m.msgKey), ['hub-result-skin-diary-d1', 'u2', 'a2'])
 })
 
 test('结果后的普通发送开启新轮，结构化卡片操作可留在原上下文', () => {
@@ -191,9 +192,9 @@ test('结果轮首屏只露出最后一张结果卡，不带回更早问答', ()
   assert.equal(s.resolveHubRoundPhase(messages), 'result_closed')
   assert.equal(s.naturalHubWindowStartIndex(messages), 4)
   const window = s.sliceHubCurrentRound(messages)
-  assert.deepEqual(window.map((m) => m.msgKey), ['r-diary'])
+  assert.deepEqual(window.map((m) => m.msgKey), ['r-report', 'r-diary'])
   const staleSticky = s.sliceHubCurrentRound(messages, 'u1')
-  assert.deepEqual(staleSticky.map((m) => m.msgKey), ['r-diary'])
+  assert.deepEqual(staleSticky.map((m) => m.msgKey), ['r-report', 'r-diary'])
 })
 
 test('查看历史时仍保留最多三条快捷建议', () => {

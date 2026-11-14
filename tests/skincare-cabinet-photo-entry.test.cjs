@@ -98,6 +98,7 @@ test('资料返回前保持进度页，完成后仅展示确认页；用户点�
   assert.equal(page.data.stage, 'recognizing')
   await page.onSave()
   assert.deepEqual(calls, [])
+  for (let i = 0; i < 20 && typeof finish !== 'function'; i++) await new Promise(r => setTimeout(r, 0))
   finish({ code: 0, data: product })
   await pending
   assert.equal(page.data.stage, 'review')
@@ -124,6 +125,7 @@ test('返回或切换账号后，识别结果不会进入当前确认页', async
     page.setData({ image: 'wxfile://photo.jpg' })
     const pending = page.recognize()
     if (action === 'unload') page.onUnload(); else setAccount('account-b')
+    for (let i = 0; i < 20 && typeof finish !== 'function'; i++) await new Promise(r => setTimeout(r, 0))
     finish({ code: 0, data: product })
     await pending
     assert.equal(page.data.stage, 'recognizing')
@@ -185,6 +187,7 @@ test('离开识别页后首页显示进度圆点，点进去回到识别中或�
   assert.equal(home.page.data.photoEntryStage, 'recognizing')
   home.page.onCameraTap()
   assert.equal(home.navigations[0], `/pages/skincare-cabinet/product-entry/index?image=${encodeURIComponent(photoEntry.getPhotoEntrySession().image)}`)
+  for (let i = 0; i < 20 && typeof finish !== 'function'; i++) await new Promise(r => setTimeout(r, 0))
   finish({ code: 0, data: product })
   await pending
   assert.equal(photoEntry.getPhotoEntrySession().stage, 'review')

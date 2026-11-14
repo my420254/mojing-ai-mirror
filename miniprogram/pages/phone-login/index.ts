@@ -1,6 +1,7 @@
 import authApi from '../../api/auth'
 import { getBindStatusForEntry } from '../../utils/device-binding'
 import { trackPageAction } from '../../utils/behavior-tracker'
+import { getSafeWindowInfo } from '../../utils/window-metrics'
 
 Page({
   data: {
@@ -18,7 +19,7 @@ Page({
   _timer: null as number | null,
 
   onLoad(options: Record<string, string | undefined>) {
-    const statusBarHeight = wx.getSystemInfoSync().statusBarHeight || 44
+    const statusBarHeight = getSafeWindowInfo().statusBarHeight || 44
     const fromProfile = options.from === 'profile'
     const fromChat = options.from === 'chat'
     const fromOnboard = options.from === 'onboard'
@@ -140,6 +141,12 @@ Page({
     }
 
     wx.showLoading({ title: '激活中...', mask: true })
+    let loadingVisible = true
+    const dismissLoading = () => {
+      if (!loadingVisible) return
+      loadingVisible = false
+      wx.hideLoading()
+    }
 
     try {
       const res = await authApi.mojing.loginBySms(
@@ -150,6 +157,8 @@ Page({
           showError: false,
         },
       )
+      // Hide loading before any showToast so WeChat HUD showLoading/hideLoading stay paired.
+      dismissLoading()
 
       if (res.code === 0 && res.data?.accessToken) {
         trackPageAction(this, 'auth.login_success', { value: 'sms_code' })
@@ -164,10 +173,11 @@ Page({
         })
       }
     } catch (e) {
+      dismissLoading()
       console.error('[phone-login] loginBySms', e)
       wx.showToast({ title: '登录失败，请稍后重试', icon: 'none' })
     } finally {
-      wx.hideLoading()
+      dismissLoading()
     }
   },
 })

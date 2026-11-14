@@ -1,11 +1,11 @@
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
+const path = require('node:path')
 const test = require('node:test')
 const ts = require('typescript')
 
-function loadChatApi() {
-  const filename = require.resolve('../miniprogram/api/chat.ts')
-  const source = fs.readFileSync(filename, 'utf8')
+function transpileTsFile(filePath, mocks = {}) {
+  const source = fs.readFileSync(filePath, 'utf8')
   const output = ts.transpileModule(source, {
     compilerOptions: {
       esModuleInterop: true,
@@ -13,17 +13,51 @@ function loadChatApi() {
       target: ts.ScriptTarget.ES2020,
     },
   }).outputText
+  const localRequire = (id) => {
+    if (mocks[id]) return mocks[id]
+    if (id.startsWith('.')) {
+      const resolved = path.resolve(path.dirname(filePath), id)
+      const tsPath = resolved.endsWith('.ts') ? resolved : `${resolved}.ts`
+      if (fs.existsSync(tsPath)) {
+        return transpileTsFile(tsPath, mocks)
+      }
+    }
+    return require(id)
+  }
+  const mod = { exports: {} }
+  new Function('require', 'module', 'exports', output)(localRequire, mod, mod.exports)
+  return mod.exports
+}
+
+function loadChatApi(overrides = {}) {
+  const filename = require.resolve('../miniprogram/api/chat.ts')
   const request = Object.assign(() => Promise.resolve({}), {
     HTTP_API_PATH: '/api',
     HTTP_BASE_URL: 'https://example.test',
     PLATFORM_HEADER: 'X-Platform',
     TERMINAL_WECHAT_MINI_PROGRAM: 'wechat_mini_program',
-    getAccessToken: () => 'token',
+    getAccessToken: overrides.getAccessToken || (() => 'token'),
     getNgrokInterstitialBypassHeaders: () => ({}),
     getTenantId: () => '1',
-    refreshAccessTokenForRequest: async () => false,
+    normalizeBearer: (token) => {
+      const trimmed = String(token || '').trim()
+      if (!trimmed) return ''
+      return trimmed.startsWith('Bearer ') ? trimmed : `Bearer ${trimmed}`
+    },
+    refreshAccessTokenForRequest: overrides.refreshAccessTokenForRequest || (async () => false),
+    resolveRequestUrl: (url) => {
+      const raw = String(url || '')
+      if (/^https?:\/\//i.test(raw)) return raw
+      const normalizedPath = raw.startsWith('/') ? raw : `/${raw}`
+      return `https://example.test/api${normalizedPath}`
+    },
+    shouldRefreshAccessToken: (code) => code === 401 || code === 61,
   })
   const mocks = {
+    '../config/api': {
+      USE_LOCAL_PRIVATE_MODE: false,
+      LOCAL_AGENT_INGRESS_URL: 'http://127.0.0.1:8003/agent/ingress',
+    },
     '../utils/request': { __esModule: true, default: request, ...request },
     '../utils/sse-diagnostics': {
       sseDiag: {
@@ -35,10 +69,7 @@ function loadChatApi() {
       uploadLocalFileToApi: async () => ({}),
     },
   }
-  const localRequire = (id) => mocks[id] || require(id)
-  const mod = { exports: {} }
-  new Function('require', 'module', 'exports', output)(localRequire, mod, mod.exports)
-  return mod.exports
+  return transpileTsFile(filename, mocks)
 }
 
 function bytes(text) {
@@ -106,6 +137,112 @@ test('chunked WeChat response is not replayed from success.res.data', async () =
 
   assert.deepEqual(received, ['只应出现一次'])
   assert.equal(done, 1)
+  delete global.wx
+})
+
+test('sendMessageStream sends HTTP request immediately without waiting for slow wx.getLocation', async () => {
+  const { ChatApi } = loadChatApi()
+  let requestSent = false
+  let locationRequested = false
+  let requestOptions
+  let chunkHandler
+
+  global.wx = {
+    getLocation() {
+      locationRequested = true
+      // Intentionally never calls success/fail during this request.
+    },
+    request(options) {
+      requestSent = true
+      requestOptions = options
+      return {
+        abort() {},
+        onChunkReceived(handler) {
+          chunkHandler = handler
+        },
+      }
+    },
+  }
+
+  const raw = event('chunk', '立即发出') + event('done')
+  const pending = ChatApi.sendMessageStream(
+    { sessionId: 'session-1', messageType: 'text', content: 'hello' },
+    { onData() {}, onDone() {} },
+  )
+
+  assert.equal(locationRequested, true)
+  assert.equal(requestSent, true)
+  chunkHandler({ data: bytes(raw) })
+  requestOptions.success({ statusCode: 200, data: bytes(raw) })
+  await pending
+  delete global.wx
+})
+
+test('SSE handles CRLF frames, keepalive comments, split UTF-8 multi-byte emoji chunks, and partial tail', async () => {
+  const { ChatApi, parseAndEmitSse, createUtf8StreamDecoder } = loadChatApi()
+  const received = []
+  let done = 0
+  const crlfWithComments =
+    ': heartbeat\r\n' +
+    'retry: 3000\r\n\r\n' +
+    'event: chunk\r\n' +
+    'data: {"type":"chunk","data":{"text":"你好🙂"}}\r\n\r\n' +
+    'data: partial-without-terminator'
+
+  const tail = parseAndEmitSse(crlfWithComments, (chunk) => received.push(chunk), () => {
+    done += 1
+  })
+  assert.deepEqual(received, ['你好🙂'])
+  assert.equal(done, 0)
+  assert.equal(tail, 'data: partial-without-terminator')
+
+  // Split a 4-byte emoji mid-sequence across chunk callbacks
+  const utf8 = createUtf8StreamDecoder()
+  const encoded = Buffer.from('肌肤✨', 'utf8')
+  const partA = encoded.subarray(0, 7)
+  const partB = encoded.subarray(7)
+  assert.equal(utf8.decode(partA, false) + utf8.decode(partB, true), '肌肤✨')
+
+  // Verify token refresh retries with updated Authorization header on 401
+  let currentToken = 'stale-token'
+  const headersSeen = []
+  const refreshedApi = loadChatApi({
+    getAccessToken: () => currentToken,
+    refreshAccessTokenForRequest: async () => {
+      currentToken = 'fresh-token'
+      return true
+    },
+  })
+  const streamed = []
+  let attempts = 0
+  global.wx = {
+    request(options) {
+      attempts += 1
+      headersSeen.push(options.header.Authorization)
+      const task = {
+        abort() {},
+        onChunkReceived(cb) {
+          this._onChunk = cb
+        },
+      }
+      queueMicrotask(() => {
+        if (attempts === 1) {
+          options.success({ statusCode: 401, data: bytes('') })
+        } else {
+          const payload = bytes(event('chunk', '重连成功') + event('done'))
+          task._onChunk({ data: payload })
+          options.success({ statusCode: 200, data: payload })
+        }
+      })
+      return task
+    },
+  }
+  await refreshedApi.ChatApi.sendMessageStream(
+    { sessionId: 's1', messageType: 'text', content: 'hi', userLocation: null },
+    { onData: (c) => streamed.push(c) },
+  )
+  assert.deepEqual(headersSeen, ['Bearer stale-token', 'Bearer fresh-token'])
+  assert.deepEqual(streamed, ['重连成功'])
   delete global.wx
 })
 

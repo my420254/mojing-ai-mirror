@@ -57,10 +57,6 @@ function writeStoredProgress(storageKey: string, progress: number): void {
   }
 }
 
-export function getDeepReportDisplayStorageKey(identity: DeepReportDisplayIdentity): string {
-  return getGenerationProgressDisplayStorageKey('deep-report', identity)
-}
-
 export function getGenerationProgressDisplayStorageKey(
   kind: GenerationProgressDisplayKind,
   identity: DeepReportDisplayIdentity,

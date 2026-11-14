@@ -1,7 +1,5 @@
 /** 肌肤页与底部导航的选中态、可见性及返回来源管理。 */
 const RETURN_TAB_ROUTE_STORAGE_KEY = 'skin_diary_return_tab_route'
-const TAB_BAR_SYNC_DELAY_MS = 120
-const tabBarSyncTimers = new WeakMap<object, number>()
 
 export const DEFAULT_SKIN_DIARY_RETURN_TAB_ROUTE = '/pages/chat-detail/index'
 
@@ -15,7 +13,7 @@ const RETURN_TAB_ROUTE_BY_KEY: Partial<Record<TabBarRouteKey, string>> = {
 export type TabBarRouteKey = 'chat' | 'profile' | 'wiki' | 'cabinet' | 'skindiary'
 
 /** 从页面 route 推断 TabBarRouteKey */
-export function tabBarRouteFromPageRoute(route: string): TabBarRouteKey {
+function tabBarRouteFromPageRoute(route: string): TabBarRouteKey {
   const r = route || ''
   if (r.startsWith('pages/skin-diary/')) return 'skindiary'
   if (r.startsWith('pages/profile/')) return 'profile'
@@ -55,17 +53,7 @@ export function consumeSkinDiaryReturnTabRoute(): string {
   return returnRoute
 }
 
-/** 中枢四入口固定槽位：Agent / 肌肤 / 护肤 / 我的 */
-export function tabBarMeta() {
-  return {
-    profileTabIndex: 3,
-    cabinetTabIndex: 2,
-    tabBarClassExtra: 'tab-bar--wide',
-    maxIdx: 3,
-  }
-}
-
-export function computeTabBarSelected(
+function computeTabBarSelected(
   route: TabBarRouteKey,
 ): number {
   if (route === 'skindiary') return 1
@@ -75,23 +63,18 @@ export function computeTabBarSelected(
   return 0
 }
 
-/** Tab 页 onShow 调用：同步可见性与选中下标 */
+/** Tab 页 onShow 调用：零延迟同步可见性与选中下标，确保切 Tab 即时顺滑无闪烁 */
 export function syncCustomTabBarForPage(
   page: WechatMiniprogram.Page.Instance<WechatMiniprogram.IAnyObject, WechatMiniprogram.IAnyObject>,
   route: TabBarRouteKey,
 ): void {
-  const key = page as unknown as object
-  const oldTimer = tabBarSyncTimers.get(key)
-  if (oldTimer) clearTimeout(oldTimer)
-  const timer = setTimeout(() => {
-    tabBarSyncTimers.delete(key)
-    if (typeof wx.nextTick === 'function') {
-      wx.nextTick(() => syncCustomTabBarForPageNow(page, route))
-      return
-    }
-    syncCustomTabBarForPageNow(page, route)
-  }, TAB_BAR_SYNC_DELAY_MS) as unknown as number
-  tabBarSyncTimers.set(key, timer)
+  // 1. 立即同步当前活跃的 tabBar 实例（0延迟）
+  syncCustomTabBarForPageNow(page, route)
+
+  // 2. 兜底在微任务中再次同步（防止冷启动或首次挂载未完成情况）
+  if (typeof wx.nextTick === 'function') {
+    wx.nextTick(() => syncCustomTabBarForPageNow(page, route))
+  }
 }
 
 function syncCustomTabBarForPageNow(
@@ -113,13 +96,10 @@ function syncCustomTabBarForPageNow(
  * 从栈里找到仍持有 getTabBar 的 Tab 页并强制显示。
  */
 export function ensureCustomTabBarVisible(): void {
-  setTimeout(() => {
-    if (typeof wx.nextTick === 'function') {
-      wx.nextTick(() => ensureCustomTabBarVisibleNow())
-      return
-    }
-    ensureCustomTabBarVisibleNow()
-  }, TAB_BAR_SYNC_DELAY_MS)
+  ensureCustomTabBarVisibleNow()
+  if (typeof wx.nextTick === 'function') {
+    wx.nextTick(() => ensureCustomTabBarVisibleNow())
+  }
 }
 
 function ensureCustomTabBarVisibleNow(): void {

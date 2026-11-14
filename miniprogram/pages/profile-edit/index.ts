@@ -4,13 +4,12 @@ import {
 } from '../../api/member-user'
 import { getAccessToken } from '../../utils/request'
 import { getStoredUserDisplayName, mergeStoredUserProfile, USER_INFO_STORAGE_KEY } from '../../utils/user-info'
+import { getSafeWindowInfo } from '../../utils/window-metrics'
+import { compressImageToTarget } from '../../utils/image-compress'
 
 const BIRTHDAY_STORAGE_KEY = 'profileBirthday'
 const PROFILE_EDIT_CHEVRON_SRC = '/assets/images/profile_menu_chevron.svg'
 const PROFILE_EDIT_ICON_SRC = '/assets/images/device_manage_edit_sm.svg'
-
-const MAX_AVATAR_UPLOAD_BYTES = 500 * 1024
-const AVATAR_COMPRESS_QUALITIES: readonly number[] = [80, 65, 50, 35]
 
 function isoToSlash(iso: string): string {
   return iso.replace(/-/g, '/')
@@ -30,42 +29,8 @@ function todayIso(): string {
   return `${y}-${m}-${day}`
 }
 
-function getLocalFileSizeBytes(filePath: string): Promise<number> {
-  return new Promise((resolve) => {
-    try {
-      wx.getFileSystemManager().getFileInfo({
-        filePath,
-        success: (r) => resolve(typeof r.size === 'number' ? r.size : 0),
-        fail: () => resolve(0),
-      })
-    } catch {
-      resolve(0)
-    }
-  })
-}
-
-function compressImageOnce(src: string, quality: number): Promise<string> {
-  return new Promise((resolve) => {
-    wx.compressImage({
-      src,
-      quality,
-      success: (res) => resolve(res.tempFilePath || src),
-      fail: () => resolve(src),
-    })
-  })
-}
-
 async function compressAvatarForUpload(src: string): Promise<string> {
-  let path = src
-  for (let i = 0; i < AVATAR_COMPRESS_QUALITIES.length; i++) {
-    const q = AVATAR_COMPRESS_QUALITIES[i]
-    path = await compressImageOnce(path, q)
-    const bytes = await getLocalFileSizeBytes(path)
-    if (bytes === 0 || bytes <= MAX_AVATAR_UPLOAD_BYTES) {
-      break
-    }
-  }
-  return path
+  return compressImageToTarget(src)
 }
 
 function isRemoteAvatar(value: string | undefined): value is string {
@@ -102,7 +67,7 @@ Page({
   },
 
   onLoad() {
-    const win = wx.getSystemInfoSync()
+    const win = getSafeWindowInfo()
     let birthday = '1990-01-08'
     try {
       const saved = wx.getStorageSync(BIRTHDAY_STORAGE_KEY) as string | undefined

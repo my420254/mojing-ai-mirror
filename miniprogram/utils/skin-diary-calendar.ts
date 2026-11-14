@@ -1,3 +1,4 @@
+import dayjs = require('dayjs')
 import type { HistoryListItem } from '../api/skin-diary'
 import {
   collapseSkinDiaryRecordsByDate,
@@ -33,57 +34,30 @@ export interface SkinDiaryCalendarHistoryProgress {
 
 export type SkinDiaryRecordNavigationDirection = 'previous' | 'next'
 
-interface ParsedDateKey {
-  year: number
-  month: number
-  day: number
+function parseStrictDateKey(value: string): dayjs.Dayjs | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null
+  const parsed = dayjs(value)
+  return parsed.isValid() && parsed.format('YYYY-MM-DD') === value ? parsed : null
 }
 
-function pad2(value: number): string {
-  return String(value).padStart(2, '0')
-}
-
-function parseDateKey(value: string): ParsedDateKey | null {
-  const matched = value.match(/^(\d{4})-(\d{2})-(\d{2})$/)
-  if (!matched) return null
-  const year = Number(matched[1])
-  const month = Number(matched[2])
-  const day = Number(matched[3])
-  const date = new Date(year, month - 1, day)
-  if (
-    date.getFullYear() !== year
-    || date.getMonth() !== month - 1
-    || date.getDate() !== day
-  ) {
-    return null
-  }
-  return { year, month, day }
-}
-
-function parseMonthKey(value: string): { year: number; month: number } | null {
-  const matched = value.match(/^(\d{4})-(\d{2})$/)
-  if (!matched) return null
-  const year = Number(matched[1])
-  const month = Number(matched[2])
-  if (month < 1 || month > 12) return null
-  return { year, month }
+function parseMonthKey(value: string): dayjs.Dayjs | null {
+  if (!/^\d{4}-\d{2}$/.test(value)) return null
+  const parsed = dayjs(`${value}-01`)
+  return parsed.isValid() && parsed.format('YYYY-MM') === value ? parsed : null
 }
 
 export function calendarMonthKey(diaryDate: string): string {
-  const parsed = parseDateKey(diaryDate)
-  return parsed ? `${parsed.year}-${pad2(parsed.month)}` : ''
+  return parseStrictDateKey(diaryDate)?.format('YYYY-MM') ?? ''
 }
 
 export function calendarMonthLabel(monthKey: string): string {
-  const parsed = parseMonthKey(monthKey)
-  return parsed ? `${parsed.year}年${parsed.month}月` : ''
+  return parseMonthKey(monthKey)?.format('YYYY年M月') ?? ''
 }
 
 export function shiftCalendarMonth(monthKey: string, delta: number): string {
-  const parsed = parseMonthKey(monthKey)
-  if (!parsed || !Number.isInteger(delta)) return monthKey
-  const shifted = new Date(parsed.year, parsed.month - 1 + delta, 1)
-  return `${shifted.getFullYear()}-${pad2(shifted.getMonth() + 1)}`
+  const firstDay = parseMonthKey(monthKey)
+  if (!firstDay || !Number.isInteger(delta)) return monthKey
+  return firstDay.add(delta, 'month').format('YYYY-MM')
 }
 
 export function compareDiaryDates(left: string, right: string): number {
@@ -186,12 +160,11 @@ export function buildSkinDiaryCalendarMonthDays(
   todayDate: string,
   recordsByDate: Record<string, HistoryListItem>,
 ): SkinDiaryCalendarDay[] {
-  const parsed = parseMonthKey(monthKey)
-  if (!parsed) return []
+  const firstDay = parseMonthKey(monthKey)
+  if (!firstDay) return []
 
-  const firstDay = new Date(parsed.year, parsed.month - 1, 1)
-  const numberOfDays = new Date(parsed.year, parsed.month, 0).getDate()
-  const leadingPlaceholders = firstDay.getDay()
+  const numberOfDays = firstDay.daysInMonth()
+  const leadingPlaceholders = firstDay.day()
   const usedCells = leadingPlaceholders + numberOfDays
   const totalCells = Math.ceil(usedCells / 7) * 7
   const days: SkinDiaryCalendarDay[] = []
@@ -213,7 +186,7 @@ export function buildSkinDiaryCalendarMonthDays(
       continue
     }
 
-    const date = `${parsed.year}-${pad2(parsed.month)}-${pad2(dateNumber)}`
+    const date = firstDay.date(dateNumber).format('YYYY-MM-DD')
     const isFuture = compareDiaryDates(date, todayDate) > 0
     days.push({
       key: date,

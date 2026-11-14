@@ -21,7 +21,7 @@ Page({
   },
 
   onLoad(options) {
-    const sys = wx.getSystemInfoSync()
+    const sys = typeof wx.getWindowInfo === 'function' ? wx.getWindowInfo() : wx.getSystemInfoSync()
     this.setData({ statusBarHeight: sys.statusBarHeight || 0 })
 
     const reportId = (options && options.reportId) || ''

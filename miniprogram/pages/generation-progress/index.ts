@@ -25,6 +25,7 @@ import {
   localizeGenerationProgressStatus,
   localizeGenerationProgressTitle,
 } from '../../utils/generation-progress-card'
+import { getSafeWindowInfo } from '../../utils/window-metrics'
 
 type GenerationKind = 'deep-report' | 'skin-diary'
 type GenerationStatus = 'progress' | 'done'
@@ -350,7 +351,7 @@ Page({
   } as PageData,
 
   onLoad(options: Record<string, string | undefined>) {
-    const sys = wx.getSystemInfoSync()
+    const sys = getSafeWindowInfo()
     const kind = normalizeKind(options.kind)
     const status = normalizeStatus(options.status)
     this._isPageActive = true

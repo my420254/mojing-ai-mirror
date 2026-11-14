@@ -16,6 +16,7 @@ import {
 import {
   takePendingSkinDiaryHistoryRecord,
 } from '../../utils/skin-diary-history-selection'
+import { getSafeWindowInfo } from '../../utils/window-metrics'
 
 const STATE_CONFIG = {
   concern: {
@@ -280,7 +281,7 @@ Page({
   } as PageData,
 
   onLoad(options) {
-    const sys = wx.getSystemInfoSync()
+    const sys = getSafeWindowInfo()
     const statusBarHeight = sys.statusBarHeight
     const navBarHeight = Math.round((88 * sys.windowWidth) / 750)
     const historyRecordId = String(options?.historyRecordId ?? '')

@@ -112,18 +112,10 @@ function commandDeviceId(commandId: string): string {
 // Request VO（与后端 Java 字段名一致）
 // ---------------------------------------------------------------------------
 
-export interface DeviceControlReq {
-  deviceId: number
-  command: string
-  params?: Record<string, unknown>
-}
-
 export interface VolumeControlReq {
   deviceId: number
   /** 音量百分比 0–100（/volume/set） */
   percentage?: number
-  /** 调整步长 1–100（/volume/up、/volume/down），默认由调用方传，旧前端默认 10 */
-  step?: number
 }
 
 export interface CapturePhotoReq {
@@ -136,18 +128,8 @@ export interface LightControlReq {
   deviceId: number
   /** /light/color-temp */
   colorTempMode?: string
-  /** /light/preset */
-  presetMode?: string
   /** /light/brightness/set */
   brightness?: number
-  /** /light/brightness/up|down */
-  step?: number
-}
-
-export interface TestDeviceControlReq {
-  deviceCode: string
-  command: string
-  params?: Record<string, unknown>
 }
 
 // ---------------------------------------------------------------------------
@@ -443,21 +425,6 @@ export const DeviceApi = {
     }).then(normalizeDeviceStatusResponse)
   },
 
-  /** POST /mojing/devices/{deviceId}/commands */
-  controlDevice(data: DeviceControlReq, custom?: Partial<RequestCustom>) {
-    return createDeviceCommand(data.deviceId, data.command, data.params || {}, custom)
-  },
-
-  /** POST /device/volume/up */
-  volumeUp(data: VolumeControlReq, custom?: Partial<RequestCustom>) {
-    return createDeviceCommand(data.deviceId, 'volume_up', { step: data.step ?? 10 }, { showLoading: false, showSuccess: false, ...custom })
-  },
-
-  /** POST /device/volume/down */
-  volumeDown(data: VolumeControlReq, custom?: Partial<RequestCustom>) {
-    return createDeviceCommand(data.deviceId, 'volume_down', { step: data.step ?? 10 }, { showLoading: false, showSuccess: false, ...custom })
-  },
-
   /** POST /device/volume/set */
   volumeSet(data: VolumeControlReq, custom?: Partial<RequestCustom>) {
     return createDeviceCommand(data.deviceId, 'volume_set', { percentage: data.percentage }, { showLoading: false, showSuccess: false, ...custom })
@@ -476,44 +443,9 @@ export const DeviceApi = {
     return createDeviceCommand(data.deviceId, 'light_color_temp', { mode: data.colorTempMode }, { showLoading: false, showSuccess: false, ...custom })
   },
 
-  /** POST /device/light/brightness/up */
-  lightBrightnessUp(data: LightControlReq, custom?: Partial<RequestCustom>) {
-    return createDeviceCommand(data.deviceId, 'light_brightness_up', { step: data.step ?? 10 }, { showLoading: false, showSuccess: false, ...custom })
-  },
-
-  /** POST /device/light/brightness/down */
-  lightBrightnessDown(data: LightControlReq, custom?: Partial<RequestCustom>) {
-    return createDeviceCommand(data.deviceId, 'light_brightness_down', { step: data.step ?? 10 }, { showLoading: false, showSuccess: false, ...custom })
-  },
-
   /** POST /device/light/brightness/set */
   lightBrightnessSet(data: LightControlReq, custom?: Partial<RequestCustom>) {
     return createDeviceCommand(data.deviceId, 'light_brightness_set', { percentage: data.brightness }, { showLoading: false, showSuccess: false, ...custom })
-  },
-
-  /** POST /device/light/preset */
-  lightPresetMode(data: LightControlReq, custom?: Partial<RequestCustom>) {
-    return createDeviceCommand(data.deviceId, 'light_preset_mode', { mode: data.presetMode }, { showLoading: false, showSuccess: false, ...custom })
-  },
-
-  /** POST /device/test/control — @PermitAll，按 deviceCode */
-  testControlDevice(data: TestDeviceControlReq, custom?: Partial<RequestCustom>) {
-    return request<boolean>({
-      url: '/device/test/control',
-      method: 'POST',
-      data: { ...data },
-      custom: { showLoading: false, showError: true, ...custom },
-    })
-  },
-
-  /** GET /device/test/status?deviceId= — @PermitAll */
-  testGetDeviceStatus(deviceId: number, custom?: Partial<RequestCustom>) {
-    return request<DeviceStatusData | null>({
-      url: '/device/test/status',
-      method: 'GET',
-      params: { deviceId },
-      custom: { showLoading: false, ...custom },
-    })
   },
 
   /** GET /device/command/status?commandId= */

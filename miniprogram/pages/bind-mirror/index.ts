@@ -5,6 +5,7 @@ import {
   savePairingFlowContext,
   updatePairingFlowContext,
 } from '../../utils/bind-flow-state'
+import { getSafeWindowInfo } from '../../utils/window-metrics'
 
 const DEVICE_AP_IP = '192.168.10.1'
 const DEVICE_TCP_PORT = 9999
@@ -120,7 +121,7 @@ Page({
   onLoad() {
     bindMirrorLeavingToWifiSetup = false
     this.setData({
-      statusBarHeight: wx.getSystemInfoSync().statusBarHeight || 44,
+      statusBarHeight: getSafeWindowInfo().statusBarHeight || 44,
     })
     const existing = loadPairingFlowContext()
     if (isUsablePairing(existing)) {

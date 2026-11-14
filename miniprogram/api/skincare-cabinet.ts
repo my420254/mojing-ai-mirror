@@ -154,10 +154,6 @@ type HotGoCategoryListDTO = {
   list?: CategoryRespVO[]
 }
 
-type HotGoProductCountDTO = {
-  count?: number
-}
-
 const PATCH_METHOD = 'PATCH' as WechatMiniprogram.RequestOption['method']
 
 /**
@@ -230,10 +226,11 @@ export function skincareDateToPickerValue(raw: unknown): string {
   return ''
 }
 
-/** WeChat 真机 image 不加载 http；空值和占位字符串不当成图片。 */
+/** WeChat 真机 image 不加载公网 http；保留本地调试 http://127.0.0.1 与 http://localhost，空值和占位字符串不当成图片。 */
 export function toHttpsImageUrl(value: unknown): string {
   const url = String(value ?? '').trim()
-  if (!url || /^(null|undefined)$/i.test(url)) return ''
+  if (!url || /^(null|undefined)$/i.test(url) || url.includes('unsplash.com')) return ''
+  if (/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\//i.test(url)) return url
   return url.replace(/^http:\/\//i, 'https://')
 }
 
@@ -435,17 +432,23 @@ export const SkincareCabinetApi = {
     }))
   },
 
-  /** GET /mojing/skincare-cabinet/products/count — 产品总数 */
-  getProductCount() {
-    return request<HotGoProductCountDTO>({
-      url: '/mojing/skincare-cabinet/products/count',
+  /** GET /mojing/skincare-cabinet/products/:id/official-price — 官方旗舰店参考价格 */
+  getOfficialPrice(productId: string) {
+    return request<{
+      productId: string
+      brand: string
+      productName: string
+      spec?: string
+      currency: string
+      referencePrice: string
+      priceRange: string
+      source: string
+      channels: Array<{ name: string; url: string; note: string }>
+    }>({
+      url: `/mojing/skincare-cabinet/products/${encodeURIComponent(productId)}/official-price`,
       method: 'GET',
-      custom: { showLoading: false, showError: false },
-      timeout: 30000,
-    }).then((resp) => ({
-      ...resp,
-      data: Number(resp.data?.count ?? 0) || 0,
-    }))
+      custom: { showLoading: true, loadingMsg: '查询官方价格', showError: true },
+    })
   },
 }
 

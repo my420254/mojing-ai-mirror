@@ -1,6 +1,7 @@
 import authApi from '../../../api/auth'
 import { getMemberUserInfo } from '../../../api/member-user'
 import { getAccessToken } from '../../../utils/request'
+import { getSafeWindowInfo } from '../../../utils/window-metrics'
 
 function rebindErrorMessage(msg?: string): string {
   const text = (msg || '').trim()
@@ -27,7 +28,7 @@ Page({
   _timer: null as number | null,
 
   onLoad() {
-    const statusBarHeight = wx.getSystemInfoSync().statusBarHeight || 0
+    const statusBarHeight = getSafeWindowInfo().statusBarHeight || 0
     this.setData({ statusBarHeight })
     if (!getAccessToken()) {
       wx.showToast({ title: '请先登录', icon: 'none' })

@@ -1,4 +1,5 @@
 import { isDismissedTaskCard, dismissTaskCard } from '../../utils/hub-task-dismissal'
+import { compressImageToTarget } from '../../utils/image-compress'
 import { historyDayStart, previousHistoryDay, historyWindow } from '../../utils/hub-history-window'
 import { applyHubResultCacheTimes, readHubResultCache, writeHubResultCache } from '../../utils/hub-result-cache'
 import { FIGMA_FAIRY_AVATAR } from '../../constants/figma-assets'
@@ -39,23 +40,75 @@ import SkinDiaryApi, {
 import SkinAnalysisApi from '../../api/skin-analysis'
 import TaskApi, { type MojingTask } from '../../api/task'
 import { mapDeviceListToSheetItems } from '../../utils/device-display-names'
-import { setGenieLastReadMessageId } from '../../utils/genie-read-state'
 import { getStoredUserDisplayName, getStoredUserId, substituteUserPlaceholders } from '../../utils/user-info'
 import { getAccessToken, isLikelyNetworkFailure, toastNetworkUnavailable, isDeviceOfflineNetworkType } from '../../utils/request'
+import { USE_LOCAL_PRIVATE_MODE } from '../../config/api'
+import { getSafeWindowInfo } from '../../utils/window-metrics'
 import { loadHubBootstrap } from '../../utils/hub-entry-bootstrap'
 import {
   hardwareDialogueHandoffMsgKey,
   isHardwareDialogueHandoffMsgKey,
   type HardwareDialogueHandoff,
 } from '../../utils/hardware-dialogue-handoff'
-import { HARDWARE_SEGMENT_KEY_PREFIX, formatHardwareSegmentTime, hardwareSegmentHistoryView, isHardwarePresentationMessage } from '../../utils/hardware-dialogue-segments'
+import { isHardwarePresentationMessage } from '../../utils/hardware-dialogue-segments'
+import {
+  adoptHardwareSegments,
+  beginHardwarePageConversation,
+  collapseHardwareForAppHide,
+  composeHardwareMessages,
+  fetchHardwareDialogueHistory,
+  fetchHardwareSegmentsPage,
+  handleHardwareMessageChunk,
+  hardwareHistoryDayMessages,
+  hardwareHistoryViewForHost,
+  loadHardwareSegment,
+  loadMoreHardwareSegments,
+  loadMoreInHardwareSegment,
+  markHardwareIngressSettled,
+  refreshHardwareMessagesInGenie,
+  resetHardwarePeriods,
+  retainHardwareLiveTurn,
+  toggleHardwareSegment,
+  type HardwareHistoryFetchResult,
+  type MessageChunkEvent,
+  type PendingHardwareTurn,
+} from './controllers/hardware-dialogue-controller'
 import { presentChatPhotos } from '../../utils/chat-photo-presentation'
 import {
   SkincareCabinetApi,
   SKINCARE_CABINET_FOCUS_RETURN_ROUTE_STORAGE_KEY,
   SKINCARE_PRODUCT_LIST_FOCUS_ID_STORAGE_KEY,
 } from '../../api/skincare-cabinet'
-import { isEstablishedHubUser, resolvePreparation } from '../../utils/hub-preparation'
+import {
+  collapseHubPreparation,
+  handleHubPreparationPrimary,
+  navigateToPreparationProduct,
+  refreshHubPreparation,
+  toggleHubPreparation,
+} from './controllers/hub-preparation-controller'
+import {
+  buildPreviewLayoutStyles,
+  closeImagePreview,
+  handleChatPhotoLoad,
+  handlePreviewImageLoad,
+  openImagePreview,
+  toggleChatPhoto,
+} from './controllers/image-preview-controller'
+import {
+  beginVoiceTouch,
+  endVoiceTouch,
+  handleRecorderStop,
+} from './controllers/voice-recorder-controller'
+import {
+  applyComposerKeyboardHeight,
+  clearComposerKeyboardGeometry,
+  handleComposerInputFocus,
+  isComposerKeyboardSettling,
+  MSG_LIST_TAIL_GAP_BASE_PX,
+  resetComposerKeyboardInset,
+  restoreComposerRestViewport,
+  snapshotComposerRestViewport,
+} from './controllers/composer-keyboard-controller'
 import {
   HUB_DAILY_GREETING,
   HUB_DAILY_GREETING_MSG_KEY,
@@ -148,7 +201,6 @@ import {
 } from '../../utils/deferred-message-sync'
 import {
   createLatestRequestGuard,
-  historyContainsPendingTurn,
 } from '../../utils/hardware-dialogue-refresh'
 import {
   createDeferredTaskSync,
@@ -177,41 +229,6 @@ import { externalTaskProgressCeiling, externalTaskProgressChaseStep, externalTas
 
 /** Agent first-token 内部控制标记：历史遗留数据可能带此前缀，展示前必须剥离 */
 const FIRST_TOKEN_CONTEXT_PREFIX = '【已发送给用户的第一气泡，可以延续这条消息继续输出】'
-
-/** 硬件对话流式增量事件（来自 Centrifuge messages.chunk） */
-interface MessageChunkEvent {
-  sessionId: string
-  messageId?: string
-  text: string
-  userText?: string
-  final: boolean
-  persisted?: boolean
-  ingressId?: string
-  seq?: number
-}
-
-interface PendingHardwareTurn {
-  sessionId: string
-  messageId: string
-  ingressId: string
-  userText: string
-  assistantText: string
-  startedAt: number
-  previousTurnId?: string
-}
-
-interface HardwareHistoryFetchResult {
-  ok: boolean
-  sessionFound: boolean
-  sessionId: string
-  messages: ChatMessage[]
-  msgKeys: Set<string>
-  segments?: HardwareDialogueSegment[]
-  currentTurn?: ChatMessageVO[]
-  nextCursor?: string
-  hasMore?: boolean
-  serverNow?: string
-}
 import {
   buildCompletedProgressViewKeys,
   hasViewedCompletedProgress,
@@ -247,9 +264,6 @@ const PENDING_PREVIEW_GAP_PX = 0
 /** 列表与输入条之间不再人为减高度；此前 10px 会在底栏上方露出一条页面白底 */
 const MSG_LIST_STRIP_FUDGE_PX = 0
 
-/** 最新消息与输入区/键盘间距：用列表末尾占位 height 控制（非 .msg-list 底 padding 白条） */
-const MSG_LIST_TAIL_GAP_BASE_PX = 24
-const MSG_LIST_TAIL_GAP_KEYBOARD_EXTRA_PX = 22
 /** 底栏主体 66px（原稿 56px 上拉 10px）；输入框停在导航主体上方，外层再留稿面间距。 */
 const HUB_TAB_BAR_VISUAL_PX = 66
 /** Figma 36:1201 → 36:1208：输入框底到 Tab 顶约 3px。 */
@@ -260,12 +274,6 @@ const HUB_PREAMBLE_PX = 78
 const HUB_HARDWARE_HANDOFF_PX = 82
 const HUB_RETRY_ROW_PX = 40
 const HUB_SKELETON_ROW_PX = 28
-/** 键盘收起后，原生视口 / 输入栏坐标会滞后一帧；这期间不能把压缩高度写成静息基准。 */
-const COMPOSER_KEYBOARD_SETTLE_MS = 400
-function computeMsgListTailGapPx(keyboardBottomPx: number): number {
-  const kb = keyboardBottomPx || 0
-  return MSG_LIST_TAIL_GAP_BASE_PX + (kb > 0 ? MSG_LIST_TAIL_GAP_KEYBOARD_EXTRA_PX : 0)
-}
 
 function computeHubChromePx(data: {
   fromHub?: boolean
@@ -354,113 +362,10 @@ function computeMsgListHeights(
   return { msgListHeightPx, msgListBaseHeightPx: msgListHeightPx }
 }
 
-/** 过短视为误触，不进入上传 / STT */
-const VOICE_MIN_DURATION_MS = 500
-
-/**
- * 麦克风授权：已拒绝则弹窗引导 `wx.openSetting`；未请求过则 `wx.authorize`
- */
-function ensureRecordPermission(): Promise<boolean> {
-  return new Promise((resolve) => {
-    wx.getSetting({
-      success: (res) => {
-        const st = res.authSetting['scope.record']
-        if (st === true) {
-          resolve(true)
-          return
-        }
-        if (st === false) {
-          wx.showModal({
-            title: '需要麦克风权限',
-            content: '你此前拒绝了麦克风授权。使用语音输入需在设置中开启麦克风。',
-            confirmText: '去设置',
-            cancelText: '取消',
-            success: (m) => {
-              if (!m.confirm) {
-                resolve(false)
-                return
-              }
-              wx.openSetting({
-                success: (s) => resolve(s.authSetting['scope.record'] === true),
-                fail: () => resolve(false),
-              })
-            },
-          })
-          return
-        }
-        wx.authorize({
-          scope: 'scope.record',
-          success: () => resolve(true),
-          fail: () => {
-            wx.showModal({
-              title: '需要麦克风权限',
-              content: '使用语音输入需要麦克风权限，请在设置中开启。',
-              confirmText: '去设置',
-              cancelText: '取消',
-              success: (m) => {
-                if (!m.confirm) {
-                  resolve(false)
-                  return
-                }
-                wx.openSetting({
-                  success: (s) => resolve(s.authSetting['scope.record'] === true),
-                  fail: () => resolve(false),
-                })
-              },
-            })
-          },
-        })
-      },
-      fail: () => resolve(false),
-    })
-  })
-}
-
 /** 魔镜发图 upload 目标上限，超出则继续降 `wx.compressImage` 的 quality */
-const MAX_CHAT_IMAGE_UPLOAD_BYTES = 500 * 1024
-/** 优先 80，仍超限则逐级降质（仅对 JPG 等生效，见微信文档） */
-const CHAT_IMAGE_COMPRESS_QUALITIES: readonly number[] = [80, 65, 50, 35]
-
-function getLocalFileSizeBytes(filePath: string): Promise<number> {
-  return new Promise((resolve) => {
-    try {
-      wx.getFileSystemManager().getFileInfo({
-        filePath,
-        success: (r) => resolve(typeof r.size === 'number' ? r.size : 0),
-        fail: () => resolve(0),
-      })
-    } catch {
-      resolve(0)
-    }
-  })
-}
-
-function compressImageOnce(src: string, quality: number): Promise<string> {
-  return new Promise((resolve) => {
-    wx.compressImage({
-      src,
-      quality,
-      success: (res) => resolve(res.tempFilePath || src),
-      fail: () => resolve(src),
-    })
-  })
-}
-
-/**
- * `chooseMedia` 已用 compressed 后，再用 `compressImage` 压到约 80 质量；
- * 若仍大于 500KB，按 CHAT_IMAGE_COMPRESS_QUALITIES 继续降质，尽量控制上传体积。
- */
+/** 聊天图片上传优先压缩至 500KB 以内 */
 async function compressImageForChatUpload(src: string): Promise<string> {
-  let path = src
-  for (let i = 0; i < CHAT_IMAGE_COMPRESS_QUALITIES.length; i++) {
-    const q = CHAT_IMAGE_COMPRESS_QUALITIES[i]
-    path = await compressImageOnce(path, q)
-    const bytes = await getLocalFileSizeBytes(path)
-    if (bytes === 0 || bytes <= MAX_CHAT_IMAGE_UPLOAD_BYTES) {
-      break
-    }
-  }
-  return path
+  return compressImageToTarget(src)
 }
 
 /** 从上传接口 JSON 取出远端图片地址（禁止把本地路径写入 send） */
@@ -486,6 +391,9 @@ function assertSafeImageSendPayload(
   payload: Pick<ChatAgentMessageSendReqVO, 'content' | 'imageUrl'>,
   localTempPath: string,
 ): void {
+  if (USE_LOCAL_PRIVATE_MODE) {
+    return
+  }
   const imageUrl = String(payload.imageUrl || '').trim()
   const content = payload.content != null ? String(payload.content) : ''
 
@@ -546,6 +454,23 @@ function applyFirstAiWelcomeNickname(messages: ChatMessage[]): ChatMessage[] {
   const copy = messages.slice()
   copy[idx] = { ...m, content: next }
   return copy
+}
+
+function extractMediaAssetIdFromUrl(url?: string): string {
+  const value = String(url || '').trim()
+  if (!value) return ''
+  const match = value.match(/\/media\/assets\/([^/?#]+)/i)
+  return match ? match[1] : ''
+}
+
+function isOptimisticPhotoMatch(row: ChatMessage, vo: ChatMessageVO): boolean {
+  const voUrl = String(vo.imageUrl || '').trim()
+  if (!voUrl) return false
+  if (row.imageUrl === voUrl) return true
+  if (row.remoteImageUrl && row.remoteImageUrl === voUrl) return true
+  const rowAssetId = String(row.mediaAssetId || '').trim() || extractMediaAssetIdFromUrl(row.remoteImageUrl || row.imageUrl)
+  const voAssetId = extractMediaAssetIdFromUrl(voUrl)
+  return Boolean(rowAssetId && voAssetId && rowAssetId === voAssetId)
 }
 
 function resolveHistoryRowTimes(rows: ChatMessageVO[]): number[] {
@@ -696,8 +621,12 @@ interface ChatMessage {
   /** 换题开场：点击滚动到的上一轮消息 */
   scrollTargetMsgKey?: string
   content?: string
-  /** 用户发送的图片（本地临时路径） */
+  /** 用户发送的图片（本地临时路径或远端持久化链接） */
   imageUrl?: string
+  /** 图片上传后获得的持久化远端地址（用于写入持久化缓存与重发复用） */
+  remoteImageUrl?: string
+  /** 图片上传后获得的资产 ID（用于重发免二次上传） */
+  mediaAssetId?: string
   /** 魔镜 type=genie：用户气泡发送中 / 失败，用于 发送中/点击重试 UI */
   sendStatus?: UserMessageSendStatus
   /** 3.13 发图四态：识别中遮罩；失败与 sendStatus 同时出现 */
@@ -748,7 +677,8 @@ function readGenieMessagesCache(): GenieMessagesCache | null {
     const raw = wx.getStorageSync(accountStorageKey(GENIE_MESSAGES_CACHE_KEY))
     if (!raw || typeof raw !== 'object') return null
     const c = raw as GenieMessagesCache
-    if (c.accountId !== String(getStoredUserId() || '') || !Array.isArray(c.messages) || !c.messages.length) return null
+    if (!Array.isArray(c.messages) || !c.messages.length) return null
+    if (!USE_LOCAL_PRIVATE_MODE && c.accountId !== String(getStoredUserId() || '')) return null
     return { ...c, messages: c.messages.filter((item) => !isHardwarePresentationMessage(item)) }
   } catch {
     return null
@@ -758,10 +688,19 @@ function readGenieMessagesCache(): GenieMessagesCache | null {
 /** 写入魔镜精灵页消息缓存（含时间分隔，恢复时可直接渲染） */
 function writeGenieMessagesCache(messages: ChatMessage[]) {
   try {
+    if (!Array.isArray(messages) || messages.length === 0) return
+    const filtered = messages
+      .filter((item) => !isHardwarePresentationMessage(item))
+      .map((item) => (
+        item.remoteImageUrl
+          ? { ...item, imageUrl: item.remoteImageUrl }
+          : item
+      ))
+    if (!filtered.length) return
     wx.setStorageSync(accountStorageKey(GENIE_MESSAGES_CACHE_KEY), {
-      accountId: String(getStoredUserId() || ''),
+      accountId: String(getStoredUserId() || '1'),
       savedAt: Date.now(),
-      messages: messages.filter((item) => !isHardwarePresentationMessage(item)),
+      messages: filtered,
     })
   } catch {
     /* ignore */
@@ -1351,10 +1290,10 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   _historySessionId: '',
   /** 魔镜精灵页合并展示的硬件会话 ID */
   _hardwareSegments: [] as HardwareDialogueSegment[],
-  _hardwareSegmentExpanded: new Set<string>(),
+  _hardwareSegmentExpanded: null as unknown as Set<string>,
   _hardwareSegmentMessages: {} as Record<string, ChatMessageVO[]>,
   _hardwareSegmentCursors: {} as Record<string, string>,
-  _hardwareSegmentLoading: new Set<string>(),
+  _hardwareSegmentLoading: null as unknown as Set<string>,
   _hardwareSegmentsCursor: '',
   _hardwareSegmentsMore: false,
   _hardwareSegmentsLoadMore: false,
@@ -1363,14 +1302,14 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   /** 本次页面停留期间已完成的硬件轮次，离开后恢复为时段卡。 */
   _hardwareRetainedMessages: [] as ChatMessage[],
   _hardwarePageBaseline: null as Map<string, HardwareDialogueSegment> | null,
-  _hardwareLiveSegmentIds: new Set<string>(),
+  _hardwareLiveSegmentIds: null as unknown as Set<string>,
   _hardwareAppHideHandler: null as (() => void) | null,
   _hardwareShowLatestOnRefresh: false,
   _hardwareCollapseOnConfirm: false,
   _hardwareAccountId: '',
   _hardwareSessionId: '',
   /** 当前展示的硬件消息 msgKey 集合（刷新时整体替换） */
-  _hardwareMsgKeys: new Set<string>(),
+  _hardwareMsgKeys: null as unknown as Set<string>,
   /** 正在流式生成的硬件气泡 msgKey */
   _streamingHardwareKey: '',
   /** 硬件本轮流式已累积文本（用于按换行实时切分气泡） */
@@ -1384,11 +1323,11 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   /** 最近一片硬件 chunk 到达时间，防止首屏旧请求覆盖新流式 */
   _hardwareLastChunkAt: 0,
   /** 已用权威历史换号的 ingress，重放 chunk 直接丢弃 */
-  _hardwareSettledIngressIds: new Set<string>(),
+  _hardwareSettledIngressIds: null as unknown as Set<string>,
   /** 同一 ingress 已处理的最大 seq，用于丢掉重放包 */
   _hardwareLastSeqByIngress: {} as Record<string, number>,
   /** 只允许最新的历史请求写回页面 */
-  _hardwareRefreshGuard: createLatestRequestGuard(),
+  _hardwareRefreshGuard: null as unknown as ReturnType<typeof createLatestRequestGuard>,
   /** 首次全量加载期间硬件流式结束触发的刷新被跳过时，标记加载结束后补刷一次 */
   _hardwareRefreshQueued: false,
   /** WebSocket chunk 监听卸载函数 */
@@ -1408,11 +1347,13 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   _generationProgressPollBusy: false,
   _cabinetCompletedProgressTimer: 0,
   _generationProgressRequestSeq: 0,
-  _generationRestoreTaskIds: new Set<string>(),
+  _generationRestoreTaskIds: null as unknown as Set<string>,
   _generationProgressDisplayTargets: {} as Record<string, GenerationProgressDisplayTarget>,
   _hubNeedsRebootstrap: false,
   _preparationRequest: 0,
   _preparationAccount: '',
+  _preparationInFlightPromise: null as Promise<void> | null,
+  _preparationInFlightAccount: '',
   /** 本次停留已开聊或点过查看后，不再把前置提示卡拉回来 */
   _hubPreambleDismissed: false,
   /** 中枢完整时间轴；data.messages 只渲染当前轮窗口或展开后的历史 */
@@ -1424,7 +1365,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   _hubHistoryEndMs: Infinity,
   _hubAppHistoryOldestMs: Infinity,
   _hubEntryBoundaryMs: 0,
-  _hubDismissedInfoKeys: new Set<string>(),
+  _hubDismissedInfoKeys: null as unknown as Set<string>,
   _hubHistoryGestureReady: false,
   _hubHistoryTouching: false,
   _hubHistoryRequestId: 0,
@@ -1547,7 +1488,14 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     this._isUnloading = false
     this._chatAccountId = getAccessToken() ? String(getStoredUserId() || '') : ''
     this._serverHubCards = []
+    this._hardwareSegmentExpanded = new Set<string>()
+    this._hardwareSegmentLoading = new Set<string>()
+    this._hardwareLiveSegmentIds = new Set<string>()
+    this._hardwareMsgKeys = new Set<string>()
+    this._hardwareSettledIngressIds = new Set<string>()
+    this._hardwareRefreshGuard = createLatestRequestGuard()
     this._generationRestoreTaskIds = new Set<string>()
+    this._skinAnalysisOpeningTaskIds = new Set<string>()
     this._hubPreambleDismissed = false
     this._hubNeedsRebootstrap = false
     this._hubFullTimeline = []
@@ -1581,20 +1529,30 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     sseDiag.enable()
     const type = (options.type || 'genie') as string
     const config = chatConfig[type] || chatConfig.genie
-    const win = wx.getSystemInfoSync()
+    const win = getSafeWindowInfo()
     const { statusBarHeight, safeArea, screenHeight, windowWidth: ww } = win
     const windowWidth = typeof ww === 'number' ? ww : 375
     const safeAreaBottom = safeArea ? screenHeight - safeArea.bottom : 24
 
-    const menu = wx.getMenuButtonBoundingClientRect()
-    const navRightPadding = Math.max(
-      16,
-      Math.round(windowWidth - menu.left + 8),
-    )
+    let navRightPadding = 104
+    try {
+      const menu = wx.getMenuButtonBoundingClientRect?.()
+      if (
+        menu &&
+        typeof menu.left === 'number' &&
+        Number.isFinite(menu.left) &&
+        menu.left > 0 &&
+        menu.left < windowWidth - 20
+      ) {
+        navRightPadding = Math.max(16, Math.round(windowWidth - menu.left + 8))
+      }
+    } catch {
+      /* ignore, keep default safe padding */
+    }
 
     const isGenie = type === 'genie'
-    const genieLoggedIn = Boolean(getAccessToken())
-    const genieChatNeedLogin = isGenie && !genieLoggedIn
+    const genieLoggedIn = USE_LOCAL_PRIVATE_MODE ? true : Boolean(getAccessToken())
+    const genieChatNeedLogin = USE_LOCAL_PRIVATE_MODE ? false : (isGenie && !genieLoggedIn)
     const fromHub = isGenie && String(options.from || '') === 'hub'
     const generationProgressCards = isGenie && genieLoggedIn
       ? buildGenerationProgressCards(null)
@@ -1655,13 +1613,19 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
 
     // 魔镜精灵：已登录才拉历史；未登录仅展示登录引导
     if (isGenie && genieLoggedIn) {
-      this.startGenerationProgressSubscription()
-      void this.loadChatHistoryForGenie()
-      if (fromHub) void this.refreshHubBootstrap()
+      wx.nextTick(() => {
+        if (this._isUnloading) return
+        this.startGenerationProgressSubscription()
+        void this.loadChatHistoryForGenie()
+        if (fromHub) void this.refreshHubBootstrap()
+      })
     }
     // 深度报告：加载历史对话
     if (type === 'report' && getAccessToken()) {
-      void this.loadDeepReportHistory()
+      wx.nextTick(() => {
+        if (this._isUnloading) return
+        void this.loadDeepReportHistory()
+      })
     }
 
     const rm = wx.getRecorderManager()
@@ -2009,7 +1973,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
         ? hubFunctionCardCountOverride
         : (this.data.hubFunctionCards || []).length)
       : 0
-    const win = wx.getSystemInfoSync()
+    const win = getSafeWindowInfo()
     const { msgListBaseHeightPx: baseH } = computeMsgListHeights(
       win,
       hubInputBottomPadPx(this.data.fromHub, this.data.safeAreaBottom),
@@ -2155,6 +2119,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     )
     this._hubFullTimeline = timeline
     writeHubResultCache(String(getStoredUserId() || ''), this._historySessionId || '', timeline)
+    writeGenieMessagesCache(timeline)
     let phase = resolveHubRoundPhase(timeline)
     const dailyChrome = !this._hubViewingHistory
       && this.data.hubEntryState === 'daily'
@@ -2309,7 +2274,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     const hubFunctionCardCount = merged.fromHub
       ? (merged.hubFunctionCards || []).length
       : 0
-    const win = wx.getSystemInfoSync()
+    const win = getSafeWindowInfo()
     const chromePx = computeHubChromePx({ ...merged, hubBottomInsetPx })
     if (
       this._measuredMsgListViewportPx > 0
@@ -3092,8 +3057,13 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
 
   onUnload() {
     this._isUnloading = true
+    if (this.data.type === 'genie') {
+      writeGenieMessagesCache(this.data.fromHub ? this._hubWorkingMessages() : (this.data.messages as ChatMessage[]))
+    }
     if (this._hardwareAppHideHandler) {
-      wx.offAppHide(this._hardwareAppHideHandler)
+      if (typeof wx.offAppHide === 'function') {
+        wx.offAppHide(this._hardwareAppHideHandler)
+      }
       this._hardwareAppHideHandler = null
     }
     if (this._hubTabBarMeasureTimer) {
@@ -3126,19 +3096,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   },
 
   _onRecorderManagerStop(res: { tempFilePath: string; duration: number; fileSize?: number }) {
-    wx.hideToast()
-    this.setData({ voiceRecording: false })
-    this._voiceRecordStarted = false
-    const durationMs = typeof res.duration === 'number' ? res.duration : 0
-    if (durationMs < VOICE_MIN_DURATION_MS) {
-      wx.showToast({ title: '说话时间太短', icon: 'none' })
-      return
-    }
-    const path = res.tempFilePath
-    if (!path) return
-    if (this.data.type === 'genie' && !this.data.genieChatNeedLogin) {
-      this.handleVoiceRecord(path, durationMs)
-    }
+    handleRecorderStop(this, res)
   },
 
   /**
@@ -3154,67 +3112,11 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   },
 
   onVoiceTouchStart() {
-    if (
-      this.data.type !== 'genie' ||
-      this.data.genieChatNeedLogin ||
-      this.data.genieSending ||
-      this.data.showAttach
-    ) {
-      return
-    }
-    this._voiceFingerDown = true
-    this._voiceStartPending = true
-    void this._tryStartVoiceRecord()
-  },
-
-  async _tryStartVoiceRecord() {
-    if (
-      this.data.type !== 'genie' ||
-      this.data.genieChatNeedLogin ||
-      this.data.genieSending
-    ) {
-      this._voiceStartPending = false
-      return
-    }
-    const ok = await ensureRecordPermission()
-    if (!this._voiceFingerDown || !this._voiceStartPending) return
-    if (!ok) {
-      this._voiceStartPending = false
-      return
-    }
-    const rm = this._recorderManager
-    if (!rm) return
-    try {
-      /**
-       * 真机上 `mp3` + 自定义 sampleRate/encodeBitRate 常触发 onError；
-       * `aac` + 仅 duration 兼容性最好（与微信文档推荐一致）。
-       */
-      rm.start({
-        duration: 60000,
-        format: 'aac',
-      })
-    } catch (e) {
-      console.error('[chat-detail] recorder.start', e)
-      this._voiceStartPending = false
-      wx.showToast({ title: '无法启动录音', icon: 'none' })
-      return
-    }
-    // 须等 onStart 再置 _voiceRecordStarted / 展示「正在录音」，避免未就绪就 stop 导致失败
+    beginVoiceTouch(this)
   },
 
   onVoiceTouchEnd() {
-    this._voiceFingerDown = false
-    if (!this._voiceRecordStarted) {
-      this._voiceStartPending = false
-      return
-    }
-    wx.hideToast()
-    this.setData({ voiceRecording: false })
-    try {
-      this._recorderManager?.stop()
-    } catch {
-      /* ignore */
-    }
+    endVoiceTouch(this)
   },
 
   onVoiceTouchCancel() {
@@ -3271,6 +3173,15 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
           /* ignore */
         }
 
+        if (!sessionId && USE_LOCAL_PRIVATE_MODE) {
+          sessionId = 'local_main_session'
+          try {
+            wx.setStorageSync(accountStorageKey(MOJING_CHAT_SESSION_STORAGE_KEY), sessionId)
+          } catch {
+            /* ignore */
+          }
+        }
+
         if (!sessionId) {
           const listRes = await ChatApi.listSessions(
             { pageNo: 1, pageSize: 10, type: 0 },
@@ -3291,12 +3202,16 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
         }
 
         if (!sessionId) {
-          console.warn('[chat-detail] 无可用 sessionId，展示空会话')
-          this.setData({ historyLoading: false }, () => {
-            this._scheduleMessageListViewportSync(0)
-          })
-          this._tryConsumeSkincareRecognizePendingImage()
-          return
+          if (USE_LOCAL_PRIVATE_MODE) {
+            sessionId = 'local_main_session'
+          } else {
+            console.warn('[chat-detail] 无可用 sessionId，展示空会话')
+            this.setData({ historyLoading: false }, () => {
+              this._scheduleMessageListViewportSync(0)
+            })
+            this._tryConsumeSkincareRecognizePendingImage()
+            return
+          }
         }
 
         this._historySessionId = sessionId
@@ -3337,13 +3252,9 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
             ...applyFirstAiWelcomeNickname(mapHistoryVosToMessages(chronological)),
           )
         }
-        const newest = list?.[0]
-        if (newest?.messageId) {
-          setGenieLastReadMessageId(newest.messageId)
-        }
 
-        // 硬件历史请求失败时保留已渲染的本地缓存，不把「失败」当成「空历史」。
-        if (!hwRes.ok && cached?.messages?.length) {
+        // 硬件历史请求失败或本地私有模式下拉取为空时，保留已渲染的本地缓存，不把「空历史」冲掉缓存。
+        if ((!hwRes.ok || (USE_LOCAL_PRIVATE_MODE && !appMessages.length)) && cached?.messages?.length) {
           this.setData({ historyLoading: false }, () => {
             this._scheduleMessageListViewportSync(0)
           })
@@ -3705,6 +3616,10 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   },
 
   onShow() {
+    if (asHubTab) {
+      syncCustomTabBarForPage(this, 'chat')
+      this._scheduleHubTabBarInsetSync(0)
+    }
     if (this.data.type === 'genie') this._syncChatAccount()
     const alreadyVisible = this._pageVisible
     this._pageVisible = true
@@ -3717,7 +3632,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       this._onShowSetupTimer = 0
       if (!this._pageVisible || this._isUnloading) return
       this._runOnShowSetup(alreadyVisible)
-    }, 250) as unknown as number
+    }, 60) as unknown as number
   },
 
   _runOnShowSetup(alreadyVisible: boolean) {
@@ -3730,7 +3645,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       this._scheduleHubTabBarInsetSync(180)
     }
     if (this.data.type === 'genie') {
-      const loggedIn = Boolean(getAccessToken())
+      const loggedIn = USE_LOCAL_PRIVATE_MODE ? true : Boolean(getAccessToken())
       if (!loggedIn) {
         this._resetHardwarePeriods()
         this.stopGenerationProgressSubscription()
@@ -3924,143 +3839,31 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     })
   },
 
+  _mapHistoryVosToMessages(rows: ChatMessageVO[]): ChatMessage[] {
+    return mapHistoryVosToMessages(rows)
+  },
+
+  _sortConversationByTime(messages: ChatMessage[]): ChatMessage[] {
+    return sortConversationByTime(messages)
+  },
+
+  _parseSendTimeMs(raw: unknown): number {
+    return parseSendTimeMs(raw)
+  },
+
+  _stripFirstTokenContextPrefix(text: string): string {
+    return text.startsWith(FIRST_TOKEN_CONTEXT_PREFIX)
+      ? text.slice(FIRST_TOKEN_CONTEXT_PREFIX.length).trimStart()
+      : text
+  },
+
   _markHardwareIngressSettled(ingressId: string) {
-    const id = String(ingressId || '').trim()
-    if (!id || id === 'live') return
-    this._hardwareSettledIngressIds.add(id)
-    if (this._hardwareSettledIngressIds.size <= 40) return
-    const first = this._hardwareSettledIngressIds.values().next().value
-    if (first) this._hardwareSettledIngressIds.delete(first)
+    markHardwareIngressSettled(this, ingressId)
   },
 
   /** 硬件对话流式 chunk → 在魔镜精灵页底部追加/更新 AI 气泡 */
   _handleHardwareChunk(chunk: MessageChunkEvent) {
-    if (this._isUnloading || !this._pageVisible || this.data.type !== 'genie') return
-    const sessionId = chunk.sessionId
-    if (!sessionId) return
-    this._hardwareSessionId = sessionId
-
-    const turnId = String(chunk.ingressId || '').trim() || 'live'
-    if (turnId !== 'live' && this._hardwareSettledIngressIds.has(turnId)) return
-    const seq = Number(chunk.seq) || 0
-    if (turnId !== 'live' && seq > 0) {
-      const lastSeq = this._hardwareLastSeqByIngress[turnId] || 0
-      if (seq <= lastSeq) return
-      this._hardwareLastSeqByIngress[turnId] = seq
-    }
-
-    this._hardwareCollapseOnConfirm = false
-    const incomingIngress = String(chunk.ingressId || '')
-    if (
-      this._hardwarePendingTurn &&
-      incomingIngress &&
-      this._hardwarePendingTurn.ingressId &&
-      this._hardwarePendingTurn.ingressId !== incomingIngress
-    ) {
-      this._retainHardwareLiveTurn()
-      this._hardwareStreamText = ''
-      this._hardwareUserText = ''
-      this._streamingHardwareKey = ''
-      this._hardwarePendingTurn = null
-      this._hardwareLiveTurnId = ''
-      this._hardwareLiveMessages = []
-      void this.refreshHardwareMessagesInGenie(true)
-    }
-
-    const chunkText = String(chunk.text || '')
-    // Some final/status notifications carry no text.  They confirm state but
-    // are not a reply, so rendering an AI placeholder here leaves a lone star
-    // icon in the conversation.
-    if (!chunkText.trim() && !this._hardwareStreamText.trim()) {
-      if (chunk.final && chunk.persisted !== false) this._requestRealtimeMessageSync('hardware')
-      return
-    }
-
-    if (!this._hardwarePendingTurn) {
-      this._retainHardwareLiveTurn()
-      this._hardwareLiveTurnId = ''
-    }
-    this._beginHardwarePageConversation()
-    this._hardwareAwaitingPersistence = true
-    this._hardwareLastChunkAt = Date.now()
-    this._hardwareStreamText += chunkText
-    if (chunk.userText && !this._hardwareUserText) {
-      this._hardwareUserText = chunk.userText
-    }
-    const startingTurn = !this._hardwarePendingTurn
-    let pendingTurn = this._hardwarePendingTurn
-    if (!pendingTurn) {
-      pendingTurn = {
-        sessionId,
-        messageId: String(chunk.messageId || ''),
-        ingressId: incomingIngress,
-        userText: String(chunk.userText || ''),
-        assistantText: '',
-        startedAt: this._hardwareLastChunkAt,
-        previousTurnId: this._hardwareSegments.find((item) => item.sessionId === sessionId)?.latestTurnId,
-      }
-      this._hardwarePendingTurn = pendingTurn
-    }
-    if (incomingIngress) pendingTurn.ingressId = incomingIngress
-    pendingTurn.assistantText = this._hardwareStreamText
-    if (chunk.userText) pendingTurn.userText = chunk.userText
-
-    const parts = splitChatHistoryAiToBubbleTexts(this._hardwareStreamText)
-    const prefix = `hw-turn-${turnId}`
-    const startedAt = pendingTurn.startedAt
-    const merged: ChatMessage[] = []
-    this._hardwareMsgKeys = new Set<string>()
-    if (this._hardwareUserText) {
-      const userKey = `${prefix}-user`
-      this._hardwareMsgKeys.add(userKey)
-      merged.push({
-        role: 'user' as const,
-        msgType: 'text' as const,
-        msgKey: userKey,
-        content: this._hardwareUserText,
-        sentAtMs: startedAt,
-      })
-    }
-    if (parts.length === 0) {
-      const key = `${prefix}-ai`
-      this._streamingHardwareKey = key
-      this._hardwareMsgKeys.add(key)
-      merged.push({
-        role: 'ai' as const,
-        msgType: 'text' as const,
-        msgKey: key,
-        content: '',
-        sentAtMs: startedAt + 1,
-        showThinking: false,
-        thinkingOpen: false,
-      })
-    } else {
-      parts.forEach((part, i) => {
-        const key = parts.length > 1 ? `${prefix}-ai~${i}` : `${prefix}-ai`
-        if (i === parts.length - 1) this._streamingHardwareKey = key
-        this._hardwareMsgKeys.add(key)
-        merged.push({
-          role: 'ai' as const,
-          msgType: 'text' as const,
-          msgKey: key,
-          content: part,
-          sentAtMs: startedAt + 1 + i,
-          showThinking: false,
-          thinkingOpen: false,
-        })
-      })
-    }
-    this._hardwareLiveMessages = merged
-    this._setMessages(this.data.fromHub ? this._hubWorkingMessages() : this.data.messages as ChatMessage[], {
-      scrollToId: this.data.fromHub ? 'msg-list-tail-anchor' : '',
-    })
-    if (startingTurn) void this.refreshHardwareMessagesInGenie(true)
-    if (chunk.final && chunk.persisted !== false) this._requestRealtimeMessageSync('hardware')
-    if (chunk.final) {
-      this._hardwareStreamText = ''
-      this._streamingHardwareKey = ''
-      this._hardwareUserText = ''
-    }
+    handleHardwareMessageChunk(this, chunk)
   },
 
   /**
@@ -4068,273 +3871,59 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
    * 时段元数据、用户展开的原文和本次停留期间的实时轮次分别维护。
    */
   _resetHardwarePeriods() {
-    this._hardwareSegments = []
-    this._hardwareSegmentExpanded = new Set<string>()
-    this._hardwareSegmentMessages = {}
-    this._hardwareSegmentCursors = {}
-    this._hardwareSegmentLoading = new Set<string>()
-    this._hardwareSegmentsCursor = ''
-    this._hardwareSegmentsMore = false
-    this._hardwareLiveMessages = []
-    this._hardwareLiveTurnId = ''
-    this._hardwareRetainedMessages = []
-    this._hardwarePageBaseline = null
-    this._hardwareLiveSegmentIds = new Set<string>()
-    this._hardwareShowLatestOnRefresh = false
-    this._hardwareRefreshGuard.invalidate()
-    this._hardwarePendingTurn = null
-    this._hardwareAwaitingPersistence = false
-    this._hardwareStreamText = ''
-    this._hardwareUserText = ''
-    this._hardwareLastChunkAt = 0
-    this._hardwareSettledIngressIds = new Set<string>()
-    this._hardwareLastSeqByIngress = {}
-    this._hardwareCollapseOnConfirm = false
-    this._hardwareAccountId = String(getStoredUserId() || '')
-    this._hardwareSessionId = ''
-    this._hardwareMsgKeys = new Set<string>()
+    resetHardwarePeriods(this)
   },
 
-  _adoptHardwareSegments(res: HardwareHistoryFetchResult, append = false) {
-    const incoming = res.segments || []
-    const overlaps = incoming.some((item) => this._hardwareSegments.some((old) => old.segmentId === item.segmentId))
-    const oldest = incoming[incoming.length - 1]
-    const old = append ? this._hardwareSegments : res.hasMore && oldest
-      ? this._hardwareSegments.filter((item) => Date.parse(item.startedAt) < Date.parse(oldest.startedAt)
-        || (item.startedAt === oldest.startedAt && item.segmentId < oldest.segmentId))
-      : []
-    const byId = new Map(old.map((segment) => [segment.segmentId, segment]))
-    incoming.forEach((segment) => byId.set(segment.segmentId, segment))
-    this._hardwareSegments = Array.from(byId.values()).sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))
-    if (append || !overlaps || !res.hasMore) {
-      this._hardwareSegmentsCursor = res.nextCursor || ''
-      this._hardwareSegmentsMore = Boolean(res.hasMore)
-    } else if (!res.hasMore) {
-      this._hardwareSegmentsCursor = ''
-      this._hardwareSegmentsMore = false
-    }
-    this.setData({ hardwareSegmentsMore: this._hardwareSegmentsMore })
+  _adoptHardwareSegments(res: HardwareHistoryFetchResult<ChatMessage>, append = false) {
+    adoptHardwareSegments(this, res, append)
   },
 
   _beginHardwarePageConversation() {
-    if (!this._hardwarePageBaseline) {
-      this._hardwarePageBaseline = new Map(this._hardwareSegments.map((segment) => [segment.segmentId, { ...segment }]))
-    }
+    beginHardwarePageConversation(this)
   },
 
   _retainHardwareLiveTurn() {
-    const byKey = new Map(this._hardwareRetainedMessages.map((message) => [message.msgKey, message]))
-    this._hardwareLiveMessages.forEach((message) => byKey.set(message.msgKey, message))
-    this._hardwareRetainedMessages = Array.from(byKey.values())
-    this._hardwareLiveMessages = []
+    retainHardwareLiveTurn(this)
   },
 
   _hardwareHistoryView(segment: HardwareDialogueSegment) {
-    if (this._hardwareLiveSegmentIds.has(segment.segmentId)) {
-      const baseline = this._hardwarePageBaseline?.get(segment.segmentId)
-      return baseline ? hardwareSegmentHistoryView(baseline)
-        : { ...hardwareSegmentHistoryView(segment), messageCount: 0, roundCount: 0 }
-    }
-    return hardwareSegmentHistoryView(segment, this._hardwareLiveTurnId)
+    return hardwareHistoryViewForHost(this, segment)
   },
 
   _hardwareHistoryDayMessages(): Array<{ sentAtMs: number }> {
-    return this._hardwareSegments
-      .map((segment) => this._hardwareHistoryView(segment))
-      .filter((view) => view.messageCount > 0)
-      .map((view) => ({ sentAtMs: Date.parse(view.startedAt) || 0 }))
+    return hardwareHistoryDayMessages(this)
   },
 
   _composeHardwareMessages(appMessages: ChatMessage[]): ChatMessage[] {
-    const rows = stripTimeMessages(appMessages).filter((item) => !isHardwarePresentationMessage(item))
-    const historyStartMs = this.data.fromHub
-      ? this._hubViewingHistory ? this._hubHistoryStartMs : Infinity
-      : 0
-    for (const segment of this._hardwareSegments) {
-      const view = this._hardwareHistoryView(segment)
-      if (!view.messageCount || (Date.parse(view.startedAt) || 0) < historyStartMs) continue
-      const expanded = this._hardwareSegmentExpanded.has(segment.segmentId)
-      let preview = String(view.preview || '').trim()
-      if (preview.startsWith(FIRST_TOKEN_CONTEXT_PREFIX)) preview = preview.slice(FIRST_TOKEN_CONTEXT_PREFIX.length).trimStart()
-      const parts = splitChatHistoryAiToBubbleTexts(preview)
-      preview = String(parts[parts.length - 1] || preview).trim()
-      rows.push({
-        role: 'hub_turn', msgKey: `${HARDWARE_SEGMENT_KEY_PREFIX}${segment.segmentId}`,
-        sentAtMs: Date.parse(view.startedAt) || 0, content: preview,
-        hardwareSegment: {
-          segmentId: segment.segmentId, title: '硬件对话', preview: preview.slice(0, 120),
-          timeLabel: formatHardwareSegmentTime(view.startedAt, view.endedAt, true),
-          roundLabel: view.roundCount ? `${view.roundCount}轮对话` : '对话记录',
-          expanded, loading: this._hardwareSegmentLoading.has(segment.segmentId),
-          more: Boolean(this._hardwareSegmentCursors[segment.segmentId]),
-        },
-      })
-      if (expanded) {
-        const history = (this._hardwareSegmentMessages[segment.segmentId] || [])
-          .filter((message) => !this._hardwareLiveTurnId || message.turnId !== this._hardwareLiveTurnId)
-          .filter((message) => !this._hardwareLiveSegmentIds.has(segment.segmentId)
-            || parseSendTimeMs(message.sendTime) <= Date.parse(view.endedAt))
-        rows.push(...mapHistoryVosToMessages(history))
-      }
-    }
-    rows.push(...this._hardwareRetainedMessages, ...this._hardwareLiveMessages)
-    return sortConversationByTime(rows)
+    return composeHardwareMessages(this, appMessages)
   },
 
   async onHardwareSegmentToggle(e: { currentTarget: { dataset: { segmentId: string } } }) {
-    const id = String(e.currentTarget.dataset.segmentId || '')
-    if (!id) return
-    if (this._hardwareSegmentExpanded.has(id)) {
-      this._hardwareSegmentExpanded.delete(id)
-      this._setMessages(this.data.fromHub ? this._hubWorkingMessages() : this.data.messages as ChatMessage[])
-      return
-    }
-    this._hardwareSegmentExpanded.add(id)
-    this._setMessages(this.data.fromHub ? this._hubWorkingMessages() : this.data.messages as ChatMessage[])
-    await this._loadHardwareSegment(id, true)
+    await toggleHardwareSegment(this, e)
   },
 
   async onHardwareSegmentMore(e: { currentTarget: { dataset: { segmentId: string } } }) {
-    await this._loadHardwareSegment(String(e.currentTarget.dataset.segmentId || ''))
+    await loadMoreInHardwareSegment(this, e)
   },
 
   async _loadHardwareSegment(id: string, refresh = false) {
-    const segment = this._hardwareSegments.find((item) => item.segmentId === id)
-    if (!segment || this._hardwareSegmentLoading.has(id)) return
-    const accountId = String(getStoredUserId() || '')
-    const liveId = this._hardwareLiveTurnId
-    const loadingSet = this._hardwareSegmentLoading
-    const expandedSet = this._hardwareSegmentExpanded
-    loadingSet.add(id)
-    this._setMessages(this.data.fromHub ? this._hubWorkingMessages() : this.data.messages as ChatMessage[])
-    try {
-      const targetCount = refresh ? Math.max(100, this._hardwareSegmentMessages[id]?.length || 0) : 0
-      let cursor = refresh ? '' : this._hardwareSegmentCursors[id] || ''
-      let accumulated = refresh ? [] as ChatMessageVO[] : (this._hardwareSegmentMessages[id] || []).slice()
-      do {
-        const res = await ChatApi.getHardwareSegmentMessages({ sessionId: segment.sessionId, segmentId: id,
-          after: cursor || undefined, excludeTurnId: liveId || undefined, pageSize: 100 })
-        if (res.code !== 0 || !res.data) throw new Error('HARDWARE_SEGMENT_UNAVAILABLE')
-        if (this._isUnloading || !this._pageVisible || accountId !== String(getStoredUserId() || '') ||
-            loadingSet !== this._hardwareSegmentLoading || expandedSet !== this._hardwareSegmentExpanded || liveId !== this._hardwareLiveTurnId) return
-        const byId = new Map(accumulated.map((message) => [message.messageId, message]))
-        res.data.messages.forEach((message) => byId.set(message.messageId, message))
-        accumulated = Array.from(byId.values())
-        const next = res.data.hasMore ? res.data.nextCursor : ''
-        if (next && next === cursor) throw new Error('HARDWARE_CURSOR_STALLED')
-        cursor = next
-      } while (refresh && cursor && accumulated.length < targetCount)
-      this._hardwareSegmentMessages[id] = accumulated
-      this._hardwareSegmentCursors[id] = cursor
-    } catch {
-      if (this._pageVisible && accountId === String(getStoredUserId() || '')) wx.showToast({ title: '对话加载失败，请点击重试', icon: 'none' })
-      // Keep the open card and enable retry without throwing away cached history.
-      if (!this._hardwareSegmentMessages[id]?.length) this._hardwareSegmentExpanded.delete(id)
-    } finally {
-      loadingSet.delete(id)
-      if (!this._isUnloading && this._pageVisible && accountId === String(getStoredUserId() || '')) {
-        this._setMessages(this.data.fromHub ? this._hubWorkingMessages() : this.data.messages as ChatMessage[])
-        if (liveId !== this._hardwareLiveTurnId && this._hardwareSegmentExpanded.has(id)) void this._loadHardwareSegment(id, true)
-      }
-    }
+    await loadHardwareSegment(this, id, refresh)
   },
 
   async _fetchHardwareSegmentsPage(): Promise<boolean> {
-    const cursor = this._hardwareSegmentsCursor
-    if (!cursor) return false
-    const accountId = String(getStoredUserId() || '')
-    const requestId = this._hubHistoryRequestId
-    const res = await ChatApi.listHardwareSegments({ before: cursor, pageSize: 20 })
-    if (this._isUnloading || !this._pageVisible || accountId !== String(getStoredUserId() || '')
-      || requestId !== this._hubHistoryRequestId || cursor !== this._hardwareSegmentsCursor) return false
-    if (res.code !== 0 || !res.data) throw new Error('HARDWARE_SEGMENTS_UNAVAILABLE')
-    if (res.data.hasMore && (!res.data.segments.length || !res.data.nextCursor || res.data.nextCursor === cursor)) {
-      throw new Error('HARDWARE_CURSOR_STALLED')
-    }
-    this._adoptHardwareSegments({ ok: true, sessionFound: true, sessionId: '', messages: [], msgKeys: new Set<string>(),
-      segments: res.data.segments, nextCursor: res.data.nextCursor, hasMore: res.data.hasMore }, true)
-    return true
+    return fetchHardwareSegmentsPage(this)
   },
 
   async onHardwareSegmentsMore() {
-    if (this.data.fromHub) {
-      await this._revealHubHistoryDay()
-      return
-    }
-    if (this._hardwareSegmentsLoadMore || !this._hardwareSegmentsCursor) return
-    this._hardwareSegmentsLoadMore = true
-    this.setData({ hardwareSegmentsLoading: true })
-    try {
-      if (!await this._fetchHardwareSegmentsPage()) return
-      this._setMessages(this.data.fromHub ? this._hubWorkingMessages() : this.data.messages as ChatMessage[])
-    } catch {
-      wx.showToast({ title: '历史加载失败，请重试', icon: 'none' })
-    } finally {
-      this._hardwareSegmentsLoadMore = false
-      if (!this._isUnloading) this.setData({ hardwareSegmentsLoading: false })
-    }
+    await loadMoreHardwareSegments(this)
   },
 
-  async _fetchHardwareDialogueHistory(): Promise<HardwareHistoryFetchResult> {
-    const res = await ChatApi.listHardwareSegments({ pageSize: 20, currentSessionId: this._hardwareSessionId || undefined })
-    if (res.code !== 0 || !res.data) throw new Error('HARDWARE_HISTORY_UNAVAILABLE')
-    return { ok: true, sessionFound: res.data.segments.length > 0,
-      sessionId: this._hardwareSessionId, messages: [], msgKeys: new Set<string>(),
-      segments: res.data.segments, currentTurn: res.data.currentTurn,
-      nextCursor: res.data.nextCursor, hasMore: res.data.hasMore, serverNow: res.data.serverNow }
+  async _fetchHardwareDialogueHistory(): Promise<HardwareHistoryFetchResult<ChatMessage>> {
+    return fetchHardwareDialogueHistory(this)
   },
 
   async refreshHardwareMessagesInGenie(force = false) {
-    if (this._isUnloading || !this._pageVisible || this.data.type !== 'genie' || !getAccessToken()) return
-    if (!force && !this._hardwarePendingTurn && !this._hardwareLiveTurnId) return
-    if (this._historyLoadInFlight) { this._hardwareRefreshQueued = true; return }
-    const accountId = String(getStoredUserId() || '')
-    if (this._hardwareAccountId !== accountId) this._resetHardwarePeriods()
-    const requestId = this._hardwareRefreshGuard.begin()
-    const pending = this._hardwarePendingTurn
-    const sessionId = this._hardwareSessionId
-    try {
-      const res = await this._fetchHardwareDialogueHistory()
-      if (this._isUnloading || !this._pageVisible || accountId !== String(getStoredUserId() || '') ||
-          !this._hardwareRefreshGuard.isLatest(requestId) || pending !== this._hardwarePendingTurn || sessionId !== this._hardwareSessionId) return
-      const knownTurnId = this._hardwareSegments.find((item) => item.sessionId.split(':')[1] === sessionId.split(':')[1])?.latestTurnId || ''
-      const current = mapHistoryVosToMessages(res.currentTurn || [])
-      const currentId = res.currentTurn?.[0]?.turnId || ''
-      const matched = pending ? currentId !== pending.previousTurnId && historyContainsPendingTurn(current, pending) : true
-      const requestedLive = Boolean(pending || this._hardwareLiveTurnId ||
-        (this._hardwareShowLatestOnRefresh && currentId && currentId !== knownTurnId))
-      if (requestedLive && !this._hardwareCollapseOnConfirm && currentId
-        && (!pending || currentId !== pending.previousTurnId)) {
-        this._beginHardwarePageConversation()
-        for (const segment of res.segments || []) {
-          if (segment.latestTurnId === currentId) this._hardwareLiveSegmentIds.add(segment.segmentId)
-        }
-      }
-      this._adoptHardwareSegments(res)
-      if (!pending && currentId === knownTurnId) this._hardwareShowLatestOnRefresh = false
-      if (matched && requestedLive && current.length) {
-        if (!pending && this._hardwareLiveTurnId && this._hardwareLiveTurnId !== currentId) {
-          this._retainHardwareLiveTurn()
-        }
-        this._hardwareLiveMessages = this._hardwareCollapseOnConfirm ? [] : current
-        this._hardwareLiveTurnId = this._hardwareCollapseOnConfirm ? '' : currentId
-        this._hardwareCollapseOnConfirm = false
-        this._markHardwareIngressSettled(pending?.ingressId || '')
-        this._hardwareAwaitingPersistence = false
-        this._hardwarePendingTurn = null
-        this._hardwareStreamText = ''
-        this._streamingHardwareKey = ''
-        this._hardwareUserText = ''
-        this._hardwareShowLatestOnRefresh = false
-      }
-      this._setMessages(this.data.fromHub ? this._hubWorkingMessages() : this.data.messages as ChatMessage[], {
-        scrollToId: pending && matched && this.data.fromHub ? 'msg-list-tail-anchor' : '',
-      })
-      // Reload only periods the user explicitly expanded; a new turn never opens them.
-      for (const id of this._hardwareSegmentExpanded) void this._loadHardwareSegment(id, true)
-    } catch (error) {
-      console.error('[chat-detail] hardware periods refresh failed', error)
-    }
+    await refreshHardwareMessagesInGenie(this, force)
   },
 
   /** 与设备管理页同源：拉取用户设备列表供底部设备条使用 */
@@ -4393,47 +3982,21 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   },
 
   _listenHardwareAppHide() {
-    if (this._hardwareAppHideHandler) wx.offAppHide(this._hardwareAppHideHandler)
+    if (this._hardwareAppHideHandler && typeof wx.offAppHide === 'function') {
+      wx.offAppHide(this._hardwareAppHideHandler)
+    }
     this._hardwareAppHideHandler = () => this._collapseHardwareForAppHide()
     // 切到其他页面后仍监听，保证在其他页进入后台时也能折叠聊天页。
-    wx.onAppHide(this._hardwareAppHideHandler)
+    if (typeof wx.onAppHide === 'function') {
+      wx.onAppHide(this._hardwareAppHideHandler)
+    }
   },
 
   _collapseHardwareForAppHide() {
-    if (this._isUnloading || this.data.type !== 'genie') return
-    this._pageVisible = false
-    this._hardwareRefreshGuard.invalidate()
-    this._hardwareSegmentExpanded.clear()
-    this._hardwareSegmentMessages = {}
-    this._hardwareCollapseOnConfirm = Boolean(this._hardwarePendingTurn)
-    this._hardwareLiveTurnId = ''
-    this._hardwareRetainedMessages = []
-    this._hardwarePageBaseline = null
-    this._hardwareLiveSegmentIds.clear()
-    this._hardwareLiveMessages = []
-    this._hardwareShowLatestOnRefresh = false
-    if (this.data.fromHub) {
-      ++this._hubHistoryRequestId
-      this._hubViewingHistory = false
-      this._hubHistoryStartMs = 0
-      this._hubHistoryEndMs = Infinity
-      this._hubWindowStartKey = ''
-      this._hubHistoryGestureReady = false
-      this._hubHasLeftListTop = false
-      this._hubHistoryRevealBlockedUntil = Date.now() + 800
-      this._hubEntryBoundaryMs = Date.now()
-      this._hubPreambleDismissed = false
-      this._hubNeedsRebootstrap = true
-      this.setData({
-        hubEntryState: 'daily', hubPreamble: null, hubPreambleExpanded: false,
-        hubHardwareHandoff: null, hubHardwareHandoffExpanded: false, scrollToId: '',
-      })
-    }
-    this._setMessages(this.data.fromHub ? this._hubWorkingMessages() : this.data.messages as ChatMessage[])
+    collapseHardwareForAppHide(this)
   },
 
   onHide() {
-    const leavingForGenerationProgress = this._generationProgressNavigating
     this._pageVisible = false
     if (this.data.fromHub) {
       ++this._hubHistoryRequestId
@@ -4464,16 +4027,17 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     this._teardownRealtimeListeners()
     // 页内导航保留硬件实时轮次与展开状态；进入后台由 App Hide 监听折叠。
     // 离开页面时缓存当前消息，再次进入可先渲染缓存再后台刷新
-    if (this.data.type === 'genie' && this._chatAccountId === String(getStoredUserId() || '') && getAccessToken()) {
+    if (this.data.type === 'genie' && (USE_LOCAL_PRIVATE_MODE || (this._chatAccountId === String(getStoredUserId() || '') && getAccessToken()))) {
       writeGenieMessagesCache(this.data.fromHub ? this._hubWorkingMessages() : this.data.messages as ChatMessage[])
-    }
-    if (!leavingForGenerationProgress && this.data.type === 'genie' && getAccessToken()) {
-      void this.syncGenieLastReadFromServer()
     }
   },
 
   /** 跳转新版底部登录弹层入口，登录成功后返回本页 */
   goLoginForChat() {
+    if (USE_LOCAL_PRIVATE_MODE) {
+      this.setData({ showLoginSheet: false, genieChatNeedLogin: false })
+      return
+    }
     this.setData({ showLoginSheet: true })
   },
 
@@ -4510,28 +4074,6 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
 
   goLoginPrivacy() {
     wx.navigateTo({ url: '/pages/legal/index?type=privacy' })
-  },
-
-  async syncGenieLastReadFromServer() {
-    try {
-      if (!getAccessToken()) return
-      let sessionId = ''
-      try {
-        const s = wx.getStorageSync(accountStorageKey(MOJING_CHAT_SESSION_STORAGE_KEY))
-        if (typeof s === 'string' && s) sessionId = s
-      } catch {
-        return
-      }
-      if (!sessionId) return
-      const histRes = await ChatApi.getHistory(
-        { sessionId, pageNo: 1, pageSize: 1 },
-        { showLoading: false, showError: false, auth: true },
-      )
-      const id = histRes.data?.list?.[0]?.messageId
-      if (id) setGenieLastReadMessageId(id)
-    } catch {
-      /* ignore */
-    }
   },
 
   /**
@@ -4666,18 +4208,24 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
         const sendMs = parseSendTimeMs(vo.sendTime)
         if (vo.senderType === 'user') {
           if (vo.imageUrl) {
-            // Upload URL identifies the optimistic photo when its server message arrives.
+            // Upload URL (or local preview's remoteImageUrl / mediaAssetId) identifies the optimistic photo when its server message arrives.
             // Consume one local row per server row; repeated sends of a photo stay distinct.
             const photo = currentRaw.find((row) => row.role === 'user'
               && String(row.msgKey || '').startsWith('img-')
               && !removedLocalKeys.has(String(row.msgKey || ''))
-              && row.imageUrl === vo.imageUrl
+              && isOptimisticPhotoMatch(row, vo)
               && (!sendMs || !row.sentAtMs || Math.abs(row.sentAtMs - sendMs) <= 120000))
             if (photo) {
               const serverPhoto = historyRows.find((item) => item.role === 'user')
               if (serverPhoto) {
                 serverPhoto.photoTaskId = photo.photoTaskId
                 serverPhoto.photoDecisionId = photo.photoDecisionId
+                if (photo.remoteImageUrl && !serverPhoto.remoteImageUrl) {
+                  serverPhoto.remoteImageUrl = photo.remoteImageUrl
+                }
+                if (photo.mediaAssetId && !serverPhoto.mediaAssetId) {
+                  serverPhoto.mediaAssetId = photo.mediaAssetId
+                }
               }
               const override = this._photoCompactOverrides[photo.msgKey || '']
               if (override !== undefined) this._photoCompactOverrides[msgId] = override
@@ -4751,9 +4299,6 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
           enrichAiBubbleFlags(merged, { genieSending: false }),
         )
 
-      const newest = histRes.data.list[0]
-      if (newest?.messageId) setGenieLastReadMessageId(newest.messageId)
-
       const lastIdx = withTime.length - 1
       // This is an authoritative reconciliation, not a visible-window patch.
       // Remove matched optimistic rows even if they are outside the current window.
@@ -4769,101 +4314,34 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   },
 
   _isComposerKeyboardSettling(): boolean {
-    return this._composerFocused
-      || (this.data.keyboardBottom || 0) > 0
-      || Date.now() < this._composerKeyboardFrozenUntil
+    return isComposerKeyboardSettling(this)
   },
 
   _snapshotComposerRestViewport() {
-    if ((this.data.keyboardBottom || 0) > 0) return
-    const rest = this._measuredMsgListViewportPx > 0
-      ? this._measuredMsgListViewportPx
-      : this.data.msgListBaseHeightPx
-    if (rest > 0) this._preKeyboardMsgListViewportPx = rest
+    snapshotComposerRestViewport(this)
   },
 
   _restoreComposerRestViewport(): number {
-    const restored = this._preKeyboardMsgListViewportPx > 0
-      ? this._preKeyboardMsgListViewportPx
-      : this.data.msgListBaseHeightPx
-    if (restored > 0) this._measuredMsgListViewportPx = restored
-    return restored
+    return restoreComposerRestViewport(this)
   },
 
   _applyComposerKeyboardHeight(height: number) {
-    const kb = Math.max(0, Math.round(height || 0))
-    if (kb <= 0) {
-      this._clearComposerKeyboardGeometry()
-      return
-    }
-    this._snapshotComposerRestViewport()
-    this._composerKeyboardFrozenUntil = 0
-    const nextHeight = Math.max(100, this.data.msgListBaseHeightPx - kb)
-    const nextGap = computeMsgListTailGapPx(kb)
-    if (
-      this.data.keyboardBottom === kb &&
-      this.data.msgListHeightPx === nextHeight &&
-      this.data.msgListTailGapPx === nextGap
-    ) {
-      return
-    }
-    this.setData({
-      keyboardBottom: kb,
-      msgListHeightPx: nextHeight,
-      msgListTailGapPx: nextGap,
-    }, () => {
-      this._scheduleMessageListViewportSync(0)
-    })
+    applyComposerKeyboardHeight(this, height)
   },
 
   _clearComposerKeyboardGeometry() {
-    const restoredBase = this._restoreComposerRestViewport()
-    const nextGap = computeMsgListTailGapPx(0)
-    const alreadyRest =
-      this.data.keyboardBottom === 0 &&
-      this.data.msgListHeightPx === restoredBase &&
-      this.data.msgListBaseHeightPx === restoredBase &&
-      this.data.msgListTailGapPx === nextGap
-    if (this._isUnloading) {
-      this._composerKeyboardFrozenUntil = 0
-      return
-    }
-    if (alreadyRest) {
-      if (Date.now() < this._composerKeyboardFrozenUntil) {
-        this._scheduleMessageListViewportSync(this._composerKeyboardFrozenUntil - Date.now())
-      }
-      return
-    }
-    this._composerKeyboardFrozenUntil = Date.now() + COMPOSER_KEYBOARD_SETTLE_MS
-    this.setData({
-      keyboardBottom: 0,
-      msgListHeightPx: restoredBase,
-      msgListBaseHeightPx: restoredBase,
-      msgListTailGapPx: nextGap,
-    }, () => {
-      wx.pageScrollTo({ scrollTop: 0, duration: 0, fail() {} })
-      this._scheduleMessageListViewportSync(COMPOSER_KEYBOARD_SETTLE_MS)
-    })
+    clearComposerKeyboardGeometry(this)
   },
 
   _resetComposerKeyboardInset() {
-    this._composerFocused = false
-    this._clearComposerKeyboardGeometry()
+    resetComposerKeyboardInset(this)
   },
 
   /**
    * 键盘弹起：同步上移输入栏并压缩消息列，最新消息保持在键盘上方。
    */
   onInputFocus(e: WechatMiniprogram.TextareaFocus) {
-    this._composerFocused = true
-    const keyboardHeight = (e.detail as { height?: number }).height || 0
-    if (keyboardHeight > 0) this._applyComposerKeyboardHeight(keyboardHeight)
-    const msgs = this.data.messages as { role: string }[]
-    if (msgs.length) {
-      setTimeout(() => {
-        this.setData({ scrollToId: 'msg-list-tail-anchor' })
-      }, 80)
-    }
+    handleComposerInputFocus(this, e)
   },
 
   /**
@@ -4967,88 +4445,28 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     void this.refreshHubBootstrap({ userRetry: true })
   },
 
+  _readGenieCachedMessages() {
+    return readGenieMessagesCache()?.messages
+  },
+
   async refreshPreparation() {
-    if (!this.data.fromHub) return
-    if (!getAccessToken()) {
-      ++this._preparationRequest
-      this.setData({ preparation: null })
-      return
-    }
-    try {
-    const user = getStoredUserId()
-    const key = accountStorageKey('hub-preparation-v1')
-    if (this._preparationAccount !== key) {
-      this._preparationAccount = key
-      this.setData({ preparation: null })
-    }
-    const seq = ++this._preparationRequest
-    const saved = wx.getStorageSync(key) || {}
-    if (saved.finished) { this.setData({ preparation: null }); return }
-    const establishedUser = isEstablishedHubUser(this._hubWorkingMessages())
-      || isEstablishedHubUser(readGenieMessagesCache()?.messages)
-    if (saved.skin && saved.product && establishedUser) {
-      wx.setStorageSync(key, { ...saved, seen: true, skin: true, product: true, finished: true })
-      this.setData({ preparation: null })
-      return
-    }
-    const outcomes = await Promise.allSettled([
-      TaskApi.hasCompletedSkinAnalysis(),
-      SkincareCabinetApi.listProducts({ scope: 'in_cabinet', pageSize: 1 }),
-    ])
-    if (this._isUnloading || seq !== this._preparationRequest || user !== getStoredUserId()) return
-    const skinResponse = outcomes[0]
-    const productResponse = outcomes[1]
-    if (skinResponse.status !== 'fulfilled' || productResponse.status !== 'fulfilled'
-      || skinResponse.value.code !== 0 || productResponse.value.code !== 0) return
-    const establishedNow = isEstablishedHubUser(this._hubWorkingMessages())
-      || isEstablishedHubUser(readGenieMessagesCache()?.messages)
-    const preparation = resolvePreparation(saved, skinResponse.value.data,
-      Boolean(productResponse.value.data?.list?.length), this.data.preparation?.expanded, establishedNow)
-    if (!preparation) {
-      const skin = Boolean(saved.skin || skinResponse.value.data)
-      const product = Boolean(saved.product || productResponse.value.data?.list?.length)
-      if (skin && product && !saved.finished) {
-        wx.setStorageSync(key, { ...saved, seen: true, skin: true, product: true, finished: true })
-      }
-      if (this.data.preparation) this.setData({ preparation: null })
-      return
-    }
-    wx.setStorageSync(key, { ...saved, seen: true, skin: preparation.skin, product: preparation.product })
-    this.setData({ preparation })
-    } catch (error) {
-      console.warn('[hub-preparation] refresh failed', error)
-    }
+    return refreshHubPreparation(this)
   },
 
   collapsePreparation() {
-    const preparation = this.data.preparation
-    if (preparation?.expanded) this.setData({ preparation: { ...preparation, expanded: false } })
+    collapseHubPreparation(this)
   },
 
   togglePreparation() {
-    const preparation = this.data.preparation
-    if (preparation) this.setData({ preparation: { ...preparation, expanded: !preparation.expanded } })
+    toggleHubPreparation(this)
   },
 
   onPreparationPrimary() {
-    const preparation = this.data.preparation
-    if (!preparation) return
-    if (preparation.count === 2) {
-      wx.setStorageSync(accountStorageKey('hub-preparation-v1'), { skin: true, product: true, seen: true, finished: true })
-      this.setData({ preparation: null })
-    } else if (!preparation.skin) {
-      wx.navigateTo({ url: '/pages/camera/index', events: {
-        cameraCapture: (data: { tempImagePath: string }) => {
-          if (data.tempImagePath) void this.applySkinAnalysisFromImage(data.tempImagePath, '请帮我完成一次肌肤检测')
-        },
-      } })
-    } else {
-      this.onPreparationProduct()
-    }
+    handleHubPreparationPrimary(this)
   },
 
   onPreparationProduct() {
-    wx.navigateTo({ url: '/pages/skincare-cabinet/recognize/index?from=agent' })
+    navigateToPreparationProduct()
   },
 
   async toggleHubPreambleExpand() {
@@ -5509,6 +4927,12 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   },
 
   async openCompletedCabinetProduct(card: GenerationProgressCard) {
+    let loadingOpen = true
+    const closeOpeningLoading = () => {
+      if (!loadingOpen) return
+      loadingOpen = false
+      wx.hideLoading()
+    }
     wx.showLoading({ title: '打开中', mask: false })
     try {
       let productId = String(card.resultId || card.reportId || '').trim()
@@ -5529,8 +4953,12 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
         } catch (_) { /* 打不开详情时仍落在护肤柜首页 */ }
         wx.switchTab({
           url: '/pages/skincare-cabinet/index',
-          success: () => this._markHubResultOpened(card),
+          success: () => {
+            closeOpeningLoading()
+            this._markHubResultOpened(card)
+          },
           fail: () => {
+            closeOpeningLoading()
             try {
               wx.removeStorageSync(SKINCARE_PRODUCT_LIST_FOCUS_ID_STORAGE_KEY)
               wx.removeStorageSync(SKINCARE_CABINET_FOCUS_RETURN_ROUTE_STORAGE_KEY)
@@ -5544,24 +4972,33 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       }
       wx.navigateTo({
         url: `/pages/skincare-cabinet/product-entry/index?id=${encodeURIComponent(productId)}&from=agent`,
-        success: () => this._markHubResultOpened(card),
+        success: () => {
+          closeOpeningLoading()
+          this._markHubResultOpened(card)
+        },
         fail: () => {
+          closeOpeningLoading()
           this._forgetHubTempReturn()
           wx.showToast({ title: '打开失败，请重试', icon: 'none' })
         },
         complete: () => { this._generationProgressNavigating = false },
       })
     } catch (error) {
+      closeOpeningLoading()
       this._generationProgressNavigating = false
       wx.showToast({ title: error instanceof Error ? error.message : '打开失败，请重试', icon: 'none' })
-    } finally {
-      wx.hideLoading()
     }
   },
 
   async openCompletedSkinDiary(card?: GenerationProgressCard) {
     const resetNavigationLock = () => {
       this._generationProgressNavigating = false
+    }
+    let loadingOpen = true
+    const closeOpeningLoading = () => {
+      if (!loadingOpen) return
+      loadingOpen = false
+      wx.hideLoading()
     }
     wx.showLoading({ title: '打开中', mask: false })
     try {
@@ -5572,23 +5009,29 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
           showError: false,
         }).then((res) => (res.code === 0 ? res.data : null)).catch(() => null)
         : null
-      const detailId = await this._resolveCompletedSkinDiaryRecordId(card, taskResult)
+      let detailId = await this._resolveCompletedSkinDiaryRecordId(card, taskResult)
       if (!detailId) {
-        throw new Error('SKIN_DIARY_DETAIL_UNAVAILABLE')
+        const latestRes = await SkinDiaryApi.getLatest({ showLoading: false, showError: false }).catch(() => null)
+        detailId = String(latestRes?.data?.contentId || '').trim()
       }
-      setPendingSkinDiaryOpenRecordId(detailId)
+      if (detailId) {
+        setPendingSkinDiaryOpenRecordId(detailId)
+      }
       setNextPageTrigger('chat_detail.result_card_click', 'page.skin_diary_home')
       this._rememberHubCardReturn(card)
       wx.switchTab({
         url: '/pages/skin-diary/index',
         success: () => {
-          wx.hideLoading()
+          closeOpeningLoading()
           this._markHubResultOpened(card)
           markCompletedProgressViewed(completedGenerationProgressViewKeys(card))
+          if (!detailId) {
+            wx.showToast({ title: '肌肤日记正在同步中', icon: 'none' })
+          }
         },
         fail: (err) => {
+          closeOpeningLoading()
           takePendingSkinDiaryOpenRecordId()
-          wx.hideLoading()
           this._forgetHubTempReturn()
           resetNavigationLock()
           console.error('[chat-detail][generation-progress] open skin diary failed', err)
@@ -5596,7 +5039,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
         },
       })
     } catch (err) {
-      wx.hideLoading()
+      closeOpeningLoading()
       resetNavigationLock()
       console.error('[chat-detail][generation-progress] open completed skin diary failed', err)
       wx.showToast({ title: '暂时无法打开肌肤日记', icon: 'none' })
@@ -5646,7 +5089,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     return ''
   },
 
-  _skinAnalysisOpeningTaskIds: new Set<string>(),
+  _skinAnalysisOpeningTaskIds: null as unknown as Set<string>,
 
   _markHubResultOpened(card?: { taskId?: string; cardId?: string; reportId?: string; resultId?: string } | null) {
     if (!card) return
@@ -5737,6 +5180,12 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     const resetNavigationLock = () => {
       this._generationProgressNavigating = false
     }
+    let loadingOpen = true
+    const closeOpeningLoading = () => {
+      if (!loadingOpen) return
+      loadingOpen = false
+      wx.hideLoading()
+    }
     wx.showLoading({ title: '打开中', mask: false })
     try {
       if (!card) throw new Error('DEEP_REPORT_CARD_MISSING')
@@ -5773,19 +5222,19 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       wx.navigateTo({
         url: `/package-report/pages/deep-report/index?reportId=${encodeURIComponent(detailId)}${this._agentReturnQuery()}`,
         success: () => {
-          wx.hideLoading()
+          closeOpeningLoading()
           this._markHubResultOpened(card)
           markCompletedProgressViewed(completedGenerationProgressViewKeys(card))
         },
         fail: () => {
-          wx.hideLoading()
+          closeOpeningLoading()
           this._forgetHubTempReturn()
           resetNavigationLock()
           wx.showToast({ title: '暂时无法打开报告', icon: 'none' })
         },
       })
     } catch (err) {
-      wx.hideLoading()
+      closeOpeningLoading()
       resetNavigationLock()
       console.error('[chat-detail][generation-progress] open completed deep report failed', err)
       wx.showToast({ title: '暂时无法打开报告', icon: 'none' })
@@ -5936,6 +5385,85 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     })
   },
 
+  /**
+   * 「先聊到这里」—— 记录会话截断边界
+   * 1. 若当前正在流式吐字，立即打断并落盘已生成片段
+   * 2. 将未确认的决策卡（decision card）作废，防止用户翻篇后误触旧决定
+   * 3. 在时间轴上插入 `hub_turn` 折叠胶囊（「先聊到这里」），前文消息收拢入历史
+   * 4. 异步通知后端推进 `last_consolidated_seq` 并清空 Loop 消息缓存，使后续轮次不再携带旧上下文
+   * 5. 严格隔离：不影响镜端、护肤柜、肌肤日记、长期记忆及异步 Kafka 任务
+   */
+  async onFinishCurrentTurn() {
+    if (this.data.type !== 'genie') return
+
+    // 1. 若正在生成，中止当前轮次
+    if (this.data.genieSending || this._activeSseTask || this._activeAiStream) {
+      this.onStopThinking()
+    }
+
+    // 2. 作废未确认的决策卡
+    const working = this._hubWorkingMessages()
+    const cleaned = working.map((m) => {
+      if (m.hubFunctionCard && m.hubFunctionCard.cardKind === 'decision') {
+        return {
+          ...m,
+          hubFunctionCard: {
+            ...m.hubFunctionCard,
+            decisionStaled: true,
+            status: 'staled' as const,
+          },
+        }
+      }
+      return m
+    })
+
+    // 寻找回滚定位锚点（前文最后一条有效消息）
+    const lastMeaningfulMsg = [...cleaned].reverse().find((m) => m.role === 'user' || m.role === 'ai')
+    const scrollTargetMsgKey = lastMeaningfulMsg?.msgKey || ''
+
+    // 3. 构造边界胶囊
+    const boundaryCapsule: ChatMessage = {
+      role: 'hub_turn',
+      msgKey: `hub-turn-boundary-${Date.now()}`,
+      content: '先聊到这里',
+      scrollTargetMsgKey,
+      hubSummaryVariant: 'conversation',
+      sentAtMs: Date.now(),
+    }
+    const nextTimeline = [...cleaned, boundaryCapsule]
+
+    // 4. 通知后端记录边界（即使失败也不阻断前端视觉体验）
+    const sessionId = this._historySessionId || 'local_main_session'
+    ChatApi.recordSessionBoundary(sessionId).catch((err) => {
+      console.warn('[onFinishCurrentTurn] recordSessionBoundary failed:', err)
+    })
+
+    // 5. 更新本地状态与持久化缓存
+    this._hubFullTimeline = nextTimeline
+    this._hubWindowStartKey = boundaryCapsule.msgKey || ''
+    this._hubPersistTurns()
+    writeGenieMessagesCache(nextTimeline)
+
+    if (this.data.fromHub) {
+      this._publishHubMessages(nextTimeline, {
+        genieSending: false,
+        geniePreparingRequest: false,
+        genieAwaitingFirstVisibleToken: false,
+        inputCanSend: this.computeInputCanSend(this.data.inputValue),
+      })
+    } else {
+      this.setData({
+        messages: withTimeDividers([boundaryCapsule]),
+        genieSending: false,
+        geniePreparingRequest: false,
+        genieAwaitingFirstVisibleToken: false,
+        inputCanSend: this.computeInputCanSend(this.data.inputValue),
+      })
+    }
+
+    wx.showToast({ title: '已开启新话题', icon: 'success', duration: 1500 })
+  },
+
   onSend() {
     const text = this.data.inputValue.trim()
     if (text || this.data.pendingImages.length) this.collapsePreparation()
@@ -5945,7 +5473,10 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
         wx.showToast({ title: '请先登录后再发送', icon: 'none' })
         return
       }
-      if (this.data.genieSending) return
+      if (this.data.genieSending) {
+        // 用户插话打断：当用户在 AI 输出过程中发送新消息时，先中止当前生成并保存已有片段
+        this.onStopThinking()
+      }
       // 当前接口每次支持一张，剩余照片保留待发送，不能静默丢弃。
       if (this.data.pendingImages.length > 0) {
         const imagePath = this.data.pendingImages[0]
@@ -6013,8 +5544,9 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     const m = raw.find((x) => x.msgKey === k && x.role === 'user')
     if (!m || m.sendStatus !== 'failed') return
     if (m.msgType === 'image') {
-      if (!m.imageUrl) return
-      void this.applySkinAnalysisFromImage(m.imageUrl, m.content, { retryUserMsgKey: k })
+      const retrySrc = m.imageUrl || m.remoteImageUrl || ''
+      if (!retrySrc) return
+      void this.applySkinAnalysisFromImage(retrySrc, m.content, { retryUserMsgKey: k })
       return
     }
     void this.sendGenieTextMessage(String(m.content || ''), {
@@ -6072,6 +5604,12 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       isDeepReportGenerationIntent(stripped)
     sseDiag.markSend()
     this._genieLastSendAt = Date.now()
+    if (this._activeSseTask || this._activeAiStream) {
+      try { this._activeSseTask?.abort() } catch { /* ignore */ }
+      this._activeSseTask = null
+      this._activeAiStream?.destroy()
+      this._activeAiStream = null
+    }
     this._manualStopSending = false
     this.setData({
       genieSending: true,
@@ -6285,6 +5823,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
         genieSending: true,
       })
       sseDiag.markRequestStart()
+      const textIdempotencyKey = opt?.idempotencyKey || `client_msg_${userMsgKey}`
       await ChatApi.sendMessageStream(
         {
           sessionId,
@@ -6292,7 +5831,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
           content: stripped,
           cardId: opt?.cardId,
           optionId: opt?.optionId,
-          idempotencyKey: opt?.idempotencyKey,
+          idempotencyKey: textIdempotencyKey,
         },
         {
           onFirstChunk: () => {
@@ -6356,24 +5895,12 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
             } else if (!gotFirstData && !this._isUnloading) {
               markUserFailed()
             }
+            writeGenieMessagesCache(this._hubWorkingMessages())
             console.log('[chat-detail] SSE 结束')
           },
           onError: (err) => {
-            if (this._isUnloading) return
-            if (this._manualStopSending) return
+            if (this._isUnloading || this._manualStopSending) return
             console.error('[chat-detail] SSE onError', err)
-            if (gotServerCard) {
-              clearUserFailedAfterFirstChunk()
-              if (!gotFirstData) {
-                this._setMessages(this._hubWorkingMessages().filter((message) => message.msgKey !== aiMsgKey), {
-                  genieAwaitingFirstVisibleToken: false,
-                })
-              }
-              this._requestGenerationProgressSync()
-              return
-            }
-            markUserFailed()
-            wx.showToast({ title: '回复失败，请重试', icon: 'none' })
           },
         },
       )
@@ -6418,6 +5945,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
         }, () => {
           this._flushRealtimeMessageSync()
         })
+        writeGenieMessagesCache(this._hubWorkingMessages())
       }
       // 不要在 SSE 刚结束立刻拉历史：后端此时可能尚未把本轮 AI 回复落库，getHistory 仍是旧数据，
       // 会把界面覆盖成「最后一条还是旧乱码」。退出再进由 onLoad 拉取即可；若需对齐 msgId 可改延迟刷新。
@@ -6550,6 +6078,16 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       }
     } catch {
       /* ignore */
+    }
+
+    if (USE_LOCAL_PRIVATE_MODE) {
+      const sid = 'local_main_session'
+      try {
+        wx.setStorageSync(accountStorageKey(MOJING_CHAT_SESSION_STORAGE_KEY), sid)
+      } catch {
+        /* ignore */
+      }
+      return sid
     }
 
     console.log('[chat-detail] 拉取会话列表以复用 sessionId…')
@@ -6790,7 +6328,8 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
         return
       }
       const u0 = raw0[uix]
-      if (u0.sendStatus !== 'failed' || u0.msgType !== 'image' || !u0.imageUrl) {
+      const retrySourceUrl = String(u0.imageUrl || u0.remoteImageUrl || '').trim()
+      if (u0.sendStatus !== 'failed' || u0.msgType !== 'image' || !retrySourceUrl) {
         this.setData({
           genieSending: false,
           geniePreparingRequest: false,
@@ -6799,11 +6338,17 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
         })
         return
       }
-      fileToUpload = u0.imageUrl
-      try {
-        fileToUpload = await compressImageForChatUpload(u0.imageUrl)
-      } catch (e) {
-        console.warn('[chat-detail] 重试 compress 失败，用原图路径', e)
+      const isRemoteRetry =
+        /^https?:\/\//i.test(retrySourceUrl) &&
+        !/^http:\/\/tmp\//i.test(retrySourceUrl) &&
+        !/^https?:\/\/usr\//i.test(retrySourceUrl)
+      fileToUpload = retrySourceUrl
+      if (!isRemoteRetry) {
+        try {
+          fileToUpload = await compressImageForChatUpload(retrySourceUrl)
+        } catch (e) {
+          console.warn('[chat-detail] 重试 compress 失败，用原图路径', e)
+        }
       }
       if (this._manualStopSending) return
       const { sendStatus: _s1, ...u0Rest } = u0
@@ -6964,49 +6509,73 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
         return
       }
 
-      let uploadRes: ApiResponse<ChatImageUploadRespVO>
-      try {
-        uploadRes = await ChatApi.uploadImage({ filePath: fileToUpload, sessionId })
-      } catch (uploadErr) {
-        console.error('[chat-detail] uploadImage 异常（多为 HTTP 非 2xx 或 HTML 响应）', uploadErr)
-        const hint =
-          uploadErr instanceof Error && /未登录/.test(uploadErr.message)
-            ? uploadErr.message
-            : UPLOAD_FAIL_TOAST
-        wx.showToast({ title: hint, icon: 'none' })
-        markUserImageFailed()
-        setAiBubble(GENERIC_BUBBLE)
-        return
-      }
+      const cachedRemoteUrl =
+        opt?.retryUserMsgKey &&
+        userMsg.remoteImageUrl &&
+        /^https?:\/\//i.test(userMsg.remoteImageUrl)
+          ? userMsg.remoteImageUrl
+          : (/^https?:\/\//i.test(fileToUpload) && !/^http:\/\/tmp\//i.test(fileToUpload) && !/^https?:\/\/usr\//i.test(fileToUpload)
+            ? fileToUpload
+            : '')
+      let remoteImageUrl = cachedRemoteUrl
+      let uploadedAssetId = userMsg.mediaAssetId
+      if (!remoteImageUrl) {
+        let uploadRes: ApiResponse<ChatImageUploadRespVO>
+        try {
+          uploadRes = await ChatApi.uploadImage({ filePath: fileToUpload, sessionId })
+        } catch (uploadErr) {
+          console.error('[chat-detail] uploadImage 异常（多为 HTTP 非 2xx 或 HTML 响应）', uploadErr)
+          const hint =
+            uploadErr instanceof Error && /未登录/.test(uploadErr.message)
+              ? uploadErr.message
+              : UPLOAD_FAIL_TOAST
+          wx.showToast({ title: hint, icon: 'none' })
+          markUserImageFailed()
+          setAiBubble(GENERIC_BUBBLE)
+          return
+        }
 
-      const remoteImageUrl = pickUploadedImageUrl(uploadRes.data)
-      if (this._manualStopSending) return
-      console.log('[chat-detail] uploadImage 响应摘要', {
-        code: uploadRes.code,
-        msg: uploadRes.msg,
-        hasData: !!uploadRes.data,
-        remoteImageUrlLength: remoteImageUrl.length,
-        remoteImageUrlPreview: remoteImageUrl ? `${remoteImageUrl.slice(0, 120)}${remoteImageUrl.length > 120 ? '…' : ''}` : '(empty)',
-      })
-      if (uploadRes.code !== 0 || !remoteImageUrl) {
-        wx.showToast({ title: UPLOAD_FAIL_TOAST, icon: 'none' })
-        markUserImageFailed()
-        setAiBubble(GENERIC_BUBBLE)
-        return
+        remoteImageUrl = pickUploadedImageUrl(uploadRes.data)
+        uploadedAssetId = uploadRes.data?.fileId || uploadedAssetId
+        if (this._manualStopSending) return
+        console.log('[chat-detail] uploadImage 响应摘要', {
+          code: uploadRes.code,
+          msg: uploadRes.msg,
+          hasData: !!uploadRes.data,
+          remoteImageUrlLength: remoteImageUrl.length,
+          remoteImageUrlPreview: remoteImageUrl ? `${remoteImageUrl.slice(0, 120)}${remoteImageUrl.length > 120 ? '…' : ''}` : '(empty)',
+        })
+        if (uploadRes.code !== 0 || !remoteImageUrl) {
+          wx.showToast({ title: UPLOAD_FAIL_TOAST, icon: 'none' })
+          markUserImageFailed()
+          setAiBubble(GENERIC_BUBBLE)
+          return
+        }
       }
 
       const sendPayload: ChatAgentMessageSendReqVO = {
         sessionId,
         messageType: 'image',
         content: queryText,
-        mediaAssetId: uploadRes.data?.fileId,
+        mediaAssetId: uploadedAssetId,
         imageUrl: remoteImageUrl,
+        idempotencyKey: `client_img_${userKey}`,
       }
-      uploadedPhotoUrl = remoteImageUrl
+      const hasLocalPreview =
+        !/^https?:\/\//i.test(fileToUpload) ||
+        /^http:\/\/tmp\//i.test(fileToUpload) ||
+        /^https?:\/\/usr\//i.test(fileToUpload)
+      uploadedPhotoUrl = hasLocalPreview ? fileToUpload : remoteImageUrl
       this._setMessages(this._hubWorkingMessages().map((message) => message.msgKey === userKey
-        ? { ...message, imageUrl: remoteImageUrl, imageProcess: 'recognizing' as const }
+        ? {
+            ...message,
+            imageUrl: uploadedPhotoUrl,
+            remoteImageUrl,
+            mediaAssetId: uploadedAssetId,
+            imageProcess: 'recognizing' as const,
+          }
         : message))
-      assertSafeImageSendPayload(sendPayload, fileToUpload)
+      assertSafeImageSendPayload(sendPayload, hasLocalPreview ? fileToUpload : '')
       logSendMessageStreamPayload(sendPayload, '图片多模态')
 
       patchAiImageUi({
@@ -7064,19 +6633,11 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
               if (sseFirstData && receivedChunk) {
                 this._setMessages(this._hubWorkingMessages().filter((message) => message.msgKey !== aiMsgKey))
               }
+              writeGenieMessagesCache(this._hubWorkingMessages())
             },
             onError: (err) => {
               if (this._manualStopSending) return
               console.error('[chat-detail] 图片消息 SSE onError', err)
-              if (receivedChunk) {
-                clearUserImageAfterSse()
-                if (sseFirstData) {
-                  this._setMessages(this._hubWorkingMessages().filter((message) => message.msgKey !== aiMsgKey))
-                }
-                this._requestGenerationProgressSync()
-                return
-              }
-              markUserImageFailed()
             },
           })
           break
@@ -7133,6 +6694,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       }, () => {
         this._flushRealtimeMessageSync()
       })
+      writeGenieMessagesCache(this._hubWorkingMessages())
     }
   },
 
@@ -7240,118 +6802,30 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   },
 
   onChatPhotoLoad(e: WechatMiniprogram.CustomEvent<{ width: number; height: number }>) {
-    const src = String(e.currentTarget.dataset.src || '')
-    const { width, height } = e.detail
-    if (!src || !(width > 0 && height > 0) || this.data.photoSizes[src]) return
-    const scale = Math.min(216 / width, 240 / height, 1)
-    this.setData({ photoSizes: { ...this.data.photoSizes, [src]: {
-      width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)),
-    } } })
+    handleChatPhotoLoad(this, e)
   },
 
   toggleChatPhoto(e: WechatMiniprogram.TouchEvent) {
-    const key = String(e.currentTarget.dataset.msgKey || '')
-    const message = this.data.messages.find((item) => item.msgKey === key)
-    if (!key || !message?.imageUrl) return
-    this._photoCompactOverrides[key] = !message.photoCompact
-    this._publishHubMessages(this._hubWorkingMessages(), { scrollToId: '' })
+    toggleChatPhoto(this, e)
   },
 
   previewImage(e: WechatMiniprogram.TouchEvent) {
-    const src = e.currentTarget.dataset.src as string | undefined
-    if (!src) return
-    if (this.data.fromHub) {
-      wx.previewImage({ current: src, urls: [src] })
-      return
-    }
-    this._previewOpenToken = src
-    wx.getImageInfo({
-      src,
-      success: (info) => {
-        if (this._previewOpenToken !== src) return
-        const w = typeof info.width === 'number' ? info.width : 0
-        const h = typeof info.height === 'number' ? info.height : 0
-        const layout = this.buildPreviewLayoutStyles(w, h)
-        if (!layout) {
-          this.setData({
-            showImagePreview: true,
-            previewImageSrc: src,
-            previewFrameStyle: '',
-            previewImgStyle: '',
-          })
-          return
-        }
-        this.setData({
-          showImagePreview: true,
-          previewImageSrc: src,
-          previewImgStyle: layout.previewImgStyle,
-          previewFrameStyle: layout.previewFrameStyle,
-        })
-      },
-      fail: () => {
-        if (this._previewOpenToken !== src) return
-        this.setData({
-          showImagePreview: true,
-          previewImageSrc: src,
-          previewFrameStyle: '',
-          previewImgStyle: '',
-        })
-      },
-    })
+    openImagePreview(this, e)
   },
 
   closeImagePreview() {
-    this._previewOpenToken = ''
-    this.setData({
-      showImagePreview: false,
-      previewImageSrc: '',
-      previewFrameStyle: '',
-      previewImgStyle: '',
-    })
+    closeImagePreview(this)
   },
 
   onPreviewImageLoad(e: WechatMiniprogram.CustomEvent<{ width: number; height: number }>) {
-    if (!this.data.showImagePreview) return
-    if (this.data.previewImgStyle) return
-    const d = e.detail
-    const nw = typeof d.width === 'number' ? d.width : 0
-    const nh = typeof d.height === 'number' ? d.height : 0
-    const layout = this.buildPreviewLayoutStyles(nw, nh)
-    if (!layout) return
-    this.setData(layout)
+    handlePreviewImageLoad(this, e)
   },
 
-  /**
-   * 按图片原始宽高在可视区内等比缩放（不放大），相框紧贴内容（含 2px 内边距 + 2px 描边）。
-   */
   buildPreviewLayoutStyles(
     naturalW: number,
     naturalH: number,
   ): { previewImgStyle: string; previewFrameStyle: string } | null {
-    if (!naturalW || !naturalH) return null
-    const win = wx.getSystemInfoSync()
-    const sw = typeof win.windowWidth === 'number' && win.windowWidth > 0 ? win.windowWidth : 375
-    const sh = typeof win.windowHeight === 'number' && win.windowHeight > 0 ? win.windowHeight : 667
-    const maxW = Math.max(80, sw - 48)
-    const closeGapPx = (28 * sw) / 750
-    const closeBtn = 44
-    const verticalSlack = 56
-    const maxH = Math.max(80, sh - closeGapPx - closeBtn - verticalSlack)
-
-    let rw = naturalW
-    let rh = naturalH
-    const scale = Math.min(maxW / rw, maxH / rh, 1)
-    rw = Math.max(1, Math.floor(rw * scale))
-    rh = Math.max(1, Math.floor(rh * scale))
-
-    const FRAME_INSET = 8
-    const ow = rw + FRAME_INSET
-    const oh = rh + FRAME_INSET
-
-    return {
-      previewImgStyle: `width:${rw}px;height:${rh}px`,
-      previewFrameStyle: `width:${ow}px;height:${oh}px`,
-    }
+    return buildPreviewLayoutStyles(naturalW, naturalH)
   },
 
   /** 点击图片区域不穿透关闭（遮罩单独关闭） */

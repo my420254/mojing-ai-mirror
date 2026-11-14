@@ -4,7 +4,7 @@
   <!-- 状态栏占位 -->
   <view class="status-bar" style="height: {{statusBarHeight}}px;"></view>
 
-  <view wx:if="{{fromHub && type === 'genie'}}" class="hub-nav">
+  <view wx:if="{{fromHub && type === 'genie'}}" class="hub-nav" style="padding-right: {{navRightPadding}}px;">
     <view class="hub-nav__mark">
       <text class="hub-nav__star">✦</text>
       <view wx:if="{{hubDeviceStatus === 'online'}}" class="hub-nav__dot"></view>
@@ -12,6 +12,9 @@
     <view class="hub-nav__info">
       <text class="hub-nav__title">魔镜</text>
       <text class="hub-nav__sub">{{hubViewingHistory ? '正在查看历史' : hubRelationCopy}}</text>
+    </view>
+    <view class="hub-nav__actions" wx:if="{{messages.length > 2}}">
+      <view class="hub-nav__btn-turn" bindtap="onFinishCurrentTurn">先聊到这里</view>
     </view>
     <view class="hub-nav__badge hub-nav__badge--{{hubDeviceStatus}}">{{hubDeviceLabel}}</view>
   </view>
@@ -43,6 +46,9 @@
       <text wx:elif="{{subtitle}}" class="nav-subtitle">{{subtitle}}</text>
     </view>
     <view class="nav-right">
+      <view wx:if="{{type === 'genie' && messages.length > 2}}" bindtap="onFinishCurrentTurn" class="nav-btn nav-btn--turn">
+        <text class="nav-btn__turn-text">先聊到这里</text>
+      </view>
       <view wx:if="{{type === 'report'}}" bindtap="handleOpenHistory" class="nav-btn">
         <text class="nav-btn__icon">···</text>
       </view>
@@ -87,6 +93,8 @@
   <scroll-view
     wx:if="{{type === 'device'}}"
     scroll-y
+    enhanced
+    show-scrollbar="{{false}}"
     class="device-control-page"
     style="height: {{msgListHeightPx}}px;"
   >
@@ -163,6 +171,8 @@
   <scroll-view
     wx:else
     scroll-y
+    enhanced
+    show-scrollbar="{{false}}"
     scroll-into-view="{{scrollToId}}"
     bindscrolltoupper="onScrollToUpper"
     bindscroll="onHubMsgScroll"
@@ -532,10 +542,15 @@
   <!-- 合并：上游 pendingImages + 语音条；本地 repair：魔镜思考提示 + onSendAction 转圈停止 -->
   <view class="input-bar" style="bottom: {{keyboardBottom + (keyboardBottom > 0 ? 0 : hubBottomInsetPx)}}px; padding-bottom: {{keyboardBottom > 0 ? 12 : (fromHub ? 3 : safeAreaBottom)}}px;">
     <view
-      wx:if="{{fromHub && type === 'genie' && hubSuggestions.length}}"
+      wx:if="{{fromHub && type === 'genie' && (hubSuggestions.length || messages.length > 2)}}"
       class="hub-suggestions"
     >
       <view class="hub-suggestions__row">
+        <view
+          wx:if="{{messages.length > 2}}"
+          class="hub-suggestions__chip hub-suggestions__chip--finish"
+          bindtap="onFinishCurrentTurn"
+        >💬 先聊到这里</view>
         <view
           wx:for="{{hubSuggestions}}"
           wx:key="*this"
@@ -591,7 +606,7 @@
     </scroll-view>
     <view class="input-card {{type === 'genie' ? 'input-card--genie' : ''}}">
       <view wx:if="{{pendingImages.length > 0}}" class="pending-images">
-        <scroll-view class="pending-images__scroll" scroll-x>
+        <scroll-view class="pending-images__scroll" scroll-x enhanced show-scrollbar="{{false}}">
           <view class="pending-images__list">
             <view wx:for="{{pendingImages}}" wx:key="*this" class="pending-thumb">
               <image class="pending-thumb__img" src="{{item}}" mode="aspectFill" />

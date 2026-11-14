@@ -48,6 +48,19 @@
   background: #f3eee8;
 }
 
+.product-placeholder {
+  width: 100%;
+  aspect-ratio: 1;
+  background: #f3eee8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #a89f91;
+  font-size: 24rpx;
+  font-weight: 500;
+  border-radius: 12rpx;
+}
+
 .category-tag {
   position: absolute;
   top: 10rpx;

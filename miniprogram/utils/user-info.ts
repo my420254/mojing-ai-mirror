@@ -1,3 +1,5 @@
+import { USE_LOCAL_PRIVATE_MODE } from '../config/api'
+
 /**
  * 本地用户信息（与登录接口 / 个人资料对齐，供会话欢迎语等展示昵称）
  * 示例：wx.getStorageSync(USER_INFO_STORAGE_KEY) → { nickname: '...' }
@@ -57,6 +59,18 @@ export function persistUserInfoFromAuthData(d: Record<string, unknown>): void {
 
 /** 当前登录会员用户 ID（登录成功写入 `userInfo.userId`，供配网等场景使用） */
 export function getStoredUserId(): number | undefined {
+  if (USE_LOCAL_PRIVATE_MODE) {
+    try {
+      const raw = wx.getStorageSync(USER_INFO_STORAGE_KEY)
+      if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+        const id = parseUserIdFromAuthPayload(raw as Record<string, unknown>)
+        if (id !== undefined) return id
+      }
+    } catch {
+      /* ignore */
+    }
+    return 1
+  }
   try {
     const raw = wx.getStorageSync(USER_INFO_STORAGE_KEY)
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined

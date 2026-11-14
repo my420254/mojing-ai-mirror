@@ -11,6 +11,8 @@ import {
   DEFAULT_SKIN_DIARY_RETURN_TAB_ROUTE,
   syncCustomTabBarForPage,
 } from '../../utils/skin-diary-tab'
+import dayjs = require('dayjs')
+import { getSafeWindowInfo } from '../../utils/window-metrics'
 import { trackPageContentReady } from '../../utils/behavior-tracker'
 import {
   clearPendingSkinDiaryProgressView,
@@ -139,26 +141,6 @@ function hasText(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0
 }
 
-function pad2(value: number): string {
-  return String(value).padStart(2, '0')
-}
-
-function parseDateTime(input: string | number | null | undefined): Date | null {
-  if (input === null || input === undefined || input === '') return null
-  if (typeof input === 'number') {
-    const parsed = new Date(input)
-    return Number.isNaN(parsed.getTime()) ? null : parsed
-  }
-  const normalized = input.includes('T') ? input : input.replace(' ', 'T')
-  const parsed = new Date(normalized)
-  if (!Number.isNaN(parsed.getTime())) return parsed
-  if (/^\d+$/.test(input)) {
-    const timestamp = new Date(Number(input))
-    return Number.isNaN(timestamp.getTime()) ? null : timestamp
-  }
-  return null
-}
-
 function formatDateLabel(diaryDate: string): string {
   const matched = diaryDate.match(/^(\d{4})-(\d{2})-(\d{2})$/)
   if (!matched) return diaryDate
@@ -166,9 +148,12 @@ function formatDateLabel(diaryDate: string): string {
 }
 
 function formatDetectionTime(value: string | number | null | undefined): string {
-  const date = parseDateTime(value)
-  if (!date) return ''
-  return `检测于 ${date.getMonth() + 1}月${date.getDate()}日 ${pad2(date.getHours())}:${pad2(date.getMinutes())}`
+  if (value === null || value === undefined || value === '') return ''
+  const parsed =
+    typeof value === 'string' && /^\d+$/.test(value.trim())
+      ? dayjs(Number(value.trim()))
+      : dayjs(value)
+  return parsed.isValid() ? `检测于 ${parsed.format('M月D日 HH:mm')}` : ''
 }
 
 function diaryCopyForContext(diary: SkinDiaryRespVO, context: RecordContext): SkinDiaryRespVO {
@@ -318,7 +303,7 @@ Page({
   } as PageData,
 
   onLoad() {
-    const sys = wx.getSystemInfoSync()
+    const sys = getSafeWindowInfo()
     this.setData({ statusBarHeight: sys.statusBarHeight || 0, loading: true })
     void this._loadDiary()
   },

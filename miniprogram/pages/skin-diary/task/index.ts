@@ -7,6 +7,7 @@ import SkinDiaryApi, {
 import {
   takePendingSkinDiaryHistoryRecord,
 } from '../../../utils/skin-diary-history-selection'
+import { getSafeWindowInfo } from '../../../utils/window-metrics'
 
 type TabKey = 'morning' | 'evening'
 type ViewState = 'loading' | 'success' | 'error'
@@ -110,7 +111,7 @@ Page({
   } as PageData,
 
   onLoad(options) {
-    const system = wx.getSystemInfoSync()
+    const system = getSafeWindowInfo()
     const menu = wx.getMenuButtonBoundingClientRect()
     const historyRecordId = String(options?.historyRecordId || '').trim()
     const activeTab: TabKey = options?.tab === 'morning' ? 'morning' : 'evening'

@@ -1,3 +1,5 @@
+import { getSafeWindowInfo } from '../../../utils/window-metrics'
+
 const SETTINGS_CHEVRON_SRC = '/assets/images/profile_menu_chevron.svg'
 const SETTINGS_AGREEMENT_SRC = '/assets/images/settings_agreement.svg'
 const SETTINGS_PRIVACY_SRC = '/assets/images/settings_privacy.svg'
@@ -13,7 +15,7 @@ Page({
     versionText: 'MagicMirror 1.0.0',
   },
   onLoad() {
-    this.setData({ statusBarHeight: wx.getSystemInfoSync().statusBarHeight })
+    this.setData({ statusBarHeight: getSafeWindowInfo().statusBarHeight })
   },
   goBack() { wx.navigateBack() },
   goAgreement() { wx.navigateTo({ url: '/pages/legal/index?type=agreement' }) },

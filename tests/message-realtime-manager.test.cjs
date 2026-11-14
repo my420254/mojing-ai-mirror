@@ -46,4 +46,20 @@ test('messages.changed wakes chat pages through the compatibility interface', as
     syncPath: '/api/mojing/messages/sync',
     traceId: 'trace-1',
   }])
+
+  harness.emit({
+    event_type: 'messages.changed',
+    trace_id: 'trace-hw-1',
+    data: {
+      action: 'hardware_dialogue_changed',
+      session_id: 'main:dev-1',
+      device_id: 'dev-1',
+      message_id: 'hw-msg-1',
+      sync_path: '/api/mojing/chat/hardware-segments',
+    },
+  })
+
+  assert.equal(received.length, 2)
+  assert.equal(received[1].messageId, 'hw-msg-1')
+  assert.equal(received[1].action, 'hardware_dialogue_changed')
 })

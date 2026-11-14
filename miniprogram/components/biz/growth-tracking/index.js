@@ -280,7 +280,7 @@ Component({
       wx.createSelectorQuery().in(this).select('#growth-chart').fields({ node: true, size: true }, (res) => {
         if (!res || !res.node) return
         const canvas = res.node
-        const dpr = wx.getSystemInfoSync().pixelRatio
+        const dpr = (typeof wx.getWindowInfo === 'function' ? wx.getWindowInfo().pixelRatio : wx.getSystemInfoSync().pixelRatio) || 1
         const w = res.width || 300
         const h = res.height || 160
         canvas.width  = w * dpr

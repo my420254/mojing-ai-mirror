@@ -5,10 +5,13 @@ import { FIGMA_FAIRY_AVATAR } from '../../constants/figma-assets'
 import { getStoredUserAvatarUrl, getStoredUserDisplayName, mergeStoredUserProfile } from '../../utils/user-info'
 import { getAccessToken } from '../../utils/request'
 import { syncCustomTabBarForPage } from '../../utils/skin-diary-tab'
+import { getSafeWindowInfo } from '../../utils/window-metrics'
 import { promptAccountCancellationIfNeeded } from '../../utils/account-cancel-guard'
 import { trackPageAction } from '../../utils/behavior-tracker'
 import { clearAuthSessionStorage, reLaunchToSplashAfterLogout } from '../../utils/session-cleanup'
 import { persistDeviceNameForDeviceId, resolveDeviceDisplayName, formatDeviceCompanionDuration } from '../../utils/device-display-names'
+import { USE_LOCAL_PRIVATE_MODE } from '../../config/api'
+import { MojingAuth } from '../../api/auth'
 import {
   CUSTOMER_SERVICE_PHONE_DIAL,
   CUSTOMER_SERVICE_PHONE_DISPLAY,
@@ -141,12 +144,29 @@ Page({
     showLoginSheet: false,
   },
   onLoad() {
-    this.setData({ statusBarHeight: wx.getSystemInfoSync().statusBarHeight })
+    this.setData({ statusBarHeight: getSafeWindowInfo().statusBarHeight || 0 })
   },
   onShow() {
-    const token = wx.getStorageSync('token')
+    let token = wx.getStorageSync('token')
+    if (USE_LOCAL_PRIVATE_MODE && !token && wx.getStorageSync('local_logged_out') !== '1') {
+      token = 'local_private_token'
+      try {
+        wx.setStorageSync('token', token)
+        if (!wx.getStorageSync('userInfo')) {
+          wx.setStorageSync('userInfo', {
+            userId: 1,
+            id: 1,
+            nickname: '魔镜探索者',
+            mobile: '15524247111',
+            avatar: '',
+          })
+        }
+      } catch {
+        /* ignore */
+      }
+    }
     const loggedIn = !!token
-    const displayName = getStoredUserDisplayName()
+    const displayName = getStoredUserDisplayName() || (USE_LOCAL_PRIVATE_MODE && loggedIn ? '魔镜探索者' : '')
     const cachedAvatar = getStoredUserAvatarUrl()
     this.setData({
       isLoggedIn: loggedIn,
@@ -510,8 +530,18 @@ Page({
 
   onLogoutModalConfirm() {
     this.setData({ showLogoutModal: false })
+    if (!USE_LOCAL_PRIVATE_MODE && getAccessToken()) {
+      void MojingAuth.logout().catch(() => {})
+    }
     clearAuthSessionStorage()
     wx.clearStorageSync()
+    if (USE_LOCAL_PRIVATE_MODE) {
+      try {
+        wx.setStorageSync('local_logged_out', '1')
+      } catch {
+        /* ignore */
+      }
+    }
     reLaunchToSplashAfterLogout()
   },
 })

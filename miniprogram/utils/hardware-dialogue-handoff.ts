@@ -4,6 +4,8 @@
  * 这里仅归纳已有的会话记录；肤况结论仍由已完成的检测任务提供，避免
  * 把对话文本猜成检测结果。
  */
+import dayjs = require('dayjs')
+
 export interface HardwareDialogueHandoffMessage {
   senderType?: string
   messageType?: string
@@ -30,10 +32,8 @@ export function isHardwareDialogueHandoffMsgKey(msgKey?: string): boolean {
 }
 
 function formatClock(ms: number): string {
-  const date = new Date(ms)
-  const hour = String(date.getHours()).padStart(2, '0')
-  const minute = String(date.getMinutes()).padStart(2, '0')
-  return `${hour}:${minute}`
+  const d = dayjs(ms)
+  return d.isValid() ? d.format('HH:mm') : ''
 }
 
 function hasSkinDiscussion(messages: HardwareDialogueHandoffMessage[], preview: string): boolean {

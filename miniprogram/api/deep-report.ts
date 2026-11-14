@@ -122,46 +122,6 @@ export const DeepReportApi = {
     })
   },
 
-  /** GET /mojing/deep-reports?readStatus=0 */
-  getUnreadReports(custom?: Partial<RequestCustom>) {
-    return request<{ reports?: DeepReportSimpleVO[] }>({
-      url: '/mojing/deep-reports',
-      method: 'GET',
-      params: { readStatus: 0 },
-      custom: { ...defaultCustom, ...custom },
-    }).then((resp) => ({
-      ...resp,
-      data: Array.isArray(resp.data?.reports) ? resp.data.reports : [],
-    }))
-  },
-
-  /** GET /mojing/deep-reports?limit=1 — 最新报告 */
-  getLatestUnreadReport(custom?: Partial<RequestCustom>) {
-    return request<{ reports?: DeepReportSimpleVO[] }>({
-      url: '/mojing/deep-reports',
-      method: 'GET',
-      params: { limit: 1 },
-      custom: { ...defaultCustom, ...custom },
-    }).then((resp) => ({
-      ...resp,
-      data: Array.isArray(resp.data?.reports) && resp.data.reports.length > 0 ? resp.data.reports[0] : null,
-    }))
-  },
-
-  /** POST /mojing/deep-reports/{reportId}/read */
-  markAsRead(reportId: string, custom?: Partial<RequestCustom>) {
-    return request<boolean>({
-      url: `/mojing/deep-reports/${encodeURIComponent(reportId)}/read`,
-      method: 'POST',
-      custom: {
-        showLoading: false,
-        showSuccess: false,
-        showError: false,
-        ...custom,
-      },
-    })
-  },
-
   /** GET /mojing/tasks/{taskId} — 当前深度报告生成进度 */
   getProgress(reportIdOrCustom?: string | Partial<RequestCustom>, custom?: Partial<RequestCustom>) {
     const taskId = typeof reportIdOrCustom === 'string' ? reportIdOrCustom.trim() : ''

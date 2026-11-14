@@ -51,7 +51,7 @@
             <text wx:if="{{openedDateText}}" class="clear-date" data-field="openedDate" catchtap="onClearDate">清空开封日期</text>
             <text class="confirmation-hint" wx:if="{{product.usageStatusSource !== 'user_confirmed'}}">确认当前使用状态后，产品才会进入正在使用列表。</text>
           </view>
-          <view class="official-price" catchtap="onOfficialPrice" role="button" aria-label="官方价格查询即将开放">
+          <view class="official-price" catchtap="onOfficialPrice" role="button" aria-label="查看官方参考价格">
             <view class="price-heading"><text class="card-title">官方价格</text><text class="price-link">查看官方价格</text></view>
             <text class="price-description">支持查询京东自营和天猫旗舰店页面公开价格。</text>
           </view>

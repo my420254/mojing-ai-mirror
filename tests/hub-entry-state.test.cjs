@@ -27,6 +27,7 @@ function loadHubEntryState() {
   const mod = { exports: {} }
   const localRequire = (specifier) => {
     if (specifier === './task-model') return {}
+    if (specifier === '../config/api') return { USE_LOCAL_PRIVATE_MODE: false }
     return require(specifier)
   }
   new Function('require', 'module', 'exports', output)(localRequire, mod, mod.exports)

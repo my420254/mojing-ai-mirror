@@ -17,14 +17,20 @@ function createSocketHarness() {
     onMessage(handler) { handlers.message = handler },
     onError(handler) { handlers.error = handler },
     onClose(handler) { handlers.close = handler },
-    send({ data }) { sent.push(JSON.parse(data)) },
-    close() {},
+    send({ data }) {
+      for (const line of String(data).trim().split('\n')) {
+        if (line) sent.push(JSON.parse(line))
+      }
+    },
+    close(opts = {}) {
+      handlers.close?.({ code: opts.code || 1000, reason: opts.reason || '' })
+    },
   }
   return {
     socket,
     sent,
-    open() { handlers.open() },
-    message(packet) { handlers.message({ data: JSON.stringify(packet) }) },
+    open() { handlers.open?.() },
+    message(packet) { handlers.message?.({ data: JSON.stringify(packet) }) },
   }
 }
 
@@ -46,15 +52,22 @@ test('subscribed user receives normalized task change from Centrifuge', async ()
   manager.onTaskChanged((event) => received.push(event))
 
   const connected = manager.connect()
-  await Promise.resolve()
+  await new Promise((resolve) => setTimeout(resolve, 10))
   harness.open()
+  while (!harness.sent.some((cmd) => Boolean(cmd.connect))) {
+    await new Promise((resolve) => setTimeout(resolve, 5))
+  }
   assert.deepEqual(harness.sent[0].connect, {
     token: 'signed-token',
     name: 'mojing-miniprogram',
   })
-  harness.message({ id: harness.sent[0].id, connect: {} })
-  assert.deepEqual(harness.sent[1].subscribe, { channel: 'user:user-1:tasks' })
-  harness.message({ id: harness.sent[1].id, subscribe: {} })
+  harness.message({
+    id: harness.sent[0].id,
+    connect: {
+      client: 'client-1',
+      subs: { 'user:user-1:tasks': {} },
+    },
+  })
   await connected
 
   harness.message({
@@ -76,6 +89,7 @@ test('subscribed user receives normalized task change from Centrifuge', async ()
     },
   })
 
+  await new Promise((resolve) => setTimeout(resolve, 10))
   assert.deepEqual(received, [{
     taskId: 'deep-task-1',
     serviceDomain: 'deep_research',
@@ -83,6 +97,7 @@ test('subscribed user receives normalized task change from Centrifuge', async ()
     stage: 'care_plan',
     traceId: '',
   }])
+  client.disconnect()
 })
 
 test('task snapshot selects the latest skincare cabinet task only', () => {

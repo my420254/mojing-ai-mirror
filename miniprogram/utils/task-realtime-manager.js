@@ -3,6 +3,8 @@
  * 物理连接、鉴权、订阅与重连全部由共享 Centrifuge 客户端负责。
  */
 
+const { createEventBus } = require('./event-bus')
+
 function asRecord(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
 }
@@ -29,8 +31,7 @@ function normalizeTaskChanged(payload) {
 
 function createTaskRealtimeManager(dependencies) {
   const client = dependencies.client
-  const listeners = new Set()
-  const syncListeners = new Set()
+  const bus = createEventBus()
   let unsubscribeEvents = null
   let unsubscribeSync = null
 
@@ -39,13 +40,13 @@ function createTaskRealtimeManager(dependencies) {
       unsubscribeEvents = client.subscribe('tasks', (payload) => {
         const event = normalizeTaskChanged(payload)
         if (!event) return
-        listeners.forEach((listener) => listener(event))
-        syncListeners.forEach((listener) => listener({ reason: 'task.changed', event }))
+        bus.emit('task_changed', event)
+        bus.emit('sync_required', { reason: 'task.changed', event })
       })
     }
     if (!unsubscribeSync) {
       unsubscribeSync = client.onSyncRequired((signal) => {
-        syncListeners.forEach((listener) => listener(signal))
+        bus.emit('sync_required', signal)
       })
     }
   }
@@ -64,14 +65,12 @@ function createTaskRealtimeManager(dependencies) {
 
   function onTaskChanged(listener) {
     ensureSubscribed()
-    listeners.add(listener)
-    return () => listeners.delete(listener)
+    return bus.on('task_changed', listener)
   }
 
   function onSyncRequired(listener) {
     ensureSubscribed()
-    syncListeners.add(listener)
-    return () => syncListeners.delete(listener)
+    return bus.on('sync_required', listener)
   }
 
   return {

@@ -1,13 +1,14 @@
 import { getMemberUserInfo, updateMemberUserPreservingFields } from '../../../api/member-user'
 import { getAccessToken } from '../../../utils/request'
 import { getStoredUserDisplayName, mergeStoredUserProfile } from '../../../utils/user-info'
+import { getSafeWindowInfo } from '../../../utils/window-metrics'
 
 /** 与后端 `AppMemberUserUpdateReqVO` 中昵称 `@Size(max = 20)` 一致 */
 const NICKNAME_MAX_LEN = 20
 
 function computeNavBarInnerHeight(): number {
   try {
-    const win = wx.getSystemInfoSync()
+    const win = getSafeWindowInfo()
     const menu = wx.getMenuButtonBoundingClientRect()
     const topGap = menu.top - win.statusBarHeight
     return topGap * 2 + menu.height
@@ -25,7 +26,7 @@ Page({
   },
 
   onLoad() {
-    const win = wx.getSystemInfoSync()
+    const win = getSafeWindowInfo()
     const navBarInnerHeight = computeNavBarInnerHeight()
     const local = getStoredUserDisplayName() || ''
     this.setData({

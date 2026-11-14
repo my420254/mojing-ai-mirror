@@ -14,7 +14,7 @@ export interface SyncMessageNotifyBody {
  */
 export function syncMessageNotifyEnabled(enabled: boolean) {
   return request<unknown>({
-    url: '/member/user/message-notify-enabled',
+    url: '/mojing/user/message-notify',
     method: 'PUT',
     data: { enabled } satisfies SyncMessageNotifyBody,
     custom: { showError: false, showLoading: false },

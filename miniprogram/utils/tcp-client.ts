@@ -4,6 +4,7 @@
  */
 
 import { normalizeDeviceEndpoint } from './device-endpoint'
+import { getSafeDeviceInfo } from './window-metrics'
 
 export interface WifiItem {
   ssid: string
@@ -34,10 +35,18 @@ const POST_CONNECT_DELAY = 1000
 
 function tcpRuntime(): string {
   try {
-    const info = wx.getSystemInfoSync()
+    const info = getSafeDeviceInfo()
     return `平台 ${info.platform || '未知'}，微信 ${info.version || '未知'}，基础库 ${info.SDKVersion || '未知'}`
   } catch {
     return '运行环境版本未知'
+  }
+}
+
+function isAndroidRuntime(): boolean {
+  try {
+    return getSafeDeviceInfo().platform.toLowerCase() === 'android'
+  } catch {
+    return false
   }
 }
 
@@ -171,6 +180,30 @@ class TcpClient {
         return
       }
       const tcpRef = tcp
+      let connectStarted = false
+      const rejectConnection = (message: string) => {
+        if (settled) return
+        settled = true
+        clearTimeout(connectTimer)
+        this.isConnected = false
+        try {
+          tcp.close()
+        } catch {
+          /* ignore */
+        }
+        reject(new Error(message))
+      }
+
+      const beginConnect = () => {
+        if (settled || connectStarted) return
+        connectStarted = true
+        console.log('[TCP] tcpSocket.connect 调用:', { address: ep.ip, port: Number(portNum) })
+        try {
+          tcp.connect({ address: ep.ip, port: Number(portNum) })
+        } catch (error) {
+          rejectConnection(errorMessage(error, 'TCP 连接调用失败'))
+        }
+      }
 
       tcp.onConnect(() => {
         if (settled) return
@@ -202,11 +235,7 @@ class TcpClient {
       tcp.onError((err) => {
         console.error('[TCP] 连接错误', err)
         this.isConnected = false
-        if (!settled) {
-          settled = true
-          clearTimeout(connectTimer)
-          reject(new Error(err.errMsg || 'TCP 连接错误'))
-        }
+        rejectConnection(err.errMsg || 'TCP 连接错误')
       })
 
       tcp.onClose(() => {
@@ -214,19 +243,48 @@ class TcpClient {
         this.isConnected = false
       })
 
-      console.log('[TCP] tcpSocket.connect 调用:', { address: ep.ip, port: Number(portNum) })
+      if (!isAndroidRuntime()) {
+        beginConnect()
+        return
+      }
+
+      // Android 在同时开启移动网络、VPN 或连接无公网设备热点时，默认路由不一定落到当前 WiFi。
+      // 必须先按 BSSID 绑定魔镜热点，收到 onBindWifi 后才能访问设备 AP 网关。
+      const bindWifi = tcp.bindWifi
+      const onBindWifi = tcp.onBindWifi
+      if (typeof bindWifi !== 'function' || typeof onBindWifi !== 'function') {
+        rejectConnection('当前微信版本不支持将 TCP 绑定到魔镜 WiFi，请升级微信后重试')
+        return
+      }
+
       try {
-        tcp.connect({ address: ep.ip, port: Number(portNum) })
+        wx.getConnectedWifi({
+          partialInfo: false,
+          success: (res) => {
+            const ssid = String(res.wifi?.SSID || '').trim()
+            const bssid = String(res.wifi?.BSSID || '').trim()
+            if (!ssid.startsWith('MoJing_') || !bssid) {
+              rejectConnection('无法获取当前魔镜 WiFi 信息，请重新连接魔镜热点后重试')
+              return
+            }
+
+            onBindWifi.call(tcp, () => {
+              console.log('[TCP] 已绑定当前魔镜 WiFi:', { ssid, bssid })
+              beginConnect()
+            })
+            console.log('[TCP] 绑定当前魔镜 WiFi:', { ssid, bssid })
+            try {
+              bindWifi.call(tcp, { BSSID: bssid })
+            } catch (error) {
+              rejectConnection(`绑定魔镜 WiFi 失败：${errorMessage(error, '未知错误')}`)
+            }
+          },
+          fail: (error) => {
+            rejectConnection(`无法获取当前魔镜 WiFi 信息：${errorMessage(error, '未知错误')}`)
+          },
+        })
       } catch (error) {
-        if (settled) return
-        settled = true
-        clearTimeout(connectTimer)
-        try {
-          tcp.close()
-        } catch {
-          /* ignore */
-        }
-        reject(new Error(errorMessage(error, 'TCP 连接调用失败')))
+        rejectConnection(`无法获取当前魔镜 WiFi 信息：${errorMessage(error, '未知错误')}`)
       }
     })
   }

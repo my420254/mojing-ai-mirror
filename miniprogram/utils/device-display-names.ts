@@ -87,19 +87,6 @@ export function removeStoredDisplayNameForDeviceId(deviceId: number): void {
   }
 }
 
-/** 批量写入（编辑名称后保存多行时） */
-export function persistDeviceNamesFromRows(rows: DeviceManageRow[]) {
-  const map = readMap()
-  rows.forEach((r) => {
-    map[String(r.deviceId)] = r.name
-  })
-  try {
-    wx.setStorageSync(DEVICE_NAMES_STORAGE_KEY, map)
-  } catch {
-    /* ignore */
-  }
-}
-
 /** 后端列表 → 聊天页底部设备条数据 */
 export function mapDeviceListToSheetItems(
   items: DeviceListItem[],
@@ -109,11 +96,4 @@ export function mapDeviceListToSheetItems(
     name: resolveDeviceDisplayName(it.deviceId, it.deviceName),
     connected: it.status === 1 || it.mqttStatus === 1,
   }))
-}
-
-/**
- * @deprecated 请使用 mapDeviceListToSheetItems(DeviceApi.getDeviceList 结果) 或页面内拉取列表
- */
-export function loadDeviceSheetItems(): Array<{ id: string; name: string; connected: boolean }> {
-  return []
 }

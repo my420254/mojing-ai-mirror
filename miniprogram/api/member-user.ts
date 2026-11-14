@@ -1,19 +1,19 @@
 /**
- * 会员用户个人中心 —— 对齐 ruoyi-vue-pro `AppMemberUserController`、`AppFileController`
- * - GET `/member/user/get`
- * - PUT `/member/user/update`
+ * 会员用户个人中心：
+ * - GET `/mojing/user/profile`
+ * - POST `/mojing/user/profile`
  * - POST `/mojing/user/avatar` — multipart `file`，上传后写入用户头像
- * - POST `/infra/file/upload` — 旧芋道上传，护肤柜等仍在使用
+ * - POST `/mojing/media/assets/upload` — 护肤柜上传
  */
 
 import request, {
-  HTTP_API_PATH,
-  HTTP_BASE_URL,
   PLATFORM_HEADER,
   TERMINAL_WECHAT_MINI_PROGRAM,
   getAccessToken,
   getNgrokInterstitialBypassHeaders,
   getTenantId,
+  normalizeBearer,
+  resolveRequestUrl,
   type ApiResponse,
 } from '../utils/request'
 import { mergeStoredUserProfile } from '../utils/user-info'
@@ -51,7 +51,7 @@ export interface AppMemberUserUpdateReq {
 }
 
 /** `yyyy-MM-dd` → 当日 0 点本地时区的毫秒时间戳，供更新生日 */
-export function memberBirthdayIsoToApiMillis(isoDate: string): number {
+function memberBirthdayIsoToApiMillis(isoDate: string): number {
   const m = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})/)
   if (!m) {
     throw new Error('生日格式无效')
@@ -62,30 +62,7 @@ export function memberBirthdayIsoToApiMillis(isoDate: string): number {
   return new Date(y, mo - 1, d, 0, 0, 0, 0).getTime()
 }
 
-/** 将 GET 返回的生日（时间戳或字符串）规范为 `yyyy-MM-dd`，供日期选择器 */
-export function memberBirthdayFromApiToIso(v: string | number | undefined | null, fallback: string): string {
-  if (v == null || v === '') return fallback
-  if (typeof v === 'number' && Number.isFinite(v)) {
-    return millisToLocalIsoDate(v)
-  }
-  const s = String(v).trim()
-  if (/^\d{10,}$/.test(s)) {
-    const ms = Number(s)
-    return Number.isFinite(ms) ? millisToLocalIsoDate(ms) : fallback
-  }
-  const iso = s.match(/^(\d{4}-\d{2}-\d{2})/)
-  return iso ? iso[1] : fallback
-}
-
-function millisToLocalIsoDate(ms: number): string {
-  const d = new Date(ms)
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  return `${y}-${m}-${day}`
-}
-
-const INFRA_FILE_UPLOAD_PATH = '/infra/file/upload'
+const INFRA_FILE_UPLOAD_PATH = '/mojing/media/assets/upload'
 
 type AnyRecord = Record<string, unknown>
 
@@ -114,22 +91,16 @@ function normalizeMojingProfileResponse(resp: ApiResponse<unknown>): ApiResponse
     nickname: stringValue(profile.nickname),
     avatar: stringValue(profile.avatar_url),
     mobile: stringValue(identity.mobile_masked),
+    subscribeMessageNotify:
+      typeof profile.subscribe_message_notify === 'boolean'
+        ? profile.subscribe_message_notify
+        : undefined,
   }
   mergeStoredUserProfile({
     nickname: data.nickname,
     avatar: data.avatar,
   })
   return { ...resp, data }
-}
-
-function buildAppApiUrl(path: string): string {
-  const base = `${HTTP_BASE_URL.replace(/\/$/, '')}${HTTP_API_PATH}`
-  const p = path.startsWith('/') ? path : `/${path}`
-  return `${base}${p}`
-}
-
-function normalizeBearer(token: string): string {
-  return token.startsWith('Bearer ') ? token : `Bearer ${token}`
 }
 
 function buildUploadHeaders(): Record<string, string> {
@@ -188,7 +159,7 @@ export function getMemberUserInfo() {
 }
 
 /** POST /mojing/user/profile */
-export function updateMemberUser(data: AppMemberUserUpdateReq) {
+function updateMemberUser(data: AppMemberUserUpdateReq) {
   return request<unknown>({
     url: '/mojing/user/profile',
     method: 'POST',
@@ -277,7 +248,7 @@ export function uploadMemberAvatar(filePath: string): Promise<ApiResponse<string
   if (!getAccessToken()) {
     return Promise.reject(new Error('未登录，无法上传'))
   }
-  const url = buildAppApiUrl('/mojing/user/avatar')
+  const url = resolveRequestUrl('/mojing/user/avatar')
   const header = buildUploadHeaders()
   return new Promise((resolve, reject) => {
     wx.uploadFile({
@@ -307,11 +278,27 @@ export function uploadMemberAvatar(filePath: string): Promise<ApiResponse<string
   })
 }
 
-function avatarURLFromUploadBody(body: ApiResponse<unknown>): string {
+function extractUploadMediaUrl(body: ApiResponse<unknown>): string {
+  if (typeof body.data === 'string' && /^https?:\/\//i.test(body.data.trim())) {
+    return body.data.trim()
+  }
   const root = asRecord(body.data)
   const result = unwrapHotGoResult(body.data)
+  const asset = asRecord(result.asset ?? root.asset)
   const profile = asRecord(result.profile)
-  const candidates = [profile.avatar_url, result.avatar_url, result.stable_url, root.avatar_url]
+  const candidates = [
+    asset.media_url,
+    asset.stable_url,
+    profile.avatar_url,
+    result.avatar_url,
+    result.stable_url,
+    result.media_url,
+    result.url,
+    root.stable_url,
+    root.avatar_url,
+    root.media_url,
+    root.url,
+  ]
   for (const value of candidates) {
     if (typeof value === 'string' && /^https?:\/\//i.test(value.trim())) {
       return value.trim()
@@ -320,8 +307,12 @@ function avatarURLFromUploadBody(body: ApiResponse<unknown>): string {
   return ''
 }
 
+function avatarURLFromUploadBody(body: ApiResponse<unknown>): string {
+  return extractUploadMediaUrl(body)
+}
+
 /**
- * POST /infra/file/upload — `wx.uploadFile`，字段名 `file`；`directory` 须符合后端校验（无路径分隔符）
+ * POST /mojing/media/assets/upload — `wx.uploadFile`，字段名 `file`
  */
 export function uploadInfraFile(options: { filePath: string; directory?: string }): Promise<ApiResponse<string>> {
   const { filePath, directory } = options
@@ -331,10 +322,12 @@ export function uploadInfraFile(options: { filePath: string; directory?: string 
   if (!getAccessToken()) {
     return Promise.reject(new Error('未登录，无法上传'))
   }
-  const url = buildAppApiUrl(INFRA_FILE_UPLOAD_PATH)
+  const url = resolveRequestUrl(INFRA_FILE_UPLOAD_PATH)
   const header = buildUploadHeaders()
 
-  const formData: Record<string, string> = {}
+  const formData: Record<string, string> = {
+    source_type: directory === 'skincare' ? 'app_cabinet_upload' : (directory || 'app_cabinet_upload'),
+  }
   if (directory) {
     formData.directory = directory
   }
@@ -348,7 +341,12 @@ export function uploadInfraFile(options: { filePath: string; directory?: string 
       header,
       success(res) {
         try {
-          resolve(parseUploadFileBodyAsJson<string>(res))
+          const parsed = parseUploadFileBodyAsJson<unknown>(res)
+          const uploadedUrl = extractUploadMediaUrl(parsed)
+          resolve({
+            ...parsed,
+            data: uploadedUrl,
+          })
         } catch (e) {
           reject(e)
         }

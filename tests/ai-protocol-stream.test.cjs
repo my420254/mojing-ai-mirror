@@ -17,7 +17,11 @@ function loadAiProtocolStream() {
   return mod.exports
 }
 
-const { createAiProtocolStream, splitChatHistoryAiToBubbleTexts } = loadAiProtocolStream()
+const {
+  createAiProtocolStream,
+  splitChatHistoryAiToBubbleTexts,
+  stripThinkingBlocksForDisplay,
+} = loadAiProtocolStream()
 
 const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds))
 
@@ -132,4 +136,10 @@ test('structured history segments also split on newlines', () => {
     splitChatHistoryAiToBubbleTexts(raw, 'text'),
     ['first', 'second', 'third'],
   )
+})
+
+test('stripThinkingBlocksForDisplay removes think, redacted_thinking, and reasoning blocks cleanly', () => {
+  const raw =
+    '<think>internal chain\nof thought</think>建议早晚洁面。<redacted_thinking>secret</redacted_thinking>记得防晒。<reasoning>why</reasoning>'
+  assert.equal(stripThinkingBlocksForDisplay(raw), '建议早晚洁面。记得防晒。')
 })

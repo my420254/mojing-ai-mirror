@@ -11,6 +11,7 @@ import {
   chooseSkinDiaryPlanTab,
   type SkinDiaryPlanTab,
 } from '../../../utils/skin-diary-plan-period'
+import { getSafeWindowInfo } from '../../../utils/window-metrics'
 
 type TabKey = SkinDiaryPlanTab
 type ViewState = 'loading' | 'success' | 'error'
@@ -155,7 +156,7 @@ Page({
   } as PageData,
 
   onLoad(options) {
-    const system = wx.getSystemInfoSync()
+    const system = getSafeWindowInfo()
     const historyRecordId = String(options?.historyRecordId || '').trim()
     this.setData({ statusBarHeight: system.statusBarHeight || 0, historyRecordId })
 

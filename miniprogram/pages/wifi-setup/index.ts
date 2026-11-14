@@ -6,6 +6,7 @@ import {
 } from '../../utils/bind-flow-state'
 import { agentDebugLog } from '../../utils/agent-debug-log'
 import tcpClient, { type WifiItem } from '../../utils/tcp-client'
+import { getSafeWindowInfo } from '../../utils/window-metrics'
 
 // #region agent log
 const DBG_WIFI = (location: string, message: string, data: Record<string, unknown>, hypothesisId: string) => {
@@ -106,7 +107,7 @@ Page({
     wifiSetupLeftViaRedirectToResult = false
     wifiRefreshRunId += 1
     this.setData({
-      statusBarHeight: wx.getSystemInfoSync().statusBarHeight || 44,
+      statusBarHeight: getSafeWindowInfo().statusBarHeight || 44,
       ...initialWifiSetupData(),
     })
     const pairing = loadPairingFlowContext()

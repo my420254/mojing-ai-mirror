@@ -2,6 +2,7 @@ import { ONBOARD_HERO_COMPOSITE } from '../../constants/figma-assets'
 import { TAB_BAR_PROFILE_ICON } from '../../constants/ui-assets'
 import { getBindStatusForEntry } from '../../utils/device-binding'
 import { getAccessToken } from '../../utils/request'
+import { getSafeWindowInfo } from '../../utils/window-metrics'
 
 Page({
   data: {
@@ -32,7 +33,7 @@ Page({
   },
 
   _syncStatusBarHeight() {
-    const sys = wx.getSystemInfoSync()
+    const sys = getSafeWindowInfo()
     this.setData({
       statusBarHeight: sys.statusBarHeight || 44,
     })

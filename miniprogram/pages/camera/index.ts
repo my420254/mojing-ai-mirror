@@ -1,3 +1,5 @@
+import { getSafeWindowInfo } from '../../utils/window-metrics'
+
 Page({
   data: {
     statusBarHeight: 0,
@@ -8,7 +10,7 @@ Page({
   },
 
   onLoad() {
-    const win = wx.getSystemInfoSync()
+    const win = getSafeWindowInfo()
     const sb = win.statusBarHeight || 0
     const safe = win.safeArea
     const safeBottom = safe && win.screenHeight ? win.screenHeight - safe.bottom : 0

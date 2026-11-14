@@ -2,26 +2,12 @@ import { getAccessToken } from './request'
 import { setNextPageTrigger } from './behavior-tracker'
 import { rememberSkinDiaryReturnTabRoute } from './skin-diary-tab'
 
-export const HUB_TAB_AGENT_PATH = '/pages/chat-detail/index'
-export const HUB_TAB_SKIN_PATH = '/pages/skin-diary/index'
-export const HUB_TAB_CARE_PATH = '/pages/skincare-cabinet/index'
-export const HUB_TAB_ME_PATH = '/pages/profile/index'
+const HUB_TAB_AGENT_PATH = '/pages/chat-detail/index'
+const HUB_TAB_SKIN_PATH = '/pages/skin-diary/index'
+const HUB_TAB_CARE_PATH = '/pages/skincare-cabinet/index'
+const HUB_TAB_ME_PATH = '/pages/profile/index'
 
-export const HUB_TAB_CARE_LOGIN_TOAST = '登录后可使用护肤柜'
-
-export type HubTabKey = 'agent' | 'skin' | 'care' | 'me'
-
-export const HUB_TAB_ITEMS: Array<{
-  key: HubTabKey
-  label: string
-  path: string
-  index: number
-}> = [
-  { key: 'agent', label: 'Agent', path: HUB_TAB_AGENT_PATH, index: 0 },
-  { key: 'skin', label: '肌肤', path: HUB_TAB_SKIN_PATH, index: 1 },
-  { key: 'care', label: '护肤', path: HUB_TAB_CARE_PATH, index: 2 },
-  { key: 'me', label: '我的', path: HUB_TAB_ME_PATH, index: 3 },
-]
+const HUB_TAB_CARE_LOGIN_TOAST = '登录后可使用护肤柜'
 
 export function hubTabSelectedForRoute(route: string): number {
   const r = route || ''

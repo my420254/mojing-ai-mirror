@@ -48,7 +48,6 @@ function hasDeepReportContent(report) {
 }
 
 module.exports = {
-  parseObject,
   normalizeDeepReport,
   hasDeepReportContent,
 }

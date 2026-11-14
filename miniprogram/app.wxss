@@ -1,3 +1,13 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* 隐藏 Windows 开发者工具 WebView 渲染 scroll-view 时产生的原生细滚动条 */
+scroll-view::-webkit-scrollbar,
+.wx-scroll-view::-webkit-scrollbar,
+view::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+  color: transparent;
+}

@@ -37,7 +37,6 @@
     "list": [
       { "pagePath": "pages/chat-detail/index", "text": "Agent" },
       { "pagePath": "pages/skin-diary/index", "text": "肌肤日记" },
-      { "pagePath": "pages/wiki/index", "text": "秘典" },
       { "pagePath": "pages/profile/index", "text": "精灵服务" },
       { "pagePath": "pages/skincare-cabinet/index", "text": "护肤柜" },
       { "pagePath": "pages/skincare-cabinet/product-list/index", "text": "全部产品" }

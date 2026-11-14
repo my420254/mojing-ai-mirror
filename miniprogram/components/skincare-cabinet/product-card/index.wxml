@@ -17,11 +17,15 @@
   <view class="image-wrap">
     <!-- 产品图片 -->
     <image
+      wx:if="{{displayImage && !imageFailed}}"
       class="product-img {{compact ? 'compact-img' : ''}} {{cabinetHome ? 'cabinet-home-img' : ''}} {{productList ? 'product-list-img' : ''}}"
       src="{{displayImage}}"
       mode="aspectFill"
       binderror="onImageError"
     />
+    <view wx:else class="product-placeholder">
+      <text class="placeholder-cat">{{product.category || '护肤'}}</text>
+    </view>
 
     <view class="select-dot {{selected ? 'select-dot--on' : ''}}" wx:if="{{productList && selectableMode}}" catchtap="onSelectTap">
       <text wx:if="{{selected}}" class="select-dot-check">✓</text>

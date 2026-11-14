@@ -1,4 +1,5 @@
 import { ONBOARD_HERO_COMPOSITE } from '../../constants/figma-assets'
+import { getSafeWindowInfo } from '../../utils/window-metrics'
 
 Page({
   data: {
@@ -7,7 +8,7 @@ Page({
   },
 
   onLoad() {
-    const sys = wx.getSystemInfoSync()
+    const sys = getSafeWindowInfo()
     this.setData({ statusBarHeight: sys.statusBarHeight || 44 })
   },
 

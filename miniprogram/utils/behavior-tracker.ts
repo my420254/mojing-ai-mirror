@@ -128,10 +128,6 @@ export function setNextPageTrigger(triggerId: string, targetPageId?: string): vo
   tracker.setNextPageTrigger(triggerId, targetPageId)
 }
 
-export function flushBehaviorEvents(): Promise<void> {
-  return tracker.flush()
-}
-
 function resolvePageIdForInstance(page: TrackedPage): string {
   const route = page.route || ''
   return resolveBehaviorPageId(route, pageOptions.get(page) || {})

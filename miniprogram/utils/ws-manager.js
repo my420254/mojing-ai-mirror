@@ -4,6 +4,8 @@
  * 用户主动发起的 AI token 流仍走 HTTP SSE。
  */
 
+const { createEventBus } = require('./event-bus')
+
 function asRecord(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
 }
@@ -24,7 +26,8 @@ function normalizeMessageChanged(payload) {
     sessionId,
     messageId: stringValue(
       data.assistant_message_id || data.assistantMessageId ||
-      data.user_message_id || data.userMessageId,
+      data.user_message_id || data.userMessageId ||
+      data.message_id || data.messageId,
     ),
     senderType: 'ai',
     action: stringValue(data.action),
@@ -57,8 +60,7 @@ function normalizeMessageChunk(payload) {
 
 function createWsManager(dependencies) {
   const client = dependencies.client
-  const listeners = new Set()
-  const chunkListeners = new Set()
+  const bus = createEventBus()
   let unsubscribeEvents = null
 
   function ensureSubscribed() {
@@ -66,20 +68,20 @@ function createWsManager(dependencies) {
     unsubscribeEvents = client.subscribe('messages', (payload) => {
       const changed = normalizeMessageChanged(payload)
       if (changed) {
-        listeners.forEach((listener) => {
-          try { listener(changed) } catch (error) {
-            if (typeof console !== 'undefined') console.error('[WsManager] listener error', error)
-          }
-        })
+        try {
+          bus.emit('new_message', changed)
+        } catch (error) {
+          if (typeof console !== 'undefined') console.error('[WsManager] listener error', error)
+        }
         return
       }
       const chunk = normalizeMessageChunk(payload)
       if (chunk) {
-        chunkListeners.forEach((listener) => {
-          try { listener(chunk) } catch (error) {
-            if (typeof console !== 'undefined') console.error('[WsManager] chunk listener error', error)
-          }
-        })
+        try {
+          bus.emit('message_chunk', chunk)
+        } catch (error) {
+          if (typeof console !== 'undefined') console.error('[WsManager] chunk listener error', error)
+        }
       }
     })
   }
@@ -98,14 +100,12 @@ function createWsManager(dependencies) {
 
   function onNewMessage(listener) {
     ensureSubscribed()
-    listeners.add(listener)
-    return () => listeners.delete(listener)
+    return bus.on('new_message', listener)
   }
 
   function onMessageChunk(listener) {
     ensureSubscribed()
-    chunkListeners.add(listener)
-    return () => chunkListeners.delete(listener)
+    return bus.on('message_chunk', listener)
   }
 
   return {

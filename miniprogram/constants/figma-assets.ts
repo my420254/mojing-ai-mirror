@@ -8,14 +8,6 @@
 export const FIGMA_FAIRY_AVATAR = '/assets/images/fairy_genie_avatar.png'
 
 /**
- * 新手引导欢迎页精灵图。
- *
- * 注意：原始 `onboard-genie.png` 体积过大，容易触发小程序主包 2MB 限制；
- * 这里暂时复用轻量头像资源，后续如需替换请使用压缩后资产（建议 < 150KB）。
- */
-export const FIGMA_ONBOARD_GENIE = FIGMA_FAIRY_AVATAR
-
-/**
  * 未登录未连接首页主视觉：魔镜精灵 + 环绕功能图标（单张透明底合成图，见 `assets/images/onboard-hero-composite.png`）。
  */
 export const ONBOARD_HERO_COMPOSITE = '/assets/images/onboard-hero-composite.png'

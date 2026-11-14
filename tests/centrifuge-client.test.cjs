@@ -11,20 +11,36 @@ function createSocketHarness() {
     onMessage(handler) { handlers.message = handler },
     onError(handler) { handlers.error = handler },
     onClose(handler) { handlers.close = handler },
-    send({ data }) { sent.push(JSON.parse(data)) },
-    close() {},
+    send({ data }) {
+      for (const line of String(data).trim().split('\n')) {
+        if (line) sent.push(JSON.parse(line))
+      }
+    },
+    close(opts = {}) {
+      handlers.close?.({ code: opts.code || 1000, reason: opts.reason || '' })
+    },
   }
   return {
     socket,
     sent,
-    open() { handlers.open() },
-    message(packet) { handlers.message({ data: JSON.stringify(packet) }) },
-    close() { handlers.close() },
-    error(message = 'network error') { handlers.error({ errMsg: message }) },
+    open() { handlers.open?.() },
+    message(packet) { handlers.message?.({ data: JSON.stringify(packet) }) },
+    close(info = { code: 1006, reason: 'closed' }) { handlers.close?.(info) },
+    error(message = 'network error') { handlers.error?.({ errMsg: message }) },
   }
 }
 
-test('one connection subscribes every active user channel', async () => {
+async function waitFor(predicate, timeoutMs = 1500) {
+  const deadline = Date.now() + timeoutMs
+  while (!predicate()) {
+    if (Date.now() > deadline) {
+      throw new Error('Timed out waiting for async condition')
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+}
+
+test('one connection receives publications across every server-subscribed user channel', async () => {
   const harness = createSocketHarness()
   let socketCount = 0
   const client = createCentrifugeClient({
@@ -41,67 +57,104 @@ test('one connection subscribes every active user channel', async () => {
     },
     websocketUrl: 'wss://realtime.test/connection/websocket',
   })
-  client.subscribe('tasks', () => {})
-  client.subscribe('messages', () => {})
+  const taskEvents = []
+  const msgEvents = []
+  client.subscribe('tasks', (ev) => taskEvents.push(ev))
+  client.subscribe('messages', (ev) => msgEvents.push(ev))
 
   const connected = client.connect()
-  await Promise.resolve()
+  await waitFor(() => socketCount === 1)
   harness.open()
-  harness.message({ id: harness.sent[0].id, connect: {} })
-  const subscriptions = harness.sent.slice(1)
-  subscriptions.forEach((command) => {
-    harness.message({ id: command.id, subscribe: {} })
+  await waitFor(() => harness.sent.some((cmd) => Boolean(cmd.connect)))
+  const connectCmd = harness.sent.find((cmd) => Boolean(cmd.connect))
+  harness.message({
+    id: connectCmd.id,
+    connect: {
+      client: 'client-1',
+      version: '5.4.9',
+      subs: {
+        'user:user-1:tasks': {},
+        'user:user-1:messages': {},
+      },
+    },
   })
   await connected
 
   assert.equal(socketCount, 1)
-  assert.deepEqual(
-    subscriptions.map((command) => command.subscribe.channel).sort(),
-    ['user:user-1:messages', 'user:user-1:tasks'],
-  )
+  assert.equal(client.isConnected(), true)
+
+  harness.message({
+    push: {
+      channel: 'user:user-1:tasks',
+      pub: { data: { event_type: 'task.changed', id: 't1' } },
+    },
+  })
+  harness.message({
+    push: {
+      channel: 'user:user-1:messages',
+      pub: { data: { event_type: 'messages.changed', id: 'm1' } },
+    },
+  })
+
+  await waitFor(() => taskEvents.length === 1 && msgEvents.length === 1)
+  assert.deepEqual(taskEvents, [{ event_type: 'task.changed', id: 't1' }])
+  assert.deepEqual(msgEvents, [{ event_type: 'messages.changed', id: 'm1' }])
+  client.disconnect()
+  assert.equal(client.isConnected(), false)
 })
 
-test('the shared connection renews its token before expiry', async () => {
-  const harnesses = [createSocketHarness(), createSocketHarness()]
-  const timers = []
+test('the shared connection renews its token in-band before TTL expires', async () => {
+  const harness = createSocketHarness()
+  let tokenCount = 0
   let socketCount = 0
   const client = createCentrifugeClient({
-    getToken: async () => ({
-      code: 0,
-      data: {
-        token: `signed-token-${socketCount + 1}`,
-        channels: ['user:user-1:tasks'],
-        expiresAt: '2026-07-12T02:02:00.000Z',
-      },
-    }),
-    connectSocket: () => harnesses[socketCount++].socket,
-    websocketUrl: 'wss://realtime.test/connection/websocket',
-    now: () => Date.parse('2026-07-12T02:00:00.000Z'),
-    setTimer(callback, delay) {
-      timers.push({ callback, delay })
-      return timers.length
+    getToken: async () => {
+      tokenCount += 1
+      return {
+        code: 0,
+        data: {
+          token: `signed-token-${tokenCount}`,
+          channels: ['user:user-1:tasks'],
+        },
+      }
     },
-    clearTimer() {},
+    connectSocket: () => {
+      socketCount += 1
+      return harness.socket
+    },
+    websocketUrl: 'wss://realtime.test/connection/websocket',
   })
-  client.subscribe('tasks', () => {})
 
   const connected = client.connect()
-  await Promise.resolve()
-  harnesses[0].open()
-  harnesses[0].message({ id: harnesses[0].sent[0].id, connect: {} })
-  harnesses[0].message({ id: harnesses[0].sent[1].id, subscribe: {} })
+  await waitFor(() => socketCount === 1)
+  harness.open()
+  await waitFor(() => harness.sent.some((cmd) => Boolean(cmd.connect)))
+  const connectCmd = harness.sent.find((cmd) => Boolean(cmd.connect))
+  assert.deepEqual(connectCmd.connect, {
+    token: 'signed-token-1',
+    name: 'mojing-miniprogram',
+  })
+  harness.message({
+    id: connectCmd.id,
+    connect: {
+      client: 'client-1',
+      version: '5.4.9',
+      expires: true,
+      ttl: 1,
+      subs: { 'user:user-1:tasks': {} },
+    },
+  })
   await connected
 
-  assert.equal(timers[0].delay, 60000)
-  timers[0].callback()
-  await Promise.resolve()
-  await Promise.resolve()
-  assert.equal(socketCount, 2)
+  await waitFor(() => harness.sent.some((cmd) => Boolean(cmd.refresh)), 2500)
+  const refreshCmd = harness.sent.find((cmd) => Boolean(cmd.refresh))
+  assert.equal(refreshCmd.refresh.token, 'signed-token-2')
+  assert.equal(socketCount, 1)
+  client.disconnect()
 })
 
-test('an authenticated shared connection reconnects without page listeners', async () => {
+test('an authenticated shared connection reconnects without page listeners and signals sync', async () => {
   const harnesses = [createSocketHarness(), createSocketHarness()]
-  const timers = []
   let socketCount = 0
   const client = createCentrifugeClient({
     getToken: async () => ({
@@ -110,49 +163,113 @@ test('an authenticated shared connection reconnects without page listeners', asy
     }),
     connectSocket: () => harnesses[socketCount++].socket,
     websocketUrl: 'wss://realtime.test/connection/websocket',
-    setTimer(callback, delay) {
-      timers.push({ callback, delay })
-      return timers.length
-    },
-    clearTimer() {},
+    minReconnectDelayMs: 15,
+    maxReconnectDelayMs: 30,
   })
+  const syncSignals = []
+  client.onSyncRequired((sig) => syncSignals.push(sig))
 
   const connected = client.connect()
-  await Promise.resolve()
+  await waitFor(() => socketCount === 1)
   harnesses[0].open()
-  harnesses[0].message({ id: harnesses[0].sent[0].id, connect: {} })
-  harnesses[0].message({ id: harnesses[0].sent[1].id, subscribe: {} })
+  await waitFor(() => harnesses[0].sent.some((cmd) => Boolean(cmd.connect)))
+  harnesses[0].message({
+    id: harnesses[0].sent[0].id,
+    connect: { client: 'c1', subs: { 'user:user-1:notifications': {} } },
+  })
   await connected
-  harnesses[0].close()
 
-  assert.equal(timers[0].delay, 1000)
-  timers[0].callback()
-  await Promise.resolve()
-  await Promise.resolve()
-  assert.equal(socketCount, 2)
+  harnesses[0].close({ code: 1006, reason: 'drop' })
+  await waitFor(() => socketCount === 2)
+  harnesses[1].open()
+  await waitFor(() => harnesses[1].sent.some((cmd) => Boolean(cmd.connect)))
+  harnesses[1].message({
+    id: harnesses[1].sent[0].id,
+    connect: { client: 'c2', subs: { 'user:user-1:notifications': {} } },
+  })
+  await waitFor(() => syncSignals.length === 1)
+  assert.deepEqual(syncSignals, [{ reason: 'reconnected' }])
+  client.disconnect()
 })
 
-test('an initial socket failure enters the shared reconnect policy', async () => {
-  const harness = createSocketHarness()
-  const timers = []
+test('an initial socket failure rejects connect() and enters the SDK reconnect policy', async () => {
+  const harnesses = [createSocketHarness(), createSocketHarness()]
+  let socketCount = 0
   const client = createCentrifugeClient({
     getToken: async () => ({
       code: 0,
       data: { token: 'signed-token', channels: ['user:user-1:tasks'] },
     }),
-    connectSocket: () => harness.socket,
+    connectSocket: () => harnesses[socketCount++].socket,
     websocketUrl: 'wss://realtime.test/connection/websocket',
-    setTimer(callback, delay) {
-      timers.push({ callback, delay })
-      return timers.length
-    },
-    clearTimer() {},
+    minReconnectDelayMs: 15,
+    maxReconnectDelayMs: 30,
   })
 
   const connecting = client.connect()
-  await Promise.resolve()
-  harness.error('handshake failed')
+  await waitFor(() => socketCount === 1)
+  harnesses[0].error('handshake failed')
   await assert.rejects(connecting, /handshake failed/)
 
-  assert.equal(timers[0].delay, 1000)
+  await waitFor(() => socketCount >= 2)
+  client.disconnect()
+})
+
+test('REALTIME_TOKEN_SECRET_UNRESOLVED stops endless reconnect timers via UnauthorizedError', async () => {
+  let socketCount = 0
+  let tokenAttempts = 0
+  const client = createCentrifugeClient({
+    getToken: async () => {
+      tokenAttempts += 1
+      return {
+        code: 50,
+        msg: 'REALTIME_TOKEN_SECRET_UNRESOLVED',
+        data: {},
+      }
+    },
+    connectSocket: () => {
+      socketCount += 1
+      return createSocketHarness().socket
+    },
+    websocketUrl: 'ws://127.0.0.1:8000/connection/websocket',
+    minReconnectDelayMs: 15,
+    maxReconnectDelayMs: 30,
+  })
+
+  await assert.rejects(client.connect(), /REALTIME_TOKEN_SECRET_UNRESOLVED/)
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  assert.equal(socketCount, 0)
+  assert.equal(tokenAttempts, 1)
+})
+
+test('concurrent connect() calls reuse the active pending Promise instead of returning undefined', async () => {
+  const harness = createSocketHarness()
+  let socketCount = 0
+  const client = createCentrifugeClient({
+    getToken: async () => ({
+      code: 0,
+      data: { token: 'signed-token', channels: ['user:user-1:devices'] },
+    }),
+    connectSocket: () => {
+      socketCount += 1
+      return harness.socket
+    },
+    websocketUrl: 'wss://realtime.test/connection/websocket',
+  })
+
+  const first = client.connect()
+  const second = client.connect()
+  assert.ok(first && typeof first.then === 'function')
+  assert.equal(second, first)
+
+  await waitFor(() => socketCount === 1)
+  harness.open()
+  await waitFor(() => harness.sent.some((cmd) => Boolean(cmd.connect)))
+  harness.message({
+    id: harness.sent[0].id,
+    connect: { client: 'c-dup', subs: { 'user:user-1:devices': {} } },
+  })
+  await Promise.all([first, second])
+  assert.equal(client.isConnected(), true)
+  client.disconnect()
 })

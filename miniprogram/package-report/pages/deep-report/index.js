@@ -102,7 +102,7 @@ Page({
   },
 
   onLoad() {
-    const win = wx.getSystemInfoSync()
+    const win = typeof wx.getWindowInfo === 'function' ? wx.getWindowInfo() : wx.getSystemInfoSync()
     const menu = wx.getMenuButtonBoundingClientRect()
     const windowWidth = typeof win.windowWidth === 'number' ? win.windowWidth : 375
     this.setData({

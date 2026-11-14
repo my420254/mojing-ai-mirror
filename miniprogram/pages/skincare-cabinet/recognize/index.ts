@@ -4,6 +4,7 @@
  */
 import { getAccessToken } from '../../../utils/request'
 import { clearPhotoEntrySession, getPhotoEntrySession } from '../../../services/skincare-photo-entry'
+import { getSafeWindowInfo } from '../../../utils/window-metrics'
 
 Page({
   data: {
@@ -16,7 +17,7 @@ Page({
   _fromAgent: false,
   onLoad(query: Record<string, string | undefined>) {
     this._fromAgent = query.from === 'agent'
-    const win = wx.getSystemInfoSync()
+    const win = getSafeWindowInfo()
     const sb = win.statusBarHeight || 0
     const safe = win.safeArea
     const safeBottom =

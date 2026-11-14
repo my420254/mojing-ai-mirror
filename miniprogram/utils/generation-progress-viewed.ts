@@ -111,24 +111,6 @@ export function markCompletedProgressViewed(keys: string[]): void {
   writeViewedMap(viewed)
 }
 
-export function requestPendingSkinDiaryProgressView(
-  viewKeys: string[],
-  resultId?: string,
-): void {
-  const normalizedKeys = uniqueStrings(viewKeys)
-  if (!normalizedKeys.length) return
-  try {
-    const payload: PendingSkinDiaryProgressView = {
-      createdAt: Date.now(),
-      resultId: normalizeId(resultId) || undefined,
-      viewKeys: normalizedKeys,
-    }
-    wx.setStorageSync(PENDING_SKIN_DIARY_VIEW_STORAGE_KEY, payload)
-  } catch {
-    /* ignore */
-  }
-}
-
 export function readPendingSkinDiaryProgressView(): PendingSkinDiaryProgressView | null {
   try {
     const raw = wx.getStorageSync(PENDING_SKIN_DIARY_VIEW_STORAGE_KEY)
