@@ -29,16 +29,14 @@ class LLMBackoffTest(unittest.IsolatedAsyncioTestCase):
         async def _sleep(delay: float) -> None:
             slept.append(delay)
 
-        with (
-            patch("simpleclaw.llm.base.random.uniform", return_value=0.25) as uniform,
-            patch("simpleclaw.llm.base.asyncio.sleep", _sleep),
-        ):
+        with patch("asyncio.sleep", _sleep):
             chunks = [chunk async for chunk in provider.stream_with_retry([])]
 
         self.assertEqual([chunk.token for chunk in chunks], ["ok"])
         self.assertEqual(provider.calls, 3)
-        self.assertEqual(slept, [0.25, 0.25])
-        self.assertEqual([call.args for call in uniform.call_args_list], [(0, 1), (0, 2)])
+        self.assertEqual(len(slept), 2)
+        self.assertTrue(0.0 <= slept[0] <= 1.0)
+        self.assertTrue(0.0 <= slept[1] <= 2.0)
 
     async def test_fallback_llm_recovers_when_primary_fails_before_first_token(self) -> None:
         class _Fallback(LLMProvider):
@@ -65,7 +63,7 @@ class LLMBackoffTest(unittest.IsolatedAsyncioTestCase):
 
         fallback = _Fallback()
         primary = _FailingPrimary(fallback)
-        with patch("simpleclaw.llm.base.asyncio.sleep", _noop_sleep):
+        with patch("asyncio.sleep", _noop_sleep):
             chunks = [chunk async for chunk in primary.stream_with_retry([])]
 
         self.assertEqual([chunk.token for chunk in chunks], ["from-fallback"])

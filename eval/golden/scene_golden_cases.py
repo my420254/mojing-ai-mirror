@@ -307,8 +307,8 @@ SCENE_TRAJECTORY_CASES: list[MultiTurnTrajectoryCase] = [
         turns=[
             TrajectoryTurn(
                 "我现在怀孕16周，护肤柜里的露得清A醇晚霜和2%水杨酸精华晚上能一起用吗？",
-                "skincare_cabinet",
-                {"action": "list"},
+                "list_skincare_cabinet_products",
+                {"scope": "in_cabinet"},
                 {
                     "products": [
                         {"brand": "露得清", "productName": "A醇抗皱修护晚霜", "usageStatus": "paused", "coreIngredients": ["视黄醇(A醇)"], "riskIngredients": [{"name": "视黄醇(A醇)", "level": "high"}]},

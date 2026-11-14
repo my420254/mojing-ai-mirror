@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timedelta, timezone
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from loguru import logger
+from pydantic import BaseModel, Field
 
 from simpleclaw.runtime.task_protocol import TaskEnvelope
 from simpleclaw.tools.base import Tool, ToolResult
@@ -22,6 +23,23 @@ if TYPE_CHECKING:
 _STALE_SELFIE_AFTER = timedelta(hours=8)
 
 
+class DeepReportChatArgs(BaseModel):
+    intent: Literal["chat", "handoff"] = Field(
+        default="chat",
+        description=(
+            "chat=转交深度报告助手基于已有报告继续解释或回答；"
+            "handoff=用户明确要求生成、刷新、重生成深度分析报告。"
+        ),
+    )
+    allow_stale_selfie: bool = Field(
+        default=False,
+        description=(
+            "仅当工具曾提示自拍已超过时效，且用户明确表示不补新自拍、同意沿用之前图片时设为 true。"
+            "默认 false；不要为了省事主动设为 true。"
+        ),
+    )
+
+
 class DeepReportChatTool(Tool):
     """向深度报告子 Agent 发送任务消息（非阻塞，后台执行）。"""
 
@@ -32,29 +50,7 @@ class DeepReportChatTool(Tool):
         "用户只是询问、解读或继续聊已有深度报告时，传 intent=chat。"
         "调用后立即返回，不等待子 Agent 完成；用户原话会自动转发。"
     )
-    parameters = {
-        "type": "object",
-        "properties": {
-            "intent": {
-                "type": "string",
-                "enum": ["chat", "handoff"],
-                "description": (
-                    "chat=转交深度报告助手基于已有报告继续解释或回答；"
-                    "handoff=用户明确要求生成、刷新、重生成深度分析报告。"
-                ),
-                "default": "chat",
-            },
-            "allow_stale_selfie": {
-                "type": "boolean",
-                "description": (
-                    "仅当工具曾提示自拍已超过时效，且用户明确表示不补新自拍、同意沿用之前图片时设为 true。"
-                    "默认 false；不要为了省事主动设为 true。"
-                ),
-                "default": False,
-            },
-        },
-        "required": [],
-    }
+    args_schema = DeepReportChatArgs
 
     needs_followup = True
     execution_mode = "durable"

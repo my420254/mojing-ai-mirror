@@ -53,6 +53,7 @@ from simpleclaw.safety.untrusted import (
     fence_untrusted,
     truncate_tool_output_for_llm,
 )
+from simpleclaw.tools.base import compute_tool_call_fingerprint
 from simpleclaw.tools.registry import ToolRegistry
 
 if TYPE_CHECKING:
@@ -62,25 +63,6 @@ if TYPE_CHECKING:
 
 _DEFAULT_MAX_ITERATIONS = 20
 ContextCompressionCallback = Callable[[ContextCompressionEvent], Awaitable[None] | None]
-
-
-def compute_tool_call_fingerprint(name: str, arguments: Any) -> str:
-    """计算工具调用指纹 (tool_name + 规范化 JSON 参数的 SHA-256 哈希)。"""
-    if isinstance(arguments, dict):
-        canonical_args = json.dumps(arguments, sort_keys=True, ensure_ascii=False)
-    elif isinstance(arguments, str):
-        try:
-            parsed = json.loads(arguments)
-            if isinstance(parsed, dict):
-                canonical_args = json.dumps(parsed, sort_keys=True, ensure_ascii=False)
-            else:
-                canonical_args = arguments.strip()
-        except Exception:
-            canonical_args = arguments.strip()
-    else:
-        canonical_args = str(arguments)
-    payload = f"{name}:{canonical_args}"
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 async def _stream_until_interrupted(

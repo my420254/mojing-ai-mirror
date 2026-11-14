@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 from loguru import logger
+from pydantic import BaseModel, Field
 
 from simpleclaw.runtime.task_protocol import TaskEnvelope, make_trace_id
 from simpleclaw.tools.base import Tool, ToolResult
@@ -21,6 +22,21 @@ from Mojing.storage.document_repo import DocumentRepository
 _DEFAULT_DEDUPE_WINDOW_S = 300
 
 
+class GenerateSkinDiaryArgs(BaseModel):
+    diary_date: str = Field(
+        default="",
+        description="Optional business date in YYYY-MM-DD when the user explicitly specifies it.",
+    )
+    diary_slot: str = Field(
+        default="",
+        description="Optional diary slot, such as morning, midday, evening, or manual.",
+    )
+    regeneration_reason: str = Field(
+        default="",
+        description="Required when refreshing an existing diary; summarize why a new version is needed.",
+    )
+
+
 class GenerateSkinDiaryTool(Tool):
     """Submit a skin diary generation RuntimeTask for the external SkinDiary service."""
 
@@ -29,24 +45,7 @@ class GenerateSkinDiaryTool(Tool):
         "Generate or refresh the user's skin diary after the current skin analysis prerequisites are ready. "
         "This submits an asynchronous task and does not return the final diary immediately."
     )
-    parameters = {
-        "type": "object",
-        "properties": {
-            "diary_date": {
-                "type": "string",
-                "description": "Optional business date in YYYY-MM-DD when the user explicitly specifies it.",
-            },
-            "diary_slot": {
-                "type": "string",
-                "description": "Optional diary slot, such as morning, midday, evening, or manual.",
-            },
-            "regeneration_reason": {
-                "type": "string",
-                "description": "Required when refreshing an existing diary; summarize why a new version is needed.",
-            },
-        },
-        "required": [],
-    }
+    args_schema = GenerateSkinDiaryArgs
 
     needs_followup = True
     execution_mode = "durable"

@@ -31,11 +31,18 @@ RuntimeMessageItem(
 from __future__ import annotations
 
 import asyncio
-import random
 from abc import ABC, abstractmethod
 from typing import AsyncIterator
 
 from loguru import logger
+from tenacity import (
+    AsyncRetrying,
+    RetryCallState,
+    retry_if_exception,
+    stop_after_attempt,
+    wait_none,
+    wait_random_exponential,
+)
 
 from simpleclaw.llm.chunks import Chunk, TextChunk
 from simpleclaw.llm.config import VolcengineConfig
@@ -138,71 +145,79 @@ class LLMProvider(ABC):
           绝对不能无脑重新请求一遍!否则会导致用户界面上出现重复的两段话!
         - 本方法通过 `started` 标记与瞬时错误嗅探,实现了 100% 幂等安全的防穿透重试!
         """
-        delays = list(self._RETRY_DELAYS) + [None]
-        for attempt, delay in enumerate(delays, start=1):
-            started = False
-            try:
-                async for chunk in self.stream(
-                    messages,
-                    tools,
-                    max_tokens=max_tokens,
-                    temperature=temperature,
-                    tool_choice=tool_choice,
-                ):
-                    started = True  # 标记已产生首字输出,禁止回退重试
-                    yield chunk
-                return
-            except asyncio.CancelledError:
-                # 用户主动终止任务(如用户点击了停止生成),坚决向外抛出,不重试
+        delays = list(self._RETRY_DELAYS)
+        max_attempts = len(delays) + 1
+        max_wait = max(delays) if delays else 0
+        wait_strategy = (
+            wait_none()
+            if max_wait <= 0
+            else wait_random_exponential(multiplier=1, max=float(max_wait))
+        )
+        started = False
+
+        def _should_retry(exc: BaseException) -> bool:
+            if started or isinstance(exc, asyncio.CancelledError):
+                return False
+            return isinstance(exc, Exception) and self._is_transient_exception(exc)
+
+        def _log_retry(retry_state: RetryCallState) -> None:
+            exc = retry_state.outcome.exception() if retry_state.outcome else None
+            sleep_for = retry_state.next_action.sleep if retry_state.next_action else 0.0
+            logger.warning(
+                "LLM 瞬时错误（第 {}/{} 次）,{}s 后重试:{}",
+                retry_state.attempt_number,
+                max_attempts,
+                round(sleep_for, 3),
+                str(exc)[:120],
+            )
+
+        try:
+            async for attempt in AsyncRetrying(
+                stop=stop_after_attempt(max_attempts),
+                wait=wait_strategy,
+                retry=retry_if_exception(_should_retry),
+                before_sleep=_log_retry,
+                reraise=True,
+            ):
+                with attempt:
+                    started = False
+                    async for chunk in self.stream(
+                        messages,
+                        tools,
+                        max_tokens=max_tokens,
+                        temperature=temperature,
+                        tool_choice=tool_choice,
+                    ):
+                        started = True  # 标记已产生首字输出,禁止回退重试
+                        yield chunk
+                    return
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            if started or self.fallback_llm is None:
                 raise
-            except Exception as exc:
-                err = str(exc)
-                # 若已吐字 -> 禁止重试或降级(否则重复输出)
-                if started:
-                    raise
-                if delay is None or not self._is_transient_exception(exc):
-                    if self.fallback_llm is not None:
-                        fallback_model = getattr(
-                            getattr(self.fallback_llm, "config", None), "model", "fallback"
-                        )
-                        logger.warning(
-                            "主模型调用失败（未吐字），自动降级至备用模型 {}: {}",
-                            fallback_model,
-                            err[:160],
-                        )
-                        async for chunk in self.fallback_llm.stream_with_retry(
-                            messages,
-                            tools,
-                            max_tokens=max_tokens,
-                            temperature=temperature,
-                            tool_choice=tool_choice,
-                        ):
-                            yield chunk
-                        if hasattr(self, "last_usage") and hasattr(self.fallback_llm, "last_usage"):
-                            self.last_usage = dict(getattr(self.fallback_llm, "last_usage", {}) or {})
-                        return
-                    raise
-                wait = self._jittered_delay(delay)
-                logger.warning(
-                    "LLM 瞬时错误（第 {}/{} 次）,{}s 后重试:{}",
-                    attempt,
-                    len(delays),
-                    wait,
-                    err[:120],
-                )
-                await asyncio.sleep(wait)
+            fallback_model = getattr(
+                getattr(self.fallback_llm, "config", None), "model", "fallback"
+            )
+            logger.warning(
+                "主模型调用失败（未吐字），自动降级至备用模型 {}: {}",
+                fallback_model,
+                str(exc)[:160],
+            )
+            async for chunk in self.fallback_llm.stream_with_retry(
+                messages,
+                tools,
+                max_tokens=max_tokens,
+                temperature=temperature,
+                tool_choice=tool_choice,
+            ):
+                yield chunk
+            if hasattr(self, "last_usage") and hasattr(self.fallback_llm, "last_usage"):
+                self.last_usage = dict(getattr(self.fallback_llm, "last_usage", {}) or {})
 
     # ------------------------------------------------------------------
     # 内部辅助方法
     # ------------------------------------------------------------------
-
-    @staticmethod
-    def _jittered_delay(cap: float) -> float:
-        """全抖动：等待时间落在 0 到 cap 之间，上限仍是 1s、2s、4s。"""
-        limit = max(0.0, float(cap))
-        if limit == 0:
-            return 0.0
-        return random.uniform(0, limit)
 
     @classmethod
     def _is_transient_exception(cls, exc: Exception) -> bool:

@@ -22,6 +22,8 @@ except ImportError:  # pragma: no cover - local fallback for minimal test enviro
 
     logger = _FallbackLogger()
 
+from pydantic import BaseModel, Field
+
 from simpleclaw.core.messages import MediaRef
 from simpleclaw.tools.base import Tool, ToolResult
 
@@ -73,6 +75,31 @@ _LIGHT_PRESET_MODES = frozenset(
 )
 
 
+class DeviceCommandArgs(BaseModel):
+    command: str = Field(
+        ...,
+        description=(
+            "指令代码。标准值：volume_up、volume_down、volume_set、"
+            "light_brightness_up、light_brightness_down、light_brightness_set、"
+            "light_color_temp、light_preset_mode、set_idle_timeout、capture_photo、leaveRoom。"
+            "场景灯光必须用 light_preset_mode：通勤=commute，元气=energetic，"
+            "约会=dating，直播=streaming，护肤=skincare，晚宴/晚艳=banquet，"
+            "卸妆=makeup_removal，阅读=reading。"
+        ),
+        json_schema_extra={"enum": sorted(SUPPORTED_COMMANDS)},
+    )
+    params: dict[str, Any] | None = Field(
+        default=None,
+        description=(
+            "可选参数，字段名必须与后端 MQTT 一致。"
+            "volume_set: percentage；light_brightness_set: percentage；"
+            "light_color_temp: mode(cool/warm/mixed)；"
+            "light_preset_mode: mode(commute/energetic/dating/streaming/skincare/banquet/makeup_removal/reading)；"
+            "set_idle_timeout: minutes；step 类: step；leaveRoom 不需要参数。"
+        ),
+    )
+
+
 class DeviceCommandTool(Tool):
     """向魔镜设备发送硬件控制指令。"""
 
@@ -92,34 +119,7 @@ class DeviceCommandTool(Tool):
         "set_idle_timeout → {\"minutes\":1-1440}；"
         "leaveRoom → {}，当前 RTC 房间由后端确定。"
     )
-    parameters = {
-        "type": "object",
-        "properties": {
-            "command": {
-                "type": "string",
-                "enum": sorted(SUPPORTED_COMMANDS),
-                "description": (
-                    "指令代码。标准值：volume_up、volume_down、volume_set、"
-                    "light_brightness_up、light_brightness_down、light_brightness_set、"
-                    "light_color_temp、light_preset_mode、set_idle_timeout、capture_photo、leaveRoom。"
-                    "场景灯光必须用 light_preset_mode：通勤=commute，元气=energetic，"
-                    "约会=dating，直播=streaming，护肤=skincare，晚宴/晚艳=banquet，"
-                    "卸妆=makeup_removal，阅读=reading。"
-                ),
-            },
-            "params": {
-                "type": "object",
-                "description": (
-                    "可选参数，字段名必须与后端 MQTT 一致。"
-                    "volume_set: percentage；light_brightness_set: percentage；"
-                    "light_color_temp: mode(cool/warm/mixed)；"
-                    "light_preset_mode: mode(commute/energetic/dating/streaming/skincare/banquet/makeup_removal/reading)；"
-                    "set_idle_timeout: minutes；step 类: step；leaveRoom 不需要参数。"
-                ),
-            },
-        },
-        "required": ["command"],
-    }
+    args_schema = DeviceCommandArgs
     needs_followup = True
     tool_category = "sync_write"
 

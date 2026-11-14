@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
-import json
 import time
 import uuid
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
 from simpleclaw.harness.lifecycle import ToolInvocationContext
+from simpleclaw.tools.base import compute_tool_call_fingerprint
 
 
 ToolPermissionBehavior = Literal["allow", "ask", "deny"]
@@ -240,18 +239,13 @@ class InMemoryToolApprovalStore:
 
 
 def _approval_fingerprint(ctx: ToolInvocationContext) -> str:
-    canonical = json.dumps(
+    return compute_tool_call_fingerprint(
+        ctx.tool_name,
         {
             "tenant_key": ctx.tenant_key,
             "session_key": ctx.session_key,
             "origin_session_key": ctx.origin_session_key,
-            "tool": ctx.tool_name,
             "agent_name": ctx.agent_name,
             "params": ctx.params,
         },
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-        default=str,
     )
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()

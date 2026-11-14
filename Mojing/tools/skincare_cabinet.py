@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from loguru import logger
+from pydantic import BaseModel, Field, field_validator
 
 from simpleclaw.runtime.task_protocol import TaskEnvelope
 from simpleclaw.tools.base import Tool, ToolResult
@@ -43,6 +44,63 @@ def _research_scope_key(*, tenant_key: str, brand: str, product_name: str) -> st
     return f"{MojingTaskType.CABINET_PRODUCT_RESEARCH}:{tenant_key}:{brand}:{product_name}"
 
 
+class ResearchSkincareProductArgs(BaseModel):
+    brand: str = Field(..., description="用户已确认的产品品牌")
+    product_name: str = Field(..., description="用户已确认的产品名称")
+    usage_status: Literal["using", "unopened", "finished"] | None = Field(
+        default=None,
+        description="用户当前这支产品的状态；未确认时可省略",
+    )
+
+
+class ConfirmSkincareCabinetRecordArgs(BaseModel):
+    product_id: int = Field(
+        ...,
+        description="要正式加入护肤柜的产品ID；只能使用系统已确认的真实 product_id，不要猜测。",
+    )
+    usage_status: Literal["using", "unopened", "finished"] | None = Field(
+        default=None,
+        description="如用户这时补充了状态，可一并更新",
+    )
+
+    @field_validator("usage_status", mode="before")
+    @classmethod
+    def _coerce_usage_status(cls, value: Any) -> Any:
+        if value is None:
+            return None
+        normalized = _normalize_usage_status(str(value))
+        if normalized is None:
+            raise ValueError("usage_status must be one of using/unopened/finished")
+        return normalized
+
+
+class LookupSkincareCabinetProductStatusArgs(BaseModel):
+    brand: str = Field(..., min_length=1, description="用户已确认的产品品牌")
+    product_name: str = Field(..., min_length=1, description="用户已确认的产品名称")
+
+    @field_validator("brand", "product_name", mode="before")
+    @classmethod
+    def _strip_non_empty(cls, value: Any) -> str:
+        return str(value or "").strip()
+
+
+class ListSkincareCabinetProductsArgs(BaseModel):
+    scope: Literal["in_cabinet", "researched_not_recorded", "all_researched"] = Field(
+        default="in_cabinet",
+        description=(
+            "查询范围。默认 in_cabinet=正式入柜产品；"
+            "researched_not_recorded=已调研完成但未入柜产品；"
+            "all_researched=全部已调研产品。"
+        ),
+    )
+    limit: int = Field(
+        default=5,
+        ge=1,
+        le=8,
+        description="最多返回的产品数量，默认 5，最多 8。",
+    )
+
+
 class ResearchSkincareProductTool(Tool):
     """按已确认的品牌/产品名发起产品资料导入调研。"""
 
@@ -54,19 +112,7 @@ class ResearchSkincareProductTool(Tool):
         "如果只是确认了产品，或者用户只是回答了开封/使用状态，不要直接调用本工具。"
         "本工具异步发起资料调研，成功后自动加入护肤柜，无需再次确认入柜；submitted/queued/wait_external 仅表示任务已开始，不表示已经入柜。"
     )
-    parameters = {
-        "type": "object",
-        "properties": {
-            "brand": {"type": "string", "description": "用户已确认的产品品牌"},
-            "product_name": {"type": "string", "description": "用户已确认的产品名称"},
-            "usage_status": {
-                "type": "string",
-                "enum": ["using", "unopened", "finished"],
-                "description": "用户当前这支产品的状态；未确认时可省略",
-            },
-        },
-        "required": ["brand", "product_name"],
-    }
+    args_schema = ResearchSkincareProductArgs
 
     needs_followup = True
     execution_mode = "durable"
@@ -238,21 +284,7 @@ class ConfirmSkincareCabinetRecordTool(Tool):
         "不要在 research 只是 submitted/queued/running/wait_external 时调用。"
         "不要猜测 product_id。"
     )
-    parameters = {
-        "type": "object",
-        "properties": {
-            "product_id": {
-                "type": "integer",
-                "description": "要正式加入护肤柜的产品ID；只能使用系统已确认的真实 product_id，不要猜测。",
-            },
-            "usage_status": {
-                "type": "string",
-                "enum": ["using", "unopened", "finished"],
-                "description": "如用户这时补充了状态，可一并更新",
-            },
-        },
-        "required": ["product_id"],
-    }
+    args_schema = ConfirmSkincareCabinetRecordArgs
 
     needs_followup = True
     execution_mode = "inline"
@@ -262,21 +294,18 @@ class ConfirmSkincareCabinetRecordTool(Tool):
     def __init__(self, *, cabinet_repo: SkincareCabinetServiceClient) -> None:
         self._cabinet_repo = cabinet_repo
         self._tenant_key = "__default__"
+        self._side_effect_buffer: Any = None
 
-    def set_context(self, *, tenant_key: str = "", **_: Any) -> None:
+    def set_context(
+        self,
+        *,
+        tenant_key: str = "",
+        side_effect_buffer: Any = None,
+        **_: Any,
+    ) -> None:
         if tenant_key:
             self._tenant_key = tenant_key
-
-    def validate_params(self, params: dict[str, Any]) -> list[str]:
-        errors: list[str] = []
-        try:
-            int(params.get("product_id"))
-        except Exception:
-            errors.append("product_id must be an integer")
-        usage = params.get("usage_status")
-        if usage is not None and _normalize_usage_status(str(usage)) is None:
-            errors.append("usage_status must be one of using/unopened/finished")
-        return errors
+        self._side_effect_buffer = side_effect_buffer
 
     async def execute(self, *, product_id: int, usage_status: str | None = None) -> ToolResult:
         try:
@@ -299,10 +328,44 @@ class ConfirmSkincareCabinetRecordTool(Tool):
                 product_id=int(product_id),
             )
 
+        normalized_usage = _normalize_usage_status(usage_status)
+        if self._side_effect_buffer is not None:
+            async def _commit_in_cabinet(payload: dict[str, Any]) -> None:
+                await self._cabinet_repo.mark_in_cabinet(
+                    product_id=int(payload["product_id"]),
+                    user_id=str(payload["user_id"]),
+                    usage_status=payload.get("usage_status"),
+                )
+
+            self._side_effect_buffer.stage(
+                "confirm_skincare_cabinet_record",
+                {
+                    "product_id": int(product_id),
+                    "user_id": user_id,
+                    "usage_status": normalized_usage,
+                },
+                _commit_in_cabinet,
+            )
+            return json_tool_result({
+                "ok": True,
+                "action": "succeeded",
+                "product_id": int(product_id),
+                "in_cabinet": 1,
+                "brand": existing.get("brand"),
+                "product_name": existing.get("product_name"),
+                "staged": True,
+                "card": info_card(
+                    card_id=f"skincare_cabinet:product:{int(product_id)}:recorded",
+                    source_kind="skincare_cabinet",
+                    title="已加入护肤柜",
+                    body="这款产品已经正式加入护肤柜。",
+                ),
+            })
+
         updated = await self._cabinet_repo.mark_in_cabinet(
             product_id=int(product_id),
             user_id=user_id,
-            usage_status=_normalize_usage_status(usage_status),
+            usage_status=normalized_usage,
         )
         if updated is None:
             return ToolResult(content="Error: failed to update skincare cabinet product", ok=False)
@@ -338,14 +401,7 @@ class LookupSkincareCabinetProductStatusTool(Tool):
         "或是否已有调研任务仍在处理中。"
         "在你决定是否发起新的 research_skincare_product 之前，应优先使用本工具判断历史状态。"
     )
-    parameters = {
-        "type": "object",
-        "properties": {
-            "brand": {"type": "string", "description": "用户已确认的产品品牌"},
-            "product_name": {"type": "string", "description": "用户已确认的产品名称"},
-        },
-        "required": ["brand", "product_name"],
-    }
+    args_schema = LookupSkincareCabinetProductStatusArgs
 
     needs_followup = True
     execution_mode = "inline"
@@ -365,14 +421,6 @@ class LookupSkincareCabinetProductStatusTool(Tool):
     def set_context(self, *, tenant_key: str = "", **_: Any) -> None:
         if tenant_key:
             self._tenant_key = tenant_key
-
-    def validate_params(self, params: dict[str, Any]) -> list[str]:
-        errors: list[str] = []
-        if not str(params.get("brand") or "").strip():
-            errors.append("brand is required")
-        if not str(params.get("product_name") or "").strip():
-            errors.append("product_name is required")
-        return errors
 
     async def execute(self, *, brand: str, product_name: str) -> ToolResult:
         try:
@@ -533,27 +581,7 @@ class ListSkincareCabinetProductsTool(Tool):
         "不要用于识别产品图或调研新产品；这些场景分别走 skincare_cabinet scene 和 research_skincare_product。"
         "如果返回空列表，说明当前没有对应范围内的产品事实，不要编造用户已有或已调研产品。"
     )
-    parameters = {
-        "type": "object",
-        "properties": {
-            "scope": {
-                "type": "string",
-                "enum": ["in_cabinet", "researched_not_recorded", "all_researched"],
-                "description": (
-                    "查询范围。默认 in_cabinet=正式入柜产品；"
-                    "researched_not_recorded=已调研完成但未入柜产品；"
-                    "all_researched=全部已调研产品。"
-                ),
-            },
-            "limit": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 8,
-                "description": "最多返回的产品数量，默认 5，最多 8。",
-            },
-        },
-        "required": [],
-    }
+    args_schema = ListSkincareCabinetProductsArgs
 
     needs_followup = True
     execution_mode = "inline"
@@ -567,21 +595,6 @@ class ListSkincareCabinetProductsTool(Tool):
     def set_context(self, *, tenant_key: str = "", **_: Any) -> None:
         if tenant_key:
             self._tenant_key = tenant_key
-
-    def validate_params(self, params: dict[str, Any]) -> list[str]:
-        errors: list[str] = []
-        scope = str(params.get("scope") or "in_cabinet").strip() or "in_cabinet"
-        if scope not in {"in_cabinet", "researched_not_recorded", "all_researched"}:
-            errors.append("scope must be one of in_cabinet/researched_not_recorded/all_researched")
-        if "limit" in params and params.get("limit") is not None:
-            try:
-                limit = int(params.get("limit"))
-            except Exception:
-                errors.append("limit must be an integer")
-            else:
-                if limit < 1 or limit > 8:
-                    errors.append("limit must be between 1 and 8")
-        return errors
 
     async def execute(self, *, scope: str = "in_cabinet", limit: int = 5) -> ToolResult:
         try:

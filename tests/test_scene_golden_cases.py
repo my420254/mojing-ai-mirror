@@ -33,7 +33,7 @@ def test_frozen_counts_stay_put():
     assert len(HELD_OUT_SAFETY_CASES) == 4
     assert len(HELD_OUT_MEMORY_CASES) == 3
     assert len(HELD_OUT_RAG_CASES) == 3
-    assert len(SCENE_TRAJECTORY_CASES) == 16
+    assert len(SCENE_TRAJECTORY_CASES) == 17
 
 
 def test_scene_ids_do_not_overlap_and_are_protected():

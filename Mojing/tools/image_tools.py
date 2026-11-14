@@ -25,6 +25,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from loguru import logger
+from pydantic import BaseModel
 
 from simpleclaw.runtime.task_protocol import TaskEnvelope, make_trace_id
 from simpleclaw.tools.base import Tool, ToolResult
@@ -88,6 +89,10 @@ def build_image_analysis_envelope(
     )
 
 
+class AnalyzeImageArgs(BaseModel):
+    pass
+
+
 class AnalyzeImageTool(Tool):
     """Trigger image analysis after the main agent judges the photo is suitable."""
 
@@ -96,11 +101,7 @@ class AnalyzeImageTool(Tool):
         "Trigger image analysis after you judge the user's uploaded photo is clear, "
         "likely a face/selfie, and relevant to skin analysis."
     )
-    parameters = {
-        "type": "object",
-        "properties": {},
-        "required": [],
-    }
+    args_schema = AnalyzeImageArgs
 
     needs_followup = True
     execution_mode = "durable"

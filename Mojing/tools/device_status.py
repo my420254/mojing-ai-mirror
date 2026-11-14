@@ -21,6 +21,8 @@ except ImportError:  # pragma: no cover - local fallback for minimal test enviro
 
     logger = _FallbackLogger()
 
+from pydantic import BaseModel, Field
+
 from simpleclaw.tools.base import Tool, ToolResult
 
 
@@ -58,6 +60,21 @@ _VALID_FIELDS = frozenset({
 })
 
 
+class DeviceStatusArgs(BaseModel):
+    field: str = Field(
+        default="",
+        description=(
+            "可选。要查询的单个状态字段。"
+            "支持：battery_level（电量）、signal_strength（信号）、"
+            "status（在线状态）、firmware_version（固件版本）、"
+            "mqtt_status（MQTT连接状态）、device_name（设备名称）、"
+            "current_volume（音量）、current_brightness（灯光亮度）、"
+            "color_temp_percentage（色温百分比）。"
+            "不传则返回所有状态。"
+        ),
+    )
+
+
 class DeviceStatusTool(Tool):
     """查询魔镜设备的当前状态（电量、信号、音量、灯光、固件版本等）。
 
@@ -70,24 +87,7 @@ class DeviceStatusTool(Tool):
         "不传参数时返回所有状态；传 field 可查询单个状态。"
         "这是只读工具，不会触发硬件动作。"
     )
-    parameters = {
-        "type": "object",
-        "properties": {
-            "field": {
-                "type": "string",
-                "description": (
-                    "可选。要查询的单个状态字段。"
-                    "支持：battery_level（电量）、signal_strength（信号）、"
-                    "status（在线状态）、firmware_version（固件版本）、"
-                    "mqtt_status（MQTT连接状态）、device_name（设备名称）、"
-                    "current_volume（音量）、current_brightness（灯光亮度）、"
-                    "color_temp_percentage（色温百分比）。"
-                    "不传则返回所有状态。"
-                ),
-            },
-        },
-        "required": [],
-    }
+    args_schema = DeviceStatusArgs
     needs_followup = True
     tool_category = "sync_read"
     read_only = True

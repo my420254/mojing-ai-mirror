@@ -14,10 +14,37 @@ from datetime import timedelta
 from typing import Any
 
 from loguru import logger
+from pydantic import BaseModel, Field
 
 from Mojing.utils.cron_time import next_cron_run, now_local, parse_datetime
 from simpleclaw.tools.base import Tool, ToolResult
 from Mojing.storage.cron_repo import CronRepository
+
+
+class CronAddOnceArgs(BaseModel):
+    task: str = Field(..., description="Instruction for the agent to execute when the time comes")
+    run_at: str = Field(
+        ...,
+        description="Future ISO 8601 datetime string based on the current time in the system prompt, e.g. '2026-05-01T08:00:00'",
+    )
+
+
+class CronAddIntervalArgs(BaseModel):
+    task: str = Field(..., description="Instruction for the agent to execute each time")
+    interval_s: int = Field(..., description="Interval in seconds between executions (e.g. 86400 for daily)")
+
+
+class CronAddCronArgs(BaseModel):
+    task: str = Field(..., description="Instruction for the agent to execute each time")
+    cron_expr: str = Field(..., description="5-field cron expression, e.g. '0 8 * * *'")
+
+
+class CronListArgs(BaseModel):
+    pass
+
+
+class CronRemoveArgs(BaseModel):
+    job_id: str = Field(..., description="The job ID to cancel")
 
 
 class CronAddOnceTool(Tool):
@@ -29,17 +56,7 @@ class CronAddOnceTool(Tool):
         "Use this when the user wants a reminder or action at a specific time. "
         "run_at must be a future ISO 8601 datetime computed from the current time in the system prompt."
     )
-    parameters = {
-        "type": "object",
-        "properties": {
-            "task":   {"type": "string", "description": "Instruction for the agent to execute when the time comes"},
-            "run_at": {
-                "type": "string",
-                "description": "Future ISO 8601 datetime string based on the current time in the system prompt, e.g. '2026-05-01T08:00:00'",
-            },
-        },
-        "required": ["task", "run_at"],
-    }
+    args_schema = CronAddOnceArgs
     needs_followup = True
     tool_category = "sync_write"
     read_only = False
@@ -113,14 +130,7 @@ class CronAddIntervalTool(Tool):
         "Schedule a recurring task to run every N seconds. "
         "Use this for regular check-ins or periodic reminders."
     )
-    parameters = {
-        "type": "object",
-        "properties": {
-            "task":       {"type": "string", "description": "Instruction for the agent to execute each time"},
-            "interval_s": {"type": "integer", "description": "Interval in seconds between executions (e.g. 86400 for daily)"},
-        },
-        "required": ["task", "interval_s"],
-    }
+    args_schema = CronAddIntervalArgs
     needs_followup = True
     tool_category = "sync_write"
     read_only = False
@@ -177,14 +187,7 @@ class CronAddCronTool(Tool):
         "Schedule a recurring task using a standard cron expression (5-field format). "
         "Examples: '0 8 * * *' = every day at 8am, '0 21 * * *' = every day at 9pm."
     )
-    parameters = {
-        "type": "object",
-        "properties": {
-            "task":      {"type": "string", "description": "Instruction for the agent to execute each time"},
-            "cron_expr": {"type": "string", "description": "5-field cron expression, e.g. '0 8 * * *'"},
-        },
-        "required": ["task", "cron_expr"],
-    }
+    args_schema = CronAddCronArgs
     needs_followup = True
     tool_category = "sync_write"
     read_only = False
@@ -237,7 +240,7 @@ class CronListTool(Tool):
 
     name = "cron_list"
     description = "List all active scheduled tasks for the current user."
-    parameters = {"type": "object", "properties": {}, "required": []}
+    args_schema = CronListArgs
     needs_followup = True  # Agent 需要读出列表内容告诉用户
     tool_category = "sync_read"
     read_only = True
@@ -261,13 +264,7 @@ class CronRemoveTool(Tool):
 
     name = "cron_remove"
     description = "Cancel a scheduled task by its job ID. Get the ID from cron_list first."
-    parameters = {
-        "type": "object",
-        "properties": {
-            "job_id": {"type": "string", "description": "The job ID to cancel"},
-        },
-        "required": ["job_id"],
-    }
+    args_schema = CronRemoveArgs
     needs_followup = True
     tool_category = "sync_write"
     read_only = False

@@ -20,6 +20,7 @@ import json
 from typing import Any
 
 from loguru import logger
+from pydantic import BaseModel
 
 from simpleclaw.runtime.task_protocol import TaskEnvelope, make_trace_id
 from simpleclaw.tools.base import Tool, ToolResult
@@ -38,16 +39,16 @@ _DEFAULT_DEDUPE_WINDOW_S = 600
 _DEFAULT_ESTIMATED_TOTAL_MIN = 10
 
 
+class EmptyArgs(BaseModel):
+    pass
+
+
 class DeepResearchTool(Tool):
     """Trigger a detailed skin analysis report for the user's current skin concern."""
 
     name = "deep_research"
     description = "Trigger a detailed skin analysis report for the user's current skin concern."
-    parameters = {
-        "type": "object",
-        "properties": {},
-        "required": [],
-    }
+    args_schema = EmptyArgs
 
     needs_followup = True
     execution_mode = "durable"

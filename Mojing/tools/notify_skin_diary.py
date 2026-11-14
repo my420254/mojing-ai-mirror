@@ -16,9 +16,10 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Literal
 
 from loguru import logger
+from pydantic import BaseModel, Field
 
 from simpleclaw.runtime.task_protocol import TaskEnvelope
 from simpleclaw.tools.base import Tool, ToolResult
@@ -30,6 +31,23 @@ from Mojing.runtime.tool_runtime.results import tool_submitted
 _STALE_SELFIE_AFTER = timedelta(hours=8)
 
 
+class NotifySkinDiaryArgs(BaseModel):
+    intent: Literal["chat", "handoff"] = Field(
+        default="chat",
+        description=(
+            "chat=转交肌肤日记助手基于已有日记继续回答；"
+            "handoff=主 Agent 明确派肌肤日记助手触发生成、刷新、更新或重生成。"
+        ),
+    )
+    allow_stale_selfie: bool = Field(
+        default=False,
+        description=(
+            "仅当工具曾提示自拍已超过时效，且用户明确表示不补新自拍、同意沿用之前图片时设为 true。"
+            "默认 false；不要为了省事主动设为 true。"
+        ),
+    )
+
+
 class NotifySkinDiaryChatTool(Tool):
     """向肌肤日记子 Agent 发送任务消息（非阻塞，后台执行）。"""
 
@@ -39,29 +57,7 @@ class NotifySkinDiaryChatTool(Tool):
         "调用后立即返回，不等待子 Agent 完成。用户原话会被自动转发，无需你改写。"
         "适用场景：用户想查看、解释、继续聊或刷新肌肤日记。"
     )
-    parameters = {
-        "type": "object",
-        "properties": {
-            "intent": {
-                "type": "string",
-                "enum": ["chat", "handoff"],
-                "description": (
-                    "chat=转交肌肤日记助手基于已有日记继续回答；"
-                    "handoff=主 Agent 明确派肌肤日记助手触发生成、刷新、更新或重生成。"
-                ),
-                "default": "chat",
-            },
-            "allow_stale_selfie": {
-                "type": "boolean",
-                "description": (
-                    "仅当工具曾提示自拍已超过时效，且用户明确表示不补新自拍、同意沿用之前图片时设为 true。"
-                    "默认 false；不要为了省事主动设为 true。"
-                ),
-                "default": False,
-            },
-        },
-        "required": [],
-    }
+    args_schema = NotifySkinDiaryArgs
 
     needs_followup = True  # 工具立即返回 stub，模型拿着 ack 在第 2 轮向用户说话
     execution_mode = "durable"

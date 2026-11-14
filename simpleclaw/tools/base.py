@@ -56,14 +56,59 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from abc import ABC
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
+
+from pydantic import BaseModel, ValidationError
 
 from simpleclaw.core.messages import MediaRef
 
 if TYPE_CHECKING:
     from simpleclaw.runtime.task_protocol import TaskEnvelope
+
+
+def compute_tool_call_fingerprint(name: str, arguments: Any) -> str:
+    """计算工具调用指纹 (tool_name + 规范化 JSON 参数的 SHA-256 哈希)。"""
+    if isinstance(arguments, dict):
+        canonical_args = json.dumps(
+            arguments,
+            sort_keys=True,
+            ensure_ascii=False,
+            separators=(",", ":"),
+            default=str,
+        )
+    elif isinstance(arguments, str):
+        try:
+            parsed = json.loads(arguments)
+            if isinstance(parsed, dict):
+                canonical_args = json.dumps(
+                    parsed,
+                    sort_keys=True,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                    default=str,
+                )
+            else:
+                canonical_args = arguments.strip()
+        except Exception:
+            canonical_args = arguments.strip()
+    else:
+        canonical_args = str(arguments)
+    payload = f"{name}:{canonical_args}"
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _schema_from_pydantic(model: type[BaseModel]) -> dict[str, Any]:
+    """Generate clean OpenAI/Volcengine-compatible JSON Schema from a Pydantic model."""
+    schema = model.model_json_schema()
+    schema.pop("title", None)
+    if "type" not in schema:
+        schema["type"] = "object"
+    schema.setdefault("properties", {})
+    return schema
 
 
 # 工具执行位置:inline(进程内同步) 或 durable(持久化后台任务队列)
@@ -146,6 +191,20 @@ class Tool(ABC):
 
     # 工具入参的 JSON Schema 规约字典(声明工具需要接收哪些参数、什么类型、哪些必填)
     parameters: dict
+
+    # 可选 Pydantic 参数模型：声明后自动派生 parameters JSON Schema，并自动承担类型转换与校验
+    args_schema: type[BaseModel] | None = None
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        schema_cls = cls.__dict__.get("args_schema")
+        if (
+            schema_cls is not None
+            and isinstance(schema_cls, type)
+            and issubclass(schema_cls, BaseModel)
+            and "parameters" not in cls.__dict__
+        ):
+            cls.parameters = _schema_from_pydantic(schema_cls)
 
     # ==========================================================================
     # 2. 调度与生命周期行为(面向框架引擎,控制执行行为与流转模式)
@@ -242,17 +301,33 @@ class Tool(ABC):
         """
         【参数类型强制规整(防御性清洗)】
         大模型有时会把数字以字符串形式传入(如 '102' 而非 102),
-        子类可重写此方法进行入参纠偏与类型对齐；默认原样返回。
+        若声明了 `args_schema` 则自动通过 Pydantic 进行类型规整；否则原样返回。
         """
-        return params
+        if self.args_schema is None or not isinstance(params, dict):
+            return params
+        try:
+            validated = self.args_schema.model_validate(params)
+            return validated.model_dump(mode="python")
+        except ValidationError:
+            return params
 
     def validate_params(self, params: dict[str, Any]) -> list[str]:
         """
         【业务级参数前置校验】
         返回发现的错误原因字符串列表；若列表为空表示校验通过。
-        如果返回了错误,系统会直接阻断执行并把错误回显给大模型纠错；默认不校验。
+        若声明了 `args_schema`，自动运行 Pydantic 校验并输出可读错误；否则默认通过。
         """
-        return []
+        if self.args_schema is None:
+            return []
+        try:
+            self.args_schema.model_validate(params)
+            return []
+        except ValidationError as exc:
+            errors: list[str] = []
+            for item in exc.errors():
+                loc = ".".join(str(part) for part in item.get("loc") or ()) or "params"
+                errors.append(f"{loc}: {item.get('msg', 'invalid value')}")
+            return errors
 
     def concurrency_safe_for(self, params: dict[str, Any]) -> bool:
         """

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
+
+from pydantic import BaseModel, Field
 
 from simpleclaw.core.messages import MediaRef
 from simpleclaw.tools.base import Tool, ToolResult
@@ -22,6 +24,13 @@ if TYPE_CHECKING:
     from Mojing.storage.memory_repo import AgentMemory
 
 
+class RetrieveEvidenceArgs(BaseModel):
+    route: Literal["auto", "text_memory", "historical_image", "recent_analysis_image"] = Field(
+        default="auto",
+        description="证据类型。默认 auto；只有在 prompt 明确要求时才指定。",
+    )
+
+
 class RetrieveEvidenceTool(Tool):
     """Retrieve the right evidence for the user's current question.
 
@@ -38,18 +47,7 @@ class RetrieveEvidenceTool(Tool):
         "适用于用户询问之前聊过/推荐过的内容，或要求查看之前照片、判断历史图片中的皮肤状态。"
         "不要用于泛泛护肤知识、普通闲聊，或当前上下文已经足够回答的情况。"
     )
-    parameters = {
-        "type": "object",
-        "properties": {
-            "route": {
-                "type": "string",
-                "enum": ["auto", "text_memory", "historical_image", "recent_analysis_image"],
-                "description": "证据类型。默认 auto；只有在 prompt 明确要求时才指定。",
-                "default": "auto",
-            },
-        },
-        "required": [],
-    }
+    args_schema = RetrieveEvidenceArgs
     needs_followup = True
     execution_mode = "inline"
     tool_category = "sync_read"
