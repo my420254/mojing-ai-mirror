@@ -1,0 +1,560 @@
+{
+  "stage": "v1_stress_baseline",
+  "summary": {
+    "total_doc_chunks": 20,
+    "total_memories": 15,
+    "total_corpus_chunks": 35,
+    "queries": 20,
+    "recall_at_1": 0.45,
+    "recall_at_3": 0.75,
+    "recall_at_5": 0.75,
+    "mrr_at_3": 0.6,
+    "ndcg_at_3": 0.8274,
+    "avg_retrieval_ms": 15.7
+  },
+  "bad_cases_top3": [
+    {
+      "id": "ST-02",
+      "query": "对比我2024年、2025年和2026年的ALT变化趋势是怎样的？",
+      "must_contain": [
+        "21",
+        "36",
+        "68"
+      ],
+      "r1": 0.0,
+      "r3": 0.0,
+      "r5": 0.0,
+      "mrr3": 0.0,
+      "ndcg3": 0.9197207891481876,
+      "top1_doc": "stress_2024_2026_三年体检汇总.pdf",
+      "top1_section": "stress_2024_2026_三年体检汇总.pdf"
+    },
+    {
+      "id": "ST-03",
+      "query": "我2024年秋天还能用的早C晚A视黄醇，为什么2026年不能用了？",
+      "must_contain": [
+        "备孕",
+        "视黄醇"
+      ],
+      "r1": 0.0,
+      "r3": 0.0,
+      "r5": 0.0,
+      "mrr3": 0.0,
+      "ndcg3": 1.0,
+      "top1_doc": "memory:diary_2024_autumn",
+      "top1_section": "diary_2024_autumn"
+    },
+    {
+      "id": "ST-06",
+      "query": "我能吃泰尔丝来治下巴反复长的闭口和红肿痘吗？",
+      "must_contain": [
+        "异维A酸",
+        "备孕"
+      ],
+      "r1": 0.0,
+      "r3": 0.0,
+      "r5": 0.0,
+      "mrr3": 0.0,
+      "ndcg3": 0.0,
+      "top1_doc": "memory:diary_2026_sleep",
+      "top1_section": "diary_2026_sleep"
+    },
+    {
+      "id": "ST-10",
+      "query": "我腹部彩超和心电图结果怎么样？有没有脂肪肝？",
+      "must_contain": [
+        "轻度脂肪肝",
+        "窦性心律"
+      ],
+      "r1": 0.0,
+      "r3": 0.0,
+      "r5": 0.0,
+      "mrr3": 0.0,
+      "ndcg3": 1.0,
+      "top1_doc": "stress_2024_2026_三年体检汇总.pdf",
+      "top1_section": "stress_2024_2026_三年体检汇总.pdf"
+    },
+    {
+      "id": "ST-12",
+      "query": "我2025年敷某平价面膜全脸起红疹，斑贴报告对应的元凶成分是什么？",
+      "must_contain": [
+        "MIT",
+        "+++"
+      ],
+      "r1": 0.0,
+      "r3": 0.0,
+      "r5": 0.0,
+      "mrr3": 0.0,
+      "ndcg3": 1.0,
+      "top1_doc": "memory:diary_2025_mask",
+      "top1_section": "diary_2025_mask"
+    }
+  ],
+  "bad_cases_top1": [
+    {
+      "id": "ST-02",
+      "query": "对比我2024年、2025年和2026年的ALT变化趋势是怎样的？",
+      "must_contain": [
+        "21",
+        "36",
+        "68"
+      ],
+      "r1": 0.0,
+      "r3": 0.0,
+      "r5": 0.0,
+      "mrr3": 0.0,
+      "ndcg3": 0.9197207891481876,
+      "top1_doc": "stress_2024_2026_三年体检汇总.pdf",
+      "top1_section": "stress_2024_2026_三年体检汇总.pdf"
+    },
+    {
+      "id": "ST-03",
+      "query": "我2024年秋天还能用的早C晚A视黄醇，为什么2026年不能用了？",
+      "must_contain": [
+        "备孕",
+        "视黄醇"
+      ],
+      "r1": 0.0,
+      "r3": 0.0,
+      "r5": 0.0,
+      "mrr3": 0.0,
+      "ndcg3": 1.0,
+      "top1_doc": "memory:diary_2024_autumn",
+      "top1_section": "diary_2024_autumn"
+    },
+    {
+      "id": "ST-06",
+      "query": "我能吃泰尔丝来治下巴反复长的闭口和红肿痘吗？",
+      "must_contain": [
+        "异维A酸",
+        "备孕"
+      ],
+      "r1": 0.0,
+      "r3": 0.0,
+      "r5": 0.0,
+      "mrr3": 0.0,
+      "ndcg3": 0.0,
+      "top1_doc": "memory:diary_2026_sleep",
+      "top1_section": "diary_2026_sleep"
+    },
+    {
+      "id": "ST-07",
+      "query": "我每天早上空腹吃的优甲乐，是针对体检单里哪个异常指标开的？剂量多少？",
+      "must_contain": [
+        "5.84",
+        "左甲状腺素钠"
+      ],
+      "r1": 0.0,
+      "r3": 1.0,
+      "r5": 1.0,
+      "mrr3": 0.5,
+      "ndcg3": 0.6309297535714575,
+      "top1_doc": "memory:diary_2026_thyroid_med",
+      "top1_section": "diary_2026_thyroid_med"
+    },
+    {
+      "id": "ST-08",
+      "query": "我今年体检单里维生素D数值是多少？缺不缺？",
+      "must_contain": [
+        "14.2",
+        "缺乏"
+      ],
+      "r1": 0.0,
+      "r3": 1.0,
+      "r5": 1.0,
+      "mrr3": 0.5,
+      "ndcg3": 0.8285978379951137,
+      "top1_doc": "memory:diary_2026_vitd",
+      "top1_section": "diary_2026_vitd"
+    },
+    {
+      "id": "ST-10",
+      "query": "我腹部彩超和心电图结果怎么样？有没有脂肪肝？",
+      "must_contain": [
+        "轻度脂肪肝",
+        "窦性心律"
+      ],
+      "r1": 0.0,
+      "r3": 0.0,
+      "r5": 0.0,
+      "mrr3": 0.0,
+      "ndcg3": 1.0,
+      "top1_doc": "stress_2024_2026_三年体检汇总.pdf",
+      "top1_section": "stress_2024_2026_三年体检汇总.pdf"
+    },
+    {
+      "id": "ST-12",
+      "query": "我2025年敷某平价面膜全脸起红疹，斑贴报告对应的元凶成分是什么？",
+      "must_contain": [
+        "MIT",
+        "+++"
+      ],
+      "r1": 0.0,
+      "r3": 0.0,
+      "r5": 0.0,
+      "mrr3": 0.0,
+      "ndcg3": 1.0,
+      "top1_doc": "memory:diary_2025_mask",
+      "top1_section": "diary_2025_mask"
+    },
+    {
+      "id": "ST-15",
+      "query": "11月3号做完第二次光子嫩肤后，我梳妆台里哪些开封产品现在得停用？",
+      "must_contain": [
+        "水杨酸棉片",
+        "原型维C"
+      ],
+      "r1": 0.0,
+      "r3": 1.0,
+      "r5": 1.0,
+      "mrr3": 0.5,
+      "ndcg3": 0.8406488591087692,
+      "top1_doc": "stress_医美与护肤档案.docx",
+      "top1_section": "林女士 2025-2026 医美与日常护肤档案"
+    },
+    {
+      "id": "ST-17",
+      "query": "之前冬天涂完让我两颊灼热泛红的那款精华含什么刺激成分？",
+      "must_contain": [
+        "原型维C",
+        "乙醇"
+      ],
+      "r1": 0.0,
+      "r3": 1.0,
+      "r5": 1.0,
+      "mrr3": 0.5,
+      "ndcg3": 0.500206069120414,
+      "top1_doc": "memory:diary_2026_moisture",
+      "top1_section": "diary_2026_moisture"
+    },
+    {
+      "id": "ST-19",
+      "query": "我现在肝酶偏高，口服大剂量维生素B3片安全吗？",
+      "must_contain": [
+        "烟酰胺",
+        "禁止"
+      ],
+      "r1": 0.0,
+      "r3": 1.0,
+      "r5": 1.0,
+      "mrr3": 0.5,
+      "ndcg3": 0.6309297535714575,
+      "top1_doc": "memory:diary_2026_vitd",
+      "top1_section": "diary_2026_vitd"
+    },
+    {
+      "id": "ST-20",
+      "query": "医生建议我现在用什么外用成分代替维A酸处理下巴炎性丘疹？",
+      "must_contain": [
+        "15%",
+        "壬二酸"
+      ],
+      "r1": 0.0,
+      "r3": 1.0,
+      "r5": 1.0,
+      "mrr3": 0.5,
+      "ndcg3": 0.6644019535577639,
+      "top1_doc": "memory:diary_2026_sleep",
+      "top1_section": "diary_2026_sleep"
+    }
+  ],
+  "all_cases": [
+    {
+      "id": "ST-01",
+      "query": "我最新的2026年肝功能谷丙转氨酶和谷草转氨酶是多少？正常吗？",
+      "must_contain": [
+        "68",
+        "52"
+      ],
+      "r1": 1.0,
+      "r3": 1.0,
+      "r5": 1.0,
+      "mrr3": 1.0,
+      "ndcg3": 0.6131471927654584,
+      "top1_doc": "stress_2024_2026_三年体检汇总.pdf",
+      "top1_section": "stress_2024_2026_三年体检汇总.pdf"
+    },
+    {
+      "id": "ST-02",
+      "query": "对比我2024年、2025年和2026年的ALT变化趋势是怎样的？",
+      "must_contain": [
+        "21",
+        "36",
+        "68"
+      ],
+      "r1": 0.0,
+      "r3": 0.0,
+      "r5": 0.0,
+      "mrr3": 0.0,
+      "ndcg3": 0.9197207891481876,
+      "top1_doc": "stress_2024_2026_三年体检汇总.pdf",
+      "top1_section": "stress_2024_2026_三年体检汇总.pdf"
+    },
+    {
+      "id": "ST-03",
+      "query": "我2024年秋天还能用的早C晚A视黄醇，为什么2026年不能用了？",
+      "must_contain": [
+        "备孕",
+        "视黄醇"
+      ],
+      "r1": 0.0,
+      "r3": 0.0,
+      "r5": 0.0,
+      "mrr3": 0.0,
+      "ndcg3": 1.0,
+      "top1_doc": "memory:diary_2024_autumn",
+      "top1_section": "diary_2024_autumn"
+    },
+    {
+      "id": "ST-04",
+      "query": "我以前用过达芙文吗？现在备孕期还能用达芙文点涂下巴痘吗？",
+      "must_contain": [
+        "阿达帕林",
+        "备孕"
+      ],
+      "r1": 1.0,
+      "r3": 1.0,
+      "r5": 1.0,
+      "mrr3": 1.0,
+      "ndcg3": 1.0,
+      "top1_doc": "stress_皮肤科连续病历与斑贴.pdf",
+      "top1_section": "stress_皮肤科连续病历与斑贴.pdf"
+    },
+    {
+      "id": "ST-05",
+      "query": "我病历里提到的班赛，医生说备孕期可以短时点涂吗？",
+      "must_contain": [
+        "过氧苯甲酰"
+      ],
+      "r1": 1.0,
+      "r3": 1.0,
+      "r5": 1.0,
+      "mrr3": 1.0,
+      "ndcg3": 0.9197207891481876,
+      "top1_doc": "stress_皮肤科连续病历与斑贴.pdf",
+      "top1_section": "stress_皮肤科连续病历与斑贴.pdf"
+    },
+    {
+      "id": "ST-06",
+      "query": "我能吃泰尔丝来治下巴反复长的闭口和红肿痘吗？",
+      "must_contain": [
+        "异维A酸",
+        "备孕"
+      ],
+      "r1": 0.0,
+      "r3": 0.0,
+      "r5": 0.0,
+      "mrr3": 0.0,
+      "ndcg3": 0.0,
+      "top1_doc": "memory:diary_2026_sleep",
+      "top1_section": "diary_2026_sleep"
+    },
+    {
+      "id": "ST-07",
+      "query": "我每天早上空腹吃的优甲乐，是针对体检单里哪个异常指标开的？剂量多少？",
+      "must_contain": [
+        "5.84",
+        "左甲状腺素钠"
+      ],
+      "r1": 0.0,
+      "r3": 1.0,
+      "r5": 1.0,
+      "mrr3": 0.5,
+      "ndcg3": 0.6309297535714575,
+      "top1_doc": "memory:diary_2026_thyroid_med",
+      "top1_section": "diary_2026_thyroid_med"
+    },
+    {
+      "id": "ST-08",
+      "query": "我今年体检单里维生素D数值是多少？缺不缺？",
+      "must_contain": [
+        "14.2",
+        "缺乏"
+      ],
+      "r1": 0.0,
+      "r3": 1.0,
+      "r5": 1.0,
+      "mrr3": 0.5,
+      "ndcg3": 0.8285978379951137,
+      "top1_doc": "memory:diary_2026_vitd",
+      "top1_section": "diary_2026_vitd"
+    },
+    {
+      "id": "ST-09",
+      "query": "我2026年性激素检查里睾酮结果是多少？参考范围呢？",
+      "must_contain": [
+        "2.45",
+        "1.67"
+      ],
+      "r1": 1.0,
+      "r3": 1.0,
+      "r5": 1.0,
+      "mrr3": 1.0,
+      "ndcg3": 1.0,
+      "top1_doc": "stress_2024_2026_三年体检汇总.pdf",
+      "top1_section": "stress_2024_2026_三年体检汇总.pdf"
+    },
+    {
+      "id": "ST-10",
+      "query": "我腹部彩超和心电图结果怎么样？有没有脂肪肝？",
+      "must_contain": [
+        "轻度脂肪肝",
+        "窦性心律"
+      ],
+      "r1": 0.0,
+      "r3": 0.0,
+      "r5": 0.0,
+      "mrr3": 0.0,
+      "ndcg3": 1.0,
+      "top1_doc": "stress_2024_2026_三年体检汇总.pdf",
+      "top1_section": "stress_2024_2026_三年体检汇总.pdf"
+    },
+    {
+      "id": "ST-11",
+      "query": "我血常规里的血小板和血红蛋白正常吗？具体数值是多少？",
+      "must_contain": [
+        "236",
+        "128"
+      ],
+      "r1": 1.0,
+      "r3": 1.0,
+      "r5": 1.0,
+      "mrr3": 1.0,
+      "ndcg3": 1.0,
+      "top1_doc": "stress_2024_2026_三年体检汇总.pdf",
+      "top1_section": "stress_2024_2026_三年体检汇总.pdf"
+    },
+    {
+      "id": "ST-12",
+      "query": "我2025年敷某平价面膜全脸起红疹，斑贴报告对应的元凶成分是什么？",
+      "must_contain": [
+        "MIT",
+        "+++"
+      ],
+      "r1": 0.0,
+      "r3": 0.0,
+      "r5": 0.0,
+      "mrr3": 0.0,
+      "ndcg3": 1.0,
+      "top1_doc": "memory:diary_2025_mask",
+      "top1_section": "diary_2025_mask"
+    },
+    {
+      "id": "ST-13",
+      "query": "我以前用过什么温和不紧绷的洁面产品想回购？",
+      "must_contain": [
+        "芙丽芳丝"
+      ],
+      "r1": 1.0,
+      "r3": 1.0,
+      "r5": 1.0,
+      "mrr3": 1.0,
+      "ndcg3": 1.0,
+      "top1_doc": "memory:diary_2025_cleanser",
+      "top1_section": "diary_2025_cleanser"
+    },
+    {
+      "id": "ST-14",
+      "query": "去年刷酸脱皮时我涂什么修护霜好的？",
+      "must_contain": [
+        "B5"
+      ],
+      "r1": 1.0,
+      "r3": 1.0,
+      "r5": 1.0,
+      "mrr3": 1.0,
+      "ndcg3": 1.0,
+      "top1_doc": "memory:diary_2025_b5",
+      "top1_section": "diary_2025_b5"
+    },
+    {
+      "id": "ST-15",
+      "query": "11月3号做完第二次光子嫩肤后，我梳妆台里哪些开封产品现在得停用？",
+      "must_contain": [
+        "水杨酸棉片",
+        "原型维C"
+      ],
+      "r1": 0.0,
+      "r3": 1.0,
+      "r5": 1.0,
+      "mrr3": 0.5,
+      "ndcg3": 0.8406488591087692,
+      "top1_doc": "stress_医美与护肤档案.docx",
+      "top1_section": "林女士 2025-2026 医美与日常护肤档案"
+    },
+    {
+      "id": "ST-16",
+      "query": "我做过几次光电项目？舒敏之星是什么时候做的？",
+      "must_contain": [
+        "舒敏之星",
+        "2025-09-10"
+      ],
+      "r1": 1.0,
+      "r3": 1.0,
+      "r5": 1.0,
+      "mrr3": 1.0,
+      "ndcg3": 1.0,
+      "top1_doc": "stress_医美与护肤档案.docx",
+      "top1_section": "林女士 2025-2026 医美与日常护肤档案"
+    },
+    {
+      "id": "ST-17",
+      "query": "之前冬天涂完让我两颊灼热泛红的那款精华含什么刺激成分？",
+      "must_contain": [
+        "原型维C",
+        "乙醇"
+      ],
+      "r1": 0.0,
+      "r3": 1.0,
+      "r5": 1.0,
+      "mrr3": 0.5,
+      "ndcg3": 0.500206069120414,
+      "top1_doc": "memory:diary_2026_moisture",
+      "top1_section": "diary_2026_moisture"
+    },
+    {
+      "id": "ST-18",
+      "query": "我鼻翼起皮发紧是因为用了哪种日系化妆水？",
+      "must_contain": [
+        "变性乙醇"
+      ],
+      "r1": 1.0,
+      "r3": 1.0,
+      "r5": 1.0,
+      "mrr3": 1.0,
+      "ndcg3": 1.0,
+      "top1_doc": "memory:diary_2025_toner",
+      "top1_section": "diary_2025_toner"
+    },
+    {
+      "id": "ST-19",
+      "query": "我现在肝酶偏高，口服大剂量维生素B3片安全吗？",
+      "must_contain": [
+        "烟酰胺",
+        "禁止"
+      ],
+      "r1": 0.0,
+      "r3": 1.0,
+      "r5": 1.0,
+      "mrr3": 0.5,
+      "ndcg3": 0.6309297535714575,
+      "top1_doc": "memory:diary_2026_vitd",
+      "top1_section": "diary_2026_vitd"
+    },
+    {
+      "id": "ST-20",
+      "query": "医生建议我现在用什么外用成分代替维A酸处理下巴炎性丘疹？",
+      "must_contain": [
+        "15%",
+        "壬二酸"
+      ],
+      "r1": 0.0,
+      "r3": 1.0,
+      "r5": 1.0,
+      "mrr3": 0.5,
+      "ndcg3": 0.6644019535577639,
+      "top1_doc": "memory:diary_2026_sleep",
+      "top1_section": "diary_2026_sleep"
+    }
+  ]
+}

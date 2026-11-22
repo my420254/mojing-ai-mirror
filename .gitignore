@@ -1,0 +1,51 @@
+# Environment & secrets (never commit real secrets)
+.env
+.env.*
+!.env.example
+!.env.sample
+*kubeconfig*
+*.pem
+*.key
+*.p12
+*.crt
+*.log
+*.pid
+project.private.config.json
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.coverage
+htmlcov/
+
+# Go binaries & test caches
+/backend/mojing-server
+/backend/mojing-worker
+/backend/mojing-migrate
+*.test
+*.out
+
+# Node.js / MiniProgram build outputs
+node_modules/
+dist/
+.next/
+*.tsbuildinfo
+
+# Local runtime, backups, IDE & OS artifacts
+script/run/
+graphify-out/
+.backup/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Mojing/artifacts/deep_reports/*.json

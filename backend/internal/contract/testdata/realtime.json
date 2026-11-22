@@ -1,0 +1,98 @@
+[
+  {
+    "name": "token without bearer",
+    "method": "POST",
+    "path": "/api/mojing/realtime/token",
+    "body": "{}",
+    "status": 200,
+    "response": {
+      "code": 61,
+      "message": "AUTH_TOKEN_REQUIRED",
+      "timestamp": 1794543887,
+      "traceID": "01a1d326-a2a4-7d36-8ed2-3fe0c62c600d"
+    }
+  },
+  {
+    "name": "token issued",
+    "method": "POST",
+    "path": "/api/mojing/realtime/token",
+    "token": "a",
+    "body": "{}",
+    "ignore": [
+      "token",
+      "expires_at"
+    ],
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "channels": [
+          "user:11111111-1111-4111-8111-111111111111:tasks",
+          "user:11111111-1111-4111-8111-111111111111:devices",
+          "user:11111111-1111-4111-8111-111111111111:messages",
+          "user:11111111-1111-4111-8111-111111111111:notifications"
+        ],
+        "expires_at": "2026-11-13T12:39:47.019276257+08:00",
+        "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJjaGFubmVscyI6WyJ1c2VyOjExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTExMTp0YXNrcyIsInVzZXI6MTExMTExMTEtMTExMS00MTExLTgxMTEtMTExMTExMTExMTExOmRldmljZXMiLCJ1c2VyOjExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTExMTptZXNzYWdlcyIsInVzZXI6MTExMTExMTEtMTExMS00MTExLTgxMTEtMTExMTExMTExMTExOm5vdGlmaWNhdGlvbnMiXSwiZXhwIjoxNzk0NTQ0Nzg3LCJpYXQiOjE3OTQ1NDM4ODcsInN1YiI6IjExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTExMSIsInRyYWNlX2lkIjoiMDFhMWQzMjYtYTJhNS03ZjM5LTk2ZDUtNTUyNmUwMGFhMGQ1In0.FAnya62YQHenHp340Pv72bhSBXhxMh5le1s5qeQStCI",
+        "user_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "message": "操作成功",
+      "timestamp": 1794543887,
+      "traceID": "01a1d326-a2a5-7f39-96d5-5526e00aa0d5"
+    }
+  },
+  {
+    "name": "token one channel",
+    "method": "POST",
+    "path": "/api/mojing/realtime/token",
+    "token": "a",
+    "body": "{\"channels\":[\"user:11111111-1111-4111-8111-111111111111:tasks\"]}",
+    "ignore": [
+      "token",
+      "expires_at"
+    ],
+    "status": 200,
+    "response": {
+      "code": 0,
+      "data": {
+        "channels": [
+          "user:11111111-1111-4111-8111-111111111111:tasks"
+        ],
+        "expires_at": "2026-11-13T12:39:47.022564511+08:00",
+        "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJjaGFubmVscyI6WyJ1c2VyOjExMTExMTExLTExMTEtNDExMS04MTExLTExMTExMTExMTExMTp0YXNrcyJdLCJleHAiOjE3OTQ1NDQ3ODcsImlhdCI6MTc5NDU0Mzg4Nywic3ViIjoiMTExMTExMTEtMTExMS00MTExLTgxMTEtMTExMTExMTExMTExIiwidHJhY2VfaWQiOiIwMWExZDMyNi1hMmFjLTc4NDItYmM5ZS0wMTRlZjRlZTY2ODcifQ.sh4B_1MTud41ktZDvYpzD988TYWWZygn2WqrXEgXD24",
+        "user_id": "11111111-1111-4111-8111-111111111111"
+      },
+      "message": "操作成功",
+      "timestamp": 1794543887,
+      "traceID": "01a1d326-a2ac-7842-bc9e-014ef4ee6687"
+    }
+  },
+  {
+    "name": "token denied channel",
+    "method": "POST",
+    "path": "/api/mojing/realtime/token",
+    "token": "a",
+    "body": "{\"channels\":[\"nope\"]}",
+    "status": 200,
+    "response": {
+      "code": 61,
+      "message": "REALTIME_CHANNEL_DENIED",
+      "timestamp": 1794543887,
+      "traceID": "01a1d326-a2af-79c4-a2fd-fe3479eb3f5d"
+    }
+  },
+  {
+    "name": "token bad json",
+    "method": "POST",
+    "path": "/api/mojing/realtime/token",
+    "token": "a",
+    "body": "not-json",
+    "status": 200,
+    "response": {
+      "code": 51,
+      "message": "请求参数格式错误",
+      "timestamp": 1794543887,
+      "traceID": "01a1d326-a2b2-7694-b2ee-6fd955bbef3e"
+    }
+  }
+]

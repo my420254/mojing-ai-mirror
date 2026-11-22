@@ -1,0 +1,877 @@
+"""基于 PostgreSQL 的用户长期记忆持久化仓储（Hybrid MiniLM+BM25 / 双时态状态机 / Ebbinghaus 衰减）。"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import math
+import uuid
+from datetime import UTC, datetime
+from typing import Any
+
+import numpy as np
+from loguru import logger
+
+from Mojing.agent.semantic_router import aencode_semantic_text, encode_semantic_text
+from Mojing.infra.json_utils import parse_json_dict as parse_json
+from Mojing.memory.base import Memory, MemoryItem
+from Mojing.memory.exact_records import format_pinned_records, is_exact_record_topic
+from Mojing.product_resolver.bm25 import BM25
+from Mojing.storage.postgres_database import PostgresDatabase
+
+MEMORY_STATE_ACTIVE = "active"
+MEMORY_STATE_OUTDATED = "outdated"
+MEMORY_STATE_CONFLICTED = "conflicted"
+MEMORY_STATE_ARCHIVED = "archived"
+VALID_MEMORY_STATES: frozenset[str] = frozenset(
+    {
+        MEMORY_STATE_ACTIVE,
+        MEMORY_STATE_OUTDATED,
+        MEMORY_STATE_CONFLICTED,
+        MEMORY_STATE_ARCHIVED,
+    }
+)
+
+
+def _as_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
+
+
+def _safe_dt(raw: Any) -> datetime | None:
+    if isinstance(raw, datetime):
+        return _as_utc(raw)
+    if isinstance(raw, str) and raw.strip():
+        try:
+            return _as_utc(datetime.fromisoformat(raw.strip()))
+        except ValueError:
+            return None
+    return None
+
+
+def _seen_at(item: MemoryItem) -> datetime | None:
+    meta = item.metadata or {}
+    return _safe_dt(
+        meta.get("seen_at") or meta.get("last_accessed_at") or meta.get("valid_from")
+    )
+
+
+def _rec_get(row: Any, key: str, default: Any = None) -> Any:
+    if isinstance(row, dict):
+        return row.get(key, default)
+    try:
+        return row[key] if key in row else default
+    except (KeyError, TypeError):
+        return default
+
+
+def _parse_embedding(raw: Any) -> list[float] | None:
+    if raw is None:
+        return None
+    val = raw
+    if isinstance(raw, str):
+        s = raw.strip()
+        if not s:
+            return None
+        try:
+            val = json.loads(s)
+        except (TypeError, json.JSONDecodeError):
+            return None
+    if isinstance(val, (list, tuple)) and val:
+        try:
+            return [float(x) for x in val]
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
+def _cosine_similarity(q_vec: Any, d_vec: list[float] | None) -> float | None:
+    if q_vec is None or not d_vec or len(q_vec) != len(d_vec):
+        return None
+    dot = 0.0
+    q_norm_sq = 0.0
+    d_norm_sq = 0.0
+    for qx, dx in zip(q_vec, d_vec):
+        fq = float(qx)
+        fd = float(dx)
+        dot += fq * fd
+        q_norm_sq += fq * fq
+        d_norm_sq += fd * fd
+    denom = math.sqrt(q_norm_sq) * math.sqrt(d_norm_sq)
+    if denom <= 1e-12:
+        return 0.0
+    return max(0.0, min(1.0, dot / denom))
+
+
+def _clamp_importance(value: Any, default: int = 3) -> int:
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        parsed = default
+    return max(1, min(5, parsed))
+
+
+def compute_ebbinghaus_retention(
+    age_days: float,
+    access_count: int = 0,
+    importance: int = 3,
+    *,
+    half_life_days: float = 30.0,
+) -> float:
+    """计算融合复习次数（access_count）与重要度（importance 1..5）的 Ebbinghaus 记忆保持率。
+
+    特性：
+    - 当 ``age_days > 0`` 时，保持率对 ``access_count`` 与 ``importance`` 严格单调递增；
+    - 对 ``age_days >= 0`` 严格单调递减；
+    - 返回值恒落在 ``[0.0, 1.0]`` 区间。
+    """
+    age = max(0.0, float(age_days))
+    acc = max(0, int(access_count))
+    imp = _clamp_importance(importance)
+    base_hl = max(1.0, float(half_life_days))
+    effective_hl = base_hl * (1.0 + 0.35 * math.log1p(acc))
+    decay = 0.5 ** (age / effective_hl)
+    imp_norm = (imp - 1) / 4.0
+    return max(0.0, min(1.0, 0.75 * decay + 0.25 * imp_norm))
+
+
+async def _aencode_vec_json(text: str) -> str | None:
+    vec = await aencode_semantic_text(text)
+    if vec is None:
+        return None
+    return json.dumps([round(float(x), 6) for x in vec])
+
+
+def _batch_cosine_similarities(
+    q_vec: Any, items: list[MemoryItem]
+) -> list[float | None]:
+    """用 NumPy 一次性向量化计算查询句向量与多条记忆嵌入的余弦相似度。"""
+    results: list[float | None] = [None] * len(items)
+    if q_vec is None:
+        return results
+    q_arr = np.asarray(q_vec, dtype=np.float32)
+    q_norm = float(np.linalg.norm(q_arr))
+    if q_arr.ndim != 1 or q_norm <= 1e-12:
+        return results
+    q_unit = q_arr / q_norm
+    dim = q_arr.shape[0]
+
+    valid_idx: list[int] = []
+    valid_vecs: list[Any] = []
+    for idx, it in enumerate(items):
+        raw = (it.metadata or {}).get("embedding")
+        if raw is None:
+            continue
+        if isinstance(raw, np.ndarray):
+            if raw.ndim == 1 and raw.shape[0] == dim:
+                valid_idx.append(idx)
+                valid_vecs.append(raw)
+        elif isinstance(raw, (list, tuple)) and len(raw) == dim:
+            valid_idx.append(idx)
+            valid_vecs.append(raw)
+        elif isinstance(raw, str):
+            parsed = _parse_embedding(raw)
+            if parsed is not None and len(parsed) == dim:
+                valid_idx.append(idx)
+                valid_vecs.append(parsed)
+
+    if not valid_vecs:
+        return results
+
+    mat = np.asarray(valid_vecs, dtype=np.float32)
+    norms = np.linalg.norm(mat, axis=1, keepdims=True)
+    safe_norms = np.where(norms > 1e-12, norms, 1.0)
+    dots = (mat / safe_norms) @ q_unit
+    zero_mask = norms[:, 0] <= 1e-12
+    for pos, idx in enumerate(valid_idx):
+        if zero_mask[pos]:
+            results[idx] = 0.0
+        else:
+            results[idx] = float(max(0.0, min(1.0, float(dots[pos]))))
+    return results
+
+
+def rank_memory_items(
+    query: str,
+    items: list[MemoryItem],
+    *,
+    top_k: int = 20,
+    query_embedding: Any | None = None,
+    min_relevance: float = 0.0,
+    now: datetime | None = None,
+) -> list[MemoryItem]:
+    """按 Hybrid v2 对长期记忆排序并过滤候选：
+
+    - 始终先剔除非 ``active`` 状态条目（``outdated`` / ``conflicted`` / ``archived`` 绝不污染工作记忆）；
+    - 融合 **MiniLM 句向量余弦 + BM25(2,3)-gram 词法 + RRF + Ebbinghaus 记忆保持率**，并用 ``min_relevance`` 拦截无关噪声；
+    - 当语义向量不可用时，自动退化为词法 BM25 + Ebbinghaus 保持率；
+    - 严格保持输入排列无关性（Permutation Invariant）。
+    """
+    active_items = [
+        it
+        for it in items
+        if str((it.metadata or {}).get("state", MEMORY_STATE_ACTIVE)).strip().lower()
+        == MEMORY_STATE_ACTIVE
+    ]
+    if not active_items or top_k <= 0:
+        return []
+
+    ref_now = _as_utc(now) if now is not None else datetime.now(UTC)
+    q = (query or "").strip()
+
+    if not q:
+        scored_empty: list[tuple[float, float, str, int]] = []
+        for idx, it in enumerate(active_items):
+            meta = it.metadata or {}
+            seen = _seen_at(it)
+            age = max(0.0, (ref_now - seen).total_seconds() / 86400.0) if seen else 30.0
+            ret = compute_ebbinghaus_retention(
+                age,
+                int(meta.get("access_count", 0) or 0),
+                int(meta.get("importance", 3) or 3),
+            )
+            scored_empty.append((ret, seen.timestamp() if seen else 0.0, it.key, idx))
+        scored_empty.sort(reverse=True)
+        return [active_items[idx] for _, _, _, idx in scored_empty[:top_k]]
+
+    # 混合路径（v2）：2/3-gram BM25（过滤单字停用词噪声）+ NumPy 批量 MiniLM 余弦 + RRF + Ebbinghaus 保持率
+    docs = [f"{it.key} {it.description or ''} {it.content or ''}" for it in active_items]
+    bm25_scores = BM25(docs, ns=(2, 3)).scores(q)
+    q_vec = query_embedding if query_embedding is not None else encode_semantic_text(q)
+    raw_sem = _batch_cosine_similarities(q_vec, active_items)
+    has_sem = q_vec is not None and any(s is not None for s in raw_sem)
+
+    lex_positives = sorted(
+        [(bm25_scores[i], active_items[i].key, i) for i in range(len(active_items)) if bm25_scores[i] >= 2.0],
+        reverse=True,
+    )
+    lex_ranks = {idx: rank for rank, (_, _, idx) in enumerate(lex_positives)}
+
+    sem_positives = sorted(
+        [
+            (raw_sem[i] or 0.0, active_items[i].key, i)
+            for i in range(len(active_items))
+            if raw_sem[i] is not None and (raw_sem[i] or 0.0) >= 0.42
+        ],
+        reverse=True,
+    )
+    sem_ranks = {idx: rank for rank, (_, _, idx) in enumerate(sem_positives)}
+
+    rrf_k = 30.0
+    max_rrf = (2.0 / rrf_k) if has_sem else (1.0 / rrf_k)
+    max_lex = max(bm25_scores, default=0.0)
+    lex_denom = max(max_lex, 8.0)
+
+    scored_v2: list[tuple[float, float, float, str, int]] = []
+    for idx, it in enumerate(active_items):
+        meta = it.metadata or {}
+        raw_lex = bm25_scores[idx]
+        lex_norm = (raw_lex / lex_denom) if raw_lex > 0.0 else 0.0
+        raw_cos = raw_sem[idx] if (has_sem and raw_sem[idx] is not None) else 0.0
+        sem_val = max(0.0, (raw_cos - 0.25) / 0.75) if has_sem else 0.0
+
+        rrf_lex = (1.0 / (rrf_k + lex_ranks[idx])) if idx in lex_ranks else 0.0
+        rrf_sem = (1.0 / (rrf_k + sem_ranks[idx])) if idx in sem_ranks else 0.0
+        rrf_norm = (rrf_lex + rrf_sem) / max_rrf
+
+        relevance = (
+            (0.45 * sem_val + 0.45 * lex_norm + 0.10 * rrf_norm)
+            if has_sem
+            else lex_norm
+        )
+        if min_relevance > 0.0 and relevance < min_relevance:
+            continue
+
+        seen = _seen_at(it)
+        age_days = max(0.0, (ref_now - seen).total_seconds() / 86400.0) if seen else 0.0
+        retention = compute_ebbinghaus_retention(
+            age_days,
+            int(meta.get("access_count", 0) or 0),
+            int(meta.get("importance", 3) or 3),
+        )
+        final_score = 0.78 * relevance + 0.22 * retention
+        scored_v2.append(
+            (final_score, relevance, seen.timestamp() if seen else 0.0, it.key, idx)
+        )
+
+    scored_v2.sort(reverse=True)
+    return [active_items[idx] for _, _, _, _, idx in scored_v2[:top_k]]
+
+
+class AgentMemory(Memory):
+    """按租户严格隔离的 PostgreSQL 长期记忆读写实现（支持双时态状态机、语义混合检索与 Ebbinghaus 衰减）。"""
+
+    def __init__(
+        self, db: PostgresDatabase, tenant_key: str, source: str = "main"
+    ) -> None:
+        self._db = db
+        self._tenant_key = tenant_key
+        self._source = source
+        self._pending_touch_tasks: set[asyncio.Task[Any]] = set()
+        self._pending_touch_keys: set[str] = set()
+        self._touch_flush_task: asyncio.Task[Any] | None = None
+        self._touch_semaphore: asyncio.Semaphore | None = None
+        self._touch_loop: asyncio.AbstractEventLoop | None = None
+
+    async def store(
+        self,
+        key: str,
+        content: str,
+        *,
+        description: str = "",
+        metadata: dict | None = None,
+        memory_type: str = "chitchat",
+        importance: int = 3,
+    ) -> None:
+        if (
+            is_exact_record_topic(key)
+            and (metadata or {}).get("writer") != "exact_record"
+        ):
+            return
+        if (
+            str(memory_type or "") == "record"
+            and (metadata or {}).get("writer") != "exact_record"
+        ):
+            return
+        memory_id = _memory_id(self._tenant_key, self._source, key)
+        token_count = len(content.split())
+        memory_type = str(memory_type or "chitchat").strip() or "chitchat"
+        meta = dict(metadata or {})
+        eff_importance = _clamp_importance(meta.get("importance", importance))
+        emb_json = await _aencode_vec_json(f"{key} {description} {content}".strip())
+
+        async with self._db.acquire() as conn:
+            existing_rows = await conn.fetch(
+                """
+                SELECT content, description, memory_type, state, valid_from,
+                       importance, metadata_json, embedding_json, created_at
+                FROM agent.agent_memory_entries
+                WHERE memory_id = $1 AND deleted = false
+                LIMIT 1
+                """,
+                memory_id,
+            )
+            existing = existing_rows[0] if existing_rows else None
+            existing_content = _rec_get(existing, "content", "") if existing is not None else ""
+            existing_state = _rec_get(existing, "state", MEMORY_STATE_ACTIVE) if existing is not None else None
+            keep_valid_from = (
+                existing is not None
+                and existing_state == MEMORY_STATE_ACTIVE
+                and existing_content == content
+            )
+
+            # 双时态版本留痕：若同一 topic 活跃内容被改写，先把旧版本沉降为不可变 outdated 快照
+            if (
+                existing is not None
+                and existing_state == MEMORY_STATE_ACTIVE
+                and existing_content != content
+            ):
+                await self._insert_outdated_snapshot(conn, memory_id, key, existing)
+
+            meta.pop("conflict_candidate", None)
+            meta.pop("conflict_reason", None)
+            new_valid_from = _rec_get(existing, "valid_from") if keep_valid_from else None
+            await conn.execute(
+                """
+                INSERT INTO agent.agent_memory_entries
+                    (memory_id, user_id, tenant_key, source, memory_type,
+                     topic, description, content, token_count, metadata_json,
+                     state, valid_from, valid_to, superseded_by, importance, embedding_json,
+                     created_at, updated_at, deleted)
+                VALUES
+                    ($1, $2, $2, $3, $4,
+                     $5, $6, $7, $8, $9::jsonb,
+                     'active', now(), NULL, NULL, $10, $11::jsonb,
+                     now(), now(), false)
+                ON CONFLICT (memory_id) DO UPDATE SET
+                    description = EXCLUDED.description,
+                    content = EXCLUDED.content,
+                    memory_type = EXCLUDED.memory_type,
+                    token_count = EXCLUDED.token_count,
+                    metadata_json = EXCLUDED.metadata_json,
+                    state = 'active',
+                    valid_from = COALESCE($12, now()),
+                    valid_to = NULL,
+                    superseded_by = NULL,
+                    importance = EXCLUDED.importance,
+                    embedding_json = COALESCE(EXCLUDED.embedding_json, agent.agent_memory_entries.embedding_json),
+                    updated_at = now(),
+                    deleted = false
+                """,
+                memory_id,
+                self._tenant_key,
+                self._source,
+                memory_type,
+                key,
+                description,
+                content,
+                token_count,
+                json.dumps(meta, ensure_ascii=False, default=str),
+                eff_importance,
+                emb_json,
+                new_valid_from,
+            )
+
+    async def _insert_outdated_snapshot(
+        self, conn: Any, memory_id: str, key: str, existing: Any
+    ) -> None:
+        """将旧版活跃记忆复制一份为不可变 ``outdated`` 快照并记录 ``valid_to / superseded_by``。"""
+        hist_id = f"{memory_id}:hist:{uuid.uuid4().hex[:12]}"
+        old_valid_from = _rec_get(existing, "valid_from") or _rec_get(existing, "created_at")
+        old_desc = _rec_get(existing, "description", "") or ""
+        old_type = _rec_get(existing, "memory_type", "chitchat") or "chitchat"
+        old_content = _rec_get(existing, "content", "")
+        old_imp = _clamp_importance(_rec_get(existing, "importance", 3))
+        old_meta = _rec_get(existing, "metadata_json", {})
+        old_meta_json = (
+            old_meta
+            if isinstance(old_meta, str)
+            else json.dumps(old_meta or {}, ensure_ascii=False, default=str)
+        )
+        old_emb = _rec_get(existing, "embedding_json")
+        old_emb_json = (
+            old_emb
+            if isinstance(old_emb, str)
+            else (json.dumps(old_emb) if old_emb is not None else None)
+        )
+        await conn.execute(
+            """
+            INSERT INTO agent.agent_memory_entries
+                (memory_id, user_id, tenant_key, source, memory_type,
+                 topic, description, content, token_count, metadata_json,
+                 state, valid_from, valid_to, superseded_by, importance, embedding_json,
+                 created_at, updated_at, deleted)
+            VALUES
+                ($1, $2, $2, $3, $4,
+                 $5, $6, $7, $8, $9::jsonb,
+                 $10, COALESCE($11, now()), now(), $12, $13, $14::jsonb,
+                 COALESCE($11, now()), now(), false)
+            """,
+            hist_id,
+            self._tenant_key,
+            self._source,
+            old_type,
+            key,
+            old_desc,
+            old_content,
+            len(str(old_content).split()),
+            old_meta_json,
+            MEMORY_STATE_OUTDATED,
+            old_valid_from,
+            memory_id,
+            old_imp,
+            old_emb_json,
+        )
+
+    async def mark_conflicted(
+        self, key: str, candidate_content: str, *, reason: str = ""
+    ) -> bool:
+        """将存在模糊来源冲突的记忆标为 ``conflicted``，使其暂时退出活跃检索直至人工/对话核实。"""
+        memory_id = _memory_id(self._tenant_key, self._source, key)
+        patch = {
+            "conflict_candidate": candidate_content,
+            "conflict_reason": reason,
+        }
+        async with self._db.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT metadata_json FROM agent.agent_memory_entries
+                WHERE memory_id = $1 AND deleted = false AND state = 'active'
+                LIMIT 1
+                """,
+                memory_id,
+            )
+            if not rows:
+                return False
+            old_meta = parse_json(_rec_get(rows[0], "metadata_json"))
+            old_meta.update(patch)
+            await conn.execute(
+                """
+                UPDATE agent.agent_memory_entries
+                SET state = 'conflicted',
+                    metadata_json = $2::jsonb,
+                    updated_at = now()
+                WHERE memory_id = $1 AND deleted = false
+                """,
+                memory_id,
+                json.dumps(old_meta, ensure_ascii=False, default=str),
+            )
+        return True
+
+    async def resolve_conflict(
+        self,
+        key: str,
+        chosen_content: str,
+        *,
+        description: str | None = None,
+        importance: int | None = None,
+    ) -> None:
+        """核实并解决冲突：保存旧版本 ``outdated`` 快照并重新激活为唯一 ``active`` 条目。"""
+        memory_id = _memory_id(self._tenant_key, self._source, key)
+        async with self._db.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT content, description, memory_type, state, valid_from,
+                       importance, metadata_json, embedding_json, created_at
+                FROM agent.agent_memory_entries
+                WHERE memory_id = $1 AND deleted = false
+                LIMIT 1
+                """,
+                memory_id,
+            )
+            existing = rows[0] if rows else None
+            eff_desc = description if description is not None else (_rec_get(existing, "description", "") or "")
+            eff_type = (_rec_get(existing, "memory_type", "chitchat") or "chitchat")
+            eff_imp = _clamp_importance(
+                importance if importance is not None else _rec_get(existing, "importance", 3)
+            )
+            meta = parse_json(_rec_get(existing, "metadata_json"))
+            meta.pop("conflict_candidate", None)
+            meta.pop("conflict_reason", None)
+            if existing is not None and _rec_get(existing, "content", "") != chosen_content:
+                await self._insert_outdated_snapshot(conn, memory_id, key, existing)
+            emb_json = await _aencode_vec_json(f"{key} {eff_desc} {chosen_content}".strip())
+            await conn.execute(
+                """
+                UPDATE agent.agent_memory_entries
+                SET content = $2,
+                    description = $3,
+                    token_count = $4,
+                    metadata_json = $5::jsonb,
+                    state = 'active',
+                    valid_from = now(),
+                    valid_to = NULL,
+                    superseded_by = NULL,
+                    importance = $6,
+                    embedding_json = COALESCE($7::jsonb, embedding_json),
+                    updated_at = now()
+                WHERE memory_id = $1 AND deleted = false
+                """,
+                memory_id,
+                chosen_content,
+                eff_desc,
+                len(chosen_content.split()),
+                json.dumps(meta, ensure_ascii=False, default=str),
+                eff_imp,
+                emb_json,
+            )
+
+    async def get_history(self, key: str) -> list[dict[str, Any]]:
+        """按时间倒序返回同一 ``topic`` 的完整双时态演化链（含 ``active`` 与历史 ``outdated`` 快照）。"""
+        async with self._db.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT memory_id, topic, description, content, memory_type,
+                       state, valid_from, valid_to, superseded_by,
+                       access_count, last_accessed_at, importance, created_at, updated_at
+                FROM agent.agent_memory_entries
+                WHERE user_id = $1
+                  AND source = $2
+                  AND topic = $3
+                  AND deleted = false
+                ORDER BY COALESCE(valid_from, created_at) DESC, created_at DESC
+                """,
+                self._tenant_key,
+                self._source,
+                key,
+            )
+        return [
+            {
+                "memory_id": _rec_get(r, "memory_id"),
+                "topic": _rec_get(r, "topic"),
+                "description": _rec_get(r, "description") or "",
+                "content": _rec_get(r, "content") or "",
+                "memory_type": _rec_get(r, "memory_type"),
+                "state": _rec_get(r, "state", MEMORY_STATE_ACTIVE),
+                "valid_from": _rec_get(r, "valid_from"),
+                "valid_to": _rec_get(r, "valid_to"),
+                "superseded_by": _rec_get(r, "superseded_by"),
+                "access_count": int(_rec_get(r, "access_count", 0) or 0),
+                "importance": _clamp_importance(_rec_get(r, "importance", 3)),
+            }
+            for r in rows
+        ]
+
+    async def archive_cold_memories(self, *, max_active: int = 100) -> int:
+        """当活跃记忆超过 ``max_active`` 时，按 Ebbinghaus 保持率把最冷低重要度条目软归档为 ``archived``。"""
+        limit = max(1, int(max_active))
+        async with self._db.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT memory_id, topic, access_count, importance,
+                       COALESCE(last_accessed_at, last_referenced_at, updated_at, created_at) AS seen_at
+                FROM agent.agent_memory_entries
+                WHERE user_id = $1
+                  AND source = $2
+                  AND deleted = false
+                  AND state = 'active'
+                  AND memory_type <> 'record'
+                """,
+                self._tenant_key,
+                self._source,
+            )
+            if len(rows) <= limit:
+                return 0
+            now_dt = datetime.now(UTC)
+            ranked: list[tuple[float, float, str, str]] = []
+            for r in rows:
+                mid = str(_rec_get(r, "memory_id"))
+                topic = str(_rec_get(r, "topic", ""))
+                seen = _safe_dt(_rec_get(r, "seen_at"))
+                age = max(0.0, (now_dt - seen).total_seconds() / 86400.0) if seen else 90.0
+                ret = compute_ebbinghaus_retention(
+                    age,
+                    int(_rec_get(r, "access_count", 0) or 0),
+                    int(_rec_get(r, "importance", 3) or 3),
+                )
+                ranked.append((ret, seen.timestamp() if seen else 0.0, topic, mid))
+            ranked.sort()  # 最低保持率排最前面淘汰
+            victim_ids = [mid for _, _, _, mid in ranked[: len(rows) - limit]]
+            await conn.execute(
+                """
+                UPDATE agent.agent_memory_entries
+                SET state = 'archived',
+                    updated_at = now()
+                WHERE memory_id = ANY($1::text[])
+                  AND deleted = false
+                """,
+                victim_ids,
+            )
+            return len(victim_ids)
+
+    async def list_exact_records(self) -> list[MemoryItem]:
+        """原文记录不参与窗口裁剪，每次整表读出。"""
+        async with self._db.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT topic, description, content, metadata_json
+                FROM agent.agent_memory_entries
+                WHERE user_id = $1
+                  AND source = $2
+                  AND memory_type = 'record'
+                  AND deleted = false
+                ORDER BY updated_at DESC
+                """,
+                self._tenant_key,
+                self._source,
+            )
+        return [
+            MemoryItem(
+                key=row["topic"],
+                content=row["content"],
+                description=row["description"] or "",
+                metadata=parse_json(row["metadata_json"])
+                if "metadata_json" in row
+                else {},
+            )
+            for row in rows
+        ]
+
+    async def as_section(self, query: str = "", top_k: int = 20) -> str:
+        records = await self.list_exact_records()
+        items = await self.retrieve(query=query, top_k=top_k, include_records=False)
+        parts: list[str] = []
+        pinned = format_pinned_records(records)
+        if pinned:
+            parts.append(pinned)
+        if items:
+            lines = [
+                f"- {item.key} — {item.description or item.content[:80]}"
+                for item in items
+            ]
+            parts.append("# Memory\n\n" + "\n".join(lines))
+        return "\n\n".join(parts)
+
+    async def retrieve(
+        self,
+        query: str = "",
+        top_k: int = 20,
+        include_records: bool = True,
+        *,
+        query_embedding: Any | None = None,
+        min_relevance: float = 0.0,
+    ) -> list[MemoryItem]:
+        records = await self.list_exact_records() if include_records else []
+        record_keys = {item.key for item in records}
+        q = str(query or "").strip()
+        async with self._db.acquire() as conn:
+            if q:
+                rows = await conn.fetch(
+                    """
+                    SELECT topic, description, content,
+                           state, valid_from, access_count, last_accessed_at,
+                           importance, embedding_json,
+                           COALESCE(last_accessed_at, last_referenced_at, updated_at, created_at) AS seen_at
+                    FROM agent.agent_memory_entries
+                    WHERE user_id = $1
+                      AND source = $2
+                      AND deleted = false
+                      AND state = 'active'
+                      AND memory_type <> 'record'
+                    """,
+                    self._tenant_key,
+                    self._source,
+                )
+            else:
+                rows = await conn.fetch(
+                    """
+                    SELECT topic, description, content,
+                           state, valid_from, access_count, last_accessed_at,
+                           importance, embedding_json,
+                           COALESCE(last_accessed_at, last_referenced_at, updated_at, created_at) AS seen_at
+                    FROM agent.agent_memory_entries
+                    WHERE user_id = $1
+                      AND source = $2
+                      AND deleted = false
+                      AND state = 'active'
+                      AND memory_type <> 'record'
+                    ORDER BY
+                        (memory_type = 'skin') DESC,
+                        COALESCE(last_accessed_at, last_referenced_at, created_at) DESC,
+                        created_at DESC
+                    LIMIT $3
+                    """,
+                    self._tenant_key,
+                    self._source,
+                    int(top_k),
+                )
+        if not rows:
+            if records:
+                self._schedule_touch([item.key for item in records])
+            return records
+        items = [
+            MemoryItem(
+                key=_rec_get(row, "topic"),
+                content=_rec_get(row, "content", ""),
+                description=_rec_get(row, "description", "") or "",
+                metadata={
+                    k: v
+                    for k, v in {
+                        "seen_at": _rec_get(row, "seen_at"),
+                        "state": _rec_get(row, "state", MEMORY_STATE_ACTIVE),
+                        "valid_from": _rec_get(row, "valid_from"),
+                        "access_count": int(_rec_get(row, "access_count", 0) or 0),
+                        "last_accessed_at": _rec_get(row, "last_accessed_at"),
+                        "importance": _clamp_importance(_rec_get(row, "importance", 3)),
+                        "embedding": _parse_embedding(_rec_get(row, "embedding_json")),
+                    }.items()
+                    if v is not None
+                },
+            )
+            for row in rows
+        ]
+        if q:
+            q_vec = (
+                query_embedding
+                if query_embedding is not None
+                else await aencode_semantic_text(q)
+            )
+            items = rank_memory_items(
+                q,
+                items,
+                top_k=int(top_k),
+                query_embedding=q_vec,
+                min_relevance=min_relevance,
+            )
+        items = [item for item in items if item.key not in record_keys]
+        merged = [*records, *items]
+        self._schedule_touch([item.key for item in merged])
+        return merged
+
+    async def delete(self, key: str) -> None:
+        async with self._db.acquire() as conn:
+            await conn.execute(
+                """
+                UPDATE agent.agent_memory_entries
+                SET deleted = true,
+                    updated_at = now()
+                WHERE user_id = $1
+                  AND source = $2
+                  AND topic = $3
+                  AND deleted = false
+                """,
+                self._tenant_key,
+                self._source,
+                key,
+            )
+
+    def _get_touch_semaphore(self) -> asyncio.Semaphore:
+        loop = asyncio.get_running_loop()
+        if self._touch_semaphore is None or self._touch_loop is not loop:
+            import os
+
+            raw_limit = os.getenv("MOJING_MEMORY_TOUCH_MAX_CONCURRENCY", "16").strip()
+            try:
+                limit = max(1, int(raw_limit))
+            except ValueError:
+                limit = 16
+            self._touch_semaphore = asyncio.Semaphore(limit)
+            self._touch_loop = loop
+        return self._touch_semaphore
+
+    def _schedule_touch(self, keys: list[str]) -> None:
+        """前台检索路径零写入等待：合并重复 key 并在有界信号量保护下异步刷新热度计数。"""
+        if not keys:
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        self._pending_touch_keys.update(k for k in keys if k)
+        if self._touch_flush_task is not None and not self._touch_flush_task.done():
+            return
+        task = loop.create_task(self._flush_coalesced_touches())
+        self._touch_flush_task = task
+        self._pending_touch_tasks.add(task)
+        task.add_done_callback(self._pending_touch_tasks.discard)
+
+    async def flush_pending_touches(self) -> None:
+        """供测试或优雅停机等待在途异步访问计数写库完成。"""
+        pending = [t for t in list(self._pending_touch_tasks) if not t.done()]
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=False)
+
+    async def _flush_coalesced_touches(self) -> None:
+        sem = self._get_touch_semaphore()
+        try:
+            while self._pending_touch_keys:
+                batch = sorted(self._pending_touch_keys)
+                self._pending_touch_keys.clear()
+                async with sem:
+                    await self._touch_safe(batch)
+        finally:
+            if self._touch_flush_task is asyncio.current_task():
+                self._touch_flush_task = None
+
+    async def _touch_safe(self, keys: list[str]) -> None:
+        try:
+            await self._touch(keys)
+        except Exception as exc:
+            logger.warning("AgentMemory async _touch failed ({}: {})", type(exc).__name__, exc)
+
+    async def _touch(self, keys: list[str]) -> None:
+        if not keys:
+            return
+        async with self._db.acquire() as conn:
+            await conn.execute(
+                """
+                UPDATE agent.agent_memory_entries
+                SET access_count = COALESCE(access_count, 0) + 1,
+                    last_accessed_at = now(),
+                    last_referenced_at = now(),
+                    updated_at = now()
+                WHERE user_id = $1
+                  AND source = $2
+                  AND topic = ANY($3::text[])
+                  AND deleted = false
+                """,
+                self._tenant_key,
+                self._source,
+                keys,
+            )
+
+
+def _memory_id(tenant_key: str, source: str, key: str) -> str:
+    return hashlib.sha256(f"{tenant_key}:{source}:{key}".encode()).hexdigest()[:32]

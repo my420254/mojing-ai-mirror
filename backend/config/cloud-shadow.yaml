@@ -1,0 +1,59 @@
+# Shadow run of mojing-worker against the Volcengine test Kafka.
+# Use only with MOJING_WORKER_MODE=shadow (scripts/run_worker_shadow.sh):
+#   - its own consumer groups (-shadow-<host>), so the cloud consumers keep
+#     every partition and offset they own;
+#   - nothing is written back: no failure events, no DLQ, no Agent calls,
+#     no Centrifugo pushes;
+#   - projections go to the local mojing_shadow database only.
+# Secrets come from .env (see .env.example).
+
+queue:
+  kafka:
+    address: "env://MOJING_CLOUD_KAFKA_BROKERS"
+    securityProtocol: "SASL_SSL"
+    saslMechanism: "SCRAM-SHA-256"
+    userName: "env://MOJING_CLOUD_KAFKA_USERNAME"
+    password: "env://MOJING_CLOUD_KAFKA_PASSWORD"
+    # The test cluster presents a self-signed certificate. Point
+    # MOJING_KAFKA_SSL_CA at its CA to verify it; until then verification
+    # is off, as in HotGo's config.
+    sslCaLocation: ""
+    sslVerify: false
+
+mojing:
+  runtime:
+    postgres:
+      host: "127.0.0.1"
+      port: "15432"
+      user: "gczn2025"
+      password: "env://MOJING_PG_PASSWORD"
+      database: "mojing_shadow"
+      sslMode: "disable"
+
+  mq:
+    enabled: true
+    driver: "kafka"
+    skinAnalysis:
+      topic: "skin_analysis"
+      eventPrefix: "skin_analysis."
+      consumerGroup: "mojing-skin-analysis"
+    skinVault:
+      topic: "skincare_cabinet"
+      eventPrefix: "skincare_cabinet."
+      consumerGroup: "mojing-skinvault"
+    deepResearch:
+      topic: "deep_research"
+      eventPrefix: "deep_research."
+      consumerGroup: "mojing-deepresearch"
+    skinDiary:
+      topic: "skin_diary"
+      eventPrefix: "skin_diary."
+      consumerGroup: "mojing-skindiary"
+    hardwareDialogue:
+      topic: "hardware_dialogue"
+      consumerGroup: "mojing-hardware-dialogue"
+
+  externalServices: {}
+
+  centrifuge:
+    enabled: false

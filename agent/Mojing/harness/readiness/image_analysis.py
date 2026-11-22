@@ -1,0 +1,497 @@
+"""测肤图像分析任务的就绪状态查询与持久化视图模型。"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime
+import re
+from typing import TYPE_CHECKING, Any
+from zoneinfo import ZoneInfo
+
+from Mojing.harness.readiness.base import (
+    ACTIVE_STATUSES,
+    CapabilityDecision,
+    normalize_status,
+    parse_time,
+    status_of,
+    stringify_time,
+)
+from Mojing.runtime.task_types import MojingTaskType
+
+if TYPE_CHECKING:
+    from Mojing.services.skin_processor import SkinProcessorProfileService
+    from Mojing.storage.document_repo import DocumentRepository
+    from Mojing.storage.image_repo import ImageRepository
+    from Mojing.storage.runtime_task_repo import RuntimeTaskRepository
+
+
+_LEARNED_SKIN_PROFILE_HEADING = "## Learned Skin Profile"
+_RAW_ACTIVE_STATUSES = {"queued", "running", "wait_external"}
+
+MINOR_CONSENT_REQUIRED_MSG = (
+    "根据《未成年人网络保护条例》，未满18周岁未成年人使用面部检测与分析服务需获得监护人明确授权同意。"
+    "当前未记录监护人授权同意，暂不开放面部检测功能。"
+)
+
+
+def is_minor_unauthorized(user_md: str) -> bool:
+    """检查 USER.md 档案是否标记了未获监护人同意的未成年人（<18 岁）。"""
+    text = str(user_md or "")
+    if not text:
+        return False
+    is_minor = bool(
+        re.search(r"未满18周岁未成年人[：:]\s*`?True`?", text, re.I)
+        or re.search(r'"is_minor"\s*:\s*true', text, re.I)
+    )
+    guardian_consent = bool(
+        re.search(r"监护人授权同意[：:]\s*`?True`?", text, re.I)
+        or re.search(r'"guardian_consent"\s*:\s*true', text, re.I)
+    )
+    return is_minor and not guardian_consent
+
+
+def normalize_image_analysis_phase(status: Any) -> str:
+    """将测肤任务数据库状态映射为规范化的业务阶段标识。
+
+    RuntimeTask 仅负责承载 queued/running/wait_external 等运行时调度态；
+    测肤图像任务表则记录可持久化的业务资产与结果终态。
+    """
+    raw = normalize_status(status)
+    if raw in {"", "unknown"}:
+        return "asset_available"
+    if raw in {"uploaded", "stored"}:
+        return "asset_available"
+    if raw in _RAW_ACTIVE_STATUSES:
+        return raw
+    if raw in {"profile_available", "succeeded", "user_md_synced"}:
+        return "ready"
+    if raw == "failed":
+        return "failed"
+    return raw
+
+
+@dataclass(slots=True)
+class ImageAnalysisStatus:
+    phase: str
+    latest_job: dict[str, Any] | None = None
+    has_image: bool = False
+    has_fresh_image_today: bool = False
+    has_learned_skin_profile: bool = False
+    facts: dict[str, Any] = field(default_factory=dict)
+
+
+class ImageAnalysisReadiness:
+    """读取指定租户最新一次测肤图像分析任务的业务状态快照。"""
+
+    def __init__(
+        self,
+        *,
+        image_repo: ImageRepository | None = None,
+        document_repo: DocumentRepository | None = None,
+        runtime_task_repo: RuntimeTaskRepository | None = None,
+        skin_profile_repo: SkinProcessorProfileService | None = None,
+        timezone_name: str = "Asia/Shanghai",
+    ) -> None:
+        self._image_repo = image_repo
+        self._document_repo = document_repo
+        self._runtime_task_repo = runtime_task_repo
+        self._skin_profile_repo = skin_profile_repo
+        self._tz = ZoneInfo(timezone_name)
+        self._quota_service: Any | None = None
+
+    async def check_analyze_image_submission(
+        self, tenant_key: str
+    ) -> CapabilityDecision:
+        tenant_key = str(tenant_key or "").strip()
+        facts: dict[str, Any] = {"tenant_key": tenant_key}
+        if not tenant_key or tenant_key == "__default__":
+            return CapabilityDecision(
+                allowed=False,
+                capability="image_analysis",
+                reason="missing_context",
+                phase="blocked",
+                message_focus="当前缺少用户上下文，先不要触发图片分析。",
+                facts=facts,
+            )
+
+        user_md = await self._user_md(tenant_key)
+        if is_minor_unauthorized(user_md):
+            facts["is_minor_blocked"] = True
+            return CapabilityDecision(
+                allowed=False,
+                capability="image_analysis",
+                reason="minor_consent_required",
+                phase="blocked",
+                message_focus=MINOR_CONSENT_REQUIRED_MSG,
+                facts=facts,
+            )
+
+        latest_task = await self._latest_task(tenant_key)
+        task_status = status_of(latest_task)
+        facts["image_analysis_task_status"] = task_status
+        facts["image_analysis_task_id"] = (latest_task or {}).get("task_id")
+        if task_status in ACTIVE_STATUSES:
+            return CapabilityDecision(
+                allowed=False,
+                capability="image_analysis",
+                reason="image_analysis_running",
+                phase=task_status,
+                message_focus=(
+                    "上一张图片正在进行完整图片分析，不要重复触发 analyze_image。"
+                    "可以基于本轮图片做简短视觉反馈，但不要承诺已经更新长期肌肤画像或 USER.md。"
+                ),
+                facts=facts,
+            )
+
+        status = await self.get_latest_status(tenant_key)
+        facts.update(status.facts)
+        active_phase = _active_image_analysis_phase(status)
+        if active_phase:
+            return CapabilityDecision(
+                allowed=False,
+                capability="image_analysis",
+                reason="image_analysis_running",
+                phase=active_phase,
+                message_focus=(
+                    "上一张图片正在进行完整图片分析，不要重复触发 analyze_image。"
+                    "可以基于本轮图片做简短视觉反馈，但不要承诺已经更新长期肌肤画像或 USER.md。"
+                ),
+                facts=facts,
+            )
+
+        if self._quota_service is not None:
+            q = await self._quota_service.check_and_consume(
+                kind="skin_analysis", tenant_key=tenant_key
+            )
+            facts["daily_used"] = q.used
+            facts["daily_limit"] = q.limit
+            if not q.allowed:
+                return CapabilityDecision(
+                    allowed=False,
+                    capability="image_analysis",
+                    reason=q.reason,
+                    phase="quota_exceeded",
+                    message_focus=f"今天测肤次数已达上限（{q.limit} 次/日），明天再来测吧，不要再调用 analyze_image。",
+                    facts=facts,
+                )
+
+        return CapabilityDecision(
+            allowed=True,
+            capability="image_analysis",
+            reason="ready",
+            phase="ready",
+            message_focus="图片分析可触发。",
+            facts=facts,
+        )
+
+    async def get_latest_status(self, tenant_key: str) -> ImageAnalysisStatus:
+        tenant_key = str(tenant_key or "").strip()
+        latest_task = await self._latest_task(tenant_key)
+        task_status = status_of(latest_task)
+        has_task_image = _task_has_image(latest_task)
+        latest_job = await self._job_for_task(tenant_key, latest_task)
+        if latest_job is None:
+            latest_job = await self._latest_job(tenant_key)
+        task_matches_job = _task_matches_job(latest_task, latest_job)
+        user_md = await self._user_md(tenant_key)
+        has_lsp = _has_learned_skin_profile(user_md)
+
+        if latest_job is None and not has_task_image:
+            backend_fallback = await self._latest_backend_media_or_analysis(tenant_key)
+            if backend_fallback is not None:
+                fb_phase, fb_created_at = backend_fallback
+                fresh = self._is_today(fb_created_at)
+                return ImageAnalysisStatus(
+                    phase=fb_phase,
+                    latest_job={
+                        "created_at": fb_created_at,
+                        "status": "succeeded" if fb_phase == "ready" else "uploaded",
+                    },
+                    has_image=True,
+                    has_fresh_image_today=fresh,
+                    has_learned_skin_profile=has_lsp,
+                    facts={
+                        "tenant_key": tenant_key,
+                        "phase": fb_phase,
+                        "latest_image_source": "backend_history",
+                        "latest_image_status": fb_phase,
+                        "latest_image_at": stringify_time(fb_created_at),
+                        "has_fresh_image_today": fresh,
+                        "has_learned_skin_profile": has_lsp,
+                    },
+                )
+            return ImageAnalysisStatus(
+                phase="no_photo",
+                latest_job=None,
+                has_image=False,
+                has_fresh_image_today=False,
+                has_learned_skin_profile=has_lsp,
+                facts={
+                    "tenant_key": tenant_key,
+                    "phase": "no_photo",
+                    "image_analysis_task_status": task_status,
+                    "image_analysis_task_id": (latest_task or {}).get("task_id"),
+                    "has_learned_skin_profile": has_lsp,
+                },
+            )
+
+        if latest_task is not None:
+            raw_status = task_status or "unknown"
+            phase = _phase_from_runtime_task(task_status)
+            created_at = _task_time(latest_task) or (latest_job or {}).get("created_at")
+            updated_at = latest_task.get("updated_at") or (latest_job or {}).get(
+                "updated_at"
+            )
+        else:
+            raw_status = (
+                normalize_status((latest_job or {}).get("status") or "stored")
+                or "stored"
+            )
+            job_phase = (
+                normalize_image_analysis_phase(raw_status)
+                if latest_job is not None
+                else ""
+            )
+            phase = _merge_image_analysis_phase(
+                job_phase=job_phase,
+                task_status=task_status,
+                task_applies=task_matches_job
+                or (latest_job is None and has_task_image),
+            )
+            created_at = (latest_job or {}).get("created_at")
+            updated_at = (latest_job or {}).get("updated_at")
+        latest_profile = await self._latest_profile(tenant_key)
+        profile_sync_status = normalize_status(
+            (latest_profile or {}).get("sync_status")
+        )
+        fresh = self._is_today(created_at)
+        facts = {
+            "tenant_key": tenant_key,
+            "phase": phase,
+            "latest_image_job_id": (latest_job or {}).get("job_id"),
+            "latest_image_source": "runtime_task"
+            if latest_task is not None
+            else "image_job",
+            "latest_image_status": phase,
+            "latest_image_status_raw": raw_status,
+            "latest_image_at": stringify_time(created_at),
+            "latest_image_updated_at": stringify_time(updated_at),
+            "latest_image_last_error": (latest_job or {}).get("last_error"),
+            "image_analysis_task_status": task_status,
+            "image_analysis_task_id": (latest_task or {}).get("task_id"),
+            "image_analysis_task_matches_latest_job": task_matches_job,
+            "has_fresh_image_today": fresh,
+            "has_learned_skin_profile": has_lsp,
+            "latest_profile_id": (latest_profile or {}).get("profile_id"),
+            "latest_profile_sync_status": profile_sync_status,
+            "latest_profile_synced_to_user_doc_at": stringify_time(
+                (latest_profile or {}).get("synced_to_user_doc_at")
+            ),
+            "latest_profile_created_at": stringify_time(
+                (latest_profile or {}).get("created_at")
+            ),
+            "latest_profile_sync_error": (latest_profile or {}).get("sync_error"),
+        }
+        return ImageAnalysisStatus(
+            phase=phase,
+            latest_job=latest_job,
+            has_image=True,
+            has_fresh_image_today=fresh,
+            has_learned_skin_profile=has_lsp,
+            facts=facts,
+        )
+
+    async def _latest_job(self, tenant_key: str) -> dict[str, Any] | None:
+        if self._image_repo is None or not hasattr(self._image_repo, "find_latest_job"):
+            return None
+        return await self._image_repo.find_latest_job(tenant_key)
+
+    async def _latest_task(self, tenant_key: str) -> dict[str, Any] | None:
+        if self._runtime_task_repo is None or not hasattr(
+            self._runtime_task_repo, "find_latest_task_for"
+        ):
+            return None
+        return await self._runtime_task_repo.find_latest_task_for(
+            tenant_key=tenant_key,
+            task_type=str(MojingTaskType.IMAGE_ANALYSIS),
+        )
+
+    async def _job_for_task(
+        self, tenant_key: str, task: dict[str, Any] | None
+    ) -> dict[str, Any] | None:
+        if self._image_repo is None or task is None:
+            return None
+        job_id = str(_task_payload(task).get("job_id") or "").strip()
+        if not job_id:
+            return None
+        getter = getattr(self._image_repo, "get_job_by_id", None)
+        if not callable(getter):
+            return None
+        return await getter(tenant_key, job_id)
+
+    async def _user_md(self, tenant_key: str) -> str:
+        if self._document_repo is None:
+            return ""
+        return await self._document_repo.get(tenant_key, "USER.md") or ""
+
+    async def _latest_profile(self, tenant_key: str) -> dict[str, Any] | None:
+        if self._skin_profile_repo is None or not hasattr(
+            self._skin_profile_repo, "get_latest"
+        ):
+            return None
+        return await self._skin_profile_repo.get_latest(tenant_key)
+
+    def _is_today(self, value: Any) -> bool:
+        dt = parse_time(value)
+        if dt is None:
+            return False
+        return dt.astimezone(self._tz).date() == datetime.now(self._tz).date()
+
+    async def _latest_backend_media_or_analysis(
+        self, tenant_key: str
+    ) -> tuple[str, Any] | None:
+        from Mojing.services._pg_helpers import is_uuid
+
+        if not is_uuid(tenant_key):
+            return None
+        db = getattr(self._runtime_task_repo, "_db", None) or getattr(
+            self._image_repo, "_db", None
+        )
+        if db is None or not hasattr(db, "acquire"):
+            return None
+        try:
+            async with db.acquire() as conn:
+                sa_row = await conn.fetchrow(
+                    """
+                    SELECT created_at
+                    FROM backend.skin_analyses
+                    WHERE user_id = $1::uuid AND deleted = FALSE
+                    ORDER BY created_at DESC
+                    LIMIT 1
+                    """,
+                    tenant_key,
+                )
+                ma_row = await conn.fetchrow(
+                    """
+                    SELECT created_at
+                    FROM backend.media_assets
+                    WHERE user_id = $1::uuid AND media_type = 'image' AND deleted = FALSE
+                    ORDER BY created_at DESC
+                    LIMIT 1
+                    """,
+                    tenant_key,
+                )
+        except Exception as exc:
+            logger.debug("backend photo fallback lookup failed: {}", exc)
+            return None
+        sa_ts = parse_time(sa_row.get("created_at")) if sa_row else None
+        ma_ts = parse_time(ma_row.get("created_at")) if ma_row else None
+        if sa_row and ma_ts is not None and sa_ts is not None and ma_ts > sa_ts:
+            return ("asset_available", ma_row.get("created_at"))
+        if sa_row:
+            return ("ready", sa_row.get("created_at"))
+        if ma_row:
+            return ("asset_available", ma_row.get("created_at"))
+        return None
+
+
+def _has_learned_skin_profile(content: str) -> bool:
+    text = str(content or "")
+    idx = text.find(_LEARNED_SKIN_PROFILE_HEADING)
+    if idx < 0:
+        return False
+    body = text[idx + len(_LEARNED_SKIN_PROFILE_HEADING) :]
+    next_heading = body.find("\n## ")
+    if next_heading >= 0:
+        body = body[:next_heading]
+    return bool(body.strip())
+
+
+def _merge_image_analysis_phase(
+    *,
+    job_phase: str,
+    task_status: str,
+    task_applies: bool,
+) -> str:
+    if job_phase == "ready":
+        return "ready"
+    if job_phase == "failed":
+        return "failed"
+    if task_applies and task_status in ACTIVE_STATUSES:
+        return task_status
+    if task_applies and task_status == "succeeded":
+        return "ready"
+    if task_applies and task_status == "failed":
+        return "failed"
+    return job_phase or "asset_available"
+
+
+def _phase_from_runtime_task(task_status: str) -> str:
+    status = normalize_status(task_status)
+    if status in ACTIVE_STATUSES:
+        return status
+    if status == "succeeded":
+        return "ready"
+    if status == "failed":
+        return "failed"
+    return status or "asset_available"
+
+
+def _active_image_analysis_phase(status: ImageAnalysisStatus) -> str:
+    phase = normalize_status(status.phase)
+    if phase in ACTIVE_STATUSES:
+        return phase
+    sync_status = normalize_status(status.facts.get("latest_profile_sync_status"))
+    if sync_status in {"pending", "running", "syncing", "queued"}:
+        return "profile_syncing"
+    return ""
+
+
+def _task_matches_job(task: dict[str, Any] | None, job: dict[str, Any] | None) -> bool:
+    if not task:
+        return False
+    if not job:
+        return _task_has_image(task)
+    payload = _task_payload(task)
+    comparisons = [
+        (payload.get("job_id"), job.get("job_id")),
+        (payload.get("image_id"), job.get("image_id")),
+        (payload.get("image") or payload.get("image_ref"), job.get("image_ref")),
+    ]
+    for left, right in comparisons:
+        if (
+            str(left or "").strip()
+            and str(left or "").strip() == str(right or "").strip()
+        ):
+            return True
+
+    has_identifiers = any(str(left or "").strip() for left, _ in comparisons)
+    if has_identifiers:
+        return False
+
+    task_created = parse_time(task.get("created_at"))
+    job_created = parse_time(job.get("created_at"))
+    if task_created is None or job_created is None:
+        return True
+    return task_created >= job_created
+
+
+def _task_has_image(task: dict[str, Any] | None) -> bool:
+    if not task:
+        return False
+    payload = _task_payload(task)
+    return any(
+        str(payload.get(key) or "").strip()
+        for key in ("image", "image_ref", "image_id", "job_id")
+    )
+
+
+def _task_payload(task: dict[str, Any] | None) -> dict[str, Any]:
+    payload = (task or {}).get("payload")
+    return payload if isinstance(payload, dict) else {}
+
+
+def _task_time(task: dict[str, Any] | None) -> Any:
+    if not task:
+        return None
+    return task.get("completed_at") or task.get("updated_at") or task.get("created_at")

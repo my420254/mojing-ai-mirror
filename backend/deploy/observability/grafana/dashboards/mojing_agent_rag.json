@@ -1,0 +1,61 @@
+{
+  "title": "Mojing Agent & RAG Observability",
+  "uid": "mojing-agent-rag",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "LLM TTFT P95 (seconds)",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(mojing_llm_ttft_seconds_bucket[5m])) by (le))",
+          "legendFormat": "P95 TTFT"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Prefix Cache Hit Ratio",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0},
+      "targets": [
+        {
+          "expr": "rate(mojing_llm_cached_tokens_total[5m]) / clamp_min(rate(mojing_llm_input_tokens_total[5m]), 1)",
+          "legendFormat": "Cache Hit Ratio"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Agent Tool Calls by Tool",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8},
+      "targets": [
+        {
+          "expr": "sum by (tool) (rate(mojing_agent_tool_calls_total[5m]))",
+          "legendFormat": "{{tool}}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Active Sessions & RateLimit Inflight",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8},
+      "targets": [
+        {
+          "expr": "mojing_sessions_active",
+          "legendFormat": "Active Sessions"
+        },
+        {
+          "expr": "mojing_ratelimit_concurrent_inflight",
+          "legendFormat": "Inflight"
+        }
+      ]
+    }
+  ]
+}

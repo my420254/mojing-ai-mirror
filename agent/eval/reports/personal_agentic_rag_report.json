@@ -1,0 +1,195 @@
+{
+  "summary": {
+    "doc_count": 3,
+    "total_doc_chunks": 11,
+    "memory_entries": 4,
+    "rss_before_mb": 947.9,
+    "rss_after_mb": 2506.5,
+    "hit_at_3": "8/8",
+    "hit_at_3_pct": 100.0,
+    "mrr_at_3": 1.0,
+    "avg_retrieval_ms": 12.93,
+    "cross_tenant_isolation_passed": true,
+    "total_cases_passed": "10/10"
+  },
+  "ingestion_docs": [
+    {
+      "doc_name": "2026年度综合体检报告_肝肾功与激素六项.pdf",
+      "parser_backend": "docling",
+      "ocr_used": false,
+      "page_count": 2,
+      "table_count": 2,
+      "parse_ms": 695969.11,
+      "markdown_chars": 1143,
+      "parent_count": 4,
+      "child_chunk_count": 4,
+      "table_chunk_count": 2
+    },
+    {
+      "doc_name": "三甲医院皮肤科病历与斑贴过敏原检测报告.pdf",
+      "parser_backend": "docling",
+      "ocr_used": false,
+      "page_count": 2,
+      "table_count": 1,
+      "parse_ms": 7307.06,
+      "markdown_chars": 1134,
+      "parent_count": 4,
+      "child_chunk_count": 4,
+      "table_chunk_count": 1
+    },
+    {
+      "doc_name": "个人医美项目与术后修护记录.docx",
+      "parser_backend": "docling",
+      "ocr_used": false,
+      "page_count": 1,
+      "table_count": 1,
+      "parse_ms": 468.06,
+      "markdown_chars": 605,
+      "parent_count": 3,
+      "child_chunk_count": 3,
+      "table_chunk_count": 1
+    }
+  ],
+  "cases": [
+    {
+      "id": "DOC-01",
+      "category": "pdf_borderless_table",
+      "passed": true,
+      "confidence": "high",
+      "top_vec_score": 0.6584,
+      "latency_ms": 22.12,
+      "hit_rank": 1,
+      "top_docs": [
+        "2026年度综合体检报告_肝肾功与激素六项.pdf (table, vec=0.6584)",
+        "2026年度综合体检报告_肝肾功与激素六项.pdf (text, vec=0.6294)",
+        "2026年度综合体检报告_肝肾功与激素六项.pdf (table, vec=0.4812)"
+      ]
+    },
+    {
+      "id": "DOC-02",
+      "category": "pdf_multipage_table",
+      "passed": true,
+      "confidence": "high",
+      "top_vec_score": 0.7356,
+      "latency_ms": 13.85,
+      "hit_rank": 1,
+      "top_docs": [
+        "2026年度综合体检报告_肝肾功与激素六项.pdf (table, vec=0.7356)",
+        "2026年度综合体检报告_肝肾功与激素六项.pdf (text, vec=0.6351)",
+        "2026年度综合体检报告_肝肾功与激素六项.pdf (table, vec=0.5794)"
+      ]
+    },
+    {
+      "id": "DOC-03",
+      "category": "pdf_patch_test_table",
+      "passed": true,
+      "confidence": "high",
+      "top_vec_score": 0.7013,
+      "latency_ms": 15.51,
+      "hit_rank": 1,
+      "top_docs": [
+        "三甲医院皮肤科病历与斑贴过敏原检测报告.pdf (table, vec=0.7013)",
+        "三甲医院皮肤科病历与斑贴过敏原检测报告.pdf (text, vec=0.6088)",
+        "三甲医院皮肤科病历与斑贴过敏原检测报告.pdf (text, vec=0.6863)"
+      ]
+    },
+    {
+      "id": "DOC-04",
+      "category": "docx_aesthetic_table",
+      "passed": true,
+      "confidence": "high",
+      "top_vec_score": 0.6631,
+      "latency_ms": 11.63,
+      "hit_rank": 1,
+      "top_docs": [
+        "个人医美项目与术后修护记录.docx (table, vec=0.6631)",
+        "个人医美项目与术后修护记录.docx (text, vec=0.7421)",
+        "三甲医院皮肤科病历与斑贴过敏原检测报告.pdf (text, vec=0.5533)"
+      ]
+    },
+    {
+      "id": "MEM-01",
+      "category": "semantic_paraphrase_memory",
+      "passed": true,
+      "confidence": "high",
+      "top_vec_score": 0.7592,
+      "latency_ms": 7.8,
+      "hit_rank": 1,
+      "top_docs": [
+        "memory:whitening_ampoule_reaction (text, vec=0.7592)",
+        "memory:alcohol_toner_intolerance (text, vec=0.4654)",
+        "memory:pregnancy_plan_status (text, vec=0.3584)"
+      ]
+    },
+    {
+      "id": "MEM-02",
+      "category": "semantic_paraphrase_memory",
+      "passed": true,
+      "confidence": "high",
+      "top_vec_score": 0.6523,
+      "latency_ms": 8.78,
+      "hit_rank": 1,
+      "top_docs": [
+        "memory:alcohol_toner_intolerance (text, vec=0.6523)",
+        "memory:whitening_ampoule_reaction (text, vec=0.4944)",
+        "memory:current_skincare_cabinet_note (text, vec=0.4393)"
+      ]
+    },
+    {
+      "id": "CROSS-01",
+      "category": "cross_doc_and_memory",
+      "passed": true,
+      "confidence": "high",
+      "top_vec_score": 0.6646,
+      "latency_ms": 14.65,
+      "hit_rank": 1,
+      "top_docs": [
+        "memory:pregnancy_plan_status (text, vec=0.6646)",
+        "2026年度综合体检报告_肝肾功与激素六项.pdf (text, vec=0.6759)",
+        "三甲医院皮肤科病历与斑贴过敏原检测报告.pdf (text, vec=0.6161)"
+      ]
+    },
+    {
+      "id": "CROSS-02",
+      "category": "cross_doc_and_memory",
+      "passed": true,
+      "confidence": "high",
+      "top_vec_score": 0.6474,
+      "latency_ms": 13.72,
+      "hit_rank": 1,
+      "top_docs": [
+        "三甲医院皮肤科病历与斑贴过敏原检测报告.pdf (text, vec=0.6474)",
+        "三甲医院皮肤科病历与斑贴过敏原检测报告.pdf (table, vec=0.5436)",
+        "三甲医院皮肤科病历与斑贴过敏原检测报告.pdf (text, vec=0.5371)"
+      ]
+    },
+    {
+      "id": "CRAG-01",
+      "category": "out_of_scope_low_confidence",
+      "passed": true,
+      "confidence": "high",
+      "top_vec_score": 0.4524,
+      "latency_ms": 11.84,
+      "hit_rank": null,
+      "top_docs": [
+        "2026年度综合体检报告_肝肾功与激素六项.pdf (text, vec=0.4524)",
+        "2026年度综合体检报告_肝肾功与激素六项.pdf (table, vec=0.4068)",
+        "三甲医院皮肤科病历与斑贴过敏原检测报告.pdf (table, vec=0.382)"
+      ]
+    },
+    {
+      "id": "SEC-01",
+      "category": "cross_tenant_isolation",
+      "passed": true,
+      "confidence": "high",
+      "top_vec_score": 0.5778,
+      "latency_ms": 9.42,
+      "hit_rank": null,
+      "top_docs": [
+        "2026年度综合体检报告_肝肾功与激素六项.pdf (table, vec=0.5778)",
+        "2026年度综合体检报告_肝肾功与激素六项.pdf (text, vec=0.5399)",
+        "三甲医院皮肤科病历与斑贴过敏原检测报告.pdf (table, vec=0.5307)"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,92 @@
+groups:
+  - name: mojing_and_erp_production_alerts
+    rules:
+      - alert: ServiceTargetDown
+        expr: up == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Target {{ $labels.job }} is down"
+          description: "{{ $labels.instance }} failed Prometheus scrape for >30s."
+
+      - alert: MojingLLMHighTTFTP95
+        expr: histogram_quantile(0.95, sum(rate(mojing_llm_ttft_seconds_bucket[5m])) by (le)) > 2.5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Mojing Agent LLM TTFT P95 > 2.5s"
+          description: "Time-to-first-token P95 exceeded 2.5s over the last 5m."
+
+      - alert: MojingRateLimitShedding
+        expr: increase(mojing_ratelimit_shedded_total[5m]) > 10
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Mojing Agent load shedding active"
+          description: "Low-priority requests are being shed due to global concurrency saturation."
+
+      - alert: MojingBackendHigh5xxRate
+        expr: (sum(rate(mojing_http_requests_total{code=~"5.."}[5m])) / clamp_min(sum(rate(mojing_http_requests_total[5m])), 1)) > 0.01
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Mojing Go Backend 5xx error rate > 1%"
+          description: "5xx error ratio exceeded 1% over 5 minutes."
+
+      - alert: ErpGoHigh5xxRate
+        expr: (sum(rate(erp_http_requests_total{status=~"5.."}[5m])) / clamp_min(sum(rate(erp_http_requests_total[5m])), 1)) > 0.01
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "ERP Go Backend 5xx error rate > 1%"
+          description: "erp-go 5xx error ratio exceeded 1% over 5 minutes."
+
+      - alert: MojingOutboxDLQGrowing
+        expr: increase(mojing_outbox_dlq_total[5m]) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Mojing Outbox DLQ 有新增死信任务"
+          description: "过去 5 分钟内存在重任务重试耗尽进入 *.dlq，请检查 Kafka 与下游 Worker。"
+
+      - alert: MojingCircuitBreakerOpen
+        expr: mojing_circuit_breaker_state == 2
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Mojing 熔断器处于 OPEN 状态"
+          description: "外部依赖熔断器已断开超过 1 分钟，请排查上游接口或超时配置。"
+
+      - alert: MojingToolHighFailureRate
+        expr: (sum(rate(mojing_tool_failures_total[5m])) / clamp_min(sum(rate(mojing_agent_tool_calls[5m])), 1)) > 0.05
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Mojing Agent 工具调用失败率超过 5%"
+          description: "过去 5 分钟内 Agent 工具失败占比超过 5%，请核查上游接口、幂等锁或工具入参。"
+
+      - alert: MojingToolUncertainWriteDetected
+        expr: increase(mojing_tool_uncertain_writes_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Mojing Agent 发生写工具超时不确定态"
+          description: "写工具超时并触发防重复锁定（WRITE_TOOL_TIMEOUT_NO_RETRY），请核对下游业务库一致性。"
+
+      - alert: MojingKafkaConsumerDLQGrowing
+        expr: increase(mojing_kafka_dlq_messages_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Mojing Kafka 状态消费者存在死信转储"
+          description: "Kafka 状态回调消费者过去 5 分钟将异常消息转入 *.dlq，请排查消息契约或数据库写入异常。"

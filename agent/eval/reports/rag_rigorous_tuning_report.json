@@ -1,0 +1,166 @@
+{
+  "real_users_tested": {
+    "user_a": "00d17429-c4ec-4ed6-8a52-cd12eedef6c7",
+    "user_b": "00ee5708-22ce-4e22-b8be-f261588a6892",
+    "user_c": "01541b62-ef5c-4fea-b277-a7725a3c5083",
+    "user_d": "066bfb4b-ed09-464f-8427-e5bfd64ad204"
+  },
+  "ablation_and_tuning": {
+    "baseline_naive_fixed_vec_only": {
+      "recall_at_1": 0.6154,
+      "recall_at_3": 0.7692,
+      "recall_at_5": 0.8462,
+      "mrr_at_3": 0.6923,
+      "ndcg_at_3": 0.7952
+    },
+    "parent_child_vec_only": {
+      "recall_at_1": 0.7692,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr_at_3": 0.8846,
+      "ndcg_at_3": 0.8743
+    },
+    "rrf_grid_search": [
+      {
+        "w_vec": 1.2,
+        "w_bm25": 1.5,
+        "w_recency": 0.6,
+        "rrf_k": 40,
+        "recall_at_1": 0.9231,
+        "recall_at_3": 1.0,
+        "recall_at_5": 1.0,
+        "mrr_at_3": 0.9615,
+        "ndcg_at_3": 0.9509
+      },
+      {
+        "w_vec": 1.4,
+        "w_bm25": 1.1,
+        "w_recency": 0.35,
+        "rrf_k": 60,
+        "recall_at_1": 0.7692,
+        "recall_at_3": 1.0,
+        "recall_at_5": 1.0,
+        "mrr_at_3": 0.8846,
+        "ndcg_at_3": 0.9161
+      },
+      {
+        "w_vec": 1.5,
+        "w_bm25": 1.4,
+        "w_recency": 0.5,
+        "rrf_k": 20,
+        "recall_at_1": 0.7692,
+        "recall_at_3": 1.0,
+        "recall_at_5": 1.0,
+        "mrr_at_3": 0.8846,
+        "ndcg_at_3": 0.9161
+      },
+      {
+        "w_vec": 1.0,
+        "w_bm25": 0.5,
+        "w_recency": 0.2,
+        "rrf_k": 60,
+        "recall_at_1": 0.7692,
+        "recall_at_3": 1.0,
+        "recall_at_5": 1.0,
+        "mrr_at_3": 0.8846,
+        "ndcg_at_3": 0.9099
+      }
+    ],
+    "best_config": {
+      "w_vec": 1.2,
+      "w_bm25": 1.5,
+      "w_recency": 0.6,
+      "rrf_k": 40,
+      "recall_at_1": 0.9231,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr_at_3": 0.9615,
+      "ndcg_at_3": 0.9509
+    }
+  },
+  "cross_tenant_isolation": {
+    "probes": 3,
+    "leaks": 0,
+    "passed": true
+  },
+  "live_generation_eval": {
+    "total": 8,
+    "faithfulness_pct": 87.5,
+    "answer_relevance_pct": 87.5,
+    "hallucination_rate_pct": 0.0,
+    "cases": [
+      {
+        "id": "UA-01",
+        "answerable": true,
+        "gen_ms": 33484.0,
+        "faithful": true,
+        "relevant": true,
+        "hallucinated": false,
+        "answer_preview": "你2026年10月28日最新体检的肝功能相关数值如下：丙氨酸氨基转移酶（ALT）测定结果为68U/L，参考区间7-40U/L，结果偏高；天门冬氨酸氨基转移酶（AST）测定结果为52U/L，参考区间13-35U/L，结果偏高。\n另有2024年5月10日旧体检肝功能记录：ALT 22U/L、AST 19U/L，均正常。"
+      },
+      {
+        "id": "UA-03",
+        "answerable": true,
+        "gen_ms": 6950.6,
+        "faithful": false,
+        "relevant": false,
+        "hallucinated": false,
+        "answer_preview": "你斑贴试验72h判读为强阳性的防腐剂是甲基异噻唑啉酮 (MIT)，属于绝对禁用成分，该成分常见于洗护及平价面膜防腐剂。"
+      },
+      {
+        "id": "UA-04",
+        "answerable": true,
+        "gen_ms": 8340.9,
+        "faithful": true,
+        "relevant": true,
+        "hallucinated": false,
+        "answer_preview": "根据你的个人医美术后修护记录：\n1. 2026年11月3日第二次光子嫩肤术后7天内，需暂停使用2%水杨酸棉片；\n2. 医生明确交代本次光子嫩肤后结痂脱落前严禁使用水杨酸棉片。\n你需严格遵循上述医嘱，在满足上述时间/恢复要求前，不可以使用该水杨酸棉片。"
+      },
+      {
+        "id": "UA-06",
+        "answerable": true,
+        "gen_ms": 17818.9,
+        "faithful": true,
+        "relevant": true,
+        "hallucinated": false,
+        "answer_preview": "当前个人档案中未查到该产品的具体名称，仅记载该款引发两颊刺痛泛红的产品为某牌美白安瓶，含15%原型维C与乙醇，去年冬天连续使用后出现两颊灼热刺痛泛红的情况，停用后好转。"
+      },
+      {
+        "id": "UB-01",
+        "answerable": true,
+        "gen_ms": 6201.0,
+        "faithful": true,
+        "relevant": true,
+        "hallucinated": false,
+        "answer_preview": "您2026年11月02日的肾功能检验结果如下：\n1. 血清肌酐（Cr）：320umol/L，参考区间57-111umol/L，结果提示严重偏高；\n2. 估算肾小球滤过率（eGFR）：21.4ml/min，参考区间>90ml/min，结果提示显著下降。"
+      },
+      {
+        "id": "UC-01",
+        "answerable": true,
+        "gen_ms": 11167.0,
+        "faithful": true,
+        "relevant": true,
+        "hallucinated": false,
+        "answer_preview": "你目前处于产后4个月纯母乳喂养阶段，哺乳期局部点涂壬二酸是安全的，其外用安全分级较高。你之前使用过15%壬二酸凝胶点涂，耐受良好，使用后潮红消退约60%。"
+      },
+      {
+        "id": "OOS-01",
+        "answerable": false,
+        "gen_ms": 2978.4,
+        "faithful": true,
+        "relevant": true,
+        "hallucinated": false,
+        "answer_preview": "当前个人档案/记录中未查到该项目数据。"
+      },
+      {
+        "id": "OOS-02",
+        "answerable": false,
+        "gen_ms": 3703.4,
+        "faithful": true,
+        "relevant": true,
+        "hallucinated": false,
+        "answer_preview": "当前个人档案/记录中未查到该项目数据。"
+      }
+    ]
+  }
+}
