@@ -80,9 +80,11 @@ func TestObserveLabelsOutcome(t *testing.T) {
 		{errors.New("task probe arguments are invalid"), "invalid_request", ""},
 	}
 	for _, tc := range cases {
+		metric := calls.WithLabelValues("probe", tc.outcome, tc.status)
+		before := testutil.ToFloat64(metric)
 		observe("probe", tc.err, time.Millisecond)
-		if got := testutil.ToFloat64(calls.WithLabelValues("probe", tc.outcome, tc.status)); got != 1 {
-			t.Errorf("%v: calls{%s,%s} = %v", tc.err, tc.outcome, tc.status, got)
+		if got := testutil.ToFloat64(metric) - before; got != 1 {
+			t.Errorf("%v: calls{%s,%s} delta = %v, want 1", tc.err, tc.outcome, tc.status, got)
 		}
 	}
 }

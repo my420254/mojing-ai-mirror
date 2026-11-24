@@ -3,6 +3,7 @@ package status
 import (
 	"encoding/json"
 	"fmt"
+	"mojing-backend/internal/dbutil"
 	"strings"
 	"time"
 
@@ -19,7 +20,7 @@ func (s *Store) normalize(record Record) (row, error) {
 	record.MsgID = strings.TrimSpace(record.MsgID)
 	record.UserID = strings.TrimSpace(record.UserID)
 	record.TaskID = strings.TrimSpace(record.TaskID)
-	contentID := optional(firstNonEmpty(record.ContentID, extraString(record.Extra, "content_id"), record.BusinessRefID, extraString(record.Extra, "business_ref_id")))
+	contentID := optional(dbutil.FirstText(record.ContentID, extraString(record.Extra, "content_id"), record.BusinessRefID, extraString(record.Extra, "business_ref_id")))
 	eventTime, err := eventTime(record)
 	if err != nil {
 		return row{}, err
@@ -54,8 +55,8 @@ func (s *Store) normalize(record Record) (row, error) {
 		MessageID:       optional(record.MessageID),
 		ContentID:       contentID,
 		ProgressPercent: progress(record),
-		RenderViewID:    optional(firstNonEmpty(record.RenderViewID, extraString(record.Extra, "render_view_id"))),
-		DetailURL:       optional(firstNonEmpty(record.DetailURL, extraString(record.Extra, "detail_url"))),
+		RenderViewID:    optional(dbutil.FirstText(record.RenderViewID, extraString(record.Extra, "render_view_id"))),
+		DetailURL:       optional(dbutil.FirstText(record.DetailURL, extraString(record.Extra, "detail_url"))),
 		EventTime:       eventTime,
 		Snapshot:        snapshot,
 		ActionParams:    string(actionParams),

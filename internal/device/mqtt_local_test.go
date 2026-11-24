@@ -1,7 +1,9 @@
 package device
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -86,9 +88,35 @@ func TestMergeJSONBodyBoundedAndSafe(t *testing.T) {
 	}
 }
 
-func TestHandleInboundMQTTMessageRecoversAndHandlesInvalidJSON(t *testing.T) {
-	// Zero-value Handler on a status topic panics if reached with nil pool; verify recover guard keeps process alive.
+func TestHandleInboundMQTTMessageRecoversAndLogs(t *testing.T) {
+	var buf bytes.Buffer
+	orig := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	defer slog.SetDefault(orig)
+
 	var h Handler
+	// Unknown channel is dropped cleanly with zero warn/error logs.
+	h.handleInboundMQTTMessage(context.Background(), "$iot/mj001/user/command", []byte("{not-json"))
+	if buf.Len() != 0 {
+		t.Fatalf("expected no logs for ignored topic, got %s", buf.String())
+	}
+
+	// Malformed JSON logs structured invalid_json warning and returns without panicking.
 	h.handleInboundMQTTMessage(context.Background(), "$iot/mj001/user/status", []byte("{not-json"))
+	if !strings.Contains(buf.String(), "device.mqtt.inbound.invalid_json") {
+		t.Fatalf("expected invalid_json warning log, got %s", buf.String())
+	}
+
+	// Nil pool inside MQTTState triggers recover guard and logs device.mqtt.inbound.panic.
+	buf.Reset()
 	h.handleInboundMQTTMessage(context.Background(), "$iot/mj001/user/status", []byte(`{"online_state":"online"}`))
+	if !strings.Contains(buf.String(), "device.mqtt.inbound.panic") {
+		t.Fatalf("expected panic recovery log on nil pool, got %s", buf.String())
+	}
+
+	// Disabled local MQTT subscriber returns nil cleanly without blocking.
+	t.Setenv("MOJING_MQTT_PROVIDER", "")
+	if err := h.StartMQTTSubscriber(context.Background()); err != nil {
+		t.Fatalf("StartMQTTSubscriber(disabled) = %v", err)
+	}
 }

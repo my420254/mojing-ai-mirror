@@ -1,12 +1,12 @@
 # `internal/skindiary` 模块文档（肌肤日记跨版本兼容读取与媒体持久化重写）
 
-> 对应源码：[handler.go](file:///home/yang/mojing/mojing-backend/internal/skindiary/handler.go)、[content.go](file:///home/yang/mojing/mojing-backend/internal/skindiary/content.go)
+> 对应源码：[handler.go](file:///home/yang/mojing/mojing-backend/internal/skindiary/handler.go)、[local.go](file:///home/yang/mojing/mojing-backend/internal/skindiary/local.go)、[content.go](file:///home/yang/mojing/mojing-backend/internal/skindiary/content.go)
 
 ---
 
 ## 1. 模块职责与架构图
 
-`internal/skindiary` 为微信小程序提供肌肤日记的只读查询接口（`/api/mojing/skin-diaries/*`）：通过 `upstream.Client.GetFirst` 实现新版 `/render-views` 与旧版 `/service-contents` 的无缝兼容回退，并借助 `media.Stable` 将日记正文里会过期的临时 TOS 预签名图片链接原地重写为稳定可访问 URL。
+`internal/skindiary` 为微信小程序提供肌肤日记的只读查询接口（`/api/mojing/skin-diaries/*`）：启用本地库连接池（`h.pool != nil`）时优先由 [local.go](file:///home/yang/mojing/mojing-backend/internal/skindiary/local.go) 直查 PostgreSQL（失败直接返回错误，不隐式回退下游）；仅在 `h.pool == nil`（契约/独立网关模式）时通过 `upstream.Client.GetFirst` 请求新版 `/render-views` 与旧版 `/service-contents`，并借助 `media.Stable` 将临时 TOS 预签名链接原地重写为稳定访问 URL。
 
 ```mermaid
 flowchart LR
@@ -45,7 +45,8 @@ sequenceDiagram
 
 | 文件 | 核心符号 | 核心职责 |
 | :--- | :--- | :--- |
-| [handler.go](file:///home/yang/mojing/mojing-backend/internal/skindiary/handler.go) | `Handler`, `New`, `Register`, `byRequest`, `latest`, `history`, `detail` | 挂载四条只读查询路由与参数校验 |
+| [handler.go](file:///home/yang/mojing/mojing-backend/internal/skindiary/handler.go) | `Handler`, `New`, `WithStore`, `Register`, `byRequest`, `latest`, `history`, `detail` | 挂载四条只读查询路由，负责 `h.pool != nil` 本地库分支与 `pool == nil` 上游双路径调度 |
+| [local.go](file:///home/yang/mojing/mojing-backend/internal/skindiary/local.go) | `localByRequest`, `localDetail`, `localList` | PostgreSQL 优先查询与日记源图片 URL 稳定化重写 |
 | [content.go](file:///home/yang/mojing/mojing-backend/internal/skindiary/content.go) | 日记内容解析与稳定媒体 URL 重写 | 统一新旧版本返回格式并防止历史日记配图过期 |
 
 ---

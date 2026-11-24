@@ -1,6 +1,6 @@
 # `internal/status` 模块文档（幂等任务状态消费、FOR UPDATE 状态机、静默重试与超时兜底）
 
-> 对应源码：[record.go](file:///home/yang/mojing/mojing-backend/internal/status/record.go)、[store.go](file:///home/yang/mojing/mojing-backend/internal/status/store.go)、[worker.go](file:///home/yang/mojing/mojing-backend/internal/status/worker.go)、[failure.go](file:///home/yang/mojing/mojing-backend/internal/status/failure.go)
+> 对应源码：[record.go](file:///home/yang/mojing/mojing-backend/internal/status/record.go)、[decide.go](file:///home/yang/mojing/mojing-backend/internal/status/decide.go)、[store.go](file:///home/yang/mojing/mojing-backend/internal/status/store.go)、[notify.go](file:///home/yang/mojing/mojing-backend/internal/status/notify.go)、[worker.go](file:///home/yang/mojing/mojing-backend/internal/status/worker.go)、[failure.go](file:///home/yang/mojing/mojing-backend/internal/status/failure.go)
 
 ---
 
@@ -74,7 +74,9 @@ sequenceDiagram
 | 文件 | 核心符号 | 核心职责 |
 | :--- | :--- | :--- |
 | [record.go](file:///home/yang/mojing/mojing-backend/internal/status/record.go) | `Record`, 原始 Kafka JSON 信封解析与字段映射 | 将异构事件信封标准化为内部 `Record` 结构 |
-| [store.go](file:///home/yang/mojing/mojing-backend/internal/status/store.go) | `Store`, `Record()`, `claim()`, `lockTask()`, `decide()`, `persistedStatus()`, `fallbackCard()`, `ServiceState()`, `RememberNextState()`, `SilenceFailure()`, `ListStuckTasks()`, `LatestRequested()` | 全链路事务落库、幂等去重、状态机防回退、卡片生成与卡死查询 |
+| [decide.go](file:///home/yang/mojing/mojing-backend/internal/status/decide.go) | `decide()`, `persistedStatus()`, `transitionDecision` | 状态机单调防回退、进度序号比较与缺失 `result_id` 自动降级 |
+| [notify.go](file:///home/yang/mojing/mojing-backend/internal/status/notify.go) | `insertNotification()` | 终态任务写入用户通知表（`ON CONFLICT dedupe_key DO NOTHING` 幂等去重） |
+| [store.go](file:///home/yang/mojing/mojing-backend/internal/status/store.go) | `Store`, `Record()`, `claim()`, `lockTask()`, `ServiceState()`, `RememberNextState()`, `SilenceFailure()`, `ListStuckTasks()`, `LatestRequested()` | 全链路事务落库、幂等认领、卡片更新与卡死查询 |
 | [worker.go](file:///home/yang/mojing/mojing-backend/internal/status/worker.go) | `Worker`, `Deps`, `NewWorker`, 消息消费入口与推送协同 | 串联事件过滤、落库、Centrifugo 推送与 `ScanStuck` |
 | [failure.go](file:///home/yang/mojing/mojing-backend/internal/status/failure.go) | `failureStore`, `watch`, `serviceState`, `parseServiceState`, `nextRetryTaskID` | 下游健康探活、跨重试轮次失败计数与静默重试状态机 |
 

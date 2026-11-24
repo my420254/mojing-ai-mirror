@@ -88,6 +88,13 @@ func isLongLivedRequest(c *gin.Context) bool {
 	if path == "/connection/websocket" || strings.HasPrefix(path, "/agent/forward") || strings.HasPrefix(path, "/agent/ingress") {
 		return true
 	}
+	// 媒体上传（TOS 跨公网上传大图）、个人皮肤档案上传、护肤柜图片识别与深度报告再生豁免 10s 短超时。
+	if path == "/api/mojing/media/assets/upload" ||
+		path == "/api/mojing/personal-docs/upload" ||
+		path == "/api/mojing/skincare-cabinet/recognize" ||
+		(strings.HasPrefix(path, "/api/mojing/deep-reports/") && strings.HasSuffix(path, "/regenerate")) {
+		return true
+	}
 	// 小程序发起 AI 对话 SSE 流式发送接口。
 	return strings.HasPrefix(path, "/api/mojing/chat/sessions/") && strings.HasSuffix(path, "/send")
 }

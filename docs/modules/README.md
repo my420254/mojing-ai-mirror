@@ -1,6 +1,8 @@
 # `mojing-backend` 模块架构与源码精读文档目录
 
-本目录为 Go 后端主服务 **`mojing-backend`** 提供**一模块一文档**的系统级工程剖析，覆盖 3 个可执行入口（`cmd/*`）与全部 33 个内部包（`internal/*`），共 **36 个模块**。
+本目录为 Go 后端主服务 **`mojing-backend`** 提供**一模块一文档**的系统级工程剖析，覆盖 3 个可执行入口（`cmd/*`）与全部 34 个内部包（`internal/*`），共 **37 个模块**。
+
+> 注意：原 `internal/devicemqtt/` 已合并入 [device.md](file:///home/yang/mojing/mojing-backend/docs/modules/device.md)（`internal/device/mqtt.go`）。
 
 > 每篇模块文档均严格包含 8 大章节：模块职责与架构图（Mermaid）、核心流程时序图（Mermaid）、文件与组件清单、结构体/字段参数详解、核心函数与方法剖析、设计原则与架构思路、生产防坑指南、高频面试八股关联。
 
@@ -25,6 +27,7 @@
 | [httpx.md](file:///home/yang/mojing/mojing-backend/docs/modules/httpx.md) | `internal/httpx/` | Gin 引擎、中间件链、AppJSON/AgentJSON 信封、参数绑定 |
 | [ratelimit.md](file:///home/yang/mojing/mojing-backend/docs/modules/ratelimit.md) | `internal/ratelimit/` | Redis Lua 滑动窗口限流与原子固定窗口防爆破计数 |
 | [cache.md](file:///home/yang/mojing/mojing-backend/docs/modules/cache.md) | `internal/cache/` | Cache-Aside + Singleflight + 空值哨兵 + TTL 抖动 + Redislock |
+| [dbutil.md](file:///home/yang/mojing/mojing-backend/docs/modules/dbutil.md) | `internal/dbutil/` | SQL NULL (`NullText`) 与首非空文本选择（`FirstText`）跨模块工具 |
 
 ---
 
@@ -52,9 +55,8 @@
 
 | 模块文档 | 源码目录 | 核心职责 |
 | :--- | :--- | :--- |
-| [device.md](file:///home/yang/mojing/mojing-backend/docs/modules/device.md) | `internal/device/` | 设备预注册、扫码配网、双向绑定、MQTT 上下行、抓拍与远程控制 |
+| [device.md](file:///home/yang/mojing/mojing-backend/docs/modules/device.md) | `internal/device/` | 设备预注册、扫码配网、双向绑定、MQTT 凭证/上下行、抓拍与远程控制 |
 | [baiduiot.md](file:///home/yang/mojing/mojing-backend/docs/modules/baiduiot.md) | `internal/baiduiot/` | 百度天工物接入（IoT Core）设备三元组与下行调用封装 |
-| [devicemqtt.md](file:///home/yang/mojing/mojing-backend/docs/modules/devicemqtt.md) | `internal/devicemqtt/` | 设备侧 MQTT 凭证签发与 Topic 权限校验 |
 | [firmware.md](file:///home/yang/mojing/mojing-backend/docs/modules/firmware.md) | `internal/firmware/` | OTA 固件版本管理、TOS 直传分发与厂商发布同步 |
 | [license.md](file:///home/yang/mojing/mojing-backend/docs/modules/license.md) | `internal/license/` | 火山 RTC 等设备端商业 License 激活与配额管理 |
 | [rtc.md](file:///home/yang/mojing/mojing-backend/docs/modules/rtc.md) | `internal/rtc/` | 实时音视频通话房间 Token 签发与设备协同退出 |

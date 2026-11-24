@@ -21,12 +21,10 @@ import (
 // appBehaviorMaxBodyBytes 限制行为上报批量接口的单次 HTTP 请求体最大字节数（512 KiB）。
 const appBehaviorMaxBodyBytes int64 = 512 * 1024
 
-// Register mounts POST /v1/app-events/batch on an authenticated /api group.
-// Register 将行为埋点批量上报路由挂载到已开启 auth.Require 鉴权的路由组上，
-// 并为该路由组挂载 limitRequestBody 请求体大小保护中间件。
+// Register mounts POST /v1/app-events/batch on an authenticated /api group
+// with route-scoped request body size limiting (512 KiB).
 func Register(g *gin.RouterGroup, svc *Service) {
-	g.Use(limitRequestBody)
-	g.POST("/v1/app-events/batch", batch(svc))
+	g.POST("/v1/app-events/batch", limitRequestBody, batch(svc))
 }
 
 // batchBody 定义批量行为埋点 JSON 请求体；使用 json.RawMessage 延迟反序列化单条事件，

@@ -1,0 +1,10 @@
+{
+  "token_hmac_secret_key": "mojing-local-centrifuge-hmac-secret",
+  "api_key": "mojing-local-centrifuge-api-key",
+  "allowed_origins": ["*"],
+  "namespaces": [
+    {
+      "name": "user"
+    }
+  ]
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"mojing-backend/internal/dbutil"
 	"strings"
 	"time"
 
@@ -139,7 +140,7 @@ func (a *Authenticator) upsertIdentityUser(ctx context.Context, in identityIn) (
 		select user_id::text, id::text
 		from backend.auth_identities
 		where identity_type = $1 and issuer is not distinct from $2 and subject = $3 and deleted = false
-		limit 1`, in.identityType, nullIfEmpty(in.issuer), in.subject).Scan(&userID, &identityID)
+		limit 1`, in.identityType, dbutil.NullText(in.issuer), in.subject).Scan(&userID, &identityID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		userID, identityID = uuid.NewString(), uuid.NewString()
 		tx, txErr := a.pool.Begin(ctx)
@@ -153,8 +154,8 @@ func (a *Authenticator) upsertIdentityUser(ctx context.Context, in identityIn) (
 			   has_phone_identity, has_email_identity, has_username_identity,
 			   has_wechat_miniapp_identity, has_wechat_app_identity, auth_identity_count, last_login_at, status)
 			values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,1,now(),'active')`,
-			userID, nullIfEmpty(in.mobile), nullIfEmpty(in.email), nullIfEmpty(in.username),
-			nullIfEmpty(in.passwordHash), passwordUpdatedAt(in.passwordHash), nullIfEmpty(in.nickname),
+			userID, dbutil.NullText(in.mobile), dbutil.NullText(in.email), dbutil.NullText(in.username),
+			dbutil.NullText(in.passwordHash), passwordUpdatedAt(in.passwordHash), dbutil.NullText(in.nickname),
 			in.identityType == "phone", in.identityType == "email", in.identityType == "username",
 			in.identityType == "wechat_miniapp", in.identityType == "wechat_app"); txErr != nil {
 			if isUniqueViolation(txErr) {
@@ -190,8 +191,8 @@ func (a *Authenticator) upsertIdentityUser(ctx context.Context, in identityIn) (
 		    last_login_at = now(),
 		    updated_at = now()
 		where id = $1 and deleted = false`,
-		userID, nullIfEmpty(in.mobile), nullIfEmpty(in.email), nullIfEmpty(in.username),
-		nullIfEmpty(in.passwordHash), passwordUpdatedAt(in.passwordHash), nullIfEmpty(in.nickname),
+		userID, dbutil.NullText(in.mobile), dbutil.NullText(in.email), dbutil.NullText(in.username),
+		dbutil.NullText(in.passwordHash), passwordUpdatedAt(in.passwordHash), dbutil.NullText(in.nickname),
 		in.identityType == "phone", in.identityType == "email", in.identityType == "username"); err != nil {
 		return "", "", err
 	}
@@ -206,7 +207,7 @@ func insertPhoneAccount(ctx context.Context, tx pgx.Tx, userID, identityID strin
 		   has_phone_identity, has_email_identity, has_username_identity,
 		   has_wechat_miniapp_identity, has_wechat_app_identity, auth_identity_count, last_login_at, status)
 		values ($1,$2,null,null,null,null,$3,true,false,false,false,false,1,now(),'active')`,
-		userID, in.mobile, nullIfEmpty(in.nickname)); err != nil {
+		userID, in.mobile, dbutil.NullText(in.nickname)); err != nil {
 		return err
 	}
 	return insertPhoneIdentity(ctx, tx, identityID, userID, in, rawProfile)
@@ -244,7 +245,7 @@ func touchPhoneAccount(ctx context.Context, tx pgx.Tx, userID, identityID string
 		    has_phone_identity = true,
 		    last_login_at = now(),
 		    updated_at = now()
-		where id = $1 and deleted = false`, userID, nullIfEmpty(in.nickname))
+		where id = $1 and deleted = false`, userID, dbutil.NullText(in.nickname))
 	return err
 }
 
@@ -274,7 +275,7 @@ func insertUsernameUser(ctx context.Context, tx pgx.Tx, userID, identityID, user
 		  (id, username, password_hash, password_updated_at, nickname,
 		   has_username_identity, auth_identity_count, last_login_at, status)
 		values ($1,$2,$3,now(),$4,true,1,now(),'active')`,
-		userID, username, hash, nullIfEmpty(nickname)); err != nil {
+		userID, username, hash, dbutil.NullText(nickname)); err != nil {
 		if isUniqueViolation(err) {
 			return httpx.Business("AUTH_USERNAME_TAKEN")
 		}

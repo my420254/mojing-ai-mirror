@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 
 	"github.com/google/uuid"
 
@@ -38,10 +39,12 @@ func (h *Handler) UploadUserImage(ctx context.Context, userID string, src io.Rea
 	assetID := asset["asset_id"].(string)
 	if err = client.Put(ctx, objectKey, prepared.mimeType, prepared.contentLength, prepared.reader); err != nil {
 		// 上传对象存储失败：标记占坑行失效并软删除
-		_, _ = h.db.Exec(ctx, `
+		if _, markErr := h.db.Exec(ctx, `
 			update backend.media_assets
 			set upload_status='failed', deleted=true, updated_at=now()
-			where id=$1`, assetID)
+			where id=$1`, assetID); markErr != nil {
+			slog.WarnContext(ctx, "media avatar upload rollback mark failed", "asset_id", assetID, "err", markErr)
+		}
 		return "", httpx.Internal("MEDIA_UPLOAD_FAILED")
 	}
 	tag, err := h.db.Exec(ctx, `
@@ -50,11 +53,15 @@ func (h *Handler) UploadUserImage(ctx context.Context, userID string, src io.Rea
 		where id=$1 and upload_status='uploading' and deleted=false`, assetID)
 	if err != nil {
 		// DB 推进失败时补偿删除 TOS 文件，防止孤儿对象产生
-		_ = client.Delete(ctx, objectKey)
+		if delErr := client.Delete(ctx, objectKey); delErr != nil {
+			slog.WarnContext(ctx, "media avatar upload rollback TOS delete failed", "asset_id", assetID, "object_key", objectKey, "err", delErr)
+		}
 		return "", err
 	}
 	if tag.RowsAffected() == 0 {
-		_ = client.Delete(ctx, objectKey)
+		if delErr := client.Delete(ctx, objectKey); delErr != nil {
+			slog.WarnContext(ctx, "media avatar upload zero-rows TOS delete failed", "asset_id", assetID, "object_key", objectKey, "err", delErr)
+		}
 		return "", httpx.Internal("MEDIA_UPLOAD_FAILED")
 	}
 	url, _ := asset["media_url"].(string)

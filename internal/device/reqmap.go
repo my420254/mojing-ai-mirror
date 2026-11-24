@@ -53,26 +53,7 @@ func mapField(m map[string]any, key string) map[string]any {
 	return out
 }
 
-// intField 从 map[string]any 中安全提取 int64 数值。
-// 兼容 JSON 解码产生的 float64、Go 内部传入的 int/int64 以及数字字符串；解析失败时返回 0。
-func intField(m map[string]any, key string) int64 {
-	if m == nil {
-		return 0
-	}
-	switch v := m[key].(type) {
-	case float64:
-		return int64(v)
-	case int:
-		return int64(v)
-	case int64:
-		return v
-	case string:
-		n, _ := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
-		return n
-	default:
-		return 0
-	}
-}
+var intField = dbutil.Int64Field
 
 // numericResult 从 map[string]any 中提取可选整数及其存在性标志 (value, ok)。
 // 与 intField 的区别在于：能明确区分 "字段缺失/非法"（ok=false）与 "显式传入 0"（0, true），

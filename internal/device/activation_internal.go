@@ -27,7 +27,7 @@ import (
 //  6. 若存在 userID，在同一事务内完成 bindDeviceForUser 与 refreshUserDeviceSummaryTx，提交后失效设备与用户缓存，
 //     并依次推进配网会话的 activated_at 与 bound_at 里程碑。
 func (h *Handler) activateDevice(ctx context.Context, deviceID string) (map[string]any, error) {
-	userID, traceID := "", ""
+	userID := ""
 	tx, err := h.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -39,7 +39,7 @@ func (h *Handler) activateDevice(ctx context.Context, deviceID string) (map[stri
 	}
 	// 行级悲观锁（FOR UPDATE）锁定活跃的首次配网会话，确保提取的发起用户归属唯一且不可被并发修改。
 	rows, err := tx.Query(ctx, `
-		select user_id::text, coalesce(trace_id,'')
+		select user_id::text
 		from backend.device_pairing_sessions
 		where device_id=$1 and operation_type='initial' and expires_at>now()
 		  and status not in ('success','timeout','cancelled','failed') and deleted=false
@@ -50,8 +50,8 @@ func (h *Handler) activateDevice(ctx context.Context, deviceID string) (map[stri
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var owner, tr string
-		if err := rows.Scan(&owner, &tr); err != nil {
+		var owner string
+		if err := rows.Scan(&owner); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -59,7 +59,7 @@ func (h *Handler) activateDevice(ctx context.Context, deviceID string) (map[stri
 			rows.Close()
 			return nil, httpx.Business("DEVICE_BOUND_CONFLICT")
 		}
-		userID, traceID = owner, tr
+		userID = owner
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
@@ -100,7 +100,6 @@ func (h *Handler) activateDevice(ctx context.Context, deviceID string) (map[stri
 		if err := h.markPairingBound(ctx, deviceID, userID); err != nil {
 			return nil, err
 		}
-		_ = traceID
 		return map[string]any{"device_id": deviceID, "lifecycle_state": "activated", "owner_user_id": userID}, nil
 	}
 	if err := tx.Commit(ctx); err != nil {

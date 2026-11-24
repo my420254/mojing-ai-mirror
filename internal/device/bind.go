@@ -3,6 +3,9 @@ package device
 import (
 	"context"
 	"errors"
+	"io"
+	"log/slog"
+	"mojing-backend/internal/dbutil"
 	"strings"
 	"time"
 
@@ -40,7 +43,10 @@ func (h *Handler) bindDevice(c *gin.Context) {
 		return
 	}
 	var body bindDeviceReq
-	_ = c.ShouldBindJSON(&body)
+	if err := c.ShouldBindJSON(&body); err != nil && !errors.Is(err, io.EOF) {
+		httpx.AppJSON(c, nil, httpx.BindError(err))
+		return
+	}
 	alias := strings.TrimSpace(body.Alias)
 	if h.cache != nil {
 		unlock, _, lockErr := h.cache.ObtainLock(ctx, "device_bind", deviceID, 5*time.Second)
@@ -237,7 +243,7 @@ type unbindTarget struct {
 	MQTTKey    string
 }
 
-var deviceUnbindTimeout = 15 * time.Second
+const deviceUnbindTimeout = 15 * time.Second
 
 func (h *Handler) unbindForUser(ctx context.Context, deviceID, requiredUserID, reason, traceID string) (gin.H, error) {
 	if _, err := uuid.Parse(strings.TrimSpace(deviceID)); err != nil {
@@ -270,7 +276,7 @@ func (h *Handler) unbindForUser(ctx context.Context, deviceID, requiredUserID, r
 	commandStatus := "not_sent"
 	if target.MQTTKey != "" {
 		_, commandErr := h.createCommand(ctx, commandID, deviceID, target.UserID, "system", "user_unbind", gin.H{
-			"reason": firstNonEmpty(reason, "user_unbind"),
+			"reason": dbutil.FirstText(reason, "user_unbind"),
 		}, traceID, true)
 		if commandErr != nil {
 			// Cloud revocation continues even if downlink publish is unavailable.
@@ -280,24 +286,29 @@ func (h *Handler) unbindForUser(ctx context.Context, deviceID, requiredUserID, r
 		}
 	}
 
+	// Device wait may consume up to 15s (exceeding the 10s HTTP middleware timeout);
+	// detach the cloud revocation transaction so offline unbind still commits cleanly.
+	dbCtx, dbCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer dbCancel()
+
 	var tokensRevoked, mqttCredentialsRevoked int64
-	tx, err := h.pool.Begin(ctx)
+	tx, err := h.pool.Begin(dbCtx)
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback(ctx)
-	tag, err := tx.Exec(ctx, `
+	defer tx.Rollback(dbCtx)
+	tag, err := tx.Exec(dbCtx, `
 		update backend.user_device_bindings
 		set status='unbound', unbound_at=now(), unbind_reason=$3, is_primary=false, updated_at=now()
 		where id=$1 and device_id=$2 and status='active' and deleted=false
-	`, target.BindingID, deviceID, firstNonEmpty(reason, "user_request"))
+	`, target.BindingID, deviceID, dbutil.FirstText(reason, "user_request"))
 	if err != nil {
 		return nil, err
 	}
 	if tag.RowsAffected() != 1 {
 		return nil, httpx.NotAuthorized("DEVICE_NOT_BOUND")
 	}
-	tag, err = tx.Exec(ctx, `
+	tag, err = tx.Exec(dbCtx, `
 		update backend.device_tokens
 		set revoked_at=coalesce(revoked_at,now()), updated_at=now()
 		where device_id=$1 and revoked_at is null and deleted=false
@@ -306,7 +317,7 @@ func (h *Handler) unbindForUser(ctx context.Context, deviceID, requiredUserID, r
 		return nil, err
 	}
 	tokensRevoked = tag.RowsAffected()
-	tag, err = tx.Exec(ctx, `
+	tag, err = tx.Exec(dbCtx, `
 		update backend.device_mqtt_credentials
 		set credential_status='revoked', revoked_at=coalesce(revoked_at,now()), updated_at=now()
 		where device_id=$1 and credential_status='active' and deleted=false
@@ -315,7 +326,7 @@ func (h *Handler) unbindForUser(ctx context.Context, deviceID, requiredUserID, r
 		return nil, err
 	}
 	mqttCredentialsRevoked = tag.RowsAffected()
-	if _, err := tx.Exec(ctx, `
+	if _, err := tx.Exec(dbCtx, `
 		insert into backend.device_state_current (id, device_id, online_state, mqtt_state, updated_at)
 		values ($1, $2, 'offline', 'disconnected', now())
 		on conflict (device_id) where deleted=false
@@ -323,7 +334,7 @@ func (h *Handler) unbindForUser(ctx context.Context, deviceID, requiredUserID, r
 	`, uuid.NewString(), deviceID); err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(ctx, `
+	if _, err := tx.Exec(dbCtx, `
 		update backend.device_commands
 		set status='timeout', error_code='DEVICE_UNBOUND', error_message='device was unbound', acked_at=now(), updated_at=now()
 		where device_id=$1 and command_id<>$2 and deleted=false
@@ -332,21 +343,21 @@ func (h *Handler) unbindForUser(ctx context.Context, deviceID, requiredUserID, r
 		return nil, err
 	}
 	storedCleanup, apiCleanup := hardwareCleanupStatuses(commandStatus)
-	if _, err := tx.Exec(ctx, `
+	if _, err := tx.Exec(dbCtx, `
 		update backend.devices
 		set hardware_cleanup_status=$2, last_unbind_command_id=$3, updated_at=now()
 		where id=$1 and deleted=false
 	`, deviceID, storedCleanup, nullText(commandID)); err != nil {
 		return nil, err
 	}
-	if err := h.refreshUserDeviceSummaryTx(ctx, tx, target.UserID); err != nil {
+	if err := h.refreshUserDeviceSummaryTx(dbCtx, tx, target.UserID); err != nil {
 		return nil, err
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := tx.Commit(dbCtx); err != nil {
 		return nil, err
 	}
-	h.invalidateDeviceCache(ctx, deviceID)
-	h.invalidateUserCache(ctx, target.UserID)
+	h.invalidateDeviceCache(dbCtx, deviceID)
+	h.invalidateUserCache(dbCtx, target.UserID)
 	providerRevoked := target.MQTTKey == ""
 	// Baidu IoT device revocation still runs in HotGo; mark false when a key existed.
 	return gin.H{
@@ -389,38 +400,36 @@ func (h *Handler) loadUnbindTarget(ctx context.Context, deviceID string) (*unbin
 func (h *Handler) waitUnbindCommand(ctx context.Context, deviceID, commandID string) string {
 	deadline := time.Now().Add(deviceUnbindTimeout)
 	interval := 150 * time.Millisecond
-	const maxInterval = 500 * time.Millisecond
+	const maxInterval = 1 * time.Second
 	timer := time.NewTimer(interval)
 	defer timer.Stop()
 	for {
+		waitCh, unsubscribe := h.subscribeCommand(commandID)
 		status, err := h.commandStatus(ctx, deviceID, commandID)
 		if err == nil {
 			if s, _ := status["status"].(string); inSet(s, "ack_success", "ack_failed", "timeout", "publish_failed") {
+				unsubscribe()
 				return s
 			}
 		}
 		if !time.Now().Before(deadline) {
-			if _, execErr := h.pool.Exec(ctx, `
+			unsubscribe()
+			markCtx, markCancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+			if _, execErr := h.pool.Exec(markCtx, `
 				update backend.device_commands
 				set status='timeout', error_code='DEVICE_COMMAND_TIMEOUT', error_message='command timed out', acked_at=now(), updated_at=now()
 				where command_id=$1 and device_id=$2 and deleted=false
 				  and status in ('created','accepted','published','sent','executing')
 			`, commandID, deviceID); execErr != nil {
-				// Best effort timeout mark on unbind command.
+				slog.WarnContext(markCtx, "device.unbind.command_timeout_mark_failed", "device_id", deviceID, "command_id", commandID, "err", execErr)
 			}
+			markCancel()
 			return "timeout"
 		}
-		select {
-		case <-ctx.Done():
+		ok := waitCommandTick(ctx, waitCh, timer, &interval, maxInterval)
+		unsubscribe()
+		if !ok {
 			return "interrupted"
-		case <-timer.C:
-			if interval < maxInterval {
-				interval += 100 * time.Millisecond
-				if interval > maxInterval {
-					interval = maxInterval
-				}
-			}
-			timer.Reset(interval)
 		}
 	}
 }

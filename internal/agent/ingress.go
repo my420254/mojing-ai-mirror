@@ -13,9 +13,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mojing-backend/internal/dbutil"
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-resty/resty/v2"
 	"github.com/tidwall/gjson"
@@ -218,15 +220,23 @@ func (c *IngressClient) Stream(ctx context.Context, req IngressRequest, write fu
 	collector := &sseCollector{write: write, projectCard: req.ProjectCard}
 	reader := bufio.NewReader(resp.Body)
 	buf := make([]byte, 4096)
+	var pending []byte
 	for {
 		n, readErr := reader.Read(buf)
 		if n > 0 {
-			// 注意：先处理已读到的 n 个字节再检查 io.EOF，遵循 Go io.Reader 标准契约，防止丢弃最后一片数据。
-			if err := collector.Feed(string(buf[:n])); err != nil {
-				return nil, err
+			// 先剥离并缓存末尾不完整的多字节 UTF-8 序列，防止 4KB 分片处把中文字符切碎成 U+FFFD。
+			if textChunk := drainUTF8Chunk(&pending, buf[:n]); textChunk != "" {
+				if err := collector.Feed(textChunk); err != nil {
+					return nil, err
+				}
 			}
 		}
 		if readErr == io.EOF {
+			if len(pending) > 0 {
+				if err := collector.Feed(string(pending)); err != nil {
+					return nil, err
+				}
+			}
 			break
 		}
 		if readErr != nil {
@@ -239,10 +249,28 @@ func (c *IngressClient) Stream(ctx context.Context, req IngressRequest, write fu
 	return &StreamResult{AssistantText: collector.Text(), Card: collector.Card, Cards: collector.Cards}, nil
 }
 
+// drainUTF8Chunk 拼接上片残余字节并返回完整 UTF-8 有效前缀，将尾部未闭合的多字节字符保留到下一次读取。
+func drainUTF8Chunk(pending *[]byte, chunk []byte) string {
+	buf := make([]byte, 0, len(*pending)+len(chunk))
+	buf = append(buf, *pending...)
+	buf = append(buf, chunk...)
+	end := len(buf)
+	for i := 1; i <= 3 && i <= len(buf); i++ {
+		if utf8.RuneStart(buf[len(buf)-i]) {
+			if !utf8.FullRune(buf[len(buf)-i:]) {
+				end = len(buf) - i
+			}
+			break
+		}
+	}
+	*pending = append((*pending)[:0], buf[end:]...)
+	return string(buf[:end])
+}
+
 // buildIngressPayload 将 IngressRequest 组装为 mojing_agent `/agent/ingress` 所需的请求体字典。
 // 为兼容新老字段命名，同时填充 session_id/session_key、tenant_key/user_id 及历史 hotgo_* 关联字段。
 func buildIngressPayload(req IngressRequest) map[string]any {
-	source := firstNonEmpty(strings.TrimSpace(req.Source), "app")
+	source := dbutil.FirstText(strings.TrimSpace(req.Source), "app")
 	promptSurface := strings.TrimSpace(req.PromptSurface)
 	if promptSurface == "" {
 		if source == "device" {
@@ -304,16 +332,6 @@ func dedupeText(values []string) []string {
 		out = append(out, text)
 	}
 	return out
-}
-
-// firstNonEmpty 返回可变参数中第一个去除空白后非空的原始字符串，全为空时返回 ""。
-func firstNonEmpty(values ...string) string {
-	for _, v := range values {
-		if strings.TrimSpace(v) != "" {
-			return v
-		}
-	}
-	return ""
 }
 
 // FormatTraceparent builds a W3C traceparent header from X-Trace-Id.

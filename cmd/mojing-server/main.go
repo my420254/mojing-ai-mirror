@@ -40,6 +40,7 @@ import (
 	"mojing-backend/internal/httpx"
 	"mojing-backend/internal/license"
 	"mojing-backend/internal/media"
+	"mojing-backend/internal/personaldocs"
 	"mojing-backend/internal/platform"
 	"mojing-backend/internal/push"
 	"mojing-backend/internal/ratelimit"
@@ -164,19 +165,20 @@ func run(logger *slog.Logger) error {
 	// 7. 装配外部内容/算法上游代理（测肤、肌肤日记、深度报告、护肤品库、拍照处理等）。
 	ext := cfg.External
 	processor := upstream.New("skin_processor", "SKIN_PROCESSOR", ext.SkinProcessor.BaseURL, ext.SkinProcessor.Timeout, logger)
-	skinanalysis.New(processor).Register(app)
-	skindiary.New(upstream.New("skin_diary", "SKIN_DIARY", ext.SkinDiary.BaseURL, ext.SkinDiary.Timeout, logger), media.NewStable(db)).Register(app)
+	skinanalysis.New(processor).WithStore(db).Register(app)
+	skindiary.New(upstream.New("skin_diary", "SKIN_DIARY", ext.SkinDiary.BaseURL, ext.SkinDiary.Timeout, logger), media.NewStable(db)).WithStore(db).Register(app)
 	deepreport.New(
 		upstream.New("deep_research", "DEEP_RESEARCH", ext.DeepResearch.BaseURL, ext.DeepResearch.Timeout, logger),
 		processor, media.NewStable(db), cfg.AgentBaseURL, logger,
-	).Register(app)
+	).WithStore(db).Register(app)
 	skincarecabinet.NewWithRecognizeBase(
 		upstream.New("skin_vault", "SKIN_VAULT", ext.SkinVault.BaseURL, ext.SkinVault.Timeout, logger),
 		upstream.New("skin_diary", "SKIN_DIARY", ext.SkinDiary.BaseURL, ext.SkinDiary.Timeout, logger),
 		cfg.Location, ext.SkinVault.BaseURL,
-	).Register(app)
+	).WithStore(db).WithAgentBase(cfg.AgentBaseURL).Register(app)
 	mediaHandler.Register(app)
 	mediaHandler.RegisterPublic(engine)
+	personaldocs.New(cfg.AgentBaseURL).Register(app)
 
 	// 8. 注册实时通信代理、公网回调（AgentForward/VolcRTC/Vendor）及聊天 SSE 模块。
 	realtime.New(cfg.Centrifuge).Register(app)
@@ -244,7 +246,7 @@ func run(logger *slog.Logger) error {
 	shutdownErr := server.Shutdown(shutdownCtx)
 	select {
 	case <-mqttDone:
-	case <-time.After(time.Second):
+	case <-time.After(10 * time.Second):
 	}
 	return shutdownErr
 }

@@ -1,7 +1,6 @@
 // 本文件（agent_handlers.go）挂载 mojing_agent 调用 mojing-backend 的内部投影 HTTP 路由（使用 HotGo mojingJSON 响应信封）：
 //   - POST /chat-messages: Agent 主动推送助手消息/业务事件卡片投影；
-//   - POST /media-download-url: 为 Agent 刷新过期的媒体签名下载链接；
-//   - POST /hardware-dialogues: 将硬件端发生的一轮对话投影写入对应会话并推送实时通知。
+//   - POST /media-download-url: 为 Agent 刷新过期的媒体签名下载链接。
 package chat
 
 import (
@@ -15,11 +14,10 @@ import (
 )
 
 // RegisterAgent mounts agent projection routes (HotGo mojingJSON envelope).
-// 将三个内部投影端点注册到受内部 Token 保护的路由组上。
+// 将内部投影端点注册到受内部 Token 保护的路由组上。
 func (h *Handler) RegisterAgent(g *gin.RouterGroup) {
 	g.POST("/chat-messages", h.agentChatMessages)
 	g.POST("/media-download-url", h.agentMediaDownloadURL)
-	g.POST("/hardware-dialogues", h.agentHardwareDialogues)
 }
 
 // mediaDownloadReq 表示刷新媒体临时下载链接的请求体。
@@ -52,15 +50,4 @@ func (h *Handler) agentMediaDownloadURL(c *gin.Context) {
 		return
 	}
 	httpx.JSON(c, gin.H{"download_url": downloadURL}, nil)
-}
-
-// agentHardwareDialogues 处理 POST /hardware-dialogues，将硬件端对话轮次投影到用户会话并触发消息变更推送。
-func (h *Handler) agentHardwareDialogues(c *gin.Context) {
-	var req hardwareDialogueReq
-	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
-		httpx.JSON(c, nil, httpx.BindError(err))
-		return
-	}
-	data, err := h.projectHardwareDialogue(c.Request.Context(), req, platform.TraceID(c.Request.Context()))
-	httpx.JSON(c, data, err)
 }

@@ -3,13 +3,13 @@
 // 2. 解析媒体资产并签发给 Agent 使用的临时下载链接（DownloadURL）；
 // 3. 若携带 card_id + option_id，执行事务内交互决策卡片状态更新（支持 30 秒内防重放回放）；
 // 4. 先幂等落库用户消息（idempotency_key），再通过 IngressClient.Stream 代理 Agent SSE 流；
-// 5. 流过程中通过 ProjectCard 实时投影 business_event；流结束后按 `:reply` / `:reply:{i}` 幂等键落库助手回复与卡片，并推送 messages.changed；
-// 6. 当 Agent 未配置或流式不可达时，降级到本地 fallbackLocalStream 给出兜底回执，保证接口可用性。
+// 5. 流过程中通过 ProjectCard 实时投影 business_event；流结束后按 `:reply` / `:reply:{i}` 幂等键落库助手回复与卡片，并推送 messages.changed。
 package chat
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -95,6 +95,8 @@ func (h *Handler) sendMessage(c *gin.Context) {
 		}
 		return nil
 	}
+	// 立即下发 SSE 连接确认注释，确保小程序端 TCP 首字节在毫秒级到达（< 50ms），不因下游检索/推理阻塞建连。
+	_ = write([]byte(": connected\n\n"))
 
 	if err := h.streamChatMessage(streamCtx, user.UserID, uri.SessionID, body, traceID, write); err != nil {
 		h.logger.WarnContext(streamCtx, "chat send stream failed", "session_id", uri.SessionID, "err", err)
@@ -190,11 +192,21 @@ func (h *Handler) streamChatMessage(
 	if decisionMeta != nil {
 		agentMetadata["decision"] = decisionMeta
 	}
-
-	// 未配置 Agent 地址时，直接进入本地降级回执流。
-	if !h.ingress.Configured() {
-		return h.fallbackLocalStream(ctx, userID, sessionID, content, userMessageID, streamKey, traceID, write)
+	var agentLocation map[string]any
+	if req.UserLocation != nil && (req.UserLocation.Latitude != 0 || req.UserLocation.Longitude != 0) {
+		agentLocation = map[string]any{
+			"latitude":        req.UserLocation.Latitude,
+			"longitude":       req.UserLocation.Longitude,
+			"coordinate_type": strings.TrimSpace(req.UserLocation.CoordinateType),
+		}
 	}
+
+	// 未配置 Agent 地址时，显式返回错误。
+	if !h.ingress.Configured() {
+		return h.writeAgentUnavailableError(traceID, write)
+	}
+
+	boundDeviceID := h.resolveUserBoundDeviceID(ctx, userID, sessionID)
 
 	// 调用 mojing_agent /agent/ingress 并实时代理 SSE 流，同时注入 ProjectCard 回调处理流中夹带的 business_event。
 	result, err := h.ingress.Stream(ctx, agent.IngressRequest{
@@ -206,9 +218,12 @@ func (h *Handler) streamChatMessage(
 		Media:           []string{agentImageURL},
 		ReportID:        strings.TrimSpace(req.ReportID),
 		CapturePhoto:    true,
+		Source:          "app",
 		PromptSurface:   "app",
+		DeviceID:        boundDeviceID,
 		TraceID:         traceID,
 		Metadata:        agentMetadata,
+		Location:        agentLocation,
 		ProjectCard: func(messageCard map[string]any, eventID string) (map[string]any, error) {
 			bodyText, _ := messageCard["body"].(string)
 			_, _, err := h.appendAgentMessageWithCard(ctx, userID, sessionID, bodyText, eventID, "business_event", "", traceID, messageCard)
@@ -216,9 +231,8 @@ func (h *Handler) streamChatMessage(
 		},
 	}, write)
 	if err != nil {
-		// Agent 流请求失败时，降级输出本地兜底响应并持久化，确保用户消息不致“有去无回”。
-		h.logger.WarnContext(ctx, "agent ingress stream failed; falling back", "err", err)
-		return h.fallbackLocalStream(ctx, userID, sessionID, content, userMessageID, streamKey, traceID, write)
+		h.logger.WarnContext(ctx, "agent ingress stream failed", "err", err)
+		return h.writeAgentUnavailableError(traceID, write)
 	}
 
 	// 持久化流式收集到的助手文本与卡片列表：
@@ -264,44 +278,24 @@ func (h *Handler) streamChatMessage(
 	return nil
 }
 
-// fallbackLocalStream 在 mojing_agent 未配置或不可达时，生成并持久化一条本地兜底助手消息（"已收到：" + content），
-// 并按 Mojing SSE 格式输出 chunk + done 事件，最后推送 messages.changed。
-func (h *Handler) fallbackLocalStream(
-	ctx context.Context,
-	userID, sessionID, content, userMessageID, streamKey, traceID string,
-	write func([]byte) error,
-) error {
-	assistantContent := "已收到：" + content
-	replyKey := ""
-	if streamKey != "" {
-		replyKey = streamKey + ":reply"
+// writeAgentUnavailableError 在 Agent 不可达或未配置时显式下发可重试 SSE error 事件，不污染会话历史。
+func (h *Handler) writeAgentUnavailableError(traceID string, write func([]byte) error) error {
+	if write == nil {
+		return nil
 	}
-	assistantMessage, err := h.appendChatMessageFull(ctx, userID, sessionID, "assistant", "text", assistantContent, "", "", "", "", traceID, replyKey, nil)
+	raw, err := json.Marshal(map[string]any{
+		"type": "error",
+		"data": map[string]any{
+			"code":      "AGENT_UNAVAILABLE",
+			"message":   "AI 助手暂时不可用，请稍后重试",
+			"retryable": true,
+			"trace_id":  traceID,
+		},
+	})
 	if err != nil {
 		return err
 	}
-	assistantID, _ := assistantMessage["message_id"].(string)
-	payloads := []map[string]any{
-		{"type": "chunk", "node": "expert", "data": map[string]any{"text": assistantContent, "source": "fallback"}},
-		{"type": "done", "node": nil, "data": map[string]any{
-			"user_message_id": userMessageID, "assistant_message_id": assistantID, "trace_id": traceID,
-		}},
-	}
-	for _, p := range payloads {
-		raw, err := json.Marshal(p)
-		if err != nil {
-			return err
-		}
-		if err := write([]byte("data: " + string(raw) + "\n\n")); err != nil {
-			return err
-		}
-	}
-	h.publishMessagesChanged(ctx, userID, sessionID, traceID, map[string]any{
-		"action": "chat_messages_changed", "session_id": sessionID,
-		"user_message_id": userMessageID, "assistant_message_id": assistantID,
-		"sync_path": "/api/mojing/messages/sync",
-	})
-	return nil
+	return write([]byte("data: " + string(raw) + "\n\n"))
 }
 
 // writeDecisionReplay 在命中 30 秒决策卡片重放窗口时，向 SSE 流直接下发原卡片与带 decision_replay=true 的 done 事件。
@@ -422,4 +416,45 @@ func (h *Handler) confirmSessionDecision(ctx context.Context, userID, sessionID,
 		return nil, false, err
 	}
 	return result, replay, nil
+}
+
+// resolveUserBoundDeviceID 解析小程序对话可联动控制的已绑定魔镜 device_id：
+// 优先取当前 chat_sessions.device_id；为空时查询用户 active 且 is_primary 优先的绑定魔镜。
+// 仅在本地数据库连接池可用时执行（pool == nil 的契约测试分支返回空串）。
+func (h *Handler) resolveUserBoundDeviceID(ctx context.Context, userID, sessionID string) string {
+	if h.db == nil || strings.TrimSpace(userID) == "" {
+		return ""
+	}
+	qCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+
+	var deviceID string
+	if strings.TrimSpace(sessionID) != "" {
+		err := h.db.QueryRow(qCtx, `
+			select coalesce(device_id::text, '')
+			from backend.chat_sessions
+			where session_id = $1 and user_id = $2::uuid and deleted = false
+			limit 1
+		`, sessionID, userID).Scan(&deviceID)
+		if err == nil && strings.TrimSpace(deviceID) != "" {
+			return strings.TrimSpace(deviceID)
+		}
+	}
+
+	err := h.db.QueryRow(qCtx, `
+		select b.device_id::text
+		from backend.user_device_bindings b
+		where b.user_id = $1::uuid
+		  and b.status = 'active'
+		  and b.deleted = false
+		order by b.is_primary desc, b.bound_at desc
+		limit 1
+	`, userID).Scan(&deviceID)
+	if err != nil {
+		if !errors.Is(err, pgx.ErrNoRows) {
+			h.logger.WarnContext(ctx, "resolveUserBoundDeviceID query failed", "user_id", userID, "err", err)
+		}
+		return ""
+	}
+	return strings.TrimSpace(deviceID)
 }

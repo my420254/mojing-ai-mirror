@@ -36,6 +36,25 @@ type detail struct {
 	MarkdownBody string         `json:"markdownBody,omitempty"`
 	References   []*reference   `json:"references"`
 	PageData     map[string]any `json:"pageData,omitempty"`
+	SkinImageURL string         `json:"skinImageUrl,omitempty"`
+}
+
+func ensureOverviewSignalImage(page map[string]any, imgURL string) {
+	if page == nil || strings.TrimSpace(imgURL) == "" {
+		return
+	}
+	overview, ok := page["overview"].(map[string]any)
+	if !ok || overview == nil {
+		return
+	}
+	signal, ok := overview["signal"].(map[string]any)
+	if !ok || signal == nil {
+		signal = map[string]any{}
+		overview["signal"] = signal
+	}
+	if cur, _ := signal["imageUrl"].(string); strings.TrimSpace(cur) == "" {
+		signal["imageUrl"] = imgURL
+	}
 }
 
 type markRead struct {
@@ -138,6 +157,15 @@ func asMap(r gjson.Result) map[string]any {
 func pageDataOf(report, fallback gjson.Result, hasMarkdown bool) map[string]any {
 	overview := mergeMaps(asMap(upstream.Object(report, "pageData.overview", "overview", "overview_json")), asMap(upstream.Object(fallback, "overview")))
 	decode := mergeDecode(asMap(upstream.Object(report, "pageData.decode", "decode", "decode_json")), asMap(upstream.Object(fallback, "decode")))
+	if curSignals, _ := decode["signals"].([]any); len(curSignals) == 0 {
+		if topSignals := upstream.Array(report, "pageData.signals", "signals"); len(topSignals) > 0 {
+			arr := make([]any, 0, len(topSignals))
+			for _, item := range topSignals {
+				arr = append(arr, item.Value())
+			}
+			decode["signals"] = arr
+		}
+	}
 	secret := asMap(upstream.Object(report, "pageData.secret", "secret", "secret_json"))
 	track := asMap(upstream.Object(report, "pageData.track", "track", "track_json"))
 	if len(secret) == 0 {

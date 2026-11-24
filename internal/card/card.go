@@ -370,6 +370,95 @@ func array(value any) ([]any, error) {
 	return items, nil
 }
 
+// SyncWithTaskState 用权威任务状态行（status / stage / progress_percent / content_id）同步滞后的任务卡片。
+// 仅当 existing 为合法的 card_kind == "task" 卡片时才做投影升级，保证幂等与契约合规。
+func SyncWithTaskState(existing map[string]any, status, stage, taskID, contentID, summary, failureMsg string, progress int, retryable bool) map[string]any {
+	if existing == nil || text(existing["card_kind"]) != "task" {
+		return existing
+	}
+	tid := strings.TrimSpace(taskID)
+	if tid == "" {
+		if taskMap, ok := existing["task"].(map[string]any); ok && taskMap != nil {
+			tid = text(taskMap["task_id"])
+		}
+	}
+	if tid == "" {
+		return existing
+	}
+	cardID := text(existing["card_id"])
+	sourceKind := text(existing["source_kind"])
+	title := text(existing["title"])
+	if cardID == "" {
+		cardID = "task:" + tid
+	}
+	st := strings.ToLower(strings.TrimSpace(status))
+	switch st {
+	case "completed":
+		cid := strings.TrimSpace(contentID)
+		if cid == "" {
+			return existing
+		}
+		body := strings.TrimSpace(summary)
+		switch sourceKind {
+		case "deep_report":
+			body = "深度报告已生成，可查看完整内容。"
+		case "skin_diary":
+			body = "肌肤日记已生成，可查看完整内容。"
+		default:
+			if body == "" || strings.HasPrefix(body, "#") {
+				body = "结果已生成，可查看完整内容。"
+			}
+		}
+		if resCard, err := ResultCard(cardID, sourceKind, title, body, tid, cid, cid, ""); err == nil && resCard != nil {
+			if t, ok := resCard["task"].(map[string]any); ok && t != nil {
+				t["progress_percent"] = 100
+			}
+			if rev, ok := existing["revision"]; ok {
+				resCard["revision"] = rev
+			}
+			if norm, err := Normalize(resCard); err == nil && norm != nil {
+				return norm
+			}
+			return resCard
+		}
+	case "failed", "cancelled":
+		body := strings.TrimSpace(failureMsg)
+		if body == "" {
+			body = text(existing["body"])
+		}
+		if body == "" {
+			body = "任务未能完成，请点击重试。"
+		}
+		if taskCard, err := TaskCard(cardID, sourceKind, title, body, tid, st, 0, retryable); err == nil && taskCard != nil {
+			if rev, ok := existing["revision"]; ok {
+				taskCard["revision"] = rev
+			}
+			if norm, err := Normalize(taskCard); err == nil && norm != nil {
+				return norm
+			}
+			return taskCard
+		}
+	case "queued", "running", "progress", "active":
+		cloned, err := Normalize(existing)
+		if err != nil || cloned == nil {
+			return existing
+		}
+		taskMap, _ := cloned["task"].(map[string]any)
+		if taskMap == nil {
+			return existing
+		}
+		taskMap["status"] = "active"
+		taskMap["progress_percent"] = min(max(progress, 0), 100)
+		if s := strings.TrimSpace(stage); s != "" {
+			taskMap["stage"] = s
+		}
+		if norm, err := Normalize(cloned); err == nil && norm != nil {
+			return norm
+		}
+	}
+	return existing
+}
+
 // text 将任意值转为去除首尾空白的字符串，nil 返回空串（避免 fmt.Sprint(nil) 输出 "<nil>"）。
 func text(value any) string {
 	if value == nil {

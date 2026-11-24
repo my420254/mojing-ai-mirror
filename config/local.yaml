@@ -66,7 +66,8 @@ mojing:
   # a local one: MOJING_CENTRIFUGE_ENABLED=true, MOJING_CENTRIFUGE_API_URL and
   # MOJING_CENTRIFUGE_API_KEY.
   centrifuge:
-    enabled: false
-    apiUrl: ""
-    apiKey: "env://MOJING_CENTRIFUGE_API_KEY"
+    enabled: true
+    apiUrl: "http://127.0.0.1:8015/api"
+    apiKey: "mojing-local-centrifuge-api-key"
+    tokenHmacSecretRef: "mojing-local-centrifuge-hmac-secret"
     publishTimeoutSeconds: 3

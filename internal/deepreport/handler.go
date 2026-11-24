@@ -14,6 +14,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-resty/resty/v2"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tidwall/gjson"
 
 	"mojing-backend/internal/auth"
@@ -29,6 +30,7 @@ type Handler struct {
 	processor *upstream.Client
 	stable    *media.Stable
 	agent     *resty.Client
+	pool      *pgxpool.Pool
 	logger    *slog.Logger
 }
 
@@ -70,30 +72,47 @@ func (h *Handler) list(c *gin.Context) {
 		return
 	}
 	h.serve(c, func(ctx context.Context, userID string) (any, error) {
-		doc, err := h.get(ctx, upstream.Request{
-			Path:     "/api/deep-report/reports",
-			Query:    url.Values{"user_id": {userID}, "limit": {strconv.Itoa(q.Limit)}, "offset": {strconv.Itoa(q.Offset)}},
-			NotFound: notFound,
-		})
+		return h.listReports(ctx, userID, q.Limit, q.Offset)
+	})
+}
+
+func (h *Handler) listReports(ctx context.Context, userID string, limit, offset int) (*listModel, error) {
+	if h.pool != nil {
+		out, ok, err := h.localList(ctx, userID, limit, offset)
 		if err != nil {
 			return nil, err
 		}
-		data := payload(doc, "data")
-		items := upstream.Array(data, "reports", "list", "items")
-		out := &listModel{Reports: make([]*simple, 0, len(items)), Limit: q.Limit, Offset: q.Offset}
-		for _, item := range items {
-			s := simpleFrom(item)
-			urls := []string{s.SkinImageURL}
-			h.stable.Rewrite(ctx, userID, urls)
-			s.SkinImageURL = urls[0]
-			out.Reports = append(out.Reports, s)
-		}
-		out.Total = intOf(data, "total", "count")
-		if out.Total == 0 {
-			out.Total = len(out.Reports)
+		if !ok || out == nil {
+			return &listModel{Reports: []*simple{}, Limit: limit, Offset: offset, Total: 0}, nil
 		}
 		return out, nil
+	}
+	if !h.research.Configured() {
+		return &listModel{Reports: []*simple{}, Limit: limit, Offset: offset, Total: 0}, nil
+	}
+	doc, err := h.get(ctx, upstream.Request{
+		Path:     "/api/deep-report/reports",
+		Query:    url.Values{"user_id": {userID}, "limit": {strconv.Itoa(limit)}, "offset": {strconv.Itoa(offset)}},
+		NotFound: notFound,
 	})
+	if err != nil {
+		return nil, err
+	}
+	data := payload(doc, "data")
+	items := upstream.Array(data, "reports", "list", "items")
+	out := &listModel{Reports: make([]*simple, 0, len(items)), Limit: limit, Offset: offset}
+	for _, item := range items {
+		s := simpleFrom(item)
+		urls := []string{s.SkinImageURL}
+		h.stable.Rewrite(ctx, userID, urls)
+		s.SkinImageURL = urls[0]
+		out.Reports = append(out.Reports, s)
+	}
+	out.Total = intOf(data, "total", "count")
+	if out.Total == 0 {
+		out.Total = len(out.Reports)
+	}
+	return out, nil
 }
 
 func (h *Handler) detail(c *gin.Context) {
@@ -103,6 +122,19 @@ func (h *Handler) detail(c *gin.Context) {
 		return
 	}
 	h.serve(c, func(ctx context.Context, userID string) (any, error) {
+		if h.pool != nil {
+			d, ok, err := h.localDetail(ctx, userID, uri.ID)
+			if err != nil {
+				return nil, err
+			}
+			if !ok || d == nil {
+				return nil, httpx.NotFound(notFound)
+			}
+			return d, nil
+		}
+		if !h.research.Configured() {
+			return nil, httpx.NotFound(notFound)
+		}
 		doc, err := h.get(ctx, upstream.Request{
 			Path: "/api/deep-report/reports/{id}", PathParams: map[string]string{"id": uri.ID},
 			Query: url.Values{"user_id": {userID}}, NotFound: notFound,
@@ -114,15 +146,22 @@ func (h *Handler) detail(c *gin.Context) {
 		content := upstream.Text(report, "content", "report_markdown", "markdown_report")
 		md, refs := projectMarkdown(content)
 		page := pageDataOf(report, h.skinPage(ctx, userID, report), md != "")
+		skinImg := upstream.Text(report, "skinImageUrl", "skin_image_url", "cover_url")
+		if h.stable != nil && skinImg != "" {
+			urls := []string{skinImg}
+			h.stable.Rewrite(ctx, userID, urls)
+			skinImg = urls[0]
+		}
 		if h.stable != nil {
 			page, _ = h.stable.RewriteValue(ctx, userID, page).(map[string]any)
 		}
+		ensureOverviewSignalImage(page, skinImg)
 		return &detail{
 			ReportID: cmp.Or(upstream.Text(report, "reportId", "report_id", "task_id"), uri.ID),
 			Summary:  upstream.Text(report, "summary", "result_summary"), Content: content,
 			ReadStatus:  intOf(report, "readStatus", "read_status"),
 			CreateTime:  upstream.Text(report, "createTime", "created_at", "updated_at"),
-			HasOverview: md != "", MarkdownBody: md, References: refs, PageData: page,
+			HasOverview: md != "", MarkdownBody: md, References: refs, PageData: page, SkinImageURL: skinImg,
 		}, nil
 	})
 }
@@ -134,6 +173,19 @@ func (h *Handler) markRead(c *gin.Context) {
 		return
 	}
 	h.serve(c, func(ctx context.Context, userID string) (any, error) {
+		if h.pool != nil {
+			mr, ok, err := h.localMarkRead(ctx, userID, uri.ID)
+			if err != nil {
+				return nil, err
+			}
+			if !ok || mr == nil {
+				return nil, httpx.NotFound(notFound)
+			}
+			return mr, nil
+		}
+		if !h.research.Configured() {
+			return nil, httpx.NotFound(notFound)
+		}
 		doc, err := h.post(ctx, upstream.Request{
 			Path: "/api/deep-report/reports/{id}/read", PathParams: map[string]string{"id": uri.ID},
 			Query: url.Values{"user_id": {userID}}, NotFound: notFound,
@@ -160,6 +212,19 @@ func (h *Handler) growth(c *gin.Context) {
 	}
 	_ = c.ShouldBindQuery(&q) // limit is currently unused by HotGo's chart shape
 	h.serve(c, func(ctx context.Context, userID string) (any, error) {
+		if h.pool != nil {
+			gc, ok, err := h.localGrowth(ctx, userID, uri.ID)
+			if err != nil {
+				return nil, err
+			}
+			if !ok || gc == nil {
+				return nil, httpx.NotFound(notFound)
+			}
+			return gc, nil
+		}
+		if !h.research.Configured() {
+			return nil, httpx.NotFound(notFound)
+		}
 		doc, err := h.get(ctx, upstream.Request{
 			Path: "/api/deep-report/reports/{id}", PathParams: map[string]string{"id": uri.ID},
 			Query: url.Values{"user_id": {userID}}, NotFound: notFound,
@@ -194,6 +259,23 @@ func (h *Handler) regenerate(c *gin.Context) {
 	}
 	_ = c.ShouldBindJSON(&body)
 	h.serve(c, func(ctx context.Context, userID string) (any, error) {
+		if h.pool != nil {
+			d, ok, err := h.localDetail(ctx, userID, uri.ID)
+			if err != nil {
+				return nil, err
+			}
+			if !ok || d == nil {
+				return nil, httpx.NotFound(notFound)
+			}
+			newReportID, err := h.submitRegenerate(ctx, userID, d.ReportID, gjson.Result{}, body.FocusTags)
+			if err != nil {
+				return nil, err
+			}
+			return &regenerate{ReportID: cmp.Or(newReportID, d.ReportID), Status: "completed"}, nil
+		}
+		if !h.research.Configured() {
+			return nil, httpx.NotFound(notFound)
+		}
 		doc, err := h.get(ctx, upstream.Request{
 			Path: "/api/deep-report/reports/{id}", PathParams: map[string]string{"id": uri.ID},
 			Query: url.Values{"user_id": {userID}}, NotFound: notFound,
@@ -203,42 +285,46 @@ func (h *Handler) regenerate(c *gin.Context) {
 		}
 		report := payload(doc, "data", "report")
 		reportID := cmp.Or(upstream.Text(report, "reportId", "report_id", "task_id"), uri.ID)
-		if err := h.submitRegenerate(ctx, userID, reportID, report, body.FocusTags); err != nil {
+		newReportID, err := h.submitRegenerate(ctx, userID, reportID, report, body.FocusTags)
+		if err != nil {
 			return nil, err
 		}
-		return &regenerate{ReportID: reportID, Status: "queued"}, nil
+		return &regenerate{ReportID: cmp.Or(newReportID, reportID), Status: "completed"}, nil
 	})
 }
 
-func (h *Handler) submitRegenerate(ctx context.Context, userID, reportID string, report gjson.Result, focusTags []string) error {
+func (h *Handler) submitRegenerate(ctx context.Context, userID, _ string, report gjson.Result, focusTags []string) (string, error) {
 	if h.agent == nil {
-		return httpx.Business("MOJING_AGENT_BASE_URL_REQUIRED")
+		return "", httpx.Business("MOJING_AGENT_BASE_URL_REQUIRED")
 	}
-	msg := "请根据当前深度报告重新生成一版。"
+	topic := "综合肤质与屏障修护"
 	if len(focusTags) > 0 {
-		msg += "关注重点：" + strings.Join(focusTags, "、")
+		topic = "重点关注：" + strings.Join(focusTags, "、")
 	}
-	session := cmp.Or(upstream.Text(report, "sessionId", "session_id"), reportID)
-	payload := map[string]any{
-		"message_type": "user_message", "source": "app", "tenant_key": userID,
-		"session_id": session, "origin_session_id": session, "message": msg, "report_id": reportID,
-		"delivery": map[string]any{"mode": "sse", "format": "mojing"},
-		"metadata": map[string]any{
-			"action": "deep_report_regenerate", "focusTags": focusTags,
-			"content_id": upstream.Text(report, "contentId", "content_id"),
-		},
-	}
-	resp, err := h.agent.R().SetContext(ctx).SetBody(payload).Post("/agent/ingress")
+	sourceImg := upstream.Text(report, "skinImageUrl", "skin_image_url")
+	reqCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	resp, err := h.agent.R().SetContext(reqCtx).SetBody(map[string]any{
+		"user_id":          userID,
+		"topic":            topic,
+		"source_image_url": sourceImg,
+	}).Post("/internal/deep-report/regenerate")
 	if err != nil {
-		if h.logger != nil {
-			h.logger.WarnContext(ctx, "agent regenerate unreachable", "err", err)
-		}
-		return httpx.Business("MOJING_AGENT_REQUEST_FAILED")
+		return "", httpx.Business("深度报告生成超时或失败，请稍后重试")
 	}
+	body := gjson.ParseBytes(resp.Body())
 	if resp.IsError() {
-		return httpx.Business("MOJING_AGENT_BAD_STATUS")
+		msg := strings.TrimSpace(upstream.Text(body, "msg"))
+		if msg == "" {
+			msg = "深度报告生成失败，请稍后重试"
+		}
+		return "", httpx.Business(msg)
 	}
-	return nil
+	newID := strings.TrimSpace(upstream.Text(body, "reportId", "report_id"))
+	if newID == "" {
+		return "", httpx.Business("深度报告生成失败，请稍后重试")
+	}
+	return newID, nil
 }
 
 func (h *Handler) skinPage(ctx context.Context, userID string, report gjson.Result) gjson.Result {
@@ -289,7 +375,7 @@ func (h *Handler) post(ctx context.Context, req upstream.Request) (gjson.Result,
 }
 
 func (h *Handler) serve(c *gin.Context, fetch func(context.Context, string) (any, error)) {
-	if !h.research.Configured() {
+	if h.pool == nil && !h.research.Configured() {
 		httpx.AppJSON(c, nil, h.research.NotConfigured())
 		return
 	}

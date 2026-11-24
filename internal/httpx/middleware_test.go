@@ -125,4 +125,48 @@ func TestDependencyFailureIsUnavailable(t *testing.T) {
 	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "POSTGRES_UNAVAILABLE") {
 		t.Fatalf("health = %d %s", rec.Code, rec.Body.String())
 	}
+
+	// health(Deps{}) with nil DB and nil Redis must not panic and should report not_configured.
+	nilEngine := gin.New()
+	nilEngine.GET("/health", health(Deps{}))
+	nilRec := httptest.NewRecorder()
+	nilEngine.ServeHTTP(nilRec, httptest.NewRequest(http.MethodGet, "/health", nil))
+	if nilRec.Code != http.StatusOK || !strings.Contains(nilRec.Body.String(), `"postgres":"not_configured"`) {
+		t.Fatalf("nil deps health = %d %s", nilRec.Code, nilRec.Body.String())
+	}
+}
+
+func TestIsLongLivedRequestExemptions(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	exemptPaths := []string{
+		"/connection/websocket",
+		"/agent/forward",
+		"/agent/ingress",
+		"/api/mojing/media/assets/upload",
+		"/api/mojing/personal-docs/upload",
+		"/api/mojing/skincare-cabinet/recognize",
+		"/api/mojing/deep-reports/dr-123/regenerate",
+		"/api/mojing/chat/sessions/s-1/send",
+	}
+	for _, p := range exemptPaths {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(http.MethodPost, p, nil)
+		if !isLongLivedRequest(c) {
+			t.Fatalf("expected %s to be exempt from short timeout", p)
+		}
+	}
+	shortPaths := []string{
+		"/api/mojing/skincare-cabinet/products",
+		"/api/mojing/deep-reports/dr-123",
+		"/api/mojing/chat/sessions/s-1/history",
+	}
+	for _, p := range shortPaths {
+		rec := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(rec)
+		c.Request = httptest.NewRequest(http.MethodGet, p, nil)
+		if isLongLivedRequest(c) {
+			t.Fatalf("expected %s NOT to be exempt from short timeout", p)
+		}
+	}
 }

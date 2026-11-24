@@ -89,7 +89,7 @@ func TestMalformedEventsGoToDLQ(t *testing.T) {
 	}
 }
 
-func TestPostgresOwnersRejectsMismatchedSession(t *testing.T) {
+func TestPostgresOwnersRejectsMismatchedSessionAndNilDB(t *testing.T) {
 	owner, err := PostgresOwners{}.CurrentOwner(context.Background(), "dev-1", "main:dev-2")
 	if err != nil || owner != nil {
 		t.Fatalf("owner=%v err=%v", owner, err)
@@ -97,5 +97,13 @@ func TestPostgresOwnersRejectsMismatchedSession(t *testing.T) {
 	owner, err = PostgresOwners{}.CurrentOwner(context.Background(), "", "chat:abc")
 	if err != nil || owner != nil {
 		t.Fatalf("owner=%v err=%v", owner, err)
+	}
+	if _, err := (PostgresOwners{}).CurrentOwner(context.Background(), "dev-1", "main:dev-1"); err == nil {
+		t.Fatal("expected explicit error when PostgresOwners.DB is nil")
+	}
+	// Worker with nil Logger must not panic when dropping unowned or stale events.
+	wNilLogger := &Worker{Owners: &owners{owner: nil}, Publisher: &push.LogPublisher{}}
+	if err := wNilLogger.Handle(context.Background(), kafka.Message{Value: []byte(`{"msg_id":"m","event_type":"hardware_dialogue.changed","session_id":"main:dev-1","user_id":"u1"}`)}); err != nil {
+		t.Fatalf("nil Logger Handle failed: %v", err)
 	}
 }

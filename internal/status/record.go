@@ -6,6 +6,7 @@ package status
 import (
 	"encoding/json"
 	"fmt"
+	"mojing-backend/internal/dbutil"
 	"strings"
 
 	"mojing-backend/internal/card"
@@ -182,8 +183,8 @@ func ParseRecord(body []byte, eventPrefix, brokerMessageID string) (Record, erro
 		EventType:        env.EventType,
 		UserID:           env.UserID,
 		SessionID:        env.SessionID,
-		MessageID:        firstNonEmpty(p.MessageID, env.MessageID),
-		TaskID:           firstNonEmpty(p.TaskID, env.TaskID),
+		MessageID:        dbutil.FirstText(p.MessageID, env.MessageID),
+		TaskID:           dbutil.FirstText(p.TaskID, env.TaskID),
 		ExternalTaskID:   p.ExternalTaskID,
 		Status:           p.Status,
 		Stage:            p.Stage,
@@ -233,15 +234,5 @@ func isTerminal(status string) bool {
 
 // occurredAt 按状态语义优先级选取最准确的时间戳。
 func occurredAt(r Record) string {
-	return firstNonEmpty(r.UpdatedAt, r.CompletedAt, r.FailedAt, r.CancelledAt, r.AcceptedAt, r.Timestamp)
-}
-
-// firstNonEmpty 返回首个非空白字符串。
-func firstNonEmpty(values ...string) string {
-	for _, v := range values {
-		if strings.TrimSpace(v) != "" {
-			return v
-		}
-	}
-	return ""
+	return dbutil.FirstText(r.UpdatedAt, r.CompletedAt, r.FailedAt, r.CancelledAt, r.AcceptedAt, r.Timestamp)
 }

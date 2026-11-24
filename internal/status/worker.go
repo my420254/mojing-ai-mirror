@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"mojing-backend/internal/dbutil"
 	"strings"
 	"time"
 
@@ -214,7 +215,7 @@ func meta(message kafka.Message) (eventType, taskID string) {
 		} `json:"payload"`
 	}
 	if json.Unmarshal(message.Value, &env) == nil {
-		eventType, taskID = env.EventType, firstNonEmpty(env.TaskID, env.Payload.TaskID)
+		eventType, taskID = env.EventType, dbutil.FirstText(env.TaskID, env.Payload.TaskID)
 	}
 	if v := mq.Header(message, "event_type"); v != "" {
 		eventType = v

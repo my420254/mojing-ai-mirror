@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cenkalti/backoff/v4"
 	"github.com/segmentio/kafka-go"
 	"github.com/segmentio/kafka-go/sasl"
 	"github.com/segmentio/kafka-go/sasl/plain"
@@ -282,8 +283,12 @@ func (c *Consumer) Run(ctx context.Context) error {
 			return err
 		}
 	}
-	// 初始退避间隔 1 秒，每次连续失败翻倍，上限 30 秒。
-	delay := time.Second
+	// 使用 cenkalti/backoff 指数退避（带随机抖动），初始 1s，上限 30s，避免集群重启时惊群重连。
+	bo := backoff.NewExponentialBackOff()
+	bo.InitialInterval = time.Second
+	bo.MaxInterval = 30 * time.Second
+	bo.MaxElapsedTime = 0
+	bo.Reset()
 	for ctx.Err() == nil {
 		reader := newReader(c.Config)
 		var err error
@@ -301,9 +306,9 @@ func (c *Consumer) Run(ctx context.Context) error {
 				}
 				consumedMessages.WithLabelValues(topic, group, result).Inc()
 			}
-			// 只要有一条消息完整走通（成功或进 DLQ 并完成提交），立即重置退避间隔为 1 秒。
+			// 只要有一条消息完整走通（成功或进 DLQ 并完成提交），立即重置退避间隔。
 			if err == nil {
-				delay = time.Second
+				bo.Reset()
 			}
 		}
 		// 发生任何错误（Fetch/Handle+DLQ/Commit 失败）后立即关闭当前 Reader，防止后续误提交跳过失败位点。
@@ -311,6 +316,7 @@ func (c *Consumer) Run(ctx context.Context) error {
 		if ctx.Err() != nil {
 			break
 		}
+		delay := bo.NextBackOff()
 		// 记录一次 Reader 重建指标并打印错误日志，等待退避后重新从上次提交位点消费。
 		readerRebuilds.WithLabelValues(topic, group).Inc()
 		// c.Logger already carries topic and group.
@@ -319,7 +325,6 @@ func (c *Consumer) Run(ctx context.Context) error {
 		case <-ctx.Done():
 		case <-time.After(delay):
 		}
-		delay = min(delay*2, 30*time.Second)
 	}
 	return nil
 }

@@ -94,7 +94,17 @@ func (s *Service) model(r record) taskModel {
 		m.Message = failure
 	}
 	if !dismissed {
-		m.Card = storedCard(r.CardJSON)
+		m.Card = card.SyncWithTaskState(
+			storedCard(r.CardJSON),
+			r.Status,
+			r.Stage,
+			r.TaskID,
+			r.ContentID,
+			r.ResultSummary,
+			r.FailureMessage,
+			r.ProgressPercent,
+			r.Retryable,
+		)
 	}
 	return m
 }

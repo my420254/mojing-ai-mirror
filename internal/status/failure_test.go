@@ -229,9 +229,17 @@ func TestShadowProjectsFailureAsReceivedWithoutActing(t *testing.T) {
 		t.Fatalf("shadow probed the service or produced: %v", err)
 	}
 	fails.stuck = []stuckTask{{TaskID: "task-7", UserID: "u-1"}}
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	w.ScanStuck(ctx)
+	// Live non-canceled context must still return immediately in passive shadow mode without publishing stuck timeouts.
+	done := make(chan struct{})
+	go func() {
+		w.ScanStuck(context.Background())
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("shadow ScanStuck did not return immediately on live context")
+	}
 }
 
 var timeoutEvent = strings.Replace(failedEvent, `"error_code":"UPSTREAM"`, `"error_code":"DEEP_RESEARCH_TIMEOUT"`, 1)

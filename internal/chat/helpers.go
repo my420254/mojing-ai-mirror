@@ -4,13 +4,9 @@
 package chat
 
 import (
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"strings"
-	"time"
-
-	"github.com/google/uuid"
 
 	"mojing-backend/internal/dbutil"
 )
@@ -21,35 +17,15 @@ func hashShort(value string) string {
 	return hex.EncodeToString(sum[:])[:12]
 }
 
-// randomToken 使用密码学安全随机数生成器生成 48 位十六进制随机串；极端熵源异常时回退到 UUIDv4。
-func randomToken() string {
-	buf := make([]byte, 24)
-	if _, err := rand.Read(buf); err != nil {
-		return strings.ReplaceAll(uuid.NewString(), "-", "")
-	}
-	return hex.EncodeToString(buf)
-}
+// randomToken 生成 24 字节（48 位 hex）高熵令牌。
+func randomToken() string { return dbutil.RandomHexToken(24) }
 
 var (
-	nullText  = dbutil.NullText
-	firstText = dbutil.FirstText
+	nullText   = dbutil.NullText
+	firstText  = dbutil.FirstText
+	isoTime    = dbutil.ISOTime
+	isoTimePtr = dbutil.ISOTimePtr
 )
-
-// isoTime 将 time.Time 统一转为 UTC RFC3339Nano 字符串；零值时间返回 nil（序列化为 JSON null）。
-func isoTime(t time.Time) any {
-	if t.IsZero() {
-		return nil
-	}
-	return t.UTC().Format(time.RFC3339Nano)
-}
-
-// isoTimePtr 将 *time.Time 安全转换为 UTC RFC3339Nano 字符串；空指针或零值返回 nil。
-func isoTimePtr(t *time.Time) any {
-	if t == nil || t.IsZero() {
-		return nil
-	}
-	return t.UTC().Format(time.RFC3339Nano)
-}
 
 // sessionTypeCode 将字符串会话类型映射为小程序前端兼容的整数枚举：
 // 0=app_chat, 1=hardware_dialogue, 2=deep_report, 3=skin_diary。

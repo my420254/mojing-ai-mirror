@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"strconv"
 	"strings"
 
@@ -19,8 +20,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"mojing-backend/internal/dbutil"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"mojing-backend/internal/dbutil"
 
 	"mojing-backend/internal/auth"
 	"mojing-backend/internal/config"
@@ -166,13 +167,15 @@ func (h *Handler) publishFirmwareRelease(c *gin.Context) {
 	releaseID, _ := release["release_id"].(string)
 	after, _ := json.Marshal(release)
 	// 记录厂商固件发布审计日志（actor_admin_id 标记为 vendor-token:<id> 便于溯源）。
-	_, _ = h.db.Exec(c.Request.Context(), `
+	if _, auditErr := h.db.Exec(c.Request.Context(), `
 		insert into backend.admin_operation_audits
 		  (id, actor_admin_id, action, target_type, target_id, reason, before_summary, after_summary, trace_id)
 		values ($1,$2,'firmware.release.publish.vendor','firmware_release',$3,$4,'{}'::jsonb,$5::jsonb,$6)`,
 		uuid.NewString(), "vendor-token:"+token.id, releaseID,
 		firstText(c.PostForm("reason"), "vendor firmware upload"),
-		after, nullText(platform.TraceID(c.Request.Context())))
+		after, nullText(platform.TraceID(c.Request.Context()))); auditErr != nil {
+		slog.WarnContext(c.Request.Context(), "vendor firmware publish audit failed", "release_id", releaseID, "err", auditErr)
+	}
 	httpx.JSON(c, release, nil)
 }
 
@@ -310,11 +313,13 @@ func (h *Handler) startDeviceOTA(c *gin.Context) {
 	}
 	after, _ := json.Marshal(result)
 	// 记录厂商定点 OTA 触发审计日志。
-	_, _ = h.db.Exec(c.Request.Context(), `
+	if _, auditErr := h.db.Exec(c.Request.Context(), `
 		insert into backend.admin_operation_audits
 		  (id, actor_admin_id, action, target_type, target_id, reason, before_summary, after_summary, trace_id)
 		values ($1,$2,'firmware.ota.vendor','device',$3,$4,'{}'::jsonb,$5::jsonb,$6)`,
-		uuid.NewString(), "vendor-token:"+token.id, deviceID, firstText(body.Reason, "vendor test OTA"), after, nullText(traceID))
+		uuid.NewString(), "vendor-token:"+token.id, deviceID, firstText(body.Reason, "vendor test OTA"), after, nullText(traceID)); auditErr != nil {
+		slog.WarnContext(c.Request.Context(), "vendor OTA audit failed", "device_id", deviceID, "err", auditErr)
+	}
 	httpx.JSON(c, result, nil)
 }
 
@@ -344,8 +349,10 @@ func (h *Handler) authorize(c *gin.Context) (*tokenContext, error) {
 	if err != nil {
 		return nil, err
 	}
-	// 异步无关的轻量级活跃时间更新，更新失败不阻断正常业务请求。
-	_, _ = h.db.Exec(c.Request.Context(), `update backend.vendor_test_tokens set last_used_at=now(), updated_at=now() where id=$1`, id)
+	// 轻量级活跃时间更新，更新失败记录告警但不阻断正常业务请求。
+	if _, useErr := h.db.Exec(c.Request.Context(), `update backend.vendor_test_tokens set last_used_at=now(), updated_at=now() where id=$1`, id); useErr != nil {
+		slog.WarnContext(c.Request.Context(), "vendor_test_tokens last_used_at update failed", "token_id", id, "err", useErr)
+	}
 	return &tokenContext{id: id, name: name}, nil
 }
 

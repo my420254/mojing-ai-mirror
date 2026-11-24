@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"mojing-backend/internal/auth"
+	"mojing-backend/internal/dbutil"
 	"mojing-backend/internal/device"
 	"mojing-backend/internal/httpx"
 )
@@ -131,10 +132,4 @@ func (h *Handler) licenseStatus(ctx context.Context, deviceID, provider string) 
 	}, nil
 }
 
-// isoTime 将可空 *time.Time 格式化为 UTC RFC3339Nano 字符串；为 nil 或零值时返回 JSON null。
-func isoTime(t *time.Time) any {
-	if t == nil || t.IsZero() {
-		return nil
-	}
-	return t.UTC().Format(time.RFC3339Nano)
-}
+var isoTime = dbutil.ISOTimePtr

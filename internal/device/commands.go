@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"mojing-backend/internal/auth"
+	"mojing-backend/internal/dbutil"
 	"mojing-backend/internal/httpx"
 )
 
@@ -465,10 +466,4 @@ func numericOK(data map[string]any, key string) bool {
 	return ok
 }
 
-func stringField(data map[string]any, key string) string {
-	if data == nil {
-		return ""
-	}
-	s, _ := data[key].(string)
-	return s
-}
+var stringField = dbutil.StringField

@@ -84,14 +84,14 @@ sequenceDiagram
 
 ## 5. 核心函数与方法逐一剖析
 
-1. **`NewEngine(d Deps)`** ([router.go](file:///home/yang/mojing/mojing-backend/internal/httpx/router.go#L54-L75))
-   - 开启 `engine.ContextWithFallback = true` 并调用 `SetTrustedProxies(nil)` 防止伪造 `X-Forwarded-For`。
-   - 包级单例 `httpMetrics` 防止单测重复创建 Engine 时触发 Prometheus Collector 重复注册 panic，并按路由模板（`c.FullPath()`）打点避免路径参数（如 UUID）导致高基数爆炸。
+1. **`NewEngine(d Deps)`** ([router.go](file:///home/yang/mojing/mojing-backend/internal/httpx/router.go#L72-L97))
+   - 开启 `engine.ContextWithFallback = true` 并调用 `SetTrustedProxies(trustedProxyCIDRs())`（默认信任回环与内网 CIDR，支持 `MOJING_TRUSTED_PROXIES` 覆盖）。
+   - 同时挂载 `/healthz`（存活探针）、`/readyz` 与 `/health`（深度就绪探针）和 `/metrics` Prometheus 端点；`httpMetrics` 包级单例按路由模板打点避免高基数爆炸。
 2. **`AppJSON(c, data, err)`** ([app.go](file:///home/yang/mojing/mojing-backend/internal/httpx/app.go#L84-L133))
    - 在返回失败前通过 `appResponses` 指标记录 `(route, code)`：因为小程序接口恒返 HTTP 200，必须依靠该业务码指标而非 HTTP 5xx 来监控接口失败率。
    - 遇到未归类 `INTERNAL_ERROR` 时抹除原始报错细节，仅输出 `concealedMessage` 到响应体，同时把真实 `err` 写入结构化日志。
-3. **`health(d Deps)`** ([router.go](file:///home/yang/mojing/mojing-backend/internal/httpx/router.go#L79-L94))
-   - 依次对 Postgres 与 Redis 执行 `Ping(ctx)`，任一失败即返回 `503 Service Unavailable`。
+3. **`health(d Deps)`** ([router.go](file:///home/yang/mojing/mojing-backend/internal/httpx/router.go#L107-L130))
+   - 带 3 秒超时的探活处理器：对非 nil 的 `d.DB` 与 `d.Redis` 执行 `Ping`，未配置依赖上报 `"not_configured"`，任一探测失败返回 `503 Service Unavailable`。
 
 ---
 

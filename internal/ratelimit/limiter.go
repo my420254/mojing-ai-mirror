@@ -12,7 +12,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -185,7 +184,9 @@ func (l *Limiter) Clear(ctx context.Context, key string) {
 	}
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 	defer cancel()
-	_ = l.rdb.Del(rctx, l.prefix+":"+key).Err()
+	if err := l.rdb.Del(rctx, l.prefix+":"+key).Err(); err != nil {
+		slog.WarnContext(ctx, "ratelimit clear failed", "key", key, "err", err)
+	}
 }
 
 // Middleware enforces a Redis Lua sliding window rate limit on a Gin route group.
@@ -236,6 +237,3 @@ func toInt64(v any) int64 {
 		return 0
 	}
 }
-
-// 编译期保留 net/http 导入引用（与标准 HTTP 429 语义对齐）。
-var _ = http.StatusTooManyRequests

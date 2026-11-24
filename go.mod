@@ -5,6 +5,7 @@ go 1.24.4
 require (
 	github.com/IBM/pgxpoolprometheus v1.1.1
 	github.com/bsm/redislock v0.9.4
+	github.com/cenkalti/backoff/v4 v4.3.0
 	github.com/eclipse/paho.mqtt.golang v1.5.1
 	github.com/gin-contrib/cors v1.7.2
 	github.com/gin-contrib/requestid v1.0.4

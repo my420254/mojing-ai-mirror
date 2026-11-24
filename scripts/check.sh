@@ -1,7 +1,7 @@
 #!/bin/bash
 # The pre-commit / CI gate. It never rewrites files: it fails instead.
 #   scripts/check.sh          format, go.mod, vet, unit tests
-#   scripts/check.sh --all    plus Postgres/Kafka integration and the HotGo contract replay
+#   scripts/check.sh --all    plus Postgres/Kafka integration suite
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export GOTOOLCHAIN=local GOPROXY=${GOPROXY:-https://goproxy.cn,direct}
@@ -12,7 +12,7 @@ if [ -n "$unformatted" ]; then
 fi
 go mod tidy -diff || { echo "go.mod/go.sum are not tidy: run go mod tidy"; exit 1; }
 go vet ./...
-for f in scripts/*.sh scripts/contract/*.sh; do bash -n "$f"; done
+for f in scripts/*.sh; do bash -n "$f"; done
 go test -count=1 ./...
 if [ "${1:-}" = "--all" ]; then
   bash scripts/test_integration.sh

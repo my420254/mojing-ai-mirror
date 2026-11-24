@@ -6,13 +6,11 @@ package device
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
+	"log/slog"
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -23,15 +21,8 @@ import (
 // defaultPairingSessionTTLSeconds 定义配网会话默认有效时长（30 分钟，单位：秒）。
 const defaultPairingSessionTTLSeconds = 30 * 60
 
-// randomToken 生成 24 字节密码学安全随机数并编码为 48 位小写十六进制字符串。
-// 若底层系统熵源异常退化，回退使用去掉连字符的 UUID v4（32 位十六进制），保证永不阻塞或返回空串。
-func randomToken() string {
-	buf := make([]byte, 24)
-	if _, err := rand.Read(buf); err != nil {
-		return strings.ReplaceAll(uuid.NewString(), "-", "")
-	}
-	return hex.EncodeToString(buf)
-}
+// randomToken 生成 24 字节密码学安全随机 hex 串（48 位）。
+func randomToken() string { return dbutil.RandomHexToken(24) }
 
 // bindSource 将认证上下文中的客户端平台标识归一化为绑定/指令来源枚举（"miniapp" 或 "app"）。
 func bindSource(platform string) string {
@@ -80,49 +71,6 @@ func (h *Handler) ensureUserHasPhone(ctx context.Context, userID string) error {
 	return nil
 }
 
-// refreshUserDeviceSummary 非事务版本：重算并刷新 backend.users 表中的设备绑定反范式汇总字段。
-// 使用 CTE 一次查询聚合活跃绑定数量、主设备信息以及 bound_devices_snapshot JSONB 快照，避免 N+1 查询。
-func (h *Handler) refreshUserDeviceSummary(ctx context.Context, userID string) error {
-	_, err := h.pool.Exec(ctx, `
-		with active as (
-		  select b.*, d.device_code, d.device_type, d.display_name, d.lifecycle_status, d.current_firmware_version
-		  from backend.user_device_bindings b
-		  join backend.devices d on d.id = b.device_id and d.deleted = false
-		  where b.user_id = $1 and b.status = 'active' and b.deleted = false
-		), primary_device as (
-		  select * from active order by is_primary desc, bound_at desc limit 1
-		), summary as (
-		  select count(*)::int as bound_count,
-		         coalesce(jsonb_agg(jsonb_build_object(
-		           'device_id', device_id,
-		           'device_code', device_code,
-		           'display_name', display_name,
-		           'device_type', device_type,
-		           'lifecycle_status', lifecycle_status,
-		           'is_primary', is_primary,
-		           'bound_at', bound_at
-		         ) order by is_primary desc, bound_at desc), '[]'::jsonb) as snapshot
-		  from active
-		)
-		update backend.users u
-		set has_bound_device = summary.bound_count > 0,
-		    bound_device_count = summary.bound_count,
-		    primary_device_id = p.device_id,
-		    primary_device_code = p.device_code,
-		    primary_device_name = p.display_name,
-		    primary_device_type = p.device_type,
-		    primary_device_lifecycle_status = p.lifecycle_status,
-		    primary_device_firmware_version = p.current_firmware_version,
-		    primary_device_bound_at = p.bound_at,
-		    bound_devices_snapshot = summary.snapshot,
-		    updated_at = now()
-		from summary
-		left join primary_device p on true
-		where u.id = $1
-	`, userID)
-	return err
-}
-
 // lockPairingDevice 在当前事务内基于设备物理标识（优先 device_sn，回退 id）获取 PostgreSQL 事务级咨询锁。
 // 用于串行化同一台设备并发的激活（activateDevice）与用户绑定（bindDevice）事务，
 // 事务提交或回滚时锁会自动释放，从根源上杜绝设备被并发激活/抢绑的竞态条件。
@@ -165,7 +113,9 @@ func acquireAdvisoryLock(ctx context.Context, pool *pgxpool.Pool, key string) (f
 	return func() {
 		unlockCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		_, _ = conn.Exec(unlockCtx, `select pg_advisory_unlock(hashtextextended($1, 0))`, key)
+		if _, unlockErr := conn.Exec(unlockCtx, `select pg_advisory_unlock(hashtextextended($1, 0))`, key); unlockErr != nil {
+			slog.WarnContext(unlockCtx, "pg_advisory_unlock failed", "key", key, "err", unlockErr)
+		}
 		conn.Release()
 	}, nil
 }

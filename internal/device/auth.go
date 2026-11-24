@@ -10,7 +10,7 @@ package device
 import (
 	"context"
 	"errors"
-	"strings"
+	"log/slog"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -30,20 +30,6 @@ type DeviceAuth struct {
 type RequestMeta struct {
 	Authorization string // HTTP Authorization 请求头原文（预期格式为 "Bearer <token>"）
 	TraceID       string // HTTP X-Trace-Id 链路追踪 ID
-}
-
-// bearerDeviceToken 从 Authorization 请求头中严格提取 Bearer 令牌。
-// 若请求头为空或未包含 "Bearer " 前缀（TrimPrefix 后未发生变化）则返回 ""。
-func bearerDeviceToken(authorization string) string {
-	header := strings.TrimSpace(authorization)
-	if header == "" {
-		return ""
-	}
-	token := strings.TrimSpace(strings.TrimPrefix(header, "Bearer "))
-	if token == header {
-		return ""
-	}
-	return token
 }
 
 // AuthenticateDevice 执行完整的硬件端 Bearer Token 鉴权流程。
@@ -66,7 +52,7 @@ func bearerDeviceToken(authorization string) string {
 //   - *DeviceAuth: 鉴权成功后的可信设备上下文。
 //   - error: 401 鉴权失败错误或底层数据库异常。
 func (h *Handler) AuthenticateDevice(ctx context.Context, req map[string]any, meta RequestMeta) (*DeviceAuth, error) {
-	token := bearerDeviceToken(meta.Authorization)
+	token := httpx.BearerToken(meta.Authorization)
 	if token == "" {
 		return nil, httpx.NotAuthorized("DEVICE_TOKEN_REQUIRED")
 	}
@@ -106,12 +92,14 @@ func (h *Handler) AuthenticateDevice(ctx context.Context, req map[string]any, me
 	if bodyDeviceCode := reqString(req, "device_code"); bodyDeviceCode != "" && bodyDeviceCode != deviceCode {
 		return nil, httpx.NotAuthorized("DEVICE_AUTH_DEVICE_MISMATCH")
 	}
-	// 刷新最近使用时间（旁路更新，忽略非致命写错误）。
-	_, _ = h.pool.Exec(ctx, `
+	// 刷新最近使用时间（旁路更新，记录非致命写错误日志）。
+	if _, err := h.pool.Exec(ctx, `
 		update backend.device_tokens
 		set last_used_at = now(), updated_at = now()
 		where id = $1
-	`, tokenID)
+	`, tokenID); err != nil {
+		slog.WarnContext(ctx, "device_tokens last_used_at update failed", "token_id", tokenID, "err", err)
+	}
 	return &DeviceAuth{TokenID: tokenID, DeviceID: deviceID, DeviceCode: deviceCode}, nil
 }
 

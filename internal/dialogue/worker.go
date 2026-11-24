@@ -95,6 +95,9 @@ func (p PostgresOwners) CurrentOwner(ctx context.Context, deviceID, sessionID st
 	if deviceID == "" || sessionID != "main:"+deviceID {
 		return nil, nil
 	}
+	if p.DB == nil {
+		return nil, errors.New("dialogue owner resolver DB is nil")
+	}
 	var o Owner
 	err := p.DB.QueryRow(ctx, `
 select b.device_id::text, b.user_id::text, b.id::text
@@ -152,7 +155,7 @@ func (w *Worker) Handle(ctx context.Context, message kafka.Message) error {
 	}
 	// 设备已解绑或会话不是设备主会话：安全丢弃并允许提交 offset。
 	if owner == nil {
-		w.Logger.WarnContext(ctx, "hardware dialogue ignored: no active device owner",
+		w.warn(ctx, "hardware dialogue ignored: no active device owner",
 			"event_type", eventType, "event_user", eventUserID, "device", env.Payload.DeviceID, "session", sessionID)
 		return nil
 	}
@@ -162,7 +165,7 @@ func (w *Worker) Handle(ctx context.Context, message kafka.Message) error {
 	eventOwner := first(env.OwnerUserID, env.Payload.OwnerUserID, eventUserID)
 	eventBinding := first(env.BindingID, env.Payload.BindingID)
 	if eventOwner != owner.UserID || (eventBinding != "" && eventBinding != owner.BindingID) {
-		w.Logger.WarnContext(ctx, "hardware dialogue ignored: stale ownership",
+		w.warn(ctx, "hardware dialogue ignored: stale ownership",
 			"event_type", eventType, "event_owner", eventOwner, "event_binding", eventBinding,
 			"current_owner", owner.UserID, "current_binding", owner.BindingID)
 		return nil
@@ -220,4 +223,10 @@ func first(values ...string) string {
 		}
 	}
 	return ""
+}
+
+func (w *Worker) warn(ctx context.Context, msg string, args ...any) {
+	if w.Logger != nil {
+		w.Logger.WarnContext(ctx, msg, args...)
+	}
 }

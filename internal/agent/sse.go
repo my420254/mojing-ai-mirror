@@ -122,7 +122,7 @@ func (c *sseCollector) consumeBlock(block string, terminated bool) error {
 		return c.writeBlock("data: "+string(encoded), true)
 	}
 
-	// 分支 2：解析常规 Mojing SSE 事件（card / chunk 等）。
+	// 分支 2：解析常规 Mojing SSE 事件（card / chunk 等），仅反序列化一次 JSON。
 	var payload struct {
 		Type string `json:"type"`
 		Node string `json:"node"`
@@ -132,41 +132,43 @@ func (c *sseCollector) consumeBlock(block string, terminated bool) error {
 			Card   map[string]any `json:"card"`
 		} `json:"data"`
 	}
-	// 当事件类型为 card 且包含有效卡片数据时，更新最新 Card 并在 Cards 切片中按 card_id 去重/更新。
-	if json.Unmarshal([]byte(data), &payload) == nil && payload.Type == "card" && payload.Data.Card != nil {
-		c.Card = payload.Data.Card
-		cardID, _ := payload.Data.Card["card_id"].(string)
-		replaced := false
-		if cardID != "" {
-			for i, existing := range c.Cards {
-				if existing["card_id"] == cardID {
-					c.Cards[i] = payload.Data.Card
-					replaced = true
-					break
+	if json.Unmarshal([]byte(data), &payload) == nil {
+		switch payload.Type {
+		case "card":
+			if payload.Data.Card != nil {
+				c.Card = payload.Data.Card
+				cardID, _ := payload.Data.Card["card_id"].(string)
+				replaced := false
+				if cardID != "" {
+					for i, existing := range c.Cards {
+						if existing["card_id"] == cardID {
+							c.Cards[i] = payload.Data.Card
+							replaced = true
+							break
+						}
+					}
+				}
+				if !replaced {
+					c.Cards = append(c.Cards, payload.Data.Card)
 				}
 			}
-		}
-		if !replaced {
-			c.Cards = append(c.Cards, payload.Data.Card)
-		}
-	}
-	// 当事件类型为 chunk 时，累积文本并检测首字快答模型到主回复模型的切换边界。
-	if json.Unmarshal([]byte(data), &payload) == nil && payload.Type == "chunk" {
-		source := strings.TrimSpace(payload.Data.Source)
-		// 若上一阶段是首字模型（first_token_llm），而当前非空 chunk 来自其他模型，
-		// 则插入 "[BREAK]" 分段标记并同步向前端发送一个虚拟 segment_boundary SSE 事件，便于 UI 分气泡展示。
-		if c.lastSource == "first_token_llm" && source != "" && source != "first_token_llm" && payload.Data.Text != "" {
-			c.text.WriteString("[BREAK]")
-			if c.write != nil {
-				boundary := []byte("data: {\"type\":\"chunk\",\"node\":\"segment_boundary\",\"data\":{\"text\":\"[BREAK]\",\"source\":\"hotgo\"}}\n\n")
-				if err := c.write(boundary); err != nil {
-					return err
+		case "chunk":
+			source := strings.TrimSpace(payload.Data.Source)
+			// 若上一阶段是首字模型（first_token_llm），而当前非空 chunk 来自其他模型，
+			// 则插入 "[BREAK]" 分段标记并同步向前端发送一个虚拟 segment_boundary SSE 事件，便于 UI 分气泡展示。
+			if c.lastSource == "first_token_llm" && source != "" && source != "first_token_llm" && payload.Data.Text != "" {
+				c.text.WriteString("[BREAK]")
+				if c.write != nil {
+					boundary := []byte("data: {\"type\":\"chunk\",\"node\":\"segment_boundary\",\"data\":{\"text\":\"[BREAK]\",\"source\":\"hotgo\"}}\n\n")
+					if err := c.write(boundary); err != nil {
+						return err
+					}
 				}
 			}
-		}
-		c.text.WriteString(payload.Data.Text)
-		if source != "" {
-			c.lastSource = source
+			c.text.WriteString(payload.Data.Text)
+			if source != "" {
+				c.lastSource = source
+			}
 		}
 	}
 	// 默认将原始事件块原封不动透传写入下游。

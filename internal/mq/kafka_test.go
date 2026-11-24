@@ -158,6 +158,12 @@ func TestRunRebuildsReaderInsteadOfSkippingAFailedOffset(t *testing.T) {
 			return r
 		},
 	}
+	beforeMsgs := map[string]float64{}
+	for _, result := range []string{resultOK, resultError, resultDLQ} {
+		beforeMsgs[result] = testutil.ToFloat64(consumedMessages.WithLabelValues("t-rebuild", "g-rebuild", result))
+	}
+	beforeRebuilds := testutil.ToFloat64(readerRebuilds.WithLabelValues("t-rebuild", "g-rebuild"))
+
 	done := make(chan struct{})
 	go func() { _ = consumer.Run(ctx); close(done) }()
 	select {
@@ -173,12 +179,12 @@ func TestRunRebuildsReaderInsteadOfSkippingAFailedOffset(t *testing.T) {
 	}
 
 	for result, want := range map[string]float64{resultOK: 2, resultError: 1, resultDLQ: 0} {
-		if got := testutil.ToFloat64(consumedMessages.WithLabelValues("t-rebuild", "g-rebuild", result)); got != want {
-			t.Errorf("messages{result=%s} = %v, want %v", result, got, want)
+		if got := testutil.ToFloat64(consumedMessages.WithLabelValues("t-rebuild", "g-rebuild", result)) - beforeMsgs[result]; got != want {
+			t.Errorf("messages{result=%s} delta = %v, want %v", result, got, want)
 		}
 	}
-	if got := testutil.ToFloat64(readerRebuilds.WithLabelValues("t-rebuild", "g-rebuild")); got != 1 {
-		t.Errorf("rebuilds = %v", got)
+	if got := testutil.ToFloat64(readerRebuilds.WithLabelValues("t-rebuild", "g-rebuild")) - beforeRebuilds; got != 1 {
+		t.Errorf("rebuilds delta = %v, want 1", got)
 	}
 	if got := testutil.ToFloat64(consumerLag.WithLabelValues("t-rebuild", "g-rebuild", "0")); got != 4 {
 		t.Errorf("lag = %v, want 7-2-1", got)
@@ -189,6 +195,7 @@ func TestRunCountsDLQ(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	reader := &fakeGroup{messages: []kafka.Message{{Offset: 1, Key: []byte("a")}}}
+	beforeDLQ := testutil.ToFloat64(consumedMessages.WithLabelValues("t-dlq", "g-dlq", resultDLQ))
 	consumer := &Consumer{
 		Config: kafka.ReaderConfig{Topic: "t-dlq", GroupID: "g-dlq"},
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -200,8 +207,8 @@ func TestRunCountsDLQ(t *testing.T) {
 		NewReader: func(kafka.ReaderConfig) ReadCloser { return reader },
 	}
 	_ = consumer.Run(ctx)
-	if got := testutil.ToFloat64(consumedMessages.WithLabelValues("t-dlq", "g-dlq", resultDLQ)); got != 1 {
-		t.Fatalf("dlq = %v", got)
+	if got := testutil.ToFloat64(consumedMessages.WithLabelValues("t-dlq", "g-dlq", resultDLQ)) - beforeDLQ; got != 1 {
+		t.Fatalf("dlq delta = %v, want 1", got)
 	}
 	if len(reader.commits) != 1 {
 		t.Fatalf("commits = %v", reader.commits)

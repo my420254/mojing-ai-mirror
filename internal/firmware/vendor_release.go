@@ -5,7 +5,8 @@ import (
 	"crypto/md5"
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
+	"log/slog"
+	"mojing-backend/internal/dbutil"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -37,8 +38,8 @@ func (h *Handler) PublishArtifact(ctx context.Context, req gin.H) (gin.H, error)
 		return nil, httpx.InvalidParameter("FIRMWARE_FILE_SIZE_INVALID")
 	}
 	// 硬件型号与发布通道若未传则分别采用默认主型号 mojing_mirror_v1 与 stable 通道。
-	hardwareModel := firstNonEmpty(strField(req, "hardware_model"), "mojing_mirror_v1")
-	channel := firstNonEmpty(strField(req, "firmware_channel"), "stable")
+	hardwareModel := dbutil.FirstText(strField(req, "hardware_model"), "mojing_mirror_v1")
+	channel := dbutil.FirstText(strField(req, "firmware_channel"), "stable")
 	versionName := strField(req, "version_name")
 	versionCode := intField(req, "version_code")
 	// 整型版本号必须为正整数，确保后续升级比较逻辑（latestCode > currentCode）成立。
@@ -76,7 +77,9 @@ func (h *Handler) PublishArtifact(ctx context.Context, req gin.H) (gin.H, error)
 	// 第二阶段：开启 PostgreSQL 事务写入媒体资产与固件发布元数据；失败时删除已上传的 TOS 对象。
 	tx, err := h.pool.Begin(ctx)
 	if err != nil {
-		_ = store.delete(ctx, objectKey)
+		if delErr := store.delete(ctx, objectKey); delErr != nil {
+			slog.WarnContext(ctx, "firmware artifact rollback delete failed", "object_key", objectKey, "err", delErr)
+		}
 		return nil, err
 	}
 	// defer Rollback 在 Commit 成功后是空操作，在提前 return 时自动回滚未提交事务。
@@ -87,7 +90,9 @@ func (h *Handler) PublishArtifact(ctx context.Context, req gin.H) (gin.H, error)
 		  (id, source_type, media_type, object_key, media_url, mime_type, byte_size, upload_status, access_policy, uploaded_at)
 		values ($1,'firmware_release','firmware',$2,$3,'application/octet-stream',$4,'uploaded','public_read',now())`,
 		artifactMediaAssetID, objectKey, stableURL, fileSize); err != nil {
-		_ = store.delete(ctx, objectKey)
+		if delErr := store.delete(ctx, objectKey); delErr != nil {
+			slog.WarnContext(ctx, "firmware artifact rollback delete failed", "object_key", objectKey, "err", delErr)
+		}
 		return nil, err
 	}
 	setLatest := boolField(req, "set_latest")
@@ -100,7 +105,9 @@ func (h *Handler) PublishArtifact(ctx context.Context, req gin.H) (gin.H, error)
 		values ($1,'mojing_mirror',$2,$3,$4,$5,$6,$7,$8,$9,$10,'released',now(),$11,$11)`,
 		releaseID, hardwareModel, channel, versionCode, versionName, objectKey, artifactMediaAssetID,
 		fileSize, md5Hex, sha256Hex, strField(req, "release_notes")); err != nil {
-		_ = store.delete(ctx, objectKey)
+		if delErr := store.delete(ctx, objectKey); delErr != nil {
+			slog.WarnContext(ctx, "firmware artifact rollback delete failed", "object_key", objectKey, "err", delErr)
+		}
 		// 捕获同一型号+通道+版本号的唯一索引冲突（uq_firmware_releases），转换为语义化业务错误码。
 		if strings.Contains(err.Error(), "uq_firmware_releases") {
 			return nil, httpx.Business("FIRMWARE_RELEASE_CONFLICT")
@@ -123,7 +130,9 @@ func (h *Handler) PublishArtifact(ctx context.Context, req gin.H) (gin.H, error)
 	}
 	// 提交事务；若提交失败则补偿删除 TOS 对象。
 	if err := tx.Commit(ctx); err != nil {
-		_ = store.delete(ctx, objectKey)
+		if delErr := store.delete(ctx, objectKey); delErr != nil {
+			slog.WarnContext(ctx, "firmware artifact rollback delete failed", "object_key", objectKey, "err", delErr)
+		}
 		return nil, err
 	}
 	return gin.H{
@@ -213,32 +222,12 @@ func (h *Handler) queryReleaseByID(ctx context.Context, releaseID string) (gin.H
 
 // strField 安全读取 gin.H 中的字符串字段并去除首尾空白。
 func strField(m gin.H, key string) string {
-	if v, ok := m[key]; ok {
-		switch t := v.(type) {
-		case string:
-			return strings.TrimSpace(t)
-		}
-	}
-	return ""
+	return dbutil.StringField(map[string]any(m), key)
 }
 
 // intField 安全读取 gin.H 中的整数字段，兼容 int/int64/float64（JSON 默认数字类型）及数字字符串。
 func intField(m gin.H, key string) int {
-	if v, ok := m[key]; ok {
-		switch t := v.(type) {
-		case int:
-			return t
-		case int64:
-			return int(t)
-		case float64:
-			return int(t)
-		case string:
-			var n int
-			_, _ = fmt.Sscanf(strings.TrimSpace(t), "%d", &n)
-			return n
-		}
-	}
-	return 0
+	return int(dbutil.Int64Field(map[string]any(m), key))
 }
 
 // boolField 安全读取 gin.H 中的布尔字段，不存在或类型不匹配时返回 false。
@@ -250,14 +239,4 @@ func boolField(m gin.H, key string) bool {
 		}
 	}
 	return false
-}
-
-// firstNonEmpty 按顺序返回第一个非空白字符串，全为空时返回空串。
-func firstNonEmpty(values ...string) string {
-	for _, v := range values {
-		if v = strings.TrimSpace(v); v != "" {
-			return v
-		}
-	}
-	return ""
 }

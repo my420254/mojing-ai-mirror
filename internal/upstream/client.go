@@ -75,9 +75,6 @@ type infraFailure struct {
 // Error 实现标准 error 接口，透传内部错误描述。
 func (e *infraFailure) Error() string { return e.err.Error() }
 
-// Unwrap 支持 errors.Is / errors.As 解包底层业务错误。
-func (e *infraFailure) Unwrap() error { return e.err }
-
 // Client 表示面向单个下游内容服务的 HTTP 代理客户端。
 // code 用于拼接标准化业务错误码前缀，例如 code="SKIN_PROCESSOR" 时，
 // 非 2xx 响应会生成 "SKIN_PROCESSOR_BAD_STATUS: status xxx"。

@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"mojing-backend/internal/dbutil"
 	"os"
 	"strconv"
 	"strings"
@@ -73,7 +74,7 @@ func loadMQTTPublisherConfig() (mqttPublisherConfig, bool) {
 		IoTCoreID:      strings.TrimSpace(os.Getenv("MOJING_DEVICE_MQTT_IOTCORE_ID")),
 		DeviceKey:      strings.TrimSpace(os.Getenv("MOJING_DEVICE_MQTT_DEVICE_KEY")),
 		DeviceSecret:   strings.TrimSpace(os.Getenv("MOJING_DEVICE_MQTT_DEVICE_SECRET")),
-		Algorithm:      strings.ToUpper(firstNonEmptyStr(os.Getenv("MOJING_DEVICE_MQTT_AUTH_ALGORITHM"), "MD5")),
+		Algorithm:      strings.ToUpper(dbutil.FirstText(os.Getenv("MOJING_DEVICE_MQTT_AUTH_ALGORITHM"), "MD5")),
 		UseTLS:         strings.HasPrefix(strings.ToLower(broker), "ssl://") || strings.HasPrefix(strings.ToLower(broker), "tls://"),
 		ConnectTimeout: 8 * time.Second,
 		PublishTimeout: 8 * time.Second,
@@ -180,6 +181,9 @@ func getMQTTClient(cfg mqttPublisherConfig) (mqtt.Client, error) {
 	}
 	if err := token.Error(); err != nil {
 		return nil, err
+	}
+	if mqttClient != nil {
+		mqttClient.Disconnect(50)
 	}
 	mqttClient = client
 	return client, nil

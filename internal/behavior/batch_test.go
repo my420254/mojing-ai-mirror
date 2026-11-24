@@ -1,10 +1,15 @@
 package behavior
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/gin-gonic/gin"
 
 	"mojing-backend/internal/httpx"
 )
@@ -38,5 +43,30 @@ func TestBatchRejectsInvalidEvents(t *testing.T) {
 	}
 	if result.AcceptedCount != 0 || len(result.Rejected) != 1 || result.Rejected[0].Reason != "page_view_id_required" {
 		t.Fatalf("result = %+v", result)
+	}
+}
+
+func TestRegisterDoesNotPolluteSiblingRoutes(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	engine := gin.New()
+	grp := engine.Group("/api")
+	Register(grp, &Service{now: time.Now})
+	grp.POST("/sibling-large", func(c *gin.Context) {
+		c.Status(http.StatusNoContent)
+	})
+
+	oversized := bytes.Repeat([]byte("a"), int(appBehaviorMaxBodyBytes)+128)
+	reqBehavior := httptest.NewRequest(http.MethodPost, "/api/v1/app-events/batch", bytes.NewReader(oversized))
+	recBehavior := httptest.NewRecorder()
+	engine.ServeHTTP(recBehavior, reqBehavior)
+	if recBehavior.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("behavior batch status = %d, want 413", recBehavior.Code)
+	}
+
+	reqSibling := httptest.NewRequest(http.MethodPost, "/api/sibling-large", bytes.NewReader(oversized))
+	recSibling := httptest.NewRecorder()
+	engine.ServeHTTP(recSibling, reqSibling)
+	if recSibling.Code != http.StatusNoContent {
+		t.Fatalf("sibling route status = %d, want 204 (group middleware leaked)", recSibling.Code)
 	}
 }

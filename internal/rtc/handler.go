@@ -10,13 +10,13 @@ package rtc
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"mojing-backend/internal/dbutil"
@@ -26,12 +26,23 @@ import (
 	"mojing-backend/internal/httpx"
 )
 
+// rtcDB 是房间与绑定查询所需的数据库能力。*pgxpool.Pool 直接满足该接口。
+type rtcDB interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Exec(ctx context.Context, sql string, arguments ...any) (pgconn.CommandTag, error)
+}
+
+// deviceAuthenticator 只暴露 RTC 签发所需的设备认证。
+type deviceAuthenticator interface {
+	AuthenticateDevice(ctx context.Context, req map[string]any, meta device.RequestMeta) (*device.DeviceAuth, error)
+}
+
 // Handler 封装火山 RTC 凭据签发与房间会话管理所需的数据库连接池与设备认证能力。
 type Handler struct {
-	// pool 为 PostgreSQL 连接池，操作 `backend.device_rtc_rooms` 与 `backend.user_device_bindings`。
-	pool *pgxpool.Pool
-	// devices 为设备领域处理器，负责设备签名/密钥认证（AuthenticateDevice）。
-	devices *device.Handler
+	// pool 操作 `backend.device_rtc_rooms` 与 `backend.user_device_bindings`。
+	pool rtcDB
+	// devices 负责设备签名/密钥认证（AuthenticateDevice）。
+	devices deviceAuthenticator
 }
 
 // New 创建 RTC 凭据 Handler 实例。
@@ -168,18 +179,10 @@ func (h *Handler) activeBindingOwner(ctx context.Context, deviceID string) (stri
 	return userID, err
 }
 
-// stringField 安全提取 map 中的字符串值并去除首尾空白。
-func stringField(m map[string]any, key string) string {
-	if m == nil {
-		return ""
-	}
-	s, _ := m[key].(string)
-	return strings.TrimSpace(s)
-}
-
 var (
-	firstText = dbutil.FirstText
-	nullText  = dbutil.NullText
+	firstText   = dbutil.FirstText
+	nullText    = dbutil.NullText
+	stringField = dbutil.StringField
 )
 
 // hashShort 计算输入字符串的密钥哈希并截取前 12 个十六进制字符，用于生成短标识符。
@@ -190,6 +193,3 @@ func hashShort(s string) string {
 	}
 	return h
 }
-
-// ensure JSON import used when extending start_request payloads.
-var _ = json.Marshal

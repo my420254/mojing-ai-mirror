@@ -5,6 +5,8 @@ import (
 	"crypto/hmac"
 	"errors"
 	"fmt"
+	"log/slog"
+	"mojing-backend/internal/dbutil"
 	"os"
 	"strings"
 
@@ -60,7 +62,9 @@ func (h *Handler) registerDevice(ctx context.Context, req map[string]any) (map[s
 	}
 	credential, err := h.registrationMQTTCredential(ctx, storedCode, stringField(req, "trace_id"))
 	if err != nil {
-		_ = h.recordRegistrationError(ctx, deviceID, "BAIDU_IOT_PROVISION_FAILED", err.Error(), stringField(req, "trace_id"))
+		if recErr := h.recordRegistrationError(ctx, deviceID, "BAIDU_IOT_PROVISION_FAILED", err.Error(), stringField(req, "trace_id")); recErr != nil {
+			slog.WarnContext(ctx, "device.registration.record_error_failed", "device_id", deviceID, "err", recErr)
+		}
 		return nil, httpx.Business("BAIDU_IOT_PROVISION_FAILED")
 	}
 	if err := h.upsertMQTTCredential(ctx, deviceID, credential); err != nil {
@@ -69,7 +73,9 @@ func (h *Handler) registerDevice(ctx context.Context, req map[string]any) (map[s
 	if err := h.ensureDeviceState(ctx, deviceID); err != nil {
 		return nil, err
 	}
-	_ = h.clearRegistrationError(ctx, deviceID)
+	if clrErr := h.clearRegistrationError(ctx, deviceID); clrErr != nil {
+		slog.WarnContext(ctx, "device.registration.clear_error_failed", "device_id", deviceID, "err", clrErr)
+	}
 	if err := h.markDeviceRegistered(ctx, deviceID); err != nil {
 		return nil, err
 	}
@@ -102,10 +108,7 @@ func (h *Handler) registerDevice(ctx context.Context, req map[string]any) (map[s
 }
 
 func (h *Handler) registerPairedDevice(ctx context.Context, req map[string]any) (map[string]any, error) {
-	if err := validateRegistrationSecret(req); err != nil {
-		return nil, err
-	}
-	// Full pairing replay sealing is HotGo-specific; call through when no conflicting session.
+	// Full pairing replay sealing is HotGo-specific; registerDevice validates registration_secret.
 	return h.registerDevice(ctx, req)
 }
 
@@ -146,7 +149,7 @@ func (h *Handler) registrationMQTTCredential(ctx context.Context, deviceCode, tr
 func validateRegistrationSecret(req map[string]any) error {
 	expected := strings.TrimSpace(os.Getenv("MOJING_DEVICE_REGISTRATION_SECRET"))
 	if expected == "" {
-		env := strings.ToLower(strings.TrimSpace(firstNonEmptyStr(os.Getenv("MOJING_ENV"), os.Getenv("APP_ENV"))))
+		env := strings.ToLower(strings.TrimSpace(dbutil.FirstText(os.Getenv("MOJING_ENV"), os.Getenv("APP_ENV"))))
 		if env == "prod" || env == "production" {
 			return httpx.Unavailable("DEVICE_REGISTER_SECRET_UNCONFIGURED")
 		}
@@ -160,7 +163,7 @@ func validateRegistrationSecret(req map[string]any) error {
 }
 
 func generateDeviceCode() string {
-	prefix := firstNonEmptyStr(os.Getenv("MOJING_DEVICE_CODE_PREFIX"), "MJ")
+	prefix := dbutil.FirstText(os.Getenv("MOJING_DEVICE_CODE_PREFIX"), "MJ")
 	token := strings.ToUpper(hashShort(randomToken()))
 	for len(token) < 8 {
 		token += strings.ToUpper(hashShort(randomToken()))
@@ -174,15 +177,6 @@ func normalizeHardwareFingerprint(req map[string]any) string {
 
 func normalizeDeviceSN(req map[string]any, fingerprint string) string {
 	return strings.ToUpper(strings.TrimSpace(firstText(stringField(req, "device_sn"), fingerprint)))
-}
-
-func firstNonEmptyStr(values ...string) string {
-	for _, v := range values {
-		if strings.TrimSpace(v) != "" {
-			return strings.TrimSpace(v)
-		}
-	}
-	return ""
 }
 
 func (h *Handler) markDeviceRegistered(ctx context.Context, deviceID string) error {
@@ -291,27 +285,22 @@ func (h *Handler) upsertDevice(ctx context.Context, code, deviceSN, typ, display
 	return id, code, err
 }
 
-func (h *Handler) ensureRegistrationIdentityAvailable(ctx context.Context, hardwareHash, deviceSN, deviceCode, hardwarePublicKey string) error {
-	var deviceID, storedPubKey, storedSN, storedHash string
-	var bound bool
+func (h *Handler) ensureRegistrationIdentityAvailable(ctx context.Context, hardwareHash, deviceSN, deviceCode, _ string) error {
+	var storedHash string
 	err := h.pool.QueryRow(ctx, `
-		select d.id::text, coalesce(d.hardware_public_key,''), coalesce(d.device_sn,''),
-		       coalesce(d.hardware_fingerprint_hash,''),
-		       exists(select 1 from backend.user_device_bindings b where b.device_id=d.id and b.status='active' and b.deleted=false)
+		select coalesce(d.hardware_fingerprint_hash,'')
 		from backend.devices d
 		where d.deleted=false and (
 		  ($1<>'' and d.hardware_fingerprint_hash=$1) or ($2<>'' and d.device_sn=$2) or d.device_code=$3
 		)
 		order by d.created_at asc limit 1
-	`, hardwareHash, deviceSN, deviceCode).Scan(&deviceID, &storedPubKey, &storedSN, &storedHash, &bound)
+	`, hardwareHash, deviceSN, deviceCode).Scan(&storedHash)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	_ = deviceID
-	_ = bound
 	if storedHash != "" && storedHash != hardwareHash {
 		return httpx.Business("DEVICE_SN_CONFLICT")
 	}

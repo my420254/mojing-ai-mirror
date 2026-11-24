@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"mojing-backend/internal/dbutil"
 	"net"
 	"net/http"
 	"strings"
@@ -153,7 +154,7 @@ func failureFrom(body []byte) failure {
 		return failure{}
 	}
 	return failure{
-		TaskID:    strings.TrimSpace(firstNonEmpty(env.TaskID, env.Payload.TaskID)),
+		TaskID:    strings.TrimSpace(dbutil.FirstText(env.TaskID, env.Payload.TaskID)),
 		UserID:    strings.TrimSpace(env.UserID),
 		SessionID: strings.TrimSpace(env.SessionID),
 		ErrorCode: strings.TrimSpace(env.Payload.ErrorCode),
@@ -291,12 +292,15 @@ func (w *Worker) sendFailed(ctx context.Context, taskID string, body []byte) err
 // ScanStuck runs until ctx ends, producing a timeout failure for each task
 // whose status has not changed for the configured timeout.
 func (w *Worker) ScanStuck(ctx context.Context) {
-	if w.watch.passive {
+	if w.watch.passive || ctx.Err() != nil {
 		return
 	}
 	ticker := time.NewTicker(stuckScanEvery)
 	defer ticker.Stop()
 	for {
+		if ctx.Err() != nil {
+			return
+		}
 		if err := w.publishStuck(ctx); err != nil && ctx.Err() == nil {
 			w.logger.WarnContext(ctx, "stuck-task scan failed", "err", err)
 		}
@@ -341,7 +345,7 @@ var downErrors = []string{
 }
 
 func serviceDown(ctx context.Context, client *http.Client, endpoint string) (bool, error) {
-	rc := resty.New()
+	rc := resty.New().SetTimeout(5 * time.Second)
 	if client != nil {
 		rc = resty.NewWithClient(client)
 	}
@@ -380,7 +384,7 @@ func buildFailedMessage(source []byte, wt *watch, now time.Time, errorCode, mess
 	if err := json.Unmarshal(source, &req); err != nil {
 		return nil, "", fmt.Errorf("parse %s: %w", wt.requestedEvent, err)
 	}
-	taskID := strings.TrimSpace(firstNonEmpty(req.TaskID, req.Payload.TaskID))
+	taskID := strings.TrimSpace(dbutil.FirstText(req.TaskID, req.Payload.TaskID))
 	if taskID == "" {
 		return nil, "", fmt.Errorf("task_id is required")
 	}
@@ -392,9 +396,9 @@ func buildFailedMessage(source []byte, wt *watch, now time.Time, errorCode, mess
 		"schema_version":  "1.0",
 		"msg_id":          uuid.NewString(),
 		"task_id":         taskID,
-		"message_id":      strings.TrimSpace(firstNonEmpty(req.MessageID, taskID)),
+		"message_id":      strings.TrimSpace(dbutil.FirstText(req.MessageID, taskID)),
 		"idempotency_key": key,
-		"trace_id":        strings.TrimSpace(firstNonEmpty(req.TraceID, taskID)),
+		"trace_id":        strings.TrimSpace(dbutil.FirstText(req.TraceID, taskID)),
 		"timestamp":       now.UTC().Format("2006-01-02T15:04:05Z"),
 		"producer":        "hotgo",
 		"event_type":      wt.failedEvent,

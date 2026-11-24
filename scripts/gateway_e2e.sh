@@ -8,7 +8,12 @@
 # header are right. Both servers use the record tool's stubs for the Agent
 # (:18003) and the external services (:18004). Nothing outside this machine
 # is contacted.
-SKIP_HOTGO=1 CONTRACT_DB=mojing_gateway . "$(dirname "$0")/contract/hotgo_up.sh"
+hotgo_up="$(dirname "$0")/contract/hotgo_up.sh"
+if [ ! -f "$hotgo_up" ]; then
+  echo "gateway_e2e.sh requires retired scripts/contract harness; run 'bash scripts/check.sh --all' instead." >&2
+  exit 2
+fi
+SKIP_HOTGO=1 CONTRACT_DB=mojing_gateway . "$hotgo_up"
 
 gw=http://127.0.0.1:18080
 api_log=/tmp/mojing-server-gateway.log

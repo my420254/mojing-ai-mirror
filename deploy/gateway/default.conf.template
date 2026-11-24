@@ -88,6 +88,11 @@ server {
         add_header X-Trace-Id $trace_id always;
         add_header X-Mojing-Upstream mojing-backend always;
     }
+    location ^~ /api/mojing/personal-docs {
+        proxy_pass http://mojing_backend;
+        add_header X-Trace-Id $trace_id always;
+        add_header X-Mojing-Upstream mojing-backend always;
+    }
     location ^~ /api/mojing/media/ {
         proxy_pass http://mojing_backend;
         add_header X-Trace-Id $trace_id always;

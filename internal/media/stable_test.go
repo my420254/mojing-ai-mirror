@@ -3,29 +3,24 @@ package media
 import (
 	"context"
 	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func TestSignedTOSObjectKey(t *testing.T) {
-	cases := map[string]string{
-		"https://b.tos-cn-beijing.volces.com/skin/a.jpg?X-Tos-Algorithm=x&X-Tos-Signature=y": "skin/a.jpg",
-		"https://b.tos-cn-beijing.volces.com/skin/a.jpg?X-Tos-Algorithm=x":                   "",
-		"https://cdn.example/skin/a.jpg":                                                     "",
-		"/skin/a.jpg?X-Tos-Algorithm=x&X-Tos-Signature=y":                                    "",
-		" ":    "",
-		"42":   "",
-		"::%%": "",
+func TestRewriteKeepsSignedURLWhenLookupFails(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	t.Cleanup(cancel)
+	pool, err := pgxpool.New(ctx, "postgres://invalid:invalid@127.0.0.1:1/none?connect_timeout=1")
+	if err != nil {
+		t.Fatal(err)
 	}
-	for raw, want := range cases {
-		if got := signedTOSObjectKey(raw); got != want {
-			t.Errorf("%q: got %q, want %q", raw, got, want)
-		}
-	}
-}
+	t.Cleanup(pool.Close)
 
-func TestRewriteWithoutDBKeepsRaw(t *testing.T) {
-	urls := []string{"https://b.example/k.jpg?X-Tos-Algorithm=x&X-Tos-Signature=y"}
-	NewStable(nil).Rewrite(context.Background(), "u", urls)
-	if urls[0] != "https://b.example/k.jpg?X-Tos-Algorithm=x&X-Tos-Signature=y" {
-		t.Fatalf("got %q", urls[0])
+	raw := "https://tos.example/obj/photo.jpg?X-Tos-Algorithm=TOS4-HMAC-SHA256&X-Tos-Signature=abc"
+	urls := []string{raw}
+	NewStable(pool).Rewrite(ctx, "00000000-0000-0000-0000-000000000001", urls)
+	if urls[0] != raw {
+		t.Fatalf("signed url was replaced with %s", urls[0])
 	}
 }

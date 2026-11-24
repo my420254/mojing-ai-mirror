@@ -4,9 +4,11 @@ package media
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -155,12 +157,17 @@ func (h *Handler) upload(c *gin.Context) {
 		return
 	}
 	assetID := asset["asset_id"].(string)
-	// 将合法图片流直接 Put 至 TOS；若上传失败则软删除并标记 failed，避免残留脏记录。
-	if err = client.Put(ctx, objectKey, prepared.mimeType, prepared.contentLength, prepared.reader); err != nil {
-		_, _ = h.db.Exec(ctx, `
+	// 将合法图片流直接 Put 至 TOS（独立 30s 超时）；若上传失败则记录日志并软删除标记 failed。
+	putCtx, putCancel := context.WithTimeout(ctx, 30*time.Second)
+	defer putCancel()
+	if err = client.Put(putCtx, objectKey, prepared.mimeType, prepared.contentLength, prepared.reader); err != nil {
+		slog.WarnContext(ctx, "media tos upload failed", "asset_id", assetID, "err", err)
+		if _, cleanErr := h.db.Exec(ctx, `
 			update backend.media_assets
 			set upload_status='failed', deleted=true, updated_at=now()
-			where id=$1`, assetID)
+			where id=$1`, assetID); cleanErr != nil {
+			slog.WarnContext(ctx, "media_assets cleanup update failed", "asset_id", assetID, "err", cleanErr)
+		}
 		httpx.AppJSON(c, nil, httpx.Internal("MEDIA_UPLOAD_FAILED"))
 		return
 	}
@@ -171,12 +178,16 @@ func (h *Handler) upload(c *gin.Context) {
 		where id=$1 and upload_status='uploading' and deleted=false`, assetID)
 	if err != nil {
 		// 数据库更新失败时回滚清理已上传的 TOS 孤儿对象。
-		_ = client.Delete(ctx, objectKey)
+		if delErr := client.Delete(ctx, objectKey); delErr != nil {
+			slog.WarnContext(ctx, "media TOS rollback delete failed", "object_key", objectKey, "err", delErr)
+		}
 		httpx.AppJSON(c, nil, err)
 		return
 	}
 	if tag.RowsAffected() == 0 {
-		_ = client.Delete(ctx, objectKey)
+		if delErr := client.Delete(ctx, objectKey); delErr != nil {
+			slog.WarnContext(ctx, "media TOS rollback delete failed", "object_key", objectKey, "err", delErr)
+		}
 		httpx.AppJSON(c, nil, httpx.Internal("MEDIA_UPLOAD_FAILED"))
 		return
 	}

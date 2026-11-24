@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -81,29 +82,41 @@ func (a *Authenticator) verifyCode(ctx context.Context, targetType, target, code
 		return httpx.InvalidParameter("AUTH_OTP_REPLAYED")
 	case "expire":
 		// 延迟状态同步：将时间过期但仍处于 sent 的记录标记为 expired
-		_, _ = a.pool.Exec(ctx, `update backend.auth_verification_events set status = 'expired', updated_at = now() where id = $1`, id)
+		if _, execErr := a.pool.Exec(ctx, `update backend.auth_verification_events set status = 'expired', updated_at = now() where id = $1`, id); execErr != nil {
+			slog.WarnContext(ctx, "auth.otp.mark_expired_failed", "event_id", id, "err", execErr)
+		}
 		return httpx.InvalidParameter("AUTH_OTP_EXPIRED")
 	case "fail":
 		if a.limiter != nil {
 			// 在 Redis 10 分钟窗口内自增失败计数；若达到 5 次阈值，立即作废数据库中的验证码，迫使用户重新获取
 			attempts := a.limiter.IncrWithTTL(ctx, otpFailKey(targetType, target, scene), 10*time.Minute)
 			if attempts >= 5 {
-				_, _ = a.pool.Exec(ctx, `update backend.auth_verification_events set status = 'expired', updated_at = now() where id = $1`, id)
+				if _, execErr := a.pool.Exec(ctx, `update backend.auth_verification_events set status = 'expired', updated_at = now() where id = $1`, id); execErr != nil {
+					slog.WarnContext(ctx, "auth.otp.lockout_mark_expired_failed", "event_id", id, "err", execErr)
+				}
 				return httpx.InvalidParameter("AUTH_OTP_ATTEMPTS_EXCEEDED")
 			}
 		}
-		_, _ = a.pool.Exec(ctx, `update backend.auth_verification_events set updated_at = now() where id = $1`, id)
+		if _, execErr := a.pool.Exec(ctx, `update backend.auth_verification_events set updated_at = now() where id = $1`, id); execErr != nil {
+			slog.WarnContext(ctx, "auth.otp.touch_failed", "event_id", id, "err", execErr)
+		}
 		return httpx.InvalidParameter("AUTH_OTP_INVALID")
 	default:
-		// 验证通过：清理失败计数器并将事件标记为已核销（verified），防止后续重放
+		// 验证通过：原子 CAS 标记已核销（verified），防止并发竞态重放
+		tag, err := a.pool.Exec(ctx, `
+			update backend.auth_verification_events
+			set status = 'verified', verified_at = now(), updated_at = now()
+			where id = $1 and status <> 'verified'`, id)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return httpx.InvalidParameter("AUTH_OTP_REPLAYED")
+		}
 		if a.limiter != nil {
 			a.limiter.Clear(ctx, otpFailKey(targetType, target, scene))
 		}
-		_, err := a.pool.Exec(ctx, `
-			update backend.auth_verification_events
-			set status = 'verified', verified_at = now(), updated_at = now()
-			where id = $1`, id)
-		return err
+		return nil
 	}
 }
 

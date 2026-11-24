@@ -174,7 +174,100 @@ func (h *Handler) chatMessages(ctx context.Context, userID, sessionID string, af
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	return reverseMessages(messages), nil
+	ordered := reverseMessages(messages)
+	h.syncMessageTaskCards(ctx, userID, ordered)
+	return ordered, nil
+}
+
+// syncMessageTaskCards 用 backend.backend_tasks 权威进度与终态校准聊天消息中的未完结任务卡，
+// 确保聊天气泡卡与“查看进度”页及任务中心实时一致（不回退为 0%）。
+func (h *Handler) syncMessageTaskCards(ctx context.Context, userID string, messages []map[string]any) {
+	if h.db == nil || len(messages) == 0 {
+		return
+	}
+	idSet := map[string]struct{}{}
+	var taskIDs []string
+	for _, msg := range messages {
+		cMap, _ := msg["card"].(map[string]any)
+		if cMap == nil {
+			continue
+		}
+		kind, _ := cMap["card_kind"].(string)
+		if kind != "task" {
+			continue
+		}
+		tid, _ := msg["task_id"].(string)
+		if tid == "" {
+			if tMap, ok := cMap["task"].(map[string]any); ok {
+				tid, _ = tMap["task_id"].(string)
+			}
+		}
+		tid = strings.TrimSpace(tid)
+		if tid == "" {
+			continue
+		}
+		if _, seen := idSet[tid]; !seen {
+			idSet[tid] = struct{}{}
+			taskIDs = append(taskIDs, tid)
+		}
+	}
+	if len(taskIDs) == 0 {
+		return
+	}
+	rows, err := h.db.Query(ctx, `
+		SELECT task_id, status, COALESCE(stage, ''), COALESCE(progress_percent, 0),
+		       COALESCE(content_id, ''), COALESCE(result_summary, ''),
+		       COALESCE(failure_message, ''), retryable
+		FROM backend.backend_tasks
+		WHERE user_id = $1::uuid AND task_id = ANY($2::text[]) AND deleted = false`, userID, taskIDs)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+	type taskState struct {
+		status, stage, contentID, summary, failureMsg string
+		progress                                      int
+		retryable                                     bool
+	}
+	states := make(map[string]taskState, len(taskIDs))
+	for rows.Next() {
+		var tid string
+		var st taskState
+		if err := rows.Scan(&tid, &st.status, &st.stage, &st.progress, &st.contentID, &st.summary, &st.failureMsg, &st.retryable); err != nil {
+			return
+		}
+		states[tid] = st
+	}
+	if len(states) == 0 {
+		return
+	}
+	for _, msg := range messages {
+		cMap, _ := msg["card"].(map[string]any)
+		if cMap == nil {
+			continue
+		}
+		tid, _ := msg["task_id"].(string)
+		if tid == "" {
+			if tMap, ok := cMap["task"].(map[string]any); ok {
+				tid, _ = tMap["task_id"].(string)
+			}
+		}
+		st, ok := states[strings.TrimSpace(tid)]
+		if !ok {
+			continue
+		}
+		msg["card"] = card.SyncWithTaskState(
+			cMap,
+			st.status,
+			st.stage,
+			tid,
+			st.contentID,
+			st.summary,
+			st.failureMsg,
+			st.progress,
+			st.retryable,
+		)
+	}
 }
 
 // appendChatMessageFull 在单个数据库事务中幂等、串行安全地向会话追加一条聊天消息：

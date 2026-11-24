@@ -1,6 +1,7 @@
 package status
 
 import (
+	"mojing-backend/internal/dbutil"
 	"strings"
 
 	"mojing-backend/internal/card"
@@ -15,10 +16,10 @@ func (s *Store) fallbackCard(record Record, contentID any) map[string]any {
 		return nil
 	}
 	content := text(contentID)
-	resultID := firstNonEmpty(content, record.BusinessRefID, extraString(record.Extra, "result_id"))
+	resultID := dbutil.FirstText(content, record.BusinessRefID, extraString(record.Extra, "result_id"))
 	if record.Status == "completed" && resultID != "" {
 		result, err := card.ResultCard("task:"+taskID, sourceKind, s.title(record),
-			firstNonEmpty(record.ResultSummary, "任务已完成，可查看结果。"), taskID, resultID, content, record.DetailURL)
+			dbutil.FirstText(record.ResultSummary, "任务已完成，可查看结果。"), taskID, resultID, content, record.DetailURL)
 		if err == nil {
 			return result
 		}
@@ -32,7 +33,7 @@ func (s *Store) fallbackCard(record Record, contentID any) map[string]any {
 		retryable = true
 	}
 	task, err := card.TaskCard("task:"+taskID, sourceKind, s.title(record),
-		firstNonEmpty(record.Message, "任务正在后台处理中。"), taskID, status, record.ProgressPercent, retryable)
+		dbutil.FirstText(record.Message, "任务正在后台处理中。"), taskID, status, record.ProgressPercent, retryable)
 	if err != nil {
 		return nil
 	}
@@ -53,11 +54,11 @@ func (s *Store) title(record Record) string {
 	if title := extraString(record.Extra, "title"); title != "" {
 		return title
 	}
-	return firstNonEmpty(strings.TrimSpace(s.DisplayName), "Skin analysis") + " task"
+	return dbutil.FirstText(strings.TrimSpace(s.DisplayName), "Skin analysis") + " task"
 }
 
 func (s *Store) notificationFields(record Record) (kind, level, title string, body any) {
-	name := firstNonEmpty(strings.TrimSpace(s.DisplayName), "Skin analysis")
+	name := dbutil.FirstText(strings.TrimSpace(s.DisplayName), "Skin analysis")
 	switch record.Status {
 	case "completed":
 		return "task_completed", "success", name + " completed", resultSummary(record)
@@ -85,9 +86,9 @@ func resultSummary(record Record) any {
 func failureText(record Record) any {
 	switch record.Status {
 	case "failed":
-		return optional(firstNonEmpty(strings.TrimSpace(record.Message), strings.TrimSpace(record.FailureStage)))
+		return optional(dbutil.FirstText(strings.TrimSpace(record.Message), strings.TrimSpace(record.FailureStage)))
 	case "cancelled":
-		return optional(firstNonEmpty(strings.TrimSpace(record.CancelReason), strings.TrimSpace(record.Message)))
+		return optional(dbutil.FirstText(strings.TrimSpace(record.CancelReason), strings.TrimSpace(record.Message)))
 	}
 	return nil
 }

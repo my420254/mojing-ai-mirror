@@ -7,6 +7,7 @@ package device
 
 import (
 	"fmt"
+	"mojing-backend/internal/dbutil"
 	"net"
 	"net/url"
 	"os"
@@ -80,11 +81,11 @@ func localMQTTRegistrationCredential(deviceCode string) (registrationMQTTCredent
 		useTLS = true
 	}
 	deviceKey := strings.ToLower(strings.TrimSpace(deviceCode))
-	secret := firstNonEmptyStr(strings.TrimSpace(os.Getenv("MOJING_MQTT_DEVICE_SECRET")), "local-dev-secret-"+deviceKey)
+	secret := dbutil.FirstText(strings.TrimSpace(os.Getenv("MOJING_MQTT_DEVICE_SECRET")), "local-dev-secret-"+deviceKey)
 	return registrationMQTTCredential{
 		Provider:      "local_mqtt",
-		IoTCoreID:     firstNonEmptyStr(strings.TrimSpace(os.Getenv("MOJING_DEVICE_MQTT_IOTCORE_ID")), "local-iot"),
-		Region:        firstNonEmptyStr(strings.TrimSpace(os.Getenv("MOJING_MQTT_REGION")), "local"),
+		IoTCoreID:     dbutil.FirstText(strings.TrimSpace(os.Getenv("MOJING_DEVICE_MQTT_IOTCORE_ID")), "local-iot"),
+		Region:        dbutil.FirstText(strings.TrimSpace(os.Getenv("MOJING_MQTT_REGION")), "local"),
 		DeviceKey:     deviceKey,
 		DeviceSecret:  secret,
 		SecretRef:     "local:" + deviceKey,
@@ -114,7 +115,7 @@ func loadLocalMQTTPublisherConfig() (mqttPublisherConfig, bool) {
 	return mqttPublisherConfig{
 		Local:          true,
 		BrokerURL:      broker,
-		ClientID:       firstNonEmptyStr(strings.TrimSpace(os.Getenv("MOJING_MQTT_CLIENT_ID")), fmt.Sprintf("mojing-backend-pub-%d", os.Getpid())),
+		ClientID:       dbutil.FirstText(strings.TrimSpace(os.Getenv("MOJING_MQTT_CLIENT_ID")), fmt.Sprintf("mojing-backend-pub-%d", os.Getpid())),
 		Username:       strings.TrimSpace(os.Getenv("MOJING_MQTT_USERNAME")),
 		Password:       strings.TrimSpace(os.Getenv("MOJING_MQTT_PASSWORD")),
 		UseTLS:         useTLS,

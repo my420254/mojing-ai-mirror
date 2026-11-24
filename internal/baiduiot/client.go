@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"mojing-backend/internal/dbutil"
 	"net/http"
 	"net/url"
 	"os"
@@ -70,7 +71,7 @@ func ConfigFromEnv() (Config, bool) {
 		DeviceTemplateID: strings.TrimSpace(os.Getenv("MOJING_BAIDU_IOT_DEVICE_TEMPLATE_ID")),
 		BrokerHost:       strings.TrimSpace(os.Getenv("MOJING_DEVICE_MQTT_BROKER_HOST")),
 		// 默认使用 MD5（百度 IoT Core thingidp 兼容模式），并统一转换为大写。
-		AuthAlgorithm: strings.ToUpper(firstNonEmpty(os.Getenv("MOJING_DEVICE_MQTT_AUTH_ALGORITHM"), "MD5")),
+		AuthAlgorithm: strings.ToUpper(dbutil.FirstText(os.Getenv("MOJING_DEVICE_MQTT_AUTH_ALGORITHM"), "MD5")),
 		// 统一设置 10 秒 HTTP 超时，防止上游挂死拖垮设备注册接口的 Goroutine。
 		Timeout: 10 * time.Second,
 	}
@@ -228,14 +229,4 @@ func (c *Client) call(ctx context.Context, method, path string, body []byte, tra
 		return json.Unmarshal(resp.Body(), out)
 	}
 	return nil
-}
-
-// firstNonEmpty 按顺序返回第一个非纯空白字符串（并去除首尾空白），全为空时返回空串。
-func firstNonEmpty(values ...string) string {
-	for _, v := range values {
-		if strings.TrimSpace(v) != "" {
-			return strings.TrimSpace(v)
-		}
-	}
-	return ""
 }

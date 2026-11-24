@@ -66,3 +66,44 @@ func TestAgentForwardReturnsJSONContentTypeOnUpstreamError(t *testing.T) {
 		t.Fatalf("Content-Type = %q, want application/json", ct)
 	}
 }
+
+func TestAgentForwardHeaderHygiene(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	var seenHeaders http.Header
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenHeaders = r.Header.Clone()
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"done\":true}\n\n"))
+	}))
+	defer srv.Close()
+
+	h := New(config.Config{AgentBaseURL: srv.URL})
+	engine := gin.New()
+	h.Register(engine, "/agent/forward")
+
+	req := httptest.NewRequest(http.MethodPost, "/agent/forward", strings.NewReader(`{"messages":[{"role":"user","content":"hi"}]}`))
+	req.Header.Set("Content-Type", "text/plain")
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Accept-Encoding", "br, gzip")
+	req.Header.Set("Connection", "X-Hop-Secret, keep-alive")
+	req.Header.Set("X-Hop-Secret", "drop-me")
+	req.Header.Set("X-Mojing-Safe", "keep-me")
+	rec := httptest.NewRecorder()
+	engine.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	if seenHeaders.Get("Content-Type") != "application/json" {
+		t.Fatalf("upstream Content-Type = %q, want application/json", seenHeaders.Get("Content-Type"))
+	}
+	if seenHeaders.Get("Accept") != "text/event-stream" {
+		t.Fatalf("upstream Accept = %q, want text/event-stream", seenHeaders.Get("Accept"))
+	}
+	if seenHeaders.Get("X-Hop-Secret") != "" {
+		t.Fatalf("expected hop-by-hop X-Hop-Secret stripped, got %q", seenHeaders.Get("X-Hop-Secret"))
+	}
+	if seenHeaders.Get("X-Mojing-Safe") != "keep-me" {
+		t.Fatalf("expected safe header kept, got %q", seenHeaders.Get("X-Mojing-Safe"))
+	}
+}

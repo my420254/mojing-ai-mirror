@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -33,21 +34,17 @@ func (h *Handler) applyCommandResponse(ctx context.Context, mqttKey, commandID, 
 	if result == nil {
 		result = map[string]any{}
 	}
-	var recID, deviceID, commandName, recStatus, userID, source, deviceCode, topic string
-	var qos int
+	var recID, deviceID, commandName, recStatus string
 	// 查询指令主记录，同时校验可选 mqttKey 归属当前指令对应的 device_id（防跨设备伪造 ACK）。
 	err := h.pool.QueryRow(ctx, `
-		select dc.id::text, dc.device_id::text, dc.command_name, dc.status, coalesce(dc.user_id::text,''),
-		       coalesce(dc.source,''), coalesce(d.device_code,''),
-		       coalesce(dc.mqtt_topic,''), coalesce(dc.mqtt_qos,1)
+		select dc.id::text, dc.device_id::text, dc.command_name, dc.status
 		from backend.device_commands dc
-		left join backend.devices d on d.id=dc.device_id and d.deleted=false
 		where dc.command_id=$1 and dc.deleted=false
 		  and ($2='' or exists (
 		    select 1 from backend.device_mqtt_credentials c
 		    where c.device_id=dc.device_id and c.deleted=false and c.mqtt_device_key=$2
 		  ))
-	`, commandID, mqttKey).Scan(&recID, &deviceID, &commandName, &recStatus, &userID, &source, &deviceCode, &topic, &qos)
+	`, commandID, mqttKey).Scan(&recID, &deviceID, &commandName, &recStatus)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, httpx.NotFound("DEVICE_COMMAND_NOT_FOUND")
 	}
@@ -84,7 +81,10 @@ func (h *Handler) applyCommandResponse(ctx context.Context, mqttKey, commandID, 
 		errorCode, errorMessage = nil, nil
 	}
 	responsePayload := map[string]any{"command_id": commandID, "command": command, "status": status, "message": message, "result": result, "timestamp": ts}
-	responseJSON, _ := json.Marshal(responsePayload)
+	responseJSON, err := json.Marshal(responsePayload)
+	if err != nil {
+		return nil, err
+	}
 	// 带时间与状态条件的原子 CAS 更新：同时在 capture_photo 成功时将 result_ready 置为 true。
 	tag, err := h.pool.Exec(ctx, `
 		update backend.device_commands
@@ -101,14 +101,16 @@ func (h *Handler) applyCommandResponse(ctx context.Context, mqttKey, commandID, 
 	}
 	if tag.RowsAffected() == 0 {
 		// 若未能更新，说明并发写入了终态或刚好跨越了 timeout_at；补写懒超时后再查询最新状态返回。
-		_, _ = h.pool.Exec(ctx, `
+		if _, execErr := h.pool.Exec(ctx, `
 			update backend.device_commands
 			set status='timeout', error_code='DEVICE_COMMAND_TIMEOUT', error_message='command timed out',
 			    acked_at=now(), updated_at=now()
 			where command_id=$1 and deleted=false
 			  and status in ('created','accepted','published','sent','executing')
 			  and timeout_at is not null and timeout_at <= now()
-		`, commandID)
+		`, commandID); execErr != nil {
+			slog.WarnContext(ctx, "device.command.lazy_timeout_failed", "command_id", commandID, "err", execErr)
+		}
 		out, err := h.commandStatus(ctx, deviceID, commandID)
 		if err != nil {
 			return nil, err
@@ -117,23 +119,23 @@ func (h *Handler) applyCommandResponse(ctx context.Context, mqttKey, commandID, 
 		if out["status"] == "timeout" {
 			out["late"] = true
 		}
+		h.notifyCommand(commandID)
 		return out, nil
 	}
 	if newStatus == "ack_success" {
-		_ = h.syncRuntimeFromCommandResult(ctx, deviceID, result)
+		if syncErr := h.syncRuntimeFromCommandResult(ctx, deviceID, result); syncErr != nil {
+			slog.WarnContext(ctx, "device.command.sync_runtime_failed", "device_id", deviceID, "command_id", commandID, "err", syncErr)
+		}
 		if commandName == "capture_photo" {
 			h.finalizeCaptureAck(ctx, recID, result)
 		}
 	}
 	if commandName == "firmware_update" {
-		_ = h.syncFirmwareFromCommandResult(ctx, deviceID, commandID, newStatus, message, result)
+		if syncErr := h.syncFirmwareFromCommandResult(ctx, deviceID, commandID, newStatus, message, result); syncErr != nil {
+			slog.WarnContext(ctx, "device.command.sync_firmware_failed", "device_id", deviceID, "command_id", commandID, "err", syncErr)
+		}
 	}
-	_ = recID
-	_ = userID
-	_ = source
-	_ = deviceCode
-	_ = topic
-	_ = qos
+	h.notifyCommand(commandID)
 	return h.commandStatus(ctx, deviceID, commandID)
 }
 
@@ -142,9 +144,12 @@ func (h *Handler) applyCommandResponse(ctx context.Context, mqttKey, commandID, 
 // 同时将设备主表的 ota_status 更新为 'downloading' 并失效设备缓存。
 func (h *Handler) firmwareUpdateAccepted(ctx context.Context, commandID, deviceID, command, status, message string, result map[string]any, ts int64) (map[string]any, error) {
 	responsePayload := map[string]any{"command_id": commandID, "command": command, "status": status, "message": message, "result": result, "timestamp": ts}
-	responseJSON, _ := json.Marshal(responsePayload)
+	responseJSON, err := json.Marshal(responsePayload)
+	if err != nil {
+		return nil, err
+	}
 	var updatedDevice string
-	err := h.pool.QueryRow(ctx, `
+	err = h.pool.QueryRow(ctx, `
 		update backend.device_commands
 		set status='executing', response_payload=$2::jsonb, acked_at=now(),
 		    timeout_at=now()+interval '10 minutes', error_code=null, error_message=null, updated_at=now()
@@ -154,10 +159,12 @@ func (h *Handler) firmwareUpdateAccepted(ctx context.Context, commandID, deviceI
 		returning device_id::text
 	`, commandID, string(responseJSON)).Scan(&updatedDevice)
 	if err == nil && updatedDevice != "" {
-		_, _ = h.pool.Exec(ctx, `
+		if _, execErr := h.pool.Exec(ctx, `
 			update backend.devices set ota_status='downloading', last_ota_command_id=$2, updated_at=now()
 			where id=$1 and deleted=false
-		`, updatedDevice, commandID)
+		`, updatedDevice, commandID); execErr != nil {
+			slog.WarnContext(ctx, "device.firmware.accepted_ota_update_failed", "device_id", updatedDevice, "command_id", commandID, "err", execErr)
+		}
 		h.invalidateDeviceCache(ctx, updatedDevice)
 	}
 	out, err := h.commandStatus(ctx, deviceID, commandID)

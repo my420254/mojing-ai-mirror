@@ -115,13 +115,7 @@ func (h *Handler) assetMap(assetID string, in assetInput, mediaURL, policy strin
 	return m
 }
 
-// nullUUID 将空 UUID 字符串转为 nil 以便 PostgreSQL $n::uuid 参数接收 SQL NULL。
-func nullUUID(id string) any {
-	if strings.TrimSpace(id) == "" {
-		return nil
-	}
-	return id
-}
+var nullUUID = dbutil.NullUUID
 
 var nullText = dbutil.NullText
 

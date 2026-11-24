@@ -5,6 +5,9 @@ global:
   scrape_interval: 5s
   scrape_timeout: 4s
 
+rule_files:
+  - "alerts.yml"
+
 scrape_configs:
   - job_name: mojing-server
     metrics_path: /metrics
@@ -18,3 +21,7 @@ scrape_configs:
     metrics_path: /metrics
     static_configs:
       - targets: ["${SCRAPE_HOST}:8003"]
+  - job_name: erp-go
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["${SCRAPE_HOST}:8080"]

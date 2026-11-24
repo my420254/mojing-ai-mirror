@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mojing-backend/internal/dbutil"
 	"strings"
 	"time"
 
@@ -28,12 +29,13 @@ const agentMQTTPublishDelay = 2 * time.Second
 
 // agentCommandReq 描述 mojing_agent 调用 /internal/agent/device-commands 的请求体。
 type agentCommandReq struct {
-	DeviceID   string         `json:"device_id"`   // 目标设备 UUID（与 device_code 二选一）
-	Command    string         `json:"command"`     // 指令名称，须命中 isAgentDeviceCommand 白名单
-	CommandID  string         `json:"command_id"`  // 可选的幂等指令 ID，未传时由服务端自动生成
-	Params     map[string]any `json:"params"`      // 指令参数映射
-	TraceID    string         `json:"trace_id"`    // 智能体侧透传的分布式追踪 ID
-	DeviceCode string         `json:"device_code"` // 可选的设备短码（如 MJXXXXXXXX）
+	DeviceID      string         `json:"device_id"`      // 目标设备 UUID（与 device_code 二选一）
+	Command       string         `json:"command"`        // 指令名称，须命中 isAgentDeviceCommand 白名单
+	CommandID     string         `json:"command_id"`     // 可选的幂等指令 ID，未传时由服务端自动生成
+	Params        map[string]any `json:"params"`         // 指令参数映射
+	TraceID       string         `json:"trace_id"`       // 智能体侧透传的分布式追踪 ID
+	DeviceCode    string         `json:"device_code"`    // 可选的设备短码（如 MJXXXXXXXX）
+	OriginChannel string         `json:"origin_channel"` // 可选调用来源通道（"app"=小程序免 2s TTS 防抢话等待，"device"/空=硬件语音保持 2s）
 }
 
 // RegisterAgent 将智能体内部控制接口挂载到 /internal/agent 路由组。
@@ -52,7 +54,7 @@ func (h *Handler) agentDeviceCommand(c *gin.Context) {
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 20*time.Second)
 	defer cancel()
-	traceID := firstNonEmpty(strings.TrimSpace(req.TraceID), platform.TraceID(c.Request.Context()))
+	traceID := dbutil.FirstText(strings.TrimSpace(req.TraceID), platform.TraceID(c.Request.Context()))
 	data, err := h.agentDeviceCommandWork(ctx, req, traceID)
 	httpx.JSON(c, data, err)
 }
@@ -86,12 +88,17 @@ func (h *Handler) agentDeviceCommandWork(ctx context.Context, req agentCommandRe
 	if owner == "" {
 		return nil, httpx.NotAuthorized("DEVICE_NOT_BOUND")
 	}
+	if err := h.ensureAgentDeviceNotOffline(ctx, deviceID); err != nil {
+		return nil, err
+	}
 	commandID := strings.TrimSpace(req.CommandID)
 	if commandID == "" {
 		commandID = fmt.Sprintf("cmd_%s_%d_%s", auth.HashSecret(deviceID)[:12], time.Now().UnixMilli(), randomToken()[:8])
 	}
-	if err := waitAgentMQTTPublishDelay(ctx); err != nil {
-		return nil, err
+	if shouldDelayAgentMQTTPublish(req.OriginChannel) {
+		if err := waitAgentMQTTPublishDelay(ctx); err != nil {
+			return nil, err
+		}
 	}
 	rec, err := h.createCommand(ctx, commandID, deviceID, owner, "agent", command, params, traceID, true)
 	if err != nil {
@@ -155,6 +162,37 @@ func (h *Handler) prepareAgentCommandParams(ctx context.Context, deviceID, comma
 	return params, validateCommand(command, params)
 }
 
+// shouldDelayAgentMQTTPublish 判断是否需要 2 秒硬件 TTS 防抢话缓冲：
+// 小程序远程控制（origin_channel="app"）无镜面语音播报抢话问题，直接免等待即时下发 MQTT。
+func shouldDelayAgentMQTTPublish(originChannel string) bool {
+	return !strings.EqualFold(strings.TrimSpace(originChannel), "app")
+}
+
+// ensureAgentDeviceNotOffline 当设备在 device_state_current 中明确标记为 offline 或 disconnected 时立即快失败，
+// 避免在已知离线设备上空等 15 秒 MQTT ACK 超时。
+func (h *Handler) ensureAgentDeviceNotOffline(ctx context.Context, deviceID string) error {
+	if h.pool == nil {
+		return nil
+	}
+	var onlineState, mqttState string
+	err := h.pool.QueryRow(ctx, `
+		select coalesce(online_state, 'unknown'), coalesce(mqtt_state, 'unknown')
+		from backend.device_state_current
+		where device_id=$1 and deleted=false
+		limit 1
+	`, deviceID).Scan(&onlineState, &mqttState)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if strings.EqualFold(onlineState, "offline") || strings.EqualFold(mqttState, "disconnected") {
+		return httpx.Business("DEVICE_OFFLINE")
+	}
+	return nil
+}
+
 // waitAgentMQTTPublishDelay 等待固定的发布缓冲延迟（支持响应 ctx.Done() 提前取消并释放 Timer）。
 func waitAgentMQTTPublishDelay(ctx context.Context) error {
 	if agentMQTTPublishDelay <= 0 {
@@ -193,11 +231,15 @@ func (h *Handler) waitAgentCommandResult(ctx context.Context, deviceID, commandI
 	if deadline.IsZero() {
 		deadline = time.Now().Add(15 * time.Second)
 	}
-	ticker := time.NewTicker(100 * time.Millisecond)
-	defer ticker.Stop()
+	interval := 150 * time.Millisecond
+	const maxInterval = 1 * time.Second
+	timer := time.NewTimer(interval)
+	defer timer.Stop()
 	for {
+		waitCh, unsubscribe := h.subscribeCommand(commandID)
 		result, err := h.commandStatus(ctx, deviceID, commandID)
 		if err != nil {
+			unsubscribe()
 			return nil, err
 		}
 		status, _ := result["status"].(string)
@@ -206,12 +248,15 @@ func (h *Handler) waitAgentCommandResult(ctx context.Context, deviceID, commandI
 			ready, _ := result["result_ready"].(bool)
 			photoURL, _ := result["photo_url"].(string)
 			if command != "capture_photo" || (ready && strings.TrimSpace(photoURL) != "") {
+				unsubscribe()
 				return result, nil
 			}
 		case "ack_failed", "timeout", "publish_failed":
+			unsubscribe()
 			return result, nil
 		}
 		if !time.Now().Before(deadline) {
+			unsubscribe()
 			_, timeoutErr := h.commandTimeout(ctx, commandID, traceID)
 			if timeoutErr != nil {
 				// 并发容错：commandTimeout 返回 NotFound 往往意味着硬件刚巧在此时提交了 ack，复查最新终态。
@@ -226,10 +271,10 @@ func (h *Handler) waitAgentCommandResult(ctx context.Context, deviceID, commandI
 			}
 			return h.commandStatus(ctx, deviceID, commandID)
 		}
-		select {
-		case <-ctx.Done():
+		ok := waitCommandTick(ctx, waitCh, timer, &interval, maxInterval)
+		unsubscribe()
+		if !ok {
 			return nil, ctx.Err()
-		case <-ticker.C:
 		}
 	}
 }

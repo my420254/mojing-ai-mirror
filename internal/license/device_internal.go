@@ -153,16 +153,8 @@ func (h *Handler) loadLicenseCredentialBytes(ctx context.Context, objectKey stri
 	return nil, errors.New("license credential object store not configured in mojing-backend")
 }
 
-// stringField 安全读取 map 中的字符串字段并清理前后空格。
-func stringField(m map[string]any, key string) string {
-	if m == nil {
-		return ""
-	}
-	s, _ := m[key].(string)
-	return strings.TrimSpace(s)
-}
-
 var (
-	firstText = dbutil.FirstText
-	nullText  = dbutil.NullText
+	firstText   = dbutil.FirstText
+	nullText    = dbutil.NullText
+	stringField = dbutil.StringField
 )

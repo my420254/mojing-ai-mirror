@@ -5,6 +5,7 @@ package skincarecabinet
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"io"
 	"net/http"
 	"net/url"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-resty/resty/v2"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tidwall/gjson"
 
 	"mojing-backend/internal/auth"
@@ -25,9 +27,19 @@ import (
 type Handler struct {
 	vault *upstream.Client
 	diary *upstream.Client
+	pool  *pgxpool.Pool
 	loc   *time.Location
 	// recognize uses a longer timeout than ordinary vault calls.
-	recognize *resty.Client
+	recognize      *resty.Client
+	agentRecognize *resty.Client
+}
+
+// WithAgentBase wires local mojing_agent VLM product recognition.
+func (h *Handler) WithAgentBase(agentBase string) *Handler {
+	if base := strings.TrimRight(strings.TrimSpace(agentBase), "/"); base != "" {
+		h.agentRecognize = resty.New().SetBaseURL(base).SetTimeout(60 * time.Second).SetResponseBodyLimit(9 << 20)
+	}
+	return h
 }
 
 func New(vault, diary *upstream.Client, loc *time.Location) *Handler {
@@ -61,6 +73,7 @@ func (h *Handler) Register(g *gin.RouterGroup) {
 	g.GET("/skincare-cabinet/categories", h.categories)
 	g.GET("/skincare-cabinet/today", h.today)
 	g.POST("/skincare-cabinet/recognize", h.recognizeProduct)
+	g.GET("/skincare-cabinet/barcode/:barcode", h.lookupBarcode)
 	g.GET("/skincare-cabinet/research/:taskId/product", h.research)
 }
 
@@ -96,6 +109,19 @@ func (h *Handler) list(c *gin.Context) {
 }
 
 func (h *Handler) listProducts(ctx context.Context, userID string, q listQuery) (*productList, error) {
+	if h.pool != nil {
+		local, _, err := h.localList(ctx, userID, q)
+		if err != nil {
+			return nil, err
+		}
+		if local == nil {
+			return &productList{List: []*product{}, Total: 0}, nil
+		}
+		return local, nil
+	}
+	if h.vault == nil || !h.vault.Configured() {
+		return &productList{List: []*product{}, Total: 0}, nil
+	}
 	scope := q.Scope
 	if scope == "" {
 		scope = "in_cabinet"
@@ -146,16 +172,9 @@ func (h *Handler) detail(c *gin.Context) {
 		return
 	}
 	h.serve(c, func(ctx context.Context, userID string) (any, error) {
-		doc, err := h.call(ctx, http.MethodGet, upstream.Request{
-			Path: "/api/v2/cabinet/products/{id}", PathParams: map[string]string{"id": uri.ID},
-			Query: url.Values{"user_id": {userID}}, NotFound: notFoundProduct,
-		})
+		p, err := h.productByID(ctx, userID, uri.ID)
 		if err != nil {
 			return nil, err
-		}
-		p := productFromDoc(doc)
-		if p == nil || p.ID == "" {
-			return nil, httpx.NotFound(notFoundProduct)
 		}
 		return p, nil
 	})
@@ -187,16 +206,9 @@ func (h *Handler) officialPrice(c *gin.Context) {
 		return
 	}
 	h.serve(c, func(ctx context.Context, userID string) (any, error) {
-		doc, err := h.call(ctx, http.MethodGet, upstream.Request{
-			Path: "/api/v2/cabinet/products/{id}", PathParams: map[string]string{"id": uri.ID},
-			Query: url.Values{"user_id": {userID}}, NotFound: notFoundProduct,
-		})
+		p, err := h.productByID(ctx, userID, uri.ID)
 		if err != nil {
 			return nil, err
-		}
-		p := productFromDoc(doc)
-		if p == nil || p.ID == "" {
-			return nil, httpx.NotFound(notFoundProduct)
 		}
 		kw := url.QueryEscape(strings.TrimSpace(p.Brand + " " + p.ProductName + " 官方旗舰店"))
 		return &officialPriceResult{
@@ -221,6 +233,9 @@ func (h *Handler) create(c *gin.Context) {
 		return
 	}
 	h.serve(c, func(ctx context.Context, userID string) (any, error) {
+		if h.pool != nil {
+			return h.localCreate(ctx, userID, body)
+		}
 		p := "/api/cabinet/products"
 		if body.APIVersion == 2 {
 			p = "/api/v2/cabinet/products"
@@ -247,6 +262,16 @@ func (h *Handler) update(c *gin.Context) {
 		return
 	}
 	h.serve(c, func(ctx context.Context, userID string) (any, error) {
+		if h.pool != nil {
+			updated, ok, err := h.localUpdate(ctx, userID, uri.ID, body)
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				return nil, httpx.NotFound(notFoundProduct)
+			}
+			return updated, nil
+		}
 		p := "/api/cabinet/products/{id}"
 		if body.APIVersion == 2 || body.ExpectedVersion > 0 {
 			if body.ExpectedVersion <= 0 {
@@ -274,6 +299,16 @@ func (h *Handler) confirm(c *gin.Context) {
 	}
 	_ = c.ShouldBindJSON(&body)
 	h.serve(c, func(ctx context.Context, userID string) (any, error) {
+		if h.pool != nil {
+			updated, ok, err := h.localConfirm(ctx, userID, uri.ID, body.UsageStatus, body.ExpectedVersion)
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				return nil, httpx.NotFound(notFoundProduct)
+			}
+			return updated, nil
+		}
 		payload := map[string]any{"user_id": userID}
 		if body.UsageStatus != "" {
 			payload["usage_status"] = body.UsageStatus
@@ -300,6 +335,16 @@ func (h *Handler) delete(c *gin.Context) {
 		return
 	}
 	h.serve(c, func(ctx context.Context, userID string) (any, error) {
+		if h.pool != nil {
+			ok, err := h.localDelete(ctx, userID, uri.ID)
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				return nil, httpx.NotFound(notFoundProduct)
+			}
+			return gin.H{"deleted": true}, nil
+		}
 		_, err := h.call(ctx, http.MethodDelete, upstream.Request{
 			Path: "/api/cabinet/products/{id}", PathParams: map[string]string{"id": uri.ID},
 			Query: url.Values{"user_id": {userID}}, NotFound: notFoundProduct,
@@ -350,6 +395,9 @@ func (h *Handler) research(c *gin.Context) {
 		return
 	}
 	h.serve(c, func(ctx context.Context, userID string) (any, error) {
+		if h.pool != nil {
+			return h.localProductByResearchTask(ctx, userID, uri.TaskID)
+		}
 		doc, err := h.call(ctx, http.MethodGet, upstream.Request{
 			Path: "/api/v2/cabinet/tasks/{taskId}/product", PathParams: map[string]string{"taskId": uri.TaskID},
 			Query: url.Values{"user_id": {userID}}, NotFound: "产品资料暂未同步",
@@ -367,7 +415,7 @@ func (h *Handler) research(c *gin.Context) {
 
 func (h *Handler) recognizeProduct(c *gin.Context) {
 	h.serve(c, func(ctx context.Context, userID string) (any, error) {
-		if h.recognize == nil {
+		if h.agentRecognize == nil && h.recognize == nil {
 			return nil, httpx.Business("产品识别服务暂不可用")
 		}
 		file, header, err := c.Request.FormFile("file")
@@ -391,6 +439,31 @@ func (h *Handler) recognizeProduct(c *gin.Context) {
 		default:
 			return nil, httpx.InvalidParameter("请选择 JPG、PNG 或 WebP 图片")
 		}
+		if h.agentRecognize != nil {
+			resp, err := h.agentRecognize.R().SetContext(ctx).
+				SetBody(map[string]any{
+					"user_id":      userID,
+					"image_base64": base64.StdEncoding.EncodeToString(raw),
+					"mime_type":    mime,
+				}).
+				Post("/internal/cabinet/recognize")
+			if err != nil {
+				return nil, httpx.Business("识别暂未完成，请重试或点击手动录入")
+			}
+			doc := gjson.ParseBytes(resp.Body())
+			if resp.IsError() {
+				msg := strings.TrimSpace(doc.Get("msg").String())
+				if msg == "" {
+					msg = "未能确认产品，请重新拍摄或点击手动录入"
+				}
+				return nil, httpx.InvalidParameter(msg)
+			}
+			p := productFromDoc(doc)
+			if p == nil || p.ID == "" || p.Brand == "" || p.ProductName == "" {
+				return nil, httpx.InvalidParameter("未能确认产品，请重新拍摄或点击手动录入")
+			}
+			return p, nil
+		}
 		name := path.Base(header.Filename)
 		if name == "." || name == "/" || name == "" {
 			name = "product.jpg"
@@ -413,6 +486,70 @@ func (h *Handler) recognizeProduct(c *gin.Context) {
 	})
 }
 
+func isValidBarcode(s string) bool {
+	if len(s) < 6 || len(s) > 32 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		b := s[i]
+		if (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '-' || b == '_' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func (h *Handler) lookupBarcode(c *gin.Context) {
+	h.serve(c, func(ctx context.Context, userID string) (any, error) {
+		barcode := strings.TrimSpace(c.Param("barcode"))
+		if !isValidBarcode(barcode) {
+			return nil, httpx.InvalidParameter("条码格式无效，请输入 6-32 位数字或字母条码")
+		}
+		if h.agentRecognize == nil {
+			return nil, httpx.Business("条码查询服务暂不可用")
+		}
+		resp, err := h.agentRecognize.R().SetContext(ctx).
+			SetBody(map[string]any{
+				"user_id": userID,
+				"barcode": barcode,
+			}).
+			Post("/internal/cabinet/barcode")
+		if err != nil {
+			return nil, httpx.Business("条码查询暂未完成，请重试或手动录入")
+		}
+		doc := gjson.ParseBytes(resp.Body())
+		if resp.IsError() {
+			msg := strings.TrimSpace(doc.Get("msg").String())
+			if msg == "" {
+				msg = "条码查询失败，请重试或手动录入"
+			}
+			if resp.StatusCode() < 500 {
+				return nil, httpx.InvalidParameter(msg)
+			}
+			return nil, httpx.Business(msg)
+		}
+		found := doc.Get("found").Bool()
+		source := strings.TrimSpace(doc.Get("source").String())
+		msg := strings.TrimSpace(doc.Get("msg").String())
+		var prod *product
+		if found {
+			prod = productOf(doc.Get("product"))
+			if prod == nil || (prod.Brand == "" && prod.ProductName == "") {
+				found = false
+				prod = nil
+			}
+		}
+		return map[string]any{
+			"found":   found,
+			"source":  source,
+			"barcode": barcode,
+			"product": prod,
+			"message": msg,
+		}, nil
+	})
+}
+
 func (h *Handler) call(ctx context.Context, method string, req upstream.Request) (gjson.Result, error) {
 	req.MapError = mapVaultError
 	switch method {
@@ -427,8 +564,37 @@ func (h *Handler) call(ctx context.Context, method string, req upstream.Request)
 	}
 }
 
+func (h *Handler) productByID(ctx context.Context, userID, productID string) (*product, error) {
+	if h.pool != nil {
+		localP, ok, err := h.localGet(ctx, userID, productID)
+		if err != nil {
+			return nil, err
+		}
+		if !ok || localP == nil || localP.ID == "" {
+			return nil, httpx.NotFound(notFoundProduct)
+		}
+		return localP, nil
+	}
+	doc, err := h.call(ctx, http.MethodGet, upstream.Request{
+		Path: "/api/v2/cabinet/products/{id}", PathParams: map[string]string{"id": productID},
+		Query: url.Values{"user_id": {userID}}, NotFound: notFoundProduct,
+	})
+	if err != nil {
+		return nil, err
+	}
+	p := productFromDoc(doc)
+	if p == nil || p.ID == "" {
+		return nil, httpx.NotFound(notFoundProduct)
+	}
+	return p, nil
+}
+
 func (h *Handler) serve(c *gin.Context, fetch func(context.Context, string) (any, error)) {
-	if !h.vault.Configured() {
+	if h.pool == nil && (h.vault == nil || !h.vault.Configured()) {
+		if h.vault == nil {
+			httpx.AppJSON(c, nil, httpx.Business("SKIN_VAULT_NOT_CONFIGURED"))
+			return
+		}
 		httpx.AppJSON(c, nil, h.vault.NotConfigured())
 		return
 	}

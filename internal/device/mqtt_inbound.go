@@ -10,10 +10,11 @@ package device
 import (
 	"context"
 	"errors"
-	"time"
+	"log/slog"
 
 	"github.com/jackc/pgx/v5"
 
+	"mojing-backend/internal/dbutil"
 	"mojing-backend/internal/httpx"
 )
 
@@ -39,7 +40,9 @@ func (h *Handler) MQTTPresence(ctx context.Context, req map[string]any, meta Req
 	}
 	if online == "online" && mqtt == "connected" {
 		// 旁路推进配网会话进度：记录 mqtt_online_at（reconfigure 模式会强制刷新为最新上线时间）。
-		_ = h.markPairingMQTTOnline(ctx, deviceID)
+		if markErr := h.markPairingMQTTOnline(ctx, deviceID); markErr != nil {
+			slog.WarnContext(ctx, "device.mqtt.mark_pairing_online_failed", "device_id", deviceID, "err", markErr)
+		}
 	}
 	_ = meta
 	return map[string]any{"device_id": deviceID, "online_state": online, "mqtt_state": mqtt}, nil
@@ -48,8 +51,7 @@ func (h *Handler) MQTTPresence(ctx context.Context, req map[string]any, meta Req
 // MQTTState 处理设备端上报的全量或增量遥测状态（电量、信号、音量、亮度、色温及固件版本）。
 //
 // 校验与同步逻辑：
-//  1. 校验各百分比指标（battery_percent/signal_percent/volume_percent/brightness_percent/color_temp_percent）
-//     若存在且非 nil，必须处于 [0, 100] 闭区间；
+//  1. 校验 online_state/mqtt_state 与百分比指标 [0, 100]；
 //  2. 调用 upsertDeviceState 使用 COALESCE 部分更新策略落库（未携带的字段保持原值不被置空）；
 //  3. 若同时在线则推进配网会话的 mqtt_online_at；
 //  4. 若状态载荷包含 firmware_version / ota_status，同步更新 backend.devices 主表固件字段；
@@ -61,6 +63,9 @@ func (h *Handler) MQTTState(ctx context.Context, req map[string]any, meta Reques
 	}
 	online := firstText(reqString(req, "online_state"), "online")
 	mqtt := firstText(reqString(req, "mqtt_state"), "connected")
+	if !inSet(online, "online", "offline", "unknown") || !inSet(mqtt, "connected", "disconnected", "error", "unknown") {
+		return nil, httpx.InvalidParameter("DEVICE_STATE_INVALID")
+	}
 	values := map[string]*int{}
 	for _, key := range []string{"battery_percent", "signal_percent", "volume_percent", "brightness_percent", "color_temp_percent"} {
 		if _, ok := req[key]; ok && req[key] != nil {
@@ -75,7 +80,9 @@ func (h *Handler) MQTTState(ctx context.Context, req map[string]any, meta Reques
 		return nil, err
 	}
 	if online == "online" && mqtt == "connected" {
-		_ = h.markPairingMQTTOnline(ctx, deviceID)
+		if markErr := h.markPairingMQTTOnline(ctx, deviceID); markErr != nil {
+			slog.WarnContext(ctx, "device.mqtt.mark_pairing_online_failed", "device_id", deviceID, "err", markErr)
+		}
 	}
 	if err := h.syncFirmwareFromStateReport(ctx, deviceID, req); err != nil {
 		return nil, err
@@ -128,7 +135,9 @@ func (h *Handler) commandTimeout(ctx context.Context, commandID, traceID string)
 	}
 	if commandName == "firmware_update" {
 		// 若为 OTA 升级指令超时，同步将设备主表的 ota_status 标记为 timeout。
-		_ = h.syncFirmwareCommandTimeout(ctx, deviceID, commandID)
+		if syncErr := h.syncFirmwareCommandTimeout(ctx, deviceID, commandID); syncErr != nil {
+			slog.WarnContext(ctx, "device.firmware.timeout_sync_failed", "device_id", deviceID, "command_id", commandID, "err", syncErr)
+		}
 	}
 	if userID != "" {
 		return h.commandStatus(ctx, deviceID, commandID)
@@ -190,10 +199,4 @@ func (h *Handler) ensureDeviceState(ctx context.Context, deviceID string) error 
 	return err
 }
 
-// isoTimePtr 将可选时间指针格式化为 UTC RFC3339Nano 字符串；为 nil 或零值时返回 nil（JSON null）。
-func isoTimePtr(t *time.Time) any {
-	if t == nil || t.IsZero() {
-		return nil
-	}
-	return t.UTC().Format(time.RFC3339Nano)
-}
+var isoTimePtr = dbutil.ISOTimePtr

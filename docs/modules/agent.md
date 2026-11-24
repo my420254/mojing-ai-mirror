@@ -14,8 +14,8 @@ flowchart LR
     TasksStatus["internal/tasks & status"] -->|"RetryTask / CancelTask"| ActionCli["Client (Bearer Token)"]
     IngressCli -->|"resty (10s, 64KB上限)"| BoundaryEP["POST /agent/sessions/:id/boundary"]
     IngressCli -->|"http.Client (10m) + traceparent"| IngressEP["POST /agent/ingress"]
-    IngressEP -->|"bufio.Scanner SSE 流"| SseParser["sse.go 事件解析器"]
-    SseParser -->|"Prometheus 耗时/状态打点"| AgentMetrics["metrics.go"]
+    IngressEP -->|"bufio.NewReader (4KB Read + UTF-8分片重组)"| SseParser["sse.go sseCollector"]
+    ActionCli -->|"Prometheus 耗时/状态打点"| AgentMetrics["metrics.go"]
 ```
 
 ---
@@ -48,10 +48,10 @@ sequenceDiagram
 
 | 文件 | 核心符号 | 核心职责 |
 | :--- | :--- | :--- |
-| [ingress.go](file:///home/yang/mojing/mojing-backend/internal/agent/ingress.go) | `IngressClient`, `NewIngressClient`, `Configured`, `BoundaryReq`, `Stream`, `RecordBoundary`, `FormatTraceparent` | `mojing_agent` 对话流式接入、会话边界重置与跨服务 W3C Traceparent 生成 |
-| [retry.go](file:///home/yang/mojing/mojing-backend/internal/agent/retry.go) | `Client`, `NewClient`, 任务重试/取消/状态回调方法 | 携带共享 `AgentProjectionToken` 调用 `mojing_agent` 内部控制端点 |
-| [sse.go](file:///home/yang/mojing/mojing-backend/internal/agent/sse.go) | SSE 逐行扫描与事件结构体解析 | 安全处理超长 SSE 单行（扩容 `bufio.Scanner` 缓冲）与空行边界 |
-| [metrics.go](file:///home/yang/mojing/mojing-backend/internal/agent/metrics.go) | Prometheus Counter / Histogram | 记录向 `mojing_agent` 发起调用的延迟分布、成功/错误/降级次数 |
+| [ingress.go](file:///home/yang/mojing/mojing-backend/internal/agent/ingress.go) | `IngressClient`, `NewIngressClient`, `Configured`, `Stream`, `drainUTF8Chunk`, `RecordBoundary`, `FormatTraceparent` | `mojing_agent` 对话流式接入、跨分片 UTF-8 安全拼接、会话边界重置与 W3C Traceparent 生成 |
+| [retry.go](file:///home/yang/mojing/mojing-backend/internal/agent/retry.go) | `Client`, `NewClient`, `RetrySilent`, `Cancel`, `Act`, `RecordJourneyEvent` | 携带共享 `AgentProjectionToken` 调用 `mojing_agent` 内部控制端点并触发 Prometheus 指标观测 |
+| [sse.go](file:///home/yang/mojing/mojing-backend/internal/agent/sse.go) | `sseCollector`, `Feed()`, `Close()`, `consumeBlock()` | 基于 `strings.Builder` 按 `\n\n` 切块解析 SSE、`business_event` 实时卡片投影与 `[BREAK]` 分段插入 |
+| [metrics.go](file:///home/yang/mojing/mojing-backend/internal/agent/metrics.go) | Prometheus Counter / Histogram | 由 `retry.go` 调用记录向 `mojing_agent` 发起任务控制与边界调用的延迟及终态分布 |
 
 ---
 
@@ -73,8 +73,8 @@ sequenceDiagram
    - 双客户端分离：短平快 REST 用 `resty` 享受自动重试与 64 KiB 内存保护；SSE 长流用原生 `net/http` 手动读 `resp.Body` 保证首字节零缓冲即时到达。
 2. **`FormatTraceparent`**
    - 从 Go `traceID` 确定性派生符合 W3C Trace Context 规范的 `00-<32位hex trace_id>-<16位hex span_id>-01`，让 Python FastAPI 服务与 Go 网关日志串联在同一条全链路追踪下。
-3. **`sse.go` 缓冲区扩容**
-   - 默认 `bufio.Scanner` 单行上限只有 64 KiB，当智能体一次性输出超长 JSON 卡片或大段 Markdown 时会触发 `bufio.ErrTooLong`；`sse.go` 显式调大 `Scanner.Buffer(...)` 上限避免流式解析中断。
+3. **`sseCollector` 增量解码与切块** ([sse.go](file:///home/yang/mojing/mojing-backend/internal/agent/sse.go#L38-L176))
+   - 不依赖固定行长限制的 `bufio.Scanner`：`IngressClient.Stream` 以 `bufio.NewReader` 4KB 循环读取，经 `drainUTF8Chunk` 暂存分片尾部的未闭合 UTF-8 字节防止中文乱码，再由 `sseCollector` 使用 `strings.Builder` 按 `\n\n` 边界增量消费超长卡片 JSON 与文本分片。
 
 ---
 
@@ -87,7 +87,7 @@ sequenceDiagram
 
 ## 7. 生产防坑指南
 
-1. **`bufio.Scanner` 默认 64KB 单行限制**：解析大模型/Agent SSE 返回的富文本或大 JSON 卡片时，如果不调 `scanner.Buffer(buf, maxCap)`，极易在生产环境中途报错断流。
+1. **4KB TCP 分片截断 UTF-8**：若直接将 `buf[:n]` 强转为 `string` 送入 SSE 解析，汉字与 Emoji 跨分片边界会产生 `U+FFFD` 乱码；必须用 `utf8.FullRune` 在拼接前扣留未闭合后缀字节。
 2. **禁止在 SSE 响应上设置 `SetResponseBodyLimit`**：`resty` 的响应体限制会破坏流式读取或截断长回复，流式端点必须用原生 `http.Client`。
 
 ---

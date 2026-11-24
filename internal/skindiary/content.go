@@ -61,9 +61,9 @@ func fromRecord(r gjson.Result) *diary {
 	if !r.IsObject() {
 		return nil
 	}
-	if upstream.Text(r, "state") != "" && upstream.Text(r, "service_content_id", "serviceContentId") != "" {
-		return fromDisplay(r, upstream.Text(r, "id", "render_view_id", "renderViewId"),
-			upstream.Text(r, "service_content_id", "serviceContentId"), upstream.Text(r, "summary"), "")
+	if upstream.Text(r, "state") != "" && upstream.Text(r, "service_content_id", "serviceContentId", "contentId", "content_id", "id") != "" {
+		return fromDisplay(r, upstream.Text(r, "id", "render_view_id", "renderViewId", "diary_id"),
+			upstream.Text(r, "service_content_id", "serviceContentId", "contentId", "content_id", "id"), upstream.Text(r, "summary"), "")
 	}
 	return fromServiceContent(r)
 }

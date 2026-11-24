@@ -7,8 +7,10 @@ import (
 	"context"
 	"errors"
 	"io"
+	"mojing-backend/internal/dbutil"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -26,6 +28,8 @@ type Handler struct {
 	pool            *pgxpool.Pool
 	cache           *cache.Store
 	capturePreparer CaptureUploadPreparer
+	cmdWaitMu       sync.Mutex
+	cmdWaitCh       map[string][]chan struct{}
 }
 
 func NewHandler(pool *pgxpool.Pool) *Handler {
@@ -69,11 +73,11 @@ type StatusRequest struct {
 }
 
 func (r StatusRequest) id() string {
-	return firstNonEmpty(scalar(r.DeviceID), scalar(r.DeviceIDAlt))
+	return dbutil.FirstText(scalar(r.DeviceID), scalar(r.DeviceIDAlt))
 }
 
 func (r StatusRequest) code() string {
-	return firstNonEmpty(r.DeviceCode, r.DeviceCodeAl)
+	return dbutil.FirstText(r.DeviceCode, r.DeviceCodeAl)
 }
 
 func (h *Handler) Status(c *gin.Context) {
@@ -218,12 +222,7 @@ func boolInt(ok bool) int {
 	return 0
 }
 
-func isoTime(t *time.Time) any {
-	if t == nil || t.IsZero() {
-		return nil
-	}
-	return t.Format(time.RFC3339Nano)
-}
+var isoTime = dbutil.ISOTimePtr
 
 func scalar(v any) string {
 	switch typed := v.(type) {
@@ -234,13 +233,4 @@ func scalar(v any) string {
 	default:
 		return ""
 	}
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, v := range values {
-		if v = strings.TrimSpace(v); v != "" {
-			return v
-		}
-	}
-	return ""
 }

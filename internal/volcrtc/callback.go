@@ -142,10 +142,10 @@ func (h *Handler) HandleCallback(ctx context.Context, input CallbackInput) (gin.
 		return nil, err
 	}
 	// 一致性校验：若载荷中包含 RoomID/RoomId 或 TaskID/TaskId，必须与路径及数据库房间记录严格一致。
-	if callbackRoomID := firstNonEmpty(strFromMap(payload, "RoomID"), strFromMap(payload, "RoomId")); callbackRoomID != "" && callbackRoomID != roomID {
+	if callbackRoomID := dbutil.FirstText(strFromMap(payload, "RoomID"), strFromMap(payload, "RoomId")); callbackRoomID != "" && callbackRoomID != roomID {
 		return nil, httpx.InvalidParameter("VOLC_RTC_CALLBACK_ROOM_MISMATCH")
 	}
-	if callbackTaskID := firstNonEmpty(strFromMap(payload, "TaskID"), strFromMap(payload, "TaskId")); callbackTaskID != "" && callbackTaskID != taskID {
+	if callbackTaskID := dbutil.FirstText(strFromMap(payload, "TaskID"), strFromMap(payload, "TaskId")); callbackTaskID != "" && callbackTaskID != taskID {
 		return nil, httpx.InvalidParameter("VOLC_RTC_CALLBACK_TASK_MISMATCH")
 	}
 	// 使用原始 HTTP Body 的 SHA-256 十六进制值作为去重指纹，确保相同回调重试时哈希完全一致。
@@ -189,14 +189,14 @@ func parseRTCCallback(input CallbackInput) (map[string]any, string, string, stri
 	}
 	// Function Call 回调分支：Payload 本身即在顶层 JSON，提取签名后从持久化载荷中剥离 Signature 字段。
 	if strings.EqualFold(strings.TrimSpace(input.Kind), "function_call") {
-		signature := firstNonEmpty(strFromMap(envelope, "Signature"), strFromMap(envelope, "signature"))
+		signature := dbutil.FirstText(strFromMap(envelope, "Signature"), strFromMap(envelope, "signature"))
 		delete(envelope, "Signature")
 		delete(envelope, "signature")
-		return envelope, "function_call", firstNonEmpty(strFromMap(envelope, "Type"), "function_call"), signature, nil
+		return envelope, "function_call", dbutil.FirstText(strFromMap(envelope, "Type"), "function_call"), signature, nil
 	}
 	// 通用房间事件回调分支：外层包含 signature 与 Base64 编码的 message/Message 字段。
-	signature := firstNonEmpty(strFromMap(envelope, "signature"), strFromMap(envelope, "Signature"))
-	payload, eventKind, err := unpackRTCCallbackMessage(firstNonEmpty(strFromMap(envelope, "message"), strFromMap(envelope, "Message")))
+	signature := dbutil.FirstText(strFromMap(envelope, "signature"), strFromMap(envelope, "Signature"))
+	payload, eventKind, err := unpackRTCCallbackMessage(dbutil.FirstText(strFromMap(envelope, "message"), strFromMap(envelope, "Message")))
 	if err != nil {
 		return nil, "", "", "", err
 	}
@@ -208,7 +208,7 @@ func parseRTCCallback(input CallbackInput) (map[string]any, string, string, stri
 			eventName = strFromMap(stage, "Description")
 		}
 	case "subtitle":
-		eventName = firstNonEmpty(strFromMap(payload, "type"), "subtitle")
+		eventName = dbutil.FirstText(strFromMap(payload, "type"), "subtitle")
 	}
 	return payload, eventKind, eventName, signature, nil
 }
@@ -265,16 +265,6 @@ func jsonNumber(m map[string]any, key string) float64 {
 		}
 	}
 	return 0
-}
-
-// firstNonEmpty 返回第一个非纯空白字符串。
-func firstNonEmpty(values ...string) string {
-	for _, v := range values {
-		if v = strings.TrimSpace(v); v != "" {
-			return v
-		}
-	}
-	return ""
 }
 
 var nullText = dbutil.NullText

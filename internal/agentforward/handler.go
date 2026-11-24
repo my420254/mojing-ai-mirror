@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mojing-backend/internal/dbutil"
 	"net/http"
 	"net/url"
 	"strings"
@@ -39,7 +40,7 @@ type Handler struct {
 // New 构造 agentforward 处理器，初始化 10 分钟长连接流式 HTTP 客户端。
 func New(cfg config.Config) *Handler {
 	return &Handler{
-		cfg: cfg,
+		cfg:    cfg,
 		client: platform.NewHTTPClient(10 * time.Minute),
 	}
 }
@@ -90,15 +91,29 @@ func (h *Handler) forward(c *gin.Context) {
 		c.JSON(http.StatusBadGateway, gin.H{"code": "AGENT_FORWARD_FAILED", "message": err.Error()})
 		return
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "text/event-stream")
-	// 透传客户端请求头，但跳过逐跳/长度相关头（Host、Content-Length），交由标准库按实际转发体自动重建。
+	// 先透传安全客户端请求头，跳过逐跳头与 accept-encoding，避免污染 SSE 解码与上游帧协议。
+	hopByHop := map[string]bool{
+		"host": true, "content-length": true, "connection": true, "keep-alive": true,
+		"proxy-authenticate": true, "proxy-authorization": true, "te": true,
+		"trailers": true, "trailer": true, "transfer-encoding": true,
+		"upgrade": true, "accept-encoding": true,
+	}
+	for _, connVal := range c.Request.Header.Values("Connection") {
+		for _, tok := range strings.Split(connVal, ",") {
+			if name := strings.ToLower(strings.TrimSpace(tok)); name != "" {
+				hopByHop[name] = true
+			}
+		}
+	}
 	for key, values := range c.Request.Header {
-		if len(values) == 0 || strings.EqualFold(key, "host") || strings.EqualFold(key, "content-length") {
+		if len(values) == 0 || hopByHop[strings.ToLower(key)] {
 			continue
 		}
 		req.Header.Set(key, values[0])
 	}
+	// 最后固定转发内容协商头，防止客户端 Header 覆盖 SSE/JSON 协议。
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "text/event-stream")
 	if req.Header.Get("X-Trace-Id") == "" {
 		req.Header.Set("X-Trace-Id", traceID)
 	}
@@ -221,7 +236,7 @@ func openAIToAgentIngress(body []byte, traceID string, sequence uint64) ([]byte,
 	// 从 OpenAI messages 数组中反向抽取最新一条含有效文本的发言；若为空则依次兜底 message / content / "继续"。
 	message := openAIMessageText(payload["messages"])
 	if message == "" {
-		message = firstNonEmpty(stringFrom(payload, "message"), stringFrom(payload, "content"), "继续")
+		message = dbutil.FirstText(stringFrom(payload, "message"), stringFrom(payload, "content"), "继续")
 	}
 	ingress := map[string]any{
 		"message_type": "user_message", "source": "device", "tenant_key": tenantKey, "user_id": tenantKey,
@@ -231,10 +246,10 @@ func openAIToAgentIngress(body []byte, traceID string, sequence uint64) ([]byte,
 		"model":    stringFrom(payload, "model"),
 		"metadata": map[string]any{"source": "volc_rtc_agent_forward", "custom": custom, "forward_seq": sequence},
 	}
-	if deviceCode := firstNonEmpty(stringFrom(custom, "device_code"), stringFrom(custom, "deviceCode")); deviceCode != "" {
+	if deviceCode := dbutil.FirstText(stringFrom(custom, "device_code"), stringFrom(custom, "deviceCode")); deviceCode != "" {
 		ingress["device_code"] = deviceCode
 	}
-	if messageID := firstNonEmpty(stringFrom(custom, "message_id"), stringFrom(custom, "messageId")); messageID != "" {
+	if messageID := dbutil.FirstText(stringFrom(custom, "message_id"), stringFrom(custom, "messageId")); messageID != "" {
 		ingress["message_id"] = messageID
 	}
 	return json.Marshal(ingress)
@@ -252,11 +267,11 @@ func parseAgentForwardCustom(raw string) map[string]any {
 // rtcForwardIdentity 从 custom 字典中兼容提取蛇形/驼峰格式的 device_id 与 user_id，
 // 并推导出硬件主会话 ID（优先 "main:{device_id}"，否则依次回退 custom.session_id / sessionId / userID）。
 func rtcForwardIdentity(custom map[string]any) (deviceID, userID, sessionID string) {
-	deviceID = firstNonEmpty(stringFrom(custom, "device_id"), stringFrom(custom, "deviceId"))
-	userID = firstNonEmpty(stringFrom(custom, "user_id"), stringFrom(custom, "userId"))
+	deviceID = dbutil.FirstText(stringFrom(custom, "device_id"), stringFrom(custom, "deviceId"))
+	userID = dbutil.FirstText(stringFrom(custom, "user_id"), stringFrom(custom, "userId"))
 	sessionID = deviceMainSessionID(deviceID)
 	if sessionID == "" {
-		sessionID = firstNonEmpty(stringFrom(custom, "session_id"), stringFrom(custom, "sessionId"), userID)
+		sessionID = dbutil.FirstText(stringFrom(custom, "session_id"), stringFrom(custom, "sessionId"), userID)
 	}
 	return deviceID, userID, sessionID
 }
@@ -330,14 +345,4 @@ func stringFieldJSON(body []byte, key string) string {
 		return ""
 	}
 	return stringFrom(payload, key)
-}
-
-// firstNonEmpty 返回首个去除空白后非空的字符串。
-func firstNonEmpty(values ...string) string {
-	for _, v := range values {
-		if v = strings.TrimSpace(v); v != "" {
-			return v
-		}
-	}
-	return ""
 }

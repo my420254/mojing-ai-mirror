@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"mojing-backend/internal/dbutil"
 	"net"
 	"os"
 	"strings"
@@ -232,7 +233,7 @@ var services = []service{
 // 3. 调用 applyMode 防止开发机误连远程生产 Broker 抢占分区；
 // 4. 调用 validate 校验必填参数。
 func LoadWorker() (Worker, error) {
-	path := firstNonEmpty(os.Getenv("MOJING_CONFIG_FILE"), DefaultFile)
+	path := dbutil.FirstText(os.Getenv("MOJING_CONFIG_FILE"), DefaultFile)
 	var file workerFile
 	if err := readYAML(path, &file); err != nil {
 		return Worker{}, err
@@ -244,11 +245,11 @@ func LoadWorker() (Worker, error) {
 	k := file.Queue.Kafka
 	w := Worker{
 		Postgres: Postgres{
-			URL:      firstNonEmpty(os.Getenv("DATABASE_URL"), m.Runtime.Postgres.url()),
+			URL:      dbutil.FirstText(os.Getenv("DATABASE_URL"), m.Runtime.Postgres.url()),
 			MaxConns: 8,
 		},
 		Kafka: Kafka{
-			Brokers:          splitList(firstNonEmpty(os.Getenv("MOJING_KAFKA_BROKERS"), joinAddresses(k.Address))),
+			Brokers:          splitList(dbutil.FirstText(os.Getenv("MOJING_KAFKA_BROKERS"), joinAddresses(k.Address))),
 			SecurityProtocol: envOr("MOJING_KAFKA_SECURITY_PROTOCOL", k.SecurityProtocol),
 			SASLMechanism:    envOr("MOJING_KAFKA_SASL_MECHANISM", k.SASLMechanism),
 			UserName:         envOr("MOJING_KAFKA_USERNAME", k.UserName),
@@ -263,7 +264,7 @@ func LoadWorker() (Worker, error) {
 			Timeout: seconds(m.Centrifuge.PublishTimeoutSeconds, 3),
 		},
 		AgentBaseURL: envOr("MOJING_AGENT_BASE_URL", m.Agent.BaseURL),
-		AgentToken:   resolveRef(firstNonEmpty(m.Runtime.Auth.AgentProjectionTokenRef, "env://MOJING_AGENT_PROJECTION_TOKEN")),
+		AgentToken:   resolveRef(dbutil.FirstText(m.Runtime.Auth.AgentProjectionTokenRef, "env://MOJING_AGENT_PROJECTION_TOKEN")),
 	}
 	// 默认卡死判定超时为 1 小时，可通过 MOJING_TASK_TIMEOUT 调整（如测试时设为 90s）。
 	w.TaskTimeout = time.Hour
@@ -290,7 +291,7 @@ func LoadWorker() (Worker, error) {
 		if strings.TrimSpace(fc.Topic) == "" && len(fc.Events) == 0 {
 			continue
 		}
-		prefix := withDot(firstNonEmpty(fc.EventPrefix, svc.defaultTopic+"."))
+		prefix := withDot(dbutil.FirstText(fc.EventPrefix, svc.defaultTopic+"."))
 		events := fc.Events
 		// 未显式列举 events 时，自动生成 5 个标准生命周期事件名。
 		if len(events) == 0 {
@@ -300,10 +301,10 @@ func LoadWorker() (Worker, error) {
 		}
 		endpoint := endpoints[i]
 		w.Consumers = append(w.Consumers, StatusConsumer{
-			Topic:         firstNonEmpty(fc.Topic, svc.defaultTopic),
+			Topic:         dbutil.FirstText(fc.Topic, svc.defaultTopic),
 			EventPrefix:   prefix,
 			Events:        events,
-			ConsumerGroup: firstNonEmpty(fc.ConsumerGroup, svc.defaultGroup),
+			ConsumerGroup: dbutil.FirstText(fc.ConsumerGroup, svc.defaultGroup),
 			ConsumerName:  svc.consumerName,
 			ServiceDomain: svc.serviceDomain,
 			TaskType:      svc.taskType,
@@ -322,7 +323,7 @@ func LoadWorker() (Worker, error) {
 	if hd := m.MQ.HardwareDialogue; strings.TrimSpace(hd.Topic) != "" {
 		w.HardwareDialogue = DialogueConsumer{
 			Topic:         hd.Topic,
-			ConsumerGroup: firstNonEmpty(hd.ConsumerGroup, "hotgo-hardware-dialogue-consumer-local"),
+			ConsumerGroup: dbutil.FirstText(hd.ConsumerGroup, "hotgo-hardware-dialogue-consumer-local"),
 			PublishTries:  max(hd.RetryMaxAttempts, 1),
 		}
 	}
@@ -348,7 +349,7 @@ func LoadWorker() (Worker, error) {
 //     防止开发者在本地误启动 Primary 抢占测试/生产环境的 Kafka 分区；
 //   - Shadow 模式：为所有消费者组自动追加独立后缀（避免影响正式组消费位移），并强制关闭 Centrifugo 推送。
 func (w *Worker) applyMode() error {
-	w.Mode = firstNonEmpty(strings.TrimSpace(os.Getenv("MOJING_WORKER_MODE")), ModePrimary)
+	w.Mode = dbutil.FirstText(strings.TrimSpace(os.Getenv("MOJING_WORKER_MODE")), ModePrimary)
 	w.Kafka.FromEarliest = os.Getenv("MOJING_KAFKA_START") == "earliest"
 	switch w.Mode {
 	case ModePrimary:
@@ -361,7 +362,7 @@ func (w *Worker) applyMode() error {
 		suffix := os.Getenv("MOJING_SHADOW_GROUP_SUFFIX")
 		if suffix == "" {
 			host, _ := os.Hostname()
-			suffix = "-shadow-" + firstNonEmpty(host, "local")
+			suffix = "-shadow-" + dbutil.FirstText(host, "local")
 		}
 		for i := range w.Consumers {
 			w.Consumers[i].ConsumerGroup += suffix
@@ -415,7 +416,7 @@ func (w Worker) validate() error {
 
 // envOr 优先读取环境变量 name；为空时解析配置文件值 fileValue（支持 env:// 引用）。
 func envOr(name, fileValue string) string {
-	return firstNonEmpty(os.Getenv(name), resolveRef(fileValue))
+	return dbutil.FirstText(os.Getenv(name), resolveRef(fileValue))
 }
 
 // joinAddresses 兼容 YAML 中 address 既可能是逗号分隔字符串也可能是字符串数组（[]any）的写法，并解析其中的 env:// 引用。

@@ -14,8 +14,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"mojing-backend/internal/dbutil"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	mqtt "github.com/eclipse/paho.mqtt.golang"
@@ -52,7 +54,7 @@ func (h *Handler) handleInboundMQTTMessage(ctx context.Context, topic string, ra
 	// 顶层 panic 防护：任何未预期类型异常或空指针仅记录错误日志并丢弃当前消息，绝不崩溃进程。
 	defer func() {
 		if r := recover(); r != nil {
-			slog.Error("device.mqtt.inbound.panic", "topic", topic, "panic", r)
+			slog.ErrorContext(ctx, "device.mqtt.inbound.panic", "topic", topic, "panic", r)
 		}
 	}()
 	deviceKey, channel, ok := parseDeviceTopic(topic)
@@ -61,14 +63,14 @@ func (h *Handler) handleInboundMQTTMessage(ctx context.Context, topic string, ra
 	}
 	var payload map[string]any
 	if err := json.Unmarshal(raw, &payload); err != nil {
-		slog.Warn("device.mqtt.inbound.invalid_json", "topic", topic, "err", err)
+		slog.WarnContext(ctx, "device.mqtt.inbound.invalid_json", "topic", topic, "err", err)
 		return
 	}
 	// 若设备报文体未显式携带 mqtt_device_key，自动从 Topic 第二段补全，减少硬件端载荷冗余。
 	if reqString(payload, "mqtt_device_key") == "" {
 		payload["mqtt_device_key"] = deviceKey
 	}
-	// 为每条消息派生独立的 10 秒处理超时上下文，防止慢 SQL 长期占满 64 个信号量槽位。
+	// 为每条消息派生独立的 10 秒处理超时上下文，防止慢 SQL 长期占满工作池。
 	msgCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
@@ -89,20 +91,25 @@ func (h *Handler) handleInboundMQTTMessage(ctx context.Context, topic string, ra
 		_, err = h.MQTTCommandResponse(msgCtx, payload, RequestMeta{})
 	}
 	if err != nil {
-		slog.Warn("device.mqtt.inbound.handle_failed", "topic", topic, "channel", channel, "device_key", deviceKey, "err", err)
+		slog.WarnContext(ctx, "device.mqtt.inbound.handle_failed", "topic", topic, "channel", channel, "device_key", deviceKey, "err", err)
 	}
+}
+
+type inboundMQTTJob struct {
+	topic string
+	body  []byte
 }
 
 // StartMQTTSubscriber 在启用 MOJING_MQTT_PROVIDER=local 时启动本地 MQTT 订阅循环，
 // 持续监听 $iot/+/user/status 与 $iot/+/user/response（QoS 1），同步设备在线态、遥测与指令 ACK，
-// 直到 ctx 被取消时执行优雅断开（等待 250ms 完成在途收尾）并返回 nil。
+// 直到 ctx 被取消时执行优雅断开（等待在途消息处理完成后返回 nil）。
 func (h *Handler) StartMQTTSubscriber(ctx context.Context) error {
 	cfg, ok := loadLocalMQTTPublisherConfig()
 	if !ok {
 		return nil
 	}
 	// 订阅端使用与发布端不同的默认 ClientID（mojing-backend-sub-<pid>），避免同一进程两个客户端互踢下线。
-	clientID := firstNonEmptyStr(
+	clientID := dbutil.FirstText(
 		strings.TrimSpace(os.Getenv("MOJING_MQTT_SUB_CLIENT_ID")),
 		fmt.Sprintf("mojing-backend-sub-%d", os.Getpid()),
 	)
@@ -118,36 +125,62 @@ func (h *Handler) StartMQTTSubscriber(ctx context.Context) error {
 		opts.SetUsername(cfg.Username)
 		opts.SetPassword(cfg.Password)
 	}
-	// 有界信号量（最大并发度 64）：实现反压限流，防止消息洪峰时无限制创建 goroutine 导致 OOM 或打爆 PostgreSQL 连接池。
-	sem := make(chan struct{}, 64)
+	const workerCount = 32
+	jobs := make(chan inboundMQTTJob)
+	var wg sync.WaitGroup
+	for range workerCount {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case job := <-jobs:
+					h.handleInboundMQTTMessage(ctx, job.topic, job.body)
+				}
+			}
+		}()
+	}
+
 	opts.SetOnConnectHandler(func(c mqtt.Client) {
-		filters := map[string]byte{
-			"$iot/+/user/status":   1,
-			"$iot/+/user/response": 1,
+		shareGroup := strings.TrimSpace(os.Getenv("MOJING_MQTT_SHARED_GROUP"))
+		var filters map[string]byte
+		if shareGroup != "" && !strings.EqualFold(shareGroup, "none") && !strings.EqualFold(shareGroup, "off") {
+			// EMQX 等支持 MQTT 3.1.1 共享订阅的 Broker 可通过 MOJING_MQTT_SHARED_GROUP 显式开启 $share/ 负载均衡。
+			filters = map[string]byte{
+				fmt.Sprintf("$share/%s/$iot/+/user/status", shareGroup):   1,
+				fmt.Sprintf("$share/%s/$iot/+/user/response", shareGroup): 1,
+			}
+		} else {
+			// 标准 MQTT 3.1.1（含本地 Mosquitto）不解析 $share/ 前缀，必须直接订阅标准通配主题。
+			filters = map[string]byte{
+				"$iot/+/user/status":   1,
+				"$iot/+/user/response": 1,
+			}
 		}
 		// 每次连接（含断线自动重连）成功后重新下发 QoS 1 订阅，保证 CleanSession=true 下的订阅可靠性。
 		token := c.SubscribeMultiple(filters, func(_ mqtt.Client, m mqtt.Message) {
 			topic := m.Topic()
-			// 深拷贝 Payload 字节切片，防止底层网络缓冲区复用导致异步 goroutine 读取到脏数据。
+			// 深拷贝 Payload 字节切片，防止底层网络缓冲区复用导致异步工作协程读取到脏数据。
 			body := append([]byte(nil), m.Payload()...)
-			go func() {
-				select {
-				case sem <- struct{}{}:
-					defer func() { <-sem }()
-				case <-ctx.Done():
-					return
-				}
-				h.handleInboundMQTTMessage(ctx, topic, body)
-			}()
+			select {
+			case jobs <- inboundMQTTJob{topic: topic, body: body}:
+			case <-ctx.Done():
+			}
 		})
-		if token.WaitTimeout(5*time.Second) && token.Error() != nil {
-			slog.Warn("device.mqtt.subscribe_failed", "err", token.Error())
+		if !token.WaitTimeout(5 * time.Second) {
+			slog.WarnContext(ctx, "device.mqtt.subscribe_timeout", "broker", cfg.BrokerURL)
 			return
 		}
-		slog.Info("device.mqtt.subscribed", "broker", cfg.BrokerURL, "client_id", clientID)
+		if token.Error() != nil {
+			slog.WarnContext(ctx, "device.mqtt.subscribe_failed", "err", token.Error())
+			return
+		}
+		slog.InfoContext(ctx, "device.mqtt.subscribed", "broker", cfg.BrokerURL, "client_id", clientID)
 	})
 	opts.SetConnectionLostHandler(func(_ mqtt.Client, err error) {
-		slog.Warn("device.mqtt.connection_lost", "err", err)
+		slog.WarnContext(ctx, "device.mqtt.connection_lost", "err", err)
 	})
 
 	client := mqtt.NewClient(opts)
@@ -159,8 +192,9 @@ func (h *Handler) StartMQTTSubscriber(ctx context.Context) error {
 		return token.Error()
 	}
 
-	// 阻塞等待服务优雅退出信号，随后断开 MQTT 会话。
+	// 阻塞等待服务优雅退出信号，先断开 MQTT 会话，再等待在途处理协程退出。
 	<-ctx.Done()
 	client.Disconnect(250)
+	wg.Wait()
 	return nil
 }

@@ -12,6 +12,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"mojing-backend/internal/dbutil"
 	"net"
 	"net/url"
 	"os"
@@ -191,29 +192,29 @@ func (f fileEndpoint) endpoint(env string, defaultSeconds int) Endpoint {
 // Load 加载全量服务配置：优先从 MOJING_CONFIG_FILE 指定的 YAML 文件（不存在则回退到 DefaultFile，文件缺失也不报错以支持纯环境变量部署）读取，
 // 随后应用环境变量覆盖，最后执行必填项与格式合法性校验（Fail-Fast）。
 func Load() (Config, error) {
-	file, err := readFile(firstNonEmpty(os.Getenv("MOJING_CONFIG_FILE"), DefaultFile))
+	file, err := readFile(dbutil.FirstText(os.Getenv("MOJING_CONFIG_FILE"), DefaultFile))
 	if err != nil {
 		return Config{}, err
 	}
 	rt, ext := file.Mojing.Runtime, file.Mojing.ExternalServices
 	cfg := Config{
 		HTTP: HTTP{
-			Addr:           firstNonEmpty(os.Getenv("MOJING_HTTP_ADDR"), "127.0.0.1:8011"),
+			Addr:           dbutil.FirstText(os.Getenv("MOJING_HTTP_ADDR"), "127.0.0.1:8011"),
 			CORSOrigins:    splitList(os.Getenv("MOJING_CORS_ORIGINS")),
 			RequestTimeout: 10 * time.Second,
 		},
 		Postgres: Postgres{
-			URL:      firstNonEmpty(os.Getenv("DATABASE_URL"), rt.Postgres.url()),
+			URL:      dbutil.FirstText(os.Getenv("DATABASE_URL"), rt.Postgres.url()),
 			MaxConns: 8,
 		},
 		Redis: Redis{
-			Addr:     firstNonEmpty(os.Getenv("REDIS_ADDR"), rt.Redis.Address),
-			Password: firstNonEmpty(os.Getenv("REDIS_PASSWORD"), resolveRef(rt.Redis.Password)),
+			Addr:     dbutil.FirstText(os.Getenv("REDIS_ADDR"), rt.Redis.Address),
+			Password: dbutil.FirstText(os.Getenv("REDIS_PASSWORD"), resolveRef(rt.Redis.Password)),
 		},
 		Auth: Auth{
-			AgentProjectionToken: resolveRef(firstNonEmpty(rt.Auth.AgentProjectionTokenRef, "env://MOJING_AGENT_PROJECTION_TOKEN")),
-			WechatMiniAppID:      firstNonEmpty(os.Getenv("MOJING_WECHAT_MINIAPP_ID"), resolveRef(rt.Auth.WechatMiniAppIDRef)),
-			WechatMiniAppSecret:  firstNonEmpty(os.Getenv("MOJING_WECHAT_MINIAPP_SECRET"), resolveRef(rt.Auth.WechatMiniAppSecretRef)),
+			AgentProjectionToken: resolveRef(dbutil.FirstText(rt.Auth.AgentProjectionTokenRef, "env://MOJING_AGENT_PROJECTION_TOKEN")),
+			WechatMiniAppID:      dbutil.FirstText(os.Getenv("MOJING_WECHAT_MINIAPP_ID"), resolveRef(rt.Auth.WechatMiniAppIDRef)),
+			WechatMiniAppSecret:  dbutil.FirstText(os.Getenv("MOJING_WECHAT_MINIAPP_SECRET"), resolveRef(rt.Auth.WechatMiniAppSecretRef)),
 		},
 		Centrifuge: Centrifuge{
 			Enabled:            file.Mojing.Centrifuge.Enabled,
@@ -230,8 +231,8 @@ func Load() (Config, error) {
 			CallbackSignature: envOr("MOJING_VOLC_RTC_CALLBACK_SIGNATURE", resolveRef(file.Mojing.VolcRTC.CallbackSignatureRef)),
 		},
 		Public: Public{
-			AgentForwardPath: firstNonEmpty(envOr("MOJING_AGENT_FORWARD_PATH", ""), file.Mojing.Public.AgentForwardPath, "/agent/forward/v1/chat/completions"),
-			VolcCallbackPath: firstNonEmpty(envOr("MOJING_VOLC_CALLBACK_PATH", ""), file.Mojing.Public.VolcCallbackPath, "/volc/callback"),
+			AgentForwardPath: dbutil.FirstText(envOr("MOJING_AGENT_FORWARD_PATH", ""), file.Mojing.Public.AgentForwardPath, "/agent/forward/v1/chat/completions"),
+			VolcCallbackPath: dbutil.FirstText(envOr("MOJING_VOLC_CALLBACK_PATH", ""), file.Mojing.Public.VolcCallbackPath, "/volc/callback"),
 		},
 		DeviceRegistration: loadDeviceRegistration(file.Mojing.DeviceRegistration),
 		AgentBaseURL:       envOr("MOJING_AGENT_BASE_URL", file.Mojing.Agent.BaseURL),
@@ -248,11 +249,11 @@ func Load() (Config, error) {
 		cfg.Centrifuge.Enabled = raw == "true" || raw == "1"
 	}
 	// 解析显式业务时区（依赖 cmd/mojing-server 中导入的 _ "time/tzdata" 保证无系统时区库的精简镜像也能成功）。
-	if cfg.Location, err = time.LoadLocation(firstNonEmpty(os.Getenv("MOJING_TIME_ZONE"), "Asia/Shanghai")); err != nil {
+	if cfg.Location, err = time.LoadLocation(dbutil.FirstText(os.Getenv("MOJING_TIME_ZONE"), "Asia/Shanghai")); err != nil {
 		return Config{}, fmt.Errorf("MOJING_TIME_ZONE: %w", err)
 	}
 	// 解析 Redis DB 编号，空串按 0 处理，非法数字直接报错。
-	if cfg.Redis.DB, err = atoiOrZero(firstNonEmpty(os.Getenv("REDIS_DB"), rt.Redis.DB)); err != nil {
+	if cfg.Redis.DB, err = atoiOrZero(dbutil.FirstText(os.Getenv("REDIS_DB"), rt.Redis.DB)); err != nil {
 		return Config{}, fmt.Errorf("redis db: %w", err)
 	}
 	// 允许运维通过 DATABASE_MAX_CONNS 调优连接池大小，校验必须为正整数。
@@ -270,11 +271,11 @@ func Load() (Config, error) {
 // migrate command that must not require the HTTP secrets.
 // LoadDatabase 仅解析数据库连接配置（供 mojing-migrate 使用），避免迁移工具因缺少 Redis/Auth 等 HTTP 运行期密钥而报错。
 func LoadDatabase() (Postgres, error) {
-	file, err := readFile(firstNonEmpty(os.Getenv("MOJING_CONFIG_FILE"), DefaultFile))
+	file, err := readFile(dbutil.FirstText(os.Getenv("MOJING_CONFIG_FILE"), DefaultFile))
 	if err != nil {
 		return Postgres{}, err
 	}
-	dsn := firstNonEmpty(os.Getenv("DATABASE_URL"), file.Mojing.Runtime.Postgres.url())
+	dsn := dbutil.FirstText(os.Getenv("DATABASE_URL"), file.Mojing.Runtime.Postgres.url())
 	if dsn == "" {
 		return Postgres{}, errors.New("postgres address is missing (DATABASE_URL or mojing.runtime.postgres)")
 	}
@@ -363,9 +364,9 @@ func (p filePostgres) url() string {
 	u := url.URL{
 		Scheme:   "postgres",
 		User:     url.UserPassword(p.User, resolveRef(p.Password)),
-		Host:     net.JoinHostPort(p.Host, firstNonEmpty(p.Port, "5432")),
+		Host:     net.JoinHostPort(p.Host, dbutil.FirstText(p.Port, "5432")),
 		Path:     "/" + p.Database,
-		RawQuery: "sslmode=" + url.QueryEscape(firstNonEmpty(p.SSLMode, "disable")),
+		RawQuery: "sslmode=" + url.QueryEscape(dbutil.FirstText(p.SSLMode, "disable")),
 	}
 	return u.String()
 }
@@ -421,16 +422,6 @@ func splitList(raw string) []string {
 	return out
 }
 
-// firstNonEmpty 按优先级返回第一个裁剪空白后非空的字符串。
-func firstNonEmpty(values ...string) string {
-	for _, v := range values {
-		if v = strings.TrimSpace(v); v != "" {
-			return v
-		}
-	}
-	return ""
-}
-
 // fileVolcTOS 映射 YAML 中火山 TOS 对象存储配置块。
 type fileVolcTOS struct {
 	Enabled           bool   `yaml:"enabled"`
@@ -478,7 +469,7 @@ func loadDeviceRegistration(f fileDeviceRegistration) DeviceRegistration {
 	if raw := os.Getenv("MOJING_DEVICE_REGISTRATION_ENABLED"); raw != "" {
 		enabled = raw == "true" || raw == "1"
 	}
-	secret := firstNonEmpty(
+	secret := dbutil.FirstText(
 		os.Getenv("MOJING_DEVICE_REGISTRATION_SECRET"),
 		resolveRef(f.RegistrationSecretRef),
 		strings.TrimSpace(f.RegistrationSecret),

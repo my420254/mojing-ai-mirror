@@ -2,12 +2,15 @@ package skincarecabinet
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5"
 	"github.com/tidwall/gjson"
 
 	"mojing-backend/internal/httpx"
@@ -62,9 +65,6 @@ func (h *Handler) today(c *gin.Context) {
 	}
 	_ = c.ShouldBindQuery(&q)
 	h.serve(c, func(ctx context.Context, userID string) (any, error) {
-		if h.diary == nil || !h.diary.Configured() {
-			return nil, httpx.Business("SKIN_DIARY_BASE_URL_REQUIRED")
-		}
 		loc := h.loc
 		if loc == nil {
 			loc = time.Local
@@ -72,6 +72,12 @@ func (h *Handler) today(c *gin.Context) {
 		date := strings.TrimSpace(q.Date)
 		if date == "" {
 			date = time.Now().In(loc).Format("2006-01-02")
+		}
+		if h.pool != nil {
+			return h.localToday(ctx, userID, strings.TrimSpace(q.DiaryID), date, loc)
+		}
+		if h.diary == nil || !h.diary.Configured() {
+			return nil, httpx.Business("SKIN_DIARY_BASE_URL_REQUIRED")
 		}
 		var (
 			doc gjson.Result
@@ -133,6 +139,117 @@ func (h *Handler) today(c *gin.Context) {
 		}
 		return out, nil
 	})
+}
+
+// localToday builds today's cabinet plan from backend.skin_diaries and local products.
+// A connected pool does not call the skin-diary or skin-vault HTTP APIs.
+func (h *Handler) localToday(ctx context.Context, userID, diaryID, date string, loc *time.Location) (*todayModel, error) {
+	var diaryKey, payloadText, morningText, eveningText string
+	err := h.pool.QueryRow(ctx, `
+		SELECT diary_id,
+		       COALESCE(payload_json::text, '{}'),
+		       COALESCE(morning_routine_json::text, '[]'),
+		       COALESCE(evening_routine_json::text, '[]')
+		FROM backend.skin_diaries
+		WHERE user_id = $1::uuid AND deleted = false
+		  AND (
+		    ($2 <> '' AND diary_id = $2)
+		    OR ($2 = '' AND left(diary_date::text, 10) = $3)
+		  )
+		ORDER BY created_at DESC
+		LIMIT 1`, userID, diaryID, date).Scan(&diaryKey, &payloadText, &morningText, &eveningText)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return &todayModel{
+			BusinessDate: date, Timezone: loc.String(), PlanStatus: "no_plan",
+			Morning: []*todayItem{}, Evening: []*todayItem{},
+			Generation: map[string]any{"status": "idle", "taskId": nil, "errorCode": nil, "retryable": false},
+		}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	payload := gjson.Parse(payloadText)
+	morning := storedSteps(payload, morningText, "morningSteps", "morning_steps")
+	evening := storedSteps(payload, eveningText, "eveningSteps", "evening_steps")
+	products, err := h.localProductsForSteps(ctx, userID, morning, evening)
+	if err != nil {
+		return nil, err
+	}
+	out := &todayModel{
+		BusinessDate: date, Timezone: loc.String(), PlanStatus: "ready",
+		DiaryID: diaryKey, PlanVersion: 1,
+		DiaryStateLabel: upstream.Text(payload, "stateLabel", "state_label"),
+		Morning:         projectSteps(morning, products, date, false),
+		Evening:         projectSteps(evening, products, date, false),
+		Generation:      map[string]any{"status": "idle", "taskId": nil, "errorCode": nil, "retryable": false},
+	}
+	for _, step := range append(out.Morning, out.Evening...) {
+		if step.CabinetProductID != "" {
+			out.HasPlacement = true
+		}
+		if step.ChangeStatus == "changed" || step.Availability == "unconfirmed" || step.Availability == "not_recorded" {
+			out.RequiresReview = true
+		}
+	}
+	return out, nil
+}
+
+func storedSteps(payload gjson.Result, routine string, keys ...string) []gjson.Result {
+	for _, key := range keys {
+		if arr := payload.Get(key); arr.IsArray() && len(arr.Array()) > 0 {
+			return normalizeStoredSteps(arr.Array())
+		}
+	}
+	parsed := gjson.Parse(routine)
+	if parsed.IsArray() && len(parsed.Array()) > 0 {
+		return normalizeStoredSteps(parsed.Array())
+	}
+	return nil
+}
+
+func normalizeStoredSteps(steps []gjson.Result) []gjson.Result {
+	items := make([]map[string]any, 0, len(steps))
+	for _, step := range steps {
+		items = append(items, map[string]any{
+			"title":                      upstream.Text(step, "title", "stepTitle", "step_title"),
+			"usage":                      upstream.Text(step, "usage", "desc"),
+			"effect":                     upstream.Text(step, "effect"),
+			"focusArea":                  upstream.Text(step, "focusArea", "focus_area"),
+			"cabinetProductId":           upstream.Text(step, "cabinetProductId", "cabinet_product_id"),
+			"productVersionAtGeneration": cmpOrInt(step.Get("productVersionAtGeneration").Int(), step.Get("product_version_at_generation").Int()),
+			"selectionReason":            upstream.Text(step, "selectionReason", "selection_reason"),
+		})
+	}
+	raw, err := json.Marshal(items)
+	if err != nil {
+		return nil
+	}
+	return gjson.ParseBytes(raw).Array()
+}
+
+func (h *Handler) localProductsForSteps(ctx context.Context, userID string, groups ...[]gjson.Result) (map[string]*product, error) {
+	out := map[string]*product{}
+	seen := map[string]struct{}{}
+	for _, steps := range groups {
+		for _, step := range steps {
+			id := upstream.Text(step, "cabinetProductId", "cabinet_product_id")
+			if id == "" {
+				continue
+			}
+			if _, ok := seen[id]; ok {
+				continue
+			}
+			seen[id] = struct{}{}
+			p, ok, err := h.localGet(ctx, userID, id)
+			if err != nil {
+				return nil, err
+			}
+			if ok && p != nil && p.ID != "" {
+				out[p.ID] = p
+			}
+		}
+	}
+	return out, nil
 }
 
 // generationOf 提取方案生成状态对象，缺失时返回标准默认空闲态。

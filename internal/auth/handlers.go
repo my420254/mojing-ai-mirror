@@ -2,8 +2,6 @@ package auth
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"strings"
 	"time"
@@ -14,6 +12,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"mojing-backend/internal/cache"
+	"mojing-backend/internal/dbutil"
 	"mojing-backend/internal/httpx"
 )
 
@@ -155,18 +154,21 @@ func (a *Authenticator) refresh(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	var tokenID, userID, identityID, platform, oldAccessHash string
+	var userID, identityID, platform, oldAccessHash string
 	err := a.pool.QueryRow(ctx, `
-		select id::text, user_id::text, identity_id::text, coalesce(client_platform,''), coalesce(access_token_hash,'')
-		from backend.auth_tokens
-		where refresh_token_hash = $1 and deleted = false and revoked_at is null and refresh_expires_at > now()`,
-		HashSecret(body.RefreshToken)).Scan(&tokenID, &userID, &identityID, &platform, &oldAccessHash)
+		update backend.auth_tokens
+		set revoked_at = now(), revoke_reason = 'refreshed', updated_at = now()
+		where refresh_token_hash = $1
+		  and deleted = false
+		  and revoked_at is null
+		  and refresh_expires_at > now()
+		returning user_id::text, identity_id::text, coalesce(client_platform,''), coalesce(access_token_hash,'')`,
+		HashSecret(body.RefreshToken)).Scan(&userID, &identityID, &platform, &oldAccessHash)
 	if err != nil {
-		httpx.AppJSON(c, nil, httpx.NotAuthorized("AUTH_REFRESH_INVALID"))
-		return
-	}
-	// 吊销旧令牌对，完成 Refresh Token Rotation
-	if _, err := a.pool.Exec(ctx, `update backend.auth_tokens set revoked_at = now(), revoke_reason = 'refreshed', updated_at = now() where id = $1`, tokenID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			httpx.AppJSON(c, nil, httpx.NotAuthorized("AUTH_REFRESH_INVALID"))
+			return
+		}
 		httpx.AppJSON(c, nil, err)
 		return
 	}
@@ -372,28 +374,10 @@ func normalizePlatform(p string) string {
 	}
 }
 
-// randomToken 使用密码学安全随机数生成器（crypto/rand）生成 16 字节（32 位 hex）高熵令牌。
-func randomToken() string {
-	var b [16]byte
-	_, _ = rand.Read(b[:])
-	return hex.EncodeToString(b[:])
-}
+// randomToken 使用 dbutil.RandomHexToken 生成 16 字节（32 位 hex）高熵令牌。
+func randomToken() string { return dbutil.RandomHexToken(16) }
 
-// nullIfEmpty 将空白字符串转为 nil 以便 PostgreSQL 插入 SQL NULL（避免空字符串触发唯一索引冲突）。
-func nullIfEmpty(s string) any {
-	if strings.TrimSpace(s) == "" {
-		return nil
-	}
-	return s
-}
-
-// nullUUID 将空字符串转换为 nil，避免非空检查或 ::uuid 类型转换失败。
-func nullUUID(s string) any {
-	if s == "" {
-		return nil
-	}
-	return s
-}
+var nullUUID = dbutil.NullUUID
 
 // deref 安全解引用可空字符串指针，nil 时返回空字符串。
 func deref(p *string) string {
