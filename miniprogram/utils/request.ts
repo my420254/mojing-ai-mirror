@@ -13,9 +13,21 @@ import type {
 } from 'miniprogram-request'
 import { resolveHttpBaseUrl, USE_LOCAL_PRIVATE_MODE } from '../config/api'
 import { shouldRefreshAccessToken } from './auth-response'
+import {
+  ensureTraceIdHeader,
+  generateTraceId,
+  isValidTraceId,
+  readTraceIdHeader,
+} from './trace-id'
 import { persistUserInfoFromAuthData } from './user-info'
 
-export { shouldRefreshAccessToken }
+export {
+  ensureTraceIdHeader,
+  generateTraceId,
+  isValidTraceId,
+  readTraceIdHeader,
+  shouldRefreshAccessToken,
+}
 
 export const TERMINAL_WECHAT_MINI_PROGRAM = 10
 export const PLATFORM_HEADER = 'WechatMiniProgram'
@@ -36,6 +48,7 @@ export interface ApiResponse<T = unknown> {
   msg: string
   message?: string
   data: T
+  traceId?: string
 }
 
 export interface RequestCustom {
@@ -368,7 +381,7 @@ function buildRequestHeaders(
   header.terminal = String(TERMINAL_WECHAT_MINI_PROGRAM)
   header['tenant-id'] = getTenantId()
   Object.assign(header, getNgrokInterstitialBypassHeaders())
-  return header
+  return ensureTraceIdHeader(header).headers
 }
 
 function parseJsonResponse(data: unknown): ApiResponse {
@@ -526,25 +539,29 @@ async function executeHttpRequest<T>(
   allowAuthReplay: boolean,
   onBeforeToast?: () => void,
 ): Promise<ApiResponse<T>> {
-  const method = String(options.method || 'GET').toUpperCase() as NonNullable<WechatMiniprogram.RequestOption['method']>
+  const { headers: tracedHeaders, traceId } = ensureTraceIdHeader(options.header)
+  const tracedOptions: RequestOptions = { ...options, header: tracedHeaders }
+  const method = String(tracedOptions.method || 'GET').toUpperCase() as NonNullable<WechatMiniprogram.RequestOption['method']>
   const requestBody =
     method === 'GET' || method === 'HEAD' || method === 'OPTIONS'
       ? undefined
-      : (options.data !== undefined ? options.data : {})
+      : (tracedOptions.data !== undefined ? tracedOptions.data : {})
 
   try {
     const res = await getHttpClient().request<HttpResponse>({
-      url: options.url,
+      url: tracedOptions.url,
       method,
       data: requestBody,
-      timeout: options.timeout ?? DEFAULT_TIMEOUT_MS,
+      timeout: tracedOptions.timeout ?? DEFAULT_TIMEOUT_MS,
       _custom: custom,
-      _extraHeaders: options.header,
-      _queryParams: options.params,
+      _extraHeaders: tracedHeaders,
+      _queryParams: tracedOptions.params,
     })
     const body = parseJsonResponse(res.data) as ApiResponse<T>
-    trySaveTokenFromLoginResponse(options.url, body)
-    return applyBusinessCodeHandling(body, custom, options, allowAuthReplay, onBeforeToast)
+    const echoedTraceId = readTraceIdHeader((res as unknown as { header?: Record<string, string> })?.header)
+    body.traceId = echoedTraceId || traceId
+    trySaveTokenFromLoginResponse(tracedOptions.url, body)
+    return applyBusinessCodeHandling(body, custom, tracedOptions, allowAuthReplay, onBeforeToast)
   } catch (err) {
     if (err instanceof HttpStatusError) {
       const sc = err.statusCode
@@ -552,11 +569,11 @@ async function executeHttpRequest<T>(
         sc === 401
         && allowAuthReplay
         && custom.refreshOnAuthFailure
-        && !isRefreshEndpoint(options.url)
+        && !isRefreshEndpoint(tracedOptions.url)
       ) {
         const ok = await refreshAccessTokenForRequest()
         if (ok) {
-          return executeHttpRequest<T>(options, custom, false, onBeforeToast)
+          return executeHttpRequest<T>(tracedOptions, custom, false, onBeforeToast)
         }
         return handleAuthorized()
       }

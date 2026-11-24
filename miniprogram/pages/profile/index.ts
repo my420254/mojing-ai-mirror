@@ -1,5 +1,5 @@
 import { syncMessageNotifyEnabled } from '../../api/notify'
-import { getMemberUserInfo } from '../../api/member-user'
+import { cancelMemberAccount, getMemberUserInfo } from '../../api/member-user'
 import DeviceApi, { type DeviceListItem } from '../../api/device'
 import {
   deletePersonalDoc,
@@ -702,8 +702,12 @@ Page({
     this.setData({ showLogoutModal: false })
   },
 
-  async onLogoutModalConfirm() {
+  onLogoutModalConfirm() {
     this.setData({ showLogoutModal: false })
+    return this.performLogout()
+  },
+
+  async performLogout() {
     if (!USE_LOCAL_PRIVATE_MODE && getAccessToken()) {
       try {
         await MojingAuth.logout()
@@ -721,5 +725,32 @@ Page({
       }
     }
     reLaunchToSplashAfterLogout()
+  },
+
+  onCancelAccount() {
+    wx.showModal({
+      title: '注销账号并清除全部隐私数据？',
+      content: '注销后将永久清除您的面部照片、上传单据、个人档案与设备绑定，无法恢复。',
+      confirmText: '确认注销',
+      confirmColor: '#DC2626',
+      success: async (res) => {
+        if (!res.confirm) return
+        try {
+          const resp = await cancelMemberAccount()
+          if (!resp || resp.code !== 0) {
+            wx.showToast({ title: (resp && resp.msg) || '注销失败，请稍后重试', icon: 'none' })
+            return
+          }
+          clearAuthSessionStorage()
+          wx.clearStorageSync()
+          reLaunchToSplashAfterLogout()
+        } catch (err) {
+          wx.showToast({
+            title: err instanceof Error ? err.message : '注销失败，请稍后重试',
+            icon: 'none',
+          })
+        }
+      },
+    })
   },
 })

@@ -6,6 +6,7 @@
  * 3. 查询解析入库状态与删除档案
  */
 import request, { getAccessToken, HTTP_API_PATH, HTTP_BASE_URL } from '../utils/request'
+import { ensureTraceIdHeader } from '../utils/trace-id'
 
 export interface PersonalDocItem {
   doc_id: string
@@ -75,12 +76,13 @@ export function uploadPersonalDocFile(filePath: string, fileName?: string): Prom
   return new Promise((resolve, reject) => {
     const token = getAccessToken()
     const uploadUrl = `${HTTP_BASE_URL.replace(/\/+$/, '')}${HTTP_API_PATH}/mojing/personal-docs/upload`
+    const uploadHeaders = ensureTraceIdHeader(token ? { Authorization: `Bearer ${token}` } : {}).headers
     wx.uploadFile({
       url: uploadUrl,
       filePath,
       name: 'file',
       formData: fileName ? { filename: fileName } : {},
-      header: token ? { Authorization: `Bearer ${token}` } : {},
+      header: uploadHeaders,
       timeout: 35000,
       success(res) {
         try {

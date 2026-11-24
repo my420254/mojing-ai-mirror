@@ -51,6 +51,7 @@ import request, {
 } from '../utils/request'
 import { sseDiag } from '../utils/sse-diagnostics'
 import { uploadLocalFileToApi } from '../utils/signed-media-upload'
+import { ensureTraceIdHeader, generateTraceId } from '../utils/trace-id'
 import {
   createUtf8StreamDecoder,
   executeWxSseRequest,
@@ -266,7 +267,7 @@ export interface ChatSessionListQuery {
 }
 
 /** SSE / 上传用请求头 */
-function buildSseOrUploadHeaders(options: { includeAuth: boolean }): Record<string, string> {
+function buildSseOrUploadHeaders(options: { includeAuth: boolean; traceId?: string }): Record<string, string> {
   const headers: Record<string, string> = {
     ...getNgrokInterstitialBypassHeaders(),
     Accept: 'text/event-stream, */*',
@@ -281,7 +282,7 @@ function buildSseOrUploadHeaders(options: { includeAuth: boolean }): Record<stri
       headers.Authorization = normalizeBearer(token)
     }
   }
-  return headers
+  return ensureTraceIdHeader(headers, options.traceId).headers
 }
 
 // ---------------------------------------------------------------------------
@@ -841,31 +842,6 @@ export const ChatApi = {
    * 记录会话截断边界（「先聊到这里」），清空模型短期工作上下文，但保留数据库历史与长期记忆。
    */
   recordSessionBoundary(sessionId: string): Promise<ApiResponse<unknown>> {
-    if (USE_LOCAL_PRIVATE_MODE) {
-      return new Promise((resolve) => {
-        wx.request({
-          url: `http://127.0.0.1:8003/agent/sessions/${encodeURIComponent(sessionId)}/boundary`,
-          method: 'POST',
-          header: { 'Content-Type': 'application/json' },
-          data: {},
-          success(res) {
-            resolve({
-              code: res.statusCode === 200 ? 0 : res.statusCode,
-              data: res.data,
-              msg: 'ok',
-            })
-          },
-          fail(err) {
-            console.warn('[recordSessionBoundary] local request failed', err)
-            resolve({
-              code: -1,
-              data: null,
-              msg: (err && err.errMsg) || 'local_request_failed',
-            })
-          },
-        })
-      })
-    }
     return request<Record<string, unknown>>({
       url: `${MOJING_CHAT_SESSIONS_PATH}/${encodeURIComponent(sessionId)}/boundary`,
       method: 'POST',
@@ -1002,16 +978,21 @@ export const ChatApi = {
       ]).then((loc) => ChatApi.sendMessageStream({ ...payload, userLocation: loc ?? null }, handlers))
     }
     const { onData, onDone, onError, onFirstChunk, onTask, onAnalysisId, onCard } = handlers
+    const streamTraceId = generateTraceId()
     let url = resolveRequestUrl(`${MOJING_CHAT_SESSIONS_PATH}/${encodeURIComponent(payload.sessionId)}/send`)
     let data: Record<string, unknown> = {}
     let getHeaders: () => Record<string, string>
 
     if (USE_LOCAL_PRIVATE_MODE) {
       url = LOCAL_AGENT_INGRESS_URL
-      getHeaders = () => ({
-        'Content-Type': 'application/json',
-        Accept: 'text/event-stream',
-      })
+      getHeaders = () =>
+        ensureTraceIdHeader(
+          {
+            'Content-Type': 'application/json',
+            Accept: 'text/event-stream',
+          },
+          streamTraceId,
+        ).headers
       data = {
         message_type: 'user_message',
         source: 'app',
@@ -1075,7 +1056,7 @@ export const ChatApi = {
         data.card_id = payload.cardId
         data.option_id = payload.optionId
       }
-      getHeaders = () => buildSseOrUploadHeaders({ includeAuth: true })
+      getHeaders = () => buildSseOrUploadHeaders({ includeAuth: true, traceId: streamTraceId })
     }
 
     let doneEmitted = false
@@ -1093,6 +1074,9 @@ export const ChatApi = {
       onFirstChunk,
       onTask,
       onError,
+      onTraceId(traceId) {
+        sseDiag.recordTraceId?.(traceId)
+      },
       onChunkBytes(byteLength) {
         sseDiag.recordRawChunk(byteLength)
         sseDiag.markFirstRawChunk()

@@ -171,6 +171,17 @@
           </view>
           <image class="profile-menu__chev" src="{{chevronSrc}}" mode="aspectFit" />
         </view>
+        <view class="profile-menu__divider" />
+        <view class="profile-menu profile-menu--logout" bindtap="onCancelAccount" hover-class="profile-menu--hover">
+          <view class="profile-menu__icon profile-menu__icon--logout">
+            <image class="profile-menu__icon-img" src="{{logoutImageSrc}}" mode="aspectFit" />
+          </view>
+          <view class="profile-menu__mid">
+            <text class="profile-menu__title profile-menu__title--logout">注销账号</text>
+            <text class="profile-menu__desc">永久清除照片、单据与个人档案</text>
+          </view>
+          <image class="profile-menu__chev" src="{{chevronSrc}}" mode="aspectFit" />
+        </view>
       </block>
     </view>
   </view>

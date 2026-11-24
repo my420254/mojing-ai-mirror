@@ -17,6 +17,7 @@ import request, {
   type ApiResponse,
 } from '../utils/request'
 import { mergeStoredUserProfile } from '../utils/user-info'
+import { ensureTraceIdHeader } from '../utils/trace-id'
 import {
   asRecord,
   optionalTrimmedString as stringValue,
@@ -102,7 +103,7 @@ function buildUploadHeaders(): Record<string, string> {
   if (token) {
     headers.Authorization = normalizeBearer(token)
   }
-  return headers
+  return ensureTraceIdHeader(headers).headers
 }
 
 function parseUploadFileBodyAsJson<T>(res: WechatMiniprogram.UploadFileSuccessCallbackResult): ApiResponse<T> {
@@ -181,6 +182,24 @@ export function revokeMemberAccountCancellation() {
     custom: {
       auth: true,
       showLoading: true,
+      showError: false,
+    },
+  })
+}
+
+/**
+ * POST /mojing/user/cancel — 一键账号注销与隐私清零（G-SEC-03）
+ */
+export function cancelMemberAccount() {
+  return request<{ cancelled?: boolean; deleted?: boolean }>({
+    url: '/mojing/user/cancel',
+    method: 'POST',
+    data: {},
+    timeout: 15000,
+    custom: {
+      auth: true,
+      showLoading: true,
+      loadingMsg: '正在注销账号',
       showError: false,
     },
   })

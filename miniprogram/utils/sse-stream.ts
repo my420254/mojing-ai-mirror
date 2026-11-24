@@ -3,6 +3,7 @@
  */
 import { createParser, type ParseEvent, type ParsedEvent } from 'eventsource-parser'
 import { TextDecoder as TextDecoderPolyfill } from 'text-encoding-utf-8'
+import { ensureTraceIdHeader } from './trace-id'
 
 export type EventSourceMessage = ParsedEvent
 
@@ -25,6 +26,7 @@ export interface WxSseStreamOptions {
   onChunkBytes?: (byteLength: number) => void
   onDoneFallback?: () => void
   onError?: (err: unknown) => void
+  onTraceId?: (traceId: string) => void
   canRetryAuth?: () => boolean
   refreshAuth?: () => Promise<boolean>
 }
@@ -110,6 +112,7 @@ function tryParseJsonObjectWithCode(text: string): Record<string, unknown> | nul
 export function executeWxSseRequest(options: WxSseStreamOptions): Promise<void> {
   const MAX_FALLBACK_CAPTURE_CHARS = 16384
   let firstChunkNotified = false
+  let streamTraceId = ''
 
   const notifyFirstChunk = () => {
     if (firstChunkNotified) return
@@ -161,11 +164,15 @@ export function executeWxSseRequest(options: WxSseStreamOptions): Promise<void> 
           }
         }
 
+        const resolvedHeader = ensureTraceIdHeader(options.getHeaders(), streamTraceId)
+        streamTraceId = resolvedHeader.traceId
+        options.onTraceId?.(streamTraceId)
+
         const task = wx.request({
           url: options.url,
           method: 'POST',
           data: options.data as WechatMiniprogram.IAnyObject,
-          header: options.getHeaders(),
+          header: resolvedHeader.headers,
           enableChunked: true,
           enableHttp2: false,
           enableQuic: false,

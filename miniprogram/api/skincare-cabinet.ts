@@ -2,7 +2,7 @@
  * 护肤柜 API —— HotGo `/api/mojing/skincare-cabinet*`
  * 页面内容保持不变，本文件只负责把 HotGo DTO 适配成现有页面使用的字段。
  */
-import request, { type RequestCustom, getAccessToken, getTenantId, HTTP_BASE_URL, HTTP_API_PATH, getNgrokInterstitialBypassHeaders, normalizeBearer, PLATFORM_HEADER, TERMINAL_WECHAT_MINI_PROGRAM } from '../utils/request'
+import request, { type RequestCustom, ensureTraceIdHeader, getAccessToken, getTenantId, HTTP_BASE_URL, HTTP_API_PATH, getNgrokInterstitialBypassHeaders, normalizeBearer, PLATFORM_HEADER, TERMINAL_WECHAT_MINI_PROGRAM } from '../utils/request'
 
 /** Stable across token refresh; account changes invalidate pending page work. */
 export function cabinetAccountKey(): string {
@@ -325,11 +325,20 @@ export const SkincareCabinetApi = {
     const token = getAccessToken()
     if (!token) return Promise.reject(new Error('请先登录后再识别产品'))
     return new Promise((resolve, reject) => {
+      const baseHeader: Record<string, string> = {
+        ...getNgrokInterstitialBypassHeaders(),
+        Authorization: normalizeBearer(token),
+        'tenant-id': getTenantId(),
+        platform: PLATFORM_HEADER,
+        terminal: String(TERMINAL_WECHAT_MINI_PROGRAM),
+      }
+      const uploadHeader = typeof ensureTraceIdHeader === 'function'
+        ? ensureTraceIdHeader(baseHeader).headers
+        : baseHeader
       wx.uploadFile({
         url: `${HTTP_BASE_URL}${HTTP_API_PATH}/mojing/skincare-cabinet/recognize`,
         name: 'file', filePath, timeout: 190000,
-        header: { ...getNgrokInterstitialBypassHeaders(), Authorization: normalizeBearer(token),
-          'tenant-id': getTenantId(), platform: PLATFORM_HEADER, terminal: String(TERMINAL_WECHAT_MINI_PROGRAM) },
+        header: uploadHeader,
         success: (response) => {
           try {
             if (response.statusCode === 404) throw new Error('产品识别服务暂不可用，请稍后重试')

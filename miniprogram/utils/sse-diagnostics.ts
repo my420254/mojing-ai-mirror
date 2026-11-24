@@ -38,6 +38,7 @@ let _marks: TimingMark[] = []
 let _stats: SseDiagStats = resetStats()
 let _firstContentShown = false
 let _firstRawChunkMarked = false
+let _lastTraceId = ''
 
 function resetStats(): SseDiagStats {
   return {
@@ -130,6 +131,18 @@ export const sseDiag = {
     mark('done')
   },
 
+  /** 记录当前 SSE 请求的 X-Trace-Id，便于端到端排障追踪 */
+  recordTraceId(traceId: string) {
+    const clean = String(traceId || '').trim()
+    if (!clean) return
+    _lastTraceId = clean
+    log(`🔗 X-Trace-Id: ${clean}`)
+  },
+
+  getLastTraceId() {
+    return _lastTraceId
+  },
+
   // ── 统计记录 ───────────────────────────────────────────────────────
 
   /** TCP 层：onChunkReceived 每次触发时调用（chat.ts） */
@@ -168,6 +181,9 @@ export const sseDiag = {
 
     log('══════════════════════════════════════════════')
     log('📋 SSE 首 Token 延迟诊断报告')
+    if (_lastTraceId) {
+      log(`🔗 X-Trace-Id: ${_lastTraceId}`)
+    }
     log('══════════════════════════════════════════════')
 
     // 首 chunk ≤32 bytes 视为 Go 网关心跳（如 ": connected\n\n"）；此时
