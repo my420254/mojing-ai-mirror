@@ -145,9 +145,10 @@ function createIncrementalThinkStripper() {
 export function stripThinkingBlocksForDisplay(s: string): string {
   if (!s) return ''
   return String(s)
-    .replace(/<think>[\s\S]*?<\/think>/gi, '')
-    .replace(/<redacted_thinking>[\s\S]*?<\/redacted_thinking>/gi, '')
-    .replace(/<reasoning>[\s\S]*?<\/reasoning>/gi, '')
+    .replace(/`<redacted_thinking>`[\s\S]*?(?:`<\/redacted_thinking>`|$)/gi, '')
+    .replace(/<think>[\s\S]*?(?:<\/think>|$)/gi, '')
+    .replace(/<redacted_thinking>[\s\S]*?(?:<\/redacted_thinking>|$)/gi, '')
+    .replace(/<reasoning>[\s\S]*?(?:<\/reasoning>|$)/gi, '')
 }
 
 /**
@@ -219,6 +220,7 @@ function isPlaceholderContent(c: string | undefined): boolean {
     c === '…' ||
     c === '魔镜正在深度分析中，请稍候...' ||
     c === '正在上传照片，请稍候...' ||
+    c === '图片已发送，正在查看...' ||
     c === '收到你的照片啦！魔镜正在为你深度检测肤况...'
   )
 }
@@ -285,7 +287,11 @@ export function createAiProtocolStream(options: CreateAiProtocolStreamOptions): 
   function _startTypingTimer() {
     if (_typingTimer !== null) return
     _typingTimer = setInterval(() => {
-      if (!current) return
+      if (!current) {
+        clearInterval(_typingTimer!)
+        _typingTimer = null
+        return
+      }
       const targetLen = countVisibleChars(_typingTarget)
       const pending = targetLen - _typingShown
       if (pending <= 0) {
@@ -565,6 +571,7 @@ function historyPlaceholderBubbleContent(c: string | undefined): boolean {
     c === '…' ||
     c === '魔镜正在深度分析中，请稍候...' ||
     c === '正在上传照片，请稍候...' ||
+    c === '图片已发送，正在查看...' ||
     c === '收到你的照片啦！魔镜正在为你深度检测肤况...'
   )
 }

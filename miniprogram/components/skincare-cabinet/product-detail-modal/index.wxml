@@ -1,4 +1,4 @@
-<!-- Figma V4：产品详情 / 库存与使用 / 功效与成分 / 产品资料 -->
+<!-- 瘦身版产品详情：仅展示 商品名称/品牌/规格/分类、功效与功能、核心成分、使用禁忌与注意事项、移出护肤柜 -->
 <view wx:if="{{opened}}" class="pdm-mask" style="padding-top: {{modalTopPx}}px;" catchtouchmove="onCatchMove" bindtap="onMaskTap">
   <view class="pdm-shell" catchtap="onPreventBubble">
     <view class="detail-nav">
@@ -28,47 +28,42 @@
       <block wx:else>
         <view class="hero">
           <image class="hero-img" wx:if="{{heroImage}}" src="{{heroImage}}" mode="aspectFit" binderror="onHeroImageError" />
-          <text class="hero-placeholder" wx:else>暂无产品图片</text>
           <view class="hero-meta">
             <text class="brand" wx:if="{{product.brand}}">{{product.brand}}</text>
             <text class="pname">{{product.productName}}</text>
-            <text class="spec" wx:if="{{specLine}}">{{specLine}}</text>
+            <text class="spec" wx:if="{{specLine || product.category}}">{{product.category || ''}}{{specLine && product.category ? ' · ' : ''}}{{specLine || ''}}</text>
           </view>
         </view>
         <view class="sheet">
           <view class="detail-section">
-            <view class="section-heading"><text class="card-title">库存与使用</text><text class="status-edit" catchtap="onStatusPillTap">调整状态 ›</text></view>
-            <view class="inventory-grid">
-              <view class="inventory-cell" catchtap="onStatusPillTap"><text class="inventory-label">当前状态</text><text class="inventory-value">{{statusText}} ›</text></view>
-              <view class="inventory-cell" catchtap="onEditQuantity"><text class="inventory-label">未开封库存</text><text class="inventory-value">{{backupQuantityText}} ›</text></view>
-              <picker class="inventory-cell" mode="date" value="{{openedPickerValue}}" data-field="openedDate" bindchange="onExpiryDatePickChange"><text class="inventory-label">开封日期</text><text class="inventory-value">{{openedDateText || '待补充'}} ›</text></picker>
+            <text class="card-title">功效与功能</text>
+            <view class="tag-row" wx:if="{{efficacyTags.length}}">
+              <view class="tag" wx:for="{{efficacyTags}}" wx:key="*this">{{item}}</view>
             </view>
-            <view wx:if="{{editingInventory}}" class="quantity-editor">
-              <text class="inventory-label">未开封备用数量（不含当前已开封产品）</text>
-              <input class="quantity-input" type="number" maxlength="4" value="{{quantityDraft}}" placeholder="留空表示尚未确认" bindinput="onQuantityInput" disabled="{{saving}}" />
-              <view class="edit-actions"><text class="edit-action" catchtap="onCancelQuantity">取消</text><text class="edit-action" catchtap="onSaveQuantity">{{saving ? '保存中…' : '保存数量'}}</text></view>
-            </view>
-            <text wx:if="{{openedDateText}}" class="clear-date" data-field="openedDate" catchtap="onClearDate">清空开封日期</text>
-            <text class="confirmation-hint" wx:if="{{product.usageStatusSource !== 'user_confirmed'}}">确认当前使用状态后，产品才会进入正在使用列表。</text>
+            <text class="muted-copy" wx:else>暂无功效记录</text>
           </view>
-          <view class="official-price" catchtap="onOfficialPrice" role="button" aria-label="查看官方参考价格">
-            <view class="price-heading"><text class="card-title">官方价格</text><text class="price-link">查看官方价格</text></view>
-            <text class="price-description">支持查询京东自营和天猫旗舰店页面公开价格。</text>
-          </view>
-          <view class="detail-section detail-section--after-price">
-            <text class="card-title">功效与成分</text>
-            <view class="tag-row" wx:if="{{efficacyTags.length}}"><view class="tag" wx:for="{{efficacyTags}}" wx:key="*this">{{item}}</view></view>
-            <text class="muted-copy" wx:else>功效信息待补充</text>
-            <view class="ingredient-row"><text class="inventory-label">核心成分</text><text class="ingredient-value">{{coreIngredientText || '待补充'}}</text></view>
-            <view class="risk-note" wx:if="{{hasRisk}}"><view wx:for="{{riskList}}" wx:key="name"><text>{{item.name}}</text><text wx:if="{{item.desc}}"> · {{item.desc}}</text></view></view>
-          </view>
+
           <view class="detail-section">
-            <text class="card-title">产品资料</text>
-            <view class="detail-row"><text class="inventory-label">版本与规格</text><text class="detail-value">{{specLine || '待补充'}}</text></view>
-            <view class="detail-row"><text class="inventory-label">产品分类</text><text class="detail-value">{{product.category || '待补充'}}</text></view>
-            <block wx:for="{{expiryRows}}" wx:key="field"><picker wx:if="{{item.field !== 'openedDate'}}" mode="date" value="{{item.pickerValue}}" data-field="{{item.field}}" bindchange="onExpiryDatePickChange"><view class="detail-row"><text class="inventory-label">{{item.label}}</text><text class="detail-value">{{item.value || '待补充'}} ›</text></view></picker><text wx:if="{{item.field !== 'openedDate' && item.has}}" class="clear-date" data-field="{{item.field}}" catchtap="onClearDate">清空{{item.label}}</text></block>
-            <view wx:if="{{product.storageCond}}" class="detail-row"><text class="inventory-label">储存条件</text><text class="detail-value">{{product.storageCond}}</text></view>
+            <text class="card-title">核心成分</text>
+            <text class="ingredient-body" wx:if="{{coreIngredientText}}">{{coreIngredientText}}</text>
+            <text class="muted-copy" wx:else>暂无成分记录</text>
           </view>
+
+          <view class="detail-section">
+            <text class="card-title">使用禁忌与注意事项</text>
+            <view class="risk-note" wx:if="{{hasRisk}}">
+              <view class="risk-item" wx:for="{{riskList}}" wx:key="name">
+                <text class="risk-item-name">{{item.name}}</text>
+                <text class="risk-item-desc" wx:if="{{item.desc}}"> · {{item.desc}}</text>
+              </view>
+            </view>
+            <text class="muted-copy" wx:else>暂无特殊禁忌</text>
+          </view>
+
+          <view class="remove-section" wx:if="{{!allowCabinetConfirm}}">
+            <button class="remove-btn" loading="{{deleting}}" disabled="{{deleting}}" catchtap="onDeleteFromCabinet">移出护肤柜</button>
+          </view>
+
           <view class="bottom-pad {{allowCabinetConfirm ? '' : 'bottom-pad--detail'}}" />
         </view>
       </block>
@@ -76,16 +71,10 @@
 
     <view class="footer-inner" wx:if="{{!loading && !loadError && allowCabinetConfirm}}">
       <view class="cabinet-confirm-actions">
-        <view
-          class="cabinet-confirm-btn cabinet-confirm-btn--secondary"
-          catchtap="onSkipCabinet"
-        >
+        <view class="cabinet-confirm-btn cabinet-confirm-btn--secondary" catchtap="onSkipCabinet">
           <text>暂不加入</text>
         </view>
-        <view
-          class="cabinet-confirm-btn cabinet-confirm-btn--primary"
-          catchtap="onAddToCabinet"
-        >
+        <view class="cabinet-confirm-btn cabinet-confirm-btn--primary" catchtap="onAddToCabinet">
           <text>{{confirming ? '加入中...' : '加入护肤柜'}}</text>
         </view>
       </view>

@@ -413,3 +413,47 @@ test('uploadInfraFile targets /mojing/media/assets/upload and unwraps stable_url
   assert.equal(profileRes.code, 0)
   assert.equal(profileRes.data.subscribeMessageNotify, true)
 })
+
+test('auth refresh omits expired Authorization header, persists nested user info, and rejects with Error on 401 expiry', async () => {
+  const env = loadMiniprogramRequestModule()
+  const { default: request, setHttpBaseUrl } = env.requestMod
+  setHttpBaseUrl('http://127.0.0.1:8000')
+
+  env.storage.set('token', 'expired_tok')
+  env.storage.set('refresh-token', 'ref_tok_1')
+
+  let refreshHeaderAuth
+  env.setResponder(async (opts) => {
+    if (opts.url.endsWith('/mojing/auth/login')) {
+      return {
+        statusCode: 200,
+        data: JSON.stringify({
+          code: 0,
+          data: {
+            access_token: 'nested_tok',
+            refresh_token: 'nested_ref',
+            user: { user_id: 42, nickname: '小镜', avatar_url: 'https://img.local/a.png' },
+          },
+        }),
+        header: {},
+      }
+    }
+    if (opts.url.endsWith('/mojing/auth/refresh')) {
+      refreshHeaderAuth = opts.header?.Authorization || opts.header?.authorization
+      return { statusCode: 401, data: JSON.stringify({ code: 61, msg: 'refresh expired' }), header: {} }
+    }
+    return { statusCode: 401, data: JSON.stringify({ code: 61, msg: 'token expired' }), header: {} }
+  })
+
+  await request({ url: '/mojing/auth/login', method: 'POST', data: {}, custom: { showLoading: false, showError: false } })
+  const userInfo = env.storage.get('userInfo')
+  assert.equal(userInfo.userId, 42)
+  assert.equal(userInfo.nickname, '小镜')
+  assert.equal(userInfo.avatar, 'https://img.local/a.png')
+
+  await assert.rejects(
+    () => request({ url: '/mojing/tasks', method: 'GET', custom: { showLoading: false, showError: false } }),
+    (err) => err instanceof Error && err.code === 401 && err.msg.includes('登陆已过期'),
+  )
+  assert.equal(refreshHeaderAuth, undefined, 'refresh request must not send expired Authorization header')
+})

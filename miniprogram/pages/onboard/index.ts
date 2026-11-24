@@ -69,9 +69,20 @@ Page({
 
   onLoginSheetSuccess() {
     this.setData({ showLoginSheet: false })
-    setTimeout(() => {
+    if (this._navTimer) clearTimeout(this._navTimer)
+    this._navTimer = setTimeout(() => {
+      this._navTimer = null
       void this._afterOnboardLoginNavigate()
     }, 600)
+  },
+
+  _navTimer: null as ReturnType<typeof setTimeout> | null,
+
+  onUnload() {
+    if (this._navTimer) {
+      clearTimeout(this._navTimer)
+      this._navTimer = null
+    }
   },
 
   goPhoneLoginFromSheet() {

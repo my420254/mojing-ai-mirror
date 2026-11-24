@@ -16,16 +16,16 @@ const silentRequest: Partial<RequestCustom> = {
 
 export const TaskApi = {
   hasCompletedSkinAnalysis() {
-    return request<unknown>({
+    return request<Record<string, unknown>>({
       url: '/mojing/tasks',
       method: 'GET',
-      params: { limit: 1, task_type: 'analyze_skin', status: 'completed' },
+      params: { limit: 1, task_type: 'image_analysis', status: 'completed' },
       custom: { ...silentRequest },
     }).then((resp) => ({ ...resp, data: normalizeTaskList(resp.data)
-      .some((task) => task.taskType === 'analyze_skin' && task.status === 'completed') }))
+      .some((task) => task.taskType === 'image_analysis' && task.status === 'completed') }))
   },
   action(taskId: string, action: 'retry' | 'cancel' | 'dismiss', idempotencyKey: string) {
-    return request<unknown>({
+    return request<Record<string, unknown>>({
       url: `/mojing/tasks/${encodeURIComponent(taskId)}/${action}`,
       method: 'POST',
       data: { idempotency_key: idempotencyKey },
@@ -49,7 +49,7 @@ export const TaskApi = {
     })
   },
   get(taskId: string, custom?: Partial<RequestCustom>) {
-    return request<unknown>({
+    return request<Record<string, unknown>>({
       url: `/mojing/tasks/${encodeURIComponent(taskId)}`,
       method: 'GET',
       custom: { ...silentRequest, ...(custom || {}) },
@@ -60,7 +60,7 @@ export const TaskApi = {
   },
 
   getResult(taskId: string, custom?: Partial<RequestCustom>) {
-    return request<unknown>({
+    return request<Record<string, unknown>>({
       url: `/mojing/tasks/${encodeURIComponent(taskId)}/result`,
       method: 'GET',
       custom: { ...silentRequest, ...(custom || {}) },
@@ -71,7 +71,7 @@ export const TaskApi = {
   },
 
   getLatestForType(taskType: string, custom?: Partial<RequestCustom>) {
-    return request<unknown>({
+    return request<Record<string, unknown>>({
       url: '/mojing/tasks',
       method: 'GET',
       params: { limit: 20, task_type: taskType },
@@ -80,7 +80,7 @@ export const TaskApi = {
   },
 
   list(custom?: Partial<RequestCustom>) {
-    return request<unknown>({
+    return request<Record<string, unknown>>({
       url: '/mojing/tasks',
       method: 'GET',
       params: { limit: 20 },

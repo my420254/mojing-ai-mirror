@@ -14,11 +14,11 @@
 
 ## 2. 源码与 `dist`：真正运行的是谁？
 
-本仓库使用 **@weapp-tailwindcss/cli**（基于 gulp）把项目从**仓库根目录**编译到 **`dist/`**。
+本仓库使用 **@weapp-tailwindcss/cli**（基于 gulp，配置文件为 `weapp-tw.config.js`）把 **`miniprogram/`** 源码编译到 **`dist/`**。
 
 | 位置 | 作用 |
 |------|------|
-| 根目录下的 `pages/`、`app.wxss` 等 | **源码**；改样式、改 wxml 在这里改 |
+| **`miniprogram/`**（含 `miniprogram/pages/`、`app.wxss` 等） | **源码**；改页面、TS/JS 逻辑与 Tailwind 类名全在这里改 |
 | **`dist/`** | **构建产物**；微信开发者工具实际加载的小程序代码在这里 |
 
 `project.config.json` 中已配置：
@@ -84,8 +84,8 @@ npm 包 **`weapp-tailwindcss@3.7`** 自带的 `weapp-tw` 命令主要提供 **`p
 |------|------|
 | `tailwind.config.js` | Tailwind 的 `content`、`corePlugins`（如关闭 `preflight`）等 |
 | `postcss.config.js` | 注册 `tailwindcss`、`autoprefixer` |
-| `app.wxss` | `@tailwind base/components/utilities` 入口 |
-| `weapp-tw.config.js` | gulp CLI 输出目录、排除文件等（如排除 `package-lock.json` 打进 `dist`） |
+| `miniprogram/app.wxss` | `@tailwind base/components/utilities` 入口 |
+| `weapp-tw.config.js` | 配置 `src: 'miniprogram'`、`outDir: 'dist'`、`typescriptOptions` 与 `preprocessorOptions` |
 | `project.config.json` | `miniprogramRoot` 指向 `dist/`、npm 构建目录等 |
 
 ---

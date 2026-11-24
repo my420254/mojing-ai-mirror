@@ -638,8 +638,8 @@ export function handleLocalPrivateMockRequest<T = unknown>(
     mockData = { list: getLocalSkincareCategoriesList() }
   } else if (u.includes('/skincare-cabinet/today')) {
     mockData = getLocalSkincareTodayRoutine()
-  } else if (/\/mojing\/skincare-cabinet\/products\/[0-9]+/.test(u)) {
-    const match = u.match(/\/mojing\/skincare-cabinet\/products\/([0-9]+)/)
+  } else if (/\/mojing\/skincare-cabinet\/products\/[A-Za-z0-9_-]+/.test(u)) {
+    const match = u.match(/\/mojing\/skincare-cabinet\/products\/([A-Za-z0-9_-]+)/)
     const productId = match ? match[1] : '1'
     if (options.method === 'DELETE') {
       deleteLocalSkincareProductRecord(productId)

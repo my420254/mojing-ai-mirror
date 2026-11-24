@@ -4,15 +4,8 @@ import {
   loadPairingFlowContext,
   updatePairingFlowContext,
 } from '../../utils/bind-flow-state'
-import { agentDebugLog } from '../../utils/agent-debug-log'
 import tcpClient, { type WifiItem } from '../../utils/tcp-client'
 import { getSafeWindowInfo } from '../../utils/window-metrics'
-
-// #region agent log
-const DBG_WIFI = (location: string, message: string, data: Record<string, unknown>, hypothesisId: string) => {
-  agentDebugLog(location, message, data, hypothesisId, 'pre')
-}
-// #endregion
 
 const app = getApp<IAppOption>()
 
@@ -171,9 +164,6 @@ Page({
   async initTcpAndScanWifi() {
     const deviceInfo = app.globalData.deviceInfo
     if (!deviceInfo) {
-      // #region agent log
-      DBG_WIFI('wifi-setup/index.ts:initTcp', 'no_deviceInfo', { page: 'wifi-setup' }, 'A')
-      // #endregion
       this.setData({
         tcpConnecting: false,
         failure: { cause: 'tcp', message: '未获取到设备信息，请重新添加设备' },
@@ -183,14 +173,6 @@ Page({
     }
 
     const { ip, port } = deviceInfo
-    // #region agent log
-    DBG_WIFI(
-      'wifi-setup/index.ts:initTcp',
-      'tcp_connect_start',
-      { page: 'wifi-setup', hasIp: !!ip, port: port ?? null },
-      'B',
-    )
-    // #endregion
     console.log('[WifiSetup] 开始连接设备 TCP:', ip, port)
 
     clearWifiSetupProgressTimer()
@@ -213,9 +195,6 @@ Page({
       console.log('[WifiSetup] TCP 连接成功')
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
-      // #region agent log
-      DBG_WIFI('wifi-setup/index.ts:initTcp', 'tcp_connect_fail', { errMsg: msg.slice(0, 200) }, 'B')
-      // #endregion
       console.error('[WifiSetup] TCP 连接失败:', msg)
       this.setData({
         tcpConnecting: false,
@@ -256,25 +235,15 @@ Page({
       })
 
       if (list.length === 0) {
-        // #region agent log
-        DBG_WIFI('wifi-setup/index.ts:initTcp', 'scan_empty_list', { wifiListLen: 0 }, 'C')
-        // #endregion
         this.setData({
           failure: {
             cause: 'tcp',
             message: '设备返回的 WiFi 列表为空，请确认设备正常后重试',
           },
         })
-      } else {
-        // #region agent log
-        DBG_WIFI('wifi-setup/index.ts:initTcp', 'scan_ok', { wifiListLen: list.length }, 'C')
-        // #endregion
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
-      // #region agent log
-      DBG_WIFI('wifi-setup/index.ts:initTcp', 'scan_fail', { errMsg: msg.slice(0, 200) }, 'C')
-      // #endregion
       console.error('[WifiSetup] 扫描 WiFi 失败:', msg)
       this.setData({
         tcpConnecting: false,
@@ -407,9 +376,6 @@ Page({
     this.setData({ loading: true, submitPasswordHint: '' })
 
     try {
-      // #region agent log
-      DBG_WIFI('wifi-setup/index.ts:onSubmit', 'submit_start', { hasWifi: !!this.data.selectedWifi }, 'D')
-      // #endregion
       await tcpClient.setWifi(
         this.data.selectedWifi,
         this.data.password,
@@ -417,9 +383,6 @@ Page({
         pairing.pairingToken,
       )
       updatePairingFlowContext({ localWifiDelivered: true })
-      // #region agent log
-      DBG_WIFI('wifi-setup/index.ts:onSubmit', 'setWifi_success', { sessionId: pairing.sessionId }, 'D')
-      // #endregion
       console.log('[WifiSetup] set_wifi 已收到同 command_id 的明确成功回包')
 
       // 进入结果页后仅通过后端状态判断，无需保留 TCP 连接，提前关闭避免 30s command timeout 噪声日志。
@@ -448,14 +411,6 @@ Page({
       console.error('[WifiSetup] set_wifi 失败:', err)
       const msg = err instanceof Error ? err.message : String(err)
       const psk = isLikelyWifiPasswordError(msg)
-      // #region agent log
-      DBG_WIFI(
-        'wifi-setup/index.ts:onSubmit',
-        'setWifi_catch',
-        { errMsg: msg.slice(0, 200), treatAsPsk: psk, willShowFailure: !psk },
-        'D',
-      )
-      // #endregion
       if (psk) {
         this.setData({
           loading: false,

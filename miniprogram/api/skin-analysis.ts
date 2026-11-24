@@ -55,7 +55,7 @@ const silentRequest: Partial<RequestCustom> = {
 export const SkinAnalysisApi = {
   /** GET /mojing/skin-analyses/by-task/{taskId} */
   getByTask(taskId: string, custom?: Partial<RequestCustom>) {
-    return request<unknown>({
+    return request<Record<string, unknown>>({
       url: `/mojing/skin-analyses/by-task/${encodeURIComponent(taskId)}`,
       method: 'GET',
       custom: { ...silentRequest, ...(custom || {}) },

@@ -17,6 +17,7 @@ Page({
   },
 
   _timer: null as number | null,
+  _navTimer: null as ReturnType<typeof setTimeout> | null,
 
   onLoad(options: Record<string, string | undefined>) {
     const statusBarHeight = getSafeWindowInfo().statusBarHeight || 44
@@ -35,6 +36,10 @@ Page({
     if (this._timer) {
       clearInterval(this._timer)
       this._timer = null
+    }
+    if (this._navTimer) {
+      clearTimeout(this._navTimer)
+      this._navTimer = null
     }
   },
 
@@ -163,7 +168,9 @@ Page({
       if (res.code === 0 && res.data?.accessToken) {
         trackPageAction(this, 'auth.login_success', { value: 'sms_code' })
         wx.showToast({ title: '激活成功', icon: 'success' })
-        setTimeout(() => {
+        if (this._navTimer) clearTimeout(this._navTimer)
+        this._navTimer = setTimeout(() => {
+          this._navTimer = null
           void this._afterLoginSuccessNavigate()
         }, 600)
       } else {

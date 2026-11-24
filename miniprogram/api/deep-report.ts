@@ -4,10 +4,12 @@
  */
 
 import request, {
+  type ApiResponse,
   type RequestCustom,
 } from '../utils/request'
 import { ChatApi, type SseStreamHandlers } from './chat'
 import { isDismissedFailureRecord } from '../utils/task-model'
+import { normalizeDeepReport } from '../utils/deep-report-payload'
 
 // ---------------------------------------------------------------------------
 // Response VO（与 Java DeepReportSimpleVO / DeepReportRespVO 字段名一致）
@@ -20,6 +22,8 @@ export interface DeepReportSimpleVO {
   readStatus?: number
   /** LocalDateTime → ISO 字符串 */
   createTime?: string
+  overallScore?: number
+  signalNames?: string[]
 }
 
 export interface DeepReportRespVO {
@@ -126,7 +130,7 @@ export const DeepReportApi = {
   getProgress(reportIdOrCustom?: string | Partial<RequestCustom>, custom?: Partial<RequestCustom>) {
     const taskId = typeof reportIdOrCustom === 'string' ? reportIdOrCustom.trim() : ''
     const customOptions = typeof reportIdOrCustom === 'string' ? custom : reportIdOrCustom
-    return request<unknown>({
+    return request<Record<string, unknown>>({
       url: taskId ? `/mojing/tasks/${encodeURIComponent(taskId)}` : '/mojing/tasks',
       method: 'GET',
       params: taskId ? undefined : { limit: 20, task_type: 'deep_report' },
@@ -238,3 +242,101 @@ export const DeepReportChatApi = {
 }
 
 export type { ApiResponse } from '../utils/request'
+
+function assertDeepReportOk<T>(res: ApiResponse<T> | undefined | null, fallbackMsg: string): ApiResponse<T> {
+  if (!res || res.code !== 0) {
+    const msg = res?.msg || res?.message || fallbackMsg || '请求失败'
+    const err = new Error(msg) as Error & { code?: number }
+    if (res && typeof res.code === 'number') err.code = res.code
+    throw err
+  }
+  return res
+}
+
+/**
+ * 统一深度报告页面服务（整合原 services/deepreport.js）：严格校验业务码 code === 0，防止失败伪成功。
+ */
+export const DeepReportService = {
+  getLatestReport() {
+    return request<{ reports?: DeepReportSimpleVO[] }>({
+      url: '/mojing/deep-reports',
+      method: 'GET',
+      params: { limit: 1 },
+      custom: { showLoading: false },
+    }).then((res) => {
+      assertDeepReportOk(res, '获取最新深度报告失败')
+      const list = Array.isArray(res.data?.reports) ? res.data.reports : []
+      return list.length > 0 ? list[0] : null
+    })
+  },
+
+  getReport(reportId: string) {
+    return request<Record<string, unknown>>({
+      url: `/mojing/deep-reports/${encodeURIComponent(reportId)}`,
+      method: 'GET',
+      custom: { showLoading: false },
+    }).then((res) => {
+      assertDeepReportOk(res, '获取深度报告详情失败')
+      return normalizeDeepReport(res.data)
+    })
+  },
+
+  getReportOverview(reportId: string) {
+    return request<Record<string, unknown>>({
+      url: `/mojing/deep-reports/${encodeURIComponent(reportId)}`,
+      method: 'GET',
+      custom: { showLoading: false },
+    }).then((res) => {
+      assertDeepReportOk(res, '获取深度报告总览失败')
+      return normalizeDeepReport(res.data)
+    })
+  },
+
+  markRead(reportId: string) {
+    return request<unknown>({
+      url: `/mojing/deep-reports/${encodeURIComponent(reportId)}/read`,
+      method: 'POST',
+      custom: { showLoading: false, showError: false },
+    }).then((res) => {
+      assertDeepReportOk(res, '标记已读失败')
+      return res.data
+    })
+  },
+
+  getReportList(limit = 20) {
+    return request<{ reports?: DeepReportSimpleVO[] }>({
+      url: '/mojing/deep-reports',
+      method: 'GET',
+      params: { limit },
+      custom: { showLoading: false },
+    }).then((res) => {
+      assertDeepReportOk(res, '获取深度报告列表失败')
+      return Array.isArray(res.data?.reports) ? res.data.reports : []
+    })
+  },
+
+  getGrowthChart(reportId?: string, limit = 50) {
+    const params: Record<string, string | number> = { limit }
+    if (reportId) params.reportId = reportId
+    return request<{
+      points?: unknown[]
+      dayNumber?: number
+      isFirstReport?: boolean
+      firstDeepReportTime?: string
+    }>({
+      url: `/mojing/deep-reports/${encodeURIComponent(reportId || 'latest')}/growth-chart`,
+      method: 'GET',
+      params,
+      custom: { showLoading: false },
+    }).then((res) => {
+      assertDeepReportOk(res, '获取成长趋势失败')
+      const data = res.data || {}
+      return {
+        points: Array.isArray(data.points) ? data.points : [],
+        dayNumber: typeof data.dayNumber === 'number' ? data.dayNumber : 1,
+        isFirstReport: data.isFirstReport === true,
+        firstDeepReportTime: data.firstDeepReportTime || '',
+      }
+    })
+  },
+}

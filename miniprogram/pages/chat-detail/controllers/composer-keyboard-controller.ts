@@ -130,7 +130,9 @@ export function handleComposerInputFocus(
   const msgs = host.data.messages
   if (msgs.length) {
     setTimeout(() => {
-      host.setData({ scrollToId: 'msg-list-tail-anchor' })
+      if (!host._isUnloading) {
+        host.setData({ scrollToId: 'msg-list-tail-anchor' })
+      }
     }, 80)
   }
 }

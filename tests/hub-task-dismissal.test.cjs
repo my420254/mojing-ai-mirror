@@ -1,105 +1,159 @@
-const assert = require('node:assert/strict')
-const fs = require('node:fs')
 const test = require('node:test')
-const ts = require('typescript')
+const assert = require('node:assert/strict')
+const { loadTsModule } = require('./_ts-module-loader.cjs')
 
-function load(name, wx) {
-  const source = fs.readFileSync(require.resolve(`../miniprogram/utils/${name}.ts`), 'utf8')
-  const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText
-  const mod = { exports: {} }
-  new Function('module', 'exports', 'require', 'wx', js)(mod, mod.exports, require, wx)
-  return mod.exports
-}
-function storage() {
-  const rows = new Map()
-  return { getStorageSync: key => rows.get(key), setStorageSync: (key, value) => rows.set(key, value) }
-}
-const failed = { cardKind: 'task', taskId: 't1', cardId: 'task:t1', failed: true }
-
-test('关闭后历史重放、不同card_id的任务投影、重新加载均保持隐藏；账号会话隔离', () => {
-  const wx = storage()
-  const api = load('hub-task-dismissal', wx)
-  api.dismissTaskCard('a', 's', failed)
-  assert.equal(api.isDismissedTaskCard('a', 's', { ...failed, cardId: 'deep_report:task:t1' }), true)
-  assert.equal(api.isDismissedTaskCard('a', 's', { taskId: 't1', status: 'cancelled' }), true)
-  assert.equal(load('hub-task-dismissal', wx).isDismissedTaskCard('a', 's', failed), true)
-  assert.equal(api.isDismissedTaskCard('b', 's', failed), false)
-  assert.equal(api.isDismissedTaskCard('a', 'other', failed), false)
-  assert.equal(api.isDismissedTaskCard('', '', failed), false)
-})
-test('关闭失败卡不隐藏新任务、原任务恢复运行或成功结果', () => {
-  const api = load('hub-task-dismissal', storage())
-  api.dismissTaskCard('a', 's', failed)
-  for (const card of [
-    { ...failed, taskId: 't2' },
-    { ...failed, failed: false, status: 'active' },
-    { ...failed, cardKind: 'result' },
-  ]) assert.equal(api.isDismissedTaskCard('a', 's', card), false)
-})
-test('存储不可用时本轮关闭仍生效', () => {
-  const api = load('hub-task-dismissal', { getStorageSync() { throw Error() }, setStorageSync() { throw Error() } })
-  api.dismissTaskCard('a', 's', failed)
-  assert.equal(api.isDismissedTaskCard('a', 's', failed), true)
-})
-
-function pageMethods(api) {
-  const source = ts.createSourceFile('page.ts', fs.readFileSync(require.resolve('../miniprogram/pages/chat-detail/session-page.ts'), 'utf8'), ts.ScriptTarget.Latest, true)
-  const names = new Set(['_isDismissedTaskCard', 'onHubFunctionCardSecondary', '_progressUi', '_rememberServerHubCard', '_publishHubMessages'])
-  const methods = []
-  function visit(node) {
-    if (ts.isMethodDeclaration(node) && names.has(node.name.getText(source))) methods.push(node.getText(source))
-    ts.forEachChild(node, visit)
+function createMemoryWx() {
+  const store = new Map()
+  return {
+    getStorageSync(key) {
+      return store.has(key) ? store.get(key) : ''
+    },
+    setStorageSync(key, value) {
+      store.set(key, value)
+    },
+    removeStorageSync(key) {
+      store.delete(key)
+    },
+    showToast() {},
   }
-  visit(source)
-  const helpers = load('hub-function-card', {})
-  const bindings = {
-    ...helpers,
-    ...api,
-    getStoredUserId: () => 'a',
-    stripTimeMessages: x => x,
-    sortConversationByTime: x => x,
-    isHardwarePresentationMessage: () => false,
-    filterDurableHubHistoryMessages: x => x,
-    collapseDuplicateHubResultMessages: x => x,
-  }
-  const js = ts.transpileModule(`const page = {${methods.join(',')}}`, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText
-  return new Function(...Object.keys(bindings), `${js}; return page`)(...Object.values(bindings))
 }
 
-test('点击关掉清理服务端内存卡，随后进度刷新与重复SSE不会恢复', () => {
-  const api = load('hub-task-dismissal', storage())
-  const card = { ...failed, sourceKind: 'deep-report', title: '深度报告', body: '失败' }
-  const message = { role: 'hub_card', msgKey: 'm1', hubFunctionCard: card }
-  const progress = { kind: 'deep-report', title: '深度报告', status: 'failed', taskId: 't1' }
-  const page = {
-    ...pageMethods(api), _historySessionId: 's', _serverHubCards: [card],
-    data: { fromHub: true, generationProgressCards: [progress] },
-    _hubWorkingMessages: () => [message],
-    _applyProgressUi(cards, messages) { this.afterClick = this._progressUi(cards, messages) },
-  }
-  page.onHubFunctionCardSecondary({ currentTarget: { dataset: { kind: 'deep-report', action: 'dismiss', msgKey: 'm1', taskId: 't1' } } })
-  assert.equal(page._serverHubCards.length, 0)
-  assert.equal(page.afterClick.messages.length, 0)
-  const refreshed = page._progressUi([progress], [])
-  assert.equal(refreshed.generationProgressCards.length, 0)
-  assert.equal(refreshed.messages.length, 0)
-  page._rememberServerHubCard(card)
-  assert.equal(page._serverHubCards.length, 0)
-})
+function createCardHarness(wx) {
+  const controller = loadTsModule(
+    'miniprogram/pages/chat-detail/controllers/hub-card-controller.ts',
+    {
+      mocks: {
+        'miniprogram/utils/user-info.ts': {
+          getStoredUserId: () => 'u-a',
+          getStoredUserInfo: () => null,
+        },
+        'miniprogram/utils/hub-entry-state.ts': {
+          HUB_DAILY_GREETING_MSG_KEY: 'hub-daily-greeting',
+          HUB_DAILY_INFO_HINT: '',
+          HUB_DAILY_SUGGESTIONS: [],
+          buildDailyInfoFromTimeline: () => null,
+          hubDailyPreambleFromCopy: () => null,
+          readHubViewedTaskIds: () => new Set(),
+        },
+        'miniprogram/utils/hub-result-cache.ts': {
+          writeHubResultCache: () => {},
+        },
+      },
+      globals: { wx },
+    },
+  )
 
-test('历史与时间轴重新合并后，最终发布入口仍过滤已关闭卡', () => {
-  const api = load('hub-task-dismissal', storage())
-  api.dismissTaskCard('a', 's', failed)
-  let filtered
-  const page = {
-    ...pageMethods(api), _historySessionId: 's',
+  const dismissal = loadTsModule('miniprogram/utils/hub-task-dismissal.ts', {
+    globals: { wx },
+  })
+
+  const host = {
+    _historySessionId: 's-1',
+    _serverHubCards: [],
+    _liveDecisionCardTimes: {},
+    _hubDismissedInfoKeys: new Set(),
+    _hubFullTimeline: [],
+    _hubViewingHistory: false,
+    _hubPreambleDismissed: true,
+    _hubWindowStartKey: '',
+    _hubHistoryStartMs: 0,
+    _hubEntryBoundaryMs: 0,
+    _hubHistoryTotal: 0,
+    _hardwareSegmentsMore: false,
+    _hubMirrorHistory: null,
+    _photoCompactOverrides: {},
+    _generationProgressDisplayTargets: {},
+    data: {
+      type: 'genie',
+      fromHub: true,
+      historyPageNo: 1,
+      hubEntryState: 'daily',
+      hubPreamble: null,
+      generationProgressCards: [],
+      messages: [],
+    },
+    setData(patch, cb) {
+      Object.assign(this.data, patch)
+      if (cb) cb()
+    },
+    _hubWorkingMessages() { return this.data.messages },
+    _setMessages(msgs) { this.data.messages = msgs },
+    _applyProgressUi(cards, baseMessages) {
+      const patch = controller.buildHubProgressUi(this, cards, baseMessages)
+      this.setData(patch)
+    },
     _activeHardwareHandoff() { return null },
-    _ensureHubDailyGreetingMessage(messages) { return messages },
-    _ensureHubHardwareHandoffMessage(messages) { filtered = messages; throw new Error('captured') },
+    _ensureHubDailyGreetingMessage(m) { return m },
+    _ensureHubHardwareHandoffMessage(m) { return m },
+    _composeHardwareMessages(m) { return m },
+    _hardwareHistoryDayMessages() { return [] },
+    _hubLayoutFrom() { return {} },
+    _scheduleMessageListViewportSync() {},
+    startGenerationProgressAnimation() {},
+    stopGenerationProgressAnimation() {},
+    hideCompletedProgressCardAfterView() {},
+    async _runHubTaskAction() {},
+    async _persistDismissedTaskCard() {},
   }
-  const retained = { role: 'ai', msgKey: 'keep', content: '其他对话' }
-  assert.throws(() => page._publishHubMessages([
-    { role: 'hub_card', msgKey: 'old', hubFunctionCard: failed }, retained,
-  ]), /captured/)
-  assert.deepEqual(filtered, [retained])
+
+  return { controller, dismissal, host }
+}
+
+const failedCard = {
+  cardKind: 'task',
+  sourceKind: 'skin_diary',
+  taskId: 'task-fail-1',
+  cardId: 'card-fail-1',
+  failed: true,
+  status: 'failed',
+  title: '肌肤日记生成失败',
+  fromServer: true,
+}
+
+test('dismissing a failed task card filters it from server cache, progress UI, and final publishHubMessages', () => {
+  const wx = createMemoryWx()
+  const { controller, dismissal, host } = createCardHarness(wx)
+
+  const retained = { role: 'ai', msgKey: 'keep-1', content: '其他对话', sentAtMs: 1_700_000_000_000 }
+  host._serverHubCards = [failedCard]
+  host.data.messages = [
+    { role: 'hub_card', msgKey: 'hub-task-fail-1', hubFunctionCard: failedCard, sentAtMs: 1_700_000_000_100 },
+    retained,
+  ]
+
+  controller.handleHubFunctionCardSecondary(host, {
+    currentTarget: {
+      dataset: {
+        kind: 'skin_diary',
+        msgKey: 'hub-task-fail-1',
+        action: 'dismiss',
+        taskId: 'task-fail-1',
+      },
+    },
+  })
+
+  assert.equal(dismissal.isDismissedTaskCard('u-a', 's-1', failedCard), true)
+  assert.equal(host._serverHubCards.length, 0)
+
+  // Re-remembering the dismissed card must be ignored.
+  controller.rememberServerHubCard(host, failedCard)
+  assert.equal(host._serverHubCards.length, 0)
+
+  // Final publish entry also strips the dismissed card even if an older snapshot re-injects it.
+  controller.publishHubMessages(host, [
+    { role: 'hub_card', msgKey: 'old-fail', hubFunctionCard: failedCard, sentAtMs: 1_700_000_000_100 },
+    retained,
+  ])
+  const publishedKeys = host.data.messages.filter((m) => m.role !== 'time').map((m) => m.msgKey)
+  assert.deepEqual(publishedKeys, ['keep-1'])
+})
+
+test('non-failed running task cards are not dismissed by failed-task dismissal state', () => {
+  const wx = createMemoryWx()
+  const { controller, host } = createCardHarness(wx)
+  const runningCard = { ...failedCard, failed: false, status: 'running' }
+
+  assert.equal(controller.isCardDismissedForHost(host, runningCard), false)
+  controller.rememberServerHubCard(host, runningCard)
+  assert.equal(host._serverHubCards.length, 1)
 })

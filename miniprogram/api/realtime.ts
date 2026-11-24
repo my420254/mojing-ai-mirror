@@ -1,6 +1,8 @@
 import request, { type ApiResponse } from '../utils/request'
-
-type AnyRecord = Record<string, unknown>
+import {
+  trimmedString as stringValue,
+  unwrapHotGoResult,
+} from '../utils/type-guards'
 
 export interface RealtimeTokenData {
   token: string
@@ -9,20 +11,8 @@ export interface RealtimeTokenData {
   expiresAt: string
 }
 
-function asRecord(value: unknown): AnyRecord {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? value as AnyRecord
-    : {}
-}
-
-function stringValue(value: unknown): string {
-  if (value === undefined || value === null) return ''
-  return String(value).trim()
-}
-
 function normalizeTokenResponse(resp: ApiResponse<unknown>): ApiResponse<RealtimeTokenData> {
-  const root = asRecord(resp.data)
-  const result = Object.keys(asRecord(root.result)).length > 0 ? asRecord(root.result) : root
+  const result = unwrapHotGoResult(resp.data)
   return {
     ...resp,
     data: {
@@ -38,7 +28,7 @@ function normalizeTokenResponse(resp: ApiResponse<unknown>): ApiResponse<Realtim
 
 export const RealtimeApi = {
   getToken(customChannels: string[] = []) {
-    return request<unknown>({
+    return request<Record<string, unknown>>({
       url: '/mojing/realtime/token',
       method: 'POST',
       data: { channels: customChannels },

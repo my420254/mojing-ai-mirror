@@ -1,4 +1,5 @@
-const { getLatestReport, getReport, markRead, getGrowthChart, regenerateReport } = require('../../../services/deepreport')
+const { DeepReportService } = require('../../../api/deep-report')
+const { getLatestReport, getReport, markRead, getGrowthChart } = DeepReportService
 const { hasDeepReportContent } = require('../../../utils/deep-report-payload')
 const { trackPageContentReady } = require('../../../utils/behavior-tracker')
 
@@ -84,7 +85,9 @@ Page({
     secretMorningSteps: [],
     secretEveningSteps: [],
     secretInternalSteps: [],
-    secretFocusTags: [],  // 用户心愿标签（从 user_query.用户愿望 解析），由深度分析模块生成
+    secretMorningTitle: '',
+    secretEveningTitle: '',
+    secretInternalTitle: '',
 
     // Tab4 数据（传给 growth-tracking 组件）
     trackTalentTags: [],
@@ -102,6 +105,7 @@ Page({
   },
 
   onLoad() {
+    this._unloaded = false
     const win = typeof wx.getWindowInfo === 'function' ? wx.getWindowInfo() : wx.getSystemInfoSync()
     const menu = wx.getMenuButtonBoundingClientRect()
     const windowWidth = typeof win.windowWidth === 'number' ? win.windowWidth : 375
@@ -115,38 +119,55 @@ Page({
   },
 
   onShow() {
+    this._navigating = false
     const token = wx.getStorageSync('token')
     if (!token) {
-      this.setData({ isLoggedIn: false })
+      if (this.data.isLoggedIn) {
+        this.setData({ isLoggedIn: false })
+      }
       return
     }
-    this.setData({ isLoggedIn: true })
     const pages = getCurrentPages()
     const currentPage = pages[pages.length - 1]
     // 只使用 URL 参数中的 reportId，不使用硬编码的测试 ID
     const reportId = (currentPage && currentPage.options && currentPage.options.reportId) || ''
     // 只在首次或 reportId 变化时重新加载
-    if (this._loadedReportId === reportId && this._loadedReportId !== '') return
+    if (this._loadedReportId === reportId && this._loadedReportId !== '') {
+      if (!this.data.isLoggedIn) {
+        this.setData({ isLoggedIn: true })
+      }
+      return
+    }
     this._loadedReportId = reportId
     // reportId 变化时重置成长图加载标记，下次切到 Tab4 重新拉
     this._growthChartLoaded = false
-    this.setData({ chartPoints: [], chartTick: 0, dayNumber: 1, isFirstReport: true })
-    this._loadReport(reportId)
+    this._loadReport(reportId, {
+      isLoggedIn: true,
+      chartPoints: [],
+      chartTick: 0,
+      dayNumber: 1,
+      isFirstReport: true,
+    })
   },
 
   handleGoLogin() {
     wx.navigateTo({ url: '/pages/activate/index' })
   },
 
-  async _loadReport(reportId) {
-    if (this._isLoading) return
+  async _loadReport(reportId, initialPatch = null) {
+    if (this._isLoading || this._unloaded) return
     this._isLoading = true
-    this.setData({ reportLoadState: 'loading', reportLoadMessage: '正在读取深度报告…' })
+    this.setData({
+      ...(initialPatch || {}),
+      reportLoadState: 'loading',
+      reportLoadMessage: '正在读取深度报告…',
+    })
     try {
       let id = reportId
       if (!id) {
         // 没有指定 reportId，获取当前登录用户的最新报告
         const latest = await getLatestReport()
+        if (this._unloaded) return
         if (!latest || !latest.reportId) {
           console.warn('[report] 暂无报告数据')
           this.setData({
@@ -161,10 +182,10 @@ Page({
       // 仍必须按当前报告快照拉取，不能走 /growth-chart 的全量兼容路径。
       this._loadedReportId = id
       const report = await getReport(id)
+      if (this._unloaded) return
       console.log('[report] getReport raw:', JSON.stringify(report).slice(0, 300))
       if (report && report.pageData && hasDeepReportContent(report)) {
-        this._distributePageData(report)
-        this.setData({ reportLoadState: 'ready', reportLoadMessage: '' })
+        this._distributePageData(report, { reportLoadState: 'ready', reportLoadMessage: '' })
         trackPageContentReady(this, 'deep_report.content_ready')
         markRead(id).catch(() => {})
         if (this.data.activeTab === 'track' && !this._growthChartLoaded) {
@@ -178,6 +199,7 @@ Page({
         })
       }
     } catch (e) {
+      if (this._unloaded) return
       console.error('[report] 加载报告失败', e)
       this.setData({
         reportLoadState: 'error',
@@ -209,7 +231,7 @@ Page({
   /**
    * 将 API 返回的 pageData 分发到各 Tab 所需的 data 字段
    */
-  _distributePageData(report) {
+  _distributePageData(report, extraPatch = null) {
     const { pageData, createTime } = report
     const overview  = pageData.overview  || {}
     const decode    = pageData.decode    || {}
@@ -257,7 +279,7 @@ Page({
       ...this._splitSignalText(
         signal.footer || (decodeSignals.length > 0 ? `本次共识别出${decodeSignals.length}个重点肌肤信号，可前往深层破译查看完整分析。` : '')
       ),
-      skinSignalImageUrl: signal.imageUrl || '',
+      skinSignalImageUrl: signal.imageUrl || report.skinImageUrl || '',
       skinSignalLocationLabels: signal.locationLabels || [],
       skinStage: skinAttr.stage || '',
       skinOilType: skinAttr.oilType || '',
@@ -268,14 +290,15 @@ Page({
       decodeBannerText: decode.bannerText || '',
       decodeSignals,
 
-      // Tab3 — 魔法秘典
-      // 注意：focusTags 由 Java Agent 层根据用户愿望生成
+      // Tab3 — 护理方案（全部来自外部 DeepResearch secret_json）
       secretIntroText: secret.introText || '',
       secretLocationText: secret.locationText || '',
       secretMorningSteps: secret.morningSteps || [],
       secretEveningSteps: secret.eveningSteps || [],
       secretInternalSteps: secret.internalSteps || [],
-      secretFocusTags: secret.focusTags || [],  // 用户心愿标签（如"成为大美女"、"拥有水嫩好皮肤"）
+      secretMorningTitle: secret.morningTitle || '',
+      secretEveningTitle: secret.eveningTitle || '',
+      secretInternalTitle: secret.internalTitle || '',
 
       // Tab4 — 成长追踪
       trackTalentTags: track.talentTags || [],
@@ -284,6 +307,7 @@ Page({
       // 入口可点击判断（"深度检测报告"标签）：来自 overview.hasDeepOverview
       // 严格 === true 判定，防御 jackson 类型漂移把 boolean 序列化成字符串 "false" 等情况
       hasOverview: overview.hasDeepOverview === true,
+      ...(extraPatch || {}),
     })
   },
 
@@ -329,8 +353,8 @@ Page({
     if (!reqReportId) return
     try {
       const { points, dayNumber, isFirstReport } = await getGrowthChart(reqReportId, 50)
-      // 竞态保护：用户在 await 期间切到了别的报告，丢弃陈旧响应
-      if (this._loadedReportId !== reqReportId) return
+      // 竞态保护：页面已销毁或用户在 await 期间切到了别的报告，丢弃陈旧响应
+      if (this._unloaded || this._loadedReportId !== reqReportId) return
       // 防御性：剔除无评分点；同天保留最新一条（后端已按 createTime 升序排序，此处仅兜底）
       const valid = (points || []).filter(pt => pt.radarDimensions && pt.radarDimensions.length > 0)
       const dateMap = {}
@@ -362,14 +386,18 @@ Page({
    * 内的「原生层脱层」问题），停手 180ms 后切回 canvas + 触发重绘。
    */
   handlePageScroll() {
-    if (this.data.activeTab !== 'track' || !this._growthChartLoaded) return
-    if (!this.data.isPageScrolling) {
-      this.setData({ isPageScrolling: true })
+    // 成长折线图已改用离屏 Canvas + image 快照渲染，无需滚动防抖重载
+  },
+
+  _navigateWithGuard(fn) {
+    if (this._navigating) return
+    this._navigating = true
+    const release = () => { this._navigating = false }
+    try {
+      fn(release)
+    } catch (_) {
+      this._navigating = false
     }
-    if (this._scrollEndTimer) clearTimeout(this._scrollEndTimer)
-    this._scrollEndTimer = setTimeout(() => {
-      this.setData({ isPageScrolling: false, chartTick: Date.now() })
-    }, 180)
   },
 
   handleGoOverview() {
@@ -393,11 +421,23 @@ Page({
   },
 
   handleBack() {
-    wx.navigateBack()
+    this._navigateWithGuard((release) => {
+      const pages = getCurrentPages()
+      if (pages.length > 1) {
+        wx.navigateBack({ complete: release })
+      } else {
+        wx.switchTab({ url: '/pages/skin-status/index', complete: release })
+      }
+    })
   },
 
   handleOpenHistory() {
-    wx.navigateTo({ url: '/package-report/pages/deep-report-history/index' })
+    this._navigateWithGuard((release) => {
+      wx.navigateTo({
+        url: '/package-report/pages/deep-report-history/index',
+        complete: release,
+      })
+    })
   },
 
   /**
@@ -408,31 +448,12 @@ Page({
     if (!this.data.hasOverview) return
     const reportId = this._loadedReportId || ''
     if (!reportId) return
-    wx.navigateTo({ url: '/package-report/pages/deep-report-overview/index?reportId=' + reportId })
-  },
-
-  handleRegenerate(e) {
-    const reportId = this._loadedReportId
-    if (!reportId) {
-      wx.showToast({ title: '当前无报告可重新生成', icon: 'none' })
-      return
-    }
-    const focusTags = (e && e.detail && e.detail.focusTags) || []
-    wx.showLoading({ title: '生成中，请稍候…', mask: true })
-    regenerateReport(reportId, focusTags)
-      .then((result) => {
-        wx.hideLoading()
-        wx.showToast({ title: '重新生成成功', icon: 'success' })
-        const newReportId = (result && result.reportId) || ''
-        this._loadedReportId = ''
-        this._growthChartLoaded = false
-        this._loadReport(newReportId)
+    this._navigateWithGuard((release) => {
+      wx.navigateTo({
+        url: '/package-report/pages/deep-report-overview/index?reportId=' + reportId,
+        complete: release,
       })
-      .catch((err) => {
-        wx.hideLoading()
-        console.error('[report] 重新生成深度报告失败', err)
-        wx.showToast({ title: '生成失败，请稍后重试', icon: 'none' })
-      })
+    })
   },
 
   handleViewSignals() {
@@ -447,5 +468,13 @@ Page({
 
   handleViewAttribute() {
     wx.showToast({ title: '功能开发中', icon: 'none' })
+  },
+
+  onUnload() {
+    this._unloaded = true
+    if (this._scrollEndTimer) {
+      clearTimeout(this._scrollEndTimer)
+      this._scrollEndTimer = null
+    }
   },
 })

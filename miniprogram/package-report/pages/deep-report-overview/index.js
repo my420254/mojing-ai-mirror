@@ -1,6 +1,6 @@
 // towxml 放在分包 package-report/towxml/，避免撑爆主包 2MB 上限
 const towxml = require('../../towxml/index')
-const { getReportOverview } = require('../../../services/deepreport')
+const { getReportOverview } = require('../../../api/deep-report').DeepReportService
 
 Page({
   data: {

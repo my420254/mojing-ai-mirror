@@ -273,7 +273,10 @@ function normalizeSkinSteps(raw: SkinDiaryProgressStepVO[] | undefined): Generat
 }
 
 function configFromDeepProgress(progress: DeepReportProgressRespVO): ProgressConfig {
-  const percent = progressTargetForStage('deep-report', progress.stageCode, progress.status)
+  const percent = Math.max(
+    normalizePercent(progress.progressPercent),
+    progressTargetForStage('deep-report', progress.stageCode, progress.status),
+  )
   const isDone = progress.status === 'completed'
   const isFailed = progress.status === 'failed' || progress.status === 'cancelled'
   const steps = normalizeSteps(progress.steps)
@@ -300,7 +303,10 @@ function configFromDeepProgress(progress: DeepReportProgressRespVO): ProgressCon
 }
 
 function configFromSkinProgress(progress: SkinDiaryProgressRespVO): ProgressConfig {
-  const percent = progressTargetForStage('skin-diary', progress.stageCode, progress.status)
+  const percent = Math.max(
+    normalizePercent(progress.progressPercent),
+    progressTargetForStage('skin-diary', progress.stageCode, progress.status),
+  )
   const isDone = progress.status === 'completed'
   const isFailed = progress.status === 'failed' || progress.status === 'cancelled'
   const steps = normalizeSkinSteps(progress.steps)
@@ -550,14 +556,22 @@ Page({
         this.stopDeepReportDisplayTicker()
         return
       }
-      const targetProgress = isDone ? 100 : displayTargetPercent(config.progress)
+      const targetProgress = isDone
+        ? 100
+        : Math.max(
+          displayTargetPercent(config.progress),
+          externalTaskProgressCeiling('deep-report', res.data.stageCode, res.data.status),
+        )
       const storedProgress = readDeepReportDisplayProgress(displayStorageKey)
       const currentProgress = this._displayStorageKey === displayStorageKey
         ? normalizePercent(this.data.progress)
         : 0
       const displayProgress = isDone
         ? 100
-        : displayStartPercent(Math.max(currentProgress, storedProgress), targetProgress)
+        : Math.max(
+          normalizePercent(res.data.progressPercent),
+          displayStartPercent(Math.max(currentProgress, storedProgress), targetProgress),
+        )
       const persistedDisplayProgress = saveDeepReportDisplayProgress(displayStorageKey, displayProgress, targetProgress)
       const displayConfig = isDone ? config : displayConfigForProgress(config, persistedDisplayProgress)
       this._displayTargetProgress = targetProgress
@@ -653,12 +667,18 @@ Page({
         this.stopDeepReportDisplayTicker()
         return
       }
-      const targetProgress = externalTaskProgressCeiling('skin-diary', res.data.stageCode, res.data.status)
+      const targetProgress = Math.max(
+        displayTargetPercent(config.progress),
+        externalTaskProgressCeiling('skin-diary', res.data.stageCode, res.data.status),
+      )
       const storedProgress = readDeepReportDisplayProgress(displayStorageKey)
       const currentProgress = this._displayStorageKey === displayStorageKey
         ? normalizePercent(this.data.progress)
         : 0
-      const displayProgress = displayStartPercent(Math.max(currentProgress, storedProgress), targetProgress)
+      const displayProgress = Math.max(
+        normalizePercent(res.data.progressPercent),
+        displayStartPercent(Math.max(currentProgress, storedProgress), targetProgress),
+      )
       const persistedDisplayProgress = saveDeepReportDisplayProgress(displayStorageKey, displayProgress, targetProgress)
       const displayConfig = displayConfigForProgress(config, persistedDisplayProgress)
       this._displayTargetProgress = targetProgress

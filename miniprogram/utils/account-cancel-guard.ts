@@ -82,7 +82,7 @@ export async function fetchAndPromptAccountCancellationIfNeeded(): Promise<void>
     if (res.code === 0 && res.data) {
       promptAccountCancellationIfNeeded(res.data)
     }
-  } catch {
-    /* ignore */
+  } catch (err) {
+    console.warn('[account-cancel-guard] query failed', err)
   }
 }

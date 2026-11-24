@@ -28,6 +28,8 @@ export interface HubFunctionCardSource {
   taskId?: string
   reportId?: string
   resultId?: string
+  createdAt?: string
+  occurredAtMs?: number
 }
 
 export interface HubFunctionCardView {
@@ -179,6 +181,11 @@ export function mapProgressCardToHubFunctionCard(
   const completed = card.status === 'completed'
   const progress = Math.max(0, Math.min(100, Math.round(Number(card.progress) || 0)))
   const body = localizeTechnicalCardBody(card.kind, String(card.body || '').trim())
+  const parsedCreatedAt = card.createdAt ? Date.parse(String(card.createdAt).trim()) : NaN
+  const occurredAtMs = Number.isFinite(card.occurredAtMs) && Number(card.occurredAtMs) > 0
+    ? Number(card.occurredAtMs)
+    : (Number.isFinite(parsedCreatedAt) && parsedCreatedAt > 0 ? parsedCreatedAt : undefined)
+  const occurredAtPatch = occurredAtMs ? { occurredAtMs } : {}
 
   if (completed) {
     return {
@@ -201,6 +208,7 @@ export function mapProgressCardToHubFunctionCard(
       taskId: String(card.taskId || '').trim(),
       reportId: String(card.reportId || '').trim(),
       resultId: String(card.resultId || '').trim(),
+      ...occurredAtPatch,
     }
   }
 
@@ -225,6 +233,7 @@ export function mapProgressCardToHubFunctionCard(
       taskId: String(card.taskId || '').trim(),
       reportId: String(card.reportId || '').trim(),
       resultId: String(card.resultId || '').trim(),
+      ...occurredAtPatch,
     }
   }
 
@@ -249,6 +258,7 @@ export function mapProgressCardToHubFunctionCard(
     taskId: String(card.taskId || '').trim(),
     reportId: String(card.reportId || '').trim(),
     resultId: String(card.resultId || '').trim(),
+    ...occurredAtPatch,
   }
 }
 
@@ -984,8 +994,17 @@ export function upsertHubProcessMessages<T extends {
       pending.delete(identity)
       return (existing.revision || direct.revision) ? preferHubProcessCard(existing, direct) : direct
     }
+    if (existing.cardKind !== 'task') return undefined
+    if (existing.failed) {
+      for (const [id, card] of pending) {
+        if (card.cardKind === 'task' && !card.failed && card.sourceKind === existing.sourceKind) {
+          pending.delete(id)
+          return card
+        }
+      }
+      return undefined
+    }
     if (hubProcessTaskId(existing)) return undefined
-    if (existing.cardKind !== 'task' || existing.failed) return undefined
     for (const [id, card] of pending) {
       if (card.cardKind === 'task' && !card.failed && !hubProcessTaskId(card) && card.sourceKind === existing.sourceKind) {
         pending.delete(id)
@@ -1010,6 +1029,7 @@ export function upsertHubProcessMessages<T extends {
       rows.push({
         ...item,
         msgKey: hubProcessMessageKey(card),
+        sentAtMs: item.sentAtMs || card.occurredAtMs || now,
         content: card.body,
         hubFunctionCard: card,
       })
@@ -1030,7 +1050,7 @@ export function upsertHubProcessMessages<T extends {
     rows.push({
       role: 'hub_card',
       msgKey: hubProcessMessageKey(card),
-      sentAtMs: now,
+      sentAtMs: card.occurredAtMs || now,
       content: card.body,
       hubFunctionCard: card,
     } as T)
@@ -1257,6 +1277,7 @@ function isRecoverableHubResult<T extends {
 export function overlayHubClientMessages<T extends {
   role?: string
   msgKey?: string
+  hubFunctionCard?: HubFunctionCardView
   hubResultCard?: HubFunctionCardView
 }>(
   nextMessages: T[] | undefined,
@@ -1272,11 +1293,26 @@ export function overlayHubClientMessages<T extends {
     ) {
       return Boolean(item.msgKey) && !keys.has(String(item.msgKey))
     }
+    if (item.role === 'hub_card' && item.hubFunctionCard) {
+      const card = item.hubFunctionCard
+      if (isCompletedDecisionCard(card) || isFinishedHubProcessCard(card)) return false
+      if (card.cardKind !== 'task') return false
+      if (item.msgKey && keys.has(String(item.msgKey))) return false
+      const identity = hubProcessIdentity(card)
+      return !next.some((row) => (
+        row.role === 'hub_card'
+        && row.hubFunctionCard
+        && (
+          hubProcessIdentity(row.hubFunctionCard) === identity
+          || (!row.hubFunctionCard.failed && !card.failed && row.hubFunctionCard.sourceKind === card.sourceKind)
+        )
+      ))
+    }
     if (!isRecoverableHubResult(item)) return false
     if (!item.msgKey || keys.has(String(item.msgKey))) return false
     return !next.some((row) => hubResultRowsMatch(row, item))
   })
-  return collapseDuplicateHubResultMessages([...next, ...extra])
+  return collapseDuplicateHubResultMessages(dropHubProcessMessagesCoveredByResults([...next, ...extra]))
 }
 
 export function mapGenerationProgressToHubFunctionCards(

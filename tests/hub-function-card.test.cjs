@@ -752,3 +752,105 @@ test('旧版本进度不得覆盖新状态，失败/完成任务不被动画恢�
     }
   }
 })
+
+test('进度卡使用 createdAt/occurredAtMs 锚定时间轴，后续对话更新或失败重试后不跳到底部', () => {
+  const s = loadHubFunctionCard()
+  const createdIso = '2026-11-23T05:00:00.000Z'
+  const createdMs = Date.parse(createdIso)
+
+  // 1. mapProgressCardToHubFunctionCard propagates createdAt -> occurredAtMs
+  const initialCard = s.mapProgressCardToHubFunctionCard({
+    kind: 'deep-report',
+    title: '深度报告',
+    taskId: 't-anchor-1',
+    status: 'running',
+    progress: 15,
+    createdAt: createdIso,
+  })
+  assert.equal(initialCard.occurredAtMs, createdMs)
+
+  // Even if appended after later chat messages exist, sentAtMs uses occurredAtMs (createdMs), not now
+  const laterChat = [
+    { role: 'user', msgKey: 'u-1', sentAtMs: createdMs - 1000, content: '做深度报告' },
+    { role: 'user', msgKey: 'u-2', sentAtMs: createdMs + 30000, content: '明天天气怎样' },
+    { role: 'ai', msgKey: 'a-2', sentAtMs: createdMs + 31000, content: '晴天' },
+  ]
+  const withAnchored = s.upsertHubProcessMessages(laterChat, [initialCard], createdMs + 60000)
+  const restoredRow = withAnchored.find((m) => m.role === 'hub_card')
+  assert.ok(restoredRow)
+  assert.equal(restoredRow.sentAtMs, createdMs)
+
+  // 2. Subsequent progress tick & chat turn preserves original index and sentAtMs
+  const ordered = [
+    laterChat[0],
+    restoredRow,
+    laterChat[1],
+    laterChat[2],
+  ]
+  const failedCard = s.mapProgressCardToHubFunctionCard({
+    kind: 'deep-report',
+    title: '深度报告',
+    taskId: 't-anchor-1',
+    status: 'failed',
+    progress: 0,
+    createdAt: createdIso,
+  })
+  const afterFail = s.upsertHubProcessMessages(ordered, [failedCard], createdMs + 90000)
+  assert.equal(afterFail[1].role, 'hub_card')
+  assert.equal(afterFail[1].sentAtMs, createdMs)
+  assert.equal(afterFail[1].hubFunctionCard.failed, true)
+
+  // 3. Retry assigns new taskId ('t-anchor-2') and replaces failed card in place at index 1 with original sentAtMs
+  const retriedCard = s.mapProgressCardToHubFunctionCard({
+    kind: 'deep-report',
+    title: '深度报告',
+    taskId: 't-anchor-2',
+    status: 'running',
+    progress: 2,
+    createdAt: '2026-11-23T05:02:00.000Z',
+  })
+  const afterRetry = s.upsertHubProcessMessages(afterFail, [retriedCard], createdMs + 120000)
+  assert.equal(afterRetry.filter((m) => m.role === 'hub_card').length, 1)
+  assert.equal(afterRetry[1].role, 'hub_card')
+  assert.equal(afterRetry[1].sentAtMs, createdMs)
+  assert.equal(afterRetry[1].hubFunctionCard.taskId, 't-anchor-2')
+  assert.equal(afterRetry[1].hubFunctionCard.failed, false)
+})
+
+test('overlayHubClientMessages 在历史增量刷新时保留进行中或失败的 hub_card 并去重结果覆盖', () => {
+  const s = loadHubFunctionCard()
+  const activeTask = s.mapProgressCardToHubFunctionCard({
+    kind: 'deep-report',
+    title: '深度报告',
+    taskId: 't-overlay-1',
+    status: 'running',
+    progress: 25,
+    createdAt: '2026-11-23T05:00:00.000Z',
+  })
+  const prev = [
+    { role: 'user', msgKey: 'u-1', sentAtMs: 1000, content: '做深度报告' },
+    { role: 'hub_card', msgKey: 'hub-task:deep-report:t-overlay-1', sentAtMs: 1500, hubFunctionCard: activeTask },
+    { role: 'user', msgKey: 'u-2', sentAtMs: 2000, content: '谢谢' },
+  ]
+  const nextServerOnly = [
+    { role: 'user', msgKey: 'u-1', sentAtMs: 1000, content: '做深度报告' },
+    { role: 'user', msgKey: 'u-2', sentAtMs: 2000, content: '谢谢' },
+  ]
+  const preserved = s.overlayHubClientMessages(nextServerOnly, prev)
+  assert.equal(preserved.some((m) => m.role === 'hub_card' && m.hubFunctionCard?.taskId === 't-overlay-1'), true)
+
+  const resultCard = s.mapServerFunctionCard({
+    card_kind: 'result',
+    card_id: 'result:r-overlay-1',
+    source_kind: 'deep_report',
+    title: '深度报告',
+    task: { task_id: 't-overlay-1', status: 'completed', progress_percent: 100 },
+    result: { result_id: 'r-overlay-1', report_id: 'r-overlay-1' },
+  })
+  const nextWithResult = [
+    ...nextServerOnly,
+    { role: 'hub_result', msgKey: 'hub-result:deep-report:r-overlay-1', sentAtMs: 3000, hubResultCard: resultCard },
+  ]
+  const covered = s.overlayHubClientMessages(nextWithResult, prev)
+  assert.equal(covered.some((m) => m.role === 'hub_card' && m.hubFunctionCard?.taskId === 't-overlay-1'), false)
+})

@@ -178,7 +178,7 @@ function getCurrentFullPath(): string {
 function navigateToLoginDefault(redirectFullPath: string): void {
   if (shouldBlockAuthRedirect()) return
   setAuthRedirectLock()
-  const path = authHooks.loginPagePath ?? '/pages/login/index'
+  const path = authHooks.loginPagePath ?? '/pages/phone-login/index'
   const redirect = encodeURIComponent(redirectFullPath || getCurrentFullPath())
   const targetUrl = `${path}?redirect=${redirect}`
   wx.navigateTo({
@@ -246,17 +246,7 @@ export function getTenantId(): string {
   return DEFAULT_TENANT_ID
 }
 
-function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {}
-}
-
-function unwrapHotGoResult(value: unknown): Record<string, unknown> {
-  const root = asRecord(value)
-  const result = asRecord(root.result)
-  return Object.keys(result).length > 0 ? result : root
-}
+import { unwrapHotGoResult } from './type-guards'
 
 function normalizeApiResponse(body: ApiResponse): ApiResponse {
   if (body && typeof body === 'object' && body.msg === undefined && typeof body.message === 'string') {
@@ -322,10 +312,10 @@ function handleAuthorized(): Promise<never> {
   const loggedIn = isUserLoggedIn()
   authHooks.logout?.(true)
   gotoLoginWithRedirect(getCurrentFullPath())
-  return Promise.reject({
-    code: 401,
-    msg: loggedIn ? '您的登陆已过期' : '请先登录',
-  } as ApiResponse)
+  const err = new Error(loggedIn ? '您的登陆已过期' : '请先登录') as Error & ApiResponse
+  err.code = 401
+  err.msg = err.message
+  return Promise.reject(err)
 }
 
 function appendQueryParams(
@@ -460,7 +450,7 @@ let inFlightRefreshPromise: Promise<boolean> | null = null
 
 async function executeRefreshTokenApi(refreshTokenValue: string): Promise<boolean> {
   try {
-    const custom = mergeCustom({ showLoading: false, showError: false, isToken: true })
+    const custom = mergeCustom({ showLoading: false, showError: false, isToken: false })
     const res = await getHttpClient().request<HttpResponse>({
       url: '/mojing/auth/refresh',
       method: 'POST',
@@ -471,7 +461,8 @@ async function executeRefreshTokenApi(refreshTokenValue: string): Promise<boolea
     const body = parseJsonResponse(res.data)
     trySaveTokenFromLoginResponse('/mojing/auth/refresh', body)
     return body.code === 0 && Boolean(getAccessToken())
-  } catch {
+  } catch (err) {
+    console.warn('[request] refreshAccessToken failed', err)
     return false
   }
 }

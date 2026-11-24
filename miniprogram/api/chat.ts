@@ -265,25 +265,6 @@ export interface ChatSessionListQuery {
   type?: number
 }
 
-// ---------------------------------------------------------------------------
-// 兼容旧命名（与本文件此前导出名一致）
-// ---------------------------------------------------------------------------
-
-/** @deprecated 请优先使用 ChatAgentMessageSendReqVO */
-export type ChatAgentMessageSendReq = ChatAgentMessageSendReqVO
-/** @deprecated 请优先使用 ChatSessionCreateReqVO */
-export type ChatSessionCreateReq = ChatSessionCreateReqVO
-/** @deprecated 请优先使用 ChatSessionCreateRespVO */
-export type ChatSessionCreateRespData = ChatSessionCreateRespVO
-/** @deprecated 请优先使用 ChatImageUploadRespVO */
-export type ChatImageUploadRespData = ChatImageUploadRespVO
-/** @deprecated 请优先使用 ChatVoiceUploadRespVO */
-export type ChatVoiceUploadRespData = ChatVoiceUploadRespVO
-/** @deprecated 请优先使用 ChatHistoryRespVO */
-export type ChatHistoryData = ChatHistoryRespVO
-/** @deprecated 请优先使用 ChatSessionListRespVO */
-export type ChatSessionListData = ChatSessionListRespVO
-
 /** SSE / 上传用请求头 */
 function buildSseOrUploadHeaders(options: { includeAuth: boolean }): Record<string, string> {
   const headers: Record<string, string> = {
@@ -352,6 +333,7 @@ function tryEmitMojingAgentJsonDataLine(
   onData: SseStreamHandlers['onData'],
   onDone: SseStreamHandlers['onDone'],
   onCard?: SseStreamHandlers['onCard'],
+  onError?: SseStreamHandlers['onError'],
 ): boolean {
   const s = String(data ?? '').trim()
   if (!s.startsWith('{')) return false
@@ -390,8 +372,12 @@ function tryEmitMojingAgentJsonDataLine(
       } else if (message.includes('BadRequestError') || message.includes('Error code: 400')) {
         message = '抱歉，当前多模态服务遇到了问题，请稍后重试~'
       }
-      if (message) onData?.(message)
-      onDone?.()
+      if (onError) {
+        onError(new Error(message || 'AI 助手暂时不可用，请稍后重试'))
+      } else {
+        if (message) onData?.(message)
+        onDone?.()
+      }
       return true
     }
     return false
@@ -409,9 +395,10 @@ function dispatchChatSseMessage(
     onDone?: SseStreamHandlers['onDone']
     onAnalysisId?: SseStreamHandlers['onAnalysisId']
     onCard?: SseStreamHandlers['onCard']
+    onError?: SseStreamHandlers['onError']
   },
 ): void {
-  const { onData, onDone, onAnalysisId, onCard } = handlers
+  const { onData, onDone, onAnalysisId, onCard, onError } = handlers
   const eventName = msg.event || ''
   const data = msg.data
   if (data === '[DONE]') {
@@ -433,7 +420,7 @@ function dispatchChatSseMessage(
     onAnalysisId?.(data)
     return
   }
-  if (tryEmitMojingAgentJsonDataLine(data, onData, onDone, onCard)) {
+  if (tryEmitMojingAgentJsonDataLine(data, onData, onDone, onCard, onError)) {
     return
   }
   tryLogSseAgentFieldsFromJsonDataLine(data, eventName)
@@ -760,7 +747,7 @@ export function getAuthorizedUserLocation(): Promise<UserLocationReqVO | undefin
 export const ChatApi = {
   /** POST /chat/session/create */
   createSession(data: ChatSessionCreateReqVO, custom?: Partial<RequestCustom>) {
-    return request<unknown>({
+    return request<Record<string, unknown>>({
       url: MOJING_CHAT_SESSIONS_PATH,
       method: 'POST',
       data: {
@@ -780,7 +767,7 @@ export const ChatApi = {
 
   /** GET /chat/session/list?pageNo=&pageSize=&type= */
   listSessions(params?: ChatSessionListQuery, custom?: Partial<RequestCustom>) {
-    return request<unknown>({
+    return request<Record<string, unknown>>({
       url: MOJING_CHAT_SESSIONS_PATH,
       method: 'GET',
       params: {
@@ -799,7 +786,7 @@ export const ChatApi = {
   },
 
   listHardwareSegments(params: { before?: string; pageSize?: number; currentSessionId?: string } = {}, custom?: Partial<RequestCustom>) {
-    return request<unknown>({
+    return request<Record<string, unknown>>({
       url: '/mojing/chat/hardware-segments', method: 'GET',
       params: { before: params.before, page_size: params.pageSize || 20, current_session_id: params.currentSessionId },
       timeout: CHAT_JSON_TIMEOUT_MS,
@@ -816,7 +803,7 @@ export const ChatApi = {
   },
 
   getHardwareSegmentMessages(params: { sessionId: string; segmentId: string; after?: string; excludeTurnId?: string; pageSize?: number }, custom?: Partial<RequestCustom>) {
-    return request<unknown>({
+    return request<Record<string, unknown>>({
       url: `${MOJING_CHAT_SESSIONS_PATH}/${encodeURIComponent(params.sessionId)}/hardware-segments/${encodeURIComponent(params.segmentId)}/messages`,
       method: 'GET',
       params: { after: params.after, exclude_turn_id: params.excludeTurnId, page_size: params.pageSize || 100 },
@@ -833,7 +820,7 @@ export const ChatApi = {
 
   /** GET /chat/history?sessionId=&pageNo=&pageSize= */
   getHistory(params: ChatHistoryQuery, custom?: Partial<RequestCustom>) {
-    return request<unknown>({
+    return request<Record<string, unknown>>({
       url: `${MOJING_CHAT_SESSIONS_PATH}/${encodeURIComponent(params.sessionId)}/messages`,
       method: 'GET',
       params: {
@@ -870,12 +857,16 @@ export const ChatApi = {
           },
           fail(err) {
             console.warn('[recordSessionBoundary] local request failed', err)
-            resolve({ code: 0, data: null, msg: 'local_fallback' })
+            resolve({
+              code: -1,
+              data: null,
+              msg: (err && err.errMsg) || 'local_request_failed',
+            })
           },
         })
       })
     }
-    return request<unknown>({
+    return request<Record<string, unknown>>({
       url: `${MOJING_CHAT_SESSIONS_PATH}/${encodeURIComponent(sessionId)}/boundary`,
       method: 'POST',
       data: {},
@@ -948,7 +939,7 @@ export const ChatApi = {
     if (!filePath) {
       return Promise.reject(new Error('filePath is required'))
     }
-    return request<unknown>({
+    return request<Record<string, unknown>>({
       url: MOJING_MEDIA_ASSETS_PATH,
       method: 'POST',
       data: {
@@ -994,15 +985,21 @@ export const ChatApi = {
       return Promise.reject(err)
     }
     if (payload.userLocation === undefined && typeof wx !== 'undefined' && typeof wx.getLocation === 'function') {
+      const text = String(payload.content || '').trim()
+      const isWeatherQuery = /(?:天气|气温|几度|紫外线|下雨|温度)/.test(text)
       const cachedLocation = getFreshCachedUserLocation()
-      if (cachedLocation === undefined) {
-        // Warm location in the background so GPS acquisition never stalls SSE first-token latency.
-        void getAuthorizedUserLocation()
+      if (cachedLocation !== undefined) {
+        return ChatApi.sendMessageStream({ ...payload, userLocation: cachedLocation ?? null }, handlers)
       }
-      return ChatApi.sendMessageStream(
-        { ...payload, userLocation: cachedLocation ?? null },
-        handlers,
-      )
+      if (!isWeatherQuery) {
+        void getAuthorizedUserLocation()
+        return ChatApi.sendMessageStream({ ...payload, userLocation: null }, handlers)
+      }
+      // 问天气且尚未缓存定位时，即时获取实时定位（最多等 1.5s），避免首轮无定位、次轮才带定位导致不一致
+      return Promise.race([
+        getAuthorizedUserLocation(),
+        new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 1500)),
+      ]).then((loc) => ChatApi.sendMessageStream({ ...payload, userLocation: loc ?? null }, handlers))
     }
     const { onData, onDone, onError, onFirstChunk, onTask, onAnalysisId, onCard } = handlers
     let url = resolveRequestUrl(`${MOJING_CHAT_SESSIONS_PATH}/${encodeURIComponent(payload.sessionId)}/send`)

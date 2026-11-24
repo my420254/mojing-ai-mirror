@@ -31,6 +31,7 @@ async function main() {
     });
 
   program.command('build').action(async () => {
+    await cleanOutDir();
     await build(baseOptions);
     const { packedDirs, otherNpmPackNum } = await buildMiniprogramNpm({ rootDir, outDir: baseOptions.outDir });
     console.log(

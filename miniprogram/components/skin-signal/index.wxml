@@ -7,7 +7,7 @@
         <image
           class="signal-face-image"
           src="{{faceImageSrc}}"
-          mode="aspectFit"
+          mode="aspectFill"
         />
       </view>
 

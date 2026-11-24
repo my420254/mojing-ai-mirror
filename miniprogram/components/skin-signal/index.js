@@ -78,9 +78,9 @@ Component({
       const cols = buildLabelCols(val)
       this.setData(cols)
     },
-    signalImageUrl: function() {
-      // Overview card uses the Figma illustration, not the backend face overlay.
-      this.setData({ faceImageSrc: DEFAULT_FACE_IMAGE })
+    signalImageUrl: function(val) {
+      const url = typeof val === 'string' ? val.trim() : ''
+      this.setData({ faceImageSrc: url || DEFAULT_FACE_IMAGE })
     },
   },
 

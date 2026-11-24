@@ -80,6 +80,7 @@ export interface HardwareDialogueHost<TMessage extends HardwareChatMessageBase =
   }
   _isUnloading: boolean
   _pageVisible: boolean
+  _choosingMedia?: boolean
   _historyLoadInFlight: Promise<void> | null
   _hubHistoryRequestId: number
   _hubViewingHistory: boolean
@@ -690,6 +691,8 @@ export function collapseHardwareForAppHide<TMessage extends HardwareChatMessageB
   host: HardwareDialogueHost<TMessage>,
 ): void {
   if (host._isUnloading || host.data.type !== 'genie') return
+  // 打开相册/文件选择器时会触发 DevTools/真机的 onAppHide，此时不得收起或重置对话列表
+  if (host._choosingMedia) return
   host._pageVisible = false
   host._hardwareRefreshGuard.invalidate()
   host._hardwareSegmentExpanded.clear()
@@ -703,23 +706,12 @@ export function collapseHardwareForAppHide<TMessage extends HardwareChatMessageB
   host._hardwareShowLatestOnRefresh = false
   if (host.data.fromHub) {
     ++host._hubHistoryRequestId
-    host._hubViewingHistory = false
-    host._hubHistoryStartMs = 0
-    host._hubHistoryEndMs = Infinity
-    host._hubWindowStartKey = ''
     host._hubHistoryGestureReady = false
     host._hubHasLeftListTop = false
     host._hubHistoryRevealBlockedUntil = Date.now() + 800
-    host._hubEntryBoundaryMs = Date.now()
-    host._hubPreambleDismissed = false
-    host._hubNeedsRebootstrap = true
     host.setData({
-      hubEntryState: 'daily',
-      hubPreamble: null,
       hubPreambleExpanded: false,
-      hubHardwareHandoff: null,
       hubHardwareHandoffExpanded: false,
-      scrollToId: '',
     })
   }
   host._setMessages(currentVisibleMessages(host))

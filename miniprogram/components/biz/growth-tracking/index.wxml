@@ -41,22 +41,14 @@
             data-dim="{{item}}"
           >{{item}}</view>
         </scroll-view>
-        <!-- Canvas 2D 折线图：image 在底层始终常驻提供视觉连续性；
-             canvas 浮在 image 上、滚动时卸载（避免原生层脱层），停手后重新挂载并重绘 -->
-        <view class="gt-canvas-wrap">
+        <!-- 离屏 Canvas 绘制 + 页面内纯 <image> 快照展示，彻底避免原生 Canvas 层穿透顶部导航栏 -->
+        <view class="gt-canvas-wrap" bindtap="handleCanvasTouch">
           <image
             wx:if="{{chartImageUrl}}"
             class="gt-canvas-snapshot"
             src="{{chartImageUrl}}"
             mode="aspectFit"
           />
-          <canvas
-            wx:if="{{!isPageScrolling}}"
-            type="2d"
-            id="growth-chart"
-            class="gt-canvas"
-            bindtouchstart="handleCanvasTouch"
-          ></canvas>
           <view class="gt-chart-tip" wx:if="{{tipVisible}}" style="left: {{tipX}}px; top: {{tipY}}px;">
             <text class="gt-chart-tip-text">{{tipDate}} · {{tipDim}} · {{tipScore}}分</text>
           </view>
@@ -162,5 +154,13 @@
     </view>
     <view class="gt-card-inset-shadow"></view>
   </view>
+
+  <!-- 离屏绘图 Canvas：仅用于生成高分快照图，不进入视口原生合成层 -->
+  <canvas
+    wx:if="{{!isFirstReport && chartPoints.length >= 2}}"
+    type="2d"
+    id="growth-chart"
+    class="gt-canvas-offscreen"
+  ></canvas>
 
 </view>

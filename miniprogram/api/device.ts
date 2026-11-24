@@ -104,7 +104,14 @@ function backendDeviceId(deviceId: number | string): string {
 function rememberCommandDevice(commandId: string, deviceId: number | string): void {
   if (!commandId) return
   const map = readStorageMap(COMMAND_DEVICE_ALIAS_STORAGE_KEY)
+  delete map[commandId]
   map[commandId] = String(deviceId)
+  const keys = Object.keys(map)
+  if (keys.length > 50) {
+    for (const staleKey of keys.slice(0, keys.length - 50)) {
+      delete map[staleKey]
+    }
+  }
   writeStorageMap(COMMAND_DEVICE_ALIAS_STORAGE_KEY, map)
 }
 
@@ -378,7 +385,7 @@ function createDeviceCommand(
   const backendId = backendDeviceId(deviceId)
   const commandId = `app_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
   rememberCommandDevice(commandId, deviceId)
-  return request<unknown>({
+  return request<Record<string, unknown>>({
     url: `/mojing/devices/${encodeURIComponent(backendId)}/commands`,
     method: 'POST',
     data: { command_id: commandId, command, data },
@@ -396,7 +403,7 @@ function createDeviceCommand(
 export const DeviceApi = {
   /** GET /mojing/devices/my */
   getDeviceList(custom?: Partial<RequestCustom>) {
-    return request<unknown>({
+    return request<Record<string, unknown>>({
       url: '/mojing/devices/my',
       method: 'GET',
       custom: { ...defaultDeviceCustom, ...custom },
@@ -405,7 +412,7 @@ export const DeviceApi = {
 
   /** 硬解绑：后端 MQTT 通知硬件并返回硬件清理状态，同时撤销云端旧身份。 */
   unbindDevice(backendId: string, custom?: Partial<RequestCustom>) {
-    return request<unknown>({
+    return request<Record<string, unknown>>({
       url: `/mojing/devices/${encodeURIComponent(backendId)}/bind`,
       method: 'DELETE',
       timeout: 30000,
@@ -420,7 +427,7 @@ export const DeviceApi = {
 
   /** GET /mojing/devices/{deviceId}/snapshot */
   getDeviceStatus(deviceId: number, custom?: Partial<RequestCustom>) {
-    return request<unknown>({
+    return request<Record<string, unknown>>({
       url: `/mojing/devices/${encodeURIComponent(backendDeviceId(deviceId))}/snapshot`,
       method: 'GET',
       custom: {
@@ -468,7 +475,7 @@ export const DeviceApi = {
         },
       } as ApiResponse<DeviceCommandStatusData>)
     }
-    return request<unknown>({
+    return request<Record<string, unknown>>({
       url: `/mojing/devices/${encodeURIComponent(backendDeviceId(deviceId))}/commands/${encodeURIComponent(commandId)}`,
       method: 'GET',
       custom: { showLoading: false, showError: false, ...custom },

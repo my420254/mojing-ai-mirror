@@ -38,12 +38,12 @@
 .empty-title { color: #4c4249; font-size: 29rpx; font-weight: 600; }
 .empty-add-tile + .empty-title { margin-top: 30rpx; }
 .empty-copy { max-width: 540rpx; margin-top: 16rpx; font-size: 22rpx; line-height: 1.75; color: #a699a2; }
-.primary-button { margin: 34rpx 0 0; padding: 0 48rpx; border-radius: 22rpx; background: #b98a9f; color: white; font-size: 24rpx; line-height: 80rpx; box-shadow: 0 10rpx 24rpx #a9768d1f; }
+.primary-button { margin: 34rpx 0 0; padding: 0 48rpx !important; height: 80rpx; min-height: 80rpx; display: flex; align-items: center; justify-content: center; border-radius: 22rpx; background: #b98a9f; color: white; font-size: 24rpx; line-height: 1.2; box-shadow: 0 10rpx 24rpx #a9768d1f; box-sizing: border-box; }
 button::after { border: none; }
 .scroll-bottom-spacer { height: 260rpx; }
 .batch-bar { position: fixed; z-index: 210; bottom: calc(132rpx + env(safe-area-inset-bottom)); left: 0; right: 0; min-height: 88rpx; box-sizing: border-box; padding: 14rpx 28rpx; display: flex; align-items: center; gap: 12rpx; border-top: 1rpx solid #eee4ea; border-bottom: 1rpx solid #f4edf1; background: #fffdfd; box-shadow: 0 -8rpx 24rpx #5030460a; }
 .batch-cancel { width: 30rpx; flex: 0 0 30rpx; color: #a48d9a; font-size: 30rpx; line-height: 60rpx; text-align: center; }
 .batch-count { flex: 0 0 auto; white-space: nowrap; font-size: 20rpx; color: #9b8693; }
-.batch-action { flex: 1; min-width: 0; height: 60rpx; margin: 0; padding: 0 10rpx; white-space: nowrap; line-height: 60rpx; font-size: 20rpx; border-radius: 22rpx; background: #eaf2f0; color: #76968e; }
+.batch-action { flex: 1; min-width: 0; width: auto !important; height: 60rpx; min-height: 60rpx; margin: 0 !important; padding: 0 10rpx !important; display: flex; align-items: center; justify-content: center; white-space: nowrap; line-height: 1.2; font-size: 20rpx; border-radius: 22rpx; background: #eaf2f0; color: #76968e; box-sizing: border-box; }
 .batch-action[disabled] { opacity: .55; }
 .batch-delete { flex: .65; background: #f8edef; color: #b27885; }

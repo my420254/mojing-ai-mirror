@@ -107,6 +107,14 @@ function createDeviceRealtimeManager(dependencies) {
   function disconnect() {
     if (unsubscribeEvents) unsubscribeEvents()
     unsubscribeEvents = null
+    for (const [, group] of waiters.entries()) {
+      for (const waiter of group) {
+        clearTimer(waiter.timer)
+        waiter.reject(new Error('DEVICE_REALTIME_DISCONNECTED'))
+      }
+    }
+    waiters.clear()
+    recentTerminal.clear()
   }
 
   return {

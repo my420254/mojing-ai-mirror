@@ -168,7 +168,6 @@
               aria-label="{{item.label}}切片图"
             />
           </view>
-          <view wx:else class="page__issue-image-placeholder"><text class="page__issue-image-mark">肌</text></view>
 
           <view class="page__issue-content">
             <view class="page__issue-title-row">

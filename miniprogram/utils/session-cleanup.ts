@@ -22,6 +22,7 @@ export function clearAuthSessionStorage(): void {
     wx.removeStorageSync(TOKEN_KEY_ALT)
     wx.removeStorageSync(USER_INFO_STORAGE_KEY)
     wx.removeStorageSync(AUTH_LOCK_KEY)
+    wx.removeStorageSync('mojing_hotgo_command_device_aliases')
   } catch {
     /* ignore */
   }

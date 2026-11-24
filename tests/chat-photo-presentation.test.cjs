@@ -14,9 +14,9 @@ test('unrelated result does not collapse or complete the photo', () => {
   assert.equal(result.photoCompact, false)
   assert.equal(result.photoLabel, '照片已发送')
 })
-test('matching result completes and collapses the photo', () => {
+test('matching result completes photo without auto-collapsing it', () => {
   const result = present([photo, { role: 'hub_result', hubResultCard: { taskId: 't' } }])[0]
-  assert.equal(result.photoCompact, true)
+  assert.equal(result.photoCompact, false)
   assert.equal(result.photoLabel, '处理完成')
 })
 test('pending decision stays visible even when another result exists', () => {
@@ -26,9 +26,9 @@ test('pending decision stays visible even when another result exists', () => {
   assert.equal(result.photoCompact, false)
   assert.equal(result.photoLabel, '等待确认')
 })
-test('history compacts photos but preserves explicit expansion and failures', () => {
-  assert.equal(present([photo], {}, true)[0].photoCompact, true)
-  assert.equal(present([photo], { p: false }, true)[0].photoCompact, false)
+test('photos stay expanded by default in history unless explicitly collapsed by user', () => {
+  assert.equal(present([photo], {}, true)[0].photoCompact, false)
+  assert.equal(present([photo], { p: true }, true)[0].photoCompact, true)
   assert.equal(present([{ ...photo, sendStatus: 'failed' }], {}, true)[0].photoCompact, false)
   assert.equal(photo.photoCompact, undefined)
 })

@@ -371,7 +371,7 @@ Page({
     }
     if (raw == null || raw === '') return
     const id = String(raw)
-    if (!/^[1-9][0-9]*$/.test(id)) return
+    if (!id || id === '0' || !/^[A-Za-z0-9_-]+$/.test(id)) return
     this.setData({
       productDetailModalVisible: true,
       productDetailModalProductId: id,

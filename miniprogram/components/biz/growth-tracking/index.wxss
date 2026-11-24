@@ -539,24 +539,22 @@
   overflow: hidden;
 }
 
-/* canvas 浮在 image 上面，提供交互能力 */
-.gt-canvas {
-  position: absolute;
-  inset: 0;
+/* 离屏绘图 Canvas：固定放在视口外，防止 type="2d" 原生合成层覆盖顶部导航栏 */
+.gt-canvas-offscreen {
+  position: fixed;
+  left: -9999px;
+  top: -9999px;
+  width: 614rpx;
+  height: 320rpx;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* 折线图快照图：直接铺满 .gt-canvas-wrap，由 <view> 接管点击命中检测 */
+.gt-canvas-snapshot {
   width: 100%;
   height: 100%;
   display: block;
-  z-index: 2;
-}
-
-/* image 在底层常驻，提供视觉连续性，滚动时 canvas 卸载后由它支撑显示 */
-.gt-canvas-snapshot {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  z-index: 1;
 }
 
 /* 数据点点击 tooltip 浮层（CSS 像素定位，由 JS 计算 left/top） */

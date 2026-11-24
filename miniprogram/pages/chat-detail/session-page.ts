@@ -1,12 +1,8 @@
-import { isDismissedTaskCard, dismissTaskCard } from '../../utils/hub-task-dismissal'
-import { historyDayStart, previousHistoryDay, historyWindow } from '../../utils/hub-history-window'
-import { applyHubResultCacheTimes, readHubResultCache, writeHubResultCache } from '../../utils/hub-result-cache'
+import { dismissTaskCard } from '../../utils/hub-task-dismissal'
+import { applyHubResultCacheTimes, readHubResultCache } from '../../utils/hub-result-cache'
 import { setNextPageTrigger, trackAction } from '../../utils/behavior-tracker'
 import {
   ChatApi,
-  type ApiResponse,
-  type ChatAgentMessageSendReqVO,
-  type ChatImageUploadRespVO,
   type ChatMessageVO,
   type HardwareDialogueSegment,
 } from '../../api/chat'
@@ -14,21 +10,9 @@ import {
   SKINCARE_RECOGNIZE_PENDING_IMAGE_KEY,
 } from '../../api/skincare-cabinet'
 import {
-  createAiProtocolStream,
-  splitChatHistoryAiToBubbleTexts,
   type AiProtocolStreamHandle,
-  type AiProtocolStreamMessage,
 } from '../../utils/ai-protocol-stream'
-import { mapDeepReportChatHistory } from '../../utils/deep-report-chat-presentation'
 import DeviceApi from '../../api/device'
-import DeepReportApi, { DeepReportChatApi, type DeepReportProgressRespVO } from '../../api/deep-report'
-import SkinDiaryApi, {
-  toHistoryListItem,
-  type HistoryListItem,
-  type SkinDiaryProgressRespVO,
-  type SkinDiaryRespVO,
-} from '../../api/skin-diary'
-import SkinAnalysisApi from '../../api/skin-analysis'
 import TaskApi from '../../api/task'
 import { mapDeviceListToSheetItems } from '../../utils/device-display-names'
 import { getStoredUserId } from '../../utils/user-info'
@@ -64,12 +48,6 @@ import {
   type MessageChunkEvent,
   type PendingHardwareTurn,
 } from './controllers/hardware-dialogue-controller'
-import { presentChatPhotos } from '../../utils/chat-photo-presentation'
-import {
-  SkincareCabinetApi,
-  SKINCARE_CABINET_FOCUS_RETURN_ROUTE_STORAGE_KEY,
-  SKINCARE_PRODUCT_LIST_FOCUS_ID_STORAGE_KEY,
-} from '../../api/skincare-cabinet'
 import {
   collapseHubPreparation,
   handleHubPreparationPrimary,
@@ -101,13 +79,83 @@ import {
   snapshotComposerRestViewport,
 } from './controllers/composer-keyboard-controller'
 import {
+  confirmHubDecisionAfterResponse,
+  handleGuideTryPrompt,
+  handleHubDecisionOptionTap,
+} from './controllers/hub-decision-controller'
+import {
+  applyServerFunctionCard,
+  buildHubProgressUi,
+  handleHubFunctionCardSecondary,
+  isCardDismissedForHost,
+  publishHubMessages,
+  rememberServerHubCard,
+  withServerHubCards,
+} from './controllers/hub-card-controller'
+import {
+  fetchHubHistoryPage,
+  handleScrollToUpper,
+  revealHubHistoryDay,
+} from './controllers/hub-history-controller'
+import {
+  runIncrementalRefresh,
+} from './controllers/incremental-refresh-controller'
+import {
+  applySkinAnalysisFromImage,
+  closeAttachPanel,
+  handleAlbumEntry,
+  handleCameraEntry,
+  navigateToSkinCamera,
+  pickSkinPhotoFromAlbum,
+  removePendingPhotoOnHost,
+  setPendingPhotoOnHost,
+  toggleAttachPanel,
+} from './controllers/skin-capture-controller'
+import {
+  computeComposerCanSend,
+  ensureGenieSessionId,
+  finishCurrentGenieTurn,
+  handleChatSend,
+  handleComposerInput,
+  handleRetryUserMessage,
+  handleSendAction,
+  loadDeepReportHistory,
+  sendGenieTextMessage,
+  sendReportTextMessage,
+  stopGenieThinking,
+  toggleMessageThinking,
+} from './controllers/chat-controller'
+import {
+  clearCabinetCompletedProgressTimer,
+  collectGenerationTaskIds,
+  ensureTaskSyncGate,
+  flushGenerationProgressSync,
+  handleGenerationProgressTap,
+  hideCompletedProgressCardAfterView,
+  markHubResultOpened,
+  openCompletedCabinetProduct,
+  openCompletedDeepReport,
+  openCompletedSkinAnalysis,
+  openCompletedSkinDiary,
+  pollActiveGenerationTasks,
+  refreshGenerationProgressCards,
+  refreshGenerationProgressTask,
+  requestGenerationProgressSync,
+  resolveCompletedSkinDiaryRecordId,
+  restoreGenerationTaskCards,
+  scheduleCabinetCompletedProgressDismiss,
+  scheduleGenerationProgressRefreshRetry,
+  shouldRefreshGenerationProgress,
+  startGenerationProgressAnimation,
+  startGenerationProgressSubscription,
+  stopGenerationProgressAnimation,
+  stopGenerationProgressSubscription,
+  updateHubResultCard,
+} from './controllers/generation-progress-controller'
+import {
   HUB_DAILY_GREETING,
   HUB_DAILY_GREETING_MSG_KEY,
-  HUB_DAILY_INFO_HINT,
-  HUB_DAILY_SUGGESTIONS,
   HUB_RELATION_COPY,
-  buildDailyInfoFromTimeline,
-  hubDailyPreambleFromCopy,
   hubDeviceStatusFromList,
   hubDeviceStatusLabel,
   hubResultSourceKind,
@@ -116,12 +164,10 @@ import {
   markHubInfoDismissed,
   markHubTaskViewed,
   readHubDismissedInfoKeys,
-  readHubViewedTaskIds,
   historyRecordIdFromPageUrl,
   mirrorHandoffViewKey,
   pagePathWithoutQuery,
   resolveHubResultOpenTarget,
-  sliceHubEntryVisibleMessages,
   type HubDeviceStatus,
   type HubPreamble,
 } from '../../utils/hub-entry-state'
@@ -131,31 +177,17 @@ import {
 } from '../../utils/skin-diary-history-selection'
 import {
   mapGenerationProgressToHubFunctionCards,
-  expandHubResultCardsForHistory,
   overlayHubClientMessages,
-  filterDurableHubHistoryMessages,
   splitHubFunctionCards,
   upsertHubProcessMessages,
   upsertHubResultMessages,
-  collapseDuplicateHubResultMessages,
-  selectHubFirstScreenMessages,
-  hubResultViewKeys,
   resultMatchesUnreadTask,
   hubResultCardsMatch,
   dedupeHubResultCards,
-  mapServerFunctionCard,
-  markDecisionOptionSelected,
-  isCompletedDecisionCard,
-  isFinishedHubProcessCard,
   isDismissedHubInfoMessage,
-  decisionConfirmIdempotencyKey,
   dedupeHubProcessCards,
   filterProcessCardsCoveredByResults,
-  hubProcessIdentity,
   hubProcessMessageKey,
-  hubProcessTaskId,
-  liveTaskCoveredByResults,
-  hubResultMessageKey,
   mapProgressCardToHubFunctionCard,
   type HubFunctionCardView,
 } from '../../utils/hub-function-card'
@@ -164,8 +196,6 @@ import {
   rememberHubTempReturn,
 } from '../../utils/hub-temp-return'
 import {
-  HUB_PLACEHOLDER_OPEN,
-  computeHubWindowStartIndex,
   hubPlaceholderForPhase,
   hubSuggestionsForPhase,
   hubTurnDisplayLabel,
@@ -173,17 +203,13 @@ import {
   mergeHubConversation,
   overlayPersistedHubTurns,
   persistHubTurnsFromMessages,
-  resolvePreviousRoundChrome,
   readPersistedHubTurns,
   resolveClosedTurnAnchor,
-  resolveHubRoundPhase,
   resultTitlesFromCompletedProgress,
-  sliceHubCurrentRound,
   stripTimeMessages,
   type HubRoundPhase,
 } from '../../utils/hub-turn-state'
 import { syncCustomTabBarForPage } from '../../utils/skin-diary-tab'
-import { bumpChatListActivityForConversationType } from '../../utils/chat-list-activity'
 import { sseDiag } from '../../utils/sse-diagnostics'
 import { wsManager } from '../../utils/ws-manager'
 import {
@@ -194,35 +220,14 @@ import {
   createLatestRequestGuard,
 } from '../../utils/hardware-dialogue-refresh'
 import {
-  createDeferredTaskSync,
   type DeferredTaskSync,
 } from '../../utils/deferred-task-sync'
 import {
-  taskRealtimeManager,
   type TaskChangedEvent,
-  type TaskSyncSignal,
 } from '../../utils/task-realtime-manager'
-import {
-  GENERATION_PROGRESS_DISPLAY_STAGE_CODE,
-  GENERATION_PROGRESS_DISPLAY_SURFACE,
-  getGenerationProgressDisplayStorageKey,
-  readDeepReportDisplayProgress,
-  saveDeepReportDisplayProgress,
-} from '../../utils/generation-progress-display'
-import {
-  resolveDeepReportDetailId,
-  resolveSkinDiaryDetailIds,
-  skincareCabinetCompletedPromptRemainingMs,
-  uniqueDetailIds,
-} from '../../utils/generation-progress-card'
-import { externalTaskProgressChaseStep, externalTaskProgressTarget } from '../../utils/external-task-progress'
 
 /** Agent first-token 内部控制标记：历史遗留数据可能带此前缀，展示前必须剥离 */
 const FIRST_TOKEN_CONTEXT_PREFIX = '【已发送给用户的第一气泡，可以延续这条消息继续输出】'
-import {
-  hasViewedCompletedProgress,
-  markCompletedProgressViewed,
-} from '../../utils/generation-progress-viewed'
 
 /** 与 pages/chat/index 一致，用于 /chat/history */
 const MOJING_CHAT_SESSION_STORAGE_KEY = 'mojing-chat-active-session-id'
@@ -235,54 +240,23 @@ import {
   hubBottomInsetForPage,
   hubInputBottomPadPx,
   computeMsgListHeights,
-  pickUploadedImageUrl,
-  assertSafeImageSendPayload,
-  logSendMessageStreamPayload,
   applyFirstAiWelcomeNickname,
-  isOptimisticPhotoMatch,
   mapHistoryVosToMessages,
   readGenieMessagesCache,
   writeGenieMessagesCache,
-  GENERATION_DISPLAY_INITIAL_PROGRESS,
-  GENERATION_DISPLAY_CHASE_STEP,
-  GENERATION_DISPLAY_CHASE_INTERVAL_MS,
   isSkinAnalysisResultCard,
-  completedGenerationProgressViewKeys,
   filterViewedCompletedProgressCards,
   buildGenerationProgressCards,
-  buildCompletedSkinProgressFromLatest,
-  normalizePercent,
-  isGenerationProgressCompleted,
-  isGenerationProgressFailed,
-  dismissedFailureProgress,
-  hasAuthoritativeProgressPercent,
-  generationTargetPercentForProgress,
-  isSkinDiaryGenerationIntent,
-  isDeepReportGenerationIntent,
-  isSkinDiaryProgressSubmission,
-  generationDisplayTargetPercent,
-  generationAnimationCeiling,
-  generationDisplayStartPercent,
   FAIRY_AVATAR_SRC,
   REPORT_IMAGE_SRC,
   DEVICE_IMAGE_SRC,
   DEVICE_SHEET_SPARK_ICON,
   DEVICE_SHEET_GEAR_ICON,
   parseSendTimeMs,
-  normalizeMessageTextForDedupe,
-  isTempUserMessageKey,
-  isTempAiMessageKey,
-  messageKeyBase,
-  isVisibleAiStreamContent,
-  nextLocalAiMsgKey,
-  resetAiReplyPlaceholder,
-  ensureAiMessageAfterUser,
   enrichAiBubbleFlags,
-  mapPatchUserByKey,
   withTimeDividers,
   sortConversationByTime,
   isRtcHardwareDialogueSessionId,
-  compressImageForChatUpload,
   type ChatMessage,
   type GenerationProgressKind,
   type GenerationProgressCard,
@@ -367,6 +341,8 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   /** Event Hub SSE 监听卸载函数 */
   /** 页面可见态；开发者工具/快速返回时 onShow 可能连发，用它避免重复注册监听 */
   _pageVisible: false,
+  /** 正在调起相册/文件选择器，防止 DevTools/真机触发 onAppHide/onShow 重置当前聊天 */
+  _choosingMedia: false,
   /** 中枢已经完成过一次进页引导。从其他页面返回时保留当前轮次，不再重开前置卡。 */
   _hubKeepRoundOnReturn: false,
   _onShowSetupTimer: 0,
@@ -445,7 +421,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   _hubFullTimeline: [] as ChatMessage[],
   _photoCompactOverrides: {} as Record<string, boolean>,
   _hubWindowStartKey: '',
-  _hubViewingHistory: false,
+  _hubViewingHistory: true,
   _hubHistoryStartMs: 0,
   _hubHistoryEndMs: Infinity,
   _hubAppHistoryOldestMs: Infinity,
@@ -520,6 +496,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     genieChatNeedLogin: false,
     /** 3.3：由对话 Tab 自动进入，返回时跳过一次自动打开 */
     fromHub: false,
+    showFeatureGuide: false,
     isHubTab: false,
     hubRelationCopy: HUB_RELATION_COPY,
     hubDeviceStatus: 'unbound' as HubDeviceStatus,
@@ -536,7 +513,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     hubSuggestions: [] as string[],
     hubHistoryRefreshing: false,
     hubRoundPhase: 'open' as HubRoundPhase,
-    hubViewingHistory: false,
+    hubViewingHistory: true,
     hubBootstrapLoading: false,
     hubBootstrapFailed: false,
     hubBottomInsetPx: 0,
@@ -586,7 +563,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     this._hubFullTimeline = []
     this._photoCompactOverrides = {}
     this._hubWindowStartKey = ''
-    this._hubViewingHistory = false
+    this._hubViewingHistory = true
     this._hubHistoryStartMs = 0
     this._hubHistoryEndMs = Infinity
     this._hubMirrorHistory = null
@@ -716,6 +693,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     const rm = wx.getRecorderManager()
     this._recorderManager = rm
     rm.onStart(() => {
+      if (this._isUnloading || !this._pageVisible) return
       if (!this._voiceFingerDown) {
         try {
           rm.stop()
@@ -730,9 +708,11 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       wx.showToast({ title: '正在录音…', icon: 'none', duration: 60000 })
     })
     rm.onStop((res) => {
+      if (this._isUnloading || !this._pageVisible) return
       this._onRecorderManagerStop(res)
     })
     rm.onError((err) => {
+      if (this._isUnloading || !this._pageVisible) return
       console.error('[chat-detail] RecorderManager.onError', err)
       wx.hideToast()
       this._voiceRecordStarted = false
@@ -769,7 +749,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   },
 
   _isDismissedTaskCard(card?: { cardKind?: string; taskId?: string; cardId?: string; failed?: boolean; status?: string }): boolean {
-    return isDismissedTaskCard(String(getStoredUserId() || ''), this._historySessionId || '', card)
+    return isCardDismissedForHost(this, card)
   },
 
   _visibleProgressCards(cards: GenerationProgressCard[]): GenerationProgressCard[] {
@@ -804,81 +784,11 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   },
 
   _progressUi(cards: GenerationProgressCard[], baseMessages?: ChatMessage[]) {
-    cards = cards.filter((card) => !this._isDismissedTaskCard(card))
-    if (!this.data.fromHub) {
-      return {
-        generationProgressCards: cards,
-        hubFunctionCards: [] as HubFunctionCardView[],
-      }
-    }
-    const views = mapGenerationProgressToHubFunctionCards(cards)
-    const { processCards } = splitHubFunctionCards(views)
-    const serverProcess = (this._serverHubCards || []).filter((item) => item.cardKind !== 'result' && !this._isDismissedTaskCard(item))
-    const serverResults = (this._serverHubCards || []).filter((item) => item.cardKind === 'result')
-    // 结果卡只来自服务端消息；完成后的任务卡退出消息流。
-    const allResults = dedupeHubResultCards(serverResults)
-    const visibleProcess = filterProcessCardsCoveredByResults(
-      dedupeHubProcessCards([...serverProcess, ...processCards]),
-      allResults,
-    ).filter((card) => !isDismissedHubInfoMessage({
-      role: 'hub_card',
-      msgKey: hubProcessMessageKey(card),
-      hubFunctionCard: card,
-    }, this._hubDismissedInfoKeys))
-    const processMessages = upsertHubProcessMessages(
-      stripTimeMessages(baseMessages || this._hubWorkingMessages()),
-      visibleProcess,
-    )
-    const visibleCards = cards.filter((card) => {
-      if (card.status === 'completed' || card.status === 'failed' || card.status === 'cancelled') return true
-      return !liveTaskCoveredByResults(card.kind, card.taskId, allResults)
-    })
-    return {
-      generationProgressCards: visibleCards,
-      // 中枢页面不再把任务卡挂在输入栏上；保留字段只是为了兼容旧的
-      // 高度计算和其它调用方，真正的卡片位于 messages。
-      hubFunctionCards: [] as HubFunctionCardView[],
-      messages: sortConversationByTime(upsertHubResultMessages(processMessages, allResults)),
-    }
+    return buildHubProgressUi(this, cards, baseMessages)
   },
 
   _rememberServerHubCard(view: HubFunctionCardView) {
-    if (this._isDismissedTaskCard(view)) return
-    if (isDismissedHubInfoMessage({
-      role: 'hub_card',
-      msgKey: hubProcessMessageKey(view),
-      hubFunctionCard: view,
-    }, this._hubDismissedInfoKeys)) return
-    if (isFinishedHubProcessCard(view)) {
-      const next = (this._serverHubCards || []).filter((item) => {
-        if (item.cardKind !== 'task' || item.failed) return true
-        if (hubProcessIdentity(item) === hubProcessIdentity(view)) return false
-        if (view.taskId && item.taskId === view.taskId) return false
-        if (item.sourceKind === view.sourceKind && !item.failed) return false
-        return true
-      })
-      this._serverHubCards = next
-      return
-    }
-    const key = view.cardKind === 'result' ? hubResultMessageKey(view) : hubProcessMessageKey(view)
-    const next = (this._serverHubCards || []).filter((item) => {
-      if (view.cardKind === 'result' && item.cardKind === 'task' && !item.failed && item.sourceKind === view.sourceKind) {
-        return !liveTaskCoveredByResults(item.sourceKind, hubProcessTaskId(item), [view])
-      }
-      if (view.cardKind === 'result' && view.taskId && item.taskId === view.taskId && item.cardKind === 'task') return false
-      if (view.cardKind !== 'result' && item.cardKind !== 'result') {
-        if (hubProcessIdentity(item) === hubProcessIdentity(view)) return false
-        if (
-          view.cardKind === 'task' && !view.failed
-          && item.cardKind === 'task' && !item.failed
-          && item.sourceKind === view.sourceKind
-        ) return false
-      }
-      const itemKey = item.cardKind === 'result' ? hubResultMessageKey(item) : hubProcessMessageKey(item)
-      if (view.cardKind === 'result' && item.cardKind === 'result' && hubResultCardsMatch(item, view)) return false
-      return itemKey !== key
-    })
-    this._serverHubCards = [...next, view]
+    rememberServerHubCard(this, view)
   },
 
   _resetServerHubCardsFromMessages(messages: ChatMessage[]) {
@@ -899,58 +809,11 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   },
 
   _withServerHubCards(messages: ChatMessage[]): ChatMessage[] {
-    const process = (this._serverHubCards || []).filter((item) => item.cardKind !== 'result')
-    const results = (this._serverHubCards || []).filter((item) => item.cardKind === 'result')
-    const merged = upsertHubResultMessages(
-      upsertHubProcessMessages(messages, dedupeHubProcessCards(process)),
-      dedupeHubResultCards(results),
-    )
-    const live = this._liveDecisionCardTimes || {}
-    // A repeated product lookup reuses card_id. Keep this turn's decision after
-    // its reply, even when the typewriter redraws from an older message snapshot.
-    return [
-      ...merged.filter((item) => !live[item.msgKey || '']),
-      ...merged.filter((item) => Boolean(live[item.msgKey || '']))
-        .map((item) => ({ ...item, sentAtMs: live[item.msgKey || ''] })),
-    ]
+    return withServerHubCards(this, messages)
   },
 
   _applyServerFunctionCard(raw: unknown, occurredAtMs = 0) {
-    let view = mapServerFunctionCard(raw)
-    if (!view) return
-    // 查询旧任务补出的结果卡属于原完成时间，不能按本次查询时间插入首屏。
-    if (view.cardKind === 'result' && occurredAtMs > 0) view = { ...view, occurredAtMs }
-    if (view.cardKind === 'decision' && view.decisionStatus !== 'done') {
-      const key = hubProcessMessageKey(view)
-      this._liveDecisionCardTimes[key] = this._liveDecisionCardTimes[key] || Date.now()
-    } else if (isCompletedDecisionCard(view)) {
-      delete this._liveDecisionCardTimes[hubProcessMessageKey(view)]
-    }
-    this._rememberServerHubCard(view)
-    if (this.data.fromHub) {
-      const cards = view.cardKind === 'result'
-        ? (this.data.generationProgressCards || []).filter((card) => (
-          card.status === 'completed' || card.status === 'failed' || card.status === 'cancelled'
-          || !liveTaskCoveredByResults(card.kind, card.taskId, [view])
-        ))
-        : (this.data.generationProgressCards || [])
-      this._applyProgressUi(cards, this._hubWorkingMessages(), undefined, () => {
-        this._scheduleMessageListViewportSync(0)
-      })
-      if (view.cardKind === 'result') {
-        const nextTargets = { ...this._generationProgressDisplayTargets }
-        delete nextTargets[view.sourceKind]
-        this._generationProgressDisplayTargets = nextTargets
-        if (Object.keys(nextTargets).length) this.startGenerationProgressAnimation()
-        else this.stopGenerationProgressAnimation()
-      }
-      return
-    }
-    this.setData({
-      messages: this._withServerHubCards(this.data.messages as ChatMessage[]),
-    }, () => {
-      this._scheduleMessageListViewportSync(0)
-    })
+    applyServerFunctionCard(this, raw, occurredAtMs)
   },
 
   _resolveProgressCardFromTap(e: WechatMiniprogram.TouchEvent): GenerationProgressCard | undefined {
@@ -1189,112 +1052,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     extra?: Record<string, unknown>,
     callback?: () => void,
   ) {
-    // 历史、实时同步和时间轴合并都必须经过同一关闭过滤，避免旧快照复活。
-    full = full.filter((message) => !isHardwarePresentationMessage(message) && !this._isDismissedTaskCard(message.hubFunctionCard))
-    const handoff = this._activeHardwareHandoff()
-    const timeline = this._ensureHubDailyGreetingMessage(
-      this._ensureHubHardwareHandoffMessage(
-        filterDurableHubHistoryMessages(
-          collapseDuplicateHubResultMessages(stripTimeMessages(full)),
-          true,
-          this._hubDismissedInfoKeys,
-        ),
-        handoff,
-      ),
-    )
-    this._hubFullTimeline = timeline
-    writeHubResultCache(String(getStoredUserId() || ''), this._historySessionId || '', timeline)
-    writeGenieMessagesCache(timeline)
-    let phase = resolveHubRoundPhase(timeline)
-    const dailyChrome = !this._hubViewingHistory
-      && this.data.hubEntryState === 'daily'
-      && !this._hubPreambleDismissed
-      && !handoff
-    if (!this._hubViewingHistory) {
-      if (handoff) this._hubWindowStartKey = hardwareDialogueHandoffMsgKey(handoff.sessionId)
-      else if (dailyChrome) this._hubWindowStartKey = HUB_DAILY_GREETING_MSG_KEY
-      const start = computeHubWindowStartIndex(timeline, this._hubWindowStartKey)
-      this._hubWindowStartKey = timeline[start]?.msgKey || this._hubWindowStartKey
-    }
-    const viewed = readHubViewedTaskIds()
-    const unreadTaskId = this.data.hubPreamble?.kind === 'result_ready' ? this.data.hubPreamble.taskId : ''
-    const previousRound = !this._hubViewingHistory && this.data.hubEntryState === 'result_ready' && unreadTaskId
-      ? resolvePreviousRoundChrome(timeline, unreadTaskId, this.data.hubPreamble?.title || '')
-      : null
-    let visibleRaw = this._hubViewingHistory
-      ? historyWindow(timeline, this._hubHistoryStartMs)
-      : sliceHubCurrentRound(timeline, this._hubWindowStartKey)
-    visibleRaw = selectHubFirstScreenMessages({
-      timeline,
-      currentRound: visibleRaw,
-      viewingHistory: this._hubViewingHistory,
-      entryState: String(this.data.hubEntryState || 'daily'),
-      unreadTaskId,
-      viewedTaskIds: viewed,
-      entryBoundaryMs: this._hubEntryBoundaryMs,
-      dismissedInfoKeys: this._hubDismissedInfoKeys,
-    })
-    visibleRaw = this._composeHardwareMessages(expandHubResultCardsForHistory(visibleRaw, true))
-    if (!this._hubViewingHistory && !visibleRaw.length) {
-      phase = this.data.hubEntryState === 'result_ready' ? 'result_closed' : 'new_blank'
-    }
-    const sending = Boolean(this.data.genieSending)
-    const awaiting = Boolean(this.data.genieAwaitingFirstVisibleToken)
-    const visible = withTimeDividers(
-      enrichAiBubbleFlags(presentChatPhotos(visibleRaw, this._photoCompactOverrides, this._hubViewingHistory), {
-        genieSending: extra && Object.prototype.hasOwnProperty.call(extra, 'genieSending')
-          ? Boolean(extra.genieSending)
-          : sending,
-        awaitingFirstVisibleToken: extra && Object.prototype.hasOwnProperty.call(extra, 'genieAwaitingFirstVisibleToken')
-          ? Boolean(extra.genieAwaitingFirstVisibleToken)
-          : awaiting,
-      }),
-    )
-    let dailyPreamble = this.data.hubPreamble
-    if (dailyChrome) {
-      const existingCopy = dailyPreamble?.kind === 'daily' && dailyPreamble.title
-        ? {
-          title: dailyPreamble.title,
-          body: dailyPreamble.body || '',
-          hint: dailyPreamble.hint || HUB_DAILY_INFO_HINT,
-          expandable: Boolean(dailyPreamble.expandable),
-        }
-        : null
-      const copy = existingCopy || buildDailyInfoFromTimeline(timeline)
-      dailyPreamble = copy ? hubDailyPreambleFromCopy(copy) : null
-    }
-    const chips = (
-      dailyChrome ? HUB_DAILY_SUGGESTIONS : hubSuggestionsForPhase(phase)
-    ).slice(0, 3)
-    const pageMore = extra && Object.prototype.hasOwnProperty.call(extra, 'hasMoreHistory')
-      ? Boolean(extra.hasMoreHistory)
-      : this.data.historyPageNo * 40 < this._hubHistoryTotal
-    const rest = { ...(extra || {}) }
-    delete rest.hasMoreHistory
-    delete rest.messages
-    const hubPatch = {
-      hubRoundPhase: phase,
-      hubReadyResultVisible: Boolean(unreadTaskId && visibleRaw.some((message) =>
-        message.role === 'hub_result' && resultMatchesUnreadTask(message.hubResultCard, unreadTaskId))),
-      hubViewingHistory: this._hubViewingHistory,
-      hubPreviousRound: previousRound,
-      placeholder: dailyChrome
-        ? HUB_PLACEHOLDER_OPEN
-        : hubPlaceholderForPhase(phase, this._hubViewingHistory),
-      hasMoreHistory: previousHistoryDay([...timeline, ...this._hardwareHistoryDayMessages()], this._hubViewingHistory ? this._hubHistoryStartMs : Infinity) > 0
-        || pageMore || this._hardwareSegmentsMore || Boolean(this._hubMirrorHistory?.more),
-      ...rest,
-      hubSuggestions: chips,
-      ...(dailyChrome ? { hubPreamble: dailyPreamble } : {}),
-    }
-    this.setData({
-      messages: visible,
-      ...hubPatch,
-      ...this._hubLayoutFrom(hubPatch),
-    }, () => {
-      this._scheduleMessageListViewportSync(0)
-      if (callback) callback()
-    })
+    publishHubMessages(this, full, extra, callback)
   },
 
   _setMessages(
@@ -1328,15 +1086,14 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
 
   _presentHubEntryMessages(messages: ChatMessage[], extra?: Record<string, unknown>) {
     const full = stripTimeMessages(messages)
-    const entryWindow = sliceHubEntryVisibleMessages(full)
-    this._hubViewingHistory = false
+    this._hubViewingHistory = true
     this._hubHasLeftListTop = false
-    this._hubHistoryRevealBlockedUntil = Date.now() + 800
+    this._hubHistoryRevealBlockedUntil = 0
     this._hubFullTimeline = full
     this._hubEntryBoundaryMs = Date.now()
     this._hubDismissedInfoKeys = new Set(readHubDismissedInfoKeys())
-    this._hubWindowStartKey = entryWindow.visible[0]?.msgKey || ''
-    this._hubDeferredHistory = entryWindow.deferred
+    this._hubWindowStartKey = ''
+    this._hubDeferredHistory = []
     this._publishHubMessages(full, extra, () => {
       this._scheduleMessageListViewportSync(0)
     })
@@ -1533,611 +1290,61 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   },
 
   startGenerationProgressSubscription() {
-    if (this.data.type !== 'genie' || this.data.genieChatNeedLogin || !getAccessToken()) return
-    if (!this._generationProgressPollTimer) {
-      this._generationProgressPollTimer = setInterval(() => {
-        void this._pollActiveGenerationTasks()
-      }, 8000) as unknown as number
-    }
-    this._requestGenerationProgressSync()
-    if (!this._unsubscribeTaskRealtime) {
-      this._unsubscribeTaskRealtime = taskRealtimeManager.onSyncRequired((signal: TaskSyncSignal) => {
-        if (!this._pageVisible || this.data.type !== 'genie') return
-        if (signal.reason === 'disconnected') {
-          // 实时通道断开时先补一次权威快照；Centrifuge 自己会继续重连，
-          // 重连成功后再由 reconnected 信号触发完整同步。
-          this._requestGenerationProgressSync()
-        } else if (signal.reason === 'reconnected' || (
-          signal.reason === 'task.changed' && this.shouldRefreshGenerationProgress(signal.event)
-        )) {
-          this._requestGenerationProgressSync(
-            signal.reason === 'task.changed' ? signal.event?.taskId : undefined,
-          )
-        }
-      })
-    }
-    void taskRealtimeManager.connect().catch((err: unknown) => {
-      console.warn('[chat-detail][generation-progress] connect task realtime failed', err)
-      // 首次连接失败不能让刚创建的任务永远停留在 SSE 初始卡片；
-      // 先补一次 HTTP 权威快照，后续由共享客户端按退避策略重连。
-      this._scheduleGenerationProgressRefreshRetry()
-    })
+    startGenerationProgressSubscription(this)
   },
 
   shouldRefreshGenerationProgress(event: TaskChangedEvent | undefined) {
-    if (!event || !event.serviceDomain) return true
-    return event.serviceDomain === 'deep_research' ||
-      event.serviceDomain === 'skin_diary' ||
-      event.serviceDomain === 'skincare_cabinet' ||
-      event.serviceDomain === 'skinvault'
+    return shouldRefreshGenerationProgress(event)
   },
 
   stopGenerationProgressSubscription() {
-    if (this._generationProgressPollTimer) {
-      clearInterval(this._generationProgressPollTimer)
-      this._generationProgressPollTimer = 0
-    }
-    if (this._unsubscribeTaskRealtime) {
-      this._unsubscribeTaskRealtime()
-      this._unsubscribeTaskRealtime = null
-    }
-    this.stopGenerationProgressAnimation()
-    if (this._generationProgressRefreshRetryTimer) {
-      clearTimeout(this._generationProgressRefreshRetryTimer)
-      this._generationProgressRefreshRetryTimer = 0
-    }
-    this.clearCabinetCompletedProgressTimer()
-    this._taskSyncGate?.reset()
-    this._generationProgressRequestSeq += 1
+    stopGenerationProgressSubscription(this)
   },
 
   _ensureTaskSyncGate(): DeferredTaskSync {
-    if (!this._taskSyncGate) {
-      this._taskSyncGate = createDeferredTaskSync({
-        isBlocked: () => Boolean(
-          this.data.genieSending || this._activeSseTask || this._activeAiStream || this._historyLoadInFlight,
-        ),
-        refresh: async (request) => {
-          if (this._isUnloading || !this._pageVisible || this.data.type !== 'genie') return
-          if (request.fullSync || !request.taskIds.length) {
-            await this.refreshGenerationProgressCards()
-            return
-          }
-          await Promise.all(request.taskIds.map((taskId) => this.refreshGenerationProgressTask(taskId)))
-        },
-      })
-    }
-    return this._taskSyncGate
+    return ensureTaskSyncGate(this)
   },
 
   _requestGenerationProgressSync(taskId?: string) {
-    if (taskId) {
-      // 单任务快照只合并卡片，不重拉聊天消息；流式回复中也应即时更新。
-      void this.refreshGenerationProgressTask(taskId).catch((error: unknown) => {
-        console.warn('[chat-detail][generation-progress] task sync failed', error)
-      })
-      return
-    }
-    void this._ensureTaskSyncGate().request(taskId).catch((error: unknown) => {
-      console.warn('[chat-detail][generation-progress] deferred task sync failed', error)
-    })
+    requestGenerationProgressSync(this, taskId)
   },
 
   _flushGenerationProgressSync() {
-    if (!this._taskSyncGate) return
-    void this._taskSyncGate.flush().catch((error: unknown) => {
-      console.warn('[chat-detail][generation-progress] deferred task sync failed', error)
-    })
+    flushGenerationProgressSync(this)
   },
 
   _scheduleGenerationProgressRefreshRetry() {
-    if (this._generationProgressRefreshRetryTimer) {
-      clearTimeout(this._generationProgressRefreshRetryTimer)
-    }
-    this._generationProgressRefreshRetryTimer = setTimeout(() => {
-      this._generationProgressRefreshRetryTimer = 0
-      if (this._isUnloading || this.data.type !== 'genie' || this.data.genieChatNeedLogin) return
-      this._requestGenerationProgressSync()
-    }, 1200) as unknown as number
+    scheduleGenerationProgressRefreshRetry(this)
   },
 
   startGenerationProgressAnimation() {
-    if (this._generationProgressAnimateTimer) return
-    this._generationProgressAnimateTimer = setInterval(() => {
-      const cards = this.data.generationProgressCards || []
-      let hasActiveTarget = false
-      const updates: Record<string, number | string> = {}
-      cards.forEach((card, idx) => {
-        const target = this._generationProgressDisplayTargets[card.kind]
-        if (!target || !target.storageKey || card.status === 'completed' || card.status === 'failed') return
-        const current = normalizePercent(card.progress)
-        if (current >= target.target) return
-        const step = card.kind === 'skin-diary'
-          ? externalTaskProgressChaseStep(current, target.target)
-          : GENERATION_DISPLAY_CHASE_STEP
-        hasActiveTarget = true
-        if (step <= 0) return
-        const nextProgress = saveDeepReportDisplayProgress(
-          target.storageKey,
-          Math.min(target.target, current + step),
-          target.target,
-        )
-        updates[`generationProgressCards[${idx}].progress`] = nextProgress
-        updates[`generationProgressCards[${idx}].label`] = `${card.title} · ${nextProgress}%`
-      })
-      if (!hasActiveTarget) {
-        this.stopGenerationProgressAnimation()
-        return
-      }
-      if (!Object.keys(updates).length) return
-      const nextCards = cards.map((card, idx) => {
-        const progress = updates[`generationProgressCards[${idx}].progress`]
-        if (typeof progress !== 'number') return card
-        return {
-          ...card,
-          progress,
-          label: String(updates[`generationProgressCards[${idx}].label`] || card.label),
-        }
-      })
-      if (this.data.fromHub) {
-        this._applyProgressUi(nextCards, undefined, updates, () => {
-          this._scheduleMessageListViewportSync(0)
-        })
-      } else {
-        this.setData({ ...updates, hubFunctionCards: this.data.hubFunctionCards }, () => {
-          this._scheduleMessageListViewportSync(0)
-        })
-      }
-    }, GENERATION_DISPLAY_CHASE_INTERVAL_MS) as unknown as number
+    startGenerationProgressAnimation(this)
   },
 
   stopGenerationProgressAnimation() {
-    if (this._generationProgressAnimateTimer) {
-      clearInterval(this._generationProgressAnimateTimer)
-      this._generationProgressAnimateTimer = 0
-    }
+    stopGenerationProgressAnimation(this)
   },
 
   _collectGenerationTaskIds(messages?: ChatMessage[]): Set<string> {
-    const ids = new Set(this._generationRestoreTaskIds)
-    for (const card of this.data.generationProgressCards || []) {
-      if (card.taskId && !['completed', 'failed', 'cancelled'].includes(card.status || '')) ids.add(card.taskId)
-    }
-    for (const message of messages || this._hubWorkingMessages()) {
-      const card = message.hubFunctionCard
-      if (card?.cardKind === 'task' && !card.failed
-        && ['deep-report', 'skin-diary', 'skincare-cabinet'].includes(card.sourceKind)) {
-        const id = hubProcessTaskId(card)
-        if (id) ids.add(id)
-      }
-    }
-    return ids
+    return collectGenerationTaskIds(this, messages)
   },
 
   async _restoreGenerationTaskCards(taskIds: Set<string>, snapshots: Array<{
     taskId?: string; card?: Record<string, unknown>; createdAt?: string; updatedAt?: string; status?: string
   }>) {
-    const accountId = getStoredUserId()
-    const seq = this._generationProgressRequestSeq
-    const byId = new Map(snapshots.filter((task) => task.taskId).map((task) => [task.taskId!, task]))
-    const ids = new Set([...taskIds, ...byId.keys()])
-    const outcomes = await Promise.allSettled(Array.from(ids, async (id) => {
-      const snapshot = byId.get(id)
-      // 列表快照与原任务 ID 相同时可直接复用；否则查原任务，不用最新任务替代。
-      const view = mapServerFunctionCard(snapshot?.card)
-      const task = view?.taskId === id ? snapshot : await TaskApi.get(id,
-        { showLoading: false, showError: false }).then((res) => res.code === 0 ? res.data : null)
-      return { id, task }
-    }))
-    if (this._isUnloading || accountId !== getStoredUserId() || seq !== this._generationProgressRequestSeq) return
-    for (const outcome of outcomes) {
-      if (outcome.status !== 'fulfilled') continue
-      const { id, task } = outcome.value
-      if (!task || task.taskId !== id) continue
-      if (dismissedFailureProgress(task)) {
-        this._generationRestoreTaskIds.delete(id)
-        continue
-      }
-      const view = mapServerFunctionCard(task.card)
-      if (!view || view.taskId !== id) continue
-      this._rememberServerHubCard({ ...view,
-        occurredAtMs: parseSendTimeMs(task.updatedAt || task.createdAt) || view.occurredAtMs,
-      })
-      if (view.cardKind === 'result' || ['failed', 'cancelled'].includes(task.status || '')) {
-        this._generationRestoreTaskIds.delete(id)
-      } else this._generationRestoreTaskIds.add(id)
-    }
+    return restoreGenerationTaskCards(this, taskIds, snapshots)
   },
 
   async _pollActiveGenerationTasks() {
-    if (this._generationProgressPollBusy || !this._pageVisible || this._isUnloading
-      || this.data.type !== 'genie' || this.data.genieChatNeedLogin || !getAccessToken()) return
-    const ids = this._collectGenerationTaskIds()
-    if (!ids.size) return
-    this._generationProgressPollBusy = true
-    try {
-      // 单任务合并不会覆盖正在输出的文字，不受整段流式回复的同步闸门阻塞。
-      await Promise.allSettled(Array.from(ids, (id) => this.refreshGenerationProgressTask(id)))
-    } finally {
-      this._generationProgressPollBusy = false
-    }
+    return pollActiveGenerationTasks(this)
   },
 
   async refreshGenerationProgressTask(taskId: string) {
-    const accountId = getStoredUserId()
-    const requestSeq = this._generationProgressRequestSeq
-    const response = await TaskApi.get(taskId, { showLoading: false, showError: false })
-    if (this._isUnloading || !this._pageVisible || accountId !== getStoredUserId()
-      || requestSeq !== this._generationProgressRequestSeq) return
-    const task = response.code === 0 ? response.data : null
-    if (!task) return
-    if (dismissedFailureProgress(task)) {
-      this._serverHubCards = (this._serverHubCards || []).filter((card) => card.taskId !== task.taskId)
-      this._applyProgressUi(
-        (this.data.generationProgressCards || []).filter((item) => item.taskId !== task.taskId),
-        this._hubWorkingMessages().filter((message) => message.hubFunctionCard?.taskId !== task.taskId),
-      )
-      return
-    }
-
-    // HotGo 已保存标准卡片，直接合并可恢复没有本地进度卡的已完成任务。
-    const authoritativeCard = mapServerFunctionCard(task.card)
-    if (authoritativeCard && authoritativeCard.taskId === task.taskId) {
-      this._applyServerFunctionCard(task.card, parseSendTimeMs(task.updatedAt || task.createdAt) || 0)
-      if (authoritativeCard.cardKind === 'result' || ['failed', 'cancelled'].includes(task.status)) {
-        this._generationRestoreTaskIds.delete(taskId)
-      }
-    }
-
-    const kind: GenerationProgressKind | '' = task.taskType === 'skin_diary' || task.taskType === 'skin_diary_generation'
-      ? 'skin-diary'
-      : task.taskType === 'skincare_cabinet' || task.taskType === 'cabinet_product_research'
-        ? 'skincare-cabinet'
-        : task.taskType === 'deep_report' || task.taskType === 'deep_research'
-          ? 'deep-report'
-          : ''
-    if (!kind) return
-
-    const existingCard = (this.data.generationProgressCards || [])
-      .find((item) => item.kind === kind)
-    const incomingTime = Date.parse(task.updatedAt || task.createdAt || '')
-    const existingTime = Date.parse(existingCard?.updatedAt || '')
-    if (
-      existingCard?.taskId !== task.taskId &&
-      Number.isFinite(incomingTime) &&
-      Number.isFinite(existingTime) &&
-      incomingTime < existingTime
-    ) return
-
-    const completed = isGenerationProgressCompleted(task.status)
-    const failed = isGenerationProgressFailed(task.status)
-    const rawTarget = hasAuthoritativeProgressPercent({
-      progressPercent: task.progressPercent,
-      status: task.status,
-    })
-      ? normalizePercent(task.progressPercent)
-      : externalTaskProgressTarget(kind, task.stage, task.status)
-    const target = generationAnimationCeiling(kind, task.stage, task.status, rawTarget, completed)
-    const storageKey = kind !== 'skincare-cabinet' && !completed && !failed
-      ? getGenerationProgressDisplayStorageKey(kind, {
-        taskId: task.taskId,
-        reportId: kind === 'deep-report' ? task.taskId : undefined,
-        resultId: task.renderViewId || task.contentId,
-        stageCode: GENERATION_PROGRESS_DISPLAY_STAGE_CODE,
-        surface: GENERATION_PROGRESS_DISPLAY_SURFACE,
-      })
-      : ''
-    const storedProgress = readDeepReportDisplayProgress(storageKey)
-    const currentProgress = existingCard?.taskId === task.taskId
-      ? normalizePercent(existingCard.progress)
-      : 0
-    const displayProgress = completed
-      ? 100
-      : failed
-        ? rawTarget
-        : hasAuthoritativeProgressPercent({
-          progressPercent: task.progressPercent,
-          status: task.status,
-        })
-          ? rawTarget
-          : saveDeepReportDisplayProgress(
-            storageKey,
-            generationDisplayStartPercent(Math.max(currentProgress, storedProgress), target),
-            target,
-          )
-
-    const deepProgress: DeepReportProgressRespVO | null = kind === 'deep-report' ? {
-      progressPercent: task.progressPercent,
-      taskId: task.taskId,
-      taskType: task.taskType,
-      status: task.status,
-      stageCode: task.stage,
-      stageName: task.stageLabel,
-      reportId: task.taskId,
-      resultId: task.renderViewId || task.taskId,
-      title: task.title,
-      statusLabel: task.statusLabel,
-      currentTitle: task.stageLabel || task.message,
-      createdAt: task.createdAt,
-      updatedAt: task.updatedAt,
-    } : null
-    const skinProgress: SkinDiaryProgressRespVO | null = kind === 'skin-diary' ? {
-      progressPercent: task.progressPercent,
-      taskId: task.taskId,
-      taskType: task.taskType,
-      status: task.status,
-      stageCode: task.stage,
-      stageName: task.stageLabel,
-      resultId: task.renderViewId || task.contentId,
-      contentId: task.contentId,
-      renderViewId: task.renderViewId,
-      title: task.title,
-      statusLabel: task.statusLabel,
-      currentTitle: task.stageLabel || task.message,
-      createdAt: task.createdAt,
-      updatedAt: task.updatedAt,
-    } : null
-    const incomingCards = buildGenerationProgressCards(
-      deepProgress,
-      kind === 'deep-report' ? displayProgress : undefined,
-      skinProgress,
-      kind === 'skin-diary' ? displayProgress : undefined,
-      kind === 'skincare-cabinet' ? task : null,
-    )
-    const incomingCard = incomingCards.find((item) => item.kind === kind)
-    const cards = this._visibleProgressCards([
-      ...(this.data.generationProgressCards || []).filter((item) => item.kind !== kind),
-      ...(incomingCard ? [incomingCard] : []),
-    ])
-
-    const displayTargets = { ...this._generationProgressDisplayTargets }
-    if (
-      !completed &&
-      !failed &&
-      storageKey &&
-      incomingCard &&
-      !hasAuthoritativeProgressPercent({
-        progressPercent: task.progressPercent,
-        status: task.status,
-      })
-    ) {
-      displayTargets[kind] = { storageKey, target }
-    } else {
-      delete displayTargets[kind]
-    }
-    this._generationProgressDisplayTargets = displayTargets
-    this._applyProgressUi(
-      cards,
-      undefined,
-      this._msgListHeightsDataForInputStrip(
-        this.data.pendingImages.length > 0,
-        cards.length > 0,
-        this.data.fromHub ? this._hubProcessCardCount(cards) : 0,
-      ),
-      () => {
-        this._scheduleMessageListViewportSync(0)
-      },
-    )
-    this.scheduleCabinetCompletedProgressDismiss()
-    if (Object.keys(displayTargets).length) this.startGenerationProgressAnimation()
-    else this.stopGenerationProgressAnimation()
+    return refreshGenerationProgressTask(this, taskId)
   },
 
   async refreshGenerationProgressCards() {
-    void this.refreshPreparation()
-    if (this.data.type !== 'genie' || this.data.genieChatNeedLogin || !getAccessToken()) return
-    if (this.data.genieSending || this._activeSseTask || this._activeAiStream || this._historyLoadInFlight) {
-      this._requestGenerationProgressSync()
-      return
-    }
-    const accountId = getStoredUserId()
-    const seq = ++this._generationProgressRequestSeq
-    try {
-      const currentCards = this.data.generationProgressCards || []
-      const originalTaskIds = this._collectGenerationTaskIds()
-      this._generationRestoreTaskIds = originalTaskIds
-      const currentDeepCard = currentCards.find((item) => item.kind === 'deep-report')
-      const [deepResult, skinResult, cabinetResult, cabinetAgentResult] = await Promise.all([
-        DeepReportApi.getProgress({ showLoading: false, showError: false })
-          .then((res) => ({ ok: true as const, res }))
-          .catch((err) => ({ ok: false as const, err })),
-        SkinDiaryApi.getProgress({ showLoading: false, showError: false })
-          .then((res) => ({ ok: true as const, res }))
-          .catch((err) => ({ ok: false as const, err })),
-        TaskApi.getLatestForType('skincare_cabinet')
-          .then((res) => ({ ok: true as const, res }))
-          .catch((err) => ({ ok: false as const, err })),
-        TaskApi.getLatestForType('cabinet_product_research')
-          .then((res) => ({ ok: true as const, res }))
-          .catch((err) => ({ ok: false as const, err })),
-      ])
-      if (seq !== this._generationProgressRequestSeq || accountId !== getStoredUserId()) return
-      if (this.data.type !== 'genie' || this.data.genieChatNeedLogin || !getAccessToken()) return
-      if (!deepResult.ok) {
-        console.warn('[chat-detail][generation-progress] refresh deep report failed', deepResult.err)
-      }
-      if (!skinResult.ok) {
-        console.warn('[chat-detail][generation-progress] refresh skin diary failed', skinResult.err)
-      }
-      if (!cabinetResult.ok) {
-        console.warn('[chat-detail][generation-progress] refresh skincare cabinet failed', cabinetResult.err)
-      }
-      if (!cabinetAgentResult.ok) {
-        console.warn('[chat-detail][generation-progress] refresh agent cabinet research failed', cabinetAgentResult.err)
-      }
-      const deepProgress = deepResult.ok && deepResult.res.code === 0 ? deepResult.res.data : null
-      const skinProgress = skinResult.ok && skinResult.res.code === 0 ? skinResult.res.data : null
-      const cabinetCandidates = [
-        cabinetResult.ok && cabinetResult.res.code === 0 ? cabinetResult.res.data : null,
-        cabinetAgentResult.ok && cabinetAgentResult.res.code === 0 ? cabinetAgentResult.res.data : null,
-      ].filter((task): task is NonNullable<typeof task> => Boolean(task))
-      const chatTaskIds = new Set(this._hubWorkingMessages().flatMap((message) => [
-        message.hubResultCard?.taskId || '',
-        message.hubFunctionCard ? hubProcessTaskId(message.hubFunctionCard) : '',
-      ]).filter(Boolean))
-      const cabinetTask = cabinetCandidates.find((task) => originalTaskIds.has(task.taskId) || chatTaskIds.has(task.taskId))
-        || cabinetCandidates.sort((left, right) => (
-          Date.parse(right.updatedAt || right.createdAt || '') || 0
-        ) - (Date.parse(left.updatedAt || left.createdAt || '') || 0))[0] || null
-      await this._restoreGenerationTaskCards(originalTaskIds,
-        [deepProgress, skinProgress, ...cabinetCandidates].filter((task): task is NonNullable<typeof task> => Boolean(task)))
-      if (seq !== this._generationProgressRequestSeq || accountId !== getStoredUserId()) return
-      let skinLatest: SkinDiaryRespVO | null = null
-      let skinLatestFailed = false
-      const skinStillRunning = Boolean(
-        skinProgress &&
-        !isGenerationProgressCompleted(skinProgress.status) &&
-        !isGenerationProgressFailed(skinProgress.status),
-      )
-      if (!skinProgress || skinStillRunning) {
-        try {
-          const skinLatestResp = await SkinDiaryApi.getLatest({ showLoading: false, showError: false })
-          if (seq !== this._generationProgressRequestSeq || accountId !== getStoredUserId()) return
-          if (this.data.type !== 'genie' || this.data.genieChatNeedLogin || !getAccessToken()) return
-          skinLatest = skinLatestResp.code === 0 ? skinLatestResp.data : null
-        } catch (err) {
-          skinLatestFailed = true
-          console.warn('[chat-detail][generation-progress] refresh skin diary latest failed', err)
-        }
-      }
-      if (seq !== this._generationProgressRequestSeq || accountId !== getStoredUserId()) return
-      const completedFromLatest = buildCompletedSkinProgressFromLatest(skinLatest)
-      const latestBeatTask = (() => {
-        if (!completedFromLatest || !skinLatest?.analyzedAt || !skinProgress) return false
-        const latestTime = Date.parse(skinLatest.analyzedAt)
-        const taskTime = Date.parse(skinProgress.createdAt || skinProgress.updatedAt || '')
-        return Number.isFinite(latestTime) && (!Number.isFinite(taskTime) || latestTime >= taskTime)
-      })()
-      const effectiveSkinProgress = (skinStillRunning && latestBeatTask && completedFromLatest)
-        ? { ...completedFromLatest, taskId: skinProgress?.taskId }
-        : (skinProgress || completedFromLatest)
-      const rawDeepPercent = normalizePercent(
-        generationTargetPercentForProgress('deep-report', deepProgress),
-      )
-      const rawSkinPercent = normalizePercent(
-        generationTargetPercentForProgress('skin-diary', effectiveSkinProgress),
-      )
-      const currentSkinCard = currentCards
-        .find((item) => item.kind === 'skin-diary')
-      const deepDone = isGenerationProgressCompleted(deepProgress?.status)
-      const deepFailed = isGenerationProgressFailed(deepProgress?.status)
-      const deepTerminal = deepDone || deepFailed
-      const deepStorageKey = deepProgress
-        ? getGenerationProgressDisplayStorageKey('deep-report', {
-          taskId: deepProgress.taskId,
-          reportId: deepProgress.reportId,
-          resultId: deepProgress.resultId,
-          stageCode: GENERATION_PROGRESS_DISPLAY_STAGE_CODE,
-          surface: GENERATION_PROGRESS_DISPLAY_SURFACE,
-        })
-        : ''
-      const deepTargetProgress = deepDone ? 100 : generationDisplayTargetPercent(rawDeepPercent)
-      const storedDeepProgress = readDeepReportDisplayProgress(deepStorageKey)
-      const currentDeepProgress = this._generationProgressDisplayTargets['deep-report']?.storageKey === deepStorageKey
-        ? normalizePercent(currentDeepCard?.progress)
-        : 0
-      const deepDisplayPercent = deepProgress
-        ? generationDisplayStartPercent(Math.max(currentDeepProgress, storedDeepProgress), deepTargetProgress)
-        : undefined
-      const effectiveDeepDisplayPercent = deepProgress
-        ? deepDone
-          ? 100
-          : hasAuthoritativeProgressPercent(deepProgress) ? rawDeepPercent
-          : deepFailed
-            ? rawDeepPercent
-            : deepStorageKey
-              ? saveDeepReportDisplayProgress(
-                deepStorageKey,
-                deepDisplayPercent || GENERATION_DISPLAY_INITIAL_PROGRESS,
-                deepTargetProgress,
-              )
-              : rawDeepPercent
-        : undefined
-      const skinCompleted = isGenerationProgressCompleted(effectiveSkinProgress?.status)
-      const skinFailed = isGenerationProgressFailed(effectiveSkinProgress?.status)
-      const skinStorageKey = effectiveSkinProgress && !skinCompleted && !skinFailed
-        ? getGenerationProgressDisplayStorageKey('skin-diary', {
-          taskId: effectiveSkinProgress.taskId,
-          resultId: effectiveSkinProgress.resultId,
-          stageCode: GENERATION_PROGRESS_DISPLAY_STAGE_CODE,
-          surface: GENERATION_PROGRESS_DISPLAY_SURFACE,
-        })
-        : ''
-      const skinTargetProgress = generationAnimationCeiling(
-        'skin-diary',
-        effectiveSkinProgress?.stageCode,
-        effectiveSkinProgress?.status,
-        rawSkinPercent,
-        skinCompleted,
-      )
-      const storedSkinProgress = readDeepReportDisplayProgress(skinStorageKey)
-      const currentSkinProgress = this._generationProgressDisplayTargets['skin-diary']?.storageKey === skinStorageKey
-        ? normalizePercent(currentSkinCard?.progress)
-        : 0
-      const skinDisplayPercent = effectiveSkinProgress
-        ? skinCompleted
-          ? 100
-          : hasAuthoritativeProgressPercent(effectiveSkinProgress) ? rawSkinPercent
-          : skinFailed
-            ? rawSkinPercent
-            : saveDeepReportDisplayProgress(
-              skinStorageKey,
-              generationDisplayStartPercent(Math.max(currentSkinProgress, storedSkinProgress), skinTargetProgress),
-              skinTargetProgress,
-            )
-        : undefined
-      const cards = this._visibleProgressCards(buildGenerationProgressCards(
-        deepProgress || null,
-        effectiveDeepDisplayPercent,
-        effectiveSkinProgress || null,
-        skinDisplayPercent,
-        cabinetTask,
-      ))
-      if ((!skinResult.ok || skinLatestFailed) && !cards.some((item) => item.kind === 'skin-diary')) {
-        const existingSkinCard = (this.data.generationProgressCards || [])
-          .find((item) => item.kind === 'skin-diary')
-        if (
-          existingSkinCard &&
-          !hasViewedCompletedProgress(completedGenerationProgressViewKeys(existingSkinCard))
-        ) {
-          cards.push(existingSkinCard)
-        }
-      }
-      const displayTargets: Record<string, GenerationProgressDisplayTarget> = {}
-      if (deepProgress && !deepTerminal && deepStorageKey && !hasAuthoritativeProgressPercent(deepProgress)) {
-        displayTargets['deep-report'] = {
-          storageKey: deepStorageKey,
-          target: deepTargetProgress,
-        }
-      }
-      if (effectiveSkinProgress && !skinCompleted && !skinFailed && skinStorageKey && !hasAuthoritativeProgressPercent(effectiveSkinProgress)) {
-        displayTargets['skin-diary'] = {
-          storageKey: skinStorageKey,
-          target: skinTargetProgress,
-        }
-      }
-      this._generationProgressDisplayTargets = displayTargets
-      this._applyProgressUi(
-        cards,
-        undefined,
-        this._msgListHeightsDataForInputStrip(
-          this.data.pendingImages.length > 0,
-          cards.length > 0,
-          this.data.fromHub ? this._hubProcessCardCount(cards) : 0,
-        ),
-        () => {
-          this._scheduleMessageListViewportSync(0)
-        },
-      )
-      this.scheduleCabinetCompletedProgressDismiss()
-      if (Object.keys(displayTargets).length) {
-        this.startGenerationProgressAnimation()
-      } else {
-        this.stopGenerationProgressAnimation()
-      }
-    } catch (err) {
-      console.warn('[chat-detail][generation-progress] refresh failed', err)
-    }
+    return refreshGenerationProgressCards(this)
   },
 
   onUnload() {
@@ -2151,6 +1358,10 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       }
       this._hardwareAppHideHandler = null
     }
+    if (this._onShowSetupTimer) {
+      clearTimeout(this._onShowSetupTimer)
+      this._onShowSetupTimer = 0
+    }
     if (this._hubTabBarMeasureTimer) {
       clearTimeout(this._hubTabBarMeasureTimer)
       this._hubTabBarMeasureTimer = 0
@@ -2159,6 +1370,10 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       clearTimeout(this._messageListMeasureTimer)
       this._messageListMeasureTimer = 0
     }
+    this._activeAiStream?.destroy()
+    this._activeAiStream = null
+    try { this._activeSseTask?.abort() } catch { /* 请求可能已经结束。 */ }
+    this._activeSseTask = null
     this._hardwareRefreshGuard.invalidate()
     this.stopGenerationProgressSubscription()
     wx.hideToast()
@@ -2453,188 +1668,16 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   },
 
   async _fetchHubHistoryPage(mirror = false): Promise<boolean> {
-    const requestId = this._hubHistoryRequestId
-    const accountId = getStoredUserId()
-    const source = mirror ? this._hubMirrorHistory : null
-    const sessionId = source?.sessionId || this._historySessionId
-    if (!sessionId) throw new Error('HISTORY_SESSION_MISSING')
-    const page = (source?.page ?? this.data.historyPageNo) + 1
-    const res = await ChatApi.getHistory({ sessionId, pageNo: page, pageSize: 40 },
-      { showLoading: false, showError: false, auth: true })
-    if (res.code !== 0) throw new Error('HISTORY_UNAVAILABLE')
-    if (accountId !== getStoredUserId()) {
-      ++this._hubHistoryRequestId
-      return false
-    }
-    if (this._isUnloading || requestId !== this._hubHistoryRequestId) return false
-    const list = res.data?.list || []
-    const raw = mapHistoryVosToMessages([...list].reverse())
-    const total = res.data?.total || 0
-    if (source) {
-      raw.forEach((item) => { if (item.msgKey) this._hardwareMsgKeys.add(item.msgKey) })
-      source.page = page
-      source.more = list.length > 0 && page * 40 < total
-      source.oldest = Math.min(source.oldest, ...raw.map((item) => item.sentAtMs || Infinity))
-    } else {
-      this._hubAppHistoryOldestMs = Math.min(this._hubAppHistoryOldestMs, ...raw.map((item) => item.sentAtMs || Infinity))
-      this._hubHistoryTotal = list.length ? total : 0
-      this.setData({ historyPageNo: page })
-    }
-    const existing = new Set(this._hubWorkingMessages().map((item) => item.msgKey))
-    this._hubFullTimeline = stripTimeMessages(this._withHubResultMessages(sortConversationByTime([
-      ...raw.filter((item) => !existing.has(item.msgKey)), ...this._hubWorkingMessages(),
-    ])))
-    return list.length > 0
+    return fetchHubHistoryPage(this, mirror)
   },
 
   async _revealHubHistoryDay(target = '', requestedDay = 0) {
-    if (this._loadingMoreLock || this.data.historyLoading) return
-    this._loadingMoreLock = true
-    // 普通上拉保留原有消息位置；指定摘要时定位对应的消息。
-    const previousKeys = stripTimeMessages(this.data.messages as ChatMessage[])
-      .map((item) => item.msgKey).filter(Boolean)
-    const requestId = ++this._hubHistoryRequestId
-    this.setData({ loadingMoreHistory: true })
-    try {
-      const hasAppMore = () => this.data.historyPageNo * 40 < this._hubHistoryTotal
-      let day = requestedDay
-      const before = this._hubViewingHistory ? this._hubHistoryStartMs : Infinity
-      while (!this._isUnloading && requestId === this._hubHistoryRequestId) {
-        const full = this._hubWorkingMessages()
-        const found = target ? full.find((item) => item.msgKey === target) : null
-        day = requestedDay || (target ? historyDayStart(found?.sentAtMs)
-          : previousHistoryDay([...full, ...this._hardwareHistoryDayMessages()], before))
-        const oldest = this._hubAppHistoryOldestMs
-        if (hasAppMore() && (!day || oldest >= day)) {
-          await this._fetchHubHistoryPage()
-          continue
-        }
-        const hardwareOldest = Math.min(...this._hardwareSegments
-          .map((segment) => Date.parse(segment.startedAt)).filter((ms) => Number.isFinite(ms) && ms > 0))
-        if (this._hardwareSegmentsMore && (!day || hardwareOldest >= day)) {
-          if (!await this._fetchHardwareSegmentsPage()) return
-          continue
-        }
-        const mirror = this._hubMirrorHistory
-        if (mirror?.more && (!day || mirror.oldest >= day)) {
-          await this._fetchHubHistoryPage(true)
-          continue
-        }
-        break
-      }
-      if (this._isUnloading || requestId !== this._hubHistoryRequestId) return
-      if (!day) {
-        if (target) wx.showToast({ title: '未找到对应历史对话', icon: 'none' })
-        return
-      }
-      this._hubViewingHistory = true
-      this._hubHistoryStartMs = day
-      this._hubHistoryEndMs = Infinity
-      this._publishHubMessages(this._hubWorkingMessages(), { scrollToId: '' }, () => {
-        const visible = this.data.messages as ChatMessage[]
-        let scrollIndex = -1
-        if (target) {
-          scrollIndex = Math.max(0, visible.findIndex((item) => item.msgKey === target))
-        } else if (requestedDay) {
-          const hardwareKey = visible.find((item) => this._hardwareMsgKeys.has(item.msgKey || ''))?.msgKey
-          scrollIndex = Math.max(0, visible.findIndex((item) => item.msgKey === hardwareKey))
-        } else {
-          for (const key of previousKeys) {
-            scrollIndex = visible.findIndex((item) => item.msgKey === key)
-            if (scrollIndex >= 0) break
-          }
-        }
-        if (scrollIndex >= 0) this.setData({ scrollToId: `msg-${scrollIndex}` })
-      })
-    } catch (error) {
-      if (requestId === this._hubHistoryRequestId && !this._isUnloading) {
-        wx.showToast({ title: '历史加载失败，请重试', icon: 'none' })
-      }
-    } finally {
-      this._loadingMoreLock = false
-      this._hubHistoryRevealBlockedUntil = Date.now() + 800
-      this.setData({ loadingMoreHistory: false })
-    }
+    return revealHubHistoryDay(this, target, requestedDay)
   },
 
   /** 上滑到顶部时加载更早的历史消息 */
   async onScrollToUpper() {
-    if (this.data.type !== 'genie') return
-    if (this.data.historyLoading || !this._allowHistoryPullMore) return
-    if (this.data.fromHub) {
-      if (!this._hubHistoryGestureReady || Date.now() < this._hubHistoryRevealBlockedUntil) return
-      this._hubHistoryGestureReady = false
-      await this._revealHubHistoryDay()
-      return
-    }
-    if (!this.data.hasMoreHistory) return
-    if (this._loadingMoreLock) return
-    const sessionId = this._historySessionId
-    if (!sessionId) return
-
-    this._loadingMoreLock = true
-    const nextPage = this.data.historyPageNo + 1
-    this.setData({ loadingMoreHistory: true })
-
-    try {
-      const histRes = await ChatApi.getHistory(
-        { sessionId, pageNo: nextPage, pageSize: 40 },
-        { showLoading: false, showError: false, auth: true },
-      )
-
-      if (histRes.code !== 0) {
-        this.setData({ loadingMoreHistory: false, hasMoreHistory: true })
-        return
-      }
-      if (!histRes.data?.list?.length) {
-        this.setData({ hasMoreHistory: false, loadingMoreHistory: false })
-        return
-      }
-
-      const list = histRes.data.list
-      const total = histRes.data?.total ?? 0
-      const chronological = [...list].reverse()
-      const rawMessages = applyFirstAiWelcomeNickname(mapHistoryVosToMessages(chronological))
-      const currentMessages = this.data.fromHub
-        ? this._hubWorkingMessages()
-        : (this.data.messages as ChatMessage[])
-      const merged = this.data.fromHub
-        ? this._withHubResultMessages([
-          ...rawMessages,
-          ...currentMessages,
-        ])
-        : [...withTimeDividers(enrichAiBubbleFlags(rawMessages, { genieSending: false })), ...currentMessages]
-
-      const hasMore = nextPage * 40 < total
-      this._hubHistoryTotal = total
-      if (this.data.fromHub) {
-        this._hubViewingHistory = true
-        this._setMessages(merged, {
-          historyPageNo: nextPage,
-          hasMoreHistory: hasMore,
-          loadingMoreHistory: false,
-          scrollToId: currentMessages.length ? `msg-${rawMessages.length}` : '',
-        }, () => {
-          this._scheduleMessageListViewportSync(0)
-        })
-      } else {
-        this.setData({
-          messages: merged,
-          historyPageNo: nextPage,
-          hasMoreHistory: hasMore,
-          loadingMoreHistory: false,
-          scrollToId: currentMessages.length ? `msg-${rawMessages.length}` : '',
-        }, () => {
-          this._scheduleMessageListViewportSync(0)
-        })
-      }
-    } catch (e) {
-      console.error('[chat-detail] onScrollToUpper 异常', e)
-      this.setData({ loadingMoreHistory: false, hasMoreHistory: true })
-      if (isLikelyNetworkFailure(e)) toastNetworkUnavailable()
-    } finally {
-      this._loadingMoreLock = false
-    }
+    return handleScrollToUpper(this)
   },
 
   /**
@@ -2678,7 +1721,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     this._hubFullTimeline = []
     this._hubDeferredHistory = []
     this._hubWindowStartKey = ''
-    this._hubViewingHistory = false
+    this._hubViewingHistory = true
     this._hubHistoryStartMs = 0
     this._hubHistoryEndMs = Infinity
     this._hubHistoryTotal = 0
@@ -2693,7 +1736,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       messages: [], generationProgressCards: [], hubFunctionCards: [],
       hubPreamble: null, hubPreviousRound: null, hubHardwareHandoff: null,
       hubReadyResultVisible: false,
-      hubViewingHistory: false, historyPageNo: 1, hasMoreHistory: false,
+      hubViewingHistory: true, historyPageNo: 1, hasMoreHistory: false,
       loadingMoreHistory: false, genieChatNeedLogin: true, historyLoading: false,
       genieSending: false, genieAwaitingFirstVisibleToken: false,
       inputValue: '', inputCanSend: false, pendingImages: [], pendingPhotoPath: '',
@@ -2758,14 +1801,16 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
         })
         this.startGenerationProgressSubscription()
         let preserveScrollOnHistoryRefresh = Boolean(this.data.fromHub && this._hubKeepRoundOnReturn)
-        if (this.data.fromHub) {
+        if (this._choosingMedia) {
+          // 选图弹窗关闭返回的 onShow，只维持监听与高度，不触碰历史或 bootstrap 窗口
+          preserveScrollOnHistoryRefresh = true
+        } else if (this.data.fromHub) {
           const returned = consumeHubTempReturn()
           if (returned) {
             preserveScrollOnHistoryRefresh = true
             void this.refreshGenerationProgressCards()
           }
-          // 首次进入仍走进页引导。从其他页面回来时页面实例还在，
-          // 不再清空历史窗口，也不再生成一张新的前置信息卡。
+          // 首次进入仍走进页引导。从其他页面回来时保留当前已展示对话，不强制收起历史。
           if (
             !this._hubKeepRoundOnReturn
             && !alreadyVisible
@@ -2773,21 +1818,16 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
             && !this._activeSseTask
             && !this._activeAiStream
           ) {
-            this._hubViewingHistory = false
             this._hubHistoryStartMs = 0
             this._hubHistoryEndMs = Infinity
             void this.refreshHubBootstrap()
           }
           this._hubKeepRoundOnReturn = true
         }
-        if (this.data.fromHub && (wasNeedLogin || this._hubNeedsRebootstrap)) {
+        if (!this._choosingMedia && this.data.fromHub && (wasNeedLogin || this._hubNeedsRebootstrap)) {
           if (!this.data.genieSending && !this._activeSseTask && !this._activeAiStream) {
-            this._hubViewingHistory = false
             this._hubHistoryStartMs = 0
             this._hubHistoryEndMs = Infinity
-            this._hubEntryBoundaryMs = Date.now()
-            this._hubDismissedInfoKeys = new Set(readHubDismissedInfoKeys())
-            this._hubPreambleDismissed = false
           }
           this._hubNeedsRebootstrap = false
           void this.refreshHubBootstrap()
@@ -2810,12 +1850,12 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
             this.setData({ messages: next })
           }
           // 后台切回/从其他页返回时增量刷新新消息（不在 SSE 活跃期）
-          if (!alreadyVisible && !this.data.genieSending && !this._activeSseTask && !this._activeAiStream) {
+          if (!this._choosingMedia && !alreadyVisible && !this.data.genieSending && !this._activeSseTask && !this._activeAiStream) {
             void this.refreshMessagesIncremental({ preserveScroll: preserveScrollOnHistoryRefresh })
           }
         } else if (!this.data.historyLoading) {
           // 空消息且未在加载中：增量刷新（可能首次进入后有新消息）
-          if (!alreadyVisible && !this.data.genieSending && !this._activeSseTask && !this._activeAiStream) {
+          if (!this._choosingMedia && !alreadyVisible && !this.data.genieSending && !this._activeSseTask && !this._activeAiStream) {
             void this.refreshMessagesIncremental({ preserveScroll: preserveScrollOnHistoryRefresh })
           }
         }
@@ -3166,236 +2206,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
    * 从中枢临时页返回时 preserveScroll，避免把列表拽到最新一句。
    */
   async refreshMessagesIncremental(opts?: { preserveScroll?: boolean }) {
-    if (this.data.genieSending || this._activeSseTask || this._activeAiStream) return
-    // 首次全量加载进行中时跳过：loadChatHistoryForGenie 已并行拉取并整体渲染
-    if (this._historyLoadInFlight) return
-    if (!getAccessToken()) return
-    const accountId = getStoredUserId()
-    const accountVersion = this._chatAccountVersion
-
-    try {
-      let sessionId = ''
-      try {
-        const s = wx.getStorageSync(accountStorageKey(MOJING_CHAT_SESSION_STORAGE_KEY))
-        if (typeof s === 'string' && s) sessionId = s
-      } catch {
-        /* ignore */
-      }
-
-      if (!sessionId) {
-        const listRes = await ChatApi.listSessions(
-          { pageNo: 1, pageSize: 10, type: 0 },
-          { showLoading: false, showError: false, auth: true },
-        )
-        if (accountId !== getStoredUserId() || accountVersion !== this._chatAccountVersion) return
-        if (listRes.code === 0 && listRes.data?.list?.length) {
-          const first = listRes.data.list.find((x) => x.sessionId)
-          sessionId = first?.sessionId || ''
-          if (sessionId) {
-            try {
-              wx.setStorageSync(accountStorageKey(MOJING_CHAT_SESSION_STORAGE_KEY), sessionId)
-            } catch {
-              /* ignore */
-            }
-          }
-        }
-      }
-
-      if (!sessionId) return
-
-      const histRes = await ChatApi.getHistory(
-        { sessionId, pageNo: 1, pageSize: 100 },
-        { showLoading: false, showError: false, auth: true },
-      )
-      if (this._isUnloading || accountId !== getStoredUserId() || accountVersion !== this._chatAccountVersion) return
-
-      if (histRes.code !== 0 || !histRes.data?.list?.length) return
-
-      const currentMessages = this.data.fromHub
-        ? this._hubWorkingMessages()
-        : this.data.messages as ChatMessage[]
-
-      // 已有的 messageId / msgKey 集合。
-      // 历史 AI 消息被 [BREAK] 拆分时 msgKey 为 msgId~0、msgId~1，
-      // 因此同时记录基础 msgId。增量刷新不能靠“遇到第一条已存在消息就停止”，
-      // 因为本地临时气泡没有服务端 messageId，边界一旦没有对齐就会把整页历史追加到末尾。
-      const existingKeys = new Set<string>()
-      // 本地临时用户消息（msgKey = txt-${timestamp}）：用内容 + 时间与服务端消息对齐。
-      const tempUserMessages: Array<{ content: string; sentAtMs: number }> = []
-      // SSE 临时 AI 消息（msgKey = ai-* / ai-proto-*）：用拆分后的气泡内容与历史结构化消息对齐。
-      const sseAiTempContents = new Set<string>()
-
-      currentMessages.forEach((m) => {
-        if (m.role === 'time') return
-        const key = m.msgKey || ''
-        existingKeys.add(key)
-        existingKeys.add(messageKeyBase(key))
-        if (m.role === 'user' && isTempUserMessageKey(key)) {
-          const content = normalizeMessageTextForDedupe(m.content)
-          if (content) {
-            tempUserMessages.push({ content, sentAtMs: m.sentAtMs || 0 })
-          }
-        }
-        if (m.hubFunctionCard?.cardId) existingKeys.add(m.hubFunctionCard.cardId)
-        if (m.hubResultCard?.cardId) existingKeys.add(m.hubResultCard.cardId)
-        if (m.role === 'ai' && isTempAiMessageKey(key)) {
-          const c = normalizeMessageTextForDedupe(m.content)
-          if (c) sseAiTempContents.add(c)
-        }
-      })
-
-      // 历史接口按倒序返回，但这里逐条按 messageId 合并，不再以“第一条已存在消息”
-      // 作为整批历史的停止边界。这样即使本地临时气泡和服务端 ID 尚未对齐，也只会处理
-      // 真正缺失的服务端消息，不会把已有历史整体复制到列表底部。
-      const currentRaw = currentMessages.filter((m) => m.role !== 'time')
-      const currentKeys = new Set<string>()
-      const dedupedCurrentRaw = currentRaw.filter((row) => {
-        const key = String(row.msgKey || '')
-        if (!key || currentKeys.has(key)) return !key
-        currentKeys.add(key)
-        return true
-      })
-      const removedLocalKeys = new Set<string>()
-      const appendedMessages: ChatMessage[] = []
-      const appendedKeys = new Set<string>()
-
-      const markLocalRowsForReplacement = (rows: ChatMessage[]) => {
-        rows.forEach((row) => {
-          if (row.msgKey) removedLocalKeys.add(row.msgKey)
-        })
-      }
-
-      const tempAiRows = currentRaw.filter((row) => (
-        row.role === 'ai' && isTempAiMessageKey(row.msgKey)
-      ))
-
-      const appendServerRows = (rows: ChatMessage[]) => {
-        rows.forEach((row) => {
-          const key = String(row.msgKey || '')
-          if (!key || appendedKeys.has(key)) return
-          const cardId = row.hubFunctionCard?.cardId || row.hubResultCard?.cardId
-          if (cardId && existingKeys.has(cardId)) return
-          appendedKeys.add(key)
-          appendedMessages.push(row)
-        })
-      }
-
-      // 按历史时间正序处理，最终仍由 sortConversationByTime 统一排序。
-      for (const vo of [...histRes.data.list].reverse()) {
-        const msgId = String(vo.messageId || '').trim()
-        if (!msgId) continue
-        const historyRows = mapHistoryVosToMessages([vo])
-        const serverKey = messageKeyBase(msgId)
-        // 即使服务端消息已经在列表里，也要先拿它清理同一轮遗留的本地临时气泡；
-        // 旧逻辑曾经把两者同时留下，后续刷新不能只因为 messageId 已存在就跳过。
-        const serverMessageAlreadyPresent = existingKeys.has(msgId) || existingKeys.has(serverKey)
-
-        const sendMs = parseSendTimeMs(vo.sendTime)
-        if (vo.senderType === 'user') {
-          if (vo.imageUrl) {
-            // Upload URL (or local preview's remoteImageUrl / mediaAssetId) identifies the optimistic photo when its server message arrives.
-            // Consume one local row per server row; repeated sends of a photo stay distinct.
-            const photo = currentRaw.find((row) => row.role === 'user'
-              && String(row.msgKey || '').startsWith('img-')
-              && !removedLocalKeys.has(String(row.msgKey || ''))
-              && isOptimisticPhotoMatch(row, vo)
-              && (!sendMs || !row.sentAtMs || Math.abs(row.sentAtMs - sendMs) <= 120000))
-            if (photo) {
-              const serverPhoto = historyRows.find((item) => item.role === 'user')
-              if (serverPhoto) {
-                serverPhoto.photoTaskId = photo.photoTaskId
-                serverPhoto.photoDecisionId = photo.photoDecisionId
-                if (photo.remoteImageUrl && !serverPhoto.remoteImageUrl) {
-                  serverPhoto.remoteImageUrl = photo.remoteImageUrl
-                }
-                if (photo.mediaAssetId && !serverPhoto.mediaAssetId) {
-                  serverPhoto.mediaAssetId = photo.mediaAssetId
-                }
-              }
-              const override = this._photoCompactOverrides[photo.msgKey || '']
-              if (override !== undefined) this._photoCompactOverrides[msgId] = override
-              markLocalRowsForReplacement([photo])
-            }
-          }
-          const content = normalizeMessageTextForDedupe(vo.content || vo.voiceText || '')
-          const matched = content
-            ? tempUserMessages.find((item) => (
-              item.content === content &&
-              (!item.sentAtMs || !sendMs || Math.abs(item.sentAtMs - sendMs) <= 2 * 60 * 1000)
-            ))
-            : undefined
-          if (matched) {
-            markLocalRowsForReplacement(currentRaw.filter((row) => (
-              row.role === 'user' &&
-              isTempUserMessageKey(row.msgKey) &&
-              normalizeMessageTextForDedupe(row.content) === matched.content &&
-              (!matched.sentAtMs || !row.sentAtMs || Math.abs(matched.sentAtMs - row.sentAtMs) <= 2 * 60 * 1000)
-            )))
-          }
-        } else {
-          const parts = splitChatHistoryAiToBubbleTexts(vo.content || '', vo.messageType)
-          const normalizedParts = parts
-            .map((part) => normalizeMessageTextForDedupe(part))
-            .filter(Boolean)
-          const normalizedServerText = normalizedParts.join('')
-          const candidateRows = tempAiRows.filter((row) => {
-            if (!row.content || row.content === '…') return true
-            const content = normalizeMessageTextForDedupe(row.content)
-            const nearServerTime = !sendMs || !row.sentAtMs || Math.abs(row.sentAtMs - sendMs) <= 10 * 60 * 1000
-            return nearServerTime && (
-              normalizedParts.includes(content) ||
-              normalizedServerText.includes(content) ||
-              content.includes(normalizedServerText)
-            )
-          })
-          const normalizedLocalText = candidateRows
-            .map((row) => normalizeMessageTextForDedupe(row.content))
-            .filter(Boolean)
-            .join('')
-          const matchedTempAi = normalizedServerText && (
-            normalizedParts.every((part) => sseAiTempContents.has(part)) ||
-            normalizedLocalText === normalizedServerText ||
-            (Boolean(normalizedLocalText) && (
-              normalizedLocalText.includes(normalizedServerText) ||
-              normalizedServerText.includes(normalizedLocalText)
-            ))
-          )
-          if (matchedTempAi) markLocalRowsForReplacement(candidateRows)
-        }
-
-        // 已经落在当前列表中的服务端消息（包括 msgId~0/msgId~1 拆分气泡）不再追加。
-        if (serverMessageAlreadyPresent) continue
-
-        appendServerRows(applyFirstAiWelcomeNickname(historyRows))
-        existingKeys.add(msgId)
-        existingKeys.add(serverKey)
-      }
-
-      const removedDuplicateCurrentRows = dedupedCurrentRaw.length !== currentRaw.length
-      if (!appendedMessages.length && !removedLocalKeys.size && !removedDuplicateCurrentRows) return
-
-      const merged = sortConversationByTime([
-        ...dedupedCurrentRaw.filter((row) => !removedLocalKeys.has(String(row.msgKey || ''))),
-        ...appendedMessages,
-      ])
-      const withTime = this.data.fromHub
-        ? this._withHubResultMessages(merged)
-        : withTimeDividers(
-          enrichAiBubbleFlags(merged, { genieSending: false }),
-        )
-
-      const lastIdx = withTime.length - 1
-      // This is an authoritative reconciliation, not a visible-window patch.
-      // Remove matched optimistic rows even if they are outside the current window.
-      if (this.data.fromHub) this._hubFullTimeline = stripTimeMessages(withTime)
-      this._setMessages(withTime, opts?.preserveScroll ? {} : {
-        scrollToId: this.data.fromHub && lastIdx >= 0
-          ? 'msg-list-tail-anchor'
-          : lastIdx >= 0 ? `msg-${lastIdx}` : '',
-      })
-    } catch (e) {
-      console.error('[chat-detail] refreshMessagesIncremental', e)
-    }
+    return runIncrementalRefresh(this, opts)
   },
 
   _isComposerKeyboardSettling(): boolean {
@@ -3554,6 +2365,63 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
     navigateToPreparationProduct()
   },
 
+  onPreparationSkin() {
+    wx.navigateTo({
+      url: '/pages/camera/index',
+      events: {
+        cameraCapture: (data: { tempImagePath: string }) => {
+          if (data.tempImagePath) {
+            void this.applySkinAnalysisFromImage(data.tempImagePath, '请帮我完成一次肌肤检测')
+          }
+        },
+      },
+    })
+  },
+
+  toggleFeatureGuide() {
+    this.setData({ showFeatureGuide: !this.data.showFeatureGuide })
+  },
+
+  dismissFeatureGuide() {
+    wx.setStorageSync('mojing_feature_guide_dismissed', '1')
+    this.setData({ showFeatureGuide: false })
+  },
+
+  onGuideGoCabinetEntry() {
+    this.setData({ showFeatureGuide: false })
+    wx.navigateTo({ url: '/pages/skincare-cabinet/product-entry/index?from=agent' })
+  },
+
+  onGuideGoSkinCamera() {
+    this.setData({ showFeatureGuide: false })
+    this.onPreparationSkin()
+  },
+
+  onGuideGoDeepReport() {
+    this.setData({ showFeatureGuide: false })
+    wx.navigateTo({ url: '/package-report/pages/deep-report/index' })
+  },
+
+  onGuideTryPrompt(e: { currentTarget?: { dataset?: { prompt?: string } } }) {
+    handleGuideTryPrompt(this, e)
+  },
+
+  onAiQuickJumpTap(e: { currentTarget?: { dataset?: { action?: string; url?: string } } }) {
+    const action = String(e.currentTarget?.dataset?.action || '').trim()
+    const url = String(e.currentTarget?.dataset?.url || '').trim()
+    if (action === 'camera') {
+      this.onPreparationSkin()
+      return
+    }
+    if (action === 'switchTab' && url) {
+      wx.switchTab({ url })
+      return
+    }
+    if (url) {
+      wx.navigateTo({ url })
+    }
+  },
+
   async toggleHubPreambleExpand() {
     if (this.data.hubPreamble?.kind !== 'mirror_handoff') return
     if (!this._hardwareSegments.length) await this.refreshHardwareMessagesInGenie(true)
@@ -3673,51 +2541,11 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   _hubDecisionSubmitting: false,
 
   async onHubDecisionOptionTap(e: WechatMiniprogram.TouchEvent) {
-    const cardId = String(e.currentTarget.dataset.cardId || '').trim()
-    const optionId = String(e.currentTarget.dataset.optionId || '').trim()
-    const text = String(e.currentTarget.dataset.text || '').trim()
-    if (!text || this._hubDecisionSubmitting || this.data.genieSending || this.data.genieChatNeedLogin) return
-    const messages = (this.data.messages || []) as ChatMessage[]
-    const host = messages.find((item) => item.hubFunctionCard?.cardId === cardId && item.hubFunctionCard?.cardKind === 'decision')
-    const card = host?.hubFunctionCard
-    if (card?.decisionStatus === 'done') return
-    // 决策卡必须带完整的服务端身份。之前这里允许 cardId/optionId 为空，
-    // 后续 sendGenieTextMessage 就会按普通文字发送；界面因此出现了用户气泡，
-    // 但 HotGo 没有收到决策确认，入柜等真实动作也不会执行。
-    if (!cardId || !optionId || !card || !card.options.some((option) => option.optionId === optionId)) {
-      if (typeof wx !== 'undefined') {
-        wx.showToast({ title: '这张决策卡已失效，请重新加载', icon: 'none' })
-      }
-      return
-    }
-    this.setData({
-      inputValue: text,
-      inputCanSend: this.computeInputCanSend(text, this.data.pendingImages),
-    }, () => {
-      this._scheduleMessageListViewportSync(0)
-    })
-    // 网络预检也会异步等待；先锁住重复点击，但不把未提交的选项记为已确认。
-    this._hubDecisionSubmitting = true
-    try {
-      await this.sendGenieTextMessage(text, cardId && optionId
-        ? { cardId, optionId, idempotencyKey: decisionConfirmIdempotencyKey(cardId, optionId) }
-        : undefined)
-    } finally {
-      this._hubDecisionSubmitting = false
-    }
+    return handleHubDecisionOptionTap(this, e)
   },
 
   _confirmHubDecisionAfterResponse(cardId?: string, optionId?: string) {
-    if (!cardId || !optionId) return
-    const messages = this._hubWorkingMessages()
-    const host = messages.find((item) => item.hubFunctionCard?.cardId === cardId)
-    const card = host?.hubFunctionCard
-    if (!card || card.cardKind !== 'decision' || card.decisionStatus === 'done') return
-    if (!card.options.some((option) => option.optionId === optionId)) return
-    const confirmed = markDecisionOptionSelected(card, optionId)
-    this._rememberServerHubCard(confirmed)
-    if (this._liveDecisionCardTimes && host?.msgKey) delete this._liveDecisionCardTimes[host.msgKey]
-    this._setMessages(messages.filter((item) => item.msgKey !== host?.msgKey))
+    confirmHubDecisionAfterResponse(this, cardId, optionId)
   },
 
   onHubSuggestionTap(e: WechatMiniprogram.TouchEvent) {
@@ -3778,39 +2606,7 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   },
 
   onHubFunctionCardSecondary(e: WechatMiniprogram.TouchEvent) {
-    const kind = String(e.currentTarget.dataset.kind || '') as GenerationProgressKind
-    const msgKey = String(e.currentTarget.dataset.msgKey || '').trim()
-    const action = String(e.currentTarget.dataset.action || '')
-    if (action === 'cancel') {
-      void this._runHubTaskAction(e, 'cancel')
-      return
-    }
-    if (msgKey && !kind) {
-      this._setMessages((this._hubWorkingMessages()).filter((item) => item.msgKey !== msgKey))
-      return
-    }
-    if (msgKey && action === 'dismiss') {
-      const host = this._hubWorkingMessages().find((message) => message.msgKey === msgKey)
-      const dismissed = host?.hubFunctionCard
-      if (dismissed?.cardKind === 'task' && dismissed.failed) {
-        dismissTaskCard(String(getStoredUserId() || ''), this._historySessionId || '', dismissed)
-        this._serverHubCards = (this._serverHubCards || []).filter((card) => !this._isDismissedTaskCard(card))
-      }
-      const taskId = String(e.currentTarget.dataset.taskId || dismissed?.taskId || '').trim()
-      if (taskId) void this._persistDismissedTaskCard?.(taskId)
-      const reportId = String(e.currentTarget.dataset.reportId || '').trim()
-      const cards = (this.data.generationProgressCards || []).filter((item) => {
-        if (item.kind !== kind) return true
-        if (taskId && item.taskId) return item.taskId !== taskId
-        if (reportId && item.reportId) return item.reportId !== reportId
-        return false
-      })
-      this._applyProgressUi(cards, this._hubWorkingMessages().filter((item) => item.msgKey !== msgKey))
-      return
-    }
-    const card = (this.data.generationProgressCards || []).find((item) => item.kind === kind)
-    if (!card) return
-    this.hideCompletedProgressCardAfterView(card)
+    handleHubFunctionCardSecondary(this, e)
   },
 
   _hubTaskActionPending: false,
@@ -3888,21 +2684,38 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       const nextTaskId = String(response.data.task_id || '').trim()
       this._closeHubTaskCardAfterAction(taskId, action)
       await this._persistDismissedTaskCard(taskId)
-      const remaining = this._hubWorkingMessages().filter((message) => message.hubFunctionCard?.taskId !== taskId)
       const progressCards = (this.data.generationProgressCards || []).filter((card) => card.taskId !== taskId)
       if (action === 'cancel') {
+        const remaining = this._hubWorkingMessages().filter((message) => message.hubFunctionCard?.taskId !== taskId)
         this._setMessages(remaining, { generationProgressCards: progressCards })
         await this.refreshGenerationProgressCards()
         wx.showToast({ title: '已取消任务', icon: 'none' })
         return
       }
+      const updatedMessages = this._hubWorkingMessages().map((message) => {
+        const card = message.hubFunctionCard
+        if (message.role !== 'hub_card' || !card || card.taskId !== taskId) return message
+        const nextCard = {
+          ...card,
+          taskId: nextTaskId,
+          cardId: `task:${nextTaskId}`,
+          failed: false,
+          showProgress: true,
+          progress: 2,
+          actionPending: false,
+        }
+        return {
+          ...message,
+          hubFunctionCard: nextCard,
+        }
+      })
       const record: ChatMessage = {
         role: 'ai',
         msgKey: `hub-task-retry-${taskId}-${Date.now()}`,
         content: '已重新提交任务。',
         sentAtMs: Date.now(),
       }
-      this._setMessages([...remaining, record], { generationProgressCards: progressCards })
+      this._setMessages([...updatedMessages, record], { generationProgressCards: progressCards })
       if (nextTaskId && nextTaskId !== taskId) this._generationRestoreTaskIds.add(nextTaskId)
       await this.refreshGenerationProgressCards()
       if (nextTaskId) await this.refreshGenerationProgressTask(nextTaskId)
@@ -3964,687 +2777,93 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   },
 
   hideCompletedProgressCardAfterView(card?: GenerationProgressCard) {
-    const viewKeys = completedGenerationProgressViewKeys(card)
-    markCompletedProgressViewed(viewKeys)
-    const currentCards = this.data.generationProgressCards || []
-    const cards = card?.kind === 'skincare-cabinet'
-      ? currentCards.filter((item) => (
-        item.kind !== 'skincare-cabinet' ||
-        (Boolean(card.taskId) && item.taskId !== card.taskId)
-      ))
-      : filterViewedCompletedProgressCards(currentCards)
-    this.clearCabinetCompletedProgressTimer()
-    this._applyProgressUi(
-      cards,
-      undefined,
-      this._msgListHeightsDataForInputStrip(
-        this.data.pendingImages.length > 0,
-        cards.length > 0,
-        this.data.fromHub ? this._hubProcessCardCount(cards) : 0,
-      ),
-    )
+    hideCompletedProgressCardAfterView(this, card)
   },
 
   clearCabinetCompletedProgressTimer() {
-    if (!this._cabinetCompletedProgressTimer) return
-    clearTimeout(this._cabinetCompletedProgressTimer)
-    this._cabinetCompletedProgressTimer = 0
+    clearCabinetCompletedProgressTimer(this)
   },
 
   scheduleCabinetCompletedProgressDismiss() {
-    this.clearCabinetCompletedProgressTimer()
-    const card = (this.data.generationProgressCards || [])
-      .find((item) => item.kind === 'skincare-cabinet' && item.status === 'completed')
-    if (!card) return
-    const remainingMs = skincareCabinetCompletedPromptRemainingMs(card.updatedAt)
-    if (remainingMs <= 0) {
-      this.hideCompletedProgressCardAfterView(card)
-      return
-    }
-    const taskId = card.taskId
-    this._cabinetCompletedProgressTimer = setTimeout(() => {
-      this._cabinetCompletedProgressTimer = 0
-      const currentCard = (this.data.generationProgressCards || [])
-        .find((item) => item.kind === 'skincare-cabinet' && item.status === 'completed')
-      if (!currentCard || currentCard.taskId !== taskId) return
-      this.hideCompletedProgressCardAfterView(currentCard)
-    }, remainingMs) as unknown as number
+    scheduleCabinetCompletedProgressDismiss(this)
   },
 
   async openCompletedCabinetProduct(card: GenerationProgressCard) {
-    let loadingOpen = true
-    const closeOpeningLoading = () => {
-      if (!loadingOpen) return
-      loadingOpen = false
-      wx.hideLoading()
-    }
-    wx.showLoading({ title: '打开中', mask: false })
-    try {
-      let productId = String(card.resultId || card.reportId || '').trim()
-      let inCabinet = false
-      if (card.taskId) {
-        // 任务 contentId 可能是 service_content 引用，使用既有映射接口取得真实产品 ID。
-        const response = await SkincareCabinetApi.getResearchProduct(card.taskId)
-        const mappedId = response.code === 0 ? String(response.data?.id || '').trim() : ''
-        if (mappedId) productId = mappedId
-        inCabinet = response.code === 0 && response.data?.inCabinet === true
-      }
-      if (!/^[1-9][0-9]*$/.test(productId)) throw new Error('产品结果暂不可用，请稍后重试')
-      this._rememberHubCardReturn(card)
-      if (inCabinet) {
-        try {
-          wx.setStorageSync(SKINCARE_PRODUCT_LIST_FOCUS_ID_STORAGE_KEY, productId)
-          wx.setStorageSync(SKINCARE_CABINET_FOCUS_RETURN_ROUTE_STORAGE_KEY, '/pages/chat-detail/index')
-        } catch (_) { /* 打不开详情时仍落在护肤柜首页 */ }
-        wx.switchTab({
-          url: '/pages/skincare-cabinet/index',
-          success: () => {
-            closeOpeningLoading()
-            this._markHubResultOpened(card)
-          },
-          fail: () => {
-            closeOpeningLoading()
-            try {
-              wx.removeStorageSync(SKINCARE_PRODUCT_LIST_FOCUS_ID_STORAGE_KEY)
-              wx.removeStorageSync(SKINCARE_CABINET_FOCUS_RETURN_ROUTE_STORAGE_KEY)
-            } catch (_) { /* ignore */ }
-            this._forgetHubTempReturn()
-            wx.showToast({ title: '打开失败，请重试', icon: 'none' })
-          },
-          complete: () => { this._generationProgressNavigating = false },
-        })
-        return
-      }
-      wx.navigateTo({
-        url: `/pages/skincare-cabinet/product-entry/index?id=${encodeURIComponent(productId)}&from=agent`,
-        success: () => {
-          closeOpeningLoading()
-          this._markHubResultOpened(card)
-        },
-        fail: () => {
-          closeOpeningLoading()
-          this._forgetHubTempReturn()
-          wx.showToast({ title: '打开失败，请重试', icon: 'none' })
-        },
-        complete: () => { this._generationProgressNavigating = false },
-      })
-    } catch (error) {
-      closeOpeningLoading()
-      this._generationProgressNavigating = false
-      wx.showToast({ title: error instanceof Error ? error.message : '打开失败，请重试', icon: 'none' })
-    }
+    return openCompletedCabinetProduct(this, card)
   },
 
   async openCompletedSkinDiary(card?: GenerationProgressCard) {
-    const resetNavigationLock = () => {
-      this._generationProgressNavigating = false
-    }
-    let loadingOpen = true
-    const closeOpeningLoading = () => {
-      if (!loadingOpen) return
-      loadingOpen = false
-      wx.hideLoading()
-    }
-    wx.showLoading({ title: '打开中', mask: false })
-    try {
-      if (!card) throw new Error('SKIN_DIARY_CARD_MISSING')
-      const taskResult = card.taskId
-        ? await TaskApi.getResult(card.taskId, {
-          showLoading: false,
-          showError: false,
-        }).then((res) => (res.code === 0 ? res.data : null)).catch(() => null)
-        : null
-      let detailId = await this._resolveCompletedSkinDiaryRecordId(card, taskResult)
-      if (!detailId) {
-        const latestRes = await SkinDiaryApi.getLatest({ showLoading: false, showError: false }).catch(() => null)
-        detailId = String(latestRes?.data?.contentId || '').trim()
-      }
-      if (detailId) {
-        setPendingSkinDiaryOpenRecordId(detailId)
-      }
-      setNextPageTrigger('chat_detail.result_card_click', 'page.skin_diary_home')
-      this._rememberHubCardReturn(card)
-      wx.switchTab({
-        url: '/pages/skin-diary/index',
-        success: () => {
-          closeOpeningLoading()
-          this._markHubResultOpened(card)
-          markCompletedProgressViewed(completedGenerationProgressViewKeys(card))
-          if (!detailId) {
-            wx.showToast({ title: '肌肤日记正在同步中', icon: 'none' })
-          }
-        },
-        fail: (err) => {
-          closeOpeningLoading()
-          takePendingSkinDiaryOpenRecordId()
-          this._forgetHubTempReturn()
-          resetNavigationLock()
-          console.error('[chat-detail][generation-progress] open skin diary failed', err)
-          wx.showToast({ title: '暂时无法打开肌肤日记', icon: 'none' })
-        },
-      })
-    } catch (err) {
-      closeOpeningLoading()
-      resetNavigationLock()
-      console.error('[chat-detail][generation-progress] open completed skin diary failed', err)
-      wx.showToast({ title: '暂时无法打开肌肤日记', icon: 'none' })
-    }
+    return openCompletedSkinDiary(this, card)
   },
 
-  // 详情接口只认 render view id；卡片上的 result_id 是内容 id，两者数值会撞到别的记录上。
   async _resolveCompletedSkinDiaryRecordId(
     card: GenerationProgressCard,
-    taskResult: { renderViewId?: string, contentId?: string } | null,
+    taskResult: { renderViewId?: string; contentId?: string } | null,
   ): Promise<string> {
-    const renderViewId = String(taskResult?.renderViewId || '').trim()
-    const expectedContentId = String(taskResult?.contentId || '').trim()
-    if (renderViewId) {
-      const detailRes = await SkinDiaryApi.getDetail(renderViewId, {
-        showLoading: false,
-        showError: false,
-      })
-      const detailContentId = String(detailRes.data?.contentId || '').trim()
-      if (
-        detailRes.code === 0 && detailRes.data &&
-        (!expectedContentId || !detailContentId || detailContentId === expectedContentId)
-      ) {
-        return renderViewId
-      }
-    }
-
-    const historyRes = await SkinDiaryApi.listHistory(
-      { pageNo: 1, pageSize: 100 },
-      { showLoading: false, showError: false },
-    )
-    if (historyRes.code !== 0) return ''
-    const records = (historyRes.data?.list || [])
-      .map((item) => toHistoryListItem(item))
-      .filter((item): item is HistoryListItem => Boolean(item))
-    const cardIds = resolveSkinDiaryDetailIds('', '', [card.resultId, card.reportId])
-    const contentCandidates = expectedContentId ? [expectedContentId] : cardIds
-    for (const contentId of contentCandidates) {
-      const matched = records.find((record) => String(record.contentId || '').trim() === contentId)
-      if (matched) return String(matched.historyRecordId)
-    }
-    if (expectedContentId) return ''
-    for (const recordId of cardIds) {
-      const matched = records.find((record) => String(record.historyRecordId) === recordId)
-      if (matched) return String(matched.historyRecordId)
-    }
-    return ''
+    return resolveCompletedSkinDiaryRecordId(card, taskResult)
   },
 
   _skinAnalysisOpeningTaskIds: null as unknown as Set<string>,
 
   _markHubResultOpened(card?: { taskId?: string; cardId?: string; reportId?: string; resultId?: string } | null) {
-    if (!card) return
-    markHubTaskViewed(...hubResultViewKeys(card as HubFunctionCardView))
+    markHubResultOpened(card)
   },
 
   _updateHubResultCard(
     msgKey: string,
     update: (card: HubFunctionCardView) => HubFunctionCardView,
   ) {
-    if (!msgKey) return
-    const messages = this._hubWorkingMessages().map((message) => (
-      message.msgKey === msgKey && message.hubResultCard
-        ? { ...message, hubResultCard: update(message.hubResultCard) }
-        : message
-    ))
-    const current = messages.find((message) => message.msgKey === msgKey)?.hubResultCard
-    if (current) {
-      const cardKey = hubResultMessageKey(current)
-      this._serverHubCards = (this._serverHubCards || []).map((serverCard) => (
-        serverCard.cardKind === 'result' && hubResultMessageKey(serverCard) === cardKey ? current : serverCard
-      ))
-    }
-    this._hubFullTimeline = messages
-    this._setMessages(messages, undefined, () => this._scheduleMessageListViewportSync(0))
+    updateHubResultCard(this, msgKey, update)
   },
 
   async openCompletedSkinAnalysis(card: HubFunctionCardView, msgKey: string) {
-    const taskId = String(card.taskId || '').trim()
-    if (!taskId) {
-      wx.showToast({ title: '暂时无法加载肤况分析', icon: 'none' })
-      return
-    }
-    if (card.skinAnalysisExpanded) {
-      this._updateHubResultCard(msgKey, (current) => ({
-        ...current,
-        skinAnalysisExpanded: false,
-        primaryLabel: '查看',
-      }))
-      return
-    }
-    if (card.skinAnalysisDetail) {
-      this._updateHubResultCard(msgKey, (current) => ({
-        ...current,
-        skinAnalysisExpanded: true,
-        primaryLabel: '收起',
-      }))
-      this._markHubResultOpened(card)
-      return
-    }
-    if (this._skinAnalysisOpeningTaskIds.has(taskId)) return
-    this._skinAnalysisOpeningTaskIds.add(taskId)
-    this._updateHubResultCard(msgKey, (current) => ({
-      ...current,
-      skinAnalysisLoading: true,
-      primaryLabel: '加载中…',
-    }))
-    try {
-      const response = await SkinAnalysisApi.getByTask(taskId)
-      const detail = response.code === 0 ? response.data : null
-      if (!detail) throw new Error('SKIN_ANALYSIS_UNAVAILABLE')
-      this._updateHubResultCard(msgKey, (current) => ({
-        ...current,
-        skinAnalysisLoading: false,
-        skinAnalysisExpanded: true,
-        skinAnalysisDetail: {
-          content: detail.content || current.body,
-          results: detail.results,
-          advice: detail.advice,
-        },
-        primaryLabel: '收起',
-      }))
-      this._markHubResultOpened(card)
-    } catch (err) {
-      console.error('[chat-detail][skin-analysis] open result failed', err)
-      this._updateHubResultCard(msgKey, (current) => ({
-        ...current,
-        skinAnalysisLoading: false,
-        primaryLabel: '查看',
-      }))
-      wx.showToast({ title: '暂时无法加载肤况分析', icon: 'none' })
-    } finally {
-      this._skinAnalysisOpeningTaskIds.delete(taskId)
-    }
+    return openCompletedSkinAnalysis(this, card, msgKey)
   },
 
   async openCompletedDeepReport(card?: GenerationProgressCard) {
-    const resetNavigationLock = () => {
-      this._generationProgressNavigating = false
-    }
-    let loadingOpen = true
-    const closeOpeningLoading = () => {
-      if (!loadingOpen) return
-      loadingOpen = false
-      wx.hideLoading()
-    }
-    wx.showLoading({ title: '打开中', mask: false })
-    try {
-      if (!card) throw new Error('DEEP_REPORT_CARD_MISSING')
-      const taskResult = card.taskId
-        ? await TaskApi.getResult(card.taskId, {
-          showLoading: false,
-          showError: false,
-        }).then((res) => (res.code === 0 ? res.data : null)).catch(() => null)
-        : null
-      const candidates = uniqueDetailIds(
-        resolveDeepReportDetailId(
-          taskResult?.renderViewId || card.reportId || card.resultId,
-          taskResult?.taskId || card.taskId,
-        ),
-        card.reportId,
-        card.resultId,
-        taskResult?.renderViewId,
-        taskResult?.contentId,
-      )
-      let detailId = ''
-      for (const candidateId of candidates) {
-        const detailResp = await DeepReportApi.getReport(candidateId, {
-          showLoading: false,
-          showError: false,
-        })
-        if (detailResp.code === 0 && detailResp.data) {
-          detailId = candidateId
-          break
-        }
-      }
-      if (!detailId) throw new Error('DEEP_REPORT_DETAIL_UNAVAILABLE')
-      setNextPageTrigger('chat_detail.result_card_click', 'page.deep_report')
-      this._rememberHubCardReturn(card)
-      wx.navigateTo({
-        url: `/package-report/pages/deep-report/index?reportId=${encodeURIComponent(detailId)}${this._agentReturnQuery()}`,
-        success: () => {
-          closeOpeningLoading()
-          this._markHubResultOpened(card)
-          markCompletedProgressViewed(completedGenerationProgressViewKeys(card))
-        },
-        fail: () => {
-          closeOpeningLoading()
-          this._forgetHubTempReturn()
-          resetNavigationLock()
-          wx.showToast({ title: '暂时无法打开报告', icon: 'none' })
-        },
-      })
-    } catch (err) {
-      closeOpeningLoading()
-      resetNavigationLock()
-      console.error('[chat-detail][generation-progress] open completed deep report failed', err)
-      wx.showToast({ title: '暂时无法打开报告', icon: 'none' })
-    }
+    return openCompletedDeepReport(this, card)
   },
 
   onGenerationProgressTap(e: WechatMiniprogram.TouchEvent) {
-    const rawKind = String(e.currentTarget.dataset.kind || '')
-    const msgKey = String(e.currentTarget.dataset.msgKey || '').trim()
-    if (rawKind === 'skin-analysis') {
-      const card = msgKey
-        ? (this.data.messages || []).find((item) => item.msgKey === msgKey)?.hubResultCard
-        : undefined
-      if (card) void this.openCompletedSkinAnalysis(card, msgKey)
-      return
-    }
-    const kind = rawKind as GenerationProgressKind
-    if (kind !== 'deep-report' && kind !== 'skin-diary' && kind !== 'skincare-cabinet') return
-    const card = this.data.fromHub
-      ? this._resolveProgressCardFromTap(e)
-      : (this.data.generationProgressCards || []).find((item) => item.kind === kind)
-    if (!card?.interactive) return
-    if (this._generationProgressNavigating) return
-    trackAction('chat_detail.result_card_click', {
-      value: kind === 'deep-report' ? 'deep_report' : kind === 'skin-diary' ? 'skin_diary' : 'skincare_cabinet',
-    })
-    this._generationProgressNavigating = true
-    const resetNavigationLock = () => {
-      this._generationProgressNavigating = false
-    }
-    this.setData({ showAttach: false })
-    if (kind === 'skincare-cabinet') {
-      this._rememberHubCardReturn(card)
-      if (card?.status === 'completed') {
-        void this.openCompletedCabinetProduct(card)
-      } else if (card?.status === 'failed' || card?.status === 'cancelled') {
-        wx.navigateTo({
-          url: `/pages/skincare-cabinet/recognize/index${this.data.fromHub ? '?from=agent' : ''}`,
-          fail: () => { this._forgetHubTempReturn(); resetNavigationLock() },
-        })
-      } else {
-        resetNavigationLock()
-        wx.showToast({ title: card?.label || '正在识别护肤品', icon: 'none' })
-      }
-      return
-    }
-    if (kind === 'deep-report' && card?.status === 'completed') {
-      void this.openCompletedDeepReport(card)
-      return
-    }
-    if (kind === 'skin-diary' && card?.status === 'completed') {
-      void this.openCompletedSkinDiary(card)
-      return
-    }
-    const reportIdQuery = kind === 'deep-report' && card?.reportId
-      ? `&reportId=${encodeURIComponent(card.reportId)}`
-      : ''
-    setNextPageTrigger(
-      'chat_detail.result_card_click',
-      kind === 'deep-report'
-        ? 'page.generation_progress.deep_report'
-        : 'page.generation_progress.skin_diary',
-    )
-    this._rememberHubCardReturn(card)
-    wx.navigateTo({
-      url: `/pages/generation-progress/index?kind=${kind}${reportIdQuery}${this._agentReturnQuery()}`,
-      fail: () => {
-        this._forgetHubTempReturn()
-        resetNavigationLock()
-        wx.showToast({ title: '暂时无法打开进度页', icon: 'none' })
-      },
-    })
+    handleGenerationProgressTap(this, e)
   },
 
   toggleThinking(e: WechatMiniprogram.TouchEvent) {
-    const idx = e.currentTarget.dataset.idx as number
-    const key = `messages[${idx}].thinkingOpen`
-    this.setData({ [key]: !this.data.messages[idx].thinkingOpen })
+    toggleMessageThinking(this, e)
   },
 
-  /**
-   * 是否可发送（有字或有待发图）。
-   * 与 pendingImages / pendingPhotoPath 同次 setData 时 `this.data` 仍是旧值，需传入 snapshot。
-   */
   computeInputCanSend(
     nextValue?: string,
     pendingImagesSnapshot?: string[],
     pendingPhotoPathSnapshot?: string | null,
   ): boolean {
-    if (this.data.type === 'genie' && this.data.genieSending) return false
-    const text = (nextValue != null ? nextValue : this.data.inputValue || '').trim()
-    const imgs = pendingImagesSnapshot !== undefined ? pendingImagesSnapshot : this.data.pendingImages
-    const photoPath =
-      pendingPhotoPathSnapshot !== undefined
-        ? pendingPhotoPathSnapshot || ''
-        : this.data.pendingPhotoPath || ''
-    const hasPendingPhoto = Boolean(photoPath) || imgs.length > 0
-    if (!text && !hasPendingPhoto) return false
-    if (this.data.type === 'genie' && this.data.genieChatNeedLogin) return false
-    return true
+    return computeComposerCanSend(this, nextValue, pendingImagesSnapshot, pendingPhotoPathSnapshot)
   },
 
   onInput(e: WechatMiniprogram.TextareaInput) {
-    const next = e.detail.value || ''
-    this.setData({
-      inputValue: next,
-      inputCanSend: this.computeInputCanSend(next),
-    }, () => {
-      this._scheduleMessageListViewportSync(0)
-    })
+    handleComposerInput(this, e)
   },
 
   onStopThinking() {
-    if (this.data.type !== 'genie' || !this.data.genieSending) return
-    this._manualStopSending = true
-    try {
-      this._activeSseTask?.abort()
-    } catch {
-      /* ignore */
-    }
-    this._activeSseTask = null
-    this._activeAiStream?.destroy()
-    this._activeAiStream = null
-    const msgs = (this.data.messages as ChatMessage[]).map((m) =>
-      m.role === 'ai' && m.thinkingActive ? { ...m, thinkingActive: false } : m,
-    )
-    const lastAiIdx = [...msgs]
-      .reverse()
-      .findIndex((m) => m.role === 'ai')
-    if (lastAiIdx >= 0) {
-      const idx = msgs.length - 1 - lastAiIdx
-      const target = msgs[idx]
-      msgs[idx] = {
-        ...target,
-        content: String(target.content || '').trim() || '已停止思考',
-        thinkingActive: false,
-        showImageSseLoading: false,
-      }
-    }
-    this.setData({
-      messages: enrichAiBubbleFlags(msgs, { genieSending: false }),
-      genieSending: false,
-      geniePreparingRequest: false,
-      genieAwaitingFirstVisibleToken: false,
-      inputCanSend: this.computeInputCanSend(this.data.inputValue),
-    }, () => {
-      this._flushRealtimeMessageSync()
-    })
+    stopGenieThinking(this)
   },
 
-  /**
-   * 「先聊到这里」—— 记录会话截断边界
-   * 1. 若当前正在流式吐字，立即打断并落盘已生成片段
-   * 2. 将未确认的决策卡（decision card）作废，防止用户翻篇后误触旧决定
-   * 3. 在时间轴上插入 `hub_turn` 折叠胶囊（「先聊到这里」），前文消息收拢入历史
-   * 4. 异步通知后端推进 `last_consolidated_seq` 并清空 Loop 消息缓存，使后续轮次不再携带旧上下文
-   * 5. 严格隔离：不影响镜端、护肤柜、肌肤日记、长期记忆及异步 Kafka 任务
-   */
   async onFinishCurrentTurn() {
-    if (this.data.type !== 'genie') return
-
-    // 1. 若正在生成，中止当前轮次
-    if (this.data.genieSending || this._activeSseTask || this._activeAiStream) {
-      this.onStopThinking()
-    }
-
-    // 2. 作废未确认的决策卡
-    const working = this._hubWorkingMessages()
-    const cleaned = working.map((m) => {
-      if (m.hubFunctionCard && m.hubFunctionCard.cardKind === 'decision') {
-        return {
-          ...m,
-          hubFunctionCard: {
-            ...m.hubFunctionCard,
-            decisionStaled: true,
-            status: 'staled' as const,
-          },
-        }
-      }
-      return m
-    })
-
-    // 寻找回滚定位锚点（前文最后一条有效消息）
-    const lastMeaningfulMsg = [...cleaned].reverse().find((m) => m.role === 'user' || m.role === 'ai')
-    const scrollTargetMsgKey = lastMeaningfulMsg?.msgKey || ''
-
-    // 3. 构造边界胶囊
-    const boundaryCapsule: ChatMessage = {
-      role: 'hub_turn',
-      msgKey: `hub-turn-boundary-${Date.now()}`,
-      content: '先聊到这里',
-      scrollTargetMsgKey,
-      hubSummaryVariant: 'conversation',
-      sentAtMs: Date.now(),
-    }
-    const nextTimeline = [...cleaned, boundaryCapsule]
-
-    // 4. 通知后端记录边界（即使失败也不阻断前端视觉体验）
-    const sessionId = this._historySessionId || 'local_main_session'
-    ChatApi.recordSessionBoundary(sessionId).catch((err) => {
-      console.warn('[onFinishCurrentTurn] recordSessionBoundary failed:', err)
-    })
-
-    // 5. 更新本地状态与持久化缓存
-    this._hubFullTimeline = nextTimeline
-    this._hubWindowStartKey = boundaryCapsule.msgKey || ''
-    this._hubPersistTurns()
-    writeGenieMessagesCache(nextTimeline)
-
-    if (this.data.fromHub) {
-      this._publishHubMessages(nextTimeline, {
-        genieSending: false,
-        geniePreparingRequest: false,
-        genieAwaitingFirstVisibleToken: false,
-        inputCanSend: this.computeInputCanSend(this.data.inputValue),
-      })
-    } else {
-      this.setData({
-        messages: withTimeDividers([boundaryCapsule]),
-        genieSending: false,
-        geniePreparingRequest: false,
-        genieAwaitingFirstVisibleToken: false,
-        inputCanSend: this.computeInputCanSend(this.data.inputValue),
-      })
-    }
-
-    wx.showToast({ title: '已开启新话题', icon: 'success', duration: 1500 })
+    return finishCurrentGenieTurn(this)
   },
 
   onSend() {
-    const text = this.data.inputValue.trim()
-    if (text || this.data.pendingImages.length) this.collapsePreparation()
-
-    if (this.data.type === 'genie') {
-      if (this.data.genieChatNeedLogin) {
-        wx.showToast({ title: '请先登录后再发送', icon: 'none' })
-        return
-      }
-      if (this.data.genieSending) {
-        // 用户插话打断：当用户在 AI 输出过程中发送新消息时，先中止当前生成并保存已有片段
-        this.onStopThinking()
-      }
-      // 当前接口每次支持一张，剩余照片保留待发送，不能静默丢弃。
-      if (this.data.pendingImages.length > 0) {
-        const imagePath = this.data.pendingImages[0]
-        this.setData({
-          pendingImages: this.data.pendingImages.slice(1),
-          inputCanSend: this.computeInputCanSend(this.data.inputValue, this.data.pendingImages.slice(1)),
-          ...this._msgListHeightsDataForInputStrip(this.data.pendingImages.length > 1),
-        })
-        void this.applySkinAnalysisFromImage(imagePath)
-        return
-      }
-      if (!text) return
-      void this.sendGenieTextMessage(text)
-      return
-    }
-
-    if (!text) return
-
-    if (this.data.type === 'report') {
-      if (this.data.reportSending) return
-      void this.sendReportTextMessage(text)
-      return
-    }
-
-    const rawExisting = (this.data.messages as ChatMessage[]).filter((m) => m.role !== 'time')
-    const messages = [
-      ...rawExisting,
-      {
-        role: 'user' as const,
-        msgType: 'text' as const,
-        msgKey: `txt-${Date.now()}`,
-        content: text,
-        sentAtMs: Date.now(),
-      },
-    ]
-    this.setData({
-      messages: withTimeDividers(messages),
-      inputValue: '',
-      inputCanSend: false,
-      scrollToId: this.data.fromHub ? 'msg-list-tail-anchor' : `msg-${messages.length - 1}`,
-    })
-    const t = this.data.type
-    if (t === 'report' || t === 'device') {
-      bumpChatListActivityForConversationType(t)
-    }
+    handleChatSend(this)
   },
 
   onSendAction() {
-    if (this.data.type === 'genie' && this.data.genieSending) {
-      this.onStopThinking()
-      return
-    }
-    this.onSend()
+    handleSendAction(this)
   },
 
-  /**
-   * 用户失败条「点击重试」→ 再发 /chat/message/send（Figma 1613:3324 红 ! + 点击重试，无「发送中」条）
-   */
   onRetryUserMessage(e: WechatMiniprogram.Touch) {
-    const ds = (e.currentTarget as { dataset?: { msgKey?: string } })?.dataset
-    const k = ds?.msgKey
-    if (!k || this.data.type !== 'genie') return
-    if (this.data.genieSending || this._activeSseTask || this._activeAiStream) return
-    const raw = (this.data.messages as ChatMessage[]).filter((m) => m.role !== 'time')
-    const m = raw.find((x) => x.msgKey === k && x.role === 'user')
-    if (!m || m.sendStatus !== 'failed') return
-    if (m.msgType === 'image') {
-      const retrySrc = m.imageUrl || m.remoteImageUrl || ''
-      if (!retrySrc) return
-      void this.applySkinAnalysisFromImage(retrySrc, m.content, { retryUserMsgKey: k })
-      return
-    }
-    void this.sendGenieTextMessage(String(m.content || ''), {
-      retryUserMsgKey: k,
-      cardId: m.decisionCardId,
-      optionId: m.decisionOptionId,
-      idempotencyKey: m.decisionIdempotencyKey,
-    })
+    handleRetryUserMessage(this, e)
   },
 
-  /**
-   * 魔镜精灵：POST /chat/message/send（SSE），终端/Network 可看到 wx.request
-   */
   async sendGenieTextMessage(
     text: string,
     opt?: {
@@ -4654,1137 +2873,65 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
       idempotencyKey?: string
     },
   ) {
-    if (!getAccessToken()) {
-      wx.showToast({ title: '请先登录后再发送', icon: 'none' })
-      this._hubFullTimeline = []
-      this._hubWindowStartKey = ''
-      this._applyProgressUi([], [], {
-        genieChatNeedLogin: true,
-        ...this._msgListHeightsDataForInputStrip(false, false),
-      })
-      this._setMessages([])
-      return
-    }
-    if (this.data.fromHub) {
-      const online = await this._ensureOnlineForHubAction()
-      if (!online) return
-      this._hubViewingHistory = false
-      this._hubHasLeftListTop = false
-      this._hubHistoryRevealBlockedUntil = Date.now() + 1200
-    }
-    const stripped = String(text || '').trim()
-    // 用户开始新一轮后，三种“页面进入”提示都应退出首屏。结果仍保留在
-    // 完整时间轴里；result_ready 只有点进详情时才标记为已读。
-    if (stripped) this._dismissHubPreamble(true)
-    if (!stripped) {
-      this.setData({
-        genieSending: false,
-        genieAwaitingFirstVisibleToken: false,
-        inputCanSend: this.computeInputCanSend(this.data.inputValue),
-      })
-      return
-    }
-    console.log('[chat-detail] 发送消息，调用 /chat/message/send', stripped)
-    let shouldSyncGenerationProgress = isSkinDiaryGenerationIntent(stripped) ||
-      isDeepReportGenerationIntent(stripped)
-    sseDiag.markSend()
-    this._genieLastSendAt = Date.now()
-    if (this._activeSseTask || this._activeAiStream) {
-      try { this._activeSseTask?.abort() } catch { /* ignore */ }
-      this._activeSseTask = null
-      this._activeAiStream?.destroy()
-      this._activeAiStream = null
-    }
-    this._manualStopSending = false
-    this.setData({
-      genieSending: true,
-      geniePreparingRequest: true,
-      genieAwaitingFirstVisibleToken: false,
-      inputCanSend: false,
-    })
-
-    let userMsg: ChatMessage
-    let withAiPlaceholder: ChatMessage[]
-    let aiMsgKey = ''
-
-    if (opt?.retryUserMsgKey) {
-      const raw = this._hubWorkingMessages()
-      const uidx = raw.findIndex((m) => m.msgKey === opt.retryUserMsgKey && m.role === 'user')
-      if (uidx < 0) {
-        this.setData({
-          genieSending: false,
-          geniePreparingRequest: false,
-          genieAwaitingFirstVisibleToken: false,
-          inputCanSend: this.computeInputCanSend(this.data.inputValue),
-        })
-        return
-      }
-      const u = raw[uidx]
-      if (u.sendStatus !== 'failed' || u.msgType !== 'text') {
-        this.setData({
-          genieSending: false,
-          geniePreparingRequest: false,
-          genieAwaitingFirstVisibleToken: false,
-          inputCanSend: this.computeInputCanSend(this.data.inputValue),
-        })
-        return
-      }
-      const { sendStatus: _rs, ...uRest } = u
-      userMsg = {
-        ...uRest,
-        content: stripped,
-        decisionCardId: opt?.cardId || u.decisionCardId,
-        decisionOptionId: opt?.optionId || u.decisionOptionId,
-        decisionIdempotencyKey: opt?.idempotencyKey || u.decisionIdempotencyKey,
-      }
-      const base = raw.map((m, i) => (i === uidx ? userMsg : m))
-      const ensured = ensureAiMessageAfterUser(
-        base,
-        userMsg.msgKey,
-        (existing) => resetAiReplyPlaceholder(existing, '…', {
-          thinkingActive: false,
-          showThinkingBubble: true,
-        }),
-      )
-      withAiPlaceholder = ensured.messages
-      aiMsgKey = ensured.aiMsgKey
-      this._setMessages(withAiPlaceholder, {
-        genieSending: true,
-        genieAwaitingFirstVisibleToken: true,
-      }, () => {
-        this._scheduleMessageListViewportSync(0)
-      })
-    } else {
-      userMsg = {
-        role: 'user',
-        msgType: 'text',
-        msgKey: `txt-${Date.now()}`,
-        content: stripped,
-        sentAtMs: Date.now(),
-        decisionCardId: opt?.cardId,
-        decisionOptionId: opt?.optionId,
-        decisionIdempotencyKey: opt?.idempotencyKey,
-      }
-      const withoutTime = this._hubWorkingMessages()
-      const forceFollowUp = Boolean(opt?.cardId)
-      const hubTurnPrefix = this._hubTopicShiftPrefix(withoutTime, stripped, forceFollowUp)
-      const turnBase = withoutTime
-      if (hubTurnPrefix[0]?.msgKey) {
-        this._hubWindowStartKey = hubTurnPrefix[0].msgKey
-        this._hubViewingHistory = false
-      }
-      const baseMessages = [
-        ...turnBase,
-        ...hubTurnPrefix,
-        userMsg,
-      ]
-      const aiMsgKeyN = nextLocalAiMsgKey()
-      aiMsgKey = aiMsgKeyN
-      withAiPlaceholder = [
-        ...baseMessages,
-        {
-          role: 'ai',
-          msgKey: aiMsgKeyN,
-          content: '…',
-          showThinking: false,
-          thinkingOpen: false,
-          sentAtMs: Date.now(),
-          showThinkingBubble: true,
-        },
-      ]
-      this._setMessages(withAiPlaceholder, {
-        inputValue: '',
-        inputCanSend: false,
-        genieSending: true,
-        genieAwaitingFirstVisibleToken: true,
-        scrollToId: 'msg-list-tail-anchor',
-      })
-      this._hubPersistTurns()
-    }
-
-    if (!aiMsgKey || !withAiPlaceholder.some((m) => m.role === 'ai' && m.msgKey === aiMsgKey)) {
-      const ensured = ensureAiMessageAfterUser(
-        withAiPlaceholder,
-        userMsg.msgKey,
-        (existing) => resetAiReplyPlaceholder(existing, '…', {
-          thinkingActive: false,
-          showThinkingBubble: true,
-        }),
-      )
-      withAiPlaceholder = ensured.messages
-      aiMsgKey = ensured.aiMsgKey
-    }
-
-    const userMsgKey = userMsg.msgKey as string
-    /** 首包到达：去掉用户失败态（发送已成功） */
-    const clearUserFailedAfterFirstChunk = () => {
-      this._setMessages(mapPatchUserByKey(
-        this._hubWorkingMessages(),
-        userMsgKey,
-        (m) => {
-          const o: ChatMessage = { ...m }
-          delete o.sendStatus
-          return o
-        },
-        { genieSending: this.data.genieSending },
-      ))
-    }
-    const markUserFailed = () => {
-      this._setMessages(mapPatchUserByKey(
-        this._hubWorkingMessages(),
-        userMsgKey,
-        (m) => ({ ...m, sendStatus: 'failed' as const }),
-        { genieSending: false },
-      ), {
-        genieAwaitingFirstVisibleToken: false,
-      })
-    }
-
-    let hasVisibleStreamOutput = false
-    this._liveDecisionCardTimes = {}
-    const stream = createAiProtocolStream({
-      initialMessages: withAiPlaceholder as AiProtocolStreamMessage[],
-      firstAiMsgKey: aiMsgKey,
-      onChange: (next) => {
-        const nextHasVisibleOutput =
-          hasVisibleStreamOutput ||
-          next.some((m) => m.role === 'ai' && isVisibleAiStreamContent(m.content))
-        hasVisibleStreamOutput = nextHasVisibleOutput
-        const display = next.map((m) => {
-          if (m.role === 'ai' && !String(m.content || '').trim()) {
-            return { ...m, content: '…', showThinkingBubble: !nextHasVisibleOutput }
-          }
-          return { ...m, showThinkingBubble: false }
-        }).filter((m) =>
-          !(m.role === 'ai' && nextHasVisibleOutput && !isVisibleAiStreamContent(m.content)),
-        ) as ChatMessage[]
-        this._setMessages(this._withServerHubCards(display), {
-          genieSending: this.data.genieSending,
-          genieAwaitingFirstVisibleToken: !nextHasVisibleOutput,
-          scrollToId: this.data.fromHub ? 'msg-list-tail-anchor' : '',
-        }, () => {
-          this._scheduleMessageListViewportSync(0)
-        })
-      },
-    })
-    this._activeAiStream = stream
-    let gotFirstData = false
-    let gotServerCard = false
-    let streamConnected = false
-    const markStreamConnected = () => {
-      if (streamConnected || this._isUnloading || this._manualStopSending) return
-      streamConnected = true
-      this._setMessages(this._hubWorkingMessages(), {
-        geniePreparingRequest: false,
-        genieAwaitingFirstVisibleToken: true,
-        genieSending: true,
-      })
-    }
-
-    try {
-      const sessionId = await this.ensureGenieSessionId()
-      if (this._manualStopSending) return
-      if (!sessionId) {
-        wx.showToast({ title: '无法创建或获取会话', icon: 'none' })
-        stream.destroy()
-        this._setMessages(mapPatchUserByKey(
-          this._hubWorkingMessages(),
-          userMsgKey,
-          (m) => ({ ...m, sendStatus: 'failed' as const }),
-          { genieSending: false },
-        ), {
-          genieSending: false,
-          geniePreparingRequest: false,
-          genieAwaitingFirstVisibleToken: false,
-          inputCanSend: this.computeInputCanSend(this.data.inputValue),
-        })
-        this._activeAiStream = null
-        return
-      }
-
-      this._setMessages(this._hubWorkingMessages(), {
-        geniePreparingRequest: false,
-        genieAwaitingFirstVisibleToken: true,
-        genieSending: true,
-      })
-      sseDiag.markRequestStart()
-      const textIdempotencyKey = opt?.idempotencyKey || `client_msg_${userMsgKey}`
-      await ChatApi.sendMessageStream(
-        {
-          sessionId,
-          messageType: 'text',
-          content: stripped,
-          cardId: opt?.cardId,
-          optionId: opt?.optionId,
-          idempotencyKey: textIdempotencyKey,
-        },
-        {
-          onFirstChunk: () => {
-            markStreamConnected()
-          },
-          onCard: (card) => {
-            if (mapServerFunctionCard(card)) {
-              gotServerCard = true
-              markStreamConnected()
-              clearUserFailedAfterFirstChunk()
-            }
-            this._applyServerFunctionCard(card)
-          },
-          onData: (chunk: string) => {
-            markStreamConnected()
-            this._confirmHubDecisionAfterResponse(opt?.cardId, opt?.optionId)
-            if (!gotFirstData) {
-              gotFirstData = true
-              sseDiag.markFirstSseEvent()
-              clearUserFailedAfterFirstChunk()
-            }
-            sseDiag.recordSseEvent('data')
-            if (!sseDiag.hasFirstContentShown()) {
-              const visible = chunk.replace(/^\[(CHAT|TOOL|BREAK|NEED_TOOL)\]\d*/g, '').trim()
-              if (visible) sseDiag.markFirstContentShown()
-            }
-            stream.feed(chunk)
-          },
-          onTask: (task) => {
-            this._activeSseTask = task
-          },
-          onDone: (doneData) => {
-            sseDiag.markDone()
-            stream.flush()
-            const decisionReplay = doneData?.decision_replay === true || doneData?.decisionReplay === true
-            // 有些选项请求只返回 done、没有正文 chunk；完成响应同样表示选项已提交。
-            this._confirmHubDecisionAfterResponse(opt?.cardId, opt?.optionId)
-            const recentAiText = this._hubWorkingMessages()
-              .filter((message) => message.role === 'ai')
-              .slice(-3)
-              .map((message) => String(message.content || ''))
-              .join('\n')
-            if (isSkinDiaryProgressSubmission(recentAiText) || isDeepReportGenerationIntent(recentAiText)) {
-              shouldSyncGenerationProgress = true
-            }
-            if (decisionReplay && !this._isUnloading) {
-              clearUserFailedAfterFirstChunk()
-              const withoutReplayPlaceholder = this._hubWorkingMessages()
-                .filter((message) => !(
-                  message.role === 'ai' &&
-                  message.msgKey === aiMsgKey &&
-                  !isVisibleAiStreamContent(message.content)
-                ))
-              this._setMessages(this._withServerHubCards(withoutReplayPlaceholder), {
-                genieAwaitingFirstVisibleToken: false,
-              })
-            } else if (!gotFirstData && gotServerCard && !this._isUnloading) {
-              this._setMessages(this._hubWorkingMessages().filter((message) => (
-                message.msgKey !== aiMsgKey || isVisibleAiStreamContent(message.content)
-              )), { genieAwaitingFirstVisibleToken: false })
-            } else if (!gotFirstData && !this._isUnloading) {
-              markUserFailed()
-            }
-            writeGenieMessagesCache(this._hubWorkingMessages())
-            console.log('[chat-detail] SSE 结束')
-          },
-          onError: (err) => {
-            if (this._isUnloading || this._manualStopSending) return
-            console.error('[chat-detail] SSE onError', err)
-          },
-        },
-      )
-    } catch (e) {
-      if (this._isUnloading) return
-      if (this._manualStopSending) return
-      console.error('[chat-detail] sendGenieTextMessage 异常', e)
-      stream.destroy()  // 异常时立即停止打字机，避免显示残留内容
-      if (gotServerCard) {
-        clearUserFailedAfterFirstChunk()
-        if (!gotFirstData) {
-          this._setMessages(this._hubWorkingMessages().filter((message) => message.msgKey !== aiMsgKey), {
-            genieAwaitingFirstVisibleToken: false,
-          })
-        }
-        this._requestGenerationProgressSync()
-        return
-      }
-      markUserFailed()
-      const errorText = e instanceof Error ? e.message : String(e || '')
-      const decisionCardInvalid = Boolean(opt?.cardId && opt?.optionId) &&
-        /CARD_(?:NOT_FOUND|OPTION_INVALID)|CARD_DECISION/i.test(errorText)
-      wx.showToast({
-        title: decisionCardInvalid
-          ? '这张决策卡已失效，请重新加载'
-          : isLikelyNetworkFailure(e)
-            ? '网络不可用'
-            : (this.data.fromHub ? '发送失败，请重试' : '网络异常'),
-        icon: 'none',
-      })
-    } finally {
-      sseDiag.printReport()
-      this._activeSseTask = null
-      this._activeAiStream = null
-      this._manualStopSending = false
-      if (!this._isUnloading) {
-        this._setMessages(this._hubWorkingMessages(), {
-          genieSending: false,
-          geniePreparingRequest: false,
-          genieAwaitingFirstVisibleToken: false,
-          inputCanSend: this.computeInputCanSend(this.data.inputValue),
-        }, () => {
-          this._flushRealtimeMessageSync()
-        })
-        writeGenieMessagesCache(this._hubWorkingMessages())
-      }
-      // 不要在 SSE 刚结束立刻拉历史：后端此时可能尚未把本轮 AI 回复落库，getHistory 仍是旧数据，
-      // 会把界面覆盖成「最后一条还是旧乱码」。退出再进由 onLoad 拉取即可；若需对齐 msgId 可改延迟刷新。
-      if (shouldSyncGenerationProgress) {
-        this._requestGenerationProgressSync()
-        this._scheduleGenerationProgressRefreshRetry()
-      }
-      this._flushGenerationProgressSync()
-    }
+    return sendGenieTextMessage(this, text, opt)
   },
 
-  // ── 深度报告对话 ──────────────────────────────────────────────────────────
-
-  /** 加载深度报告历史消息（/deep-report/chat/init） */
   async loadDeepReportHistory() {
-    try {
-      const res = await DeepReportChatApi.init({ reportId: this.data.reportId })
-      const { recentMessages } = res
-      if (!recentMessages || recentMessages.length === 0) {
-        this.setData({ historyLoading: false }, () => {
-          this._scheduleMessageListViewportSync(0)
-        })
-        return
-      }
-      const messages = mapDeepReportChatHistory(recentMessages).map((m, i) => ({
-        role: m.role,
-        msgType: 'text' as const,
-        msgKey: `hist-${i}`,
-        content: m.content,
-      }))
-      this.setData({ messages, historyLoading: false, scrollToId: `msg-${messages.length - 1}` }, () => {
-        this._scheduleMessageListViewportSync(0)
-      })
-    } catch (e) {
-      console.error('[chat-detail][report] init 失败', e)
-      this.setData({ historyLoading: false }, () => {
-        this._scheduleMessageListViewportSync(0)
-      })
-    }
+    return loadDeepReportHistory(this)
   },
 
-  /** 发送深度报告消息并流式展示 AI 回复 */
   async sendReportTextMessage(text: string) {
-    const userMsg = {
-      role: 'user' as const,
-      msgType: 'text' as const,
-      msgKey: `txt-${Date.now()}`,
-      content: text,
-    }
-    const aiMsgKey = `ai-${Date.now()}`
-    const withPlaceholder = [
-      ...this.data.messages,
-      userMsg,
-      { role: 'ai' as const, msgType: 'text' as const, msgKey: aiMsgKey, content: '' },
-    ]
-    this.setData({
-      messages: withPlaceholder,
-      inputValue: '',
-      scrollToId: `msg-${withPlaceholder.length - 1}`,
-      reportSending: true,
-    })
-
-    this._activeAiStream?.destroy()
-    const protocolStream = createAiProtocolStream({
-      initialMessages: withPlaceholder as AiProtocolStreamMessage[],
-      firstAiMsgKey: aiMsgKey,
-      onChange: (next) => {
-        const messages = next as ChatMessage[]
-        this.setData({
-          messages,
-          scrollToId: `msg-${messages.length - 1}`,
-        })
-      },
-    })
-    this._activeAiStream = protocolStream
-
-    const showReportStreamError = (message: string) => {
-      const currentReplyStartIndex = withPlaceholder.length - 1
-      const hasVisibleAiContent = (this.data.messages as ChatMessage[])
-        .slice(currentReplyStartIndex)
-        .some((item) => item.role === 'ai' && String(item.content || '').trim())
-      if (hasVisibleAiContent) return
-      const messages = (this.data.messages as ChatMessage[]).map((item) =>
-        item.msgKey === aiMsgKey ? { ...item, content: message } : item,
-      )
-      this.setData({ messages })
-    }
-
-    let streamErrorShown = false
-    try {
-      await DeepReportChatApi.sendMessageStream(text, { reportId: this.data.reportId }, {
-        onData: (chunk) => {
-          // 过滤 nanobot 工具调用明文（如 fetch_deep_report("get_latest")）
-          if (/^[a-z_]+\(/.test(chunk.trim())) return
-          protocolStream.feed(chunk)
-        },
-        onDone: () => {
-          protocolStream.flush()
-          this._activeAiStream = null
-          this.setData({ reportSending: false })
-        },
-        onError: (err) => {
-          console.error('[chat-detail][report] SSE error', err)
-          protocolStream.destroy()
-          this._activeAiStream = null
-          streamErrorShown = true
-          showReportStreamError('回复出错，请重试')
-          this.setData({ reportSending: false })
-        },
-      })
-    } catch (e) {
-      console.error('[chat-detail][report] sendReportTextMessage 异常', e)
-      protocolStream.destroy()
-      this._activeAiStream = null
-      if (!streamErrorShown) {
-        showReportStreamError('网络异常，请重试')
-      }
-      this.setData({ reportSending: false })
-    }
+    return sendReportTextMessage(this, text)
   },
 
-  // ── end 深度报告对话 ───────────────────────────────────────────────────────
-
-  /**
-   * 优先：本地缓存 → 已有会话列表（避免无谓 create，减少失败与等待）
-   * 最后才 createSession（api/chat 已把超时拉到 60s，避免默认 8s 被 ngrok 拖死）
-   */
   async ensureGenieSessionId(): Promise<string | null> {
-    try {
-      const s = wx.getStorageSync(accountStorageKey(MOJING_CHAT_SESSION_STORAGE_KEY))
-      if (typeof s === 'string' && s) {
-        console.log('[chat-detail] 使用缓存 sessionId')
-        return s
-      }
-    } catch {
-      /* ignore */
-    }
-
-    if (USE_LOCAL_PRIVATE_MODE) {
-      const sid = 'local_main_session'
-      try {
-        wx.setStorageSync(accountStorageKey(MOJING_CHAT_SESSION_STORAGE_KEY), sid)
-      } catch {
-        /* ignore */
-      }
-      return sid
-    }
-
-    console.log('[chat-detail] 拉取会话列表以复用 sessionId…')
-    const listRes = await ChatApi.listSessions(
-      { pageNo: 1, pageSize: 10, type: 0 },
-      { showLoading: false, showError: true, auth: true },
-    )
-    if (listRes.code === 0 && listRes.data?.list?.length) {
-      const hit = listRes.data.list.find((x) => x.sessionId)
-      if (hit?.sessionId) {
-        try {
-          wx.setStorageSync(accountStorageKey(MOJING_CHAT_SESSION_STORAGE_KEY), hit.sessionId)
-        } catch {
-          /* ignore */
-        }
-        console.log('[chat-detail] 复用已有会话', hit.sessionId)
-        return hit.sessionId
-      }
-    }
-
-    console.log('[chat-detail] 无可用会话，创建新会话…')
-    const createRes = await ChatApi.createSession(
-      { type: 0, title: '魔镜精灵' },
-      { showLoading: false, showError: true, auth: true },
-    )
-    if (createRes.code !== 0 || !createRes.data?.sessionId) {
-      console.warn('[chat-detail] createSession 失败', createRes)
-      return null
-    }
-    const sid = createRes.data.sessionId
-    try {
-      wx.setStorageSync(accountStorageKey(MOJING_CHAT_SESSION_STORAGE_KEY), sid)
-    } catch {
-      /* ignore */
-    }
-    console.log('[chat-detail] 已创建会话', sid)
-    return sid
+    return ensureGenieSessionId()
   },
 
   toggleAttach() {
-    if (this.data.type === 'genie' && this.data.genieSending) {
-      wx.showToast({ title: '魔镜正在思考，请稍候', icon: 'none' })
-      return
-    }
-    if (this.data.type === 'genie' && this.data.genieChatNeedLogin) {
-      wx.showToast({ title: '请先登录后再发送图片', icon: 'none' })
-      return
-    }
-    this.setData({ showAttach: !this.data.showAttach })
+    toggleAttachPanel(this)
   },
 
   closeAttach() {
-    if (!this.data.showAttach) return
-    this.setData({ showAttach: false })
+    closeAttachPanel(this)
   },
 
   onAttachPanelTap() {},
 
   setPendingPhoto(tempImagePath: string) {
-    if (!tempImagePath || this.data.type !== 'genie') return
-    const pendingImages = [...this.data.pendingImages, tempImagePath]
-    this.setData({
-      pendingImages,
-      pendingPhotoPath: '',
-      showAttach: false,
-      inputCanSend: this.computeInputCanSend(this.data.inputValue, pendingImages, ''),
-      ...this._msgListHeightsDataForInputStrip(pendingImages.length > 0),
-    })
+    setPendingPhotoOnHost(this, tempImagePath)
   },
 
   onRemovePendingPhoto() {
-    if (this.data.pendingImages.length > 0) {
-      this.setData({
-        pendingImages: [],
-        inputCanSend: this.computeInputCanSend(this.data.inputValue, []),
-        ...this._msgListHeightsDataForInputStrip(false),
-      })
-      return
-    }
-    if (!this.data.pendingPhotoPath) return
-    this.setData({
-      pendingPhotoPath: '',
-      inputCanSend: this.computeInputCanSend(this.data.inputValue, [], ''),
-      ...this._msgListHeightsDataForInputStrip(false),
-    })
+    removePendingPhotoOnHost(this)
   },
 
   /** 相机入口：走微信 `getSetting` / `authorize` / 系统授权，无自定义「唤醒」弹窗 */
   onCamera() {
-    this.setData({ showAttach: false })
-    wx.getSetting({
-      success: (res) => {
-        const auth = res.authSetting['scope.camera']
-        if (auth === true) {
-          this.navigateToCamera()
-        } else if (auth === false) {
-          wx.showModal({
-            title: '相机权限已关闭',
-            content: '拍摄照片需要相机权限，请前往系统设置中开启。',
-            confirmText: '去设置',
-            cancelText: '取消',
-            success: (m) => {
-              if (m.confirm) wx.openSetting()
-            },
-          })
-        } else {
-          wx.authorize({
-            scope: 'scope.camera',
-            success: () => this.navigateToCamera(),
-            fail: () => {
-              wx.showModal({
-                title: '需要相机权限',
-                content: '拍摄需要相机权限。若此前拒绝过，请在设置中开启「相机」。',
-                confirmText: '去设置',
-                cancelText: '取消',
-                success: (m) => {
-                  if (m.confirm) wx.openSetting()
-                },
-              })
-            },
-          })
-        }
-      },
-      fail: () => {
-        wx.authorize({
-          scope: 'scope.camera',
-          success: () => this.navigateToCamera(),
-          fail: () => wx.showToast({ title: '需要相机权限', icon: 'none' }),
-        })
-      },
-    })
+    handleCameraEntry(this)
   },
 
   /** 相册入口：直接调起系统选图（权限由系统处理） */
   onAlbum() {
-    this.setData({ showAttach: false })
-    this.pickFromAlbum()
+    handleAlbumEntry(this)
   },
 
   /** 跳转相机拍摄页，监听拍照结果回调 */
   navigateToCamera() {
-    wx.navigateTo({
-      url: '/pages/camera/index',
-      events: {
-        cameraCapture: (data: { tempImagePath: string }) => {
-          if (data?.tempImagePath) {
-            this.setPendingPhoto(data.tempImagePath)
-          }
-        },
-      },
-    })
+    navigateToSkinCamera(this)
   },
 
   /** 调起系统相册选图 */
   pickFromAlbum() {
-    wx.chooseMedia({
-      count: 1,
-      mediaType: ['image'],
-      sourceType: ['album'],
-      /** 仅 compressed，禁止 original，避免原图过大拖慢 upload */
-      sizeType: ['compressed'],
-      success: (res) => {
-        const path = res.tempFiles[0]?.tempFilePath
-        if (path) this.setPendingPhoto(path)
-      },
-      fail: (err) => {
-        const msg = String(err?.errMsg || '')
-        if (/cancel|取消/i.test(msg)) return
-        console.warn('[chat-detail] chooseMedia fail', err)
-        wx.showToast({ title: '无法选择图片，请检查相册权限', icon: 'none' })
-      },
-    })
+    pickSkinPhotoFromAlbum(this)
   },
 
-  /**
-   * 收到拍照/选图临时路径：与 mojing-uniapp chat 一致 —— 先展示本地图 + AI 占位，再上传 OSS，
-   * 再以 messageType=image 走 /chat/message/send SSE，把真实图片 URL 交给 Agent。
-   * `retryUserMsgKey`：对失败的用户图片条点「点击重试」时，原地进入发送中（Figma 1613:3324）。
-   */
   async applySkinAnalysisFromImage(
     tempImagePath: string,
     queryTextOverride?: string,
     opt?: { retryUserMsgKey?: string },
   ) {
-    this.collapsePreparation()
-    if (this.data.type !== 'genie') return
-    if (this.data.genieSending) {
-      wx.showToast({ title: '请等待上一条发送完成', icon: 'none' })
-      return
-    }
-    if (!getAccessToken()) {
-      wx.showToast({ title: '请先登录后再发送图片', icon: 'none' })
-      return
-    }
-    if (this.data.fromHub) {
-      const online = await this._ensureOnlineForHubAction()
-      if (!online) return
-      this._hubViewingHistory = false
-      this._hubHasLeftListTop = false
-      this._hubHistoryRevealBlockedUntil = Date.now() + 1200
-    }
-    // 图片也是一次正式发送，不能让进入态前置卡继续占据新轮首屏。
-    this._dismissHubPreamble(true)
-
-    this._genieLastSendAt = Date.now()
-    this._manualStopSending = false
-    this.setData({
-      genieSending: true,
-      geniePreparingRequest: true,
-      genieAwaitingFirstVisibleToken: false,
-      inputCanSend: false,
-    })
-
-    const queryText = queryTextOverride != null ? String(queryTextOverride).trim() : this.data.inputValue.trim()
-    /** 压缩 + upload 完成前 */
-    const IMAGE_PRE_UPLOAD = '正在上传照片，请稍候...'
-    /** upload 成功且已发起 send，等待 SSE 首包 */
-    const IMAGE_SSE_BRIDGE = '收到你的照片啦！魔镜正在为你深度检测肤况...'
-    const MAX_IMAGE_SSE_ATTEMPTS = 2
-
-    let fileToUpload: string
-    let userMsg: ChatMessage
-    let withAiPlaceholder: ChatMessage[]
-    let aiMsgKey = ''
-
-    if (opt?.retryUserMsgKey) {
-      const raw0 = this._hubWorkingMessages()
-      const uix = raw0.findIndex(
-        (m) => m.msgKey === opt.retryUserMsgKey && m.role === 'user',
-      )
-      if (uix < 0) {
-        this.setData({
-          genieSending: false,
-          geniePreparingRequest: false,
-          genieAwaitingFirstVisibleToken: false,
-          inputCanSend: this.computeInputCanSend(this.data.inputValue),
-        })
-        return
-      }
-      const u0 = raw0[uix]
-      const retrySourceUrl = String(u0.imageUrl || u0.remoteImageUrl || '').trim()
-      if (u0.sendStatus !== 'failed' || u0.msgType !== 'image' || !retrySourceUrl) {
-        this.setData({
-          genieSending: false,
-          geniePreparingRequest: false,
-          genieAwaitingFirstVisibleToken: false,
-          inputCanSend: this.computeInputCanSend(this.data.inputValue),
-        })
-        return
-      }
-      const isRemoteRetry =
-        /^https?:\/\//i.test(retrySourceUrl) &&
-        !/^http:\/\/tmp\//i.test(retrySourceUrl) &&
-        !/^https?:\/\/usr\//i.test(retrySourceUrl)
-      fileToUpload = retrySourceUrl
-      if (!isRemoteRetry) {
-        try {
-          fileToUpload = await compressImageForChatUpload(retrySourceUrl)
-        } catch (e) {
-          console.warn('[chat-detail] 重试 compress 失败，用原图路径', e)
-        }
-      }
-      if (this._manualStopSending) return
-      const { sendStatus: _s1, ...u0Rest } = u0
-      userMsg = { ...u0Rest, imageUrl: fileToUpload, content: queryText || u0.content, imageProcess: 'recognizing' }
-      const base = raw0.map((m, i) => (i === uix ? userMsg : m))
-      const ensured = ensureAiMessageAfterUser(
-        base,
-        userMsg.msgKey,
-        (existing) => resetAiReplyPlaceholder(existing, IMAGE_PRE_UPLOAD, {
-          showImageSseLoading: false,
-        }),
-      )
-      withAiPlaceholder = ensured.messages
-      aiMsgKey = ensured.aiMsgKey
-      this._setMessages(withAiPlaceholder, { genieSending: true })
-    } else {
-      fileToUpload = tempImagePath
-      try {
-        fileToUpload = await compressImageForChatUpload(tempImagePath)
-      } catch (e) {
-        console.warn('[chat-detail] compressImage 链失败，使用原临时路径', e)
-      }
-      if (this._manualStopSending) return
-
-      userMsg = {
-        role: 'user',
-        msgType: 'image',
-        msgKey: `img-${Date.now()}`,
-        imageUrl: fileToUpload,
-        content: queryText || '',
-        sentAtMs: Date.now(),
-        imageProcess: 'uploading',
-      }
-      const withoutTime = this._hubWorkingMessages()
-      // 新图片不是对结果卡的隐式操作；若上一轮已由结果卡结束，应和文本
-      // 新需求一样创建明确轮次边界。
-      const hubTurnPrefix = this._hubTopicShiftPrefix(
-        withoutTime,
-        queryText || '上传新的照片',
-      )
-      const turnBase = withoutTime
-      if (hubTurnPrefix[0]?.msgKey) {
-        this._hubWindowStartKey = hubTurnPrefix[0].msgKey
-        this._hubViewingHistory = false
-      }
-      const baseMessages = [
-        ...turnBase,
-        ...hubTurnPrefix,
-        userMsg,
-      ]
-      const newAiKey = nextLocalAiMsgKey()
-      aiMsgKey = newAiKey
-      withAiPlaceholder = [
-        ...baseMessages,
-        {
-          role: 'ai',
-          msgKey: newAiKey,
-          content: IMAGE_PRE_UPLOAD,
-          showThinking: false,
-          thinkingOpen: false,
-          showImageSseLoading: false,
-          sentAtMs: Date.now(),
-        },
-      ]
-      this._setMessages(withAiPlaceholder, {
-        scrollToId: 'msg-list-tail-anchor',
-        genieSending: true,
-        ...(queryText ? { inputValue: '', inputCanSend: false } : {}),
-      })
-      this._hubPersistTurns()
-    }
-
-    if (!aiMsgKey || !withAiPlaceholder.some((m) => m.role === 'ai' && m.msgKey === aiMsgKey)) {
-      const ensured = ensureAiMessageAfterUser(
-        withAiPlaceholder,
-        userMsg.msgKey,
-        (existing) => resetAiReplyPlaceholder(existing, IMAGE_PRE_UPLOAD, {
-          showImageSseLoading: false,
-        }),
-      )
-      withAiPlaceholder = ensured.messages
-      aiMsgKey = ensured.aiMsgKey
-    }
-
-    const userKey = userMsg.msgKey as string
-    let uploadedPhotoUrl = ''
-    const markUserImageFailed = () => {
-      this._setMessages(mapPatchUserByKey(
-        this._hubWorkingMessages(),
-        userKey,
-        (m) => ({ ...m, sendStatus: 'failed' as const, imageProcess: 'failed' as const }),
-        { genieSending: false },
-      ))
-    }
-    const clearUserImageAfterSse = () => {
-      this._setMessages(mapPatchUserByKey(
-        this._hubWorkingMessages(),
-        userKey,
-        (m) => {
-          const o: ChatMessage = { ...m, imageProcess: 'sent' }
-          delete o.sendStatus
-          return o
-        },
-        { genieSending: this.data.genieSending },
-      ))
-    }
-
-    const stream = createAiProtocolStream({
-      initialMessages: withAiPlaceholder as AiProtocolStreamMessage[],
-      firstAiMsgKey: aiMsgKey,
-      onChange: (next) => {
-        const display = next.map((m) => {
-          if (m.msgKey === userKey && uploadedPhotoUrl) {
-            const current = this._hubWorkingMessages().find((item) => item.msgKey === userKey)
-            return { ...m, ...current, imageUrl: uploadedPhotoUrl }
-          }
-          if (m.role === 'ai' && !String(m.content || '').trim()) {
-            return {
-              ...m,
-              content: '…',
-              showImageSseLoading: false,
-            }
-          }
-          return m
-        }) as ChatMessage[]
-        this._setMessages(this._withServerHubCards(display), {
-          genieSending: this.data.genieSending,
-          scrollToId: this.data.fromHub ? 'msg-list-tail-anchor' : '',
-        })
-      },
-    })
-    this._activeAiStream = stream
-
-    const GENERIC_BUBBLE = '发送失败，请重试'
-    const UPLOAD_FAIL_TOAST = '图片上传失败，请稍后再试'
-
-    const setAiBubble = (text: string) => {
-      this._setMessages(this._hubWorkingMessages().map((m) =>
-        m.msgKey === aiMsgKey
-          ? { ...m, content: text, showImageSseLoading: false }
-          : m,
-      ) as ChatMessage[])
-    }
-
-    const patchAiImageUi = (patch: Partial<ChatMessage>) => {
-      this._setMessages(this._hubWorkingMessages().map((m) =>
-        m.msgKey === aiMsgKey ? { ...m, ...patch } : m,
-      ) as ChatMessage[])
-    }
-
-    try {
-      const sessionId = await this.ensureGenieSessionId()
-      if (this._manualStopSending) return
-      if (!sessionId) {
-        wx.showToast({ title: '无法创建或获取会话', icon: 'none' })
-        markUserImageFailed()
-        setAiBubble(GENERIC_BUBBLE)
-        return
-      }
-
-      const cachedRemoteUrl =
-        opt?.retryUserMsgKey &&
-        userMsg.remoteImageUrl &&
-        /^https?:\/\//i.test(userMsg.remoteImageUrl)
-          ? userMsg.remoteImageUrl
-          : (/^https?:\/\//i.test(fileToUpload) && !/^http:\/\/tmp\//i.test(fileToUpload) && !/^https?:\/\/usr\//i.test(fileToUpload)
-            ? fileToUpload
-            : '')
-      let remoteImageUrl = cachedRemoteUrl
-      let uploadedAssetId = userMsg.mediaAssetId
-      if (!remoteImageUrl) {
-        let uploadRes: ApiResponse<ChatImageUploadRespVO>
-        try {
-          uploadRes = await ChatApi.uploadImage({ filePath: fileToUpload, sessionId })
-        } catch (uploadErr) {
-          console.error('[chat-detail] uploadImage 异常（多为 HTTP 非 2xx 或 HTML 响应）', uploadErr)
-          const hint =
-            uploadErr instanceof Error && /未登录/.test(uploadErr.message)
-              ? uploadErr.message
-              : UPLOAD_FAIL_TOAST
-          wx.showToast({ title: hint, icon: 'none' })
-          markUserImageFailed()
-          setAiBubble(GENERIC_BUBBLE)
-          return
-        }
-
-        remoteImageUrl = pickUploadedImageUrl(uploadRes.data)
-        uploadedAssetId = uploadRes.data?.fileId || uploadedAssetId
-        if (this._manualStopSending) return
-        console.log('[chat-detail] uploadImage 响应摘要', {
-          code: uploadRes.code,
-          msg: uploadRes.msg,
-          hasData: !!uploadRes.data,
-          remoteImageUrlLength: remoteImageUrl.length,
-          remoteImageUrlPreview: remoteImageUrl ? `${remoteImageUrl.slice(0, 120)}${remoteImageUrl.length > 120 ? '…' : ''}` : '(empty)',
-        })
-        if (uploadRes.code !== 0 || !remoteImageUrl) {
-          wx.showToast({ title: UPLOAD_FAIL_TOAST, icon: 'none' })
-          markUserImageFailed()
-          setAiBubble(GENERIC_BUBBLE)
-          return
-        }
-      }
-
-      const sendPayload: ChatAgentMessageSendReqVO = {
-        sessionId,
-        messageType: 'image',
-        content: queryText,
-        mediaAssetId: uploadedAssetId,
-        imageUrl: remoteImageUrl,
-        idempotencyKey: `client_img_${userKey}`,
-      }
-      const hasLocalPreview =
-        !/^https?:\/\//i.test(fileToUpload) ||
-        /^http:\/\/tmp\//i.test(fileToUpload) ||
-        /^https?:\/\/usr\//i.test(fileToUpload)
-      uploadedPhotoUrl = hasLocalPreview ? fileToUpload : remoteImageUrl
-      this._setMessages(this._hubWorkingMessages().map((message) => message.msgKey === userKey
-        ? {
-            ...message,
-            imageUrl: uploadedPhotoUrl,
-            remoteImageUrl,
-            mediaAssetId: uploadedAssetId,
-            imageProcess: 'recognizing' as const,
-          }
-        : message))
-      assertSafeImageSendPayload(sendPayload, hasLocalPreview ? fileToUpload : '')
-      logSendMessageStreamPayload(sendPayload, '图片多模态')
-
-      patchAiImageUi({
-        content: IMAGE_SSE_BRIDGE,
-        showImageSseLoading: true,
-      })
-      this.setData({
-        geniePreparingRequest: false,
-        genieAwaitingFirstVisibleToken: true,
-      })
-
-      const delay = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
-
-      for (let attempt = 1; attempt <= MAX_IMAGE_SSE_ATTEMPTS; attempt++) {
-        let receivedChunk = false
-        let sseFirstData = true
-        try {
-          await ChatApi.sendMessageStream(sendPayload, {
-            onCard: (raw) => {
-              const card = mapServerFunctionCard(raw)
-              if (card) {
-                receivedChunk = true
-                this._setMessages(this._hubWorkingMessages().map((message) => message.msgKey === userKey
-                  ? { ...message, photoTaskId: card.taskId || message.photoTaskId,
-                    photoDecisionId: card.cardKind === 'decision' ? card.cardId : message.photoDecisionId }
-                  : message))
-              }
-              this._applyServerFunctionCard(raw)
-            },
-            onFirstChunk: () => {
-              this.setData({
-                geniePreparingRequest: false,
-                genieAwaitingFirstVisibleToken: true,
-              })
-            },
-            onData: (chunk: string) => {
-              receivedChunk = true
-              if (sseFirstData) {
-                sseFirstData = false
-                this.setData({
-                  geniePreparingRequest: false,
-                  genieAwaitingFirstVisibleToken: false,
-                })
-                clearUserImageAfterSse()
-                patchAiImageUi({ showImageSseLoading: false })
-              }
-              stream.feed(chunk)
-            },
-            onTask: (task) => {
-              this._activeSseTask = task
-            },
-            onDone: () => {
-              stream.flush()
-              clearUserImageAfterSse()
-              if (sseFirstData && receivedChunk) {
-                this._setMessages(this._hubWorkingMessages().filter((message) => message.msgKey !== aiMsgKey))
-              }
-              writeGenieMessagesCache(this._hubWorkingMessages())
-            },
-            onError: (err) => {
-              if (this._manualStopSending) return
-              console.error('[chat-detail] 图片消息 SSE onError', err)
-            },
-          })
-          break
-        } catch (sendErr) {
-          console.error('[chat-detail] sendMessageStream 异常', sendErr, 'attempt', attempt)
-          if (receivedChunk) {
-            clearUserImageAfterSse()
-            if (sseFirstData) {
-              this._setMessages(this._hubWorkingMessages().filter((message) => message.msgKey !== aiMsgKey))
-            }
-            this._requestGenerationProgressSync()
-            break
-          }
-          const canRetry = attempt < MAX_IMAGE_SSE_ATTEMPTS && !receivedChunk
-          if (canRetry) {
-            stream.reset()
-            patchAiImageUi({
-              content: IMAGE_SSE_BRIDGE,
-              showImageSseLoading: true,
-            })
-            wx.showToast({
-              title: '连接不稳定，正在自动重试…',
-              icon: 'none',
-              duration: 2000,
-            })
-            await delay(1800)
-            continue
-          }
-          wx.showToast({
-            title: '分析中断，请检查网络或稍后重试',
-            icon: 'none',
-          })
-          markUserImageFailed()
-          setAiBubble(GENERIC_BUBBLE)
-          return
-        }
-      }
-    } catch (e) {
-      if (this._manualStopSending) return
-      console.error('[chat-detail] applySkinAnalysisFromImage', e)
-      markUserImageFailed()
-      stream.destroy()  // 异常时立即停止打字机
-      wx.showToast({ title: '发送失败，请稍后重试', icon: 'none' })
-      setAiBubble(GENERIC_BUBBLE)
-    } finally {
-      this._activeSseTask = null
-      this._activeAiStream = null
-      this._manualStopSending = false
-      this._setMessages(this._hubWorkingMessages(), {
-        genieSending: false,
-        geniePreparingRequest: false,
-        genieAwaitingFirstVisibleToken: false,
-        inputCanSend: this.computeInputCanSend(this.data.inputValue),
-      }, () => {
-        this._flushRealtimeMessageSync()
-      })
-      writeGenieMessagesCache(this._hubWorkingMessages())
-    }
+    return applySkinAnalysisFromImage(this, tempImagePath, queryTextOverride, opt)
   },
 
   onMore() {
@@ -5816,11 +2963,8 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
   },
 
   handleAddImage() {
-    if (this.data.type === 'genie' && this.data.genieSending) {
-      wx.showToast({ title: '魔镜正在思考，请稍候', icon: 'none' })
-      return
-    }
-    if (this.data.genieSending || this.data.genieChatNeedLogin) return
+    if (this.data.genieChatNeedLogin) return
+    this._choosingMedia = true
     wx.chooseMedia({
       count: 1,
       mediaType: ['image'],
@@ -5841,6 +2985,11 @@ export function createChatDetailPage(kind: ChatDetailPageKind = 'stack') {
         const msg = String((err as { errMsg?: string })?.errMsg || '')
         if (/cancel|取消/i.test(msg)) return
         wx.showToast({ title: '无法选择图片', icon: 'none' })
+      },
+      complete: () => {
+        setTimeout(() => {
+          this._choosingMedia = false
+        }, 400)
       },
     })
   },

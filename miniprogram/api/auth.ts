@@ -7,6 +7,11 @@
  */
 
 import request, { type ApiResponse, type RequestCustom } from '../utils/request'
+import {
+  asRecord,
+  optionalTrimmedString as stringValue,
+  unwrapHotGoResult,
+} from '../utils/type-guards'
 
 export interface AppAuthLoginRespData {
   userId: number
@@ -47,24 +52,6 @@ export interface MojingAuthSendVerificationCodeRespData {
   target?: string
   scene?: string
   expiresAt?: string
-}
-
-type AnyRecord = Record<string, unknown>
-
-function asRecord(value: unknown): AnyRecord {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? value as AnyRecord
-    : {}
-}
-
-function unwrapHotGoResult(value: unknown): AnyRecord {
-  const root = asRecord(value)
-  const result = asRecord(root.result)
-  return Object.keys(result).length > 0 ? result : root
-}
-
-function stringValue(value: unknown): string | undefined {
-  return typeof value === 'string' && value.trim() ? value.trim() : undefined
 }
 
 function normalizeMojingAuthLoginResponse(
@@ -113,7 +100,7 @@ function normalizeSendVerificationResponse(
 export const MojingAuth = {
   /** POST /mojing/auth/logout */
   logout() {
-    return request<unknown>({
+    return request<Record<string, unknown>>({
       url: '/mojing/auth/logout',
       method: 'POST',
       data: {},
@@ -128,7 +115,7 @@ export const MojingAuth = {
 
   /** POST /mojing/auth/refresh */
   refreshToken(refreshTokenValue: string) {
-    return request<unknown>({
+    return request<Record<string, unknown>>({
       url: '/mojing/auth/refresh',
       method: 'POST',
       data: { refresh_token: refreshTokenValue },
@@ -142,7 +129,7 @@ export const MojingAuth = {
 
   /** POST /mojing/user/mobile */
   rebindMobile(phone: string, code: string) {
-    return request<unknown>({
+    return request<Record<string, unknown>>({
       url: '/mojing/user/mobile',
       method: 'POST',
       data: { phone, code },
@@ -157,7 +144,7 @@ export const MojingAuth = {
 
   /** POST /mojing/auth/verification-codes/send */
   sendVerificationCode(mobile: string, scene = 'login', customOverrides?: Partial<RequestCustom>) {
-    return request<unknown>({
+    return request<Record<string, unknown>>({
       url: '/mojing/auth/verification-codes/send',
       method: 'POST',
       data: {
@@ -179,7 +166,7 @@ export const MojingAuth = {
    * @param customOverrides 页面自行 showLoading/toast 时可传 { showLoading: false, showError: false, showSuccess: false }
    */
   loginBySms(data: MojingAuthLoginBySmsReq, customOverrides?: Partial<RequestCustom>) {
-    return request<unknown>({
+    return request<Record<string, unknown>>({
       url: '/mojing/auth/phone-code-login',
       method: 'POST',
       data: {
@@ -207,7 +194,7 @@ export const MojingAuth = {
     data: MojingAuthWeixinMiniAppLoginReq,
     customOverrides?: Partial<RequestCustom>,
   ) {
-    return request<unknown>({
+    return request<Record<string, unknown>>({
       url: '/mojing/auth/wechat-miniprogram-login',
       method: 'POST',
       data: {

@@ -111,6 +111,17 @@
       <image class="profile-report__chev" src="{{chevronSrc}}" mode="aspectFit" />
     </view>
 
+    <view class="profile-report profile-personal-docs" bindtap="openPersonalDocsSheet" hover-class="profile-report--hover">
+      <view class="profile-report__icon">
+        <image class="profile-report__icon-img" src="{{reportImageSrc}}" mode="aspectFit" />
+      </view>
+      <view class="profile-report__text">
+        <text class="profile-report__title">个人皮肤档案</text>
+        <text class="profile-report__sub">{{personalDocsCount > 0 ? '已收录 ' + personalDocsCount + ' 份面部报告与过敏/检测单' : '上传过敏原报告、VISIA检测单或查看历史档案'}}</text>
+      </view>
+      <image class="profile-report__chev" src="{{chevronSrc}}" mode="aspectFit" />
+    </view>
+
     <view class="profile-section-head profile-section-head--service">
       <text class="profile-section-head__title">服务设置</text>
     </view>
@@ -212,6 +223,44 @@
       </view>
       <view class="logout-modal__confirm" bindtap="onLogoutModalConfirm">
         <text class="logout-modal__confirm-text">确认退出</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 个人皮肤档案（RAG知识库上传与管理）弹窗 -->
+  <view wx:if="{{showPersonalDocsModal}}" class="contact-modal-root">
+    <view
+      class="contact-modal-mask"
+      catchtouchmove="preventContactModalScroll"
+      bindtap="closePersonalDocsSheet"
+    />
+    <view class="contact-modal-sheet personal-docs-sheet">
+      <text class="contact-modal__title">个人皮肤档案库</text>
+      <text class="contact-modal__sub">面部检测与深度报告会自动归档入库；您也可以上传面部斑贴过敏单、VISIA检测报告或护肤品成分图（PDF/DOCX/MD/JPG/PNG）。</text>
+      <view class="personal-docs__actions">
+        <view class="contact-modal__btn contact-modal__btn--primary" bindtap="onUploadPersonalDocFile">
+          <text class="contact-modal__btn-text contact-modal__btn-text--primary">{{personalDocsUploading ? '正在上传解析...' : '上传文档'}}</text>
+        </view>
+        <view class="contact-modal__btn contact-modal__btn--ghost" bindtap="onUploadPersonalDocImage">
+          <text class="contact-modal__btn-text">上传报告图片</text>
+        </view>
+      </view>
+      <scroll-view scroll-y class="personal-docs__list">
+        <view wx:if="{{personalDocsLoading}}" class="personal-docs__empty">正在加载档案列表...</view>
+        <view wx:elif="{{personalDocsError}}" class="personal-docs__empty" bindtap="refreshPersonalDocs">{{personalDocsError}}（点击重试）</view>
+        <view wx:elif="{{personalDocsList.length === 0}}" class="personal-docs__empty">暂无个人皮肤档案，点击上方按钮即可上传</view>
+        <view wx:for="{{personalDocsList}}" wx:key="doc_id" class="personal-docs__item">
+          <view class="personal-docs__item-main">
+            <text class="personal-docs__item-name">{{item.doc_name}}</text>
+            <text class="personal-docs__item-meta">{{item.sourceLabel}} · {{item.chunk_count}} 个知识切片</text>
+          </view>
+          <view class="personal-docs__item-del" catchtap="onDeletePersonalDoc" data-doc-id="{{item.doc_id}}" data-doc-name="{{item.doc_name}}">
+            <text class="personal-docs__item-del-text">删除</text>
+          </view>
+        </view>
+      </scroll-view>
+      <view class="contact-modal__btn contact-modal__btn--ghost personal-docs__close" bindtap="closePersonalDocsSheet">
+        <text class="contact-modal__btn-text">关闭</text>
       </view>
     </view>
   </view>

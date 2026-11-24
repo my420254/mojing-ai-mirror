@@ -47,3 +47,46 @@ test('只有追踪元数据时不把报告误判为有展示结果', () => {
     },
   }), false)
 })
+
+test('deepreport 服务在业务 code !== 0 时显式 reject，防止伪成功提示', async () => {
+  const Module = require('node:module')
+  const fs = require('node:fs')
+  const ts = require('typescript')
+  const originalTs = Module._extensions['.ts']
+  Module._extensions['.ts'] = function (mod, filename) {
+    const out = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true },
+      fileName: filename,
+    }).outputText
+    mod._compile(out, filename)
+  }
+  const reqPath = require.resolve('../miniprogram/utils/request.ts')
+  const origCache = require.cache[reqPath]
+  require.cache[reqPath] = {
+    id: reqPath,
+    filename: reqPath,
+    loaded: true,
+    exports: {
+      __esModule: true,
+      default: async () => ({ code: 50, msg: 'REPORT_REGENERATE_FAILED', data: null }),
+    },
+  }
+  const apiPath = require.resolve('../miniprogram/api/deep-report.ts')
+  delete require.cache[apiPath]
+  try {
+    const { DeepReportService } = require(apiPath)
+    await assert.rejects(
+      () => DeepReportService.getReport('rep-1'),
+      (err) => err instanceof Error && err.message.includes('REPORT_REGENERATE_FAILED') && err.code === 50,
+    )
+    await assert.rejects(
+      () => DeepReportService.getReportList(10),
+      /REPORT_REGENERATE_FAILED/,
+    )
+  } finally {
+    Module._extensions['.ts'] = originalTs
+    delete require.cache[apiPath]
+    if (origCache) require.cache[reqPath] = origCache
+    else delete require.cache[reqPath]
+  }
+})

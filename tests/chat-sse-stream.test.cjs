@@ -246,3 +246,32 @@ test('SSE handles CRLF frames, keepalive comments, split UTF-8 multi-byte emoji 
   delete global.wx
 })
 
+test('sse-stream rejects when onChunkReceived delivers non-ArrayBuffer chunk', async () => {
+  const api = loadChatApi({ baseUrl: 'http://mock.local', accessToken: 'tok-1' })
+  global.wx = {
+    request(options) {
+      const task = {
+        abort() {},
+        onChunkReceived(cb) {
+          this._cb = cb
+        },
+      }
+      queueMicrotask(() => {
+        task._cb({ data: 'not-an-arraybuffer' })
+      })
+      return task
+    },
+  }
+  try {
+    await assert.rejects(
+      () => api.ChatApi.sendMessageStream(
+        { sessionId: 's1', messageType: 'text', content: 'hi', userLocation: null },
+        { onData: () => {} },
+      ),
+      /SSE 响应分片不是有效的 ArrayBuffer/,
+    )
+  } finally {
+    delete global.wx
+  }
+})
+

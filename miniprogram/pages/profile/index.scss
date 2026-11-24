@@ -646,3 +646,100 @@
   color: #1f1b1e;
   line-height: 42rpx;
 }
+
+.profile-personal-docs {
+  margin-top: 22rpx;
+}
+
+.personal-docs-sheet {
+  max-height: 78vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.personal-docs__actions {
+  display: flex;
+  gap: 18rpx;
+  margin-top: 24rpx;
+}
+
+.personal-docs__actions .contact-modal__btn {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  margin-top: 0;
+  height: 84rpx;
+  padding: 0 20rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
+.personal-docs__actions .contact-modal__btn-text {
+  white-space: nowrap;
+  text-align: center;
+  font-size: 28rpx;
+  line-height: 1;
+}
+
+.personal-docs__list {
+  margin-top: 24rpx;
+  max-height: 420rpx;
+  border-top: 1rpx solid #f1e6ec;
+  padding-top: 12rpx;
+}
+
+.personal-docs__empty {
+  padding: 40rpx 16rpx;
+  text-align: center;
+  color: #9f8e94;
+  font-size: 24rpx;
+}
+
+.personal-docs__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18rpx 12rpx;
+  border-bottom: 1rpx solid #f6eef2;
+}
+
+.personal-docs__item-main {
+  flex: 1;
+  min-width: 0;
+  padding-right: 16rpx;
+}
+
+.personal-docs__item-name {
+  display: block;
+  font-size: 26rpx;
+  font-weight: 500;
+  color: #2f2a2c;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.personal-docs__item-meta {
+  display: block;
+  margin-top: 6rpx;
+  font-size: 22rpx;
+  color: #9f8e94;
+}
+
+.personal-docs__item-del {
+  padding: 8rpx 20rpx;
+  border-radius: 999rpx;
+  background: #fdf2f6;
+}
+
+.personal-docs__item-del-text {
+  font-size: 22rpx;
+  color: #c46885;
+}
+
+.personal-docs__close {
+  margin-top: 24rpx;
+  width: 100%;
+}

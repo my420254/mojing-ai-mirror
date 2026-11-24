@@ -1,6 +1,9 @@
 import request, { type ApiResponse, type RequestCustom } from '../utils/request'
-
-type AnyRecord = Record<string, unknown>
+import {
+  looseBooleanValue as booleanValue,
+  trimmedString as stringValue,
+  unwrapHotGoResult as unwrapResult,
+} from '../utils/type-guards'
 
 export interface PairingSessionData {
   pairingSessionId: string
@@ -28,27 +31,6 @@ export interface DeviceBindData {
   bound: boolean
   isPrimary: boolean
   boundAt: string
-}
-
-function asRecord(value: unknown): AnyRecord {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? value as AnyRecord
-    : {}
-}
-
-function stringValue(value: unknown): string {
-  if (value === undefined || value === null) return ''
-  return String(value).trim()
-}
-
-function booleanValue(value: unknown): boolean {
-  return value === true || value === 1 || value === '1' || value === 'true'
-}
-
-function unwrapResult(value: unknown): AnyRecord {
-  const root = asRecord(value)
-  const result = asRecord(root.result)
-  return Object.keys(result).length > 0 ? result : root
 }
 
 function normalizePairingSession(resp: ApiResponse<unknown>): ApiResponse<PairingSessionData> {
@@ -109,7 +91,7 @@ export const PairingApi = {
         ...(input.operationType ? { operation_type: input.operationType } : {}),
         ...(input.deviceId ? { device_id: input.deviceId } : {}),
       }
-    return request<unknown>({
+    return request<Record<string, unknown>>({
       url: '/mojing/device-pairing/sessions',
       method: 'POST',
       data: payload,
@@ -118,7 +100,7 @@ export const PairingApi = {
   },
 
   get(sessionId: string, custom?: Partial<RequestCustom>) {
-    return request<unknown>({
+    return request<Record<string, unknown>>({
       url: `/mojing/device-pairing/sessions/${encodeURIComponent(sessionId)}`,
       method: 'GET',
       custom: { ...quietCustom, ...custom },
@@ -126,7 +108,7 @@ export const PairingApi = {
   },
 
   confirmWifiSent(sessionId: string, custom?: Partial<RequestCustom>) {
-    return request<unknown>({
+    return request<Record<string, unknown>>({
       url: `/mojing/device-pairing/sessions/${encodeURIComponent(sessionId)}/wifi-sent`,
       method: 'POST',
       data: {},
@@ -135,7 +117,7 @@ export const PairingApi = {
   },
 
   cancel(sessionId: string, custom?: Partial<RequestCustom>) {
-    return request<unknown>({
+    return request<Record<string, unknown>>({
       url: `/mojing/device-pairing/sessions/${encodeURIComponent(sessionId)}/cancel`,
       method: 'POST',
       data: {},
@@ -144,7 +126,7 @@ export const PairingApi = {
   },
 
   bindDevice(deviceId: string, alias = '', custom?: Partial<RequestCustom>) {
-    return request<unknown>({
+    return request<Record<string, unknown>>({
       url: `/mojing/devices/${encodeURIComponent(deviceId)}/bind`,
       method: 'POST',
       data: alias ? { alias } : {},

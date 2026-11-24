@@ -199,7 +199,7 @@ export function photoEntryImageForOpen(requested: string): string {
 export function photoEntryResumeUrl(): string | null {
   const session = getPhotoEntrySession()
   if (!session) return null
-  if (session.productId && /^[1-9][0-9]*$/.test(session.productId)) {
+  if (session.productId && /^[A-Za-z0-9_-]+$/.test(session.productId) && session.productId !== '0') {
     return `/pages/skincare-cabinet/product-entry/index?id=${session.productId}&from=photo`
   }
   if (session.image) {

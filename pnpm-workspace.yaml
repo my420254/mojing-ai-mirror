@@ -1,4 +1,0 @@
-allowBuilds:
-  '@parcel/watcher': true
-  es5-ext: true
-  weapp-tailwindcss: true

@@ -17,6 +17,3 @@ export const ONBOARD_HERO_COMPOSITE = '/assets/images/onboard-hero-composite.png
  * 扫码失败 / 配网失败 / 设备连接失败 / 退出登录确认弹窗 / 设备详情加载失败等共用；请保持包内静态文件，勿用 figma.com/api/mcp/asset 远程地址。
  */
 export const FLOW_FAILURE_GENIE_ILLUSTRATION = '/assets/images/flow_failure_genie.png'
-
-/** @deprecated 使用 `DEVICE_DETAIL_MIRROR_HERO`（见 `constants/ui-assets.ts`） */
-export { DEVICE_DETAIL_MIRROR_HERO as FIGMA_DEVICE_MIRROR_HERO } from './ui-assets'

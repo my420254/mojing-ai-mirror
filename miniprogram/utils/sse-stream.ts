@@ -251,14 +251,25 @@ export function executeWxSseRequest(options: WxSseStreamOptions): Promise<void> 
         })
 
         options.onTask?.(task)
+        if (typeof task?.onChunkReceived !== 'function') {
+          rejectWithError(new Error('当前运行环境不支持 SSE 分片监听'))
+          return
+        }
         task.onChunkReceived((res) => {
-          const rawData = res.data as ArrayBuffer
-          receivedChunkData = true
-          notifyFirstChunk()
-          options.onChunkBytes?.(rawData.byteLength)
-          const chunk = utf8.decode(rawData, false)
-          captureNonSseText(chunk)
-          parser.feed(chunk)
+          try {
+            const rawData = res?.data
+            if (!(rawData instanceof ArrayBuffer)) {
+              throw new Error('SSE 响应分片不是有效的 ArrayBuffer')
+            }
+            receivedChunkData = true
+            notifyFirstChunk()
+            options.onChunkBytes?.(rawData.byteLength)
+            const chunk = utf8.decode(rawData, false)
+            captureNonSseText(chunk)
+            parser.feed(chunk)
+          } catch (err) {
+            rejectWithError(err)
+          }
         })
       } catch (err) {
         rejectWithError(err)

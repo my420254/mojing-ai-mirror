@@ -152,3 +152,56 @@ test('非 Android 环境保持直接连接 TCP', async () => {
 
   assert.deepEqual(events, ['connect:192.168.10.1:9999'])
 })
+
+test('setWifi 对外发日志中的 psk 与 pairing_token 深度脱敏，断连时立即 reject 挂起指令', async () => {
+  let closeHandler = () => {}
+  const loggedLines = []
+  const origLog = console.log
+  console.log = (...args) => loggedLines.push(args.map(String).join(' '))
+
+  try {
+    let connectHandler = () => {}
+    let messageHandler = () => {}
+    const written = []
+    const socket = {
+      onConnect(cb) { connectHandler = cb },
+      onBindWifi() {},
+      onMessage(cb) { messageHandler = cb },
+      onError() {},
+      onClose(cb) { closeHandler = cb },
+      bindWifi() {},
+      connect() { setImmediate(connectHandler) },
+      close() {},
+      write(buf) {
+        written.push(Buffer.from(buf).toString('utf8'))
+      },
+    }
+    const client = loadTcpClient({
+      getSystemInfoSync: () => ({ platform: 'ios' }),
+      createTCPSocket: () => socket,
+    })
+
+    await client.connect('192.168.10.1', 9999)
+
+    // 发送带敏感密码和令牌的配网指令，并由断连触发快速失败
+    const setWifiPromise = client.setWifi('HomeWiFi', 'SuperSecretPsk123', 'ps-1', 'secret-token-xyz')
+    await new Promise((r) => setImmediate(r))
+
+    assert.equal(written.length, 1)
+    assert.match(written[0], /SuperSecretPsk123/)
+    assert.match(written[0], /secret-token-xyz/)
+    const payloadLog = loggedLines.find((line) => line.includes('发送指令: set_wifi')) || ''
+    assert.ok(payloadLog.length > 0, 'expected sendCommand log line')
+    assert.ok(!payloadLog.includes('SuperSecretPsk123'), 'plaintext WiFi password leaked into logs')
+    assert.ok(!payloadLog.includes('secret-token-xyz'), 'plaintext pairing_token leaked into logs')
+    assert.match(payloadLog, /\*\*\*REDACTED\*\*\*/)
+
+    // 截断的不完整多字节 UTF-8 尾部不应抛出 RangeError 或产生 NaN
+    messageHandler({ message: new Uint8Array([0x7b, 0xE4, 0xB8]).buffer })
+
+    closeHandler()
+    await assert.rejects(setWifiPromise, /TCP 连接已关闭/)
+  } finally {
+    console.log = origLog
+  }
+})

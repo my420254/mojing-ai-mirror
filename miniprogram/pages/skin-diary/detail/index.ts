@@ -108,15 +108,13 @@ function toInsights(record: HistoryListItem): DetailInsight[] {
     title: chip.isNew ? `${chip.label}是本次新增关注` : `${chip.label}需要继续关注`,
     description: hasText(chip.analysis) ? chip.analysis : chipSuggestion(chip),
   }))
-  const fallback: DetailInsight[] = [
-    { order: '01', title: '整体状态已为你整理', description: record.summary || '本次检测结果已同步到肌肤日记。' },
-    { order: '02', title: '护理建议会随检测更新', description: '后续可结合每天的肌肤状态，持续观察变化。' },
-    { order: '03', title: '今晚宜保持温和护理', description: '避免同时叠加过多新品，让皮肤有稳定恢复的空间。' },
-  ]
-  return [...chipInsights, ...fallback].slice(0, 3).map((item, index) => ({
-    ...item,
-    order: `0${index + 1}`,
-  }))
+  if (chipInsights.length > 0) {
+    return chipInsights
+  }
+  if (hasText(record.summary)) {
+    return [{ order: '01', title: '本次记录摘要', description: record.summary }]
+  }
+  return []
 }
 
 function toIssues(chips: ChipVO[]): DetailIssue[] {

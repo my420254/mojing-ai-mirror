@@ -20,12 +20,12 @@ function load(tasks, code = 0) {
 }
 
 test('onboarding queries successful detections, not diaries', async () => {
-  const s = load([{ task_id: '1', task_type: 'analyze_skin', status: 'completed' }])
+  const s = load([{ task_id: '1', task_type: 'image_analysis', status: 'completed' }])
   assert.equal((await s.api.hasCompletedSkinAnalysis()).data, true)
-  assert.deepEqual(s.request().params, { limit: 1, task_type: 'analyze_skin', status: 'completed' })
+  assert.deepEqual(s.request().params, { limit: 1, task_type: 'image_analysis', status: 'completed' })
 })
 test('failed detections and completed diaries do not count', async () => {
-  const s = load([{ task_id: '1', task_type: 'analyze_skin', status: 'failed' },
+  const s = load([{ task_id: '1', task_type: 'image_analysis', status: 'failed' },
     { task_id: '2', task_type: 'skin_diary', status: 'completed' }])
   assert.equal((await s.api.hasCompletedSkinAnalysis()).data, false)
 })

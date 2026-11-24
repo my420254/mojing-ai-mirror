@@ -29,7 +29,14 @@
     "pages/skin-diary/calendar/index",
     "pages/skin-diary/detail/index",
     "pages/skin-diary/task/index",
-    "pages/skin-diary/index"
+    "pages/skin-diary/index",
+    "package-scan/pages/scan/index",
+    "package-profile/pages/settings/index",
+    "package-profile/pages/nickname-edit/index",
+    "package-profile/pages/phone-rebind/index",
+    "package-report/pages/deep-report/index",
+    "package-report/pages/deep-report-overview/index",
+    "package-report/pages/deep-report-history/index"
   ],
   "tabBar": {
     "custom": true,
@@ -55,27 +62,5 @@
     "navigationStyle": "custom"
   },
   "style": "v2",
-  "lazyCodeLoading": "requiredComponents",
-  "sitemapLocation": "sitemap.json",
-  "subpackages": [
-    {
-      "root": "package-scan",
-      "name": "scan",
-      "pages": ["pages/scan/index"]
-    },
-    {
-      "root": "package-profile",
-      "name": "profile",
-      "pages": ["pages/settings/index", "pages/nickname-edit/index", "pages/phone-rebind/index"]
-    },
-    {
-      "root": "package-report",
-      "name": "report",
-      "pages": [
-        "pages/deep-report/index",
-        "pages/deep-report-overview/index",
-        "pages/deep-report-history/index"
-      ]
-    }
-  ]
+  "sitemapLocation": "sitemap.json"
 }

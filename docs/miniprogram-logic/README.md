@@ -1,26 +1,14 @@
-# 小程序业务逻辑文档（配网 / 设备绑定等）
+# 小程序业务逻辑文档（配网 / TCP 通信 / 设备绑定）
 
-本目录存放**与 UI 还原无关、偏运行时逻辑**的说明与结论：旧版实现对照、协议与流程、待产品确认项等。  
-**手写、长期有效**；与 `docs/ux/<feature-slug>/`（按 Figma 拆的 UX 模块）分工如下：
+本目录记录微信小程序与魔镜硬件、`mojing-backend` 之间的核心配网与绑定实现映射。
 
-| 目录 | 侧重 |
-|------|------|
-| **`docs/ux/…`** | 页面结构、文案、状态、Figma node-id、视觉还原 |
-| **`docs/miniprogram-logic/`**（本目录） | 旧版 uni-app 逻辑如何迁移、TCP/扫码/配网顺序、接口与待确认问题 |
+## 配网与绑定核心源码索引
 
-## 入口 Prompt
+| 阶段 | 源码位置 | 职责 |
+| :--- | :--- | :--- |
+| 1. 创建配网会话 & 连魔镜热点 | `miniprogram/pages/bind-mirror/index.ts` | 调用 `PairingApi.createSession()` 获取 `sessionId` + `pairingToken`，连接设备热点 `MoJing_*`（TCP `192.168.10.1:9999`） |
+| 2. 局域网 Wi-Fi 下发 | `miniprogram/pages/wifi-setup/index.ts` + `miniprogram/utils/tcp-client.ts` | Android 端强制先调用 `tcp.bindWifi({ BSSID })` 再建连；下发 `set_wifi`（携带 `ssid`、`psk`、`pairing_session_id`、`pairing_token`），日志严格递归脱敏；断连时立即 reject 挂起指令；成功后调用 `PairingApi.confirmWifiSent()` |
+| 3. 激活轮询与账号绑定 | `miniprogram/pages/bind-result/index.ts` | 通过 `PairingApi.get(sessionId)` 轮询激活态；确认 `session.activatedAt` 就绪后调用 `PairingApi.bindDevice(session.deviceId)`，仅在完整 `session.status === 'success'` 且具备 `wifiSentAt` 时判成功 |
+| 4. Pairing HTTP API | `miniprogram/api/pairing.ts` | 封装 `/mojing/device-pairing/sessions`、`/wifi-sent`、`/cancel` 及 `/mojing/devices/{deviceId}/bind` |
 
-- **Wi-Fi 配网 / 设备绑定逻辑实现**（给 Opus 4.6 等强模型整段发送）：[`../prompts/wifi-provisioning-bind-logic.md`](../prompts/wifi-provisioning-bind-logic.md)
-
-实现前请同时遵守：
-
-- [`../weapp-tailwind.md`](../weapp-tailwind.md) — 源码 `miniprogram/`，运行 `dist/`，`npm run dev`
-- [`../README.md`](../README.md) — 仓库文档总索引
-
-## 本目录已有文件
-
-| 文件 | 说明 |
-|------|------|
-| [**`old-uniapp-bind-flow.md`**](old-uniapp-bind-flow.md) | 旧版 `mojing-uniapp` 设备绑定/配网/扫码/TCP 流程摘要，供迁移参考 |
-
-可追加：`tcp-protocol-notes.md`（与硬件约定）等。**不要**把大段 UX 重复抄到这里，应链回 `docs/ux/novice-phase/modules/M02-device-binding.md`。
+相关配置与构建约束见 [`../weapp-tailwind.md`](../weapp-tailwind.md) 与 [`../README.md`](../README.md)。

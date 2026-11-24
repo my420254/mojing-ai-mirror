@@ -128,16 +128,13 @@ Component({
         return Object.assign({
           currentImageIndex: 0,
           isAiDetailExpanded: false,
-          activeMedicineTab: 'western',
           isMedicineDetailExpanded: false,
-          activeFormulaTab: 'western',
         }, s, {
           id: s.name || s.signalCode || '',
           type: self._mapCauseType(s.type),
           references: self._normalizeReferences(s.references),
           formula: {
             western: enrichSteps(formula.western),
-            tcm: enrichSteps(formula.tcm),
           },
         })
       })
@@ -200,16 +197,6 @@ Component({
         update.hasVisibleSignals = this.data.viewSignals.some(function(s) { return s.type === tabKey })
       }
       this.setData(update)
-    },
-
-    handleMedicinTabTap(e) {
-      const { signalIndex, tab } = e.currentTarget.dataset
-      this.setData({ [`viewSignals[${signalIndex}].activeMedicineTab`]: tab })
-    },
-
-    handleFormulaTabTap(e) {
-      const { signalIndex, tab } = e.currentTarget.dataset
-      this.setData({ [`viewSignals[${signalIndex}].activeFormulaTab`]: tab })
     },
 
     handleFormulaDetailToggle(e) {

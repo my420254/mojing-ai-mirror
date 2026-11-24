@@ -1,6 +1,14 @@
 import { syncMessageNotifyEnabled } from '../../api/notify'
 import { getMemberUserInfo } from '../../api/member-user'
 import DeviceApi, { type DeviceListItem } from '../../api/device'
+import {
+  deletePersonalDoc,
+  getPersonalDocStatus,
+  listPersonalDocs,
+  pickPersonalDocs,
+  uploadPersonalDocFile,
+  type PersonalDocItem,
+} from '../../api/personal-docs'
 import { FIGMA_FAIRY_AVATAR } from '../../constants/figma-assets'
 import { getStoredUserAvatarUrl, getStoredUserDisplayName, mergeStoredUserProfile } from '../../utils/user-info'
 import { getAccessToken } from '../../utils/request'
@@ -142,11 +150,23 @@ Page({
     /** 退出登录确认弹窗 */
     showLogoutModal: false,
     showLoginSheet: false,
+    /** 个人皮肤档案弹窗与列表 */
+    showPersonalDocsModal: false,
+    personalDocsLoading: false,
+    personalDocsUploading: false,
+    personalDocsError: '',
+    personalDocsCount: 0,
+    personalDocsList: [] as (PersonalDocItem & { sourceLabel: string })[],
   },
+  _isPageActive: false,
+  _navigating: false,
+
   onLoad() {
     this.setData({ statusBarHeight: getSafeWindowInfo().statusBarHeight || 0 })
   },
   onShow() {
+    this._isPageActive = true
+    this._navigating = false
     let token = wx.getStorageSync('token')
     if (USE_LOCAL_PRIVATE_MODE && !token && wx.getStorageSync('local_logged_out') !== '1') {
       token = 'local_private_token'
@@ -186,6 +206,7 @@ Page({
     if (loggedIn && getAccessToken()) {
       void this.refreshMemberBriefFromServer()
       void this.refreshDeviceOverview()
+      void this.refreshPersonalDocs()
     } else {
       this.setData({
         deviceOverviewLoading: false,
@@ -204,10 +225,37 @@ Page({
     }
   },
 
+  onHide() {
+    this._isPageActive = false
+    this._navigating = false
+  },
+
+  onUnload() {
+    this._isPageActive = false
+    this._navigating = false
+  },
+
+  _navigateWithGuard(url: string, failMsg?: string) {
+    if (this._navigating) return
+    this._navigating = true
+    this._isPageActive = false
+    wx.navigateTo({
+      url,
+      fail: () => {
+        this._navigating = false
+        this._isPageActive = true
+        if (failMsg) {
+          wx.showToast({ title: failMsg, icon: 'none' })
+        }
+      },
+    })
+  },
+
   /** 登录态下轻量拉取会员信息，同步头像/昵称到 Tab 展示与本地缓存 */
   async refreshMemberBriefFromServer() {
     try {
       const res = await getMemberUserInfo()
+      if (!this._isPageActive || this._navigating) return
       if (res.code !== 0 || !res.data) return
       const d = res.data
       promptAccountCancellationIfNeeded(d)
@@ -220,6 +268,7 @@ Page({
       const displayName = nick || getStoredUserDisplayName() || '未设置昵称'
       const avatarUrl = /^https?:\/\//i.test(av) ? av : getStoredUserAvatarUrl()
       const notifyPatch = { notifyOn: parseSubscribeMessageNotifyOn(d.subscribeMessageNotify) }
+      if (!this._isPageActive || this._navigating) return
       this.setData({
         profileUserName: displayName,
         profileUserInitial: resolveProfileInitial(displayName),
@@ -230,8 +279,12 @@ Page({
         profileAccount: formatAccountInfo(d.mobile),
         ...notifyPatch,
       })
-    } catch {
-      /* ignore */
+    } catch (err) {
+      console.warn('[profile] refreshMemberBriefFromServer failed', err)
+      if (!this._isPageActive || this._navigating) return
+      if (!this.data.profileAccount || this.data.profileAccount === '账号信息读取中') {
+        this.setData({ profileAccount: '账号信息加载失败' })
+      }
     }
   },
 
@@ -243,6 +296,7 @@ Page({
         showLoading: false,
         showError: false,
       })
+      if (!this._isPageActive || this._navigating) return
       if (res.code !== 0) {
         this.setData({ deviceOverviewLoading: false, deviceOverviewError: true })
         return
@@ -271,6 +325,7 @@ Page({
         primaryDeviceBindDuration: primary ? formatDeviceCompanionDuration(primary.bindAt) : '',
       })
     } catch {
+      if (!this._isPageActive || this._navigating) return
       this.setData({ deviceOverviewLoading: false, deviceOverviewError: true })
     }
   },
@@ -315,9 +370,9 @@ Page({
   goLoginPrivacy() {
     wx.navigateTo({ url: '/pages/legal/index?type=privacy' })
   },
-  goProfile() { wx.navigateTo({ url: '/pages/profile-edit/index' }) },
+  goProfile() { this._navigateWithGuard('/pages/profile-edit/index') },
   goDevice() {
-    wx.navigateTo({ url: '/pages/device-manage/index' })
+    this._navigateWithGuard('/pages/device-manage/index')
   },
   onEmptyDeviceTap() {
     if (this.data.deviceOverviewError) {
@@ -331,10 +386,7 @@ Page({
       this.goLogin()
       return
     }
-    wx.navigateTo({
-      url: '/pages/bind-mirror/index',
-      fail: () => wx.showToast({ title: '无法打开绑定页', icon: 'none' }),
-    })
+    this._navigateWithGuard('/pages/bind-mirror/index', '无法打开绑定页')
   },
   onEditName() {
     const deviceId = this.data.primaryDeviceId
@@ -369,7 +421,129 @@ Page({
       this.goLogin()
       return
     }
-    wx.navigateTo({ url: '/package-report/pages/deep-report-history/index' })
+    this._navigateWithGuard('/package-report/pages/deep-report-history/index')
+  },
+  openPersonalDocsSheet() {
+    if (!this.data.isLoggedIn) {
+      this.goLogin()
+      return
+    }
+    this.setData({ showPersonalDocsModal: true })
+    void this.refreshPersonalDocs()
+  },
+  closePersonalDocsSheet() {
+    this.setData({ showPersonalDocsModal: false })
+  },
+  async refreshPersonalDocs() {
+    if (!getAccessToken()) return
+    this.setData({ personalDocsLoading: true, personalDocsError: '' })
+    let errorText = '档案列表加载失败'
+    try {
+      const res = await listPersonalDocs()
+      if (!this._isPageActive || this._navigating) return
+      const rawDocs = res.code === 0 ? pickPersonalDocs(res.data) : null
+      if (rawDocs) {
+        const docs = rawDocs.map((item) => {
+          let sourceLabel = '个人上传档案'
+          if (item.source_type === 'external_skin_analysis') sourceLabel = '面部检测自动归档'
+          else if (item.source_type === 'external_deep_report') sourceLabel = '深度报告自动归档'
+          else if (item.source_type === 'external_skin_diary') sourceLabel = '肌肤日记自动归档'
+          return { ...item, sourceLabel }
+        })
+        this.setData({
+          personalDocsList: docs,
+          personalDocsCount: docs.length,
+          personalDocsLoading: false,
+        })
+        return
+      }
+      if (res.code !== 0) errorText = res.msg || res.message || errorText
+      else errorText = '档案列表返回格式不正确'
+      console.warn('[profile] refreshPersonalDocs unexpected response', res)
+    } catch (err) {
+      console.warn('[profile] refreshPersonalDocs failed', err)
+      if (err instanceof Error && err.message) errorText = err.message
+    }
+    if (!this._isPageActive || this._navigating) return
+    this.setData({ personalDocsLoading: false, personalDocsError: errorText })
+  },
+  onUploadPersonalDocFile() {
+    if (this.data.personalDocsUploading) return
+    wx.chooseMessageFile({
+      count: 1,
+      type: 'file',
+      extension: ['pdf', 'docx', 'md', 'txt', 'markdown'],
+      success: (res) => {
+        const f = res.tempFiles && res.tempFiles[0]
+        if (!f || !f.path) return
+        void this.handlePersonalDocUpload(f.path, f.name)
+      },
+    })
+  },
+  onUploadPersonalDocImage() {
+    if (this.data.personalDocsUploading) return
+    wx.chooseMedia({
+      count: 1,
+      mediaType: ['image'],
+      sourceType: ['album', 'camera'],
+      success: (res) => {
+        const f = res.tempFiles && res.tempFiles[0]
+        if (!f || !f.tempFilePath) return
+        const extMatch = /\.([a-zA-Z0-9]+)$/.exec(f.tempFilePath)
+        const ext = extMatch ? extMatch[1].toLowerCase() : 'jpg'
+        void this.handlePersonalDocUpload(f.tempFilePath, `面部报告图片_${Date.now()}.${ext}`)
+      },
+    })
+  },
+  async handlePersonalDocUpload(filePath: string, fileName?: string) {
+    this.setData({ personalDocsUploading: true })
+    wx.showLoading({ title: '正在上传解析...', mask: true })
+    try {
+      const uploaded = await uploadPersonalDocFile(filePath, fileName)
+      if (uploaded.doc_id) {
+        for (let i = 0; i < 10; i++) {
+          const st = await getPersonalDocStatus(uploaded.doc_id)
+          if (st.code === 0 && st.data) {
+            if (st.data.status === 'ready') break
+            if (st.data.status === 'failed') {
+              throw new Error(st.data.error || '文档解析未通过')
+            }
+          }
+          await new Promise((r) => setTimeout(r, 1200))
+        }
+      }
+      wx.hideLoading()
+      wx.showToast({ title: '已入库个人档案', icon: 'success' })
+      await this.refreshPersonalDocs()
+    } catch (err) {
+      wx.hideLoading()
+      const msg = err instanceof Error ? err.message : '上传失败'
+      wx.showToast({ title: msg.slice(0, 18), icon: 'none' })
+    } finally {
+      this.setData({ personalDocsUploading: false })
+    }
+  },
+  onDeletePersonalDoc(e: WechatMiniprogram.BaseEvent) {
+    const docId = String(e.currentTarget.dataset.docId || '')
+    const docName = String(e.currentTarget.dataset.docName || '该档案')
+    if (!docId) return
+    wx.showModal({
+      title: '删除个人皮肤档案',
+      content: `确定从个人皮肤知识库中删除「${docName}」吗？`,
+      confirmColor: '#c95f7b',
+      success: async (res) => {
+        if (!res.confirm) return
+        try {
+          const delRes = await deletePersonalDoc(docId)
+          if (delRes.code === 0) {
+            wx.showToast({ title: '已删除', icon: 'success' })
+            void this.refreshPersonalDocs()
+          }
+        } catch {
+          wx.showToast({ title: '删除失败', icon: 'none' })
+        }
+      },
+    })
   },
   toggleNotify(e: WechatMiniprogram.SwitchChange) {
     const nextOn = e.detail.value
@@ -462,7 +636,7 @@ Page({
     }
   },
   goSettings() {
-    wx.navigateTo({ url: '/package-profile/pages/settings/index' })
+    this._navigateWithGuard('/package-profile/pages/settings/index')
   },
 
   /** Figma 1613:1765 — 联系客服：弹窗展示虚拟号，用户确认后拨打 */
@@ -528,10 +702,14 @@ Page({
     this.setData({ showLogoutModal: false })
   },
 
-  onLogoutModalConfirm() {
+  async onLogoutModalConfirm() {
     this.setData({ showLogoutModal: false })
     if (!USE_LOCAL_PRIVATE_MODE && getAccessToken()) {
-      void MojingAuth.logout().catch(() => {})
+      try {
+        await MojingAuth.logout()
+      } catch (err) {
+        console.warn('[profile] server logout failed before local cleanup', err)
+      }
     }
     clearAuthSessionStorage()
     wx.clearStorageSync()

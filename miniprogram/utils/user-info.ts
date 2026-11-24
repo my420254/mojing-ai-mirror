@@ -26,7 +26,7 @@ export function getStoredUserDisplayName(): string {
 }
 
 function parseUserIdFromAuthPayload(d: Record<string, unknown>): number | undefined {
-  const raw = d.userId ?? d.id
+  const raw = d.userId ?? d.user_id ?? d.id
   if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return raw
   if (typeof raw === 'string' && /^\d+$/.test(raw)) {
     const n = Number(raw)
@@ -35,12 +35,46 @@ function parseUserIdFromAuthPayload(d: Record<string, unknown>): number | undefi
   return undefined
 }
 
-/** 登录成功响应 data 中常见昵称 / 头像 / userId 写入 Storage */
+/** 登录成功响应 data（兼容顶层或 d.user / d.profile 嵌套结构）写入 Storage */
 export function persistUserInfoFromAuthData(d: Record<string, unknown>): void {
+  const nestedUser =
+    d.user && typeof d.user === 'object' && !Array.isArray(d.user)
+      ? (d.user as Record<string, unknown>)
+      : undefined
+  const nestedProfile =
+    nestedUser?.profile && typeof nestedUser.profile === 'object' && !Array.isArray(nestedUser.profile)
+      ? (nestedUser.profile as Record<string, unknown>)
+      : undefined
   const s = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
-  const nick = s(d.nickname) || s(d.name) || s(d.username) || s(d.userName)
-  const avatar = s(d.avatar)
-  const userId = parseUserIdFromAuthPayload(d)
+  const pickStr = (...vals: unknown[]): string => {
+    for (const v of vals) {
+      const str = s(v)
+      if (str) return str
+    }
+    return ''
+  }
+  const nick = pickStr(
+    nestedUser?.nickname,
+    nestedProfile?.nickname,
+    nestedUser?.name,
+    nestedUser?.username,
+    d.nickname,
+    d.name,
+    d.username,
+    d.userName,
+  )
+  const avatar = pickStr(
+    nestedUser?.avatar_url,
+    nestedUser?.avatarUrl,
+    nestedUser?.avatar,
+    nestedProfile?.avatar_url,
+    d.avatar_url,
+    d.avatarUrl,
+    d.avatar,
+  )
+  const userId =
+    (nestedUser ? parseUserIdFromAuthPayload(nestedUser) : undefined)
+    ?? parseUserIdFromAuthPayload(d)
   if (!nick && !avatar && userId === undefined) return
   try {
     const prev = wx.getStorageSync(USER_INFO_STORAGE_KEY)

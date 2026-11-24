@@ -103,13 +103,22 @@ Page({
     }
 
     wx.showLoading({ title: '登录中', mask: true })
+    let loadingClosed = false
+    const hideLoadingOnce = () => {
+      if (loadingClosed) return
+      loadingClosed = true
+      wx.hideLoading()
+    }
 
     try {
       const result = await weixinMiniAppLoginWithPhoneCode(phoneCode)
+      hideLoadingOnce()
 
       if (result.ok) {
         wx.showToast({ title: '激活成功', icon: 'success' })
-        setTimeout(() => {
+        if (this._navTimer) clearTimeout(this._navTimer)
+        this._navTimer = setTimeout(() => {
+          this._navTimer = null
           void this._afterLoginSuccessNavigate()
         }, 1600)
       } else {
@@ -126,6 +135,7 @@ Page({
         }
       }
     } catch (err: unknown) {
+      hideLoadingOnce()
       console.error('[activate] weixinMiniAppLogin 失败', err)
       wx.showModal({
         title: '微信激活失败',
@@ -134,7 +144,16 @@ Page({
         confirmText: '知道了',
       })
     } finally {
-      wx.hideLoading()
+      hideLoadingOnce()
+    }
+  },
+
+  _navTimer: null as ReturnType<typeof setTimeout> | null,
+
+  onUnload() {
+    if (this._navTimer) {
+      clearTimeout(this._navTimer)
+      this._navTimer = null
     }
   },
 

@@ -17,6 +17,11 @@ import request, {
   type ApiResponse,
 } from '../utils/request'
 import { mergeStoredUserProfile } from '../utils/user-info'
+import {
+  asRecord,
+  optionalTrimmedString as stringValue,
+  unwrapHotGoResult,
+} from '../utils/type-guards'
 
 /** 与 `AppMemberUserInfoRespVO` 字段一致 */
 export interface AppMemberUserInfoRespVO {
@@ -63,24 +68,6 @@ function memberBirthdayIsoToApiMillis(isoDate: string): number {
 }
 
 const INFRA_FILE_UPLOAD_PATH = '/mojing/media/assets/upload'
-
-type AnyRecord = Record<string, unknown>
-
-function asRecord(value: unknown): AnyRecord {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? value as AnyRecord
-    : {}
-}
-
-function unwrapHotGoResult(value: unknown): AnyRecord {
-  const root = asRecord(value)
-  const result = asRecord(root.result)
-  return Object.keys(result).length > 0 ? result : root
-}
-
-function stringValue(value: unknown): string | undefined {
-  return typeof value === 'string' && value.trim() ? value.trim() : undefined
-}
 
 function normalizeMojingProfileResponse(resp: ApiResponse<unknown>): ApiResponse<AppMemberUserInfoRespVO> {
   const result = unwrapHotGoResult(resp.data)
@@ -147,7 +134,7 @@ function parseUploadFileBodyAsJson<T>(res: WechatMiniprogram.UploadFileSuccessCa
 
 /** GET /mojing/user/profile */
 export function getMemberUserInfo() {
-  return request<unknown>({
+  return request<Record<string, unknown>>({
     url: '/mojing/user/profile',
     method: 'GET',
     custom: {
@@ -160,7 +147,7 @@ export function getMemberUserInfo() {
 
 /** POST /mojing/user/profile */
 function updateMemberUser(data: AppMemberUserUpdateReq) {
-  return request<unknown>({
+  return request<Record<string, unknown>>({
     url: '/mojing/user/profile',
     method: 'POST',
     data: {

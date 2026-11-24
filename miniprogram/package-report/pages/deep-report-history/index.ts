@@ -1,5 +1,5 @@
 
-const { getReportList } = require('../../../services/deepreport')
+import { DeepReportService } from '../../../api/deep-report'
 import { getSafeWindowInfo } from '../../../utils/window-metrics'
 
 const REPORT_ICON_SRC = '/assets/images/profile_menu_report.svg'
@@ -12,15 +12,24 @@ function parseReportDate(createTime?: string): Date | null {
   return Number.isNaN(date.getTime()) ? null : date
 }
 
-function formatMonthLabel(createTime?: string): string {
+function formatDateLabel(createTime?: string): string {
   const date = parseReportDate(createTime)
   if (!date) return '深度报告'
-  return `${date.getFullYear()}年${date.getMonth() + 1}月`
+  return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`
+}
+
+function formatSubLabel(item: { overallScore?: number; signalNames?: string[] }): string {
+  const parts: string[] = []
+  if (typeof item.overallScore === 'number' && item.overallScore > 0) parts.push(`综合 ${item.overallScore} 分`)
+  const names = Array.isArray(item.signalNames) ? item.signalNames.filter(Boolean).slice(0, 3) : []
+  if (names.length) parts.push(names.join(' · '))
+  return parts.join('  |  ')
 }
 
 interface ReportRow {
   reportId: string
   monthLabel: string
+  subLabel: string
   featured: boolean
 }
 
@@ -34,8 +43,11 @@ Page({
     showEmpty: false,
     loading: true,
   },
+  _navigating: false,
+  _unloaded: false,
 
   onLoad() {
+    this._unloaded = false
     const win = getSafeWindowInfo()
     const menu = wx.getMenuButtonBoundingClientRect()
     const windowWidth = typeof win.windowWidth === 'number' ? win.windowWidth : 375
@@ -45,17 +57,25 @@ Page({
         24,
         Math.round(windowWidth - (menu?.left || windowWidth) + 8),
       ),
+      loading: true,
     })
-    void this._loadData()
+    void this._loadData(true)
   },
 
-  _loadData() {
-    this.setData({ loading: true })
-    getReportList(50).then((list: Array<{
-      reportId?: string
-      summary?: string
-      createTime?: string
-    }>) => {
+  onShow() {
+    this._navigating = false
+  },
+
+  onUnload() {
+    this._unloaded = true
+  },
+
+  _loadData(skipLoadingSet = false) {
+    if (!skipLoadingSet && !this.data.loading) {
+      this.setData({ loading: true })
+    }
+    DeepReportService.getReportList(50).then((list) => {
+      if (this._unloaded) return
       if (!list || list.length === 0) {
         this.setData({
           reports: [],
@@ -70,7 +90,8 @@ Page({
         const featured = index === 0
         return {
           reportId: String(item.reportId || ''),
-          monthLabel: formatMonthLabel(item.createTime),
+          monthLabel: formatDateLabel(item.createTime),
+          subLabel: formatSubLabel(item),
           featured,
         }
       }).filter((item) => item.reportId)
@@ -81,10 +102,13 @@ Page({
         showEmpty: reports.length === 0,
         loading: false,
       })
-    }).catch(() => {
+    }).catch((err: unknown) => {
+      if (this._unloaded) return
+      console.error('[deep-report-history] load failed', err)
+      wx.showToast({ title: '加载深度报告列表失败，请重试', icon: 'none' })
       this.setData({
         reports: [],
-        navSubtitle: NAV_SUBTITLE_BASE,
+        navSubtitle: '加载失败',
         showEmpty: true,
         loading: false,
       })
@@ -93,8 +117,14 @@ Page({
 
   handleCardTap(e: WechatMiniprogram.BaseEvent) {
     const reportId = (e.currentTarget.dataset as { reportId: string }).reportId
-    if (!reportId) return
-    wx.navigateTo({ url: `/package-report/pages/deep-report/index?reportId=${reportId}` })
+    if (!reportId || this._navigating) return
+    this._navigating = true
+    wx.navigateTo({
+      url: `/package-report/pages/deep-report/index?reportId=${encodeURIComponent(reportId)}`,
+      fail: () => {
+        this._navigating = false
+      },
+    })
   },
 
   goBack() {

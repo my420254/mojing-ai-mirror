@@ -137,7 +137,13 @@ Page({
     void this.refreshHotspotStatus()
   },
 
+  _hotspotRefreshTimer: null as ReturnType<typeof setTimeout> | null,
+
   onUnload() {
+    if (this._hotspotRefreshTimer) {
+      clearTimeout(this._hotspotRefreshTimer)
+      this._hotspotRefreshTimer = null
+    }
     removeWifiListHandler()
     if (!bindMirrorLeavingToWifiSetup) {
       const context = loadPairingFlowContext()
@@ -281,7 +287,11 @@ Page({
       password: '',
       success: () => {
         wx.showToast({ title: '已连接魔镜热点', icon: 'success' })
-        setTimeout(() => void this.refreshHotspotStatus(), 500)
+        if (this._hotspotRefreshTimer) clearTimeout(this._hotspotRefreshTimer)
+        this._hotspotRefreshTimer = setTimeout(() => {
+          this._hotspotRefreshTimer = null
+          void this.refreshHotspotStatus()
+        }, 500)
       },
       fail: (error) => {
         console.warn('[BindMirror] connectWifi 失败:', error.errMsg)

@@ -48,6 +48,7 @@
     >
       <view class="report-history-card__copy">
         <text class="report-history-card__title">{{item.monthLabel}}</text>
+        <text wx:if="{{item.subLabel}}" class="report-history-card__sub">{{item.subLabel}}</text>
       </view>
       <view wx:if="{{item.featured}}" class="report-history-card__cta">
         <text class="report-history-card__cta-text">查看完整报告</text>

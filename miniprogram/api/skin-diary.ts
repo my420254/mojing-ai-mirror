@@ -225,10 +225,16 @@ function normalizeChip(chip: unknown): ChipVO | null {
     normalized.image_urls = imageUrls
   }
   if (hasText(raw.analysis)) {
-    normalized.analysis = raw.analysis
+    normalized.analysis = raw.analysis.trim()
   }
   if (hasText(raw.suggestion)) {
-    normalized.suggestion = raw.suggestion
+    normalized.suggestion = raw.suggestion.trim()
+  } else if (hasText(raw.desc)) {
+    normalized.suggestion = raw.desc.trim()
+  } else if (hasText(raw.description)) {
+    normalized.suggestion = raw.description.trim()
+  } else if (hasText(raw.body)) {
+    normalized.suggestion = raw.body.trim()
   }
   const careSuggestions = normalizeStringArray(raw.care_suggestions)
   if (careSuggestions) {
@@ -421,7 +427,7 @@ export const SkinDiaryApi = {
 
   /** GET /skin-diary/progress — 当前用户最新肌肤日记生成进度 */
   getProgress(custom?: Partial<RequestCustom>) {
-    return request<unknown>({
+    return request<Record<string, unknown>>({
       url: '/mojing/tasks',
       method: 'GET',
       params: { limit: 20, task_type: 'skin_diary' },

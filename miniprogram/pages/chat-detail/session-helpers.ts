@@ -314,9 +314,14 @@ export function resolveHistoryRowTimes(rows: ChatMessageVO[]): number[] {
 export function mapHistoryVosToMessages(rows: ChatMessageVO[]): ChatMessage[] {
   const out: ChatMessage[] = []
   const rowTimes = resolveHistoryRowTimes(rows)
+  let lastUserText = ''
   ;(rows || []).forEach((m, i) => {
     const isUser = m.senderType === 'user'
     const sentAtMs = rowTimes[i] || 0
+    if (isUser) {
+      const userText = String(m.content || '').trim()
+      if (userText && userText !== '[图片]' && userText !== '[语音]') lastUserText = userText
+    }
     let content = (m.content || '').trim()
     // 历史遗留：first-token 内部控制标记不应展示给用户
     if (!isUser && content.startsWith(FIRST_TOKEN_CONTEXT_PREFIX)) {
@@ -388,11 +393,13 @@ export function mapHistoryVosToMessages(rows: ChatMessageVO[]): ChatMessage[] {
       const visibleParts = parts.map((part) => part.trim()).filter(Boolean)
       if (!visibleParts.length) return
       visibleParts.forEach((part, j) => {
+        const quickJump = quickJumpForGenieReply(lastUserText, part)
         out.push({
           ...base,
           msgType: 'text',
           msgKey: visibleParts.length > 1 ? `${idBase}~${j}` : idBase,
           content: part,
+          ...(quickJump ? { quickJump } : {}),
         })
       })
       return
@@ -426,6 +433,8 @@ export interface ChatMessage {
   /** 换题开场：点击滚动到的上一轮消息 */
   scrollTargetMsgKey?: string
   content?: string
+  /** 回复仍缺自拍或入柜时，气泡下的直达按钮 */
+  quickJump?: GenieQuickJump
   /** 用户发送的图片（本地临时路径或远端持久化链接） */
   imageUrl?: string
   /** 图片上传后获得的持久化远端地址（用于写入持久化缓存与重发复用） */
@@ -524,6 +533,7 @@ export interface GenerationProgressCard {
   taskId?: string
   reportId?: string
   resultId?: string
+  createdAt?: string
   updatedAt?: string
   interactive: boolean
 }
@@ -600,6 +610,7 @@ export function buildGenerationProgressCards(
       taskId: deepProgress.taskId,
       reportId: deepProgress.reportId || deepProgress.resultId,
       resultId: deepProgress.resultId,
+      createdAt: deepProgress.createdAt,
       updatedAt: deepProgress.updatedAt,
       interactive: presentation.interactive,
     })
@@ -630,6 +641,7 @@ export function buildGenerationProgressCards(
       status: skinProgress.status,
       taskId: skinProgress.taskId,
       resultId: skinProgress.resultId,
+      createdAt: skinProgress.createdAt,
       updatedAt: skinProgress.updatedAt,
       interactive: presentation.interactive,
     })
@@ -660,6 +672,7 @@ export function buildGenerationProgressCards(
       tone: 'cabinet',
       status: cabinetTask.status,
       taskId: cabinetTask.taskId,
+      createdAt: cabinetTask.createdAt,
       updatedAt: cabinetTask.updatedAt,
       interactive: presentation.interactive,
     })
@@ -762,6 +775,12 @@ export function generationAnimationCeiling(
 ): number {
   if (completed) return 100
   if (kind === 'skin-diary') return externalTaskProgressCeiling(kind, stage, status)
+  if (kind === 'deep-report') {
+    return Math.max(
+      generationDisplayTargetPercent(rawTarget),
+      externalTaskProgressCeiling(kind, stage, status),
+    )
+  }
   return generationDisplayTargetPercent(rawTarget)
 }
 
@@ -941,7 +960,12 @@ export function enrichAiBubbleFlags(
 ): ChatMessage[] {
   const g = opts?.genieSending ?? false
   const awaitingFirstVisibleToken = opts?.awaitingFirstVisibleToken ?? g
+  let lastUserText = ''
   return messages.map((m, i) => {
+    if (m.role === 'user') {
+      lastUserText = String(m.content || '')
+      return m
+    }
     if (m.role !== 'ai') return m
     const mm = { ...m }
     const mirrorThinkingUi =
@@ -952,7 +976,12 @@ export function enrichAiBubbleFlags(
     let prev = i - 1
     while (prev >= 0 && messages[prev].role === 'time') prev -= 1
     const showAiAvatar = prev < 0 || messages[prev].role !== 'ai'
-    return { ...mm, mirrorThinkingUi, showAiAvatar }
+    const quickJump =
+      mm.quickJump ||
+      (!g && !mm.hubFunctionCard && !mm.showThinkingBubble && !mirrorThinkingUi && !mm.showImageSseLoading
+        ? quickJumpForGenieReply(lastUserText, String(mm.content || ''))
+        : undefined)
+    return { ...mm, mirrorThinkingUi, showAiAvatar, ...(quickJump ? { quickJump } : {}) }
   })
 }
 
@@ -1010,4 +1039,48 @@ export function sortConversationByTime(messages: ChatMessage[]): ChatMessage[] {
 /** New hardware wakes use main:<device>:rtc:<room>; app messages do not. */
 export function isRtcHardwareDialogueSessionId(value: unknown): boolean {
   return /^main:[^:]+(?::rtc:[^:]+)?$/.test(String(value || '').trim())
+}
+
+export type GenieQuickJump = {
+  label: string
+  action: 'navigate' | 'switchTab' | 'camera'
+  url?: string
+}
+
+/** Jump chip shown when a genie turn still needs a photo or a cabinet entry. */
+export function quickJumpForGenieReply(userText: string, replyText: string): GenieQuickJump | undefined {
+  const reply = String(replyText || '')
+  const combined = `${String(userText || '')} ${reply}`
+  if (
+    /(?:添加|录入|新增|加入).*(?:化妆品|护肤品|护肤柜)|没有待入柜|还没.*入柜|没有记录/.test(combined)
+    && !/已经(?:正式|成功)?加入/.test(reply)
+  ) {
+    return {
+      label: '去拍照 / 手动录入护肤品',
+      action: 'navigate',
+      url: '/pages/skincare-cabinet/product-entry/index?from=agent',
+    }
+  }
+  if (/(?:补一张|先拍一张|上传.*自拍|拍.*自拍|先完成.*肌肤检测)/.test(reply)) {
+    return {
+      label: '去拍今日自拍测肤',
+      action: 'camera',
+    }
+  }
+  return undefined
+}
+
+/** Attach the jump chip to one live AI bubble. Returns undefined when no chip applies. */
+export function withQuickJumpOnAiMessage(
+  messages: ChatMessage[],
+  aiMsgKey: string,
+  userText: string,
+): ChatMessage[] | undefined {
+  const targetIdx = (messages || []).findIndex((m) => m.role === 'ai' && m.msgKey === aiMsgKey)
+  if (targetIdx < 0) return undefined
+  const quickJump = quickJumpForGenieReply(userText, String(messages[targetIdx].content || ''))
+  if (!quickJump) return undefined
+  const next = messages.slice()
+  next[targetIdx] = { ...next[targetIdx], quickJump }
+  return next
 }

@@ -103,6 +103,20 @@ function utf8Encode(str: string): Uint8Array {
   return new Uint8Array(arr)
 }
 
+function redactSensitiveValue(value: unknown): unknown {
+  if (!value || typeof value !== 'object') return value
+  if (Array.isArray(value)) return value.map(redactSensitiveValue)
+  const out: Record<string, unknown> = {}
+  for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+    if (key === 'psk' || key === 'password' || key === 'pairing_token' || key === 'token') {
+      out[key] = typeof val === 'string' && val ? '***REDACTED***' : val
+    } else {
+      out[key] = redactSensitiveValue(val)
+    }
+  }
+  return out
+}
+
 function utf8Decode(buf: ArrayBuffer | Uint8Array): string {
   const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf)
   let result = ''
@@ -112,10 +126,13 @@ function utf8Decode(buf: ArrayBuffer | Uint8Array): string {
     if (b < 0x80) {
       result += String.fromCharCode(b); i++
     } else if (b < 0xE0) {
+      if (i + 1 >= bytes.length) { result += '\uFFFD'; break }
       result += String.fromCharCode(((b & 0x1F) << 6) | (bytes[i + 1] & 0x3F)); i += 2
     } else if (b < 0xF0) {
+      if (i + 2 >= bytes.length) { result += '\uFFFD'; break }
       result += String.fromCharCode(((b & 0x0F) << 12) | ((bytes[i + 1] & 0x3F) << 6) | (bytes[i + 2] & 0x3F)); i += 3
     } else {
+      if (i + 3 >= bytes.length) { result += '\uFFFD'; break }
       const cp = ((b & 0x07) << 18) | ((bytes[i + 1] & 0x3F) << 12) | ((bytes[i + 2] & 0x3F) << 6) | (bytes[i + 3] & 0x3F)
       const s = cp - 0x10000
       result += String.fromCharCode(0xD800 + (s >> 10), 0xDC00 + (s & 0x3FF)); i += 4
@@ -241,6 +258,7 @@ class TcpClient {
       tcp.onClose(() => {
         console.log('[TCP] 连接关闭')
         this.isConnected = false
+        this.rejectAllPending('TCP 连接已关闭')
       })
 
       if (!isAndroidRuntime()) {
@@ -408,6 +426,14 @@ class TcpClient {
     }
   }
 
+  private rejectAllPending(reason: string): void {
+    for (const [commandId, entry] of this.pendingCommands.entries()) {
+      this.clearCommandTimeout(commandId)
+      this.pendingCommands.delete(commandId)
+      entry.reject(new Error(reason))
+    }
+  }
+
   /* ---------- 发送指令 ---------- */
 
   sendCommand(cmd: string, data: Record<string, unknown> = {}, timeout = COMMAND_TIMEOUT_DEFAULT): Promise<TcpResponse> {
@@ -435,7 +461,8 @@ class TcpClient {
 
       try {
         const jsonStr = JSON.stringify(msg)
-        console.log(`[TCP] 发送指令: ${cmd}, commandId: ${commandId}, payload: ${jsonStr.substring(0, 200)}`)
+        const safeLogObj = redactSensitiveValue(msg)
+        console.log(`[TCP] 发送指令: ${cmd}, commandId: ${commandId}, payload: ${JSON.stringify(safeLogObj).substring(0, 200)}`)
         const bytes = utf8Encode(jsonStr + '\n')
         this.socketTask.write(bytes)
       } catch (err) {

@@ -13,9 +13,6 @@
       <text class="hub-nav__title">魔镜</text>
       <text class="hub-nav__sub">{{hubViewingHistory ? '正在查看历史' : hubRelationCopy}}</text>
     </view>
-    <view class="hub-nav__actions" wx:if="{{messages.length > 2}}">
-      <view class="hub-nav__btn-turn" bindtap="onFinishCurrentTurn">先聊到这里</view>
-    </view>
     <view class="hub-nav__badge hub-nav__badge--{{hubDeviceStatus}}">{{hubDeviceLabel}}</view>
   </view>
 
@@ -200,10 +197,17 @@
         </view>
         <text class="preparation__copy">{{preparation.count === 2 ? '两项准备已完成，可以开始日常对话了。' : '先完成两项基础准备。不需要一次做完，也可以随时在下方聊天。'}}</text>
         <view class="preparation__track"><view style="width: {{preparation.count * 50}}%;"></view></view>
-        <view class="preparation__task"><text>完成一次肌肤检测</text><text>{{preparation.skin ? '已完成' : '待完成'}}</text></view>
+        <view class="preparation__task" bindtap="onPreparationSkin"><text>完成一次肌肤检测</text><text>{{preparation.skin ? '已完成' : '去拍照 ›'}}</text></view>
         <view class="preparation__task" bindtap="onPreparationProduct"><text>录入一件护肤品</text><text>{{preparation.product ? '已完成' : '去录入 ›'}}</text></view>
         <button class="preparation__button" bindtap="onPreparationPrimary">{{preparation.count === 2 ? '开始使用魔镜' : !preparation.skin ? '开始肌肤拍照' : '录入一件护肤品'}}</button>
       </block>
+    </view>
+    <view
+      wx:if="{{fromHub && type === 'genie' && hasMoreHistory && !loadingMoreHistory}}"
+      class="history-loading-more"
+      bindtap="onHubHistoryRefresh"
+    >
+      <text class="history-loading-more__text">↑ 点击或下拉查看更早对话</text>
     </view>
     <view
       wx:if="{{type === 'genie' && messages.length === 0 && !preparation && !hubPreamble}}"
@@ -422,6 +426,16 @@
           </block>
           <block wx:else>
             <text class="ai-bubble__text">{{item.content}}</text>
+            <view
+              wx:if="{{item.quickJump}}"
+              class="ai-bubble__jump"
+              catchtap="onAiQuickJumpTap"
+              data-action="{{item.quickJump.action}}"
+              data-url="{{item.quickJump.url}}"
+            >
+              <text class="ai-bubble__jump-label">{{item.quickJump.label}}</text>
+              <text class="ai-bubble__jump-arrow">›</text>
+            </view>
           </block>
         </view>
       </view>
@@ -541,16 +555,49 @@
        防止整页被顶起导致顶部导航栏消失。 -->
   <!-- 合并：上游 pendingImages + 语音条；本地 repair：魔镜思考提示 + onSendAction 转圈停止 -->
   <view class="input-bar" style="bottom: {{keyboardBottom + (keyboardBottom > 0 ? 0 : hubBottomInsetPx)}}px; padding-bottom: {{keyboardBottom > 0 ? 12 : (fromHub ? 3 : safeAreaBottom)}}px;">
+    <view wx:if="{{fromHub && type === 'genie' && showFeatureGuide}}" class="feature-guide">
+      <view class="feature-guide__header">
+        <text class="feature-guide__title">魔镜使用指南 · 4 项核心能力</text>
+        <text class="feature-guide__close" bindtap="dismissFeatureGuide">收起</text>
+      </view>
+      <view class="feature-guide__item" bindtap="onGuideGoCabinetEntry">
+        <view class="feature-guide__item-main">
+          <text class="feature-guide__item-title">📷 添加护肤品到护肤柜</text>
+          <text class="feature-guide__item-desc">拍照识图或手动录入；入柜后可问搭配和成分</text>
+        </view>
+        <text class="feature-guide__item-arrow">去录入 ›</text>
+      </view>
+      <view class="feature-guide__item" bindtap="onGuideGoSkinCamera">
+        <view class="feature-guide__item-main">
+          <text class="feature-guide__item-title">✨ 生成今日肌肤日记</text>
+          <text class="feature-guide__item-desc">需先拍 1 张清晰正脸自拍，再让魔镜生成</text>
+        </view>
+        <text class="feature-guide__item-arrow">去拍照 ›</text>
+      </view>
+      <view class="feature-guide__item" bindtap="onGuideGoDeepReport">
+        <view class="feature-guide__item-main">
+          <text class="feature-guide__item-title">📊 深度肌肤报告</text>
+          <text class="feature-guide__item-desc">完成自拍与基础准备后，生成多维分析与方案</text>
+        </view>
+        <text class="feature-guide__item-arrow">去查看 ›</text>
+      </view>
+      <view class="feature-guide__item" bindtap="onGuideTryPrompt" data-prompt="根据我护肤柜里的产品和今天天气，给我一套精简护肤步骤">
+        <view class="feature-guide__item-main">
+          <text class="feature-guide__item-title">💬 日常护肤咨询 & 查天气</text>
+          <text class="feature-guide__item-desc">直接问「我有什么护肤品」「今天天气」「怎么搭配」</text>
+        </view>
+        <text class="feature-guide__item-arrow">试一试 ›</text>
+      </view>
+    </view>
     <view
-      wx:if="{{fromHub && type === 'genie' && (hubSuggestions.length || messages.length > 2)}}"
+      wx:if="{{fromHub && type === 'genie'}}"
       class="hub-suggestions"
     >
       <view class="hub-suggestions__row">
         <view
-          wx:if="{{messages.length > 2}}"
           class="hub-suggestions__chip hub-suggestions__chip--finish"
-          bindtap="onFinishCurrentTurn"
-        >💬 先聊到这里</view>
+          bindtap="toggleFeatureGuide"
+        >📖 {{showFeatureGuide ? '收起指南' : '功能指南'}}</view>
         <view
           wx:for="{{hubSuggestions}}"
           wx:key="*this"
@@ -565,7 +612,7 @@
       wx:if="{{type === 'genie' && !fromHub && !genieChatNeedLogin && genieAwaitingFirstVisibleToken}}"
       class="genie-thinking-hint"
     >
-      <text class="genie-thinking-hint__text">魔镜正在思考，暂时无法输入</text>
+      <text class="genie-thinking-hint__text">魔镜正在思考，可继续输入或插话</text>
     </view>
     <!-- 查看完整报告入口（仅 report 模式） -->
     <view wx:if="{{type === 'report'}}" class="view-full-report-btn" bindtap="goFullReport">
@@ -623,7 +670,7 @@
         <view
           wx:if="{{(type === 'genie' && !genieChatNeedLogin) || type === 'report'}}"
           bindtap="toggleAttach"
-          class="input-action-btn {{type === 'genie' && genieSending && !fromHub ? 'input-action-btn--disabled-genie' : ''}}"
+          class="input-action-btn"
         >
           <text wx:if="{{fromHub}}" class="hub-plus-glyph">＋</text>
           <image
@@ -636,12 +683,12 @@
         <view wx:else class="input-action-btn input-action-btn--ghost"></view>
         <textarea
           class="input-field"
-          placeholder="{{type === 'genie' && fromHub ? (genieChatNeedLogin ? '登录后即可对话' : placeholder) : (type === 'genie' && genieSending ? (geniePreparingRequest ? '正在连接会话，请稍候…' : (genieAwaitingFirstVisibleToken ? '魔镜正在思考，请稍候…' : '魔镜正在回复，请稍候…')) : (type === 'genie' && genieChatNeedLogin ? '登录后即可对话' : placeholder))}}"
+          placeholder="{{type === 'genie' && genieChatNeedLogin ? '登录后即可对话' : placeholder}}"
           placeholder-class="input-placeholder"
           value="{{inputValue}}"
           bindinput="onInput"
           bindconfirm="onSend"
-          disabled="{{type === 'genie' && (genieChatNeedLogin || (genieSending && !fromHub))}}"
+          disabled="{{type === 'genie' && genieChatNeedLogin}}"
           adjust-position="{{false}}"
           bindfocus="onInputFocus"
           bindblur="onInputBlur"

@@ -1,6 +1,6 @@
-<scroll-view id="reportScroll" class="report-scroll report-figma-page {{activeTab === 'overview' ? 'report-overview-theme' : ''}}" scroll-y enhanced bindscroll="handlePageScroll" style="background: {{pageBgStyle}}">
+<view class="report-shell report-figma-page {{activeTab === 'overview' ? 'report-overview-theme' : ''}}" style="background: {{pageBgStyle}}">
 
-  <!-- 页面顶部导航 - 直接在 scroll-view 下，可正确吸顶 -->
+  <!-- 页面顶部导航 - 固定在 scroll-view 外侧顶部，永不随内容滚出可视区或被 Canvas 穿透 -->
   <view class="report-page-header" style="padding-top: {{statusBarHeight}}px;">
     <view class="header-title-row" style="padding-right: {{navRightPadding}}px;">
       <view class="header-back-btn" bindtap="handleBack">
@@ -37,6 +37,8 @@
       </view>
     </view>
   </view>
+
+  <scroll-view id="reportScroll" class="report-scroll" scroll-y enhanced bindscroll="handlePageScroll">
 
   <!-- 未登录提示 -->
   <view wx:if="{{!isLoggedIn}}" class="login-required-wrap">
@@ -247,8 +249,9 @@
         morning-steps="{{secretMorningSteps}}"
         evening-steps="{{secretEveningSteps}}"
         internal-steps="{{secretInternalSteps}}"
-        focus-tags="{{secretFocusTags}}"
-        bindregenerate="handleRegenerate"
+        morning-title="{{secretMorningTitle}}"
+        evening-title="{{secretEveningTitle}}"
+        internal-title="{{secretInternalTitle}}"
       />
 
       <!-- 成长追踪内容 -->
@@ -275,4 +278,5 @@
     </view>
   </magic-page-bg>
 
-</scroll-view>
+  </scroll-view>
+</view>

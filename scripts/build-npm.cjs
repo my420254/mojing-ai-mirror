@@ -29,6 +29,24 @@ async function buildMiniprogramNpm(options = {}) {
   })
 
   const npmDistDir = path.join(outDirPath, 'miniprogram_npm')
+  if (fs.existsSync(npmDistDir)) {
+    // Prune unused transitive Node/protobuf packages & source maps that bloat the 2MB main package
+    for (const unusedPkg of ['protobufjs', '@protobufjs', 'long', 'graceful-fs']) {
+      const target = path.join(npmDistDir, unusedPkg)
+      if (fs.existsSync(target)) {
+        fs.rmSync(target, { recursive: true, force: true })
+      }
+    }
+    for (const entry of fs.readdirSync(npmDistDir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue
+      const pkgDir = path.join(npmDistDir, entry.name)
+      for (const file of fs.readdirSync(pkgDir)) {
+        if (file.endsWith('.map')) {
+          fs.rmSync(path.join(pkgDir, file), { force: true })
+        }
+      }
+    }
+  }
   const packedDirs = fs.existsSync(npmDistDir)
     ? fs.readdirSync(npmDistDir).sort()
     : []

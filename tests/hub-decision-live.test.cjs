@@ -1,36 +1,104 @@
-const fs = require('node:fs')
-const ts = require('typescript')
 const test = require('node:test')
 const assert = require('node:assert/strict')
-function load() {
- const file = require.resolve('../miniprogram/pages/chat-detail/session-page.ts')
- const source = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true)
- const names = new Set(['_withServerHubCards', '_applyServerFunctionCard', '_rememberServerHubCard', '_isDismissedTaskCard'])
- const methods = []
- function visit(n) { if(ts.isMethodDeclaration(n) && names.has(n.name.getText(source))) methods.push(n.getText(source)); ts.forEachChild(n, visit) }
- visit(source)
- const utils = {exports:{}}
- const compile = s => ts.transpileModule(s, {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText
- new Function('exports', compile(fs.readFileSync(require.resolve('../miniprogram/utils/hub-function-card.ts'),'utf8')))(utils.exports)
- const bindings = {
-  ...utils.exports,
-  getStoredUserId: () => '1',
-  isDismissedTaskCard: () => false,
- }
- return new Function(...Object.keys(bindings), compile(`const page={${methods.join(',')}}`)+';return page')(...Object.values(bindings))
-}
-test('重复产品卡在当前回复后显示，打字机旧快照不能把它移回历史', () => {
- const page = {...load(), _serverHubCards:[], _liveDecisionCardTimes:{}, data:{messages:[]},
-  setData(patch, cb){Object.assign(this.data,patch);cb?.()}, _scheduleMessageListViewportSync(){} }
- const raw = {card_kind:'decision',card_id:'same-product',title:'继续整理吗',options:[{option_id:'yes',label:'继续'},{option_id:'no',label:'暂不'}]}
- page._applyServerFunctionCard(raw)
- const oldCard = page.data.messages[0]
- page._liveDecisionCardTimes = {}
- const snapshot = [oldCard,{role:'user',msgKey:'new-question'},{role:'ai',msgKey:'new-answer'}]
- page.data.messages = snapshot
- page._applyServerFunctionCard(raw)
- assert.deepEqual(page.data.messages.map(m=>m.msgKey),['new-question','new-answer',oldCard.msgKey])
- const redraw = page._withServerHubCards(snapshot)
- assert.deepEqual(redraw.map(m=>m.msgKey),['new-question','new-answer',oldCard.msgKey])
- assert.equal(redraw.filter(m=>m.role==='hub_card').length,1)
+const { loadTsModule } = require('./_ts-module-loader.cjs')
+
+test('repeated decision card_id stays pinned after latest reply during typewriter redraw and unpins once completed', () => {
+  let now = 1_700_000_050_000
+  const controller = loadTsModule(
+    'miniprogram/pages/chat-detail/controllers/hub-card-controller.ts',
+    {
+      mocks: {
+        'miniprogram/utils/user-info.ts': { getStoredUserId: () => 'u-1' },
+        'miniprogram/utils/hub-task-dismissal.ts': {
+          isDismissedTaskCard: () => false,
+          dismissTaskCard: () => {},
+        },
+      },
+      globals: {
+        Date: Object.assign(function FakeDate(...args) {
+          return new Date(...(args.length ? args : [now]))
+        }, { now: () => now, parse: Date.parse, UTC: Date.UTC }),
+      },
+    },
+  )
+
+  const host = {
+    _historySessionId: 's-1',
+    _serverHubCards: [],
+    _liveDecisionCardTimes: {},
+    _hubDismissedInfoKeys: new Set(),
+    _hubFullTimeline: [],
+    _hubViewingHistory: false,
+    _hubPreambleDismissed: false,
+    _hubWindowStartKey: '',
+    _hubHistoryStartMs: 0,
+    _hubEntryBoundaryMs: 0,
+    _hubHistoryTotal: 0,
+    _hardwareSegmentsMore: false,
+    _hubMirrorHistory: null,
+    _photoCompactOverrides: {},
+    _generationProgressDisplayTargets: {},
+    data: {
+      fromHub: false,
+      historyPageNo: 1,
+      generationProgressCards: [],
+      messages: [
+        { role: 'user', msgKey: 'u-1', content: '查成分', sentAtMs: 1_700_000_010_000 },
+        { role: 'ai', msgKey: 'ai-1', content: '已查到该产品', sentAtMs: 1_700_000_020_000 },
+      ],
+    },
+    setData(patch, cb) {
+      Object.assign(this.data, patch)
+      if (cb) cb()
+    },
+    _hubWorkingMessages() { return this.data.messages },
+    _setMessages(msgs) { this.data.messages = msgs },
+    _applyProgressUi() {},
+    _activeHardwareHandoff() { return null },
+    _ensureHubDailyGreetingMessage(m) { return m },
+    _ensureHubHardwareHandoffMessage(m) { return m },
+    _composeHardwareMessages(m) { return m },
+    _hardwareHistoryDayMessages() { return [] },
+    _hubLayoutFrom() { return {} },
+    _scheduleMessageListViewportSync() {},
+    startGenerationProgressAnimation() {},
+    stopGenerationProgressAnimation() {},
+    hideCompletedProgressCardAfterView() {},
+  }
+
+  const rawPending = {
+    card_kind: 'decision',
+    card_id: 'dup-card-1',
+    decision_status: 'pending',
+    source_kind: 'skincare_cabinet',
+    title: '是否加入护肤柜？',
+    options: [
+      { option_id: 'yes', label: '加入', text: '加入' },
+      { option_id: 'no', label: '暂不加入', text: '暂不加入' },
+    ],
+  }
+
+  controller.applyServerFunctionCard(host, rawPending)
+
+  const lastMsg = host.data.messages[host.data.messages.length - 1]
+  assert.equal(lastMsg.role, 'hub_card')
+  assert.equal(lastMsg.hubFunctionCard.cardId, 'dup-card-1')
+  assert.equal(lastMsg.sentAtMs, now)
+
+  // Redrawing from an older snapshot keeps the live decision card at the tail.
+  const redrawn = controller.withServerHubCards(host, [
+    { role: 'user', msgKey: 'u-1', content: '查成分', sentAtMs: 1_700_000_010_000 },
+    { role: 'ai', msgKey: 'ai-1', content: '打字中...', sentAtMs: 1_700_000_020_000 },
+  ])
+  assert.equal(redrawn[redrawn.length - 1].hubFunctionCard.cardId, 'dup-card-1')
+  assert.equal(redrawn[redrawn.length - 1].sentAtMs, now)
+
+  // Once completed, the live decision timestamp is cleared.
+  now += 5000
+  controller.applyServerFunctionCard(host, {
+    ...rawPending,
+    decision_status: 'done',
+    selected_option_id: 'yes',
+  })
+  assert.equal(Object.keys(host._liveDecisionCardTimes).length, 0)
 })

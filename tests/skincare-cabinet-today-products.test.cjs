@@ -24,30 +24,30 @@ function loadPage() {
   page.setData = patch => Object.assign(page.data, patch)
   return page
 }
-const product = (id, usageStatus = 'using') => ({ id, brand: '品牌', productName: id, category: '面霜', usageStatus, usageStatusSource: 'user_confirmed' })
+const product = (id, usageStatus = 'using') => ({ id, brand: '品牌', productName: id, category: '面霜', usageStatus })
 const row = (p, availability = 'available') => ({ cabinetProductId: p.id, product: p, availability })
 
-test('首页只展示今日可用关联产品，同一产品早晚使用时合并说明', () => {
+test('首页直接展示全部在用产品，若关联了今日日记则附上早晚使用标识，过滤已用完产品', () => {
   const page = loadPage()
-  const a = product('a'), b = product('b'), c = product('c', 'paused'), d = product('d')
-  page.data.inlineAllProducts = [a, b, c, d]
-  page.data.todayData = { planStatus: 'ready', morning: [row(a), row(c), row(d, 'expired')], evening: [row(a)] }
+  const a = product('a'), b = product('b'), c = product('c', 'finished')
+  page.data.inlineAllProducts = [a, b, c]
+  page.data.cabinetCategories = ['面霜']
+  page.data.todayData = { planStatus: 'ready', morning: [row(a), row(c)], evening: [row(a)] }
   page.refreshDisplay()
-  assert.deepEqual(page.data.visibleProducts.map(p => p.id), ['a'])
+  assert.deepEqual(page.data.visibleProducts.map(p => p.id), ['a', 'b'])
   assert.equal(page.data.visibleProducts[0].subtitle, '品牌 · 早间 · 晚间')
-  page.onAllProductsTap()
-  assert.deepEqual(page.data.visibleProducts.map(p => p.id), ['a', 'b', 'c', 'd'])
-  page.onAllProductsTap()
-  assert.deepEqual(page.data.visibleProducts.map(p => p.id), ['a'])
+  assert.equal(page.data.visibleProducts[1].subtitle, '品牌 · 面霜')
 })
 
-test('没有今日方案或关联不可用时不回退展示全部在用产品', () => {
+test('即使今天没有生成肌肤日记，护肤柜仍直接展示所有有效产品', () => {
   const page = loadPage()
   const a = product('a')
   page.data.inlineAllProducts = [a]
+  page.data.cabinetCategories = ['面霜']
   for (const todayData of [null, { planStatus: 'no_plan' }, { planStatus: 'legacy_unlinked' }, { planStatus: 'ready', morning: [row(a, 'missing')], evening: [] }]) {
     page.data.todayData = todayData
     page.refreshDisplay()
-    assert.deepEqual(page.data.visibleProducts, [])
+    assert.deepEqual(page.data.visibleProducts.map(p => p.id), ['a'])
+    assert.equal(page.data.visibleProducts[0].subtitle, '品牌 · 面霜')
   }
 })

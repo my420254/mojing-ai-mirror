@@ -2,7 +2,7 @@
  * 护肤柜 API —— HotGo `/api/mojing/skincare-cabinet*`
  * 页面内容保持不变，本文件只负责把 HotGo DTO 适配成现有页面使用的字段。
  */
-import request, { type RequestCustom, getAccessToken, getTenantId, HTTP_BASE_URL, HTTP_API_PATH, getNgrokInterstitialBypassHeaders, PLATFORM_HEADER, TERMINAL_WECHAT_MINI_PROGRAM } from '../utils/request'
+import request, { type RequestCustom, getAccessToken, getTenantId, HTTP_BASE_URL, HTTP_API_PATH, getNgrokInterstitialBypassHeaders, normalizeBearer, PLATFORM_HEADER, TERMINAL_WECHAT_MINI_PROGRAM } from '../utils/request'
 
 /** Stable across token refresh; account changes invalidate pending page work. */
 export function cabinetAccountKey(): string {
@@ -248,11 +248,29 @@ export function pickCabinetProductImages(input: {
   return { displayImage, fallbackImage }
 }
 
+export interface BarcodeLookupRespVO {
+  found: boolean
+  source?: string
+  barcode: string
+  product?: SkincareProductRespVO | null
+  message?: string
+}
+
+function normalizeBarcodeDraft(raw: SkincareProductRespVO | null | undefined): SkincareProductRespVO | null {
+  if (!raw) return null
+  return {
+    ...raw,
+    id: normalizeProductId(raw.id),
+    version: Number(raw.version ?? 0) || 0,
+  }
+}
+
 function normalizeProductId(raw: unknown): string {
   // Reject already-rounded numeric IDs instead of opening a different product.
   if (typeof raw === 'number' && !Number.isSafeInteger(raw)) return ''
   const value = String(raw ?? '').trim()
-  return /^[1-9][0-9]*$/.test(value) ? value : ''
+  if (!value || value === '0') return ''
+  return /^[A-Za-z0-9_-]+$/.test(value) ? value : ''
 }
 
 function normalizeProduct(raw: SkincareProductRespVO | null | undefined): SkincareProductRespVO | null {
@@ -280,6 +298,23 @@ function normalizeProductList(raw: HotGoProductListDTO | null | undefined): Page
 // ---------------------------------------------------------------------------
 
 export const SkincareCabinetApi = {
+  /** GET /mojing/skincare-cabinet/barcode/:barcode — 按条形码查询商品公开库档案 */
+  lookupBarcode(barcode: string) {
+    return request<BarcodeLookupRespVO>({
+      url: `/mojing/skincare-cabinet/barcode/${encodeURIComponent(barcode)}`,
+      method: 'GET',
+      custom: { showLoading: false, showError: false },
+      timeout: 20000,
+    }).then((resp) => ({
+      ...resp,
+      data: resp.code === 0 && resp.data
+        ? {
+            ...resp.data,
+            product: resp.data.found && resp.data.product ? normalizeBarcodeDraft(resp.data.product) : null,
+          }
+        : null,
+    }))
+  },
   getResearchProduct(taskId: string) {
     return request<SkincareProductRespVO>({
       url: `/mojing/skincare-cabinet/research/${encodeURIComponent(taskId)}/product`, method: 'GET',
@@ -293,7 +328,7 @@ export const SkincareCabinetApi = {
       wx.uploadFile({
         url: `${HTTP_BASE_URL}${HTTP_API_PATH}/mojing/skincare-cabinet/recognize`,
         name: 'file', filePath, timeout: 190000,
-        header: { ...getNgrokInterstitialBypassHeaders(), Authorization: token.startsWith('Bearer ') ? token : `Bearer ${token}`,
+        header: { ...getNgrokInterstitialBypassHeaders(), Authorization: normalizeBearer(token),
           'tenant-id': getTenantId(), platform: PLATFORM_HEADER, terminal: String(TERMINAL_WECHAT_MINI_PROGRAM) },
         success: (response) => {
           try {
@@ -316,6 +351,19 @@ export const SkincareCabinetApi = {
       })
     })
   },
+  /** POST /mojing/skincare-cabinet/products — 创建并加入护肤柜 */
+  createProduct(data: ProductCreateReqVO, custom?: Partial<RequestCustom>) {
+    return request<SkincareProductRespVO>({
+      url: '/mojing/skincare-cabinet/products',
+      method: 'POST',
+      data: { ...data, confirmInCabinet: true } as unknown as Record<string, unknown>,
+      custom: { showLoading: true, loadingMsg: '保存中', ...(custom || {}) },
+    }).then((resp) => ({
+      ...resp,
+      data: resp.code === 0 ? normalizeProduct(resp.data) : null,
+    }))
+  },
+
   /** PATCH /mojing/skincare-cabinet/products/{id} — 更新产品 */
   updateProduct(id: string, data: ProductUpdateReqVO, custom?: Partial<RequestCustom>) {
     return request<SkincareProductRespVO>({

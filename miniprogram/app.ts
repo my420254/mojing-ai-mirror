@@ -72,12 +72,20 @@ App<IAppOption>({
           const remoteBase = resolveHttpBaseUrl()
           setHttpBaseUrl(remoteBase)
           console.warn(`[api-env] 本地网关状态异常 (${res.statusCode})，自动回退云端 ${remoteBase}`)
+          centrifugeClient.disconnect()
+          if (getAccessToken()) {
+            void centrifugeClient.connect().catch(() => {})
+          }
         },
         fail: () => {
           setLocalGatewayUnavailableFallback(true)
           const remoteBase = resolveHttpBaseUrl()
           setHttpBaseUrl(remoteBase)
           console.warn(`[api-env] 本地网关 :8000 不可达，已自动回退云端 ${remoteBase}`)
+          centrifugeClient.disconnect()
+          if (getAccessToken()) {
+            void centrifugeClient.connect().catch(() => {})
+          }
         },
       })
     }

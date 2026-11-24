@@ -105,14 +105,14 @@ Component({
       this._chartCtx = null
       if (!points || points.length < 2) return
       // Defer canvas draw until next tick so canvas node is rendered
-      setTimeout(() => this._drawChart(), 60)
+      this._scheduleDraw(60)
     },
     'activeChartDim': function() {
       if (this.data.tipVisible) this.setData({ tipVisible: false })
       // 立即清空命中上下文，避免 60ms 重绘窗口内触摸命中旧维度坐标
       this._chartCtx = null
       if ((this.data.chartPoints || []).length >= 2) {
-        setTimeout(() => this._drawChart(), 60)
+        this._scheduleDraw(60)
       }
     },
     // 页面滚动结束触发：bump chartTick → 重绘 canvas，解决 scroll-view enhanced 内
@@ -121,7 +121,21 @@ Component({
       if (t > 0 && (this.data.chartPoints || []).length >= 2) {
         if (this.data.tipVisible) this.setData({ tipVisible: false })
         this._chartCtx = null
-        setTimeout(() => this._drawChart(), 30)
+        this._scheduleDraw(30)
+      }
+    },
+  },
+
+  lifetimes: {
+    attached() {
+      this._isDetached = false
+      this._drawTimer = null
+    },
+    detached() {
+      this._isDetached = true
+      if (this._drawTimer) {
+        clearTimeout(this._drawTimer)
+        this._drawTimer = null
       }
     },
   },
@@ -166,6 +180,14 @@ Component({
   },
 
   methods: {
+    _scheduleDraw(delayMs) {
+      if (this._drawTimer) clearTimeout(this._drawTimer)
+      this._drawTimer = setTimeout(() => {
+        this._drawTimer = null
+        if (!this._isDetached) this._drawChart()
+      }, delayMs)
+    },
+
     handleGoOverview() {
       this.triggerEvent('gooverview')
     },
@@ -197,19 +219,31 @@ Component({
     },
 
     /**
-     * Canvas 触摸命中检测：距最近数据点 < HIT_RADIUS 命中 → 显示 tooltip；否则关闭。
-     * 二次点击同一点亦关闭。
+     * 折线图触摸/点击命中检测：计算相对 .gt-canvas-wrap 的局部坐标并命中最近数据点。
      */
     handleCanvasTouch(e) {
+      if (!this._chartCtx || (this.data.chartPoints || []).length < 2) return
+      const touch = (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0])
+      if (touch && typeof touch.clientX === 'number' && typeof touch.clientY === 'number') {
+        wx.createSelectorQuery().in(this).select('.gt-canvas-wrap').boundingClientRect((rect) => {
+          if (!rect) return
+          this._hitTestChart(touch.clientX - rect.left, touch.clientY - rect.top)
+        }).exec()
+        return
+      }
+      const d = e.detail
+      if (d && typeof d.x === 'number' && typeof d.y === 'number') {
+        wx.createSelectorQuery().in(this).select('.gt-canvas-wrap').boundingClientRect((rect) => {
+          if (!rect) return
+          this._hitTestChart(d.x - rect.left, d.y - rect.top)
+        }).exec()
+      }
+    },
+
+    _hitTestChart(tx, ty) {
       const cc = this._chartCtx
-      if (!cc) return
       const points = this.data.chartPoints || []
-      if (points.length < 2) return
-      const t = e.touches && e.touches[0]
-      if (!t) return
-      // wx canvas touch event 提供 x/y（CSS 像素，相对 canvas 左上角）
-      const tx = t.x
-      const ty = t.y
+      if (!cc || points.length < 2) return
 
       let bestIdx = -1, bestDist = Infinity
       for (let i = 0; i < cc.yValues.length; i++) {
@@ -277,12 +311,17 @@ Component({
       const activeDim = this.data.activeChartDim
       if (!points || points.length < 2) return
 
-      wx.createSelectorQuery().in(this).select('#growth-chart').fields({ node: true, size: true }, (res) => {
+      const query = wx.createSelectorQuery().in(this)
+      query.select('.gt-canvas-wrap').boundingClientRect()
+      query.select('#growth-chart').fields({ node: true, size: true })
+      query.exec((results) => {
+        const wrapRect = results && results[0]
+        const res = results && results[1]
         if (!res || !res.node) return
         const canvas = res.node
         const dpr = (typeof wx.getWindowInfo === 'function' ? wx.getWindowInfo().pixelRatio : wx.getSystemInfoSync().pixelRatio) || 1
-        const w = res.width || 300
-        const h = res.height || 160
+        const w = (wrapRect && wrapRect.width) || res.width || 300
+        const h = (wrapRect && wrapRect.height) || res.height || 160
         canvas.width  = w * dpr
         canvas.height = h * dpr
         const ctx = canvas.getContext('2d')

@@ -189,9 +189,23 @@ function sortSteps(steps: StepVO[]): StepVO[] {
   return [...steps].sort((left, right) => left.order - right.order)
 }
 
-function buildChipViews(chips: ChipVO[]): DiaryChipView[] {
+function normalizeChipImageKey(url: string): string {
+  return url.trim().split('?')[0]
+}
+
+function buildChipViews(chips: ChipVO[], sourceImageUrls: string[] = []): DiaryChipView[] {
+  const fullFaceKeys = new Set(sourceImageUrls.filter(hasText).map(normalizeChipImageKey))
+  const usedKeys = new Set<string>()
   return chips.map((chip) => {
-    const imageUrls = Array.isArray(chip.image_urls) ? chip.image_urls.filter(hasText) : []
+    const rawUrls = Array.isArray(chip.image_urls) ? chip.image_urls.filter(hasText) : []
+    const cropUrls = rawUrls.filter((url) => !fullFaceKeys.has(normalizeChipImageKey(url)))
+    const uniqueUrl = cropUrls.find((url) => !usedKeys.has(normalizeChipImageKey(url))) || ''
+    if (uniqueUrl) {
+      usedKeys.add(normalizeChipImageKey(uniqueUrl))
+    }
+    const imageUrls = uniqueUrl
+      ? [uniqueUrl, ...cropUrls.filter((url) => url !== uniqueUrl)]
+      : []
     const careText = hasText(chip.suggestion)
       ? chip.suggestion
       : Array.isArray(chip.care_suggestions)
@@ -632,7 +646,10 @@ Page({
       planCardStyle: stateConfig.cardStyle,
       accentColor: stateConfig.accentColor,
       softColor: stateConfig.softColor,
-      displayChips: buildChipViews(Array.isArray(diary.chips) ? diary.chips : []),
+      displayChips: buildChipViews(
+        Array.isArray(diary.chips) ? diary.chips : [],
+        sourceImageUrls,
+      ),
       sourceImageUrls,
       sourceImageUrl: sourceImageUrls[0] || '',
       ...this._buildDateNavigationState(selectedDate),

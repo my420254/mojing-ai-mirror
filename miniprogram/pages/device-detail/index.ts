@@ -1,10 +1,11 @@
 import DeviceApi, { type DeviceCommandStatusData, type DeviceStatusData } from '../../api/device'
-import { FIGMA_DEVICE_MIRROR_HERO, FLOW_FAILURE_GENIE_ILLUSTRATION } from '../../constants/figma-assets'
+import { FLOW_FAILURE_GENIE_ILLUSTRATION } from '../../constants/figma-assets'
+import { DEVICE_DETAIL_MIRROR_HERO } from '../../constants/ui-assets'
 import { deviceRealtimeManager, type DeviceCommandRealtimeData } from '../../utils/device-realtime-manager'
 import { trackPageAction } from '../../utils/behavior-tracker'
 import { getSafeWindowInfo } from '../../utils/window-metrics'
 
-const MIRROR_SRC = FIGMA_DEVICE_MIRROR_HERO
+const MIRROR_SRC = DEVICE_DETAIL_MIRROR_HERO
 const STAT_MAGIC_SRC = '/assets/images/device_detail_stat_magic.svg'
 const STAT_TIME_SRC = '/assets/images/device_detail_stat_time.svg'
 const ICON_BRIGHTNESS = '/assets/images/device_detail_icon_brightness.svg'
@@ -450,12 +451,25 @@ Page({
 
     if (!options.deviceId || Number.isNaN(deviceId) || deviceId <= 0) {
       wx.showToast({ title: '缺少设备信息，请从设备列表进入', icon: 'none' })
-      setTimeout(() => wx.navigateBack(), 400)
+      this._backTimer = setTimeout(() => {
+        if (!this._isUnloading) wx.navigateBack()
+      }, 400)
       return
     }
 
     this.restoreSlidersFromLocalSnapshot()
     void this.loadDeviceDetailPrimary()
+  },
+
+  _isUnloading: false,
+  _backTimer: 0 as number | ReturnType<typeof setTimeout>,
+
+  onUnload() {
+    this._isUnloading = true
+    if (this._backTimer) {
+      clearTimeout(this._backTimer as ReturnType<typeof setTimeout>)
+      this._backTimer = 0
+    }
   },
 
   onShow() {
@@ -478,15 +492,7 @@ Page({
         showLoading: false,
         showError: false,
       })
-      // #region agent log
-      console.info('[agent-log][H4] loadDeviceDetailPrimary response', {
-        deviceId,
-        code: res?.code,
-        msg: res?.msg,
-        lastConnectTimeType: typeof res?.data?.lastConnectTime,
-        lastConnectTime: res?.data?.lastConnectTime,
-      })
-      // #endregion
+      if (this._isUnloading) return
       if (res.code !== 0) {
         console.error('[device-detail] loadDeviceDetailPrimary business failed', {
           deviceId,
@@ -542,15 +548,7 @@ Page({
         showLoading: false,
         showError: false,
       })
-      // #region agent log
-      console.info('[agent-log][H4] refreshDeviceRealtimeStatus response', {
-        deviceId,
-        code: res?.code,
-        msg: res?.msg,
-        lastConnectTimeType: typeof res?.data?.lastConnectTime,
-        lastConnectTime: res?.data?.lastConnectTime,
-      })
-      // #endregion
+      if (this._isUnloading) return
       if (res.code !== 0) {
         console.warn('[device-detail] refreshDeviceRealtimeStatus business failed', {
           deviceId,

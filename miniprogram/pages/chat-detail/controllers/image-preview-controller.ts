@@ -92,10 +92,6 @@ export function openImagePreview(
 ): void {
   const src = e.currentTarget.dataset.src as string | undefined
   if (!src) return
-  if (host.data.fromHub) {
-    wx.previewImage({ current: src, urls: [src] })
-    return
-  }
   host._previewOpenToken = src
   wx.getImageInfo({
     src,

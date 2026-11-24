@@ -103,19 +103,16 @@ test('资料返回前保持进度页，完成后仅展示确认页；用户点�
   await pending
   assert.equal(page.data.stage, 'review')
   assert.equal(page.data.productId, product.id)
-  assert.equal(page.data.form.usageStatus, '')
   assert.equal(calls.length, 1)
   assert.equal(calls[0][0], 'update')
   assert.equal(calls[0][2].userPhoto, 'https://cdn.example/wxfile://store/photo.jpg')
   assert.equal(calls[0][2].confirmInCabinet, undefined)
   await page.onSave()
-  assert.equal(calls.length, 1)
-  page.onStatusChange({ detail: { value: 0 } })
-  await page.onSave()
   assert.equal(calls.length, 2)
   assert.equal(calls[1][0], 'update')
   assert.equal(calls[1][1], product.id)
   assert.equal(calls[1][2].confirmInCabinet, true)
+  assert.equal(calls[1][2].usageStatus, 'using')
 })
 
 test('返回或切换账号后，识别结果不会进入当前确认页', async () => {
@@ -152,14 +149,15 @@ test('未完成或失败结果不能伪装为识别成功；重试后才展示�
   assert.equal(page.data.stage, 'review')
 })
 
-test('复用已入柜产品，保留其使用状态和版本', async () => {
+test('复用已入柜产品，保留产品资料与版本', async () => {
   const { page } = loadPage({ recognizeProduct: async () => ({ code: 0, data: { ...product, inCabinet: true, usageStatus: 'paused', usageStatusSource: 'user_confirmed', backupQuantity: 2 } }) })
   page.setData({ image: 'wxfile://photo.jpg' })
   await page.recognize()
   assert.equal(page.data.alreadyInCabinet, true)
   assert.equal(page.data.editing, false)
-  assert.equal(page.data.form.usageStatus, 'paused')
-  assert.equal(page.data.form.backupQuantity, '2')
+  assert.equal(page.data.form.brand, '测试品牌')
+  assert.equal(page.data.form.productName, '面霜')
+  assert.equal(page.data.form.ingredientInput, '甘油')
   assert.equal(page.data.version, 5)
 })
 

@@ -12,7 +12,7 @@
   </view>
 
   <!-- 子 Tab -->
-  <view class="plan-tabs">
+  <view class="plan-tabs" wx:if="{{secretTabs.length > 0}}">
     <view
       class="plan-tab {{activeSecretTab === item.key ? 'plan-tab--active' : ''}}"
       wx:for="{{secretTabs}}"
@@ -27,9 +27,9 @@
 
   <!-- ===== 晨间方案 ===== -->
   <block wx:if="{{activeSecretTab === 'morning'}}">
-    <view class="plan-banner">
+    <view class="plan-banner" wx:if="{{morningTitle}}">
       <view class="plan-banner-bar" />
-      <text class="plan-banner-text">{{morningBanner}}</text>
+      <text class="plan-banner-text">{{morningTitle}}</text>
     </view>
     <block wx:for="{{viewMorningSteps}}" wx:key="name" wx:for-index="idx">
       <view class="step-card">
@@ -60,14 +60,13 @@
         </view>
       </view>
     </block>
-    <include src="./p3plan-tpl.wxml" />
   </block>
 
   <!-- ===== 晚间方案 ===== -->
   <block wx:if="{{activeSecretTab === 'evening'}}">
-    <view class="plan-banner">
+    <view class="plan-banner" wx:if="{{eveningTitle}}">
       <view class="plan-banner-bar" />
-      <text class="plan-banner-text">{{eveningBanner}}</text>
+      <text class="plan-banner-text">{{eveningTitle}}</text>
     </view>
     <block wx:for="{{viewEveningSteps}}" wx:key="name" wx:for-index="idx">
       <view class="step-card">
@@ -98,14 +97,13 @@
         </view>
       </view>
     </block>
-    <include src="./p3plan-tpl.wxml" />
   </block>
 
   <!-- ===== 内调配方 ===== -->
   <block wx:if="{{activeSecretTab === 'internal'}}">
-    <view class="plan-banner">
+    <view class="plan-banner" wx:if="{{internalTitle}}">
       <view class="plan-banner-bar" />
-      <text class="plan-banner-text">{{internalBanner}}</text>
+      <text class="plan-banner-text">{{internalTitle}}</text>
     </view>
     <block wx:for="{{viewInternalSteps}}" wx:key="name" wx:for-index="idx">
       <view class="step-card">
@@ -136,17 +134,12 @@
         </view>
       </view>
     </block>
-    <include src="./p3plan-tpl.wxml" />
   </block>
 
-  <!-- ===== 周护理 ===== -->
-  <block wx:if="{{activeSecretTab === 'weekly'}}">
-    <view class="locked-card">
-      <text class="locked-title">周护理方案暂被封印！</text>
-      <text class="locked-desc">唤醒肌肤日记，每日记录肌肤状态，即可解锁专属周护理方案</text>
-    </view>
-    <include src="./p3plan-tpl.wxml" />
-  </block>
+  <view wx:if="{{secretTabs.length === 0}}" class="plan-banner">
+    <view class="plan-banner-bar" />
+    <text class="plan-banner-text">本次深度报告未返回护理步骤</text>
+  </view>
 
   <view class="footer-note">
     <text class="footer-note-text">以上内容 AI 辅助生成，仅供参考</text>

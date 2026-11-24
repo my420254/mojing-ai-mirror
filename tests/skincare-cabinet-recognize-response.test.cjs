@@ -6,7 +6,7 @@ function apiFor(response) {
  const exports = {}
  const source = fs.readFileSync(require.resolve('../miniprogram/api/skincare-cabinet.ts'), 'utf8')
  const output = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText
- new Function('require', 'exports', 'wx', output)(() => ({ getAccessToken: () => 'test-token', getTenantId: () => '1', getNgrokInterstitialBypassHeaders: () => ({}) }), exports, { uploadFile: options => options.success(response) })
+ new Function('require', 'exports', 'wx', output)(() => ({ getAccessToken: () => 'test-token', getTenantId: () => '1', getNgrokInterstitialBypassHeaders: () => ({}), normalizeBearer: t => (String(t || '').trim().startsWith('Bearer ') ? String(t || '').trim() : `Bearer ${String(t || '').trim()}`) }), exports, { uploadFile: options => options.success(response) })
  return exports.SkincareCabinetApi
 }
 test('404 纯文本响应不会被当成 JSON 解析', async () => {

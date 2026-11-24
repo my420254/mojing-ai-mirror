@@ -253,6 +253,17 @@
   flex: 1;
 }
 
+.report-history-card__sub {
+  display: block;
+  overflow: hidden;
+  margin-top: 6rpx;
+  color: #9a8f96;
+  font-size: 22rpx;
+  line-height: 32rpx;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .report-history-card__title {
   display: block;
   overflow: hidden;

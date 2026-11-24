@@ -41,8 +41,8 @@ export const USE_NGROK_TUNNEL = false
 /** Batch-upload app behavior events to POST /api/v1/app-events/batch. */
 export const BEHAVIOR_EVENT_UPLOAD_ENABLED = true
 
-/** 仅当 `USE_NGROK_TUNNEL === true` 时生效；onrun 线上环境请保持为 false，不必改此项 */
-export const HTTP_BASE_URL_NGROK = 'https://kolby-palaeontologic-fuzzily.ngrok-free.dev'
+/** 仅当 `USE_NGROK_TUNNEL === true` 时生效；onrun 线上环境请保持为 false，勿硬编码个人调试隧道 */
+export const HTTP_BASE_URL_NGROK = ''
 
 let localGatewayUnavailableFallback = false
 
