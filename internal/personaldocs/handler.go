@@ -15,14 +15,17 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"mojing-backend/internal/agent"
 	"mojing-backend/internal/auth"
 	"mojing-backend/internal/httpx"
+	"mojing-backend/internal/platform"
 )
 
 // Handler proxies personal facial RAG document requests to mojing_agent.
 type Handler struct {
-	agentBaseURL string
-	client       *http.Client
+	agentBaseURL  string
+	internalToken string
+	client        *http.Client
 }
 
 // New creates a personaldocs Handler targeting agentBaseURL.
@@ -31,6 +34,12 @@ func New(agentBaseURL string) *Handler {
 		agentBaseURL: strings.TrimRight(strings.TrimSpace(agentBaseURL), "/"),
 		client:       &http.Client{Timeout: 35 * time.Second},
 	}
+}
+
+// WithInternalToken configures the shared gateway token for authenticating with mojing_agent.
+func (h *Handler) WithInternalToken(token string) *Handler {
+	h.internalToken = strings.TrimSpace(token)
+	return h
 }
 
 // Register mounts personal-docs endpoints on the authenticated /api/mojing group.
@@ -104,6 +113,16 @@ func (h *Handler) forwardJSON(
 		return nil, httpx.Internal("PERSONAL_DOCS_REQUEST_BUILD_FAILED")
 	}
 	req.Header.Set("X-Tenant-Key", tenantKey)
+	if h.internalToken != "" {
+		req.Header.Set("X-Mojing-Internal-Token", h.internalToken)
+		req.Header.Set("Authorization", "Bearer "+h.internalToken)
+	}
+	if tid := strings.TrimSpace(platform.TraceID(ctx)); tid != "" {
+		req.Header.Set("X-Trace-Id", tid)
+		if tp := agent.FormatTraceparent(tid); tp != "" {
+			req.Header.Set("traceparent", tp)
+		}
+	}
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}

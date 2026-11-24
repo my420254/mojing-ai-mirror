@@ -36,10 +36,10 @@ type sseCollector struct {
 // Feed 将新读取到的流式字节片段喂入收集器，并尽可能消费所有完整的 "\n\n" SSE 事件块。
 // 由于 HTTP chunk/TCP 包可能在任意字节边界切分，单次 Feed 可能产生 0 个、1 个或多个完整块。
 func (c *sseCollector) Feed(chunk string) error {
-	// 统一 CRLF 为 LF，确保不同 HTTP 服务器或代理输出的换行符均可正确按 "\n\n" 切块。
-	c.buffer.WriteString(strings.ReplaceAll(chunk, "\r\n", "\n"))
+	// 统一 CRLF 为 LF（含跨 TCP 1 字节边界被拆开的 \r 与 \n），确保均可正确按 "\n\n" 切块。
+	c.buffer.WriteString(chunk)
 	for {
-		value := c.buffer.String()
+		value := strings.ReplaceAll(c.buffer.String(), "\r\n", "\n")
 		idx := strings.Index(value, "\n\n")
 		if idx < 0 {
 			// 尚未集齐完整 SSE 块，等待下一次 Feed 补充数据。

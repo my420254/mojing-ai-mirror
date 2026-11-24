@@ -1,6 +1,6 @@
 // 本文件（agent_handlers.go）挂载 mojing_agent 调用 mojing-backend 的内部投影 HTTP 路由（使用 HotGo mojingJSON 响应信封）：
 //   - POST /chat-messages: Agent 主动推送助手消息/业务事件卡片投影；
-//   - POST /media-download-url: 为 Agent 刷新过期的媒体签名下载链接。
+//   - POST /media-download-url: 为 Agent 单点刷新过期的媒体签名下载链接。
 package chat
 
 import (
@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"mojing-backend/internal/httpx"
+	"mojing-backend/internal/media"
 	"mojing-backend/internal/platform"
 )
 
@@ -18,11 +19,6 @@ import (
 func (h *Handler) RegisterAgent(g *gin.RouterGroup) {
 	g.POST("/chat-messages", h.agentChatMessages)
 	g.POST("/media-download-url", h.agentMediaDownloadURL)
-}
-
-// mediaDownloadReq 表示刷新媒体临时下载链接的请求体。
-type mediaDownloadReq struct {
-	URL string `json:"url"`
 }
 
 // agentChatMessages 处理 POST /chat-messages，允许空请求体（io.EOF 透传至业务校验）并投影 Agent 消息与卡片。
@@ -37,17 +33,21 @@ func (h *Handler) agentChatMessages(c *gin.Context) {
 	httpx.JSON(c, data, err)
 }
 
-// agentMediaDownloadURL 处理 POST /media-download-url，刷新媒体签名下载 URL 供 Agent 多模态读取。
+// agentMediaDownloadURL 处理 POST /media-download-url，支持按 url、urls、asset_id、object_key 单点刷新媒体预签名下载链接。
 func (h *Handler) agentMediaDownloadURL(c *gin.Context) {
-	var req mediaDownloadReq
+	var req media.RefreshRequest
 	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
 		httpx.JSON(c, nil, httpx.BindError(err))
 		return
 	}
-	downloadURL, err := h.media.RefreshDownloadURL(c.Request.Context(), req.URL)
+	res, err := h.media.RefreshMedia(c.Request.Context(), req)
 	if err != nil {
 		httpx.JSON(c, nil, err)
 		return
 	}
-	httpx.JSON(c, gin.H{"download_url": downloadURL}, nil)
+	out := gin.H{"download_url": res.DownloadURL}
+	if len(res.DownloadURLs) > 0 {
+		out["download_urls"] = res.DownloadURLs
+	}
+	httpx.JSON(c, out, nil)
 }

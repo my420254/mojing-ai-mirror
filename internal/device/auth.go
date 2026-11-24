@@ -155,3 +155,70 @@ func (h *Handler) deviceAuth(ctx context.Context, meta RequestMeta, req map[stri
 	req["device_code"] = authCtx.DeviceCode
 	return authCtx, req, nil
 }
+
+// AuthenticateForwardCaller 校验 `/agent/forward/*` 入站调用者的真实硬件或活跃 RTC 房间凭证：
+//   - 优先复用 AuthenticateDevice 校验 `backend.device_tokens` Bearer 令牌；
+//   - 若非 `dev_` 令牌（例如火山 RTC Custom LLM 携带房间凭证回调），回查 `backend.device_rtc_rooms` 中
+//     `room_status='active'` 的 `rtc_token_hash` 并核对 `claimedDeviceID`/`claimedDeviceCode`；
+//   - 未带合法凭证或尝试跨设备冒用一律返回 401。
+func (h *Handler) AuthenticateForwardCaller(
+	ctx context.Context,
+	authHeader, traceID, claimedDeviceID, claimedDeviceCode string,
+) (*DeviceAuth, error) {
+	if h == nil || h.pool == nil {
+		return nil, httpx.Unavailable("DEVICE_STORE_UNAVAILABLE")
+	}
+	token := httpx.BearerToken(authHeader)
+	if token == "" {
+		return nil, httpx.NotAuthorized("DEVICE_TOKEN_REQUIRED")
+	}
+	req := map[string]any{}
+	if claimedDeviceID != "" {
+		req["device_id"] = claimedDeviceID
+	}
+	if claimedDeviceCode != "" {
+		req["device_code"] = claimedDeviceCode
+	}
+	authCtx, err := h.AuthenticateDevice(ctx, req, RequestMeta{
+		Authorization: authHeader,
+		TraceID:       traceID,
+	})
+	if err == nil {
+		return authCtx, nil
+	}
+	var appErr *httpx.Error
+	if !errors.As(err, &appErr) || appErr.Code != "DEVICE_TOKEN_INVALID" {
+		return nil, err
+	}
+
+	var roomID, deviceID, deviceCode, lifecycle string
+	rtcErr := h.pool.QueryRow(ctx, `
+		select r.id::text, d.id::text, d.device_code, d.lifecycle_status
+		from backend.device_rtc_rooms r
+		join backend.devices d on d.id = r.device_id and d.deleted = false
+		where r.rtc_token_hash = $1
+		  and r.room_status = 'active'
+		  and r.deleted = false
+		order by r.updated_at desc
+		limit 1
+	`, auth.HashSecret(token)).Scan(&roomID, &deviceID, &deviceCode, &lifecycle)
+	if rtcErr != nil {
+		if errors.Is(rtcErr, pgx.ErrNoRows) {
+			return nil, httpx.NotAuthorized("DEVICE_TOKEN_INVALID")
+		}
+		return nil, rtcErr
+	}
+	switch lifecycle {
+	case "disabled":
+		return nil, httpx.NotAuthorized("DEVICE_DISABLED")
+	case "retired":
+		return nil, httpx.NotAuthorized("DEVICE_RETIRED")
+	}
+	if claimedDeviceID != "" && claimedDeviceID != deviceID {
+		return nil, httpx.NotAuthorized("DEVICE_AUTH_DEVICE_MISMATCH")
+	}
+	if claimedDeviceCode != "" && claimedDeviceCode != deviceCode {
+		return nil, httpx.NotAuthorized("DEVICE_AUTH_DEVICE_MISMATCH")
+	}
+	return &DeviceAuth{TokenID: roomID, DeviceID: deviceID, DeviceCode: deviceCode}, nil
+}

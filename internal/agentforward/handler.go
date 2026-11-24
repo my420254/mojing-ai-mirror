@@ -1,9 +1,10 @@
 // Package agentforward proxies Volc Custom LLM OpenAI-compatible requests to mojing_agent.
 // 在三端架构（小程序 <-> mojing-backend <-> mojing_agent <-> virtual-mirror）中，
-// 本包是硬件魔镜语音链路（火山引擎 RTC Custom LLM 回调）的适配器网关：
-// 1. 接收火山 RTC 发来的 OpenAI Chat Completions 兼容请求；
-// 2. 将其翻译为 mojing_agent `/agent/ingress` 标准请求（支持保留或自增 forward_seq、提取 device_id -> main:{device_id} 会话键）；
-// 3. 以 SSE 流式方式将 mojing_agent 返回的 OpenAI 兼容切片实时 Flush 透传回火山 RTC。
+// 本包是硬件魔镜语音链路（火山引擎 RTC Custom LLM 回调 / 虚拟魔镜网关转发）的适配器守卫：
+//  1. 强制校验真实设备 Bearer 凭证或活跃 RTC 房间凭证（未带或伪造凭证直接 401 拒绝）；
+//  2. 查询数据库活跃绑定，拦截未绑定（409 DEVICE_UNBOUND）或旧主人残留（409 DEVICE_OWNERSHIP_STALE），
+//     并由服务端权威注入真实 owner_user_id / tenant_key / binding_id / main:{device_id}；
+//  3. 以 SSE 流式方式将 mojing_agent 返回的 OpenAI 兼容切片实时 Flush 透传回调用端。
 package agentforward
 
 import (
@@ -13,28 +14,68 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"mojing-backend/internal/dbutil"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"mojing-backend/internal/agent"
 	"mojing-backend/internal/config"
+	"mojing-backend/internal/dbutil"
+	"mojing-backend/internal/device"
+	"mojing-backend/internal/httpx"
 	"mojing-backend/internal/platform"
 )
 
-// Handler 处理火山引擎 Custom LLM 到 mojing_agent 的转发请求。
+// DeviceIdentity 保存经真实设备令牌或活跃 RTC 凭证核实后的硬件身份。
+type DeviceIdentity struct {
+	DeviceID   string
+	DeviceCode string
+}
+
+// DeviceGuard 抽象 `/agent/forward/*` 入站所需的硬件鉴权与实时归属查询能力。
+type DeviceGuard interface {
+	AuthenticateForwardDevice(ctx context.Context, authHeader, traceID, claimedDeviceID, claimedDeviceCode string) (*DeviceIdentity, error)
+	ActiveDeviceBinding(ctx context.Context, deviceID string) (userID string, bindingID string, err error)
+}
+
+type deviceHandlerGuard struct {
+	devices *device.Handler
+}
+
+func (g deviceHandlerGuard) AuthenticateForwardDevice(
+	ctx context.Context,
+	authHeader, traceID, claimedDeviceID, claimedDeviceCode string,
+) (*DeviceIdentity, error) {
+	authCtx, err := g.devices.AuthenticateForwardCaller(ctx, authHeader, traceID, claimedDeviceID, claimedDeviceCode)
+	if err != nil {
+		return nil, err
+	}
+	return &DeviceIdentity{DeviceID: authCtx.DeviceID, DeviceCode: authCtx.DeviceCode}, nil
+}
+
+func (g deviceHandlerGuard) ActiveDeviceBinding(ctx context.Context, deviceID string) (string, string, error) {
+	return g.devices.ActiveDeviceBinding(ctx, deviceID)
+}
+
+type verifiedForwardIdentity struct {
+	DeviceID    string
+	DeviceCode  string
+	OwnerUserID string
+	BindingID   string
+}
+
+// Handler 处理硬件/RTC 到 mojing_agent 的转发请求。
 type Handler struct {
-	// cfg 保存全局运行配置（主要读取 AgentBaseURL）。
-	cfg config.Config
-	// client 复用连接池的 HTTP 客户端，超时 10 分钟以容纳长流式推理。
+	cfg    config.Config
 	client *http.Client
-	// seq 进程级无锁原子递增序号，用于在请求未携带 custom.forward_seq 时提供单调递增的转发序号。
-	seq atomic.Uint64
+	guard  DeviceGuard
+	seq    atomic.Uint64
 }
 
 // New 构造 agentforward 处理器，初始化 10 分钟长连接流式 HTTP 客户端。
@@ -45,21 +86,56 @@ func New(cfg config.Config) *Handler {
 	}
 }
 
-// Register 在 Gin 路由上注册 POST 转发端点，默认路径为 "/agent/forward/v1/chat/completions"。
+// WithDevices 注入共享的 device.Handler，复用统一的硬件令牌认证与活跃绑定查询。
+func (h *Handler) WithDevices(devices *device.Handler) *Handler {
+	if devices != nil {
+		h.guard = deviceHandlerGuard{devices: devices}
+	}
+	return h
+}
+
+// WithStore 注入 PostgreSQL 连接池，启用硬件鉴权与实时归属验绑。
+func (h *Handler) WithStore(db *pgxpool.Pool) *Handler {
+	if db != nil {
+		h.guard = deviceHandlerGuard{devices: device.NewHandler(db)}
+	}
+	return h
+}
+
+// WithDeviceGuard 注入自定义设备鉴权与归属核查器（供单元测试与解耦装配使用）。
+func (h *Handler) WithDeviceGuard(guard DeviceGuard) *Handler {
+	h.guard = guard
+	return h
+}
+
+// Register 在 Gin 路由上注册 POST 转发端点（默认 "/agent/forward/v1/chat/completions"）及会话中止转发端点。
 func (h *Handler) Register(r gin.IRoutes, path string) {
 	path = strings.TrimSpace(path)
 	if path == "" {
 		path = "/agent/forward/v1/chat/completions"
 	}
 	r.POST(path, h.forward)
+	r.POST("/agent/forward/agent/sessions/:session_id/abort", h.forwardSessionAbort)
 }
 
-// forward 是转发主流程：
-// 1. 校验 AgentBaseURL 与安全限制请求体大小（4MB LimitReader）；
-// 2. 翻译目标 URL 与 OpenAI -> Ingress 请求体，保留或生成 forward_seq；
-// 3. 使用 context.WithoutCancel 脱离 Gin 请求全局短超时，并透传头与 traceparent；
-// 4. 先校验上游 2xx 状态码，再写入 SSE 响应头（防止错误响应被当作 SSE 流返回）；
-// 5. 使用 4KB 缓冲区 + http.Flusher 逐块零缓冲透传流数据。
+func isProdEnv() bool {
+	env := strings.ToLower(strings.TrimSpace(dbutil.FirstText(os.Getenv("MOJING_ENV"), os.Getenv("APP_ENV"))))
+	return env == "prod" || env == "production"
+}
+
+func writeGuardError(c *gin.Context, err error) {
+	var appErr *httpx.Error
+	if errors.As(err, &appErr) {
+		status := appErr.HTTP
+		if status <= 0 {
+			status = http.StatusUnauthorized
+		}
+		c.JSON(status, gin.H{"code": appErr.Code, "message": appErr.Code})
+		return
+	}
+	c.JSON(http.StatusBadGateway, gin.H{"code": "AGENT_FORWARD_FAILED", "message": err.Error()})
+}
+
 func (h *Handler) forward(c *gin.Context) {
 	baseURL := strings.TrimRight(strings.TrimSpace(h.cfg.AgentBaseURL), "/")
 	if baseURL == "" {
@@ -69,21 +145,68 @@ func (h *Handler) forward(c *gin.Context) {
 		})
 		return
 	}
-	// 使用 io.LimitReader 限制单次请求体最大 4MB，防止恶意或异常超大负载打爆内存。
 	body, err := io.ReadAll(io.LimitReader(c.Request.Body, 4<<20))
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"code": "AGENT_FORWARD_FAILED", "message": err.Error()})
 		return
 	}
 	traceID := platform.TraceID(c.Request.Context())
-	// 原子自增兜底序号，并在目标为 /agent/ingress 时将 OpenAI 请求翻译为 mojing_agent ingress 载荷。
-	targetURL, forwardBody, err := agentForwardTarget(baseURL, body, traceID, h.seq.Add(1))
+	customMap := parseAgentForwardCustom(stringFieldJSON(body, "custom"))
+
+	var verified *verifiedForwardIdentity
+	if h.guard == nil && isProdEnv() {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"code": "DEVICE_AUTH_UNAVAILABLE", "message": "device auth guard is required in production"})
+		return
+	}
+	if h.guard != nil {
+		claimedDeviceID, claimedUser, _ := rtcForwardIdentity(customMap)
+		claimedDeviceCode := dbutil.FirstText(stringFrom(customMap, "device_code"), stringFrom(customMap, "deviceCode"))
+		authed, authErr := h.guard.AuthenticateForwardDevice(
+			c.Request.Context(),
+			c.GetHeader("Authorization"),
+			traceID,
+			claimedDeviceID,
+			claimedDeviceCode,
+		)
+		if authErr != nil {
+			writeGuardError(c, authErr)
+			return
+		}
+		activeOwner, activeBinding, ownErr := h.guard.ActiveDeviceBinding(c.Request.Context(), authed.DeviceID)
+		if ownErr != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"code": "AGENT_FORWARD_FAILED", "message": ownErr.Error()})
+			return
+		}
+		if activeOwner == "" {
+			c.JSON(http.StatusConflict, gin.H{"code": "DEVICE_UNBOUND", "message": "No active user binding for hardware device"})
+			return
+		}
+		claimedOwner := dbutil.FirstText(
+			stringFrom(customMap, "owner_user_id"),
+			stringFrom(customMap, "ownerUserId"),
+			claimedUser,
+		)
+		claimedBinding := dbutil.FirstText(stringFrom(customMap, "binding_id"), stringFrom(customMap, "bindingId"))
+		if device.IsStaleDeviceOwnership(activeOwner, activeBinding, claimedOwner, claimedBinding) {
+			c.JSON(http.StatusConflict, gin.H{
+				"code":    "DEVICE_OWNERSHIP_STALE",
+				"message": "Stale hardware device ownership rejected",
+			})
+			return
+		}
+		verified = &verifiedForwardIdentity{
+			DeviceID:    authed.DeviceID,
+			DeviceCode:  authed.DeviceCode,
+			OwnerUserID: activeOwner,
+			BindingID:   activeBinding,
+		}
+	}
+
+	targetURL, forwardBody, err := agentForwardTargetWithIdentity(baseURL, body, traceID, h.seq.Add(1), verified)
 	if err != nil {
 		c.JSON(http.StatusBadGateway, gin.H{"code": "AGENT_FORWARD_FAILED", "message": err.Error()})
 		return
 	}
-	// 关键并发与生命周期设计：使用 context.WithoutCancel 剥离上游请求中间件可能附带的短超时/取消信号，
-	// isLongLivedRequest 已豁免短请求超时；直接继承请求 Context 并在断连时中止下游推理，最久保留 10 分钟。
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Minute)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(forwardBody))
@@ -91,12 +214,13 @@ func (h *Handler) forward(c *gin.Context) {
 		c.JSON(http.StatusBadGateway, gin.H{"code": "AGENT_FORWARD_FAILED", "message": err.Error()})
 		return
 	}
-	// 先透传安全客户端请求头，跳过逐跳头与 accept-encoding，避免污染 SSE 解码与上游帧协议。
 	hopByHop := map[string]bool{
 		"host": true, "content-length": true, "connection": true, "keep-alive": true,
 		"proxy-authenticate": true, "proxy-authorization": true, "te": true,
 		"trailers": true, "trailer": true, "transfer-encoding": true,
 		"upgrade": true, "accept-encoding": true,
+		"authorization": true, "x-mojing-internal-token": true, "x-mojing-direct-benchmark": true,
+		"x-tenant-key": true,
 	}
 	for _, connVal := range c.Request.Header.Values("Connection") {
 		for _, tok := range strings.Split(connVal, ",") {
@@ -111,17 +235,22 @@ func (h *Handler) forward(c *gin.Context) {
 		}
 		req.Header.Set(key, values[0])
 	}
-	// 最后固定转发内容协商头，防止客户端 Header 覆盖 SSE/JSON 协议。
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
-	if req.Header.Get("X-Trace-Id") == "" {
-		req.Header.Set("X-Trace-Id", traceID)
+	if tok := strings.TrimSpace(h.cfg.Auth.AgentProjectionToken); tok != "" {
+		req.Header.Set("X-Mojing-Internal-Token", tok)
+		req.Header.Set("Authorization", "Bearer "+tok)
 	}
-	// 若请求头未携带会话亲和键 X-Mojing-Session-Key，则尝试从请求体 custom JSON 中解析 device_id 并生成 main:{device_id}。
-	if sessionKey := req.Header.Get("X-Mojing-Session-Key"); sessionKey == "" {
-		if _, _, sessionID := rtcForwardIdentity(parseAgentForwardCustom(stringFieldJSON(body, "custom"))); sessionID != "" {
+	if verified != nil {
+		req.Header.Set("X-Tenant-Key", verified.OwnerUserID)
+		req.Header.Set("X-Mojing-Session-Key", deviceMainSessionID(verified.DeviceID))
+	} else if sessionKey := req.Header.Get("X-Mojing-Session-Key"); sessionKey == "" {
+		if _, _, sessionID := rtcForwardIdentity(customMap); sessionID != "" {
 			req.Header.Set("X-Mojing-Session-Key", sessionID)
 		}
+	}
+	if req.Header.Get("X-Trace-Id") == "" && traceID != "" {
+		req.Header.Set("X-Trace-Id", traceID)
 	}
 	if tp := agent.FormatTraceparent(traceID); tp != "" {
 		req.Header.Set("traceparent", tp)
@@ -136,14 +265,11 @@ func (h *Handler) forward(c *gin.Context) {
 		return
 	}
 	defer resp.Body.Close()
-	// 关键协议防坑：必须在确认上游返回 2xx 之后才设置 text/event-stream 响应头！
-	// 若提前设置 SSE 头再调用 c.JSON(502, ...)，会导致响应头已被提交或 Content-Type 冲突。
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		preview, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
 		c.JSON(http.StatusBadGateway, gin.H{"code": "AGENT_FORWARD_FAILED", "message": strings.TrimSpace(string(preview))})
 		return
 	}
-	// 写入 SSE 必需响应头；X-Accel-Buffering: no 禁用 Nginx 等反向代理缓冲，保证首字延迟最低。
 	c.Header("Content-Type", "text/event-stream")
 	c.Header("Cache-Control", "no-cache")
 	c.Header("X-Accel-Buffering", "no")
@@ -153,10 +279,8 @@ func (h *Handler) forward(c *gin.Context) {
 		n, readErr := resp.Body.Read(buf)
 		if n > 0 {
 			if _, writeErr := c.Writer.Write(buf[:n]); writeErr != nil {
-				// 下游（火山 RTC）已关闭连接或写入失败，直接结束代理循环。
 				return
 			}
-			// 每次写入后立即 Flush，确保流式 token 实时推送而不滞留在框架/标准库缓冲区。
 			if flusher != nil {
 				flusher.Flush()
 			}
@@ -165,18 +289,146 @@ func (h *Handler) forward(c *gin.Context) {
 			return
 		}
 		if readErr != nil {
-			if errors.Is(readErr, context.Canceled) {
-				return
-			}
 			return
 		}
 	}
 }
 
-// agentForwardTarget 根据配置的 AgentBaseURL 路径决定工作模式：
-//   - 若无路径或路径以 "/agent/ingress" 结尾：自动补全 "/agent/ingress" 并将 OpenAI 请求转换为 Mojing Ingress 格式；
-//   - 若配置了完整自定义路径（非 "/agent/ingress"）：原样透传原始请求体（兼容直接指向 OpenAI 兼容服务端点）。
+// forwardSessionAbort 校验硬件凭证与会话归属后，将会话打断请求安全代理至 mojing_agent。
+func (h *Handler) forwardSessionAbort(c *gin.Context) {
+	baseURL := strings.TrimRight(strings.TrimSpace(h.cfg.AgentBaseURL), "/")
+	sessionID := strings.TrimSpace(c.Param("session_id"))
+	if baseURL == "" || sessionID == "" {
+		c.JSON(http.StatusBadGateway, gin.H{"code": "AGENT_ABORT_FAILED", "message": "INVALID_TARGET"})
+		return
+	}
+	traceID := strings.TrimSpace(platform.TraceID(c.Request.Context()))
+	if traceID == "" {
+		traceID = strings.TrimSpace(c.GetHeader("X-Trace-Id"))
+	}
+
+	rawBody, err := io.ReadAll(io.LimitReader(c.Request.Body, 64<<10))
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"code": "AGENT_ABORT_FAILED", "message": err.Error()})
+		return
+	}
+	var abortMeta map[string]any
+	if len(bytes.TrimSpace(rawBody)) > 0 {
+		if jsonErr := json.Unmarshal(rawBody, &abortMeta); jsonErr != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"code": "AGENT_ABORT_INVALID_JSON", "message": "invalid json body"})
+			return
+		}
+	}
+
+	targetSessionID := sessionID
+	authoritativeTenant := ""
+	if h.guard == nil && isProdEnv() {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"code": "DEVICE_AUTH_UNAVAILABLE", "message": "device auth guard is required in production"})
+		return
+	}
+	if h.guard != nil {
+		authed, authErr := h.guard.AuthenticateForwardDevice(
+			c.Request.Context(),
+			c.GetHeader("Authorization"),
+			traceID,
+			"",
+			"",
+		)
+		if authErr != nil {
+			writeGuardError(c, authErr)
+			return
+		}
+		canonicalSession := deviceMainSessionID(authed.DeviceID)
+		if sessionID != authed.DeviceID && sessionID != canonicalSession {
+			c.JSON(http.StatusForbidden, gin.H{
+				"code":    "SESSION_OWNERSHIP_MISMATCH",
+				"message": "Device cannot abort another device session",
+			})
+			return
+		}
+		activeOwner, activeBinding, ownErr := h.guard.ActiveDeviceBinding(c.Request.Context(), authed.DeviceID)
+		if ownErr != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"code": "AGENT_ABORT_FAILED", "message": ownErr.Error()})
+			return
+		}
+		if activeOwner == "" {
+			c.JSON(http.StatusConflict, gin.H{"code": "DEVICE_UNBOUND", "message": "No active user binding for hardware device"})
+			return
+		}
+		claimedOwner := dbutil.FirstText(
+			stringFrom(abortMeta, "owner_user_id"),
+			stringFrom(abortMeta, "user_id"),
+			stringFrom(abortMeta, "tenant_key"),
+		)
+		claimedBinding := dbutil.FirstText(stringFrom(abortMeta, "binding_id"), stringFrom(abortMeta, "bindingId"))
+		if device.IsStaleDeviceOwnership(activeOwner, activeBinding, claimedOwner, claimedBinding) {
+			c.JSON(http.StatusConflict, gin.H{
+				"code":    "DEVICE_OWNERSHIP_STALE",
+				"message": "Stale hardware device ownership rejected",
+			})
+			return
+		}
+		targetSessionID = canonicalSession
+		authoritativeTenant = activeOwner
+	}
+
+	forwardPayload := map[string]any{}
+	if authoritativeTenant != "" {
+		forwardPayload["tenant_key"] = authoritativeTenant
+	}
+	encodedBody, err := json.Marshal(forwardPayload)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"code": "AGENT_ABORT_FAILED", "message": err.Error()})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	defer cancel()
+	targetURL := baseURL + "/agent/sessions/" + url.PathEscape(targetSessionID) + "/abort"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(encodedBody))
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"code": "AGENT_ABORT_FAILED", "message": err.Error()})
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if tok := strings.TrimSpace(h.cfg.Auth.AgentProjectionToken); tok != "" {
+		req.Header.Set("X-Mojing-Internal-Token", tok)
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+	if authoritativeTenant != "" {
+		req.Header.Set("X-Tenant-Key", authoritativeTenant)
+	}
+	if traceID != "" {
+		req.Header.Set("X-Trace-Id", traceID)
+		if tp := agent.FormatTraceparent(traceID); tp != "" {
+			req.Header.Set("traceparent", tp)
+		}
+	}
+	resp, err := h.client.Do(req)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"code": "AGENT_ABORT_FAILED", "message": err.Error()})
+		return
+	}
+	defer resp.Body.Close()
+	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if readErr != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"code": "AGENT_ABORT_FAILED", "message": readErr.Error()})
+		return
+	}
+	c.Data(resp.StatusCode, "application/json; charset=utf-8", raw)
+}
+
 func agentForwardTarget(agentBackendURL string, openAICompatibleBody []byte, traceID string, sequence uint64) (string, []byte, error) {
+	return agentForwardTargetWithIdentity(agentBackendURL, openAICompatibleBody, traceID, sequence, nil)
+}
+
+func agentForwardTargetWithIdentity(
+	agentBackendURL string,
+	openAICompatibleBody []byte,
+	traceID string,
+	sequence uint64,
+	verified *verifiedForwardIdentity,
+) (string, []byte, error) {
 	parsed, err := url.Parse(agentBackendURL)
 	if err != nil {
 		return "", nil, err
@@ -190,7 +442,7 @@ func agentForwardTarget(agentBackendURL string, openAICompatibleBody []byte, tra
 		if path == "" {
 			target += "/agent/ingress"
 		}
-		body, err := openAIToAgentIngress(openAICompatibleBody, traceID, sequence)
+		body, err := openAIToAgentIngress(openAICompatibleBody, traceID, sequence, verified)
 		if err != nil {
 			return "", nil, err
 		}
@@ -199,26 +451,17 @@ func agentForwardTarget(agentBackendURL string, openAICompatibleBody []byte, tra
 	return strings.TrimRight(agentBackendURL, "/"), openAICompatibleBody, nil
 }
 
-// openAIToAgentIngress 将火山引擎 Custom LLM（OpenAI Chat Completions 风格）请求体翻译为 mojing_agent `/agent/ingress` 请求体。
-// 关键映射规则：
-//   - forward_seq: 若 custom JSON 中自带正数 forward_seq（JSON float64 或 int），优先保留上游序号，否则使用进程原子 seq；
-//   - 会话映射: 优先使用 "main:" + device_id 作为 session_id，实现硬件端语音与 App 历史面板的同会话聚合；
-//   - delivery: 指定 mode="sse", format="openai_compatible"，让 mojing_agent 直接按 OpenAI chunk 格式吐流；
-//   - tenant_key: 缺失 user_id 时兜底为 "__default__"，确保未绑定场景仍可完成测试/唤醒响应。
-func openAIToAgentIngress(body []byte, traceID string, sequence uint64) ([]byte, error) {
+func openAIToAgentIngress(body []byte, traceID string, sequence uint64, verified *verifiedForwardIdentity) ([]byte, error) {
 	payload := map[string]any{}
 	if len(body) > 0 {
 		if err := json.Unmarshal(body, &payload); err != nil {
 			return nil, err
 		}
 	}
-	// 解析火山 RTC 透传的 custom 字符串（其内部通常是一段 JSON 序列化字符串）。
 	custom := parseAgentForwardCustom(stringFrom(payload, "custom"))
-	// 若上游已携带正整数 forward_seq，则保留之（支持跨节点重试或压测端指定序号）。
 	if rawSeq, ok := custom["forward_seq"]; ok {
 		switch v := rawSeq.(type) {
 		case float64:
-			// encoding/json 将数字默认反序列化为 float64。
 			if v > 0 {
 				sequence = uint64(v)
 			}
@@ -229,11 +472,24 @@ func openAIToAgentIngress(body []byte, traceID string, sequence uint64) ([]byte,
 		}
 	}
 	deviceID, userID, sessionID := rtcForwardIdentity(custom)
+	deviceCode := dbutil.FirstText(stringFrom(custom, "device_code"), stringFrom(custom, "deviceCode"))
 	tenantKey := userID
 	if tenantKey == "" {
 		tenantKey = "__default__"
 	}
-	// 从 OpenAI messages 数组中反向抽取最新一条含有效文本的发言；若为空则依次兜底 message / content / "继续"。
+	ownerUserID := ""
+	bindingID := ""
+	if verified != nil {
+		deviceID = verified.DeviceID
+		if verified.DeviceCode != "" {
+			deviceCode = verified.DeviceCode
+		}
+		tenantKey = verified.OwnerUserID
+		ownerUserID = verified.OwnerUserID
+		bindingID = verified.BindingID
+		sessionID = deviceMainSessionID(verified.DeviceID)
+	}
+
 	message := openAIMessageText(payload["messages"])
 	if message == "" {
 		message = dbutil.FirstText(stringFrom(payload, "message"), stringFrom(payload, "content"), "继续")
@@ -246,7 +502,13 @@ func openAIToAgentIngress(body []byte, traceID string, sequence uint64) ([]byte,
 		"model":    stringFrom(payload, "model"),
 		"metadata": map[string]any{"source": "volc_rtc_agent_forward", "custom": custom, "forward_seq": sequence},
 	}
-	if deviceCode := dbutil.FirstText(stringFrom(custom, "device_code"), stringFrom(custom, "deviceCode")); deviceCode != "" {
+	if ownerUserID != "" {
+		ingress["owner_user_id"] = ownerUserID
+	}
+	if bindingID != "" {
+		ingress["binding_id"] = bindingID
+	}
+	if deviceCode != "" {
 		ingress["device_code"] = deviceCode
 	}
 	if messageID := dbutil.FirstText(stringFrom(custom, "message_id"), stringFrom(custom, "messageId")); messageID != "" {
@@ -255,7 +517,6 @@ func openAIToAgentIngress(body []byte, traceID string, sequence uint64) ([]byte,
 	return json.Marshal(ingress)
 }
 
-// parseAgentForwardCustom 容错解析 OpenAI 请求体中的 custom JSON 字符串，空串或非法 JSON 均安全返回空 map。
 func parseAgentForwardCustom(raw string) map[string]any {
 	custom := map[string]any{}
 	if strings.TrimSpace(raw) != "" {
@@ -264,8 +525,6 @@ func parseAgentForwardCustom(raw string) map[string]any {
 	return custom
 }
 
-// rtcForwardIdentity 从 custom 字典中兼容提取蛇形/驼峰格式的 device_id 与 user_id，
-// 并推导出硬件主会话 ID（优先 "main:{device_id}"，否则依次回退 custom.session_id / sessionId / userID）。
 func rtcForwardIdentity(custom map[string]any) (deviceID, userID, sessionID string) {
 	deviceID = dbutil.FirstText(stringFrom(custom, "device_id"), stringFrom(custom, "deviceId"))
 	userID = dbutil.FirstText(stringFrom(custom, "user_id"), stringFrom(custom, "userId"))
@@ -276,7 +535,6 @@ func rtcForwardIdentity(custom map[string]any) (deviceID, userID, sessionID stri
 	return deviceID, userID, sessionID
 }
 
-// deviceMainSessionID 生成设备级主对话会话 ID（格式："main:<device_id>"）。
 func deviceMainSessionID(deviceID string) string {
 	if strings.TrimSpace(deviceID) == "" {
 		return ""
@@ -284,7 +542,6 @@ func deviceMainSessionID(deviceID string) string {
 	return "main:" + strings.TrimSpace(deviceID)
 }
 
-// openAIMessageText 从 OpenAI messages 列表末尾向前扫描，返回最近一条非空文本消息。
 func openAIMessageText(messages any) string {
 	list, ok := messages.([]any)
 	if !ok {
@@ -302,8 +559,6 @@ func openAIMessageText(messages any) string {
 	return ""
 }
 
-// openAIContentText 兼容提取 OpenAI 消息的 content 字段：
-// 支持纯字符串（string）以及多模态片段数组（[]any，拼接其中所有含 "text" 字段的文本片段）。
 func openAIContentText(content any) string {
 	switch value := content.(type) {
 	case string:
@@ -325,7 +580,6 @@ func openAIContentText(content any) string {
 	}
 }
 
-// stringFrom 安全地从 map[string]any 读取字符串字段并去除首尾空白。
 func stringFrom(m map[string]any, key string) string {
 	if v, ok := m[key]; ok {
 		if s, ok := v.(string); ok {
@@ -335,7 +589,6 @@ func stringFrom(m map[string]any, key string) string {
 	return ""
 }
 
-// stringFieldJSON 从原始 JSON 字节中快速提取指定顶层字符串字段。
 func stringFieldJSON(body []byte, key string) string {
 	if len(body) == 0 {
 		return ""

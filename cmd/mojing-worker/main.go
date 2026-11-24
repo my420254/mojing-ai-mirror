@@ -186,6 +186,11 @@ func newConsumer(settings mq.Settings, groupID, topic string, handle func(contex
 		Handle: handle,
 		Logger: log,
 		DLQ: func(ctx context.Context, m kafka.Message, reason error) error {
+			if tid := mq.Header(m, "X-Trace-Id"); tid != "" {
+				ctx = platform.WithTraceID(ctx, tid)
+			} else if tid := mq.Header(m, "trace_id"); tid != "" {
+				ctx = platform.WithTraceID(ctx, tid)
+			}
 			if dlq == nil {
 				log.WarnContext(ctx, "shadow: poison record skipped", "partition", m.Partition, "offset", m.Offset, "reason", reason)
 				return nil

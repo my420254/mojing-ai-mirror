@@ -40,6 +40,8 @@ func (a *Authenticator) RegisterProtected(g *gin.RouterGroup) {
 	g.PUT("/user/message-notify", a.setMessageNotify)
 	g.POST("/user/avatar", a.uploadAvatar)
 	g.POST("/user/mobile", a.rebindMobile)
+	g.POST("/user/cancel", a.cancelAccount)
+	g.DELETE("/user/account", a.cancelAccount)
 }
 
 // passwordBody 定义用户名密码注册请求体，要求密码不少于 8 位。

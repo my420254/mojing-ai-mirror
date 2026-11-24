@@ -50,18 +50,34 @@ type AvatarUploader interface {
 	UploadUserImage(ctx context.Context, userID string, src io.Reader, size int64, sourceType, keyPrefix string) (string, error)
 }
 
+// AgentPrivacyWiper 抽象 mojing_agent 侧用户隐私一键销毁客户端，避免 auth 与 agent 包紧耦合。
+type AgentPrivacyWiper interface {
+	WipeUserPrivacy(ctx context.Context, userID string) error
+}
+
+// TOSObjectStore 抽象对象存储（Volc TOS）物理对象删除能力，供账号注销时销毁人脸/单据原图（G-SEC-03）。
+type TOSObjectStore interface {
+	Delete(ctx context.Context, key string) error
+}
+
 // Authenticator 是 auth 模块的核心服务对象，聚合数据库连接池、认证配置、头像上传器及可选 Redis 基础设施。
 type Authenticator struct {
-	pool    *pgxpool.Pool      // PostgreSQL 连接池，用于读写 users / auth_identities / auth_tokens / auth_verification_events
-	cfg     config.Auth        // 认证配置（包含微信小程序 AppID/Secret 等）
-	avatar  AvatarUploader     // 头像存储适配接口，可为 nil（未挂载媒体服务时返回不可用）
-	cache   *cache.Store       // 可选 Redis 缓存封装（通过 WithInfra 注入，nil 时优雅降级为直查 DB）
-	limiter *ratelimit.Limiter // 可选 Redis 限流器（通过 WithInfra 注入，用于 OTP 试错次数限制）
+	pool       *pgxpool.Pool      // PostgreSQL 连接池，用于读写 users / auth_identities / auth_tokens / auth_verification_events
+	cfg        config.Auth        // 认证配置（包含微信小程序 AppID/Secret 等）
+	avatar     AvatarUploader     // 头像存储适配接口，可为 nil（未挂载媒体服务时返回不可用）
+	tosStore   TOSObjectStore     // 可选 TOS 对象销毁器（若 avatar 同时实现该接口则自动挂载）
+	cache      *cache.Store       // 可选 Redis 缓存封装（通过 WithInfra 注入，nil 时优雅降级为直查 DB）
+	limiter    *ratelimit.Limiter // 可选 Redis 限流器（通过 WithInfra 注入，用于 OTP 试错次数限制）
+	agentWiper AgentPrivacyWiper  // 可选 Agent 隐私清零客户端（G-SEC-03）
 }
 
 // NewAuthenticator 构造基础的 Authenticator 实例；如需启用 Redis 缓存与防刷限流，需链式调用 WithInfra。
 func NewAuthenticator(pool *pgxpool.Pool, cfg config.Auth, avatar AvatarUploader) *Authenticator {
-	return &Authenticator{pool: pool, cfg: cfg, avatar: avatar}
+	a := &Authenticator{pool: pool, cfg: cfg, avatar: avatar}
+	if store, ok := avatar.(TOSObjectStore); ok {
+		a.tosStore = store
+	}
+	return a
 }
 
 // WithInfra attaches optional Redis-backed cache and rate-limiter infrastructure.
@@ -69,6 +85,18 @@ func NewAuthenticator(pool *pgxpool.Pool, cfg config.Auth, avatar AvatarUploader
 func (a *Authenticator) WithInfra(c *cache.Store, l *ratelimit.Limiter) *Authenticator {
 	a.cache = c
 	a.limiter = l
+	return a
+}
+
+// WithAgentWiper 注入 mojing_agent 隐私销毁回调客户端（用于账号注销一键清零 G-SEC-03）。
+func (a *Authenticator) WithAgentWiper(w AgentPrivacyWiper) *Authenticator {
+	a.agentWiper = w
+	return a
+}
+
+// WithTOSStore 注入自定义 TOS 对象删除器（供测试替身或独立存储实例装配）。
+func (a *Authenticator) WithTOSStore(s TOSObjectStore) *Authenticator {
+	a.tosStore = s
 	return a
 }
 

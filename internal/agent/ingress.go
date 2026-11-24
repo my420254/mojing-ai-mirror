@@ -40,6 +40,8 @@ const (
 type IngressClient struct {
 	// baseURL 为 mojing_agent 根地址（不含末尾 "/"）。
 	baseURL string
+	// internalToken 为网关/业务总管访问 mojing_agent 的共享内部鉴权凭证。
+	internalToken string
 	// rest 用于普通 JSON API 调用（如 RecordBoundary）。
 	rest *resty.Client
 	// http 用于流式 SSE POST 调用（Stream）。
@@ -75,6 +77,19 @@ func (c *IngressClient) Configured() bool {
 	return c != nil && c.baseURL != "" && c.http != nil
 }
 
+// WithInternalToken 配置访问 mojing_agent 的共享内部网关授权凭证。
+func (c *IngressClient) WithInternalToken(token string) *IngressClient {
+	if c == nil {
+		return nil
+	}
+	tok := strings.TrimSpace(token)
+	c.internalToken = tok
+	if tok != "" && c.rest != nil {
+		c.rest.SetAuthToken(tok).SetHeader("X-Mojing-Internal-Token", tok)
+	}
+	return c
+}
+
 // BoundaryReq resets the Agent short-term prompt window for a session.
 // 表示一次会话边界重置请求（例如用户在小程序点击“清空上下文/开启新话题”）。
 type BoundaryReq struct {
@@ -97,8 +112,12 @@ func (c *IngressClient) RecordBoundary(ctx context.Context, req BoundaryReq) (ma
 		return nil, fmt.Errorf("session boundary requires session and user")
 	}
 	headers := map[string]string{"X-Tenant-Key": userID}
-	// 透传 TraceID 并生成符合 W3C 标准的 traceparent 头。
-	if tid := strings.TrimSpace(req.TraceID); tid != "" {
+	// 透传上游或 Context 中的 TraceID 并生成符合 W3C 标准的 traceparent 头。
+	tid := strings.TrimSpace(req.TraceID)
+	if tid == "" {
+		tid = strings.TrimSpace(platform.TraceID(ctx))
+	}
+	if tid != "" {
 		headers["X-Trace-Id"] = tid
 		if tp := formatTraceparent(tid); tp != "" {
 			headers["traceparent"] = tp
@@ -186,6 +205,9 @@ func (c *IngressClient) Stream(ctx context.Context, req IngressRequest, write fu
 	if !c.Configured() {
 		return nil, fmt.Errorf("MOJING_AGENT_BASE_URL_REQUIRED")
 	}
+	if strings.TrimSpace(req.TraceID) == "" {
+		req.TraceID = strings.TrimSpace(platform.TraceID(ctx))
+	}
 	body, err := json.Marshal(buildIngressPayload(req))
 	if err != nil {
 		return nil, err
@@ -197,6 +219,10 @@ func (c *IngressClient) Stream(ctx context.Context, req IngressRequest, write fu
 	// 显式声明期望接收 SSE 事件流。
 	httpReq.Header.Set("Accept", "text/event-stream")
 	httpReq.Header.Set("Content-Type", "application/json")
+	if c.internalToken != "" {
+		httpReq.Header.Set("Authorization", "Bearer "+c.internalToken)
+		httpReq.Header.Set("X-Mojing-Internal-Token", c.internalToken)
+	}
 	if sessionID := strings.TrimSpace(req.SessionID); sessionID != "" {
 		// 供网关或 Agent 按会话路由/粘性调度使用的会话键。
 		httpReq.Header.Set("X-Mojing-Session-Key", sessionID)

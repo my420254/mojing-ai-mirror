@@ -21,6 +21,7 @@ import (
 
 	"mojing-backend/internal/auth"
 	"mojing-backend/internal/httpx"
+	"mojing-backend/internal/platform"
 	"mojing-backend/internal/upstream"
 )
 
@@ -34,10 +35,18 @@ type Handler struct {
 	agentRecognize *resty.Client
 }
 
-// WithAgentBase wires local mojing_agent VLM product recognition.
+// WithAgentBase wires local mojing_agent VLM product recognition / barcode endpoints.
 func (h *Handler) WithAgentBase(agentBase string) *Handler {
 	if base := strings.TrimRight(strings.TrimSpace(agentBase), "/"); base != "" {
 		h.agentRecognize = resty.New().SetBaseURL(base).SetTimeout(60 * time.Second).SetResponseBodyLimit(9 << 20)
+	}
+	return h
+}
+
+// WithAgentAuth configures the shared internal token for mojing_agent calls.
+func (h *Handler) WithAgentAuth(token string) *Handler {
+	if tok := strings.TrimSpace(token); tok != "" && h.agentRecognize != nil {
+		h.agentRecognize.SetAuthToken(tok).SetHeader("X-Mojing-Internal-Token", tok)
 	}
 	return h
 }
@@ -440,7 +449,11 @@ func (h *Handler) recognizeProduct(c *gin.Context) {
 			return nil, httpx.InvalidParameter("请选择 JPG、PNG 或 WebP 图片")
 		}
 		if h.agentRecognize != nil {
-			resp, err := h.agentRecognize.R().SetContext(ctx).
+			req := h.agentRecognize.R().SetContext(ctx)
+			if tid := strings.TrimSpace(platform.TraceID(ctx)); tid != "" {
+				req.SetHeader("X-Trace-Id", tid)
+			}
+			resp, err := req.
 				SetBody(map[string]any{
 					"user_id":      userID,
 					"image_base64": base64.StdEncoding.EncodeToString(raw),
@@ -509,7 +522,11 @@ func (h *Handler) lookupBarcode(c *gin.Context) {
 		if h.agentRecognize == nil {
 			return nil, httpx.Business("条码查询服务暂不可用")
 		}
-		resp, err := h.agentRecognize.R().SetContext(ctx).
+		req := h.agentRecognize.R().SetContext(ctx)
+		if tid := strings.TrimSpace(platform.TraceID(ctx)); tid != "" {
+			req.SetHeader("X-Trace-Id", tid)
+		}
+		resp, err := req.
 			SetBody(map[string]any{
 				"user_id": userID,
 				"barcode": barcode,

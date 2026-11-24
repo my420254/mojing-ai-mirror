@@ -110,3 +110,21 @@ func (s *tosStore) Delete(ctx context.Context, key string) error {
 	_, err := s.client.DeleteObjectV2(ctx, &tos.DeleteObjectV2Input{Bucket: s.bucket, Key: key})
 	return err
 }
+
+// Configured 报告当前媒体处理器是否已完整配置火山引擎 TOS 凭证。
+func (h *Handler) Configured() bool {
+	return h != nil && h.volc.Configured()
+}
+
+// Delete 供账号注销隐私清零（G-SEC-03）销毁云端 TOS 对象；若未配置 TOS 凭证则安全幂等跳过。
+func (h *Handler) Delete(ctx context.Context, objectKey string) error {
+	key := strings.TrimLeft(strings.TrimSpace(objectKey), "/")
+	if h == nil || key == "" || !h.volc.Configured() {
+		return nil
+	}
+	store, err := h.tosClient()
+	if err != nil {
+		return err
+	}
+	return store.Delete(ctx, key)
+}

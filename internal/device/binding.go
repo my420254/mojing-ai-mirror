@@ -26,24 +26,42 @@ import (
 //   - string: 属主用户 UUID；无 active 绑定时返回 ""。
 //   - error: 数据库异常（pgx.ErrNoRows 已被吸收转换为 ""）。
 func (h *Handler) ActiveBindingOwner(ctx context.Context, deviceID string) (string, error) {
-	var userID *string
+	userID, _, err := h.ActiveDeviceBinding(ctx, deviceID)
+	return userID, err
+}
+
+// ActiveDeviceBinding 查询设备当前有效绑定的属主 user_id 与 binding_id；若未绑定则返回 ("", "", nil)。
+// 统一联表校验 backend.devices 未软删，并按 is_primary desc, bound_at desc 确定性排序。
+func (h *Handler) ActiveDeviceBinding(ctx context.Context, deviceID string) (string, string, error) {
+	if h == nil || h.pool == nil || strings.TrimSpace(deviceID) == "" {
+		return "", "", nil
+	}
+	var userID, bindingID string
 	err := h.pool.QueryRow(ctx, `
-		select user_id::text
-		from backend.user_device_bindings
-		where device_id = $1 and status = 'active' and deleted = false
-		order by is_primary desc, bound_at desc
+		select b.user_id::text, b.id::text
+		from backend.user_device_bindings b
+		join backend.devices d on d.id = b.device_id and d.deleted = false
+		where b.device_id::text = $1
+		  and b.status = 'active'
+		  and b.deleted = false
+		order by b.is_primary desc, b.bound_at desc
 		limit 1
-	`, deviceID).Scan(&userID)
+	`, strings.TrimSpace(deviceID)).Scan(&userID, &bindingID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
+		return "", "", nil
 	}
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	if userID == nil {
-		return "", nil
-	}
-	return *userID, nil
+	return userID, bindingID, nil
+}
+
+// IsStaleDeviceOwnership 统一判断客户端声称的 owner/binding 是否与服务端当前活跃绑定冲突（G-SEC-01）。
+func IsStaleDeviceOwnership(activeOwner, activeBinding, claimedOwner, claimedBinding string) bool {
+	co := strings.TrimSpace(claimedOwner)
+	cb := strings.TrimSpace(claimedBinding)
+	return (co != "" && co != "__default__" && co != activeOwner) ||
+		(cb != "" && cb != activeBinding)
 }
 
 // deviceLifecycleState 查询设备当前的生命周期状态（lifecycle_status）。

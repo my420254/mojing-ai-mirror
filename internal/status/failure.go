@@ -16,6 +16,7 @@ import (
 	"github.com/segmentio/kafka-go"
 
 	"mojing-backend/internal/agent"
+	"mojing-backend/internal/platform"
 )
 
 // The four external services share one failure state machine.
@@ -275,13 +276,29 @@ func (w *Worker) publishIfServiceDown(ctx context.Context, body []byte) error {
 }
 
 func (w *Worker) sendFailed(ctx context.Context, taskID string, body []byte) error {
+	headers := []kafka.Header{
+		{Key: "event_type", Value: []byte(w.watch.failedEvent)},
+		{Key: "task_id", Value: []byte(taskID)},
+	}
+	traceID := strings.TrimSpace(platform.TraceID(ctx))
+	if traceID == "" {
+		var env struct {
+			TraceID string `json:"trace_id"`
+		}
+		if json.Unmarshal(body, &env) == nil {
+			traceID = strings.TrimSpace(env.TraceID)
+		}
+	}
+	if traceID != "" {
+		headers = append(headers,
+			kafka.Header{Key: "trace_id", Value: []byte(traceID)},
+			kafka.Header{Key: "X-Trace-Id", Value: []byte(traceID)},
+		)
+	}
 	err := w.watch.producer.Write(ctx, kafka.Message{
-		Key:   []byte(taskID),
-		Value: body,
-		Headers: []kafka.Header{
-			{Key: "event_type", Value: []byte(w.watch.failedEvent)},
-			{Key: "task_id", Value: []byte(taskID)},
-		},
+		Key:     []byte(taskID),
+		Value:   body,
+		Headers: headers,
 	})
 	if err != nil {
 		return fmt.Errorf("publish %s for task %s: %w", w.watch.failedEvent, taskID, err)

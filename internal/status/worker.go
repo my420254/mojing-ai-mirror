@@ -94,7 +94,10 @@ func NewWorker(spec config.StatusConsumer, deps Deps) *Worker {
 
 // Handle 消费单条 Kafka 状态消息。返回 error 会触发框架将该消息投递至 DLQ；返回 nil 则同步提交 offset。
 func (w *Worker) Handle(ctx context.Context, message kafka.Message) error {
-	eventType, taskID := meta(message)
+	eventType, taskID, traceID := meta(message)
+	if traceID != "" {
+		ctx = platform.WithTraceID(ctx, traceID)
+	}
 	if strings.TrimSpace(eventType) == "" {
 		return fmt.Errorf("event_type header or envelope field is required")
 	}
@@ -205,17 +208,21 @@ func notificationLevel(status string) string {
 	return "info"
 }
 
-// meta 提取 Kafka 消息的 event_type 与 task_id，优先使用 Kafka Message Headers，缺失时回落解析消息体 JSON。
-func meta(message kafka.Message) (eventType, taskID string) {
+// meta 提取 Kafka 消息的 event_type、task_id 与 trace_id，优先保留上游 X-Trace-Id / trace_id 请求头与信封字段。
+func meta(message kafka.Message) (eventType, taskID, traceID string) {
 	var env struct {
 		EventType string `json:"event_type"`
 		TaskID    string `json:"task_id"`
+		TraceID   string `json:"trace_id"`
 		Payload   struct {
-			TaskID string `json:"task_id"`
+			TaskID  string `json:"task_id"`
+			TraceID string `json:"trace_id"`
 		} `json:"payload"`
 	}
 	if json.Unmarshal(message.Value, &env) == nil {
-		eventType, taskID = env.EventType, dbutil.FirstText(env.TaskID, env.Payload.TaskID)
+		eventType = env.EventType
+		taskID = dbutil.FirstText(env.TaskID, env.Payload.TaskID)
+		traceID = dbutil.FirstText(env.TraceID, env.Payload.TraceID)
 	}
 	if v := mq.Header(message, "event_type"); v != "" {
 		eventType = v
@@ -223,5 +230,8 @@ func meta(message kafka.Message) (eventType, taskID string) {
 	if v := mq.Header(message, "task_id"); v != "" {
 		taskID = v
 	}
-	return eventType, taskID
+	if v := dbutil.FirstText(mq.Header(message, "X-Trace-Id"), mq.Header(message, "trace_id")); v != "" {
+		traceID = v
+	}
+	return eventType, taskID, strings.TrimSpace(traceID)
 }

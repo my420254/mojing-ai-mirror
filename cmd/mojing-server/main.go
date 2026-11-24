@@ -142,7 +142,10 @@ func run(logger *slog.Logger) error {
 	mediaHandler := media.NewHandler(db, cfg)
 	// 通过 capturePreparerAdapter 将 mediaHandler 的硬件抓拍预签名上传能力注入设备模块。
 	devices.WithCapturePreparer(&capturePreparerAdapter{media: mediaHandler})
-	authn := auth.NewAuthenticator(db, cfg.Auth, mediaHandler).WithInfra(cacheStore, rateLimiter)
+	agentClient := agent.NewClient(cfg.AgentBaseURL, cfg.Auth.AgentProjectionToken)
+	authn := auth.NewAuthenticator(db, cfg.Auth, mediaHandler).
+		WithInfra(cacheStore, rateLimiter).
+		WithAgentWiper(agentClient)
 	// /api/mojing 公开接口组：挂载 120 req/min 滑动窗口限流中间件，防止登录/验证码接口被暴力刷取。
 	public := groups.API.Group("/mojing", ratelimit.Middleware(rateLimiter, "auth_public", 120, time.Minute, nil))
 	authn.RegisterPublic(public)
@@ -157,7 +160,7 @@ func run(logger *slog.Logger) error {
 	// /api 根路径下的受保护组（例如行为埋点、Journey 接口）。
 	authedAPI := groups.API.Group("", authn.Require(httpx.AppJSON))
 	behavior.Register(authedAPI, behavior.NewService(db))
-	taskSvc := tasks.New(db, agent.NewClient(cfg.AgentBaseURL, cfg.Auth.AgentProjectionToken),
+	taskSvc := tasks.New(db, agentClient,
 		publisher, cfg.Location, logger)
 	taskSvc.Register(app)
 	taskSvc.RegisterJourney(authedAPI)
@@ -170,25 +173,26 @@ func run(logger *slog.Logger) error {
 	deepreport.New(
 		upstream.New("deep_research", "DEEP_RESEARCH", ext.DeepResearch.BaseURL, ext.DeepResearch.Timeout, logger),
 		processor, media.NewStable(db), cfg.AgentBaseURL, logger,
-	).WithStore(db).Register(app)
+	).WithInternalToken(cfg.Auth.AgentProjectionToken).WithStore(db).Register(app)
 	skincarecabinet.NewWithRecognizeBase(
 		upstream.New("skin_vault", "SKIN_VAULT", ext.SkinVault.BaseURL, ext.SkinVault.Timeout, logger),
 		upstream.New("skin_diary", "SKIN_DIARY", ext.SkinDiary.BaseURL, ext.SkinDiary.Timeout, logger),
 		cfg.Location, ext.SkinVault.BaseURL,
-	).WithStore(db).WithAgentBase(cfg.AgentBaseURL).Register(app)
+	).WithStore(db).WithAgentBase(cfg.AgentBaseURL).WithAgentAuth(cfg.Auth.AgentProjectionToken).Register(app)
 	mediaHandler.Register(app)
 	mediaHandler.RegisterPublic(engine)
-	personaldocs.New(cfg.AgentBaseURL).Register(app)
+	personaldocs.New(cfg.AgentBaseURL).WithInternalToken(cfg.Auth.AgentProjectionToken).Register(app)
 
 	// 8. 注册实时通信代理、公网回调（AgentForward/VolcRTC/Vendor）及聊天 SSE 模块。
 	realtime.New(cfg.Centrifuge).Register(app)
 	realtime.RegisterWebSocketProxy(engine, cfg.Centrifuge)
-	agentforward.New(cfg).Register(engine, cfg.Public.AgentForwardPath)
+	forwardRoutes := engine.Group("", ratelimit.Middleware(rateLimiter, "agent_forward", 120, time.Minute, nil))
+	agentforward.New(cfg).WithDevices(devices).Register(forwardRoutes, cfg.Public.AgentForwardPath)
 	volcrtc.New(db, cfg).Register(engine, cfg.Public.VolcCallbackPath)
 	vendor.New(db, fw, devices, cfg).Register(engine)
 	skinphoto.New(upstream.New("skin_photo_processor", "SKIN_PHOTO", ext.SkinPhotoProcessor.BaseURL, ext.SkinPhotoProcessor.Timeout, logger)).Register(app)
 	// 聊天模块对 mojing_agent Ingress 使用长达 10 分钟的流式超时，以承载多轮推理/工具调用 SSE 输出。
-	chatHandler := chat.New(db, devices, mediaHandler, agent.NewIngressClient(cfg.AgentBaseURL, 10*time.Minute), publisher, logger)
+	chatHandler := chat.New(db, devices, mediaHandler, agent.NewIngressClient(cfg.AgentBaseURL, 10*time.Minute).WithInternalToken(cfg.Auth.AgentProjectionToken), publisher, logger)
 	chatHandler.Register(app)
 	chatHandler.RegisterAgent(groups.Agent)
 	engine.POST("/internal/hardware-dialogues", chatHandler.DeviceHardwareDialogue)

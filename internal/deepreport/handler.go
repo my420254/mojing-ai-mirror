@@ -20,6 +20,7 @@ import (
 	"mojing-backend/internal/auth"
 	"mojing-backend/internal/httpx"
 	"mojing-backend/internal/media"
+	"mojing-backend/internal/platform"
 	"mojing-backend/internal/upstream"
 )
 
@@ -42,6 +43,13 @@ func New(research, processor *upstream.Client, stable *media.Stable, agentBaseUR
 			SetResponseBodyLimit(1 << 20)
 	}
 	return &Handler{research: research, processor: processor, stable: stable, agent: agent, logger: logger}
+}
+
+func (h *Handler) WithInternalToken(token string) *Handler {
+	if tok := strings.TrimSpace(token); tok != "" && h.agent != nil {
+		h.agent.SetAuthToken(tok).SetHeader("X-Mojing-Internal-Token", tok)
+	}
+	return h
 }
 
 func (h *Handler) Register(g *gin.RouterGroup) {
@@ -304,7 +312,11 @@ func (h *Handler) submitRegenerate(ctx context.Context, userID, _ string, report
 	sourceImg := upstream.Text(report, "skinImageUrl", "skin_image_url")
 	reqCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
-	resp, err := h.agent.R().SetContext(reqCtx).SetBody(map[string]any{
+	r := h.agent.R().SetContext(reqCtx)
+	if tid := strings.TrimSpace(platform.TraceID(ctx)); tid != "" {
+		r.SetHeader("X-Trace-Id", tid)
+	}
+	resp, err := r.SetBody(map[string]any{
 		"user_id":          userID,
 		"topic":            topic,
 		"source_image_url": sourceImg,

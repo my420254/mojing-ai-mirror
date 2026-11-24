@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -23,6 +24,9 @@ import (
 type hardwareDialogueReq struct {
 	DeviceID         string `json:"device_id"`
 	DeviceCode       string `json:"device_code"`
+	UserID           string `json:"user_id"`
+	OwnerUserID      string `json:"owner_user_id"`
+	BindingID        string `json:"binding_id"`
 	SessionKey       string `json:"session_key"`
 	OriginSessionKey string `json:"origin_session_key"`
 	UserText         string `json:"user_text"`
@@ -39,13 +43,22 @@ func (h *Handler) projectHardwareDialogue(ctx context.Context, req hardwareDialo
 	if err != nil {
 		return nil, err
 	}
-	// 2. 查询该设备当前处于 active 绑定状态的归属用户；未绑定设备不允许投影对话。
-	userID, err := h.devices.ActiveBindingOwner(ctx, deviceID)
+	// 2. 查询该设备当前处于 active 绑定状态的归属用户与绑定 ID；未绑定或归属漂移（stale ownership）立即拒绝投影（G-SEC-01）。
+	userID, activeBindingID, err := h.devices.ActiveDeviceBinding(ctx, deviceID)
 	if err != nil {
 		return nil, err
 	}
 	if userID == "" {
 		return nil, httpx.NotFound("DEVICE_NOT_BOUND")
+	}
+	claimedOwner := firstText(req.OwnerUserID, req.UserID)
+	claimedBinding := strings.TrimSpace(req.BindingID)
+	if device.IsStaleDeviceOwnership(userID, activeBindingID, claimedOwner, claimedBinding) {
+		return nil, &httpx.Error{
+			Kind: "Business Validation Failed",
+			Code: "DEVICE_OWNERSHIP_STALE",
+			HTTP: http.StatusConflict,
+		}
 	}
 	traceID := firstText(req.TraceID, headerTraceID)
 	// 3. 解析或首次创建硬件 session_key 对应的 chat_session_id。
@@ -106,12 +119,20 @@ func (h *Handler) hardwareDialogueSession(ctx context.Context, userID, deviceID,
 	var chatSessionID string
 	err := h.db.QueryRow(ctx, `
 		select chat_session_id from backend.hardware_dialogue_session_links
-		where session_key = $1 and deleted = false
-	`, sessionKey).Scan(&chatSessionID)
+		where session_key = $1 and user_id = $2::uuid and deleted = false
+	`, sessionKey, userID).Scan(&chatSessionID)
 	if err == nil && chatSessionID != "" {
 		return chatSessionID, nil
 	}
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", err
+	}
+	// 若存在上一任绑定用户遗留的未软删映射行，先将其软删，确保新主人获得完全独立的 chat_session。
+	if _, err := h.db.Exec(ctx, `
+		update backend.hardware_dialogue_session_links
+		set deleted = true, updated_at = now()
+		where session_key = $1 and user_id <> $2::uuid and deleted = false
+	`, sessionKey, userID); err != nil {
 		return "", err
 	}
 	// 若尚无映射，新建一个类型为 "hardware_dialogue" 的 chat_session 并通过部分唯一索引防并发重复插入。

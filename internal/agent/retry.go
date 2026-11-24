@@ -16,6 +16,8 @@ import (
 
 	"github.com/go-resty/resty/v2"
 	"github.com/tidwall/gjson"
+
+	"mojing-backend/internal/platform"
 )
 
 var (
@@ -83,11 +85,24 @@ func NewClient(baseURL, token string) *Client {
 		SetBaseURL(baseURL).
 		// 单次内部控制请求设置 30 秒超时，避免上游阻塞过久。
 		SetTimeout(30*time.Second).
-		// 统一注入 Authorization: Bearer <token>。
+		// 统一注入 Authorization: Bearer <token> 与 X-Mojing-Internal-Token。
 		SetAuthToken(token).
+		SetHeader("X-Mojing-Internal-Token", token).
 		SetHeader("Content-Type", "application/json").
 		// 限制响应体读取上限为 8KB，防止异常大响应耗尽内存。
 		SetResponseBodyLimit(8192)}
+}
+
+func traceHeaders(ctx context.Context) map[string]string {
+	tid := strings.TrimSpace(platform.TraceID(ctx))
+	if tid == "" {
+		return nil
+	}
+	out := map[string]string{"X-Trace-Id": tid}
+	if tp := FormatTraceparent(tid); tp != "" {
+		out["traceparent"] = tp
+	}
+	return out
 }
 
 // RetrySilent asks the Agent to retry a failed or cancelled task without
@@ -145,6 +160,7 @@ func (c *Client) act(ctx context.Context, action, userID, taskID, idempotencyKey
 	// 发送 POST 请求，PathParam 由 resty 安全替换，Body 携带 user_id 与 idempotency_key 保证对端幂等。
 	resp, err := c.rest.R().
 		SetContext(ctx).
+		SetHeaders(traceHeaders(ctx)).
 		SetPathParam("task_id", taskID).
 		SetPathParam("action", action).
 		SetBody(map[string]string{"user_id": userID, "idempotency_key": idempotencyKey}).
@@ -204,6 +220,7 @@ func (c *Client) recordJourneyEvent(ctx context.Context, userID, event string) (
 	defer cancel()
 	resp, err := c.rest.R().
 		SetContext(rctx).
+		SetHeaders(traceHeaders(ctx)).
 		SetBody(map[string]string{"user_id": userID, "event": event}).
 		Post("/internal/agent/journey/event")
 	if err != nil {
@@ -224,4 +241,38 @@ func (c *Client) recordJourneyEvent(ctx context.Context, userID, event string) (
 		return JourneyOutcome{}, ErrInvalidResponse
 	}
 	return out, nil
+}
+
+// WipeUserPrivacy 调用 POST /internal/agent/privacy/wipe 同步清理 Agent 侧该用户的向量分块、记忆/百科、媒体引用与缓存（G-SEC-03）。
+func (c *Client) WipeUserPrivacy(ctx context.Context, userID string) error {
+	start := time.Now()
+	err := c.wipeUserPrivacy(ctx, userID)
+	observe("privacy_wipe", err, time.Since(start))
+	return err
+}
+
+func (c *Client) wipeUserPrivacy(ctx context.Context, userID string) error {
+	userID = strings.TrimSpace(userID)
+	if userID == "" {
+		return errors.New("privacy wipe user_id is required")
+	}
+	if c == nil || c.rest == nil {
+		return ErrNotConfigured
+	}
+	resp, err := c.rest.R().
+		SetContext(ctx).
+		SetHeaders(traceHeaders(ctx)).
+		SetBody(map[string]string{"user_id": userID, "tenant_key": userID}).
+		Post("/internal/agent/privacy/wipe")
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrUnreachable, err)
+	}
+	doc := gjson.ParseBytes(resp.Body())
+	if resp.IsError() {
+		return &RejectedError{Status: resp.StatusCode(), Detail: doc.Get("detail").String()}
+	}
+	if !doc.Get("ok").Bool() {
+		return ErrInvalidResponse
+	}
+	return nil
 }

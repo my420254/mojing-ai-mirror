@@ -342,6 +342,13 @@ func (h *Handler) unbindForUser(ctx context.Context, deviceID, requiredUserID, r
 	`, deviceID, commandID); err != nil {
 		return nil, err
 	}
+	if _, err := tx.Exec(dbCtx, `
+		update backend.hardware_dialogue_session_links
+		set deleted=true, updated_at=now()
+		where device_id=$1 and deleted=false
+	`, deviceID); err != nil {
+		return nil, err
+	}
 	storedCleanup, apiCleanup := hardwareCleanupStatuses(commandStatus)
 	if _, err := tx.Exec(dbCtx, `
 		update backend.devices

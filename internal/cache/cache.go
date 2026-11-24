@@ -18,9 +18,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math/rand/v2"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -164,6 +166,116 @@ func (s *Store) Delete(ctx context.Context, keys ...string) {
 	if _, err := pipe.Exec(rctx); err != nil && !errors.Is(err, redis.Nil) {
 		slog.Default().WarnContext(rctx, "redis cache pipeline delete failed", "count", len(fullKeys), "err", err)
 	}
+}
+
+// DeleteErr 同步删除指定逻辑缓存键并将底层 Redis 异常向上返回（供隐私注销等强一致链路使用，遵循 Handle Errors Once）。
+func (s *Store) DeleteErr(ctx context.Context, keys ...string) (int, error) {
+	if !s.Enabled() || len(keys) == 0 {
+		return 0, nil
+	}
+	fullKeys := make([]string, 0, len(keys))
+	for _, k := range keys {
+		if k != "" {
+			fullKeys = append(fullKeys, s.Key(k))
+		}
+	}
+	if len(fullKeys) == 0 {
+		return 0, nil
+	}
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.ioTimeout)
+	defer cancel()
+	n, err := s.rdb.Del(rctx, fullKeys...).Result()
+	if err != nil && !errors.Is(err, redis.Nil) {
+		return 0, fmt.Errorf("redis delete keys: %w", err)
+	}
+	return int(n), nil
+}
+
+func escapeRedisGlob(raw string) string {
+	var b strings.Builder
+	b.Grow(len(raw))
+	for i := 0; i < len(raw); i++ {
+		switch raw[i] {
+		case '\\', '*', '?', '[', ']':
+			b.WriteByte('\\')
+		}
+		b.WriteByte(raw[i])
+	}
+	return b.String()
+}
+
+func hasExactColonSegment(logicalKey, target string) bool {
+	if logicalKey == "" || target == "" {
+		return false
+	}
+	return slices.Contains(strings.Split(logicalKey, ":"), target)
+}
+
+// PurgeUserKeys 仅在本 Store 命名空间前缀（及对应限流前缀）下，按精确冒号段边界扫描并删除目标用户缓存键（G-SEC-03）：
+//   - 转义全部 Redis glob 通配符，并二次核对冒号分段精确相等，杜绝 `user_1` 误删 `user_10` 或跨库命名空间误删；
+//   - 遇到 Scan / Del 错误原样返回 error（不在此处打重复日志，遵循 Handle Errors Once）。
+func (s *Store) PurgeUserKeys(ctx context.Context, userID string) (int, error) {
+	clean := strings.TrimSpace(userID)
+	if !s.Enabled() || clean == "" {
+		return 0, nil
+	}
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+
+	escaped := escapeRedisGlob(clean)
+	prefixes := []string{s.prefix}
+	if strings.HasPrefix(s.prefix, "mojing:") {
+		prefixes = append(prefixes, "mojing:rl:"+strings.TrimPrefix(s.prefix, "mojing:"))
+	}
+
+	seen := make(map[string]struct{})
+	for _, pfx := range prefixes {
+		patterns := []string{
+			pfx + escaped,
+			pfx + escaped + ":*",
+			pfx + "*:" + escaped,
+			pfx + "*:" + escaped + ":*",
+		}
+		for _, match := range patterns {
+			var cursor uint64
+			for {
+				keys, next, err := s.rdb.Scan(rctx, cursor, match, 200).Result()
+				if err != nil {
+					return 0, fmt.Errorf("redis scan user keys (%s): %w", pfx, err)
+				}
+				for _, k := range keys {
+					if !strings.HasPrefix(k, pfx) {
+						continue
+					}
+					logical := strings.TrimPrefix(k, pfx)
+					if hasExactColonSegment(logical, clean) {
+						seen[k] = struct{}{}
+					}
+				}
+				cursor = next
+				if cursor == 0 {
+					break
+				}
+			}
+		}
+	}
+	if len(seen) == 0 {
+		return 0, nil
+	}
+	toDelete := make([]string, 0, len(seen))
+	for k := range seen {
+		toDelete = append(toDelete, k)
+	}
+	total := 0
+	for start := 0; start < len(toDelete); start += 200 {
+		end := min(start+200, len(toDelete))
+		n, err := s.rdb.Del(rctx, toDelete[start:end]...).Result()
+		if err != nil && !errors.Is(err, redis.Nil) {
+			return total, fmt.Errorf("redis del user keys: %w", err)
+		}
+		total += int(n)
+	}
+	return total, nil
 }
 
 // ObtainLock acquires a short-lived Redis distributed lock with bounded retries.

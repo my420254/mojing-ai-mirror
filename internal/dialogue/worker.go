@@ -20,6 +20,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/segmentio/kafka-go"
 
+	"mojing-backend/internal/mq"
+	"mojing-backend/internal/platform"
 	"mojing-backend/internal/push"
 )
 
@@ -138,6 +140,13 @@ func (w *Worker) Handle(ctx context.Context, message kafka.Message) error {
 	var env envelope
 	if err := json.Unmarshal(message.Value, &env); err != nil {
 		return err
+	}
+	traceID := first(mq.Header(message, "X-Trace-Id"), mq.Header(message, "trace_id"), env.TraceID)
+	if traceID != "" {
+		ctx = platform.WithTraceID(ctx, traceID)
+		if env.TraceID == "" {
+			env.TraceID = traceID
+		}
 	}
 	eventType := strings.TrimSpace(env.EventType)
 	if eventType != changedEvent && eventType != chunkEvent {
