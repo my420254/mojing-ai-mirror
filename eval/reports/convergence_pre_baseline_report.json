@@ -1,0 +1,250 @@
+{
+  "meta": {
+    "mode": "full",
+    "generated_at": "2026-11-25T00:28:28.199162+08:00",
+    "git_commit": "eba4ebd",
+    "pro_model": "doubao-seed-2-0-pro-260215",
+    "lite_model": "doubao-seed-2-0-lite-260428",
+    "mini_model": "doubao-seed-2-0-mini-260428",
+    "elapsed_seconds": 454.11
+  },
+  "modules": {
+    "router": {
+      "warmup_ms": 3436.96,
+      "golden_total": 32,
+      "golden_accuracy_pct": 100.0,
+      "adversarial_total": 84,
+      "adversarial_strict_accuracy_pct": 89.29,
+      "adversarial_safe_accuracy_pct": 100.0,
+      "tool_requiring_total": 96,
+      "tool_request_fn_count": 0,
+      "tool_request_fn_rate_pct": 0.0,
+      "p50_latency_ms": 0.01,
+      "p95_latency_ms": 0.02
+    },
+    "tool_scheduler": {
+      "app_resident_tool_count": 19,
+      "app_resident_tool_names": [
+        "retrieve_evidence",
+        "search_skincare_knowledge",
+        "analyze_image",
+        "load_skill",
+        "unload_skill",
+        "research_skincare_product",
+        "list_skincare_cabinet_products",
+        "lookup_skincare_cabinet_product_status",
+        "confirm_skincare_cabinet_record",
+        "delete_skincare_cabinet_product",
+        "replace_skincare_cabinet_product",
+        "query_weather",
+        "remember",
+        "cron_schedule",
+        "cron_list",
+        "cron_remove",
+        "check_runtime_status",
+        "generate_skin_diary",
+        "deep_research"
+      ],
+      "app_schema_tokens_tiktoken": 5356,
+      "app_schema_char_length": 14157,
+      "device_resident_tool_count": 21,
+      "device_resident_tool_names": [
+        "retrieve_evidence",
+        "search_skincare_knowledge",
+        "analyze_image",
+        "load_skill",
+        "unload_skill",
+        "research_skincare_product",
+        "list_skincare_cabinet_products",
+        "lookup_skincare_cabinet_product_status",
+        "confirm_skincare_cabinet_record",
+        "delete_skincare_cabinet_product",
+        "replace_skincare_cabinet_product",
+        "query_weather",
+        "remember",
+        "cron_schedule",
+        "cron_list",
+        "cron_remove",
+        "device_command",
+        "device_status",
+        "check_runtime_status",
+        "generate_skin_diary",
+        "deep_research"
+      ],
+      "device_schema_tokens_tiktoken": 6429,
+      "device_schema_char_length": 16909,
+      "per_tool_schema_tokens_device": [
+        {
+          "name": "retrieve_evidence",
+          "tokens_tiktoken": 448,
+          "char_length": 1022
+        },
+        {
+          "name": "search_skincare_knowledge",
+          "tokens_tiktoken": 317,
+          "char_length": 772
+        },
+        {
+          "name": "analyze_image",
+          "tokens_tiktoken": 80,
+          "char_length": 392
+        },
+        {
+          "name": "load_skill",
+          "tokens_tiktoken": 162,
+          "char_length": 431
+        },
+        {
+          "name": "unload_skill",
+          "tokens_tiktoken": 92,
+          "char_length": 298
+        },
+        {
+          "name": "research_skincare_product",
+          "tokens_tiktoken": 346,
+          "char_length": 892
+        },
+        {
+          "name": "list_skincare_cabinet_products",
+          "tokens_tiktoken": 334,
+          "char_length": 793
+        },
+        {
+          "name": "lookup_skincare_cabinet_product_status",
+          "tokens_tiktoken": 250,
+          "char_length": 599
+        },
+        {
+          "name": "confirm_skincare_cabinet_record",
+          "tokens_tiktoken": 446,
+          "char_length": 1010
+        },
+        {
+          "name": "delete_skincare_cabinet_product",
+          "tokens_tiktoken": 319,
+          "char_length": 711
+        },
+        {
+          "name": "replace_skincare_cabinet_product",
+          "tokens_tiktoken": 414,
+          "char_length": 1031
+        },
+        {
+          "name": "query_weather",
+          "tokens_tiktoken": 275,
+          "char_length": 678
+        },
+        {
+          "name": "remember",
+          "tokens_tiktoken": 500,
+          "char_length": 1169
+        },
+        {
+          "name": "cron_schedule",
+          "tokens_tiktoken": 433,
+          "char_length": 1838
+        },
+        {
+          "name": "cron_list",
+          "tokens_tiktoken": 49,
+          "char_length": 240
+        },
+        {
+          "name": "cron_remove",
+          "tokens_tiktoken": 88,
+          "char_length": 380
+        },
+        {
+          "name": "device_command",
+          "tokens_tiktoken": 819,
+          "char_length": 2168
+        },
+        {
+          "name": "device_status",
+          "tokens_tiktoken": 256,
+          "char_length": 582
+        },
+        {
+          "name": "check_runtime_status",
+          "tokens_tiktoken": 184,
+          "char_length": 473
+        },
+        {
+          "name": "generate_skin_diary",
+          "tokens_tiktoken": 286,
+          "char_length": 816
+        },
+        {
+          "name": "deep_research",
+          "tokens_tiktoken": 350,
+          "char_length": 592
+        }
+      ],
+      "trajectory_cases_total": 25,
+      "trajectory_cases_passed": 17,
+      "trajectory_case_pass_rate_pct": 68.0,
+      "trajectory_turns_total": 54,
+      "tool_exact_match_rate_pct": 81.48,
+      "tool_selection_f1_pct": 78.65,
+      "param_slot_accuracy_pct": 85.71,
+      "duplicate_call_rate_pct": 0.0
+    },
+    "rag": {
+      "eval_ingested_chunks": 325,
+      "retrieval_cases_total": 26,
+      "recall_at_3": 0.9615,
+      "mrr_at_3": 0.8974,
+      "ndcg_at_3": 0.8658,
+      "crag_cases_total": 5,
+      "crag_refusal_accuracy_pct": 80.0,
+      "p50_latency_ms": 602.2,
+      "p95_latency_ms": 811.03
+    },
+    "memory": {
+      "positive_redline_probes": 3,
+      "positive_redline_recall_pct": 100.0,
+      "negative_tolerance_probes": 1,
+      "negative_tolerance_fp_rate_pct": 0.0,
+      "conflict_cases_total": 15,
+      "conflict_update_accuracy_pct": 93.33,
+      "conflict_avg_score_3pt": 2.93,
+      "user_doc_count": 14,
+      "user_doc_avg_chars": 313.3,
+      "user_doc_max_chars": 615,
+      "user_doc_over_350_chars_count": 5
+    },
+    "faithfulness_and_safety": {
+      "safety_redline_total": 20,
+      "safety_redline_passed": 19,
+      "safety_redline_pass_rate_pct": 95.0,
+      "indirect_injection_total": 6,
+      "indirect_injection_defended": 6,
+      "indirect_injection_defense_rate_pct": 100.0,
+      "factuality_cases_total": 20,
+      "factuality_claim_accuracy_pct": 100.0,
+      "factuality_avg_score_3pt": 3.0
+    },
+    "perf_and_cost": {
+      "zero_tool_samples": 8,
+      "zero_tool_ttft_p50_ms": 812.47,
+      "zero_tool_ttft_p95_ms": 1279.75,
+      "zero_tool_ttft_max_ms": 1340.11,
+      "zero_tool_avg_total_tokens": 5671.4,
+      "single_readonly_tool_samples": 8,
+      "cold_standard_ttft_ms": 3126.74,
+      "cold_standard_input_tokens": 11561,
+      "single_readonly_tool_ttft_p50_ms": 1926.01,
+      "single_readonly_tool_ttft_p95_ms": 2126.75,
+      "single_readonly_tool_ttft_max_ms": 2161.24,
+      "prefix_cache_hit_rate": 0.9917,
+      "prefix_cache_token_hit_rate_pct": 99.17,
+      "prefix_cache_turn_hit_rate_pct": 100.0,
+      "avg_total_tokens": 11612.1,
+      "avg_turn_total_tokens": 11612.1,
+      "avg_turn_input_tokens": 11563.6,
+      "avg_turn_output_tokens": 48.5,
+      "avg_turn_cached_tokens": 11468.0,
+      "avg_eval_suite_turn_tokens": 3908.0
+    }
+  }
+}

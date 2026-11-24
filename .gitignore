@@ -61,6 +61,8 @@ MD/
 script/
 !script/
 script/*
+!script/arch_watchdog.py
+!script/run_arch_watchdog.sh
 !script/windows/
 !script/windows/*.ps1
 !script/runner/
