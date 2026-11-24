@@ -349,12 +349,15 @@ class ResearchSkincareProductTool(Tool):
         if usage:
             payload["usage_status"] = usage
 
+        from Mojing.api.request_link import resolve_active_trace_id
+
         return TaskEnvelope(
             task_type=MojingTaskType.CABINET_PRODUCT_RESEARCH,
             payload=payload,
             stream=MojingTaskStream.CABINET_PRODUCT,
             tenant_key=eff_tenant,
             session_key=eff_session,
+            trace_id=resolve_active_trace_id(),
             scope_key=_research_scope_key(
                 tenant_key=eff_tenant,
                 brand=payload["brand"],

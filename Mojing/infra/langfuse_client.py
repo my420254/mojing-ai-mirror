@@ -79,7 +79,9 @@ class _ContextTraceIdGenerator(RandomIdGenerator):  # type: ignore[misc]
 def _normalize_otel_trace_id(trace_id: str | None) -> int | None:
     if not trace_id:
         return None
-    cleaned = str(trace_id).strip().lower().replace("-", "")
+    from Mojing.api.request_link import normalize_trace_id
+
+    cleaned = normalize_trace_id(trace_id)
     if len(cleaned) != 32:
         return None
     try:
@@ -493,6 +495,10 @@ class MojingTelemetry:
 
         meta = dict(metadata or {})
         meta["prompt_surface"] = prompt_surface
+        clean_trace_id = str(trace_id or "").strip()
+        if clean_trace_id:
+            meta["x_trace_id"] = clean_trace_id
+            meta["trace_id"] = clean_trace_id
         all_tags = ["mojing_agent", prompt_surface]
         if tags:
             all_tags.extend(str(t) for t in tags if t)
@@ -522,8 +528,8 @@ class MojingTelemetry:
                     root._mojing_session_id = clean_session_id
                     root._mojing_tags = clean_tags
                     root._mojing_ended = False
-                    if trace_id and not getattr(root, "trace_id", None):
-                        root.trace_id = trace_id
+                    if clean_trace_id:
+                        root._mojing_x_trace_id = clean_trace_id
                 except Exception as exc:
                     logger.debug("Langfuse root trace tag attach skipped: {}", exc)
                 return root
@@ -811,6 +817,10 @@ class MojingTelemetry:
         if not hasattr(self._client, "create_score"):
             return
         clean_trace_id = str(trace_id or "").strip()
+        if clean_trace_id:
+            from Mojing.api.request_link import normalize_trace_id
+
+            clean_trace_id = normalize_trace_id(clean_trace_id) or clean_trace_id
         clean_session_id = (
             _sanitize_langfuse_id(session_id) if not clean_trace_id else None
         )

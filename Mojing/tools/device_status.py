@@ -199,14 +199,19 @@ class DeviceStatusTool(Tool):
                 )
 
             try:
-                headers = (
-                    {"Authorization": f"Bearer {self._token}"} if self._token else None
-                )
+                headers: dict[str, str] = {}
+                if self._token:
+                    headers["Authorization"] = f"Bearer {self._token}"
+                from Mojing.api.request_link import current as current_request_link
+
+                link = current_request_link()
+                if link is not None and str(link.trace_id or "").strip():
+                    headers["X-Trace-Id"] = str(link.trace_id).strip()
                 async with httpx.AsyncClient(
                     timeout=self._timeout_s, trust_env=False
                 ) as client:
                     response = await client.post(
-                        self._api_url, json=body, headers=headers
+                        self._api_url, json=body, headers=headers or None
                     )
                     response.raise_for_status()
                     result = response.json()

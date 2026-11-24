@@ -54,11 +54,14 @@ async def _publish_hardware_dialogue_changed(c: Any, **fields: str) -> None:
     publisher = getattr(c, "hardware_dialogue_mq_publisher", None)
     if publisher is None:
         return
+    from Mojing.api.request_link import resolve_active_trace_id
+
+    eff_trace_id = resolve_active_trace_id(fields.pop("trace_id", None))
     try:
         await asyncio.to_thread(
             publisher.publish_changed,
             **fields,
-            trace_id=fields.get("ingress_id") or fields.get("message_id") or "",
+            trace_id=eff_trace_id,
         )
     except Exception as exc:
         # 硬件设备本回合回复已完成持久化落盘；后续通知推送失败绝不允许回滚对话历史或掩盖成功回复。
@@ -88,6 +91,8 @@ class _HardwareChunkBatcher:
         interval_s: float = 0.08,
         max_chars: int = 60,
     ) -> None:
+        from Mojing.api.request_link import resolve_active_trace_id
+
         self._publisher = publisher
         self._fields = {
             "user_id": user_id,
@@ -95,7 +100,7 @@ class _HardwareChunkBatcher:
             "device_id": device_id,
             "message_id": message_id,
             "ingress_id": ingress_id,
-            "trace_id": ingress_id or message_id or "",
+            "trace_id": resolve_active_trace_id(),
             "owner_user_id": owner_user_id,
             "binding_id": binding_id,
         }

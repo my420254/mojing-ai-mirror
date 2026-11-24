@@ -178,6 +178,47 @@ def resolve_trace_id(*, header: str | None = None, body: str | None = None) -> s
     return ""
 
 
+def resolve_active_trace_id(explicit: str | None = None) -> str:
+    """优先保留显式 trace_id 或当前请求链路的 X-Trace-Id，缺失时才兜底生成新 ID。"""
+    clean = str(explicit or "").strip()
+    if clean:
+        return clean
+    link = current()
+    if link is not None:
+        link_tid = str(link.trace_id or "").strip()
+        if link_tid:
+            return link_tid
+    return make_trace_id()
+
+
+def mask_identifier(value: str | None) -> str:
+    """对租户/用户/设备 UUID 等敏感标识做短掩码，严禁在日志中输出完整明文 UUID。"""
+    text = str(value or "").strip()
+    if not text:
+        return "-"
+    if len(text) <= 8:
+        return f"***{text[-2:]}" if len(text) > 2 else "***"
+    return f"{text[:4]}...{text[-4:]}"
+
+
+def has_valid_internal_gateway_auth(request) -> bool:
+    """校验网关/业务总管内部共享密钥（constant-time comparison）。"""
+    import hmac
+
+    from Mojing.config import make_backend_agent_projection_token
+
+    expected = make_backend_agent_projection_token()
+    if not expected:
+        return False
+    internal_hdr = str(request.headers.get("X-Mojing-Internal-Token") or "").strip()
+    if internal_hdr and hmac.compare_digest(internal_hdr, expected):
+        return True
+    auth_hdr = str(request.headers.get("Authorization") or "").strip()
+    if auth_hdr and hmac.compare_digest(auth_hdr, f"Bearer {expected}"):
+        return True
+    return False
+
+
 def resolve_user_id(ctx: dict) -> str:
     for key in ("owner_user_id", "external_user_id", "tenant_key"):
         text = str(ctx.get(key) or "").strip()

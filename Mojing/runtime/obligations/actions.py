@@ -24,6 +24,14 @@ class ObligationRuntimeTask:
     summary: str
 
 
+def _resolve_obligation_trace_id(obligation: dict[str, Any], payload: dict[str, Any]) -> str:
+    from Mojing.api.request_link import resolve_active_trace_id
+
+    return resolve_active_trace_id(
+        str(payload.get("trace_id") or obligation.get("trace_id") or "").strip()
+    )
+
+
 def build_obligation_runtime_task(
     obligation: dict[str, Any],
     *,
@@ -97,6 +105,7 @@ def _build_skin_diary_generation_task(
     generation_input["notes"] = f"{notes} {context_note}".strip()[:600]
 
     task_id = f"obl_{obligation_id}"[:64]
+    trace_id = _resolve_obligation_trace_id(obligation, payload)
     origin_session_key = str(
         payload.get("origin_session_key")
         or payload.get("session_id")
@@ -127,6 +136,7 @@ def _build_skin_diary_generation_task(
         session_key=session_key,
         scope_key=f"{MojingTaskType.SKIN_DIARY_GENERATION}:{tenant_key}",
         task_id=task_id,
+        trace_id=trace_id,
         service_role="mojing:obligation-dispatch",
     )
     return ObligationRuntimeTask(
@@ -161,7 +171,7 @@ def _build_deep_report_task(
     ).strip()
     if not origin_session_key or origin_session_key.startswith("deep_report:"):
         origin_session_key = f"main:{tenant_key}"
-    trace_id = make_trace_id()
+    trace_id = _resolve_obligation_trace_id(obligation, payload)
     user_query = str(payload.get("user_query") or "").strip()
     if not user_query:
         user_query = evidence_text or "用户之前要求在图片分析完成后生成深度分析报告。"
@@ -225,6 +235,7 @@ def _build_cabinet_product_record_task(
 
     usage_status = str(payload.get("usage_status") or "").strip()
     task_id = f"obl_{obligation_id}"[:64]
+    trace_id = _resolve_obligation_trace_id(obligation, payload)
     task = TaskEnvelope(
         task_type=MojingTaskType.CABINET_PRODUCT_RECORD,
         payload={
@@ -242,6 +253,7 @@ def _build_cabinet_product_record_task(
         session_key=source_session_key,
         scope_key=f"{MojingTaskType.CABINET_PRODUCT_RECORD}:{tenant_key}:{product_id}",
         task_id=task_id,
+        trace_id=trace_id,
         service_role="mojing:obligation-dispatch",
     )
     return ObligationRuntimeTask(

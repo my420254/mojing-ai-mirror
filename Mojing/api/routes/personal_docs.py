@@ -87,6 +87,7 @@ async def upload_personal_doc(
             doc_id=doc_id,
             file_path=dest_path,
             doc_name=filename,
+            cleanup_file=True,
         )
     except ValueError as exc:
         dest_path.unlink(missing_ok=True)

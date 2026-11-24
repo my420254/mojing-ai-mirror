@@ -117,6 +117,32 @@ class SubagentStore:
             self._hook_coalescers[kind] = coalescer
         coalescer.submit(tenant_key, (hook_obj, ctx))
 
+    def clear_tenant_sessions(self, tenant_key: str) -> int:
+        """账号注销时清除指定租户在内存中的全部子智能体会话缓存与活跃执行态。"""
+        clean = str(tenant_key or "").strip()
+        if not clean:
+            return 0
+        suffix = f":{clean}"
+        matched = {
+            sk
+            for sk in (
+                set(self._sessions)
+                | set(self._active_scene_skills)
+                | set(self._last_active)
+                | set(self._active_loops)
+                | set(self._active_interrupt_events)
+            )
+            if sk == clean or sk.endswith(suffix)
+        }
+        for sk in matched:
+            self.interrupt(sk)
+            self._sessions.pop(sk, None)
+            self._active_scene_skills.pop(sk, None)
+            self._last_active.pop(sk, None)
+            self._active_loops.pop(sk, None)
+            self._active_interrupt_events.pop(sk, None)
+        return len(matched)
+
     def interrupt(self, session_key: str) -> bool:
         """在当前进程内安全中断指定子智能体正在执行中的对话轮次。"""
         interrupted = False

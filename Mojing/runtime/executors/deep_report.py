@@ -267,79 +267,6 @@ def _is_expired_presigned_url(url: str) -> bool:
         return False
 
 
-def _load_tos_settings() -> dict[str, str]:
-    env_map: dict[str, str] = {}
-    backend_env = Path("/home/yang/mojing/mojing-backend/.env")
-    if backend_env.is_file():
-        for line in backend_env.read_text(encoding="utf-8").splitlines():
-            s = line.strip()
-            if not s or s.startswith("#") or "=" not in s:
-                continue
-            k, v = s.split("=", 1)
-            env_map[k.strip()] = v.strip()
-    return {
-        "ak": str(
-            os.getenv("MOJING_VOLC_TOS_ACCESS_KEY")
-            or env_map.get("MOJING_VOLC_TOS_ACCESS_KEY")
-            or ""
-        ).strip(),
-        "sk": str(
-            os.getenv("MOJING_VOLC_TOS_SECRET_KEY")
-            or env_map.get("MOJING_VOLC_TOS_SECRET_KEY")
-            or ""
-        ).strip(),
-        "endpoint": str(
-            os.getenv("MOJING_VOLC_TOS_ENDPOINT")
-            or env_map.get("MOJING_VOLC_TOS_ENDPOINT")
-            or "tos-cn-guangzhou.volces.com"
-        )
-        .replace("https://", "")
-        .replace("http://", "")
-        .strip(),
-        "region": str(
-            os.getenv("MOJING_VOLC_TOS_REGION")
-            or env_map.get("MOJING_VOLC_TOS_REGION")
-            or "cn-guangzhou"
-        ).strip(),
-        "bucket": str(
-            os.getenv("MOJING_VOLC_TOS_PHOTO_BUCKET")
-            or env_map.get("MOJING_VOLC_TOS_PHOTO_BUCKET")
-            or "mojing-device-photo"
-        ).strip(),
-    }
-
-
-def _presign_tos_object(object_key: str, *, expires: int = 3600) -> str:
-    """为火山引擎 TOS 对象键重新生成有效的 HTTPS 预签名链接，确保外部算法服务可稳定拉取图片。"""
-    clean_key = str(object_key or "").strip().lstrip("/")
-    if not clean_key:
-        return ""
-    cfg = _load_tos_settings()
-    if not cfg["ak"] or not cfg["sk"]:
-        return ""
-    try:
-        import tos
-
-        client = tos.TosClientV2(
-            ak=cfg["ak"],
-            sk=cfg["sk"],
-            endpoint=cfg["endpoint"],
-            region=cfg["region"],
-        )
-        signed = client.pre_signed_url(
-            tos.HttpMethodType.Http_Method_Get,
-            bucket=cfg["bucket"],
-            key=clean_key,
-            expires=expires,
-        )
-        return str(signed.signed_url or "").strip()
-    except Exception as exc:
-        logger.warning(
-            "executor.deep_research TOS presign failed for {}: {}", clean_key, exc
-        )
-        return ""
-
-
 async def _is_task_cancelled(db: Any, task_id: str) -> bool:
     """检查当前深度报告任务是否已被用户或后台接口标记为取消。"""
     if db is None or not hasattr(db, "acquire") or not task_id:
@@ -364,8 +291,29 @@ async def _is_task_cancelled(db: Any, task_id: str) -> bool:
     return False
 
 
+async def _refresh_via_backend(
+    *,
+    raw_url: str = "",
+    asset_id: str | None = None,
+    object_key: str | None = None,
+    user_id: str | None = None,
+) -> str:
+    from Mojing.services.image_download import ImageDownloadError, fresh_download_url
+
+    try:
+        return await fresh_download_url(
+            raw_url,
+            asset_id=asset_id,
+            object_key=object_key,
+            user_id=user_id,
+        )
+    except ImageDownloadError as exc:
+        logger.debug("executor.deep_research backend media refresh skipped: {}", exc)
+        return ""
+
+
 async def _resolve_reachable_image_url(db: Any, tenant_key: str, raw_url: str) -> str:
-    """将本地 ''/media/assets/{uuid}'' 路径、过期签名 URL 或空链接解析替换为可达的 HTTPS TOS 直链。"""
+    """通过 Go Backend 单点签名接口将本地 '/media/assets/{uuid}'、过期签名 URL 或对象键刷新为可达 HTTPS 直链。"""
     url = str(raw_url or "").strip()
     if (
         url.startswith("https://")
@@ -375,20 +323,33 @@ async def _resolve_reachable_image_url(db: Any, tenant_key: str, raw_url: str) -
     ):
         return url
 
-    if db is not None and hasattr(db, "acquire"):
-        match = _LOCAL_ASSET_RE.search(url)
-        if match:
-            asset_id = match.group(1)
+    match = _LOCAL_ASSET_RE.search(url)
+    matched_asset_id = match.group(1) if match else None
+    if url:
+        signed_direct = await _refresh_via_backend(
+            raw_url=url,
+            asset_id=matched_asset_id,
+            user_id=tenant_key or None,
+        )
+        if signed_direct:
+            return signed_direct
+
+    if db is not None and hasattr(db, "acquire_readonly"):
+        if matched_asset_id:
             try:
-                async with db.acquire() as conn:
+                async with db.acquire_readonly(tenant_key=tenant_key or None) as conn:
                     row = await conn.fetchrow(
                         "SELECT object_key, media_url FROM backend.media_assets WHERE id = $1::uuid AND deleted = FALSE",
-                        asset_id,
+                        matched_asset_id,
                     )
                 if hasattr(row, "get"):
                     obj_key = row.get("object_key")
                     if isinstance(obj_key, str) and obj_key.strip():
-                        signed = _presign_tos_object(obj_key)
+                        signed = await _refresh_via_backend(
+                            asset_id=matched_asset_id,
+                            object_key=obj_key,
+                            user_id=tenant_key or None,
+                        )
                         if signed:
                             return signed
                     stored_url = row.get("media_url")
@@ -405,10 +366,10 @@ async def _resolve_reachable_image_url(db: Any, tenant_key: str, raw_url: str) -
 
         if tenant_key:
             try:
-                async with db.acquire() as conn:
+                async with db.acquire_readonly(tenant_key=tenant_key) as conn:
                     ma_row = await conn.fetchrow(
                         """
-                        SELECT object_key, media_url FROM backend.media_assets
+                        SELECT id::text AS asset_id, object_key, media_url FROM backend.media_assets
                         WHERE user_id::text = $1 AND media_type = 'image' AND deleted = FALSE
                         ORDER BY created_at DESC LIMIT 1
                         """,
@@ -417,7 +378,11 @@ async def _resolve_reachable_image_url(db: Any, tenant_key: str, raw_url: str) -
                     if hasattr(ma_row, "get"):
                         obj_key = ma_row.get("object_key")
                         if isinstance(obj_key, str) and obj_key.strip():
-                            signed = _presign_tos_object(obj_key)
+                            signed = await _refresh_via_backend(
+                                asset_id=str(ma_row.get("asset_id") or "") or None,
+                                object_key=obj_key,
+                                user_id=tenant_key,
+                            )
                             if signed:
                                 return signed
                         stored_url = ma_row.get("media_url")
@@ -437,12 +402,14 @@ async def _resolve_reachable_image_url(db: Any, tenant_key: str, raw_url: str) -
                     )
                     if hasattr(sa_row, "get"):
                         sa_img = sa_row.get("image_url")
-                        if (
-                            isinstance(sa_img, str)
-                            and sa_img.startswith("https://")
-                            and not _is_expired_presigned_url(sa_img)
-                        ):
-                            return sa_img.strip()
+                        if isinstance(sa_img, str) and sa_img.strip():
+                            if not _is_expired_presigned_url(sa_img):
+                                return sa_img.strip()
+                            refreshed_sa = await _refresh_via_backend(
+                                raw_url=sa_img.strip(), user_id=tenant_key
+                            )
+                            if refreshed_sa:
+                                return refreshed_sa
             except Exception as exc:
                 logger.debug(
                     "executor.deep_research latest HTTPS image lookup failed: {}", exc
@@ -460,6 +427,7 @@ async def _ensure_external_skin_analysis(
     source_image_url: str,
     image_analysis_task_id: str,
     topic: str,
+    trace_id: str = "",
 ) -> str:
     """校验前置 ''image_analysis_task_id'' 在外部 SkinProcessor 是否就绪；必要时先行触发一次测肤分析。"""
     sp_base = (
@@ -491,6 +459,8 @@ async def _ensure_external_skin_analysis(
     await _update_backend_task(
         db, task_id, status="progress", stage="image_analysis", progress_percent=15
     )
+    from Mojing.api.request_link import resolve_active_trace_id
+
     sp_req = {
         "task_id": live_sa_task_id,
         "message_id": live_sa_task_id,
@@ -498,7 +468,7 @@ async def _ensure_external_skin_analysis(
         "session_id": session_key or f"main:{tenant_key}",
         "image": source_image_url,
         "query": topic or "面部皮肤分析",
-        "trace_id": f"tr-{live_sa_task_id}",
+        "trace_id": resolve_active_trace_id(trace_id),
     }
     sp_resp = await client.post(
         f"{sp_base}/skin-analysis/tasks", json=sp_req, timeout=60.0
@@ -886,6 +856,7 @@ def make_deep_research_executor(
                         source_image_url=source_image_url,
                         image_analysis_task_id=image_analysis_task_id,
                         topic=topic,
+                        trace_id=str(getattr(task, "trace_id", "") or ""),
                     )
 
                     if await _is_task_cancelled(db, task.task_id):

@@ -117,9 +117,9 @@ class SessionStore:
                 self._last_active[session_key] = now
                 loop = self._sessions[session_key]
                 previous_tenant = self._session_tenants.get(session_key, tenant_key)
-                if previous_tenant != tenant_key and device_scoped_history:
-                    # 魔镜硬件设备可能随时重新绑定给新账户，绝不可将上一任
-                    # 设备所有者的内存提示词快照残留在内存中沿用。
+                if previous_tenant != tenant_key:
+                    # 无论是否设备历史模式，只要当前会话归属租户发生变化（如解绑/换绑），
+                    # 必须立即驱逐上一任租户的内存消息与上下文快照，严防跨租户串号。
                     self._evict(session_key, keep_lock=True)
                 else:
                     stage = await self._current_stage(tenant_key)

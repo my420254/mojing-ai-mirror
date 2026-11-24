@@ -342,13 +342,23 @@ class DeviceCommandTool(Tool):
                 )
 
             async def _do_post() -> httpx.Response:
-                headers = (
-                    {"Authorization": f"Bearer {self._token}"} if self._token else None
-                )
+                headers: dict[str, str] = {}
+                if self._token:
+                    headers["Authorization"] = f"Bearer {self._token}"
+                req_tid = str(body.get("trace_id") or "").strip()
+                if not req_tid:
+                    from Mojing.api.request_link import current as current_request_link
+
+                    link = current_request_link()
+                    req_tid = str(link.trace_id or "").strip() if link is not None else ""
+                if req_tid:
+                    headers["X-Trace-Id"] = req_tid
                 async with httpx.AsyncClient(
                     timeout=self._timeout_s, trust_env=False
                 ) as client:
-                    res = await client.post(self._api_url, json=body, headers=headers)
+                    res = await client.post(
+                        self._api_url, json=body, headers=headers or None
+                    )
                     res.raise_for_status()
                     return res
 

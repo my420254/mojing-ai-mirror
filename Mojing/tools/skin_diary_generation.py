@@ -124,7 +124,9 @@ class GenerateSkinDiaryTool(Tool):
                 ok=False,
             )
 
-        trace_id = make_trace_id()
+        from Mojing.api.request_link import resolve_active_trace_id
+
+        trace_id = resolve_active_trace_id(str(params.get("trace_id") or "").strip())
         session_id = eff_origin_session or eff_session or f"skin_diary:{eff_tenant}"
         clean_message_id = str(message_id or "").strip()
         generation_input = _generation_input(params)

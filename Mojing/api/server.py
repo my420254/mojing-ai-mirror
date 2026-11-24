@@ -9,6 +9,7 @@ Endpoints:
 from __future__ import annotations
 
 import asyncio
+import hmac
 import json
 import os
 from contextlib import asynccontextmanager
@@ -28,8 +29,47 @@ from Mojing.api.routes.health import router as health_router
 from Mojing.api.routes.personal_docs import router as personal_docs_router
 from Mojing.api.routes.task_actions import router as task_actions_router
 from Mojing.api.schemas import make_error_payload
+from Mojing.config import make_backend_agent_projection_token
 from Mojing.infra.rate_limiter import Priority, make_rate_limiter
 from Mojing.runtime.snowflake import next_uuidv7_trace_id
+
+
+_PUBLIC_PROBE_PATHS = frozenset({
+    "/health",
+    "/health/metrics",
+    "/healthz",
+    "/readyz",
+    "/metrics",
+})
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
+
+
+def _is_public_probe_path(path: str) -> bool:
+    if path in _PUBLIC_PROBE_PATHS:
+        return True
+    return path.startswith("/health/")
+
+
+def _is_local_benchmark_bypass_allowed(request: Request) -> bool:
+    env_flag = os.getenv("MOJING_ALLOW_LOCAL_BENCHMARK_DIRECT", "").strip().lower()
+    if env_flag not in {"1", "true", "yes"}:
+        return False
+    run_env = (
+        os.getenv("ENV") or os.getenv("MOJING_ENV") or os.getenv("APP_ENV") or ""
+    ).strip().lower()
+    if run_env in {"prod", "production"}:
+        return False
+    bench_hdr = request.headers.get("X-Mojing-Direct-Benchmark", "").strip()
+    if bench_hdr != "virtual-mirror-local":
+        return False
+    client_host = (request.client.host if request.client else "") or ""
+    return client_host in _LOOPBACK_HOSTS
+
+
+def _has_valid_internal_gateway_auth(request: Request) -> bool:
+    from Mojing.api.request_link import has_valid_internal_gateway_auth
+
+    return has_valid_internal_gateway_auth(request)
 
 
 @asynccontextmanager
@@ -46,43 +86,6 @@ app = FastAPI(title="Mojing Agent V3", lifespan=_lifespan)
 # 将企业级三层限流器实例挂载至 FastAPI 应用状态，供全链路中间件与健康指标共享
 rate_limiter = make_rate_limiter()
 app.state.rate_limiter = rate_limiter
-
-
-@app.middleware("http")
-async def trace_header_middleware(request: Request, call_next):
-    """在响应头回显 ''X-Trace-Id''，并为每个 HTTP 请求包裹 OpenTelemetry 链路追踪 Span。"""
-    raw_header = request.headers.get("X-Trace-Id")
-    if not raw_header:
-        raw_header = parse_w3c_traceparent(request.headers.get("traceparent"))
-    trace_id = str(raw_header or "").strip() or next_uuidv7_trace_id()
-    request.state.trace_id = trace_id
-
-    try:
-        from opentelemetry import trace as otel_trace
-        from opentelemetry.trace import SpanKind
-        from opentelemetry.trace.propagation.tracecontext import (
-            TraceContextTextMapPropagator,
-        )
-
-        parent_ctx = TraceContextTextMapPropagator().extract(
-            carrier=dict(request.headers)
-        )
-        tracer = otel_trace.get_tracer("mojing.agent")
-        with tracer.start_as_current_span(
-            f"{request.method} {request.url.path}",
-            context=parent_ctx,
-            kind=SpanKind.SERVER,
-            attributes={"mojing.trace_id": trace_id},
-        ) as span:
-            if span.get_span_context().is_valid:
-                request.state.span_id = format(span.get_span_context().span_id, "016x")
-            response = await call_next(request)
-    except ImportError:
-        response = await call_next(request)
-
-    final_trace_id = getattr(request.state, "trace_id", None) or trace_id
-    response.headers["X-Trace-Id"] = final_trace_id
-    return response
 
 
 @app.middleware("http")
@@ -162,6 +165,61 @@ async def gateway_rate_limit_middleware(request: Request, call_next):
         return response
 
     return await call_next(request)
+
+
+@app.middleware("http")
+async def internal_gateway_auth_middleware(request: Request, call_next):
+    """唯一大门内部鉴权门禁（G-SEC-01）：拦截未携带网关/业务总管凭证的直连 :8003 请求。"""
+    if _is_public_probe_path(request.url.path):
+        return await call_next(request)
+    if _has_valid_internal_gateway_auth(request) or _is_local_benchmark_bypass_allowed(request):
+        return await call_next(request)
+    trace_id = getattr(request.state, "trace_id", None)
+    return JSONResponse(
+        make_error_payload(
+            "Direct access to mojing_agent is forbidden; route requests through mojing-backend gateway",
+            code="SERVICE_AUTH_INVALID",
+            trace_id=trace_id,
+        ),
+        status_code=401,
+    )
+
+
+@app.middleware("http")
+async def trace_header_middleware(request: Request, call_next):
+    """在响应头回显 ''X-Trace-Id''，并为每个 HTTP 请求包裹 OpenTelemetry 链路追踪 Span。"""
+    raw_header = request.headers.get("X-Trace-Id")
+    if not raw_header:
+        raw_header = parse_w3c_traceparent(request.headers.get("traceparent"))
+    trace_id = str(raw_header or "").strip() or next_uuidv7_trace_id()
+    request.state.trace_id = trace_id
+
+    try:
+        from opentelemetry import trace as otel_trace
+        from opentelemetry.trace import SpanKind
+        from opentelemetry.trace.propagation.tracecontext import (
+            TraceContextTextMapPropagator,
+        )
+
+        parent_ctx = TraceContextTextMapPropagator().extract(
+            carrier=dict(request.headers)
+        )
+        tracer = otel_trace.get_tracer("mojing.agent")
+        with tracer.start_as_current_span(
+            f"{request.method} {request.url.path}",
+            context=parent_ctx,
+            kind=SpanKind.SERVER,
+            attributes={"mojing.trace_id": trace_id},
+        ) as span:
+            if span.get_span_context().is_valid:
+                request.state.span_id = format(span.get_span_context().span_id, "016x")
+            response = await call_next(request)
+    except ImportError:
+        response = await call_next(request)
+
+    final_trace_id = getattr(request.state, "trace_id", None) or trace_id
+    response.headers["X-Trace-Id"] = final_trace_id
+    return response
 
 
 app.include_router(cabinet_router)

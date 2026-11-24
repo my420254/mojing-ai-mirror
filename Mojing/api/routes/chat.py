@@ -226,6 +226,38 @@ async def agent_ingress(request: Request) -> StreamingResponse | JSONResponse:
                 ),
                 status_code=409,
             )
+        claimed_owners = {
+            str(payload.get(k) or "").strip()
+            for k in ("owner_user_id", "user_id", "tenant_key")
+            if isinstance(payload, dict)
+        } - {"", "__default__"}
+        claimed_binding = (
+            str(payload.get("binding_id") or "").strip()
+            if isinstance(payload, dict)
+            else ""
+        )
+        if (
+            any(owner != ownership.owner_user_id for owner in claimed_owners)
+            or (claimed_binding and claimed_binding != ownership.binding_id)
+        ):
+            from Mojing.api.request_link import mask_identifier
+
+            logger.warning(
+                "Rejected stale hardware ownership on /agent/ingress device_id={} claimed_owners={} claimed_binding={} active_owner={} active_binding={}",
+                mask_identifier(device_id),
+                [mask_identifier(o) for o in sorted(claimed_owners)],
+                mask_identifier(claimed_binding),
+                mask_identifier(ownership.owner_user_id),
+                mask_identifier(ownership.binding_id),
+            )
+            return JSONResponse(
+                make_error_payload(
+                    "Stale hardware device ownership rejected",
+                    code="DEVICE_OWNERSHIP_STALE",
+                    trace_id=req_trace_id,
+                ),
+                status_code=409,
+            )
         # 服务端绑定的身份归属具有唯一权威性，绝不允许调用方在请求体中透传的用户字段
         # 决定谁拥有硬件对话历史归属权，防止越权串号。
         ctx["tenant_key"] = ownership.owner_user_id
@@ -319,49 +351,31 @@ async def _fetch_session_messages_history(
         k2 = clean_id
 
     clean_tenant = str(tenant_key or "").strip()
+    if not clean_tenant:
+        return []
 
     try:
-        async with db.acquire() as conn:
-            if clean_tenant:
-                rows = await conn.fetch(
-                    """
+        async with db.acquire_readonly(tenant_key=clean_tenant) as conn:
+            rows = await conn.fetch(
+                """
+                SELECT message_id, seq, role, message_type, text_content, message_json, created_at
+                FROM (
                     SELECT message_id, seq, role, message_type, text_content, message_json, created_at
-                    FROM (
-                        SELECT message_id, seq, role, message_type, text_content, message_json, created_at
-                        FROM agent.agent_messages
-                        WHERE session_id IN ($1, $2)
-                          AND role IN ('user', 'assistant')
-                          AND (tenant_key = $4 OR owner_user_id::text = $4 OR user_id = $4)
-                          AND deleted = false
-                        ORDER BY seq DESC, created_at DESC
-                        LIMIT $3
-                    ) sub
-                    ORDER BY seq ASC, created_at ASC
-                    """,
-                    k1,
-                    k2,
-                    limit,
-                    clean_tenant,
-                )
-            else:
-                rows = await conn.fetch(
-                    """
-                    SELECT message_id, seq, role, message_type, text_content, message_json, created_at
-                    FROM (
-                        SELECT message_id, seq, role, message_type, text_content, message_json, created_at
-                        FROM agent.agent_messages
-                        WHERE session_id IN ($1, $2)
-                          AND role IN ('user', 'assistant')
-                          AND deleted = false
-                        ORDER BY seq DESC, created_at DESC
-                        LIMIT $3
-                    ) sub
-                    ORDER BY seq ASC, created_at ASC
-                    """,
-                    k1,
-                    k2,
-                    limit,
-                )
+                    FROM agent.agent_messages
+                    WHERE session_id IN ($1, $2)
+                      AND role IN ('user', 'assistant')
+                      AND (tenant_key = $4 OR owner_user_id::text = $4 OR user_id = $4)
+                      AND deleted = false
+                    ORDER BY seq DESC, created_at DESC
+                    LIMIT $3
+                ) sub
+                ORDER BY seq ASC, created_at ASC
+                """,
+                k1,
+                k2,
+                limit,
+                clean_tenant,
+            )
             items = []
             for r in rows:
                 role = r["role"]
@@ -464,6 +478,44 @@ async def get_mojing_session_messages(
     )
 
 
+async def _has_session_owner_mismatch(
+    c: Any, candidate_keys: set[str], caller_tenant: str
+) -> bool:
+    clean_caller = str(caller_tenant or "").strip()
+    if not clean_caller or clean_caller in {"local_user", "__default__"}:
+        return False
+    sessions_store = getattr(c, "sessions", None)
+    if sessions_store is not None:
+        tenant_map = getattr(sessions_store, "_session_tenants", {}) or {}
+        session_map = getattr(sessions_store, "_sessions", {}) or {}
+        for sk in candidate_keys:
+            owner = str(tenant_map.get(sk) or "").strip()
+            if not owner:
+                loop = session_map.get(sk)
+                owner = str(getattr(loop, "tenant_key", "") or "").strip()
+            if owner and owner not in {"local_user", "__default__"} and owner != clean_caller:
+                return True
+    db = getattr(c, "agent_pg_db", None) or getattr(
+        getattr(c, "session_repo", None), "_db", None
+    )
+    if db is not None and hasattr(db, "acquire_readonly"):
+        async with db.acquire_readonly() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT DISTINCT tenant_key
+                FROM agent.agent_sessions
+                WHERE session_id = ANY($1::text[])
+                  AND deleted = false
+                """,
+                sorted(candidate_keys),
+            )
+        for row in rows:
+            owner = str(row["tenant_key"] or "").strip()
+            if owner and owner not in {"local_user", "__default__"} and owner != clean_caller:
+                return True
+    return False
+
+
 @router.post("/agent/sessions/{session_id}/boundary", response_model=None)
 async def record_session_boundary(
     request: Request,
@@ -500,6 +552,16 @@ async def record_session_boundary(
         or request.headers.get("X-Tenant-Key")
         or "local_user"
     ).strip()
+
+    if await _has_session_owner_mismatch(c, {clean_id, k1, k2}, tenant_key):
+        return JSONResponse(
+            make_error_payload(
+                "Session belongs to another tenant",
+                code="SESSION_OWNERSHIP_FORBIDDEN",
+                trace_id=str(request.headers.get("X-Trace-Id") or ""),
+            ),
+            status_code=403,
+        )
 
     db = getattr(c, "agent_pg_db", None) or getattr(
         getattr(c, "session_repo", None), "_db", None
@@ -593,6 +655,18 @@ async def abort_session(session_id: str, request: Request) -> JSONResponse:
         f"skin_diary:{clean_id}",
         f"deep_report:{clean_id}",
     }
+    caller_tenant = str(request.headers.get("X-Tenant-Key") or "").strip()
+    if caller_tenant and await _has_session_owner_mismatch(
+        c, candidate_keys, caller_tenant
+    ):
+        return JSONResponse(
+            make_error_payload(
+                "Session belongs to another tenant",
+                code="SESSION_OWNERSHIP_FORBIDDEN",
+                trace_id=str(request.headers.get("X-Trace-Id") or ""),
+            ),
+            status_code=403,
+        )
 
     # 1. 跨 Pod 广播：写入 Redis abort 标志，主会话与子会话(skin_diary/deep_report)在当前 Pod 或任意 Pod 立刻检测并中断
     if session_guard is not None:

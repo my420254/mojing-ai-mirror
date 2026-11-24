@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import hmac
 import os
+import shutil
 import uuid
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
+from loguru import logger
 
 router = APIRouter()
 STREAMS = {
@@ -74,11 +77,9 @@ async def perform_task_action(
 
 
 def _require_service_auth(request: Request) -> None:
-    from Mojing.config import make_backend_agent_projection_token
+    from Mojing.api.request_link import has_valid_internal_gateway_auth
 
-    token = make_backend_agent_projection_token()
-    supplied = request.headers.get("authorization", "")
-    if not token or not hmac.compare_digest(supplied, f"Bearer {token}"):
+    if not has_valid_internal_gateway_auth(request):
         raise HTTPException(401, "SERVICE_AUTH_INVALID")
 
 
@@ -251,3 +252,262 @@ async def decide_hitl_approval(approval_id: str, request: Request):
         db=container.db,
         redis_client=getattr(container, "redis_client", None),
     )
+
+
+def _escape_redis_glob(value: str) -> str:
+    return (
+        value.replace("\\", "\\\\")
+        .replace("*", "\\*")
+        .replace("?", "\\?")
+        .replace("[", "\\[")
+        .replace("]", "\\]")
+    )
+
+
+async def _wipe_agent_redis_keys_for_tenant(
+    tenant_key: str, *, redis_client: Any | None = None
+) -> int:
+    clean_tenant = str(tenant_key or "").strip()
+    if not clean_tenant:
+        return 0
+    owned_client = False
+    client = redis_client
+    if client is None:
+        redis_url = (
+            os.getenv("RUNTIME_TASK_REDIS_URL", "").strip()
+            or os.getenv("REDIS_URL", "").strip()
+        )
+        if redis_url:
+            import redis.asyncio as aioredis
+
+            client = aioredis.from_url(
+                redis_url,
+                decode_responses=True,
+                socket_timeout=3.0,
+                socket_connect_timeout=3.0,
+            )
+            owned_client = True
+    if client is None:
+        return 0
+
+    escaped = _escape_redis_glob(clean_tenant)
+    patterns = (
+        f"*:{escaped}",
+        f"*:{escaped}:*",
+        f"{escaped}:*",
+        escaped,
+    )
+    matched_keys: set[str] = set()
+    try:
+        for pattern in patterns:
+            async for key in client.scan_iter(match=pattern, count=200):
+                matched_keys.add(str(key))
+        if not matched_keys:
+            return 0
+        deleted_total = 0
+        keys_list = sorted(matched_keys)
+        for i in range(0, len(keys_list), 200):
+            chunk = keys_list[i : i + 200]
+            deleted_total += int(await client.delete(*chunk) or 0)
+        return deleted_total
+    finally:
+        if owned_client and hasattr(client, "aclose"):
+            try:
+                await client.aclose()
+            except Exception as exc:
+                logger.debug("privacy_wipe redis close note: {}", exc)
+
+
+@router.post("/internal/agent/privacy/wipe")
+async def wipe_user_privacy_data(request: Request) -> dict[str, Any]:
+    """账号注销一键隐私清零（G-SEC-03）：同步销毁 Agent 侧该用户全部向量块、记忆/百科、媒体引用、本地文件与缓存。"""
+    import re
+    from pathlib import Path
+
+    from Mojing.api.request_link import mask_identifier
+
+    _require_service_auth(request)
+    try:
+        body = await request.json()
+    except ValueError as exc:
+        raise HTTPException(400, "PRIVACY_WIPE_INVALID") from exc
+    if not isinstance(body, dict):
+        raise HTTPException(400, "PRIVACY_WIPE_INVALID")
+
+    tenant_key = str(body.get("tenant_key") or body.get("user_id") or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", tenant_key):
+        raise HTTPException(400, "TENANT_KEY_REQUIRED")
+
+    container = getattr(request.app.state, "container", None)
+    db = getattr(container, "db", None) if container is not None else None
+
+    from Mojing.api.routes import personal_docs as personal_docs_mod
+
+    rag_store = getattr(request.app.state, "personal_rag_store", None)
+    deleted_rag_chunks = 0
+    if rag_store is not None:
+        deleted_rag_chunks = int(
+            await rag_store.delete_tenant_data(tenant_key=tenant_key) or 0
+        )
+
+    ingest_worker = getattr(request.app.state, "ingest_worker", None)
+    if ingest_worker is not None and hasattr(ingest_worker, "purge_tenant"):
+        ingest_worker.purge_tenant(tenant_key)
+
+    upload_dir = getattr(personal_docs_mod, "_UPLOAD_DIR", None)
+    removed_upload_dir = False
+    if upload_dir is not None:
+        base_resolved = Path(upload_dir).resolve()
+        tenant_upload_dir = (base_resolved / tenant_key).resolve()
+        if not tenant_upload_dir.is_relative_to(base_resolved) or tenant_upload_dir == base_resolved:
+            raise HTTPException(400, "TENANT_KEY_REQUIRED")
+        if tenant_upload_dir.exists():
+            try:
+                shutil.rmtree(tenant_upload_dir)
+                removed_upload_dir = True
+            except FileNotFoundError:
+                removed_upload_dir = False
+            except OSError as exc:
+                raise HTTPException(500, f"UPLOAD_WIPE_FAILED: {type(exc).__name__}") from exc
+
+    if db is not None and hasattr(db, "acquire"):
+        async with db.acquire() as conn:
+            async with conn.transaction():
+                for candidate_table, col_expr in (
+                    ("agent.personal_rag_chunks", "tenant_key = $1"),
+                    ("agent.agent_document_block_meta", "user_id = $1"),
+                ):
+                    reg = await conn.fetchval("SELECT to_regclass($1)", candidate_table)
+                    if reg is not None:
+                        res_tag = await conn.execute(
+                            f"DELETE FROM {candidate_table} WHERE {col_expr}",
+                            tenant_key,
+                        )
+                        if candidate_table == "agent.personal_rag_chunks" and deleted_rag_chunks == 0:
+                            try:
+                                deleted_rag_chunks = int(str(res_tag or "").split()[-1])
+                            except (ValueError, IndexError):
+                                deleted_rag_chunks = 0
+                await conn.execute(
+                    "DELETE FROM agent.agent_document_versions WHERE tenant_key = $1 OR user_id = $1",
+                    tenant_key,
+                )
+                await conn.execute(
+                    "DELETE FROM agent.agent_documents WHERE tenant_key = $1 OR user_id = $1",
+                    tenant_key,
+                )
+                await conn.execute(
+                    "DELETE FROM agent.agent_media_assets WHERE tenant_key = $1 OR user_id = $1 OR owner_user_id::text = $1",
+                    tenant_key,
+                )
+                await conn.execute(
+                    "DELETE FROM agent.agent_memory_entries WHERE tenant_key = $1 OR user_id = $1",
+                    tenant_key,
+                )
+                await conn.execute(
+                    "DELETE FROM agent.agent_memory_ledgers WHERE tenant_key = $1 OR user_id = $1",
+                    tenant_key,
+                )
+                await conn.execute(
+                    "DELETE FROM agent.agent_messages WHERE tenant_key = $1 OR user_id = $1 OR owner_user_id::text = $1",
+                    tenant_key,
+                )
+                await conn.execute(
+                    "DELETE FROM agent.agent_sessions WHERE tenant_key = $1 OR user_id = $1",
+                    tenant_key,
+                )
+                await conn.execute(
+                    "DELETE FROM agent.agent_obligations WHERE tenant_key = $1 OR user_id = $1",
+                    tenant_key,
+                )
+                await conn.execute(
+                    "DELETE FROM agent.agent_completion_events WHERE tenant_key = $1 OR user_id = $1",
+                    tenant_key,
+                )
+                await conn.execute(
+                    "DELETE FROM agent.agent_tool_invocations WHERE tenant_key = $1 OR user_id = $1",
+                    tenant_key,
+                )
+                await conn.execute(
+                    "DELETE FROM agent.agent_runtime_task_events WHERE user_id = $1",
+                    tenant_key,
+                )
+                await conn.execute(
+                    "DELETE FROM agent.agent_runtime_tasks WHERE tenant_key = $1 OR user_id = $1",
+                    tenant_key,
+                )
+                await conn.execute(
+                    "DELETE FROM agent.agent_subagent_artifacts WHERE user_id = $1",
+                    tenant_key,
+                )
+                await conn.execute(
+                    "DELETE FROM agent.agent_subagent_runs WHERE user_id = $1",
+                    tenant_key,
+                )
+                await conn.execute(
+                    "DELETE FROM agent.agent_cron_jobs WHERE user_id = $1",
+                    tenant_key,
+                )
+                await conn.execute(
+                    "DELETE FROM agent.agent_action_usage WHERE user_id = $1",
+                    tenant_key,
+                )
+                await conn.execute(
+                    "DELETE FROM agent.agent_user_state WHERE tenant_key = $1 OR user_id = $1",
+                    tenant_key,
+                )
+                # 兼容后续安全本体表与前缀缓存表（若已存在则一并清空，严禁运行时建表）
+                for candidate_table, col_expr in (
+                    ("agent.user_safety_ontology", "tenant_key = $1 OR user_id = $1"),
+                    ("agent.safety_ontology_records", "tenant_key = $1 OR user_id = $1"),
+                    ("agent.agent_llm_prefix_caches", "tenant_key = $1"),
+                ):
+                    reg = await conn.fetchval("SELECT to_regclass($1)", candidate_table)
+                    if reg is not None:
+                        await conn.execute(
+                            f"DELETE FROM {candidate_table} WHERE {col_expr}",
+                            tenant_key,
+                        )
+
+    sessions_store = getattr(container, "sessions", None) if container is not None else None
+    if sessions_store is not None and hasattr(sessions_store, "clear_tenant_sessions"):
+        sessions_store.clear_tenant_sessions(tenant_key)
+
+    subagent_store = getattr(container, "subagent_store", None) if container is not None else None
+    if subagent_store is not None and hasattr(subagent_store, "clear_tenant_sessions"):
+        subagent_store.clear_tenant_sessions(tenant_key)
+
+    tool_cache = getattr(container, "tool_cache", None) if container is not None else None
+    if tool_cache is not None and hasattr(tool_cache, "invalidate"):
+        await tool_cache.invalidate(f"*:{_escape_redis_glob(tenant_key)}*")
+
+    redis_client = getattr(container, "redis_client", None) if container is not None else None
+    try:
+        if redis_client is not None:
+            deleted_redis = await _wipe_agent_redis_keys_for_tenant(
+                tenant_key, redis_client=redis_client
+            )
+        else:
+            deleted_redis = await _wipe_agent_redis_keys_for_tenant(tenant_key)
+    except Exception as exc:
+        logger.warning(
+            "privacy_wipe redis error tenant={} err={}",
+            mask_identifier(tenant_key),
+            exc,
+        )
+        raise HTTPException(503, f"REDIS_WIPE_FAILED: {type(exc).__name__}") from exc
+
+    logger.info(
+        "AUDIT privacy_wipe completed tenant={} rag_chunks={} redis_keys={} removed_upload_dir={}",
+        mask_identifier(tenant_key),
+        deleted_rag_chunks,
+        deleted_redis,
+        removed_upload_dir,
+    )
+    return {
+        "ok": True,
+        "tenant_key": tenant_key,
+        "deleted_rag_chunks": deleted_rag_chunks,
+        "deleted_redis_keys": deleted_redis,
+        "removed_upload_dir": removed_upload_dir,
+    }

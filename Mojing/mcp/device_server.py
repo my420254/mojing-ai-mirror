@@ -140,13 +140,15 @@ def create_device_control_server(
             "origin_session_key": parsed.origin_session_key,
             "origin_channel": parsed.origin_channel,
         }
+        req_headers = dict(headers or {})
         if parsed.trace_id:
             body["trace_id"] = parsed.trace_id
+            req_headers["X-Trace-Id"] = parsed.trace_id
         try:
             async with httpx.AsyncClient(
                 timeout=cmd_timeout, trust_env=False
             ) as client:
-                res = await client.post(cmd_url, json=body, headers=headers)
+                res = await client.post(cmd_url, json=body, headers=req_headers or None)
                 if res.status_code >= 500:
                     return _fail_envelope(
                         "http_error",

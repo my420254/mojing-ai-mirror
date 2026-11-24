@@ -665,12 +665,14 @@ def decode_message_value(message: Any) -> dict[str, Any]:
 
 
 def _headers(envelope: dict[str, Any]) -> dict[str, str]:
+    trace_val = _required_text(envelope.get("trace_id"), "trace_id")
     return {
         "event_type": _required_text(envelope.get("event_type"), "event_type"),
         "schema_version": _required_text(
             envelope.get("schema_version"), "schema_version"
         ),
-        "trace_id": _required_text(envelope.get("trace_id"), "trace_id"),
+        "trace_id": trace_val,
+        "X-Trace-Id": trace_val,
         "idempotency_key": _required_text(
             envelope.get("idempotency_key"), "idempotency_key"
         ),

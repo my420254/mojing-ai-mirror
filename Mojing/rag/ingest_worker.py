@@ -42,6 +42,7 @@ class _IngestJob:
     file_path: Path
     doc_name: str
     source_type: str = "personal_doc"
+    cleanup_file: bool = False
 
 
 class PersonalDocIngestWorker:
@@ -107,7 +108,7 @@ class PersonalDocIngestWorker:
                 raise
             except Exception as exc:
                 # 即使 pypdf 文件头预检失败，也放行给 parse_and_chunk_file 尝试兜底解析(如 OCR 或文本回退)。
-                logger.warning("pdf page preflight skipped for {}: {}", filename, exc)
+                logger.warning("pdf page preflight skipped for {}: {}", file_path.name, exc)
 
     async def enqueue(
         self,
@@ -117,6 +118,7 @@ class PersonalDocIngestWorker:
         file_path: str | Path,
         doc_name: str | None = None,
         source_type: str = "personal_doc",
+        cleanup_file: bool = False,
     ) -> IngestJobStatus:
         path = Path(file_path)
         self.validate_file(path)
@@ -135,6 +137,7 @@ class PersonalDocIngestWorker:
                 file_path=path,
                 doc_name=name,
                 source_type=source_type,
+                cleanup_file=cleanup_file,
             )
         )
         return status
@@ -198,7 +201,27 @@ class PersonalDocIngestWorker:
             )
             self._statuses[key] = failed
             return failed
+        finally:
+            if job.cleanup_file and job.file_path.exists():
+                try:
+                    job.file_path.unlink(missing_ok=True)
+                except OSError as exc:
+                    logger.warning(
+                        "Failed to cleanup temp uploaded file doc_id={}: {}",
+                        job.doc_id,
+                        exc,
+                    )
         return self._statuses[key]
+
+    def purge_tenant(self, tenant_key: str) -> int:
+        """清除指定租户在内存中的全部个人文档异步入库任务状态记录。"""
+        clean = str(tenant_key or "").strip()
+        if not clean:
+            return 0
+        keys = [k for k in self._statuses if k[0] == clean]
+        for k in keys:
+            self._statuses.pop(k, None)
+        return len(keys)
 
     async def delete_doc(
         self, *, tenant_key: str, doc_id: str, file_path: Path | None = None

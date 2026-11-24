@@ -662,7 +662,7 @@ async def _run_main_turn_inner(
             observe_ab_tool_event(exp_name, var_name, "retry", int(tool_stats.get("retries") or 0))
             observe_ab_tool_event(exp_name, var_name, "failure", int(tool_stats.get("failures") or 0))
 
-        effective_trace_id = str(getattr(langfuse_trace, "trace_id", None) or turn_trace_id or "")
+        effective_trace_id = str(turn_trace_id or getattr(langfuse_trace, "trace_id", None) or "")
         judge_sampling_reason = "skipped"
         det_scores: dict[str, Any] = {}
         record_backlink_fn = None
@@ -1003,7 +1003,7 @@ async def _run_main_turn_inner(
                 logger.warning(
                     "leak canary appeared in model output session={}", session_key
                 )
-                canary_tid = str(getattr(langfuse_trace, "trace_id", None) or turn_trace_id or "")
+                canary_tid = str(turn_trace_id or getattr(langfuse_trace, "trace_id", None) or "")
                 if canary_tid and hasattr(telemetry, "score_trace_by_id"):
                     _schedule_telemetry_thread(
                         lambda: (

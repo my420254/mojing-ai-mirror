@@ -41,7 +41,10 @@ class BackendAgentMessageClient:
                 "httpx is required for Backend message projection"
             ) from exc
 
-        client_kwargs: dict[str, Any] = {"timeout": self._timeout_s}
+        client_kwargs: dict[str, Any] = {
+            "timeout": self._timeout_s,
+            "trust_env": False,
+        }
         if self._transport is not None:
             client_kwargs["transport"] = self._transport
         headers = {

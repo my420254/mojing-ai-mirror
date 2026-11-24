@@ -99,7 +99,7 @@ class DeepResearchTool(Tool):
         query: str = "",
         message_id: str | None = None,
         handoff_contract: dict[str, Any] | None = None,
-        **_: Any,
+        **params: Any,
     ) -> TaskEnvelope | ToolResult:
         eff_tenant = str(tenant_key or "").strip()
         eff_session = str(session_key or "").strip()
@@ -144,7 +144,9 @@ class DeepResearchTool(Tool):
                 ok=False,
             )
 
-        trace_id = make_trace_id()
+        from Mojing.api.request_link import resolve_active_trace_id
+
+        trace_id = resolve_active_trace_id(str(params.get("trace_id") or "").strip())
         payload_user_id = eff_tenant
         payload_session_id = await self._resolve_payload_session_id(
             tenant_key=eff_tenant,
